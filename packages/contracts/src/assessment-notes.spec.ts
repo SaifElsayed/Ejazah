@@ -9,10 +9,28 @@
 //     that stops being required) and each able to carry the notes' text, up to 1,000;
 //   - the teacher's offer form's terms: `lastNotes`, the pair's last notes on the same track,
 //     nullable and optional (additive).
+//
+// 006:T049 (R4; SRS DEC-140; FR-794 to FR-796 as amended, FR-801): the notes the pair keeps on a
+// track: `programme.get`'s `notes` (the text, its track, its last edit and whether the caller may
+// edit it), `programme.notes.update` (keyed, strict, the same 1 to 1,000 characters) and its one
+// cause, and the administrator's `notes` with every edit's old and new text; the administrator's hide
+// and its undo (the owner's «أ» of 2026-12-15).
 import { describe, expect, it } from 'vitest';
 
 import {
+  programmesGetOutput,
+  programmesHideNotesInput,
+  programmesNotesHiddenOutput,
+  programmesNotesHideRefusal,
+  programmesShowNotesInput,
+} from './admin/programme.js';
+import { idempotentProcedures } from './idempotent-procedures.js';
+import {
   PROGRAMME_NOTES_MAX_LENGTH,
+  programmeNotes,
+  programmeNotesUpdateInput,
+  programmeNotesUpdateOutput,
+  programmeNotesUpdateRefusal,
   programmeOffer,
   programmeOfferInput,
   programmeOfferTerms,
@@ -96,9 +114,17 @@ describe('the offer as the reads show it: the notes, and the old three carrying 
 
   it('carries 1,000 characters in the notes and in each old field, never 1,001', () => {
     const long = 'ا'.repeat(1000);
-    const carried = { ...OFFER, assessmentNotes: long, level: long, readiness: long, expectedLength: long };
+    const carried = {
+      ...OFFER,
+      assessmentNotes: long,
+      level: long,
+      readiness: long,
+      expectedLength: long,
+    };
     expect(programmeOffer.safeParse(carried).success).toBe(true);
-    expect(programmeOffer.safeParse({ ...carried, assessmentNotes: `${long}ا` }).success).toBe(false);
+    expect(programmeOffer.safeParse({ ...carried, assessmentNotes: `${long}ا` }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -110,8 +136,167 @@ describe('the offer form’s terms: the pair’s last notes (006:T046, FR-796, �
   });
 
   it('refuses last notes above 1,000 characters', () => {
+    expect(programmeOfferTerms.safeParse({ ...TERMS, lastNotes: 'ا'.repeat(1001) }).success).toBe(
+      false,
+    );
+  });
+});
+
+const PAIR_NOTES = {
+  text: NOTES,
+  track: 'recitation',
+  editedAt: '2026-12-09T10:00:00.000Z',
+  canEdit: true,
+  hidden: false,
+} as const;
+
+describe('the pair’s notes as `programme.get` answers them (006:T049, FR-801)', () => {
+  it('answers the text, its track, its last edit and whether the caller may edit it', () => {
+    expect(programmeNotes.parse({ ...PAIR_NOTES, studentUserId: 'never' })).toEqual(PAIR_NOTES);
+    expect(programmeNotes.parse({ ...PAIR_NOTES, canEdit: false }).canEdit).toBe(false);
+  });
+
+  it('says whether the administration hid the text, with no reason', () => {
+    expect(programmeNotes.parse({ ...PAIR_NOTES, hidden: true, hideReason: 'never' })).toEqual({
+      ...PAIR_NOTES,
+      hidden: true,
+    });
+    const { hidden: _hidden, ...silent } = PAIR_NOTES;
+    expect(programmeNotes.safeParse(silent).success).toBe(false);
+  });
+
+  it('says on an offer that its notes are withheld, or nothing', () => {
+    expect(programmeOffer.parse({ ...OFFER, notesWithheld: true }).notesWithheld).toBe(true);
+    expect(programmeOffer.safeParse({ ...OFFER, notesWithheld: false }).success).toBe(false);
+    expect(programmeOffer.parse(OFFER)).not.toHaveProperty('notesWithheld');
+  });
+
+  it('refuses a text above 1,000 characters and an unknown track', () => {
+    expect(programmeNotes.safeParse({ ...PAIR_NOTES, text: 'ا'.repeat(1001) }).success).toBe(false);
+    expect(programmeNotes.safeParse({ ...PAIR_NOTES, track: 'reading' }).success).toBe(false);
+  });
+});
+
+describe('programme.notes.update (006:T049, FR-801)', () => {
+  const UPDATE = {
+    enrollmentId: OFFER_INPUT.enrollmentId,
+    text: NOTES,
+    idempotencyKey: 'notes-update-key-0001',
+  } as const;
+
+  it('is keyed', () => {
+    expect(idempotentProcedures).toContain('programme.notes.update');
+  });
+
+  it('takes the text trimmed, 1 to 1,000 characters, and refuses blank and 1,001', () => {
+    expect(programmeNotesUpdateInput.parse({ ...UPDATE, text: `  ${NOTES}  ` }).text).toBe(NOTES);
+    const takes = (text: string) =>
+      programmeNotesUpdateInput.safeParse({ ...UPDATE, text }).success;
+    expect(takes('ا')).toBe(true);
+    expect(takes('ا'.repeat(1000))).toBe(true);
+    expect(takes('')).toBe(false);
+    expect(takes(' \n ')).toBe(false);
+    expect(takes('ا'.repeat(1001))).toBe(false);
+  });
+
+  it('refuses an input naming a party, a track or no key', () => {
+    const { idempotencyKey: _key, ...unkeyed } = UPDATE;
+    for (const input of [
+      unkeyed,
+      { ...UPDATE, studentUserId: UPDATE.enrollmentId },
+      { ...UPDATE, track: 'recitation' },
+    ]) {
+      expect(programmeNotesUpdateInput.safeParse(input).success).toBe(false);
+    }
+  });
+
+  it('answers the notes as `programme.get` does, and names its one cause', () => {
+    expect(programmeNotesUpdateOutput.parse(PAIR_NOTES)).toEqual(PAIR_NOTES);
+    expect(programmeNotesUpdateRefusal.options).toEqual(['notes_not_written']);
+  });
+});
+
+describe('the administrator’s notes (006:T049, FR-801)', () => {
+  const PROGRAMME = {
+    enrollmentId: OFFER_INPUT.enrollmentId,
+    teacher: { displayName: 'المعلم أحمد' },
+    student: { displayName: 'عمر' },
+    state: 'active',
+    offerDueAt: null,
+    payBy: null,
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    nextDueAt: null,
+    pausedAt: null,
+    closedAt: null,
+    orders: [],
+    requests: [],
+    cardSaved: false,
+  } as const;
+
+  it('carries the text and every edit with its old and new text and its time', () => {
+    const notes = {
+      text: NOTES,
+      editedAt: '2026-12-09T10:00:00.000Z',
+      hidden: null,
+      edits: [
+        {
+          oldText: 'يحفظ جزء عم',
+          oldHidden: true,
+          newText: NOTES,
+          editedAt: '2026-12-09T10:00:00.000Z',
+        },
+        {
+          oldText: null,
+          oldHidden: false,
+          newText: 'يحفظ جزء عم',
+          editedAt: '2026-12-01T10:00:00.000Z',
+        },
+      ],
+    };
+    expect(programmesGetOutput.parse({ ...PROGRAMME, notes }).notes).toEqual(notes);
+    const hidden = { hiddenAt: '2026-12-10T10:00:00.000Z', reason: 'ألفاظ مسيئة' };
     expect(
-      programmeOfferTerms.safeParse({ ...TERMS, lastNotes: 'ا'.repeat(1001) }).success,
-    ).toBe(false);
+      programmesGetOutput.parse({ ...PROGRAMME, notes: { ...notes, hidden } }).notes?.hidden,
+    ).toEqual(hidden);
+    expect(programmesGetOutput.parse({ ...PROGRAMME, notes: null }).notes).toBeNull();
+    expect(programmesGetOutput.parse(PROGRAMME)).not.toHaveProperty('notes');
+  });
+});
+
+describe('programmes.hideNotes and programmes.showNotes (006:T049, the owner’s «أ» of 2026-12-15)', () => {
+  const HIDE = {
+    enrollmentId: OFFER_INPUT.enrollmentId,
+    textRead: NOTES,
+    reason: 'ألفاظ مسيئة',
+    idempotencyKey: 'notes-hide-key-000001',
+  } as const;
+
+  it.each([
+    ['programmes.hideNotes', programmesHideNotesInput],
+    ['programmes.showNotes', programmesShowNotesInput],
+  ] as const)('%s is keyed and names the text seen, with a reason', (name, input) => {
+    expect(idempotentProcedures).toContain(name);
+    expect(input.parse(HIDE)).toEqual(HIDE);
+    for (const field of ['enrollmentId', 'textRead', 'reason', 'idempotencyKey'] as const) {
+      const { [field]: _dropped, ...rest } = HIDE;
+      expect(input.safeParse(rest).success, field).toBe(false);
+    }
+    expect(input.safeParse({ ...HIDE, reason: '   ' }).success).toBe(false);
+    expect(input.safeParse({ ...HIDE, textRead: '' }).success).toBe(false);
+    expect(input.safeParse({ ...HIDE, text: NOTES }).success).toBe(false);
+  });
+
+  it('answer whether the text is hidden now, and name their causes', () => {
+    expect(programmesNotesHiddenOutput.parse({ hidden: true, text: NOTES })).toEqual({
+      hidden: true,
+    });
+    expect(programmesNotesHideRefusal.options).toEqual([
+      'notes_changed',
+      'already_hidden',
+      'not_hidden',
+    ]);
   });
 });

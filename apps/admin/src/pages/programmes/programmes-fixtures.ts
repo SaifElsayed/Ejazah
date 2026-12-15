@@ -114,7 +114,15 @@ export const SETTINGS = [
 
 export function fakeApi() {
   const api = {
-    programmes: { queue: query(), get: query(), decide: mutation(), reopen: mutation() },
+    programmes: {
+      queue: query(),
+      get: query(),
+      decide: mutation(),
+      reopen: mutation(),
+      // 006:T049: the pair's notes hidden from the student, and shown again.
+      hideNotes: mutation(),
+      showNotes: mutation(),
+    },
     // 006:T031: «العروض المجانية» on the same page.
     freeOffers: {
       list: query(),

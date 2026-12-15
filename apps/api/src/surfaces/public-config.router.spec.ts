@@ -59,6 +59,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   move_request_enabled: 1,
   // 003:T138 (R3): on, not the seed's 0, so the answer can only come from the row.
   postponement_enabled: 1,
+  // 005:T029: on, as seeded.
+  notification_centre_enabled: 1,
   // 004:T093: not the seed's 5, so the answer can only come from the row.
   room_end_warning_minutes: 7,
 };
@@ -156,6 +158,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       moveRequest: true,
       // 003:T138 (R3): the postponement without consent, from its switch's row.
       postponement: true,
+      // 005:T029 (rule d): the notification centre, from its switch's row.
+      notificationCentre: true,
       // 004:T093 (rule d): the room's end warning, from its row.
       roomEndWarningMinutes: 7,
     });
@@ -398,6 +402,28 @@ describe('platform.publicConfig’s moveRequest (004:T090)', () => {
     for (const value of [undefined, 2, true, '1']) {
       await expect(
         fixture({ move_request_enabled: value }).caller.platform.publicConfig(),
+      ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 005:T029 (SRS §3.14, DEC-142; «off = hide in the app + the server refuses»):
+// `notification_centre_enabled`, so the phone hides the bell and its page; a missing or invalid row
+// fails closed.
+describe('platform.publicConfig’s notificationCentre (005:T029)', () => {
+  it('answers the switch from its row', async () => {
+    await expect(fixture().caller.platform.publicConfig()).resolves.toMatchObject({
+      notificationCentre: true,
+    });
+    await expect(
+      fixture({ notification_centre_enabled: 0 }).caller.platform.publicConfig(),
+    ).resolves.toMatchObject({ notificationCentre: false });
+  });
+
+  it('fails closed when it is not stored or is not 0 or 1', async () => {
+    for (const value of [undefined, 2, true, '1']) {
+      await expect(
+        fixture({ notification_centre_enabled: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
     }
   });

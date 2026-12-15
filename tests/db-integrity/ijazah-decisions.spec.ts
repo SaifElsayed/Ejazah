@@ -88,6 +88,7 @@ import {
   makeCredential,
   makeOffer,
   makeUser,
+  namePackageIjazah,
 } from './harness';
 
 const SETTINGS: Readonly<Record<string, unknown>> = {
@@ -189,7 +190,7 @@ interface World {
 
 /**
  * A committed world: an approved teacher with an approved credential (two generations, no tariq)
- * and a signature, a named student, a confirmed ijazah-track enrollment and its pending request,
+ * and a signature, a named student, a completed ijazah-track enrollment and its pending request,
  * sent through T006's service.
  */
 async function world(): Promise<World> {
@@ -214,7 +215,7 @@ async function world(): Promise<World> {
   await insertRow(db, 'user_roles', { user_id: studentId, role: 'student', status: 'active' });
   const enrollmentId = await insertRow(db, 'enrollments', {
     ...enrollmentValues(offer, studentId),
-    status: 'confirmed',
+    status: 'completed',
     confirmed_at: '2026-10-04T08:00:00Z',
     snapshot_track: 'ijazah_track',
   });
@@ -224,6 +225,7 @@ async function world(): Promise<World> {
     status: 'approved',
     admin: adminId,
   });
+  await namePackageIjazah(db, offer.packageId, credentialId);
   await db.query(`UPDATE teacher_credentials SET holder_name = $2, riwaya = $3 WHERE id = $1`, [
     credentialId,
     'عمر بن فاروق',
@@ -251,7 +253,6 @@ async function world(): Promise<World> {
     {
       enrollmentId,
       completionDate: '2026-11-01',
-      language: 'ar',
       idempotencyKey: `probe-request-${randomUUID()}`,
     },
     live,
@@ -369,6 +370,31 @@ describe('approve issues one ijazah (T007, FR-605, R-402)', () => {
     });
   });
 
+  // T038 (SRS DEC-141; FR-603, FR-606 as amended): the teacher names no language; the request and the
+  // ijazah issued from it are Arabic, the language the certificate is rendered in.
+  it('issues an Arabic certificate from a request that names no language', async () => {
+    const w = await world();
+    await approve(w);
+    const { rows } = await db.query<{ request: string; ijazah: string }>(
+      `SELECT r.language AS request, i.language AS ijazah
+         FROM ijazah_requests r JOIN ijazahs i ON i.request_id = r.id WHERE r.id = $1`,
+      [w.requestId],
+    );
+    expect(rows).toEqual([{ request: 'ar', ijazah: 'ar' }]);
+  });
+
+  // T038: the column stays, so a request sent in English before it is issued as it was sent.
+  it('issues an English request sent before T038 in English still', async () => {
+    const w = await world();
+    await db.query(`UPDATE ijazah_requests SET language = 'en' WHERE id = $1`, [w.requestId]);
+    await approve(w);
+    const { rows } = await db.query<{ language: string }>(
+      `SELECT language FROM ijazahs WHERE request_id = $1`,
+      [w.requestId],
+    );
+    expect(rows).toEqual([{ language: 'en' }]);
+  });
+
   it('writes one ijazah under a replay of one key', async () => {
     const w = await world();
     const key = `probe-decision-${randomUUID()}`;
@@ -441,7 +467,7 @@ describe('approve issues one ijazah (T007, FR-605, R-402)', () => {
     const secondEnrollment = await insertRow(db, 'enrollments', {
       ...enrollmentValues(w.offer, w.studentId),
       slot_id: slotId,
-      status: 'confirmed',
+      status: 'completed',
       confirmed_at: '2026-10-04T08:00:00Z',
       snapshot_track: 'ijazah_track',
     });
@@ -456,7 +482,6 @@ describe('approve issues one ijazah (T007, FR-605, R-402)', () => {
         {
           enrollmentId: secondEnrollment,
           completionDate: '2026-11-01',
-          language: 'ar',
           idempotencyKey: `probe-request-${randomUUID()}`,
         },
         live,

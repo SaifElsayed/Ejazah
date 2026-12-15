@@ -18,17 +18,36 @@ type Client = Pick<Transaction, 'programme'>;
 /** `programme_state` while a programme holds its weekly time (DEC-94, FR-701). */
 export const ACTIVE_PROGRAMME_STATES = ['awaiting_offer', 'offered', 'active', 'paused'] as const;
 
+/** An accepted next-month change of a programme: the time it brings, and the one a swap replaces. */
+export interface AcceptedNextTime {
+  readonly proposedSlotId: string;
+  /** Null on an added time. */
+  readonly replacedSlotId: string | null;
+}
+
 /** An active programme's weekly time: its enrollment, its slot and the zone its sessions are in. */
 export interface ActiveProgrammeSlot {
   readonly enrollmentId: string;
   readonly slotId: string;
   /** `snapshot_slot_timezone`, the zone every session of the enrollment is resolved in. */
   readonly timezone: string;
+  /** 006:T048: the enrollment's lesson, longer than a weekly time its offer stretched. */
+  readonly lessonMinutes: number;
+  readonly studentUserId: string;
+  readonly packageId: string;
+  /**
+   * 006:T042 (the owner's word of 2026-12-15): its accepted next-month changes, an undone one left
+   * out; `programmes.service.ts`' `programmeTimesOf` says from when and until when each time holds.
+   */
+  readonly acceptedNext: readonly AcceptedNextTime[];
 }
 
 /**
  * The active programmes of `studentUserIds`, `exceptEnrollmentId`'s left out, by enrollment id; none
- * for an empty list.
+ * for an empty list. 006:T047 (the owner's answer 10 of 2026-12-15): nor an ended month's whose
+ * weekly time was given back (`slot_released_at`), its make-ups still to come: its student books
+ * that time again as any other does; its make-ups are read as sessions. 006:T042: with each one's
+ * accepted next-month changes, over `enrollment_time_requests_enrollment_id_idx`.
  */
 export async function activeProgrammeSlotsOf(
   tx: Client,
@@ -42,20 +61,78 @@ export async function activeProgrammeSlotsOf(
       enrollment: {
         studentUserId: { in: [...studentUserIds] },
         deletedAt: null,
+        slotReleasedAt: null,
         ...(exceptEnrollmentId === undefined ? {} : { id: { not: exceptEnrollmentId } }),
       },
     },
     orderBy: { enrollmentId: 'asc' },
     select: {
       enrollmentId: true,
-      enrollment: { select: { slotId: true, snapshotSlotTimezone: true } },
+      enrollment: {
+        select: {
+          slotId: true,
+          snapshotSlotTimezone: true,
+          snapshotDurationMinutes: true,
+          studentUserId: true,
+          packageId: true,
+          timeRequests: {
+            // Finding 3 (a1) (ERD §15 rule 105): an undone change holds nothing.
+            where: { kind: { in: ['next_add', 'next_swap'] }, state: 'accepted', undoneAt: null },
+            orderBy: [{ closedAt: 'asc' }, { id: 'asc' }],
+            select: {
+              proposedSlotId: true,
+              replacedEnrollmentSlot: { select: { slotId: true } },
+            },
+          },
+        },
+      },
     },
   });
   return rows.map(({ enrollmentId, enrollment }) => ({
     enrollmentId,
     slotId: enrollment.slotId,
     timezone: enrollment.snapshotSlotTimezone,
+    lessonMinutes: enrollment.snapshotDurationMinutes,
+    studentUserId: enrollment.studentUserId,
+    packageId: enrollment.packageId,
+    acceptedNext: enrollment.timeRequests.map(({ proposedSlotId, replacedEnrollmentSlot }) => ({
+      proposedSlotId,
+      replacedSlotId: replacedEnrollmentSlot?.slotId ?? null,
+    })),
   }));
+}
+
+/**
+ * 006:T048 (R4; SRS DEC-139; FR-799): of `slotIds`, each one's student where a confirmed enrollment
+ * has it as a weekly time (a replaced one still held for its last sessions included), for the offer
+ * form to say whose halaqa stands in the way; a time held by a booking not paid, a request or a
+ * completed enrollment has no name, nor has a released month's (006:T047), which holds no time. The
+ * slots are one teacher's few.
+ */
+export async function studentsOnTimes(
+  tx: Pick<Transaction, 'enrollment' | 'enrollmentSlot'>,
+  slotIds: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  if (slotIds.length === 0) return new Map();
+  const times = await tx.enrollmentSlot.findMany({
+    where: {
+      slotId: { in: [...slotIds] },
+      OR: [{ replacedAt: null }, { heldUntilAt: { not: null } }],
+      enrollment: { status: 'confirmed', deletedAt: null, slotReleasedAt: null },
+    },
+    orderBy: { id: 'asc' },
+    select: { slotId: true, enrollment: { select: { studentUserId: true } } },
+  });
+  // `enrollments.slot_id`: the one time of an enrollment with no `enrollment_slots` row.
+  const firsts = await tx.enrollment.findMany({
+    where: { slotId: { in: [...slotIds] }, status: 'confirmed', slotReleasedAt: null },
+    orderBy: { id: 'asc' },
+    select: { slotId: true, studentUserId: true },
+  });
+  return new Map([
+    ...firsts.map(({ slotId, studentUserId }) => [slotId, studentUserId] as const),
+    ...times.map(({ slotId, enrollment }) => [slotId, enrollment.studentUserId] as const),
+  ]);
 }
 
 /**
@@ -245,6 +322,159 @@ export async function writeOffer(
     },
   });
   return true;
+}
+
+// ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; SRS DEC-140; FR-796 as amended, FR-801; ERD §5 `assessment_notes`,
+// `assessment_note_edits`): the notes a pair keeps on a track, one row by its unique key, and each
+// change of them. The two tables have no soft delete. The teacher's writers hold both accounts, then
+// the row; an administrator's hide and its undo (the owner's «أ» of 2026-12-15) hold the row alone.
+
+/** Whose notes, and of which track. */
+export interface NotesPair {
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+  readonly track: 'recitation' | 'ijazah_track';
+}
+
+/** The pair's notes as they stand: the row, its text, its last edit and the administration's hide. */
+export interface PairNotes {
+  readonly id: string;
+  readonly text: string;
+  readonly editedAt: Date;
+  /** Since when the student does not read the text, and the administrator's reason; null while shown. */
+  readonly hidden: { readonly at: Date; readonly reason: string } | null;
+}
+
+/** One change of the notes: the text before, null on the first, whether it stood hidden, and after. */
+export interface NotesEdit {
+  readonly notesId: string;
+  readonly oldText: string | null;
+  readonly oldHiddenAt: Date | null;
+  readonly newText: string;
+  readonly editedAt: Date;
+}
+
+/** The pair's notes on its track; null before the first offer. Never the other track's. */
+export async function pairNotesOf(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+): Promise<PairNotes | null> {
+  const row = await tx.assessmentNote.findUnique({
+    where: { studentUserId_teacherUserId_track: { studentUserId, teacherUserId, track } },
+    select: { id: true, notes: true, editedAt: true, hiddenAt: true, hideReason: true },
+  });
+  if (row === null) return null;
+  const { id, notes, editedAt, hiddenAt, hideReason } = row;
+  // Rule 111: set together.
+  const hidden =
+    hiddenAt === null || hideReason === null ? null : { at: hiddenAt, reason: hideReason };
+  return { id, text: notes, editedAt, hidden };
+}
+
+/** The pair's first notes on the track; the row's id. */
+export async function insertPairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+  text: string,
+  editedAt: Date,
+): Promise<string> {
+  const { id } = await tx.assessmentNote.create({
+    data: { studentUserId, teacherUserId, track, notes: text, editedAt },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** Another text and its edit, the hide of the one before cleared, under the row's lock. */
+export async function updatePairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  notesId: string,
+  text: string,
+  editedAt: Date,
+): Promise<void> {
+  await tx.assessmentNote.update({
+    where: { id: notesId },
+    data: { notes: text, editedAt, hiddenAt: null, hiddenByAdminId: null, hideReason: null },
+    select: { id: true },
+  });
+}
+
+/** An administrator's hide of the text as it stands, under the row's lock. */
+export async function hidePairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  notesId: string,
+  { at, adminId, reason }: { readonly at: Date; readonly adminId: string; readonly reason: string },
+): Promise<void> {
+  await tx.assessmentNote.update({
+    where: { id: notesId },
+    data: { hiddenAt: at, hiddenByAdminId: adminId, hideReason: reason },
+    select: { id: true },
+  });
+}
+
+/** Its undo, under the row's lock. */
+export async function showPairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  notesId: string,
+): Promise<void> {
+  await tx.assessmentNote.update({
+    where: { id: notesId },
+    data: { hiddenAt: null, hiddenByAdminId: null, hideReason: null },
+    select: { id: true },
+  });
+}
+
+/**
+ * Whether `text`, one the pair's notes no longer hold, was hidden when it last stood: an offer sent
+ * with it keeps its copy, which the student must not read. False for a text they never held.
+ */
+export async function lastStoodHidden(
+  tx: Pick<Transaction, 'assessmentNoteEdit'>,
+  notesId: string,
+  text: string,
+): Promise<boolean> {
+  const row = await tx.assessmentNoteEdit.findFirst({
+    where: { assessmentNoteId: notesId, oldNotes: text },
+    orderBy: [{ editedAt: 'desc' }, { id: 'desc' }],
+    select: { oldHiddenAt: true },
+  });
+  return row !== null && row.oldHiddenAt !== null;
+}
+
+/** The change recorded, once. */
+export async function recordNotesEdit(
+  tx: Pick<Transaction, 'assessmentNoteEdit'>,
+  { notesId, oldText, oldHiddenAt, newText, editedAt }: NotesEdit,
+): Promise<void> {
+  await tx.assessmentNoteEdit.create({
+    data: {
+      assessmentNoteId: notesId,
+      oldNotes: oldText,
+      oldHiddenAt,
+      newNotes: newText,
+      editedAt,
+    },
+    select: { id: true },
+  });
+}
+
+/** The notes' changes, the newest first, for the administrator's page. */
+export async function notesEditsOf(
+  tx: Pick<Transaction, 'assessmentNoteEdit'>,
+  notesId: string,
+): Promise<readonly Omit<NotesEdit, 'notesId'>[]> {
+  const rows = await tx.assessmentNoteEdit.findMany({
+    where: { assessmentNoteId: notesId },
+    orderBy: [{ editedAt: 'desc' }, { id: 'desc' }],
+    select: { oldNotes: true, oldHiddenAt: true, newNotes: true, editedAt: true },
+  });
+  return rows.map(({ oldNotes, oldHiddenAt, newNotes, editedAt }) => ({
+    oldText: oldNotes,
+    oldHiddenAt,
+    newText: newNotes,
+    editedAt,
+  }));
 }
 
 // ---------------------------------------------------------------------------------------------

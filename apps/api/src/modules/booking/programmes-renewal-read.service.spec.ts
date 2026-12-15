@@ -67,8 +67,14 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
     // 006:T040 (rule d; §H 45): the offer swapped nothing.
     offerSwapsOf: async () => [],
     freeTimesOf: async () => [],
-    // 006:T046 (rule d; FR-796): no notes read here.
-    pairLastNotesOf: async () => null,
+    // 006:T048 (rule d): no weekly time listed, nothing to stretch here.
+    weeklyTimesOf: async () => [],
+    stretchesOf: async () => new Map(),
+    // 006:T049 (rule d; FR-801): the pair keeps no notes here.
+    pairNotesOf: async () => null,
+    lastStoodHidden: async () => false,
+    // 006:T050 (rule d): no programme here closed.
+    offerLapsed: async () => false,
   } as ProgrammeReadStore;
 }
 

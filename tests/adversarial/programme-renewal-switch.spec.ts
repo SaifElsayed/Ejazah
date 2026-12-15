@@ -57,7 +57,7 @@ import {
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
 import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
-import { addDays, addMinutes } from '../../packages/time/src/index.js';
+import { addDays, addMinutes, dateColumnOf, localDateIn } from '../../packages/time/src/index.js';
 import { directions, expectAnswersAsNonexistent } from './procedure-harness.js';
 
 const TIMEOUT_MS = 180_000;
@@ -252,7 +252,7 @@ type RecitationTeacher = Awaited<ReturnType<typeof recitationTeacher>>;
 
 /**
  * The student's recitation programme (4 sessions, a month: 006:T035, FR-765), its switch off,
- * completed `daysAgo` days (and a minute) ago.
+ * its last regular session ended `daysAgo` days (less a minute) ago, completed then.
  */
 async function endedDaysAgo(
   tx: Transaction,
@@ -296,12 +296,25 @@ async function endedDaysAgo(
     },
   });
   const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
-  await tx.enrollmentEvent.create({
+  const endedAt = new Date(addDays(new Date(addMinutes(clock?.now ?? new Date(), 1)), -daysAgo));
+  // 006:T047 (rule d): the month's last regular session, whose end the renewal counts from.
+  await tx.session.create({
     data: {
       enrollmentId,
-      kind: 'completed',
-      occurredAt: new Date(addDays(new Date(addMinutes(clock?.now ?? new Date(), 1)), -daysAgo)),
+      teacherUserId: on.teacherId,
+      studentUserId: studentId,
+      sequenceNumber: 5,
+      programmeMonth: 1,
+      scheduledDateLocal: dateColumnOf(localDateIn(endedAt, 'Africa/Cairo')),
+      scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
+      timezone: 'Africa/Cairo',
+      scheduledStartAt: new Date(addMinutes(endedAt, -45)),
+      scheduledEndAt: endedAt,
+      status: 'done',
     },
+  });
+  await tx.enrollmentEvent.create({
+    data: { enrollmentId, kind: 'completed', occurredAt: endedAt },
   });
   return enrollmentId;
 }

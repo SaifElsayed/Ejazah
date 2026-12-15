@@ -1,0 +1,376 @@
+// 006:T050's rest, three frames of the approved mock-up on the enrollment's programme, in Arabic and
+// English, from served data only. «عرض الشيخ · الدفع شهريًا» (`soffer`, monthly): the title by the
+// student's gender, «الإجمالي بالأقساط» with the number of months under «طريقة الدفع», each month's
+// sessions and amount; the months' sum is the rest the checkout charges (no surcharge: DEC-117,
+// DEC-122). «برنامج الإجازة: تغيير البطاقة» (`ccard`): a sheet that says what the new card pays and which
+// card it replaces, the consent, then «المتابعة إلى الدفع». «انتهت مهلة دفع العرض» (`soexp`): a programme
+// closed because the offer was not paid in time (`programme.get`'s `offerLapsed`), after any
+// assessment, and «احجز من جديد» where the server says it is open.
+import type { EnrollmentProgramme, MeOutput, ProgrammeGetOutput } from '@ijazah/contracts';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { piasters, programmeMonthAmount, shareLeft } from '@ijazah/money';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import type { ReactElement } from 'react';
+
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
+import { ME_QUERY_KEY } from '../../../lib/account';
+import type { Direction } from '../../../lib/direction';
+import { formatDate, formatTime } from '../../../lib/formatters';
+import { fakeApi } from '../../shared/__tests__/api-double';
+import { ProgrammePanel } from './index';
+
+let mockApi = fakeApi();
+jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
+jest.mock('expo-router', () => ({ router: { push: jest.fn(), back: jest.fn() } }));
+const mockOpenAuth = jest.fn(async (_url: string, _back: string) => ({ type: 'cancel' }));
+jest.mock('expo-web-browser', () => ({
+  openAuthSessionAsync: (url: string, back: string) => mockOpenAuth(url, back),
+}));
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'frames-rest-key' }));
+
+const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
+const CAIRO = 'Africa/Cairo';
+const PAY_BY = '2026-11-26T16:00:00.000Z';
+const CARD = { brand: 'Visa', last4: '4242' } as const;
+
+/** 40 sessions at 250 pounds: 10,000, of which the assessment paid 500. */
+const OFFER = {
+  assessmentNotes: 'تسميعك سليم في أغلبه.',
+  level: 'نص قديم مهمل',
+  readiness: 'نص قديم مهمل',
+  expectedLength: 'نص قديم مهمل',
+  durationMinutes: 60,
+  sessionCount: 40,
+  total_piasters: 1_000_000,
+  sessionPrice_piasters: 25_000,
+  offeredAt: '2026-11-23T16:00:00.000Z',
+} as const;
+function programme(of: Partial<ProgrammeGetOutput> = {}): ProgrammeGetOutput {
+  return {
+    state: 'offered',
+    offerDueAt: null,
+    payBy: PAY_BY,
+    offer: OFFER,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: 10,
+    nextDueAt: null,
+    paused: null,
+    renewOpen: false,
+    chargePending: false,
+    payeePending: false,
+    payBlocked: false,
+    teacherUnavailable: false,
+    card: null,
+    stopRequestFrom: null,
+    payReminderFrom: null,
+    offerTerms: null,
+    stopRequestOpen: false,
+    assessmentKind: 'paid',
+    assessmentPaid_piasters: 50_000,
+    ...of,
+  } as ProgrammeGetOutput;
+}
+
+const by = (direction: Direction, arabic: string, english: string) =>
+  direction === 'rtl' ? arabic : english;
+const plain = (text: string) => unmarked(text).replace(/[\u2066\u2067]/g, '');
+const texts = () => screen.queryAllByText(/./).map((node) => plain(String(node.props.children)));
+/** Each of `wanted` is drawn, in this order; the first one missing is named. */
+function inOrder(wanted: readonly string[]): void {
+  const drawn = texts();
+  const places = wanted.map((text) => drawn.indexOf(text));
+  expect(wanted.filter((_text, index) => places[index] === -1)).toEqual([]);
+  expect(places).toEqual(places.toSorted((a, b) => a - b));
+}
+const pressed = (arabic: string, english: string) => async (direction: Direction) =>
+  fireEvent.press(await screen.findByText(by(direction, arabic, english)));
+
+let queries: QueryClient;
+const studentOf = (gender: 'female' | 'male') =>
+  queries.setQueryData(ME_QUERY_KEY, { gender, timezone: CAIRO } as MeOutput);
+const panel =
+  (state: EnrollmentProgramme['state'], weeklyTimes?: number, onBookAgain?: () => void) =>
+  (): ReactElement => {
+    const props = {
+      enrollmentId: ENROLLMENT_ID,
+      programme: { state, payBy: null, payReminderFrom: null },
+      zone: CAIRO,
+      weeklyTimes,
+      ...(onBookAgain === undefined ? {} : { onBookAgain }),
+    };
+    return (
+      <QueryClientProvider client={queries}>
+        <ProgrammePanel {...props} />
+      </QueryClientProvider>
+    );
+  };
+const serve = (of: Partial<ProgrammeGetOutput> = {}) =>
+  mockApi.api.programme.get.query.mockResolvedValue(programme(of));
+
+beforeEach(() => {
+  mockApi = fakeApi();
+  mockOpenAuth.mockClear();
+  mockApi.api.programme.renew.mutate.mockResolvedValue({ checkoutUrl: 'https://pay.test/p1' });
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  studentOf('male');
+});
+afterEach(async () => {
+  await cleanup();
+  queries.clear();
+});
+
+describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', () => {
+  const monthly = pressed('شهريًا', 'Monthly');
+
+  it('10,000 less the 500 paid, over ten months: 9,500 by instalments, 950 each, 950 on the button', async () => {
+    serve();
+    await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
+      await monthly(direction);
+      inOrder([
+        by(direction, 'عرض الشيخ', "The teacher's offer"),
+        by(direction, 'دفعت في التقييم', 'Paid at the assessment'),
+        by(direction, 'الإجمالي', 'Total'),
+        by(direction, '9,500 ج.م', 'EGP 9,500'),
+        by(direction, 'طريقة الدفع', 'How to pay'),
+        by(
+          direction,
+          'الإجمالي بالأقساط 9,500 ج.م على 10 أشهر.',
+          'The total by instalments is EGP 9,500 over 10 months.',
+        ),
+        by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
+        by(direction, '950 ج.م', 'EGP 950'),
+        by(direction, 'ادفع 950 ج.م', 'Pay EGP 950'),
+        by(direction, 'رفض العرض', 'Decline the offer'),
+      ]);
+    });
+  });
+
+  // 42 sessions on one weekly time: ten months of 4, then one of 2. 10,500 less 500 is 10,000.
+  it('a last short month: the lines say both, and the months’ sum is the rest the checkout charges', async () => {
+    const rest_piasters = shareLeft(piasters(1_050_000), [], piasters(50_000));
+    let sum = 0;
+    for (let month = 1; month <= 11; month += 1) {
+      sum += Number(programmeMonthAmount(rest_piasters, 42, month, 1));
+    }
+    expect(sum).toBe(1_000_000);
+    serve({
+      monthCount: 11,
+      offer: { ...OFFER, sessionCount: 42, total_piasters: 1_050_000 },
+    } as Partial<ProgrammeGetOutput>);
+    await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
+      await monthly(direction);
+      inOrder([
+        by(
+          direction,
+          'الإجمالي بالأقساط 10,000 ج.م على 11 شهرًا.',
+          'The total by instalments is EGP 10,000 over 11 months.',
+        ),
+        by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
+        by(direction, 'ثم شهر أخير فيه حلقتان', 'then a last month of 2 sessions'),
+      ]);
+    });
+  });
+
+  it('no instalments total while the assessment’s fee is unknown, nor on «كامل المبلغ»', async () => {
+    serve({ assessmentPaid_piasters: null });
+    await renderIn('rtl', panel('offered', 1)());
+    await monthly('rtl');
+    expect(texts()).toContain('10 أشهر، في كل شهر 4 حلقات');
+    expect(texts().some((text) => text.includes('بالأقساط'))).toBe(false);
+    await cleanup();
+    queries.clear();
+    studentOf('male');
+    serve();
+    await renderIn('rtl', panel('offered', 1)());
+    expect(await screen.findByText('تُحجز حلقاتك كلها بعد الدفع.')).toBeTruthy();
+    expect(texts().some((text) => text.includes('بالأقساط'))).toBe(false);
+  });
+
+  it.each([
+    ['male', 'عرض الشيخ', 'الشيخ غير متاح حاليًا.'],
+    ['female', 'عرض المعلمة', 'المعلمة غير متاحة حاليًا.'],
+  ] as const)('to a %s student: «%s» and «%s»', async (gender, title, unavailable) => {
+    studentOf(gender);
+    serve({ teacherUnavailable: true });
+    await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
+      expect(await screen.findByText(by(direction, title, "The teacher's offer"))).toBeTruthy();
+      expect(texts()).toContain(by(direction, unavailable, 'The teacher is unavailable.'));
+    });
+  });
+});
+
+describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', () => {
+  const running = (of: Partial<ProgrammeGetOutput> = {}) =>
+    serve({
+      state: 'active',
+      payBy: null,
+      plan: 'monthly',
+      monthsPaid: 2,
+      monthCount: 10,
+      nextDueAt: '2026-12-14T17:30:00.000Z',
+      renewOpen: true,
+      card: CARD,
+      ...of,
+    } as Partial<ProgrammeGetOutput>);
+  const change = pressed('تغيير البطاقة', 'Change card');
+  const proceed = (direction: Direction) =>
+    screen.getByRole('button', {
+      name: by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),
+    });
+
+  // 006:T051 (rule d): the consent is its two ticks, word for word in `auto-renew-consent.spec.tsx`.
+  const bothTicks = async () => {
+    await waitFor(() => expect(screen.queryAllByRole('checkbox')).toHaveLength(2));
+    return screen.getAllByRole('checkbox');
+  };
+
+  it('no consent on the page; the sheet says what the new card pays and replaces, the two ticks unticked, «المتابعة» off until both are ticked', async () => {
+    running();
+    await inBothDirections(panel('active', 1), async (_rendered, direction) => {
+      expect(await screen.findByText(by(direction, 'ادفع الآن', 'Pay now'))).toBeTruthy();
+      expect(screen.queryAllByRole('checkbox')).toEqual([]);
+      await change(direction);
+      const ticks = await bothTicks();
+      inOrder([
+        by(
+          direction,
+          'تدفع الشهر التالي الآن ببطاقة جديدة، وتحلّ محلّ بطاقتك المحفوظة •••• 4242 في الأشهر التالية.',
+          'You pay the next month now with a new card; it replaces your saved card •••• 4242 for the months after.',
+        ),
+        by(
+          direction,
+          'أوافق على خصم 950 جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
+          'I agree to 950 Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com',
+        ),
+        by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),
+      ]);
+      for (const tick of ticks) {
+        expect(tick.props.accessibilityState).toMatchObject({ checked: false });
+        expect(proceed(direction).props.accessibilityState).toMatchObject({ disabled: true });
+        await fireEvent.press(tick);
+      }
+      expect(proceed(direction).props.accessibilityState).toMatchObject({ disabled: false });
+    });
+    expect(mockApi.api.programme.renew.mutate).not.toHaveBeenCalled();
+  });
+
+  it('«المتابعة» pays the month with the new card saved and closes the sheet', async () => {
+    running();
+    await renderIn('rtl', panel('active', 1)());
+    await change('rtl');
+    for (const tick of await bothTicks()) await fireEvent.press(tick);
+    await fireEvent.press(proceed('rtl'));
+    await waitFor(() => expect(mockOpenAuth).toHaveBeenCalledTimes(1));
+    expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
+      enrollmentId: ENROLLMENT_ID,
+      saveCard: true,
+      consents: {
+        autoRenew: { textVersion: '2026-12-13', amount_piasters: 95_000 },
+        terms: { termsVersion: '2026-10' },
+      },
+      idempotencyKey: 'frames-rest-key',
+    });
+    expect(screen.queryByText('المتابعة إلى الدفع')).toBeNull();
+  });
+
+  it('no «تغيير البطاقة» with no card saved', async () => {
+    running({ card: null });
+    await renderIn('rtl', panel('active', 1)());
+    expect(await screen.findByText('جدّد الآن')).toBeTruthy();
+    expect(screen.queryByText('تغيير البطاقة')).toBeNull();
+  });
+});
+
+describe('«انتهت مهلة دفع العرض» (soexp)', () => {
+  type Lapsed = { readonly bookAgainOpen: boolean };
+  const closed = (
+    of: Partial<ProgrammeGetOutput> = {},
+    offerLapsed: Lapsed | null = { bookAgainOpen: false },
+  ) =>
+    serve({
+      state: 'closed',
+      ...of,
+      ...(offerLapsed === null ? {} : { offerLapsed }),
+    } as Partial<ProgrammeGetOutput>);
+  const when = (direction: Direction) => {
+    const locale = direction === 'rtl' ? 'ar' : 'en';
+    return plain(`${formatDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`);
+  };
+  const again = (direction: Direction) =>
+    screen.queryByRole('button', { name: by(direction, 'احجز من جديد', 'Book again') });
+
+  it.each([
+    ['male', 'عرض الشيخ'],
+    ['female', 'عرض المعلمة'],
+  ] as const)(
+    'to a %s student: the time to pay passed, until when it was, and the fee that is not refunded',
+    async (gender, offer) => {
+      studentOf(gender);
+      closed();
+      await inBothDirections(panel('closed'), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(by(direction, 'انتهت مهلة الدفع', 'The time to pay has passed')),
+        ).toBeTruthy();
+        inOrder([
+          by(direction, 'انتهت مهلة الدفع', 'The time to pay has passed'),
+          by(
+            direction,
+            `لم يُدفع ثمن ${offer} قبل ${when(direction)}، فأُتيحت مواعيدك الأسبوعية لغيرك.`,
+            `The teacher's offer was not paid before ${when(direction)}, so your weekly times opened to others.`,
+          ),
+          by(direction, 'رسوم حلقة التقييم', 'Assessment session fee'),
+          by(direction, '500 ج.م، لا تُسترد', 'EGP 500, not refunded'),
+        ]);
+      });
+      // 006:T050: `programme.get` says it; the orders' status is not asked.
+      expect(mockApi.api.checkout.status.query).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['free', 'none'] as const)(
+    'after a %s assessment too, with no fee to speak of',
+    async (assessmentKind) => {
+      closed({ assessmentKind, assessmentPaid_piasters: 0 });
+      await renderIn('rtl', panel('closed')());
+      expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+      expect(texts()).not.toContain('رسوم حلقة التقييم');
+    },
+  );
+
+  it('the fee’s row hides while the amount paid is unknown', async () => {
+    closed({ assessmentPaid_piasters: null });
+    await renderIn('rtl', panel('closed')());
+    expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+    expect(texts()).not.toContain('رسوم حلقة التقييم');
+  });
+
+  it('nothing on a programme closed for another reason, which the server does not say', async () => {
+    closed({}, null);
+    await renderIn('rtl', panel('closed')());
+    expect(await screen.findByText('منتهٍ')).toBeTruthy();
+    expect(texts()).not.toContain('انتهت مهلة الدفع');
+    expect(again('rtl')).toBeNull();
+  });
+
+  it('«احجز من جديد» only where the server says booking again is open', async () => {
+    const onBookAgain = jest.fn();
+    const withTeacher = () => panel('closed', undefined, onBookAgain)();
+    closed({}, { bookAgainOpen: true });
+    await inBothDirections(withTeacher, async (_rendered, direction) => {
+      await screen.findByText(by(direction, 'انتهت مهلة الدفع', 'The time to pay has passed'));
+      expect(again(direction)).not.toBeNull();
+      onBookAgain.mockClear();
+      await fireEvent.press(again(direction) as never);
+      expect(onBookAgain).toHaveBeenCalledTimes(1);
+    });
+    await cleanup();
+    queries.clear();
+    studentOf('male');
+    closed({}, { bookAgainOpen: false });
+    await renderIn('rtl', withTeacher());
+    expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+    expect(again('rtl')).toBeNull();
+  });
+});

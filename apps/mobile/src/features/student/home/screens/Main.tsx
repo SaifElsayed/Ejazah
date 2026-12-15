@@ -6,7 +6,7 @@
 // confirmed is the subscriptions tab's (FR-383, FR-384). With no enrollment the home is
 // `StudentHomeEmpty`, handed «معلمون متاحون هذا الأسبوع» from `discovery.available`. Drawn only on
 // an answer read since the home opened (the owner's decision of 2026-11-04); with no connection the
-// cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The notice the route hands it (the identity request's
+// cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The bell is on the greeting's line (005:T029). The notice the route hands it (the identity request's
 // card, 002:T074) is drawn first.
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
@@ -17,6 +17,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
+import { NotificationBell } from '../../../shared/notifications';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineBanner } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -25,6 +26,7 @@ import { HomeGreeting } from '../components/HomeGreeting';
 import { HomeHero } from '../components/HomeHero';
 import { HomeUpcoming } from '../components/HomeUpcoming';
 import { RequiredSection } from '../components/RequiredSection';
+import { STUDENT_NOTIFICATIONS_ROUTE } from '../notifications';
 import { StudentHomeEmpty } from './StudentHomeEmpty';
 
 export function Main({ notice }: { readonly notice?: ReactNode }) {
@@ -55,10 +57,12 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
     );
   }
   const zone = account.timezone;
+  const bell = <NotificationBell route={STUDENT_NOTIFICATIONS_ROUTE} />;
   if (!home.enrolled) {
     return (
       <StudentHomeEmpty
         student={{ name: account.displayName, gender: account.gender, zone }}
+        bell={bell}
         {...(available.data === undefined ? {} : { available: available.data.teachers })}
         {...(notice === undefined ? {} : { notice })}
       />
@@ -68,7 +72,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
     <TabScreen header={null}>
       {online ? null : <OfflineBanner onRetry={readAgain} />}
       {notice}
-      <HomeGreeting name={account.displayName} zone={zone} />
+      <HomeGreeting name={account.displayName} zone={zone} bell={bell} />
       <RequiredSection rows={home.required} zone={zone} />
       {home.hero === undefined ? null : (
         <HomeHero hero={home.hero} zone={zone} onEnded={readAgain} />

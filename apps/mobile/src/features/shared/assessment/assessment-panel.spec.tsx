@@ -115,7 +115,12 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
       expect(action).toBeTruthy();
       if (action !== null) await fireEvent.press(action);
       expect(
-        await screen.findByText(said(direction, 'session.assessment.postpone.text')),
+        await screen.findByText(
+          said(direction, 'session.assessment.postpone.text', {
+            viewer: 'student',
+            gender: 'male',
+          }),
+        ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'session.assessment.postpone.once'))).toBeTruthy();
     });
@@ -123,9 +128,14 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
     await fireEvent.press(
       screen.getByRole('button', { name: ar('session.assessment.postpone.action') }),
     );
-    await fireEvent.changeText(screen.getByLabelText(ar('postponement.form.reason')), REASON);
-    const sends = screen.getAllByRole('button', { name: ar('session.assessment.postpone.action') });
-    await fireEvent.press(sends[sends.length - 1] as never);
+    // 006:T050's rest (rule d): the frame's «السبب» and «تأجيل الحلقة».
+    await fireEvent.changeText(
+      screen.getByLabelText(ar('session.assessment.postpone.reason')),
+      REASON,
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('session.assessment.postpone.send') }),
+    );
     await waitFor(() =>
       expect(mockPostpone).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
@@ -155,13 +165,12 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
         screen.getByRole('button', { name: said(direction, 'session.assessment.postpone.action') }),
       );
       await fireEvent.changeText(
-        screen.getByLabelText(said(direction, 'postponement.form.reason')),
+        screen.getByLabelText(said(direction, 'session.assessment.postpone.reason')),
         REASON,
       );
-      const sends = screen.getAllByRole('button', {
-        name: said(direction, 'session.assessment.postpone.action'),
-      });
-      await fireEvent.press(sends[sends.length - 1] as never);
+      await fireEvent.press(
+        screen.getByRole('button', { name: said(direction, 'session.assessment.postpone.send') }),
+      );
       expect(
         await screen.findByText(said(direction, 'postponement.refused.assessmentPostponedOnce')),
       ).toBeTruthy();
@@ -329,9 +338,20 @@ describe('the other party’s request waiting: its answer (FR-756)', () => {
           screen.getByText(
             said(direction, 'session.assessment.notHeld.incoming', {
               by: viewer === 'student' ? 'teacher' : 'student',
-              reason: REASON,
-              when: whenOf(direction),
+              gender: 'male',
+              date: formatDate('2026-11-11T16:00:00.000Z', CAIRO, localeOf(direction)),
             }),
+          ),
+        ).toBeTruthy();
+        // 006:T050's rest (rule d): the reason and the deadline are lines of their own.
+        expect(
+          screen.getByText(
+            said(direction, 'session.assessment.notHeld.incomingReason', { reason: REASON }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'session.assessment.notHeld.ifAgreed', { when: whenOf(direction) }),
           ),
         ).toBeTruthy();
         expect(buttonOf(direction, 'session.assessment.notHeld.agree')).toBeTruthy();
@@ -391,7 +411,9 @@ describe('«لا يوجد موعد مناسب» after the teacher’s postponeme
   it('the student reads the line and opens the chat with the teacher', async () => {
     answering(teacherPostponed());
     await inBothDirections(panel(CHAT_ROUTE), async (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'session.assessment.noTime.line'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'session.assessment.noTime.line', { gender: 'male' })),
+      ).toBeTruthy();
       expect(buttonOf(direction, 'student.enrollmentDetail.chat')).toBeTruthy();
     });
     await renderIn('rtl', panel(CHAT_ROUTE)());
@@ -421,7 +443,9 @@ describe('«لا يوجد موعد مناسب» after the teacher’s postponeme
     ] as const) {
       answering(read);
       await renderIn('rtl', panel(chat)());
-      expect(screen.queryByText(ar('session.assessment.noTime.line'))).toBeNull();
+      expect(
+        screen.queryByText(ar('session.assessment.noTime.line', { gender: 'male' })),
+      ).toBeNull();
       await cleanup();
     }
   });

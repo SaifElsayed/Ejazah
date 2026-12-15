@@ -30,6 +30,7 @@ export type Piasters = number & { readonly [piastersBrand]: true };
 // (a)) names `piastersOfPoundsText` and `poundsText`: an amount typed in pounds and written back,
 // for the panel's settings page and the phone's package editor. 006:T027 (SRS DEC-117, the owner's
 // Q-5 (a)) names `programmeMonthAmount`: a month of a programme paid by months, the fee deducted.
+// 006:T051 (the owner, 2026-12-15) names `programmeSplitsByMonth`: whether a rest can be so paid.
 
 /**
  * Refusal of a value that is not a piaster amount. Named so a caller can identify it without
@@ -365,16 +366,19 @@ export function programmeOfferAmounts(
 /**
  * 006:T027 (SRS DEC-117; FR-748; the owner's Q-5 (a) of 2026-12-01): month `month`'s amount of a
  * programme paid by months. The rest (the offer's total less the assessment's fee, `rest_piasters`)
- * is divided over the offer's `sessionCount` sessions, rounded half up as `perSession` rounds; a
- * month is 4 of them per weekly time (006:T040, SRS DEC-122: 4 × `weeklyTimes`, one where a caller
- * does not pass it), and the last month takes the exact remainder, so the months sum back to the
+ * is divided over the offer's `sessionCount` sessions, rounded up to the piaster; a month is 4 of
+ * them per weekly time (006:T040, SRS DEC-122: 4 × `weeklyTimes`, one where a caller does not pass
+ * it), and the last month takes the exact remainder, so the months sum back to the
  * rest. 9,500 EGP over 40 sessions: every month 950. 10,000 over 42: months 1 to 10 952.40 each
  * (238.10 a session), month 11 476.00. The owner's numbers (§B 7): 9,500 over 40 is 237.50 a
  * session; N = 2, 5 months of 1,900; N = 3, 2,850, 2,850, 2,850 and 950.
  *
- * A month outside 1 to ⌈the count ÷ 4N⌉ is refused, as is a count `perSession` refuses. A rest so
- * small that the rounded months before the last pass it leaves no remainder to charge, and is
- * refused rather than answered with a negative amount.
+ * 2026-12-15 (006:T051, the owner's «موافق على الكل»): a session is rounded up, where it was rounded
+ * half up as `perSession` still rounds the price shown. No month is then above month 1, whose amount
+ * the student agrees to for every later one: 8,500 over 36 is 8 months of 944.48, then 944.16.
+ *
+ * A month outside 1 to ⌈the count ÷ 4N⌉ is refused, as is a count below one. A rest that does not
+ * split (`programmeSplitsByMonth`) is refused for every month: nobody starts a plan that cannot end.
  */
 export function programmeMonthAmount(
   rest_piasters: Piasters,
@@ -382,22 +386,42 @@ export function programmeMonthAmount(
   month: number,
   weeklyTimes = 1,
 ): Piasters {
-  const perSession_piasters = perSession(rest_piasters, sessionCount);
-  const monthCount = programmeMonthCount(sessionCount, weeklyTimes);
+  const { monthCount, full, last } = monthsOfRest(rest_piasters, sessionCount, weeklyTimes);
   if (!Number.isSafeInteger(month) || month < 1 || month > monthCount) {
     throw new RangeError(
       `programmeMonthAmount: the month must be a whole number from 1 to ${String(monthCount)} — received ${String(month)}`,
     );
   }
-  const fullMonth = BigInt(perSession_piasters) * BigInt(programmeMonthSessions(weeklyTimes));
-  if (month < monthCount) return piasters(Number(fullMonth));
-  const remainder = BigInt(rest_piasters) - fullMonth * BigInt(monthCount - 1);
-  if (remainder < 0n) {
+  if (last <= 0n) {
     throw new RangeError(
-      `programmeMonthAmount: the months before the last pass the rest of ${String(rest_piasters)}`,
+      `programmeMonthAmount: the months before the last take the whole rest of ${String(rest_piasters)}`,
     );
   }
-  return piasters(Number(remainder));
+  return piasters(Number(month < monthCount ? full : last));
+}
+
+/** A rest's months: how many, each one before the last, and what those leave for the last. */
+function monthsOfRest(rest_piasters: Piasters, sessionCount: number, weeklyTimes: number) {
+  const monthCount = programmeMonthCount(sessionCount, weeklyTimes);
+  const sessions = BigInt(sessionCount);
+  // Rounded up, in integers only (R-MONEY-1).
+  const session = (BigInt(rest_piasters) + sessions - 1n) / sessions;
+  const full = session * BigInt(programmeMonthSessions(weeklyTimes));
+  return { monthCount, full, last: BigInt(rest_piasters) - full * BigInt(monthCount - 1) };
+}
+
+/**
+ * 006:T051 (2026-12-15): whether a rest can be paid by months. It cannot where the rounded months
+ * before the last leave it nothing: 384.16 over 197 sessions, 1 pound over 42. The rest decides, not
+ * the session's price, since a large fee leaves a small rest on any price. Such a programme is paid in
+ * full only. A count or a number of weekly times below one is refused, as by `programmeMonthCount`.
+ */
+export function programmeSplitsByMonth(
+  rest_piasters: Piasters,
+  sessionCount: number,
+  weeklyTimes: number,
+): boolean {
+  return monthsOfRest(rest_piasters, sessionCount, weeklyTimes).last > 0n;
 }
 
 /**

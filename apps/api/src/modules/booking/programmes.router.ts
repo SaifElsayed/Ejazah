@@ -21,6 +21,11 @@
 // the offer; keyed (scope `programme.setRenewal`); the service handed the session's own account and
 // the request's log for its refusals' lines. Another teacher's enrollment answers NOT_FOUND. It
 // replaces the package's `teacher.packages.setRenewal` (never released).
+//
+// 006:T049 (R4; SRS DEC-140; FR-801; contracts/app-surface.md `programme.notes.update`): the teacher's
+// edit of the pair's assessment notes, the teacher kind admitting an approved teacher, as the offer;
+// keyed (scope `programme.notes.update`), the general limit. Another teacher's enrollment answers
+// NOT_FOUND. The read is `programme.get`'s `notes`, to both parties.
 import {
   programmeActionInput,
   programmeActionOutput,
@@ -28,6 +33,8 @@ import {
   programmeCheckoutOutput,
   programmeGetInput,
   programmeGetOutput,
+  programmeNotesUpdateInput,
+  programmeNotesUpdateOutput,
   programmeOfferInput,
   programmeOfferOutput,
   programmePayInput,
@@ -51,6 +58,15 @@ import { timeRequestsRouter } from './time-requests.router.js';
 const initiation = { key: defaultRateLimits.paymentInitiation, subject: 'caller' } as const;
 
 export const programmesRouter = createAppRouter({
+  notes: createAppRouter({
+    update: teacherProcedure({
+      admits: 'approved',
+      input: programmeNotesUpdateInput,
+      output: programmeNotesUpdateOutput,
+    }).mutation(({ ctx, input }) =>
+      ctx.services.booking.programme.updateNotes(ctx.caller.userId, input, ctx.live),
+    ),
+  }),
   offer: teacherProcedure({
     admits: 'approved',
     input: programmeOfferInput,
@@ -102,9 +118,11 @@ export const programmesRouter = createAppRouter({
 
   // 006:T018 (FR-726; contracts/app-surface.md `programme.get`): the participant kind, either party,
   // the service handed the session's own account; anyone else NOT_FOUND as an unknown id. A query:
-  // no key, no limit of its own (the general limit covers it).
+  // no key, no limit of its own (the general limit covers it). 006:T050: with the session's gender,
+  // which booking again after a lapsed offer is decided by, never the input's (R-GENDER-4).
   get: participantProcedure({ input: programmeGetInput, output: programmeGetOutput }).query(
-    ({ ctx, input }) => ctx.services.booking.programme.get(ctx.caller.userId, input),
+    ({ ctx, input }) =>
+      ctx.services.booking.programme.get(ctx.caller.userId, input, ctx.caller.gender),
   ),
 
   // 006:T016 (FR-713a, DEC-95; contracts/app-surface.md `programme.autoRenewOff`): the student kind,

@@ -62,3 +62,48 @@ export async function markSlotReleased(tx: Transaction, id: string, at: Date): P
   });
   return count === 1;
 }
+
+/** 006:T047: an enrollment of the student on the package since a month's end, as its release reads it. */
+export interface LaterEnrollment {
+  readonly status: HeldEnrollment['status'];
+  /** Its programme's state; null with no programme. */
+  readonly programmeState: 'awaiting_offer' | 'offered' | 'active' | 'paused' | 'closed' | null;
+  /** Its current weekly times (`slot_id` and the current `enrollment_slots` rows). */
+  readonly slotIds: readonly string[];
+}
+
+/**
+ * 006:T047: the student's enrollments on the package other than the ended month, written at or after
+ * `since` (`renewedAfter`'s rule, `renewals.repository.ts`), oldest first. Over
+ * `enrollments_student_user_id_idx`; no lock.
+ */
+export async function enrollmentsSince(
+  tx: Pick<Transaction, 'enrollment'>,
+  ended: {
+    readonly enrollmentId: string;
+    readonly studentUserId: string;
+    readonly packageId: string;
+  },
+  since: Date,
+): Promise<readonly LaterEnrollment[]> {
+  const rows = await tx.enrollment.findMany({
+    where: {
+      studentUserId: ended.studentUserId,
+      packageId: ended.packageId,
+      id: { not: ended.enrollmentId },
+      createdAt: { gte: since },
+    },
+    orderBy: { id: 'asc' },
+    select: {
+      status: true,
+      slotId: true,
+      programme: { select: { state: true } },
+      weeklyTimes: { where: { replacedAt: null }, select: { slotId: true } },
+    },
+  });
+  return rows.map(({ status, slotId, programme, weeklyTimes }) => ({
+    status,
+    programmeState: programme?.state ?? null,
+    slotIds: [...new Set([slotId, ...weeklyTimes.map((time) => time.slotId)])],
+  }));
+}

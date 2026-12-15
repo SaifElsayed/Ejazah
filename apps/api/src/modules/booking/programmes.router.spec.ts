@@ -86,6 +86,15 @@ const INPUT = {
 const ANSWER = { total_piasters: 1_000_000, sessionPrice_piasters: 25_000, monthCount: 10 };
 
 // 006:T018: `programme.get`'s answer, as the service would give it to the student.
+/** 006:T049: the notes after the teacher's edit, as the service answers them. */
+const NOTES_ANSWER = {
+  text: 'ثبت جزء عم',
+  track: 'ijazah_track',
+  editedAt: '2026-12-15T10:00:00.000Z',
+  canEdit: true,
+  hidden: false,
+} as const;
+
 const GET_ANSWER = {
   state: 'active',
   offerDueAt: null,
@@ -177,6 +186,14 @@ function callerAs(who: UserSession | null) {
         const [, input] = args as [string, { enrollmentId: string }];
         if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
         return { renewalEnabled: true, teacherUserId: CALLER } as never;
+      },
+      // 006:T049: the notes' edit, recorded; another's enrollment NOT_FOUND; a field no schema names
+      // stripped.
+      updateNotes: async (...args: unknown[]) => {
+        calls.push(['updateNotes', ...args]);
+        const [, input] = args as [string, { enrollmentId: string }];
+        if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
+        return { ...NOTES_ANSWER, studentUserId: CALLER } as never;
       },
       // 006:T016: the automatic renewal off, recorded; another's enrollment NOT_FOUND.
       autoRenewOff: async (...args: unknown[]) => {
@@ -646,13 +663,18 @@ describe("'programme.get' callers (006:T018)", () => {
     expect([...anonymous.calls, ...suspended.calls]).toEqual([]);
   });
 
-  it("red first: hands the service the caller's own account, the student's and the teacher's alike, and strips any card token: 'programme.get'", async () => {
+  it("red first: hands the service the caller's own account and session gender, never the input's, the student's and the teacher's alike, and strips any card token: 'programme.get'", async () => {
     for (const who of ['student', 'approved'] as const) {
       const { caller, calls } = callerAs(sessionOf(who));
-      const answer = await caller.programme.get({ enrollmentId: OWN, userId: OTHERS } as never);
+      const answer = await caller.programme.get({
+        enrollmentId: OWN,
+        userId: OTHERS,
+        gender: 'male',
+      } as never);
       expect(answer).toStrictEqual(GET_ANSWER);
       expect(JSON.stringify(answer)).not.toMatch(/placeholder-card-token/);
-      expect(calls).toEqual([['get', CALLER, { enrollmentId: OWN }]]);
+      // 006:T050: the gender booking again after a lapsed offer is decided by.
+      expect(calls).toEqual([['get', CALLER, { enrollmentId: OWN }, 'female']]);
     }
   });
 
@@ -774,6 +796,81 @@ describe("'programme.setRenewal' callers (006:T028 amended)", () => {
     const { caller } = callerAs(sessionOf('approved'));
     const thrown: unknown = await caller.programme
       .setRenewal({ ...SWITCH, enrollmentId: OTHERS })
+      .catch((error: unknown) => error);
+    expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0])).toEqual({
+      status: 404,
+      body: { code: 'NOT_FOUND', message: 'Not found.' },
+      unexpected: false,
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; SRS DEC-140; FR-801): `programme.notes.update`, the teacher kind admitting an approved
+// teacher, keyed; the service handed the session's own account, the validated input and the
+// request's live list. Red first against a stub mounted as a public procedure.
+
+const NOTES_UPDATE = { enrollmentId: OWN, text: 'ثبت جزء عم', idempotencyKey: KEY };
+
+describe("'programme.notes.update' callers (006:T049)", () => {
+  it("refuses an anonymous caller UNAUTHENTICATED, a student and an applicant FORBIDDEN before the service: 'programme.notes.update'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.notes.update(NOTES_UPDATE)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    expect(anonymous.calls).toEqual([]);
+    for (const who of ['student', 'applicant'] as const) {
+      const { caller, calls } = callerAs(sessionOf(who));
+      await expect(caller.programme.notes.update(NOTES_UPDATE), who).rejects.toEqual(
+        refused('FORBIDDEN'),
+      );
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("refuses a suspended or a banned teacher ACCOUNT_RESTRICTED before the service: 'programme.notes.update'", async () => {
+    for (const who of ['suspended teacher', 'banned teacher'] as const) {
+      const { caller, calls } = callerAs(sessionOf(who));
+      await expect(caller.programme.notes.update(NOTES_UPDATE), who).rejects.toEqual(
+        refused('ACCOUNT_RESTRICTED'),
+      );
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("hands the service the teacher's own account, the trimmed text and the live list, and strips what the output does not name: 'programme.notes.update'", async () => {
+    const { caller, calls } = callerAs(sessionOf('approved'));
+    await expect(
+      caller.programme.notes.update({ ...NOTES_UPDATE, text: `  ${NOTES_UPDATE.text}  ` }),
+    ).resolves.toStrictEqual(NOTES_ANSWER);
+    const [name, account, input, live] = calls[0] ?? [];
+    expect([name, account, input]).toEqual(['updateNotes', CALLER, NOTES_UPDATE]);
+    expect(live).toHaveProperty('afterCommit');
+  });
+
+  it("refuses a blank text, 1,001 characters, a named party or no key VALIDATION_FAILED before the service: 'programme.notes.update'", async () => {
+    const { idempotencyKey: _dropped, ...unkeyed } = NOTES_UPDATE;
+    for (const input of [
+      { ...NOTES_UPDATE, text: '   ' },
+      { ...NOTES_UPDATE, text: 'ا'.repeat(1001) },
+      { ...NOTES_UPDATE, teacherUserId: OTHERS },
+      unkeyed,
+    ]) {
+      const { caller, calls } = callerAs(sessionOf('approved'));
+      const thrown: unknown = await caller.programme.notes
+        .update(input as never)
+        .catch((error: unknown) => error);
+      expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+        'VALIDATION_FAILED',
+      );
+      expect(calls).toEqual([]);
+    }
+  });
+
+  it("sends another teacher's enrollment NOT_FOUND with no field: 'programme.notes.update'", async () => {
+    const { caller } = callerAs(sessionOf('approved'));
+    const thrown: unknown = await caller.programme.notes
+      .update({ ...NOTES_UPDATE, enrollmentId: OTHERS })
       .catch((error: unknown) => error);
     expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0])).toEqual({
       status: 404,

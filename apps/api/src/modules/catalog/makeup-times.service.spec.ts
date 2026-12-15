@@ -88,6 +88,8 @@ function world(
     readonly minimum?: number;
     readonly zone?: string;
     readonly published?: boolean;
+    /** 006:T048: the weekly times whose lesson an offer stretched, each with the lesson's length. */
+    readonly lessons?: Readonly<Record<string, number>>;
   } = {},
 ) {
   const events: string[] = [];
@@ -127,6 +129,11 @@ function world(
       const row = times.get(makeupTimeId);
       return row?.teacherUserId === teacherUserId && row.deletedAt === null;
     },
+    // 006:T048: a deactivated time keeps its lessons.
+    slotsOf: async () => {
+      events.push('read slots');
+      return [...(options.slots ?? [])];
+    },
     activeSlotsOf: async () => {
       events.push('read active slots');
       return [...(options.slots ?? [])].filter((row) => row.isActive);
@@ -161,6 +168,10 @@ function world(
   const service = new MakeupTimesService({
     store,
     bookings,
+    use: {
+      stretchHeld: async (_tx, reaches) =>
+        reaches.some(({ slotId, fromMinutes }) => (options.lessons?.[slotId] ?? 0) >= fromMinutes),
+    },
     settings,
     idempotency: {
       run: async (request, effect) => {
@@ -227,6 +238,8 @@ describe('teacher.makeupTimes.create (Q-1 (a), FR-PROFILE-4 as amended)', () => 
       'read kept make-up times',
       'read active slots',
       'read clock',
+      // 006:T048: every weekly time, for the minutes a stretched one holds.
+      'read slots',
       'insert',
     ]);
   });
@@ -251,6 +264,37 @@ describe('teacher.makeupTimes.create (Q-1 (a), FR-PROFILE-4 as amended)', () => 
       },
     ]);
   });
+
+  // 006:T048 (R4; SRS DEC-139; FR-799): Wednesday 19:30 for 30 minutes, its lesson an hour.
+  it.each([true, false])(
+    'refuses SLOT_OVERLAP over a stretched weekly time’s minutes (the time active: %s), and logs one line',
+    async (isActive) => {
+      const weekly = slot({
+        dayOfWeek: 3,
+        startTimeLocal: '19:30:00',
+        durationMinutes: 30,
+        isActive,
+      });
+      const { log, lines } = recordingLog();
+      const { service, times } = world({ slots: [weekly], lessons: { [weekly.id]: 60 } });
+      await expect(service.create(TEACHER, input, log)).rejects.toEqual(refusal('SLOT_OVERLAP'));
+      expect(times.size).toBe(0);
+      expect(lines).toEqual([
+        {
+          at: 'info',
+          fields: {
+            teacherUserId: TEACHER,
+            errorCode: 'SLOT_OVERLAP',
+            reason: 'overlaps_stretched_time',
+          },
+          message: 'A make-up time was refused',
+        },
+      ]);
+      await expect(world({ slots: [weekly] }).service.create(TEACHER, input, LOG)).resolves.toEqual(
+        expect.objectContaining({ startTimeLocal: '20:00' }),
+      );
+    },
+  );
 
   it('refuses SLOT_OVERLAP over another kept make-up time, across midnight, and logs it', async () => {
     const saturday = time({ dayOfWeek: 6, startTimeLocal: '23:30:00' });

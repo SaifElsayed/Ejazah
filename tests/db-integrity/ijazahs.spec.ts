@@ -55,6 +55,7 @@ import {
   makeCredential,
   makeOffer,
   makeUser,
+  namePackageIjazah,
 } from './harness';
 
 const SETTINGS: Readonly<Record<string, unknown>> = {
@@ -157,6 +158,7 @@ interface World {
   readonly ijazahId: string;
   readonly certificateNumber: string;
   readonly credentialId: string;
+  readonly subjectId: string;
 }
 
 /**
@@ -185,7 +187,7 @@ async function world(): Promise<World> {
   await insertRow(db, 'user_roles', { user_id: studentId, role: 'student', status: 'active' });
   const enrollmentId = await insertRow(db, 'enrollments', {
     ...enrollmentValues(offer, studentId),
-    status: 'confirmed',
+    status: 'completed',
     confirmed_at: '2026-10-04T08:00:00Z',
     snapshot_track: 'ijazah_track',
   });
@@ -195,6 +197,7 @@ async function world(): Promise<World> {
     status: 'approved',
     admin: adminId,
   });
+  await namePackageIjazah(db, offer.packageId, credentialId);
   await db.query(`UPDATE teacher_credentials SET holder_name = $2, riwaya = $3 WHERE id = $1`, [
     credentialId,
     'عمر بن فاروق',
@@ -224,6 +227,7 @@ async function world(): Promise<World> {
     ijazahId: answer.answer.ijazahId,
     certificateNumber: answer.answer.certificateNumber,
     credentialId,
+    subjectId: offer.subjectId,
   };
 }
 
@@ -233,7 +237,6 @@ const send = (teacherId: string, enrollmentId: string) =>
     {
       enrollmentId,
       completionDate: '2026-11-01',
-      language: 'ar',
       idempotencyKey: `probe-request-${randomUUID()}`,
     },
     live,
@@ -656,6 +659,25 @@ describe("the ports' re-freeze of an ijazah (T032, R-403, SC-604)", () => {
     list.flush();
     await settle();
     expect(enqueued).toContainEqual([w.ijazahId, 1]);
+  });
+
+  // PR #175 r1 D1: the teacher's other approved ijazah, which this ijazah's package does not name.
+  it('a correction of another ijazah of the teacher leaves it as it was', async () => {
+    const w = await world();
+    await rendered(w.ijazahId, 0);
+    const before = await printed(w.ijazahId);
+    const other = await makeCredential(db, {
+      teacherId: w.teacherId,
+      subjectId: w.subjectId,
+      status: 'approved',
+    });
+    await db.query(`UPDATE teacher_credentials SET holder_name = 'x', riwaya = 'y' WHERE id = $1`, [
+      other,
+    ]);
+    const { list } = await acted((tx) => requests.refreeze(tx, other));
+    list.flush();
+    await settle();
+    expect(await printed(w.ijazahId)).toEqual(before);
   });
 
   it("a certificate-name change before the sign-off re-freezes the student's printed name", async () => {

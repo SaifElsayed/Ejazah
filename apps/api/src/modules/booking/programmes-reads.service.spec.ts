@@ -24,6 +24,7 @@ import {
   type ProgrammeAdminReadStore,
   type ProgrammeLog,
   type ProgrammeReadPayments,
+  type PairNotes,
   type ProgrammeReadStore,
   type ProgrammeRenewStore,
   readProgramme,
@@ -67,7 +68,8 @@ const OFFER_TERMS = {
 };
 
 /** 006:T035 (B-FA lane k, rule d; FR-765): the terms as the read shows them, with the offer's cap. */
-const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, maxSessionCount: 200 };
+// 006:T049: and the pair's notes, none here.
+const OFFER_TERMS_SHOWN = { ...OFFER_TERMS, maxSessionCount: 200, lastNotes: null };
 
 /** 006:T046 (SRS DEC-128): the teacher's «ملاحظات التقييم» at the offer. */
 const NOTES = 'يحفظ جزء عم\nجاهز\nعشرة أشهر';
@@ -175,6 +177,13 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     // 006:T040 (rule d; §H 45): no swap, no free time unless a case names them.
     offerSwapsOf: async () => [],
     freeTimesOf: async () => [],
+    // 006:T048 (rule d): no weekly time listed, nothing to stretch, unless a case names them.
+    weeklyTimesOf: async () => [],
+    stretchesOf: async () => new Map(),
+    // 006:T049: the pair has no notes on the track unless a case says so.
+    pairNotesOf: async () => null,
+    // 006:T050 (rule d): a closed programme's offer did not lapse unless a case says so.
+    offerLapsed: async () => false,
     ...overrides,
   } as ProgrammeReadStore;
 }
@@ -241,6 +250,8 @@ describe('programme.get (006:T018, FR-726)', () => {
         total_piasters: piasters(1_000_000),
         sessionPrice_piasters: piasters(25_000),
         offeredAt: '2026-10-01T10:00:00.000Z',
+        // 006:T048 (rule d): no weekly time in this double.
+        times: [],
       },
       plan: 'monthly',
       monthsPaid: 2,
@@ -264,6 +275,8 @@ describe('programme.get (006:T018, FR-726)', () => {
       refundRequestOpen: false,
       // B-MW lane h, Q-h2 (rule d).
       assessmentPaid_piasters: piasters(50_000),
+      // 006:T049: the pair has none on the track.
+      notes: null,
     });
   });
 
@@ -679,6 +692,13 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
     // B-FA lane x (rule d; Q-a1): no postponement, no claim, no free return.
     assessmentOf: async () => null,
     freeReturnOf: async () => null,
+    monthTraceOf: async () => ({ renewalOpenedAt: null, weeklyTimeReleasedAt: null }),
+    // 006:T049: the pair has no notes unless a case says so.
+    pairNotesOf: async () => null,
+    notesEditsOf: async () => [],
+    // 006:T048 (rule d): no weekly time listed unless a case names them.
+    weeklyTimesOf: async () => [],
+    offerSwapsOf: async () => [],
     ...overrides,
   };
   return { store, asked };
@@ -827,6 +847,8 @@ describe('programmes.get (006:T018, FR-727)', () => {
         total_piasters: piasters(1_000_000),
         sessionPrice_piasters: piasters(25_000),
         offeredAt: '2026-10-01T10:00:00.000Z',
+        // 006:T048 (rule d): no weekly time in this double.
+        times: [],
       },
       plan: 'monthly',
       monthsPaid: 2,
@@ -834,6 +856,9 @@ describe('programmes.get (006:T018, FR-727)', () => {
       nextDueAt: DUE.toISOString(),
       pausedAt: null,
       closedAt: null,
+      // 006:T047 (FR-754, FR-802): no renewal opened, its weekly time not given back.
+      renewalOpenedAt: null,
+      weeklyTimeReleasedAt: null,
       orders: [
         {
           paymentId: id(11),
@@ -869,7 +894,27 @@ describe('programmes.get (006:T018, FR-727)', () => {
       freeReturn: null,
       postponements: { studentPostponedAt: null, teacherPostponedAt: null },
       notHeld: null,
+      // 006:T049: the pair has no notes.
+      notes: null,
     });
+  });
+
+  it('says when the month’s renewal opened and when its weekly time was given back (006:T047)', async () => {
+    const asked: string[] = [];
+    const { store } = adminStoreOf({
+      monthTraceOf: async (_tx, enrollmentId) => {
+        asked.push(enrollmentId);
+        return {
+          renewalOpenedAt: new Date('2026-12-10T16:01:00Z'),
+          weeklyTimeReleasedAt: new Date('2026-12-24T22:01:00Z'),
+        };
+      },
+    });
+    expect(await adminReads(store).get(tx, ENROLLMENT)).toMatchObject({
+      renewalOpenedAt: '2026-12-10T16:01:00.000Z',
+      weeklyTimeReleasedAt: '2026-12-24T22:01:00.000Z',
+    });
+    expect(asked).toEqual([ENROLLMENT]);
   });
 
   it('answers cardSaved as a boolean only, never a card detail (SC-707)', async () => {
@@ -1048,8 +1093,12 @@ describe('programme.get’s assessment fee as paid (Q-h2)', () => {
 
   it('logs the same line at info where the caller binds no warn', async () => {
     const lines: unknown[] = [];
-    const log = { info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]) };
-    expect((await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters).toBeNull();
+    const log = {
+      info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]),
+    };
+    expect(
+      (await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters,
+    ).toBeNull();
     expect(lines).toEqual([['info', LINE]]);
   });
 });
@@ -1125,8 +1174,9 @@ describe('offerTerms carry the slot and the prices only (B-FA lane k, Q-p5 remov
     async (kind) => {
       const store = readStoreOf({ viewOf: async () => awaiting(kind) });
       const terms = (await read(TEACHER, { store }))?.offerTerms;
-      // 006:T035 (rule d): and the offer's cap.
+      // 006:T035 (rule d): and the offer's cap; 006:T049 (rule d): and the pair's notes.
       expect(terms === null ? null : Object.keys(terms).sort()).toEqual([
+        'lastNotes',
         'maxSessionCount',
         'prices',
         'slotMinutes',
@@ -1333,11 +1383,24 @@ describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
   });
 });
 
-// 006:T046 (B-MW; SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): the
-// teacher's offer form on a programme booked again (`none`) carries the pair's last notes on the
-// same track, which the form prefills; an offer after an assessment starts empty, the read asked
-// nothing. Red first on the read before the field.
-describe('offerTerms.lastNotes: the pair’s last notes on a programme booked again (006:T046)', () => {
+// 006:T046 (SRS DEC-128; FR-796), as amended by 006:T049 (R4; SRS DEC-140, «a new offer prefills
+// them»; FR-801): the pair's notes on the programme's own track. `programme.get` answers them to both
+// parties at any time, the teacher alone told they may edit them; the teacher's offer form prefills
+// them whatever the assessment was, one read for both. Never the other track's: the read is asked
+// with the programme's own pair and track. The administrator reads them with every edit.
+describe('the pair’s notes (006:T049, FR-796, FR-801)', () => {
+  const STANDS = {
+    id: id(77),
+    text: 'يحفظ جزء عم، ونبدأ جزء تبارك',
+    editedAt: new Date('2026-12-09T10:00:00Z'),
+    hidden: null,
+  };
+  /** The same text, hidden by the administration, the reason no party reads. */
+  const HIDE_REASON = 'ألفاظ مسيئة';
+  const HIDDEN = {
+    ...STANDS,
+    hidden: { at: new Date('2026-12-10T10:00:00Z'), reason: HIDE_REASON },
+  };
   const awaiting = (
     assessmentKind: ProgrammeView['assessmentKind'],
     track: ProgrammeView['track'],
@@ -1354,61 +1417,368 @@ describe('offerTerms.lastNotes: the pair’s last notes on a programme booked ag
     bookedAt: ASSESSMENT_END,
     track,
   });
-
-  it.each(['ijazah_track', 'recitation'] as const)(
-    'answers the pair’s last notes on the %s track, asked with the pair and that track',
-    async (track) => {
-      const asked: unknown[] = [];
-      const store = readStoreOf({
-        viewOf: async () => awaiting('none', track),
-        pairLastNotesOf: async (_tx, pair) => {
-          asked.push(pair);
-          return NOTES;
-        },
-      });
-      expect((await read(TEACHER, { store })).offerTerms?.lastNotes).toBe(NOTES);
-      expect(asked).toEqual([{ studentUserId: STUDENT, teacherUserId: TEACHER, track }]);
-    },
-  );
-
-  it('answers null when the pair has no notes on that track', async () => {
-    const store = readStoreOf({
-      viewOf: async () => awaiting('none', 'ijazah_track'),
-      pairLastNotesOf: async () => null,
-    });
-    const terms = (await read(TEACHER, { store })).offerTerms;
-    expect(terms).not.toBeNull();
-    expect(terms?.lastNotes).toBeNull();
-  });
-
-  it.each(['paid', 'free'] as const)(
-    'carries no last notes after a %s assessment, and asks nothing',
-    async (kind) => {
-      const asked: unknown[] = [];
-      const store = readStoreOf({
-        viewOf: async () => awaiting(kind, 'ijazah_track'),
-        pairLastNotesOf: async (_tx, pair) => {
-          asked.push(pair);
-          return NOTES;
-        },
-      });
-      const terms = (await read(TEACHER, { store })).offerTerms;
-      expect(terms).not.toBeNull();
-      expect(terms).not.toHaveProperty('lastNotes');
-      expect(asked).toEqual([]);
-    },
-  );
-
-  it('never reads the notes for the student', async () => {
+  const notesStore = (
+    view: ProgrammeView,
+    stands: PairNotes | null = STANDS,
+    /** The texts replaced since, each with whether it last stood hidden. */
+    replaced: Readonly<Record<string, boolean>> = {},
+  ) => {
     const asked: unknown[] = [];
     const store = readStoreOf({
-      viewOf: async () => awaiting('none', 'ijazah_track'),
-      pairLastNotesOf: async (_tx, pair) => {
+      viewOf: async () => view,
+      pairNotesOf: async (_tx, pair) => {
         asked.push(pair);
-        return NOTES;
+        return stands;
+      },
+      lastStoodHidden: async (_tx, _notesId, text) => replaced[text] ?? false,
+    });
+    return { store, asked };
+  };
+  /** VIEW with its offer sent with `text`. */
+  const sentWith = (text: string): ProgrammeView => ({
+    ...VIEW,
+    offer: { ...VIEW.offer!, assessmentNotes: text },
+  });
+  const OLD_FIELDS = ['assessmentNotes', 'level', 'readiness', 'expectedLength'] as const;
+
+  it.each(['ijazah_track', 'recitation'] as const)(
+    'answers both parties the text on the %s track and its last edit, the teacher alone may edit it',
+    async (track) => {
+      const { store, asked } = notesStore({ ...VIEW, track });
+      const shown = { text: STANDS.text, track, editedAt: '2026-12-09T10:00:00.000Z' };
+      expect((await read(TEACHER, { store })).notes).toStrictEqual({
+        ...shown,
+        canEdit: true,
+        hidden: false,
+      });
+      expect((await read(STUDENT, { store })).notes).toStrictEqual({
+        ...shown,
+        canEdit: false,
+        hidden: false,
+      });
+      const pair = { studentUserId: STUDENT, teacherUserId: TEACHER, track };
+      expect(asked).toEqual([pair, pair]);
+    },
+  );
+
+  it('answers them on a closed programme too, beside the offer’s own copy as sent', async () => {
+    const { store } = notesStore({ ...VIEW, state: 'closed', status: 'completed', closedAt: NOW });
+    const answer = await read(STUDENT, { store });
+    expect(answer.notes?.text).toBe(STANDS.text);
+    expect(answer.offer?.assessmentNotes).toBe(NOTES);
+  });
+
+  it('answers null while the pair has none', async () => {
+    const { store } = notesStore(VIEW, null);
+    expect((await read(STUDENT, { store })).notes).toBeNull();
+  });
+
+  // The owner's «أ» of 2026-12-15: while the administration hides the text, the student reads it
+  // nowhere, the deprecated fields included, and the teacher is told, with no reason.
+  it('sends the student none of a hidden text, in the notes or in the offer sent with it', async () => {
+    for (const view of [
+      sentWith(STANDS.text),
+      { ...sentWith(STANDS.text), state: 'closed', status: 'completed', closedAt: NOW },
+    ] as ProgrammeView[]) {
+      const { store } = notesStore(view, HIDDEN);
+      const answer = await read(STUDENT, { store });
+      expect(answer.notes).toBeNull();
+      expect(answer.offer?.notesWithheld).toBe(true);
+      for (const field of OLD_FIELDS) expect(answer.offer?.[field], field).toBe('—');
+      expect(JSON.stringify(answer)).not.toContain(STANDS.text);
+      expect(JSON.stringify(answer)).not.toContain(HIDE_REASON);
+    }
+  });
+
+  it('tells the teacher it is hidden, the text still theirs to read and change, with no reason', async () => {
+    const { store } = notesStore(sentWith(STANDS.text), HIDDEN);
+    const answer = await read(TEACHER, { store });
+    expect(answer.notes).toMatchObject({ text: STANDS.text, canEdit: true, hidden: true });
+    expect(answer.offer).toMatchObject({ assessmentNotes: STANDS.text });
+    expect(answer.offer).not.toHaveProperty('notesWithheld');
+    expect(JSON.stringify(answer)).not.toContain(HIDE_REASON);
+  });
+
+  it('keeps an offer’s copy withheld after another text replaced the hidden one, which shows', async () => {
+    const { store } = notesStore(sentWith('نص أُخفي ثم استُبدل'), STANDS, {
+      'نص أُخفي ثم استُبدل': true,
+    });
+    const answer = await read(STUDENT, { store });
+    expect(answer.notes?.text).toBe(STANDS.text);
+    expect(answer.offer?.notesWithheld).toBe(true);
+    expect(JSON.stringify(answer)).not.toContain('نص أُخفي ثم استُبدل');
+  });
+
+  it('shows the student the text again everywhere after the undo, the offer’s copy included', async () => {
+    const { store } = notesStore(sentWith(STANDS.text), STANDS);
+    const answer = await read(STUDENT, { store });
+    expect(answer.notes?.text).toBe(STANDS.text);
+    for (const field of OLD_FIELDS) expect(answer.offer?.[field], field).toBe(STANDS.text);
+    expect(answer.offer).not.toHaveProperty('notesWithheld');
+  });
+
+  it('shows the student an offer’s own different text while the pair’s is hidden', async () => {
+    const { store } = notesStore(VIEW, HIDDEN);
+    expect((await read(STUDENT, { store })).offer?.assessmentNotes).toBe(NOTES);
+  });
+
+  it('never prefills a hidden text in a new offer', async () => {
+    const { store } = notesStore(awaiting('none', 'recitation'), HIDDEN);
+    expect((await read(TEACHER, { store })).offerTerms?.lastNotes).toBeNull();
+  });
+
+  it('reads no notes for anyone but the two parties', async () => {
+    const { store, asked } = notesStore(VIEW);
+    await expect(read(STRANGER, { store })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(asked).toEqual([]);
+  });
+
+  it.each(['none', 'paid', 'free'] as const)(
+    'prefills the offer form with them, the assessment %s, in the one read',
+    async (kind) => {
+      const { store, asked } = notesStore(awaiting(kind, 'recitation'));
+      expect((await read(TEACHER, { store })).offerTerms?.lastNotes).toBe(STANDS.text);
+      expect(asked).toHaveLength(1);
+    },
+  );
+
+  it('prefills nothing when the pair has none on that track, and never shows the form to the student', async () => {
+    const none = notesStore(awaiting('paid', 'ijazah_track'), null);
+    expect((await read(TEACHER, { store: none.store })).offerTerms?.lastNotes).toBeNull();
+    const { store } = notesStore(awaiting('none', 'ijazah_track'));
+    expect((await read(STUDENT, { store })).offerTerms).toBeNull();
+  });
+
+  it('answers the administrator the text, its hide and every edit, the newest first as read', async () => {
+    const asked: unknown[] = [];
+    const { store } = adminStoreOf({
+      pairNotesOf: async (_tx, pair) => {
+        asked.push(pair);
+        return HIDDEN;
+      },
+      notesEditsOf: async (_tx, notesId) => {
+        asked.push(notesId);
+        return [
+          {
+            oldText: 'يحفظ جزء عم',
+            oldHiddenAt: new Date('2026-12-08T10:00:00Z'),
+            newText: STANDS.text,
+            editedAt: STANDS.editedAt,
+          },
+          {
+            oldText: null,
+            oldHiddenAt: null,
+            newText: 'يحفظ جزء عم',
+            editedAt: new Date('2026-10-01T10:00:00Z'),
+          },
+        ];
       },
     });
-    expect((await read(STUDENT, { store })).offerTerms).toBeNull();
+    expect((await adminReads(store).get(tx, ENROLLMENT)).notes).toStrictEqual({
+      text: STANDS.text,
+      editedAt: '2026-12-09T10:00:00.000Z',
+      hidden: { hiddenAt: '2026-12-10T10:00:00.000Z', reason: HIDE_REASON },
+      edits: [
+        {
+          oldText: 'يحفظ جزء عم',
+          oldHidden: true,
+          newText: STANDS.text,
+          editedAt: '2026-12-09T10:00:00.000Z',
+        },
+        {
+          oldText: null,
+          oldHidden: false,
+          newText: 'يحفظ جزء عم',
+          editedAt: '2026-10-01T10:00:00.000Z',
+        },
+      ],
+    });
+    expect(asked).toEqual([
+      { studentUserId: STUDENT, teacherUserId: TEACHER, track: 'ijazah_track' },
+      STANDS.id,
+    ]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139, FR-BOOK-14's note; FR-799, FR-800): the offer form's times with the longer
+// lengths each can stretch to, read only while the switch is on and the form is open, for the teacher
+// alone; and the sent offer's times, stretched and swapped, to both parties and the administrator.
+describe('the offer’s stretched times on the reads (006:T048)', () => {
+  const at = (slotId: string, dayOfWeek: number, durationMinutes = 30) => ({
+    slotId,
+    dayOfWeek,
+    startTimeLocal: '17:00',
+    durationMinutes,
+  });
+  const SUNDAY = at(id(901), 0);
+  const TUESDAY = at(id(902), 2, 60);
+  const MONDAY = at(id(903), 1);
+  const OLD = at(id(904), 4);
+  const STRETCH = { durationMinutes: 60, addedMinutes: 30, free: true, blockedBy: null } as const;
+  const AWAITING: ProgrammeView = {
+    ...VIEW,
+    state: 'awaiting_offer',
+    offer: null,
+    plan: null,
+    monthsPaid: 0,
+    monthCount: null,
+    payByAt: null,
+  };
+  const occupancy = { bufferWeeks: async () => 0, windowDays: async () => 14 } as never;
+
+  function formWorld(stretch: { readonly leadHours: number } | null) {
+    const asked: unknown[][] = [];
+    const store = readStoreOf({
+      viewOf: async () => AWAITING,
+      offerTermsOf: async () => ({ ...OFFER_TERMS, times: [SUNDAY, TUESDAY] }),
+      freeTimesOf: async () => [MONDAY],
+      stretchesOf: async (_tx, times, reads) => {
+        asked.push([times, reads.at, reads.leadHours]);
+        return new Map([
+          [SUNDAY.slotId, [STRETCH]],
+          [MONDAY.slotId, [{ ...STRETCH, free: false }]],
+        ]);
+      },
+    });
+    const get = (userId: string) =>
+      readProgramme(tx, userId, ENROLLMENT, {
+        payments: paymentsOf(),
+        log: QUIET,
+        earlyDays: EARLY_DAYS,
+        stopDays: STOP_DAYS,
+        reminderHours: REMINDER_HOURS,
+        offerHours: OFFER_HOURS,
+        answerHours: 48,
+        occupancy,
+        stretch: async () => stretch,
+        store,
+      });
+    return { asked, get };
+  }
+
+  it('gives each of the student’s times and the free ones what it can stretch to, one read for all', async () => {
+    const { asked, get } = formWorld({ leadHours: 12 });
+    const { offerTerms } = await get(TEACHER);
+    expect(offerTerms?.times).toEqual([
+      { ...SUNDAY, stretches: [STRETCH] },
+      { ...TUESDAY, stretches: [] },
+    ]);
+    expect(offerTerms?.freeTimes).toEqual([
+      { ...MONDAY, stretches: [{ ...STRETCH, free: false }] },
+    ]);
+    expect(asked).toEqual([
+      [
+        {
+          enrollmentId: ENROLLMENT,
+          studentUserId: STUDENT,
+          teacherUserId: TEACHER,
+          ownSlotIds: [SUNDAY.slotId, TUESDAY.slotId],
+          freeSlotIds: [MONDAY.slotId],
+        },
+        NOW,
+        12,
+      ],
+    ]);
+  });
+
+  it('leaves `stretches` out, reading nothing, while the switch is off', async () => {
+    const { asked, get } = formWorld(null);
+    const { offerTerms } = await get(TEACHER);
+    expect(offerTerms?.times).toEqual([SUNDAY, TUESDAY]);
+    expect(offerTerms?.freeTimes).toEqual([MONDAY]);
     expect(asked).toEqual([]);
+  });
+
+  it('shows the student no terms, reading no stretch for him', async () => {
+    const { asked, get } = formWorld({ leadHours: 12 });
+    expect((await get(STUDENT)).offerTerms).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  const sent: ProgrammeView = { ...VIEW, offer: { ...VIEW.offer!, durationMinutes: 60 } };
+  const TIMES = [
+    { ...SUNDAY, stretchedMinutes: 30, swappedFrom: null },
+    { ...TUESDAY, stretchedMinutes: null, swappedFrom: OLD },
+  ];
+  const sentTimes = {
+    viewOf: async () => sent,
+    weeklyTimesOf: async () => [SUNDAY, TUESDAY],
+    offerSwapsOf: async () => [{ from: OLD, to: TUESDAY }],
+  };
+
+  it('shows both parties the sent offer’s times: the minutes added to one, the old time of the other', async () => {
+    const store = readStoreOf(sentTimes);
+    expect((await read(STUDENT, { store })).offer?.times).toEqual(TIMES);
+    expect((await read(TEACHER, { store })).offer?.times).toEqual(TIMES);
+  });
+
+  it('shows the administrator the same times', async () => {
+    const { store } = adminStoreOf(sentTimes);
+    expect((await adminReads(store).get(tx, ENROLLMENT)).offer?.times).toEqual(TIMES);
+  });
+});
+
+// 006:T050 (R4; the owner's approval of 2026-12-15): a programme closed because its offer was not paid
+// in time says so to its student, whatever the assessment was, and never why another one closed.
+describe('programme.get’s offerLapsed (006:T050)', () => {
+  const CLOSED: ProgrammeView = { ...VIEW, state: 'closed', status: 'cancelled', closedAt: NOW };
+  type Pair = { readonly teacherUserId: string; readonly track: ProgrammeView['track'] };
+  const world = (view: ProgrammeView, lapsed: boolean, open = false) => {
+    const asked: unknown[] = [];
+    const store = readStoreOf({
+      viewOf: async () => view,
+      offerLapsed: async (_tx, enrollmentId, studentUserId) => {
+        asked.push(['lapsed', enrollmentId, studentUserId]);
+        return lapsed;
+      },
+    } as Partial<ProgrammeReadStore>);
+    const bookAgainOpen = async (_tx: Transaction, pair: Pair) => {
+      asked.push(['open', pair]);
+      return open;
+    };
+    const answer = async (userId: string) =>
+      (await readProgramme(tx, userId, ENROLLMENT, {
+        payments: paymentsOf(),
+        log: QUIET,
+        earlyDays: EARLY_DAYS,
+        stopDays: STOP_DAYS,
+        reminderHours: REMINDER_HOURS,
+        offerHours: OFFER_HOURS,
+        answerHours: 48,
+        store,
+        bookAgainOpen,
+      } as Parameters<typeof readProgramme>[3])) as { readonly offerLapsed?: unknown };
+    return { asked, answer };
+  };
+
+  it.each(['paid', 'free', 'none'] as const)(
+    'says it after a %s assessment, and whether booking again is open with that teacher on that track',
+    async (assessmentKind) => {
+      for (const open of [true, false]) {
+        const { asked, answer } = world({ ...CLOSED, assessmentKind }, true, open);
+        expect((await answer(STUDENT)).offerLapsed).toEqual({ bookAgainOpen: open });
+        expect(asked).toEqual([
+          ['lapsed', ENROLLMENT, STUDENT],
+          ['open', { teacherUserId: TEACHER, track: 'ijazah_track' }],
+        ]);
+      }
+    },
+  );
+
+  it('leaves it out of a programme closed for any other reason, asking nothing more', async () => {
+    const { asked, answer } = world(CLOSED, false, true);
+    expect(await answer(STUDENT)).not.toHaveProperty('offerLapsed');
+    expect(asked).toEqual([['lapsed', ENROLLMENT, STUDENT]]);
+  });
+
+  it('never tells the teacher, and reads no reason for him or while the programme is not closed', async () => {
+    const closed = world(CLOSED, true, true);
+    expect(await closed.answer(TEACHER)).not.toHaveProperty('offerLapsed');
+    expect(closed.asked).toEqual([]);
+    for (const state of ['awaiting_offer', 'offered', 'active', 'paused'] as const) {
+      const running = world({ ...VIEW, state }, true, true);
+      expect(await running.answer(STUDENT)).not.toHaveProperty('offerLapsed');
+      expect(running.asked).toEqual([]);
+    }
   });
 });

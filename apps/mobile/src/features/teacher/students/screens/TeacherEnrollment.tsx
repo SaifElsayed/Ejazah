@@ -184,6 +184,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       <RenewalSwitch enrollment={enrollment} />
       <Buttons enrollment={enrollment} zone={zone} subscribed={subscribed} />
       {postponementOn ? <PostponePanel enrollment={enrollment} /> : null}
+      <IjazahRequestCard enrollment={enrollment} />
       <UpcomingSessions
         sessions={enrollment.sessions}
         next={enrollment.next}
@@ -202,7 +203,6 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
           })
         }
       />
-      <IjazahRequestCard enrollment={enrollment} />
     </>
   );
 }

@@ -31,8 +31,26 @@
 // Finding 3 (a1) (B-MW lane h; owner-decisions §H 63 (1); ERD §15 rule 105): an accepted next-month
 // request the student undid (`undone_at` set) holds nothing: both reads of the accepted next-month
 // requests leave it out, so its time is free at once.
+//
+// 006:T048 (R4; SRS DEC-139; FR-799): A STRETCHED TIME HOLDS THE MINUTES AFTER IT. The stretch is
+// derived, never stored: an enrollment's `snapshot_duration_minutes` is longer than its weekly time
+// only where an offer stretched it (or a renewal, a swap or a next-month change carried the length
+// on), and only on a programme's enrollment; before its offer the snapshot is the assessment's
+// length, which its time holds. So whatever says an enrollment uses a time says it uses every time
+// its lesson reaches (catalog's `slotReachesInto`), by the same rules and for as long: taken while it
+// runs, until a completed one's release, through a closing's window, while a request proposes it. A
+// completed enrollment's reach goes with the weekly time it comes from at a paid renewal (T042's
+// rule above), so a dropped time frees its stretch and a kept one's is the renewal's.
+//
+// 006:T047 (R4 lane B; SRS DEC-133, FR-BOOK-10 as amended 2026-12-12; FR-802): A RELEASED ENROLLMENT
+// HOLDS NOTHING. An ended recitation month whose weekly time was given back (`slot_released_at` set,
+// `slot-release.service.ts`) may still be `confirmed`, its make-ups to come: its first time, its
+// weekly times, its accepted next-month times and the time an open request of it proposes are left
+// out of every read here, and with each the minutes its lesson reaches. A restore clears the instant
+// and the times are held again.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { type SlotReach, slotReachesInto } from '../catalog/index.js';
 import { compensationCasesAmong } from '../moderation/index.js';
 import { closingOf, latestEndCaseOf, restorableUntil, type WindowDays } from '../sessions/index.js';
 import type { SlotUse } from './slot-occupancy.service.js';
@@ -91,7 +109,73 @@ function byEnrollment<E extends { readonly id: string }>(
 interface Gathered {
   readonly slotId: string;
   taken: boolean;
-  completed: { readonly enrollmentId: string; readonly timezone: string }[];
+  /** `viaSlotId` (006:T048): the weekly time the use comes from, the slot's own or one reaching it. */
+  completed: {
+    readonly enrollmentId: string;
+    readonly timezone: string;
+    readonly viaSlotId: string;
+  }[];
+}
+
+/** 006:T048: what is asked: slots, and the ways a longer lesson on another time reaches one. */
+interface Asked {
+  readonly slotIds: readonly string[];
+  readonly reaches: readonly SlotReach[];
+}
+
+/** 006:T048: an enrollment's lesson as the reaches read it. */
+interface Lesson {
+  readonly id: string;
+  readonly snapshotDurationMinutes: number;
+}
+
+/** 006:T048: one use of a weekly time: the time, and the enrollment whose lesson it holds. */
+interface Use<E extends Lesson> {
+  readonly slotId: string;
+  readonly enrollment: E;
+}
+
+/**
+ * 006:T048: each of `uses` with the asked times it holds: its own, and those its lesson reaches. The
+ * programmes are read only when a lesson is long enough to reach one: a lesson longer than its time
+ * on any other enrollment holds nothing beyond it.
+ */
+async function heldBy<E extends Lesson>(
+  tx: Transaction,
+  { slotIds, reaches }: Asked,
+  uses: readonly Use<E>[],
+): Promise<readonly (Use<E> & { readonly holds: readonly string[] })[]> {
+  const asked = new Set(slotIds);
+  const reachedBy = uses.map(({ slotId, enrollment }) =>
+    reaches
+      .filter(
+        (reach) =>
+          reach.slotId === slotId && enrollment.snapshotDurationMinutes >= reach.fromMinutes,
+      )
+      .map(({ reachedId }) => reachedId),
+  );
+  const long = [
+    ...new Set(
+      uses.flatMap(({ enrollment }, at) => (reachedBy[at]?.length ? [enrollment.id] : [])),
+    ),
+  ];
+  const programmes = new Set(
+    long.length === 0
+      ? []
+      : (
+          await tx.programme.findMany({
+            where: { enrollmentId: { in: long } },
+            select: { enrollmentId: true },
+          })
+        ).map(({ enrollmentId }) => enrollmentId),
+  );
+  return uses.map((use, at) => ({
+    ...use,
+    holds: [
+      ...(asked.has(use.slotId) ? [use.slotId] : []),
+      ...(programmes.has(use.enrollment.id) ? (reachedBy[at] ?? []) : []),
+    ],
+  }));
 }
 
 /**
@@ -168,7 +252,8 @@ async function paidRenewalTimes(
  * Of `slotIds`, each slot an active hold (`released_at IS NULL`, data-model §3) or an enrollment
  * `pending_payment`, `confirmed` or `completed` uses, with its completed enrollments (held until
  * R-205's release) and the zone each snapshot its slot in; a slot nothing uses is absent. A
- * `pending_payment` or `confirmed` enrollment takes its slot whatever the date: a package's slot
+ * `pending_payment` or `confirmed` enrollment takes its slot whatever the date, until it is released
+ * (006:T047, this file's head): a package's slot
  * returns only once the package is completed, its make-ups part of it (FR-BOOK-10, FR-394, FR-423
  * as amended on 2026-11-10, the owner's rule; the follow-up under T027). A completed enrollment
  * frees its slot from the week after its final session plus `slot_release_buffer_weeks` (T015 of
@@ -197,8 +282,35 @@ export async function slotUses(
   windowDays: WindowDays,
   exceptEnrollmentId?: string,
 ): Promise<ReadonlyMap<string, SlotUse>> {
+  if (slotIds.length === 0) return new Map();
+  // 006:T048: one read for all the slots asked, never one per slot.
+  const reaches = await slotReachesInto(tx, slotIds);
+  return usesOf(tx, { slotIds, reaches }, windowDays, exceptEnrollmentId);
+}
+
+/**
+ * 006:T048: the uses of the times `reaches` name, by the stretched lessons alone (this file's head):
+ * a slot's save or a make-up time asks it of a time that has no row yet.
+ */
+export async function reachedUses(
+  tx: Transaction,
+  reaches: readonly SlotReach[],
+  windowDays: WindowDays,
+): Promise<ReadonlyMap<string, SlotUse>> {
+  return reaches.length === 0 ? new Map() : usesOf(tx, { slotIds: [], reaches }, windowDays);
+}
+
+/** `slotUses` over `asked`: the slots, and the lessons on other times that reach them. */
+async function usesOf(
+  tx: Transaction,
+  asked: Asked,
+  windowDays: WindowDays,
+  exceptEnrollmentId?: string,
+): Promise<ReadonlyMap<string, SlotUse>> {
   const uses = new Map<string, Gathered>();
-  if (slotIds.length === 0) return uses;
+  const { slotIds, reaches } = asked;
+  // 006:T048: the weekly times whose lessons say what the asked ones' use is.
+  const readIds = [...new Set([...slotIds, ...reaches.map(({ slotId }) => slotId)])];
   const useOf = (slotId: string): Gathered => {
     const held = uses.get(slotId) ?? { slotId, taken: false, completed: [] };
     uses.set(slotId, held);
@@ -212,19 +324,27 @@ export async function slotUses(
   for (const { slotId } of holds) useOf(slotId).taken = true;
   const live = {
     status: { in: ['pending_payment' as const, 'confirmed' as const, 'completed' as const] },
+    // 006:T047: an ended month given back holds nothing (this file's head).
+    slotReleasedAt: null,
     ...except,
   };
   const enrollments = await tx.enrollment.findMany({
-    where: { slotId: { in: [...slotIds] }, ...live },
+    where: { slotId: { in: readIds }, ...live },
     orderBy: { id: 'asc' },
-    select: { id: true, status: true, snapshotSlotTimezone: true, slotId: true },
+    select: {
+      id: true,
+      snapshotDurationMinutes: true,
+      status: true,
+      snapshotSlotTimezone: true,
+      slotId: true,
+    },
   });
   // 006:T039: and by a weekly time on the slots asked (this file's head).
   const liveTimes = await holdingTimes(
     tx,
     await tx.enrollmentSlot.findMany({
       where: {
-        slotId: { in: [...slotIds] },
+        slotId: { in: readIds },
         OR: [{ replacedAt: null }, { heldUntilAt: { not: null } }],
         enrollment: { ...live, deletedAt: null },
       },
@@ -233,38 +353,53 @@ export async function slotUses(
         slotId: true,
         replacedAt: true,
         heldUntilAt: true,
-        enrollment: { select: { id: true, status: true, snapshotSlotTimezone: true } },
+        enrollment: {
+          select: {
+            id: true,
+            snapshotDurationMinutes: true,
+            status: true,
+            snapshotSlotTimezone: true,
+          },
+        },
       },
     }),
   );
-  for (const { enrollment, slotIds: used } of byEnrollment(enrollments, liveTimes)) {
-    const { id, status, snapshotSlotTimezone } = enrollment;
-    for (const slotId of used) {
-      const use = useOf(slotId);
-      if (status === 'completed')
-        use.completed.push({ enrollmentId: id, timezone: snapshotSlotTimezone });
-      else use.taken = true;
-    }
-  }
   // 006:T041 (SRS DEC-123; owner-decisions §C1 11): the time an open time request proposes is held
   // until the answer, for every other enrollment (`exceptEnrollmentId`'s own request left out). Over
   // `enrollment_time_requests_proposed_slot_id_idx`; an enrollment has one open request at most.
+  // 006:T048: with the minutes its enrollment's lesson would take beyond it.
   const proposed = await tx.enrollmentTimeRequest.findMany({
     where: {
-      proposedSlotId: { in: [...slotIds] },
+      proposedSlotId: { in: readIds },
       state: 'open',
+      // 006:T047: nor does the request of a released month (this file's head).
+      enrollment: { slotReleasedAt: null, deletedAt: null },
       ...(exceptEnrollmentId === undefined ? {} : { enrollmentId: { not: exceptEnrollmentId } }),
     },
-    select: { proposedSlotId: true },
+    select: { proposedSlotId: true, enrollmentId: true },
   });
-  for (const { proposedSlotId } of proposed) useOf(proposedSlotId).taken = true;
+  // Its length, read only for a time that could reach one asked; its own time is taken without it.
+  const reaching = new Set(reaches.map(({ slotId }) => slotId));
+  const proposers = proposed
+    .filter(({ proposedSlotId }) => reaching.has(proposedSlotId))
+    .map(({ enrollmentId }) => enrollmentId);
+  const lessons = new Map(
+    proposers.length === 0
+      ? []
+      : (
+          await tx.enrollment.findMany({
+            where: { id: { in: proposers } },
+            select: { id: true, snapshotDurationMinutes: true },
+          })
+        ).map((lesson) => [lesson.id, lesson.snapshotDurationMinutes] as const),
+  );
   // 006:T042 (SRS DEC-124; owner-decisions §C2 16): an accepted next-month request's time is its
   // enrollment's, for the next month, as its weekly times are: taken while it runs, and a completed
   // one's until its release (the renewal, opened at the completion, then holds it as its own). Over
   // the same index; an enrollment's accepted requests are the few of one month.
   const acceptedNext = await tx.enrollmentTimeRequest.findMany({
     where: {
-      proposedSlotId: { in: [...slotIds] },
+      proposedSlotId: { in: readIds },
       state: 'accepted',
       kind: { in: ['next_add', 'next_swap'] },
       // Finding 3 (a1): an undone change holds nothing.
@@ -274,17 +409,40 @@ export async function slotUses(
     orderBy: { id: 'asc' },
     select: {
       proposedSlotId: true,
-      enrollment: { select: { id: true, status: true, snapshotSlotTimezone: true } },
+      enrollment: {
+        select: {
+          id: true,
+          snapshotDurationMinutes: true,
+          status: true,
+          snapshotSlotTimezone: true,
+        },
+      },
     },
   });
-  for (const { proposedSlotId, enrollment } of acceptedNext) {
-    const use = useOf(proposedSlotId);
-    if (enrollment.status === 'completed') {
-      use.completed.push({
-        enrollmentId: enrollment.id,
-        timezone: enrollment.snapshotSlotTimezone,
-      });
-    } else use.taken = true;
+  // 006:T048: every use above with the asked times it holds, its programmes read once.
+  type Live = (typeof acceptedNext)[number]['enrollment'];
+  const standing: Use<Lesson & Partial<Live>>[] = [
+    ...byEnrollment<Live>(enrollments, liveTimes).flatMap(({ enrollment, slotIds: used }) =>
+      [...used].map((slotId) => ({ slotId, enrollment })),
+    ),
+    // An open request takes whatever its enrollment's status.
+    ...proposed.map(({ proposedSlotId, enrollmentId }) => ({
+      slotId: proposedSlotId,
+      enrollment: { id: enrollmentId, snapshotDurationMinutes: lessons.get(enrollmentId) ?? 0 },
+    })),
+    ...acceptedNext.map(({ proposedSlotId, enrollment }) => ({
+      slotId: proposedSlotId,
+      enrollment,
+    })),
+  ];
+  for (const { slotId, enrollment, holds } of await heldBy(tx, asked, standing)) {
+    const { id, status, snapshotSlotTimezone } = enrollment;
+    for (const held of holds) {
+      const use = useOf(held);
+      if (status === 'completed' && snapshotSlotTimezone !== undefined) {
+        use.completed.push({ enrollmentId: id, timezone: snapshotSlotTimezone, viaSlotId: slotId });
+      } else use.taken = true;
+    }
   }
   // 006:T042 (Q-e2-5 (a), this file's head): a completed enrollment's time its paid renewal does not
   // hold is left out.
@@ -299,12 +457,18 @@ export async function slotUses(
     const paid = await paidRenewalTimes(tx, endedIds);
     for (const use of uses.values()) {
       use.completed = use.completed.filter(
-        ({ enrollmentId }) => paid.get(enrollmentId)?.has(use.slotId) ?? true,
+        // 006:T048: the weekly time the use comes from, so a stretch goes with its own time.
+        ({ enrollmentId, viaSlotId }) => paid.get(enrollmentId)?.has(viaSlotId) ?? true,
       );
     }
   }
   // T070: the held closings, on the slots still free.
-  const free = slotIds.filter((slotId) => uses.get(slotId)?.taken !== true);
+  const isFree = (slotId: string) => uses.get(slotId)?.taken !== true;
+  const open: Asked = {
+    slotIds: slotIds.filter(isFree),
+    reaches: reaches.filter(({ reachedId }) => isFree(reachedId)),
+  };
+  const free = [...new Set([...open.slotIds, ...open.reaches.map(({ slotId }) => slotId)])];
   if (free.length === 0) return uses;
   // The closing filter written in place in both reads: the confirmation-path gate reads a
   // `confirmedAt` only inside a query's own `where` (tests/pipeline/confirmation-path.spec.ts).
@@ -320,7 +484,13 @@ export async function slotUses(
       ...except,
     },
     orderBy: { id: 'asc' },
-    select: { id: true, status: true, cancellationReason: true, slotId: true },
+    select: {
+      id: true,
+      snapshotDurationMinutes: true,
+      status: true,
+      cancellationReason: true,
+      slotId: true,
+    },
   });
   // 006:T039: a closed enrollment holds every weekly time of it (this file's head).
   const closedTimes = await holdingTimes(
@@ -345,22 +515,42 @@ export async function slotUses(
         slotId: true,
         replacedAt: true,
         heldUntilAt: true,
-        enrollment: { select: { id: true, status: true, cancellationReason: true } },
+        enrollment: {
+          select: {
+            id: true,
+            snapshotDurationMinutes: true,
+            status: true,
+            cancellationReason: true,
+          },
+        },
       },
     }),
   );
-  const closed = byEnrollment(closedBySlot, closedTimes);
-  if (closed.length === 0) return uses;
+  // 006:T048: each with the free times it would hold, its stretch's included.
+  const closedUses = await heldBy(
+    tx,
+    open,
+    byEnrollment(closedBySlot, closedTimes).flatMap(({ enrollment, slotIds: used }) =>
+      [...used].map((slotId) => ({ slotId, enrollment })),
+    ),
+  );
+  const closed = new Map<
+    string,
+    { readonly enrollment: (typeof closedUses)[number]['enrollment']; readonly holds: Set<string> }
+  >();
+  for (const { enrollment, holds } of closedUses) {
+    const one = closed.get(enrollment.id) ?? { enrollment, holds: new Set<string>() };
+    for (const slotId of holds) one.holds.add(slotId);
+    if (one.holds.size > 0) closed.set(enrollment.id, one);
+  }
+  if (closed.size === 0) return uses;
   const now = await clockTimestamp(tx);
   // T070 A1: every candidate's cases in one statement, not one per enrollment.
-  const casesOf = await compensationCasesAmong(
-    tx,
-    closed.map(({ enrollment }) => enrollment.id),
-  );
-  for (const { enrollment, slotIds: used } of closed) {
+  const casesOf = await compensationCasesAmong(tx, [...closed.keys()]);
+  for (const { enrollment, holds } of closed.values()) {
     const { id, status, cancellationReason } = enrollment;
-    const open = [...used].filter((slotId) => uses.get(slotId)?.taken !== true);
-    if (open.length === 0) continue;
+    const stillFree = [...holds].filter(isFree);
+    if (stillFree.length === 0) continue;
     const ending = closingOf({
       status,
       lastCancellationReason: cancellationReason,
@@ -368,7 +558,9 @@ export async function slotUses(
     });
     if (ending === undefined || !ending.restorable) continue;
     const until = await restorableUntil(ending.closingCase.createdAt, ending.kind, windowDays);
-    if (now.getTime() < until.getTime()) for (const slotId of open) useOf(slotId).taken = true;
+    if (now.getTime() < until.getTime()) {
+      for (const slotId of stillFree) useOf(slotId).taken = true;
+    }
   }
   return uses;
 }

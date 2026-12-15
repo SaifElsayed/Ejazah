@@ -53,6 +53,8 @@ const TZ = 'Africa/Cairo';
 const NOW = new Date('2026-08-21T10:00:00.000Z');
 const OPENS_AT = new Date('2026-08-18T16:00:00.000Z');
 const CUTOFF_AT = new Date('2026-08-23T15:00:00.000Z');
+/** The month's last session's end, Tuesday 25 August, 16:00 UTC. */
+const MONTH_ENDS_AT = '2026-08-25T16:00:00.000Z';
 
 const slot = (
   slotId: string,
@@ -118,6 +120,8 @@ interface World {
   counted: Date[];
   taken: Set<string>;
   busy: SessionTime[];
+  /** The owner's answer 9: the enrollment each busy read leaves out. */
+  busyExcept: string[];
   sessions: SwapSession[];
   suspended: boolean;
   values: Record<string, number>;
@@ -185,6 +189,7 @@ function newWorld(): World {
     counted: [],
     taken: new Set(),
     busy: [],
+    busyExcept: [],
     sessions: theMonth(),
     suspended: false,
     values: {
@@ -202,6 +207,8 @@ function newWorld(): World {
       time_request_wait_days: 7,
       time_request_grace_minutes: 10,
       slot_release_buffer_weeks: 0,
+      // 006:T048: the stretch on, as seeded.
+      offer_stretch_enabled: 1,
     },
     calls: [],
     lines: [],
@@ -235,7 +242,16 @@ function servicesOver(world: World) {
     },
     teacherSlots: async () => world.slots,
     slotTaken: async (_tx, slotId) => world.taken.has(slotId),
-    busyBetween: async () => world.busy,
+    // 006:T048: the slots others use, as `slotTaken` says of one.
+    teacherWeekOf: async () => ({
+      slots: world.slots,
+      occupancy: new Map([...world.taken].map((one) => [one, { kind: 'taken' as const }])),
+      makeupTimes: [],
+    }),
+    busyBetween: async (_tx, _parties, _window, except) => {
+      world.busyExcept.push(except);
+      return world.busy;
+    },
     sessionsOf: async () => world.sessions,
     pendingCancellations: async () => new Set(),
     openComplaint: async () => null,
@@ -590,6 +606,8 @@ describe('006:T042 programme.timeRequests.sendNext', () => {
       THU,
     ]);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'sessions_overlap', slotId: THU });
+    // The owner's answer 9: the request's own enrollment left out of the weekly times read.
+    expect(world.busyExcept).toEqual([ENROLLMENT]);
   });
 
   it('refuses a second open request and after the party’s count', async () => {
@@ -802,6 +820,8 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
       sendable: true,
       opensAt: OPENS_AT.toISOString(),
       cutoffAt: CUTOFF_AT.toISOString(),
+      // 006:T047 (R4 lane B): the month's end, the instant the renewal opens from.
+      monthEndsAt: MONTH_ENDS_AT,
       times: [
         { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
         { slotId: SAT, dayOfWeek: 6, startTimeLocal: '18:00' },
@@ -881,6 +901,7 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
     ).toMatchObject({
       shown: false,
       sendable: false,
+      monthEndsAt: null,
     });
     const off = newWorld();
     off.source = { ...off.source!, renewalEnabled: false };
@@ -1584,5 +1605,74 @@ describe('§H 67: the return request (next_return)', () => {
     expect(
       (await servicesOver(world).nextMonth(STUDENT, { enrollmentId: ENROLLMENT })).returnable,
     ).toEqual([]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139; the owner's two answers of 2026-12-15): the next month's add and swap to
+// a time shorter than the enrollment's hour, as the mid-subscription swap's.
+describe('the next month with a time shorter than the sessions (006:T048)', () => {
+  const THU_NEXT = id(31); // Thursday 18:30
+  const ANSWER = { requestId: REQUEST, idempotencyKey: KEY };
+  function shortWorld(): World {
+    const world = newWorld();
+    world.slots = [
+      ...world.slots.map((one) => (one.id === THU ? { ...one, durationMinutes: 30 } : one)),
+      slot(THU_NEXT, 4, '18:30:00', { durationMinutes: 30 }),
+    ];
+    return world;
+  }
+  const listed = async (world: World) => {
+    const { times } = await servicesOver(world).nextOptions(STUDENT, {
+      enrollmentId: ENROLLMENT,
+      kind: 'next_add',
+    });
+    return times.map(({ slotId }) => slotId);
+  };
+
+  it.each([
+    ['an add', ADD],
+    ['a swap', SWAP],
+  ])(
+    'takes %s to it while the minutes after it are free, and refuses time_cannot_stretch when not',
+    async (_name, input) => {
+      const free = shortWorld();
+      expect(await listed(free)).toContain(THU);
+      const { request } = await servicesOver(free).sendNext(STUDENT, input, live(free));
+      expect(request.proposed?.slotId).toBe(THU);
+      const world = shortWorld();
+      world.taken = new Set([THU_NEXT]);
+      expect(await listed(world)).not.toContain(THU);
+      await expectRefused(world, servicesOver(world).sendNext(STUDENT, input, live(world)), [
+        'CONFLICT',
+        'time_cannot_stretch',
+      ]);
+      expect(world.lines.at(-1)?.[0]).toMatchObject({ slotId: THU });
+    },
+  );
+
+  it('checks again at the acceptance', async () => {
+    const world = shortWorld();
+    await withOpen(world);
+    world.taken = new Set([THU_NEXT]);
+    await expectRefused(world, servicesOver(world).accept(TEACHER, ANSWER, live(world)), [
+      'CONFLICT',
+      'time_cannot_stretch',
+    ]);
+  });
+
+  it('the switch off: not listed and refused swap_time_not_offered, an open one still acceptable', async () => {
+    const world = shortWorld();
+    await withOpen(world);
+    world.values['offer_stretch_enabled'] = 0;
+    const { request } = await servicesOver(world).accept(TEACHER, ANSWER, live(world));
+    expect(request.state).toBe('accepted');
+    const off = shortWorld();
+    off.values['offer_stretch_enabled'] = 0;
+    expect(await listed(off)).not.toContain(THU);
+    expect(await listed(off)).toContain(MON);
+    await expectRefused(off, servicesOver(off).sendNext(STUDENT, ADD, live(off)), [
+      'CONFLICT',
+      'swap_time_not_offered',
+    ]);
   });
 });

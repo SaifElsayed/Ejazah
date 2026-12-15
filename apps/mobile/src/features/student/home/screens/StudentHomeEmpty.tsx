@@ -33,11 +33,14 @@ export function StudentHomeEmpty({
   student,
   available,
   notice,
+  bell,
 }: {
   readonly student: { readonly name: string; readonly gender: Gender; readonly zone: string };
   /** «معلمون متاحون هذا الأسبوع», as `discovery.available` answers it; hidden while none. */
   readonly available?: readonly DiscoveryAvailableTeacher[];
   readonly notice?: ReactNode;
+  /** 005:T029: the bell, drawn on the greeting's line. */
+  readonly bell?: ReactNode;
 }) {
   const t = useT();
   const format = useFormatters();
@@ -45,7 +48,7 @@ export function StudentHomeEmpty({
   return (
     <TabScreen header={null}>
       {notice}
-      <HomeGreeting name={student.name} zone={student.zone} />
+      <HomeGreeting name={student.name} zone={student.zone} bell={bell} />
       <Section title={t('student.home.start.title')}>
         <View style={{ gap: tokens.space['3'] }}>
           {STEPS.map((step, index) => (

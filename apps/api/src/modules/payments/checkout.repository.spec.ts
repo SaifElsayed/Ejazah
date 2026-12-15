@@ -299,17 +299,24 @@ describe('the orders programme.pay reads (006:T009)', () => {
       teacherShare_piasters: piasters(70_000),
       halfReleaseRatePercent: 25,
     };
+    // 006:T051 (rule d): the consent is both ticks' evidence, written as one.
+    const consents = {
+      cardConsentAt: AT,
+      cardConsentVersion: '2026-12-13',
+      termsConsentAt: AT,
+      termsConsentVersion: '2026-12',
+    };
     await insertOrder(client, {
       ...base,
       kind: 'instalment',
       instalmentMonth: 1,
-      cardConsentAt: AT,
+      ...consents,
     });
     await insertOrder(client, { ...base, kind: 'package' });
     const [programme, pkg] = calls.map(([, query]) => (query as { data: object }).data);
-    expect(programme).toMatchObject({ kind: 'instalment', instalmentMonth: 1, cardConsentAt: AT });
+    expect(programme).toMatchObject({ kind: 'instalment', instalmentMonth: 1, ...consents });
     expect(pkg).toMatchObject({ kind: 'package' });
     expect(pkg).not.toHaveProperty('instalmentMonth');
-    expect(pkg).not.toHaveProperty('cardConsentAt');
+    for (const column of Object.keys(consents)) expect(pkg).not.toHaveProperty(column);
   });
 });

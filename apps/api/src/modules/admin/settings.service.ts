@@ -203,6 +203,8 @@ export const TOP_SWITCHES: readonly string[] = [
   'chat_attachments_enabled',
   // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, read by `chat.block` and `chat.list`.
   'chat_block_enabled',
+  // 005:T029 (SRS §3.14, DEC-142): the notification centre, read by `notifications.*`.
+  'notification_centre_enabled',
   // R1 T205 as amended (the reviewer's refinements (2); the owner's rule of one switch per feature at
   // the top of the settings): the Terms notice mail, read by identity's `terms-notice.sweep.ts`.
   'terms_notice_mail_enabled',
@@ -210,6 +212,8 @@ export const TOP_SWITCHES: readonly string[] = [
   'move_request_enabled',
   'postponement_enabled',
   'makeup_end_placement_enabled',
+  // 006:T048 (R4; SRS §3.14, DEC-139): the offer's stretch, read by booking's `offer-stretch.service.ts`.
+  'offer_stretch_enabled',
 ];
 
 /** 006:T033 (FR-763, FR-736's words, Q-f6): a top switch's words for 1 (on) and for 0 (off). */

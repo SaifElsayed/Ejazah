@@ -69,6 +69,9 @@ import type {
   ProgrammesDecideOutput,
   ProgrammesDecideRefusal,
   ProgrammesDecision,
+  ProgrammesHideNotesInput,
+  ProgrammesNotesHiddenOutput,
+  ProgrammesNotesHideRefusal,
   ProgrammesReopenInput,
   ProgrammesReopenOutput,
   ProgrammesReopenRefusal,
@@ -105,6 +108,7 @@ import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { reopenStoppedEnrollment } from './enrollment-side.repository.js';
 import { createEnrollmentSide } from './enrollment-side.service.js';
 import { enrollmentTimes } from './enrollment-slots.repository.js';
+import { blockOf, type TeacherWeek, teacherWeekOf } from './offer-stretch.service.js';
 import {
   answerHoursOf,
   assessmentOutcomeHeld,
@@ -125,15 +129,25 @@ import {
   type StoppedProgrammeRow,
 } from './programme-requests.repository.js';
 import {
+  hidePairNotes,
+  offerEnrollmentOf,
+  pairNotesOf,
   type ProgrammeFacts,
   programmeFactsOf,
   programmeMonthOf,
+  showPairNotes,
   writeFirstFailure,
   writeOfferDue,
   writePayBy,
 } from './programmes.repository.js';
 import { offerBasisOf, offerDueOf } from './programmes.rules.js';
-import { type MonthOrdersOf, type ProgrammeLog, withProgrammeTimes } from './programmes.service.js';
+import {
+  lockedPairNotes,
+  type MonthOrdersOf,
+  type PairNotesStore,
+  type ProgrammeLog,
+  withProgrammeTimes,
+} from './programmes.service.js';
 import { overlapsAny, partiesBusyBetween, windowOfRuns } from './session-overlap.service.js';
 import {
   SLOT_RELEASE_BUFFER_SETTING,
@@ -285,6 +299,17 @@ export interface ProgrammeDecisions {
   ): Promise<ProgrammeDecision>;
   /** 006:T017: `programmes.reopen` (this file's end, THE REOPEN). */
   reopen(tx: Transaction, adminId: string, input: ProgrammesReopenInput): Promise<ProgrammeReopen>;
+  /** 006:T049: `programmes.hideNotes` and its undo (this file's end, THE NOTES' HIDE). */
+  hideNotes(
+    tx: Transaction,
+    adminId: string,
+    input: ProgrammesHideNotesInput,
+  ): Promise<ProgrammeNotesHide>;
+  showNotes(
+    tx: Transaction,
+    adminId: string,
+    input: ProgrammesHideNotesInput,
+  ): Promise<ProgrammeNotesHide>;
 }
 
 /** What the decision reads and writes, over booking's rows and the owners' entries. */
@@ -359,6 +384,8 @@ export interface ProgrammeDecisionDependencies {
   readonly end?: ProgrammeEndStore;
   /** 006:T017: the reopen's locks, reads and writes, stood in by a spec. */
   readonly reopenStore?: ProgrammeReopenStore;
+  /** 006:T049: the hide's lock, reads and writes, stood in by a spec. */
+  readonly notesStore?: ProgrammeNotesHideStore;
   /**
    * 006:T021 (Q-1 (a) amended): payments' entries a `charge_unknown` decision is handed, bound by
    * `main.ts` (booking imports no payments); a decision on such an item fails loudly where none is
@@ -628,6 +655,9 @@ export function createProgrammeDecisions(
     },
     // 006:T017: the reopen (this file's end).
     reopen: reopenOver(dependencies),
+    // 006:T049: the notes' hide and its undo (this file's end).
+    hideNotes: notesHideOver(dependencies, HIDE),
+    showNotes: notesHideOver(dependencies, SHOW),
   };
 }
 
@@ -680,6 +710,8 @@ export interface ProgrammeReopenStore {
   timesOf(tx: Transaction, enrollmentId: string): Promise<readonly string[]>;
   /** Whether another hold or enrollment uses the slot at `at` (booking's occupancy, R-205). */
   slotTaken(tx: Transaction, slotId: string, at: Date): Promise<boolean>;
+  /** 006:T048: the teacher's week, the enrollment's own uses left out (`offer-stretch.service.ts`). */
+  teacherWeekOf(tx: Transaction, teacherUserId: string, enrollmentId: string): Promise<TeacherWeek>;
   /** Q-e6: the two parties' busy times in `window` (sessions, reserved times, holds, programmes). */
   busyTimesOf(
     tx: Transaction,
@@ -713,6 +745,8 @@ export function programmeReopenStoreOver(settings: SettingsReader): ProgrammeReo
     timesOf: async (tx, enrollmentId) =>
       (await enrollmentTimes(tx, enrollmentId)).current.map(({ slotId }) => slotId),
     slotTaken: (tx, slotId, at) => slotInUse(tx, slotId, { ...release, now: () => at }),
+    teacherWeekOf: (tx, teacherUserId, enrollmentId) =>
+      teacherWeekOf(tx, teacherUserId, enrollmentId, release),
     busyTimesOf: async (tx, parties, window) => [
       ...(await sessionsBetween(tx, parties, window)),
       ...(await side.heldTimesOf(tx, [parties.studentUserId, parties.teacherUserId], window)),
@@ -729,13 +763,13 @@ export function programmeReopenStoreOver(settings: SettingsReader): ProgrammeReo
  * not yet paid (the offer's count less a month's sessions per paid month; 006:T040, SRS DEC-122: 4 ×
  * N, N the enrollment's current times), from the first one starting after `at`, every time's merged
  * in instant order (ADR 0028 D4), each resolved on its own date in the enrollment's zone (R-TIME-2),
- * never by adding intervals.
+ * never by adding intervals. 006:T048: each with its time, a stretched one at its lesson's length.
  */
 function comingWeeksOf(
   slots: readonly SlotRow[],
   row: StoppedProgrammeRow,
   at: Date,
-): readonly Occurrence[] {
+): readonly { readonly slot: SlotRow; readonly week: Occurrence }[] {
   const count = row.offerSessionCount - programmeMonthSessions(slots.length) * row.monthsPaid;
   if (count <= 0) return [];
   return slots
@@ -746,13 +780,15 @@ function comingWeeksOf(
           // asserts it.
           dayOfWeek: slot.dayOfWeek as DayOfWeek,
           startTimeLocal: slot.startTimeLocal,
-          durationMinutes: slot.durationMinutes,
+          durationMinutes: Math.max(slot.durationMinutes, row.lessonMinutes),
           timezone: row.timezone,
         },
         { fromLocalDate: localDateIn(at, row.timezone), count: count + 1 },
-      ).filter(({ startsAt }) => Date.parse(startsAt) > at.getTime()),
+      )
+        .filter(({ startsAt }) => Date.parse(startsAt) > at.getTime())
+        .map((week) => ({ slot, week })),
     )
-    .sort((one, other) => Date.parse(one.startsAt) - Date.parse(other.startsAt))
+    .sort(({ week: one }, { week: other }) => Date.parse(one.startsAt) - Date.parse(other.startsAt))
     .slice(0, count);
 }
 
@@ -832,7 +868,8 @@ function reopenOver(dependencies: ProgrammeDecisionDependencies): ProgrammeDecis
     }
     // Q-e6: the coming weeks against either party's other bookings, as restore reads them; 006:T040:
     // over every current time.
-    const weeks = comingWeeksOf(slots, current, at);
+    const coming = comingWeeksOf(slots, current, at);
+    const weeks = coming.map(({ week }) => week);
     if (weeks.length > 0) {
       const busy = await store.busyTimesOf(
         tx,
@@ -840,6 +877,25 @@ function reopenOver(dependencies: ProgrammeDecisionDependencies): ProgrammeDecis
         windowOfRuns([weeks]),
       );
       if (overlapsAny(weeks, busy)) throw refused('time_taken');
+    }
+    // 006:T048 (SRS DEC-139; FR-799): the stop freed the minutes a stretched time had; they must be
+    // free of the teacher's other weekly and make-up times again.
+    const stretched = slots.filter(
+      ({ durationMinutes }) => current.lessonMinutes > durationMinutes,
+    );
+    if (stretched.length > 0) {
+      const week = await store.teacherWeekOf(tx, current.teacherUserId, current.enrollmentId);
+      const held = stretched.some(
+        (slot) =>
+          blockOf(week, {
+            slot,
+            durationMinutes: current.lessonMinutes,
+            own: slots,
+            weeks: coming.filter((one) => one.slot === slot).map((one) => one.week),
+            at,
+          }) !== null,
+      );
+      if (held) throw refused('time_taken');
     }
     if (!(await store.reopenEnrollment(tx, current.enrollmentId))) {
       throw new Error('programmes.reopen: a stopped enrollment read under its lock did not move');
@@ -865,5 +921,114 @@ function reopenOver(dependencies: ProgrammeDecisionDependencies): ProgrammeDecis
       (keyed) => reopenLocked(keyed, adminId, seen),
     );
     return { answer: outcome, replayed, enrollmentId: seen.enrollmentId };
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// THE NOTES' HIDE (006:T049; R4; FR-795, FR-801; the owner's «أ» of 2026-12-15;
+// contracts/admin-surface.md `programmes.hideNotes`, `programmes.showNotes`; kernel.md, the notes'
+// row). An administrator hides the pair's assessment notes from the student, with a reason, and undoes
+// it, from any programme of the pair on the track. Keyed on the kind's transaction. The programme's
+// pair and track are read with no lock (they never change), then the notes row is locked, alone: it
+// writes no row referencing an account, and the teacher's writers take the accounts before it. Under
+// it the text is the one the administrator read, sent back with the call: refused
+// `notes_changed` when the teacher wrote another since, so no text is hidden unread;
+// `already_hidden` or `not_hidden` when there is nothing to do. `CONFLICT` with the cause, nothing
+// written, one line of ids and the cause, never the text or the administrator's words. NOT_FOUND for
+// no programme, or a pair with no notes. `enrollment` to both parties after the commit. The router
+// audits each with the reason; another text clears the hide (`programmes.service.ts`, THE NOTES).
+
+/** What a hide or its undo answers: the audit's target and whether the key replayed it. */
+export interface ProgrammeNotesHide {
+  readonly answer: ProgrammesNotesHiddenOutput;
+  readonly replayed: boolean;
+  readonly enrollmentId: string;
+}
+
+/** What the hide locks, reads and writes. */
+export interface ProgrammeNotesHideStore extends Pick<PairNotesStore, 'pairNotesOf' | 'lockNotes'> {
+  enrollmentOf: typeof offerEnrollmentOf;
+  hidePairNotes: typeof hidePairNotes;
+  showPairNotes: typeof showPairNotes;
+}
+
+const programmeNotesHideStore: ProgrammeNotesHideStore = {
+  enrollmentOf: offerEnrollmentOf,
+  pairNotesOf,
+  lockNotes: (tx, notesId) => lockRows(tx, 'assessment_notes', [notesId]),
+  hidePairNotes,
+  showPairNotes,
+};
+
+/** One of the two moves: what it needs, what it leaves and its lines. */
+interface NotesHideMove {
+  readonly scope: 'programmes.hideNotes' | 'programmes.showNotes';
+  readonly hidden: boolean;
+  readonly refusedAs: ProgrammesNotesHideRefusal;
+  readonly reason: string;
+  readonly done: string;
+  readonly refused: string;
+}
+
+const HIDE: NotesHideMove = {
+  scope: 'programmes.hideNotes',
+  hidden: true,
+  refusedAs: 'already_hidden',
+  reason: 'notes_hidden',
+  done: 'The assessment notes were hidden from the student',
+  refused: 'A hide of the assessment notes was refused',
+};
+
+const SHOW: NotesHideMove = {
+  scope: 'programmes.showNotes',
+  hidden: false,
+  refusedAs: 'not_hidden',
+  reason: 'notes_shown',
+  done: 'The assessment notes were shown to the student again',
+  refused: 'An undo of the assessment notes’ hide was refused',
+};
+
+/** `move` over `dependencies` (this section's head). */
+function notesHideOver(
+  dependencies: ProgrammeDecisionDependencies,
+  move: NotesHideMove,
+): ProgrammeDecisions['hideNotes'] {
+  const store = dependencies.notesStore ?? programmeNotesHideStore;
+  const clock = dependencies.clock ?? clockTimestamp;
+  const { log } = dependencies;
+  return async (tx, adminId, { idempotencyKey, ...input }) => {
+    const enrollment = await store.enrollmentOf(tx, input.enrollmentId);
+    if (enrollment === null) throw new DomainError('NOT_FOUND');
+    const ids = { adminId, enrollmentId: enrollment.id };
+    const { outcome, replayed } = await dependencies.idempotency.runOn<ProgrammesNotesHiddenOutput>(
+      tx,
+      { scope: move.scope, key: idempotencyKey, actorId: adminId, input },
+      async (keyed) => {
+        const standing = await lockedPairNotes(keyed, store, enrollment);
+        if (standing === null) throw new DomainError('NOT_FOUND');
+        const refused = (cause: ProgrammesNotesHideRefusal) =>
+          refusal(log, ids, cause, move.refused);
+        if (standing.text !== input.textRead) {
+          throw refused('notes_changed');
+        }
+        if ((standing.hidden !== null) === move.hidden) throw refused(move.refusedAs);
+        if (move.hidden) {
+          await store.hidePairNotes(keyed, standing.id, {
+            at: await clock(keyed),
+            adminId,
+            reason: input.reason,
+          });
+        } else {
+          await store.showPairNotes(keyed, standing.id);
+        }
+        log.info({ ...ids, reason: move.reason }, move.done);
+        publisherOn(keyed)?.afterCommit([enrollment.studentUserId, enrollment.teacherUserId], {
+          type: 'enrollment',
+          enrollmentId: enrollment.id,
+        });
+        return { hidden: move.hidden };
+      },
+    );
+    return { answer: outcome, replayed, enrollmentId: enrollment.id };
   };
 }

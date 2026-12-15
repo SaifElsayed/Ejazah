@@ -16,9 +16,12 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { EnrollmentCase } from '../moderation/index.js';
+import type { RenewalSource } from './renewals.repository.js';
 import {
   createHeldSlotRelease,
+  type EndedMonthStore,
   type HeldEnrollment,
+  releaseEndedMonth,
   releaseHeldSlot,
   type SlotReleaseStore,
 } from './slot-release.service.js';
@@ -398,5 +401,201 @@ describe('enrollments.releaseSlot over N weekly times (006:T039; ADR 0028 D6)', 
       `slot ${[SLOT, THIRD, SECOND].join(',')}`,
       `enrollment ${ENROLLMENT}`,
     ]);
+  });
+});
+
+// 006:T047 (14) (R4 lane B; SRS FR-BOOK-10 as amended 2026-12-12; FR-802): the sweep's step that gives
+// an ended recitation month's weekly time back, over a recorded store: the renewal's own locks, the
+// decision read again under them, the one write, its event and its line; nothing otherwise.
+describe('006:T047 releaseEndedMonth: an ended month’s weekly time', () => {
+  const STUDENT = '0199d0a0-0000-7000-8000-000000000901';
+  const OTHER_SLOT = '0199d0a0-0000-7000-8000-000000000904';
+  const REQUEST = '0199d0a0-0000-7000-8000-000000000d01';
+  /** Thursday 5 November 2026, 18:00 to 18:45 in Cairo (UTC+2). */
+  const ENDED = new Date('2026-11-05T16:45:00Z');
+  const LAST_OPENING = new Date(addDays(ENDED, 7));
+  /** A millisecond after it: `addDays` counts whole seconds. */
+  const AFTER = new Date('2026-11-12T16:45:00.001Z');
+
+  const SOURCE: RenewalSource = {
+    enrollmentId: ENROLLMENT,
+    studentUserId: STUDENT,
+    teacherUserId: TEACHER,
+    packageId: '0199d0a0-0000-7000-8000-000000000f01',
+    slotId: SLOT,
+    subjectId: '0199d0a0-0000-7000-8000-000000000f02',
+    timezone: 'Africa/Cairo',
+    snapshotSessionCount: 4,
+    durationMinutes: 45,
+    assessmentKind: 'none',
+    assessmentNotes: null,
+    track: 'recitation',
+    status: 'confirmed',
+    renewalEnabled: true,
+  };
+  const session = (dateLocal: string, endsAt: Date, isMakeup: boolean) => ({
+    id: `${dateLocal}-${String(isMakeup)}`,
+    programmeMonth: 1,
+    sequenceNumber: isMakeup ? 5 : 4,
+    dateLocal,
+    startTimeLocal: '18:00:00' as const,
+    startsAt: endsAt,
+    endsAt,
+    status: 'scheduled',
+    isMakeup,
+    createdAt: ENDED,
+  });
+
+  function month({
+    now = AFTER,
+    source = {},
+    held = {},
+    renewals = [],
+    renewalsUnderLocks = renewals,
+    times = [SLOT],
+    requests = [],
+    buffer = 0,
+  }: {
+    readonly now?: Date;
+    readonly source?: Partial<RenewalSource>;
+    readonly held?: Partial<HeldEnrollment>;
+    readonly renewals?: Awaited<ReturnType<EndedMonthStore['enrollmentsSince']>>;
+    readonly renewalsUnderLocks?: Awaited<ReturnType<EndedMonthStore['enrollmentsSince']>>;
+    readonly times?: readonly string[];
+    readonly requests?: readonly string[];
+    readonly buffer?: number;
+  } = {}) {
+    const calls: string[] = [];
+    const writes: unknown[][] = [];
+    const lines: Record<string, unknown>[] = [];
+    const locked = () => calls.some((call) => call.startsWith('lock enrollments'));
+    const store: EndedMonthStore = {
+      sourceOf: async () => ({ ...SOURCE, ...source }),
+      lockRows: async (_tx, table, ids) => {
+        calls.push(`lock ${table} ${ids.join(',')}`);
+      },
+      activeHoldIdsOnSlot: async () => [],
+      slotIdsOf: async () => times,
+      openRequestIdsOf: async () => requests,
+      clock: async () => now,
+      heldOf: async () => enrollment({ status: 'confirmed', cancellationReason: null, ...held }),
+      // A make-up of the month is still to come, a fortnight after its last regular session.
+      sessionsOf: async () => [
+        session('2026-11-05', ENDED, false),
+        session('2026-11-19', new Date(addDays(ENDED, 14)), true),
+      ],
+      enrollmentsSince: async () => (locked() ? renewalsUnderLocks : renewals),
+      markReleased: async (_tx, id, at) => {
+        writes.push(['released', id, at]);
+        return true;
+      },
+      recordEvents: async (_tx, outcomes) => {
+        writes.push(['events', ...outcomes]);
+      },
+      closeRequest: async (_tx, id, close) => {
+        writes.push(['request', id, close.state, close.cause]);
+        return true;
+      },
+    };
+    const settings: SettingsReader = {
+      read: async (key, schema) =>
+        schema.parse({ renewal_late_open_days: 7, slot_release_buffer_weeks: buffer }[key]),
+    };
+    return {
+      calls,
+      writes,
+      lines,
+      run: () =>
+        releaseEndedMonth(tx, ENROLLMENT, {
+          settings,
+          log: { info: (fields) => lines.push(fields) },
+          store,
+        }),
+    };
+  }
+  const renewal = (programmeState: 'offered' | 'active', slotIds: readonly string[] = [SLOT]) => ({
+    status: 'confirmed' as const,
+    programmeState,
+    slotIds,
+  });
+
+  it('releases it once, a make-up of the month still booked: one write, one event, one line', async () => {
+    const world = month();
+    await expect(world.run()).resolves.toBe('slot_released');
+    expect(world.writes).toEqual([
+      ['released', ENROLLMENT, AFTER],
+      ['events', { kind: 'slot_released', enrollmentId: ENROLLMENT, occurredAt: AFTER }],
+    ]);
+    expect(world.lines).toEqual([
+      {
+        enrollmentId: ENROLLMENT,
+        slotIds: [SLOT],
+        reason: 'slot_released',
+        cause: 'not_renewed',
+      },
+    ]);
+  });
+
+  it('takes the renewal’s locks in its order before the write', async () => {
+    const world = month();
+    await world.run();
+    expect(world.calls).toEqual([
+      `lock users ${[TEACHER, STUDENT].sort().join(',')}`,
+      `lock availability_slots ${SLOT}`,
+      'lock slot_holds ',
+      `lock programmes ${ENROLLMENT}`,
+      `lock enrollments ${ENROLLMENT}`,
+    ]);
+  });
+
+  it('not due: no lock taken and nothing written', async () => {
+    for (const [change, reason] of [
+      [{ now: LAST_OPENING }, 'may_still_open'],
+      [{ buffer: 1 }, 'before_date'],
+      [{ renewals: [renewal('offered')] }, 'renewal_open'],
+      [{ renewals: [renewal('active')] }, 'renewed'],
+      [{ held: { slotReleasedAt: NOW } }, 'already_released'],
+      [{ source: { track: 'ijazah_track' } }, 'not_recitation'],
+      [{ source: { status: 'cancelled' } }, 'not_recitation'],
+      [{ now: new Date('2026-11-05T16:44:59.999Z') }, 'month_not_ended'],
+    ] as const) {
+      const world = month(change);
+      await expect(world.run()).resolves.toBe(reason);
+      expect(world.calls).toEqual([]);
+      expect(world.writes).toEqual([]);
+    }
+  });
+
+  it('a renewal that opened while it waited for the locks: nothing written', async () => {
+    const world = month({ renewalsUnderLocks: [renewal('offered')] });
+    await expect(world.run()).resolves.toBe('renewal_open');
+    expect(world.writes).toEqual([]);
+    expect(world.lines).toEqual([]);
+  });
+
+  it('a renewal that lapsed unpaid: released on the date; a paid one without a time: at once', async () => {
+    const lapsed = month({
+      renewals: [{ status: 'cancelled', programmeState: 'closed', slotIds: [SLOT] }],
+    });
+    await expect(lapsed.run()).resolves.toBe('slot_released');
+    expect(lapsed.lines[0]).toMatchObject({ cause: 'renewal_lapsed' });
+    const dropped = month({
+      now: new Date(addDays(ENDED, 1)),
+      times: [SLOT, OTHER_SLOT],
+      renewals: [renewal('active')],
+    });
+    await expect(dropped.run()).resolves.toBe('slot_released');
+    expect(dropped.lines[0]).toMatchObject({ cause: 'time_not_carried' });
+  });
+
+  it('closes the open time requests with it, one line each', async () => {
+    const world = month({ requests: [REQUEST] });
+    await world.run();
+    expect(world.writes).toContainEqual(['request', REQUEST, 'refused', 'closed_enrollment_ended']);
+    expect(world.lines[0]).toEqual({
+      enrollmentId: ENROLLMENT,
+      requestId: REQUEST,
+      reason: 'closed_enrollment_ended',
+    });
   });
 });

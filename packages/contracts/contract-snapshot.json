@@ -58,6 +58,7 @@
         "no_credential",
         "no_signature",
         "not_active",
+        "not_completed",
         "not_ijazah_track",
         "request_open",
         "student_barred"
@@ -75,6 +76,7 @@
         "refund_case"
       ],
       "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
+      "notificationGroup": ["earlier", "last_7_days", "today"],
       "packageCreateRefusal": ["ijazah_not_approved", "package_creation_off"],
       "packageReactivationRefusal": ["package_creation_off", "programme_switch_on"],
       "packageTrack": ["ijazah_track", "recitation"],
@@ -95,6 +97,7 @@
         "payment_processing",
         "rest_paid"
       ],
+      "programmeNotesUpdateRefusal": ["notes_not_written"],
       "programmeOfferRefusal": [
         "assessment_not_delivered",
         "count_out_of_bounds",
@@ -104,12 +107,16 @@
         "recitation_sessions_above_month",
         "swap_time_not_offered",
         "teacher_not_active",
+        "time_cannot_stretch",
         "time_not_held",
         "times_all_removed",
         "weekly_times_mixed_zones",
         "weekly_times_same_day"
       ],
       "programmePayRefusal": [
+        "consent_not_asked",
+        "consent_outdated",
+        "consent_required",
         "in_full_only",
         "not_offered",
         "party_suspended",
@@ -121,6 +128,9 @@
       "programmeRenewRefusal": [
         "charge_pending",
         "closed",
+        "consent_not_asked",
+        "consent_outdated",
+        "consent_required",
         "not_due_yet",
         "nothing_due",
         "party_suspended",
@@ -237,6 +247,7 @@
         "not_in_subscription",
         "open_matter",
         "swap_time_not_offered",
+        "time_cannot_stretch",
         "time_not_held",
         "time_request_expired",
         "time_request_grace_passed",
@@ -2659,6 +2670,15 @@
         "output": {
           "$": { "type": "object" },
           "$.automatic": { "type": "boolean" },
+          "$.consent": { "type": "object" },
+          "$.consent.autoRenew": { "required": true, "type": "object" },
+          "$.consent.autoRenew.at": { "required": true, "type": "string" },
+          "$.consent.autoRenew.textVersion": { "type": "string" },
+          "$.consent.gatewayOrderId": { "required": true, "type": "string" },
+          "$.consent.paymentId": { "required": true, "type": "string" },
+          "$.consent.terms": { "type": "object" },
+          "$.consent.terms.at": { "required": true, "type": "string" },
+          "$.consent.terms.textVersion": { "required": true, "type": "string" },
           "$.createdAt": { "required": true, "type": "string" },
           "$.currency": { "required": true, "type": "string" },
           "$.declineKind": { "type": "string", "values": ["hard", "soft"] },
@@ -3067,6 +3087,18 @@
           "$.notHeld.claimedAt": { "required": true, "type": "string" },
           "$.notHeld.reason": { "required": true, "type": "string" },
           "$.notHeld.sessionId": { "required": true, "type": "string" },
+          "$.notes": { "type": "null|object" },
+          "$.notes.editedAt": { "required": true, "type": "string" },
+          "$.notes.edits": { "required": true, "type": "array" },
+          "$.notes.edits[]": { "type": "object" },
+          "$.notes.edits[].editedAt": { "required": true, "type": "string" },
+          "$.notes.edits[].newText": { "required": true, "type": "string" },
+          "$.notes.edits[].oldHidden": { "required": true, "type": "boolean" },
+          "$.notes.edits[].oldText": { "required": true, "type": "null|string" },
+          "$.notes.hidden": { "required": true, "type": "null|object" },
+          "$.notes.hidden.hiddenAt": { "required": true, "type": "string" },
+          "$.notes.hidden.reason": { "required": true, "type": "string" },
+          "$.notes.text": { "required": true, "type": "string" },
           "$.offer": { "required": true, "type": "null|object" },
           "$.offer.assessmentNotes": { "required": true, "type": "string" },
           "$.offer.durationMinutes": {
@@ -3076,6 +3108,7 @@
           },
           "$.offer.expectedLength": { "required": true, "type": "string" },
           "$.offer.level": { "required": true, "type": "string" },
+          "$.offer.notesWithheld": { "type": "boolean", "values": ["true"] },
           "$.offer.offeredAt": { "required": true, "type": "string" },
           "$.offer.readiness": { "required": true, "type": "string" },
           "$.offer.sessionCount": { "required": true, "type": "integer" },
@@ -3092,6 +3125,18 @@
           "$.offer.swaps[].to.durationMinutes": { "required": true, "type": "integer" },
           "$.offer.swaps[].to.slotId": { "required": true, "type": "string" },
           "$.offer.swaps[].to.startTimeLocal": { "required": true, "type": "string" },
+          "$.offer.times": { "type": "array" },
+          "$.offer.times[]": { "type": "object" },
+          "$.offer.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.offer.times[].durationMinutes": { "required": true, "type": "integer" },
+          "$.offer.times[].slotId": { "required": true, "type": "string" },
+          "$.offer.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.offer.times[].stretchedMinutes": { "required": true, "type": "integer|null" },
+          "$.offer.times[].swappedFrom": { "required": true, "type": "null|object" },
+          "$.offer.times[].swappedFrom.dayOfWeek": { "required": true, "type": "integer" },
+          "$.offer.times[].swappedFrom.durationMinutes": { "required": true, "type": "integer" },
+          "$.offer.times[].swappedFrom.slotId": { "required": true, "type": "string" },
+          "$.offer.times[].swappedFrom.startTimeLocal": { "required": true, "type": "string" },
           "$.offer.total_piasters": { "required": true, "type": "integer" },
           "$.offerDueAt": { "required": true, "type": "null|string" },
           "$.orders": { "required": true, "type": "array" },
@@ -3117,6 +3162,7 @@
           "$.postponements": { "type": "object" },
           "$.postponements.studentPostponedAt": { "required": true, "type": "null|string" },
           "$.postponements.teacherPostponedAt": { "required": true, "type": "null|string" },
+          "$.renewalOpenedAt": { "type": "null|string" },
           "$.requests": { "required": true, "type": "array" },
           "$.requests[]": { "type": "object" },
           "$.requests[].assessmentHeld": { "type": "boolean" },
@@ -3142,8 +3188,20 @@
           "$.student": { "required": true, "type": "object" },
           "$.student.displayName": { "required": true, "type": "string" },
           "$.teacher": { "required": true, "type": "object" },
-          "$.teacher.displayName": { "required": true, "type": "string" }
+          "$.teacher.displayName": { "required": true, "type": "string" },
+          "$.weeklyTimeReleasedAt": { "type": "null|string" }
         }
+      },
+      "programmes.hideNotes": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.textRead": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "object" }, "$.hidden": { "required": true, "type": "boolean" } }
       },
       "programmes.queue": {
         "input": {
@@ -3203,6 +3261,17 @@
           "$": { "type": "object" },
           "$.state": { "required": true, "type": "string", "values": ["paused"] }
         }
+      },
+      "programmes.showNotes": {
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.textRead": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "object" }, "$.hidden": { "required": true, "type": "boolean" } }
       },
       "reports.chat": {
         "input": {
@@ -5553,6 +5622,7 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.bookAgainOpen": { "type": "boolean" },
           "$.complaintOpen": { "required": true, "type": "boolean" },
           "$.completed": { "required": true, "type": "integer" },
           "$.endedByAdmin": { "type": "object" },
@@ -6062,6 +6132,7 @@
           "$": { "type": "object" },
           "$.items": { "required": true, "type": "array" },
           "$.items[]": { "type": "object" },
+          "$.items[].bookAgainOpen": { "type": "boolean" },
           "$.items[].completed": { "required": true, "type": "integer" },
           "$.items[].endedByAdmin": { "type": "object" },
           "$.items[].endedByAdmin.reason": { "required": true, "type": "string" },
@@ -6266,6 +6337,55 @@
           }
         }
       },
+      "notifications.list": {
+        "caller": "user",
+        "input": { "$": { "type": "object" }, "$.cursor": { "type": "string" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.answeredAt": { "required": true, "type": "string" },
+          "$.items": { "required": true, "type": "array" },
+          "$.items[]": { "type": "object" },
+          "$.items[].createdAt": { "required": true, "type": "string" },
+          "$.items[].enrollmentId": { "type": "string" },
+          "$.items[].group": {
+            "required": true,
+            "type": "string",
+            "values": ["earlier", "last_7_days", "today"]
+          },
+          "$.items[].kind": { "required": true, "type": "string" },
+          "$.items[].notificationId": { "required": true, "type": "string" },
+          "$.items[].read": { "required": true, "type": "boolean" },
+          "$.items[].sessionId": { "type": "string" },
+          "$.nextCursor": { "type": "string" },
+          "$.timezone": { "required": true, "type": "string" }
+        }
+      },
+      "notifications.markAllRead": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "object" }, "$.marked": { "required": true, "type": "integer" } }
+      },
+      "notifications.markRead": {
+        "caller": "user",
+        "input": {
+          "$": { "type": "object" },
+          "$.notificationId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.notificationId": { "required": true, "type": "string" },
+          "$.readAt": { "required": true, "type": "string" }
+        }
+      },
+      "notifications.unreadCount": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "query",
+        "output": { "$": { "type": "object" }, "$.unread": { "required": true, "type": "integer" } }
+      },
       "onboarding.complete": {
         "caller": "public",
         "input": {
@@ -6320,6 +6440,7 @@
           "$.checkout.confirmingPollWindowMinutes": { "required": true, "type": "integer" },
           "$.checkout.processingPollSeconds": { "required": true, "type": "integer" },
           "$.moveRequest": { "type": "boolean" },
+          "$.notificationCentre": { "type": "boolean" },
           "$.packageCreation": { "type": "object" },
           "$.packageCreation.ijazah": { "required": true, "type": "boolean" },
           "$.packageCreation.recitation": { "required": true, "type": "boolean" },
@@ -6383,6 +6504,16 @@
           "$.monthCount": { "required": true, "type": "integer|null" },
           "$.monthsPaid": { "required": true, "type": "integer" },
           "$.nextDueAt": { "required": true, "type": "null|string" },
+          "$.notes": { "type": "null|object" },
+          "$.notes.canEdit": { "required": true, "type": "boolean" },
+          "$.notes.editedAt": { "required": true, "type": "string" },
+          "$.notes.hidden": { "required": true, "type": "boolean" },
+          "$.notes.text": { "required": true, "type": "string" },
+          "$.notes.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          },
           "$.offer": { "required": true, "type": "null|object" },
           "$.offer.assessmentNotes": { "required": true, "type": "string" },
           "$.offer.durationMinutes": {
@@ -6392,6 +6523,7 @@
           },
           "$.offer.expectedLength": { "required": true, "type": "string" },
           "$.offer.level": { "required": true, "type": "string" },
+          "$.offer.notesWithheld": { "type": "boolean", "values": ["true"] },
           "$.offer.offeredAt": { "required": true, "type": "string" },
           "$.offer.readiness": { "required": true, "type": "string" },
           "$.offer.sessionCount": { "required": true, "type": "integer" },
@@ -6408,8 +6540,22 @@
           "$.offer.swaps[].to.durationMinutes": { "required": true, "type": "integer" },
           "$.offer.swaps[].to.slotId": { "required": true, "type": "string" },
           "$.offer.swaps[].to.startTimeLocal": { "required": true, "type": "string" },
+          "$.offer.times": { "type": "array" },
+          "$.offer.times[]": { "type": "object" },
+          "$.offer.times[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.offer.times[].durationMinutes": { "required": true, "type": "integer" },
+          "$.offer.times[].slotId": { "required": true, "type": "string" },
+          "$.offer.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.offer.times[].stretchedMinutes": { "required": true, "type": "integer|null" },
+          "$.offer.times[].swappedFrom": { "required": true, "type": "null|object" },
+          "$.offer.times[].swappedFrom.dayOfWeek": { "required": true, "type": "integer" },
+          "$.offer.times[].swappedFrom.durationMinutes": { "required": true, "type": "integer" },
+          "$.offer.times[].swappedFrom.slotId": { "required": true, "type": "string" },
+          "$.offer.times[].swappedFrom.startTimeLocal": { "required": true, "type": "string" },
           "$.offer.total_piasters": { "required": true, "type": "integer" },
           "$.offerDueAt": { "required": true, "type": "null|string" },
+          "$.offerLapsed": { "type": "object" },
+          "$.offerLapsed.bookAgainOpen": { "required": true, "type": "boolean" },
           "$.offerTerms": { "required": true, "type": "null|object" },
           "$.offerTerms.freeTimes": { "type": "array" },
           "$.offerTerms.freeTimes[]": { "type": "object" },
@@ -6417,6 +6563,34 @@
           "$.offerTerms.freeTimes[].durationMinutes": { "required": true, "type": "integer" },
           "$.offerTerms.freeTimes[].slotId": { "required": true, "type": "string" },
           "$.offerTerms.freeTimes[].startTimeLocal": { "required": true, "type": "string" },
+          "$.offerTerms.freeTimes[].stretches": { "type": "array" },
+          "$.offerTerms.freeTimes[].stretches[]": { "type": "object" },
+          "$.offerTerms.freeTimes[].stretches[].addedMinutes": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.offerTerms.freeTimes[].stretches[].blockedBy": {
+            "required": true,
+            "type": "null|object"
+          },
+          "$.offerTerms.freeTimes[].stretches[].blockedBy.dayOfWeek": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.offerTerms.freeTimes[].stretches[].blockedBy.startTimeLocal": {
+            "required": true,
+            "type": "string"
+          },
+          "$.offerTerms.freeTimes[].stretches[].blockedBy.studentName": {
+            "required": true,
+            "type": "null|string"
+          },
+          "$.offerTerms.freeTimes[].stretches[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.offerTerms.freeTimes[].stretches[].free": { "required": true, "type": "boolean" },
           "$.offerTerms.lastNotes": { "type": "null|string" },
           "$.offerTerms.maxSessionCount": { "type": "integer" },
           "$.offerTerms.preferences": { "type": "object" },
@@ -6436,6 +6610,28 @@
           "$.offerTerms.times[].durationMinutes": { "required": true, "type": "integer" },
           "$.offerTerms.times[].slotId": { "required": true, "type": "string" },
           "$.offerTerms.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.offerTerms.times[].stretches": { "type": "array" },
+          "$.offerTerms.times[].stretches[]": { "type": "object" },
+          "$.offerTerms.times[].stretches[].addedMinutes": { "required": true, "type": "integer" },
+          "$.offerTerms.times[].stretches[].blockedBy": { "required": true, "type": "null|object" },
+          "$.offerTerms.times[].stretches[].blockedBy.dayOfWeek": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.offerTerms.times[].stretches[].blockedBy.startTimeLocal": {
+            "required": true,
+            "type": "string"
+          },
+          "$.offerTerms.times[].stretches[].blockedBy.studentName": {
+            "required": true,
+            "type": "null|string"
+          },
+          "$.offerTerms.times[].stretches[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.offerTerms.times[].stretches[].free": { "required": true, "type": "boolean" },
           "$.paused": { "required": true, "type": "null|object" },
           "$.paused.since": { "required": true, "type": "string" },
           "$.payBlocked": { "required": true, "type": "boolean" },
@@ -6490,6 +6686,28 @@
           }
         }
       },
+      "programme.notes.update": {
+        "caller": "teacher",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.text": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.canEdit": { "required": true, "type": "boolean" },
+          "$.editedAt": { "required": true, "type": "string" },
+          "$.hidden": { "required": true, "type": "boolean" },
+          "$.text": { "required": true, "type": "string" },
+          "$.track": {
+            "required": true,
+            "type": "string",
+            "values": ["ijazah_track", "recitation"]
+          }
+        }
+      },
       "programme.offer": {
         "caller": "teacher",
         "input": {
@@ -6521,6 +6739,12 @@
         "caller": "student",
         "input": {
           "$": { "type": "object" },
+          "$.consents": { "type": "object" },
+          "$.consents.autoRenew": { "type": "object" },
+          "$.consents.autoRenew.amount_piasters": { "required": true, "type": "integer" },
+          "$.consents.autoRenew.textVersion": { "required": true, "type": "string" },
+          "$.consents.terms": { "type": "object" },
+          "$.consents.terms.termsVersion": { "required": true, "type": "string" },
           "$.enrollmentId": { "required": true, "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.plan": { "required": true, "type": "string", "values": ["in_full", "monthly"] },
@@ -6536,6 +6760,12 @@
         "caller": "student",
         "input": {
           "$": { "type": "object" },
+          "$.consents": { "type": "object" },
+          "$.consents.autoRenew": { "type": "object" },
+          "$.consents.autoRenew.amount_piasters": { "required": true, "type": "integer" },
+          "$.consents.autoRenew.textVersion": { "required": true, "type": "string" },
+          "$.consents.terms": { "type": "object" },
+          "$.consents.terms.termsVersion": { "required": true, "type": "string" },
           "$.enrollmentId": { "required": true, "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.saveCard": { "required": true, "type": "boolean" }
@@ -6780,6 +7010,7 @@
           "$.cutoffAt": { "required": true, "type": "null|string" },
           "$.leaving": { "required": true, "type": "array" },
           "$.leaving[]": { "type": "string" },
+          "$.monthEndsAt": { "type": "null|string" },
           "$.next": { "required": true, "type": "null|object" },
           "$.next.sessionCount": { "required": true, "type": "integer" },
           "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },
@@ -6859,6 +7090,7 @@
           "$.cutoffAt": { "required": true, "type": "null|string" },
           "$.leaving": { "required": true, "type": "array" },
           "$.leaving[]": { "type": "string" },
+          "$.monthEndsAt": { "type": "null|string" },
           "$.next": { "required": true, "type": "null|object" },
           "$.next.sessionCount": { "required": true, "type": "integer" },
           "$.next.sessionPrice_piasters": { "required": true, "type": "integer" },
@@ -8050,7 +8282,26 @@
           "$.riwaya": { "required": true, "type": "string" },
           "$.studentName": { "required": true, "type": "null|string" },
           "$.tariq": { "required": true, "type": "null|string" },
-          "$.teacherName": { "required": true, "type": "string" }
+          "$.teacherName": { "required": true, "type": "string" },
+          "$.words": { "required": true, "type": "object" },
+          "$.words.afterName": { "required": true, "type": "string" },
+          "$.words.beforeName": { "required": true, "type": "string" },
+          "$.words.chainLine": { "required": true, "type": "string" }
+        }
+      },
+      "teacher.ijazahRequests.previewImage": {
+        "caller": "teacher",
+        "input": {
+          "$": { "type": "object" },
+          "$.completionDate": { "required": true, "type": "string" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.language": { "type": "string", "values": ["ar", "en"] }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.pages": { "required": true, "type": "array|null" },
+          "$.pages[]": { "type": "string" }
         }
       },
       "teacher.ijazahRequests.send": {

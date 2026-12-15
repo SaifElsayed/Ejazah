@@ -197,6 +197,16 @@ describe('the CORS origin allowlist (T135, FR-076)', () => {
     }
   });
 
+  // PR #175 r1 C1 (R-SEC-2): an answer holds personal data (005:T036's picture, its names and chain),
+  // so no cache on the way or on the phone's disk keeps it, an error's answer included.
+  it('tells every cache to keep no answer, a success or an error', async () => {
+    for (const path of ['ping', 'no.such.procedure']) {
+      const answer = await fetch(`${development}${surfacePaths.app}/${path}`);
+      expect(answer.ok).toBe(path === 'ping');
+      expect(answer.headers.get('cache-control')).toBe('no-store');
+    }
+  });
+
   // The refusal is the absent Access-Control-Allow-Origin: without it the browser withholds the
   // answer, whatever else the preflight lists (the Fetch standard's CORS check).
   it('refuses an unlisted origin: no response grants it access', async () => {

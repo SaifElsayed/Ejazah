@@ -282,40 +282,46 @@ export async function approvedCredentialChainById(
   };
 }
 
-/** The approved credential's id for the teacher's subject (rule 23), or null. No lock. */
+/** Whose package names the ijazah asked for (FR-603 as amended, Q5 (a)). */
+export interface NamingPackage {
+  readonly teacherUserId: string;
+  readonly packageId: string;
+}
+
+/**
+ * PR #175 r1 D1 (ERD §4 row 106): the id of the ijazah the teacher's package names, while approved;
+ * null when it names none or one no longer approved, never another of the teacher's. No lock.
+ */
 async function approvedCredentialIdOf(
   tx: Client,
-  teacherUserId: string,
-  subjectId: string,
+  { teacherUserId, packageId }: NamingPackage,
 ): Promise<string | null> {
   const row = await tx.teacherCredential.findFirst({
-    where: { teacherUserId, subjectId, status: 'approved' },
+    where: { teacherUserId, status: 'approved', packages: { some: { id: packageId } } },
     select: { id: true },
   });
   return row?.id ?? null;
 }
 
-/** The teacher's approved credential for the subject, with its chain; null without one. No lock. */
+/** The approved credential the package names, with its chain; null without one. No lock. */
 export async function approvedCredentialChainOf(
   tx: Client,
-  teacherUserId: string,
-  subjectId: string,
+  naming: NamingPackage,
 ): Promise<CredentialChain | null> {
-  const id = await approvedCredentialIdOf(tx, teacherUserId, subjectId);
+  const id = await approvedCredentialIdOf(tx, naming);
   return id === null ? null : approvedCredentialChainById(tx, id);
 }
 
 /**
- * The teacher's approved credential for the subject, locked `FOR UPDATE` and then read under the
+ * The approved credential the package names, locked `FOR UPDATE` and then read under the
  * lock (T005's rule 1): a send freezes what a correction committed before it, and a correction made
  * after it waits until the request exists and then re-freezes it. Null without one.
  */
 export async function lockedCredentialChainOf(
   tx: Transaction,
-  teacherUserId: string,
-  subjectId: string,
+  naming: NamingPackage,
 ): Promise<CredentialChain | null> {
-  const id = await approvedCredentialIdOf(tx, teacherUserId, subjectId);
+  const id = await approvedCredentialIdOf(tx, naming);
   if (id === null) return null;
   await lockRows(tx, 'teacher_credentials', [id]);
   return approvedCredentialChainById(tx, id);

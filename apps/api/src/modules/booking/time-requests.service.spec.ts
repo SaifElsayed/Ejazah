@@ -4,7 +4,13 @@
 // refusal with its cause, nothing written and one line of ids and its reason. The same over the real
 // tables, the races and the locks, is `tests/db-integrity/time-requests.spec.ts`'s.
 import type { TimeRequestSendInput } from '@ijazah/contracts';
-import { addHours, addMinutes, resolveOccurrences, type DayOfWeek } from '@ijazah/time';
+import {
+  addHours,
+  addMinutes,
+  type DayOfWeek,
+  localDateIn,
+  resolveOccurrences,
+} from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -110,8 +116,14 @@ interface World {
   /** PR #167 r1 Minor 1: the accepted, not undone, next-month changes; none unless set. */
   nextAccepted?: AcceptedNextRow[];
   counted: Date[];
+  /** 006:T048: the teacher's slots when a case shortens one. */
+  slots?: readonly SlotRow[];
+  /** 006:T048: `offer_stretch_enabled`; on when unset. */
+  stretch?: 0 | 1;
   taken: Set<string>;
   busy: SessionTime[];
+  /** The owner's answer 9: each busy read's window and the enrollment it leaves out. */
+  busyReads: { from: string; to: string; except: string }[];
   sessions: SwapSession[];
   pending: Set<string>;
   complaint: string | null;
@@ -166,6 +178,7 @@ function newWorld(): World {
     counted: [],
     taken: new Set(),
     busy: [],
+    busyReads: [],
     sessions: monthOne(),
     pending: new Set(),
     complaint: null,
@@ -219,9 +232,18 @@ function servicesOver(world: World) {
         });
       }
     },
-    teacherSlots: async () => SLOTS,
+    teacherSlots: async () => world.slots ?? SLOTS,
+    // 006:T048: the slots others use now, as `slotTaken` says of one.
+    teacherWeekOf: async () => ({
+      slots: world.slots ?? SLOTS,
+      occupancy: new Map([...world.taken].map((one) => [one, { kind: 'taken' as const }])),
+      makeupTimes: [],
+    }),
     slotTaken: async (_tx, slotId) => world.taken.has(slotId),
-    busyBetween: async () => world.busy,
+    busyBetween: async (_tx, _parties, { from, to }, except) => {
+      world.busyReads.push({ from: from.toISOString(), to: to.toISOString(), except });
+      return world.busy;
+    },
     sessionsOf: async () => world.sessions,
     pendingCancellations: async () => world.pending,
     openComplaint: async () => world.complaint,
@@ -335,11 +357,13 @@ function servicesOver(world: World) {
     transactions: { run: (work) => work(TX) },
     settings: {
       read: async (key: string) =>
-        key === 'time_change_swap_enabled'
-          ? world.swapEnabled
-          : key === 'time_swap_start_hours' && world.swapStartHours !== undefined
-            ? world.swapStartHours
-            : values[key],
+        key === 'offer_stretch_enabled'
+          ? (world.stretch ?? 1)
+          : key === 'time_change_swap_enabled'
+            ? world.swapEnabled
+            : key === 'time_swap_start_hours' && world.swapStartHours !== undefined
+              ? world.swapStartHours
+              : values[key],
     } as unknown as TimeRequestDependencies['settings'],
     log: {
       info: (fields, message) => world.lines.push([fields, message]),
@@ -589,6 +613,27 @@ describe('006:T041 programme.timeRequests.send', () => {
       expect(world.lines.at(-1)?.[0]).toMatchObject({ slotId: THU, reason: 'sessions_overlap' });
     },
   );
+
+  // The owner's answer 9 (2026-12-15; red first): with no session to move the check was skipped.
+  it('checks a swap that moves no session on its time’s next occurrence from the swap’s start, its own enrollment left out', async () => {
+    const world = newWorld();
+    world.sessions = world.sessions.map((session) => ({ ...session, status: 'done' as const }));
+    const [next] = resolveOccurrences(
+      { dayOfWeek: 4, startTimeLocal: '18:00:00', durationMinutes: 60, timezone: TZ },
+      { fromLocalDate: localDateIn(new Date(addHours(world.now, 24)), TZ), count: 1 },
+    );
+    const startsAt = new Date(next!.startsAt);
+    const endsAt = new Date(next!.endsAt);
+    world.busy = [{ startsAt, endsAt }];
+    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+      'SLOT_TAKEN',
+      THU,
+    ]);
+    expect(writes(world)).toEqual([]);
+    expect(world.busyReads).toEqual([
+      { from: startsAt.toISOString(), to: endsAt.toISOString(), except: ENROLLMENT },
+    ]);
+  });
 
   it('does not count a moved session’s own place as a clash (Tuesday 23:30 to Wednesday 00:00)', async () => {
     const world = newWorld();
@@ -1115,5 +1160,90 @@ describe('006:T043/T044 programme.timeRequests.get’s times and last swap (Q-f1
     expect(
       await refusalOf(servicesOver(world).get(STRANGER, { enrollmentId: ENROLLMENT })),
     ).toEqual(['NOT_FOUND', undefined]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139; the owner's two answers of 2026-12-15): a proposed time shorter than the
+// enrollment's hour stretches over the minutes after it, checked at the proposal and again at the
+// acceptance; the switch off stops a new one everywhere and leaves an open one acceptable.
+describe('a swap to a time shorter than the sessions (006:T048)', () => {
+  const THU_NEXT = id(31); // Thursday 18:30, straight after the proposed half hour
+  const shortWorld = (change: Partial<World> = {}): World => ({
+    ...newWorld(),
+    slots: [
+      ...SLOTS.filter(({ id: one }) => one !== THU),
+      slot(THU, 4, '18:00:00', { durationMinutes: 30 }),
+      slot(THU_NEXT, 4, '18:30:00', { durationMinutes: 30 }),
+    ],
+    ...change,
+  });
+  const ANSWER = { requestId: REQUEST, idempotencyKey: KEY };
+  const listed = async (world: World) => {
+    const { times } = await servicesOver(world).options(STUDENT, {
+      enrollmentId: ENROLLMENT,
+      replacedSlotId: TUE,
+    });
+    return times.map(({ slotId }) => slotId);
+  };
+
+  it('lists and takes it while the minutes after it are free', async () => {
+    const world = shortWorld();
+    expect(await listed(world)).toContain(THU);
+    const { request } = await servicesOver(world).send(STUDENT, SEND, live(world));
+    expect(request.proposed.slotId).toBe(THU);
+  });
+
+  it('leaves it out and refuses time_cannot_stretch, with its id, while another student has them', async () => {
+    const world = shortWorld({ taken: new Set([THU_NEXT]) });
+    expect(await listed(world)).not.toContain(THU);
+    const error: unknown = await servicesOver(world)
+      .send(STUDENT, SEND, live(world))
+      .catch((thrown: unknown) => thrown);
+    expect((error as DomainError).details).toEqual([
+      { path: 'cause', code: 'time_cannot_stretch' },
+      { path: 'slotId', code: THU },
+    ]);
+    expect(writes(world)).toEqual([]);
+    expect(world.lines).toHaveLength(1);
+    expect(world.lines[0]?.[0]).toMatchObject({
+      enrollmentId: ENROLLMENT,
+      slotId: THU,
+      reason: 'time_cannot_stretch',
+    });
+  });
+
+  it('checks again at the acceptance: minutes taken since refuse it, moving nothing', async () => {
+    const world = shortWorld();
+    await withOpen(world);
+    world.taken = new Set([THU_NEXT]);
+    const [code] = await refusalOf(servicesOver(world).accept(TEACHER, ANSWER, live(world)));
+    expect(code).toBe('CONFLICT');
+    expect(world.lines.at(-1)?.[0]).toMatchObject({ slotId: THU, reason: 'time_cannot_stretch' });
+    expect(writes(world)).toEqual([]);
+  });
+
+  it('the switch off: not listed, refused swap_time_not_offered on a send and an edit; a full-length time goes through', async () => {
+    const world = shortWorld({ stretch: 0 });
+    expect(await listed(world)).not.toContain(THU);
+    expect(await listed(world)).toContain(TUE_LATE);
+    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+      'CONFLICT',
+      'swap_time_not_offered',
+    ]);
+    expect(writes(world)).toEqual([]);
+    await servicesOver(world).send(STUDENT, { ...SEND, proposedSlotId: TUE_LATE }, live(world));
+    expect(
+      await refusalOf(
+        servicesOver(world).edit(STUDENT, { ...ANSWER, proposedSlotId: THU }, live(world)),
+      ),
+    ).toEqual(['CONFLICT', 'swap_time_not_offered']);
+  });
+
+  it('the switch turned off after the send leaves the open request acceptable', async () => {
+    const world = shortWorld();
+    await withOpen(world);
+    world.stretch = 0;
+    const { request } = await servicesOver(world).accept(TEACHER, ANSWER, live(world));
+    expect(request.state).toBe('accepted');
   });
 });

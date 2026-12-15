@@ -77,8 +77,21 @@ export async function heldOrdersOf(
 /** `payments.gateway` (ERD §7): which gateway took the order. */
 export type PaymentGateway = $Enums.PaymentGateway;
 
+/**
+ * 006:T051 (SRS DEC-145; FR-713 as amended): the evidence of the consent in two ticks, kept on the
+ * order that was paid, each tick's text version and instant, all or none (ERD §15 rules 82, 112). The
+ * first tick's amount is the order's own gross, compared before the order is created. 006:T009 (Q-4
+ * (a)): `cardConsentAt`, the first tick's instant, is what the saved card copies.
+ */
+export interface OrderConsents {
+  readonly cardConsentAt: Date;
+  readonly cardConsentVersion: string;
+  readonly termsConsentAt: Date;
+  readonly termsConsentVersion: string;
+}
+
 /** An order to record as the gateway created it (FR-354, FR-367): `created`, its address encrypted. */
-export interface NewOrder {
+export interface NewOrder extends Partial<OrderConsents> {
   readonly id: string;
   readonly enrollmentId: string;
   readonly gateway: PaymentGateway;
@@ -103,8 +116,6 @@ export interface NewOrder {
   readonly kind: 'package' | 'assessment' | 'rest_in_full' | 'instalment';
   /** 006:T009: an instalment's month, written exactly on an `instalment` (ERD §15 rule 70). */
   readonly instalmentMonth?: number;
-  /** 006:T009 (Q-4 (a)): the consent to save the card, on a programme order paid by hand (rule 82). */
-  readonly cardConsentAt?: Date;
 }
 
 /** Writes the order. The caller holds its enrollment's lock. */

@@ -2,6 +2,12 @@
 
 **Status:** accepted; amended by ADR 0017 (2026-10-15), which landed D3's SRS and ERD amendment (FR-ISNAD-2 names generations each holding one or more names, and the `isnad_entries` note follows); the `isnad_entries` migration moves to the Phase 1 ERD pass (ADR 0017 D5) · **Date:** 2026-10-13 · **Closes:** T124 (FR-070, SC-015; proves FR-IJAZAH-11) · **Amends:** nothing; the changes the decisions need are follow-ups for the Phase 4 cycle, named under Consequences
 
+**Amended 2026-12-15 (the owner's approval of the same day; SRS DEC-141, `specs/005-certification/tasks.md` T037).**
+The certificate prints the Arabic words the owner approved on 2026-12-15, which replace the text of 2026-11-17. Their one
+source is `apps/api/src/modules/certification/template/certificate-words.ts`. The number of men in the chain is no longer
+printed. An English certificate stored before T038 still prints its line «Generations in the chain: N». D1, D2 and D3 stand
+as decided below.
+
 ## Context
 
 A Mode A ijazah is a PDF the platform generates from a standard template (SRS

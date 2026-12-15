@@ -94,6 +94,12 @@ export const publicConfigOutput = z.object({
    */
   moveRequest: z.boolean().optional(),
   /**
+   * 005:T029 (SRS §3.14, DEC-142): the notification centre turned on, `notification_centre_enabled`
+   * 1, so the phone hides the bell and its page while it is off; the server refuses the four calls as
+   * well (`feature_off`). Additive (R-API-9).
+   */
+  notificationCentre: z.boolean().optional(),
+  /**
    * 003:T138 (SRS §3.14, DEC-132): the postponement without consent turned on, `postponement_enabled`
    * 1, so both phones hide the postpone entry while it is off (the default); the server refuses a new
    * postponement as well (`feature_off`). Additive (R-API-9).

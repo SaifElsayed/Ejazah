@@ -22,6 +22,8 @@ import { checkoutAttacks } from './checkout.attacks.js';
 import { discoveryAttacks } from './discovery.attacks.js';
 import { enrollmentsAttacks } from './enrollments.attacks.js';
 import { liveAttacks } from './live.attacks.js';
+// 005:T029: `notifications.list`, `.unreadCount`, `.markRead` and `.markAllRead`.
+import { notificationsAttacks } from './notifications.attacks.js';
 import type { Registration } from './procedure-harness.js';
 // 006:T007 of specs/006-programme: `programme.offer`.
 import { programmeAttacks } from './programme.attacks.js';
@@ -76,6 +78,8 @@ export const registeredAttacks: readonly Registration[] = [
   ...reportsAttacks,
   // 005:T013 (B47), registered with the integration's mount of `genderFlags`.
   ...genderFlagsAttacks,
+  // 005:T029, registered with the mount of `notifications`.
+  ...notificationsAttacks,
   // 006:T007 of specs/006-programme, registered with its mount of `programme`.
   ...programmeAttacks,
   // 006:T026 of specs/006-programme (B-FA), registered with the mount of `booking.assessment`.

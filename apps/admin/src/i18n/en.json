@@ -233,6 +233,8 @@
         "issueIjazahOnRequest": "Issue ijazah on teacher's request",
         "paymentsListed": "View payments",
         "paymentsViewed": "View a payment order",
+        "programmeNotesHidden": "Assessment notes hidden from the student",
+        "programmeNotesShown": "Assessment notes shown to the student",
         "programmeReopened": "Programme reopened",
         "programmeRequestApproved": "Programme request approved",
         "programmeRequestDeclined": "Programme request declined",
@@ -2503,6 +2505,16 @@
           "programmeResumed": "The programme resumed after payment",
           "programmeReopened": "The administration reopened the programme"
         },
+        "consent": {
+          "autoRenew": "The automatic charge every 4 weeks",
+          "givenOn": "This consent was given on order {order}.",
+          "none": "Not recorded",
+          "note": "The student agreed to two items before paying, each kept with the version of the text read and the time. The amount agreed to is the total of the order the consent was given on; an automatic charge records no new consent.",
+          "noVersion": "Text version not recorded",
+          "terms": "The Terms and the Privacy Policy",
+          "title": "Consent to the automatic renewal",
+          "version": "Text version {version}"
+        },
         "eventsTitle": "What happened to the order",
         "footer": "There are no financial actions in the admin panel. If the administration decides to compensate the student, that is executed outside the platform, and the order status shows \"Refunded\" when the gateway reports it.",
         "gatewayFee": "Gateway fee",
@@ -2649,6 +2661,9 @@
         "offerDueAt": "Offer due by",
         "offerNotes": "Assessment notes",
         "offerTerms": "{sessions} · {minutes} · total {total}",
+        "offerTimeStretched": "stretched by {minutes}",
+        "offerTimeSwapped": "instead of {old}",
+        "offerTimes": "The offer's weekly times",
         "ordersEmpty": "No payment order yet.",
         "ordersNote": "Amounts and references are on the payments monitor.",
         "ordersTitle": "Payment orders by kind",
@@ -2658,11 +2673,13 @@
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "planNone": "Not paid yet",
+        "renewalOpenedAt": "Renewal opened after the last regular session",
         "requestsEmpty": "No item on this programme.",
         "requestsTitle": "Items and requests",
         "stopReason": "The teacher's reason",
         "student": "Student",
-        "teacher": "Teacher"
+        "teacher": "Teacher",
+        "weeklyTimeReleasedAt": "Weekly time released"
       },
       "effects": {
         "chargeUnknown": {
@@ -2795,6 +2812,50 @@
         "noOffer": "The time to send the offer passed and the teacher sent none. A late offer is refused until you decide.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",
         "stop": "The teacher asked to stop the programme after it paused for non-payment."
+      },
+      "notes": {
+        "title": "Current assessment notes",
+        "explain": "The teacher writes them with the offer and edits them at any time; they stay between the teacher and the student across every subscription on the same track. The student sees them unless they are hidden.",
+        "textLabel": "Current text",
+        "editedAt": "Last edited {date}",
+        "shown": "The student sees them",
+        "hidden": "Hidden from the student",
+        "hiddenAt": "Hidden on {date}",
+        "hiddenReason": "Reason for hiding",
+        "hide": {
+          "action": "Hide the notes from the student",
+          "title": "Hide the assessment notes from {student}?",
+          "effects": {
+            "student": "The student sees this text nowhere: neither in the details nor in the offer sent with it.",
+            "teacher": "The teacher still sees the text, and that the administration hid it from the student, without the reason.",
+            "next": "If the teacher writes another text, the student sees the new one and this one stays hidden."
+          },
+          "reasonLabel": "Reason for hiding",
+          "confirm": "Hide"
+        },
+        "show": {
+          "action": "Show the notes to the student",
+          "title": "Show the assessment notes to {student}?",
+          "effects": {
+            "student": "The student sees this text again, in the details and in the offer sent with it."
+          },
+          "reasonLabel": "Reason for showing",
+          "confirm": "Show"
+        },
+        "refused": {
+          "notesChanged": "The teacher edited the notes after you opened this page. Nothing changed. Read the new text, then decide.",
+          "alreadyHidden": "The notes are already hidden. Nothing changed.",
+          "notHidden": "The student already sees the notes. Nothing changed.",
+          "notFound": "No notes were found for this programme. Nothing changed."
+        },
+        "history": {
+          "title": "Edit history",
+          "note": "Newest first.",
+          "first": "First text, written with the offer",
+          "before": "Text before the edit",
+          "after": "Text after the edit",
+          "oldHidden": "The earlier text was hidden from the student"
+        }
       },
       "assessment": {
         "title": "The assessment",
@@ -3245,7 +3306,7 @@
         "rate_limit_failed_one_time_code": "Failed one-time codes per e-mail address and purpose within the window, after which no new code is sent to that address until the window passes.",
         "rate_limit_free_offer_switch": "Turn-ons and turn-offs of a track’s free assessment offer per administrator within the window. Anything over the limit is refused until the window passes.",
         "assessment_no_time_cancel_days": "Cairo days after the teacher postpones the assessment with no new time booked, after which the student may cancel it. A cancel opens the fee refund request on a paid assessment and returns the free chance on a free one. Once a new time is booked, this cancel is not allowed. 1 to 28.",
-        "renewal_pay_days": "The days a student has to pay a recitation package's renewal from when the renewal opens; the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is free, and nothing is owed. Default: 5 days.",
+        "renewal_pay_days": "The days a student has to pay a recitation package's renewal, counted from the moment the renewal opens. It opens at the end of the month's last regular session, or when the teacher turns the renewal switch on after it; the student has the full days either way, and the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is released, and nothing is owed. Default: 5 days.",
         "book_again_enabled": "Lets a student who has already attended an assessment session with a teacher book a new package with the same teacher with no new assessment session. The weekly times they chose are held for the student until they pay.\nWhen turned off: the «Book again» button disappears from the app, and the server refuses any new booking made this way.\nA booking made before it was turned off stays as it is, and the student can pay it.\nWhen turned on: the button shows again for every student who attended an assessment session with the teacher.",
         "ijazah_book_again_enabled": "Lets a student who has already attended an assessment session on the ijazah track with a teacher book a new ijazah package with the same teacher without a new assessment session, and the weekly times they chose are held for them until they pay.\nWhen turned off: the «Book again» button for ijazah packages disappears from the app, and the server refuses any new booking made this way.\nA booking made before it was turned off stays as it is, and the student can pay it.\nWhen turned on: the button shows again for every student who attended an ijazah assessment session with the teacher.",
         "multiple_weekly_times_enabled": "Lets a student pick more than one time a week when booking, up to each track's cap.\nWhen turned off: a booking takes one time and the server refuses more; running enrollments keep their times.\nWhen turned on: new bookings can take several times again.",
@@ -3254,12 +3315,14 @@
         "time_change_remove_enabled": "Lets a student remove one or more weekly times from next month.\nWhen turned off: the «Remove a time» link disappears and the server refuses any new removal.\nWhen turned on: the link shows again.",
         "chat_attachments_enabled": "Lets the student and the teacher send photos and files in the chat.\nWhen turned off: the attach button disappears from the app and the server refuses any new file; text messages go on, and files already sent still open.\nWhen turned on: the button shows again.",
         "chat_block_enabled": "Lets either party block the subscription's chat, so the other party cannot message them there until the block is lifted. A block stops neither the sessions nor the subscription. When turned off: the block button disappears and the server refuses any new block; a block already in place stays until it is lifted.",
+        "notification_centre_enabled": "When off, the bell and the notifications page disappear; notifications are still sent to the phone.",
         "move_request_notice_hours": "The latest time before a session at which moving it may be requested. A request with no answer lapses this long before the earlier of the two times (the current and the new).",
         "move_request_earliest_lead_hours": "When the new time is earlier than the session, it does not start before this long has passed since the request was sent.",
         "move_requests_per_week": "How many session move requests each party may send in one subscription each week; a request counts from its sending even if it is refused.",
         "move_request_enabled": "When turned off, moving one session is not shown and the server refuses new requests. Requests sent before the turn-off go on.",
         "postponement_enabled": "Lets each party postpone their sessions of the next seven days without the other party's agreement. When turned off, the postpone button disappears from the app and the server refuses any new postponement. A postponement made before the turn-off continues as it is.",
         "makeup_end_placement_enabled": "When on: with no free make-up time within the horizon, the make-up session is proposed after the package's last session, on the weekly time. When off: the nearest free make-up time is offered, even past the horizon.",
+        "offer_stretch_enabled": "Lets the teacher, in the offer after the assessment, stretch the student's held time to a longer length when his time after it is free, or swap it for another free time. When turned off: an offer longer than the held time is refused, and an offer already sent stays as it is. A swap to, or an added time of, less than the session's length is refused too.",
         "makeup_past_horizon_days": "When the make-up after the package's last session is off and no make-up time is free within the shown days, the nearest free one is looked for in this many days after them. With none there, no make-up is booked and the search runs again later.",
         "weekly_times_cap_recitation": "The most weekly times one recitation-track enrollment takes (1 to 7). Lowered, a running enrollment follows it at its next renewal. Default: 7.",
         "weekly_times_cap_ijazah": "The most weekly times one ijazah-track enrollment takes (1 to 7). Lowered, it applies to new students only. Default: 7.",
@@ -3301,7 +3364,7 @@
         "recitation_assessment_price_piasters": "The recitation assessment's fee, one amount for every recitation teacher. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on.",
         "recitation_programme_enabled": "Lets recitation-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new recitation-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "reminder_offsets_minutes": "When both parties are reminded before each session, in minutes before it starts; one value per reminder.",
-        "renewal_late_open_days": "If a teacher turns the renewal switch on after a recitation package has ended, its renewal still opens within this many days of the end, and only while its weekly time is free. Example: 7 days; ended Monday, it can open until the next Monday; on day 8 it cannot.",
+        "renewal_late_open_days": "A recitation package's renewal can open within this many days of the end of the month's last regular session, even if the teacher turns the renewal switch on after it, and only while its weekly time is free. Make-up sessions do not delay the count. If no renewal opens within these days, the weekly time is released. Example: 7 days; the last regular session ended Monday at 6 pm, so it can open until the next Monday at 6 pm, and not after.",
         "repeated_absence_flag_count": "The number of teacher no-shows in one enrollment after which the enrollment shows the «repeated absence» mark, to administrators only. No number ends an enrollment by itself.",
         "room_close_grace_minutes": "The minutes after a session’s scheduled end after which its video room is closed, whatever the session’s status. Zero closes it at the end.",
         "room_close_retry_minutes": "The period after the end plus the grace during which the video provider is asked each minute to close the room, until it reports the room ended.",
@@ -3456,12 +3519,14 @@
         "time_change_remove_enabled": "Changing times: Remove a time from next month",
         "chat_attachments_enabled": "Sending photos and files in the chat",
         "chat_block_enabled": "Blocking in the chat",
+        "notification_centre_enabled": "Notifications page in the app",
         "move_request_notice_hours": "Moving a session: the latest a request may be sent before it (hours)",
         "move_request_earliest_lead_hours": "Moving a session: the least time before an earlier new time (hours)",
         "move_requests_per_week": "Moving a session: requests per party a week",
         "move_request_enabled": "Moving one session",
         "postponement_enabled": "Immediate postponement without agreement",
         "makeup_end_placement_enabled": "Make-up after the package’s last session",
+        "offer_stretch_enabled": "Stretching the held time in the offer",
         "makeup_past_horizon_days": "Days searched past the shown days",
         "weekly_times_cap_recitation": "Recitation track: most weekly times",
         "weekly_times_cap_ijazah": "Ijazah track: most weekly times",
@@ -3604,13 +3669,19 @@
           "chatBlockHide": "The «Block» button disappears from the chat, and the server refuses any new block.",
           "chatBlockKept": "A standing block stays until its owner or the administration lifts it; sessions and enrollments go on.",
           "chatBlockShow": "The «Block» button shows again in the chat for both parties of every enrollment.",
+          "notificationCentreHide": "The bell and the notifications page disappear from the app, and the server refuses to read them.",
+          "notificationCentreKept": "Notifications are still recorded and sent to the phone.",
+          "notificationCentreShow": "The bell and the notifications page show again, with what was recorded while they were off.",
           "ijazahBookAgainShow": "The «Book again» button for ijazah packages shows again for every student who attended an ijazah assessment session with the teacher.",
           "ijazahBookAgainHide": "The «Book again» button for ijazah packages disappears from the app, and the server refuses any new booking made this way.",
           "ijazahOn": "Ijazah-track teachers can create new packages and activate a stopped package of theirs.",
           "ijazahOff": "Ijazah-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
           "recitationOn": "Recitation-track teachers can create new packages and activate a stopped package of theirs.",
           "recitationOff": "Recitation-track teachers can neither create a new package nor activate a stopped one of theirs; the server refuses both.",
-          "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are."
+          "keptActive": "Packages active now stay shown and can be booked, and running enrollments go on as they are.",
+          "offerStretchKept": "An offer sent before it was turned off, and every time stretched before, stay as they are.",
+          "offerStretchStart": "The teacher can again stretch the student's held time in the offer when his time after it is free.",
+          "offerStretchStop": "An offer longer than the held time is refused, and so is a swap to or an added time shorter than the session."
         }
       },
       "termsNotice": {

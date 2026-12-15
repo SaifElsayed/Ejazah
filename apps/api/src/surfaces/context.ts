@@ -253,6 +253,8 @@ import type { AdminReports, ModerationServices } from '../modules/moderation/ind
 import type { TeacherProfileServices } from '../modules/identity/index.js';
 import type { CheckoutServices } from '../modules/payments/index.js';
 // 003:T105: the teacher's «مستحقاتي» and the administrators' «تحويلات المعلمين», payments'.
+// 005:T029: the notification centre.
+import type { NotificationCentre } from '../modules/notifications/index.js';
 import type { AdminPayouts, TeacherDues } from '../modules/payments/index.js';
 // 003:T110: `payments.caseAmount`, what a compensation case that closes an enrollment shows.
 import type { paymentsCaseAmountOutput } from '@ijazah/contracts/admin';
@@ -418,6 +420,12 @@ export interface AppServices {
    * fixtures) leaves it out, and the procedure then fails closed (003:T109's `paymentMode` precedent).
    */
   readonly teacherDues?: TeacherDues;
+  /**
+   * 005:T029 (SRS DEC-142): `notifications.*`, the notification centre, which `main.ts` always sets; a
+   * surface built without it leaves it out, and the procedures then fail closed (`teacherDues`'
+   * precedent).
+   */
+  readonly notifications?: NotificationCentre;
   /**
    * 006:T026 (B-FA; SRS DEC-115; FR-738 to FR-745): `booking.assessment.bookFree` and `.freeStatus`,
    * booking's, which `main.ts` always sets; a surface built without it (the specs' fixtures) leaves

@@ -73,6 +73,8 @@ const VALUES: Record<string, unknown> = {
   programme_charge_inquiry_tries: 6,
   programme_renew_early_days: 3,
   idempotency_key_ttl_hours: 24,
+  // 006:T051: the Terms' version the second tick is checked against.
+  terms_version: '2026-12',
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };
 const silent = createLogger({ level: 'error', destination: { write: () => undefined } });
@@ -128,10 +130,18 @@ function gate() {
 }
 
 /**
- * A monthly programme of 40 offer sessions on Thursday 09:00 Cairo, month 1 paid, its last session
+ * A monthly programme of 40 offer sessions (or `offerSessions`) on Thursday 09:00 Cairo, month 1 paid, its last session
  * ended `endedAgoHours` ago; the assessment's order processed at 70 %; a saved card when `card`.
  */
-async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHours: number }) {
+async function monthlyWorld({
+  card,
+  endedAgoHours,
+  offerSessions = 40,
+}: {
+  card: boolean;
+  endedAgoHours: number;
+  offerSessions?: number;
+}) {
   const teacherId = await person('male');
   await database.teacherProfile.create({
     data: {
@@ -178,7 +188,7 @@ async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHo
       packageId,
       slotId,
       snapshotPricePiasters: 1_000_000n,
-      snapshotSessionCount: 41,
+      snapshotSessionCount: offerSessions + 1,
       snapshotDurationMinutes: 60,
       snapshotSubjectId: subjectId,
       snapshotSlotTimezone: CAIRO,
@@ -200,7 +210,7 @@ async function monthlyWorld({ card, endedAgoHours }: { card: boolean; endedAgoHo
       halfReleasePercent: 25,
       state: 'active',
       offeredAt: new Date('2026-10-01T07:00:00Z'),
-      monthCount: 10,
+      monthCount: Math.ceil(offerSessions / 4),
       paymentPlan: 'monthly',
       monthsPaid: 1,
     },
@@ -634,6 +644,95 @@ describe('programme.renew and programme.pay in live mode through the composed ch
     ).resolves.toHaveProperty('checkoutUrl');
     expect(await monthTwoOrdersOf(enrollmentId)).toEqual([
       { automatic: false, status: 'created', attempt: null },
+    ]);
+  });
+});
+
+// 006:T051 (Batch R4; SRS DEC-145): the consent in two ticks through the composed checkout on the real
+// tables: month 2 of 9,750 over forty sessions once a week is 975.
+describe('the automatic renewal’s consent on the order that was paid (006:T051)', () => {
+  const consentsOf = (termsVersion: string) => ({
+    autoRenew: { textVersion: '2026-12-13', amount_piasters: 97_500 },
+    terms: { termsVersion },
+  });
+  /** Month 2's orders: whose charge each is, its amount in piasters, and the consent it keeps. */
+  const monthTwoConsentsOf = (enrollmentId: string) =>
+    database.$queryRaw<Record<string, unknown>[]>`
+      SELECT automatic, gross_piasters::int AS charged, card_consent_at, card_consent_version,
+             terms_consent_at, terms_consent_version
+        FROM payments
+       WHERE enrollment_id = ${enrollmentId}::uuid AND instalment_month = 2`;
+
+  it('(i) the order holds both ticks’ versions at one instant; one tick, and Terms not in force, write no order', async () => {
+    const { studentId, enrollmentId } = await monthlyWorld({ card: false, endedAgoHours: 48 });
+    const renew = (consents: Partial<ReturnType<typeof consentsOf>>) =>
+      checkoutOver(fake, 'test').programmeRenew(
+        student(studentId),
+        { enrollmentId, saveCard: true, consents, idempotencyKey: randomUUID() },
+        log,
+      );
+    const both = consentsOf('2026-12');
+    for (const [consents, code] of [
+      [{ autoRenew: both.autoRenew }, 'consent_required'],
+      [{ terms: both.terms }, 'consent_required'],
+      [consentsOf('2026-10'), 'consent_outdated'],
+    ] as const) {
+      await expect(renew(consents)).rejects.toMatchObject({ details: [{ path: 'cause', code }] });
+    }
+    expect(await monthTwoConsentsOf(enrollmentId)).toEqual([]);
+    await expect(renew(both)).resolves.toHaveProperty('checkoutUrl');
+    const [order, ...others] = await monthTwoConsentsOf(enrollmentId);
+    expect(others).toEqual([]);
+    expect(order).toEqual({
+      automatic: false,
+      charged: 97_500,
+      card_consent_at: expect.any(Date),
+      card_consent_version: '2026-12-13',
+      terms_consent_at: order?.card_consent_at,
+      terms_consent_version: '2026-12',
+    });
+  });
+
+  // Two months of 4,875 (9,750 over eight sessions): month 2 is the last, its automatic charge failed.
+  it('(k) red first: the last month saves no card, consent_not_asked with no order, and is paid by hand after a failed automatic charge', async () => {
+    const { studentId, enrollmentId } = await monthlyWorld({
+      card: true,
+      endedAgoHours: 48,
+      offerSessions: 8,
+    });
+    await failedMonthTwo(enrollmentId);
+    const { autoRenew, terms } = consentsOf('2026-12');
+    const renew = (card: object) =>
+      checkoutOver(fake, 'test').programmeRenew(
+        student(studentId),
+        { enrollmentId, saveCard: false, idempotencyKey: randomUUID(), ...card },
+        log,
+      );
+    const consents = { autoRenew: { ...autoRenew, amount_piasters: 487_500 }, terms };
+    await expect(renew({ saveCard: true, consents })).rejects.toMatchObject({
+      details: [{ path: 'cause', code: 'consent_not_asked' }],
+    });
+    expect(await monthTwoOrdersOf(enrollmentId)).toEqual([
+      { automatic: true, status: 'failed', attempt: 0 },
+    ]);
+    await expect(renew({})).resolves.toHaveProperty('checkoutUrl');
+    const byHand = (await monthTwoConsentsOf(enrollmentId)).filter(({ automatic }) => !automatic);
+    expect(byHand).toEqual([expect.objectContaining({ charged: 487_500, card_consent_at: null })]);
+    expect(await cardOf(enrollmentId)).toEqual({ last4: '4242' });
+  });
+
+  it('(j) an automatic charge records no consent of its own', async () => {
+    const { enrollmentId } = await monthlyWorld({ card: true, endedAgoHours: 1 });
+    await monthsOf().step('due', enrollmentId, { askedNoAnswer: false });
+    expect(await monthTwoConsentsOf(enrollmentId)).toEqual([
+      {
+        automatic: true,
+        charged: 97_500,
+        card_consent_at: null,
+        card_consent_version: null,
+        terms_consent_at: null,
+        terms_consent_version: null,
+      },
     ]);
   });
 });

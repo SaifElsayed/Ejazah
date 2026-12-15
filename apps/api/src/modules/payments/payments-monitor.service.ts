@@ -54,6 +54,8 @@ import {
 } from '../booking/index.js';
 import { displayNamesOf } from '../identity/index.js';
 import {
+  consentOrderOf,
+  type MonitorConsentRow,
   type MonitorEventRow,
   type MonitorOrderRow,
   monitoredOrderOf,
@@ -76,6 +78,11 @@ export interface PaymentsMonitorStore {
   orderOf(tx: Transaction, paymentId: string): Promise<MonitorOrderRow | null>;
   eventsOf(tx: Transaction, paymentId: string): Promise<readonly MonitorEventRow[]>;
   paidOrdersOf(tx: Transaction, enrollmentId: string): Promise<readonly MonitorOrderRow[]>;
+  /** 006:T051: the order whose consent in two ticks this one runs on (`consentOrderOf`). */
+  consentOrderOf(
+    tx: Transaction,
+    order: Pick<MonitorOrderRow, 'id' | 'enrollmentId' | 'automatic' | 'createdAt'>,
+  ): Promise<MonitorConsentRow | null>;
   /** Booking's: each enrollment's student and status. */
   enrollmentPartiesAmong(
     tx: Transaction,
@@ -103,6 +110,7 @@ export const paymentsMonitorStore: PaymentsMonitorStore = {
   orderOf: monitoredOrderOf,
   eventsOf: orderEventsOf,
   paidOrdersOf,
+  consentOrderOf,
   enrollmentPartiesAmong: (tx, enrollmentIds) => orderEnrollmentPartiesAmong(tx, enrollmentIds),
   enrollmentOf: (tx, enrollmentId, now) => monitoredEnrollmentOf(tx, enrollmentId, now),
   namesOf: displayNamesOf,
@@ -132,6 +140,32 @@ function termsOf(row: MonitorOrderRow) {
     ...(row.instalmentMonth === null ? {} : { instalmentMonth: row.instalmentMonth }),
     automatic: row.automatic,
     ...(row.declineKind === null ? {} : { declineKind: row.declineKind }),
+  };
+}
+
+/**
+ * 006:T051 (SRS DEC-145): the consent in two ticks, each with its text's version and instant, and the
+ * order it was given on; an order paid with the one consent of before kept its instant alone.
+ */
+function consentOf(row: MonitorConsentRow | null): Pick<PaymentsGetOutput, 'consent'> {
+  if (row === null || row.cardConsentAt === null) return {};
+  return {
+    consent: {
+      paymentId: row.id,
+      gatewayOrderId: row.gatewayOrderId ?? '',
+      autoRenew: {
+        ...(row.cardConsentVersion === null ? {} : { textVersion: row.cardConsentVersion }),
+        at: row.cardConsentAt.toISOString(),
+      },
+      ...(row.termsConsentVersion === null || row.termsConsentAt === null
+        ? {}
+        : {
+            terms: {
+              textVersion: row.termsConsentVersion,
+              at: row.termsConsentAt.toISOString(),
+            },
+          }),
+    },
   };
 }
 
@@ -237,10 +271,11 @@ export class PaymentsMonitorService {
   async get(tx: Transaction, paymentId: string): Promise<PaymentsGetOutput> {
     const order = await this.#store.orderOf(tx, paymentId);
     if (order === null) throw new DomainError('NOT_FOUND');
-    const [events, enrollment, paid] = await Promise.all([
+    const [events, enrollment, paid, consent] = await Promise.all([
       this.#store.eventsOf(tx, order.id),
       this.#store.enrollmentOf(tx, order.enrollmentId, this.#now()),
       this.#store.paidOrdersOf(tx, order.enrollmentId),
+      this.#store.consentOrderOf(tx, order),
     ]);
     const names =
       enrollment === null
@@ -265,6 +300,7 @@ export class PaymentsMonitorService {
         ? {}
         : { refundReportedAt: order.refundReportedAt.toISOString() }),
       currency: order.currency,
+      ...consentOf(consent),
       student: { displayName: nameOf(enrollment?.studentUserId) },
       ...(enrollment === null
         ? {}

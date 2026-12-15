@@ -1220,6 +1220,27 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 006:T048 (R4; SRS §3.14's row of 2026-12-12, DEC-139, FR-BOOK-14): the offer's stretch, a top
+  // switch, 0 or 1, on; read by booking's `offer-stretch.service.ts` (settings 167 → 168).
+  offer_stretch_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    "Offer stretch turned on (off: the offer's length fits the time held, as DEC-93 said; stretched times already accepted stand)",
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 005:T029 (SRS §3.14's row of 2026-12-12, DEC-142, FR-NOTIF-2): the notification centre, a top
+  // switch, 0 or 1, on; read by `notifications.*` and `platform.publicConfig`
+  // (`notification-centre.service.ts`).
+  notification_centre_enabled: whole(
+    programmeEnabled,
+    'count',
+    'notifications',
+    'Notification centre turned on (off: the bell and the page are hidden and the list and count refuse; notifications are still recorded and pushed)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',

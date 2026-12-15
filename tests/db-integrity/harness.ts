@@ -332,6 +332,21 @@ export async function makeCredential(
   });
 }
 
+/**
+ * 005:T036 (PR #175 r1 D1; ERD §4 row 106): makes `packageId` an ijazah-track package naming the
+ * ijazah whose chain its certificates print, or none.
+ */
+export async function namePackageIjazah(
+  db: Db,
+  packageId: string,
+  credentialId: string | null,
+): Promise<void> {
+  await db.query(`UPDATE packages SET track = 'ijazah_track', credential_id = $2 WHERE id = $1`, [
+    packageId,
+    credentialId,
+  ]);
+}
+
 /** A teacher with a subject, a package and a weekly slot: what an enrollment snapshots. */
 export async function makeOffer(db: Db): Promise<{
   teacherId: string;

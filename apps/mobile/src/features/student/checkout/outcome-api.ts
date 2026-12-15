@@ -23,7 +23,8 @@ export const checkoutStatusQueryKey = (enrollmentId: string) =>
   ['student', 'checkout', 'status', enrollmentId] as const;
 
 /** `platform.publicConfig`'s key, shared with the payout's support address. */
-const PUBLIC_CONFIG_QUERY_KEY = ['platform', 'publicConfig'] as const;
+/** 006:T051: read again by the programme's payment when the Terms were raised meanwhile. */
+export const PUBLIC_CONFIG_QUERY_KEY = ['platform', 'publicConfig'] as const;
 
 /** Whether `enrollmentId` can name an enrollment at all (the procedure's own input). */
 export function isEnrollmentId(enrollmentId: string): boolean {

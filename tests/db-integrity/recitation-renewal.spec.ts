@@ -63,7 +63,7 @@ import {
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.js';
-import { addDays, addMinutes } from '../../packages/time/src/index.js';
+import { addDays, addMinutes, dateColumnOf, localDateIn } from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
 /** The race's window: how long the turn-on waits, after deciding, for the hold to settle. */
@@ -257,6 +257,7 @@ async function programmeOf(
   studentId: string,
   status: 'confirmed' | 'completed',
   renewalEnabled = true,
+  lessonMinutes = 45,
 ): Promise<string> {
   const { id: enrollmentId } = await database.enrollment.create({
     data: {
@@ -266,7 +267,7 @@ async function programmeOf(
       slotId: on.slotId,
       snapshotPricePiasters: 100_000n,
       snapshotSessionCount: 5,
-      snapshotDurationMinutes: 45,
+      snapshotDurationMinutes: lessonMinutes,
       snapshotSubjectId: on.subjectId,
       snapshotSlotTimezone: CAIRO,
       snapshotTrack: 'recitation',
@@ -297,18 +298,52 @@ async function programmeOf(
   return enrollmentId;
 }
 
-/** An ended programme, its switch off, its `completed` event `daysAgo` days (and a minute) ago. */
-async function endedDaysAgo(on: Teacher, studentId: string, daysAgo: number): Promise<string> {
-  const enrollmentId = await programmeOf(on, studentId, 'completed', false);
-  const now = await database.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
-  const at = now[0]?.now ?? new Date();
-  await database.enrollmentEvent.create({
+/** The database's clock. */
+async function databaseNow(): Promise<Date> {
+  const [row] = await database.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  if (row === undefined) throw new Error('no clock');
+  return row.now;
+}
+
+/** 006:T047 (rule d): the month's last regular session, ended at `endsAt`: the renewal counts from it. */
+async function monthEnds(
+  on: Pick<Teacher, 'teacherId'>,
+  studentId: string,
+  enrollmentId: string,
+  endsAt: Date,
+): Promise<void> {
+  await database.session.create({
     data: {
       enrollmentId,
-      kind: 'completed',
-      // A minute inside the day count, so «7 days ago» is still within 7 days of now.
-      occurredAt: new Date(addDays(new Date(addMinutes(at, 1)), -daysAgo)),
+      teacherUserId: on.teacherId,
+      studentUserId: studentId,
+      sequenceNumber: 5,
+      programmeMonth: 1,
+      scheduledDateLocal: dateColumnOf(localDateIn(endsAt, CAIRO)),
+      scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
+      timezone: CAIRO,
+      scheduledStartAt: new Date(addMinutes(endsAt, -45)),
+      scheduledEndAt: endsAt,
+      status: 'done',
     },
+  });
+}
+
+/**
+ * An ended programme, its switch off, its last regular session ended `daysAgo` days ago (a minute
+ * inside the count, so «7 days ago» is still within 7 days of now), its `completed` event since.
+ */
+async function endedDaysAgo(on: Teacher, studentId: string, daysAgo: number): Promise<string> {
+  const enrollmentId = await programmeOf(on, studentId, 'completed', false);
+  const at = await databaseNow();
+  await monthEnds(
+    on,
+    studentId,
+    enrollmentId,
+    new Date(addDays(new Date(addMinutes(at, 1)), -daysAgo)),
+  );
+  await database.enrollmentEvent.create({
+    data: { enrollmentId, kind: 'completed', occurredAt: at },
   });
   return enrollmentId;
 }
@@ -416,6 +451,16 @@ async function causeOf(call: Promise<unknown>): Promise<string> {
  * transaction), then the `advance-programmes` sweep's step in a transaction of its own.
  */
 async function completeThenStep(ended: string): Promise<void> {
+  const { teacherUserId, studentUserId } = await database.enrollment.findUniqueOrThrow({
+    where: { id: ended },
+    select: { teacherUserId: true, studentUserId: true },
+  });
+  await monthEnds(
+    { teacherId: teacherUserId },
+    studentUserId,
+    ended,
+    new Date(addMinutes(await databaseNow(), -1)),
+  );
   await database.$transaction((tx: Transaction) =>
     createEnrollmentSide({
       settings,
@@ -593,23 +638,9 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
   it('race: a late turn-on against another student’s hold of the same weekly time, exactly one wins', async () => {
     const on = await teacher();
     const student = await person();
-    const ended = await endedDaysAgo(on, student, 2);
-    // Its final session, so the ended enrollment releases the weekly time (the week after it): the
-    // other student can then hold it, and the two really contend for it.
-    await database.session.create({
-      data: {
-        enrollmentId: ended,
-        teacherUserId: on.teacherId,
-        studentUserId: student,
-        sequenceNumber: 4,
-        scheduledDateLocal: new Date('2026-10-01T00:00:00Z'),
-        scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
-        timezone: CAIRO,
-        scheduledStartAt: new Date('2026-10-01T06:00:00Z'),
-        scheduledEndAt: new Date('2026-10-01T06:45:00Z'),
-        status: 'done',
-      },
-    });
+    // 006:T047 (rule d): on the last day a renewal may open, which FR-BOOK-10 frees the completed month's
+    // weekly time on too: the two really contend for it.
+    const ended = await endedDaysAgo(on, student, 7);
     const other = await person();
 
     // Two parties: each waits here, inside its transaction, until both have arrived.
@@ -724,6 +755,86 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
       where: { slotId: on.slotId, studentUserId: other, releasedAt: null },
     });
     expect([renewal === null ? 0 : 1, holds]).toEqual(outcome[0] === 'opened' ? [1, 0] : [0, 1]);
+  });
+});
+
+// Saif's r1 Major A1 on PR #175 (006:T047 with T048; SRS DEC-139): a renewal's lesson longer than its
+// weekly time takes the minutes after it too. Another student who booked them since the month's end,
+// or whose own stretched lesson reaches the kept time, takes the time: paid, the renewal would
+// generate no session (`sessions_teacher_no_overlap`). One check for the step and the late turn-on.
+describe('the minutes a renewal’s lessons stretch over (PR #175 r1 A1)', () => {
+  /** A 30-minute weekly time of the teacher's on Thursday. */
+  const halfHour = async (on: Teacher, startTimeLocal: Date): Promise<string> =>
+    (
+      await database.availabilitySlot.create({
+        data: {
+          teacherUserId: on.teacherId,
+          dayOfWeek: 4,
+          startTimeLocal,
+          durationMinutes: 30,
+          timezone: CAIRO,
+          isActive: true,
+        },
+        select: { id: true },
+      })
+    ).id;
+  /**
+   * The teacher's 30-minute time at 17:00, its month of `lesson` minutes ended 2 days ago, and
+   * another student's programme of `other.lesson` minutes on the 30-minute time at `other.start`.
+   */
+  async function worldOf(lesson: number, other: { readonly start: Date; readonly lesson: number }) {
+    const base = await teacher();
+    const on = { ...base, slotId: await halfHour(base, new Date('1970-01-01T17:00:00Z')) };
+    const beside = { ...base, slotId: await halfHour(base, other.start) };
+    const student = await person();
+    const ended = await programmeOf(on, student, 'completed', false, lesson);
+    await monthEnds(on, student, ended, new Date(addDays(await databaseNow(), -2)));
+    await programmeOf(beside, await person(), 'confirmed', true, other.lesson);
+    return { on, student, ended };
+  }
+  const step = (ended: string) =>
+    transactionsOver(database).run((tx) =>
+      createRenewals({
+        settings,
+        log,
+        payee: { unverifiedInLiveMode: async () => false },
+      }).openAtEnd(tx, ended),
+    );
+
+  it.each([
+    [
+      'its own added minutes booked: 60 minutes on 17:00, another on 17:30',
+      60,
+      new Date('1970-01-01T17:30:00Z'),
+      30,
+    ],
+    [
+      'another’s stretched lesson reaches it: 60 minutes on 16:30',
+      30,
+      new Date('1970-01-01T16:30:00Z'),
+      60,
+    ],
+  ])('%s: time_taken on the read, the turn-on and the step', async (_name, lesson, start, long) => {
+    const { on, student, ended } = await worldOf(lesson, { start, lesson: long });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('time_taken');
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:time_taken');
+    expect(await switchOf(ended)).toBe(false);
+    await database.programme.update({
+      where: { enrollmentId: ended },
+      data: { renewalEnabled: true },
+    });
+    expect(await step(ended)).toBe('time_taken');
+    expect(await renewalOf(on, student)).toBeNull();
+  });
+
+  it.each([
+    ['another on 18:00, after the added minutes', new Date('1970-01-01T18:00:00Z'), 30],
+    ['another’s 30 minutes on 16:30, ending as it starts', new Date('1970-01-01T16:30:00Z'), 30],
+  ])('%s: it opens with its 60 minutes', async (_name, start, long) => {
+    const { on, student, ended } = await worldOf(60, { start, lesson: long });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('can_open');
+    await setRenewal(on, ended, true);
+    expect((await renewalOf(on, student))?.snapshotDurationMinutes).toBe(60);
   });
 });
 

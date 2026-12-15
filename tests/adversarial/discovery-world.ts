@@ -106,6 +106,7 @@ import {
 import {
   // 005:T009 (rule d): the parties' certificates, bound as `main.ts` binds them.
   certificatesRouter,
+  createCertificatePreviewService,
   createCertificatesService,
   createIjazahRequestService,
   ijazahRequestsRouter,
@@ -116,8 +117,11 @@ import {
   createChatServices,
   createChatUploadRoute,
 } from '../../apps/api/src/modules/chat/index.js';
+// 005:T029: the notification centre.
+import { createNotificationCentre } from '../../apps/api/src/modules/notifications/index.js';
 import {
   AccountConsequences,
+  accountTimezone,
   createCertificateNameService,
   createIdentityServices,
   type IdentityServices,
@@ -175,6 +179,7 @@ import {
   unboundBus,
 } from '../../apps/api/src/platform/live/live-publisher.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
+import { MemoryCertificatePreviews } from '../../apps/api/src/platform/redis/__fixtures__/certificate-previews.js';
 import {
   createPaymentPort,
   type PaymentConfig,
@@ -244,10 +249,19 @@ import type {
   EnrollmentsListOutput,
   IjazahRequestsGetInput,
   IjazahRequestsGetOutput,
+  IjazahRequestsPreviewImageOutput,
   IjazahRequestsPreviewInput,
   IjazahRequestsPreviewOutput,
   IjazahRequestsSendInput,
   IjazahRequestsSendOutput,
+  // 005:T029: the notification centre's types.
+  EmptyInput,
+  NotificationsListInput,
+  NotificationsListOutput,
+  NotificationsMarkAllReadOutput,
+  NotificationsMarkReadInput,
+  NotificationsMarkReadOutput,
+  NotificationsUnreadCountOutput,
   ProgrammeActionInput,
   ProgrammeActionOutput,
   // 006:T029 (B-FA, rule d): the assessment's two ends and «did not happen».
@@ -259,6 +273,9 @@ import type {
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
+  // 006:T049 (rule d): the pair's assessment notes.
+  ProgrammeNotesUpdateInput,
+  ProgrammeNotesUpdateOutput,
   ProgrammeOfferInput,
   ProgrammeOfferOutput,
   ProgrammePayInput,
@@ -591,6 +608,8 @@ const SETTINGS: Record<string, unknown> = {
   chat_attachments_enabled: 1,
   // R3 004:T094 (rule d): the chat's block, seeded on.
   chat_block_enabled: 1,
+  // 005:T029 (rule d): the notification centre, seeded on.
+  notification_centre_enabled: 1,
   // T006 of specs/005-certification: `teacher.ijazahRequests.send`'s limit, as seeded.
   rate_limit_ijazah_request: { limit: 10, window_seconds: 3600 },
   // 005:T011: `reports.create`'s limit, as seeded (DEC-71).
@@ -603,6 +622,8 @@ const SETTINGS: Record<string, unknown> = {
   postponement_interval_weeks: 4,
   // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
   postponement_enabled: 1,
+  // 006:T048 (R4, rule d): the offer's stretch of a held time, seeded on.
+  offer_stretch_enabled: 1,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
@@ -808,6 +829,13 @@ export interface AppCaller {
     block(input: ChatBlockInput): Promise<ChatBlockOutput>;
     unblock(input: ChatBlockInput): Promise<ChatBlockOutput>;
   };
+  /** 005:T029: the notification centre, attacked in `notifications.attacks.ts`. */
+  readonly notifications: {
+    list(input: NotificationsListInput): Promise<NotificationsListOutput>;
+    unreadCount(input: EmptyInput): Promise<NotificationsUnreadCountOutput>;
+    markRead(input: NotificationsMarkReadInput): Promise<NotificationsMarkReadOutput>;
+    markAllRead(input: EmptyInput): Promise<NotificationsMarkAllReadOutput>;
+  };
   /** 006:T007: the teacher's offer, attacked in `programme.attacks.ts`. */
   readonly programme: {
     offer(input: ProgrammeOfferInput): Promise<ProgrammeOfferOutput>;
@@ -827,6 +855,10 @@ export interface AppCaller {
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
+    /** 006:T049 (rule d): the teacher's edit of the pair's notes, attacked in the same file. */
+    readonly notes: {
+      update(input: ProgrammeNotesUpdateInput): Promise<ProgrammeNotesUpdateOutput>;
+    };
     /** 006:T041 (B-MW lane e1): the mid-subscription swap, attacked in `time-requests.attacks.ts`. */
     readonly timeRequests: {
       send(input: TimeRequestSendInput): Promise<TimeRequestOutput>;
@@ -1087,6 +1119,8 @@ export interface DiscoverySurface {
    * the world's administrator; soft-deleted when the world closes (no DELETE on `ijazahs`).
    */
   issueIjazah(pair: SessionPair, state: IjazahState): Promise<string>;
+  /** 005:T029: an unread notification of `userId`'s, already pushed, so no job sends it. */
+  issueNotification(userId: string): Promise<string>;
   /** 005:T009: the certificates' in-memory storage, each signed link recorded. */
   readonly certificateStorage: ReturnType<typeof storageStub>;
   /**
@@ -1131,6 +1165,7 @@ export interface IjazahRequestsCaller {
   readonly teacher: {
     readonly ijazahRequests: {
       preview(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsPreviewOutput>;
+      previewImage(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsPreviewImageOutput>;
       send(input: IjazahRequestsSendInput): Promise<IjazahRequestsSendOutput>;
       get(input: IjazahRequestsGetInput): Promise<IjazahRequestsGetOutput>;
     };
@@ -1340,6 +1375,13 @@ async function build(): Promise<Built> {
     // 005:T032 (rule d): no world ijazah is re-frozen, so nothing is enqueued.
     renders: { enqueue: () => Promise.reject(new Error('no ijazah in this world')) },
   });
+  // 005:T036: the request's picture. No world request passes its checks, so nothing is queued.
+  const certificatePreviews = createCertificatePreviewService({
+    requests: certification,
+    previews: new MemoryCertificatePreviews(),
+    queue: { enqueue: () => Promise.reject(new Error('no preview is drawn in this world')) },
+    log,
+  });
   // 005:T009 (rule d): the parties' certificates over their own in-memory storage.
   const certificateStorage = storageStub();
   const certificates = createCertificatesService({
@@ -1438,7 +1480,7 @@ async function build(): Promise<Built> {
       storage: chatStorage,
     }),
     // T006 of specs/005-certification (rule d).
-    certification: { ijazahRequests: certification, certificates },
+    certification: { ijazahRequests: certification, certificates, certificatePreviews },
     // 005:T011 (Q-X1): `reports.create` over the `Pairings` bodies, as `main.ts` will bind them
     // (`AppServices.moderation` is the integration's line in `context.ts`).
     moderation: {
@@ -1450,6 +1492,12 @@ async function build(): Promise<Built> {
       // 005:T013 (rule d): `genderFlags.raise` over `Pairings.paired`, as `main.ts` will bind it.
       genderFlags: createGenderFlags({ idempotency, pairings: { paired }, settings }),
     },
+    // 005:T029: the notification centre, as `main.ts` binds it.
+    notifications: createNotificationCentre({
+      database,
+      settings,
+      timezoneOf: accountTimezone,
+    }),
   };
   const rateLimiter = new RateLimiter({
     settings,
@@ -2162,6 +2210,20 @@ async function build(): Promise<Built> {
           services,
         }),
       ),
+    async issueNotification(userId) {
+      const { id } = await database.notification.create({
+        data: {
+          userId,
+          type: 'session_reminder',
+          titleKey: 'notifications.push.session_reminder.title',
+          bodyKey: 'notifications.push.session_reminder.body',
+          payload: {},
+          pushedAt: new Date(),
+        },
+        select: { id: true },
+      });
+      return id;
+    },
     async issueIjazah(pair, state) {
       const enrollment = await database.enrollment.findUniqueOrThrow({
         where: { id: pair.enrollmentId },

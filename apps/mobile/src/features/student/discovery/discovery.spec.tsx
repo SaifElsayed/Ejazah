@@ -398,7 +398,7 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334 as amend
       // No rating and no track group (003:T136 (31); the track is the tab).
       expect(screen.queryByText(said(direction, 'student.discovery.filter.rating'))).toBeNull();
       expect(screen.queryByText(said(direction, 'student.discovery.filter.track'))).toBeNull();
-      await fireEvent.press(screen.getByRole('button', { name: named(direction, HAFS) }));
+      await fireEvent.press(await screen.findByRole('button', { name: named(direction, HAFS) }));
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'student.discovery.filter.apply') }),
       );

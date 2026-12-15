@@ -45,6 +45,8 @@ import { reportsRouter } from '../modules/moderation/index.js';
 import { genderFlagsRouter } from '../modules/moderation/index.js';
 // T037 of specs/004-sessions: the chat module's `chat`.
 import { chatRouter } from '../modules/chat/index.js';
+// 005:T029: the notification centre.
+import { notificationsRouter } from '../modules/notifications/index.js';
 import {
   accountRouter,
   authRouter,
@@ -111,6 +113,8 @@ export const appRouter = createAppRouter({
   live: liveRouter,
   // 005:T011 (B47): a user's report of another user from a session, a chat or a profile.
   reports: reportsRouter,
+  // 005:T029 (SRS DEC-142): the notification centre, the caller's own rows.
+  notifications: notificationsRouter,
   // 005:T013 (B47): a user's flag of the declared gender of someone they are paired with or shown.
   genderFlags: genderFlagsRouter,
   // 006:T007 of specs/006-programme (FR-705): the ijazah programme's `programme`, its offer.

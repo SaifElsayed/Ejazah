@@ -14,10 +14,13 @@ import {
   programmesDecideOutput,
   programmesGetInput,
   programmesGetOutput,
+  programmesHideNotesInput,
+  programmesNotesHiddenOutput,
   programmesQueueInput,
   programmesQueueOutput,
   programmesReopenInput,
   programmesReopenOutput,
+  programmesShowNotesInput,
 } from '@ijazah/contracts/admin';
 
 import { adminProcedure, createAdminRouter } from '../../surfaces/procedures.js';
@@ -88,4 +91,51 @@ export const programmesAdminRouter = createAdminRouter({
       return answer;
     },
   ),
+  // 006:T049 (FR-795, FR-801; the owner's «أ» of 2026-12-15; admin-surface.md
+  // `programmes.hideNotes`, `programmes.showNotes`): the pair's assessment notes hidden from the
+  // student and shown again, keyed on the kind's transaction; each one entry on the enrollment
+  // (`programme.notes_hidden`, `programme.notes_shown`) with the administrator's reason as written,
+  // never the notes' text, which `assessment_note_edits` keeps.
+  hideNotes: adminProcedure({
+    input: programmesHideNotesInput,
+    output: programmesNotesHiddenOutput,
+  }).mutation(async ({ ctx, input }) => {
+    const { answer, replayed, enrollmentId } = await ctx.services.programmes.hideNotes(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return answer;
+    }
+    ctx.audit.record({
+      action: 'programme.notes_hidden',
+      targetType: 'enrollment',
+      targetId: enrollmentId,
+      reason: input.reason,
+    });
+    return answer;
+  }),
+  showNotes: adminProcedure({
+    input: programmesShowNotesInput,
+    output: programmesNotesHiddenOutput,
+  }).mutation(async ({ ctx, input }) => {
+    const { answer, replayed, enrollmentId } = await ctx.services.programmes.showNotes(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return answer;
+    }
+    ctx.audit.record({
+      action: 'programme.notes_shown',
+      targetType: 'enrollment',
+      targetId: enrollmentId,
+      reason: input.reason,
+    });
+    return answer;
+  }),
 });

@@ -12,6 +12,7 @@ import { useState } from 'react';
 
 import { Banner, Button, Dialog, Text } from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useProgramme, useProgrammeActions } from '../api';
@@ -47,11 +48,14 @@ function isRefusal(cause: string): cause is ProgrammeAssessmentEndRefusal {
   return Object.hasOwn(REFUSAL, cause);
 }
 
-/** The words for a refused end, by its `details.cause`; any other failure the generic one. */
-export function assessmentEndRefusalOf(caught: unknown): ErrorMessage {
+/**
+ * The words for a refused end, by its `details.cause`, the teacher named by the student's own `gender`;
+ * any other failure the generic one.
+ */
+export function assessmentEndRefusalOf(caught: unknown, gender: 'female' | 'male'): ErrorMessage {
   const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
   if (errorCodeOf(caught) === 'CONFLICT' && cause !== undefined && isRefusal(cause)) {
-    return { key: REFUSAL[cause] };
+    return { key: REFUSAL[cause], values: { gender } };
   }
   return genericErrorKey(caught, 'common.state.actionError');
 }
@@ -66,6 +70,7 @@ export function AssessmentEnd({
   const t = useT();
   const read = useProgramme(enrollmentId, true);
   const actions = useProgrammeActions(enrollmentId);
+  const gender = useMe().data?.gender ?? 'male';
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
@@ -81,7 +86,7 @@ export function AssessmentEnd({
     try {
       await (action === 'noSuitableTime' ? actions.noSuitableTime() : actions.requestRefund());
     } catch (caught: unknown) {
-      setFailure(assessmentEndRefusalOf(caught));
+      setFailure(assessmentEndRefusalOf(caught, gender));
     } finally {
       setBusy(false);
     }

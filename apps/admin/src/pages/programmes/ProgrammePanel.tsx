@@ -20,6 +20,10 @@
 // an approved stop closed can be reopened (FR-727), with a mandatory reason.
 // 006:T031 (Q-a1): the assessment's kind, allowance, postponements and «did not happen» request,
 // with a free one's return and re-count (`AssessmentSection`).
+// 006:T047 (R4; FR-754, FR-802): when the month's renewal opened and when its weekly time was given
+// back, both automatic; each undone where it is today (the renewal's cancel, the time offered again).
+// 006:T048 (R4; SRS DEC-139; FR-799, FR-800): the offer's weekly times under its terms, the minutes a
+// time was stretched by and the time it was swapped from.
 import { piasters } from '@ijazah/money';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -44,6 +48,7 @@ import { orderTerms, PAYMENT_STATUS, usePaidAmountText } from '../payments/Payme
 import { labelKey } from '../settings/words';
 import { AssessmentSection } from './AssessmentSection';
 import { DecideDialog } from './DecideDialog';
+import { NotesSection } from './NotesSection';
 import {
   type ProgrammeDetail,
   type ProgrammeQueueRow,
@@ -59,6 +64,7 @@ import {
   PROGRAMME_STATE,
   REQUEST_KIND,
   REQUEST_STATUS,
+  offerTimeText,
   reopenFailureIn,
   WHY_OPENED,
 } from './words';
@@ -175,6 +181,11 @@ function ProgrammeRecord({
               ...dated('admin.programme.detail.nextDueAt', programme.nextDueAt),
               ...dated('admin.programme.detail.pausedAt', programme.pausedAt),
               ...dated('admin.programme.detail.closedAt', programme.closedAt),
+              ...dated('admin.programme.detail.renewalOpenedAt', programme.renewalOpenedAt ?? null),
+              ...dated(
+                'admin.programme.detail.weeklyTimeReleasedAt',
+                programme.weeklyTimeReleasedAt ?? null,
+              ),
               {
                 label: t('admin.programme.detail.cardSaved'),
                 value: t(programme.cardSaved ? 'admin.common.yes' : 'admin.common.no'),
@@ -192,6 +203,16 @@ function ProgrammeRecord({
                 total: formatPounds(piasters(programme.offer.total_piasters), locale),
               })}
             </p>
+            {programme.offer.times === undefined || programme.offer.times.length === 0 ? null : (
+              <ul
+                className="stack gap-1 text-callout"
+                aria-label={t('admin.programme.detail.offerTimes')}
+              >
+                {programme.offer.times.map((time) => (
+                  <li key={time.slotId}>{offerTimeText(time, t, locale)}</li>
+                ))}
+              </ul>
+            )}
             <KeyValue
               items={[
                 // 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher wrote.
@@ -203,6 +224,7 @@ function ProgrammeRecord({
             />
           </section>
         )}
+        <NotesSection programme={programme} />
         <AssessmentSection programme={programme} />
         {notHeld ? (
           <section className="section">

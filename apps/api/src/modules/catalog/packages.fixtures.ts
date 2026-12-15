@@ -259,7 +259,6 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
     return teacherIds.filter((id) => this.#published.has(`${id}:${requester}`));
   }
 
-
   async openRenewalOnSlot(): Promise<null> {
     return null;
   }
@@ -267,6 +266,11 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
   // B-MW lane h, Q-h1 (rule d): no time request proposes a slot in the packages specs.
   async requestHoldsOf(): Promise<ReadonlyMap<string, { readonly until: Date | null }>> {
     return new Map();
+  }
+
+  // 006:T048 (rule d): no weekly time in the packages specs, so none stretched.
+  async stretchHeld(): Promise<boolean> {
+    throw new Error('no slot in the packages spec');
   }
 
   async slotInUse(): Promise<boolean> {

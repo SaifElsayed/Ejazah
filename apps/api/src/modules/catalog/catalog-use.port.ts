@@ -8,6 +8,7 @@
 // account and then holds `lockKey('teacher-slots', teacherId)` (R-206); `checkout.hold` locks the
 // same account before it inserts, so an edit and a hold cannot cross.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { SlotReach } from './slots.service.js';
 
 export interface CatalogUse {
   /**
@@ -46,6 +47,12 @@ export interface CatalogUse {
     tx: Transaction,
     slotIds: readonly string[],
   ): Promise<ReadonlyMap<string, { readonly until: Date | null }>>;
+  /**
+   * 006:T048 (R4; SRS DEC-139; FR-799): whether one of `reaches` stands now: an enrollment uses its
+   * slot, by `slotInUse`'s rule, with a lesson an offer stretched at least that long, so the minutes
+   * reached are its student's.
+   */
+  stretchHeld(tx: Transaction, reaches: readonly SlotReach[]): Promise<boolean>;
 }
 
 /** A package's enrollments as `packageEnrollmentCounts` counts them (T018). */

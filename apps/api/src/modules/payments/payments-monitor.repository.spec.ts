@@ -10,6 +10,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import {
+  consentOrderOf,
   enrollmentOrdersOf,
   monitoredOrderOf,
   orderPage,
@@ -109,6 +110,73 @@ describe('the monitor reads (Q-2 (a); 006:T018 option (d))', () => {
       automatic: true,
       declineKind: null,
     });
+  });
+});
+
+// 006:T051 (SRS DEC-145): where the order's consent is read from.
+describe('consentOrderOf: the order a consent was given on (006:T051)', () => {
+  const COLUMNS = {
+    id: true,
+    gatewayOrderId: true,
+    cardConsentAt: true,
+    cardConsentVersion: true,
+    termsConsentAt: true,
+    termsConsentVersion: true,
+  };
+  const createdAt = new Date('2026-12-21T18:00:00Z');
+  const reads = (saved: { payment: object | null } | null) => {
+    const calls: unknown[][] = [];
+    const tx = {
+      payment: {
+        findUnique: async (query: unknown) => {
+          calls.push(['own', query]);
+          return { id: 'own' };
+        },
+      },
+      paymentEvent: {
+        findFirst: async (query: unknown) => {
+          calls.push(['saved', query]);
+          return saved;
+        },
+      },
+    } as unknown as Parameters<typeof consentOrderOf>[0];
+    return { tx, calls };
+  };
+
+  it('reads an order paid by hand from its own row, by its id', async () => {
+    const { tx, calls } = reads(null);
+    await expect(
+      consentOrderOf(tx, { id: 'p1', enrollmentId: ENROLLMENT, automatic: false, createdAt }),
+    ).resolves.toEqual({ id: 'own' });
+    expect(calls).toEqual([['own', { where: { id: 'p1' }, select: COLUMNS }]]);
+  });
+
+  it('reads an automatic charge from the order whose card was saved last before it', async () => {
+    const { tx, calls } = reads({ payment: { id: 'first' } });
+    await expect(
+      consentOrderOf(tx, { id: 'p2', enrollmentId: ENROLLMENT, automatic: true, createdAt }),
+    ).resolves.toEqual({ id: 'first' });
+    expect(calls).toEqual([
+      [
+        'saved',
+        {
+          where: {
+            eventType: 'card_saved',
+            receivedAt: { lte: createdAt },
+            payment: { enrollmentId: ENROLLMENT, cardConsentAt: { not: null } },
+          },
+          orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+          select: { payment: { select: COLUMNS } },
+        },
+      ],
+    ]);
+  });
+
+  it('answers null for an automatic charge with no saved card on record', async () => {
+    const { tx } = reads(null);
+    await expect(
+      consentOrderOf(tx, { id: 'p2', enrollmentId: ENROLLMENT, automatic: true, createdAt }),
+    ).resolves.toBeNull();
   });
 });
 

@@ -12,7 +12,7 @@
 // The rows over the real tables, the release and the races are `tests/db-integrity/
 // programme-stop.spec.ts`'.
 import type { ProgrammeRequestInput } from '@ijazah/contracts';
-import type { ProgrammesDecideInput } from '@ijazah/contracts/admin';
+import type { ProgrammesDecideInput, ProgrammesHideNotesInput } from '@ijazah/contracts/admin';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -20,6 +20,7 @@ import type { DomainError } from '../../platform/errors/domain-error.js';
 import { bindToTransaction, type LivePublisher } from '../../platform/live/live-publisher.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { SessionPartyRecord } from '../identity/index.js';
+import type { TeacherWeek } from './offer-stretch.service.js';
 import { assessmentOutcomeHeld, type ProgrammeEndStore } from './programme-close.service.js';
 import type { ProgrammeRequestRow } from './programme-requests.repository.js';
 import type { AutomaticOrderFacts } from './programmes.rules.js';
@@ -28,12 +29,18 @@ import {
   type ProgrammeChargeDecisionPayments,
   type ProgrammeChargeDecisionStore,
   type ProgrammeDecisionStore,
+  type ProgrammeNotesHideStore,
   type ProgrammeReopenStore,
   type ProgrammeRequestStore,
   requestProgramme,
   type StoppedProgrammeRow,
 } from './programme-requests.service.js';
-import type { ProgrammeFacts, ProgrammeState } from './programmes.repository.js';
+import type {
+  OfferEnrollment,
+  PairNotes,
+  ProgrammeFacts,
+  ProgrammeState,
+} from './programmes.repository.js';
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000017a1';
 const STUDENT = '0199d0a0-0000-7000-8000-0000000017a2';
@@ -628,6 +635,10 @@ interface ReopenWorld {
   readonly busy?: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
   /** 006:T040: the enrollment's current weekly times, 09:00 each; Thursday alone by default. */
   readonly times?: readonly { readonly slotId: string; readonly dayOfWeek: number }[];
+  /** 006:T048: each weekly time's own length, an hour by default. */
+  readonly slotMinutes?: number;
+  /** 006:T048: the teacher's week, the enrollment's own uses left out; empty by default. */
+  readonly week?: TeacherWeek;
 }
 
 const party = (overrides: Partial<SessionPartyRecord> = {}): SessionPartyRecord => ({
@@ -648,6 +659,8 @@ function reopenWorld({
   busy = [],
   times = [{ slotId: SLOT, dayOfWeek: 4 }],
   inactive = [],
+  slotMinutes = 60,
+  week = { slots: [], occupancy: new Map(), makeupTimes: [] },
 }: ReopenWorld = {}) {
   const calls: string[] = [];
   const lines: [Readonly<Record<string, unknown>>, string][] = [];
@@ -665,6 +678,8 @@ function reopenWorld({
     // 40 sessions, month 1 paid: 36 weekly sessions to come.
     monthsPaid: 1,
     offerSessionCount: 40,
+    // 006:T048 (rule d): the offer's lesson.
+    lessonMinutes: 60,
     ...closing,
   };
   const reopenStore: ProgrammeReopenStore = {
@@ -704,7 +719,7 @@ function reopenWorld({
             id: slotId,
             dayOfWeek: times.find((time) => time.slotId === slotId)?.dayOfWeek ?? 4,
             startTimeLocal: '09:00:00',
-            durationMinutes: 60,
+            durationMinutes: slotMinutes,
             timezone: 'Africa/Cairo',
             isActive: slot === 'active' && !inactive.includes(slotId),
             createdAt: PAUSED_AT,
@@ -713,6 +728,10 @@ function reopenWorld({
     slotTaken: async (_tx, slotId, at) => {
       calls.push(`occupancy at ${at.toISOString()}`);
       return taken === true || (taken !== false && taken.includes(slotId));
+    },
+    teacherWeekOf: async (_tx, teacherUserId, enrollmentId) => {
+      calls.push(`week ${teacherUserId} except ${enrollmentId}`);
+      return week;
     },
     busyTimesOf: async (_tx, parties, window) => {
       calls.push(`busy ${parties.studentUserId},${parties.teacherUserId}`);
@@ -908,6 +927,46 @@ describe('programmes.reopen over every current weekly time (006:T040)', () => {
       { path: 'cause', code: 'slot_inactive' },
       { path: 'slotId', code: SLOT },
     ]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139; FR-799): a stop frees the minutes a stretched time had, so the reopen
+// takes them back only when they are free again, at the lesson's length. Thursday 09:00 for 30
+// minutes, the lesson an hour.
+describe('programmes.reopen of a stretched time (006:T048)', () => {
+  const NEXT = '0199d0a0-0000-7000-8000-0000000017a9';
+  const thursday = (id: string, startTimeLocal: string) => ({
+    id,
+    dayOfWeek: 4,
+    startTimeLocal,
+    durationMinutes: 30,
+    timezone: 'Africa/Cairo',
+    isActive: true,
+    createdAt: PAUSED_AT,
+  });
+  const week: TeacherWeek = {
+    slots: [thursday(SLOT, '09:00:00'), thursday(NEXT, '09:30:00')],
+    occupancy: new Map([[NEXT, { kind: 'taken' as const }]]),
+    makeupTimes: [],
+  };
+
+  it('reads the busy times at the lesson’s length, and reopens while the minutes are free', async () => {
+    const { reopen, windows, calls } = reopenWorld({ slotMinutes: 30 });
+    await expect(reopen()).resolves.toMatchObject({ answer: { state: 'paused' } });
+    expect(windows).toEqual([{ from: FIRST_WEEK.startsAt, to: LAST_WEEK_END }]);
+    expect(calls).toContain(`week ${TEACHER} except ${ENROLLMENT}`);
+  });
+
+  it('refuses time_taken while another student has the time after it, writing nothing', async () => {
+    const { reopen, writes } = reopenWorld({ slotMinutes: 30, week });
+    expect(await causeOf(reopen())).toBe('time_taken');
+    expect(writes()).toEqual([]);
+  });
+
+  it('reads no week for a time as long as its lesson', async () => {
+    const { reopen, calls } = reopenWorld({ week });
+    await reopen();
+    expect(calls.some((call) => call.startsWith('week'))).toBe(false);
   });
 });
 
@@ -1183,5 +1242,185 @@ describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)
       }),
     ).resolves.toMatchObject({ answer: { status: 'extended' } });
     expect(dues).toEqual([new Date('2026-12-03T10:00:00Z')]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; FR-795, FR-801; the owner's «أ» of 2026-12-15; admin-surface.md
+// `programmes.hideNotes`, `programmes.showNotes`; kernel.md, the notes' row): an administrator hides
+// the pair's notes from the student, with a reason, and undoes it. Over a recording store: the notes
+// row's lock, the text read again under it and compared with the one the administrator saw, each
+// refusal `CONFLICT` with its cause, nothing written and one line of ids. The audit is the
+// router's; the rows and the races are `tests/db-integrity/assessment-notes-pair.spec.ts`'.
+describe('programmes.hideNotes and programmes.showNotes (006:T049)', () => {
+  const NOTES_ROW = '0199d0a0-0000-7000-8000-0000000017b1';
+  const EDITED_AT = new Date('2026-12-09T10:00:00Z');
+  const HIDDEN_AT = new Date('2026-12-15T10:00:00Z');
+  const STANDS: PairNotes = {
+    id: NOTES_ROW,
+    text: 'نص الملاحظات',
+    editedAt: EDITED_AT,
+    hidden: null,
+  };
+  const HIDDEN: PairNotes = { ...STANDS, hidden: { at: EDITED_AT, reason: 'سبب سابق' } };
+  const INPUT: ProgrammesHideNotesInput = {
+    enrollmentId: ENROLLMENT,
+    textRead: STANDS.text,
+    reason: 'ألفاظ مسيئة',
+    idempotencyKey: 'notes-hide-key-000001',
+  };
+
+  function notesWorld({
+    stands = STANDS,
+    underLock,
+    unknown = false,
+    replayed = false,
+  }: {
+    readonly stands?: PairNotes | null;
+    /** The notes as read again under the row's lock, when an edit committed before it. */
+    readonly underLock?: PairNotes;
+    readonly unknown?: boolean;
+    readonly replayed?: boolean;
+  } = {}) {
+    const calls: string[] = [];
+    const keyed: unknown[] = [];
+    const lines: unknown[] = [];
+    const signals: unknown[] = [];
+    let locked = false;
+    const tx = {} as Transaction;
+    const live: Pick<LivePublisher, 'afterCommit'> = {
+      afterCommit: (userIds, event) => void signals.push([userIds, event]),
+    };
+    bindToTransaction(tx, live as LivePublisher);
+    const notesStore: ProgrammeNotesHideStore = {
+      enrollmentOf: async () =>
+        unknown
+          ? null
+          : ({
+              id: ENROLLMENT,
+              studentUserId: STUDENT,
+              teacherUserId: TEACHER,
+              track: 'recitation',
+            } as OfferEnrollment),
+      pairNotesOf: async (_tx, { track }) => {
+        calls.push(`notes ${track}`);
+        return locked && underLock !== undefined ? underLock : stands;
+      },
+      lockNotes: async (_tx, id) => {
+        calls.push(`lock assessment_notes ${id}`);
+        locked = true;
+      },
+      hidePairNotes: async (_tx, id, hide) => {
+        calls.push(`hide ${id}`);
+        expect(hide).toEqual({ at: HIDDEN_AT, adminId: ADMIN, reason: INPUT.reason });
+      },
+      showPairNotes: async (_tx, id) => {
+        calls.push(`show ${id}`);
+      },
+    };
+    const decisions = createProgrammeDecisions({
+      idempotency: {
+        runOn: async (on, request, effect) => {
+          keyed.push(request);
+          return { outcome: await effect(on), replayed };
+        },
+      },
+      settings: settingsOf({}),
+      deleteProgrammeCard: async () => undefined,
+      log: { info: (fields, message) => void lines.push([fields, message]) },
+      clock: async () => HIDDEN_AT,
+      notesStore,
+    });
+    return {
+      calls,
+      keyed,
+      lines,
+      signals,
+      hide: () => decisions.hideNotes(tx, ADMIN, INPUT),
+      show: () => decisions.showNotes(tx, ADMIN, INPUT),
+    };
+  }
+
+  it('hides the text the administrator saw, under the row’s lock, with the instant and the reason', async () => {
+    const { hide, calls, keyed, lines, signals } = notesWorld();
+    await expect(hide()).resolves.toEqual({
+      answer: { hidden: true },
+      replayed: false,
+      enrollmentId: ENROLLMENT,
+    });
+    expect(calls).toEqual([
+      'notes recitation',
+      `lock assessment_notes ${NOTES_ROW}`,
+      'notes recitation',
+      `hide ${NOTES_ROW}`,
+    ]);
+    const { idempotencyKey, ...input } = INPUT;
+    expect(keyed).toEqual([
+      { scope: 'programmes.hideNotes', key: idempotencyKey, actorId: ADMIN, input },
+    ]);
+    expect(signals).toEqual([
+      [[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }],
+    ]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: 'notes_hidden' },
+        'The assessment notes were hidden from the student',
+      ],
+    ]);
+  });
+
+  it('shows a hidden text again, under the row’s lock', async () => {
+    const { show, calls, keyed, lines } = notesWorld({ stands: HIDDEN });
+    await expect(show()).resolves.toMatchObject({ answer: { hidden: false } });
+    expect(calls.at(-1)).toBe(`show ${NOTES_ROW}`);
+    expect(calls).toContain(`lock assessment_notes ${NOTES_ROW}`);
+    expect(keyed).toEqual([expect.objectContaining({ scope: 'programmes.showNotes' })]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: 'notes_shown' },
+        'The assessment notes were shown to the student again',
+      ],
+    ]);
+  });
+
+  it.each([
+    ['hide', 'notes_changed', { underLock: { ...STANDS, text: 'نص آخر', editedAt: HIDDEN_AT } }],
+    [
+      'show',
+      'notes_changed',
+      { underLock: { ...STANDS, text: 'نص آخر', editedAt: HIDDEN_AT }, stands: HIDDEN },
+    ],
+    ['hide', 'already_hidden', { stands: HIDDEN }],
+    ['show', 'not_hidden', {}],
+  ] as const)(
+    'refuses a %s %s: nothing written or signalled, one line of ids',
+    async (which, cause, change) => {
+      const world = notesWorld(change);
+      expect(await causeOf(world[which]())).toBe(cause);
+      expect(world.calls.some((call) => /^(hide|show) /.test(call))).toBe(false);
+      expect(world.signals).toEqual([]);
+      expect(world.lines).toEqual([
+        [
+          { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: cause },
+          which === 'hide'
+            ? 'A hide of the assessment notes was refused'
+            : 'An undo of the assessment notes’ hide was refused',
+        ],
+      ]);
+    },
+  );
+
+  it('answers NOT_FOUND for no programme, and for a pair with no notes', async () => {
+    for (const change of [{ unknown: true }, { stands: null }]) {
+      for (const which of ['hide', 'show'] as const) {
+        const world = notesWorld(change);
+        await expect(world[which]()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(world.calls.some((call) => /^(hide|show|lock) /.test(call))).toBe(false);
+      }
+    }
+  });
+
+  it('says a replay is one', async () => {
+    await expect(notesWorld({ replayed: true }).hide()).resolves.toMatchObject({ replayed: true });
   });
 });

@@ -586,6 +586,25 @@
     "a11y": {
       "unread": "Unread"
     },
+    "centre": {
+      "emptyTeacher": "We will tell you here about anything new in your sessions and your students’ requests.",
+      "more": "Show more",
+      "other": {
+        "body": "Update the app to see its details.",
+        "title": "A new notification"
+      },
+      "phoneOff": {
+        "action": "Turn on in settings",
+        "text": "You won’t receive reminders for your sessions or the requests waiting for your reply.",
+        "title": "Notifications are off on this phone"
+      },
+      "time": {
+        "hours": "{count, plural, one {# hour ago} other {# hours ago}}",
+        "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
+        "now": "Now"
+      },
+      "unavailable": "The notifications page is not available now."
+    },
     "channel": {
       "default": "Notifications"
     },
@@ -595,7 +614,7 @@
     },
     "groups": {
       "earlier": "Earlier",
-      "thisWeek": "This week",
+      "last7Days": "Last 7 days",
       "today": "Today"
     },
     "items": {
@@ -833,7 +852,8 @@
         "paymentProcessing": "Your payment is being confirmed; you can't decline the offer now."
       },
       "chargePending": "This month's charge is already under way.",
-      "consent": "I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.",
+      "autoRenewConsent": "I agree to {amount} Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
+      "termsConsent": "I agree to the {terms} and the {privacy}.",
       "monthly": {
         "card": "Saved card",
         "cardValue": "•••• {last4}",
@@ -863,8 +883,10 @@
         "inFullHint": "All your sessions are booked once you pay.",
         "monthly": "Pay monthly",
         "plan": "How to pay",
+        "oneConsent": "Tick both to save the card, or neither to pay this month only.",
         "planInFull": "In full",
-        "planMonthly": "Monthly"
+        "planMonthly": "Monthly",
+        "monthlyHint": "The total by instalments is {total} over {months, plural, one {one month} other {# months}}."
       },
       "payBlocked": "Payment is stopped until the administration decides.",
       "payReminder": "Pay before {date} {time}",
@@ -878,7 +900,9 @@
       "renew": {
         "changeCard": "Change card",
         "now": "Renew now",
-        "payNow": "Pay now"
+        "payNow": "Pay now",
+        "changeCardText": "You pay the next month now with a new card; it replaces your saved card {card} for the months after.",
+        "continue": "Continue to payment"
       },
       "state": {
         "active": "In progress",
@@ -888,7 +912,14 @@
         "paused": "Programme paused"
       },
       "title": "Ijazah programme",
-      "unavailable": "The teacher is unavailable."
+      "unavailable": "The teacher is unavailable.",
+      "lapsed": {
+        "title": "The time to pay has passed",
+        "text": "The teacher's offer was not paid before {when}, so your weekly times opened to others.",
+        "fee": "Assessment session fee",
+        "feeValue": "{amount}, not refunded",
+        "bookAgain": "Book again"
+      }
     },
     "teacher": {
       "title": "Ijazah programme",
@@ -904,9 +935,11 @@
         "lede": "Write the assessment notes for the student, and choose the session length and the number of sessions.",
         "dueBy": "Send the offer by {when}",
         "notes": "Assessment notes",
-        "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, and fluency in reading.",
-        "notesHintRecitation": "For example: how strong and steady the memorisation is, the kind of mistakes that come most (forgetting, similar verses or tajweed), and how quickly the student takes things in.",
+        "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, fluency in recitation, and how much is recited in one session.",
+        "notesHintRecitation": "For example: how strong and steady the memorisation is, the kind of mistakes that come most (forgetting, similar verses or tajweed), how quickly the student takes things in, and how much is recited in one session.",
         "notesShown": "The student sees these notes.",
+        "notesFromBefore": "From your earlier subscription together. Edit them if anything has changed.",
+        "notesHidden": "The administration hid these notes from the student. You can write others.",
         "textError": "Write between 1 and {max} characters.",
         "duration": "Session length",
         "durationHint": "No longer than the reserved weekly time.",
@@ -960,6 +993,14 @@
         "paid": "Months paid",
         "title": "Monthly payment"
       }
+    },
+    "notes": {
+      "lastEdit": "Last edited {date}",
+      "edit": "Edit the notes",
+      "editTitle": "Edit the assessment notes",
+      "count": "{count} of {max} characters",
+      "teacherCaption": "The student sees them and cannot edit them, and they stay between you if the student subscribes with you again.",
+      "studentCaption": "The teacher writes them and updates them at any time."
     }
   },
   "session": {
@@ -975,9 +1016,9 @@
         "reason": "Reason",
         "text": "Write why the session did not happen. The other side receives the request to agree or refuse.",
         "waiting": "Your request awaits the other side’s answer until {when}",
-        "incoming": "The {by, select, teacher {teacher} other {student}} sent a request that the session did not happen: {reason}. Answer by {when}",
-        "agree": "I agree, it did not happen",
-        "disagree": "I do not agree",
+        "incoming": "The {by, select, teacher {teacher} other {student}} says the assessment session of {date} did not happen, and asks to repeat it.",
+        "agree": "I agree, repeat the session",
+        "disagree": "Refuse, the session happened",
         "refused": {
           "windowPassed": "The time to send this request has passed. Nothing changed.",
           "once": "A request that the assessment did not happen was already sent; it can be sent once. Nothing changed.",
@@ -989,12 +1030,19 @@
             "windowPassed": "The time to answer this request has passed. Nothing changed.",
             "once": "This request was already answered. Nothing changed."
           }
-        }
+        },
+        "redo": "Repeat the assessment session",
+        "incomingReason": "Reason: {reason}",
+        "ifAgreed": "If you agree, the session is recorded “Did not happen (both sides agreed)” and is repeated once. Answer before {when}."
       },
       "postpone": {
         "action": "Postpone the assessment",
         "once": "Each side may postpone only once.",
-        "text": "The assessment is postponed, and a new time is offered from the make-up times the teacher adds."
+        "text": "{viewer, select, teacher {The assessment is postponed, and a new time is offered from the make-up times you add.} other {The assessment is postponed, and a new time is offered from the make-up times the teacher adds.}}",
+        "with": "The assessment session with {name}",
+        "reason": "Reason",
+        "hint": "{viewer, select, teacher {The student sees the reason.} other {The teacher sees the reason.}}",
+        "send": "Postpone the session"
       },
       "end": {
         "noTime": "Cancel the assessment: no suitable time",
@@ -1608,6 +1656,7 @@
         "title": "No active enrollments"
       },
       "card": {
+        "bookAgain": "{gender, select, female {Book again with the teacher} other {Book again with the teacher}}",
         "cancelPending": "Cancellation request awaiting your reply",
         "compensationPending": "Compensation awaiting the administration's decision",
         "completedOn": "{teacher} · completed {date}",
@@ -2229,6 +2278,7 @@
       },
       "ijazahRequest": {
         "awaitingName": "Waiting for the student's name",
+        "endedNote": "{gender, select, female {The enrollment has ended. Request it if you find she completed her recitation with you; the administration reviews the certificate before issuing it.} other {The enrollment has ended. Request it if you find he completed his recitation with you; the administration reviews the certificate before issuing it.}}",
         "preparing": "The certificate is being prepared and opens once it is signed off.",
         "rejectedReason": "Reason: {reason}",
         "status": "Ijazah request · {status}"
@@ -2278,11 +2328,15 @@
       "language": "Certificate language",
       "preview": "Preview the certificate",
       "previewAlt": "The ijazah as it will be issued: {student}, {subject} by the riwaya of {riwaya}, under the ijazah of {teacher}",
+      "previewLoading": "Preparing the preview",
+      "previewLoadingNote": "This is the ijazah as it will be issued. Its issue date and number are set when the request is approved.",
+      "previewNote": "This is the ijazah as it will be issued. Press it to enlarge it. Its issue date and number are set when the request is approved.",
       "refused": {
         "alreadyIssued": "An ijazah has already been issued for this enrollment.",
         "inFuture": "The completion date cannot be after today.",
-        "noCredential": "You hold no approved ijazah in this subject.",
+        "noCredential": "No approved ijazah could be identified for this enrollment. Contact support.",
         "notActive": "You cannot request an ijazah while your account is not active.",
+        "notCompleted": "An ijazah is requested only after the enrollment has ended.",
         "notIjazahTrack": "This enrollment is not on the ijazah track.",
         "requestOpen": "This enrollment has an ijazah request not decided yet.",
         "studentBarred": "An ijazah cannot be requested for this student now."
@@ -2785,9 +2839,8 @@
       "nextSwapAccepted": "This time can’t be swapped now; swapping it next month was already accepted. The request was not sent."
     },
     "nextMonth": {
-      "title": "Next month",
-      "renewing": "The times that will renew",
-      "price": "{currentCount, plural, one {# session} other {# sessions}} × {price} = {currentTotal} → {nextCount, plural, one {# session} other {# sessions}} = {nextTotal}",
+      "title": "Renew the subscription",
+      "renewing": "Your weekly times",
       "reduce": "Remove a time",
       "reduceTitle": "Choose the times you want to remove from next month",
       "reduceConfirm": "Confirm the removal",
@@ -2813,15 +2866,35 @@
       "returnOldGone": "{old} is no longer available with the teacher, so you can’t go back to it. The request was not sent.",
       "returnOpen": "You have an open request to go back for this time; withdraw it first if you want to remove it.",
       "addAgain": "To add it again, send the teacher a new request; it counts against your requests ({left} of {total} left).",
-      "addAgainWait": "To add it again, send the teacher a new request after {date}; it counts against your requests."
+      "addAgainWait": "To add it again, send the teacher a new request after {date}; it counts against your requests.",
+      "intro": "Your subscription with the teacher renews next month with these times.",
+      "requestHint": "To {of, select, add {add a time} swap {swap a time} other {add a time or swap one}}, send the teacher a request.",
+      "thisMonth": "This month",
+      "sessionPrice": "Price per session",
+      "nextMonth": "Next month",
+      "monthAmount": "{count, plural, one {# session} other {# sessions}} · {total}",
+      "monthEnds": "Your month with the teacher {ended, select, yes {ended} other {ends}} on {date}."
     },
     "offer": {
       "times": "The student's times",
       "remove": "Remove this time",
-      "swap": "Swap this time",
-      "swapped": "Swap {old} for {new}",
+      "swap": "Swap",
+      "swapTitle": "Swap {day} {time}",
+      "swapLede": "Your free times that fit a {minutes}-minute session, on days with no other time of this student.",
+      "swapHolds": "A {minutes}-minute time",
+      "swapStretches": "A {minutes}-minute time, stretched by {added} minutes because you are free after it",
+      "swapHidden": "Times that do not fit a {minutes}-minute session are not shown here{others, select, one {, nor any on {day}, the day of the student's other time} more {, nor any on the days of the student's other times} other {}}.",
+      "swapConfirm": "Swap to {day} {time}",
+      "swapped": "{new} · instead of {old}",
+      "swappedStretched": "{new} · instead of {old} · stretched by {added} minutes",
       "undo": "Undo",
       "chooseNew": "Choose one of your free times",
+      "stretches": "Stretches by {added} minutes; you are free after it",
+      "stretchBlockedBy": "Cannot stretch: you have a session with {name} at {time}",
+      "stretchBlocked": "Cannot stretch: the time after it is not available",
+      "lengthBlocked": "{minutes} minutes is not possible: the {day} time cannot stretch. Choose a shorter length, or swap the {day} time for another free time of yours.",
+      "stretchHint": "If you choose a length longer than the reserved time ({minutes} minutes), the time stretches, provided you are free after it.",
+      "stretchNote": "The added time is held for the student, who sees it in the offer before paying.",
       "preference": "The student's preference (information only): {minutes} minutes",
       "recitationCount": "Sessions: {count} ({perTime} sessions a month per time × {times, plural, one {one time} other {# times}})",
       "monthsFull": "{months, plural, one {one month} other {# months}} of {sessions, plural, one {# session} other {# sessions}} each",
@@ -2836,7 +2909,8 @@
       }
     },
     "studentOffer": {
-      "swapped": "{old} was swapped for {new}"
+      "swapped": "{old} was swapped for {new}",
+      "stretched": "{count, plural, one {Your weekly time was} other {Your weekly times were}} extended{from, select, m30 { from half an hour} m45 { from 45 minutes} other {}} to {to, select, m45 {45 minutes} other {an hour}}{assessed, select, yes {, as you agreed in the assessment} other {}}."
     },
     "schedule": {
       "requestHold": "Held for now – a request awaits a reply"

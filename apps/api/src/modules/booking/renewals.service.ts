@@ -15,14 +15,24 @@
 // at `pay_by_at`, today's sweep lapses it (`offer_lapsed`), the time freed, nothing owed. It writes no
 // order: R-HONEST-1's gate names it among the no-order confirm paths.
 //
+// THE MONTH'S END (006:T047, R4 lane B; SRS DEC-133; FR-754 as amended, FR-802; it replaces «the
+// package's end, once completed» below). A renewal is due once the month's last regular session has
+// ended at its scheduled end (`renewal-late-open.rules.ts`' `monthEndOf`), the enrollment `confirmed`
+// or `completed`: a make-up, a moved or a postponed session stays with the old month and never delays
+// it, so the old month and its renewal may run side by side. The step and the late turn-on read that
+// instant under the same locks (`month_not_ended`), and neither opens past `renewal_late_open_days`
+// after it (`late_open_passed`). The days to pay count from the opening itself, however late it comes
+// (the owner's «(أ) للمهلة», 2026-12-15). Not renewed, or lapsed unpaid, the month gives its weekly
+// time back whatever make-ups remain (`releasesDue`, `releaseEndedMonth`; `slot-release.service.ts`).
+//
 // AT THE END (`due`, `openAtEnd`; PR #165 r1 Major 1, the owner's «موافق» on the one-minute gap and
 // «س٢ أ» on Follow-up 1, 2026-12-02; kernel.md's renewal-at-the-end row). The completion's transaction
 // writes no renewal. The `advance-programmes` sweep reads the page of renewals due (`renewalsDue`: a
-// recitation programme closed `completed` within `renewal_late_open_days`, its switch on, not
+// recitation month ended within `renewal_late_open_days`, its switch on, not
 // renewed since; B-FA lane r2: the switch is each enrollment's, `programmes.renewal_enabled`), then
 // runs `openAtEnd` for each in a transaction of its own: `programme.setRenewal`'s locks
-// (`renewal-locks.ts`), then, read again under them at the database's clock, still `completed`
-// (`not_completed`), the switch on (`switch_off`), no renewal since its end (`already_renewed`),
+// (`renewal-locks.ts`), then, read again under them at the database's clock, its month ended
+// (`month_not_ended`), the switch on (`switch_off`), no renewal since its end (`already_renewed`),
 // Follow-up 1's parties and package (`partiesRefusal`), and the weekly time free of any other
 // enrollment or live hold (`time_taken`: another student who booked it in the minute between the end
 // and the step). A refusal writes nothing and returns its reason; the sweep logs it, once per row and
@@ -31,9 +41,9 @@
 // the switch.
 //
 // THE LATE TURN-ON (`lateOpenOf`, `openLate`; `programme.setRenewal` turned on for an enrollment
-// that ended with it off, and `programme.get`'s `renewalLateOpen` beforehand, the owner's «موافق»
+// whose month ended with it off, and `programme.get`'s `renewalLateOpen` beforehand, the owner's «موافق»
 // of 2026-12-01). One rule for both (`renewal-late-open.rules.ts`): a recitation enrollment
-// `completed`, its switch off, not renewed or booked again since its end; within
+// whose month ended, its switch off, not renewed or booked again since its end; within
 // `renewal_late_open_days` of its end and with its weekly time free (no other enrollment awaiting
 // payment or confirmed, no live hold) `can_open`; else `late_open_passed` or `time_taken`. The
 // procedure decides it again under its locks (kernel.md's `programme.setRenewal` row) and opens the
@@ -56,15 +66,24 @@
 // quoted first session the earliest of its times'; its times written as `enrollment_slots` rows
 // when more than one (one is its `slot_id` alone, as before). Every kept
 // time must be free (`time_taken`), read under the locks of all of them (`renewal-locks.ts`). A
-// deactivated time still renews (§C 25: no `is_active` is read). The ended enrollment's open time
+// deactivated time still renews (§C 25: no `is_active` is read). 006:T047 (PR #175 r1 A1): free for
+// the whole lesson. The teacher's week is read once as the renewal finds it (`anyTimeTaken`): another
+// student's stretched lesson over a kept time, and anything in the minutes a longer lesson takes after
+// it (`blockOf`), are `time_taken` too, or the paid month would generate no session. The ended enrollment's open time
 // requests are closed `refused` at the opening, one `closed_at_renewal` line each.
 import {
   type SessionLengthMinutes,
   sessionLengthMinutes,
   teacherSharePercent,
 } from '@ijazah/contracts';
-import { programmeOfferAmounts } from '@ijazah/money';
-import { addDays, type DayOfWeek, firstOccurrenceAfter, type Occurrence } from '@ijazah/time';
+import { programmeMonthSessions, programmeOfferAmounts } from '@ijazah/money';
+import {
+  addDays,
+  addWeeks,
+  type DayOfWeek,
+  firstOccurrenceAfter,
+  type Occurrence,
+} from '@ijazah/time';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -76,30 +95,41 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { priceForLength, readSlot, teacherPackageOf } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
+import { makeupOriginsAmong, sessionsOfEnrollments, windowDaysOf } from '../sessions/index.js';
 import { type EnrollmentTime, enrollmentTimes } from './enrollment-slots.repository.js';
 import { WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
+import { blockOf, lessonsFrom, type TeacherWeek, teacherWeekOf } from './offer-stretch.service.js';
 import { type ProgrammeRates } from './programmes.repository.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
 import {
+  monthEndOf,
+  RENEWAL_LATE_OPEN_DAYS_SETTING,
   type RenewalLateOpen,
   renewalLateOpenOf,
   type RenewalPartiesRefusal,
 } from './renewal-late-open.rules.js';
 import {
-  completedAtOf,
   insertRenewal,
   type NewRenewal,
   type OpenRenewal,
   openRenewalOf,
   openRenewalOnSlot,
+  notRenewedAmong,
+  recitationMonthsAfter,
   type RenewalsDuePage,
   type RenewalSource,
-  renewalsDue,
   renewalSourceOf,
   renewedAfter,
   slotTakenExcept,
 } from './renewals.repository.js';
+import {
+  type OccupancyReads,
+  SLOT_RELEASE_BUFFER_SETTING,
+  slotReleaseBufferWeeks,
+  standsAt,
+} from './slot-occupancy.service.js';
+import { type EndedMonthRelease, releaseEndedMonth } from './slot-release.service.js';
 import {
   type AcceptedNextRow,
   acceptedNextChangesOf,
@@ -112,9 +142,8 @@ import {
   type NextTime,
 } from './time-requests.rules.js';
 
-/** §3.14 (2026-12-01): a renewal's days to pay from its opening (5), and the late open's days (7). */
+/** §3.14 (2026-12-01): a renewal's days to pay (5), from its opening however late it opens. */
 export const RENEWAL_PAY_DAYS_SETTING = 'renewal_pay_days';
-export const RENEWAL_LATE_OPEN_DAYS_SETTING = 'renewal_late_open_days';
 const TEACHER_SHARE_SETTING = 'teacher_share_percent';
 const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
@@ -129,13 +158,21 @@ export interface RenewalSwitchView {
 
 /** Why the renewal at the end was not opened (this file's head, AT THE END). */
 export type RenewalAtEndRefusal =
-  | 'not_completed'
+  | 'month_not_ended'
   | 'switch_off'
   | 'already_renewed'
+  | 'late_open_passed'
   | 'package_inactive'
   | 'payee_unverified'
   | 'party_suspended'
   | 'time_taken';
+
+/** 006:T047: the statuses whose month may have ended: running with make-ups to come, or completed. */
+const MONTH_MAY_END: ReadonlySet<RenewalSource['status']> = new Set(['confirmed', 'completed']);
+
+/** 006:T047: whether the ended month gave its weekly time back: no renewal opens on it after that. */
+const released = ({ slotReleasedAt }: RenewalSource): boolean =>
+  slotReleasedAt !== undefined && slotReleasedAt !== null;
 
 /** `openAtEnd`'s outcome: opened, or the refusal's reason. */
 export type RenewalAtEndOutcome = 'renewal_opened' | RenewalAtEndRefusal;
@@ -145,6 +182,13 @@ export interface Renewals {
   due(tx: Transaction, after: string | undefined, take: number): Promise<RenewalsDuePage>;
   /** The sweep's step: the renewal at the end of `endedEnrollmentId`, under its locks, or the refusal. */
   openAtEnd(tx: Transaction, endedEnrollmentId: string): Promise<RenewalAtEndOutcome>;
+  /**
+   * 006:T047 (14): the sweep's page of ended recitation months whose weekly time is not released
+   * (no lock), after `after`, at most `take`; the step decides each.
+   */
+  releasesDue(tx: Transaction, after: string | undefined, take: number): Promise<RenewalsDuePage>;
+  /** 006:T047 (14): the sweep's step: the ended month's weekly time given back, or why not yet. */
+  releaseEndedMonth(tx: Transaction, enrollmentId: string): Promise<EndedMonthRelease>;
   /** The late turn-on's outcome for `source` at `at` (this file's head), or null for none. */
   lateOpenOf(tx: Transaction, source: RenewalSource, at: Date): Promise<RenewalLateOpen | null>;
   /** The late renewal of `source` opened at `at`, its enrollment id; the caller decided `can_open`. */
@@ -159,7 +203,8 @@ export interface Renewals {
 
 /** The renewal's writer's and `openAtEnd`'s reads, locks and write, stood in by a spec. */
 export interface RenewalStore extends RenewalLockStore {
-  completedAtOf(tx: Transaction, enrollmentId: string): Promise<Date | null>;
+  /** 006:T047: the month's end (`renewal-late-open.rules.ts`), or null. */
+  monthEndOf(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   renewedAfter(
     tx: Transaction,
     ended: Pick<RenewalSource, 'enrollmentId' | 'studentUserId'>,
@@ -172,6 +217,13 @@ export interface RenewalStore extends RenewalLockStore {
     exceptEnrollmentId: string,
     at: Date,
   ): Promise<boolean>;
+  /** 006:T047: the teacher's week, the ended enrollment's own uses left out. */
+  teacherWeekOf(
+    tx: Transaction,
+    teacherUserId: string,
+    exceptEnrollmentId: string,
+    reads: OccupancyReads,
+  ): Promise<TeacherWeek>;
   packageOf(
     tx: Transaction,
     teacherUserId: string,
@@ -188,12 +240,41 @@ export interface RenewalStore extends RenewalLockStore {
   closeRequest: typeof closeTimeRequest;
 }
 
+/**
+ * 006:T047: of `enrollmentIds`, each one's month's end (`monthEndOf`, the one rule), read through
+ * sessions' entry in two statements, no lock; one with no regular session is absent.
+ */
+export async function monthEndsAmong(
+  tx: Transaction,
+  enrollmentIds: readonly string[],
+): Promise<ReadonlyMap<string, Date>> {
+  if (enrollmentIds.length === 0) return new Map();
+  const sessions = await sessionsOfEnrollments(tx, enrollmentIds);
+  const makeups = await makeupOriginsAmong(tx, enrollmentIds);
+  return new Map(
+    [...sessions].flatMap(([enrollmentId, rows]) => {
+      const end = monthEndOf(
+        rows.map(({ id, sequenceNumber, programmeMonth, endsAt }) => ({
+          sequenceNumber,
+          programmeMonth: programmeMonth ?? null,
+          endsAt,
+          isMakeup: makeups.has(id),
+        })),
+      );
+      return end === null ? [] : [[enrollmentId, end] as const];
+    }),
+  );
+}
+
 /** Every read of `RenewalStore`; its one write is added where the writer is built. */
 const renewalReads: Omit<RenewalStore, 'insertRenewal'> = {
   ...renewalLockStore,
-  completedAtOf,
+  monthEndOf: async (tx, enrollmentId) =>
+    (await monthEndsAmong(tx, [enrollmentId])).get(enrollmentId) ?? null,
   renewedAfter,
   slotTakenExcept,
+  teacherWeekOf: (tx, teacherUserId, exceptEnrollmentId, reads) =>
+    teacherWeekOf(tx, teacherUserId, exceptEnrollmentId, reads),
   packageOf: teacherPackageOf,
   slotOf: readSlot,
   standingOf: readStanding,
@@ -297,7 +378,15 @@ export function createRenewals({
     return { ...capCutOf(times, cap), cap, slots };
   };
 
-  /** 006:T042: whether another enrollment, hold or request takes a kept time at `at`. */
+  const occupancyReads: OccupancyReads = {
+    bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
+    windowDays: windowDaysOf(settings),
+  };
+
+  /**
+   * 006:T042: whether another enrollment, hold or request takes a kept time at `at`; 006:T047 (PR
+   * #175 r1 A1): or any minute of the renewal's lessons on it, from the first (this file's head).
+   */
   const anyTimeTaken = async (
     tx: Transaction,
     source: RenewalSource,
@@ -308,7 +397,22 @@ export function createRenewals({
     for (const { slotId } of times.kept) {
       if (await store.slotTakenExcept(tx, slotId, source.enrollmentId, at)) return true;
     }
-    return false;
+    const { teacherUserId, enrollmentId, durationMinutes } = source;
+    const week = await store.teacherWeekOf(tx, teacherUserId, enrollmentId, occupancyReads);
+    const leadHours = await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours);
+    const own = times.kept.map(({ slotId }) => times.slots.get(slotId) as RenewalSlot);
+    return own.some((slot) => {
+      const weeks = lessonsFrom(slot, durationMinutes, at, {
+        leadHours,
+        count: programmeMonthSessions(1),
+      });
+      const first = new Date((weeks[0] as Occurrence).startsAt);
+      return (
+        standsAt(week.occupancy.get(slot.id), first) ||
+        (durationMinutes > slot.durationMinutes &&
+          blockOf(week, { slot, durationMinutes, own, weeks, at: first }) !== null)
+      );
+    });
   };
 
   /** Writes the renewal of `source` opened at `at`; its enrollment id, or null when none is due. */
@@ -425,6 +529,21 @@ export function createRenewals({
     return null;
   };
 
+  /**
+   * 006:T047: the month's end of a recitation `source` once it has come at `at`, its enrollment
+   * `confirmed` (its make-ups may still be to come) or `completed`; null before it, on the ijazah
+   * track and on any other status.
+   */
+  const endedMonthOf = async (
+    tx: Transaction,
+    source: RenewalSource,
+    at: Date,
+  ): Promise<Date | null> => {
+    if (source.track !== 'recitation' || !MONTH_MAY_END.has(source.status)) return null;
+    const endedAt = await store.monthEndOf(tx, source.enrollmentId);
+    return endedAt === null || endedAt.getTime() > at.getTime() ? null : endedAt;
+  };
+
   /** `openAtEnd`'s re-reads under the locks at `at` (this file's head); null when it may open. */
   const refusalAtEnd = async (
     tx: Transaction,
@@ -432,13 +551,16 @@ export function createRenewals({
     at: Date,
     times: () => Promise<RenewalTimes>,
   ): Promise<RenewalAtEndRefusal | null> => {
-    if (source === null || source.track !== 'recitation' || source.status !== 'completed') {
-      return 'not_completed';
-    }
+    if (source === null) return 'month_not_ended';
+    const endedAt = await endedMonthOf(tx, source, at);
+    if (endedAt === null) return 'month_not_ended';
     if (!source.renewalEnabled) return 'switch_off';
-    const endedAt = await store.completedAtOf(tx, source.enrollmentId);
-    if (endedAt === null) return 'not_completed';
     if (await store.renewedAfter(tx, source, source.packageId, endedAt)) return 'already_renewed';
+    const lateDays = await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole);
+    // A time given back is past its days, whatever the setting says since (a lowered one raised).
+    if (released(source) || at.getTime() > new Date(addDays(endedAt, lateDays)).getTime()) {
+      return 'late_open_passed';
+    }
     const parties = await partiesRefusal(tx, source);
     if (parties !== null) return parties;
     if (await anyTimeTaken(tx, source, await times(), at)) return 'time_taken';
@@ -451,16 +573,15 @@ export function createRenewals({
     source: RenewalSource,
     at: Date,
   ): Promise<RenewalLateOpen | null> => {
-    if (source.track !== 'recitation' || source.status !== 'completed' || source.renewalEnabled) {
-      return null;
-    }
-    const endedAt = await store.completedAtOf(tx, source.enrollmentId);
+    if (source.renewalEnabled) return null;
+    const endedAt = await endedMonthOf(tx, source, at);
     if (endedAt === null) return null;
     if (await store.renewedAfter(tx, source, source.packageId, endedAt)) return null;
     return renewalLateOpenOf({
       endedAt,
       at,
       lateDays: await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole),
+      released: released(source),
       refusal: () => partiesRefusal(tx, source),
       timeTaken: async () => anyTimeTaken(tx, source, await timesOf(tx, source), at),
     });
@@ -470,7 +591,24 @@ export function createRenewals({
     due: async (tx, after, take) => {
       const at = await store.clock(tx);
       const lateDays = await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole);
-      return renewalsDue(tx, new Date(addDays(at, -lateDays)), after, take);
+      const since = new Date(addDays(at, -lateDays));
+      const { months, next } = await recitationMonthsAfter(
+        tx,
+        { closedSince: since, renewalEnabled: true },
+        after,
+        take,
+      );
+      const ends = await monthEndsAmong(
+        tx,
+        months.map(({ enrollmentId }) => enrollmentId),
+      );
+      const ended = months.flatMap((month) => {
+        const endedAt = ends.get(month.enrollmentId);
+        return endedAt === undefined || endedAt > at || endedAt < since
+          ? []
+          : [{ ...month, endedAt }];
+      });
+      return { due: await notRenewedAmong(tx, ended), next };
     },
 
     openAtEnd: async (tx, endedEnrollmentId) => {
@@ -484,7 +622,7 @@ export function createRenewals({
         timesOnce(source as RenewalSource),
       );
       // The refusal's line is the sweep's, once per row and reason (decision 3 (b), this file's head).
-      if (refusal !== null || source === null) return refusal ?? 'not_completed';
+      if (refusal !== null || source === null) return refusal ?? 'month_not_ended';
       const enrollmentId = await openRenewal(tx, source, at, true, await timesOnce(source));
       // A recitation programme's package stays a programme one (R-503: never edited back).
       if (enrollmentId === null)
@@ -495,6 +633,28 @@ export function createRenewals({
       );
       return 'renewal_opened';
     },
+
+    releasesDue: async (tx, after, take) => {
+      const at = await store.clock(tx);
+      const [lateDays, bufferWeeks] = [
+        await settings.read(RENEWAL_LATE_OPEN_DAYS_SETTING, positiveWhole),
+        await settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
+      ];
+      // A completed month is asked about for longer than its release may take to fall due: the days
+      // a renewal may open, then FR-BOOK-10's week and its buffer, the two counted one after the other.
+      const since = new Date(addWeeks(new Date(addDays(at, -lateDays)), -(bufferWeeks + 1)));
+      const { months, next } = await recitationMonthsAfter(
+        tx,
+        { closedSince: since, unreleased: true },
+        after,
+        take,
+      );
+      const ids = months.map(({ enrollmentId }) => enrollmentId);
+      const ends = await monthEndsAmong(tx, ids);
+      return { due: ids.filter((id) => (ends.get(id) ?? at) < at), next };
+    },
+
+    releaseEndedMonth: (tx, enrollmentId) => releaseEndedMonth(tx, enrollmentId, { settings, log }),
 
     lateOpenOf,
 

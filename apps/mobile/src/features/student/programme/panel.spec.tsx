@@ -17,6 +17,7 @@
 // reminder «ادفع قبل {date} {time}» shows from the marker's `payReminderFrom` while `offered`, never
 // with no instant or before it; a programme of more than 51 sessions is drawn.
 import {
+  AUTO_RENEW_CONSENT_VERSION,
   enrollmentsGetOutput,
   type EnrollmentsGetOutput,
   type ListedSession,
@@ -213,6 +214,47 @@ afterEach(async () => {
   queries.clear();
 });
 
+/** One weekly time of the enrollment, as `programme.timeRequests.get` answers it. */
+const oneWeeklyTime = () =>
+  Object.assign(mockApi.api.programme, {
+    timeRequests: {
+      get: {
+        query: jest.fn(async () => ({
+          open: null,
+          nextAllowedAt: null,
+          times: [
+            {
+              slotId: '0193a6f0-0000-7000-8000-000000000801',
+              dayOfWeek: 0,
+              startTimeLocal: '20:00',
+              position: 1,
+              heldUntil: null,
+            },
+          ],
+        })),
+      },
+    },
+  });
+/** 006:T051: an offer whose amounts are known, 9,500 over forty sessions once a week: 950 a month. */
+const withAmounts = () => {
+  oneWeeklyTime();
+  get().mockResolvedValue(offered({ assessmentPaid_piasters: 50_000 }));
+};
+const CONSENTS = {
+  autoRenew: { textVersion: AUTO_RENEW_CONSENT_VERSION, amount_piasters: 95_000 },
+  terms: { termsVersion: '2026-10' },
+} as const;
+const bothTicks = async () => {
+  await waitFor(() => expect(screen.queryAllByRole('checkbox')).toHaveLength(2));
+  return screen.getAllByRole('checkbox');
+};
+const payButton = (direction: Direction, amount: number) =>
+  screen.queryByRole('button', {
+    name: said(direction, 'programme.student.pay.amount', {
+      amount: formatPounds(piasters(amount), localeOf(direction)),
+    }),
+  });
+
 /** The panel has drawn: its title. */
 const shown = async (direction: Direction) =>
   expect(await screen.findByText(said(direction, 'programme.student.title'))).toBeTruthy();
@@ -226,7 +268,9 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       const locale = localeOf(direction);
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.state.offered'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'programme.student.offer.title'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.student.offer.title', { gender: 'male' })),
+      ).toBeTruthy();
       // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
       expect(screen.getByText(said(direction, 'programme.student.offer.notes'))).toBeTruthy();
       expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
@@ -248,39 +292,40 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     });
   });
 
-  it('no consent line on in full; «monthly» shows it unticked', async () => {
-    get().mockResolvedValue(offered());
+  // 006:T051 (rule d): the consent is two ticks, drawn once the month's amount is known (the fee paid
+  // and the weekly times, here one); their words and their rule are `auto-renew-consent.spec.tsx`'s.
+  it('no tick on in full; «monthly» shows both unticked', async () => {
+    withAmounts();
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.queryByText(said(direction, 'programme.student.consent'))).toBeNull();
+      expect(screen.queryAllByRole('checkbox')).toEqual([]);
       await fireEvent.press(
         screen.getByRole('radio', { name: said(direction, 'programme.student.pay.planMonthly') }),
       );
-      expect(screen.getByText(said(direction, 'programme.student.consent'))).toBeTruthy();
-      expect(screen.getByRole('checkbox').props.accessibilityState).toMatchObject({
-        checked: false,
-      });
-      expect(button(direction, 'programme.student.pay.monthly')).toBeTruthy();
-      expect(button(direction, 'programme.student.pay.inFull')).toBeNull();
+      await bothTicks();
+      for (const tick of screen.getAllByRole('checkbox')) {
+        expect(tick.props.accessibilityState).toMatchObject({ checked: false });
+      }
+      expect(payButton(direction, 95_000)).toBeTruthy();
+      expect(payButton(direction, 950_000)).toBeNull();
     });
   });
 
   it('pays monthly with the consent given, opens the hosted page, then stays here and reads again', async () => {
-    get().mockResolvedValue(offered());
+    withAmounts();
     await renderIn('rtl', ui());
     await shown('rtl');
     await fireEvent.press(
       screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }),
     );
-    await fireEvent.press(screen.getByRole('checkbox'));
-    await fireEvent.press(
-      screen.getByRole('button', { name: ar('programme.student.pay.monthly') }),
-    );
+    for (const tick of await bothTicks()) await fireEvent.press(tick);
+    await fireEvent.press(payButton('rtl', 95_000)!);
     await waitFor(() => expect(readAfterTheHostedPage()).toBe(true));
     expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
       plan: 'monthly',
       saveCard: true,
+      consents: CONSENTS,
       idempotencyKey: 'programme-key-1',
     });
     expect(mockOpenAuth).toHaveBeenCalledWith(CHECKOUT_URL, 'ijazah://checkout/return');
@@ -304,18 +349,18 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     );
   });
 
-  it('in full sends saveCard: false, even after the box was ticked on «monthly»', async () => {
-    get().mockResolvedValue(offered());
+  it('in full sends saveCard: false, even after both were ticked on «monthly»', async () => {
+    withAmounts();
     await renderIn('rtl', ui());
     await shown('rtl');
     await fireEvent.press(
       screen.getByRole('radio', { name: ar('programme.student.pay.planMonthly') }),
     );
-    await fireEvent.press(screen.getByRole('checkbox'));
+    for (const tick of await bothTicks()) await fireEvent.press(tick);
     await fireEvent.press(
       screen.getByRole('radio', { name: ar('programme.student.pay.planInFull') }),
     );
-    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.inFull') }));
+    await fireEvent.press(payButton('rtl', 950_000)!);
     await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
     expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith(
       expect.objectContaining({ plan: 'in_full', saveCard: false }),
@@ -503,34 +548,55 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
       expect(button(direction, 'programme.student.renew.changeCard')).toBeTruthy();
       expect(button(direction, 'programme.student.renew.now')).toBeNull();
     });
+    // 006:T051 (rule d): the two ticks, with the month's amount.
+    oneWeeklyTime();
+    get().mockResolvedValue(
+      programme({ renewOpen: true, card: CARD, assessmentPaid_piasters: 50_000 }),
+    );
+    queries.removeQueries({ queryKey: ['student'] });
     await renderIn('rtl', ui());
     await shown('rtl');
-    await fireEvent.press(screen.getByRole('checkbox'));
+    // 006:T050's rest (rule d): «change card» opens its sheet, the consent and «continue» in it.
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.changeCard') }),
+    );
+    for (const tick of await bothTicks()) await fireEvent.press(tick);
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.renew.continue') }),
     );
     await waitFor(() => expect(readAfterTheHostedPage()).toBe(true));
     expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
       saveCard: true,
+      consents: CONSENTS,
       idempotencyKey: 'programme-key-1',
     });
   });
 
   // PR #161 r1 Follow-up 1 (a): FR-713's consent line before the new card is saved.
-  it('«change card» shows the consent line unticked; unticked, it sends nothing, and «pay now» needs no tick', async () => {
-    get().mockResolvedValue(programme({ renewOpen: true, card: CARD }));
+  it('«change card» shows both ticks unticked; unticked, it sends nothing, and «pay now» needs no tick', async () => {
+    oneWeeklyTime();
+    get().mockResolvedValue(
+      programme({ renewOpen: true, card: CARD, assessmentPaid_piasters: 50_000 }),
+    );
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.getByText(said(direction, 'programme.student.consent'))).toBeTruthy();
-      expect(screen.getByRole('checkbox').props.accessibilityState).toMatchObject({
-        checked: false,
-      });
+      await fireEvent.press(
+        screen.getByRole('button', {
+          name: said(direction, 'programme.student.renew.changeCard'),
+        }),
+      );
+      for (const tick of await bothTicks()) {
+        expect(tick.props.accessibilityState).toMatchObject({ checked: false });
+      }
     });
     await renderIn('rtl', ui());
     await shown('rtl');
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.changeCard') }),
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.renew.continue') }),
     );
     await fireEvent.press(
       screen.getByRole('button', { name: ar('programme.student.renew.payNow') }),
@@ -622,7 +688,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     get().mockResolvedValue(programme({ teacherUnavailable: true }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.getByText(said(direction, 'programme.student.unavailable'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.student.unavailable', { gender: 'male' })),
+      ).toBeTruthy();
     });
   });
 });

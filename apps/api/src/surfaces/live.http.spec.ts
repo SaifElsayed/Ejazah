@@ -370,6 +370,8 @@ describe('what a stream carries (T063, FR-427)', () => {
       headers: { authorization: 'Bearer c-phone' },
     });
     expect(response.headers.get('content-type')).toContain('text/event-stream');
+    // PR #175 r1 C1: the stream keeps tRPC's own rule, no proxy buffering or rewriting it.
+    expect(response.headers.get('cache-control')).toBe('no-cache, no-transform');
     expect(response.headers.get('connection')).toBe('close');
     await response.body?.cancel();
     await vi.waitFor(() => expect(registry.count(C)).toBe(0));

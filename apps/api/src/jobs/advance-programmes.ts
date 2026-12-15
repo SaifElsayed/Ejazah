@@ -20,9 +20,10 @@
 //   a transaction of its own under the programme's row lock; a step that recorded an automatic order
 //   hands back its gateway call, which runs here after that step's commit, once, never under a lock
 //   (R-509).
-// THEN THE RENEWALS AT A PACKAGE'S END (006:T028, PR #165 r1 Major 1; kernel.md's renewal-at-the-end
-// row), a page at a time by the ended enrollment's id: booking's page of recitation programmes closed
-// `completed` within `renewal_late_open_days`, their switch on, not renewed since (`renewals.due`),
+// THEN THE RENEWALS AT A MONTH'S END (006:T028, PR #165 r1 Major 1; 006:T047: its last regular
+// session's end, whatever make-ups remain; kernel.md's renewal-at-the-end
+// row), a page at a time by the ended enrollment's id: booking's page of recitation months ended
+// within `renewal_late_open_days`, their switch on, not renewed since (`renewals.due`),
 // those with an open suspension case left out as above; then each row's `renewals.openAtEnd` in a
 // transaction of its own, under `programme.setRenewal`'s locks, its failure caught, logged by its id
 // and reported. The completion's transaction writes no renewal. A refusal is logged here, not by the
@@ -30,9 +31,15 @@
 // every minute, so each is logged once per row and reason by this process (the review session's
 // decision 3 (b), `loggedRefusals`), the others each time.
 //
+// THEN THE WEEKLY TIMES GIVEN BACK (006:T047 (14); SRS FR-BOOK-10 as amended 2026-12-12), after the
+// renewals, so a month that may still open has had its turn: booking's page of ended recitation
+// months whose time is not released (`renewals.releasesDue`), those with an open suspension case left
+// out, each row's `releaseEndedMonth` in a transaction of its own. A month not due yet is no refusal:
+// it writes nothing and logs nothing.
+//
 // ⚠️ AUTOMATIC, every minute: a charge started (due, retry), an inquiry's answer applied, the
 // `charge_unknown` item opened or withdrawn, a first failure written, a pause, a lapse, a renewal
-// opened at a package's end. Each writes one info line of ids and a reason in its own module (no
+// opened at a month's end, a weekly time given back. Each writes one info line of ids and a reason in its own module (no
 // card detail, no amount, no name).
 //
 // IDEMPOTENT (R-API-14): every step reads the state it moves from under its lock (an order recorded
@@ -95,6 +102,13 @@ export interface ProgrammeSweep {
     ): Promise<{ readonly due: readonly string[]; readonly next: string | undefined }>;
     /** The step for one ended enrollment: opened, or the refusal's reason. */
     openAtEnd(endedEnrollmentId: string): Promise<string>;
+    /** 006:T047 (14): the page of ended months whose weekly time is not released, as `due`. */
+    releasesDue(
+      after: string | undefined,
+      take: number,
+    ): Promise<{ readonly due: readonly string[]; readonly next: string | undefined }>;
+    /** 006:T047 (14): the step for one ended month: released, or why not yet. */
+    releaseEndedMonth(enrollmentId: string): Promise<string>;
   };
 }
 
@@ -225,6 +239,26 @@ export function advanceProgrammes({
     }
   }
 
+  /** 006:T047 (14): the ended months' weekly times, one at a time, each failure caught. */
+  async function releases(): Promise<void> {
+    let after: string | undefined;
+    for (;;) {
+      const page = await sweep.renewals.releasesDue(after, pageSize);
+      const paused = await sweep.suspended(page.due);
+      for (const enrollmentId of page.due) {
+        if (paused.has(enrollmentId)) continue;
+        try {
+          await sweep.renewals.releaseEndedMonth(enrollmentId);
+        } catch (error: unknown) {
+          log.error({ enrollmentId }, 'An ended month’s weekly time was not released');
+          report(error instanceof Error ? error : new Error(String(error)));
+        }
+      }
+      if (page.next === undefined) return;
+      after = page.next;
+    }
+  }
+
   return defineJob({
     name: ADVANCE_PROGRAMMES,
     payload: z.object({}),
@@ -232,6 +266,7 @@ export function advanceProgrammes({
     run: async () => {
       await programmes();
       await renewals();
+      await releases();
     },
   });
 }
@@ -307,6 +342,9 @@ export function programmeSweepOver({
       due: (after, take) => transactions.run((tx) => renewals.due(tx, after, take)),
       openAtEnd: (endedEnrollmentId) =>
         transactions.run((tx) => renewals.openAtEnd(tx, endedEnrollmentId)),
+      releasesDue: (after, take) => transactions.run((tx) => renewals.releasesDue(tx, after, take)),
+      releaseEndedMonth: (enrollmentId) =>
+        transactions.run((tx) => renewals.releaseEndedMonth(tx, enrollmentId)),
     },
   };
 }

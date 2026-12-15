@@ -1,12 +1,14 @@
 // 005:T019 (FR-603, FR-608; contracts/app-surface.md, `teacher.ijazahRequests.preview` and `.send`,
 // `certificates.link`): the ijazah request as the teacher's enrollment screen calls it. The preview
 // reads the certificate as it will be filled with no lock; the send is keyed as a session's request is
-// (`keyed-reason.ts`: one key per completion date and language, reused after a failure, a new one once
+// (`keyed-reason.ts`: one key per completion date, reused after a failure, a new one once
 // it went through), and every answer of the server, the request sent or a refusal, reads the
 // enrollment again. A refusal of FR-603 is told apart by its detail's code; a missing signature leads
-// to the signature screen. The certificate opens by the signed link `certificates.link` answers;
+// to the signature screen. T036: `previewImage` reads the same certificate as its picture, waiting some
+// seconds for it, and is aborted once the teacher goes back. The certificate opens by the signed link `certificates.link` answers;
 // until an administrator signs it off it answers `not_ready` (FR-629), said as being prepared.
 import type {
+  IjazahRequestsPreviewImageOutput,
   IjazahRequestsPreviewInput,
   IjazahRequestsPreviewOutput,
   IjazahRequestsSendOutput,
@@ -23,6 +25,7 @@ import { enrollmentQueryKey } from './api';
 const REFUSALS: ReadonlyMap<string, ErrorMessage> = new Map<string, ErrorMessage>([
   ['not_active', { key: 'teacher.ijazahRequest.refused.notActive' }],
   ['not_ijazah_track', { key: 'teacher.ijazahRequest.refused.notIjazahTrack' }],
+  ['not_completed', { key: 'teacher.ijazahRequest.refused.notCompleted' }],
   ['no_credential', { key: 'teacher.ijazahRequest.refused.noCredential' }],
   ['student_barred', { key: 'teacher.ijazahRequest.refused.studentBarred' }],
   ['request_open', { key: 'teacher.ijazahRequest.refused.requestOpen' }],
@@ -34,6 +37,12 @@ const REFUSALS: ReadonlyMap<string, ErrorMessage> = new Map<string, ErrorMessage
 export type RequestFailure = { readonly kind: 'no_signature' } | ErrorMessage;
 
 const REFUSING_CODES: ReadonlySet<string> = new Set(['CONFLICT', 'VALIDATION_FAILED']);
+
+/** Whether the server refused the request itself, so the same call again is refused the same. */
+export function isRefusal(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return code !== undefined && REFUSING_CODES.has(code);
+}
 
 export function requestFailureOf(error: unknown): RequestFailure {
   const code = errorCodeOf(error);
@@ -58,6 +67,11 @@ export function certificateFailureOf(error: unknown): ErrorMessage {
 
 export interface IjazahRequestActions {
   preview(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsPreviewOutput>;
+  /** T036: the certificate's pages as pictures, or null when they could not be drawn in time. */
+  previewImage(
+    input: IjazahRequestsPreviewInput,
+    signal: AbortSignal,
+  ): Promise<IjazahRequestsPreviewImageOutput>;
   /** Sends the request keyed, then reads the enrollment again, whatever the server answered. */
   send(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsSendOutput>;
   /** The certificate's signed link. */
@@ -71,8 +85,10 @@ export function useIjazahRequestActions(enrollmentId: string): IjazahRequestActi
   const readAgain = () => queries.invalidateQueries({ queryKey: enrollmentQueryKey(enrollmentId) });
   return {
     preview: (input) => client.api.teacher.ijazahRequests.preview.query(input),
+    previewImage: (input, signal) =>
+      client.api.teacher.ijazahRequests.previewImage.query(input, { signal }),
     async send(input) {
-      const idempotencyKey = key.keyFor(`${input.completionDate} ${input.language}`);
+      const idempotencyKey = key.keyFor(input.completionDate);
       let answer: IjazahRequestsSendOutput;
       try {
         answer = await client.api.teacher.ijazahRequests.send.mutate({ ...input, idempotencyKey });

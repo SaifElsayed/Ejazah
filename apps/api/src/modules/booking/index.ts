@@ -4,7 +4,10 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import type { CatalogUse } from '../catalog/index.js';
 // T070 of specs/004-sessions: the window settings a closing's hold reads.
 import { windowDaysOf } from '../sessions/index.js';
-import { type AvailableTeacherReads, createAvailableTeachers } from './available-teachers.service.js';
+import {
+  type AvailableTeacherReads,
+  createAvailableTeachers,
+} from './available-teachers.service.js';
 import { packageEnrollmentCounts, packageHasEnrollment } from './catalog-use.repository.js';
 import {
   type DiscoveryCatalog,
@@ -16,6 +19,7 @@ import {
   SLOT_RELEASE_BUFFER_SETTING,
   slotInUse,
   slotReleaseBufferWeeks,
+  stretchHeld,
 } from './slot-occupancy.service.js';
 // 005:T011: the `Pairings` port's enrollment reads (at the end of this file).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -74,6 +78,8 @@ export function createCatalogUse({
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
     requestHoldsOf: openRequestHoldsOn,
+    // 006:T048: a stretched time's minutes, by the occupancy's own rule.
+    stretchHeld: (tx, reaches) => stretchHeld(tx, reaches, release),
   };
 }
 
@@ -630,7 +636,12 @@ export {
 // step's count).
 export { bookAgainRouter } from './book-again.router.js';
 export {
+  // 006:T052 (FR-803): the one rule «احجز مجددًا مع الشيخ» is drawn by, for one pair or a page's.
+  assessmentsHeldAmong,
   BOOK_AGAIN_SETTING,
+  type BookAgainOpen,
+  bookAgainOpenAmong,
+  type BookAgainPair,
   bookAgainSwitchOn,
   // 006:T046 (FR-793): the ijazah track's own switch, a top switch.
   IJAZAH_BOOK_AGAIN_SETTING,

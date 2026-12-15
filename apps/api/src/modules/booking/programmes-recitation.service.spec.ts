@@ -151,7 +151,12 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     const dues: (Date | null)[] = [];
     const store: ProgrammeOfferStore = {
       offerEnrollmentOf: async () => enrollment,
-      lockAccount: async () => undefined,
+      // 006:T049 (rule d): the offer's notes become the pair's, its first here.
+      pairNotesOf: async () => null,
+      lockNotes: async () => undefined,
+      insertPairNotes: async () => '0199d0a0-0000-7000-8000-0000000007a1',
+      updatePairNotes: async () => undefined,
+      recordNotesEdit: async () => undefined,
       readStanding: async () =>
         ({ accountStatus: 'active', teacher: { verificationStatus: 'approved' } }) as never,
       lockProgramme: async () => undefined,
@@ -173,6 +178,8 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
       swapTimes: async () => 0,
       // 006:T040 (rule d; the review of 2026-12-03): the swap's overlap read, none here.
       busyTimesOf: async () => [],
+      // 006:T048 (rule d): no time here is shorter than the length.
+      teacherWeekOf: async () => ({ slots: [], occupancy: new Map(), makeupTimes: [] }),
       lockAccounts: async () => undefined,
       // 006:T040 (rule d; §H 52 (2)): the first time's move.
       moveFirstTime: async () => true,

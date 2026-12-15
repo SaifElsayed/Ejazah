@@ -22,7 +22,7 @@
 //   bound it is refused before any write; with none waiting it needs no list.
 import { randomUUID } from 'node:crypto';
 
-import type { LiveEvent } from '@ijazah/contracts';
+import { ijazahRequestsSendInput, type LiveEvent } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -37,6 +37,7 @@ import {
   type RequestRead,
   type RequestRefreeze,
 } from './ijazah-request.service.js';
+import { certificateWords, printedDate } from './template/certificate-words.js';
 
 const TX = {} as Transaction;
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000a2';
@@ -50,8 +51,9 @@ const KEY = `probe-request-${randomUUID()}`;
 const SIGNATURE_KEY = `signatures/${TEACHER}/0199d0a0-0000-7000-8000-000000000051.png`;
 const COPY_KEY = `ijazah-requests/${REQUEST}/signature.png`;
 const NOW = new Date('2026-11-17T21:30:00Z');
-const INPUT = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10', language: 'ar' as const };
+const INPUT = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10' };
 
+const PACKAGE = '0199d0a0-0000-7000-8000-0000000000a9';
 const CHAIN: CredentialChain = {
   credentialId: CREDENTIAL,
   teacherUserId: TEACHER,
@@ -75,6 +77,7 @@ class MemoryStore implements IjazahRequestStore {
     id: ENROLLMENT,
     teacherUserId: TEACHER,
     studentUserId: STUDENT,
+    packageId: PACKAGE,
     subjectId: SUBJECT,
     track: 'ijazah_track',
     status: 'completed',
@@ -118,6 +121,17 @@ class MemoryStore implements IjazahRequestStore {
   async signatureKeyOf() {
     this.calls.push('read signature');
     return this.signatureKey;
+  }
+  // 005:T036: what words the certificate.
+  teacherGender: 'male' | 'female' = 'female';
+  studentGender: 'male' | 'female' | undefined = 'female';
+  async gendersOf() {
+    const genders = new Map([[TEACHER, this.teacherGender]]);
+    if (this.studentGender !== undefined) genders.set(STUDENT, this.studentGender);
+    return genders;
+  }
+  async subjectNameOf() {
+    return 'القرآن الكريم';
   }
   async lockAccounts(_tx: Transaction, userIds: readonly string[]) {
     this.calls.push(`lock users ${userIds.join(',')}`);
@@ -177,12 +191,12 @@ class MemoryStore implements IjazahRequestStore {
         signatureStorageKey,
       }));
   }
-  async openOfCredential(_tx: Transaction, teacherUserId: string, subjectId: string) {
+  // PR #175 r1 D1: this world's one package names `CREDENTIAL`.
+  async openOfCredential(_tx: Transaction, credentialId: string) {
     return this.requests
       .filter(
         (one) =>
-          one.teacherUserId === teacherUserId &&
-          one.subjectId === subjectId &&
+          credentialId === CREDENTIAL &&
           (one.status === 'pending' || one.status === 'awaiting_student_name'),
       )
       .map(({ id }) => id);
@@ -307,32 +321,39 @@ async function thrown(call: Promise<unknown>): Promise<DomainError> {
 const send = (w: ReturnType<typeof world>, input: Partial<typeof INPUT> = {}) =>
   w.service.send(TEACHER, { ...INPUT, ...input, idempotencyKey: KEY }, w.live);
 
-describe('send: the refusals of FR-603, each logged with ids and its reason (T006)', () => {
-  const cases: [string, (w: ReturnType<typeof world>) => void][] = [
-    [
-      'not_active',
-      (w) =>
-        (w.store.standing = {
-          accountStatus: 'active',
-          teacher: { verificationStatus: 'suspended' },
-        }),
-    ],
-    [
-      'not_ijazah_track',
-      (w) =>
-        w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, track: 'recitation' }),
-    ],
-    ['student_barred', (w) => (w.store.barred = true)],
-    ['no_credential', (w) => (w.store.chain = null)],
-    ['no_signature', (w) => (w.store.signatureKey = null)],
-    [
-      'request_open',
-      (w) => void w.store.requests.push({ ...openRow(), ijazahId: null, reason: null }),
-    ],
-    ['already_issued', (w) => (w.store.issued = true)],
-  ];
+/** FR-603's refusals, each with how a world comes to it; `checkPreview` (T036) has the same. */
+const REFUSALS: [string, (w: ReturnType<typeof world>) => void][] = [
+  [
+    'not_active',
+    (w) =>
+      (w.store.standing = {
+        accountStatus: 'active',
+        teacher: { verificationStatus: 'suspended' },
+      }),
+  ],
+  [
+    'not_ijazah_track',
+    (w) =>
+      w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, track: 'recitation' }),
+  ],
+  // 005:T035 (SRS DEC-141): the subscription must have ended.
+  [
+    'not_completed',
+    (w) =>
+      w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, status: 'confirmed' }),
+  ],
+  ['student_barred', (w) => (w.store.barred = true)],
+  ['no_credential', (w) => (w.store.chain = null)],
+  ['no_signature', (w) => (w.store.signatureKey = null)],
+  [
+    'request_open',
+    (w) => void w.store.requests.push({ ...openRow(), ijazahId: null, reason: null }),
+  ],
+  ['already_issued', (w) => (w.store.issued = true)],
+];
 
-  it.each(cases)('refuses %s as CONFLICT, logged, nothing inserted', async (reason, arrange) => {
+describe('send: the refusals of FR-603, each logged with ids and its reason (T006)', () => {
+  it.each(REFUSALS)('refuses %s as CONFLICT, logged, nothing inserted', async (reason, arrange) => {
     const w = world();
     arrange(w);
     const before = w.store.requests.length;
@@ -488,6 +509,25 @@ describe('send: the freeze and the lock order (T006)', () => {
     });
   });
 
+  // T038 (SRS DEC-141; FR-603, FR-LOC-4 as amended): the caller names no language; the column keeps
+  // `ar` for every new row, and the certificate is rendered in the row's language.
+  it('writes every new request in Arabic, the caller naming no language', async () => {
+    const w = world();
+    await send(w);
+    expect(w.store.requests.map(({ language }) => language)).toEqual(['ar']);
+  });
+
+  // The owner's answer of 2026-12-15 (R-API-9): an installed client's `language` is ignored.
+  it('writes `ar` for a request whose client sent English', async () => {
+    const w = world();
+    await w.service.send(
+      TEACHER,
+      ijazahRequestsSendInput.parse({ ...INPUT, language: 'en', idempotencyKey: KEY }),
+      w.live,
+    );
+    expect(w.store.requests.map(({ language }) => language)).toEqual(['ar']);
+  });
+
   it("waits for the student's certificate name when none is held", async () => {
     const w = world();
     w.store.certificateName = null;
@@ -517,6 +557,36 @@ describe('send: the freeze and the lock order (T006)', () => {
   });
 });
 
+// 005:T036: the picture's read makes the send's own checks, with no lock and nothing written.
+describe('checkPreview (T036)', () => {
+  it('passes what the send would take, locking and writing nothing', async () => {
+    const w = world();
+    await expect(w.service.checkPreview(TEACHER, INPUT)).resolves.toBeUndefined();
+    expect(w.store.calls.filter((call) => /lock|insert/u.test(call))).toEqual([]);
+    expect(w.storage.calls).toEqual([]);
+  });
+
+  it.each(REFUSALS)('refuses %s as the send does, logged', async (reason, arrange) => {
+    const w = world();
+    arrange(w);
+    const error = await thrown(w.service.checkPreview(TEACHER, INPUT));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details).toEqual([{ path: 'enrollmentId', code: reason }]);
+    expect(w.lines.map(({ fields }) => fields)).toEqual([
+      { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason },
+    ]);
+  });
+
+  it('answers NOT_FOUND to another teacher, and a future date its own refusal', async () => {
+    const w = world();
+    expect((await thrown(w.service.checkPreview(OTHER_TEACHER, INPUT))).code).toBe('NOT_FOUND');
+    const late = await thrown(
+      w.service.checkPreview(TEACHER, { ...INPUT, completionDate: '2026-11-18' }),
+    );
+    expect(late.details).toEqual([{ path: 'completionDate', code: 'in_future' }]);
+  });
+});
+
 describe('preview and get (T006)', () => {
   it("answers the filled certificate with the issue date in the teacher's zone", async () => {
     const w = world();
@@ -527,8 +597,52 @@ describe('preview and get (T006)', () => {
       tariq: null,
       studentName: 'مريم بنت أحمد',
       dates: { completionDate: '2026-11-10', issueDate: '2026-11-17' },
+      words: {
+        chainLine: expect.any(String),
+        beforeName: expect.any(String),
+        afterName: expect.any(String),
+      },
     });
     expect(w.store.calls).not.toContain('lock credential');
+  });
+
+  // 005:T036 (the owner's approval of 2026-12-15): the text shown without the picture says the
+  // certificate's own sentences, from the function the certificate prints.
+  it.each([
+    ['male', 'male'],
+    ['male', 'female'],
+    ['female', 'male'],
+    ['female', 'female'],
+  ] as const)(
+    'words the text as the certificate does: a %s teacher, a %s student',
+    async (t, s) => {
+      const w = world();
+      w.store.teacherGender = t;
+      w.store.studentGender = s;
+      const printed = certificateWords({
+        teacherGender: t,
+        studentGender: s,
+        subjectName: 'القرآن الكريم',
+        riwaya: 'حفص عن عاصم',
+        tariq: null,
+        completionDate: printedDate(new Date('2026-11-10T00:00:00.000Z'), 'ar'),
+        issued: null,
+      });
+      const { words } = await w.service.preview(TEACHER, INPUT);
+      expect(words).toEqual({
+        chainLine: printed.chainLine,
+        beforeName: printed.beforeName,
+        afterName: printed.afterName,
+      });
+      expect(words.chainLine).toContain(t === 'male' ? 'المُجِيزِ ' : 'المُجِيزَةِ ');
+      expect(words.beforeName).toContain(s === 'male' ? 'قَرَأَ عَلَيَّ' : 'قَرَأَتْ عَلَيَّ');
+    },
+  );
+
+  it('answers NOT_FOUND once the student is deleted: nobody is left to word it for', async () => {
+    const w = world();
+    w.store.studentGender = undefined;
+    expect((await thrown(w.service.preview(TEACHER, INPUT))).code).toBe('NOT_FOUND');
   });
 
   it('refuses a recitation enrollment and a missing credential in the preview', async () => {
@@ -540,6 +654,26 @@ describe('preview and get (T006)', () => {
     const v = world();
     if (v.store.enrollment) v.store.enrollment = { ...v.store.enrollment, track: 'recitation' };
     expect((await thrown(v.service.preview(TEACHER, INPUT))).details).toEqual([
+      { path: 'enrollmentId', code: 'not_ijazah_track' },
+    ]);
+  });
+
+  // 005:T035: an ijazah is requested only after the enrollment ends; the track's refusal comes first.
+  it('refuses the preview of an ijazah-track enrollment still running, logged', async () => {
+    const w = world();
+    if (w.store.enrollment) w.store.enrollment = { ...w.store.enrollment, status: 'confirmed' };
+    const error = await thrown(w.service.preview(TEACHER, INPUT));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details).toEqual([{ path: 'enrollmentId', code: 'not_completed' }]);
+    expect(w.lines).toEqual([
+      {
+        level: 'info',
+        fields: { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason: 'not_completed' },
+        message: 'An ijazah request was refused',
+      },
+    ]);
+    if (w.store.enrollment) w.store.enrollment = { ...w.store.enrollment, track: 'recitation' };
+    expect((await thrown(w.service.preview(TEACHER, INPUT))).details).toEqual([
       { path: 'enrollmentId', code: 'not_ijazah_track' },
     ]);
   });

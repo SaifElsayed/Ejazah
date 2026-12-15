@@ -1,12 +1,13 @@
 // 006:T021 (FR-727; admin-surface.md `programmes.*`): `/programmes`' reads and writes over the
 // client, through TanStack Query (research R-113). Each read is audited on the server
 // (`programmes.listed`, `programmes.viewed`), so a page is kept a little while. Every write is keyed
-// by the dialog that sends it; after a decision or a reopen, every `programmes` query is read again,
+// by the dialog that sends it; after a decision, a reopen or a hide of the notes (006:T049), every `programmes` query is read again,
 // and the payments monitor too (a `charge_unknown` approval expires the month's order). An open
 // item's extension says its hours from the settings page's own read (`settings.list`, audited
 // `settings.listed`), only while an extensible item is open.
 import type {
   ProgrammesDecision,
+  ProgrammesNotesHiddenOutput,
   ProgrammesQueueFilter,
   ProgrammesReopenOutput,
 } from '@ijazah/contracts/admin';
@@ -83,6 +84,19 @@ export function useProgrammeActions() {
     reopen: (enrollmentId: string, reason: string, idempotencyKey: string) =>
       reread<ProgrammesReopenOutput>(
         programmes.reopen.mutate({ enrollmentId, reason, idempotencyKey }),
+      ),
+    /** 006:T049: the pair's notes hidden from the student or shown again, on the text read. */
+    moveNotes: (
+      move: 'hide' | 'show',
+      input: {
+        readonly enrollmentId: string;
+        readonly textRead: string;
+        readonly reason: string;
+        readonly idempotencyKey: string;
+      },
+    ) =>
+      reread<ProgrammesNotesHiddenOutput>(
+        move === 'hide' ? programmes.hideNotes.mutate(input) : programmes.showNotes.mutate(input),
       ),
   };
 }
