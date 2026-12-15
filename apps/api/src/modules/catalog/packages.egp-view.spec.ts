@@ -56,7 +56,8 @@ describe('a dollar price as a Student in Egypt pays it', () => {
     // 197.20, 246.50 and 295.80.
     const read = await egpPackageOf(txOf(COLUMNS), TEACHER, PACKAGE);
     expect(read).toMatchObject({ isProgramme: true, prices: egp(19_800, 24_700, 29_600) });
-    expect(read).not.toHaveProperty('usdPrices');
+    // 006:T060 (rule d): the dollars stay beside their pounds: an offer's quote is priced from them.
+    expect(read).toHaveProperty('usdPrices');
   });
 
   it.each(['teacher_and_platform', 'platform'] as const)(

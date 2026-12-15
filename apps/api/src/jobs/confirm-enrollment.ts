@@ -122,6 +122,7 @@ import type {
 } from '../modules/booking/index.js';
 import { readSlot } from '../modules/catalog/index.js';
 import { isBookablePair } from '../modules/identity/index.js';
+import type { Quotes } from '../modules/pricing/index.js';
 import {
   type CaseInstants,
   caseInstantsOf,
@@ -354,7 +355,10 @@ export function programmeRatesOf(
  * The steps over the modules' entries, the orders' locks and standing being payments'; 005:T016:
  * booking's writes hand their pushes to `notices`.
  */
-export function confirmationStepsOf(notices: PaymentOutcomeNotices): ConfirmationSteps {
+export function confirmationStepsOf(
+  notices: PaymentOutcomeNotices,
+  quotes?: Pick<Quotes, 'retakeUse'>,
+): ConfirmationSteps {
   return {
     orderEnrollmentOf,
     partiesOf: booking.confirmationPartiesOf,
@@ -371,7 +375,7 @@ export function confirmationStepsOf(notices: PaymentOutcomeNotices): Confirmatio
     sessionsOf: enrollmentSessionsOf,
     casesOf: caseInstantsOf,
     openCase: openCompensationCase,
-    confirm: (tx, confirmation) => booking.confirmEnrollment(tx, confirmation, notices),
+    confirm: (tx, confirmation) => booking.confirmEnrollment(tx, confirmation, notices, quotes),
     bookablePair: isBookablePair,
     rehold: (tx, enrollment, terms) =>
       booking.reholdEnrollment(tx, enrollment, { terms, orders: orderStandingsOf, notices }),
@@ -394,6 +398,8 @@ export interface ConfirmEnrollmentOptions {
    * booking records each outcome's push.
    */
   readonly notices: PaymentOutcomeNotices;
+  /** 006:T060: pricing's quotes, by which a late payment takes its discount's use again. */
+  readonly quotes?: Pick<Quotes, 'retakeUse'>;
   readonly steps?: ConfirmationSteps;
   /** The clock; the system clock unless a spec sets one. */
   readonly clock?: () => Date;
@@ -710,7 +716,8 @@ export function confirmEnrollment({
   database,
   settings,
   notices,
-  steps = confirmationStepsOf(notices),
+  quotes,
+  steps = confirmationStepsOf(notices, quotes),
   clock = () => new Date(),
   enrollments = booking.createEnrollmentSide({ settings }),
   log,

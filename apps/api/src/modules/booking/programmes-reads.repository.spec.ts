@@ -50,7 +50,10 @@ const OFFERED_ROW = {
   assessmentKind: 'paid',
   // B-FA lane x (rule d): the programme's track (the teacher's renewal fields read it).
   track: 'ijazah_track',
+  // 006:T060 (rule d): the teacher's rate, his expected share's.
+  teacherSharePercent: 70,
   enrollment: {
+    purchasedAt: AT,
     studentUserId: STUDENT,
     teacherUserId: TEACHER,
     status: 'confirmed',
@@ -88,6 +91,9 @@ describe('programmeViewOf (006:T018)', () => {
       assessmentKind: 'paid',
       bookedAt: AT,
       track: 'ijazah_track',
+      // 006:T060 (rule d): an offer after an assessment is no renewal.
+      teacherSharePercent: 70,
+      isRenewal: false,
     });
     expect(calls[0]?.[1]).toMatchObject({
       where: { enrollmentId: ENROLLMENT, enrollment: { deletedAt: null } },

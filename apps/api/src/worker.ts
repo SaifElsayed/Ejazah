@@ -171,11 +171,12 @@ const database = openDatabase(config.DATABASE_URL, {
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
 });
+const countryDiscounts = pricing.createCountryDiscounts();
 // 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
 catalog.bindEgpView({
   database,
   rates: pricing.ratesInForce,
-  discounts: pricing.createCountryDiscounts(),
+  discounts: countryDiscounts,
 });
 
 // Every operational number a job reads comes through this reader (FR-034); the worker refuses to
@@ -300,6 +301,20 @@ const enrollmentSide = booking.createEnrollmentSide({
 });
 const completion = sessions.createCompletion({ enrollments: enrollmentSide, settings });
 
+// 006:T060 (FR-808): the frozen quotes, built as main.ts builds them: a renewal the sweep opens, and the
+// discount's use a late payment takes again.
+const quotes = pricing.createQuotes({
+  countries: pricing.createPricingCountries({
+    gateway: ports.payment,
+    paymentMode: config.PAYMENT_MODE,
+  }),
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
+  settings,
+  paidAdditions: payments.paidAdditionsOf,
+  log,
+});
+
 // R1 T206 (SRS DEC-136; lane B6's Q3): identity's deletion, for the `erase-deleted-accounts` sweep,
 // built as main.ts builds it: over the one composition of its consequences, file erasures, file hold
 // and refusals' counts (`account-deletion.ts`), the ports, the cipher and the idempotency above. An
@@ -366,7 +381,7 @@ const jobs: readonly Job[] = [
   // A paid order's confirmation (T039, R-215): the modules' entries on the job's transactions, the
   // hold's terms and the first session's lead read through the settings reader.
   // 005:T016: each attempt records `payment_confirmed` on its own transaction's list.
-  confirmEnrollment({ database, settings, notices: notificationWriter, log }),
+  confirmEnrollment({ database, settings, notices: notificationWriter, log, quotes }),
   // The expiry sweeps (T040, FR-364), every minute: the holds with no enrollment, booking's; the
   // orders past their expiry, the holds with an enrollment, and the hand-off of a paid order whose
   // confirmation was lost, payments', reading `checkout_confirmation_timeout_seconds`.
@@ -502,6 +517,7 @@ const jobs: readonly Job[] = [
       payee: payments.createProgrammePayee({ paymentMode: config.PAYMENT_MODE, cipher }),
       deleteProgrammeCard: payments.deleteProgrammeCard,
       paidAdditions: payments.paidAdditionsOf,
+      quotes,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
       charges: payments.createProgrammeCharges({

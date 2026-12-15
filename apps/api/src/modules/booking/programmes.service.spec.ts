@@ -1548,6 +1548,8 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     const calls: string[] = [];
     const lines: [Readonly<Record<string, unknown>>, string][] = [];
     const store: ProgrammePayStore = {
+      writeOfferTotal: async () =>
+        Promise.reject(new Error('no quote is priced again in this spec')),
       payEnrollmentOf: async (_tx, id) => {
         calls.push(`read ${id}`);
         return world.enrollment;

@@ -41,7 +41,7 @@ describe.each([
     ['ijazah_track', 15_000, 60],
   ] as const)('of %s is that track’s fee and length', async (track, price, minutes) => {
     const reader = await readerOf();
-    await expect(reader?.(track)).resolves.toEqual({
+    await expect(reader?.(track)).resolves.toMatchObject({
       open: true,
       assessmentPrice_piasters: price,
       assessmentDurationMinutes: minutes,

@@ -312,6 +312,7 @@ export function createBookingServices({
   programmeAmounts,
   deleteProgrammeCard,
   paidAdditions,
+  quotes,
   programmeOrders,
   programmeReads,
   now = () => new Date(),
@@ -339,6 +340,8 @@ export function createBookingServices({
   readonly deleteProgrammeCard?: ProgrammeServiceDependencies['deleteProgrammeCard'];
   /** 006:T057: payments' `paidAdditionsOf`, for the same close; unbound, a discount's use is kept. */
   readonly paidAdditions?: ProgrammeServiceDependencies['paidAdditions'];
+  /** 006:T060 (FR-808): pricing's quotes, for the offer, its reads and the next month. */
+  readonly quotes?: ProgrammeServiceDependencies['quotes'];
   /**
    * 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): payments' `checkoutOrdersAmong`, which
    * `programme.cancel` reads to refuse `payment_processing`; `main.ts` hands it in.
@@ -384,7 +387,13 @@ export function createBookingServices({
       );
     },
     // 006:T041: the time requests, keyed through the same idempotency, on the same client and log.
-    timeRequests: createTimeRequests({ idempotency, transactions, settings, log }),
+    timeRequests: createTimeRequests({
+      idempotency,
+      transactions,
+      settings,
+      log,
+      ...(quotes === undefined ? {} : { quotes }),
+    }),
     programme: createProgrammeServices({
       idempotency,
       settings,
@@ -392,6 +401,7 @@ export function createBookingServices({
       log,
       ...(deleteProgrammeCard === undefined ? {} : { deleteProgrammeCard }),
       paidAdditions,
+      ...(quotes === undefined ? {} : { quotes }),
       ...(programmeOrders === undefined ? {} : { orders: programmeOrders }),
       ...(programmeReads === undefined
         ? {}

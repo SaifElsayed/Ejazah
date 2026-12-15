@@ -188,11 +188,13 @@ describe('the programme’s availability per track (FR-752)', () => {
     expect(await programmeAvailabilityOf(settings, 'recitation')).toEqual({
       open: true,
       assessmentPrice_piasters: 30_000,
+      assessmentPrice_usd_cents: 600,
       assessmentDurationMinutes: 45,
     });
     expect(await programmeAvailabilityOf(settings, 'ijazah_track')).toEqual({
       open: true,
       assessmentPrice_piasters: 50_000,
+      assessmentPrice_usd_cents: 1_000,
       assessmentDurationMinutes: 30,
     });
   });

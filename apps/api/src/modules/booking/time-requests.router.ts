@@ -97,13 +97,13 @@ export const timeRequestsRouter = createAppRouter({
     input: timeRequestNextMonthInput,
     output: timeRequestNextMonthOutput,
   }).query(({ ctx, input }) =>
-    ctx.services.booking.timeRequests.nextMonth(ctx.caller.userId, input),
+    ctx.services.booking.timeRequests.nextMonth(ctx.caller.userId, input, ctx.countryClaim),
   ),
   nextLeaving: participantProcedure({
     input: timeRequestNextLeavingInput,
     output: timeRequestNextMonthOutput,
     rateLimit: timeRequestLimit,
   }).mutation(({ ctx, input }) =>
-    ctx.services.booking.timeRequests.nextLeaving(ctx.caller.userId, input),
+    ctx.services.booking.timeRequests.nextLeaving(ctx.caller.userId, input, ctx.countryClaim),
   ),
 });

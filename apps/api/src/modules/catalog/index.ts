@@ -403,6 +403,9 @@ export {
   type ProgrammeBookablePackage,
   type ProgrammePriceRow,
   type ProgrammeTerms,
+  type ProgrammeUsdPriceRow,
+  /** 006:T060: a package's dollars for a length, which booking's quotes are priced from. */
+  usdPriceForLength,
 } from './packages.repository.js';
 /**
  * 006:T004 (R-503, R-515; Q-5 (a)): whether a programme package may be shown and booked now (the

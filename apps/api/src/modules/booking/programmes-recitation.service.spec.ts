@@ -84,6 +84,8 @@ describe('programme.pay on recitation (FR-753)', () => {
     const lines: unknown[] = [];
     const store: ProgrammePayStore = {
       payEnrollmentOf: async () => programme,
+      writeOfferTotal: async () =>
+        Promise.reject(new Error('no quote is priced again in this spec')),
       lockRows: async () => undefined,
       ownActiveHold: async () => null,
       activeHoldsByIds: async () => [],

@@ -282,6 +282,8 @@ export interface ProgrammeSweepDependencies {
   readonly deleteProgrammeCard: booking.ProgrammeWindowDependencies['deleteProgrammeCard'];
   /** 006:T057: payments' `paidAdditionsOf`; where none is bound a lapsed offer's discount use is kept. */
   readonly paidAdditions?: booking.ProgrammeWindowDependencies['paidAdditions'];
+  /** 006:T060 (FR-808): pricing's quotes, which a renewal is frozen by at its opening. */
+  readonly quotes?: booking.RenewalDependencies['quotes'];
   /** Payments' `checkoutOrdersAmong`: the windows' «pending». */
   readonly orders: booking.ProgrammeWindowDependencies['orders'];
   /** Payments' `programmeMonthOrdersOf`: a month's orders and whether a card is saved. */
@@ -301,6 +303,7 @@ export function programmeSweepOver({
   payee,
   deleteProgrammeCard,
   paidAdditions,
+  quotes,
   orders,
   monthOrders,
   charges,
@@ -308,7 +311,12 @@ export function programmeSweepOver({
   const transactions = transactionsOver(database);
   const suspensions: ReadonlySet<string> = new Set(booking.SWEEP_SUSPENSIONS);
   // PR #165 r1 Major 1: the renewals at a package's end, payments' payee read as `programme.pay` reads it.
-  const renewals = booking.createRenewals({ settings, log, payee });
+  const renewals = booking.createRenewals({
+    settings,
+    log,
+    payee,
+    ...(quotes === undefined ? {} : { quotes }),
+  });
   return {
     page: (after, take) =>
       transactions.run(async (tx) =>

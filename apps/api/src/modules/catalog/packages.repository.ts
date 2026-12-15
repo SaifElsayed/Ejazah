@@ -80,6 +80,8 @@ export interface ProgrammeTerms {
   readonly track: PackageTrack;
   readonly isProgramme: true;
   readonly prices: ProgrammePriceRow;
+  /** 006:T060: the dollars those are the Egyptian pounds of; null on a package of before them. */
+  readonly usdPrices?: ProgrammeUsdPriceRow | null;
 }
 
 /**

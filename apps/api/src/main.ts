@@ -193,6 +193,16 @@ const pricingCountries = pricing.createPricingCountries({
   paymentMode: config.PAYMENT_MODE,
 });
 const payableCountries = pricing.payableCountriesOver(pricingCountries, log);
+// 006:T060 (FR-808): the frozen quotes. Every service that prices takes them; unbound, it prices in
+// pounds with no quote.
+const quotes = pricing.createQuotes({
+  countries: pricingCountries,
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
+  settings,
+  paidAdditions: payments.paidAdditionsOf,
+  log,
+});
 
 // What the identity module's services are built over (T048): the database, the settings, the key
 // its tokens are signed under, and the single-use marks of nonces and onboarding tokens in Redis,
@@ -461,6 +471,7 @@ const services = {
     deleteProgrammeCard: payments.deleteProgrammeCard,
     // 006:T057 (FR-814): and gives back the enrollment's use of a limited discount.
     paidAdditions: payments.paidAdditionsOf,
+    quotes,
     // 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): `programme.cancel` refuses `payment_processing`
     // while a programme order is payable or paid and not yet processed.
     programmeOrders: payments.checkoutOrdersAmong,
@@ -500,6 +511,7 @@ const services = {
       countries: pricingCountries,
       terms: pricing.createPriceTerms({ rates: pricing.ratesInForce, discounts: countryDiscounts }),
     },
+    quotes,
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's
@@ -577,6 +589,7 @@ const services = {
       }),
     programmeOrders: payments.payableProgrammeOrderAmong,
     countries: payableCountries,
+    quotes,
   }),
   // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; kernel.md's `bookAgain` row): a
   // later recitation package with the same teacher, keyed through the kernel's idempotency, Pay's
@@ -589,6 +602,7 @@ const services = {
     log,
     programmeOrders: payments.payableProgrammeOrderAmong,
     countries: payableCountries,
+    quotes,
   }),
 };
 

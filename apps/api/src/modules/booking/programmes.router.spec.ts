@@ -684,7 +684,8 @@ describe("'programme.get' callers (006:T018)", () => {
       expect(answer).toStrictEqual(GET_ANSWER);
       expect(JSON.stringify(answer)).not.toMatch(/placeholder-card-token/);
       // 006:T050: the gender booking again after a lapsed offer is decided by.
-      expect(calls).toEqual([['get', CALLER, { enrollmentId: OWN }, 'female']]);
+      // 006:T060 (rule d): and the country the request claims, for an open renewal.
+      expect(calls).toEqual([['get', CALLER, { enrollmentId: OWN }, 'female', CLAIM]]);
     }
   });
 

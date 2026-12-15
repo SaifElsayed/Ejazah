@@ -146,6 +146,8 @@ describe('the offer form’s terms: the slot and the prices only (Q-p5 removed)'
     // FR-771): and the times and the student's preferences; 2026-12-03 (§H 45): the free times to
     // swap to.
     expect(Object.keys(programmeOfferTerms.shape).sort()).toEqual([
+      // 006:T060 (rule d; FR-808): the teacher's expected shares.
+      'expectedShares',
       'freeTimes',
       // 006:T046 (rule d; FR-796): the pair's last notes.
       'lastNotes',

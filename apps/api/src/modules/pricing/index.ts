@@ -45,6 +45,24 @@ export type {
   PricingCountryPort,
   RatesInForcePort,
 } from './pricing.ports.js';
+// 006:T060: the frozen quotes, and what is read off one.
+export { quoteOf } from './quotes.repository.js';
+export {
+  additionOf,
+  expectedShareOf,
+  isAsQuoted,
+  monthChargeOf,
+  type PricedAmounts,
+  type Quote,
+  restOf,
+  worthOf,
+} from './quotes.rules.js';
+export {
+  createQuotes,
+  type Quotes,
+  type QuotesDependencies,
+  type RenewalPayer,
+} from './quotes.service.js';
 // 006:T059, T060: what a student pays now, in one place.
 export {
   createPriceTerms,

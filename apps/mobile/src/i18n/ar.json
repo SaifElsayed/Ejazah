@@ -1012,6 +1012,8 @@
         "sessionCount": "عدد الحلقات",
         "countError": "اكتب عدد حلقات من {min} إلى {max}.",
         "total": "الإجمالي",
+        "expectedShare": "نصيبك المتوقع: {amount} جنيه",
+        "expectedShareNote": "قد يختلف قليلًا حسب المبلغ الذي يصل",
         "months": "الأشهر",
         "send": "إرسال العرض",
         "refusal": {
