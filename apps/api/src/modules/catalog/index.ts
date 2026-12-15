@@ -88,6 +88,11 @@ import {
   packagesOf,
   peerPackagesOf,
 } from './packages.repository.js';
+import type {
+  CountryDiscountsPort,
+  PricingCountryPort,
+  RatesInForcePort,
+} from '../pricing/index.js';
 import { PackagesService, type PackagesStore } from './packages.service.js';
 import { SubjectsRepository } from './subjects.repository.js';
 import { type SubjectsReader, SubjectsService } from './subjects.service.js';
@@ -189,7 +194,28 @@ export interface CatalogServiceDependencies {
   readonly settings: SettingsReader;
   /** 003:T129: sessions' answer to the make-ups booked on a time, bound by `main.ts`. */
   readonly makeupTimeBookings: MakeupTimeBookings;
+  /**
+   * 006:T058 (FR-804): the rates, the countries and the discounts the teacher's dollar prices are
+   * drawn with, bound by `main.ts` to pricing's services. Left out, no currency has a rate, so a
+   * dollar price is refused and never guessed.
+   */
+  readonly pricing?: PackagePricingPorts;
 }
+
+/** 006:T058: pricing's three answers, as the packages read them. */
+export interface PackagePricingPorts {
+  readonly rates: RatesInForcePort;
+  readonly countries: PricingCountryPort;
+  readonly discounts: Pick<CountryDiscountsPort, 'sharedDiscounts'>;
+}
+
+const UNPRICED: PackagePricingPorts = {
+  rates: { ratesInForce: async () => new Map() },
+  countries: {
+    countryOf: async () => ({ payable: false, cause: 'country_unknown', country: null }),
+  },
+  discounts: { sharedDiscounts: async () => [] },
+};
 
 /**
  * The slots' store: this module's rows and locks, and the account's lock and zone and whether the
@@ -250,6 +276,7 @@ export function createCatalogServices({
   idempotency,
   settings,
   makeupTimeBookings,
+  pricing = UNPRICED,
 }: CatalogServiceDependencies): Omit<CatalogServices, 'signature'> {
   return {
     packages: new PackagesService({
@@ -258,6 +285,7 @@ export function createCatalogServices({
       use,
       idempotency,
       settings,
+      ...pricing,
     }),
     slots: new SlotsService({ store: slotsStoreOver(database), use, idempotency, settings }),
     makeupTimes: new MakeupTimesService({
@@ -393,9 +421,17 @@ export {
   packageOwnerOf,
   /** 003:T135: the riwaya of the approved ijazah each package names, in one read. */
   packageRiwayasOf,
-  packageOf as teacherPackageOf,
   type PackageRow,
 } from './packages.repository.js';
+/**
+ * 006:T058 (FR-804): that read in EGP, a package's dollar prices at what a Student in Egypt pays now,
+ * until 006:T059 to T061 read quotes; `main.ts` and `worker.ts` bind its rates once.
+ */
+export {
+  bindEgpView,
+  type EgpViewSources,
+  egpPackageOf as teacherPackageOf,
+} from './packages.egp-view.js';
 export type { TeacherSlots };
 
 /** The subjects list's router, mounted under `catalog.subjects` by `app.router.ts` (T038). */

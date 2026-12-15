@@ -17,6 +17,10 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import { SettingError } from '../../platform/settings/settings-reader.js';
 import type { VisibleTeacher } from '../identity/index.js';
 import { DiscoveryService, type DiscoveryStore } from './discovery.service.js';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const TX = {} as Transaction;
 const MALE = 'male' as RequesterGender;
@@ -46,7 +50,7 @@ interface Programme {
   readonly enabled: 0 | 1;
   readonly fee: number;
 }
-const OPEN: Programme = { enabled: 1, fee: 50_000 };
+const OPEN: Programme = { enabled: 1, fee: 1_000 };
 
 function world(
   teachers: VisibleTeacher[],
@@ -102,7 +106,7 @@ function world(
         calls.push(['settings', key]);
         if (key === 'discovery_page_size') return schema.parse(PAGE_SIZE);
         if (key === 'programme_enabled') return schema.parse(programme.enabled);
-        if (key === 'assessment_price_piasters') return schema.parse(programme.fee);
+        if (key === 'assessment_price_usd_cents') return schema.parse(programme.fee);
         if (key === 'assessment_duration_minutes') return schema.parse(30);
         if (key !== 'document_link_ttl_seconds') throw new SettingError(key, 'missing');
         return schema.parse(TTL_SECONDS);
@@ -343,7 +347,7 @@ describe('discovery and the programme package (006:T004)', () => {
   // 006:T034 (B-FA lane k, rule d; FR-764): the switch is «creating new packages» and closes nothing
   // here; only the fee unset closes the programme.
   it('shows the programme package on the profile while the creation switch is off (006:T034)', async () => {
-    const { service } = profile({ enabled: 0, fee: 50_000 });
+    const { service } = profile({ enabled: 0, fee: 1_000 });
     const { packages } = await service.teacher(TX, MALE, { teacherId: TEACHER });
     expect(packages).toHaveLength(2);
   });
@@ -439,7 +443,7 @@ describe('discovery and the programme package (006:T004)', () => {
 
   // 006:T034 (rule d; FR-764): the creation switch off lists them as open.
   it('lists a programme package’s teacher while the creation switch is off (006:T034)', async () => {
-    const { asked, service } = browsing({ enabled: 0, fee: 50_000 });
+    const { asked, service } = browsing({ enabled: 0, fee: 1_000 });
     await service.browse(TX, MALE, {});
     expect(asked[0]?.candidateIds).toHaveLength(2);
   });

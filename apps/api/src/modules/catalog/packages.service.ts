@@ -64,6 +64,14 @@
 //   deactivated as before; `programmeAvailabilityOf` reads no switch. The paragraphs above that speak
 //   of an old-style create or of the switch's turn-on describe the rules this replaces.
 //
+// - 006:T058 (FR-804; SRS DEC-148; ERD §15 rule 121): the three prices and the track's fee are in US
+//   cents. `prices`, in EGP, is refused by name (`dollar_prices_required`) before any lock. A package
+//   of before, its prices in EGP, is inactive, and made active only with dollar prices, typed then or
+//   before. `list` and `averagePrice` add the equivalent in the currency of the teacher's own
+//   country, the pound when it is unknown, and `list` the rates and shared discounts the editor
+//   computes with. The published EGP fields stay, at the day's rate: while the pound has none, every
+//   answer that must hold one is refused `rate_missing`, nothing written.
+//
 // THE LOCKS (T005's rules, the owner's decisions of 2026-11-01). Lock, then read:
 // - `create` inserts a row referencing the teacher's `users` row, so it locks the account first
 //   (rule 2), then the application's `teacher_profiles` row, and only then reads the subjects. A
@@ -82,6 +90,8 @@
 import {
   type PackageCreateRefusal,
   type PackageIjazah,
+  type PackagePricing,
+  type PackageReactivationRefusal,
   type PackageTrack,
   type PackagesAveragePriceInput,
   type PackagesAveragePriceOutput,
@@ -89,31 +99,52 @@ import {
   type PackagesListOutput,
   type PackagesUpdateInput,
   priceAverageMinTeachers,
+  type ProgrammeEquivalents,
   type ProgrammePrices,
   type ProgrammeStartRefusal,
+  type ProgrammeUsdPrices,
   type SessionLengthMinutes,
   sessionLengthMinutes,
   type TeacherPackage,
 } from '@ijazah/contracts';
-import { average, perSession, piasters, type Piasters, toPlainNumber } from '@ijazah/money';
+import {
+  approximateMoney,
+  averageUsdCents,
+  type Currency,
+  type Money,
+  perSession,
+  piasters,
+  type Piasters,
+  type RateE8,
+  toPlainNumber,
+  usdCents,
+  type UsdCents,
+} from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { programmeEnabled, wholeNonNegative } from '../../platform/settings/registry.js';
+import { assessmentPriceUsdCents, programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import type {
+  CountryClaim,
+  CountryDiscountsPort,
+  PricingCountryPort,
+  RatesInForcePort,
+} from '../pricing/index.js';
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
+import { egpFeeOf } from './packages.egp-view.js';
 import type {
   NewPackageRow,
+  NewProgrammeTerms,
   PackageIjazahRow,
   PackageChange,
-  PackageRow,
   PeerPackageRow,
   PeerPackagesQuery,
   ProgrammePriceRow,
-  ProgrammeTerms,
+  ProgrammeUsdPriceRow,
   TeacherPackageRow,
 } from './packages.repository.js';
 
@@ -138,21 +169,21 @@ export const PROGRAMME_ENABLED_SETTINGS: Readonly<Record<PackageTrack, string>> 
 };
 
 /**
- * 006:T004 (SRS §3.14, DEC-93; P1 (a)): the assessment's price, whole piasters, 0 unset. 006:T054 took
- * the key out of the registry and the seed: T058 reads `assessment_price_usd_cents` in its place.
+ * 006:T004 (SRS §3.14, DEC-93; P1 (a)): the assessment's price, 0 unset; 006:T058 (DEC-148): whole US
+ * cents, in place of the EGP key of before.
  */
-export const ASSESSMENT_PRICE_SETTING = 'assessment_price_piasters';
+export const ASSESSMENT_PRICE_SETTING = 'assessment_price_usd_cents';
 /** 006:T004 (SRS §3.14, DEC-93): the assessment session's length, 30, 45 or 60 minutes. */
 export const ASSESSMENT_DURATION_SETTING = 'assessment_duration_minutes';
 
 /**
  * 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; the owner's Q-12 (a)): each track's assessment fee,
- * whole piasters, 0 unset: the ijazah track's the key above, recitation's its own (§3.14's row of
+ * whole US cents, 0 unset: the ijazah track's the key above, recitation's its own (§3.14's row of
  * 2026-12-01). A free offer is not turned on, and no free assessment booked, while it is 0.
  */
 export const ASSESSMENT_PRICE_SETTINGS: Readonly<Record<PackageTrack, string>> = {
   ijazah_track: ASSESSMENT_PRICE_SETTING,
-  recitation: 'recitation_assessment_price_piasters',
+  recitation: 'recitation_assessment_price_usd_cents',
 };
 
 /** 006:T028 (SRS §3.14 :793, DEC-116): each track's assessment length, 30, 45 or 60 minutes. */
@@ -165,8 +196,8 @@ export const ASSESSMENT_DURATION_SETTINGS: Readonly<Record<PackageTrack, string>
 export async function assessmentFeeOf(
   settings: SettingsReader,
   track: PackageTrack,
-): Promise<Piasters> {
-  return piasters(await settings.read(ASSESSMENT_PRICE_SETTINGS[track], wholeNonNegative));
+): Promise<UsdCents> {
+  return usdCents(await settings.read(ASSESSMENT_PRICE_SETTINGS[track], assessmentPriceUsdCents));
 }
 
 /**
@@ -188,18 +219,18 @@ export type ProgrammeAvailability =
  * then its length, the length only when the price leaves the programme open. 006:T028 (B-FA; SRS
  * DEC-116, FR-752): of the package's track, each track its own settings; the ijazah track's for a
  * caller that names none. 006:T034 (FR-764): the creation switch is no longer read: off, existing
- * packages stay shown and bookable.
+ * packages stay shown and bookable. 006:T058: the fee in EGP at the pound's rate
+ * (`packages.egp-view.ts`), until 006:T059 to T061.
  */
 export async function programmeAvailabilityOf(
   settings: SettingsReader,
   track: PackageTrack = 'ijazah_track',
 ): Promise<ProgrammeAvailability> {
-  const assessmentPrice_piasters = await assessmentFeeOf(settings, track);
-  if (toPlainNumber(assessmentPrice_piasters) === 0)
-    return { open: false, refusal: 'assessment_fee_unset' };
+  const assessment_usd_cents = await assessmentFeeOf(settings, track);
+  if (assessment_usd_cents === 0) return { open: false, refusal: 'assessment_fee_unset' };
   return {
     open: true,
-    assessmentPrice_piasters,
+    assessmentPrice_piasters: await egpFeeOf(assessment_usd_cents),
     assessmentDurationMinutes: await settings.read(
       ASSESSMENT_DURATION_SETTINGS[track],
       sessionLengthMinutes,
@@ -221,7 +252,7 @@ export async function switchOnOf(settings: SettingsReader, track: PackageTrack):
  * leaves, or null when it reactivates none.
  */
 function reactivatedPreProgrammeTrack(
-  current: PackageRow,
+  current: TeacherPackageRow,
   change: PackageChange,
 ): PackageTrack | null {
   const reactivates =
@@ -298,6 +329,18 @@ export interface PackagesServiceDependencies {
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
   /** 003:T113: `price_average_min_teachers`, read at each request. */
   readonly settings: SettingsReader;
+  /** 006:T058 (FR-804): the rates in force, read in the call's transaction. */
+  readonly rates: RatesInForcePort;
+  /** 006:T058: the teacher's own country, whose currency the equivalents are in. */
+  readonly countries: PricingCountryPort;
+  /** 006:T058: the discounts the teacher shares, which the editor draws a line for. */
+  readonly discounts: Pick<CountryDiscountsPort, 'sharedDiscounts'>;
+}
+
+/** 006:T058: the rates a teacher's answer is drawn at: the pound's, and his own currency's. */
+interface TeacherRates {
+  readonly egpRate: RateE8;
+  readonly own: { readonly currency: Currency; readonly rate: RateE8 };
 }
 
 const NONE: PackageEnrollmentCounts = { total: 0, active: 0 };
@@ -311,13 +354,53 @@ export function plainPrices(prices: ProgrammePriceRow): ProgrammePrices {
   };
 }
 
-/** 006:T004: the contract's three prices made piasters (R-MONEY-1). */
-function pricesOfInput(prices: ProgrammePrices): ProgrammePriceRow {
+/** 006:T058: the contract's three prices made US cents (R-MONEY-1). */
+function pricesOfInput(prices: ProgrammeUsdPrices): ProgrammeUsdPriceRow {
   return {
-    m30_piasters: piasters(prices.m30_piasters),
-    m45_piasters: piasters(prices.m45_piasters),
-    m60_piasters: piasters(prices.m60_piasters),
+    m30_usd_cents: usdCents(prices.m30_usd_cents),
+    m45_usd_cents: usdCents(prices.m45_usd_cents),
+    m60_usd_cents: usdCents(prices.m60_usd_cents),
   };
+}
+
+/** 006:T058: a price in US cents in pounds at `egpRate`, approximate (`prices` of before). */
+function approximatePiasters(amount_usd_cents: UsdCents, egpRate: RateE8): Piasters {
+  return piasters(approximateMoney(amount_usd_cents, 'EGP', egpRate).amount_minor);
+}
+
+/** 006:T058: the three prices in the teacher's own currency. */
+function equivalentsOf(
+  prices: ProgrammeUsdPriceRow,
+  { currency, rate }: TeacherRates['own'],
+): ProgrammeEquivalents {
+  const equivalent = (amount_usd_cents: UsdCents): Money =>
+    approximateMoney(amount_usd_cents, currency, rate);
+  return {
+    m30: equivalent(prices.m30_usd_cents),
+    m45: equivalent(prices.m45_usd_cents),
+    m60: equivalent(prices.m60_usd_cents),
+  };
+}
+
+/**
+ * 006:T058: the published `prices` (EGP, R-API-9) of a programme package: the dollars at the day's
+ * rate, or what one of before holds. With no rate for the pound nothing is invented: `rate_missing`.
+ */
+function publishedPricesOf(
+  row: Extract<TeacherPackageRow, { isProgramme: true }>,
+  egpRate: RateE8 | undefined,
+): ProgrammePrices {
+  const { usdPrices, oldPrices } = row;
+  if (usdPrices === null) {
+    if (oldPrices === null) throw new Error('packages: a programme package with no price');
+    return plainPrices(oldPrices);
+  }
+  if (egpRate === undefined) programmeRefused('usdPrices', 'rate_missing');
+  return plainPrices({
+    m30_piasters: approximatePiasters(usdPrices.m30_usd_cents, egpRate),
+    m45_piasters: approximatePiasters(usdPrices.m45_usd_cents, egpRate),
+    m60_piasters: approximatePiasters(usdPrices.m60_usd_cents, egpRate),
+  });
 }
 
 /** 003:T135: the ijazah as the contract carries it, its riwaya only when listed. */
@@ -325,7 +408,17 @@ function ijazahOf({ credentialId, riwaya }: PackageIjazahRow): PackageIjazah {
   return riwaya === null ? { credentialId } : { credentialId, riwaya };
 }
 
-function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts): TeacherPackage {
+/**
+ * The package as the contract carries it. 006:T058: `egpRate` fills the published EGP prices; `own`,
+ * which `list` alone gives, the equivalents: the answer of a create is kept with its idempotency key,
+ * and no row of a user holds what tells his country (ADR 0031 D3).
+ */
+function answerOf(
+  row: TeacherPackageRow,
+  enrollments: PackageEnrollmentCounts,
+  egpRate: RateE8 | undefined,
+  own?: TeacherRates['own'],
+): TeacherPackage {
   const ijazah = row.ijazah ?? null;
   const held = {
     isActive: row.isActive,
@@ -341,7 +434,11 @@ function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts):
       subject: row.subject,
       track: row.track,
       isProgramme: true,
-      prices: plainPrices(row.prices),
+      prices: publishedPricesOf(row, egpRate),
+      ...(row.usdPrices === null ? {} : { usdPrices: row.usdPrices }),
+      ...(row.usdPrices === null || own === undefined
+        ? {}
+        : { equivalents: equivalentsOf(row.usdPrices, own) }),
       ...held,
     };
   }
@@ -358,26 +455,35 @@ function answerOf(row: TeacherPackageRow, enrollments: PackageEnrollmentCounts):
 }
 
 /** A package's session length; a programme package has none until its offer (006:T004, R-506). */
-function lengthOf(row: PackageRow): SessionLengthMinutes | undefined {
+function lengthOf(row: TeacherPackageRow): SessionLengthMinutes | undefined {
   return row.isProgramme ? undefined : row.sessionDurationMinutes;
 }
 
 /** A shape the contract's `hasOneShape` refuses, reached here by a caller that skipped it. */
-function shapeRefused(path: string): never {
-  throw new DomainError('VALIDATION_FAILED', undefined, { details: [{ path, code: 'custom' }] });
+function shapeRefused(path: string, code = 'custom'): never {
+  throw new DomainError('VALIDATION_FAILED', undefined, { details: [{ path, code }] });
+}
+
+/**
+ * 006:T058 (FR-804): prices typed in EGP, by an app of before the dollars, are refused by name and
+ * never read as dollars; before any lock.
+ */
+function refuseEgpPrices(input: Pick<PackagesUpdateInput, 'prices'>): void {
+  if (input.prices !== undefined) shapeRefused('prices', 'dollar_prices_required');
 }
 
 /**
  * 006:T004 (R-503; data-model.md «packages»): the new package's terms: its three prices. 006:T028
  * (FR-752): on either track. 006:T034 (FR-764): the old shape (count, length, price) is refused on
- * `prices`, in either state of the switches.
+ * `prices`, in either state of the switches. 006:T058: the three are in US cents.
  */
-function termsOfInput(terms: Omit<PackagesCreateInput, 'idempotencyKey'>): ProgrammeTerms {
-  if (terms.prices === undefined) return shapeRefused('prices');
-  return { track: terms.track, isProgramme: true, prices: pricesOfInput(terms.prices) };
+function termsOfInput(terms: Omit<PackagesCreateInput, 'idempotencyKey'>): NewProgrammeTerms {
+  refuseEgpPrices(terms);
+  if (terms.usdPrices === undefined) return shapeRefused('prices');
+  return { track: terms.track, isProgramme: true, usdPrices: pricesOfInput(terms.usdPrices) };
 }
 
-/** The fields the input names, the prices made piasters; the package's id left out. */
+/** The fields the input names, the prices made amounts; the package's id left out. */
 function changeOf(input: PackagesUpdateInput): PackageChange {
   return {
     ...(input.track === undefined ? {} : { track: input.track }),
@@ -388,7 +494,7 @@ function changeOf(input: PackagesUpdateInput): PackageChange {
     ...(input.price_piasters === undefined
       ? {}
       : { price_piasters: piasters(input.price_piasters) }),
-    ...(input.prices === undefined ? {} : { prices: pricesOfInput(input.prices) }),
+    ...(input.usdPrices === undefined ? {} : { usdPrices: pricesOfInput(input.usdPrices) }),
     ...(input.isActive === undefined ? {} : { isActive: input.isActive }),
   };
 }
@@ -404,7 +510,7 @@ function changeOf(input: PackagesUpdateInput): PackageChange {
  */
 function switchKeysOf(input: PackagesUpdateInput): PackageTrack[] {
   if (input.isActive === true) return ['ijazah_track', 'recitation'];
-  return input.track !== undefined && input.prices === undefined ? [input.track] : [];
+  return input.track !== undefined && input.usdPrices === undefined ? [input.track] : [];
 }
 
 /** The fields of today's shape a change may name (006:T004). */
@@ -417,7 +523,7 @@ const FIXED_FIELDS = ['sessionCount', 'sessionDurationMinutes', 'price_piasters'
  * turned to `ijazah_track` in the same edit, and none of today's three beside them: it then becomes a
  * programme package (`isProgramme`), today's three NULL.
  */
-function shapedChangeOf(current: PackageRow, input: PackagesUpdateInput): PackageChange {
+function shapedChangeOf(current: TeacherPackageRow, input: PackagesUpdateInput): PackageChange {
   const change = changeOf(input);
   const fixedField = FIXED_FIELDS.find((field) => input[field] !== undefined);
   if (current.isProgramme) {
@@ -426,10 +532,10 @@ function shapedChangeOf(current: PackageRow, input: PackagesUpdateInput): Packag
     if (input.track !== undefined && input.track !== current.track) return shapeRefused('track');
     return change;
   }
-  if (input.prices === undefined) return change;
+  if (input.usdPrices === undefined) return change;
   // 006:T028 (FR-752): three prices only with the track turned in the same edit, to either track.
   if (input.track === undefined || input.track === current.track) {
-    return shapeRefused('prices');
+    return shapeRefused('usdPrices');
   }
   if (fixedField !== undefined) return shapeRefused(fixedField);
   return { ...change, isProgramme: true };
@@ -438,19 +544,9 @@ function shapedChangeOf(current: PackageRow, input: PackagesUpdateInput): Packag
 /** 006:T004: a refusal by the programme's switch or the assessment's price, a 409 with its code. */
 function programmeRefused(
   path: string,
-  code: ProgrammeStartRefusal | 'programme_switch_on' | PackageCreateRefusal,
+  code: ProgrammeStartRefusal | PackageReactivationRefusal | PackageCreateRefusal,
 ): never {
   throw new DomainError('CONFLICT', undefined, { details: [{ path, code }] });
-}
-
-/**
- * 003:T113 (DEC-88): a pool package's price per session; 006:T004 (DEC-88 as amended, FR-704a): a
- * programme package's price for the length, already per session.
- */
-function sessionPriceOf(row: PeerPackageRow): Piasters {
-  return row.isProgramme
-    ? row.sessionPrice_piasters
-    : perSession(row.price_piasters, row.sessionCount);
 }
 
 export class PackagesService {
@@ -459,30 +555,91 @@ export class PackagesService {
   readonly #use: CatalogUse;
   readonly #idempotency: PackagesServiceDependencies['idempotency'];
   readonly #settings: SettingsReader;
+  readonly #rates: RatesInForcePort;
+  readonly #countries: PricingCountryPort;
+  readonly #discounts: PackagesServiceDependencies['discounts'];
 
-  constructor({ transactions, store, use, idempotency, settings }: PackagesServiceDependencies) {
+  constructor({
+    transactions,
+    store,
+    use,
+    idempotency,
+    settings,
+    rates,
+    countries,
+    discounts,
+  }: PackagesServiceDependencies) {
     this.#transactions = transactions;
     this.#store = store;
     this.#use = use;
     this.#idempotency = idempotency;
     this.#settings = settings;
+    this.#rates = rates;
+    this.#countries = countries;
+    this.#discounts = discounts;
+  }
+
+  /** 006:T058: the pound's rate in force, or undefined. */
+  async #egpRate(tx: Transaction): Promise<RateE8 | undefined> {
+    return (await this.#rates.ratesInForce(tx, ['EGP'])).get('EGP');
+  }
+
+  /**
+   * 006:T058 (FR-804): the pound's rate, and the rate of the currency of the teacher's own country:
+   * the pound where the country is unknown, or its currency has no rate. Undefined while the pound
+   * has none.
+   */
+  async #ratesOf(
+    tx: Transaction,
+    userId: string,
+    claim: CountryClaim | null,
+  ): Promise<TeacherRates | undefined> {
+    const country = await this.#countries.countryOf(tx, { userId, claim });
+    const currency = country.payable ? country.currency : 'EGP';
+    const rates = await this.#rates.ratesInForce(tx, [...new Set<Currency>(['EGP', currency])]);
+    const egpRate = rates.get('EGP');
+    if (egpRate === undefined) return undefined;
+    const rate = rates.get(currency);
+    return {
+      egpRate,
+      own: rate === undefined ? { currency: 'EGP', rate: egpRate } : { currency, rate },
+    };
   }
 
   /**
    * `teacher.packages.list`: the teacher's packages and whether they are published (FR-315);
-   * `requester` is the session's gender, the teacher's own.
+   * `requester` is the session's gender, the teacher's own. 006:T058 (FR-804): and the rates and
+   * shared discounts the editor computes with; `claim` is the country the request claims.
    */
-  list(teacherUserId: string, requester: RequesterGender): Promise<PackagesListOutput> {
+  list(
+    teacherUserId: string,
+    requester: RequesterGender,
+    claim: CountryClaim | null = null,
+  ): Promise<PackagesListOutput> {
     return this.#transactions.run(async (tx) => {
       const published = await this.#store.isPublished(tx, requester, teacherUserId);
       const rows = await this.#store.packagesOf(tx, teacherUserId);
       const ids = rows.map(({ id }) => id);
       const counts = await this.#use.packageEnrollmentCounts(tx, ids);
+      const rates = await this.#ratesOf(tx, teacherUserId, claim);
       return {
         published,
-        packages: rows.map((row) => answerOf(row, counts.get(row.id) ?? NONE)),
+        packages: rows.map((row) =>
+          answerOf(row, counts.get(row.id) ?? NONE, rates?.egpRate, rates?.own),
+        ),
+        ...(rates === undefined ? {} : { pricing: await this.#pricingOf(tx, rates) }),
       };
     });
+  }
+
+  /** 006:T058 (FR-804): what the editor computes with while a price is typed. */
+  async #pricingOf(tx: Transaction, { egpRate, own }: TeacherRates): Promise<PackagePricing> {
+    const shared = await this.#discounts.sharedDiscounts(tx);
+    return {
+      egp_rate_e8: egpRate,
+      own: { currency: own.currency, rate_e8: own.rate },
+      sharedDiscounts: shared.map(({ countryCode, percent }) => ({ countryCode, percent })),
+    };
   }
 
   /** `teacher.packages.create`: keyed, so a retry answers the first outcome (FR-311). */
@@ -517,7 +674,7 @@ export class PackagesService {
           ...shaped,
         });
         if (row === null) programmeRefused('credentialId', 'ijazah_not_approved');
-        return answerOf(row, NONE);
+        return answerOf(row, NONE, await this.#egpRate(tx));
       },
     );
   }
@@ -525,6 +682,7 @@ export class PackagesService {
   /** `teacher.packages.update`: the caller's own package (FR-312, FR-314, M3). */
   update(teacherUserId: string, input: PackagesUpdateInput): Promise<TeacherPackage> {
     return this.#transactions.run(async (tx) => {
+      refuseEgpPrices(input);
       // 006:T004 (the owner's «موافق على التلاتة (أ)»): the switch's key first, as a create takes it.
       // 006:T028 (FR-752): each track's key whose old-style package the edit could give.
       for (const track of switchKeysOf(input)) await this.#store.lockProgrammeSwitch(tx, track);
@@ -552,6 +710,15 @@ export class PackagesService {
       if (change.isActive === true && !current.isActive && !(await switchOn())) {
         programmeRefused('isActive', 'package_creation_off');
       }
+      // 006:T058 (FR-804; rule 121): one still in EGP is made active only with its dollar prices.
+      if (
+        change.isActive === true &&
+        current.isProgramme &&
+        current.usdPrices === null &&
+        change.usdPrices === undefined
+      ) {
+        programmeRefused('isActive', 'dollar_prices_required');
+      }
       await this.#refuseChangeByProgramme(current, change, switchOn);
       const newTerms =
         (change.track !== undefined && change.track !== current.track) ||
@@ -569,7 +736,7 @@ export class PackagesService {
       const changed = await this.#store.packageOf(tx, teacherUserId, current.id);
       if (changed === null) throw new Error('packages: the package disappeared during the edit');
       const counts = await this.#use.packageEnrollmentCounts(tx, [current.id]);
-      return answerOf(changed, counts.get(current.id) ?? NONE);
+      return answerOf(changed, counts.get(current.id) ?? NONE, await this.#egpRate(tx));
     });
   }
 
@@ -583,7 +750,7 @@ export class PackagesService {
 
   /** 006:T004 (Q-5 (a)): whether the track's assessment price is set, above 0 (006:T028). */
   async #feeSet(track: PackageTrack): Promise<boolean> {
-    return toPlainNumber(await assessmentFeeOf(this.#settings, track)) > 0;
+    return (await assessmentFeeOf(this.#settings, track)) > 0;
   }
 
   /**
@@ -591,7 +758,7 @@ export class PackagesService {
    * refused `package_creation_off` while it is off. An active one needs the track's assessment price
    * set (`assessment_fee_unset`, 006:T004 Q-5 (a)); a draft does not.
    */
-  async #refuseNewPackage(terms: ProgrammeTerms, isActive: boolean): Promise<void> {
+  async #refuseNewPackage(terms: NewProgrammeTerms, isActive: boolean): Promise<void> {
     if (!(await this.#switchOn(terms.track))) programmeRefused('track', 'package_creation_off');
     if (isActive && !(await this.#feeSet(terms.track))) {
       programmeRefused('isActive', 'assessment_fee_unset');
@@ -607,7 +774,7 @@ export class PackagesService {
    * track the edit leaves, under its own switch and fee.
    */
   async #refuseChangeByProgramme(
-    current: PackageRow,
+    current: TeacherPackageRow,
     change: PackageChange,
     switchOn: () => Promise<boolean>,
   ): Promise<void> {
@@ -617,7 +784,7 @@ export class PackagesService {
       programmeRefused('track', 'programme_switch_on');
     }
     if (change.isProgramme === true && !(await switchOn())) {
-      programmeRefused('prices', 'programme_disabled');
+      programmeRefused('usdPrices', 'programme_disabled');
     }
     const programme = current.isProgramme || change.isProgramme === true;
     const activated =
@@ -629,12 +796,14 @@ export class PackagesService {
 
   /**
    * `teacher.packages.averagePrice` (003:T113): the average price per session over at least three
-   * other published teachers; `requester` is the session's gender, the teacher's own.
+   * other published teachers; `requester` is the session's gender, the teacher's own. 006:T058
+   * (FR-804): in US cents, with its equivalent in the currency of the teacher's own country.
    */
   async averagePrice(
     teacherUserId: string,
     requester: RequesterGender,
     input: PackagesAveragePriceInput,
+    claim: CountryClaim | null = null,
   ): Promise<PackagesAveragePriceOutput> {
     const minTeachers = await this.#settings.read(
       PRICE_AVERAGE_MIN_TEACHERS_SETTING,
@@ -648,10 +817,20 @@ export class PackagesService {
       if (new Set(counted.map((row) => row.teacherUserId)).size < minTeachers) {
         return {};
       }
-      const [first_piasters, ...rest_piasters] = counted.map(sessionPriceOf);
-      if (first_piasters === undefined) return {};
+      const [first_usd_cents, ...rest_usd_cents] = counted.map(
+        ({ sessionPrice_usd_cents }) => sessionPrice_usd_cents,
+      );
+      if (first_usd_cents === undefined) return {};
+      const average_usd_cents = averageUsdCents([first_usd_cents, ...rest_usd_cents]);
+      const rates = await this.#ratesOf(tx, teacherUserId, claim);
+      if (rates === undefined) return { averagePerSession_usd_cents: average_usd_cents };
+      const { currency, rate } = rates.own;
       return {
-        averagePerSession_piasters: toPlainNumber(average([first_piasters, ...rest_piasters])),
+        averagePerSession_usd_cents: average_usd_cents,
+        averageEquivalent: approximateMoney(average_usd_cents, currency, rate),
+        averagePerSession_piasters: toPlainNumber(
+          approximatePiasters(average_usd_cents, rates.egpRate),
+        ),
       };
     });
   }

@@ -16,6 +16,11 @@
 // programme package, `ijazah_track`, its three session prices set and the old three NULL. Every read
 // here branches on `is_programme`, never on the track alone, and a row of neither shape is refused,
 // never answered.
+//
+// 006:T058 (FR-804, SRS DEC-148; ERD section 15 rule 121): a programme package's three prices are in US
+// cents. One of before still holds its EGP prices alone, and is inactive until its teacher types the
+// dollar ones, which drop the EGP ones. The teacher's own reads here answer the dollars; booking's and
+// discovery's reads are still in EGP, and take them through `packages.egp-view.ts`.
 import {
   type PackageTrack,
   type RiwayaSummary,
@@ -24,7 +29,7 @@ import {
   sessionLengthMinutes,
   type SubjectSummary,
 } from '@ijazah/contracts';
-import { piasters, type Piasters, toPlainNumber } from '@ijazah/money';
+import { piasters, type Piasters, toPlainNumber, usdCents, type UsdCents } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockKey } from '../../platform/db/row-lock.js';
@@ -32,9 +37,17 @@ import { lockKey } from '../../platform/db/row-lock.js';
 // 003:T135: the insert reads the teacher's credential, this module's table too.
 type Client = Pick<Transaction, 'package' | 'teacherCredential'>;
 
+/** 006:T058 (contracts `programmeUsdPrices`): a programme package's session price for each length. */
+export interface ProgrammeUsdPriceRow {
+  readonly m30_usd_cents: UsdCents;
+  readonly m45_usd_cents: UsdCents;
+  readonly m60_usd_cents: UsdCents;
+}
+
 /**
  * 006:T004 (R-503, FR-704; contracts `programmePrices`): a programme package's session price for
- * each length, whole piasters above zero (ERD section 15 rule 74).
+ * each length, whole piasters above zero (ERD section 15 rule 74). 006:T058: what a package of before
+ * holds, and what `packages.egp-view.ts` answers for one in dollars.
  */
 export interface ProgrammePriceRow {
   readonly m30_piasters: Piasters;
@@ -70,6 +83,17 @@ export interface ProgrammeTerms {
 }
 
 /**
+ * 006:T058 (rule 121): a programme package's terms as its row holds them: the dollar prices, or the
+ * EGP ones of before alone.
+ */
+export interface DollarTerms {
+  readonly track: PackageTrack;
+  readonly isProgramme: true;
+  readonly usdPrices: ProgrammeUsdPriceRow | null;
+  readonly oldPrices: ProgrammePriceRow | null;
+}
+
+/**
  * 003:T135 (SRS DEC-131; Q5 (a), F2): the approved ijazah an ijazah-track package names, and its
  * riwaya from the list when the ijazah has one (002:T209).
  */
@@ -78,8 +102,8 @@ export interface PackageIjazahRow {
   readonly riwaya: RiwayaSummary | null;
 }
 
-/** One of the teacher's packages with its subject's two names, by shape (006:T004). */
-export type PackageRow = {
+/** A package beside its terms. */
+interface PackageBase {
   readonly id: string;
   readonly subject: SubjectSummary;
   readonly isActive: boolean;
@@ -88,7 +112,17 @@ export type PackageRow = {
    * the rows other modules' specs build by hand; every read here sets it.
    */
   readonly ijazah?: PackageIjazahRow | null;
-} & (FixedTerms | ProgrammeTerms);
+}
+
+/** One of the teacher's packages with its subject's two names, by shape (006:T004). */
+export type PackageRow = PackageBase & (FixedTerms | ProgrammeTerms);
+
+/** 006:T058: the dollar prices of a package to write. */
+export interface NewProgrammeTerms {
+  readonly track: PackageTrack;
+  readonly isProgramme: true;
+  readonly usdPrices: ProgrammeUsdPriceRow;
+}
 
 /**
  * A package to write: the teacher's; 003:T135: on the launch subject, naming one of the teacher's
@@ -99,19 +133,20 @@ export type NewPackageRow = {
   readonly subjectId: string;
   readonly credentialId: string | null;
   readonly isActive: boolean;
-} & (FixedTerms | ProgrammeTerms);
+} & (FixedTerms | NewProgrammeTerms);
 
 /**
  * The fields an edit changes; the subject never changes (contracts `packagesUpdateInput`). 006:T004:
- * `prices` on a programme package; `isProgramme` with them turns a package into a programme one,
- * today's three columns NULL (the service decides when, R-503).
+ * the prices on a programme package; `isProgramme` with them turns a package into a programme one,
+ * today's three columns NULL (the service decides when, R-503). 006:T058: in US cents, the EGP ones
+ * dropped with them.
  */
 export interface PackageChange {
   readonly track?: PackageTrack;
   readonly sessionCount?: number;
   readonly sessionDurationMinutes?: SessionLengthMinutes;
   readonly price_piasters?: Piasters;
-  readonly prices?: ProgrammePriceRow;
+  readonly usdPrices?: ProgrammeUsdPriceRow;
   readonly isProgramme?: true;
   readonly isActive?: boolean;
 }
@@ -120,6 +155,12 @@ interface PriceColumns {
   readonly price30Piasters: bigint | null;
   readonly price45Piasters: bigint | null;
   readonly price60Piasters: bigint | null;
+}
+
+interface UsdPriceColumns {
+  readonly price30UsdCents: bigint | null;
+  readonly price45UsdCents: bigint | null;
+  readonly price60UsdCents: bigint | null;
 }
 
 export interface TermsColumns extends PriceColumns {
@@ -139,7 +180,22 @@ function amountOf(column: bigint | null): Piasters {
   return column === null ? shapeBroken() : piasters(Number(column));
 }
 
-/** The prices of a programme package's row (006:T004). */
+function centsOf(column: bigint | null): UsdCents {
+  return column === null ? shapeBroken() : usdCents(Number(column));
+}
+
+/** 006:T058: the dollar prices of a programme package's row; null on one of before. */
+export function usdPricesOf(columns: UsdPriceColumns): ProgrammeUsdPriceRow | null {
+  const { price30UsdCents, price45UsdCents, price60UsdCents } = columns;
+  if (price30UsdCents === null && price45UsdCents === null && price60UsdCents === null) return null;
+  return {
+    m30_usd_cents: centsOf(price30UsdCents),
+    m45_usd_cents: centsOf(price45UsdCents),
+    m60_usd_cents: centsOf(price60UsdCents),
+  };
+}
+
+/** The prices of a programme package's row (006:T004); 006:T058: of one of before. */
 function pricesOf(columns: PriceColumns): ProgrammePriceRow {
   return {
     m30_piasters: amountOf(columns.price30Piasters),
@@ -150,12 +206,29 @@ function pricesOf(columns: PriceColumns): ProgrammePriceRow {
 
 /**
  * The package's terms by shape; a row of neither shape is refused, never answered (006:T004).
- * Discovery's reads of the same columns map them here too.
+ * Discovery's reads of the same columns map them here too. 006:T058: in EGP, so a package in dollars
+ * is refused here (`egpTermsOver` reads one at the day's rate).
  */
 export function packageTermsOf(columns: TermsColumns): FixedTerms | ProgrammeTerms {
   if (columns.isProgramme) {
     return { track: columns.track, isProgramme: true, prices: pricesOf(columns) };
   }
+  return fixedTermsOf(columns);
+}
+
+/** 006:T058: the terms as the row holds them. */
+function heldTermsOf(columns: TermsColumns & UsdPriceColumns): FixedTerms | DollarTerms {
+  if (!columns.isProgramme) return fixedTermsOf(columns);
+  const usdPrices = usdPricesOf(columns);
+  return {
+    track: columns.track,
+    isProgramme: true,
+    usdPrices,
+    oldPrices: usdPrices === null ? pricesOf(columns) : null,
+  };
+}
+
+function fixedTermsOf(columns: TermsColumns): FixedTerms {
   if (columns.sessionCount === null) return shapeBroken();
   return {
     track: columns.track,
@@ -166,16 +239,18 @@ export function packageTermsOf(columns: TermsColumns): FixedTerms | ProgrammeTer
   };
 }
 
-/** The columns a programme package's three prices are written to (006:T004). */
-function priceColumnsOf(prices: ProgrammePriceRow): {
-  readonly price30Piasters: bigint;
-  readonly price45Piasters: bigint;
-  readonly price60Piasters: bigint;
-} {
+/**
+ * The columns a programme package's three prices are written to (006:T004); 006:T058: the dollar ones,
+ * the EGP ones of before NULL (rule 121).
+ */
+function priceColumnsOf(prices: ProgrammeUsdPriceRow) {
   return {
-    price30Piasters: BigInt(toPlainNumber(prices.m30_piasters)),
-    price45Piasters: BigInt(toPlainNumber(prices.m45_piasters)),
-    price60Piasters: BigInt(toPlainNumber(prices.m60_piasters)),
+    price30UsdCents: BigInt(prices.m30_usd_cents),
+    price45UsdCents: BigInt(prices.m45_usd_cents),
+    price60UsdCents: BigInt(prices.m60_usd_cents),
+    price30Piasters: null,
+    price45Piasters: null,
+    price60Piasters: null,
   };
 }
 
@@ -194,15 +269,16 @@ function rowOf({
   isActive,
   credential,
   ...columns
-}: TermsColumns & {
-  readonly id: string;
-  readonly subject: SubjectSummary;
-  readonly isActive: boolean;
-  readonly credential: CredentialColumns | null;
-}): PackageRow {
+}: TermsColumns &
+  UsdPriceColumns & {
+    readonly id: string;
+    readonly subject: SubjectSummary;
+    readonly isActive: boolean;
+    readonly credential: CredentialColumns | null;
+  }): TeacherPackageRow {
   const ijazah =
     credential === null ? null : { credentialId: credential.id, riwaya: credential.listedRiwaya };
-  return { id, subject, isActive, ijazah, ...packageTermsOf(columns) };
+  return { id, subject, isActive, ijazah, ...heldTermsOf(columns) };
 }
 
 /** Whether the subject is one of the teacher's `teacher_subjects` (FR-311, FR-PROFILE-11). */
@@ -223,7 +299,7 @@ export async function holdsSubject(
  * A teacher's package as the teacher's list and edits answer it. B-FA lane r2 (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): no renewal switch
  * here any more; it is each enrollment's (`programmes.renewal_enabled`, booking's).
  */
-export type TeacherPackageRow = PackageRow;
+export type TeacherPackageRow = PackageBase & (FixedTerms | DollarTerms);
 
 async function readPackages(
   tx: Client,
@@ -250,6 +326,9 @@ async function readPackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
+      price30UsdCents: true,
+      price45UsdCents: true,
+      price60UsdCents: true,
     },
   });
   return rows.map(rowOf);
@@ -322,22 +401,13 @@ export interface PeerPackagesQuery {
 }
 
 /**
- * 003:T113: one package of the pool and its teacher: a package with a count, its price over its
- * count; 006:T004 (DEC-88 as amended, FR-704a): a programme package, its price for the asked length,
- * a price per session already (no count).
+ * 003:T113: one package of the pool and its teacher, its price per session for the asked length
+ * (006:T004, DEC-88 as amended, FR-704a); 006:T058 (FR-804): in US cents.
  */
-export type PeerPackageRow =
-  | {
-      readonly teacherUserId: string;
-      readonly isProgramme: false;
-      readonly price_piasters: Piasters;
-      readonly sessionCount: number;
-    }
-  | {
-      readonly teacherUserId: string;
-      readonly isProgramme: true;
-      readonly sessionPrice_piasters: Piasters;
-    };
+export interface PeerPackageRow {
+  readonly teacherUserId: string;
+  readonly sessionPrice_usd_cents: UsdCents;
+}
 
 /** The contract's three lengths, 30, 45 and 60 minutes (FR-PROFILE-2 as amended). */
 const [SHORTEST, MIDDLE] = SESSION_LENGTHS_MINUTES;
@@ -348,11 +418,20 @@ export function priceForLength(prices: ProgrammePriceRow, minutes: SessionLength
   return minutes === MIDDLE ? prices.m45_piasters : prices.m60_piasters;
 }
 
+/** 006:T058: a programme package's dollar price for a length. */
+export function usdPriceForLength(
+  prices: ProgrammeUsdPriceRow,
+  minutes: SessionLengthMinutes,
+): UsdCents {
+  if (minutes === SHORTEST) return prices.m30_usd_cents;
+  return minutes === MIDDLE ? prices.m45_usd_cents : prices.m60_usd_cents;
+}
+
 /**
  * 003:T113 (SRS DEC-88): the other teachers' active packages on the track and length; the service
- * keeps those whose teacher the visibility predicate shows. 006:T004: a package with a count of that
- * length, and every programme package (on `ijazah_track` only, rule 73), by its price of that
- * length. Read-only, no lock.
+ * keeps those whose teacher the visibility predicate shows. 006:T004: every programme package, by its
+ * price of that length. 006:T058: those alone, since an active package priced in EGP is a package of
+ * before the dollars, which cannot be averaged with them. Read-only, no lock.
  */
 export async function peerPackagesOf(
   tx: Client,
@@ -363,37 +442,22 @@ export async function peerPackagesOf(
       isActive: true,
       track: query.track,
       teacherUserId: { not: query.viewer },
-      OR: [
-        { isProgramme: false, sessionDurationMinutes: query.sessionDurationMinutes },
-        { isProgramme: true },
-      ],
+      isProgramme: true,
     },
     select: {
       teacherUserId: true,
-      isProgramme: true,
-      sessionCount: true,
-      pricePiasters: true,
-      price30Piasters: true,
-      price45Piasters: true,
-      price60Piasters: true,
+      price30UsdCents: true,
+      price45UsdCents: true,
+      price60UsdCents: true,
     },
   });
-  return rows.map((row): PeerPackageRow => {
-    if (row.isProgramme) {
-      return {
-        teacherUserId: row.teacherUserId,
-        isProgramme: true,
-        sessionPrice_piasters: priceForLength(pricesOf(row), query.sessionDurationMinutes),
-      };
-    }
-    if (row.sessionCount === null) return shapeBroken();
-    return {
-      teacherUserId: row.teacherUserId,
-      isProgramme: false,
-      price_piasters: amountOf(row.pricePiasters),
-      sessionCount: row.sessionCount,
-    };
-  });
+  return rows.map((row): PeerPackageRow => ({
+    teacherUserId: row.teacherUserId,
+    sessionPrice_usd_cents: usdPriceForLength(
+      usdPricesOf(row) ?? shapeBroken(),
+      query.sessionDurationMinutes,
+    ),
+  }));
 }
 
 /** An active package with a count and a length, as the booking sheet reads it (T032). */
@@ -406,8 +470,8 @@ export interface FixedBookablePackage {
 }
 
 /**
- * 006:T004 (R-503): an active programme package as the booking sheet reads it: its three prices; its
- * assessment's length is §3.14's `assessment_duration_minutes` (T005).
+ * 006:T004 (R-503): an active programme package as the booking sheet reads it; its assessment's length
+ * is §3.14's `assessment_duration_minutes` (T005). 006:T058: no price, which no booking reads here.
  */
 export interface ProgrammeBookablePackage {
   readonly id: string;
@@ -415,7 +479,6 @@ export interface ProgrammeBookablePackage {
   readonly isProgramme: true;
   /** 006:T028 (FR-752): whose switch, fee and length the booking reads. */
   readonly track: PackageTrack;
-  readonly prices: ProgrammePriceRow;
 }
 
 /** An active package's teacher and terms (T032); 006:T004: by shape, on `isProgramme`. */
@@ -442,15 +505,12 @@ export async function bookablePackageOf(
       isProgramme: true,
       sessionCount: true,
       sessionDurationMinutes: true,
-      price30Piasters: true,
-      price45Piasters: true,
-      price60Piasters: true,
     },
   });
   if (row === null) return null;
   const { id, teacherUserId, track } = row;
   if (row.isProgramme) {
-    return { id, teacherUserId, isProgramme: true, track, prices: pricesOf(row) };
+    return { id, teacherUserId, isProgramme: true, track };
   }
   if (row.sessionCount === null) return shapeBroken();
   return {
@@ -463,13 +523,13 @@ export async function bookablePackageOf(
 }
 
 /** The columns a new package's terms are written to, by shape (006:T004). */
-function termColumnsOf(terms: FixedTerms | ProgrammeTerms) {
+function termColumnsOf(terms: FixedTerms | NewProgrammeTerms) {
   if (terms.isProgramme) {
     return {
       track: terms.track,
       isProgramme: true,
       ...NO_FIXED_TERMS,
-      ...priceColumnsOf(terms.prices),
+      ...priceColumnsOf(terms.usdPrices),
     };
   }
   return {
@@ -526,7 +586,7 @@ export async function changePackage(
   packageId: string,
   change: PackageChange,
 ): Promise<boolean> {
-  const { price_piasters, prices, isProgramme, ...rest } = change;
+  const { price_piasters, usdPrices, isProgramme, ...rest } = change;
   const { count } = await tx.package.updateMany({
     where: { id: packageId, teacherUserId },
     data: {
@@ -535,7 +595,7 @@ export async function changePackage(
         ? {}
         : { pricePiasters: BigInt(toPlainNumber(price_piasters)) }),
       ...(isProgramme === undefined ? {} : { isProgramme, ...NO_FIXED_TERMS }),
-      ...(prices === undefined ? {} : priceColumnsOf(prices)),
+      ...(usdPrices === undefined ? {} : priceColumnsOf(usdPrices)),
     },
   });
   return count === 1;

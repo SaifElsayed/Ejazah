@@ -5,6 +5,7 @@
 // answered (both code constants), each named through the predicate for discovery. None free this
 // week: none, and the phone hides the section. The real predicate, in both gender directions, runs on
 // the database in `tests/db-integrity/available-teachers.spec.ts`.
+import { rateOfText } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
@@ -20,6 +21,14 @@ import {
 } from './available-teachers.service.js';
 import * as booking from './index.js';
 import type { DiscoveryClock, NearestSlot } from './nearest-slot.service.js';
+import { bindEgpView } from '../catalog/index.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindEgpView({
+  database: {} as Transaction,
+  rates: { ratesInForce: async () => new Map([['EGP', rateOfText('50')]]) },
+  discounts: { discountOf: async () => null },
+});
 
 const tx = {} as Transaction;
 const NOW = new Date('2026-12-14T10:00:00Z');
@@ -166,7 +175,7 @@ describe('003:T137: createAvailableTeachers', () => {
     } as unknown as Database;
     const stored: Record<string, unknown> = {
       first_session_lead_hours: 12,
-      assessment_price_piasters: 50_000,
+      assessment_price_usd_cents: 1_000,
       assessment_duration_minutes: 45,
     };
     const settings: SettingsReader = {
@@ -216,7 +225,7 @@ describe('003:T137: booking’s entry and the discovery services', () => {
     } as unknown as Database;
     const stored: Record<string, unknown> = {
       first_session_lead_hours: 12,
-      assessment_price_piasters: 50_000,
+      assessment_price_usd_cents: 1_000,
       assessment_duration_minutes: 45,
     };
     const settings: SettingsReader = {

@@ -4,7 +4,7 @@
 // false; a programme package reads its three session prices and none of the old three. A row whose
 // columns break the shape the database checks is never answered as either. Queries only, over a
 // recording stand-in of the client; the rows against Postgres are `tests/db-integrity`'s.
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -34,6 +34,9 @@ const FIXED_COLUMNS = {
   price30Piasters: null,
   price45Piasters: null,
   price60Piasters: null,
+  price30UsdCents: null,
+  price45UsdCents: null,
+  price60UsdCents: null,
   // 003:T135: the ijazah it names, none.
   credential: null,
 } as const;
@@ -46,9 +49,12 @@ const PROGRAMME_COLUMNS = {
   sessionDurationMinutes: null,
   pricePiasters: null,
   isProgramme: true,
-  price30Piasters: 20_000n,
-  price45Piasters: 28_000n,
-  price60Piasters: 35_000n,
+  price30UsdCents: 400n,
+  price45UsdCents: 560n,
+  price60UsdCents: 700n,
+  price30Piasters: null,
+  price45Piasters: null,
+  price60Piasters: null,
 } as const;
 
 function clientOf(rows: readonly unknown[], credentials: readonly unknown[] = []) {
@@ -102,17 +108,18 @@ describe('the teacher’s packages read by shape (006:T004)', () => {
         isActive: true,
         ijazah: null,
         isProgramme: true,
-        prices: {
-          m30_piasters: piasters(20_000),
-          m45_piasters: piasters(28_000),
-          m60_piasters: piasters(35_000),
+        usdPrices: {
+          m30_usd_cents: usdCents(400),
+          m45_usd_cents: usdCents(560),
+          m60_usd_cents: usdCents(700),
         },
+        oldPrices: null,
       },
     ]);
   });
 
   it('refuses a row whose columns break the shape check (rule 73): a programme package with a price missing', async () => {
-    const { client } = clientOf([{ ...PROGRAMME_COLUMNS, price45Piasters: null }]);
+    const { client } = clientOf([{ ...PROGRAMME_COLUMNS, price45UsdCents: null }]);
     await expect(packagesOf(client, TEACHER)).rejects.toThrow(/shape/);
   });
 
@@ -137,7 +144,8 @@ describe('the booking sheet’s package by its id (006:T004)', () => {
     expect(calls[0]?.[1]).toMatchObject({ where: { id: PACKAGE, isActive: true } });
   });
 
-  it('answers a programme package with its three prices and no count or length', async () => {
+  // 006:T058 (rule d): and no price, which no booking reads here.
+  it('answers a programme package with its track and no count or length', async () => {
     const { client } = clientOf([
       { id: PACKAGE, teacherUserId: TEACHER, ...pick(PROGRAMME_COLUMNS) },
     ]);
@@ -147,11 +155,6 @@ describe('the booking sheet’s package by its id (006:T004)', () => {
       isProgramme: true,
       // 006:T028 (rule d): whose switch, fee and length the booking reads.
       track: 'ijazah_track',
-      prices: {
-        m30_piasters: piasters(20_000),
-        m45_piasters: piasters(28_000),
-        m60_piasters: piasters(35_000),
-      },
     });
   });
 });
@@ -165,10 +168,10 @@ describe('the writes by shape (006:T004)', () => {
       credentialId: null,
       track: 'ijazah_track',
       isProgramme: true,
-      prices: {
-        m30_piasters: piasters(20_000),
-        m45_piasters: piasters(28_000),
-        m60_piasters: piasters(35_000),
+      usdPrices: {
+        m30_usd_cents: usdCents(400),
+        m45_usd_cents: usdCents(560),
+        m60_usd_cents: usdCents(700),
       },
       isActive: false,
     });
@@ -185,9 +188,12 @@ describe('the writes by shape (006:T004)', () => {
           sessionCount: null,
           sessionDurationMinutes: null,
           pricePiasters: null,
-          price30Piasters: 20_000n,
-          price45Piasters: 28_000n,
-          price60Piasters: 35_000n,
+          price30UsdCents: 400n,
+          price45UsdCents: 560n,
+          price60UsdCents: 700n,
+          price30Piasters: null,
+          price45Piasters: null,
+          price60Piasters: null,
         },
         select: { id: true },
       },
@@ -229,17 +235,24 @@ describe('the writes by shape (006:T004)', () => {
   it('changes a programme package’s three prices', async () => {
     const { client, calls } = clientOf([]);
     await changePackage(client, TEACHER, PACKAGE, {
-      prices: {
-        m30_piasters: piasters(21_000),
-        m45_piasters: piasters(29_000),
-        m60_piasters: piasters(36_000),
+      usdPrices: {
+        m30_usd_cents: usdCents(420),
+        m45_usd_cents: usdCents(580),
+        m60_usd_cents: usdCents(720),
       },
     });
     expect(calls[0]).toEqual([
       'updateMany',
       {
         where: { id: PACKAGE, teacherUserId: TEACHER },
-        data: { price30Piasters: 21_000n, price45Piasters: 29_000n, price60Piasters: 36_000n },
+        data: {
+          price30UsdCents: 420n,
+          price45UsdCents: 580n,
+          price60UsdCents: 720n,
+          price30Piasters: null,
+          price45Piasters: null,
+          price60Piasters: null,
+        },
       },
     ]);
   });
@@ -249,10 +262,10 @@ describe('the writes by shape (006:T004)', () => {
     await changePackage(client, TEACHER, PACKAGE, {
       track: 'ijazah_track',
       isProgramme: true,
-      prices: {
-        m30_piasters: piasters(21_000),
-        m45_piasters: piasters(29_000),
-        m60_piasters: piasters(36_000),
+      usdPrices: {
+        m30_usd_cents: usdCents(420),
+        m45_usd_cents: usdCents(580),
+        m60_usd_cents: usdCents(720),
       },
     });
     expect(calls[0]).toEqual([
@@ -265,9 +278,12 @@ describe('the writes by shape (006:T004)', () => {
           sessionCount: null,
           sessionDurationMinutes: null,
           pricePiasters: null,
-          price30Piasters: 21_000n,
-          price45Piasters: 29_000n,
-          price60Piasters: 36_000n,
+          price30UsdCents: 420n,
+          price45UsdCents: 580n,
+          price60UsdCents: 720n,
+          price30Piasters: null,
+          price45Piasters: null,
+          price60Piasters: null,
         },
       },
     ]);
@@ -275,32 +291,16 @@ describe('the writes by shape (006:T004)', () => {
 });
 
 describe('the average’s pool by shape (006:T004, SRS DEC-88 as amended, FR-704a)', () => {
-  it('reads the other teachers’ packages of the length, and the programme packages’ price of that length', async () => {
-    const { client, calls } = clientOf([
-      {
-        ...NO_PRICES,
-        teacherUserId: 'a',
-        isProgramme: false,
-        sessionCount: 4,
-        pricePiasters: 100_000n,
-      },
-      { ...PRICES, teacherUserId: 'b', isProgramme: true, sessionCount: null, pricePiasters: null },
-    ]);
+  // 006:T058 (rule d; FR-804): the programme packages alone, in US cents.
+  it('reads the other teachers’ programme packages’ dollar price of the length', async () => {
+    const { client, calls } = clientOf([{ ...PRICES, teacherUserId: 'b' }]);
     await expect(
       peerPackagesOf(client, {
         viewer: TEACHER,
         track: 'ijazah_track',
         sessionDurationMinutes: 45,
       }),
-    ).resolves.toStrictEqual([
-      {
-        teacherUserId: 'a',
-        isProgramme: false,
-        price_piasters: piasters(100_000),
-        sessionCount: 4,
-      },
-      { teacherUserId: 'b', isProgramme: true, sessionPrice_piasters: piasters(28_000) },
-    ]);
+    ).resolves.toStrictEqual([{ teacherUserId: 'b', sessionPrice_usd_cents: usdCents(560) }]);
     expect(calls[0]).toEqual([
       'findMany',
       {
@@ -308,45 +308,25 @@ describe('the average’s pool by shape (006:T004, SRS DEC-88 as amended, FR-704
           isActive: true,
           track: 'ijazah_track',
           teacherUserId: { not: TEACHER },
-          OR: [{ isProgramme: false, sessionDurationMinutes: 45 }, { isProgramme: true }],
+          isProgramme: true,
         },
         select: {
           teacherUserId: true,
-          isProgramme: true,
-          sessionCount: true,
-          pricePiasters: true,
-          price30Piasters: true,
-          price45Piasters: true,
-          price60Piasters: true,
+          price30UsdCents: true,
+          price45UsdCents: true,
+          price60UsdCents: true,
         },
       },
     ]);
   });
 });
 
-const NO_PRICES = { price30Piasters: null, price45Piasters: null, price60Piasters: null };
-const PRICES = { price30Piasters: 20_000n, price45Piasters: 28_000n, price60Piasters: 35_000n };
+const PRICES = { price30UsdCents: 400n, price45UsdCents: 560n, price60UsdCents: 700n };
 
 /** The columns `bookablePackageOf` reads besides the id and the teacher. */
 function pick(columns: typeof FIXED_COLUMNS | typeof PROGRAMME_COLUMNS) {
-  const {
-    track,
-    isProgramme,
-    sessionCount,
-    sessionDurationMinutes,
-    price30Piasters,
-    price45Piasters,
-    price60Piasters,
-  } = columns;
-  return {
-    track,
-    isProgramme,
-    sessionCount,
-    sessionDurationMinutes,
-    price30Piasters,
-    price45Piasters,
-    price60Piasters,
-  };
+  const { track, isProgramme, sessionCount, sessionDurationMinutes } = columns;
+  return { track, isProgramme, sessionCount, sessionDurationMinutes };
 }
 
 // 003:T135 (ERD §4 row 106; Q5 (a), F2): the ijazah an ijazah-track package names.
@@ -364,10 +344,10 @@ describe('a package naming an ijazah (003:T135)', () => {
     credentialId: CREDENTIAL,
     track: 'ijazah_track',
     isProgramme: true,
-    prices: {
-      m30_piasters: piasters(20_000),
-      m45_piasters: piasters(28_000),
-      m60_piasters: piasters(35_000),
+    usdPrices: {
+      m30_usd_cents: usdCents(400),
+      m45_usd_cents: usdCents(560),
+      m60_usd_cents: usdCents(700),
     },
     isActive: true,
   } as const;

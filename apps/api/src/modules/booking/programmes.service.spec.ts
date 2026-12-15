@@ -85,7 +85,7 @@ const programme: BookablePackage = {
   isProgramme: true,
   // 006:T028 (rule d): whose switch, fee and length the booking reads.
   track: 'ijazah_track',
-  prices: PRICES,
+  // 006:T058 (rule d): no price, which no booking reads from the package here.
 };
 const SUBJECT = { id: '0199d0a0-0000-7000-8000-000000000561', nameAr: 'القرآن', nameEn: "Qur'an" };
 const fixedRow: PackageRow = {
