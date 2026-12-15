@@ -56,6 +56,7 @@ import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
 import { chatAttachmentsOn } from '../modules/chat/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
+import { notificationCentreOn } from '../modules/notifications/index.js';
 import { moveRequestOn, postponementOn } from '../modules/sessions/index.js';
 import { UPLOAD_MAX_BYTES_SETTING, uploadMaxBytes } from '../platform/guards/upload.middleware.js';
 import { TERMS_VERSION_SETTING } from '../platform/settings/keys.js';
@@ -115,6 +116,7 @@ export const platformRouter = createAppRouter({
       chatAttachments,
       moveRequest,
       postponement,
+      notificationCentre,
       roomEndWarningMinutes,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
@@ -141,6 +143,8 @@ export const platformRouter = createAppRouter({
       moveRequestOn(settings),
       // 003:T138: the postponement without consent turned on.
       postponementOn(settings),
+      // 005:T029: the notification centre turned on.
+      notificationCentreOn(settings),
       // 004:T093: the room's end warning.
       settings.read(ROOM_END_WARNING_SETTING, wholeNonNegative),
     ]);
@@ -168,6 +172,7 @@ export const platformRouter = createAppRouter({
       chatAttachments,
       moveRequest,
       postponement,
+      notificationCentre,
       roomEndWarningMinutes,
     };
   }),
