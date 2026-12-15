@@ -177,6 +177,10 @@ export const idempotentProcedures = [
   'exchangeRates.refuse',
   'exchangeRates.setByHand',
   'exchangeRates.returnToSource',
+  // 006:T056 (SRS DEC-147): a country turned on or off, and a user's own country set or lifted (runOn).
+  'pricingCountries.setEnabled',
+  'pricingCountries.setForUser',
+  'pricingCountries.liftForUser',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

@@ -11,6 +11,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { BookablePackage, PackageRow, ProgrammeAvailability } from '../catalog/index.js';
+import type { CountryClaim, PayableCountries } from '../pricing/index.js';
 import type { CheckoutEnrollmentRow } from './checkout-holds.repository.js';
 import {
   type CheckoutHoldStore,
@@ -116,6 +117,9 @@ interface World {
   readonly ownGroup?: readonly string[];
   /** 006:T039 (integration): the log the weekly times' refusals are written to. */
   readonly refusalLog?: RefusalLog;
+  /** 006:T056: the check of the country, and the country the request claims. */
+  readonly countries?: PayableCountries;
+  readonly countryClaim?: CountryClaim;
   /** 003:T135: the riwaya of the approved ijazah each package names. */
   readonly riwayas?: ReadonlyMap<string, { id: string; nameAr: string; nameEn: string }>;
 }
@@ -171,7 +175,11 @@ function setUp(world: World = {}) {
   const run = () =>
     placeCheckoutHold(
       tx,
-      { userId: STUDENT, gender: female },
+      {
+        userId: STUDENT,
+        gender: female,
+        ...(world.countryClaim === undefined ? {} : { countryClaim: world.countryClaim }),
+      },
       { packageId: PACKAGE, slotIds: world.slotIds ?? [SLOT] },
       {
         terms:
@@ -192,6 +200,7 @@ function setUp(world: World = {}) {
         },
         store,
         ...(world.refusalLog === undefined ? {} : { log: world.refusalLog }),
+        ...(world.countries === undefined ? {} : { countries: world.countries }),
         place: async (_tx, _student, _request, dependencies) => {
           placedWith.push(dependencies);
           log.push(['place']);
@@ -519,6 +528,33 @@ describe('placeCheckoutHold: a payable programme order refuses a new hold (006:T
 
 // 006:T039 (B-MW lane c1; ADR 0028 D2; kernel.md): a new checkout of several weekly times locks the
 // students around every time, all the times in one call, and the own checkout's whole group.
+describe('placeCheckoutHold: the pricing country (006:T056, FR-805, FR-808)', () => {
+  const asked: unknown[] = [];
+  const payable = {
+    ofRequest: async (_tx: Transaction, who: unknown) => {
+      asked.push(who);
+      return 'SA';
+    },
+    ofHold: async () => 'SA',
+  };
+  const claim = { code: 'SA', source: 'play' } as const;
+
+  it('asks once for the student and the country claimed, and hands the country to the placement', async () => {
+    const { run, placedWith } = setUp({ countries: payable, countryClaim: claim });
+    await run();
+    expect(asked).toEqual([{ userId: STUDENT, claim }]);
+    expect(placedWith.map(({ countryCode }) => countryCode)).toEqual(['SA']);
+  });
+
+  it('refused: no lock taken, no earlier checkout ended, nothing placed', async () => {
+    const refused = new DomainError('CONFLICT');
+    const countries = { ...payable, ofRequest: () => Promise.reject(refused) };
+    const { run, log, placedWith } = setUp({ countries, own: ownHold() });
+    await expect(run()).rejects.toBe(refused);
+    expect([log, placedWith]).toEqual([[], []]);
+  });
+});
+
 describe('placeCheckoutHold: the weekly times (006:T039)', () => {
   it('locks the students around every time in the users call, then every time in one call in id order', async () => {
     const OTHER = id(20);

@@ -53,6 +53,7 @@ import {
   teacherPackageOf,
 } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import {
   activeHoldOfEnrollment,
   type CheckoutEnrollmentRow,
@@ -232,6 +233,8 @@ export interface CheckoutHoldDependencies {
   readonly notices: PaymentOutcomeNotices;
   /** 006:T039: where the placement logs a refusal of the weekly times (`placeHold`). */
   readonly log?: RefusalLog;
+  /** 006:T056 (FR-805): the country's check; none bound, a hold is placed with no country. */
+  readonly countries?: PayableCountries;
   readonly store?: CheckoutHoldStore;
   /** T033's placement and release; replaced in a spec. */
   readonly place?: typeof placeHold;
@@ -356,6 +359,12 @@ export async function placeCheckoutHold(
   dependencies: CheckoutHoldDependencies,
 ): Promise<CheckoutHold> {
   const store = dependencies.store ?? checkoutHoldStore;
+  // 006:T056 (FR-805): first, so a refusal ends no earlier checkout, and says the same whatever the
+  // package named is (R-GENDER-2).
+  const countryCode = await dependencies.countries?.ofRequest(tx, {
+    userId: student.userId,
+    claim: student.countryClaim ?? null,
+  });
   const named = await store.packageOf(tx, request.packageId);
   if (named !== null && named.teacherUserId !== student.userId) {
     // 005:T016: with the students of the holds the placement may release (`placementAccounts`).
@@ -378,6 +387,7 @@ export async function placeCheckoutHold(
     orders: dependencies.orders,
     notices: dependencies.notices,
     ...(dependencies.log === undefined ? {} : { log: dependencies.log }),
+    ...(countryCode === undefined ? {} : { countryCode }),
   });
   const teacherUserId = placed.package.teacherUserId;
   const [pkg, displayName, riwayas] = await Promise.all([

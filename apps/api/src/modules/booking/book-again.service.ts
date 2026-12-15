@@ -58,6 +58,7 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { discoveryStore, programmeAvailabilityOf } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import {
   type AssessmentOutcome,
   assessmentOutcome,
@@ -134,6 +135,8 @@ export interface BookAgainDependencies {
   readonly log: Pick<Logger, 'info'>;
   /** Payments' read of a payable programme order (Pay's check, 006:T009), bound by `main.ts`. */
   readonly programmeOrders: PayableProgrammeOrderOf;
+  /** 006:T056 (FR-805): the check of the hold's country, pricing's; none bound, no refusal. */
+  readonly countries?: PayableCountries;
   /** Sessions' session-1 chain of an enrollment; sessions' own unless a spec sets one. */
   readonly heldAssessment?: (tx: Transaction, enrollmentId: string) => Promise<AssessmentOutcome>;
   /** The clock before the transaction; the system's unless a spec sets one. */
@@ -346,6 +349,7 @@ export function createBookAgainServices({
   settings,
   log,
   programmeOrders,
+  countries,
   heldAssessment = assessmentOutcome,
   now = () => new Date(),
 }: BookAgainDependencies): BookAgainServices {
@@ -385,6 +389,7 @@ export function createBookAgainServices({
       { studentUserId: student.userId, holdId: input.holdId, at: before },
       quoted,
       payStore,
+      countries,
     );
     // 006:T046 (FR-791): both tracks; the hold's own track, compared under the locks by Pay's check.
     const { track } = quoted;

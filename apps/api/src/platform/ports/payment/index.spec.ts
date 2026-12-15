@@ -65,6 +65,12 @@ describe('payment selection (T121, FR-056)', () => {
   });
 });
 
+it('the stand-in charges every supported currency, and no other (006:T056)', () => {
+  const port = createPaymentPort(base);
+  const asked = ['EGP', 'SAR', 'KWD', 'EUR', 'USD'];
+  expect(asked.filter((currency) => port.canCharge(currency))).toEqual(['EGP', 'SAR', 'KWD']);
+});
+
 describe("the stand-in's hosted page (T012, R-213)", () => {
   it('places the page on API_PUBLIC_ORIGIN when it is set', async () => {
     const port = createPaymentPort({ ...base, API_PUBLIC_ORIGIN: 'http://192.168.1.20:3000' });
@@ -80,6 +86,7 @@ describe("the stand-in's hosted page (T012, R-213)", () => {
 
   it('hands the page its order operations only when the port is the stand-in', () => {
     const stub: PaymentPort = {
+      canCharge: () => false,
       createCheckout: () => Promise.reject(new Error('unused')),
       cancelCheckout: () => Promise.reject(new Error('unused')),
       verifyAndParseEvent: () => Promise.reject(new Error('unused')),
@@ -108,6 +115,17 @@ describe('the gateway (T056)', () => {
     PUBLIC_WEBHOOK_ORIGIN: 'https://tunnel.example.com',
     SUPPORT_EMAIL: 'support@ijazah.invalid',
   };
+
+  // 006:T056 (ADR 0031 D9): no SAR integration, no Saudi payment.
+  it('charges the pound and the currencies an integration is listed for (006:T056)', () => {
+    const charged = (config: PaymentConfig) =>
+      ['EGP', 'SAR', 'KWD', 'constructor'].filter((currency) =>
+        createPaymentPort(config).canCharge(currency),
+      );
+    expect(charged(paymob)).toEqual(['EGP']);
+    const listed = { ...paymob, PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: { SAR: 1_000_005 } };
+    expect(charged(listed)).toEqual(['EGP', 'SAR']);
+  });
 
   afterEach(() => {
     vi.unstubAllGlobals();

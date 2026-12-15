@@ -257,7 +257,12 @@ import type { CheckoutServices } from '../modules/payments/index.js';
 import type { NotificationCentre } from '../modules/notifications/index.js';
 import type { AdminPayouts, TeacherDues } from '../modules/payments/index.js';
 // 006:T055 of specs/006-programme (SRS DEC-149): pricing's `exchangeRates`.
-import type { ExchangeRatesAdmin } from '../modules/pricing/index.js';
+// 006:T056 (SRS DEC-147): the country a request claims, and pricing's `pricingCountries`.
+import type {
+  CountryClaim,
+  ExchangeRatesAdmin,
+  PricingCountriesAdmin,
+} from '../modules/pricing/index.js';
 // 003:T110: `payments.caseAmount`, what a compensation case that closes an enrollment shows.
 import type { paymentsCaseAmountOutput } from '@ijazah/contracts/admin';
 import type { SessionsServices } from '../modules/sessions/index.js';
@@ -464,6 +469,12 @@ export interface AppContext {
    * header. Only this surface reads it: the administrator surface never does.
    */
   readonly appBuild: AppBuild;
+  /**
+   * 006:T056 (SRS DEC-147; ADR 0031 D3): the country `x-pricing-country` claims, as
+   * `readCountryClaim` read it; null with none. A claim of this request alone: never logged, never
+   * kept on a row of the user.
+   */
+  readonly countryClaim: CountryClaim | null;
 }
 
 /** The process's live channel (T063): the bus a request's events go out on, and its streams. */
@@ -1199,6 +1210,8 @@ export interface AdminSurfaceServices {
    * fail closed.
    */
   readonly exchangeRates?: ExchangeRatesAdmin;
+  /** 006:T056 (FR-805, FR-806): `pricingCountries.*`, left out as `exchangeRates` is. */
+  readonly pricingCountries?: PricingCountriesAdmin;
 }
 
 /**
@@ -1244,6 +1257,8 @@ export interface AppContextSource extends ContextSource<UserSession> {
   readonly services: AppServices;
   /** 002:T184 (R3): the request's `x-app-build`, read by `readAppBuild`; absent, no header (null). */
   readonly appBuild?: AppBuild;
+  /** 006:T056: the request's `x-pricing-country`, read by `readCountryClaim`; absent, none. */
+  readonly countryClaim?: CountryClaim | null;
 }
 
 /** The user surface's context for one request. */
@@ -1255,6 +1270,7 @@ export function createAppContext({
   services,
   live,
   appBuild = null,
+  countryClaim = null,
 }: AppContextSource): AppContext {
   const caller: UserCaller | null =
     session === null
@@ -1287,6 +1303,7 @@ export function createAppContext({
     live: new RequestLive(live?.bus ?? unboundBus, request.log),
     liveStreams: live?.registry ?? null,
     appBuild,
+    countryClaim,
   };
 }
 

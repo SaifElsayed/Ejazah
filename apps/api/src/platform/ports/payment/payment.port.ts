@@ -186,6 +186,11 @@ export type OrderInquiry =
 
 export interface PaymentPort {
   /**
+   * 006:T056 (ADR 0031 D9): whether an order can be created in this currency: the gateway holds an
+   * integration for it. Read from the configuration, never asked of the gateway.
+   */
+  canCharge(currency: string): boolean;
+  /**
    * An order for `gross_piasters` that expires no later than `latestExpiry`, where the gateway lets it
    * be set (ADR 0010 D4); with `payee`, split to the teacher at checkout where the gateway does (T056).
    * 006:T013 (R-510, FR-713): `saveCard` true asks the gateway to save the card for the automatic

@@ -69,6 +69,7 @@ import {
   type SlotRow,
   teacherPackageOf,
 } from '../catalog/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import { type PayableProgrammeOrderOf, previousCheckout } from './checkout-holds.service.js';
 import { lockRows } from './holds.repository.js';
 import { holdsStore } from './holds.service.js';
@@ -305,16 +306,25 @@ function openToPay(hold: PayHoldRow, at: Date): boolean {
   );
 }
 
-/** Pay's checks before the gateway, without a lock (this file's head). */
+/**
+ * Pay's checks before the gateway, without a lock (this file's head). 006:T056 (FR-805, FR-808): the
+ * hold's country, through `countries` where it is bound, for Pay, the free assessment and a package
+ * booked again alike.
+ */
 export async function payTargetOf(
   tx: Transaction,
   request: { readonly studentUserId: string; readonly holdId: string; readonly at: Date },
   quoted: QuotedSummary,
   store: PayStore,
+  countries?: Pick<PayableCountries, 'ofHold'>,
 ): Promise<PayTarget> {
   const hold = await store.studentHold(tx, request.holdId, request.studentUserId);
   if (hold === null) throw new DomainError('NOT_FOUND');
   if (!openToPay(hold, request.at)) throw new DomainError('HOLD_EXPIRED');
+  await countries?.ofHold(tx, {
+    userId: request.studentUserId,
+    country: hold.countryCode ?? null,
+  });
   // 006:T009 (Q-C5 (a)): before the gateway, so no order is created for a refused Pay.
   await refuseOverProgrammeOrder(tx, store, request.studentUserId, request.at);
   const { packageId } = hold;

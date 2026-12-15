@@ -370,6 +370,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       {
         state: 'offered',
         payByAt: payBy,
+        // 006:T056 (rule d): the offer's and the purchase's instants, which tell a renewal.
+        offeredAt: payBy,
         // 006:T026 (W-1 (b)).
         assessmentKind: 'paid',
         teacherSharePercent: 70,
@@ -383,6 +385,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
           snapshotSessionCount: 41,
           snapshotPricePiasters: 1_000_000n,
           snapshotTrack: 'ijazah_track',
+          purchasedAt: payBy,
           // 006:T040 (§H 52 (1)): two current weekly times.
           _count: { weeklyTimes: 2 },
         },
@@ -410,6 +413,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       track: 'ijazah_track',
       assessmentKind: 'paid',
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
+      isRenewal: false,
     });
     await expect(payEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
@@ -417,6 +421,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       select: {
         state: true,
         payByAt: true,
+        offeredAt: true,
         assessmentKind: true,
         teacherSharePercent: true,
         assessmentTeacherPercent: true,
@@ -430,6 +435,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
             snapshotSessionCount: true,
             snapshotPricePiasters: true,
             snapshotTrack: true,
+            purchasedAt: true,
             _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
           },
         },

@@ -563,6 +563,7 @@ describe('programme.renew against the automatic charge of the same month (006:T0
     let retried: unknown;
     // While the renewal's order is at the gateway (no lock held), the sweep's retry step runs whole.
     const payment: PaymentPort = {
+      canCharge: () => true,
       ...fake,
       createCheckout: async (...args) => {
         const checkout = await fake.createCheckout(...args);
@@ -615,6 +616,7 @@ describe('programme.renew and programme.pay in live mode through the composed ch
     const { studentId, enrollmentId } = await monthlyWorld({ card: false, endedAgoHours: 48 });
     const created: unknown[] = [];
     const payment: PaymentPort = {
+      canCharge: () => true,
       ...fake,
       createCheckout: async (...args) => {
         created.push(args);

@@ -819,6 +819,10 @@
       "byTeacher": "Postponed by the teacher · Reason: {reason}"
     }
   },
+  "pricing": {
+    "unavailable": "Payment is not available in your country yet. You can browse the teachers.",
+    "installFromPlay": "To pay, install the app from Google Play and sign in to the store."
+  },
   "programme": {
     "student": {
       "autoRenew": {

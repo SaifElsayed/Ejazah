@@ -240,6 +240,8 @@ function place(
     slotIds: [SLOT],
   },
   weekly?: { readonly enabled: boolean; readonly cap: number },
+  // 006:T056: the pricing country the checkout found payable.
+  countryCode?: string,
 ) {
   const fake = storeOf(world);
   const { programme } = world;
@@ -257,6 +259,7 @@ function place(
       info: ((fields: unknown, message: string) =>
         void lines.push([fields, message])) as RefusalLog['info'],
     },
+    ...(countryCode === undefined ? {} : { countryCode }),
   });
   return { ...fake, answer, lines };
 }
@@ -931,6 +934,17 @@ describe('placeHold: the weekly times (006:T039)', () => {
     // 006:T042 (§H 58, red first): no count is written on any hold.
     for (const inserted of placing.inserted)
       expect(inserted).not.toHaveProperty('preferredSessionCount');
+  });
+
+  it('writes the pricing country on every time’s hold, and none when none is given (006:T056)', async () => {
+    const times = [THURSDAY_ID, SUNDAY];
+    const world = () => programmeWorld([sunday, tuesday, thursday]);
+    const placing = place(world(), asking(times), ON, 'SA');
+    await placing.answer;
+    expect(placing.inserted.map(({ countryCode }) => countryCode)).toEqual(['SA', 'SA']);
+    const without = place(world(), asking(times), ON);
+    await without.answer;
+    for (const hold of without.inserted) expect(hold).not.toHaveProperty('countryCode');
   });
 
   it('takes a recitation hold on two times with no count check', async () => {

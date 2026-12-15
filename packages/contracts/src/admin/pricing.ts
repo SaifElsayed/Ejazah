@@ -5,7 +5,7 @@
 import { z } from 'zod';
 
 import { idempotencyKey } from '../idempotency-key.js';
-import { paymentCurrency } from '../pricing.js';
+import { paymentCurrency, pricingCountryCode, pricingCountryRefusal } from '../pricing.js';
 
 /** The longest reason of a pricing act (ERD §15 rules 113 and 114). */
 export const PRICING_REASON_MAX_LENGTH = 500;
@@ -110,3 +110,76 @@ export type ExchangeRatesDecideInput = z.infer<typeof exchangeRatesDecideInput>;
 export type ExchangeRatesSetInput = z.infer<typeof exchangeRatesSetInput>;
 export type ExchangeRatesReturnInput = z.infer<typeof exchangeRatesReturnInput>;
 export type HomeExchangeRates = z.infer<typeof homeExchangeRates>;
+
+// ---------------------------------------------------------------------------------------------
+// countries (006:T056; FR-805, FR-806, FR-817; DEC-147; ADR 0031 D3)
+// ---------------------------------------------------------------------------------------------
+
+/** One supported country as the panel reads it. */
+export const pricingCountryItem = z.object({
+  code: pricingCountryCode,
+  currency: paymentCurrency,
+  enabled: z.boolean(),
+  /** Why nothing can be paid there now; null where it can. */
+  refusal: pricingCountryRefusal.nullable(),
+  /** The last administrator who turned it on or off; null while none has. The audit entry has why. */
+  lastChange: z
+    .object({ adminId: z.uuid(), adminName: z.string(), changedAt: z.iso.datetime() })
+    .nullable(),
+});
+
+export const pricingCountriesListInput = z.strictObject({});
+export const pricingCountriesListOutput = z.object({ items: z.array(pricingCountryItem) });
+
+/** `setEnabled`: off, nothing new is priced there; what runs goes on (FR-806). */
+export const pricingCountriesSetEnabledInput = z.strictObject({
+  code: pricingCountryCode,
+  enabled: z.boolean(),
+  reason: pricingReason,
+  idempotencyKey,
+});
+
+/** The country an administrator set for a user, in force before any other; null while none is. */
+export const userPricingCountry = z.object({
+  userId: z.uuid(),
+  country: z
+    .object({
+      code: pricingCountryCode,
+      adminId: z.uuid(),
+      adminName: z.string(),
+      setAt: z.iso.datetime(),
+      reason: z.string(),
+    })
+    .nullable(),
+});
+
+export const pricingCountriesOfUserInput = z.strictObject({ targetUserId: z.uuid() });
+
+/** `setForUser`: for what is priced afterwards; one set before is lifted with the same reason. */
+export const pricingCountriesSetForUserInput = z.strictObject({
+  targetUserId: z.uuid(),
+  code: pricingCountryCode,
+  reason: pricingReason,
+  idempotencyKey,
+});
+
+export const pricingCountriesLiftForUserInput = z.strictObject({
+  targetUserId: z.uuid(),
+  reason: pricingReason,
+  idempotencyKey,
+});
+
+/** The acts' refusals, as `details.cause` of a `CONFLICT`. */
+export const pricingCountriesRefusal = z.enum([
+  'country_unsupported',
+  'country_unchanged',
+  'user_country_not_set',
+]);
+
+export type PricingCountryItem = z.infer<typeof pricingCountryItem>;
+export type PricingCountriesListOutput = z.infer<typeof pricingCountriesListOutput>;
+export type PricingCountriesSetEnabledInput = z.infer<typeof pricingCountriesSetEnabledInput>;
+export type UserPricingCountry = z.infer<typeof userPricingCountry>;
+export type PricingCountriesSetForUserInput = z.infer<typeof pricingCountriesSetForUserInput>;
+export type PricingCountriesLiftForUserInput = z.infer<typeof pricingCountriesLiftForUserInput>;
+export type PricingCountriesRefusal = z.infer<typeof pricingCountriesRefusal>;

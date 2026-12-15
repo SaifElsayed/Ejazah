@@ -839,6 +839,30 @@ describe('the gateway (T056)', () => {
     }
   });
 
+  // 006:T056 (ADR 0031 D9): the other currencies' integrations.
+  it('reads the other currencies’ integrations, none by default, refusing a malformed list (006:T056)', () => {
+    const read = (value: string) =>
+      loadConfig({ ...paymobTest, PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: value })
+        .PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS;
+    expect(loadConfig(paymobTest).PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS).toBeUndefined();
+    expect(read('')).toBeUndefined();
+    expect(read('SAR=1000001, KWD=1000002')).toEqual({ SAR: 1_000_001, KWD: 1_000_002 });
+  });
+
+  it.each([
+    ['the pound, which has its own key', 'EGP=1000001'],
+    ['a currency not supported', 'EUR=1000001'],
+    ['a currency named twice', 'SAR=1000001,SAR=1000002'],
+    ['an id not whole', 'SAR=1.5'],
+    ['no id', 'SAR='],
+    ['a second sign', 'SAR=1000001=2'],
+    ['a hanging comma', 'SAR=1000001,'],
+  ])('refuses in PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS %s', (_name, value) => {
+    expect(
+      refusal({ ...paymobTest, PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: value }).offendingKeys,
+    ).toEqual(['PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS']);
+  });
+
   it.each([
     'PAYMENT_GATEWAY_SECRET_KEY',
     'PAYMENT_GATEWAY_PUBLIC_KEY',
@@ -1007,6 +1031,7 @@ describe('the gateway (T056)', () => {
       'PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID',
       'PAYMENT_GATEWAY_SAVED_CARD_INTEGRATION_ID',
       'PAYMENT_GATEWAY_MOTO_INTEGRATION_ID',
+      'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS',
     ]) {
       expect(providerKeys).toContain(key);
       expect(platformKeys).not.toContain(key);

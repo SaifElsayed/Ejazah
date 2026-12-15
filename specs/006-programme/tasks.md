@@ -2005,7 +2005,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - Not proved: the shape of Frankfurter's real answer; the specs read it as documented.
   - **Follow-up** (T054's; seen 2026-12-15): `tests/pipeline/contract-snapshot.spec.ts:765` expects 62 enums and `base.prisma` declares 66 since T054, and `generated-file-check.spec.ts` is red until the snapshot is regenerated. Both are the integration's.
   - Batch: country.
-- [ ] T056 The pricing country of a request, the countries' switches and an administrator's own country for a user (FR-805, FR-806, FR-817; DEC-147; ADR 0031 D3, D9).
+- [x] T056 The pricing country of a request, the countries' switches and an administrator's own country for a user (FR-805, FR-806, FR-817; DEC-147; ADR 0031 D3, D9).
   - **What is built.** The request's header, read beside the build's (`surfaces/context.ts`): a code and its source (`play`, `test`); a `test` one is none in `live` mode. The resolver: the override, the header, none; then payable or the cause (`country_unsupported`, `country_unknown`, `country_off`, `rate_missing`, `currency_not_chargeable`). The refusal on each entry: the hold, the paid and free assessment, booking again, the renewal's payment. The gateway port answers whether it can charge a currency, from the environment's integration ids per currency.
   - **Files.** `apps/api/src/modules/pricing/countries.*`, `apps/api/src/surfaces/context.ts`, `apps/api/src/platform/ports/payment/{payment.port,paymob.adapter,fake.adapter}.ts`, `apps/api/src/platform/config/env.schema.ts`; the entries `apps/api/src/modules/booking/{holds,free-assessment,book-again,renewals}.service.ts` and their routers; `packages/contracts/src/{pricing,platform}.ts`, `packages/contracts/src/admin/pricing.ts`.
   - **Acceptance (red first).** SA sent → SAR; none → browsing works and each entry is refused by its code; `test` in `live` → none; an override EG beats SA; SA turned off refuses a new hold, while a running programme's next month and an offer due after a held assessment are paid; no user row, log line or analytics event holds the Play country; an environment without a SAR id makes SA not payable.
@@ -2013,6 +2013,14 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** Each country's own switch, on from the start.
   - **The administrator.** Turns a country on or off, and sets or lifts a user's country, with a reason; audited and rate-limited.
   - **Strings (MSA).** «الدفع غير متاح في بلدك حاليًا. يمكنك تصفّح المعلمين.»، «لإتمام الدفع، ثبّت التطبيق من Google Play وسجّل الدخول إلى المتجر.»
+  - **Done** (country batch lane A, 2026-12-15).
+    - The header is `x-pricing-country: SA;play` (or `;test`), read by `readCountryClaim`; anything malformed is none. T064 sends it.
+    - The hold is checked for the request's country and keeps it on every time's row. The paid and the free assessment and a package booked again are checked for the hold's country, never the request's again (FR-808): one check, in `pay.service.ts`. A renewal's payment is checked for the request's country; an offer after an assessment or a package booked again, and the next months, are never refused for it.
+    - A hold's check comes before anything else is read or locked, so a refusal ends no earlier checkout and says nothing about the package.
+    - The reason of a country's switch is the audit entry's alone (`pricing_countries` has no column for it); a user's country keeps its own reason.
+    - Files past the list: `booking/{checkout-holds,pay,programmes}.service.ts`, `booking/{holds,pay,programmes}.repository.ts`, `payments/{checkout.service,checkout.router,index}.ts` and `ports/payment/index.ts` (the check and the claim carried to each entry), `packages/contracts/src/idempotent-procedures.ts` (the three keyed acts), `.env.example`. `renewals.service.ts` and `platform.ts` needed nothing.
+    - Left to the integration: the claim's line in `app.module.ts`, the check in `main.ts`, the admin router's mount. Until they are wired nothing is refused; once they are, a phone that sends no header can pay for nothing, so T064 ships with them or before.
+    - Until T061, orders are still created in pounds: `PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS` stays empty until then.
   - Batch: country.
 - [ ] T057 The country discounts and their limits (FR-810, FR-814; DEC-150, DEC-153; ADR 0031 D7).
   - **What is built.** Create, replace, end, turn on and off a country's discount; the current one read for a country and an instant; a use taken under the discount row's lock and given back at the enrollment's end where no paid order of it carries an addition; the panel's preview of the most the platform would pay.

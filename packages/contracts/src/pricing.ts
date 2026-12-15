@@ -34,3 +34,25 @@ export const moneyAmount = z.object({
   amount_minor: z.int().nonnegative(),
 });
 export type MoneyAmount = z.infer<typeof moneyAmount>;
+
+/**
+ * 006:T056 (FR-805; ADR 0031 D3): the header the phone sends the Play country in, with its source:
+ * `SA;play`. `test` is a country chosen by hand in a test build, read as none in `live` payment mode.
+ * Anything else in it is read as none. Never logged, and kept on no row of the user.
+ */
+export const PRICING_COUNTRY_HEADER = 'x-pricing-country';
+
+/** Why nothing can be paid in a country (FR-805): `details.cause` of the `CONFLICT` a payment gets. */
+export const PRICING_COUNTRY_REFUSALS = [
+  'country_unsupported',
+  'country_unknown',
+  'country_off',
+  'rate_missing',
+  'currency_not_chargeable',
+] as const;
+
+export const pricingCountryRefusal = z.enum(PRICING_COUNTRY_REFUSALS);
+export type PricingCountryRefusal = z.infer<typeof pricingCountryRefusal>;
+
+/** A country as ISO 3166-1 alpha-2 writes it. */
+export const pricingCountryCode = z.string().regex(/^[A-Z]{2}$/);

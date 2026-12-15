@@ -51,6 +51,7 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import { assessmentOrdersOf, type PaymentGateway } from './checkout.repository.js';
 import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
@@ -313,6 +314,7 @@ export function createCheckoutServices({
   paymentMode,
   now,
   log,
+  countries,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
@@ -330,6 +332,8 @@ export function createCheckoutServices({
   readonly now?: () => Date;
   /** 006:T039: where `checkout.hold` logs a refusal of the weekly times (ids and the cause). */
   readonly log?: Pick<Logger, 'info'>;
+  /** 006:T056 (FR-805): pricing's check of the country; none bound, none is refused for it. */
+  readonly countries?: PayableCountries;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -337,7 +341,7 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now, log),
+    steps: checkoutStepsOver(database, cipher, notices, now, log, countries),
     ...(now === undefined ? {} : { now }),
     payee: createProgrammePayee({ paymentMode, cipher }),
   });

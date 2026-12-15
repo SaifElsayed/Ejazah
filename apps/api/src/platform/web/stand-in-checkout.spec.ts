@@ -349,6 +349,7 @@ describe("the stand-in's hosted page: what it sends (T012, FR-372, FR-374)", () 
 
 describe("the stand-in's hosted page exists only with the stand-in (T012, R-213)", () => {
   const anotherGateway: PaymentPort = {
+    canCharge: () => true,
     createCheckout: unused,
     cancelCheckout: unused,
     verifyAndParseEvent: unused,
