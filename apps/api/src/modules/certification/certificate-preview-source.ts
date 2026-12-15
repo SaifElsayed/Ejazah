@@ -1,9 +1,9 @@
 // 005:T036: what the worker's `render-certificate-preview` prints, read from the rows as they are when
 // it draws, by the two ids its payload carries: the teacher's own ended ijazah-track enrollment, the
-// approved credential's chain with the teacher appended, the student's certificate name, the parties'
-// genders, the subject and the signature's key. The read that queued it has made the request's checks;
-// what no longer holds here is answered null, and no picture is drawn. One read transaction, over
-// before the render starts.
+// chain of the approved credential its package names (PR #175 r1 D1) with the teacher appended, the
+// student's certificate name, the parties' genders, the subject and the signature's key. The read
+// that queued it has made the request's checks; what no longer holds here is answered null, and no
+// picture is drawn. One read transaction, over before the render starts.
 import { dateColumnOf } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -41,7 +41,7 @@ export function createPreviewSource(transactions: Transactions, store: PreviewSo
         return null;
       }
       const { teacherUserId, studentUserId, subjectId } = enrollment;
-      const chain = await store.chainOf(tx, teacherUserId, subjectId);
+      const chain = await store.chainOf(tx, enrollment);
       const signatureStorageKey = await store.signatureKeyOf(tx, teacherUserId);
       const genders = await store.gendersOf(tx, [teacherUserId, studentUserId]);
       const subjectName = await store.subjectNameOf(tx, subjectId);

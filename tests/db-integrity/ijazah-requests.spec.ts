@@ -61,6 +61,7 @@ import {
   makeCredential,
   makeOffer,
   makeUser,
+  namePackageIjazah,
 } from './harness';
 
 const SETTINGS: Readonly<Record<string, unknown>> = {
@@ -145,6 +146,7 @@ interface World {
   readonly studentId: string;
   readonly subjectId: string;
   readonly credentialId: string;
+  readonly packageId: string;
   readonly adminId: string;
   readonly signatureKey: string;
 }
@@ -205,6 +207,7 @@ async function world(
       created_by_admin_id: adminId,
     });
   }
+  await namePackageIjazah(db, offer.packageId, credentialId);
   const signatureKey = `signatures/${offer.teacherId}/${randomUUID()}.png`;
   await storage.put(signatureKey, SIGNATURE, 'image/png');
   await insertRow(db, 'teacher_signatures', {
@@ -217,9 +220,32 @@ async function world(
     studentId,
     subjectId: offer.subjectId,
     credentialId,
+    packageId: offer.packageId,
     adminId,
     signatureKey,
   };
+}
+
+/** PR #175 r1 D1: the teacher's second approved ijazah, in Warsh, on the same subject. */
+async function warshOf(w: World): Promise<string> {
+  const id = await makeCredential(db, {
+    teacherId: w.teacherId,
+    subjectId: w.subjectId,
+    status: 'approved',
+    admin: w.adminId,
+  });
+  await db.query(`UPDATE teacher_credentials SET holder_name = $2, riwaya = $3 WHERE id = $1`, [
+    id,
+    'عمر بن فاروق',
+    'ورش عن نافع',
+  ]);
+  await insertRow(db, 'isnad_entries', {
+    credential_id: id,
+    position: 1,
+    names: ['شيخ ورش'],
+    created_by_admin_id: w.adminId,
+  });
+  return id;
 }
 
 const send = (w: World) =>
@@ -438,6 +464,77 @@ describe('send freezes the request (T006)', () => {
       riwaya_printed: 'حفص عن عاصم',
     });
     expect(await codeOf(send(w))).toBe('already_issued');
+  });
+});
+
+// PR #175 r1 D1 (FR-603 as amended, Q5 (a); SRS DEC-131, DEC-141; the owner's «موافق على الكل»,
+// 2026-12-15): a teacher may hold several approved ijazahs on the one subject, and the certificate
+// prints the one the enrollment's package names, never another.
+describe('the ijazah the package names (PR #175 r1 D1)', () => {
+  const HAFS = {
+    riwaya: 'حفص عن عاصم',
+    chain: [['رسول الله ﷺ'], ['جبريل', 'أبي بن كعب'], ['عمر بن فاروق']],
+  };
+  const WARSH = { riwaya: 'ورش عن نافع', chain: [['شيخ ورش'], ['عمر بن فاروق']] };
+  const preview = (w: World) =>
+    requests.preview(w.teacherId, { enrollmentId: w.enrollmentId, completionDate: '2026-11-01' });
+
+  it.each([
+    ['the first', false, HAFS],
+    ['the second', true, WARSH],
+  ] as const)(
+    'two approved ijazahs, the package naming %s: the preview and the request take it',
+    async (_name, second, printed) => {
+      const w = await world();
+      const warsh = await warshOf(w);
+      await namePackageIjazah(db, w.packageId, second ? warsh : w.credentialId);
+      expect(await preview(w)).toMatchObject(printed);
+      const { requestId } = await send(w);
+      expect(await requestRow(requestId)).toMatchObject({
+        riwaya_printed: printed.riwaya,
+        chain_snapshot: printed.chain,
+      });
+    },
+  );
+
+  it('a package naming none, or one no longer approved, is refused no_credential whatever the teacher holds', async () => {
+    const w = await world();
+    const warsh = await warshOf(w);
+    const refused = async () => {
+      expect(await codeOf(preview(w))).toBe('no_credential');
+      expect(
+        await codeOf(
+          requests.checkPreview(w.teacherId, {
+            enrollmentId: w.enrollmentId,
+            completionDate: '2026-11-01',
+          }),
+        ),
+      ).toBe('no_credential');
+      expect(await codeOf(send(w))).toBe('no_credential');
+    };
+    await namePackageIjazah(db, w.packageId, null);
+    await refused();
+    await namePackageIjazah(db, w.packageId, warsh);
+    await db.query(
+      `UPDATE teacher_credentials SET status = 'rejected', review_reason = 'Probe' WHERE id = $1`,
+      [warsh],
+    );
+    await refused();
+    const { rows } = await db.query(`SELECT id FROM ijazah_requests WHERE enrollment_id = $1`, [
+      w.enrollmentId,
+    ]);
+    expect(rows).toEqual([]);
+  });
+
+  it('a correction of one ijazah leaves the open request of the other as it was', async () => {
+    const w = await world();
+    const warsh = await warshOf(w);
+    await namePackageIjazah(db, w.packageId, warsh);
+    const { requestId } = await send(w);
+    const before = await requestRow(requestId);
+    await database.$transaction((tx) => requests.refreeze(tx, w.credentialId), OPTIONS);
+    expect(await requestRow(requestId)).toEqual(before);
+    expect(before?.riwaya_printed).toBe(WARSH.riwaya);
   });
 });
 

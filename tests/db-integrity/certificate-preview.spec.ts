@@ -58,6 +58,7 @@ import {
   makeCredential,
   makeOffer,
   makeUser,
+  namePackageIjazah,
 } from './harness';
 
 type Commands = PreviewCommands & { exists(...keys: string[]): Promise<number> };
@@ -219,13 +220,22 @@ async function world({ status = 'completed', signed = true } = {}) {
     names: ['رسول الله ﷺ'],
     created_by_admin_id: adminId,
   });
+  await namePackageIjazah(db, offer.packageId, credentialId);
   if (signed) {
     await insertRow(db, 'teacher_signatures', {
       teacher_user_id: offer.teacherId,
       storage_key: `signatures/${offer.teacherId}/${randomUUID()}.png`,
     });
   }
-  return { teacherId: offer.teacherId, studentId, enrollmentId };
+  return {
+    teacherId: offer.teacherId,
+    studentId,
+    enrollmentId,
+    subjectId: offer.subjectId,
+    packageId: offer.packageId,
+    credentialId,
+    adminId,
+  };
 }
 
 const read = ({ pages }: { pages: readonly string[] | null }) =>
@@ -252,6 +262,49 @@ describe('the previews’ store over Redis (T036)', { tags: ['database'] }, () =
       held: (owner, asks) => redis.exists(...keysOf(owner, asks)),
       pastTheEnd: () => after(left + 100),
     };
+  });
+});
+
+// PR #175 r1: what the worker reads for itself before it draws, whatever the read that queued it saw.
+describe("the picture's source (T036)", { tags: ['database'] }, () => {
+  const sourceOf = (teacherUserId: string, enrollmentId: string) =>
+    createCertificatePreviewSource(database)({ teacherUserId, enrollmentId }, COMPLETED);
+
+  // D1: the ijazah the package names, never another of the teacher's on the subject.
+  it('draws the ijazah the package names, each of two in turn, and none when it names none', async () => {
+    const w = await world();
+    const warsh = await makeCredential(db, {
+      teacherId: w.teacherId,
+      subjectId: w.subjectId,
+      status: 'approved',
+      admin: w.adminId,
+    });
+    await db.query(`UPDATE teacher_credentials SET holder_name = $2, riwaya = $3 WHERE id = $1`, [
+      warsh,
+      'عمر بن فاروق',
+      'ورش عن نافع',
+    ]);
+    for (const [named, riwaya] of [
+      [w.credentialId, 'حفص عن عاصم'],
+      [warsh, 'ورش عن نافع'],
+      [null, undefined],
+    ] as const) {
+      await namePackageIjazah(db, w.packageId, named);
+      const source = await sourceOf(w.teacherId, w.enrollmentId);
+      expect(source?.certificate.riwaya).toBe(riwaya);
+    }
+  });
+
+  // D2: the second guard on a picture that holds names.
+  it('answers null for another teacher and for an enrollment still running', async () => {
+    const [mine, other, running] = [
+      await world(),
+      await world(),
+      await world({ status: 'confirmed' }),
+    ];
+    expect(await sourceOf(mine.teacherId, mine.enrollmentId)).not.toBeNull();
+    expect(await sourceOf(other.teacherId, mine.enrollmentId)).toBeNull();
+    expect(await sourceOf(running.teacherId, running.enrollmentId)).toBeNull();
   });
 });
 

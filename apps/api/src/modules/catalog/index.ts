@@ -540,7 +540,7 @@ export { teacherSignatureRouter } from './teacher-signature.router.js';
 // ---------------------------------------------------------------------------------------------
 // T006 of specs/005-certification (FR-627; research R-403; the note under T006, Q1 (a), Q-A1 (a),
 // Q-A4 (a)): what the ijazah request reads of catalog, on the caller's transaction. The approved
-// credential of the teacher's subject (rule 23) with its holder name, riwaya, tariq and chain origin
+// credential the enrollment's package names (PR #175 r1 D1) with its holder name, riwaya, tariq and chain origin
 // first, read plain for the preview, locked FOR UPDATE then read for the send (the kernel row:
 // `users` → `enrollments` → `teacher_credentials` → `ijazah_requests` → `ijazahs`), and by its id
 // for the correction's re-freeze, whose conditional write already holds the row. The teacher's
@@ -551,6 +551,7 @@ export {
   approvedCredentialChainOf,
   type CredentialChain,
   lockedCredentialChainOf,
+  type NamingPackage,
 } from './credential-review.repository.js';
 export { signatureOf as teacherSignatureOf } from './teacher-signature.repository.js';
 export type { OpenRequestsRefreeze };

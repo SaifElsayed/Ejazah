@@ -135,14 +135,16 @@ export function openRequestsOfStudent(
   });
 }
 
-/** The ids of the open requests of the teacher's subject, id order (the credential's, rule 23). */
+/**
+ * The ids of the open requests the credential's chain is printed on, id order: those on a package
+ * that names it (PR #175 r1 D1). Another ijazah of the same teacher's is never among them.
+ */
 export async function openRequestsOfCredential(
   tx: Client,
-  teacherUserId: string,
-  subjectId: string,
+  credentialId: string,
 ): Promise<readonly string[]> {
   const rows = await tx.ijazahRequest.findMany({
-    where: { teacherUserId, subjectId, status: { in: [...OPEN] } },
+    where: { enrollment: { package: { credentialId } }, status: { in: [...OPEN] } },
     orderBy: { id: 'asc' },
     select: { id: true },
   });
@@ -194,14 +196,18 @@ export interface RerenderedIjazah {
   readonly generation: number;
 }
 
-/** The unsigned, unrevoked ijazahs of the teacher's subject (the approved credential's, rule 23). */
+/** The credential's unsigned, unrevoked ijazahs, by the package that names it (as the requests). */
 export async function unsignedIjazahsOfCredential(
   tx: Client,
-  teacherUserId: string,
-  subjectId: string,
+  credentialId: string,
 ): Promise<readonly string[]> {
   const rows = await tx.ijazah.findMany({
-    where: { teacherUserId, subjectId, signedOffAt: null, revokedAt: null, deletedAt: null },
+    where: {
+      enrollment: { package: { credentialId } },
+      signedOffAt: null,
+      revokedAt: null,
+      deletedAt: null,
+    },
     orderBy: { id: 'asc' },
     select: { id: true },
   });

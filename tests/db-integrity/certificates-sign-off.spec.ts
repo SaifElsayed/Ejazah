@@ -45,6 +45,7 @@ import {
   makeCredential,
   makeOffer,
   makeUser,
+  namePackageIjazah,
 } from './harness';
 
 const SETTINGS: Readonly<Record<string, unknown>> = {
@@ -187,6 +188,7 @@ async function world(): Promise<World> {
     status: 'approved',
     admin: adminId,
   });
+  await namePackageIjazah(db, offer.packageId, credentialId);
   await db.query(`UPDATE teacher_credentials SET holder_name = $2, riwaya = $3 WHERE id = $1`, [
     credentialId,
     'عمر بن فاروق',

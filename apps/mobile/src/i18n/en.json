@@ -2334,7 +2334,7 @@
       "refused": {
         "alreadyIssued": "An ijazah has already been issued for this enrollment.",
         "inFuture": "The completion date cannot be after today.",
-        "noCredential": "You hold no approved ijazah in this subject.",
+        "noCredential": "No approved ijazah could be identified for this enrollment. Contact support.",
         "notActive": "You cannot request an ijazah while your account is not active.",
         "notCompleted": "An ijazah is requested only after the enrollment has ended.",
         "notIjazahTrack": "This enrollment is not on the ijazah track.",

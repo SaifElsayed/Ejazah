@@ -53,6 +53,7 @@ const COPY_KEY = `ijazah-requests/${REQUEST}/signature.png`;
 const NOW = new Date('2026-11-17T21:30:00Z');
 const INPUT = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10' };
 
+const PACKAGE = '0199d0a0-0000-7000-8000-0000000000a9';
 const CHAIN: CredentialChain = {
   credentialId: CREDENTIAL,
   teacherUserId: TEACHER,
@@ -76,6 +77,7 @@ class MemoryStore implements IjazahRequestStore {
     id: ENROLLMENT,
     teacherUserId: TEACHER,
     studentUserId: STUDENT,
+    packageId: PACKAGE,
     subjectId: SUBJECT,
     track: 'ijazah_track',
     status: 'completed',
@@ -189,12 +191,12 @@ class MemoryStore implements IjazahRequestStore {
         signatureStorageKey,
       }));
   }
-  async openOfCredential(_tx: Transaction, teacherUserId: string, subjectId: string) {
+  // PR #175 r1 D1: this world's one package names `CREDENTIAL`.
+  async openOfCredential(_tx: Transaction, credentialId: string) {
     return this.requests
       .filter(
         (one) =>
-          one.teacherUserId === teacherUserId &&
-          one.subjectId === subjectId &&
+          credentialId === CREDENTIAL &&
           (one.status === 'pending' || one.status === 'awaiting_student_name'),
       )
       .map(({ id }) => id);
