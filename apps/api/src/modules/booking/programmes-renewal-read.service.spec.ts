@@ -73,6 +73,8 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
     // 006:T049 (rule d; FR-801): the pair keeps no notes here.
     pairNotesOf: async () => null,
     lastStoodHidden: async () => false,
+    // 006:T050 (rule d): no programme here closed.
+    offerLapsed: async () => false,
   } as ProgrammeReadStore;
 }
 

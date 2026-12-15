@@ -663,13 +663,18 @@ describe("'programme.get' callers (006:T018)", () => {
     expect([...anonymous.calls, ...suspended.calls]).toEqual([]);
   });
 
-  it("red first: hands the service the caller's own account, the student's and the teacher's alike, and strips any card token: 'programme.get'", async () => {
+  it("red first: hands the service the caller's own account and session gender, never the input's, the student's and the teacher's alike, and strips any card token: 'programme.get'", async () => {
     for (const who of ['student', 'approved'] as const) {
       const { caller, calls } = callerAs(sessionOf(who));
-      const answer = await caller.programme.get({ enrollmentId: OWN, userId: OTHERS } as never);
+      const answer = await caller.programme.get({
+        enrollmentId: OWN,
+        userId: OTHERS,
+        gender: 'male',
+      } as never);
       expect(answer).toStrictEqual(GET_ANSWER);
       expect(JSON.stringify(answer)).not.toMatch(/placeholder-card-token/);
-      expect(calls).toEqual([['get', CALLER, { enrollmentId: OWN }]]);
+      // 006:T050: the gender booking again after a lapsed offer is decided by.
+      expect(calls).toEqual([['get', CALLER, { enrollmentId: OWN }, 'female']]);
     }
   });
 

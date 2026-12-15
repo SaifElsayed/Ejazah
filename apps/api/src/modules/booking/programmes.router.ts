@@ -118,9 +118,11 @@ export const programmesRouter = createAppRouter({
 
   // 006:T018 (FR-726; contracts/app-surface.md `programme.get`): the participant kind, either party,
   // the service handed the session's own account; anyone else NOT_FOUND as an unknown id. A query:
-  // no key, no limit of its own (the general limit covers it).
+  // no key, no limit of its own (the general limit covers it). 006:T050: with the session's gender,
+  // which booking again after a lapsed offer is decided by, never the input's (R-GENDER-4).
   get: participantProcedure({ input: programmeGetInput, output: programmeGetOutput }).query(
-    ({ ctx, input }) => ctx.services.booking.programme.get(ctx.caller.userId, input),
+    ({ ctx, input }) =>
+      ctx.services.booking.programme.get(ctx.caller.userId, input, ctx.caller.gender),
   ),
 
   // 006:T016 (FR-713a, DEC-95; contracts/app-surface.md `programme.autoRenewOff`): the student kind,
