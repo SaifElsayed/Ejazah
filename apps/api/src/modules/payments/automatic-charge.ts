@@ -70,6 +70,7 @@ import {
   programmeCardTokenOf,
   recordGatewayOrderId,
 } from './payments.repository.js';
+import { quotedCurrencyOf, requireChargeable } from './chargeable-currency.js';
 import type { PaymentMode } from './programme-payee.js';
 import { PROGRAMME_CARD_TOKEN_COLUMN } from './programme-cards.repository.js';
 
@@ -202,6 +203,8 @@ export function createAutomaticCharges(
         log.info({ enrollmentId, instalmentMonth, attempt, reason: 'no_card' }, LOG_RECORDED);
         return { outcome: 'no_card' };
       }
+      // 006:T060: a month frozen in another currency has no order here until 006:T061.
+      requireChargeable(await quotedCurrencyOf(tx, enrollmentId, 'instalment'), enrollmentId, log);
       const [fee_piasters, at, recipientRef] = await Promise.all([
         feeOf(tx, request),
         clockTimestamp(tx),

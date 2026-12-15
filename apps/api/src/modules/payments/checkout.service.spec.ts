@@ -5,7 +5,7 @@
 // previous order is cancelled before the hold is placed again, and that an order the transaction
 // refused or a duplicate made unnecessary is cancelled at the gateway. Over the real tables and the
 // stand-in gateway: `tests/db-integrity/checkout.spec.ts`.
-import { piasters, rateOfText } from '@ijazah/money';
+import { type Currency, money, piasters, rateOfText } from '@ijazah/money';
 import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -278,6 +278,10 @@ interface World {
   termsVersion?: string;
   /** 006:T051: when `terms_version` last changed (002:T205's day is this plus the notice days). */
   readonly termsChangedAt?: Date;
+  /** 006:T060: the currency each read of the quote answers, in turn; the last repeats. */
+  readonly quotedCurrencies?: readonly (Currency | undefined)[];
+  /** 006:T060: the fee's total in the hold's country; none by default. */
+  readonly feeIn?: Money;
 }
 
 function setUp(world: World = {}) {
@@ -295,6 +299,7 @@ function setUp(world: World = {}) {
   let orders = 0;
   let checks = 0;
   let renewChecks = 0;
+  let quoteReads = 0;
   /** 006:T009: what each placement was handed as payments' read of the programme orders. */
   const handed: string[] = [];
   /** 006:T056: the country each programme check was handed. */
@@ -341,6 +346,25 @@ function setUp(world: World = {}) {
     lockOrderTarget: async (_tx, target, stillPayable) => {
       log.push(['lock target', target.holdId, stillPayable(HOLD_EXPIRES)]);
       if (world.lockError !== undefined) throw world.lockError;
+    },
+    quotedCurrency: async () => {
+      const read = world.quotedCurrencies ?? [];
+      return read[Math.min(quoteReads++, read.length - 1)];
+    },
+    feeInCountry: async () => {
+      if (world.feeIn === undefined) return undefined;
+      const total = world.feeIn;
+      return {
+        country: 'SA',
+        currency: total.currency,
+        rate: rateOfText(total.currency === 'EGP' ? '50' : '3.75'),
+        egpRate: rateOfText('50'),
+        discount: null,
+        listUnit: total,
+        unit: total,
+        listTotal: total,
+        total,
+      };
     },
     insertOrder: async (_tx, order) => {
       inserted.push(order);
@@ -1186,8 +1210,69 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       ORDER_EXPIRES.toISOString(),
     ]);
     expect(readers).toEqual([
-      { open: true, assessmentPrice_piasters: 20_000, assessmentDurationMinutes: 30 },
+      {
+        open: true,
+        assessmentPrice_piasters: 20_000,
+        assessmentPrice_usd_cents: 400,
+        assessmentDurationMinutes: 30,
+      },
     ]);
+  });
+
+  it('006:T060: an assessment held in Egypt is charged the fee as it is priced there', async () => {
+    const { service, inserted } = setUp({
+      kind: 'assessment',
+      feeIn: money('EGP', 10_000),
+    });
+    const price = { currency: 'EGP' as const, amount_minor: 10_000 };
+    const quoted = { ...assessmentQuote.quoted, price_piasters: 10_000, price };
+    await service.pay(student, { ...assessmentQuote, quoted });
+    expect(inserted.map((order) => order.gross_piasters)).toEqual([10_000]);
+  });
+
+  const NOT_CHARGEABLE = [{ path: 'cause', code: 'currency_not_chargeable' }];
+
+  it('006:T060: an amount in another currency is refused before the gateway, on Pay and on Retry', async () => {
+    // 15.00 SAR, its worth 200 EGP: never charged as 200 EGP.
+    const pays = setUp({ kind: 'assessment', feeIn: money('SAR', 1_500) });
+    const paid = await refusal(pays.service.pay(student, assessmentQuote));
+    expect([paid.code, paid.details]).toEqual(['CONFLICT', NOT_CHARGEABLE]);
+    const retries = setUp({ kind: 'assessment', quotedCurrencies: ['SAR'] });
+    const retried = await refusal(
+      retries.service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY }),
+    );
+    expect([retried.code, retried.details]).toEqual(['CONFLICT', NOT_CHARGEABLE]);
+    for (const { log, inserted } of [pays, retries]) {
+      expect(log.some(([kind]) => kind === 'gateway create')).toBe(false);
+      expect(inserted).toEqual([]);
+    }
+  });
+
+  it('006:T060: a quote in another currency found at the order’s record writes none and cancels it', async () => {
+    const { service, inserted, log } = setUp({
+      kind: 'assessment',
+      quotedCurrencies: ['EGP', 'SAR'],
+    });
+    const retried = await refusal(
+      service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY }),
+    );
+    expect(retried.details).toEqual(NOT_CHARGEABLE);
+    expect(inserted).toEqual([]);
+    expect(log.some(([kind]) => kind === 'gateway cancel')).toBe(true);
+  });
+
+  it('006:T060: an offer in another currency is refused before the gateway, its first payment and a month', async () => {
+    const quiet = { info: () => undefined };
+    const asked = { enrollmentId: ENROLLMENT, saveCard: false, idempotencyKey: KEY };
+    const first = setUp({ quotedCurrencies: ['SAR'] });
+    const month = setUp({ quotedCurrencies: ['SAR'] });
+    for (const [{ log }, call] of [
+      [first, first.service.programmePay(student, { ...asked, plan: 'in_full' }, quiet)],
+      [month, month.service.programmeRenew(student, asked, quiet)],
+    ] as const) {
+      expect((await refusal(call)).details).toEqual(NOT_CHARGEABLE);
+      expect(log.some(([kind]) => kind === 'gateway create')).toBe(false);
+    }
   });
 
   it('006:T027 red first: creates the assessment’s order at assessment_teacher_share_percent (60), the share staying 70: 500 EGP splits 300 (Q-m1 (a), FR-751)', async () => {

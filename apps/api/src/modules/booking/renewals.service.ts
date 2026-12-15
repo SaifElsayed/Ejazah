@@ -100,7 +100,8 @@ import { type EnrollmentTime, enrollmentTimes } from './enrollment-slots.reposit
 import { WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import { blockOf, lessonsFrom, type TeacherWeek, teacherWeekOf } from './offer-stretch.service.js';
-import { type ProgrammeRates } from './programmes.repository.js';
+import { freezeRenewal, type ProgrammeQuotes } from './programme-quotes.service.js';
+import { type ProgrammeRates, writeOfferTotal } from './programmes.repository.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
 import {
   monthEndOf,
@@ -232,6 +233,8 @@ export interface RenewalStore extends RenewalLockStore {
   slotOf(tx: Transaction, slotId: string): ReturnType<typeof readSlot>;
   standingOf(tx: Transaction, userId: string): ReturnType<typeof readStanding>;
   insertRenewal(tx: Transaction, renewal: NewRenewal): Promise<string>;
+  /** 006:T060: its total's worth written again where its quote differs from the pounds view's. */
+  writeOfferTotal: typeof writeOfferTotal;
   /** 006:T042: the ended enrollment's current weekly times. */
   currentTimes(tx: Transaction, enrollmentId: string): Promise<readonly EnrollmentTime[]>;
   /** 006:T042: its accepted next-month requests, in the order accepted. */
@@ -281,6 +284,7 @@ const renewalReads: Omit<RenewalStore, 'insertRenewal'> = {
   currentTimes: async (tx, enrollmentId) => (await enrollmentTimes(tx, enrollmentId)).current,
   acceptedNextChanges: acceptedNextChangesOf,
   closeRequest: closeTimeRequest,
+  writeOfferTotal,
 };
 
 /** 006:T042: the renewal's times (this file's head): the kept and the cut. */
@@ -304,6 +308,8 @@ export interface RenewalDependencies {
     unverifiedInLiveMode(tx: Transaction, teacherUserId: string): Promise<boolean>;
   };
   readonly store?: RenewalStore;
+  /** 006:T060: pricing's quotes; none bound, a renewal is priced as before. */
+  readonly quotes?: ProgrammeQuotes;
 }
 
 /** The renewals' info lines: ids and a reason only. */
@@ -319,6 +325,7 @@ export function createRenewals({
   log = SILENT,
   payee,
   store = { ...renewalReads, insertRenewal },
+  quotes,
 }: RenewalDependencies): Renewals {
   const ratesInForce = async (): Promise<ProgrammeRates> => {
     const [share, assessment] = await Promise.all([
@@ -470,6 +477,19 @@ export function createRenewals({
       rates,
       renewalEnabled: source.renewalEnabled,
     });
+    // 006:T060 (FR-808): frozen in the renewed quote's country, its worth in pounds the snapshot's.
+    const worth_piasters = await freezeRenewal(tx, quotes, {
+      renewedEnrollmentId: source.enrollmentId,
+      enrollmentId,
+      usdPrices: pkg.usdPrices,
+      minutes: length,
+      sessionCount,
+      ratePercent: rates.teacherSharePercent,
+      at,
+    });
+    if (worth_piasters !== null && worth_piasters !== amounts.total_piasters) {
+      await store.writeOfferTotal(tx, enrollmentId, worth_piasters);
+    }
     if (times.cut.length > 0) {
       log.info(
         {

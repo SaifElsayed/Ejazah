@@ -239,6 +239,10 @@ describe('the programme as the offer reads it (006:T007)', () => {
         // 006:T028 (rule d): the track, the assessment's kind and the booking.
         track: 'ijazah_track',
         assessmentKind: 'paid',
+        // 006:T060 (rule d): the programme's rates, the teacher's expected share's.
+        teacherSharePercent: 70,
+        assessmentTeacherPercent: 60,
+        halfReleasePercent: 25,
         enrollment: {
           id: ENROLLMENT,
           studentUserId: STUDENT,
@@ -270,6 +274,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
       track: 'ijazah_track',
       assessmentKind: 'paid',
       bookedAt: null,
+      rates: { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
     });
     await expect(offerEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
@@ -278,6 +283,9 @@ describe('the programme as the offer reads it (006:T007)', () => {
         state: true,
         track: true,
         assessmentKind: true,
+        teacherSharePercent: true,
+        assessmentTeacherPercent: true,
+        halfReleasePercent: true,
         enrollment: {
           select: {
             id: true,

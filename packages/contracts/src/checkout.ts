@@ -88,7 +88,7 @@ export const checkoutSummary = z.object({
    * 006:T059 (FR-805, FR-807): what the student pays, in their own currency, which the screen draws.
    * `price_piasters` stays, its worth in pounds (R-API-9). Absent where no country priced it.
    */
-  price: moneyAmount.optional(),
+  price: moneyAmount.exactOptional(),
 });
 
 /** One session of an enrollment, as every output carries it (FR-393, R-TIME-6). */
@@ -153,7 +153,7 @@ export const checkoutHoldOutput = z.object({
 export const checkoutQuotedSummary = z.object({
   price_piasters: packagePricePiasters,
   /** 006:T060 (FR-808): the summary's `price` as the student saw it, sent where it came. */
-  price: moneyAmount.optional(),
+  price: moneyAmount.exactOptional(),
   sessionCount: z.int().min(1).max(MAX_SESSION_COUNT),
   sessionDurationMinutes: sessionLengthMinutes,
   track: packageTrack,

@@ -90,7 +90,7 @@ export async function egpPackageOf(
   const prices = usdPrices === null ? oldPrices : egpPricesOf(usdPrices, await egpPriceIn(tx));
   // The row's shape check (rule 121): one of the two is there.
   if (prices === null) throw new Error('packages: a programme package with no price');
-  return { ...rest, prices };
+  return { ...rest, prices, usdPrices };
 }
 
 type PricedColumns = TermsColumns & Parameters<typeof usdPricesOf>[0];

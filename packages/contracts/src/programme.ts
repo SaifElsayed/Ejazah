@@ -18,6 +18,7 @@ import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
 import { termsVersion } from './platform.js';
+import { moneyAmount } from './pricing.js';
 import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /**
@@ -168,6 +169,24 @@ export const programmeOffer = z.object({
   /** The count × the package's price for that length, read under the package's lock (R-506). */
   total_piasters: programmePiasters,
   sessionPrice_piasters: programmePiasters,
+  /**
+   * 006:T060 (FR-808): the offer in the student's currency, to the student alone: a session, the total,
+   * the assessment's fee as paid and the rest. The two fields above stay, its worth in pounds. Absent
+   * on an offer from before the country batch. Additive (R-API-9).
+   */
+  price: z
+    .object({
+      unit: moneyAmount,
+      total: moneyAmount,
+      assessmentPaid: moneyAmount,
+      rest: moneyAmount,
+    })
+    .exactOptional(),
+  /**
+   * 006:T060 (FR-808): the teacher's expected share of the rest, in pounds, to the teacher alone; the
+   * two `_piasters` fields above then carry it and a session's part, never the price. Additive.
+   */
+  expectedShare_piasters: z.int().nonnegative().exactOptional(),
   offeredAt: z.iso.datetime(),
   /**
    * 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): each time the offer
@@ -244,6 +263,19 @@ export const programmeOfferTerms = z.object({
    * habit. Additive (R-API-9).
    */
   lastNotes: assessmentNotes.nullable().optional(),
+  /**
+   * 006:T060 (FR-808): the teacher's expected share in pounds of one session of each length, and the
+   * part the assessment already paid: the form shows sessions × a session's less that part. Absent
+   * on a programme from before the country batch. Additive (R-API-9).
+   */
+  expectedShares: z
+    .object({
+      session30_piasters: z.int().nonnegative(),
+      session45_piasters: z.int().nonnegative(),
+      session60_piasters: z.int().nonnegative(),
+      assessmentPaid_piasters: z.int().nonnegative(),
+    })
+    .exactOptional(),
 });
 
 /**
@@ -485,6 +517,8 @@ export const programmeOfferOutput = z.object({
   total_piasters: programmePiasters,
   sessionPrice_piasters: programmePiasters,
   monthCount: z.int().positive(),
+  /** 006:T060: the teacher's expected share, which the two fields above then carry. Additive. */
+  expectedShare_piasters: z.int().nonnegative().exactOptional(),
 });
 
 /** `programme.offer`'s refusals (FR-705, R-506; app-surface.md). */
@@ -549,6 +583,11 @@ export const programmePayInput = z.object({
   plan: programmePlan,
   /** The student's consent to save the card for the later months (FR-713, R-510). */
   saveCard: z.boolean(),
+  /**
+   * 006:T060 (FR-808): the offer's total as the student saw it (`offer.price.total`); another amount
+   * now refuses `SUMMARY_CHANGED`. Additive (R-API-9).
+   */
+  quotedTotal: moneyAmount.exactOptional(),
   /** 006:T051: both ticks with `saveCard: true`, none without it. Additive (R-API-9). */
   consents: programmeConsents.optional(),
   idempotencyKey,

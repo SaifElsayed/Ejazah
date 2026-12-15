@@ -119,10 +119,12 @@ import {
   AUTO_RENEW_CONSENT_VERSIONS,
   holdSlotIdsOf,
   laterMonthFollows,
+  type MoneyAmount,
   teacherSharePercent,
   termsVersion,
 } from '@ijazah/contracts';
 import {
+  type Currency,
   type Piasters,
   piasters,
   programmeMonthAmount,
@@ -131,6 +133,7 @@ import {
   shareLeft,
   teacherShare,
   toPlainNumber,
+  type UsdCents,
 } from '@ijazah/money';
 import { addMinutes } from '@ijazah/time';
 
@@ -141,7 +144,10 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
-import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type {
+  IdempotencyService,
+  JsonValue,
+} from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import {
@@ -175,6 +181,8 @@ import {
   payStoreOver,
   payTargetOf,
   type QuotedSummary,
+  quotedOf,
+  feeInCountry,
   type HeldOrdersOf,
   type HoldTerms,
   lockOrderTarget,
@@ -194,7 +202,7 @@ import {
   withOutcomeNotices,
 } from '../booking/index.js';
 import { payoutRecipientOf } from '../identity/index.js';
-import type { CountryClaim, PayableCountries } from '../pricing/index.js';
+import type { CountryClaim, PayableCountries, PricedAmounts, Quotes } from '../pricing/index.js';
 import {
   type AddressedOrder,
   type AssessmentOrder,
@@ -209,6 +217,7 @@ import {
   payableProgrammeOrderAmong,
   type PaymentGateway,
 } from './checkout.repository.js';
+import { quotedCurrencyOf, requireChargeable } from './chargeable-currency.js';
 import { orderStandingsOf } from './order-standing.repository.js';
 import { lockOrder, PaymentsRepository, programmeMonthOrdersOf } from './payments.repository.js';
 import type { ProgrammePayee } from './programme-payee.js';
@@ -392,7 +401,7 @@ interface KeyedRequest {
     'checkout.hold' | 'checkout.pay' | 'checkout.retry' | 'programme.pay' | 'programme.renew';
   readonly key: string;
   readonly actorId: string;
-  readonly input: { readonly [key: string]: string | number };
+  readonly input: { readonly [key: string]: JsonValue };
 }
 
 /** What `run` stores for an order: no address (the owner's decision of 2026-11-03). */
@@ -452,6 +461,18 @@ export interface CheckoutSteps {
     stillPayable: (holdExpiresAt: Date) => boolean,
   ): Promise<void>;
   insertOrder(tx: Transaction, order: NewOrder): Promise<void>;
+  /** 006:T060: the fee in the hold's country now; undefined with none (booking's `feeInCountry`). */
+  feeInCountry?(
+    tx: Transaction,
+    hold: PayTarget['hold'],
+    fee_usd_cents: UsdCents | undefined,
+  ): Promise<PricedAmounts | undefined>;
+  /** 006:T060: the currency the enrollment's quote freezes for an order of the kind. */
+  quotedCurrency?(
+    tx: Transaction,
+    enrollmentId: string,
+    kind: OrderToCreate['kind'],
+  ): Promise<Currency | undefined>;
   /** Records an order the gateway cancelled as failed, in a transaction of its own (FR-BOOK-12 (b)). */
   recordCancelled(enrollmentId: string, paymentId: string): Promise<void>;
   studentEnrollment(
@@ -494,6 +515,8 @@ export interface CheckoutSteps {
       readonly plan?: 'in_full' | 'monthly';
       /** 006:T056 (FR-805): read for a renewal alone. */
       readonly countryClaim?: CountryClaim | null;
+      /** 006:T060: the total the student saw, compared with the quote's. */
+      readonly quotedTotal?: MoneyAmount;
     },
     dependencies: { readonly orders: CheckoutOrdersAmong; readonly log: ProgrammeLog },
   ): Promise<ProgrammePayTarget>;
@@ -535,9 +558,12 @@ export function checkoutStepsOver(
   now: () => Date = () => new Date(),
   log?: Pick<Logger, 'info'>,
   countries?: PayableCountries,
+  quotes?: Quotes,
 ): CheckoutSteps {
-  const pay = payStoreOver(payableProgrammeOrderAmong);
+  const pay = payStoreOver(payableProgrammeOrderAmong, quotes);
   return {
+    feeInCountry: (tx, hold, fee_usd_cents) => feeInCountry(tx, hold, fee_usd_cents, quotes),
+    quotedCurrency: quotedCurrencyOf,
     currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule),
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId),
@@ -577,6 +603,7 @@ export function checkoutStepsOver(
       checkedProgrammePay(tx, request, {
         ...dependencies,
         ...(countries === undefined ? {} : { countries }),
+        ...(quotes === undefined ? {} : { quotes }),
       }),
     programmeOrderOf: async (tx, studentUserId, at) =>
       payableProgrammeOrderAmong(tx, await activeProgrammeEnrollmentsOf(tx, studentUserId), at),
@@ -604,6 +631,8 @@ export interface CheckoutDependencies {
    * payee itself (`paymob.adapter.ts`).
    */
   readonly payee?: Pick<ProgrammePayee, 'unverifiedInLiveMode'>;
+  /** 006:T060: where a price in a currency no order can be created in is logged (ids, the cause). */
+  readonly log?: Pick<Logger, 'info'>;
 }
 
 /**
@@ -677,6 +706,7 @@ export class CheckoutService {
   readonly #now: () => Date;
   readonly #report: (error: Error) => void;
   readonly #payee: CheckoutDependencies['payee'];
+  readonly #log: CheckoutDependencies['log'];
 
   constructor(dependencies: CheckoutDependencies) {
     this.#settings = dependencies.settings;
@@ -688,6 +718,7 @@ export class CheckoutService {
     this.#now = dependencies.now ?? (() => new Date());
     this.#report = dependencies.report ?? reportError;
     this.#payee = dependencies.payee;
+    this.#log = dependencies.log;
   }
 
   /** `checkout.hold` (FR-351 to FR-353, FR-BOOK-12, FR-357). */
@@ -778,9 +809,11 @@ export class CheckoutService {
     const lastMoment = (holdExpiresAt: Date) => payByOf(holdExpiresAt, terms);
     const stillPayable = (holdExpiresAt: Date) =>
       lastMoment(holdExpiresAt).getTime() > now.getTime();
-    const { enrollment, hold, kind } = await this.#steps.transaction((tx) =>
-      this.#steps.retryTarget(tx, student.userId, enrollmentId),
-    );
+    const { enrollment, hold, kind } = await this.#steps.transaction(async (tx) => {
+      const found = await this.#steps.retryTarget(tx, student.userId, enrollmentId);
+      await this.#chargeable(tx, enrollmentId, found.kind);
+      return found;
+    });
     if (hold === null || enrollment.status !== 'pending_payment' || !stillPayable(hold.expiresAt)) {
       throw new DomainError('ORDER_NOT_PAYABLE');
     }
@@ -811,10 +844,7 @@ export class CheckoutService {
    */
   async pay(student: CheckoutStudent, input: CheckoutPayInput): Promise<CheckoutPayOutput> {
     const { holdId } = input;
-    const quoted: QuotedSummary = {
-      ...input.quoted,
-      price_piasters: piasters(input.quoted.price_piasters),
-    };
+    const quoted = quotedOf(input.quoted);
     const request = {
       scope: 'checkout.pay' as const,
       key: input.idempotencyKey,
@@ -837,7 +867,16 @@ export class CheckoutService {
     const latestExpiry = payByOf(target.hold.expiresAt, terms);
     if (latestExpiry.getTime() <= now.getTime()) throw new DomainError('HOLD_EXPIRED');
     // 006:T005: the order's kind and gross, an assessment's fee checked before the gateway.
-    const payOrder = await payTermsOf(target, quoted, terms.programme ?? closedProgramme);
+    const payOrder = await payTermsOf(
+      target,
+      quoted,
+      terms.programme ?? closedProgramme,
+      (fee_usd_cents) =>
+        this.#steps.transaction(async (tx) =>
+          this.#steps.feeInCountry?.(tx, target.hold, fee_usd_cents),
+        ),
+    );
+    requireChargeable(payOrder.priced?.currency, null, this.#log);
     const enrollmentId = await this.#steps.drawRowId();
     const recorded = await this.#createAndRecord(
       request,
@@ -904,6 +943,7 @@ export class CheckoutService {
       stored = await this.#idempotency.run(request, async (tx) => {
         recordedHere = true;
         await order.lockTarget(tx);
+        await this.#chargeable(tx, order.enrollmentId, order.kind);
         await this.#steps.insertOrder(tx, {
           id: paymentId,
           enrollmentId: order.enrollmentId,
@@ -942,6 +982,16 @@ export class CheckoutService {
       return { ...(await this.#handoverAgain(stored.paymentId)), stored };
     }
     return { checkoutUrl: checkout.checkoutUrl, orderExpiresAt: stored.orderExpiresAt, stored };
+  }
+
+  /** 006:T060: refuses an order whose price is frozen in a currency it could not be created in. */
+  async #chargeable(
+    tx: Transaction,
+    enrollmentId: string,
+    kind: OrderToCreate['kind'],
+  ): Promise<void> {
+    const currency = await this.#steps.quotedCurrency?.(tx, enrollmentId, kind);
+    requireChargeable(currency, enrollmentId, this.#log);
   }
 
   /** `checkout.current` (FR-BOOK-12 (c), T037): what `CheckoutPrevious` shows. */
@@ -1092,12 +1142,18 @@ export class CheckoutService {
     input: ProgrammePayInput,
     log: ProgrammeLog,
   ): Promise<ProgrammeCheckoutOutput> {
-    const { enrollmentId, plan, saveCard, consents } = input;
+    const { enrollmentId, plan, saveCard, consents, quotedTotal } = input;
     const request = {
       scope: 'programme.pay' as const,
       key: input.idempotencyKey,
       actorId: student.userId,
-      input: { enrollmentId, plan, saveCard: saveCard ? 1 : 0, ...keyedConsents(consents) },
+      input: {
+        enrollmentId,
+        plan,
+        saveCard: saveCard ? 1 : 0,
+        ...keyedConsents(consents),
+        ...(quotedTotal === undefined ? {} : { quotedTotal }),
+      },
     };
     const stored = await this.#idempotency.completed<StoredOrder>(request);
     if (stored !== undefined) {
@@ -1125,11 +1181,13 @@ export class CheckoutService {
           enrollmentId,
           plan,
           countryClaim: student.countryClaim ?? null,
+          ...(quotedTotal === undefined ? {} : { quotedTotal }),
         },
         { orders: checkoutOrdersAmong, log },
       );
     const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {
       const checked = await check(tx);
+      await this.#chargeable(tx, enrollmentId, 'instalment');
       return {
         target: checked,
         fee_piasters: await this.#feeOf(tx, checked),
@@ -1202,6 +1260,7 @@ export class CheckoutService {
       );
     const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {
       const checked = await check(tx);
+      await this.#chargeable(tx, enrollmentId, 'instalment');
       return {
         target: checked,
         fee_piasters: await this.#feeOf(tx, checked),

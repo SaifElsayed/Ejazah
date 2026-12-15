@@ -210,6 +210,8 @@ export type ProgrammeAvailability =
   | {
       readonly open: true;
       readonly assessmentPrice_piasters: Piasters;
+      /** 006:T060: the fee as it is set, which a quote is priced from. */
+      readonly assessmentPrice_usd_cents?: UsdCents;
       readonly assessmentDurationMinutes: SessionLengthMinutes;
     }
   | { readonly open: false; readonly refusal: ProgrammeStartRefusal };
@@ -231,6 +233,7 @@ export async function programmeAvailabilityOf(
   return {
     open: true,
     assessmentPrice_piasters: await egpFeeOf(assessment_usd_cents),
+    assessmentPrice_usd_cents: assessment_usd_cents,
     assessmentDurationMinutes: await settings.read(
       ASSESSMENT_DURATION_SETTINGS[track],
       sessionLengthMinutes,

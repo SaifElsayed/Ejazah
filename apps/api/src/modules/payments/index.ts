@@ -51,7 +51,7 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
-import type { PayableCountries } from '../pricing/index.js';
+import type { PayableCountries, Quotes } from '../pricing/index.js';
 import { assessmentOrdersOf, type PaymentGateway } from './checkout.repository.js';
 import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
@@ -317,6 +317,7 @@ export function createCheckoutServices({
   now,
   log,
   countries,
+  quotes,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
@@ -336,6 +337,8 @@ export function createCheckoutServices({
   readonly log?: Pick<Logger, 'info'>;
   /** 006:T056 (FR-805): pricing's check of the country; none bound, none is refused for it. */
   readonly countries?: PayableCountries;
+  /** 006:T060 (FR-808): pricing's quotes; none bound, Pay freezes nothing and prices in pounds. */
+  readonly quotes?: Quotes;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -343,8 +346,9 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now, log, countries),
+    steps: checkoutStepsOver(database, cipher, notices, now, log, countries, quotes),
     ...(now === undefined ? {} : { now }),
+    ...(log === undefined ? {} : { log }),
     payee: createProgrammePayee({ paymentMode, cipher }),
   });
   return {

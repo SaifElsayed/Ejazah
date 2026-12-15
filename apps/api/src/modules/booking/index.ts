@@ -328,6 +328,8 @@ export {
   type PayTarget,
   payTargetOf,
   payTermsOf,
+  feeInCountry,
+  quotedOf,
   type QuotedSummary,
   summaryChanges,
 } from './pay.service.js';
@@ -655,6 +657,7 @@ export { offerSessionCountOf } from './programmes.repository.js';
 // B-FA lane r2 (006:T028 amended): and the renewal's days to pay, read by `platform.publicConfig`.
 export {
   createRenewals,
+  type RenewalDependencies,
   RENEWAL_PAY_DAYS_SETTING,
   type Renewals,
   type RenewalSwitchView,

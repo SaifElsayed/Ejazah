@@ -18,6 +18,7 @@
 import { z } from 'zod';
 
 import { idempotencyKey } from './idempotency-key.js';
+import { moneyAmount } from './pricing.js';
 import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /**
@@ -346,13 +347,27 @@ export const timeRequestNextMonthOutput = z.object({
     .array(z.object({ requestId: z.uuid(), from: timeRequestTime, to: timeRequestTime }))
     .exactOptional(),
   current: z
-    .object({ sessionCount: z.int().positive(), total_piasters: nextMonthPiasters })
+    .object({
+      sessionCount: z.int().positive(),
+      total_piasters: nextMonthPiasters,
+      /**
+       * 006:T060 (FR-808), here and on `next`: the amount in the student's currency, to the student
+       * alone; the teacher's expected share in pounds, to the teacher alone, whose `_piasters` fields
+       * then carry it. Absent on an enrollment from before the country batch. Additive (R-API-9).
+       */
+      total: moneyAmount.exactOptional(),
+      expectedShare_piasters: z.int().nonnegative().exactOptional(),
+    })
     .nullable(),
   next: z
     .object({
       sessionCount: z.int().positive(),
       sessionPrice_piasters: nextMonthPiasters,
       total_piasters: nextMonthPiasters,
+      /** 006:T060: an estimate, at today's rate and discount: the renewal is priced at its opening. */
+      unit: moneyAmount.exactOptional(),
+      total: moneyAmount.exactOptional(),
+      expectedShare_piasters: z.int().nonnegative().exactOptional(),
     })
     .nullable(),
 });

@@ -54,8 +54,14 @@
 // `enrollment_slots` rows in that order (positions 1 to N); and links the whole group by one
 // conditional update, `HOLD_EXPIRED` unless every hold of it was still open. Only the lead is a
 // hold Pay can be asked for; a follower is `NOT_FOUND`, as another's.
-import type { PackageTrack } from '@ijazah/contracts';
-import type { Piasters } from '@ijazah/money';
+//
+// 006:T060 (FR-807, FR-808; ADR 0031 D4): an assessment held in a country is priced in it. The fee
+// as it is now is compared with what the student saw (`SUMMARY_CHANGED`), before the gateway and
+// again under the locks; then it is frozen beside the enrollment just written, with its discount's
+// use, and compared once more: the last use may have gone to another. Read and priced by the
+// package's own track. A hold with no country is paid as before, with no quote.
+import type { CheckoutQuotedSummary, PackageTrack } from '@ijazah/contracts';
+import { type Money, money, type Piasters, piasters, type UsdCents, usdCents } from '@ijazah/money';
 import { type DayOfWeek, firstOccurrenceAfter } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -69,7 +75,13 @@ import {
   type SlotRow,
   teacherPackageOf,
 } from '../catalog/index.js';
-import type { PayableCountries } from '../pricing/index.js';
+import {
+  isAsQuoted,
+  type PayableCountries,
+  type PricedAmounts,
+  type Quotes,
+  worthOf,
+} from '../pricing/index.js';
 import { type PayableProgrammeOrderOf, previousCheckout } from './checkout-holds.service.js';
 import { lockRows } from './holds.repository.js';
 import { holdsStore } from './holds.service.js';
@@ -96,9 +108,47 @@ import { activeProgrammeSlotsOf } from './programmes.repository.js';
 /** What the student saw on the checkout's summary when they pressed Pay. */
 export interface QuotedSummary {
   readonly price_piasters: Piasters;
+  /** 006:T060: the price in the student's currency, from an app that shows one; compared first. */
+  readonly price?: Money | undefined;
   readonly sessionCount: number;
   readonly sessionDurationMinutes: number;
   readonly track: PackageTrack;
+}
+
+/** The summary as the app sent it, its amounts branded. */
+export function quotedOf({
+  price_piasters,
+  price,
+  ...rest
+}: Omit<QuotedSummary, 'price_piasters' | 'price'> &
+  Pick<CheckoutQuotedSummary, 'price_piasters' | 'price'>): QuotedSummary {
+  return {
+    ...rest,
+    price_piasters: piasters(price_piasters),
+    ...(price === undefined ? {} : { price: money(price.currency, price.amount_minor) }),
+  };
+}
+
+function sameAsSeen(
+  { priced, price_piasters }: Pick<PurchaseTerms, 'priced' | 'price_piasters'>,
+  seen: QuotedSummary,
+): boolean {
+  return priced === undefined ? price_piasters === seen.price_piasters : isAsQuoted(priced, seen);
+}
+
+/** The price of `SUMMARY_CHANGED`'s details: its pounds, and its own currency where it has one. */
+function priceIssues({
+  priced,
+  price_piasters,
+}: Pick<PurchaseTerms, 'priced' | 'price_piasters'>): FieldIssue[] {
+  if (priced === undefined) {
+    return [{ path: 'summary.price_piasters', code: String(price_piasters) }];
+  }
+  const { currency, amount_minor } = priced.total;
+  return [
+    { path: 'summary.price_piasters', code: String(worthOf(priced)) },
+    { path: 'summary.price', code: `${currency} ${String(amount_minor)}` },
+  ];
 }
 
 /** What the package is held against: the count the hold checked and the held slot's length. */
@@ -136,7 +186,7 @@ export function summaryChanges(
   if (pkg?.isActive !== true) return [{ path: 'package', code: 'inactive' }];
   const terms = termsNow(pkg, assessment);
   if (
-    terms.price_piasters === quoted.price_piasters &&
+    sameAsSeen(terms, quoted) &&
     terms.sessionCount === quoted.sessionCount &&
     terms.sessionDurationMinutes === quoted.sessionDurationMinutes &&
     pkg.track === quoted.track &&
@@ -146,7 +196,7 @@ export function summaryChanges(
     return [];
   }
   return [
-    { path: 'summary.price_piasters', code: String(terms.price_piasters) },
+    ...priceIssues(terms),
     { path: 'summary.sessionCount', code: String(terms.sessionCount) },
     { path: 'summary.sessionDurationMinutes', code: String(terms.sessionDurationMinutes) },
     { path: 'summary.track', code: pkg.track },
@@ -202,6 +252,8 @@ export interface PayStore {
     studentUserId: string,
     at: Date,
   ): Promise<{ readonly enrollmentId: string; readonly expiresAt: Date } | null>;
+  /** 006:T060: pricing's quotes; none bound, nothing is priced in a country. */
+  readonly quotes?: Pick<Quotes, 'feeNow' | 'freezeFee'>;
 }
 
 /**
@@ -209,8 +261,12 @@ export interface PayStore {
  * `programmeOrders`, payments' read of a payable programme order, handed in by the caller
  * (booking imports nothing of payments, R-208).
  */
-export function payStoreOver(programmeOrders: PayableProgrammeOrderOf): PayStore {
+export function payStoreOver(
+  programmeOrders: PayableProgrammeOrderOf,
+  quotes?: PayStore['quotes'],
+): PayStore {
   return {
+    ...(quotes === undefined ? {} : { quotes }),
     programmeOrderOf: async (tx, studentUserId, at) => {
       const programmes = await activeProgrammeSlotsOf(tx, [studentUserId]);
       if (programmes.length === 0) return null;
@@ -344,30 +400,51 @@ export async function payTargetOf(
 export interface PayOrderTerms {
   readonly kind: PurchaseTerms['kind'];
   readonly price_piasters: Piasters;
+  /** 006:T060: the amount in the hold's country, where it priced one. */
+  readonly priced?: PricedAmounts;
+}
+
+/** 006:T060: the fee in the hold's country now; undefined with no country or no quotes bound. */
+export async function feeInCountry(
+  tx: Transaction,
+  { countryCode }: Pick<PayHoldRow, 'countryCode'>,
+  assessment_usd_cents: UsdCents | undefined,
+  quotes: PayStore['quotes'],
+): Promise<PricedAmounts | undefined> {
+  if (countryCode == null || assessment_usd_cents === undefined) return undefined;
+  return quotes?.feeNow(tx, { country: countryCode, unit_usd_cents: assessment_usd_cents });
 }
 
 /**
  * 006:T005: the order's kind and gross before the gateway: the package's total, or the assessment
  * at the fee, the fee and the length checked against what the student saw (`SUMMARY_CHANGED`), a
- * closed programme refused `CONFLICT` with its cause. No lock, nothing written.
+ * closed programme refused `CONFLICT` with its cause. No lock, nothing written. 006:T060: the fee and
+ * the length of the package's own track (each track has its own), the one `payTargetOf` checked.
  */
 export async function payTermsOf(
   target: PayTarget,
   quoted: QuotedSummary,
   programme: ProgrammeReader,
+  inCountry: (
+    assessment_usd_cents: UsdCents | undefined,
+  ) => Promise<PricedAmounts | undefined> = () => Promise.resolve(undefined),
 ): Promise<PayOrderTerms> {
   if (target.kind === 'package') {
     return { kind: 'package', price_piasters: target.price_piasters };
   }
-  const availability = await programme();
+  const availability = await programme(quoted.track);
   if (!availability.open) throw refusedStart(availability.refusal);
-  const assessmentPrice_piasters = availability.assessmentPrice_piasters;
+  const priced = await inCountry(availability.assessmentPrice_usd_cents);
+  const now = {
+    price_piasters: priced === undefined ? availability.assessmentPrice_piasters : worthOf(priced),
+    ...(priced === undefined ? {} : { priced }),
+  };
   if (
-    assessmentPrice_piasters !== quoted.price_piasters ||
+    !sameAsSeen(now, quoted) ||
     availability.assessmentDurationMinutes !== quoted.sessionDurationMinutes
   ) {
     refuseChanged([
-      { path: 'summary.price_piasters', code: String(assessmentPrice_piasters) },
+      ...priceIssues(now),
       { path: 'summary.sessionCount', code: '1' },
       {
         path: 'summary.sessionDurationMinutes',
@@ -376,7 +453,7 @@ export async function payTermsOf(
       { path: 'summary.track', code: quoted.track },
     ]);
   }
-  return { kind: 'assessment', price_piasters: assessmentPrice_piasters };
+  return { kind: 'assessment', ...now };
 }
 
 /** What `enrollOnHold` writes with, beside the target. */
@@ -388,6 +465,8 @@ export interface Enrolment {
   readonly quoted: QuotedSummary;
   /** 006:T005: the programme's availability, read for a programme package only; none, closed. */
   readonly programme?: ProgrammeReader;
+  /** 006:T060: a package booked again has no assessment, so no fee is frozen: the offer's is. */
+  readonly noAssessment?: true;
 }
 
 /** What `enrollOnHold` wrote: the enrollment's first time, the assessment's (006:T039, FR-770). */
@@ -465,7 +544,12 @@ export async function enrollOnHold(
   const now =
     pkg === null ? null : await purchaseTermsOf(pkg, enrolment.programme ?? closedProgramme);
   if (pkg?.isActive === true && now !== null && 'refusal' in now) throw refusedStart(now.refusal);
-  const terms = now === null || 'refusal' in now ? undefined : now;
+  const read = now === null || 'refusal' in now ? undefined : now;
+  const priced = await feeInCountry(tx, hold, read?.price_usd_cents, store.quotes);
+  const terms: PurchaseTerms | undefined =
+    read === undefined || priced === undefined
+      ? read
+      : { ...read, price_piasters: worthOf(priced), priced };
   refuseChanged(summaryChanges(pkg, enrolment.quoted, heldTermsOf(hold, slots), terms));
   if (pkg === null || terms === undefined) throw new Error('pay: unreachable');
   const times = timesInOrder(slots, at, enrolment.leadHours);
@@ -499,5 +583,23 @@ export async function enrollOnHold(
       position: index + 1,
     })),
   );
+  if (priced !== undefined && enrolment.noAssessment !== true) {
+    const frozen = await store.quotes?.freezeFee(tx, {
+      enrollmentId: enrolment.enrollmentId,
+      country: priced.country,
+      unit_usd_cents: terms.price_usd_cents ?? usdCents(0),
+      at,
+    });
+    // The discount's last use may have gone to another since the price above was read.
+    if (frozen !== undefined) {
+      refuseChanged(
+        summaryChanges(pkg, enrolment.quoted, heldTermsOf(hold, slots), {
+          ...terms,
+          price_piasters: worthOf(frozen),
+          priced: frozen,
+        }),
+      );
+    }
+  }
   return { slotId: slot.id };
 }

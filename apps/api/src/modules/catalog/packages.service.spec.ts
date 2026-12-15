@@ -832,6 +832,7 @@ describe('programmeAvailabilityOf (006:T004, Q-5 (a)): whether a programme packa
       ).resolves.toStrictEqual({
         open: true,
         assessmentPrice_piasters: piasters(50_000),
+        assessmentPrice_usd_cents: 1_000,
         assessmentDurationMinutes: 45,
       });
       expect(log).toEqual(['read:assessment_price_usd_cents', 'read:assessment_duration_minutes']);

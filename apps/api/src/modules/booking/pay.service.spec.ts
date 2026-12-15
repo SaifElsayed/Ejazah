@@ -4,13 +4,14 @@
 // student saw it is refused `SUMMARY_CHANGED` with the package as it now is and nothing written,
 // before the gateway and again under the locks, and that the enrollment is written with the id the
 // caller drew and the hold linked to it only by the conditional update.
-import { piasters } from '@ijazah/money';
+import { money, type Money, piasters, rateOfText, usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { FixedTerms, PackageRow, ProgrammeAvailability, SlotRow } from '../catalog/index.js';
+import type { PricedAmounts, Quote } from '../pricing/index.js';
 import type { NewEnrollment, PayHoldRow } from './pay.repository.js';
 import {
   enrollOnHold,
@@ -88,6 +89,8 @@ interface World {
   /** 006:T039: the hold's group (the hold alone by default) and the slots by id. */
   readonly group?: readonly { readonly id: string; readonly slotId: string }[];
   readonly slots?: readonly SlotRow[];
+  /** 006:T060: pricing's quotes; none bound by default. */
+  readonly quotes?: PayStore['quotes'];
 }
 
 function setUp(world: World = {}) {
@@ -97,6 +100,7 @@ function setUp(world: World = {}) {
   const asked: string[] = [];
   const current = world.pkg === undefined ? pkg : world.pkg;
   const store: PayStore = {
+    ...(world.quotes === undefined ? {} : { quotes: world.quotes }),
     lockRows: async (_tx, table, ids) => void log.push(['lock', table, [...ids]]),
     studentHold: async () => (world.hold === undefined ? openHold : world.hold),
     packageTeacher: async () => (current?.isActive === true ? TEACHER : null),
@@ -449,6 +453,43 @@ describe('a programme package’s assessment (006:T005; FR-701, FR-702, R-504)',
     }
   });
 
+  // A fault from before the batch: the track was not named, so a recitation package was checked and
+  // charged at the ijazah track's fee and length.
+  it.each([
+    ['recitation', 12_000, 45],
+    ['ijazah_track', 20_000, 30],
+  ] as const)(
+    'reads the fee and the length of the package’s own track: %s',
+    async (track, charged_piasters, sessionDurationMinutes) => {
+      const price_piasters = piasters(charged_piasters);
+      const byTrack = async (asked?: string): Promise<ProgrammeAvailability> =>
+        asked === 'recitation'
+          ? {
+              open: true,
+              assessmentPrice_piasters: piasters(12_000),
+              assessmentDurationMinutes: 45,
+            }
+          : OPEN;
+      const quoted = { price_piasters, sessionCount: 1, sessionDurationMinutes, track };
+      await expect(payTermsOf(assessmentTarget, quoted, byTrack)).resolves.toEqual({
+        kind: 'assessment',
+        price_piasters,
+      });
+      const { store, written } = setUp({
+        pkg: { ...programmePackage, track },
+        hold: assessmentHold,
+      });
+      await enrol(store, quoted, byTrack, assessmentTarget);
+      expect(written).toEqual([
+        expect.objectContaining({
+          price_piasters: charged_piasters,
+          sessionDurationMinutes,
+          track,
+        }),
+      ]);
+    },
+  );
+
   it('refuses the assessment’s order while the programme is closed, CONFLICT with the cause', async () => {
     await expect(
       payTermsOf(assessmentTarget, seenAssessment, async () => ({
@@ -488,6 +529,158 @@ describe('a programme package’s assessment (006:T005; FR-701, FR-702, R-504)',
     expect(error.code).toBe('CONFLICT');
     expect(written).toEqual([]);
     expect(log.some(([kind]) => kind === 'link')).toBe(false);
+  });
+});
+
+// 006:T060 (FR-807, FR-808; ADR 0031 D4): an assessment held in a country, priced and frozen in it.
+describe('an assessment priced in the hold’s country (006:T060)', () => {
+  const programmePackage: PackageRow = {
+    id: PACKAGE,
+    subject: { id: id(5), nameAr: 'تجويد', nameEn: 'Tajweed' },
+    track: 'ijazah_track',
+    isProgramme: true,
+    isActive: true,
+    prices: {
+      m30_piasters: piasters(20_000),
+      m45_piasters: piasters(28_000),
+      m60_piasters: piasters(35_000),
+    },
+  };
+  /** A $3 fee: 150 EGP, or 12.00 SAR whose worth is 160 EGP. */
+  const OPEN: ProgrammeAvailability = {
+    open: true,
+    assessmentPrice_piasters: piasters(15_000),
+    assessmentPrice_usd_cents: usdCents(300),
+    assessmentDurationMinutes: 30,
+  };
+  const inSaudi = (halalas: number): PricedAmounts => ({
+    country: 'SA',
+    currency: 'SAR',
+    rate: rateOfText('3.75'),
+    egpRate: rateOfText('50'),
+    discount: null,
+    listUnit: money('SAR', 1_200),
+    unit: money('SAR', halalas),
+    listTotal: money('SAR', 1_200),
+    total: money('SAR', halalas),
+  });
+  const quotedAt = (price?: Money): QuotedSummary => ({
+    price_piasters: piasters(16_000),
+    ...(price === undefined ? {} : { price }),
+    sessionCount: 1,
+    sessionDurationMinutes: 30,
+    track: 'ijazah_track',
+  });
+  const hold: PayHoldRow = { ...openHold, sessionCount: 1, countryCode: 'SA' };
+  const payTarget: PayTarget = {
+    hold,
+    packageId: PACKAGE,
+    teacherUserId: TEACHER,
+    kind: 'assessment',
+    price_piasters: null,
+  };
+  const SEEN = money('SAR', 1_200);
+
+  function quotes(now: PricedAmounts, frozen: PricedAmounts = now) {
+    const asked: unknown[] = [];
+    const freezes: unknown[] = [];
+    const port: NonNullable<PayStore['quotes']> = {
+      feeNow: async (_tx, request) => {
+        asked.push(request);
+        return now;
+      },
+      freezeFee: async (_tx, request) => {
+        freezes.push(request);
+        return frozen as Quote;
+      },
+    };
+    return { port, asked, freezes };
+  }
+
+  it('writes the fee’s worth in pounds and freezes the fee beside it', async () => {
+    const { port, asked, freezes } = quotes(inSaudi(1_200));
+    const { store, written } = setUp({ pkg: programmePackage, hold, quotes: port });
+    await enrol(store, quotedAt(SEEN), async () => OPEN, payTarget);
+    expect(written).toEqual([expect.objectContaining({ price_piasters: 16_000 })]);
+    expect(asked).toEqual([{ country: 'SA', unit_usd_cents: 300 }]);
+    expect(freezes).toEqual([
+      { enrollmentId: ENROLLMENT, country: 'SA', unit_usd_cents: 300, at: NOW },
+    ]);
+  });
+
+  it('a rate that moved since the summary shows the new amount first, nothing written', async () => {
+    const { port, freezes } = quotes(inSaudi(1_300));
+    const { store, written } = setUp({ pkg: programmePackage, hold, quotes: port });
+    const error = await refusal(enrol(store, quotedAt(SEEN), async () => OPEN, payTarget));
+    expect(error.code).toBe('SUMMARY_CHANGED');
+    expect(error.details).toContainEqual({ path: 'summary.price', code: 'SAR 1300' });
+    expect([written, freezes]).toEqual([[], []]);
+  });
+
+  it('is compared by its worth in pounds when the app sends no amount of its own', async () => {
+    const { port } = quotes(inSaudi(1_200));
+    const { store, written } = setUp({ pkg: programmePackage, hold, quotes: port });
+    await enrol(store, quotedAt(), async () => OPEN, payTarget);
+    expect(written).toHaveLength(1);
+    const moved = setUp({ pkg: programmePackage, hold, quotes: quotes(inSaudi(1_300)).port });
+    const error = await refusal(enrol(moved.store, quotedAt(), async () => OPEN, payTarget));
+    expect(error.code).toBe('SUMMARY_CHANGED');
+  });
+
+  it('the discount’s last use gone to another meanwhile refuses with the full fee', async () => {
+    const { port } = quotes(inSaudi(600), inSaudi(1_200));
+    const { store } = setUp({ pkg: programmePackage, hold, quotes: port });
+    const seenHalf = { ...quotedAt(money('SAR', 600)) };
+    const error = await refusal(enrol(store, seenHalf, async () => OPEN, payTarget));
+    expect(error.code).toBe('SUMMARY_CHANGED');
+    expect(error.details).toContainEqual({ path: 'summary.price', code: 'SAR 1200' });
+  });
+
+  it('a hold with no country is paid as before, with no quote', async () => {
+    const { port, asked, freezes } = quotes(inSaudi(1_200));
+    const bare = { ...hold, countryCode: null };
+    const { store, written } = setUp({ pkg: programmePackage, hold: bare, quotes: port });
+    const quoted = { ...quotedAt(), price_piasters: piasters(15_000) };
+    await enrol(store, quoted, async () => OPEN, { ...payTarget, hold: bare });
+    expect(written).toEqual([expect.objectContaining({ price_piasters: 15_000 })]);
+    expect([asked, freezes]).toEqual([[], []]);
+  });
+
+  it('a package booked again freezes no fee: its offer is frozen', async () => {
+    const { port, freezes } = quotes(inSaudi(1_200));
+    const { store } = setUp({ pkg: programmePackage, hold, quotes: port });
+    await enrollOnHold(
+      tx,
+      payTarget,
+      {
+        student: { userId: STUDENT, gender: female },
+        enrollmentId: ENROLLMENT,
+        at: NOW,
+        leadHours: 24,
+        quoted: quotedAt(SEEN),
+        programme: async () => OPEN,
+        noAssessment: true,
+      },
+      store,
+    );
+    expect(freezes).toEqual([]);
+  });
+
+  it('answers the order’s terms with the fee in the country, checked before the gateway', async () => {
+    const priced = inSaudi(1_200);
+    const terms = (seenNow: QuotedSummary) =>
+      payTermsOf(
+        payTarget,
+        seenNow,
+        async () => OPEN,
+        async () => priced,
+      );
+    await expect(terms(quotedAt(SEEN))).resolves.toEqual({
+      kind: 'assessment',
+      price_piasters: 16_000,
+      priced,
+    });
+    expect((await refusal(terms(quotedAt(money('SAR', 1_100))))).code).toBe('SUMMARY_CHANGED');
   });
 });
 
