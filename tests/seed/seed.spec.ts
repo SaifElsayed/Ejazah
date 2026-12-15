@@ -144,7 +144,7 @@ const SETTINGS: Record<string, unknown> = {
   // off and the fee unset.
   // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on.
   programme_enabled: 1,
-  assessment_price_piasters: 0,
+  assessment_price_usd_cents: 0,
   assessment_duration_minutes: 30,
   programme_offer_hours: 24,
   // 006:T035 (B-FA lane k, rule d; FR-765): 72, was 48.
@@ -158,7 +158,7 @@ const SETTINGS: Record<string, unknown> = {
   programme_pay_reminder_hours: 12,
   // 006:T024 (B-FA; SRS §3.14, DEC-115 to DEC-118): the fourteen keys of the conflict check's §2.5.
   recitation_programme_enabled: 1,
-  recitation_assessment_price_piasters: 0,
+  recitation_assessment_price_usd_cents: 0,
   recitation_assessment_duration_minutes: 30,
   assessment_teacher_share_percent: 70,
   free_assessment_count_recitation: 1,
@@ -209,6 +209,13 @@ const SETTINGS: Record<string, unknown> = {
   offer_stretch_enabled: 1,
   // 005:T029 (SRS §3.14, DEC-142): the notification centre, on by default.
   notification_centre_enabled: 1,
+  // 006:T054 (SRS §3.14, DEC-149, DEC-151).
+  instalment_base_piasters: 300,
+  instalment_fee_factor_egypt: 3,
+  instalment_fee_factor_abroad: 5,
+  exchange_rate_stale_hours: 48,
+  exchange_rate_jump_percent: 20,
+  rate_limit_pricing_action: { limit: 10, window_seconds: 60 },
   // Phase 3 (T001): data-model.md §4 of specs/004-sessions, in its order; `teacher_no_show_threshold`
   // is no longer planted. The default's, the four administrator limits' and the live channel's two
   // are the rows T062's and T063's specs read.
@@ -305,7 +312,7 @@ const PHASE_4_RATE_LIMITS = {
 const SEEDED_TABLES = new Set(['subjects', 'settings', 'admin_users']);
 
 /** 002:T209: the tables a migration fills, not the seed: the 20 riwayat of `20261214100000_riwayat`. */
-const MIGRATION_FILLED_TABLES = new Set(['riwayat']);
+const MIGRATION_FILLED_TABLES = new Set(['riwayat', 'pricing_countries', 'country_discounts']);
 
 interface AdministratorRow {
   id: string;
@@ -470,8 +477,8 @@ describe('the seed (T074)', () => {
     const others = rows
       .map((row) => row.table_name)
       .filter((name) => !SEEDED_TABLES.has(name) && !MIGRATION_FILLED_TABLES.has(name));
-    // 61 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094, R4 006:T049’s two) less the three seeded ones and the one a migration fills.
-    expect(others).toHaveLength(57);
+    // 67 tables (T003, T094, T097, Phase 2's T004, Phase 3's T001, Phase 4's T001, 003:T105, 003:T112, 002:T174, 006:T001, 003:T129, 006:T024, 006:T036, 002:T209, R3 004:T094, R4 006:T049’s two) and the six of 006:T054, less the three seeded ones and the three a migration fills.
+    expect(others).toHaveLength(61);
     for (const table of others) {
       const { rows: present } = await db.query(
         `SELECT 1 FROM ${pg.escapeIdentifier(table)} LIMIT 1`,
@@ -523,6 +530,8 @@ describe('the seed (T074)', () => {
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
-    expect(counts).toEqual([{ subjects: '5', settings: '169', admins: '1' }]);
+    // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
+    // (169 + 6); the two assessment fees now in US cents.
+    expect(counts).toEqual([{ subjects: '5', settings: '175', admins: '1' }]);
   });
 });

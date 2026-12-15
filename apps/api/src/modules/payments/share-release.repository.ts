@@ -74,7 +74,7 @@ interface SelectedOrder {
   readonly enrollmentId: string;
   readonly kind: ShareOrderRow['kind'];
   readonly instalmentMonth: number | null;
-  readonly grossPiasters: bigint;
+  readonly grossPiasters: bigint | null;
   readonly teacherSharePiasters: bigint | null;
   readonly teacherShareRatePercent: number | null;
   readonly halfReleaseRatePercent: number | null;
@@ -82,9 +82,13 @@ interface SelectedOrder {
   readonly confirmedAt: Date | null;
 }
 
-/** An order read with a share, or null for one created before the commission (rule 52's pair). */
+/**
+ * An order read with a share, or null for one created before the commission (rule 52's pair), or one
+ * whose EGP is not known yet, so nothing of it falls due (006:T054; FR-812).
+ */
 function shareOrderOf(row: SelectedOrder): ShareOrderRow | null {
   if (row.teacherSharePiasters === null || row.teacherShareRatePercent === null) return null;
+  if (row.grossPiasters === null) return null;
   return {
     paymentId: row.id,
     enrollmentId: row.enrollmentId,
@@ -480,7 +484,10 @@ export interface NewExcusedRelease {
  */
 export async function lockForExcuse(
   tx: Transaction,
-  { teacherUserId, enrollmentId }: { readonly teacherUserId: string; readonly enrollmentId: string },
+  {
+    teacherUserId,
+    enrollmentId,
+  }: { readonly teacherUserId: string; readonly enrollmentId: string },
 ): Promise<void> {
   await keyShareRows(tx, 'users', [teacherUserId]);
   await lockRows(tx, 'enrollments', [enrollmentId]);

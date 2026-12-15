@@ -708,6 +708,42 @@ enum ShareReleaseMilestone {
   @@map("share_release_milestone")
 }
 
+// pricing (ERD section 7.1; 006:T054, ADR 0031). Members are permanent (R-API-9).
+
+// Where a rate came from: the daily source, or an administrator.
+enum ExchangeRateSource {
+  provider
+  admin
+
+  @@map("exchange_rate_source")
+}
+
+// `waiting`: moved past `exchange_rate_jump_percent`. `recorded`: fetched while a typed rate stands.
+enum ExchangeRateState {
+  applied
+  waiting
+  refused
+  recorded
+
+  @@map("exchange_rate_state")
+}
+
+// Who bears a country's discount (DEC-150, DEC-153).
+enum DiscountBearer {
+  teacher_and_platform
+  platform
+
+  @@map("discount_bearer")
+}
+
+// The moment an enrollment's price was frozen at.
+enum PriceQuoteStage {
+  assessment
+  offer
+
+  @@map("price_quote_stage")
+}
+
 // certification (ERD section 8)
 
 enum IjazahMode {

@@ -52,7 +52,11 @@ model SlotHold {
   // the programme when it starts; information only, the length 30, 45 or 60. 006:T042 (§H 58; ERD
   // changelog row 99): the count preference dropped.
   preferredDurationMinutes Int? @map("preferred_duration_minutes") @db.SmallInt
+  // 006:T054 (ADR 0031 D3; ERD changelog row 125): the pricing country the hold was placed in; NULL
+  // on a hold placed before it.
+  countryCode   String?            @map("country_code") @db.Char(2)
 
+  country    PricingCountry?  @relation(fields: [countryCode], references: [code], onDelete: Restrict)
   slot       AvailabilitySlot @relation(fields: [slotId], references: [id])
   package    Package          @relation(fields: [packageId], references: [id])
   student    User             @relation(fields: [studentUserId], references: [id])
@@ -66,6 +70,7 @@ model SlotHold {
   @@index([studentUserId])
   @@index([enrollmentId])
   @@index([groupId])
+  @@index([countryCode])
   @@map("slot_holds")
 }
 
@@ -148,6 +153,9 @@ model Enrollment {
   // `slot_id` above stays as the first time (the booking's), at position 1 of the times.
   weeklyTimes       EnrollmentSlot[]
   timeRequests      EnrollmentTimeRequest[]
+  // 006:T054: what it was priced at, and the limited discount's use it took.
+  priceQuotes       PriceQuote[]
+  discountUses      DiscountUse[]
 
   @@index([studentUserId])
   @@index([teacherUserId])

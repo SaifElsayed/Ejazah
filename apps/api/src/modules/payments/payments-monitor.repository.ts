@@ -28,7 +28,8 @@ export interface MonitorOrderRow {
   readonly gatewayOrderId: string | null;
   readonly gatewayTransactionId: string | null;
   readonly status: OrderStatus;
-  readonly grossPiasters: bigint;
+  /** 006:T054: null while a foreign order's EGP is not known (ERD §15 rule 119); none exists before T061. */
+  readonly grossPiasters: bigint | null;
   readonly gatewayFeePiasters: bigint | null;
   readonly netPiasters: bigint | null;
   /** 003:T104: the rate and the teacher's share kept on the order; null before the commission. */

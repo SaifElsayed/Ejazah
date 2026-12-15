@@ -151,6 +151,9 @@ interface Fillable {
   readonly amounts: readonly string[];
 }
 
+/** The order's amount in EGP, as SQL names it. */
+const ORDER_AMOUNT = 'gross_piasters';
+
 const fillableByTable = new Map<string, Fillable>();
 
 async function fillableOf(db: Db, table: string): Promise<Fillable> {
@@ -196,6 +199,13 @@ export async function insertStatement(
     if (column in row) continue;
     columns.push(column);
     placeholders.push('0');
+  }
+  // 006:T054 (ERD §15 rules 119 and 120): an order's amount in EGP is nullable since, yet an EGP
+  // order must have it, so a probe that names none is filled with one piaster (an order of 0 has
+  // rules of its own); its charge is the trigger's.
+  if (table === 'payments' && !(ORDER_AMOUNT in row) && !('charged_minor' in row)) {
+    columns.push(ORDER_AMOUNT);
+    placeholders.push('1');
   }
   // PR #174 r1 A1 (002:T209): `chosen_tracks` defaults to none, which its check refuses, so a
   // probe's teacher profile names its tracks: both, as the application of a teacher of both writes.

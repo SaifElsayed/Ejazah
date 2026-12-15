@@ -102,7 +102,7 @@ import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { assessmentPricePiasters, programmeEnabled } from '../../platform/settings/registry.js';
+import { programmeEnabled, wholeNonNegative } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
 import type {
@@ -137,7 +137,10 @@ export const PROGRAMME_ENABLED_SETTINGS: Readonly<Record<PackageTrack, string>> 
   recitation: 'recitation_programme_enabled',
 };
 
-/** 006:T004 (SRS §3.14, DEC-93; P1 (a)): the assessment's price, whole piasters, 0 unset. */
+/**
+ * 006:T004 (SRS §3.14, DEC-93; P1 (a)): the assessment's price, whole piasters, 0 unset. 006:T054 took
+ * the key out of the registry and the seed: T058 reads `assessment_price_usd_cents` in its place.
+ */
 export const ASSESSMENT_PRICE_SETTING = 'assessment_price_piasters';
 /** 006:T004 (SRS §3.14, DEC-93): the assessment session's length, 30, 45 or 60 minutes. */
 export const ASSESSMENT_DURATION_SETTING = 'assessment_duration_minutes';
@@ -163,7 +166,7 @@ export async function assessmentFeeOf(
   settings: SettingsReader,
   track: PackageTrack,
 ): Promise<Piasters> {
-  return piasters(await settings.read(ASSESSMENT_PRICE_SETTINGS[track], assessmentPricePiasters));
+  return piasters(await settings.read(ASSESSMENT_PRICE_SETTINGS[track], wholeNonNegative));
 }
 
 /**

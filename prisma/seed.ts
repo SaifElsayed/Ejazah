@@ -208,7 +208,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // before a stop request; the 3 days before a paid month ends; and the four retries' days.
   // 006:T034 (B-FA lane k; FR-764): «creating new ijazah-track packages», on.
   ['programme_enabled', 1],
-  ['assessment_price_piasters', 0],
+  // 006:T054 (SRS §3.14, DEC-148): the assessment's fee in US cents, in place of the piasters key.
+  ['assessment_price_usd_cents', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
   // 006:T035 (B-FA lane k; FR-765): 72, was 48.
@@ -230,7 +231,7 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // the days after a package's end that a late renewal switch still opens its renewal.
   // 006:T034 (B-FA lane k; FR-764): «creating new recitation packages», on.
   ['recitation_programme_enabled', 1],
-  ['recitation_assessment_price_piasters', 0],
+  ['recitation_assessment_price_usd_cents', 0],
   ['recitation_assessment_duration_minutes', 30],
   ['assessment_teacher_share_percent', 70],
   ['free_assessment_count_recitation', 1],
@@ -285,6 +286,14 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['offer_stretch_enabled', 1],
   // 005:T029 (SRS §3.14, DEC-142): the notification centre, a top switch, on (168 → 169).
   ['notification_centre_enabled', 1],
+  // 006:T054 (SRS §3.14, DEC-149, DEC-151): the instalment fee, the exchange rates and the pricing
+  // acts' limit (169 → 175).
+  ['instalment_base_piasters', 300],
+  ['instalment_fee_factor_egypt', 3],
+  ['instalment_fee_factor_abroad', 5],
+  ['exchange_rate_stale_hours', 48],
+  ['exchange_rate_jump_percent', 20],
+  ['rate_limit_pricing_action', { limit: 10, window_seconds: 60 }],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

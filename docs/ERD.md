@@ -26,7 +26,7 @@ Conventions, binding on every table:
 
 ## 1. Domain map
 
-Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2, ADR 0007 D4).
+Thirteen domains (`pricing` the last, 006:T054), named exactly as the backend modules that own them (ADR 0005 D2, ADR 0007 D4).
 
 | Domain | Module | Tables |
 |---|---|---|
@@ -35,7 +35,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | CATALOG | `catalog` | `subjects` · `teacher_subjects` · `packages` · `availability_slots` · `isnad_entries` · `teacher_signatures` · `teacher_credentials` · `teacher_credential_history` · `makeup_times` |
 | BOOKING | `booking` | `slot_holds` · `enrollments` · `enrollment_events` · `programmes` · `programme_requests` · `free_assessment_offers` · `enrollment_slots` · `enrollment_time_requests` · `assessment_notes` · `assessment_note_edits` |
 | PAYMENTS | `payments` | `payments` · `payment_events` · `teacher_share_releases` · `programme_cards` |
-| PRICING | `pricing` | *(planned, ADR 0031; changelog rows 120 to 123)* `pricing_countries` · `pricing_country_overrides` · `exchange_rates` · `country_discounts` · `discount_uses` · `price_quotes` |
+| PRICING | `pricing` | *(ADR 0031; changelog rows 120 to 123)* `pricing_countries` · `pricing_country_overrides` · `exchange_rates` · `country_discounts` · `discount_uses` · `price_quotes` |
 | SESSIONS | `sessions` | `sessions` · `session_participant_events` · `cancellation_requests` · `session_remedies` · `session_events` · `provider_outages` · `session_postponements` |
 | CHAT | `chat` | `chat_messages` · `chat_blocks` |
 | CERTIFICATION | `certification` | `ijazahs` · `ijazah_bars` · `ijazah_requests` |
@@ -45,7 +45,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | ADMIN | `admin` | `admin_users` · `audit_logs` · `settings` · `admin_sessions` · `admin_recovery_codes` |
 | PLATFORM | `platform` (kernel, not a module) | `idempotency_keys` |
 
-Sixty-one tables (the footer), each added since Phase 3 named by its changelog row (`packages/config/module-tables.json` lists them by owner). Forty-four at Phase 3: the thirty-three of Phase 0, the six of the Phase 1 ERD pass (`user_sessions`, `auth_identities`, `admin_sessions`, `admin_recovery_codes`, `teacher_credentials`, `session_remedies`; migrations `20261018000000` to `20261018000300`), `user_session_retired_tokens` of Phase 1's T094 (migration `20261020000000`), `banned_identifiers` of T097 (migration `20261026000100`), `enrollment_events` of Phase 2's T004 (migration `20261101120000`), and `session_events` and `provider_outages` of Phase 3's pass (migration `20261108120000_sessions_pass` (B33)). One database, one schema. The grouping above maps 1:1 to the multi-file Prisma layout (`prisma/schema/<module>.prisma`), to backend module ownership, and to `packages/config/module-tables.json`: the owning module is the only module whose repository touches these tables (R-API-6). Discovery is a service inside `catalog` and owns nothing. Session generation is requested by `booking` but the rows are written by `sessions` through its public entry. `payments` confirms an enrollment through `booking`'s public entry and records payout readiness through `identity`'s.
+Sixty-seven tables (the footer), each added since Phase 3 named by its changelog row (`packages/config/module-tables.json` lists them by owner). Forty-four at Phase 3: the thirty-three of Phase 0, the six of the Phase 1 ERD pass (`user_sessions`, `auth_identities`, `admin_sessions`, `admin_recovery_codes`, `teacher_credentials`, `session_remedies`; migrations `20261018000000` to `20261018000300`), `user_session_retired_tokens` of Phase 1's T094 (migration `20261020000000`), `banned_identifiers` of T097 (migration `20261026000100`), `enrollment_events` of Phase 2's T004 (migration `20261101120000`), and `session_events` and `provider_outages` of Phase 3's pass (migration `20261108120000_sessions_pass` (B33)). One database, one schema. The grouping above maps 1:1 to the multi-file Prisma layout (`prisma/schema/<module>.prisma`), to backend module ownership, and to `packages/config/module-tables.json`: the owning module is the only module whose repository touches these tables (R-API-6). Discovery is a service inside `catalog` and owns nothing. Session generation is requested by `booking` but the rows are written by `sessions` through its public entry. `payments` confirms an enrollment through `booking`'s public entry and records payout readiness through `identity`'s.
 
 ## 2. Identity
 
@@ -913,9 +913,9 @@ The card a student consented to save at a programme's payment, one per programme
 
 The row is deleted by the close hook, at the programme's end, by the account's erasure, when the student turns the automatic renewal off (DEC-95), and at a teacher's suspension, ban or departure (DEC-94); the application role keeps DELETE.
 
-## 7.1 Pricing (planned 2026-12-15, ADR 0031; `specs/006-programme/tasks.md` T054)
+## 7.1 Pricing (ADR 0031; `specs/006-programme/tasks.md` T054)
 
-Owned by `pricing`. Each column is final with T054's migration, which amends this file's counts when it lands.
+Owned by `pricing`, created by `20261216100000_country_pricing`. The application role deletes no row of the six, adds no country, and updates an `exchange_rates` row in its state and its decision alone.
 
 ### `pricing_countries`
 
@@ -987,7 +987,7 @@ What an enrollment was priced at. Written once; a renewal's unpaid row alone is 
 |---|---|---|
 | id | uuid | PK |
 | enrollment_id / stage | FK → enrollments / enum assessment · offer | Unique together |
-| country_code / currency | | |
+| country_code / currency | FK → pricing_countries / char(3) | |
 | rate_e8 / egp_rate_e8 | bigint | The currency's and the pound's, as frozen |
 | unit_usd_cents | bigint | A session's price, or the fee |
 | unit_count | int | The sessions; 1 for an assessment |
@@ -1592,7 +1592,7 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 112. `payments`: `num_nulls(card_consent_version, terms_consent_at, terms_consent_version) IN (0, 3) AND (card_consent_version IS NULL OR card_consent_at IS NOT NULL) AND (card_consent_version IS NULL OR char_length(btrim(card_consent_version)) BETWEEN 1 AND 32) AND (terms_consent_version IS NULL OR char_length(btrim(terms_consent_version)) BETWEEN 1 AND 32)` — check `payments_consents_check`: the automatic renewal's consent in two ticks is whole, each tick's version beside its instant, only where the first tick's instant is (so where rule 82 admits it); an order paid with the one consent of before keeps `card_consent_at` alone (SRS DEC-145; `specs/006-programme/tasks.md` T051; changelog row 119).
 
-*(Rules 113 to 121: planned 2026-12-15, ADR 0031; built by 006:T054 with the checks' names.)*
+*(Rules 113 to 121: ADR 0031; built by `20261216100000_country_pricing`, 006:T054, which names each check after its table; `tests/seed/country-pricing-migration.spec.ts` refuses a bad row of each by that name.)*
 
 113. `pricing_countries`: `code` two capital letters and `currency` three; `pricing_country_overrides`: one row per user with `lifted_at` NULL (partial unique), the lift's three columns set together (changelog row 120).
 
@@ -1606,9 +1606,9 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 118. `price_quotes`: unique `(enrollment_id, stage)`; `0 <= unit_minor <= list_unit_minor`, `0 <= total_minor <= list_total_minor`, both rates above zero, the discount's three columns set together (changelog row 123).
 
-119. `payments`: `charged_minor >= 0`; `0 <= instalment_fee_minor <= charged_minor`; `0 <= refunded_minor <= charged_minor`; `0 <= teacher_share_minor <= charged_minor`; `teacher_topup_piasters >= 0`; `currency <> 'EGP' OR gross_piasters = charged_minor`; the columns of an administrator's record of the EGP received set together. Rule 52 stands for the split: the share is at most the gross. Its both-or-neither check allows a rate with no share exactly while the gross is NULL. The share with `teacher_topup_piasters` may pass the gross. One enrollment's `teacher_topup_piasters`, all its orders added, are at most its discount's `max_topup_piasters`: held by the service where the quote is frozen, proved by a spec (changelog row 125).
+119. `payments`: `charged_minor >= 0`; `0 <= instalment_fee_minor <= charged_minor`; `0 <= refunded_minor <= charged_minor`; `0 <= teacher_share_minor <= charged_minor`; `teacher_topup_piasters >= 0`; `currency <> 'EGP' OR gross_piasters = charged_minor`, so an EGP order always has its gross; an EGP order inserted with no `charged_minor` takes its gross, by the trigger `payments_egp_charged`; the columns of an administrator's record of the EGP received set together. Rule 52 stands for the split: the share is at most the gross. Its both-or-neither check allows a rate with no share exactly while the gross is NULL. The share with `teacher_topup_piasters` may pass the gross. One enrollment's `teacher_topup_piasters`, all its orders added, are at most its discount's `max_topup_piasters`: held by the service where the quote is frozen, proved by a spec (changelog row 125).
 
-120. `payments`: rule 72 also allows no `gateway_order_id` where `charged_minor = 0` and `status = 'paid'`, and such a row has none (changelog row 125).
+120. `payments`: rule 72 also allows no `gateway_order_id` where `charged_minor = 0` and `status = 'paid'`. The service writes none on such an order (006:T061); the check admits an older row of 0 that has one, so a database holding it migrates (changelog row 125).
 
 121. `packages`: rules 73 and 74 as amended: an active programme package carries its three `_usd_cents` prices, each above zero, and no `_piasters` price; one with the old prices is inactive (changelog row 124).
 
@@ -1616,7 +1616,7 @@ Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purch
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
 
-*End of document. 61 tables (R3 002:T209: + `riwayat`; R3 004:T094: + `chat_blocks`; R4 006:T049: + `assessment_notes`, `assessment_note_edits`). Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
+*End of document. 67 tables (R3 002:T209: + `riwayat`; R3 004:T094: + `chat_blocks`; R4 006:T049: + `assessment_notes`, `assessment_note_edits`; 006:T054: + the six of §7.1). Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
 
 ## Changelog — v1.3 → v1.4 (the Phase 1 ERD pass, 2026-10-18)
 
@@ -2153,7 +2153,7 @@ Amended on 2026-12-15 by Batch R4's lane D (`specs/006-programme/tasks.md` T051;
 |---|---|---|
 | 119 | §7 `payments.card_consent_version`, `terms_consent_at`, `terms_consent_version` (nullable, NULL on every existing row): the automatic renewal's consent in two ticks on the order that was paid, each tick's text version and instant, the amount agreed being the order's own gross; §15 rule 112 | `20261215110000_checkout_consents` (Batch R4) |
 
-Planned on 2026-12-15 by the country batch's documents commit (SRS DEC-147 to DEC-153; ADR 0031). Nothing is migrated here: `specs/006-programme/tasks.md` T054's one migration, `20261216100000_country_pricing`, carries rows 120 to 125 and amends this file's counts when it lands (61 tables → 67).
+Planned on 2026-12-15 by the country batch's documents commit (SRS DEC-147 to DEC-153; ADR 0031). `specs/006-programme/tasks.md` T054's one migration, `20261216100000_country_pricing`, carries rows 120 to 125: 67 tables (was 61), 66 enums (+ `exchange_rate_source`, `exchange_rate_state`, `discount_bearer`, `price_quote_stage`).
 
 | # | Change | Migration |
 |---|---|---|
@@ -2162,5 +2162,5 @@ Planned on 2026-12-15 by the country batch's documents commit (SRS DEC-147 to DE
 | 122 | §7.1 `country_discounts`, with Egypt's 50 % inserted by the migration, and `discount_uses`; §15 rules 115 to 117 | T054 |
 | 123 | §7.1 `price_quotes`; §15 rule 118. No row is written for an enrollment before it | T054 |
 | 124 | §4 `packages.price_30_usd_cents`, `price_45_usd_cents`, `price_60_usd_cents`; every package with EGP prices deactivated; §15 rule 121 | T054 |
-| 125 | §7 `payments.charged_minor`, `instalment_fee_minor`, `refunded_minor`, `teacher_share_minor`, `teacher_topup_piasters`, `gross_recorded_by_admin_id`, `gross_recorded_at`, `gross_recorded_reason`; `gross_piasters` nullable; existing rows take their EGP amounts; `teacher_share_releases.topup_piasters` (0 to the release's amount); §5 `slot_holds.country_code` (nullable); §15 rules 52, 61 and 72 as amended by 119 and 120 | T054 |
-| 126 | §12 `settings`: `assessment_price_usd_cents` 0 and `recitation_assessment_price_usd_cents` 0 in place of the two `_piasters` keys, whose rows stay unread; `instalment_fee_base_piasters` 300, `instalment_fee_factor_egypt` 3, `instalment_fee_factor_abroad` 5, `exchange_rate_stale_hours` 48, `exchange_rate_jump_percent` 20, `pricing_action_rate_limit` 10 per 60 s (169 → 175) | none (the registry and the seed) |
+| 125 | §7 `payments.charged_minor`, `instalment_fee_minor`, `refunded_minor`, `teacher_share_minor`, `teacher_topup_piasters`, `gross_recorded_by_admin_id`, `gross_recorded_at`, `gross_recorded_reason`; `gross_piasters` nullable; existing rows take their EGP amounts; `teacher_share_releases.topup_piasters` (0 to the release's amount); §5 `slot_holds.country_code` (FK → `pricing_countries`, nullable, indexed); the trigger `payments_egp_charged`; §15 rules 52, 61 and 72 as amended by 119 and 120 | T054 |
+| 126 | §12 `settings`: `assessment_price_usd_cents` 0 and `recitation_assessment_price_usd_cents` 0 in place of the two `_piasters` keys, whose rows stay unread; `instalment_base_piasters` 300, `instalment_fee_factor_egypt` 3, `instalment_fee_factor_abroad` 5, `exchange_rate_stale_hours` 48, `exchange_rate_jump_percent` 20, `rate_limit_pricing_action` 10 per 60 s (169 → 175) | none (the registry and the seed) |

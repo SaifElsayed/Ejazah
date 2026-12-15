@@ -263,7 +263,7 @@ describe('the settings registry (T002, R-410)', () => {
 // 006:T002 (research R-515; spec.md FR-732; SRS §3.14's eight programme rows, DEC-93, DEC-94; I-3,
 // P1 (a)): the programme's eight keys in track 2's block, each with its unit, its bounds, its group
 // and its §3.14 row; `programme_enabled` a `count` of 0 or 1 (the bounds shapes hold no boolean),
-// off; the assessment's fee in the new unit `piasters`, 0 = unset (named `_price_`, B-P1 Q-B4
+// off; the assessment's fee in `usd_cents` since 006:T054, 0 = unset (named `_price_`, B-P1 Q-B4
 // (a)); the retries at most four increasing days.
 describe('the programme’s eight settings (006:T002, R-515)', () => {
   const at = (key: string) => SETTINGS_REGISTRY[key];
@@ -272,7 +272,7 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   it.each([
     // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
     ['programme_enabled', 'count', { shape: 'number', value: atLeast(0, 1) }, 1],
-    ['assessment_price_piasters', 'piasters', { shape: 'number', value: atLeast(0) }, 0],
+    ['assessment_price_usd_cents', 'usd_cents', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
     // 006:T035 (B-FA lane k, rule d; FR-765; the owner's «خليهم 72 ساعة»): 72 hours, was 48.
@@ -289,7 +289,7 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
       Object.fromEntries(
         [
           'programme_enabled',
-          'assessment_price_piasters',
+          'assessment_price_usd_cents',
           'assessment_duration_minutes',
           'programme_offer_hours',
           'programme_pay_rest_hours',
@@ -303,8 +303,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
       // 006:T034 (B-FA lane k, rule d; FR-764): the row's new meaning.
       programme_enabled:
         'Programme: creating new ijazah-track Packages turned on (off: no new ijazah-track Package is created; existing ones stay shown and booked)',
-      assessment_price_piasters:
-        "Programme: the assessment's fee (EGP, one amount for every ijazah-track Teacher; an ijazah-track Package is not published while it is unset)",
+      assessment_price_usd_cents:
+        "Programme: the assessment's fee, ijazah track (US cents; replaces the EGP row above)",
       assessment_duration_minutes:
         "Programme: the assessment session's length (minutes: 30, 45 or 60)",
       programme_offer_hours:
@@ -364,8 +364,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   });
 
   it('takes the fee in whole piasters: 20 000 admitted, a fraction of a piaster refused', () => {
-    expect(settingRefusal('assessment_price_piasters', 20_000)).toBeUndefined();
-    expect(settingRefusal('assessment_price_piasters', 150.5)).toBe('invalid');
+    expect(settingRefusal('assessment_price_usd_cents', 20_000)).toBeUndefined();
+    expect(settingRefusal('assessment_price_usd_cents', 150.5)).toBe('invalid');
   });
 
   it('takes the assessment’s length as 30, 45 or 60 only', () => {
@@ -428,11 +428,11 @@ describe('B-FA’s fourteen settings (006:T024)', () => {
       'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
     ],
     [
-      'recitation_assessment_price_piasters',
-      'piasters',
+      'recitation_assessment_price_usd_cents',
+      'usd_cents',
       atLeast(0),
       0,
-      "Programme (recitation): the assessment's fee (EGP, one amount for every recitation Teacher; a recitation programme Package is not published while it is unset)",
+      "Programme (recitation): the assessment's fee (US cents; replaces the EGP row above)",
     ],
     [
       'recitation_assessment_duration_minutes',
@@ -561,8 +561,8 @@ describe('B-FA’s fourteen settings (006:T024)', () => {
 
   it('reads the recitation switch and fee with the ijazah track’s schemas', () => {
     expect(at('recitation_programme_enabled')?.schema).toBe(at('programme_enabled')?.schema);
-    expect(at('recitation_assessment_price_piasters')?.schema).toBe(
-      at('assessment_price_piasters')?.schema,
+    expect(at('recitation_assessment_price_usd_cents')?.schema).toBe(
+      at('assessment_price_usd_cents')?.schema,
     );
   });
 });
@@ -898,8 +898,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // (R3): + postponement_enabled (163 + 1). 004:T091 (R3): + makeup_end_placement_enabled (164 + 1),
     // makeup_past_horizon_days (165 + 1).
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
-    // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
-    expect(registryKeys).toHaveLength(169);
+    // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
+    // country batch (169 + 6).
+    expect(registryKeys).toHaveLength(175);
   });
 });
 
@@ -957,8 +958,9 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // request's four (159 + 4). 003:T138 (R3): + postponement_enabled (163 + 1). 004:T091 (R3): +
     // makeup_end_placement_enabled (164 + 1), makeup_past_horizon_days (165 + 1).
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
-    // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(169);
+    // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
+    // country batch (169 + 6).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(175);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1159,5 +1161,104 @@ describe('teacher_ijazahs_max (002:T209)', () => {
   it('is planted right after account_deletion_grace_days', () => {
     const keys = [...seeded.keys()];
     expect(keys[keys.indexOf('account_deletion_grace_days') + 1]).toBe(KEY);
+  });
+});
+
+// 006:T054 (the country batch; SRS §3.14's rows of 2026-12-15, DEC-148, DEC-149, DEC-151): the
+// instalment fee, the exchange rates and the pricing acts' limit, planted right after
+// `notification_centre_enabled` (169 → 175, the two assessment fees now in US cents).
+describe('the pricing settings (006:T054)', () => {
+  const between = (min: number, max: number | null) => ({
+    shape: 'number',
+    value: { min, minExclusive: false, max },
+  });
+
+  it.each([
+    [
+      'instalment_base_piasters',
+      'piasters',
+      between(0, null),
+      300,
+      'Instalment fee: the base amount (EGP, per month, before the factor; 0 = no fee)',
+    ],
+    [
+      'instalment_fee_factor_egypt',
+      'count',
+      between(0, 100),
+      3,
+      'Instalment fee: the factor in Egypt (whole number, 0 to 100)',
+    ],
+    [
+      'instalment_fee_factor_abroad',
+      'count',
+      between(0, 100),
+      5,
+      'Instalment fee: the factor in every other country (whole number, 0 to 100)',
+    ],
+    [
+      'exchange_rate_stale_hours',
+      'hours',
+      between(24, 720),
+      48,
+      'Exchange rates: hours without a new rate before Administrators are alerted (hours, 24 to 720)',
+    ],
+    [
+      'exchange_rate_jump_percent',
+      'percent',
+      between(1, 100),
+      20,
+      'Exchange rates: the move from the last rate past which a new one waits for an Administrator (percent, 1 to 100)',
+    ],
+  ] as const)(
+    '%s: unit %s, its bounds, its default and its own row',
+    (key, unit, bounds, value, srsRow) => {
+      expect(SETTINGS_REGISTRY[key]).toMatchObject({
+        unit,
+        bounds,
+        group: 'booking',
+        default: value,
+        srsRow,
+      });
+      expect(seeded.get(key)).toBe(value);
+      const { min, max } = bounds.value;
+      expect(settingRefusal(key, min)).toBeUndefined();
+      expect(settingRefusal(key, min - 1)).not.toBeUndefined();
+      expect(settingRefusal(key, min + 0.5)).toBe('invalid');
+      if (max !== null) {
+        expect(settingRefusal(key, max)).toBeUndefined();
+        expect(settingRefusal(key, max + 1)).not.toBeUndefined();
+      }
+    },
+  );
+
+  it('limits the pricing acts to 10 per 60 s', () => {
+    expect(SETTINGS_REGISTRY['rate_limit_pricing_action']).toMatchObject({
+      unit: 'rate_limit',
+      group: 'rateLimits',
+      default: { limit: 10, window_seconds: 60 },
+    });
+    expect(settingRefusal('rate_limit_pricing_action', { limit: 0, window_seconds: 60 })).not.toBe(
+      undefined,
+    );
+  });
+
+  it('holds no assessment fee in piasters any more', () => {
+    for (const key of ['assessment_price_piasters', 'recitation_assessment_price_piasters']) {
+      expect(registryKeys).not.toContain(key);
+      expect(seeded.has(key)).toBe(false);
+    }
+  });
+
+  it('plants the six right after notification_centre_enabled', () => {
+    const keys = [...seeded.keys()];
+    const at = keys.indexOf('notification_centre_enabled');
+    expect(keys.slice(at + 1, at + 7)).toEqual([
+      'instalment_base_piasters',
+      'instalment_fee_factor_egypt',
+      'instalment_fee_factor_abroad',
+      'exchange_rate_stale_hours',
+      'exchange_rate_jump_percent',
+      'rate_limit_pricing_action',
+    ]);
   });
 });

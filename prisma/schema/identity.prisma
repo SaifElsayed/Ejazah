@@ -111,6 +111,8 @@ model User {
   // R4 006:T049: the assessment notes a pair keeps, back-relations only.
   assessmentNotesAsStudent AssessmentNote[]         @relation("AssessmentNoteStudent")
   assessmentNotesAsTeacher AssessmentNote[]         @relation("AssessmentNoteTeacher")
+  // 006:T054: the pricing country an administrator set for the user.
+  pricingCountryOverrides  PricingCountryOverride[]
 
   @@map("users")
 }

@@ -36,6 +36,8 @@ export * from './packages.js';
 export * from './password.js';
 export * from './payout.js';
 export * from './platform.js';
+// 006:T054: an amount of a named currency, `moneyAmount`.
+export * from './pricing.js';
 export * from './sessions.js';
 export * from './slots.js';
 export * from './teacher-application.js';

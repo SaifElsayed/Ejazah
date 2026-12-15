@@ -81,6 +81,11 @@ describe('the check names every kind of violation (T070)', () => {
           starts timestamptz,
           ends_at text,
           price_piasters numeric(12, 2),
+          price_usd_cents integer,
+          charged_minor numeric(12, 3),
+          rate_e8 double precision,
+          fee_minor bigint,
+          is_minor boolean,
           lesson_local date,
           counter_start_local time,
           counter_timezone text,
@@ -123,6 +128,10 @@ describe('the check names every kind of violation (T070)', () => {
         'timestamp-suffix probe_violations.starts',
         'timestamp-suffix probe_violations.ends_at',
         'piasters-type probe_violations.price_piasters',
+        // 006:T054: the other amounts and a rate; `fee_minor` is right and `is_minor` no amount.
+        'money-type probe_violations.price_usd_cents',
+        'money-type probe_violations.charged_minor',
+        'money-type probe_violations.rate_e8',
         // Its only zone column, `counter_timezone`, has another prefix.
         'local-time probe_violations.lesson_local',
         'local-time probe_unzoned.visit_local',
@@ -144,6 +153,6 @@ describe('the check names every kind of violation (T070)', () => {
       ]),
     );
     expect(found).not.toContain('local-time probe_violations.counter_start_local');
-    expect(found).toHaveLength(21);
+    expect(found).toHaveLength(24);
   });
 });

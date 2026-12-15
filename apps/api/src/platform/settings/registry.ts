@@ -53,6 +53,8 @@ export type SettingUnit =
   | 'bytes'
   // 006:T002 (R-515, Q-6): an amount in whole piasters, which the panel shows and takes in pounds.
   | 'piasters'
+  // 006:T054 (DEC-148): an amount in whole US cents, which the panel shows and takes in dollars.
+  | 'usd_cents'
   | 'rate_limit'
   | 'version';
 
@@ -149,10 +151,32 @@ export const programmeEnabled = z.int().min(0).max(1);
 const PROGRAMME_ENABLED_MAX = 1;
 
 /**
- * `assessment_price_piasters` (006:T002; SRS §3.14, DEC-93; P1 (a); B-P1 Q-B4 (a)): the
- * assessment's fee in whole piasters, 0 while an Administrator has not set it.
+ * `assessment_price_usd_cents` (006:T054; SRS §3.14, DEC-148; before it in piasters, 006:T002): the
+ * assessment's fee in whole US cents, 0 while an Administrator has not set it.
  */
-export const assessmentPricePiasters = z.int().nonnegative();
+export const assessmentPriceUsdCents = z.int().nonnegative();
+
+/** `instalment_base_piasters` (006:T054; SRS §3.14, DEC-151): 0 = no fee. */
+export const instalmentBasePiasters = z.int().nonnegative();
+
+/** A factor's ceiling: SRS §3.14's rows, «whole number, 0 to 100» (006:T054, DEC-151). */
+const INSTALMENT_FEE_FACTOR_MAX = 100;
+
+/** `instalment_fee_factor_egypt` and `instalment_fee_factor_abroad` (006:T054): 0 to 100. */
+export const instalmentFeeFactor = z.int().min(0).max(INSTALMENT_FEE_FACTOR_MAX);
+
+/** SRS §3.14's row, «hours, 24 to 720» (006:T054, DEC-149). */
+const EXCHANGE_RATE_STALE_HOURS_MIN = 24;
+const EXCHANGE_RATE_STALE_HOURS_MAX = 720;
+
+/** `exchange_rate_stale_hours` (006:T054; DEC-149): the source gives one rate a day, so not below 24. */
+export const exchangeRateStaleHours = z
+  .int()
+  .min(EXCHANGE_RATE_STALE_HOURS_MIN)
+  .max(EXCHANGE_RATE_STALE_HOURS_MAX);
+
+/** `exchange_rate_jump_percent` (006:T054; DEC-149): 1 to 100. */
+export const exchangeRateJumpPercent = z.int().min(1).max(PERCENT_MAX);
 
 /** The retries' most (006:T002; SRS §3.14, DEC-92: «4, at 1, 3, 5 and 7»). */
 const PROGRAMME_CHARGE_RETRIES_MAX = 4;
@@ -832,11 +856,11 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
-  assessment_price_piasters: whole(
-    assessmentPricePiasters,
-    'piasters',
+  assessment_price_usd_cents: whole(
+    assessmentPriceUsdCents,
+    'usd_cents',
     'booking',
-    "Programme: the assessment's fee (EGP, one amount for every ijazah-track Teacher; an ijazah-track Package is not published while it is unset)",
+    "Programme: the assessment's fee, ijazah track (US cents; replaces the EGP row above)",
     0,
     { min: 0 },
   ),
@@ -920,11 +944,11 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
-  recitation_assessment_price_piasters: whole(
-    assessmentPricePiasters,
-    'piasters',
+  recitation_assessment_price_usd_cents: whole(
+    assessmentPriceUsdCents,
+    'usd_cents',
     'booking',
-    "Programme (recitation): the assessment's fee (EGP, one amount for every recitation Teacher; a recitation programme Package is not published while it is unset)",
+    "Programme (recitation): the assessment's fee (US cents; replaces the EGP row above)",
     0,
     { min: 0 },
   ),
@@ -1240,6 +1264,53 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Notification centre turned on (off: the bell and the page are hidden and the list and count refuse; notifications are still recorded and pushed)',
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 006:T054 (SRS §3.14's rows of 2026-12-15, DEC-149, DEC-151): the instalment fee's base and two
+  // factors, the exchange rates' two bounds and the pricing acts' limit (169 → 175, with the two
+  // assessment fees now in dollars).
+  instalment_base_piasters: whole(
+    instalmentBasePiasters,
+    'piasters',
+    'booking',
+    'Instalment fee: the base amount (EGP, per month, before the factor; 0 = no fee)',
+    300,
+    { min: 0 },
+  ),
+  instalment_fee_factor_egypt: whole(
+    instalmentFeeFactor,
+    'count',
+    'booking',
+    'Instalment fee: the factor in Egypt (whole number, 0 to 100)',
+    3,
+    { min: 0, max: INSTALMENT_FEE_FACTOR_MAX },
+  ),
+  instalment_fee_factor_abroad: whole(
+    instalmentFeeFactor,
+    'count',
+    'booking',
+    'Instalment fee: the factor in every other country (whole number, 0 to 100)',
+    5,
+    { min: 0, max: INSTALMENT_FEE_FACTOR_MAX },
+  ),
+  exchange_rate_stale_hours: whole(
+    exchangeRateStaleHours,
+    'hours',
+    'booking',
+    'Exchange rates: hours without a new rate before Administrators are alerted (hours, 24 to 720)',
+    48,
+    { min: EXCHANGE_RATE_STALE_HOURS_MIN, max: EXCHANGE_RATE_STALE_HOURS_MAX },
+  ),
+  exchange_rate_jump_percent: whole(
+    exchangeRateJumpPercent,
+    'percent',
+    'booking',
+    'Exchange rates: the move from the last rate past which a new one waits for an Administrator (percent, 1 to 100)',
+    20,
+    { max: PERCENT_MAX },
+  ),
+  rate_limit_pricing_action: rateLimit(
+    "Pricing action rate limit: a country, a rate, a discount, a User's country and the EGP received (per Administrator, per window)",
+    { limit: 10, window_seconds: 60 },
   ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,

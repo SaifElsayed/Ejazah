@@ -5,6 +5,7 @@
 //   timestamp-without-zone     a `timestamp without time zone` column (R-TIME-4)
 //   timestamp-suffix           a `timestamptz` not ending `_at`, or an `_at` that is not `timestamptz` (R-TIME-5)
 //   piasters-type              an `_piasters` column that is not an integer type (R-MONEY-1)
+//   money-type                 a `_usd_cents`, `_minor` or `_e8` column that is not `bigint` (R-MONEY-1, 006:T054)
 //   local-time                 an `_local` column that is not a date or a time, or has no `timezone` beside it (R-TIME-3)
 //   secret-column              a name holding a secret word, not ending `_hash` or `_encrypted` (R-DB-7, R-DB-8),
 //                              outside the declared list of names that hold a word but no secret (T013)
@@ -80,6 +81,12 @@ const SECRET_NAMES_ALLOWED: ReadonlyMap<string, string> = new Map([
   ['admin_users.mfa_enrolled_at', 'the instant the second factor was confirmed at setup'],
   ['admin_users.password_set_at', 'the instant the password was set'],
   ['admin_sessions.mfa_verified_at', 'the instant the second factor passed on the session'],
+  // 006:T054 (ERD §7.1): a country's ISO code, public.
+  ['pricing_countries.code', "a country's ISO code"],
+  ['pricing_country_overrides.country_code', "a country's ISO code"],
+  ['country_discounts.country_code', "a country's ISO code"],
+  ['price_quotes.country_code', "a country's ISO code"],
+  ['slot_holds.country_code', "a country's ISO code"],
 ]);
 
 // Words naming a value computed from other rows or columns.
@@ -111,6 +118,10 @@ const AGGREGATE_NAMES_ALLOWED: ReadonlyMap<string, string> = new Map([
   ['programmes.preferred_session_count', "the student's stated preference, information only"],
   // 006:T040 (B-MW; owner-decisions §H 52 (3), ERD rule 102): the same, held until the programme.
   ['slot_holds.preferred_session_count', "the student's stated preference, information only"],
+  // 006:T054 (ERD §7.1, ADR 0031 D4): what an enrollment was priced at, frozen, never recomputed.
+  ['price_quotes.unit_count', 'the sessions priced, frozen with the quote'],
+  ['price_quotes.list_total_minor', 'the total before the discount, frozen with the quote'],
+  ['price_quotes.total_minor', 'the total, frozen with the quote'],
 ]);
 
 // Prisma's own bookkeeping table: its columns are Prisma's, not this schema's.
@@ -135,6 +146,8 @@ const DECLARED_CACHES: ReadonlyMap<string, string> = new Map([
 ]);
 
 const INTEGER_TYPES: ReadonlySet<string> = new Set(['int2', 'int4', 'int8']);
+// 006:T054 (ERD §0, ADR 0031 D1): the amounts beside `_piasters`, and a rate. All are `bigint`.
+const BIGINT_SUFFIXES: readonly string[] = ['_usd_cents', '_minor', '_e8'];
 const TEXT_TYPES: ReadonlySet<string> = new Set(['text', 'varchar', 'citext']);
 
 interface ColumnRow {
@@ -193,6 +206,14 @@ function checkColumns(columns: readonly ColumnRow[], violations: Violation[]): v
     }
     if (column.endsWith('_piasters') && !INTEGER_TYPES.has(type)) {
       at('piasters-type', `money is integer piasters, not ${row.formatted}`);
+    }
+    if (
+      type !== 'int8' &&
+      // `is_minor` says a person is under age.
+      !column.startsWith('is_') &&
+      BIGINT_SUFFIXES.some((suffix) => column.endsWith(suffix))
+    ) {
+      at('money-type', `money and rates are bigint, not ${row.formatted}`);
     }
     if (column.endsWith('_local')) {
       if (type !== 'date' && type !== 'time') at('local-time', `a local value of ${row.formatted}`);

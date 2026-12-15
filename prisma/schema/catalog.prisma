@@ -67,6 +67,12 @@ model Package {
   price30Piasters        BigInt?      @map("price_30_piasters")
   price45Piasters        BigInt?      @map("price_45_piasters")
   price60Piasters        BigInt?      @map("price_60_piasters")
+  // 006:T054 (DEC-148, FR-804; ERD section 15 rule 121): the same three in US cents, what a teacher
+  // types. An active programme package carries these and no EGP price; one with the EGP prices is
+  // inactive until its teacher types dollar ones.
+  price30UsdCents        BigInt?      @map("price_30_usd_cents")
+  price45UsdCents        BigInt?      @map("price_45_usd_cents")
+  price60UsdCents        BigInt?      @map("price_60_usd_cents")
   // 003:T135 (SRS DEC-131; ERD changelog row 106; Q5 (a), F2): the approved ijazah an ijazah-track
   // package names, set on one created since; NULL on a recitation one (the check in
   // `20261214110000_package_credential`) and on an older one. That it is the teacher's own approved
