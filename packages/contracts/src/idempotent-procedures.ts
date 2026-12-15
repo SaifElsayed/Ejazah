@@ -172,6 +172,11 @@ export const idempotentProcedures = [
   // and its return to the weekly count, on the kind's transaction (runOn).
   'sessions.moveRequests.withdraw',
   'sessions.moveRequests.return',
+  // 006:T055 (SRS DEC-149): an administrator's acts on an exchange rate, on the kind's transaction (runOn).
+  'exchangeRates.accept',
+  'exchangeRates.refuse',
+  'exchangeRates.setByHand',
+  'exchangeRates.returnToSource',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

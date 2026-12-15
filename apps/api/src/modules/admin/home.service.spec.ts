@@ -25,7 +25,7 @@ import {
 } from './__fixtures__/admin.js';
 import { readAdministratorNames } from './admin-users.repository.js';
 import { AuditQueryService } from './audit-query.service.js';
-import { type HomeQueues, HomeService } from './home.service.js';
+import { type HomeDependencies, type HomeQueues, HomeService } from './home.service.js';
 
 const database = openSpecDatabase();
 afterAll(() => closeDatabase(database));
@@ -45,6 +45,7 @@ function home(
   queues: HomeQueues,
   latest = SEEDED_ADMIN_SETTINGS['admin_home_latest_actions'],
   paymentMode: 'test' | 'live' = 'test',
+  exchangeRates?: HomeDependencies['exchangeRates'],
 ): HomeService {
   const settings = settingsOf({ ...SEEDED_ADMIN_SETTINGS, admin_home_latest_actions: latest });
   return new HomeService({
@@ -56,6 +57,7 @@ function home(
     queues,
     // 003:T109.
     paymentMode,
+    ...(exchangeRates === undefined ? {} : { exchangeRates }),
     now: () => NOW,
   });
 }
@@ -66,7 +68,7 @@ const quietQueues: HomeQueues = {
 };
 
 describe('home.summary', () => {
-  it("answers the payment mode the server runs in, so the console shows «نسخة تجريبية» in test (003:T109)", async () => {
+  it('answers the payment mode the server runs in, so the console shows «نسخة تجريبية» in test (003:T109)', async () => {
     const queues: HomeQueues = {
       applications: async () => ({ open: 0, oldestSubmittedAt: null, waitingOnApplicant: 0 }),
       credentials: async () => ({ open: 0, addedSubjects: 0, oldestSubmittedAt: null }),
@@ -98,6 +100,21 @@ describe('home.summary', () => {
       applications: { open: 3, oldestAgeHours: 74, waitingOnApplicant: 2 },
       // The credentials card says its oldest's age as the applications card does (B14d).
       credentials: { open: 4, oldestAgeHours: 24, addedSubjects: 1 },
+    });
+  });
+
+  // 006:T055 (SRS DEC-149).
+  it('shows the exchange rates’ counts read on the call’s transaction, and none when unwired', async () => {
+    const counts = { waiting: 1, stale: 2, oldestStaleHours: 49 };
+    await rolledBack(database, async (tx) => {
+      const asked: unknown[] = [];
+      const summary = await home(quietQueues, undefined, 'test', async (on) => {
+        asked.push(on);
+        return counts;
+      }).summary(tx);
+      expect(summary.exchangeRates).toEqual(counts);
+      expect(asked).toEqual([tx]);
+      expect(await home(quietQueues).summary(tx)).not.toHaveProperty('exchangeRates');
     });
   });
 

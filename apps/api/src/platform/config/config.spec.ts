@@ -99,7 +99,14 @@ describe('env.schema (T015, FR-039)', () => {
   // asserts its key is among the offending ones; development and test accept every stand-in.
   // T001 (Phase 1) adds the sign-in and email selectors to the same rule (contracts/ports.md).
   // 002:T177: SMS_PROVIDER leaves it (the case below): no module calls the messaging port.
-  it.each(['VIDEO_PROVIDER', 'PUSH_PROVIDER', 'SIGN_IN_PROVIDER', 'EMAIL_PROVIDER'])(
+  // 006:T055: the exchange rates' selector joins it.
+  it.each([
+    'VIDEO_PROVIDER',
+    'PUSH_PROVIDER',
+    'SIGN_IN_PROVIDER',
+    'EMAIL_PROVIDER',
+    'EXCHANGE_RATE_PROVIDER',
+  ] as const)(
     'refuses %s=fake in every mode but development and test, naming the key (T153, T168, T001)',
     (key) => {
       for (const nodeEnv of modesOutsideDevelopmentAndTest) {
@@ -118,9 +125,7 @@ describe('env.schema (T015, FR-039)', () => {
 
       for (const nodeEnv of ['development', 'test']) {
         const config = loadConfig({ ...validEnv, NODE_ENV: nodeEnv, [key]: 'fake' });
-        expect(
-          config[key as 'VIDEO_PROVIDER' | 'PUSH_PROVIDER' | 'SIGN_IN_PROVIDER' | 'EMAIL_PROVIDER'],
-        ).toBe('fake');
+        expect(config[key]).toBe('fake');
       }
     },
   );
@@ -745,6 +750,8 @@ describe('the Phase 1 keys (T001)', () => {
       'SIGN_IN_PROVIDER',
       'EMAIL_PROVIDER',
       'EMAIL_FROM',
+      // 006:T055: which source of exchange rates serves is the platform's choice; it has no key.
+      'EXCHANGE_RATE_PROVIDER',
       'TRUSTED_PROXY',
       // T147: the proxy's address is the platform's own, as its header is.
       'TRUSTED_PROXY_ADDRESS',
@@ -958,6 +965,7 @@ describe('the gateway (T056)', () => {
       APPLE_KEY_ID: 'KEYPLACEHOLDER',
       APPLE_PRIVATE_KEY: 'apple-key-placeholder',
       EMAIL_PROVIDER: 'resend',
+      EXCHANGE_RATE_PROVIDER: 'frankfurter',
       EMAIL_PROVIDER_KEY: 're_placeholder',
       EMAIL_FROM: 'no-reply@ijazah.app',
       EMAIL_FROM_NAME: 'إجازة',

@@ -122,6 +122,7 @@ const standInProviderKeys = [
   'PUSH_PROVIDER',
   'SIGN_IN_PROVIDER',
   'EMAIL_PROVIDER',
+  'EXCHANGE_RATE_PROVIDER',
 ] as const;
 
 // T009 (research R-302): the keys the provider selected by `VIDEO_PROVIDER=livekit` cannot start
@@ -254,6 +255,10 @@ const envObject = z.object({
   // 002:T177: Resend's API key, made on the server by the owner; required with `resend` (below).
   EMAIL_PROVIDER_KEY: nonEmpty.optional(),
 
+  // 006:T055 (SRS DEC-149; ADR 0031 D8): the source of the daily exchange rates. `frankfurter` asks
+  // for no key; the stand-in is refused on a hosted server as the others are.
+  EXCHANGE_RATE_PROVIDER: z.enum(['fake', 'frankfurter']).default('fake'),
+
   // T001 (FR-145, ADR 0021 D4): the support address four screens show, served by the public
   // configuration query. Required in every mode, a valid address, no default, never an admin setting.
   SUPPORT_EMAIL: emailAddress,
@@ -357,6 +362,7 @@ const envKeyKinds = {
   SMS_PROVIDER: 'platform',
   SIGN_IN_PROVIDER: 'platform',
   EMAIL_PROVIDER: 'platform',
+  EXCHANGE_RATE_PROVIDER: 'platform',
   EMAIL_FROM: 'platform',
   // 002:T177: the sender's name is the platform's own; Resend's key is a third party's credential.
   EMAIL_FROM_NAME: 'platform',

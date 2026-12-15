@@ -256,6 +256,8 @@ import type { CheckoutServices } from '../modules/payments/index.js';
 // 005:T029: the notification centre.
 import type { NotificationCentre } from '../modules/notifications/index.js';
 import type { AdminPayouts, TeacherDues } from '../modules/payments/index.js';
+// 006:T055 of specs/006-programme (SRS DEC-149): pricing's `exchangeRates`.
+import type { ExchangeRatesAdmin } from '../modules/pricing/index.js';
 // 003:T110: `payments.caseAmount`, what a compensation case that closes an enrollment shows.
 import type { paymentsCaseAmountOutput } from '@ijazah/contracts/admin';
 import type { SessionsServices } from '../modules/sessions/index.js';
@@ -1191,6 +1193,12 @@ export interface AdminSurfaceServices {
    * it out, and the procedures then fail closed.
    */
   readonly chatBlocks?: ChatBlockAdministration;
+  /**
+   * 006:T055 (SRS DEC-149; FR-809): `exchangeRates.*`, the rates and their decisions, pricing's;
+   * `main.ts` always sets it, a surface built for a spec may leave it out, and the procedures then
+   * fail closed.
+   */
+  readonly exchangeRates?: ExchangeRatesAdmin;
 }
 
 /**
