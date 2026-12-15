@@ -29,7 +29,7 @@ export function discountStandIn(
 ): CountryDiscountInForce {
   const limits =
     bearer === 'platform'
-      ? { maxSubscriptions: 20, maxTopupPiasters: 700_000n }
+      ? { maxSubscriptions: 1, maxTopupPiasters: null }
       : { maxSubscriptions: null, maxTopupPiasters: null };
   return {
     discountId: `discount-${countryCode}`,
