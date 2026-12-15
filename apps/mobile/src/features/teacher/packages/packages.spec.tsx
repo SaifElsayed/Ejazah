@@ -653,13 +653,14 @@ describe('PackageEditor', () => {
 
   it("shows the other teachers' average price per session for the new package's track and length (003:T113)", async () => {
     mockApi.api.teacher.packages.averagePrice.query.mockResolvedValue({
-      averagePerSession_piasters: 21_550,
+      // 006:T058 (rule d; FR-704a): in dollars.
+      averagePerSession_usd_cents: 431,
     });
     mockParams = { id: 'new' };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     expect(
       await screen.findByText(
-        ar('money.packageEditor.averagePrice', { amount: amountOf('rtl', 21_550) }),
+        ar('money.packageEditor.averageDollars', { amount: '4.31' }),
       ),
     ).toBeTruthy();
     expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalledWith({
@@ -670,13 +671,13 @@ describe('PackageEditor', () => {
 
   it("asks the average for a frozen package's own track and length (003:T113)", async () => {
     mockApi.api.teacher.packages.averagePrice.query.mockResolvedValue({
-      averagePerSession_piasters: 16_000,
+      averagePerSession_usd_cents: 320,
     });
     mockParams = { id: recitation.id };
     await renderIn('ltr', withQueries(() => <PackageEditor />)());
     expect(
       await screen.findByText(
-        translate('en', 'money.packageEditor.averagePrice', { amount: amountOf('ltr', 16_000) }),
+        translate('en', 'money.packageEditor.averageDollars', { amount: '3.20' }),
       ),
     ).toBeTruthy();
     expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalledWith({
