@@ -41,6 +41,13 @@
 // runs, until a completed one's release, through a closing's window, while a request proposes it. A
 // completed enrollment's reach goes with the weekly time it comes from at a paid renewal (T042's
 // rule above), so a dropped time frees its stretch and a kept one's is the renewal's.
+//
+// 006:T047 (R4 lane B; SRS DEC-133, FR-BOOK-10 as amended 2026-12-12; FR-802): A RELEASED ENROLLMENT
+// HOLDS NOTHING. An ended recitation month whose weekly time was given back (`slot_released_at` set,
+// `slot-release.service.ts`) may still be `confirmed`, its make-ups to come: its first time, its
+// weekly times, its accepted next-month times and the time an open request of it proposes are left
+// out of every read here, and with each the minutes its lesson reaches. A restore clears the instant
+// and the times are held again.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { type SlotReach, slotReachesInto } from '../catalog/index.js';
@@ -245,7 +252,8 @@ async function paidRenewalTimes(
  * Of `slotIds`, each slot an active hold (`released_at IS NULL`, data-model §3) or an enrollment
  * `pending_payment`, `confirmed` or `completed` uses, with its completed enrollments (held until
  * R-205's release) and the zone each snapshot its slot in; a slot nothing uses is absent. A
- * `pending_payment` or `confirmed` enrollment takes its slot whatever the date: a package's slot
+ * `pending_payment` or `confirmed` enrollment takes its slot whatever the date, until it is released
+ * (006:T047, this file's head): a package's slot
  * returns only once the package is completed, its make-ups part of it (FR-BOOK-10, FR-394, FR-423
  * as amended on 2026-11-10, the owner's rule; the follow-up under T027). A completed enrollment
  * frees its slot from the week after its final session plus `slot_release_buffer_weeks` (T015 of
@@ -316,6 +324,8 @@ async function usesOf(
   for (const { slotId } of holds) useOf(slotId).taken = true;
   const live = {
     status: { in: ['pending_payment' as const, 'confirmed' as const, 'completed' as const] },
+    // 006:T047: an ended month given back holds nothing (this file's head).
+    slotReleasedAt: null,
     ...except,
   };
   const enrollments = await tx.enrollment.findMany({
@@ -362,6 +372,8 @@ async function usesOf(
     where: {
       proposedSlotId: { in: readIds },
       state: 'open',
+      // 006:T047: nor does the request of a released month (this file's head).
+      enrollment: { slotReleasedAt: null, deletedAt: null },
       ...(exceptEnrollmentId === undefined ? {} : { enrollmentId: { not: exceptEnrollmentId } }),
     },
     select: { proposedSlotId: true, enrollmentId: true },

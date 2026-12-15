@@ -53,6 +53,8 @@ const TZ = 'Africa/Cairo';
 const NOW = new Date('2026-08-21T10:00:00.000Z');
 const OPENS_AT = new Date('2026-08-18T16:00:00.000Z');
 const CUTOFF_AT = new Date('2026-08-23T15:00:00.000Z');
+/** The month's last session's end, Tuesday 25 August, 16:00 UTC. */
+const MONTH_ENDS_AT = '2026-08-25T16:00:00.000Z';
 
 const slot = (
   slotId: string,
@@ -810,6 +812,8 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
       sendable: true,
       opensAt: OPENS_AT.toISOString(),
       cutoffAt: CUTOFF_AT.toISOString(),
+      // 006:T047 (R4 lane B): the month's end, the instant the renewal opens from.
+      monthEndsAt: MONTH_ENDS_AT,
       times: [
         { slotId: TUE, dayOfWeek: 2, startTimeLocal: '18:00' },
         { slotId: SAT, dayOfWeek: 6, startTimeLocal: '18:00' },
@@ -889,6 +893,7 @@ describe('006:T042 programme.timeRequests.nextMonth, the section (FR-778)', () =
     ).toMatchObject({
       shown: false,
       sendable: false,
+      monthEndsAt: null,
     });
     const off = newWorld();
     off.source = { ...off.source!, renewalEnabled: false };

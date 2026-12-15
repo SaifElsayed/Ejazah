@@ -1221,6 +1221,7 @@ class TimeRequests
       sendable: false,
       opensAt: null,
       cutoffAt: null,
+      monthEndsAt: null,
       times: [],
       cap: terms.cap,
       cut: [],
@@ -1240,6 +1241,8 @@ class TimeRequests
       sendable: state === 'open',
       opensAt: section.window.opensAt.toISOString(),
       cutoffAt: section.window.cutoffAt.toISOString(),
+      // 006:T047: the month's end the renewal opens from (`lastRegularSessionOf`, the one rule).
+      monthEndsAt: section.window.lastSessionEndsAt.toISOString(),
       // B-MW lane h, round 6: a time an accepted change brought names it (an add's, a swap's new one).
       times: times.map(({ slotId }) => {
         const change = accepted.find(({ proposedSlotId }) => proposedSlotId === slotId);
