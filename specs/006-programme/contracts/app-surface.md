@@ -53,3 +53,16 @@ pause, request, decision, close, reopen); no new member.
 > otherwise and to the student; Q-B2 (a)) and `stopRequestOpen: boolean` (a `stop` request is open; false to the
 > student; Q-B3 (a)). `platform.publicConfig` gains `programmeEnabled: boolean` (`programme_enabled` = 1, read on
 > every call; Q-B1 (a)).
+
+> **R4 (006:T049, 2026-12-15; SRS DEC-140; FR-795, FR-796 and FR-801 as amended; additive, R-API-9).** A new
+> procedure and three optional fields. `programme.notes.update` (teacher, `approved`; the signed-in default limit):
+> `{ enrollmentId, text, idempotencyKey }`, strict, `text` trimmed, 1 to 1,000 characters, not blank → the notes as they
+> stand (`notes` below); another teacher's or an unknown enrollment NOT_FOUND, the student FORBIDDEN by the kind; refusal
+> (CONFLICT, `programmeNotesUpdateRefusal`): `notes_not_written` (no offer wrote the pair's notes on the track yet). In
+> any state of the programme, an ended one too; the text as it stands writes nothing.
+> `programme.get` gains `notes: { text, track, editedAt, canEdit, hidden } | null`: the pair's notes on the programme's
+> track, null while none were written; `canEdit` true to the teacher alone; `hidden` true to the teacher alone while the
+> administration hides them, when the student's `notes` is null. `offerTerms.lastNotes` is the pair's text as it stands on
+> the track, on every offer still to send; null while none or while hidden. The student's `offer` gains
+> `notesWithheld: true` when its copy is a text hidden from him: `assessmentNotes` and the three deprecated fields then
+> carry «—», and the screen leaves the notes out. No field anywhere carries the administrator's reason.

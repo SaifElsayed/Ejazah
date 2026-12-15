@@ -12,7 +12,7 @@
 // The rows over the real tables, the release and the races are `tests/db-integrity/
 // programme-stop.spec.ts`'.
 import type { ProgrammeRequestInput } from '@ijazah/contracts';
-import type { ProgrammesDecideInput } from '@ijazah/contracts/admin';
+import type { ProgrammesDecideInput, ProgrammesHideNotesInput } from '@ijazah/contracts/admin';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -28,12 +28,18 @@ import {
   type ProgrammeChargeDecisionPayments,
   type ProgrammeChargeDecisionStore,
   type ProgrammeDecisionStore,
+  type ProgrammeNotesHideStore,
   type ProgrammeReopenStore,
   type ProgrammeRequestStore,
   requestProgramme,
   type StoppedProgrammeRow,
 } from './programme-requests.service.js';
-import type { ProgrammeFacts, ProgrammeState } from './programmes.repository.js';
+import type {
+  OfferEnrollment,
+  PairNotes,
+  ProgrammeFacts,
+  ProgrammeState,
+} from './programmes.repository.js';
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000017a1';
 const STUDENT = '0199d0a0-0000-7000-8000-0000000017a2';
@@ -1183,5 +1189,185 @@ describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)
       }),
     ).resolves.toMatchObject({ answer: { status: 'extended' } });
     expect(dues).toEqual([new Date('2026-12-03T10:00:00Z')]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; FR-795, FR-801; the owner's «أ» of 2026-12-15; admin-surface.md
+// `programmes.hideNotes`, `programmes.showNotes`; kernel.md, the notes' row): an administrator hides
+// the pair's notes from the student, with a reason, and undoes it. Over a recording store: the notes
+// row's lock, the text read again under it and compared with the one the administrator saw, each
+// refusal `CONFLICT` with its cause, nothing written and one line of ids. The audit is the
+// router's; the rows and the races are `tests/db-integrity/assessment-notes-pair.spec.ts`'.
+describe('programmes.hideNotes and programmes.showNotes (006:T049)', () => {
+  const NOTES_ROW = '0199d0a0-0000-7000-8000-0000000017b1';
+  const EDITED_AT = new Date('2026-12-09T10:00:00Z');
+  const HIDDEN_AT = new Date('2026-12-15T10:00:00Z');
+  const STANDS: PairNotes = {
+    id: NOTES_ROW,
+    text: 'نص الملاحظات',
+    editedAt: EDITED_AT,
+    hidden: null,
+  };
+  const HIDDEN: PairNotes = { ...STANDS, hidden: { at: EDITED_AT, reason: 'سبب سابق' } };
+  const INPUT: ProgrammesHideNotesInput = {
+    enrollmentId: ENROLLMENT,
+    textRead: STANDS.text,
+    reason: 'ألفاظ مسيئة',
+    idempotencyKey: 'notes-hide-key-000001',
+  };
+
+  function notesWorld({
+    stands = STANDS,
+    underLock,
+    unknown = false,
+    replayed = false,
+  }: {
+    readonly stands?: PairNotes | null;
+    /** The notes as read again under the row's lock, when an edit committed before it. */
+    readonly underLock?: PairNotes;
+    readonly unknown?: boolean;
+    readonly replayed?: boolean;
+  } = {}) {
+    const calls: string[] = [];
+    const keyed: unknown[] = [];
+    const lines: unknown[] = [];
+    const signals: unknown[] = [];
+    let locked = false;
+    const tx = {} as Transaction;
+    const live: Pick<LivePublisher, 'afterCommit'> = {
+      afterCommit: (userIds, event) => void signals.push([userIds, event]),
+    };
+    bindToTransaction(tx, live as LivePublisher);
+    const notesStore: ProgrammeNotesHideStore = {
+      enrollmentOf: async () =>
+        unknown
+          ? null
+          : ({
+              id: ENROLLMENT,
+              studentUserId: STUDENT,
+              teacherUserId: TEACHER,
+              track: 'recitation',
+            } as OfferEnrollment),
+      pairNotesOf: async (_tx, { track }) => {
+        calls.push(`notes ${track}`);
+        return locked && underLock !== undefined ? underLock : stands;
+      },
+      lockNotes: async (_tx, id) => {
+        calls.push(`lock assessment_notes ${id}`);
+        locked = true;
+      },
+      hidePairNotes: async (_tx, id, hide) => {
+        calls.push(`hide ${id}`);
+        expect(hide).toEqual({ at: HIDDEN_AT, adminId: ADMIN, reason: INPUT.reason });
+      },
+      showPairNotes: async (_tx, id) => {
+        calls.push(`show ${id}`);
+      },
+    };
+    const decisions = createProgrammeDecisions({
+      idempotency: {
+        runOn: async (on, request, effect) => {
+          keyed.push(request);
+          return { outcome: await effect(on), replayed };
+        },
+      },
+      settings: settingsOf({}),
+      deleteProgrammeCard: async () => undefined,
+      log: { info: (fields, message) => void lines.push([fields, message]) },
+      clock: async () => HIDDEN_AT,
+      notesStore,
+    });
+    return {
+      calls,
+      keyed,
+      lines,
+      signals,
+      hide: () => decisions.hideNotes(tx, ADMIN, INPUT),
+      show: () => decisions.showNotes(tx, ADMIN, INPUT),
+    };
+  }
+
+  it('hides the text the administrator saw, under the row’s lock, with the instant and the reason', async () => {
+    const { hide, calls, keyed, lines, signals } = notesWorld();
+    await expect(hide()).resolves.toEqual({
+      answer: { hidden: true },
+      replayed: false,
+      enrollmentId: ENROLLMENT,
+    });
+    expect(calls).toEqual([
+      'notes recitation',
+      `lock assessment_notes ${NOTES_ROW}`,
+      'notes recitation',
+      `hide ${NOTES_ROW}`,
+    ]);
+    const { idempotencyKey, ...input } = INPUT;
+    expect(keyed).toEqual([
+      { scope: 'programmes.hideNotes', key: idempotencyKey, actorId: ADMIN, input },
+    ]);
+    expect(signals).toEqual([
+      [[STUDENT, TEACHER], { type: 'enrollment', enrollmentId: ENROLLMENT }],
+    ]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: 'notes_hidden' },
+        'The assessment notes were hidden from the student',
+      ],
+    ]);
+  });
+
+  it('shows a hidden text again, under the row’s lock', async () => {
+    const { show, calls, keyed, lines } = notesWorld({ stands: HIDDEN });
+    await expect(show()).resolves.toMatchObject({ answer: { hidden: false } });
+    expect(calls.at(-1)).toBe(`show ${NOTES_ROW}`);
+    expect(calls).toContain(`lock assessment_notes ${NOTES_ROW}`);
+    expect(keyed).toEqual([expect.objectContaining({ scope: 'programmes.showNotes' })]);
+    expect(lines).toEqual([
+      [
+        { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: 'notes_shown' },
+        'The assessment notes were shown to the student again',
+      ],
+    ]);
+  });
+
+  it.each([
+    ['hide', 'notes_changed', { underLock: { ...STANDS, text: 'نص آخر', editedAt: HIDDEN_AT } }],
+    [
+      'show',
+      'notes_changed',
+      { underLock: { ...STANDS, text: 'نص آخر', editedAt: HIDDEN_AT }, stands: HIDDEN },
+    ],
+    ['hide', 'already_hidden', { stands: HIDDEN }],
+    ['show', 'not_hidden', {}],
+  ] as const)(
+    'refuses a %s %s: nothing written or signalled, one line of ids',
+    async (which, cause, change) => {
+      const world = notesWorld(change);
+      expect(await causeOf(world[which]())).toBe(cause);
+      expect(world.calls.some((call) => /^(hide|show) /.test(call))).toBe(false);
+      expect(world.signals).toEqual([]);
+      expect(world.lines).toEqual([
+        [
+          { adminId: ADMIN, enrollmentId: ENROLLMENT, reason: cause },
+          which === 'hide'
+            ? 'A hide of the assessment notes was refused'
+            : 'An undo of the assessment notes’ hide was refused',
+        ],
+      ]);
+    },
+  );
+
+  it('answers NOT_FOUND for no programme, and for a pair with no notes', async () => {
+    for (const change of [{ unknown: true }, { stands: null }]) {
+      for (const which of ['hide', 'show'] as const) {
+        const world = notesWorld(change);
+        await expect(world[which]()).rejects.toMatchObject({ code: 'NOT_FOUND' });
+        expect(world.calls.some((call) => /^(hide|show|lock) /.test(call))).toBe(false);
+      }
+    }
+  });
+
+  it('says a replay is one', async () => {
+    await expect(notesWorld({ replayed: true }).hide()).resolves.toMatchObject({ replayed: true });
   });
 });

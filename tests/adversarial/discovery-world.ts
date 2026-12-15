@@ -259,6 +259,9 @@ import type {
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
+  // 006:T049 (rule d): the pair's assessment notes.
+  ProgrammeNotesUpdateInput,
+  ProgrammeNotesUpdateOutput,
   ProgrammeOfferInput,
   ProgrammeOfferOutput,
   ProgrammePayInput,
@@ -827,6 +830,10 @@ export interface AppCaller {
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
+    /** 006:T049 (rule d): the teacher's edit of the pair's notes, attacked in the same file. */
+    readonly notes: {
+      update(input: ProgrammeNotesUpdateInput): Promise<ProgrammeNotesUpdateOutput>;
+    };
     /** 006:T041 (B-MW lane e1): the mid-subscription swap, attacked in `time-requests.attacks.ts`. */
     readonly timeRequests: {
       send(input: TimeRequestSendInput): Promise<TimeRequestOutput>;

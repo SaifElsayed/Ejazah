@@ -134,6 +134,13 @@ export const programmeOffer = z.object({
    * (R-API-9).
    */
   swaps: z.array(z.object({ from: programmeWeeklyTime, to: programmeWeeklyTime })).optional(),
+  /**
+   * 006:T049 (FR-795, FR-801; the owner's «أ» of 2026-12-15): the administration hid these notes, so
+   * the student's read carries «—» in each of the four fields above in their place (each stays
+   * required, R-API-9) and the phone leaves the section out; absent otherwise and to the teacher.
+   * Additive (R-API-9).
+   */
+  notesWithheld: z.literal(true).optional(),
 });
 
 /** The student's saved card, to the student only; never its token (R-510, SC-707). */
@@ -179,14 +186,49 @@ export const programmeOfferTerms = z.object({
     })
     .optional(),
   /**
-   * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): on a
-   * programme booked again (`assessmentKind` `none`), the pair's last notes on the same track, those
-   * of the pair's programme on that track with the latest offer whose notes are set, which the form
-   * prefills, editable; null when there are none, and on an offer after an assessment, which starts
-   * empty. Additive (R-API-9).
+   * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51); 006:T049 (SRS
+   * DEC-140, «a new offer prefills them»): the pair's notes on the same track, as they stand, which
+   * every new offer's form prefills, editable; null when the pair has none. They always come from an
+   * earlier programme of the pair («من اشتراككما السابق. عدّلها إن تغيّر شيء.»): this one has sent no
+   * offer yet. Null too while the administration hides them, so a hidden text is not sent again by
+   * habit. Additive (R-API-9).
    */
   lastNotes: assessmentNotes.nullable().optional(),
 });
+
+/**
+ * 006:T049 (R4; SRS DEC-140; FR-801): «ملاحظات التقييم» as the student–teacher pair keeps them on one
+ * track: the text as it stands, the track it belongs to (never the other's), the instant of its last
+ * edit («آخر تعديل {التاريخ}») and whether the caller may edit it, true to the teacher alone. The
+ * offer's own `assessmentNotes` stay as sent. `hidden` (the owner's «أ» of 2026-12-15): the
+ * administration hid the text from the student; the teacher alone reads it so, and may write another,
+ * which the student sees at once. The student's read has no notes then.
+ */
+export const programmeNotes = z.object({
+  text: assessmentNotes,
+  track: packageTrack,
+  editedAt: z.iso.datetime(),
+  canEdit: z.boolean(),
+  hidden: z.boolean(),
+});
+
+/**
+ * 006:T049 (FR-801): `programme.notes.update`, the teacher's edit of the pair's notes at any time,
+ * named by one of the pair's enrollments, whose track it is. Keyed (scope `programme.notes.update`).
+ * Strict: the teacher, the student and the track are the server's, never the input's (R-GENDER-4).
+ */
+export const programmeNotesUpdateInput = z
+  .object({ enrollmentId: z.uuid(), text: assessmentNotes, idempotencyKey })
+  .strict();
+
+/** Its answer: the notes as `programme.get` then answers them. */
+export const programmeNotesUpdateOutput = programmeNotes;
+
+/**
+ * `programme.notes.update`'s `CONFLICT` cause: the pair has no notes on the track yet; the offer
+ * writes the first ones.
+ */
+export const programmeNotesUpdateRefusal = z.enum(['notes_not_written']);
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
 export const assessmentKind = z.enum(['paid', 'free', 'none']);
@@ -250,6 +292,12 @@ export const programmeGetOutput = z.object({
    * parties, so the phone words the refund «paid» or «free». Additive (R-API-9).
    */
   assessmentKind: assessmentKind.optional(),
+  /**
+   * 006:T049 (SRS DEC-140; FR-795, FR-801): the pair's notes on this programme's track, to both
+   * parties at any time; null while the pair has none, and to the student while the administration
+   * hides them. Additive (R-API-9).
+   */
+  notes: programmeNotes.nullable().optional(),
   /**
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
@@ -705,3 +753,7 @@ export type ProgrammeAssessmentEndRefusal = z.infer<typeof programmeAssessmentEn
 export type ProgrammeSetRenewalInput = z.infer<typeof programmeSetRenewalInput>;
 export type ProgrammeSetRenewalOutput = z.infer<typeof programmeSetRenewalOutput>;
 export type ProgrammeSetRenewalRefusal = z.infer<typeof programmeSetRenewalRefusal>;
+export type ProgrammeNotes = z.infer<typeof programmeNotes>;
+export type ProgrammeNotesUpdateInput = z.infer<typeof programmeNotesUpdateInput>;
+export type ProgrammeNotesUpdateOutput = z.infer<typeof programmeNotesUpdateOutput>;
+export type ProgrammeNotesUpdateRefusal = z.infer<typeof programmeNotesUpdateRefusal>;

@@ -494,6 +494,56 @@ const setRenewalAttacks: ProcedureAttacks = {
 };
 
 // ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; FR-801) — `programme.notes.update`, the teacher's edit of the pair's assessment
+// notes, attacked as the switch is, on the world's programmes awaiting their offer: the own teacher
+// is answered `notes_not_written` (no offer wrote them; nothing written), so no attack passes on a
+// NOT_FOUND to everyone; the student is FORBIDDEN by the kind. Its input is strict, so a `gender`
+// field is refused VALIDATION_FAILED before any read. The notes themselves (the other track, the
+// hide, the administrator's procedures) are `assessment-notes.spec.ts`'.
+
+type NotesUpdateInput = Parameters<SessionParty['caller']['programme']['notes']['update']>[0];
+
+function updateNotes(party: SessionParty, enrollmentId: string, extra: object = {}) {
+  return recorded(
+    party.caller.programme.notes.update({
+      enrollmentId,
+      text: 'ملاحظات ليست لصاحبها',
+      idempotencyKey: randomUUID(),
+      ...extra,
+    } as NotesUpdateInput),
+  );
+}
+
+const updateNotesOwn = refusedWith('notes_not_written');
+const updateNotesParty = partyAttacks(
+  'programme.notes.update',
+  'R-GENDER-2, R-GENDER-4, FR-801, FR-410, SRS DEC-140',
+  updateNotes,
+  (pair) => pair.teacher,
+  (pair) => pair.student,
+  updateNotesOwn,
+);
+
+const updateNotesAttacks: ProcedureAttacks = {
+  ...updateNotesParty,
+  attacks: {
+    ...updateNotesParty.attacks,
+    clientSuppliedGender: async (direction) => {
+      const { own, theirs } = await worldFor(direction);
+      for (const enrollmentId of [own.enrollmentId, theirs.enrollmentId]) {
+        const refusal: unknown = await updateNotes(own.teacher, enrollmentId, {
+          gender: direction.other,
+        }).catch((error: unknown) => error);
+        expect(toErrorShape(refusal as Parameters<typeof toErrorShape>[0]).body.code).toBe(
+          'VALIDATION_FAILED',
+        );
+      }
+      await updateNotesOwn(updateNotes(own.teacher, own.enrollmentId));
+    },
+  },
+};
+
+// ---------------------------------------------------------------------------------------------
 // 006:T009 of specs/006-programme — `programme.pay`'s attacks (FR-710; R-GENDER-2, R-GENDER-4). The
 // student kind, on programmes of each gender their teacher offered (`offeredProgramme`, a new one
 // per call, since a payment's order makes another checkout of its student wait). What every attack
@@ -859,6 +909,8 @@ export const programmeAttacks: readonly ProcedureAttacks[] = [
   requestRefundAttacks,
   // 006:T028 amended (B-FA lane r2).
   setRenewalAttacks,
+  // 006:T049 (R4).
+  updateNotesAttacks,
 ];
 
 // ---------------------------------------------------------------------------------------------

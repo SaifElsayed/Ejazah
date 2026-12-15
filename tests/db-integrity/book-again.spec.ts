@@ -176,6 +176,12 @@ afterAll(async () => {
       await owner.query(`DELETE FROM "${table}" WHERE enrollment_id IN (${enrollments})`, [users]);
     }
     await owner.query(`DELETE FROM "programmes" WHERE enrollment_id IN (${enrollments})`, [users]);
+    // 006:T049 (rule d): the pair's notes an offer writes.
+    await owner.query(
+      'DELETE FROM "assessment_note_edits" WHERE assessment_note_id IN (SELECT id FROM "assessment_notes" WHERE teacher_user_id = ANY($1))',
+      [users],
+    );
+    await owner.query('DELETE FROM "assessment_notes" WHERE teacher_user_id = ANY($1)', [users]);
     // 006:T039 (rule d): Pay writes the enrollment's weekly times (`enrollment_slots`, RESTRICT).
     await owner.query(`DELETE FROM "enrollment_slots" WHERE enrollment_id IN (${enrollments})`, [
       users,
@@ -1133,6 +1139,22 @@ describe('booking.programme.bookAgain on the ijazah track (006:T046, FR-791)', (
       sessionDate: new Date('2026-10-08T00:00:00Z'),
       sessionStartAt: new Date('2026-10-08T06:00:00Z'),
     });
+    // 006:T049 (rule d; FR-796 as amended): the pair's row per track, the latest offer's text, as the
+    // offers (and the migration) write it; the prefill reads it, no longer the programmes.
+    for (const [track, notes, at] of [
+      ['ijazah_track', 'آخر ملاحظات الإجازة', '2026-10-05T00:00:00Z'],
+      ['recitation', 'ملاحظات التسميع الأحدث', '2026-10-09T00:00:00Z'],
+    ] as const) {
+      await database.assessmentNote.create({
+        data: {
+          studentUserId: student,
+          teacherUserId: on.teacherId,
+          track,
+          notes,
+          editedAt: new Date(at),
+        },
+      });
+    }
     const { enrollmentId } = await services().bookAgain(studentOf(student), {
       ...(await hold(student, on)),
       idempotencyKey: `again-${randomUUID()}`,

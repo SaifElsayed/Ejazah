@@ -116,6 +116,10 @@ export const idempotentProcedures = [
   'programme.cancel',
   'programmes.decide',
   'programmes.reopen',
+  // 006:T049 (the owner's «أ» of 2026-12-15): an administrator's hide of a pair's assessment notes
+  // from the student and its undo, on the kind's transaction (runOn).
+  'programmes.hideNotes',
+  'programmes.showNotes',
   // 003:T129 (SRS DEC-111): a teacher's new make-up time, keyed as `teacher.slots.create` is.
   'teacher.makeupTimes.create',
   // 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): the student's booking at once of a make-up
@@ -138,6 +142,9 @@ export const idempotentProcedures = [
   // `programme.setRenewal`, replacing the package's (never released).
   'programme.setRenewal',
   'booking.programme.bookAgain',
+  // 006:T049 (R4; SRS DEC-140; FR-801): the teacher's edit of the pair's assessment notes, in its own
+  // transaction (run).
+  'programme.notes.update',
   // 006:T041 (B-MW lane e1; SRS DEC-123, DEC-125): the time requests, each in its own transaction
   // (run); the administrator's cancel and return on the kind's transaction (runOn).
   'programme.timeRequests.send',

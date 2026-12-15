@@ -44,6 +44,7 @@ import { orderTerms, PAYMENT_STATUS, usePaidAmountText } from '../payments/Payme
 import { labelKey } from '../settings/words';
 import { AssessmentSection } from './AssessmentSection';
 import { DecideDialog } from './DecideDialog';
+import { NotesSection } from './NotesSection';
 import {
   type ProgrammeDetail,
   type ProgrammeQueueRow,
@@ -203,6 +204,7 @@ function ProgrammeRecord({
             />
           </section>
         )}
+        <NotesSection programme={programme} />
         <AssessmentSection programme={programme} />
         {notHeld ? (
           <section className="section">

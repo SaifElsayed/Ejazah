@@ -8,7 +8,7 @@
 // packages/config/module-tables.json (ERD §1; the six of Phase 1 by T003, created by the
 // migrations of T009 to T012; the one each of T094 and T097; `enrollment_events` of Phase 2's
 // T004; `session_events` and `provider_outages` of Phase 3's T001; `ijazah_requests` and
-// `session_reminders` of Phase 4's T001; `teacher_share_releases` of 003:T105; `session_postponements` of 003:T112; `teacher_application_history` and `teacher_credential_history` of 002:T174; `programmes`, `programme_requests` and `programme_cards` of 006:T001; `makeup_times` of 003:T129; `free_assessment_offers` of 006:T024; `enrollment_slots` and `enrollment_time_requests` of 006:T036; `riwayat` of 002:T209), plus `_prisma_migrations`, the migration tool's own record of what it
+// `session_reminders` of Phase 4's T001; `teacher_share_releases` of 003:T105; `session_postponements` of 003:T112; `teacher_application_history` and `teacher_credential_history` of 002:T174; `programmes`, `programme_requests` and `programme_cards` of 006:T001; `makeup_times` of 003:T129; `free_assessment_offers` of 006:T024; `enrollment_slots` and `enrollment_time_requests` of 006:T036; `riwayat` of 002:T209; `assessment_notes` and `assessment_note_edits` of 006:T049), plus `_prisma_migrations`, the migration tool's own record of what it
 // applied, which is not a table of the model.
 //
 // Observed red before commit by two mutations, each since removed: a migration creating a table
@@ -94,7 +94,8 @@ describe('the migration history applied to an empty database (T073)', () => {
     );
     const tables = rows.map((row) => row.table_name).sort();
     // R3 004:T094 (rule d): + chat_blocks (58 + 1, after 002:T209).
-    expect(modelTables()).toHaveLength(59);
+    // R4 006:T049: + assessment_notes and assessment_note_edits (59 + 2).
+    expect(modelTables()).toHaveLength(61);
     expect(tables).toEqual(modelTables());
   });
 

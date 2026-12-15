@@ -9,7 +9,7 @@
 // path can read it as occupied. Over fakes; the query is `programmes.repository.spec.ts`'s.
 //
 // 006:T007: the offer (its own section below).
-import type { ProgrammeOfferInput } from '@ijazah/contracts';
+import type { ProgrammeNotesUpdateInput, ProgrammeOfferInput } from '@ijazah/contracts';
 import { piasters, programmeOfferAmounts, toPlainNumber } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
@@ -38,6 +38,7 @@ import {
   createProgrammeWindows,
   fitsSlot,
   offerWindowOf,
+  type PairNotes,
   type ProgrammeCancelStore,
   type ProgrammeOfferStore,
   type ProgrammePayOrders,
@@ -437,6 +438,8 @@ interface OfferWorld {
   firstMoved: boolean;
   /** 006:T040 (the review of 2026-12-03): the parties' busy times the overlap check reads. */
   busy: readonly { readonly startsAt: Date; readonly endsAt: Date }[];
+  /** 006:T049: the pair's notes on the programme's track as they stand; null before the first offer. */
+  notes: PairNotes | null;
 }
 
 const ACTIVE_TEACHER: Standing = {
@@ -473,9 +476,12 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     inUse: [],
     firstMoved: true,
     busy: [],
+    notes: null,
     ...change,
   };
   const calls: string[] = [];
+  /** 006:T049: the edits recorded, each with the text before and after. */
+  const edits: unknown[] = [];
   const written: FrozenOffer[] = [];
   const events: [string, Date][] = [];
   const keyed: unknown[] = [];
@@ -490,10 +496,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       calls.push(`read ${id}`);
       return world.enrollment;
     },
-    lockAccount: async (_tx, id) => {
-      calls.push(`lock users ${id}`);
-    },
-    // 006:T040 (the review of 2026-12-03): a swap locks both accounts, one call, ids sorted.
+    // 006:T040 (the review of 2026-12-03), 006:T049: both accounts, one call, ids sorted.
     lockAccounts: async (_tx, ids) => {
       calls.push(`lock users ${ids.join(',')}`);
     },
@@ -587,6 +590,28 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       calls.push(`event ${id}`);
       events.push([id, occurredAt]);
     },
+    // 006:T049 (FR-801): the pair's notes, read, locked, written, each change recorded.
+    pairNotesOf: async (_tx, { studentUserId, teacherUserId, track }) => {
+      calls.push(`notes ${studentUserId} ${teacherUserId} ${track}`);
+      return world.notes;
+    },
+    lockNotes: async (_tx, id) => {
+      calls.push(`lock assessment_notes ${id}`);
+    },
+    insertPairNotes: async (_tx, _pair, text, editedAt) => {
+      calls.push('insert notes');
+      world.notes = { id: NOTES_ROW, text, editedAt, hidden: null };
+      return NOTES_ROW;
+    },
+    updatePairNotes: async (_tx, id, text, editedAt) => {
+      calls.push(`update notes ${id}`);
+      // A text put in its place clears the administration's hide.
+      world.notes = { id, text, editedAt, hidden: null };
+    },
+    recordNotesEdit: async (_tx, edit) => {
+      calls.push(`edit ${edit.notesId}`);
+      edits.push(edit);
+    },
   };
   const hours: Readonly<Record<string, number>> = {
     programme_offer_hours: 24,
@@ -619,9 +644,15 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   } as unknown as Parameters<ProgrammeServices['offer']>[2];
   const offer = (teacherUserId: string = TEACHER, input: ProgrammeOfferInput = OFFER_INPUT) =>
     services.offer(teacherUserId, input, live);
+  const updateNotes = (
+    teacherUserId: string = TEACHER,
+    input: ProgrammeNotesUpdateInput = NOTES_INPUT,
+  ) => services.updateNotes(teacherUserId, input, live);
   return {
     world,
     offer,
+    updateNotes,
+    edits,
     calls,
     written,
     events,
@@ -634,6 +665,25 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     swapped,
   };
 }
+
+// 006:T049: the pair's notes row, and the teacher's edit of it.
+const NOTES_ROW = '0199d0a0-0000-7000-8000-0000000007a1';
+const STANDING_NOTES = 'يحفظ جزء عم، من العرض السابق';
+const STANDING_AT = new Date('2026-11-10T09:00:00Z');
+/** The administration's hide of the standing text, with a reason no teacher or student reads. */
+const HIDDEN = { at: new Date('2026-11-12T09:00:00Z'), reason: 'ألفاظ مسيئة' };
+const NOTES_INPUT: ProgrammeNotesUpdateInput = {
+  enrollmentId: ENROLLMENT,
+  text: 'ثبت جزء عم، ونبدأ جزء تبارك',
+  idempotencyKey: KEY,
+};
+
+/** The first notes' write on the ijazah track, as every offer of the pair's first programme makes it. */
+const FIRST_NOTES = [
+  `notes ${STUDENT} ${TEACHER} ijazah_track`,
+  'insert notes',
+  `edit ${NOTES_ROW}`,
+];
 
 /** The refusal's cause; a failure when the call was not refused `CONFLICT` with one. */
 async function causeOf(call: Promise<unknown>): Promise<string> {
@@ -669,12 +719,14 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
     ]);
   });
 
-  it('takes the teacher’s account, the programme, then the enrollment, before it reads the price or writes', async () => {
+  // 006:T049: both accounts on every offer, since it may write the pair's first notes, a row that
+  // references both (kernel.md's offer row); then the notes row, after the enrollment.
+  it('takes both accounts, the programme, then the enrollment, before it reads the price or writes', async () => {
     const { offer, calls } = offerWorld();
     await offer();
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,
-      `lock users ${TEACHER}`,
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
       `standing ${TEACHER}`,
       `lock programmes ${ENROLLMENT}`,
       `lock enrollments ${ENROLLMENT}`,
@@ -686,6 +738,9 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
       `package ${TEACHER} ${PACKAGE}`,
       `due ${ENROLLMENT}`,
       `write ${ENROLLMENT}`,
+      `notes ${STUDENT} ${TEACHER} ijazah_track`,
+      'insert notes',
+      `edit ${NOTES_ROW}`,
       `event ${ENROLLMENT}`,
     ]);
   });
@@ -752,7 +807,7 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
       expect(await causeOf(offer())).toBe('teacher_not_active');
       expect(calls.slice(0, 3)).toEqual([
         `read ${ENROLLMENT}`,
-        `lock users ${TEACHER}`,
+        `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
         `standing ${TEACHER}`,
       ]);
     }
@@ -942,10 +997,11 @@ describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () 
     ).resolves.toMatchObject({ monthCount: 5 });
     expect(written[0]?.monthCount).toBe(5);
     expect(removed).toEqual([[[TUESDAY], TUESDAY_MORNING]]);
-    expect(calls.slice(-4)).toEqual([
+    expect(calls.slice(-7)).toEqual([
       `due ${ENROLLMENT}`,
       `write ${ENROLLMENT}`,
       `remove ${ENROLLMENT} ${TUESDAY}`,
+      ...FIRST_NOTES,
       `event ${ENROLLMENT}`,
     ]);
     // An automatic-looking, irreversible act of the teacher: one line of ids and a reason.
@@ -1027,9 +1083,10 @@ describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () 
     const { offer, removed, calls, lines } = offerWorld({ times: [SLOT, SUNDAY] });
     await expect(offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [SLOT] })).resolves.toBeDefined();
     expect(removed.map(([slotIds]) => slotIds)).toEqual([[SLOT]]);
-    expect(calls.slice(-3)).toEqual([
+    expect(calls.slice(-6)).toEqual([
       `remove ${ENROLLMENT} ${SLOT}`,
       `first ${ENROLLMENT} ${SLOT}>${SUNDAY}`,
+      ...FIRST_NOTES,
       `event ${ENROLLMENT}`,
     ]);
     expect(lines).toContainEqual([
@@ -1116,10 +1173,11 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     expect(swapped).toEqual([
       [[{ fromSlotId: SUNDAY, toSlotId: MONDAY_FREE, dayOfWeek: 1 }], TUESDAY_MORNING],
     ]);
-    expect(calls.slice(-4)).toEqual([
+    expect(calls.slice(-7)).toEqual([
       `due ${ENROLLMENT}`,
       `write ${ENROLLMENT}`,
       `swap ${ENROLLMENT} ${SUNDAY}>${MONDAY_FREE}`,
+      ...FIRST_NOTES,
       `event ${ENROLLMENT}`,
     ]);
     expect(lines).toContainEqual([
@@ -1150,12 +1208,13 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     ]);
   });
 
-  it('takes no slot’s lock and the teacher’s account alone when nothing is swapped', async () => {
+  // 006:T049: both accounts whatever it swaps (the pair's notes).
+  it('takes no slot’s lock when nothing is swapped, and both accounts still', async () => {
     const { offer, calls } = swapWorld();
     await offer(TEACHER, { ...OFFER_INPUT, removedSlotIds: [TUESDAY] });
     expect(calls.some((call) => call.startsWith('lock availability_slots'))).toBe(false);
     expect(calls.filter((call) => call.startsWith('lock users'))).toEqual([
-      `lock users ${TEACHER}`,
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
     ]);
   });
 
@@ -1179,9 +1238,10 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     await expect(
       offer(TEACHER, { ...OFFER_INPUT, swappedTimes: [swap(SLOT, MONDAY_FREE)] }),
     ).resolves.toBeDefined();
-    expect(calls.slice(-3)).toEqual([
+    expect(calls.slice(-6)).toEqual([
       `swap ${ENROLLMENT} ${SLOT}>${MONDAY_FREE}`,
       `first ${ENROLLMENT} ${SLOT}>${MONDAY_FREE}`,
+      ...FIRST_NOTES,
       `event ${ENROLLMENT}`,
     ]);
   });
@@ -1849,6 +1909,240 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
       expect(dues).toEqual([new Date('2026-11-24T16:00:00Z')]);
       expect(raised).toEqual(['no_offer']);
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; SRS DEC-140; FR-796 as amended, FR-801; kernel.md's offer and notes rows): the notes
+// the pair keeps on a track. Every offer writes them, and the teacher edits them at any time; each
+// change of the text records the text before and after, and a text unchanged records nothing. Under
+// both accounts, then the notes row, the old text read again under its lock. The rows against
+// Postgres and the races are `tests/db-integrity/assessment-notes-pair.spec.ts`'.
+describe('programme.offer writes the pair’s notes (006:T049, FR-796, FR-801)', () => {
+  it('writes the pair’s first notes with the offer’s text and instant, and one edit with no text before', async () => {
+    const { offer, world, edits } = offerWorld();
+    await offer();
+    expect(world.notes).toEqual({
+      id: NOTES_ROW,
+      text: OFFER_NOTES,
+      editedAt: TUESDAY_MORNING,
+      hidden: null,
+    });
+    expect(edits).toEqual([
+      {
+        notesId: NOTES_ROW,
+        oldText: null,
+        oldHiddenAt: null,
+        newText: OFFER_NOTES,
+        editedAt: TUESDAY_MORNING,
+      },
+    ]);
+  });
+
+  it('replaces a different text of the pair, read again under the row’s lock, and records both', async () => {
+    const { offer, world, edits, calls } = offerWorld({
+      notes: { id: NOTES_ROW, text: STANDING_NOTES, editedAt: STANDING_AT, hidden: null },
+    });
+    await offer();
+    expect(world.notes).toEqual({
+      id: NOTES_ROW,
+      text: OFFER_NOTES,
+      editedAt: TUESDAY_MORNING,
+      hidden: null,
+    });
+    expect(edits).toEqual([
+      {
+        notesId: NOTES_ROW,
+        oldText: STANDING_NOTES,
+        oldHiddenAt: null,
+        newText: OFFER_NOTES,
+        editedAt: TUESDAY_MORNING,
+      },
+    ]);
+    const notes = calls.filter((call) => /notes|edit/.test(call));
+    expect(notes).toEqual([
+      `notes ${STUDENT} ${TEACHER} ijazah_track`,
+      `lock assessment_notes ${NOTES_ROW}`,
+      `notes ${STUDENT} ${TEACHER} ijazah_track`,
+      `update notes ${NOTES_ROW}`,
+      `edit ${NOTES_ROW}`,
+    ]);
+  });
+
+  it('writes nothing of the notes when the offer sends the text as it stands', async () => {
+    const standing = { id: NOTES_ROW, text: OFFER_NOTES, editedAt: STANDING_AT, hidden: null };
+    const { offer, world, edits } = offerWorld({ notes: standing });
+    await offer();
+    expect(world.notes).toEqual(standing);
+    expect(edits).toEqual([]);
+  });
+
+  // The owner's «أ» of 2026-12-15: a new text shows at once; the hidden text sent again does not.
+  it('clears the administration’s hide with a different text, its edit saying the old one was hidden', async () => {
+    const { offer, world, edits } = offerWorld({
+      notes: { id: NOTES_ROW, text: STANDING_NOTES, editedAt: STANDING_AT, hidden: HIDDEN },
+    });
+    await offer();
+    expect(world.notes).toMatchObject({ text: OFFER_NOTES, hidden: null });
+    expect(edits).toEqual([
+      expect.objectContaining({ oldText: STANDING_NOTES, oldHiddenAt: HIDDEN.at }),
+    ]);
+  });
+
+  it('keeps the hide when the offer sends the very text that is hidden', async () => {
+    const standing = { id: NOTES_ROW, text: OFFER_NOTES, editedAt: STANDING_AT, hidden: HIDDEN };
+    const { offer, world, edits } = offerWorld({ notes: standing });
+    await offer();
+    expect(world.notes).toEqual(standing);
+    expect(edits).toEqual([]);
+  });
+
+  it('leaves the pair’s notes alone on a refused offer', async () => {
+    const standing = { id: NOTES_ROW, text: STANDING_NOTES, editedAt: STANDING_AT, hidden: null };
+    const { offer, world, edits, calls } = offerWorld({ notes: standing, moved: false });
+    expect(await causeOf(offer())).toBe('not_awaiting_offer');
+    expect(world.notes).toEqual(standing);
+    expect(edits).toEqual([]);
+    expect(calls.some((call) => call.startsWith('notes'))).toBe(false);
+  });
+});
+
+describe('programme.notes.update (006:T049, FR-801)', () => {
+  const standing = { id: NOTES_ROW, text: STANDING_NOTES, editedAt: STANDING_AT, hidden: null };
+
+  it('writes the teacher’s text at the database’s instant, records both texts and answers the notes', async () => {
+    const { updateNotes, world, edits } = offerWorld({ notes: standing });
+    await expect(updateNotes()).resolves.toStrictEqual({
+      text: NOTES_INPUT.text,
+      track: 'ijazah_track',
+      editedAt: TUESDAY_MORNING.toISOString(),
+      canEdit: true,
+      hidden: false,
+    });
+    expect(world.notes).toEqual({
+      id: NOTES_ROW,
+      text: NOTES_INPUT.text,
+      editedAt: TUESDAY_MORNING,
+      hidden: null,
+    });
+    expect(edits).toEqual([
+      {
+        notesId: NOTES_ROW,
+        oldText: STANDING_NOTES,
+        oldHiddenAt: null,
+        newText: NOTES_INPUT.text,
+        editedAt: TUESDAY_MORNING,
+      },
+    ]);
+  });
+
+  it('takes both accounts in one call, then the notes row, and reads the old text again under it', async () => {
+    const { updateNotes, calls } = offerWorld({ notes: standing });
+    await updateNotes();
+    expect(calls).toEqual([
+      `read ${ENROLLMENT}`,
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      `notes ${STUDENT} ${TEACHER} ijazah_track`,
+      `lock assessment_notes ${NOTES_ROW}`,
+      `notes ${STUDENT} ${TEACHER} ijazah_track`,
+      `update notes ${NOTES_ROW}`,
+      `edit ${NOTES_ROW}`,
+    ]);
+  });
+
+  it('is keyed on programme.notes.update by the teacher, signals both parties and logs ids only', async () => {
+    const { updateNotes, keyed, signals, lines } = offerWorld({ notes: standing });
+    await updateNotes();
+    const { idempotencyKey, ...rest } = NOTES_INPUT;
+    expect(keyed).toEqual([
+      { scope: 'programme.notes.update', key: idempotencyKey, actorId: TEACHER, input: rest },
+    ]);
+    expect(signals).toEqual([
+      [[TEACHER, STUDENT], { type: 'enrollment', enrollmentId: ENROLLMENT }],
+    ]);
+    expect(lines).toEqual([
+      [
+        { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason: 'notes_edited' },
+        'The assessment notes were edited',
+      ],
+    ]);
+  });
+
+  it('takes an edit whatever the programme’s state: a closed one of an ended enrollment too', async () => {
+    const base = offerWorld().world.enrollment!;
+    for (const enrollment of [
+      { ...base, state: 'active' },
+      { ...base, state: 'closed', status: 'completed' },
+      { ...base, state: 'closed', status: 'cancelled' },
+    ] as OfferEnrollment[]) {
+      const { updateNotes, world } = offerWorld({ enrollment, notes: standing });
+      await updateNotes();
+      expect(world.notes?.text).toBe(NOTES_INPUT.text);
+    }
+  });
+
+  it('writes and signals nothing for the text as it stands, and answers its last edit', async () => {
+    const { updateNotes, edits, signals, calls } = offerWorld({
+      notes: { ...standing, text: NOTES_INPUT.text },
+    });
+    await expect(updateNotes()).resolves.toMatchObject({ editedAt: STANDING_AT.toISOString() });
+    expect(edits).toEqual([]);
+    expect(signals).toEqual([]);
+    expect(calls.some((call) => call.startsWith('update'))).toBe(false);
+  });
+
+  it('shows another text at once after a hide, its edit saying the old one was hidden', async () => {
+    const { updateNotes, world, edits } = offerWorld({ notes: { ...standing, hidden: HIDDEN } });
+    await expect(updateNotes()).resolves.toMatchObject({ text: NOTES_INPUT.text, hidden: false });
+    expect(world.notes?.hidden).toBeNull();
+    expect(edits).toEqual([
+      expect.objectContaining({ oldText: STANDING_NOTES, oldHiddenAt: HIDDEN.at }),
+    ]);
+  });
+
+  it('keeps the hide for the very text that is hidden, and says so with no reason', async () => {
+    const hidden = { ...standing, text: NOTES_INPUT.text, hidden: HIDDEN };
+    const { updateNotes, world, edits } = offerWorld({ notes: hidden });
+    const answer = await updateNotes();
+    expect(answer).toStrictEqual({
+      text: NOTES_INPUT.text,
+      track: 'ijazah_track',
+      editedAt: STANDING_AT.toISOString(),
+      canEdit: true,
+      hidden: true,
+    });
+    expect(world.notes).toEqual(hidden);
+    expect(edits).toEqual([]);
+  });
+
+  it('refuses notes_not_written while the pair has none on the track: nothing written, one line of ids', async () => {
+    const { updateNotes, edits, signals, calls, lines } = offerWorld();
+    expect(await causeOf(updateNotes())).toBe('notes_not_written');
+    expect(edits).toEqual([]);
+    expect(signals).toEqual([]);
+    expect(calls.some((call) => /^(insert|update|edit)/.test(call))).toBe(false);
+    expect(lines).toEqual([
+      [
+        { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason: 'notes_not_written' },
+        'An edit of the assessment notes was refused',
+      ],
+    ]);
+  });
+
+  it('answers NOT_FOUND to anyone but the enrollment’s teacher, its student included, with no lock', async () => {
+    for (const [caller, unknown] of [
+      [OTHER_TEACHER, false],
+      [STUDENT, false],
+      [TEACHER, true],
+    ] as const) {
+      const { updateNotes, calls, edits } = offerWorld({
+        notes: standing,
+        ...(unknown ? { enrollment: null } : {}),
+      });
+      await expect(updateNotes(caller)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+      expect(calls).toEqual([`read ${ENROLLMENT}`]);
+      expect(edits).toEqual([]);
+    }
   });
 });
 

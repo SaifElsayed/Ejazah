@@ -248,6 +248,159 @@ export async function writeOffer(
 }
 
 // ---------------------------------------------------------------------------------------------
+// 006:T049 (R4; SRS DEC-140; FR-796 as amended, FR-801; ERD §5 `assessment_notes`,
+// `assessment_note_edits`): the notes a pair keeps on a track, one row by its unique key, and each
+// change of them. The two tables have no soft delete. The teacher's writers hold both accounts, then
+// the row; an administrator's hide and its undo (the owner's «أ» of 2026-12-15) hold the row alone.
+
+/** Whose notes, and of which track. */
+export interface NotesPair {
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+  readonly track: 'recitation' | 'ijazah_track';
+}
+
+/** The pair's notes as they stand: the row, its text, its last edit and the administration's hide. */
+export interface PairNotes {
+  readonly id: string;
+  readonly text: string;
+  readonly editedAt: Date;
+  /** Since when the student does not read the text, and the administrator's reason; null while shown. */
+  readonly hidden: { readonly at: Date; readonly reason: string } | null;
+}
+
+/** One change of the notes: the text before, null on the first, whether it stood hidden, and after. */
+export interface NotesEdit {
+  readonly notesId: string;
+  readonly oldText: string | null;
+  readonly oldHiddenAt: Date | null;
+  readonly newText: string;
+  readonly editedAt: Date;
+}
+
+/** The pair's notes on its track; null before the first offer. Never the other track's. */
+export async function pairNotesOf(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+): Promise<PairNotes | null> {
+  const row = await tx.assessmentNote.findUnique({
+    where: { studentUserId_teacherUserId_track: { studentUserId, teacherUserId, track } },
+    select: { id: true, notes: true, editedAt: true, hiddenAt: true, hideReason: true },
+  });
+  if (row === null) return null;
+  const { id, notes, editedAt, hiddenAt, hideReason } = row;
+  // Rule 111: set together.
+  const hidden =
+    hiddenAt === null || hideReason === null ? null : { at: hiddenAt, reason: hideReason };
+  return { id, text: notes, editedAt, hidden };
+}
+
+/** The pair's first notes on the track; the row's id. */
+export async function insertPairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+  text: string,
+  editedAt: Date,
+): Promise<string> {
+  const { id } = await tx.assessmentNote.create({
+    data: { studentUserId, teacherUserId, track, notes: text, editedAt },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** Another text and its edit, the hide of the one before cleared, under the row's lock. */
+export async function updatePairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  notesId: string,
+  text: string,
+  editedAt: Date,
+): Promise<void> {
+  await tx.assessmentNote.update({
+    where: { id: notesId },
+    data: { notes: text, editedAt, hiddenAt: null, hiddenByAdminId: null, hideReason: null },
+    select: { id: true },
+  });
+}
+
+/** An administrator's hide of the text as it stands, under the row's lock. */
+export async function hidePairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  notesId: string,
+  { at, adminId, reason }: { readonly at: Date; readonly adminId: string; readonly reason: string },
+): Promise<void> {
+  await tx.assessmentNote.update({
+    where: { id: notesId },
+    data: { hiddenAt: at, hiddenByAdminId: adminId, hideReason: reason },
+    select: { id: true },
+  });
+}
+
+/** Its undo, under the row's lock. */
+export async function showPairNotes(
+  tx: Pick<Transaction, 'assessmentNote'>,
+  notesId: string,
+): Promise<void> {
+  await tx.assessmentNote.update({
+    where: { id: notesId },
+    data: { hiddenAt: null, hiddenByAdminId: null, hideReason: null },
+    select: { id: true },
+  });
+}
+
+/**
+ * Whether `text`, one the pair's notes no longer hold, was hidden when it last stood: an offer sent
+ * with it keeps its copy, which the student must not read. False for a text they never held.
+ */
+export async function lastStoodHidden(
+  tx: Pick<Transaction, 'assessmentNoteEdit'>,
+  notesId: string,
+  text: string,
+): Promise<boolean> {
+  const row = await tx.assessmentNoteEdit.findFirst({
+    where: { assessmentNoteId: notesId, oldNotes: text },
+    orderBy: [{ editedAt: 'desc' }, { id: 'desc' }],
+    select: { oldHiddenAt: true },
+  });
+  return row !== null && row.oldHiddenAt !== null;
+}
+
+/** The change recorded, once. */
+export async function recordNotesEdit(
+  tx: Pick<Transaction, 'assessmentNoteEdit'>,
+  { notesId, oldText, oldHiddenAt, newText, editedAt }: NotesEdit,
+): Promise<void> {
+  await tx.assessmentNoteEdit.create({
+    data: {
+      assessmentNoteId: notesId,
+      oldNotes: oldText,
+      oldHiddenAt,
+      newNotes: newText,
+      editedAt,
+    },
+    select: { id: true },
+  });
+}
+
+/** The notes' changes, the newest first, for the administrator's page. */
+export async function notesEditsOf(
+  tx: Pick<Transaction, 'assessmentNoteEdit'>,
+  notesId: string,
+): Promise<readonly Omit<NotesEdit, 'notesId'>[]> {
+  const rows = await tx.assessmentNoteEdit.findMany({
+    where: { assessmentNoteId: notesId },
+    orderBy: [{ editedAt: 'desc' }, { id: 'desc' }],
+    select: { oldNotes: true, oldHiddenAt: true, newNotes: true, editedAt: true },
+  });
+  return rows.map(({ oldNotes, oldHiddenAt, newNotes, editedAt }) => ({
+    oldText: oldNotes,
+    oldHiddenAt,
+    newText: newNotes,
+    editedAt,
+  }));
+}
+
+// ---------------------------------------------------------------------------------------------
 // 006:T009 (FR-710, R-507, R-509): what `programme.pay` and the confirm step read of the programme.
 
 /**

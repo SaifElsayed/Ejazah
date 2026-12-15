@@ -2796,6 +2796,50 @@
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",
         "stop": "The teacher asked to stop the programme after it paused for non-payment."
       },
+      "notes": {
+        "title": "Current assessment notes",
+        "explain": "The teacher writes them with the offer and edits them at any time; they stay between the teacher and the student across every subscription on the same track. The student sees them unless they are hidden.",
+        "textLabel": "Current text",
+        "editedAt": "Last edited {date}",
+        "shown": "The student sees them",
+        "hidden": "Hidden from the student",
+        "hiddenAt": "Hidden on {date}",
+        "hiddenReason": "Reason for hiding",
+        "hide": {
+          "action": "Hide the notes from the student",
+          "title": "Hide the assessment notes from {student}?",
+          "effects": {
+            "student": "The student sees this text nowhere: neither in the details nor in the offer sent with it.",
+            "teacher": "The teacher still sees the text, and that the administration hid it from the student, without the reason.",
+            "next": "If the teacher writes another text, the student sees the new one and this one stays hidden."
+          },
+          "reasonLabel": "Reason for hiding",
+          "confirm": "Hide"
+        },
+        "show": {
+          "action": "Show the notes to the student",
+          "title": "Show the assessment notes to {student}?",
+          "effects": {
+            "student": "The student sees this text again, in the details and in the offer sent with it."
+          },
+          "reasonLabel": "Reason for showing",
+          "confirm": "Show"
+        },
+        "refused": {
+          "notesChanged": "The teacher edited the notes after you opened this page. Nothing changed. Read the new text, then decide.",
+          "alreadyHidden": "The notes are already hidden. Nothing changed.",
+          "notHidden": "The student already sees the notes. Nothing changed.",
+          "notFound": "No notes were found for this programme. Nothing changed."
+        },
+        "history": {
+          "title": "Edit history",
+          "note": "Newest first.",
+          "first": "First text, written with the offer",
+          "before": "Text before the edit",
+          "after": "Text after the edit",
+          "oldHidden": "The earlier text was hidden from the student"
+        }
+      },
       "assessment": {
         "title": "The assessment",
         "kindLabel": "Kind",

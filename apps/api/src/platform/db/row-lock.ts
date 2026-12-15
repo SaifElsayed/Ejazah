@@ -27,6 +27,8 @@
 // 003:T129 (SRS DEC-111; contracts/kernel.md, the make-up time's row) adds `makeup_times` after
 // `availability_slots`: a teacher's make-up times, taken after the teacher's
 // `lockKey('teacher-slots', …)`, in id order.
+// 006:T049 (SRS DEC-140; specs/004-sessions/contracts/kernel.md, the notes' row) adds
+// `assessment_notes` after `enrollments`: the pair's notes of a track, taken after both accounts.
 //
 // THE TWO RULES OF PHASE 2 (the owner's decision of 2026-11-01, the note under T005). The lock stays
 // FOR UPDATE.
@@ -87,6 +89,9 @@ export type LockedTable =
   // step's row): a programme, keyed by its enrollment, after the holds and before the enrollments.
   | 'programmes'
   | 'enrollments'
+  // 006:T049 of specs/006-programme (R4; SRS DEC-140; kernel.md, the notes' row): the pair's
+  // assessment notes on a track, after the enrollment whose offer writes them.
+  | 'assessment_notes'
   // 006:T041 of specs/006-programme (B-MW lane e1; ADR 0028 D6; kernel.md, T041's rows): a time
   // request, after its enrollment and before the sessions an accepted swap moves.
   | 'enrollment_time_requests'
@@ -136,6 +141,9 @@ export async function lockRows(
       return;
     case 'enrollments':
       await tx.$queryRaw`SELECT 1 FROM enrollments WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
+    case 'assessment_notes':
+      await tx.$queryRaw`SELECT 1 FROM assessment_notes WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
     case 'enrollment_time_requests':
       await tx.$queryRaw`SELECT 1 FROM enrollment_time_requests WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;

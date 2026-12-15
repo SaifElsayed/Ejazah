@@ -151,7 +151,12 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     const dues: (Date | null)[] = [];
     const store: ProgrammeOfferStore = {
       offerEnrollmentOf: async () => enrollment,
-      lockAccount: async () => undefined,
+      // 006:T049 (rule d): the offer's notes become the pair's, its first here.
+      pairNotesOf: async () => null,
+      lockNotes: async () => undefined,
+      insertPairNotes: async () => '0199d0a0-0000-7000-8000-0000000007a1',
+      updatePairNotes: async () => undefined,
+      recordNotesEdit: async () => undefined,
       readStanding: async () =>
         ({ accountStatus: 'active', teacher: { verificationStatus: 'approved' } }) as never,
       lockProgramme: async () => undefined,

@@ -13,6 +13,7 @@ import type {
   ProgrammeRequestItem,
   ProgrammesDecideRefusal,
   ProgrammesDecision,
+  ProgrammesNotesHideRefusal,
   ProgrammesQueueFilter,
   ProgrammesReopenRefusal,
 } from '@ijazah/contracts/admin';
@@ -315,3 +316,13 @@ export const allowanceFailure = failureBy(
   ALLOWANCE_REFUSED,
   'admin.programme.assessment.refused.notFound',
 );
+
+// 006:T049 (the owner's «أ» of 2026-12-15): a refused hide of the pair's notes, or its undo.
+const NOTES_REFUSED: Readonly<Record<ProgrammesNotesHideRefusal, MessageKey>> = {
+  notes_changed: 'admin.programme.notes.refused.notesChanged',
+  already_hidden: 'admin.programme.notes.refused.alreadyHidden',
+  not_hidden: 'admin.programme.notes.refused.notHidden',
+};
+
+/** The words of a refused hide of the notes, or of a refused undo. */
+export const notesFailure = failureBy(NOTES_REFUSED, 'admin.programme.notes.refused.notFound');

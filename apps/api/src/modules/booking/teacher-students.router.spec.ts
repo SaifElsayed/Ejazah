@@ -163,6 +163,8 @@ const booking: BookingServices = {
     requestRefund: unreached('programme.requestRefund'),
     // B-FA lane r2 (rule d): `programme.setRenewal` too.
     setRenewal: unreached('programme.setRenewal'),
+    // R4 006:T049 (rule d).
+    updateNotes: unreached('programme.notes.update'),
   },
   enrollments: unreached('enrollments.list'),
   enrollment: unreached('enrollments.get'),

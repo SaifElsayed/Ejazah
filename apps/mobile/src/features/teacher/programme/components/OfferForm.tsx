@@ -1,7 +1,10 @@
 // 006:T020 (FR-705, FR-706a, R-506): the teacher's offer after the delivered assessment. 006:T046
 // (SRS DEC-128; FR-794, FR-796; owner-decisions §I 47, §I 51): one field, «ملاحظات التقييم», 1 to
 // 1,000 characters, its example by the track and «تظهر هذه الملاحظات للطالب.» under it; on a programme
-// booked again, prefilled with the pair's last notes on the track (`offerTerms.lastNotes`); the
+// booked again, prefilled with the pair's last notes on the track (`offerTerms.lastNotes`). 006:T049
+// (SRS DEC-140; FR-796 as amended): prefilled on every offer of the pair on the track, under the line
+// that they come from the earlier subscription; notes the administration hides are not there, and a
+// line says so (`notesHidden`, `programme.get`'s `notes.hidden`). The
 // session length, 30, 45 or 60 minutes (the server refuses one longer than the reserved weekly time,
 // `length_exceeds_slot`, said in its words); the count, 1 to 200. The deadline as a date and a time in
 // the teacher's zone. The total and the months as `packages/money` computes them from the teacher's
@@ -27,11 +30,7 @@
 // Round 8 (§H 56): each month's amount beside its line, of the rest (the total less the assessment as
 // paid, `programme.get`'s `assessmentPaid_piasters`), as the checkout charges it
 // (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
-import type {
-  PackageTrack,
-  ProgrammeOfferTerms,
-  SessionLengthMinutes,
-} from '@ijazah/contracts';
+import type { PackageTrack, ProgrammeOfferTerms, SessionLengthMinutes } from '@ijazah/contracts';
 import {
   MAX_PROGRAMME_SESSION_COUNT,
   PROGRAMME_NOTES_MAX_LENGTH,
@@ -111,21 +110,33 @@ function offerRefusalOf(caught: unknown): ErrorMessage {
 
 /**
  * 006:T046 (FR-794): the offer's notes, its example by the track, the line that the student reads them,
- * and its error once typed and out of bounds.
+ * and its error once typed and out of bounds. 006:T049: where the text it opened with comes from, or
+ * that the administration hid the earlier one.
  */
 function OfferNotes({
   track,
   value,
+  origin,
   onChange,
 }: {
   readonly track: PackageTrack;
   readonly value: string;
+  readonly origin: 'earlier' | 'hidden' | null;
   readonly onChange: (text: string) => void;
 }) {
   const t = useT();
   const wrong = value !== '' && offerNotesOf(value) === null;
   return (
     <View style={{ gap: tokens.space['1'] }}>
+      {origin === null ? null : (
+        <Text variant="caption" tone="muted">
+          {t(
+            origin === 'hidden'
+              ? 'programme.teacher.offer.notesHidden'
+              : 'programme.teacher.offer.notesFromBefore',
+          )}
+        </Text>
+      )}
       <Field
         label={t('programme.teacher.offer.notes')}
         hint={t(
@@ -152,6 +163,7 @@ export function OfferForm({
   assessmentPaid,
   offerDueAt,
   when,
+  notesHidden = false,
   onSend,
 }: {
   /** The offer's terms the server answers: the weekly time's length and the package's prices. */
@@ -164,6 +176,8 @@ export function OfferForm({
   readonly offerDueAt: string | null;
   /** An instant as a date and a time in the teacher's zone. */
   readonly when: (instant: string) => string;
+  /** 006:T049: the administration hides the pair's notes (`programme.get`'s `notes.hidden`). */
+  readonly notesHidden?: boolean;
   readonly onSend: (terms: OfferTerms) => Promise<unknown>;
 }) {
   const t = useT();
@@ -217,7 +231,9 @@ export function OfferForm({
         durationMinutes: minutes,
         sessionCount,
         ...(choice.removed.length === 0 ? {} : { removedSlotIds: [...choice.removed] }),
-        ...(choice.swaps.length === 0 ? {} : { swappedTimes: choice.swaps.map((swap) => ({ ...swap })) }),
+        ...(choice.swaps.length === 0
+          ? {}
+          : { swappedTimes: choice.swaps.map((swap) => ({ ...swap })) }),
       });
     } catch (caught: unknown) {
       setFailure(offerRefusalOf(caught));
@@ -251,7 +267,12 @@ export function OfferForm({
           {t('weeklyTimes.offer.preference', { minutes: terms.preferences.durationMinutes })}
         </Text>
       )}
-      <OfferNotes track={track} value={notes} onChange={setNotes} />
+      <OfferNotes
+        track={track}
+        value={notes}
+        origin={notesHidden ? 'hidden' : (terms?.lastNotes ?? null) === null ? null : 'earlier'}
+        onChange={setNotes}
+      />
       <Field
         label={t('programme.teacher.offer.duration')}
         hint={t('programme.teacher.offer.durationHint')}
@@ -447,7 +468,11 @@ function OfferTimes({
             )}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
               {removed || swappedTo !== undefined ? (
-                <Button label={t('weeklyTimes.offer.undo')} variant="ghost" onPress={() => undo(time.slotId)} />
+                <Button
+                  label={t('weeklyTimes.offer.undo')}
+                  variant="ghost"
+                  onPress={() => undo(time.slotId)}
+                />
               ) : (
                 <>
                   <Button
@@ -483,7 +508,10 @@ function OfferTimes({
                         setSwapping(null);
                         onChange({
                           ...choice,
-                          swaps: [...choice.swaps, { fromSlotId: time.slotId, toSlotId: free.slotId }],
+                          swaps: [
+                            ...choice.swaps,
+                            { fromSlotId: time.slotId, toSlotId: free.slotId },
+                          ],
                         });
                       }}
                     />

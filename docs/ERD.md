@@ -33,7 +33,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | IDENTITY | `identity` | `users` · `user_roles` · `teacher_profiles` · `otp_codes` · `device_push_tokens` · `terms_acceptances` · `user_sessions` · `user_session_retired_tokens` · `auth_identities` · `banned_identifiers` · `teacher_application_history` |
 | VERIFICATION | `verification` | `verification_documents` · `verification_requests` |
 | CATALOG | `catalog` | `subjects` · `teacher_subjects` · `packages` · `availability_slots` · `isnad_entries` · `teacher_signatures` · `teacher_credentials` · `teacher_credential_history` · `makeup_times` |
-| BOOKING | `booking` | `slot_holds` · `enrollments` · `enrollment_events` · `programmes` · `programme_requests` · `free_assessment_offers` · `enrollment_slots` · `enrollment_time_requests` |
+| BOOKING | `booking` | `slot_holds` · `enrollments` · `enrollment_events` · `programmes` · `programme_requests` · `free_assessment_offers` · `enrollment_slots` · `enrollment_time_requests` · `assessment_notes` · `assessment_note_edits` |
 | PAYMENTS | `payments` | `payments` · `payment_events` · `teacher_share_releases` · `programme_cards` |
 | SESSIONS | `sessions` | `sessions` · `session_participant_events` · `cancellation_requests` · `session_remedies` · `session_events` · `provider_outages` · `session_postponements` |
 | CHAT | `chat` | `chat_messages` · `chat_blocks` |
@@ -44,7 +44,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | ADMIN | `admin` | `admin_users` · `audit_logs` · `settings` · `admin_sessions` · `admin_recovery_codes` |
 | PLATFORM | `platform` (kernel, not a module) | `idempotency_keys` |
 
-Fifty-seven tables (the footer), each added since Phase 3 named by its changelog row (`packages/config/module-tables.json` lists them by owner). Forty-four at Phase 3: the thirty-three of Phase 0, the six of the Phase 1 ERD pass (`user_sessions`, `auth_identities`, `admin_sessions`, `admin_recovery_codes`, `teacher_credentials`, `session_remedies`; migrations `20261018000000` to `20261018000300`), `user_session_retired_tokens` of Phase 1's T094 (migration `20261020000000`), `banned_identifiers` of T097 (migration `20261026000100`), `enrollment_events` of Phase 2's T004 (migration `20261101120000`), and `session_events` and `provider_outages` of Phase 3's pass (migration `20261108120000_sessions_pass` (B33)). One database, one schema. The grouping above maps 1:1 to the multi-file Prisma layout (`prisma/schema/<module>.prisma`), to backend module ownership, and to `packages/config/module-tables.json`: the owning module is the only module whose repository touches these tables (R-API-6). Discovery is a service inside `catalog` and owns nothing. Session generation is requested by `booking` but the rows are written by `sessions` through its public entry. `payments` confirms an enrollment through `booking`'s public entry and records payout readiness through `identity`'s.
+Sixty-one tables (the footer), each added since Phase 3 named by its changelog row (`packages/config/module-tables.json` lists them by owner). Forty-four at Phase 3: the thirty-three of Phase 0, the six of the Phase 1 ERD pass (`user_sessions`, `auth_identities`, `admin_sessions`, `admin_recovery_codes`, `teacher_credentials`, `session_remedies`; migrations `20261018000000` to `20261018000300`), `user_session_retired_tokens` of Phase 1's T094 (migration `20261020000000`), `banned_identifiers` of T097 (migration `20261026000100`), `enrollment_events` of Phase 2's T004 (migration `20261101120000`), and `session_events` and `provider_outages` of Phase 3's pass (migration `20261108120000_sessions_pass` (B33)). One database, one schema. The grouping above maps 1:1 to the multi-file Prisma layout (`prisma/schema/<module>.prisma`), to backend module ownership, and to `packages/config/module-tables.json`: the owning module is the only module whose repository touches these tables (R-API-6). Discovery is a service inside `catalog` and owns nothing. Session generation is requested by `booking` but the rows are written by `sessions` through its public entry. `payments` confirms an enrollment through `booking`'s public entry and records payout readiness through `identity`'s.
 
 ## 2. Identity
 
@@ -515,7 +515,7 @@ One row per programme, keyed by the `ijazah_track` enrollment its assessment cre
 | offer_due_at | timestamptz, nullable | The delivered assessment's end + `programme_offer_hours` (24); an extension adds 24 h (R-505) |
 | pay_by_at | timestamptz, nullable | The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer (R-505) |
 | level / readiness / expected_length | text, nullable | The teacher's words at the offer, 1 to 500 characters, not blank (§15 rule 78). *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97: dropped, their words moved into `assessment_notes`.)* |
-| assessment_notes | text, nullable | *(Planned 2026-12-13, R0, the redesign's record; changelog row 110; `specs/006-programme/tasks.md` T049.)* The notes move to the student–teacher pair on a track, kept and edited by the teacher at any time, always readable by the student; T049's migration copies each pair's latest offer's notes there, and this column keeps the offer's copy as sent. *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97.)* The teacher's «ملاحظات التقييم» at the offer, replacing the three columns above: 1 to 1,000 characters, not blank (§15 rule 101); NULL before the offer, required by the offer's contract. Seen by the teacher, the student in the offer and an administrator. The pair's last notes, prefilled in an offer booked again, are those of the pair's programme on the same `track` with the latest `offered_at` whose notes are set (the owner's (a), `owner-decisions.md` §I 51) |
+| assessment_notes | text, nullable | *(Built 2026-12-15, R4, 006:T049; changelog row 118: the pair's text is `assessment_notes` below, and this column the copy sent with this offer, never changed after it; what the student reads of it while the pair's text is hidden is said there.)* *(Planned 2026-12-13, R0, the redesign's record; changelog row 110; `specs/006-programme/tasks.md` T049.)* The notes move to the student–teacher pair on a track, kept and edited by the teacher at any time, always readable by the student; T049's migration copies each pair's latest offer's notes there, and this column keeps the offer's copy as sent. *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97.)* The teacher's «ملاحظات التقييم» at the offer, replacing the three columns above: 1 to 1,000 characters, not blank (§15 rule 101); NULL before the offer, required by the offer's contract. Seen by the teacher, the student in the offer and an administrator. The pair's last notes, prefilled in an offer booked again, are those of the pair's programme on the same `track` with the latest `offered_at` whose notes are set (the owner's (a), `owner-decisions.md` §I 51) |
 | offered_at | timestamptz, nullable | Set once, at the offer; set while `offered`, `active` or `paused` (§15 rule 76). The count (N+1), length and total are frozen on the enrollment then |
 | month_count | smallint, nullable | ⌈N ÷ 4⌉, frozen at the offer (R-507); ≥ 1 (§15 rule 78) |
 | payment_plan | enum in_full · monthly, nullable | `programme_plan`; NULL until the first payment |
@@ -538,6 +538,35 @@ One row per programme, keyed by the `ijazah_track` enrollment its assessment cre
 | preferred_duration_minutes | smallint, nullable | *(2026-12-02, SRS DEC-121; the owner's Q-9.)* The length and the session count the student prefers, stated at the booking, information only for the teacher's offer and never binding; the length 30, 45 or 60, the count at least 1, both NULL on every existing row (§15 rule 100; 006:T036, changelog row 96). *(2026-12-03, 006:T040; §H 52 (3).)* Copied from the enrollment's lead hold (`slot_holds.preferred_*`, changelog row 98) when the programme is started *(2026-12-03, §H 58, changelog row 99: `preferred_session_count` dropped; the student states no count.)* |
 
 Indexed on (`state`, `next_due_at`) for the `advance-programmes` sweep (R-508).
+
+### `assessment_notes`
+
+The assessment notes of one student with one teacher on one track, as they stand (SRS DEC-140; 006:T049; FR-796, FR-801). Owned by `booking`. Added by migration `20261215100000_assessment_notes_pair` (changelog row 118), which copied each pair's latest offer's notes there, `edited_at` that offer's `offered_at`, and wrote no edit row for them.
+
+| Column | Type | Meaning |
+|---|---|---|
+| id | uuid, PK | |
+| student_user_id / teacher_user_id | FK → users | The pair; two people (check `assessment_notes_two_people_check`). UNIQUE with `track`; the teacher's indexed |
+| track | enum `package_track` | Each track its own text (FR-796's other-track rule) |
+| notes | text | 1 to 1,000 characters, not blank (§15 rule 109). Written by the pair's first offer on the track, then by a later offer that sends another text or by `programme.notes.update`. The teacher is the only writer, so no writer is recorded |
+| edited_at | timestamptz | When the text as it stands was written (the database's clock) |
+| hidden_at / hidden_by_admin_id / hide_reason | timestamptz / FK → admin_users (indexed) / text, nullable | An administrator's hide of the text as it stands from the student, with its reason, the three together (§15 rule 111; the owner's «أ» of 2026-12-15); all NULL while it shows. A new text clears them; the same text sent again keeps them; an administrator's undo clears them. While set, the student's reads carry neither the text nor the reason, in the details or in an offer whose copy is that text; the teacher reads the text and that it is hidden, never the reason |
+| created_at | timestamptz | |
+
+Never deleted: the application role holds no DELETE or TRUNCATE, and UPDATE on `notes`, `edited_at` and the three hide columns only. An account's deletion touches neither this table nor its edits, as it touches no `programmes.assessment_notes` (no erase job does).
+
+### `assessment_note_edits`
+
+Each change of a pair's notes, the record an administrator reads (FR-801: «audit-logged with its old and new text»). Owned by `booking`, append-only (no UPDATE, DELETE or TRUNCATE for the application role). Added by the same migration.
+
+| Column | Type | Meaning |
+|---|---|---|
+| id | uuid, PK | |
+| assessment_note_id | FK → assessment_notes | Indexed with `edited_at` |
+| old_notes | text, nullable | The text it replaced; NULL on the pair's first text only |
+| new_notes | text | The text written; another than the old one (§15 rule 110) |
+| edited_at | timestamptz | The database's clock, the notes row's `edited_at` |
+| old_hidden_at | timestamptz, nullable | Set when the text it replaced stood hidden: since when. So a text once hidden and then replaced stays withheld from the student in the offer it was sent with |
 
 ### `programme_requests`
 
@@ -1191,6 +1220,10 @@ erDiagram
     availability_slots ||--o{ enrollments : "booked on"
     enrollments ||--o{ sessions : "generates"
     enrollments ||--o{ enrollment_events : "records outcomes"
+    users ||--o{ assessment_notes : "read by the student"
+    users ||--o{ assessment_notes : "written by the teacher"
+    admin_users |o--o{ assessment_notes : "hides"
+    assessment_notes ||--o{ assessment_note_edits : "keeps each change"
     sessions ||--o{ session_participant_events : "evidenced by"
     sessions ||--o| session_remedies : "owed"
     enrollments ||--o{ session_events : "records events"
@@ -1463,11 +1496,17 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 108. `cancellation_requests`: `num_nulls(returned_at, returned_by_admin_id, return_reason) IN (0, 3) AND (returned_at IS NULL OR status <> 'pending') AND (return_reason IS NULL OR char_length(btrim(return_reason)) BETWEEN 1 AND 500)` — check `cancellation_requests_returned_check`: an administrator's return to the weekly count is whole, with its reason, never on a pending request (T090; B1 (a1); changelog row 116).
 
+109. `assessment_notes`: `length(btrim(notes)) > 0 AND char_length(notes) <= 1000` — check `assessment_notes_notes_check`: rule 101's bound on the pair's text; and `student_user_id <> teacher_user_id` — check `assessment_notes_two_people_check` (006:T049; changelog row 118).
+
+110. `assessment_note_edits`: both texts within rule 109's bound, the old one NULL or another than the new one, and `old_hidden_at` only beside an old text — check `assessment_note_edits_texts_check`: an edit is a change, and only a text that stood could have been hidden (006:T049; changelog row 118).
+
+111. `assessment_notes`: `num_nonnulls(hidden_at, hidden_by_admin_id, hide_reason) IN (0, 3)`, the reason not blank and at most 1,000 characters — check `assessment_notes_hidden_check`: an administrator's hide is whole, with who and why (006:T049; the owner's «أ» of 2026-12-15; changelog row 118).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
 
-*End of document. 59 tables (R3 002:T209: + `riwayat`; R3 004:T094: + `chat_blocks`). Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
+*End of document. 61 tables (R3 002:T209: + `riwayat`; R3 004:T094: + `chat_blocks`; R4 006:T049: + `assessment_notes`, `assessment_note_edits`). Every table cites the SRS requirement it serves; every SRS entity in §6 of the spec resolves to a table here.*
 
 ## Changelog — v1.3 → v1.4 (the Phase 1 ERD pass, 2026-10-18)
 
@@ -1991,3 +2030,9 @@ Amended on 2026-12-14 by PR #174's round-1 fixes (Saif r1 Major A1), on the owne
 | # | Change | Migration |
 |---|---|---|
 | 117 | §4 `teacher_profiles.chosen_tracks` default `{}` (was both, row 115), the DDL the owner approved: a profile written without its tracks is refused by the one-or-two check; every existing profile keeps both tracks; مسار الإجازة shown while the Teacher holds an approved credential, chosen or not (row 115's wording corrected) | `specs/002-identity/tasks.md` T209 (Batch R3), `20261214160000_chosen_tracks_default` |
+
+Amended on 2026-12-15 by Batch R4 (006:T049; SRS DEC-140; the owner's «أ» of 2026-12-15 on the hide).
+
+| # | Change | Migration |
+|---|---|---|
+| 118 | §5 `assessment_notes` and `assessment_note_edits`, two new tables (row 110 as built): the pair's notes per track with their last edit and an administrator's hide, and each change with both texts; copied from each pair's latest offer on the track with its `offered_at`; `programmes.assessment_notes` keeps each offer's copy as sent (§15 rules 109 to 111) | `specs/006-programme/tasks.md` T049 (Batch R4), `20261215100000_assessment_notes_pair` |
