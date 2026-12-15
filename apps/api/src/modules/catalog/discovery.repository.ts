@@ -11,13 +11,36 @@
 // the predicate has already answered.
 //
 // 006:T004 (R-503, R-516; Q-5 (a)): every package read here says whether it is a programme package
-// and reads its terms by shape (`egpTermsOver`); whether a programme package is shown is the
-// service's to decide (the switch and the assessment's price), so nothing here reads a setting.
+// and reads its terms by shape; whether a programme package is shown is the service's to decide (its
+// track's assessment fee), so nothing here reads a setting. 006:T059: a programme package's prices are
+// its dollars (an active one has them, ERD section 15 rule 121); the service prices them.
 import type { PackageTrack, SubjectSummary } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { egpTermsOver } from './packages.egp-view.js';
-import type { FixedTerms, PackageIjazahRow, ProgrammeTerms } from './packages.repository.js';
+import {
+  type FixedTerms,
+  type PackageIjazahRow,
+  packageTermsOf,
+  type ProgrammeUsdPriceRow,
+  usdPricesOf,
+} from './packages.repository.js';
+
+/** 006:T059: a programme package's terms as discovery reads them, its three dollar prices. */
+export interface DollarProgrammeTerms {
+  readonly track: PackageTrack;
+  readonly isProgramme: true;
+  readonly usdPrices: ProgrammeUsdPriceRow;
+}
+
+type TermsColumns = Parameters<typeof packageTermsOf>[0] & Parameters<typeof usdPricesOf>[0];
+
+function termsOf(columns: TermsColumns): FixedTerms | DollarProgrammeTerms {
+  const usdPrices = columns.isProgramme ? usdPricesOf(columns) : null;
+  if (usdPrices !== null) return { track: columns.track, isProgramme: true, usdPrices };
+  const terms = packageTermsOf(columns);
+  if (terms.isProgramme) throw new Error('packages: an active programme package with no dollars');
+  return terms;
+}
 
 /**
  * One teacher's active packages on one subject and track, once however many there are; 006:T004:
@@ -47,7 +70,7 @@ export interface CardSubject {
  * One of a card's active packages, what its track badge and its price per session need; 006:T004:
  * by shape, a programme package's three prices.
  */
-export type CardPackage = { readonly teacherUserId: string } & (FixedTerms | ProgrammeTerms);
+export type CardPackage = { readonly teacherUserId: string } & (FixedTerms | DollarProgrammeTerms);
 
 /** Each teacher, subject and track of an active package, of `subjectId` only when named. */
 export async function activeOfferings(
@@ -124,7 +147,6 @@ export async function cardPackages(
       price60UsdCents: true,
     },
   });
-  const termsOf = await egpTermsOver(tx, rows);
   return rows.map(({ teacherUserId, ...columns }) => ({
     teacherUserId,
     ...termsOf(columns),
@@ -143,7 +165,7 @@ export type ProfilePackage = {
    * for the rows other specs build by hand; the read here sets it.
    */
   readonly ijazah?: PackageIjazahRow | null;
-} & (FixedTerms | ProgrammeTerms);
+} & (FixedTerms | DollarProgrammeTerms);
 
 /** The teacher's active packages, oldest first (the id is a UUID v7), as the teacher's own list. */
 export async function profilePackages(
@@ -178,7 +200,6 @@ export async function profilePackages(
       price60UsdCents: true,
     },
   });
-  const termsOf = await egpTermsOver(tx, rows);
   return rows.map(({ id, subject, credential, ...columns }) => ({
     id,
     subject,

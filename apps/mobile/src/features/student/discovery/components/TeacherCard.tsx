@@ -8,7 +8,9 @@
 // 003:T135 (FR-335 as amended, the notes item 57): the photo beside the name (the stripped upload,
 // 002:T145, as a signed link; the first letter in a circle without one), the riwayat of the
 // approved ijazahs and the tracks («مسار الإجازة», «مسار الحفظ»); no subject. 003:T136 (31): no
-// rating, review count or «لا تقييمات بعد» until reviews ship.
+// rating, review count or «لا تقييمات بعد» until reviews ship. 006:T059 (FR-805, FR-807): the price in
+// the student's currency, in dollars where nothing is payable, with the price before the discount
+// where the server explains one.
 import type { DiscoveryCard } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { View } from 'react-native';
@@ -16,7 +18,12 @@ import { View } from 'react-native';
 import { Avatar, Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import { formatPounds, useFormatters } from '../../../../lib/formatters';
+import {
+  formatPounds,
+  formatPriceBefore,
+  formatStudentPrice,
+  useFormatters,
+} from '../../../../lib/formatters';
 import { useRiwayaName } from '../../../shared/packages';
 import { TAB_LABEL } from '../tracks';
 
@@ -55,6 +62,8 @@ export function TeacherCard({
   const nameOf = useRiwayaName();
   const slot = card.nearestSlot;
   const riwayat = card.riwayat ?? [];
+  const price = card.lowestPerSession;
+  const before = price === undefined ? undefined : formatPriceBefore(price, locale);
   return (
     <Card onPress={onPress}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
@@ -105,9 +114,17 @@ export function TeacherCard({
         )}
         <Text variant="callout" weight="bold">
           {t('student.discovery.card.from', {
-            price: formatPounds(piasters(card.lowestPerSession_piasters), locale),
+            price:
+              price === undefined
+                ? formatPounds(piasters(card.lowestPerSession_piasters), locale)
+                : formatStudentPrice(price, locale),
           })}
         </Text>
+        {before === undefined ? null : (
+          <Text variant="caption" tone="muted">
+            {t('pricing.before', { price: before })}
+          </Text>
+        )}
       </View>
     </Card>
   );

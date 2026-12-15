@@ -13,7 +13,9 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { BookablePackage, PackageRow, ProgrammeAvailability } from '../catalog/index.js';
 import type { CountryClaim, PayableCountries } from '../pricing/index.js';
 import type { CheckoutEnrollmentRow } from './checkout-holds.repository.js';
+import { checkoutPricesStandIn } from './checkout-prices.fixtures.js';
 import {
+  type CheckoutPrices,
   type CheckoutHoldStore,
   type HeldOrders,
   lockOrderTarget,
@@ -120,6 +122,8 @@ interface World {
   /** 006:T056: the check of the country, and the country the request claims. */
   readonly countries?: PayableCountries;
   readonly countryClaim?: CountryClaim;
+  /** 006:T059: what the summary's price is read by. */
+  readonly prices?: CheckoutPrices;
   /** 003:T135: the riwaya of the approved ijazah each package names. */
   readonly riwayas?: ReadonlyMap<string, { id: string; nameAr: string; nameEn: string }>;
 }
@@ -201,6 +205,7 @@ function setUp(world: World = {}) {
         store,
         ...(world.refusalLog === undefined ? {} : { log: world.refusalLog }),
         ...(world.countries === undefined ? {} : { countries: world.countries }),
+        ...(world.prices === undefined ? {} : { prices: world.prices }),
         place: async (_tx, _student, _request, dependencies) => {
           placedWith.push(dependencies);
           log.push(['place']);
@@ -552,6 +557,43 @@ describe('placeCheckoutHold: the pricing country (006:T056, FR-805, FR-808)', ()
     const { run, log, placedWith } = setUp({ countries, own: ownHold() });
     await expect(run()).rejects.toBe(refused);
     expect([log, placedWith]).toEqual([[], []]);
+  });
+});
+
+// 006:T059 (FR-805, FR-807, FR-808): the summary's price in the currency of the hold's country, by the
+// package's own track's fee, and the published pounds its worth.
+describe('placeCheckoutHold: the summary’s price in the student’s currency (006:T059)', () => {
+  const countries: PayableCountries = { ofRequest: async () => 'SA', ofHold: async () => 'SA' };
+  const FEES = { ijazah_track: 300, recitation: 400 };
+  const saudi = { payable: true, country: 'SA', currency: 'SAR' } as const;
+
+  it.each([
+    ['recitation', 1_500],
+    ['ijazah_track', 1_200],
+  ] as const)('prices a %s package’s assessment at its own track’s fee', async (track, minor) => {
+    const prices = checkoutPricesStandIn(FEES, saudi);
+    const { run } = setUp({
+      row: { ...programmeRow, track },
+      programme: OPEN,
+      countries,
+      prices,
+    });
+    const { summary } = await run();
+    expect(summary.price).toEqual({ currency: 'SAR', amount_minor: minor });
+    // 15 and 12 riyals at 3.75, at 50 pounds to the dollar.
+    expect(summary.price_piasters).toBe((minor * 50) / 3.75);
+    expect(summary).not.toHaveProperty('notPayable');
+    // The hold's country, without the user (FR-808).
+    expect(prices.asked).toEqual([{ userId: null, claim: { code: 'SA', source: 'play' } }]);
+  });
+
+  it('stays in pounds where no price is bound, and for a package of the shape before', async () => {
+    const bare = await setUp({ row: programmeRow, programme: OPEN, countries }).run();
+    expect(bare.summary).not.toHaveProperty('price');
+    const prices = checkoutPricesStandIn(FEES, saudi);
+    const before = await setUp({ countries, prices }).run();
+    expect(before.summary).not.toHaveProperty('price');
+    expect(before.summary.price_piasters).toBe(100_000);
   });
 });
 

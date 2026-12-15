@@ -23,7 +23,7 @@ import {
   riwayaSummary,
   sessionLengthMinutes,
 } from './packages.js';
-import { moneyAmount } from './pricing.js';
+import { moneyAmount, pricingCountryRefusal } from './pricing.js';
 import { slotStartTimeLocal } from './slots.js';
 
 /** ERD `enrollment_status`; `confirmed` is written only by `confirm-enrollment` (FR-366). */
@@ -89,6 +89,10 @@ export const checkoutSummary = z.object({
    * `price_piasters` stays, its worth in pounds (R-API-9). Absent where no country priced it.
    */
   price: moneyAmount.exactOptional(),
+  /** 006:T059 (FR-805): in its place where the hold's country can no longer be paid from. */
+  notPayable: z
+    .object({ cause: pricingCountryRefusal, price_usd_cents: z.int().positive() })
+    .exactOptional(),
 });
 
 /** One session of an enrollment, as every output carries it (FR-393, R-TIME-6). */

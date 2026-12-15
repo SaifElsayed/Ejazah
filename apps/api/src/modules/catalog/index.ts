@@ -49,6 +49,7 @@ import {
   cardSubjects,
   profilePackages,
 } from './discovery.repository.js';
+import type { StudentPricingPorts } from './discovery.prices.js';
 import {
   type DiscoveryCatalog,
   DiscoveryService,
@@ -523,10 +524,19 @@ export const discoveryStore: DiscoveryStore = {
 export function createDiscoveryCatalog(
   settings: SettingsReader,
   storage: Pick<StoragePort, 'temporaryLink'>,
+  // 006:T059 (FR-805): pricing's ports, by which a student reads every price in their own currency.
+  pricing?: StudentPricingPorts,
 ): DiscoveryCatalog {
-  return new DiscoveryService({ settings, storage, store: discoveryStore });
+  return new DiscoveryService({
+    settings,
+    storage,
+    store: discoveryStore,
+    ...(pricing === undefined ? {} : { pricing }),
+  });
 }
 export type { DiscoveryCatalog };
+/** 006:T059 (FR-805, FR-807): a student's price of an assessment now, for the checkout's summary. */
+export { assessmentPriceNow, type PricedReader, publishedWorth } from './discovery.prices.js';
 
 // ---------------------------------------------------------------------------------------------
 // T003 of specs/005-certification: the teacher's signature (FR-601, SRS FR-IJAZAH-12; research

@@ -109,6 +109,8 @@ export interface CurrentHoldRow {
   readonly slotId: string;
   readonly enrollmentId: string | null;
   readonly expiresAt: Date;
+  /** 006:T059 (FR-808): the pricing country it was placed in; null with none. */
+  readonly countryCode?: string | null;
 }
 
 /**
@@ -118,6 +120,13 @@ export interface CurrentHoldRow {
 export function ownCurrentHold(tx: Client, studentUserId: string): Promise<CurrentHoldRow | null> {
   return tx.slotHold.findFirst({
     where: { studentUserId, releasedAt: null, groupId: { equals: tx.slotHold.fields.id } },
-    select: { id: true, packageId: true, slotId: true, enrollmentId: true, expiresAt: true },
+    select: {
+      id: true,
+      packageId: true,
+      slotId: true,
+      enrollmentId: true,
+      expiresAt: true,
+      countryCode: true,
+    },
   });
 }

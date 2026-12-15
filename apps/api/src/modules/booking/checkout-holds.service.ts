@@ -45,15 +45,19 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LockedTable } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
+  assessmentFeeOf,
+  assessmentPriceNow,
   type BookablePackage,
   bookablePackageOf,
   type PackageRow,
   packageRiwayasOf,
+  publishedWorth,
   teacherPackageOf,
 } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
-import type { PayableCountries } from '../pricing/index.js';
+import type { PayableCountries, PriceTermsPort, PricingCountryPort } from '../pricing/index.js';
 import {
   activeHoldOfEnrollment,
   type CheckoutEnrollmentRow,
@@ -235,6 +239,8 @@ export interface CheckoutHoldDependencies {
   readonly log?: RefusalLog;
   /** 006:T056 (FR-805): the country's check; none bound, a hold is placed with no country. */
   readonly countries?: PayableCountries;
+  /** 006:T059 (FR-807): the summary's price in the student's currency; none bound, pounds alone. */
+  readonly prices?: CheckoutPrices;
   readonly store?: CheckoutHoldStore;
   /** T033's placement and release; replaced in a spec. */
   readonly place?: typeof placeHold;
@@ -257,6 +263,52 @@ export interface SummaryTerms extends Pick<
 > {
   readonly subject: PackageRow['subject'];
   readonly track: PackageRow['track'];
+  /** 006:T059 (FR-805, FR-807): what the student pays, in their currency; or why they cannot. */
+  readonly price?: CheckoutSummary['price'];
+  readonly notPayable?: CheckoutSummary['notPayable'];
+}
+
+/**
+ * 006:T059 (FR-805, FR-807, FR-808): what the summary's price is read by: the fees, the country the
+ * hold is priced in and the day's terms there.
+ */
+export interface CheckoutPrices {
+  readonly settings: SettingsReader;
+  readonly countries: PricingCountryPort;
+  readonly terms: PriceTermsPort;
+}
+
+/**
+ * 006:T059: the summary's terms as the student of a hold priced in `country` reads them: the
+ * assessment's price now by its own track's fee, and `price_piasters` its worth in pounds. Where the
+ * country can no longer be paid from, the dollars and the cause. A package of the shape before has no
+ * dollars, and a hold with no country none to read them in: both stay in pounds.
+ */
+async function pricedFor(
+  tx: Transaction,
+  terms: SummaryTerms,
+  { isProgramme }: Pick<PackageRow, 'isProgramme'>,
+  country: string | null | undefined,
+  prices: CheckoutPrices | undefined,
+): Promise<SummaryTerms> {
+  if (prices === undefined || !isProgramme || country === null || country === undefined) {
+    return terms;
+  }
+  // The hold's country, without the user: one an administrator set since is for later prices.
+  const answer = await prices.countries.countryOf(tx, {
+    userId: null,
+    claim: { code: country, source: 'play' },
+  });
+  const now = answer.payable ? await prices.terms.termsOf(tx, answer) : null;
+  if (now === null) {
+    const price_usd_cents = await assessmentFeeOf(prices.settings, terms.track);
+    return {
+      ...terms,
+      notPayable: { cause: answer.payable ? 'rate_missing' : answer.cause, price_usd_cents },
+    };
+  }
+  const { total, listTotal } = await assessmentPriceNow(prices.settings, now, terms.track);
+  return { ...terms, price: total, price_piasters: publishedWorth(total, listTotal, now) };
 }
 
 /** FR-358's payment summary, in its order. */
@@ -275,24 +327,33 @@ export function summaryOf(
     sessionDurationMinutes:
       terms.sessionDurationMinutes as CheckoutSummary['sessionDurationMinutes'],
     price_piasters: toPlainNumber(terms.price_piasters),
+    ...(terms.price === undefined ? {} : { price: terms.price }),
+    ...(terms.notPayable === undefined ? {} : { notPayable: terms.notPayable }),
     ...(riwaya === undefined ? {} : { riwaya }),
   };
 }
 
-/** 006:T005: the summary's terms of `pkg` as it is now, its assessment's for a programme package. */
+/**
+ * 006:T005: the summary's terms of `pkg` as it is now, its assessment's for a programme package.
+ * 006:T059: priced for a hold of `country` where `prices` is bound.
+ */
 export async function summaryTermsOf(
+  tx: Transaction,
   pkg: PackageRow,
   programme: HoldTerms['programme'],
+  country?: string | null,
+  prices?: CheckoutPrices,
 ): Promise<SummaryTerms> {
   const terms = await purchaseTermsOf(pkg, programme ?? closedProgramme);
   if ('refusal' in terms) throw refusedStart(terms.refusal);
-  return {
+  const inPounds: SummaryTerms = {
     subject: pkg.subject,
     track: pkg.track,
     sessionCount: terms.sessionCount,
     sessionDurationMinutes: terms.sessionDurationMinutes,
     price_piasters: terms.price_piasters,
   };
+  return pricedFor(tx, inPounds, pkg, country, prices);
 }
 
 /**
@@ -398,7 +459,13 @@ export async function placeCheckoutHold(
   if (pkg === null || displayName === null) {
     throw new Error('checkout: the package or the teacher just held is not there to read');
   }
-  const terms = await summaryTermsOf(pkg, dependencies.terms.programme);
+  const terms = await summaryTermsOf(
+    tx,
+    pkg,
+    dependencies.terms.programme,
+    countryCode,
+    dependencies.prices,
+  );
   return {
     holdId: placed.holdId,
     expiresAt: placed.expiresAt,

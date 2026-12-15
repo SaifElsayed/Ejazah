@@ -6257,6 +6257,19 @@
           "$.hold.lastSession.startsAt": { "required": true, "type": "string" },
           "$.hold.payBy": { "required": true, "type": "string" },
           "$.hold.summary": { "required": true, "type": "object" },
+          "$.hold.summary.notPayable": { "type": "object" },
+          "$.hold.summary.notPayable.cause": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          },
+          "$.hold.summary.notPayable.price_usd_cents": { "required": true, "type": "integer" },
           "$.hold.summary.price": { "type": "object" },
           "$.hold.summary.price.amount_minor": { "required": true, "type": "integer" },
           "$.hold.summary.price.currency": {
@@ -6339,6 +6352,19 @@
           "$.lastSession.startsAt": { "required": true, "type": "string" },
           "$.payBy": { "required": true, "type": "string" },
           "$.summary": { "required": true, "type": "object" },
+          "$.summary.notPayable": { "type": "object" },
+          "$.summary.notPayable.cause": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          },
+          "$.summary.notPayable.price_usd_cents": { "required": true, "type": "integer" },
           "$.summary.price": { "type": "object" },
           "$.summary.price.amount_minor": { "required": true, "type": "integer" },
           "$.summary.price.currency": {
@@ -6519,6 +6545,19 @@
             ]
           },
           "$.summary": { "required": true, "type": "object" },
+          "$.summary.notPayable": { "type": "object" },
+          "$.summary.notPayable.cause": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          },
+          "$.summary.notPayable.price_usd_cents": { "required": true, "type": "integer" },
           "$.summary.price": { "type": "object" },
           "$.summary.price.amount_minor": { "required": true, "type": "integer" },
           "$.summary.price.currency": {
@@ -6606,6 +6645,64 @@
           "$.cards[]": { "type": "object" },
           "$.cards[].bioExcerpt": { "required": true, "type": "string" },
           "$.cards[].displayName": { "required": true, "type": "string" },
+          "$.cards[].lowestPerSession": { "type": "object" },
+          "$.cards[].lowestPerSession.before": { "type": "object" },
+          "$.cards[].lowestPerSession.before.amount_minor": { "required": true, "type": "integer" },
+          "$.cards[].lowestPerSession.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.cards[].lowestPerSession.price": { "required": true, "type": "object" },
+          "$.cards[].lowestPerSession.price.amount_minor": { "required": true, "type": "integer" },
+          "$.cards[].lowestPerSession.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.cards[].lowestPerSession.price_usd_cents": { "required": true, "type": "integer" },
           "$.cards[].lowestPerSession_piasters": { "required": true, "type": "integer" },
           "$.cards[].match": { "type": "object" },
           "$.cards[].match.length": { "required": true, "type": "integer" },
@@ -6629,6 +6726,22 @@
           "$.cards[].tracks": { "required": true, "type": "array" },
           "$.cards[].tracks[]": { "type": "string", "values": ["ijazah_track", "recitation"] },
           "$.nextCursor": { "type": "string" },
+          "$.pricing": { "type": "object" },
+          "$.pricing.cause": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          },
+          "$.pricing.explanation": { "type": "object" },
+          "$.pricing.explanation.ar": { "required": true, "type": "string" },
+          "$.pricing.explanation.en": { "required": true, "type": "string" },
+          "$.pricing.payable": { "required": true, "type": "boolean", "values": ["false", "true"] },
           "$.tabs": { "type": "array" },
           "$.tabs[]": { "type": "object" },
           "$.tabs[].count": { "required": true, "type": "integer" },
@@ -6692,6 +6805,70 @@
           "$.ijazahs[].tariq": { "type": "string" },
           "$.packages": { "required": true, "type": "array" },
           "$.packages[]": { "type": "object" },
+          "$.packages[].assessmentPrice": { "type": "object" },
+          "$.packages[].assessmentPrice.before": { "type": "object" },
+          "$.packages[].assessmentPrice.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].assessmentPrice.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].assessmentPrice.price": { "required": true, "type": "object" },
+          "$.packages[].assessmentPrice.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].assessmentPrice.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].assessmentPrice.price_usd_cents": { "required": true, "type": "integer" },
           "$.packages[].assessmentPrice_piasters": { "required": true, "type": "integer" },
           "$.packages[].bookAgainOpen": { "type": "boolean" },
           "$.packages[].ijazah": { "type": "object" },
@@ -6721,6 +6898,334 @@
             "type": "number",
             "values": ["30", "45", "60"]
           },
+          "$.packages[].sessionPriceRange": { "type": "object" },
+          "$.packages[].sessionPriceRange.highest": { "required": true, "type": "object" },
+          "$.packages[].sessionPriceRange.highest.before": { "type": "object" },
+          "$.packages[].sessionPriceRange.highest.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPriceRange.highest.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPriceRange.highest.price": { "required": true, "type": "object" },
+          "$.packages[].sessionPriceRange.highest.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPriceRange.highest.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPriceRange.highest.price_usd_cents": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPriceRange.lowest": { "required": true, "type": "object" },
+          "$.packages[].sessionPriceRange.lowest.before": { "type": "object" },
+          "$.packages[].sessionPriceRange.lowest.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPriceRange.lowest.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPriceRange.lowest.price": { "required": true, "type": "object" },
+          "$.packages[].sessionPriceRange.lowest.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPriceRange.lowest.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPriceRange.lowest.price_usd_cents": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices": { "type": "object" },
+          "$.packages[].sessionPrices.m30": { "required": true, "type": "object" },
+          "$.packages[].sessionPrices.m30.before": { "type": "object" },
+          "$.packages[].sessionPrices.m30.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices.m30.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPrices.m30.price": { "required": true, "type": "object" },
+          "$.packages[].sessionPrices.m30.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices.m30.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPrices.m30.price_usd_cents": { "required": true, "type": "integer" },
+          "$.packages[].sessionPrices.m45": { "required": true, "type": "object" },
+          "$.packages[].sessionPrices.m45.before": { "type": "object" },
+          "$.packages[].sessionPrices.m45.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices.m45.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPrices.m45.price": { "required": true, "type": "object" },
+          "$.packages[].sessionPrices.m45.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices.m45.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPrices.m45.price_usd_cents": { "required": true, "type": "integer" },
+          "$.packages[].sessionPrices.m60": { "required": true, "type": "object" },
+          "$.packages[].sessionPrices.m60.before": { "type": "object" },
+          "$.packages[].sessionPrices.m60.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices.m60.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPrices.m60.price": { "required": true, "type": "object" },
+          "$.packages[].sessionPrices.m60.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.packages[].sessionPrices.m60.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].sessionPrices.m60.price_usd_cents": { "required": true, "type": "integer" },
           "$.packages[].subject": { "required": true, "type": "object" },
           "$.packages[].subject.id": { "required": true, "type": "string" },
           "$.packages[].subject.nameAr": { "required": true, "type": "string" },
@@ -6731,6 +7236,22 @@
             "values": ["ijazah_track", "recitation"]
           },
           "$.photoUrl": { "type": "string" },
+          "$.pricing": { "type": "object" },
+          "$.pricing.cause": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          },
+          "$.pricing.explanation": { "type": "object" },
+          "$.pricing.explanation.ar": { "required": true, "type": "string" },
+          "$.pricing.explanation.en": { "required": true, "type": "string" },
+          "$.pricing.payable": { "required": true, "type": "boolean", "values": ["false", "true"] },
           "$.qualificationSummary": { "required": true, "type": "string" },
           "$.rating": { "type": "number" },
           "$.reviewCount": { "required": true, "type": "integer" },

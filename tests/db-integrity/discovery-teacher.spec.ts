@@ -92,6 +92,8 @@ const catalog: DiscoveryCatalog = createDiscoveryCatalog(
       if (key === 'programme_enabled') return schema.parse(0);
       // 006:T034 (rule d; FR-764): the programme closes by the fee unset now, not the switch.
       if (key === 'assessment_price_usd_cents') return schema.parse(0);
+      // 006:T059 (rule d): each track's own fee.
+      if (key === 'recitation_assessment_price_usd_cents') return schema.parse(0);
       if (key !== 'document_link_ttl_seconds') throw new SettingError(key, 'missing');
       return schema.parse(TTL_SECONDS);
     },

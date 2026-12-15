@@ -40,11 +40,15 @@
 // FR-ISNAD-5); the remedy line is the phone's fixed copy per track (ADR 0018 D2, T024).
 //
 // THE PROGRAMME PACKAGE (006:T004; FR-704, R-516; Q-5 (a)). A programme package is shown only while
-// the programme is open (`programmeAvailabilityOf`: the switch on and the assessment's price above
-// 0, read at each request): on the profile with its three session prices, their lowest and highest
-// and the assessment's price; on a card through its lowest price; and as an offering, so a teacher
-// whose only active package is a programme one is no candidate, no tab counts it and the riwaya
-// filter takes none of its values while the programme is closed.
+// its own track's assessment fee is set (FR-752, read at each request; 006:T059): on the profile with
+// its three session prices, their lowest and highest and its track's fee; on a card through its lowest
+// price; and as an offering, so a teacher whose only active package is a programme one is no
+// candidate, no tab counts it and the riwaya filter takes none of its values while that fee is unset.
+//
+// THE PRICES (006:T059; FR-805, FR-807). Every price is answered as the asking student reads it
+// (`discovery.prices.ts`): their own currency, or dollars and the cause; the published `_piasters`
+// fields stay, their worth in pounds. The page's order is identity's and never the price's; the
+// cheapest package is chosen on the dollars, so a country changes neither.
 //
 // THE TRACKS (003:T135; SRS DEC-131; the owner's Q-A2 (a), 2026-12-14). A teacher is listed on
 // مسار الحفظ when the teacher chose it, and on مسار الإجازة when the teacher holds an approved
@@ -67,7 +71,7 @@ import {
   type DiscoveryTeacherPackage,
   type PackageTrack,
 } from '@ijazah/contracts';
-import { lowest, perSession, type Piasters, toPlainNumber } from '@ijazah/money';
+import { lowest, perSession, type Piasters, toPlainNumber, type UsdCents } from '@ijazah/money';
 import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -83,22 +87,27 @@ import type {
   VisibleTeacher,
 } from '../identity/index.js';
 import { readCursor, writeCursor } from './discovery-cursor.js';
+import {
+  openTracksOf,
+  type PricedReader,
+  rangeOf,
+  type ShownPrice,
+  type StudentPrices,
+  studentPricesOf,
+  type StudentPricingPorts,
+} from './discovery.prices.js';
 import type {
   ApprovedChainRow,
   ApprovedIjazahRow,
   CardPackage,
   CardSubject,
+  DollarProgrammeTerms,
   ListedRiwaya,
   Offering,
   ProfilePackage,
   RiwayaRow,
 } from './discovery.repository.js';
-import type { FixedTerms, ProgrammeTerms } from './packages.repository.js';
-import {
-  plainPrices,
-  type ProgrammeAvailability,
-  programmeAvailabilityOf,
-} from './packages.service.js';
+import type { FixedTerms } from './packages.repository.js';
 import type { SubjectRow } from './subjects.repository.js';
 import { tracksShownOf } from './teacher-tracks.js';
 
@@ -150,12 +159,14 @@ export interface DiscoveryStore {
 export interface DiscoveryCatalog {
   /**
    * The cards of one page, and on the first page the subject tabs; `requester` is the session's
-   * gender (R-GENDER-4). No card carries `nearestSlot`, which is booking's (T026), or `photoUrl`.
+   * gender (R-GENDER-4). No card carries `nearestSlot`, which is booking's (T026). 006:T059: priced
+   * for `reader`; with none named, for a reader of no known country.
    */
   browse(
     tx: Transaction,
     requester: RequesterGender,
     input: DiscoveryBrowseInput,
+    reader?: PricedReader,
   ): Promise<DiscoveryBrowseOutput>;
   /** The riwaya filter's values for the subject (FR-334). */
   filters(
@@ -168,6 +179,7 @@ export interface DiscoveryCatalog {
     tx: Transaction,
     requester: RequesterGender,
     input: DiscoveryTeacherInput,
+    reader?: PricedReader,
   ): Promise<DiscoveryTeacherOutput>;
 }
 
@@ -176,6 +188,8 @@ export interface DiscoveryServiceDependencies {
   /** The profile photo's signed link (T027). */
   readonly storage: Pick<StoragePort, 'temporaryLink'>;
   readonly store: DiscoveryStore;
+  /** 006:T059: pricing's ports; none bound, a read that shows a price is refused `rate_missing`. */
+  readonly pricing?: StudentPricingPorts;
 }
 
 /**
@@ -198,69 +212,94 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
   return groups;
 }
 
-/** 006:T004 (Q-5 (a)): whether the package is shown: a programme package only while it is open. */
+/** 006:T004 (Q-5 (a)), 006:T059: a programme package only while its own track's fee is set. */
 function isShown(
-  pkg: { readonly isProgramme: boolean },
-  availability: ProgrammeAvailability,
+  pkg: { readonly isProgramme: boolean; readonly track: PackageTrack },
+  openTracks: ReadonlySet<PackageTrack>,
 ): boolean {
-  return !pkg.isProgramme || availability.open;
+  return !pkg.isProgramme || openTracks.has(pkg.track);
 }
 
-/**
- * A package's prices per session (FR-337): today's price over its count; 006:T004, a programme
- * package's three session prices.
- */
-function sessionPricesOf(pkg: FixedTerms | ProgrammeTerms): [Piasters, ...Piasters[]] {
-  if (!pkg.isProgramme) return [perSession(pkg.price_piasters, pkg.sessionCount)];
-  return [pkg.prices.m30_piasters, pkg.prices.m45_piasters, pkg.prices.m60_piasters];
+/** A programme package's three prices of a session, in dollars. */
+function dollarsOf({ usdPrices }: DollarProgrammeTerms): [UsdCents, UsdCents, UsdCents] {
+  return [usdPrices.m30_usd_cents, usdPrices.m45_usd_cents, usdPrices.m60_usd_cents];
 }
 
-/** The highest of the amounts: compared, never computed (006:T004, `priceRange`). */
-function highestOf(amounts_piasters: readonly [Piasters, ...Piasters[]]): Piasters {
-  const [first_piasters, ...rest_piasters] = amounts_piasters;
-  return rest_piasters.reduce(
-    (high_piasters, next_piasters) =>
-      next_piasters > high_piasters ? next_piasters : high_piasters,
-    first_piasters,
-  );
-}
-
-/** One profile package as the contract answers it; a programme package only while open (006:T004). */
-function profileAnswerOf(
+/** One shown package as the contract answers it, its prices the reader's (006:T004, T059). */
+async function profileAnswerOf(
   pkg: ProfilePackage,
-  availability: ProgrammeAvailability,
-): DiscoveryTeacherPackage[] {
+  prices: () => Promise<StudentPrices>,
+): Promise<DiscoveryTeacherPackage> {
   if (!pkg.isProgramme) {
-    return [
-      {
-        packageId: pkg.id,
-        subject: pkg.subject,
-        track: pkg.track,
-        sessionCount: pkg.sessionCount,
-        sessionDurationMinutes: pkg.sessionDurationMinutes,
-        price_piasters: toPlainNumber(pkg.price_piasters),
-        perSession_piasters: toPlainNumber(perSession(pkg.price_piasters, pkg.sessionCount)),
-        ...packageIjazahOf(pkg),
-      },
-    ];
-  }
-  if (!availability.open) return [];
-  const prices = sessionPricesOf(pkg);
-  return [
-    {
+    return {
       packageId: pkg.id,
       subject: pkg.subject,
       track: pkg.track,
-      isProgramme: true,
-      prices: plainPrices(pkg.prices),
-      priceRange: {
-        lowest_piasters: toPlainNumber(lowest(prices)),
-        highest_piasters: toPlainNumber(highestOf(prices)),
-      },
-      assessmentPrice_piasters: toPlainNumber(availability.assessmentPrice_piasters),
+      sessionCount: pkg.sessionCount,
+      sessionDurationMinutes: pkg.sessionDurationMinutes,
+      price_piasters: toPlainNumber(pkg.price_piasters),
+      perSession_piasters: toPlainNumber(perSession(pkg.price_piasters, pkg.sessionCount)),
       ...packageIjazahOf(pkg),
-    },
+    };
+  }
+  const { sessionPrice, assessmentPrice } = await prices();
+  const { m30_usd_cents, m45_usd_cents, m60_usd_cents } = pkg.usdPrices;
+  const [m30, m45, m60] = [m30_usd_cents, m45_usd_cents, m60_usd_cents].map(sessionPrice) as [
+    ShownPrice,
+    ShownPrice,
+    ShownPrice,
   ];
+  const { lowest_usd_cents, highest_usd_cents } = rangeOf(dollarsOf(pkg));
+  const [least, most] = [sessionPrice(lowest_usd_cents), sessionPrice(highest_usd_cents)];
+  const assessment = await assessmentPrice(pkg.track);
+  return {
+    packageId: pkg.id,
+    subject: pkg.subject,
+    track: pkg.track,
+    isProgramme: true,
+    prices: {
+      m30_piasters: toPlainNumber(m30.worth_piasters),
+      m45_piasters: toPlainNumber(m45.worth_piasters),
+      m60_piasters: toPlainNumber(m60.worth_piasters),
+    },
+    priceRange: {
+      lowest_piasters: toPlainNumber(least.worth_piasters),
+      highest_piasters: toPlainNumber(most.worth_piasters),
+    },
+    assessmentPrice_piasters: toPlainNumber(assessment.worth_piasters),
+    sessionPrices: { m30: m30.shown, m45: m45.shown, m60: m60.shown },
+    sessionPriceRange: { lowest: least.shown, highest: most.shown },
+    assessmentPrice: assessment.shown,
+    ...packageIjazahOf(pkg),
+  };
+}
+
+/**
+ * 006:T059: a card's cheapest session as the reader reads it, chosen on the dollars, and its pounds
+ * for the published field, beside a package of the shape before (pounds alone); null with none.
+ */
+function cheapestOf(
+  offered: readonly (FixedTerms | DollarProgrammeTerms)[],
+  prices: StudentPrices | undefined,
+): Pick<DiscoveryCard, 'lowestPerSession' | 'lowestPerSession_piasters'> | null {
+  const [first_usd_cents, ...rest_usd_cents] = offered.flatMap((pkg) =>
+    pkg.isProgramme ? dollarsOf(pkg) : [],
+  );
+  const cheapest =
+    first_usd_cents === undefined || prices === undefined
+      ? undefined
+      : prices.sessionPrice(rangeOf([first_usd_cents, ...rest_usd_cents]).lowest_usd_cents);
+  const [one_piasters, ...others_piasters]: Piasters[] = [
+    ...(cheapest === undefined ? [] : [cheapest.worth_piasters]),
+    ...offered.flatMap((pkg) =>
+      pkg.isProgramme ? [] : [perSession(pkg.price_piasters, pkg.sessionCount)],
+    ),
+  ];
+  if (one_piasters === undefined) return null;
+  return {
+    lowestPerSession_piasters: toPlainNumber(lowest([one_piasters, ...others_piasters])),
+    ...(cheapest === undefined ? {} : { lowestPerSession: cheapest.shown }),
+  };
 }
 
 /** 003:T135: the approved ijazah a profile package names, its riwaya when listed; none otherwise. */
@@ -326,23 +365,32 @@ export class DiscoveryService implements DiscoveryCatalog {
   readonly #settings: SettingsReader;
   readonly #storage: Pick<StoragePort, 'temporaryLink'>;
   readonly #store: DiscoveryStore;
+  readonly #pricing: StudentPricingPorts | undefined;
 
-  constructor({ settings, storage, store }: DiscoveryServiceDependencies) {
+  constructor({ settings, storage, store, pricing }: DiscoveryServiceDependencies) {
     this.#settings = settings;
     this.#storage = storage;
     this.#store = store;
+    this.#pricing = pricing;
+  }
+
+  /** The reader's prices, read once and only where a package in dollars is shown. */
+  #pricesFor(tx: Transaction, reader: PricedReader | undefined): () => Promise<StudentPrices> {
+    let prices: Promise<StudentPrices> | undefined;
+    return () => (prices ??= studentPricesOf(tx, reader, this.#settings, this.#pricing));
   }
 
   async browse(
     tx: Transaction,
     requester: RequesterGender,
     input: DiscoveryBrowseInput,
+    reader?: PricedReader,
   ): Promise<DiscoveryBrowseOutput> {
     const after = input.cursor === undefined ? undefined : readCursor(input.cursor);
     const size = await this.#settings.read(DISCOVERY_PAGE_SIZE_SETTING, positiveWhole);
-    const availability = await programmeAvailabilityOf(this.#settings);
+    const openTracks = await openTracksOf(this.#settings);
     const offerings = (await this.#store.offerings(tx)).filter((offering) =>
-      isShown(offering, availability),
+      isShown(offering, openTracks),
     );
     const { listing, approved } = await this.#listing(tx, offerings);
     const offered = candidatesOf(offerings, { subjectId: input.subjectId });
@@ -368,8 +416,13 @@ export class DiscoveryService implements DiscoveryCatalog {
       limit: size + 1,
     });
     const page = rows.slice(0, size);
-    const [cards, tabs, trackTabs] = await Promise.all([
-      this.#cards(tx, page, input.query, availability, listing, approved),
+    const [{ cards, pricing }, tabs, trackTabs] = await Promise.all([
+      this.#cards(tx, page, input.query, {
+        openTracks,
+        listing,
+        approved,
+        prices: this.#pricesFor(tx, reader),
+      }),
       after === undefined ? this.#tabs(tx, requester, offerings) : undefined,
       after === undefined ? this.#trackTabs(tx, requester, listing) : undefined,
     ]);
@@ -378,6 +431,7 @@ export class DiscoveryService implements DiscoveryCatalog {
       ...(tabs === undefined ? {} : { tabs }),
       ...(trackTabs === undefined ? {} : { trackTabs }),
       cards,
+      ...(pricing === undefined ? {} : { pricing }),
       ...(rows.length > size && last !== undefined ? { nextCursor: writeCursor(last) } : {}),
     };
   }
@@ -387,9 +441,9 @@ export class DiscoveryService implements DiscoveryCatalog {
     requester: RequesterGender,
     { subjectId, track }: DiscoveryFiltersInput,
   ): Promise<DiscoveryFiltersOutput> {
-    const availability = await programmeAvailabilityOf(this.#settings);
+    const openTracks = await openTracksOf(this.#settings);
     const offerings = (await this.#store.offerings(tx, subjectId)).filter((offering) =>
-      isShown(offering, availability),
+      isShown(offering, openTracks),
     );
     const { listing, approved } = await this.#listing(tx, offerings);
     const offered = listedOn(listing, track);
@@ -423,29 +477,32 @@ export class DiscoveryService implements DiscoveryCatalog {
     tx: Transaction,
     requester: RequesterGender,
     { teacherId }: DiscoveryTeacherInput,
+    reader?: PricedReader,
   ): Promise<DiscoveryTeacherOutput> {
     const [profile] = await this.#store.visibleTeachers(tx, requester, {
       purpose: 'discover',
       teacherIds: [teacherId],
     });
     if (profile === undefined) throw new DomainError('NOT_FOUND');
-    const [subjects, packages, photoUrl, availability, chains] = await Promise.all([
+    const [subjects, active, photoUrl, openTracks, chains] = await Promise.all([
       this.#store.subjectsOf(tx, [teacherId]),
       this.#store.profilePackagesOf(tx, teacherId),
       this.#photoUrl(profile.photoKey),
-      programmeAvailabilityOf(this.#settings),
+      openTracksOf(this.#settings),
       this.#store.approvedChainsOf(tx, teacherId),
     ]);
     // 003:T135: the tracks from the teacher's own active packages shown, never the whole catalogue.
-    const offerings = packages
-      .filter((pkg) => isShown(pkg, availability))
-      .map(({ subject, track, isProgramme }) => ({
-        teacherUserId: teacherId,
-        subjectId: subject.id,
-        track,
-        isProgramme,
-      }));
+    const packages = active.filter((pkg) => isShown(pkg, openTracks));
+    const offerings = packages.map(({ subject, track, isProgramme }) => ({
+      teacherUserId: teacherId,
+      subjectId: subject.id,
+      track,
+      isProgramme,
+    }));
     const { listing } = await this.#listing(tx, offerings);
+    const prices = this.#pricesFor(tx, reader);
+    const answered = await Promise.all(packages.map((pkg) => profileAnswerOf(pkg, prices)));
+    const inDollars = packages.some(({ isProgramme }) => isProgramme);
     return {
       teacherId: profile.id,
       displayName: profile.displayName,
@@ -456,7 +513,8 @@ export class DiscoveryService implements DiscoveryCatalog {
       subjects: subjects.map(({ subject }) => subject),
       ...(profile.averageRating === null ? {} : { rating: Number(profile.averageRating) }),
       reviewCount: profile.reviewCount,
-      packages: packages.flatMap((pkg) => profileAnswerOf(pkg, availability)),
+      packages: answered,
+      ...(inDollars ? { pricing: (await prices()).pricing } : {}),
       tracks: [...(listing.get(teacherId) ?? [])],
       ijazahs: chains.map(ijazahAnswerOf),
     };
@@ -570,11 +628,19 @@ export class DiscoveryService implements DiscoveryCatalog {
     tx: Transaction,
     page: readonly VisibleTeacher[],
     query: string | undefined,
-    availability: ProgrammeAvailability,
-    listing: Listing,
-    approved: readonly ApprovedIjazahRow[],
-  ): Promise<DiscoveryCard[]> {
-    if (page.length === 0) return [];
+    {
+      openTracks,
+      listing,
+      approved,
+      prices,
+    }: {
+      readonly openTracks: ReadonlySet<PackageTrack>;
+      readonly listing: Listing;
+      readonly approved: readonly ApprovedIjazahRow[];
+      readonly prices: () => Promise<StudentPrices>;
+    },
+  ): Promise<{ cards: DiscoveryCard[]; pricing?: StudentPrices['pricing'] }> {
+    if (page.length === 0) return { cards: [] };
     const ids = page.map(({ id }) => id);
     const [photos, packages, matches] = await Promise.all([
       Promise.all(page.map(({ photoKey }) => this.#photoUrl(photoKey))),
@@ -588,16 +654,13 @@ export class DiscoveryService implements DiscoveryCatalog {
           ),
     ]);
     const approvedBy = groupBy(approved, ({ teacherUserId }) => teacherUserId);
-    const packagesBy = groupBy(
-      packages.filter((pkg) => isShown(pkg, availability)),
-      ({ teacherUserId }) => teacherUserId,
-    );
-    return page.flatMap((teacher, index): DiscoveryCard[] => {
-      const offered = packagesBy.get(teacher.id) ?? [];
-      const [first_piasters, ...rest_piasters] = offered.flatMap(sessionPricesOf);
+    const shown = packages.filter((pkg) => isShown(pkg, openTracks));
+    const packagesBy = groupBy(shown, ({ teacherUserId }) => teacherUserId);
+    const read = shown.some(({ isProgramme }) => isProgramme) ? await prices() : undefined;
+    const cards = page.flatMap((teacher, index): DiscoveryCard[] => {
+      const cheapest = cheapestOf(packagesBy.get(teacher.id) ?? [], read);
       // Deactivated since the candidates were read: no longer a candidate, so no card.
-      if (first_piasters === undefined) return [];
-      const lowest_piasters: Piasters = lowest([first_piasters, ...rest_piasters]);
+      if (cheapest === null) return [];
       const matched = matches?.[index];
       const photoUrl = photos[index];
       return [
@@ -613,10 +676,11 @@ export class DiscoveryService implements DiscoveryCatalog {
           bioExcerpt: excerptOf(teacher.bio),
           ...(teacher.averageRating === null ? {} : { rating: Number(teacher.averageRating) }),
           reviewCount: teacher.reviewCount,
-          lowestPerSession_piasters: toPlainNumber(lowest_piasters),
+          ...cheapest,
         },
       ];
     });
+    return { cards, ...(read === undefined ? {} : { pricing: read.pricing }) };
   }
 
   /**

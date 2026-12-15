@@ -15,7 +15,7 @@ import type {
   ProgrammeGetOutput,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters, programmeMonthAmount, shareLeft } from '@ijazah/money';
+import { piasters, programmeMonthAmount, shareLeft, usdCents } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -24,7 +24,13 @@ import { inBothDirections, renderIn, unmarked } from '../../../design/primitives
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatPounds, formatTime } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatDollars,
+  formatMoney,
+  formatPounds,
+  formatTime,
+} from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { ProgrammePackage, ProgrammePanel } from './index';
 
@@ -459,5 +465,63 @@ describe('«حجز حلقة التقييم مجانًا» (sfree; 006:T050 R2)',
         ).toBeTruthy();
       },
     );
+  });
+
+  // 006:T059 (FR-805, FR-807).
+  it('draws the student’s own amounts, with those before an explained discount', async () => {
+    mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({ state: 'off' });
+    const sar = (halalas: number) => ({ currency: 'SAR', amount_minor: halalas }) as const;
+    const priced = {
+      ...item,
+      sessionPriceRange: {
+        lowest: { price: sar(950), before: sar(1_900) },
+        highest: { price: sar(1_700), before: sar(3_400) },
+      },
+      assessmentPrice: { price: sar(600), before: sar(1_200) },
+    };
+    await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <ProgrammePackage item={priced} selected={false} onPress={() => undefined} />
+      </QueryClientProvider>,
+    );
+    const riyals = (halalas: number) => formatMoney(sar(halalas), 'ar');
+    const range = (lowest: number, highest: number) =>
+      said('rtl', 'programme.student.profile.range', {
+        lowest: riyals(lowest),
+        highest: riyals(highest),
+      });
+    expect(screen.getByText(range(950, 1_700))).toBeTruthy();
+    expect(
+      screen.getByText(said('rtl', 'pricing.before', { price: range(1_900, 3_400) })),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(said('rtl', 'programme.student.profile.fee', { fee: riyals(600) })),
+    ).toBeTruthy();
+    expect(screen.getByText(said('rtl', 'pricing.before', { price: riyals(1_200) }))).toBeTruthy();
+  });
+
+  it('draws dollars where nothing is payable, and reads and offers no free assessment', async () => {
+    mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({ state: 'available' });
+    const dollars = {
+      ...item,
+      sessionPriceRange: { lowest: { price_usd_cents: 500 }, highest: { price_usd_cents: 900 } },
+      assessmentPrice: { price_usd_cents: 300 },
+    };
+    await renderIn(
+      'ltr',
+      <QueryClientProvider client={queries}>
+        <ProgrammePackage item={dollars} selected={false} onPress={() => undefined} />
+      </QueryClientProvider>,
+    );
+    expect(
+      screen.getByText(
+        said('ltr', 'programme.student.profile.range', {
+          lowest: formatDollars(usdCents(500), 'en'),
+          highest: formatDollars(usdCents(900), 'en'),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(mockApi.api.booking.assessment.freeStatus.query).not.toHaveBeenCalled();
   });
 });

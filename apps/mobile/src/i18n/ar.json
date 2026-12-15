@@ -881,7 +881,9 @@
     "unavailable": "الدفع غير متاح في بلدك حاليًا. يمكنك تصفّح المعلمين.",
     "installFromPlay": "لإتمام الدفع، ثبّت التطبيق من Google Play وسجّل الدخول إلى المتجر.",
     "tryAgain": "تعذّر التحقق من بلدك. حاول مرة أخرى.",
-    "signInToPlay": "سجّل الدخول إلى متجر Google Play، ثم حاول مرة أخرى."
+    "signInToPlay": "سجّل الدخول إلى متجر Google Play، ثم حاول مرة أخرى.",
+    "amount": "{amount} {currency}",
+    "before": "قبل الخصم: {price}"
   },
   "programme": {
     "student": {
@@ -1766,46 +1768,46 @@
     },
     "home": {
       "available": {
-          "all": "عرض الكل",
-          "title": "{gender, select, female {معلمات متاحات هذا الأسبوع} other {معلمون متاحون هذا الأسبوع}}"
+        "all": "عرض الكل",
+        "title": "{gender, select, female {معلمات متاحات هذا الأسبوع} other {معلمون متاحون هذا الأسبوع}}"
+      },
+      "greetingName": "السلام عليكم يا {name}",
+      "hero": {
+        "today": "حلقتك اليوم",
+        "with": "{teacher} · {track}"
+      },
+      "required": {
+        "all": "عرض الكل ({count})",
+        "due": {
+          "answer": "رُدّ قبل {when}",
+          "pay": "ادفع قبل {when}",
+          "pick": "اختر قبل {when}"
         },
-        "greetingName": "السلام عليكم يا {name}",
-        "hero": {
-          "today": "حلقتك اليوم",
-          "with": "{teacher} · {track}"
+        "kind": {
+          "answer_move": "الرد على طلب نقل حلقة",
+          "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
+          "pay_month": "ادفع قسط الشهر",
+          "pay_offer": "ادفع ثمن الباقة بعد التقييم",
+          "pay_renewal": "ادفع تجديد الباقة",
+          "pick_makeup": "اختر موعد التعويض"
         },
-        "required": {
-          "all": "عرض الكل ({count})",
-          "due": {
-            "answer": "رُدّ قبل {when}",
-            "pay": "ادفع قبل {when}",
-            "pick": "اختر قبل {when}"
-          },
-          "kind": {
-            "answer_move": "الرد على طلب نقل حلقة",
-            "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
-            "pay_month": "ادفع قسط الشهر",
-            "pay_offer": "ادفع ثمن الباقة بعد التقييم",
-            "pay_renewal": "ادفع تجديد الباقة",
-            "pick_makeup": "اختر موعد التعويض"
-          },
-          "missed": "حلقة {date} لم تتم · {teacher}",
-          "package": "{track} · {teacher}",
-          "session": "حلقة {date} · {teacher}",
-          "title": "مطلوب منك"
-        },
-        "start": {
-          "step1": "اختر المسار واطّلع على سند {gender, select, female {المعلمة} other {الشيخ}}",
-          "step2": "اختر مواعيدك وادفع حلقة التقييم",
-          "step3": "{gender, select, female {ترسل لك المعلمة عرضها، فتدفع وتبدأ} other {يرسل لك الشيخ عرضه، فتدفع وتبدأ}}",
-          "title": "كيف تبدأ"
-        },
-        "tracks": {
-          "title": "ابدأ باختيار مسارك"
-        },
-        "upcoming": {
-          "title": "مواعيدك القادمة"
-        },
+        "missed": "حلقة {date} لم تتم · {teacher}",
+        "package": "{track} · {teacher}",
+        "session": "حلقة {date} · {teacher}",
+        "title": "مطلوب منك"
+      },
+      "start": {
+        "step1": "اختر المسار واطّلع على سند {gender, select, female {المعلمة} other {الشيخ}}",
+        "step2": "اختر مواعيدك وادفع حلقة التقييم",
+        "step3": "{gender, select, female {ترسل لك المعلمة عرضها، فتدفع وتبدأ} other {يرسل لك الشيخ عرضه، فتدفع وتبدأ}}",
+        "title": "كيف تبدأ"
+      },
+      "tracks": {
+        "title": "ابدأ باختيار مسارك"
+      },
+      "upcoming": {
+        "title": "مواعيدك القادمة"
+      },
       "empty": {
         "browseBySubject": "تصفّح بالمادة",
         "findTeacher": "ابحث عن معلم",
@@ -2718,32 +2720,32 @@
     },
     "today": {
       "dateEmpty": "{date} · لا حلقات اليوم",
-        "done": {
-          "entry": "{name} · {time}",
-          "line": "تمت اليوم: {sessions}",
-          "separator": "، "
+      "done": {
+        "entry": "{name} · {time}",
+        "line": "تمت اليوم: {sessions}",
+        "separator": "، "
+      },
+      "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
+      "heroLine": "{student} · {track}",
+      "next": "حلقتك القادمة",
+      "required": {
+        "all": "عرض الكل ({count})",
+        "due": {
+          "answer": "رُدّ قبل {when}",
+          "write": "اكتب قبل {when}"
         },
-        "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
-        "heroLine": "{student} · {track}",
-        "next": "حلقتك القادمة",
-        "required": {
-          "all": "عرض الكل ({count})",
-          "due": {
-            "answer": "رُدّ قبل {when}",
-            "write": "اكتب قبل {when}"
-          },
-          "kind": {
-            "answer_move": "الرد على طلب نقل حلقة",
-            "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
-            "write_offer": "اكتب العرض بعد التقييم"
-          },
-          "package": "{student} · {track}",
-          "session": "{student} · حلقة {date}",
-          "title": "مطلوب منك"
+        "kind": {
+          "answer_move": "الرد على طلب نقل حلقة",
+          "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
+          "write_offer": "اكتب العرض بعد التقييم"
         },
-        "rest": "بقية اليوم",
-        "rowLine": "{track} · {minutes} د",
-        "upcoming": "مواعيدك القادمة",
+        "package": "{student} · {track}",
+        "session": "{student} · حلقة {date}",
+        "title": "مطلوب منك"
+      },
+      "rest": "بقية اليوم",
+      "rowLine": "{track} · {minutes} د",
+      "upcoming": "مواعيدك القادمة",
       "a11y": {
         "agenda": "حلقات اليوم",
         "nextDay": "اليوم التالي",

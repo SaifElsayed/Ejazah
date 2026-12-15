@@ -41,6 +41,7 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import type { NodeHandler } from '../../platform/web/route.js';
 import {
+  type CheckoutPrices,
   type PaymentOutcomeNotices,
   type ProgrammeLog,
   recordOrderFailed,
@@ -317,6 +318,7 @@ export function createCheckoutServices({
   now,
   log,
   countries,
+  prices,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
@@ -336,6 +338,8 @@ export function createCheckoutServices({
   readonly log?: Pick<Logger, 'info'>;
   /** 006:T056 (FR-805): pricing's check of the country; none bound, none is refused for it. */
   readonly countries?: PayableCountries;
+  /** 006:T059 (FR-807): the summary's price in the student's currency. */
+  readonly prices?: CheckoutPrices;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -343,7 +347,7 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now, log, countries),
+    steps: checkoutStepsOver(database, cipher, notices, now, log, countries, prices),
     ...(now === undefined ? {} : { now }),
     payee: createProgrammePayee({ paymentMode, cipher }),
   });

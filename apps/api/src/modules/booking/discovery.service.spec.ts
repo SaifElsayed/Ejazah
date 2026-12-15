@@ -96,7 +96,9 @@ describe('DiscoveryService.browse (R-205, FR-335)', () => {
   it("adds the nearest free slot to the page's cards, asking for the page's teachers only", async () => {
     const { calls, service } = world();
     const input: DiscoveryBrowseInput = { subjectId: SUBJECT.id, minRating: 4 };
-    await expect(service.browse(FEMALE, input)).resolves.toEqual({
+    // 006:T059 (FR-805): priced for the reader, by the account and the request's claim.
+    const reader = { userId: SECOND, claim: { code: 'SA', source: 'play' } } as const;
+    await expect(service.browse(FEMALE, input, reader)).resolves.toEqual({
       tabs: [{ subjectId: null, count: 2 }],
       cards: [
         card(FIRST),
@@ -108,7 +110,7 @@ describe('DiscoveryService.browse (R-205, FR-335)', () => {
       nextCursor: 'next-page',
     });
     expect(calls).toEqual([
-      ['catalog.browse', FEMALE, input],
+      ['catalog.browse', FEMALE, input, reader],
       ['nearest', FEMALE, [FIRST, SECOND]],
     ]);
   });
@@ -127,8 +129,13 @@ describe('DiscoveryService.filters (FR-334)', () => {
 describe('DiscoveryService.teacher (T027, FR-336)', () => {
   it("answers catalog's profile, asked with the requester's gender, and reads no slot", async () => {
     const { calls, service } = world();
-    await expect(service.teacher(FEMALE, { teacherId: FIRST }, SECOND)).resolves.toEqual(PROFILE);
-    expect(calls).toEqual([['catalog.teacher', FEMALE, { teacherId: FIRST }]]);
+    const claim = { code: 'SA', source: 'play' } as const;
+    await expect(service.teacher(FEMALE, { teacherId: FIRST }, SECOND, claim)).resolves.toEqual(
+      PROFILE,
+    );
+    expect(calls).toEqual([
+      ['catalog.teacher', FEMALE, { teacherId: FIRST }, { userId: SECOND, claim }],
+    ]);
   });
 });
 

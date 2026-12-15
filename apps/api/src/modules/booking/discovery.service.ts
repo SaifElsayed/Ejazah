@@ -8,7 +8,8 @@
 // The profile (T027, FR-336) is catalog's answer as it is, asked with the same gender: catalog asks
 // the predicate first and answers NOT_FOUND, with no field, for an excluded or unknown teacher.
 // 003:T137 (FR-416): «معلمون متاحون هذا الأسبوع» is booking's own read (`available-teachers.service.ts`),
-// asked with the same gender; catalog is not asked.
+// asked with the same gender; catalog is not asked. 006:T059 (FR-805): the cards and the profile are
+// asked with the reader too, the account and the country the request claims, by which catalog prices.
 import type {
   DiscoveryAvailableOutput,
   DiscoveryBrowseInput,
@@ -22,6 +23,8 @@ import type {
 import type { z } from 'zod';
 
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import type { PricedReader } from '../catalog/index.js';
+import type { CountryClaim } from '../pricing/index.js';
 import type { AvailableTeachers } from './available-teachers.service.js';
 import type { NearestSlots } from './nearest-slot.service.js';
 
@@ -42,7 +45,11 @@ export type CatalogDiscoveryPage = Omit<BrowseAnswer, 'cards'> & {
  * catalog's entry. Each method takes the requester's gender from the session, never from input.
  */
 export interface DiscoveryCatalog {
-  browse(requester: RequesterGender, input: DiscoveryBrowseInput): Promise<CatalogDiscoveryPage>;
+  browse(
+    requester: RequesterGender,
+    input: DiscoveryBrowseInput,
+    reader: PricedReader,
+  ): Promise<CatalogDiscoveryPage>;
   filters(
     requester: RequesterGender,
     input: DiscoveryFiltersInput,
@@ -51,6 +58,7 @@ export interface DiscoveryCatalog {
   teacher(
     requester: RequesterGender,
     input: DiscoveryTeacherInput,
+    reader: PricedReader,
   ): Promise<z.input<typeof discoveryTeacherOutput>>;
 }
 
@@ -99,8 +107,12 @@ export class DiscoveryService {
   }
 
   /** `discovery.browse`: catalog's page, each card with its teacher's nearest free slot when one is. */
-  async browse(requester: RequesterGender, input: DiscoveryBrowseInput): Promise<BrowseAnswer> {
-    const page = await this.#catalog.browse(requester, input);
+  async browse(
+    requester: RequesterGender,
+    input: DiscoveryBrowseInput,
+    reader: PricedReader,
+  ): Promise<BrowseAnswer> {
+    const page = await this.#catalog.browse(requester, input, reader);
     const nearest = await this.#nearest.of(
       requester,
       page.cards.map(({ teacherId }) => teacherId),
@@ -133,8 +145,9 @@ export class DiscoveryService {
     requester: RequesterGender,
     input: DiscoveryTeacherInput,
     studentUserId: string,
+    claim: CountryClaim | null = null,
   ): Promise<z.input<typeof discoveryTeacherOutput>> {
-    const profile = await this.#catalog.teacher(requester, input);
+    const profile = await this.#catalog.teacher(requester, input, { userId: studentUserId, claim });
     const bookAgain = this.#bookAgain;
     if (bookAgain === undefined) return profile;
     const shown = (one: ProfilePackage): PackageTrack | null =>
@@ -159,4 +172,7 @@ export class DiscoveryService {
 }
 
 /** The `discovery` procedures' services on the user surface (T026, T027; 003:T137 `available`). */
-export type DiscoveryServices = Pick<DiscoveryService, 'browse' | 'filters' | 'teacher' | 'available'>;
+export type DiscoveryServices = Pick<
+  DiscoveryService,
+  'browse' | 'filters' | 'teacher' | 'available'
+>;

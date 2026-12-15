@@ -54,5 +54,29 @@ export const PRICING_COUNTRY_REFUSALS = [
 export const pricingCountryRefusal = z.enum(PRICING_COUNTRY_REFUSALS);
 export type PricingCountryRefusal = z.infer<typeof pricingCountryRefusal>;
 
+/**
+ * 006:T059 (FR-805, FR-807): whether the asking student can pay now. Where they can, every amount
+ * beside it is in their own currency, and `explanation` is the discount's own text, only where an
+ * administrator explains it. Where they cannot, `cause` says why and the amounts are in dollars.
+ */
+export const studentPricing = z.discriminatedUnion('payable', [
+  z.object({
+    payable: z.literal(true),
+    explanation: z.object({ ar: z.string(), en: z.string() }).optional(),
+  }),
+  z.object({ payable: z.literal(false), cause: pricingCountryRefusal }),
+]);
+export type StudentPricing = z.infer<typeof studentPricing>;
+
+/**
+ * 006:T059: one price as the student reads it: what they pay, with the price before the discount
+ * only where the discount is explained; or dollars, with no discount, where nothing can be paid.
+ */
+export const studentPrice = z.union([
+  z.strictObject({ price: moneyAmount, before: moneyAmount.optional() }),
+  z.strictObject({ price_usd_cents: z.int().positive() }),
+]);
+export type StudentPrice = z.infer<typeof studentPrice>;
+
 /** A country as ISO 3166-1 alpha-2 writes it. */
 export const pricingCountryCode = z.string().regex(/^[A-Z]{2}$/);

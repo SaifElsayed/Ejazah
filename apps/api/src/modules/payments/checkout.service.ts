@@ -157,6 +157,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import {
   type CheckoutEnrollmentRow,
   type CheckoutHold,
+  type CheckoutPrices,
   type CheckoutOrdersAmong,
   activeProgrammeEnrollmentsOf,
   checkedProgrammePay,
@@ -529,7 +530,7 @@ export interface CheckoutSteps {
  * pushes' port, handed to the placement (the failed order's record pushes nothing, Major 2).
  * 006:T039: `log`, where the placement logs a refusal of the weekly times. 006:T056: `countries`,
  * pricing's check of the country (FR-805), on the hold, Pay and a renewal's payment; none bound, none
- * is refused for its country.
+ * is refused for its country. 006:T059: `prices`, the summary's in the hold's country.
  */
 export function checkoutStepsOver(
   database: Database,
@@ -538,10 +539,11 @@ export function checkoutStepsOver(
   now: () => Date = () => new Date(),
   log?: Pick<Logger, 'info'>,
   countries?: PayableCountries,
+  prices?: CheckoutPrices,
 ): CheckoutSteps {
   const pay = payStoreOver(payableProgrammeOrderAmong);
   return {
-    currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule),
+    currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule, undefined, prices),
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId),
     payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay, countries),
@@ -556,6 +558,7 @@ export function checkoutStepsOver(
         notices,
         ...(log === undefined ? {} : { log }),
         ...(countries === undefined ? {} : { countries }),
+        ...(prices === undefined ? {} : { prices }),
       }),
     retryTarget: (tx, studentUserId, enrollmentId) =>
       retryTargetOf(tx, studentUserId, enrollmentId),

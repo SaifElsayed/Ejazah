@@ -1,7 +1,7 @@
 // T031: the one formatting layer (R-MOBILE-9, FR-203, NFR-USE-3). Numbers, dates and times reach
 // the screen through these functions only, with the locale's words and the digits the boards draw.
 import { describe, expect, it } from '@jest/globals';
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 
 import { isolate } from '../i18n';
 import {
@@ -9,13 +9,17 @@ import {
   formatCalendarWeekdayDate,
   formatCountdown,
   formatDate,
+  formatDollars,
   formatFullDate,
   formatHoursMinutes,
+  formatMoney,
   formatMonth,
   formatNumber,
   formatPoundAmount,
   formatPounds,
+  formatPriceBefore,
   formatRating,
+  formatStudentPrice,
   formatTime,
   formatWallClock,
   formatWeekday,
@@ -176,5 +180,35 @@ describe('formatHoursMinutes (T051, the hours of the teacher’s day)', () => {
     expect(formatHoursMinutes(315, 'en')).toBe('5:15');
     expect(formatHoursMinutes(45, 'en')).toBe('0:45');
     expect(formatHoursMinutes(120, 'ar')).toBe('2:00');
+  });
+});
+
+describe('a price in the student’s currency (006:T059, FR-805, FR-807)', () => {
+  /** The words drawn, the direction marks `translate` writes around a value aside. */
+  const drawn = (text: string | undefined) => text?.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
+  it.each([
+    ['EGP', 12_500, '125 جنيه', '125 Egyptian pounds'],
+    ['EGP', 50_152, '501.52 جنيه', '501.52 Egyptian pounds'],
+    ['SAR', 1_900, '19 ر.س', '19 SAR'],
+    ['KWD', 1_600, '1.600 د.ك', '1.600 KWD'],
+    ['LBP', 125_000_000, '1,250,000 ل.ل', '1,250,000 LBP'],
+  ] as const)('writes %s %d with its name and its digits', (currency, amount_minor, ar, en) => {
+    expect(drawn(formatMoney({ currency, amount_minor }, 'ar'))).toBe(ar);
+    expect(drawn(formatMoney({ currency, amount_minor }, 'en'))).toBe(en);
+  });
+
+  it('writes dollars, whole or with their cents', () => {
+    expect(drawn(formatDollars(usdCents(500), 'ar'))).toBe('5 دولار');
+    expect(drawn(formatDollars(usdCents(550), 'en'))).toBe('$5.50');
+  });
+
+  it('writes a price as answered, and the one before the discount only where it is there', () => {
+    const price = { currency: 'SAR', amount_minor: 950 } as const;
+    const before = { currency: 'SAR', amount_minor: 1_900 } as const;
+    expect(drawn(formatStudentPrice({ price, before }, 'ar'))).toBe('9.50 ر.س');
+    expect(drawn(formatPriceBefore({ price, before }, 'ar'))).toBe('19 ر.س');
+    expect(formatPriceBefore({ price }, 'ar')).toBeUndefined();
+    expect(drawn(formatStudentPrice({ price_usd_cents: 500 }, 'en'))).toBe('$5');
+    expect(formatPriceBefore({ price_usd_cents: 500 }, 'en')).toBeUndefined();
   });
 });

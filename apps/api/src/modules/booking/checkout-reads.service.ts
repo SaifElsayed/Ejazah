@@ -12,7 +12,9 @@
 // confirm job read it (`readSlot`), previewed by the booking sheet's own `sessionPreviewsOn` with the
 // package's session count the summary shows and the lead the caller read. 006:T005 (R-504): a
 // programme package's summary is its assessment's (`summaryTermsOf`), read through
-// `rule.programme`, the hold's terms the caller passes; its one session is both previews.
+// `rule.programme`, the hold's terms the caller passes; its one session is both previews. 006:T059
+// (FR-807, FR-808): where `prices` is bound, its price now in the hold's country's currency, or the
+// dollars and the cause where that country can no longer be paid from.
 //
 // THE STATUS (`enrollmentStatusOf`): only the student's own enrollment (`NOT_FOUND` otherwise, M3),
 // its status and reason as the database holds them (R-HONEST-1), the snapshot's summary, its
@@ -48,7 +50,7 @@ import {
   ownCurrentHold,
   studentEnrollment,
 } from './checkout-holds.repository.js';
-import { summaryOf, summaryTermsOf } from './checkout-holds.service.js';
+import { type CheckoutPrices, summaryOf, summaryTermsOf } from './checkout-holds.service.js';
 import type { HoldTerms } from './holds.service.js';
 import type { FirstSessionRule } from './nearest-slot.service.js';
 import { activeProgrammeSlotsOf } from './programmes.repository.js';
@@ -123,6 +125,7 @@ export async function currentHoldOf(
   student: { readonly userId: string; readonly gender: RequesterGender },
   rule: FirstSessionRule & Pick<HoldTerms, 'programme'>,
   store: CheckoutReadsStore = checkoutReadsStore,
+  prices?: CheckoutPrices,
 ): Promise<CurrentHold | null> {
   const hold = await store.ownCurrentHold(tx, student.userId);
   if (hold === null || hold.expiresAt.getTime() <= rule.now.getTime()) return null;
@@ -137,7 +140,7 @@ export async function currentHoldOf(
   if (pkg === null || displayName === null) return null;
   // `slot_holds.slot_id` is a foreign key to the slot (ERD `slot_holds`), as Pay reads it.
   if (slot === null) throw new Error('checkout: a hold without its slot');
-  const terms = await summaryTermsOf(pkg, rule.programme);
+  const terms = await summaryTermsOf(tx, pkg, rule.programme, hold.countryCode, prices);
   return {
     holdId: hold.id,
     expiresAt: hold.expiresAt,

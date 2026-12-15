@@ -578,6 +578,18 @@ const teacher: ProcedureAttacks = {
             highest_piasters: WORLD_PROGRAMME_PRICES.m60_piasters,
           },
           assessmentPrice_piasters: WORLD_ASSESSMENT_PRICE,
+          // 006:T059 (rule d; FR-805): no country is known here, so the dollars beside the pounds,
+          // at 50 to the dollar.
+          sessionPrices: {
+            m30: { price_usd_cents: WORLD_PROGRAMME_PRICES.m30_piasters / 50 },
+            m45: { price_usd_cents: WORLD_PROGRAMME_PRICES.m45_piasters / 50 },
+            m60: { price_usd_cents: WORLD_PROGRAMME_PRICES.m60_piasters / 50 },
+          },
+          sessionPriceRange: {
+            lowest: { price_usd_cents: WORLD_PROGRAMME_PRICES.m30_piasters / 50 },
+            highest: { price_usd_cents: WORLD_PROGRAMME_PRICES.m60_piasters / 50 },
+          },
+          assessmentPrice: { price_usd_cents: WORLD_ASSESSMENT_PRICE / 50 },
           // B-FA lane x (rule d; Q-p4): an ijazah programme package is never booked again.
           bookAgainOpen: false,
         });
@@ -687,7 +699,12 @@ const available: ProcedureAttacks = {
   attacks: {
     async directCall(direction) {
       const { surface, caller, excluded } = await surfaceFor(direction);
-      await expectAvailableOwnOnly(surface, direction, await caller.discovery.available({}), excluded);
+      await expectAvailableOwnOnly(
+        surface,
+        direction,
+        await caller.discovery.available({}),
+        excluded,
+      );
     },
     forgedId: notApplicable(AVAILABLE_TAKES_NO_ID),
     guessedId: notApplicable(AVAILABLE_TAKES_NO_ID),
@@ -706,7 +723,12 @@ const available: ProcedureAttacks = {
       await expect(
         caller.discovery.available({ gender: direction.other } as unknown as Record<string, never>),
       ).rejects.toThrow();
-      await expectAvailableOwnOnly(surface, direction, await caller.discovery.available({}), excluded);
+      await expectAvailableOwnOnly(
+        surface,
+        direction,
+        await caller.discovery.available({}),
+        excluded,
+      );
     },
   },
 };

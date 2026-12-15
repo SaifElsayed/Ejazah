@@ -16,6 +16,9 @@
 // predicate), «عرض السند كاملًا · {n} جيلًا» for one, each named «إجازة برواية …» for more, where n
 // counts the teacher's own line; it opens the chain in a sheet (`Chain`): the riwaya and its tariq
 // first, the chain from the Prophet ﷺ to the teacher, the middle folded.
+// 006:T059 (FR-805, FR-807): above the packages, the discount's own text where the server explains it,
+// or why nothing can be paid from the student's country, which the booking sheet says too in place
+// of its buttons; the teacher and the times stay open to read.
 import type {
   DiscoveryTeacherIjazah,
   DiscoveryTeacherOutput,
@@ -39,7 +42,8 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { useLocale, useT } from '../../../../i18n';
+import { pricingRefusalKey } from '../../../../lib/play-country';
 import { initialsOf } from '../../../shared/account';
 import { Chain } from '../../../shared/credentials/components/Chain';
 import { ReportEntry } from '../../../shared/reports';
@@ -83,7 +87,11 @@ export function TeacherProfile() {
           <OfflineNotice onRetry={retry} />
           <Profile teacher={profile.data} chosenId={chosen?.packageId} onChoose={setChosenId} />
           {booking && chosen !== undefined ? (
-            <BookingSheet item={chosen} onClose={() => setBooking(false)} />
+            <BookingSheet
+              item={chosen}
+              pricing={profile.data.pricing}
+              onClose={() => setBooking(false)}
+            />
           ) : null}
         </>
       )}
@@ -164,6 +172,7 @@ function Profile({
       <Isnad teacher={teacher} />
       {teacher.packages.length === 0 ? null : (
         <Section title={t('student.teacherProfile.packages')}>
+          <PricingLine pricing={teacher.pricing} />
           {teacher.packages.map((item) => (
             <ProfilePackage
               key={item.packageId}
@@ -186,6 +195,22 @@ function Profile({
         />
       </View>
     </>
+  );
+}
+
+/** 006:T059: the discount's text, or why nothing can be paid; nothing otherwise. */
+function PricingLine({ pricing }: Pick<DiscoveryTeacherOutput, 'pricing'>) {
+  const t = useT();
+  const locale = useLocale();
+  if (pricing?.payable === false) {
+    return (
+      <Text variant="callout" tone="muted">
+        {t(pricingRefusalKey(pricing.cause))}
+      </Text>
+    );
+  }
+  return pricing?.explanation === undefined ? null : (
+    <Text variant="callout">{pricing.explanation[locale]}</Text>
   );
 }
 

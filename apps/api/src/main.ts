@@ -428,12 +428,19 @@ const services = {
     // T025's catalog discovery through catalog's entry, each call in a transaction of its own (B27
     // integration): the seam takes none, and catalog's reads run on the one they are given.
     catalog: (() => {
-      const discovery = catalog.createDiscoveryCatalog(settings, ports.storage);
+      const discovery = catalog.createDiscoveryCatalog(settings, ports.storage, {
+        // 006:T059 (FR-805): each student's prices, by their country.
+        rates: pricing.ratesInForce,
+        countries: pricingCountries,
+        discounts: countryDiscounts,
+      });
       const reads = transactionsOver(database);
       return {
-        browse: (requester, input) => reads.run((tx) => discovery.browse(tx, requester, input)),
+        browse: (requester, input, reader) =>
+          reads.run((tx) => discovery.browse(tx, requester, input, reader)),
         filters: (requester, input) => reads.run((tx) => discovery.filters(tx, requester, input)),
-        teacher: (requester, input) => reads.run((tx) => discovery.teacher(tx, requester, input)),
+        teacher: (requester, input, reader) =>
+          reads.run((tx) => discovery.teacher(tx, requester, input, reader)),
       };
     })(),
     database,
@@ -487,6 +494,12 @@ const services = {
     log,
     // 006:T056 (FR-805): the hold, Pay and a renewal's payment refused where nothing is payable.
     countries: payableCountries,
+    // 006:T059 (FR-807): the summary's price in the hold's country.
+    prices: {
+      settings,
+      countries: pricingCountries,
+      terms: pricing.createPriceTerms({ rates: pricing.ratesInForce, discounts: countryDiscounts }),
+    },
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's
