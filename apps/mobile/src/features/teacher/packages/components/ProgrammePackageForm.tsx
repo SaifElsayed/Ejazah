@@ -15,14 +15,18 @@
 // 003:T143 (SRS DEC-88, DEC-130; the notes item 50ل): the average under each length after «نصيبك»
 // reads «متوسط الشيوخ {amount} ج.م», and under the three, once, «المتوسط من أسعار الشيوخ الآخرين…»
 // while one length has an average; with fewer than three others on every length, neither.
+// 006:T058 (FR-804; SRS DEC-148): the three are typed in dollars and sent in US cents (`usdPrices`), each
+// with its equivalent, the teacher's share and the average in `PriceGuide`. A package of before holds
+// none: it opens empty under the owner's line, and saving it makes it active again, unless its track's
+// creation is off.
 import type {
   PackageTrack,
-  ProgrammePrices,
+  ProgrammeUsdPrices,
   SessionLengthMinutes,
   TeacherProgrammePackage,
 } from '@ijazah/contracts';
 import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
-import { piasters, teacherShare } from '@ijazah/money';
+import { usdCents } from '@ijazah/money';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -37,29 +41,36 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useLocale, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { formatPoundAmount } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
-import { useAveragePrice, usePackageActions, useTeacherShareRate } from '../api';
-import { piastersOfPounds, poundsOf } from '../price';
+import {
+  CREATION_OFF_LINE,
+  creationOffIn,
+  isCreationOffRefusal,
+  useAveragePrice,
+  usePackageActions,
+  usePackageCreation,
+} from '../api';
+import { dollarsOf, usdCentsOfDollars } from '../price';
 import { TRACK_LABEL } from './PackageCard';
 import { usePackageIjazahLine } from './PackageIjazahPicker';
+import { AverageLine, PriceLines } from './PriceGuide';
 
-/** The three prices as typed, in pounds, by length. */
+/** The three prices as typed, in dollars, by length. */
 export type PricesText = Readonly<Record<SessionLengthMinutes, string>>;
 
 /** A new programme package's prices before anything is typed. */
 export const EMPTY_PRICES_TEXT: PricesText = { 30: '', 45: '', 60: '' };
 
-/** The three prices typed, in piasters, or null while one of them is not a price above zero. */
-export function programmePricesOf(texts: PricesText): ProgrammePrices | null {
-  const m30_piasters = piastersOfPounds(texts[30]);
-  const m45_piasters = piastersOfPounds(texts[45]);
-  const m60_piasters = piastersOfPounds(texts[60]);
-  if (m30_piasters === null || m45_piasters === null || m60_piasters === null) return null;
-  return { m30_piasters, m45_piasters, m60_piasters };
+/** The three prices typed, in US cents, or null while one of them is not a price above zero. */
+export function programmePricesOf(texts: PricesText): ProgrammeUsdPrices | null {
+  const m30_usd_cents = usdCentsOfDollars(texts[30]);
+  const m45_usd_cents = usdCentsOfDollars(texts[45]);
+  const m60_usd_cents = usdCentsOfDollars(texts[60]);
+  if (m30_usd_cents === null || m45_usd_cents === null || m60_usd_cents === null) return null;
+  return { m30_usd_cents, m45_usd_cents, m60_usd_cents };
 }
 
 /**
@@ -73,53 +84,37 @@ export function programmePackageRefusalOf(caught: unknown): ErrorMessage {
     : genericErrorKey(caught, 'common.state.actionError');
 }
 
-/** One length's price: its field, the share of what is typed and the length's average. */
+/** One length's price: its field, what it comes to and brings, and the length's average. */
 function LengthPrice({
   track,
   minutes,
   text,
-  shareRate,
   onChange,
 }: {
   readonly track: PackageTrack;
   readonly minutes: SessionLengthMinutes;
   readonly text: string;
-  readonly shareRate: number | undefined;
   readonly onChange: (text: string) => void;
 }) {
   const t = useT();
-  const locale = useLocale();
   const average = useAveragePrice(track, minutes);
-  const price_piasters = piastersOfPounds(text);
-  const wrong = text.trim() !== '' && price_piasters === null;
+  const price_usd_cents = usdCentsOfDollars(text);
+  const wrong = text.trim() !== '' && price_usd_cents === null;
   return (
     <View testID={`length-price-${minutes}`} style={{ gap: tokens.space['1'] }}>
       <Field
         label={t('programme.teacher.package.price', { minutes })}
-        {...(wrong ? { error: t('teacher.packages.editor.error.price') } : {})}
+        {...(wrong ? { error: t('money.packageEditor.priceWrong') } : {})}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
           <View style={{ flex: 1, minWidth: 0 }}>
             <Input value={text} onChangeText={onChange} keyboard="numeric" />
           </View>
-          <Text tone="muted">{t('teacher.packages.editor.currency')}</Text>
+          <Text tone="muted">{t('money.packageEditor.unit')}</Text>
         </View>
       </Field>
-      {price_piasters !== null && shareRate !== undefined ? (
-        <Text tone="muted">
-          {t('money.packageEditor.teacherShare', {
-            amount: formatPoundAmount(teacherShare(price_piasters, shareRate), locale),
-            percent: shareRate,
-          })}
-        </Text>
-      ) : null}
-      {average.state === 'read' ? (
-        <Text tone="muted">
-          {t('money.packageEditor.averagePrice', {
-            amount: formatPoundAmount(average.average_piasters, locale),
-          })}
-        </Text>
-      ) : null}
+      {price_usd_cents === null ? null : <PriceLines price_usd_cents={price_usd_cents} />}
+      <AverageLine average={average} />
     </View>
   );
 }
@@ -136,7 +131,6 @@ export function ProgrammePriceFields({
   readonly onChange: (texts: PricesText) => void;
 }) {
   const t = useT();
-  const shareRate = useTeacherShareRate();
   // The same reads each length draws (one query per length, shared): the note under the three shows
   // while any of them has an average; the line for fewer than 3 once all are read with none.
   const averages = [
@@ -146,13 +140,13 @@ export function ProgrammePriceFields({
   ];
   return (
     <>
+      <Text variant="headline">{t('money.packageEditor.heading')}</Text>
       {SESSION_LENGTHS_MINUTES.map((minutes) => (
         <LengthPrice
           key={minutes}
           track={track}
           minutes={minutes}
           text={texts[minutes]}
-          shareRate={shareRate}
           onChange={(text) => onChange({ ...texts, [minutes]: text })}
         />
       ))}
@@ -174,11 +168,17 @@ export function ProgrammePackageForm({ item }: { readonly item: TeacherProgramme
   const t = useT();
   const ijazahLine = usePackageIjazahLine(item);
   const actions = usePackageActions();
-  const [texts, setTexts] = useState<PricesText>(() => ({
-    30: poundsOf(piasters(item.prices.m30_piasters)),
-    45: poundsOf(piasters(item.prices.m45_piasters)),
-    60: poundsOf(piasters(item.prices.m60_piasters)),
-  }));
+  const creation = usePackageCreation();
+  const { usdPrices } = item;
+  const [texts, setTexts] = useState<PricesText>(() =>
+    usdPrices === undefined
+      ? EMPTY_PRICES_TEXT
+      : {
+          30: dollarsOf(usdCents(usdPrices.m30_usd_cents)),
+          45: dollarsOf(usdCents(usdPrices.m45_usd_cents)),
+          60: dollarsOf(usdCents(usdPrices.m60_usd_cents)),
+        },
+  );
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const prices = programmePricesOf(texts);
@@ -191,11 +191,18 @@ export function ProgrammePackageForm({ item }: { readonly item: TeacherProgramme
     try {
       await actions.update({
         packageId: item.id,
-        prices,
+        usdPrices: prices,
+        ...(usdPrices === undefined && !creationOffIn(creation, item.track)
+          ? { isActive: true }
+          : {}),
       });
       router.back();
     } catch (caught: unknown) {
-      setFailure(programmePackageRefusalOf(caught));
+      setFailure(
+        isCreationOffRefusal(caught)
+          ? { key: CREATION_OFF_LINE[item.track] }
+          : programmePackageRefusalOf(caught),
+      );
     } finally {
       setSending(false);
     }
@@ -229,6 +236,11 @@ export function ProgrammePackageForm({ item }: { readonly item: TeacherProgramme
           <Text variant="body-lg">{ijazahLine}</Text>
         </Field>
       )}
+      {usdPrices === undefined ? (
+        <Banner icon={{ name: 'info' }} tone="info">
+          {t('money.packageEditor.dollarsRequired')}
+        </Banner>
+      ) : null}
       <ProgrammePriceFields track={item.track} texts={texts} onChange={setTexts} />
       <Banner icon={{ name: 'info' }} tone="info">
         {t('programme.teacher.package.editNote')}

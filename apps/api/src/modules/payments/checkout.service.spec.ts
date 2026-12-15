@@ -5,7 +5,7 @@
 // previous order is cancelled before the hold is placed again, and that an order the transaction
 // refused or a duplicate made unnecessary is cancelled at the gateway. Over the real tables and the
 // stand-in gateway: `tests/db-integrity/checkout.spec.ts`.
-import { piasters } from '@ijazah/money';
+import { piasters, rateOfText } from '@ijazah/money';
 import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -29,6 +29,14 @@ import type { ProgrammePayTarget, ProgrammeRenewTarget } from '../booking/index.
 import type { AssessmentOrder } from './checkout.repository.js';
 import { CHECKOUT_URL_COLUMN, CheckoutService, type CheckoutSteps } from './checkout.service.js';
 import { createProgrammePayee, type PaymentMode } from './programme-payee.js';
+import { bindEgpView } from '../catalog/index.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindEgpView({
+  database: {} as Transaction,
+  rates: { ratesInForce: async () => new Map([['EGP', rateOfText('50')]]) },
+  discounts: { discountOf: async () => null },
+});
 
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const STUDENT = id(10);
@@ -98,7 +106,7 @@ const settings: SettingsReader = {
         ijazah_half_release_percent: 25,
         // 006:T005: the programme on, its assessment 30 minutes at 200 EGP.
         programme_enabled: 1,
-        assessment_price_piasters: 20_000,
+        assessment_price_usd_cents: 400,
         assessment_duration_minutes: 30,
         // 006:T016: the early-renewal days, the seed's.
         programme_renew_early_days: 3,
@@ -512,7 +520,7 @@ function setUp(world: World = {}) {
         if (key === 'assessment_teacher_share_percent' && world.assessmentPercent !== undefined) {
           return Promise.resolve(schema.parse(world.assessmentPercent));
         }
-        if (key === 'assessment_price_piasters' && world.assessmentFee !== undefined) {
+        if (key === 'assessment_price_usd_cents' && world.assessmentFee !== undefined) {
           return Promise.resolve(schema.parse(world.assessmentFee));
         }
         if (key === 'programme_enabled' && world.programmeEnabled !== undefined) {
@@ -1183,7 +1191,7 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       kind: 'assessment',
       sharePercent: 70,
       assessmentPercent: 60,
-      assessmentFee: 50_000,
+      assessmentFee: 1_000,
       recipient: 'rcp_teacher_verified',
     });
     await service.pay(student, {

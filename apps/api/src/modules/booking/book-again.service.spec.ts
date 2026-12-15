@@ -11,6 +11,7 @@
 //     recitation.
 // The booking itself, its locks and its refusals over the real tables: tests/db-integrity/
 // book-again.spec.ts.
+import { rateOfText } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -27,6 +28,14 @@ import {
   IJAZAH_BOOK_AGAIN_SETTING,
   ratesInForce,
 } from './book-again.service.js';
+import { bindEgpView } from '../catalog/index.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindEgpView({
+  database: {} as Transaction,
+  rates: { ratesInForce: async () => new Map([['EGP', rateOfText('50')]]) },
+  discounts: { discountOf: async () => null },
+});
 
 /** A settings reader over `values`, recording every key read. */
 function settingsOf(values: Readonly<Record<string, unknown>>) {
@@ -141,8 +150,8 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
   const ON = {
     book_again_enabled: 1,
     ijazah_book_again_enabled: 1,
-    recitation_assessment_price_piasters: 20_000,
-    assessment_price_piasters: 30_000,
+    recitation_assessment_price_usd_cents: 400,
+    assessment_price_usd_cents: 600,
     recitation_assessment_duration_minutes: 30,
     assessment_duration_minutes: 45,
   };
@@ -231,7 +240,7 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
 
   it('is closed on a track whose assessment fee is unset (the package is not shown)', async () => {
     expect(
-      await worldOf({ recitation_assessment_price_piasters: 0 }).open([
+      await worldOf({ recitation_assessment_price_usd_cents: 0 }).open([
         [A, 'recitation'],
         [A, 'ijazah_track'],
       ]),

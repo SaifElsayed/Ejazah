@@ -12,9 +12,11 @@
 // and «إخفاء عن الطلاب الجدد» or «إظهار للطلاب الجدد». A hidden package whose track's creation is off
 // offers «إظهار» disabled, as 006:T034 had it (R2's integration, the owner's «ب» of 2026-12-13, the
 // menu's disabled item); 006:T034's line under the card says why.
+// 006:T058 (FR-804): a programme package's three prices are in dollars. One of before the dollars shows
+// the owner's line in their place, and «إظهار» disabled: its editor takes the prices and shows it again.
 import type { PackageTrack, TeacherPackage } from '@ijazah/contracts';
 import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
@@ -32,6 +34,7 @@ import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useDirection } from '../../../../lib/direction';
 import { formatPounds } from '../../../../lib/formatters';
 import { CREATION_OFF_LINE } from '../api';
+import { dollarsOf } from '../price';
 
 export const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {
   recitation: 'common.track.recitation',
@@ -114,18 +117,22 @@ export function PackageCard({
     );
   };
 
-  let stats: StatsProps['items'];
+  let stats: StatsProps['items'] | null = null;
   let sizeLine: string | null = null;
+  const dollarsRequired = item.isProgramme === true && item.usdPrices === undefined;
   if (item.isProgramme === true) {
-    const prices = {
-      30: item.prices.m30_piasters,
-      45: item.prices.m45_piasters,
-      60: item.prices.m60_piasters,
-    } as const;
-    stats = SESSION_LENGTHS_MINUTES.map((minutes) => ({
-      label: t('common.format.duration', { minutes }),
-      value: formatPounds(piasters(prices[minutes]), locale),
-    }));
+    const { usdPrices } = item;
+    if (usdPrices !== undefined) {
+      const prices = {
+        30: usdPrices.m30_usd_cents,
+        45: usdPrices.m45_usd_cents,
+        60: usdPrices.m60_usd_cents,
+      } as const;
+      stats = SESSION_LENGTHS_MINUTES.map((minutes) => ({
+        label: t('common.format.duration', { minutes }),
+        value: t('money.packageEditor.price', { amount: dollarsOf(usdCents(prices[minutes])) }),
+      }));
+    }
   } else {
     sizeLine = t('common.format.packageLine', {
       count: item.sessionCount,
@@ -189,7 +196,12 @@ export function PackageCard({
           {sizeLine}
         </Text>
       )}
-      <Stats tile items={stats} />
+      {stats === null ? null : <Stats tile items={stats} />}
+      {dollarsRequired ? (
+        <Text variant="caption" tone="muted">
+          {t('money.packageEditor.dollarsRequired')}
+        </Text>
+      ) : null}
       {!item.isActive && activationOff ? (
         <Text variant="caption" tone="muted">
           {t(CREATION_OFF_LINE[item.track])}
@@ -204,7 +216,7 @@ export function PackageCard({
           {
             label: t(item.isActive ? 'teacher.packages.deactivate' : 'teacher.packages.activate'),
             onPress: onToggle,
-            disabled: !item.isActive && activationOff,
+            disabled: !item.isActive && (activationOff || dollarsRequired),
           },
         ]}
       />

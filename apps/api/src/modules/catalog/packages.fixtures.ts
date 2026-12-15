@@ -13,12 +13,11 @@ import type {
   NewPackageRow,
   PackageChange,
   PackageIjazahRow,
-  PackageRow,
   PeerPackageRow,
   PeerPackagesQuery,
   TeacherPackageRow,
 } from './packages.repository.js';
-import { priceForLength } from './packages.repository.js';
+import { usdPriceForLength } from './packages.repository.js';
 import { LAUNCH_SUBJECT_ID, type PackagesStore } from './packages.service.js';
 
 export const TEACHER = '0199d0a0-0000-7000-8000-0000000000d1';
@@ -63,8 +62,8 @@ type Held = TeacherPackageRow & { readonly teacherUserId: string };
  * A package as planted: either shape, without its id (006:T004); 003:T135: naming no ijazah unless
  * one is given.
  */
-export type PlantedPackage = PackageRow extends infer Row
-  ? Row extends PackageRow
+export type PlantedPackage = TeacherPackageRow extends infer Row
+  ? Row extends TeacherPackageRow
     ? Omit<Row, 'id' | 'ijazah'> & { readonly ijazah?: PackageIjazahRow | null }
     : never
   : never;
@@ -184,7 +183,12 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
       ijazah = held.ijazah;
     }
     // 006:T004: either shape, as written.
-    const id = this.plant(teacherUserId, { ...rest, subject, ijazah } as PlantedPackage);
+    const id = this.plant(teacherUserId, {
+      ...rest,
+      ...(rest.isProgramme ? { oldPrices: null } : {}),
+      subject,
+      ijazah,
+    } as PlantedPackage);
     const { teacherUserId: _teacher, ...written } = this.held(id);
     return written;
   }
@@ -199,11 +203,14 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
     const row = this.#rows.get(packageId);
     if (row === undefined || row.teacherUserId !== teacherUserId) return false;
     // 006:T004: `isProgramme` turns the package into a programme one, the old three dropped.
-    const { isProgramme, prices, ...fields } = change;
+    // 006:T058: the dollar prices, which drop the EGP ones of before.
+    const { isProgramme, usdPrices, ...fields } = change;
     if (isProgramme === true || row.isProgramme) {
       const { id, subject, isActive, teacherUserId: teacher } = row;
       const ijazah = row.ijazah ?? null;
-      const kept = row.isProgramme ? row.prices : undefined;
+      const kept = row.isProgramme
+        ? () => ({ usdPrices: row.usdPrices, oldPrices: row.oldPrices })
+        : () => fail('a programme package with no prices');
       this.#rows.set(packageId, {
         id,
         subject,
@@ -211,7 +218,7 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
         // 006:T028 (FR-752): the track the edit leaves, either one.
         track: fields.track ?? row.track,
         isProgramme: true,
-        prices: prices ?? kept ?? fail('a programme package with no prices'),
+        ...(usdPrices === undefined ? kept() : { usdPrices, oldPrices: null }),
         isActive: fields.isActive ?? isActive,
         // 003:T135: an edit never changes the ijazah a package names.
         ijazah,
@@ -230,23 +237,17 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
         (row) =>
           row.isActive &&
           row.track === query.track &&
-          (row.isProgramme || row.sessionDurationMinutes === query.sessionDurationMinutes) &&
+          row.isProgramme &&
           row.teacherUserId !== query.viewer,
       )
-      .map((row): PeerPackageRow =>
-        row.isProgramme
-          ? {
-              teacherUserId: row.teacherUserId,
-              isProgramme: true,
-              sessionPrice_piasters: priceForLength(row.prices, query.sessionDurationMinutes),
-            }
-          : {
-              teacherUserId: row.teacherUserId,
-              isProgramme: false,
-              price_piasters: row.price_piasters,
-              sessionCount: row.sessionCount,
-            },
-      );
+      .map((row): PeerPackageRow => {
+        // 006:T058: an active programme package is in dollars (rule 121), and alone counted.
+        if (!row.isProgramme || row.usdPrices === null) return fail('an active package in EGP');
+        return {
+          teacherUserId: row.teacherUserId,
+          sessionPrice_usd_cents: usdPriceForLength(row.usdPrices, query.sessionDurationMinutes),
+        };
+      });
   }
 
   /** 003:T113: those of `teacherIds` the predicate shows a student of `requester`'s gender. */

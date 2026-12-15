@@ -67,11 +67,7 @@ const programmePackage: BookablePackage = {
   isProgramme: true,
   // 006:T028 (rule d): whose switch, fee and length the booking reads.
   track: 'ijazah_track',
-  prices: {
-    m30_piasters: piasters(20_000),
-    m45_piasters: piasters(28_000),
-    m60_piasters: piasters(35_000),
-  },
+  // 006:T058 (rule d): no price, which no booking reads from the package here.
 };
 const thursday: OfferedSlot = {
   id: SLOT,

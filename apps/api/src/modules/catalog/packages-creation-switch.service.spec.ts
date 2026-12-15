@@ -15,15 +15,19 @@
 //     says, while the fee is set.
 // Over the store held in memory; the race against Postgres is `tests/db-integrity/packages.spec.ts`'.
 // Written before the rules, run red first.
-import { piasters } from '@ijazah/money';
+import { usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { MemoryPackages, SUBJECT, TEACHER, TX, withIjazah } from './packages.fixtures.js';
 import { PackagesService, programmeAvailabilityOf } from './packages.service.js';
+import { bindStandInEgpView, pricingStandIn } from './pricing.fixtures.js';
 
-const PRICES = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
+// 006:T058 (rule d): the availability answers the fee in EGP, at 50 to the dollar.
+bindStandInEgpView();
+
+const PRICES = { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 };
 
 /** Both switches and both fees, each read logged as `read:<key>`. */
 function settingsOf(
@@ -33,8 +37,8 @@ function settingsOf(
   const stored: Record<string, unknown> = {
     programme_enabled: values.ijazah ?? 1,
     recitation_programme_enabled: values.recitation ?? 1,
-    assessment_price_piasters: 50_000,
-    recitation_assessment_price_piasters: 30_000,
+    assessment_price_usd_cents: 1_000,
+    recitation_assessment_price_usd_cents: 600,
     assessment_duration_minutes: 30,
     recitation_assessment_duration_minutes: 30,
     price_average_min_teachers: 3,
@@ -54,6 +58,7 @@ function serviceOver(memory: MemoryPackages, settings: SettingsReader) {
     transactions: { run: (work) => work(TX) },
     store: memory,
     use: memory,
+    ...pricingStandIn(),
     idempotency: { run: async (_request, effect) => effect(TX) },
   });
 }
@@ -63,7 +68,7 @@ const create = (track: 'ijazah_track' | 'recitation', change: Record<string, unk
   track,
   // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
   ...withIjazah(track),
-  prices: PRICES,
+  usdPrices: PRICES,
   isActive: true,
   idempotencyKey: `spec-creation-${track}`,
   ...change,
@@ -90,9 +95,9 @@ describe.each([
   it('refuses a create in the track package_creation_off, writing nothing', async () => {
     const { memory, service } = world(off);
     for (const isActive of [true, false]) {
-      expect(await refusedWith(service.create(TEACHER, create(track, { isActive }) as never))).toEqual(
-        { code: 'CONFLICT', details: [{ path: 'track', code: 'package_creation_off' }] },
-      );
+      expect(
+        await refusedWith(service.create(TEACHER, create(track, { isActive }) as never)),
+      ).toEqual({ code: 'CONFLICT', details: [{ path: 'track', code: 'package_creation_off' }] });
     }
     expect(memory.all()).toEqual([]);
   });
@@ -110,11 +115,12 @@ describe.each([
       subject: SUBJECT,
       track,
       isProgramme: true,
-      prices: {
-        m30_piasters: piasters(20_000),
-        m45_piasters: piasters(28_000),
-        m60_piasters: piasters(35_000),
+      usdPrices: {
+        m30_usd_cents: usdCents(400),
+        m45_usd_cents: usdCents(560),
+        m60_usd_cents: usdCents(700),
       },
+      oldPrices: null,
       isActive: false,
     });
 
@@ -132,9 +138,11 @@ describe.each([
   it('reactivates it while the switch is on, the switch read after the account and the package', async () => {
     const { memory, service } = world();
     const id = inactive(memory);
-    await expect(service.update(TEACHER, { packageId: id, isActive: true })).resolves.toMatchObject({
-      isActive: true,
-    });
+    await expect(service.update(TEACHER, { packageId: id, isActive: true })).resolves.toMatchObject(
+      {
+        isActive: true,
+      },
+    );
     const read = memory.log.indexOf(
       `read:${track === 'recitation' ? 'recitation_programme_enabled' : 'programme_enabled'}`,
     );
@@ -148,19 +156,20 @@ describe.each([
       subject: SUBJECT,
       track,
       isProgramme: true,
-      prices: {
-        m30_piasters: piasters(20_000),
-        m45_piasters: piasters(28_000),
-        m60_piasters: piasters(35_000),
+      usdPrices: {
+        m30_usd_cents: usdCents(400),
+        m45_usd_cents: usdCents(560),
+        m60_usd_cents: usdCents(700),
       },
+      oldPrices: null,
       isActive: true,
     });
     await expect(
-      service.update(TEACHER, { packageId: id, prices: { ...PRICES, m30_piasters: 21_000 } }),
+      service.update(TEACHER, { packageId: id, usdPrices: { ...PRICES, m30_usd_cents: 420 } }),
     ).resolves.toMatchObject({ isActive: true });
-    await expect(service.update(TEACHER, { packageId: id, isActive: false })).resolves.toMatchObject(
-      { isActive: false },
-    );
+    await expect(
+      service.update(TEACHER, { packageId: id, isActive: false }),
+    ).resolves.toMatchObject({ isActive: false });
   });
 });
 
@@ -172,7 +181,7 @@ describe('a create while the switch is on (006:T034, FR-764)', () => {
       await expect(service.create(TEACHER, create(track) as never)).resolves.toMatchObject({
         track,
         isProgramme: true,
-        prices: PRICES,
+        usdPrices: PRICES,
       });
       expect(memory.all()).toHaveLength(1);
     },
@@ -181,34 +190,37 @@ describe('a create while the switch is on (006:T034, FR-764)', () => {
   it.each([
     ['on', {}],
     ['off', { ijazah: 0, recitation: 0 }],
-  ] as const)('refuses the old shape while the switches are %s, before any lock, writing nothing', async (_state, values) => {
-    for (const track of ['ijazah_track', 'recitation'] as const) {
-      const { memory, service } = world(values);
-      const old = {
-        subjectId: SUBJECT.id,
-        track,
-        sessionCount: 4,
-        sessionDurationMinutes: 30 as const,
-        price_piasters: 90_000,
-        isActive: true,
-        idempotencyKey: 'spec-creation-old',
-      };
-      expect(await refusedWith(service.create(TEACHER, old))).toEqual({
-        code: 'VALIDATION_FAILED',
-        details: [{ path: 'prices', code: 'custom' }],
-      });
-      expect(memory.all()).toEqual([]);
-      expect(memory.log).toEqual([]);
-    }
-  });
+  ] as const)(
+    'refuses the old shape while the switches are %s, before any lock, writing nothing',
+    async (_state, values) => {
+      for (const track of ['ijazah_track', 'recitation'] as const) {
+        const { memory, service } = world(values);
+        const old = {
+          subjectId: SUBJECT.id,
+          track,
+          sessionCount: 4,
+          sessionDurationMinutes: 30 as const,
+          price_piasters: 90_000,
+          isActive: true,
+          idempotencyKey: 'spec-creation-old',
+        };
+        expect(await refusedWith(service.create(TEACHER, old))).toEqual({
+          code: 'VALIDATION_FAILED',
+          details: [{ path: 'prices', code: 'custom' }],
+        });
+        expect(memory.all()).toEqual([]);
+        expect(memory.log).toEqual([]);
+      }
+    },
+  );
 
   it.each([
-    ['ijazah_track', 'lockProgrammeSwitch', 'programme_enabled', 'assessment_price_piasters'],
+    ['ijazah_track', 'lockProgrammeSwitch', 'programme_enabled', 'assessment_price_usd_cents'],
     [
       'recitation',
       'lockProgrammeSwitch:recitation',
       'recitation_programme_enabled',
-      'recitation_assessment_price_piasters',
+      'recitation_assessment_price_usd_cents',
     ],
   ] as const)(
     'takes the %s key first, then the account, the application and the subject, and reads the switch after them',

@@ -17,7 +17,8 @@
 //                track's own batch: a programme package's three prices (`price30Piasters`,
 //                `price45Piasters`, `price60Piasters`, the package's file, 006:T004) and the offer's
 //                frozen total (`snapshotPricePiasters`, `booking/programmes.repository.ts`, 006:T007),
-//                both named by PR #156 r2 Minor 2.
+//                both named by PR #156 r2 Minor 2. 006:T058 (DEC-148): a `…UsdCents` field as well,
+//                the package's three dollar prices in the package's file.
 //
 // THE DATABASE PROOFS (this spec proves the code's shape, not a run): an administrator's
 // `sessions.cancel` over the real tables, its compensation case opened with no amount
@@ -35,7 +36,7 @@
 //       `updateManyAndReturn`, the same writes answering rows). On `payment` or `paymentEvent` the
 //       call itself is a `Payment` write, whatever it carries. Its `data` (an upsert's `create` and
 //       `update`) is read key by key: `confirmedAt` or `confirmed_at` is a confirmation write; a key
-//       whose last word is `piasters` an amount write. Read through a spread, a conditional, an
+//       whose last word is `piasters`, or that ends in `UsdCents`, an amount write. Read through a spread, a conditional, an
 //       array of rows (`createMany`), an object built aside in the same file (`{ data }`), and a
 //       nested write through a relation (`payments: { create: … }` is a `Payment` write), and (PR
 //       #156 r2 Minor 2) a call of a function of the same file, read as the objects it returns. A
@@ -43,7 +44,7 @@
 //       `where`, `select`, `include` and `orderBy` are reads and never judged.
 //   (2) Raw SQL in a string or template (`$executeRaw`, `$executeRawUnsafe`, `Prisma.sql`): an
 //       `INSERT INTO` or `UPDATE` of `payments` or `payment_events`; of `enrollments` naming
-//       `confirmed_at`; of any table naming a `…_piasters` column. A `SELECT` is a read. Comments are
+//       `confirmed_at`; of any table naming a `…_piasters` or `…_usd_cents` column. A `SELECT` is a read. Comments are
 //       never read.
 //
 // ALLOWED, by name, with its reason and its recorded decision: `allowedBecause` below. The real
@@ -103,6 +104,10 @@ const PROGRAMME_PRICE_KEYS: ReadonlySet<string> = new Set([
   'price30Piasters',
   'price45Piasters',
   'price60Piasters',
+  // 006:T058 (FR-804): in US cents; a price of before, in EGP, is only ever set to NULL.
+  'price30UsdCents',
+  'price45UsdCents',
+  'price60UsdCents',
 ]);
 
 /** The writes SC-413 allows, each by name, with its reason; every other write is refused. */
@@ -179,7 +184,7 @@ const CONFIRMED_AT_KEYS = new Set(['confirmedAt', 'confirmed_at']);
 
 /** An `INSERT INTO` or `UPDATE` of a table, then the statement up to its end. */
 const SQL_WRITE = /\b(insert\s+into|update)\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?(?![\w"])([^;]*)/gi;
-const PIASTERS_COLUMN = /\b\w+_piasters\b/gi;
+const PIASTERS_COLUMN = /\b\w+_(?:piasters|usd_cents)\b/gi;
 
 /** A name's words, lowercase, split on camelCase and on any non-alphanumeric run. */
 function wordsOf(name: string): string[] {
@@ -191,8 +196,9 @@ function wordsOf(name: string): string[] {
     .map((word) => word.toLowerCase());
 }
 
-/** Whether a key is an amount: its last word is `piasters`. */
-const isAmountKey = (key: string): boolean => wordsOf(key).at(-1) === 'piasters';
+/** Whether a key is an amount: its last word is `piasters`, or its last two `usd cents` (006:T058). */
+const isAmountKey = (key: string): boolean =>
+  /(?:^| )(?:piasters|usd cents)$/.test(wordsOf(key).join(' '));
 
 /** A property's name when it can be read: plain, quoted or a computed string. */
 function keyOf(name: ts.PropertyName): string | null {
@@ -602,6 +608,19 @@ describe('SC-413 reads a write through a same-file helper (PR #156 r2 Minor 2, 0
     for (const write of writes) expect(allowedBecause(write)).toContain('006:T004');
   });
 
+  it('refuses a dollar price from an administrator’s file, by the client or in SQL (006:T058)', () => {
+    const sneaks: PathFile = {
+      path: 'apps/api/src/modules/admin/settings.service.ts',
+      text: `
+export async function sneak(tx, id, price) {
+  await tx.package.update({ where: { id }, data: { price30UsdCents: price } });
+  await tx.$executeRaw\`UPDATE packages SET price_45_usd_cents = \${price} WHERE id = \${id}\`;
+}
+`,
+    };
+    expect(findViolations([sneaks]).map(({ kind }) => kind)).toEqual(['amount', 'amount']);
+  });
+
   it('refuses the three prices from any other file of catalog', () => {
     const elsewhere = {
       ...PRICES_IN_THE_OWNER,
@@ -735,11 +754,17 @@ describe('the repository’s writes of payments, amounts and the confirmation (S
         `amount ${PACKAGES} insertPackage price30Piasters`,
         `amount ${PACKAGES} insertPackage price45Piasters`,
         `amount ${PACKAGES} insertPackage price60Piasters`,
+        `amount ${PACKAGES} insertPackage price30UsdCents`,
+        `amount ${PACKAGES} insertPackage price45UsdCents`,
+        `amount ${PACKAGES} insertPackage price60UsdCents`,
         `amount ${PACKAGES} changePackage pricePiasters`,
         `amount ${PACKAGES} changePackage pricePiasters`,
         `amount ${PACKAGES} changePackage price30Piasters`,
         `amount ${PACKAGES} changePackage price45Piasters`,
         `amount ${PACKAGES} changePackage price60Piasters`,
+        `amount ${PACKAGES} changePackage price30UsdCents`,
+        `amount ${PACKAGES} changePackage price45UsdCents`,
+        `amount ${PACKAGES} changePackage price60UsdCents`,
         // 006:T007: the offer's frozen total.
         `amount ${PROGRAMMES_REPOSITORY} writeOffer snapshotPricePiasters`,
         // 006:T028 (Q-r5 (i)): the renewal writer's total and its confirmation instant.

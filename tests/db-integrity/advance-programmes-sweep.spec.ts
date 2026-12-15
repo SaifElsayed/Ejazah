@@ -50,6 +50,10 @@ import type { PaymentPort } from '../../apps/api/src/platform/ports/payment/paym
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
 import { addHours, addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, SETTINGS, THURSDAY_0900 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const cipher = new ColumnCipher(KEY);
@@ -179,9 +183,9 @@ async function dueWorld() {
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 25_000n,
-      price45Piasters: 30_000n,
-      price60Piasters: 35_000n,
+      price30UsdCents: 500n,
+      price45UsdCents: 600n,
+      price60UsdCents: 700n,
       isActive: true,
     },
     select: { id: true },

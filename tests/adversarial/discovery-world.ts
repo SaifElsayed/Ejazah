@@ -356,6 +356,10 @@ import {
   resolveOccurrences,
 } from '../../packages/time/src/index.js';
 import { gatewayStandIn, type GatewayStandIn } from '../support/gateway-stand-in';
+import { bindStandInEgpView } from '../db-integrity/pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
@@ -543,7 +547,7 @@ const SETTINGS: Record<string, unknown> = {
   terms_version: '2026-10',
   // 006:T004: the programme open (seeded off and 0), so programme packages are shown and attacked.
   programme_enabled: 1,
-  assessment_price_piasters: WORLD_ASSESSMENT_PRICE,
+  assessment_price_usd_cents: WORLD_ASSESSMENT_PRICE / 50,
   assessment_duration_minutes: 30,
   document_link_ttl_seconds: 300,
   rate_limit_search: { limit: 60, window_seconds: 60 },
@@ -573,7 +577,7 @@ const SETTINGS: Record<string, unknown> = {
   // a programme with (the seed's), read before its transaction.
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
-  recitation_assessment_price_piasters: 0,
+  recitation_assessment_price_usd_cents: 0,
   // 006:T028 (B-FA; SRS §3.14 :791, DEC-116): `bookAgain` reads the recitation switch (the seed's).
   recitation_programme_enabled: 0,
   free_assessment_count_ijazah: 1,
@@ -2511,9 +2515,9 @@ class Seeder {
         subjectId: shared.id,
         track: 'ijazah_track',
         isProgramme: true,
-        price30Piasters: BigInt(WORLD_PROGRAMME_PRICES.m30_piasters),
-        price45Piasters: BigInt(WORLD_PROGRAMME_PRICES.m45_piasters),
-        price60Piasters: BigInt(WORLD_PROGRAMME_PRICES.m60_piasters),
+        price30UsdCents: BigInt(WORLD_PROGRAMME_PRICES.m30_piasters / 50),
+        price45UsdCents: BigInt(WORLD_PROGRAMME_PRICES.m45_piasters / 50),
+        price60UsdCents: BigInt(WORLD_PROGRAMME_PRICES.m60_piasters / 50),
         isActive: true,
       },
       select: { id: true },

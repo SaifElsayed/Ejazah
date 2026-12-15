@@ -2,19 +2,19 @@
 // teacher's packages tab and in the editor, in Arabic and English. The card draws the subject, the
 // track, its three session prices (30, 45 and 60 minutes) and its ongoing enrollments; the groups
 // count it; the pause sheet names it. The editor of a programme package shows its subject and track
-// as fixed and its three prices in pounds, each with today's share line and its own average
+// as fixed and its three prices in dollars (006:T058, rule d), each with the share line and its own average
 // (`teacher.packages.averagePrice` on the ijazah track and that length, FR-704a), and sends the three
-// prices in piasters (`prices`), never a count, a length or a total.
+// prices in US cents (`usdPrices`), never a count, a length or a total.
 import type { TeacherPackage } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters, teacherShare } from '@ijazah/money';
+import { piasters, teacherShare, usdCents, usdText } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
-import { formatPoundAmount, formatPounds } from '../../../lib/formatters';
+import { formatPoundAmount } from '../../../lib/formatters';
 import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
 import { PackageEditor, Packages } from './index';
 
@@ -51,6 +51,7 @@ const programme: TeacherPackage = {
   subject: QURAN,
   track: 'ijazah_track',
   isProgramme: true,
+  usdPrices: { m30_usd_cents: 300, m45_usd_cents: 401, m60_usd_cents: 500 },
   prices: { m30_piasters: 15_000, m45_piasters: 20_050, m60_piasters: 25_000 },
   isActive: true,
   activeEnrollmentCount: 3,
@@ -67,10 +68,22 @@ const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: MessageValues)
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const localeOf = (direction: 'rtl' | 'ltr') => (direction === 'rtl' ? 'ar' : 'en');
-const pounds = (direction: 'rtl' | 'ltr', amount: number) =>
-  formatPounds(piasters(amount), localeOf(direction));
-const amountOf = (direction: 'rtl' | 'ltr', amount: number) =>
-  formatPoundAmount(piasters(amount), localeOf(direction));
+/** 006:T058 (rule d): a price as a card writes it. */
+const dollars = (direction: 'rtl' | 'ltr', cents: number) =>
+  said(direction, 'money.packageEditor.price', { amount: usdText(usdCents(cents)) });
+/** 006:T058 (rule d): the average in dollars, its currency with no rate here. */
+const averageLine = (direction: 'rtl' | 'ltr', cents: number) =>
+  said(direction, 'money.packageEditor.averageDollars', { amount: usdText(usdCents(cents)) });
+/** 006:T058 (rule d): 70 % of the price at 50 EGP to the dollar, up to the whole pound first. */
+const shareLine = (direction: 'rtl' | 'ltr', paid: number) =>
+  said(direction, 'money.packageEditor.sessionShare', {
+    amount: formatPoundAmount(teacherShare(piasters(paid), 70), localeOf(direction)),
+  });
+const PRICING = {
+  egp_rate_e8: 5_000_000_000,
+  own: { currency: 'EGP', rate_e8: 5_000_000_000 },
+  sharedDiscounts: [],
+} as const;
 const named = (direction: 'rtl' | 'ltr') => (direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn);
 
 let queries: QueryClient;
@@ -83,6 +96,7 @@ beforeEach(() => {
   mockApi.api.teacher.packages.list.query.mockResolvedValue({
     published: true,
     packages: [recitation, programme, pausedProgramme],
+    pricing: PRICING,
   });
   mockApi.api.teacher.packages.averagePrice.query.mockImplementation(async (input?: unknown) => {
     const { track, sessionDurationMinutes } = input as {
@@ -90,7 +104,7 @@ beforeEach(() => {
       sessionDurationMinutes: number;
     };
     if (track !== 'ijazah_track') return {};
-    return { averagePerSession_piasters: sessionDurationMinutes * 500 };
+    return { averagePerSession_usd_cents: sessionDurationMinutes * 10 };
   });
   mockApi.api.teacher.packages.update.mutate.mockResolvedValue(programme);
   mockNavigate.mockReset();
@@ -117,14 +131,14 @@ describe('the programme package on the tab', () => {
         expect(screen.getByText(said(direction, 'teacher.packages.hiddenLine'))).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(2);
         for (const [minutes, amount] of [
-          [30, 15_000],
-          [45, 20_050],
-          [60, 25_000],
+          [30, 300],
+          [45, 401],
+          [60, 500],
         ] as const) {
           expect(
             screen.getAllByText(said(direction, 'common.format.duration', { minutes })),
           ).toHaveLength(2);
-          expect(screen.getAllByText(pounds(direction, amount))).toHaveLength(2);
+          expect(screen.getAllByText(dollars(direction, amount))).toHaveLength(2);
         }
         expect(
           screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 3 })),
@@ -191,7 +205,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
   const save = (direction: 'rtl' | 'ltr' = 'rtl') =>
     screen.getByRole('button', { name: said(direction, 'teacher.packages.editor.save') });
 
-  it('shows the track as fixed and no subject, the three prices in pounds, each with its share and its own average', async () => {
+  it('shows the track as fixed and no subject, the three prices in dollars, each with its share and its own average', async () => {
     mockParams = { id: programme.id };
     await inBothDirections(
       withQueries(() => <PackageEditor />),
@@ -209,29 +223,17 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
           screen.queryByLabelText(said(direction, 'teacher.packages.editor.totalPrice')),
         ).toBeNull();
         for (const [minutes, typed, amount] of [
-          [30, '150', 15_000],
-          [45, '200.50', 20_050],
-          [60, '250', 25_000],
+          [30, '3', 15_000],
+          // 200.50 EGP, up to 201.
+          [45, '4.01', 20_100],
+          [60, '5', 25_000],
         ] as const) {
           expect(
             screen.getByLabelText(said(direction, 'programme.teacher.package.price', { minutes }))
               .props.value,
           ).toBe(typed);
-          expect(
-            await screen.findByText(
-              said(direction, 'money.packageEditor.averagePrice', {
-                amount: amountOf(direction, minutes * 500),
-              }),
-            ),
-          ).toBeTruthy();
-          expect(
-            screen.getByText(
-              said(direction, 'money.packageEditor.teacherShare', {
-                amount: amountOf(direction, teacherShare(piasters(amount), 70)),
-                percent: 70,
-              }),
-            ),
-          ).toBeTruthy();
+          expect(await screen.findByText(averageLine(direction, minutes * 10))).toBeTruthy();
+          expect(screen.getByText(shareLine(direction, amount))).toBeTruthy();
         }
         expect(
           screen.getByText(said(direction, 'programme.teacher.package.editNote')),
@@ -267,7 +269,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
             sessionDurationMinutes: number;
           };
           return track === 'recitation'
-            ? { averagePerSession_piasters: sessionDurationMinutes * 300 }
+            ? { averagePerSession_usd_cents: sessionDurationMinutes * 6 }
             : {};
         },
       );
@@ -285,13 +287,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
           expect(screen.queryByText(named(direction))).toBeNull();
           expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
           for (const minutes of [30, 45, 60]) {
-            expect(
-              await screen.findByText(
-                said(direction, 'money.packageEditor.averagePrice', {
-                  amount: amountOf(direction, minutes * 300),
-                }),
-              ),
-            ).toBeTruthy();
+            expect(await screen.findByText(averageLine(direction, minutes * 6))).toBeTruthy();
           }
         },
       );
@@ -312,13 +308,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
             await screen.findByText(said(direction, 'teacher.packages.editor.track')),
           ).toBeTruthy();
           expect(screen.queryByText(named(direction))).toBeNull();
-          expect(
-            await screen.findByText(
-              said(direction, 'money.packageEditor.averagePrice', {
-                amount: amountOf(direction, 60 * 300),
-              }),
-            ),
-          ).toBeTruthy();
+          expect(await screen.findByText(averageLine(direction, 60 * 6))).toBeTruthy();
           expect(screen.queryByText(said(direction, 'teacher.programme.renewal.title'))).toBeNull();
           expect(screen.queryAllByRole('switch')).toHaveLength(0);
         },
@@ -326,17 +316,17 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
     });
   });
 
-  it('sends the three prices in piasters and nothing else, then goes back', async () => {
+  it('sends the three prices in US cents and nothing else, then goes back', async () => {
     mockParams = { id: programme.id };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     await screen.findByText(ar('teacher.packages.editor.track')); // 003:T135 (rule d): no subject drawn.
-    await typeIn('rtl', 30, '١٦٠');
-    await typeIn('rtl', 60, '300.25');
+    await typeIn('rtl', 30, '٣');
+    await typeIn('rtl', 60, '6.25');
     await fireEvent.press(save());
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.update.mutate).toHaveBeenCalledWith({
         packageId: programme.id,
-        prices: { m30_piasters: 16_000, m45_piasters: 20_050, m60_piasters: 30_025 },
+        usdPrices: { m30_usd_cents: 300, m45_usd_cents: 401, m60_usd_cents: 625 },
       }),
     );
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
@@ -347,7 +337,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     await screen.findByText(ar('teacher.packages.editor.track')); // 003:T135 (rule d): no subject drawn.
     await typeIn('rtl', 45, '0');
-    expect(screen.getByText(ar('teacher.packages.editor.error.price'))).toBeTruthy();
+    expect(screen.getByText(ar('money.packageEditor.priceWrong'))).toBeTruthy();
     expect(save().props.accessibilityState).toMatchObject({ disabled: true });
     await typeIn('rtl', 45, '1.234');
     expect(save().props.accessibilityState).toMatchObject({ disabled: true });
@@ -428,13 +418,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
               said(direction, 'programme.teacher.package.price', { minutes }),
             ),
           ).toBeTruthy();
-          expect(
-            await screen.findByText(
-              said(direction, 'money.packageEditor.averagePrice', {
-                amount: amountOf(direction, minutes * 500),
-              }),
-            ),
-          ).toBeTruthy();
+          expect(await screen.findByText(averageLine(direction, minutes * 10))).toBeTruthy();
         }
         expect(
           screen.queryByLabelText(said(direction, 'teacher.packages.editor.sessionCount')),
@@ -451,7 +435,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     );
   });
 
-  it('creates it keyed with its three prices in piasters, active, then goes back', async () => {
+  it('creates it keyed with its three prices in US cents, active, then goes back', async () => {
     switchTo(true);
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     await chooseTrack('rtl', 'common.track.ijazahTrack');
@@ -472,7 +456,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
         track: 'ijazah_track',
         credentialId: '0193a6f0-0000-7000-8000-0000000000d1',
-        prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_050 },
+        usdPrices: { m30_usd_cents: 15_000, m45_usd_cents: 20_000, m60_usd_cents: 25_050 },
         isActive: true,
         idempotencyKey: 'package-key-0193a6f0-1',
       }),
@@ -543,7 +527,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
             sessionDurationMinutes: number;
           };
           return track === 'recitation'
-            ? { averagePerSession_piasters: sessionDurationMinutes * 300 }
+            ? { averagePerSession_usd_cents: sessionDurationMinutes * 6 }
             : {};
         },
       );
@@ -561,13 +545,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
                 said(direction, 'programme.teacher.package.price', { minutes }),
               ),
             ).toBeTruthy();
-            expect(
-              await screen.findByText(
-                said(direction, 'money.packageEditor.averagePrice', {
-                  amount: amountOf(direction, minutes * 300),
-                }),
-              ),
-            ).toBeTruthy();
+            expect(await screen.findByText(averageLine(direction, minutes * 6))).toBeTruthy();
           }
           expect(
             screen.queryByLabelText(said(direction, 'teacher.packages.editor.sessionCount')),
@@ -596,7 +574,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       await waitFor(() =>
         expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
           track: 'recitation',
-          prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
+          usdPrices: { m30_usd_cents: 15_000, m45_usd_cents: 20_000, m60_usd_cents: 25_000 },
           isActive: true,
           idempotencyKey: 'package-key-0193a6f0-1',
         }),
@@ -705,7 +683,7 @@ describe('an existing recitation package while the programme is on (reading 1, �
 });
 
 // 003:T143 (SRS DEC-88, DEC-130; the notes item 50ل): under each length, after «نصيبك», a grey
-// «متوسط الشيوخ {المبلغ} ج.م»; under the three, once, «المتوسط من أسعار الشيوخ الآخرين…»; with fewer
+// «متوسط الشيوخ {المبلغ} دولار»; under the three, once, «المتوسط من أسعار الشيوخ الآخرين…»; with fewer
 // than three other teachers on the track and length (the read answers no average), neither. Written
 // before the words, run red first.
 describe('the package editor’s average (003:T143)', () => {
@@ -722,17 +700,12 @@ describe('the package editor’s average (003:T143)', () => {
       async (_rendered, direction) => {
         for (const [minutes, amount] of [
           [30, 15_000],
-          [45, 20_050],
+          [45, 20_100],
           [60, 25_000],
         ] as const) {
-          const average = said(direction, 'money.packageEditor.averagePrice', {
-            amount: amountOf(direction, minutes * 500),
-          });
+          const average = averageLine(direction, minutes * 10);
           expect(await screen.findByText(average)).toBeTruthy();
-          const share = said(direction, 'money.packageEditor.teacherShare', {
-            amount: amountOf(direction, teacherShare(piasters(amount), 70)),
-            percent: 70,
-          });
+          const share = shareLine(direction, amount);
           const words = wordsIn(`length-price-${minutes}`);
           expect(words.indexOf(share)).toBeGreaterThan(-1);
           expect(words.indexOf(average)).toBe(words.indexOf(share) + 1);
@@ -742,9 +715,7 @@ describe('the package editor’s average (003:T143)', () => {
         ).toHaveLength(1);
         // The owner's words (50ل), not only the key.
         if (direction === 'rtl') {
-          expect(
-            screen.getByText(`متوسط الشيوخ \u2068${amountOf('rtl', 30 * 500)}\u2069 ج.م`),
-          ).toBeTruthy();
+          expect(screen.getByText('متوسط الشيوخ \u20683\u2069 دولار')).toBeTruthy();
         }
       },
     );
@@ -761,14 +732,7 @@ describe('the package editor’s average (003:T143)', () => {
         expect(
           await screen.findAllByText(said(direction, 'money.packageEditor.averageNone')),
         ).toHaveLength(1);
-        expect(
-          screen.getByText(
-            said(direction, 'money.packageEditor.teacherShare', {
-              amount: amountOf(direction, teacherShare(piasters(15_000), 70)),
-              percent: 70,
-            }),
-          ),
-        ).toBeTruthy();
+        expect(screen.getByText(shareLine(direction, 15_000))).toBeTruthy();
         expect(screen.queryByText(said(direction, 'money.packageEditor.averageNote'))).toBeNull();
         for (const minutes of [30, 45, 60]) {
           expect(
@@ -792,14 +756,7 @@ describe('the package editor’s average (003:T143)', () => {
     mockParams = { id: programme.id };
     mockApi.api.teacher.packages.averagePrice.query.mockReturnValue(new Promise(() => undefined));
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    expect(
-      await screen.findByText(
-        said('rtl', 'money.packageEditor.teacherShare', {
-          amount: amountOf('rtl', teacherShare(piasters(15_000), 70)),
-          percent: 70,
-        }),
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(shareLine('rtl', 15_000))).toBeTruthy();
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalledTimes(3),
     );
@@ -811,15 +768,11 @@ describe('the package editor’s average (003:T143)', () => {
     mockParams = { id: programme.id };
     mockApi.api.teacher.packages.averagePrice.query.mockImplementation(async (input?: unknown) =>
       (input as { sessionDurationMinutes: number }).sessionDurationMinutes === 45
-        ? { averagePerSession_piasters: 22_500 }
+        ? { averagePerSession_usd_cents: 450 }
         : {},
     );
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
-    expect(
-      await screen.findByText(
-        said('rtl', 'money.packageEditor.averagePrice', { amount: amountOf('rtl', 22_500) }),
-      ),
-    ).toBeTruthy();
+    expect(await screen.findByText(averageLine('rtl', 450))).toBeTruthy();
     expect(screen.getByText(said('rtl', 'money.packageEditor.averageNote'))).toBeTruthy();
     expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNone'))).toBeNull();
   });

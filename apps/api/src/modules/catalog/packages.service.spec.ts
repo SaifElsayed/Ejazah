@@ -12,7 +12,7 @@
 // its confirmed enrollments and whether it is frozen. Every move locks the teacher's rows before
 // it reads what it decides on (T005's rule 1). Over a store held in memory; the queries and the
 // locks against Postgres are `tests/db-integrity/packages.spec.ts`'s.
-import { piasters } from '@ijazah/money';
+import { money, piasters, usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -29,6 +29,10 @@ import {
   withIjazah,
 } from './packages.fixtures.js';
 import { assessmentFeeOf, PackagesService, programmeAvailabilityOf } from './packages.service.js';
+import { bindStandInEgpView, pricingStandIn } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the availability answers the fee in EGP, at 50 to the dollar.
+bindStandInEgpView();
 
 const KEY = 'spec-packages-key-0001';
 // The session's gender, the teacher's own.
@@ -42,7 +46,7 @@ function settingsWith(minTeachers: unknown = 3): SettingsReader {
   const seeded: Record<string, unknown> = {
     price_average_min_teachers: minTeachers,
     programme_enabled: 0,
-    assessment_price_piasters: 0,
+    assessment_price_usd_cents: 0,
     // 006:T028 (rule d; SRS DEC-116): the recitation switch, off as seeded.
     recitation_programme_enabled: 0,
   };
@@ -61,6 +65,7 @@ function serviceOver(memory: MemoryPackages, settings: SettingsReader = settings
     transactions: { run: (work) => work(TX) },
     store: memory,
     use: memory,
+    ...pricingStandIn(),
     idempotency: {
       run: async (request, effect) => {
         keyed.push(request);
@@ -81,6 +86,12 @@ const RECITATION = {
   // 006:T002 (rule d): `PackageRow` names whether it is a programme package.
   isProgramme: false,
 } as const;
+
+const POUND_PRICING = {
+  egp_rate_e8: 5_000_000_000,
+  own: { currency: 'EGP', rate_e8: 5_000_000_000 },
+  sharedDiscounts: [],
+};
 
 async function codeOf(call: Promise<unknown>): Promise<string> {
   const thrown: unknown = await call.then(
@@ -111,6 +122,8 @@ describe('list', () => {
 
     expect(answer).toEqual({
       published: false,
+      // 006:T058 (rule d): what the editor computes with, the country unknown.
+      pricing: POUND_PRICING,
       packages: [
         {
           id: open,
@@ -177,6 +190,8 @@ describe('list', () => {
     await expect(serviceOver(memory).service.list(TEACHER, REQUESTER)).resolves.toEqual({
       published: true,
       packages: [],
+      // 006:T058 (rule d): what the editor computes with, the country unknown.
+      pricing: POUND_PRICING,
     });
   });
 });
@@ -189,13 +204,13 @@ const CREATE = {
   track: 'ijazah_track',
   // 003:T135 (rule d): an ijazah-track package names the teacher's approved ijazah.
   credentialId: TEACHER_IJAZAH.credentialId,
-  prices: { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 },
+  usdPrices: { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 },
   isActive: true,
   idempotencyKey: KEY,
 } as const;
 
 /** 006:T034 (rule d): the ijazah track's creation switch on and its fee set. */
-const creating = (): SettingsReader => programmeSettings({ enabled: 1, fee: 50_000 });
+const creating = (): SettingsReader => programmeSettings({ enabled: 1, fee: 1_000 });
 
 describe('create', () => {
   it('writes the teacher’s package on one of the teacher’s subjects and answers it, neither frozen nor enrolled', async () => {
@@ -217,7 +232,9 @@ describe('create', () => {
       subject: SUBJECT,
       track: 'ijazah_track',
       isProgramme: true,
-      prices: CREATE.prices,
+      usdPrices: CREATE.usdPrices,
+      // 006:T058 (rule d): the published EGP prices, at 50 to the dollar.
+      prices: EGP_PRICES,
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,
@@ -336,7 +353,7 @@ describe('update', () => {
     const memory = new MemoryPackages();
     const id = memory.plant(TEACHER, { ...PROGRAMME });
     memory.enrol(id, { total: 1, active: 1 });
-    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 }));
+    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 1_000 }));
     await expect(
       service.update(TEACHER, { packageId: id, isActive: false }),
     ).resolves.toMatchObject({ isActive: false, frozen: true, activeEnrollmentCount: 1 });
@@ -427,36 +444,41 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
   ];
   const ASKED = { track: 'recitation', sessionDurationMinutes: 45 } as const;
 
-  /** A published teacher's package on the asked track and length: the price over the count. */
-  function peer(
-    memory: MemoryPackages,
-    teacherUserId: string,
-    price: number,
-    sessionCount: number,
-  ) {
+  /** 006:T058 (rule d): a published teacher's package on the track, its 45 minutes in US cents. */
+  const at45 = (cents: number) =>
+    ({
+      ...PROGRAMME,
+      track: 'recitation',
+      usdPrices: { ...PRICES, m45_usd_cents: usdCents(cents) },
+    }) as const;
+  function peer(memory: MemoryPackages, teacherUserId: string, cents: number) {
     memory.publish(teacherUserId, REQUESTER);
-    memory.plant(teacherUserId, { ...RECITATION, price_piasters: piasters(price), sessionCount });
+    memory.plant(teacherUserId, at45(cents));
   }
+  /** The average in US cents and, the country unknown, in EGP at 50 to the dollar. */
+  const averageOf = (cents: number, inPounds: number) => ({
+    averagePerSession_usd_cents: cents,
+    averageEquivalent: money('EGP', inPounds),
+    averagePerSession_piasters: inPounds,
+  });
 
-  it('averages the price per session of three teachers, rounded half up to the piaster', async () => {
+  it('averages the price per session of three teachers, rounded half up to the cent', async () => {
     const memory = new MemoryPackages();
-    // Per session 33 333 (100 000 over 3), 30 000 and 45 002: 108 335 over 3 is 36 111.67.
-    peer(memory, PEERS[0] ?? '', 100_000, 3);
-    peer(memory, PEERS[1] ?? '', 90_000, 3);
-    peer(memory, PEERS[2] ?? '', 45_002, 1);
+    // 667, 600 and 901: 2 168 over 3 is 722.67.
+    peer(memory, PEERS[0] ?? '', 667);
+    peer(memory, PEERS[1] ?? '', 600);
+    peer(memory, PEERS[2] ?? '', 901);
     const { service } = serviceOver(memory);
 
-    expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({
-      averagePerSession_piasters: 36_112,
-    });
+    expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual(averageOf(723, 36_150));
   });
 
   it('answers nothing when fewer than three teachers have one, however many packages they have', async () => {
     const memory = new MemoryPackages();
-    peer(memory, PEERS[0] ?? '', 100_000, 3);
-    peer(memory, PEERS[0] ?? '', 60_000, 2);
-    peer(memory, PEERS[1] ?? '', 90_000, 3);
-    peer(memory, PEERS[1] ?? '', 30_000, 1);
+    peer(memory, PEERS[0] ?? '', 667);
+    peer(memory, PEERS[0] ?? '', 600);
+    peer(memory, PEERS[1] ?? '', 600);
+    peer(memory, PEERS[1] ?? '', 600);
     const { service } = serviceOver(memory);
 
     expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({});
@@ -464,21 +486,19 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
 
   it('reads the fewest teachers from price_average_min_teachers at each request: two are enough when it says 2', async () => {
     const memory = new MemoryPackages();
-    // Per session 33 333 and 30 000: 63 333 over 2 is 31 666.5, rounded half up.
-    peer(memory, PEERS[0] ?? '', 100_000, 3);
-    peer(memory, PEERS[1] ?? '', 90_000, 3);
+    // 667 and 600: 1 267 over 2 is 633.5, rounded half up.
+    peer(memory, PEERS[0] ?? '', 667);
+    peer(memory, PEERS[1] ?? '', 600);
 
     expect(
       await serviceOver(memory, settingsWith(2)).service.averagePrice(TEACHER, REQUESTER, ASKED),
-    ).toEqual({
-      averagePerSession_piasters: 31_667,
-    });
+    ).toEqual(averageOf(634, 31_700));
     expect(await serviceOver(memory).service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({});
   });
 
   it("refuses a setting of 1, which would show one teacher's own price (the bound is 2, DEC-88)", async () => {
     const memory = new MemoryPackages();
-    peer(memory, PEERS[0] ?? '', 100_000, 3);
+    peer(memory, PEERS[0] ?? '', 667);
     await expect(
       serviceOver(memory, settingsWith(1)).service.averagePrice(TEACHER, REQUESTER, ASKED),
     ).rejects.toThrow();
@@ -486,7 +506,7 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
 
   it('fails closed on a setting outside 2 to 100: the read is refused', async () => {
     const memory = new MemoryPackages();
-    peer(memory, PEERS[0] ?? '', 100_000, 3);
+    peer(memory, PEERS[0] ?? '', 667);
     for (const bad of [0, 101, 2.5]) {
       await expect(
         serviceOver(memory, settingsWith(bad)).service.averagePrice(TEACHER, REQUESTER, ASKED),
@@ -497,15 +517,11 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
 
   it("counts only teachers the predicate shows a student of the session's gender", async () => {
     const memory = new MemoryPackages();
-    peer(memory, PEERS[0] ?? '', 100_000, 3);
-    peer(memory, PEERS[1] ?? '', 90_000, 3);
+    peer(memory, PEERS[0] ?? '', 667);
+    peer(memory, PEERS[1] ?? '', 600);
     // The third is shown to the other gender only.
     memory.publish(PEERS[2] ?? '', 'male');
-    memory.plant(PEERS[2] ?? '', {
-      ...RECITATION,
-      price_piasters: piasters(45_002),
-      sessionCount: 1,
-    });
+    memory.plant(PEERS[2] ?? '', at45(901));
     const { service } = serviceOver(memory);
 
     expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({});
@@ -662,7 +678,7 @@ describe('update while the programme’s switch is on (006:T002, DEC-110)', () =
     const id = memory.plant(TEACHER, { ...PROGRAMME, isActive: false });
     // 006:T004 (Q-5 (a)): its activation reads the assessment's price too, set here.
     await expect(
-      serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 })).service.update(TEACHER, {
+      serviceOver(memory, programmeSettings({ enabled: 1, fee: 1_000 })).service.update(TEACHER, {
         packageId: id,
         isActive: true,
       }),
@@ -698,18 +714,20 @@ describe('update while the programme’s switch is on (006:T002, DEC-110)', () =
 // 006:T004 (R-503, FR-704; Q-5 (a)): a programme package, its three session prices and none of the
 // old three, answered as the contract's programme member.
 const PRICES = {
-  m30_piasters: piasters(20_000),
-  m45_piasters: piasters(28_000),
-  m60_piasters: piasters(35_000),
+  m30_usd_cents: usdCents(400),
+  m45_usd_cents: usdCents(560),
+  m60_usd_cents: usdCents(700),
 } as const;
 const PROGRAMME = {
   subject: SUBJECT,
   track: 'ijazah_track',
   isProgramme: true,
-  prices: PRICES,
+  usdPrices: PRICES,
+  oldPrices: null,
   isActive: true,
 } as const;
-const PLAIN_PRICES = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
+const EGP_PRICES = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
+const PLAIN_PRICES = { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 };
 
 describe('programme packages (006:T004)', () => {
   it('lists a programme package with its three prices, enrolled and frozen as any other', async () => {
@@ -724,12 +742,20 @@ describe('programme packages (006:T004)', () => {
           subject: SUBJECT,
           track: 'ijazah_track',
           isProgramme: true,
-          prices: PLAIN_PRICES,
+          usdPrices: PLAIN_PRICES,
+          prices: EGP_PRICES,
+          // 006:T058 (rule d): the country is unknown, so the pound.
+          equivalents: {
+            m30: money('EGP', 20_000),
+            m45: money('EGP', 28_000),
+            m60: money('EGP', 35_000),
+          },
           isActive: true,
           activeEnrollmentCount: 1,
           frozen: true,
         },
       ],
+      pricing: POUND_PRICING,
     });
   });
 
@@ -738,12 +764,12 @@ describe('programme packages (006:T004)', () => {
     memory.grant(TEACHER, SUBJECT);
     const answer = await serviceOver(
       memory,
-      programmeSettings({ enabled: 1, fee: 50_000 }),
+      programmeSettings({ enabled: 1, fee: 1_000 }),
     ).service.create(TEACHER, {
       subjectId: SUBJECT.id,
       track: 'ijazah_track',
       ...withIjazah('ijazah_track'),
-      prices: PLAIN_PRICES,
+      usdPrices: PLAIN_PRICES,
       isActive: true,
       idempotencyKey: KEY,
     });
@@ -761,7 +787,8 @@ describe('programme packages (006:T004)', () => {
       subject: SUBJECT,
       track: 'ijazah_track',
       isProgramme: true,
-      prices: PLAIN_PRICES,
+      usdPrices: PLAIN_PRICES,
+      prices: EGP_PRICES,
       isActive: true,
       activeEnrollmentCount: 0,
       frozen: false,
@@ -779,12 +806,12 @@ function programmeSettings(
 ): SettingsReader {
   const stored: Record<string, unknown> = {
     programme_enabled: values.enabled,
-    assessment_price_piasters: values.fee,
+    assessment_price_usd_cents: values.fee,
     assessment_duration_minutes: values.length ?? 30,
     price_average_min_teachers: 3,
     // 006:T028 (rule d; SRS DEC-116): the recitation track's own switch and fee, off and unset.
     recitation_programme_enabled: 0,
-    recitation_assessment_price_piasters: 0,
+    recitation_assessment_price_usd_cents: 0,
   };
   return {
     read: async (key, schema) => {
@@ -801,13 +828,13 @@ describe('programmeAvailabilityOf (006:T004, Q-5 (a)): whether a programme packa
     for (const enabled of [1, 0] as const) {
       const log: string[] = [];
       await expect(
-        programmeAvailabilityOf(programmeSettings({ enabled, fee: 50_000, length: 45 }, log)),
+        programmeAvailabilityOf(programmeSettings({ enabled, fee: 1_000, length: 45 }, log)),
       ).resolves.toStrictEqual({
         open: true,
         assessmentPrice_piasters: piasters(50_000),
         assessmentDurationMinutes: 45,
       });
-      expect(log).toEqual(['read:assessment_price_piasters', 'read:assessment_duration_minutes']);
+      expect(log).toEqual(['read:assessment_price_usd_cents', 'read:assessment_duration_minutes']);
     }
   });
 
@@ -838,7 +865,7 @@ const PROGRAMME_CREATE = {
   track: 'ijazah_track',
   // 003:T135 (rule d).
   credentialId: TEACHER_IJAZAH.credentialId,
-  prices: PLAIN_PRICES,
+  usdPrices: PLAIN_PRICES,
   isActive: true,
   idempotencyKey: KEY,
 } as const;
@@ -874,7 +901,7 @@ describe('create under the programme’s switch (006:T004)', () => {
   it('refuses a programme package while the switch is off, package_creation_off, writing nothing', async () => {
     const memory = new MemoryPackages();
     memory.grant(TEACHER, SUBJECT);
-    const { service } = serviceOver(memory, programmeSettings({ enabled: 0, fee: 50_000 }));
+    const { service } = serviceOver(memory, programmeSettings({ enabled: 0, fee: 1_000 }));
     for (const isActive of [true, false]) {
       expect(await refusedWith(service.create(TEACHER, { ...PROGRAMME_CREATE, isActive }))).toEqual(
         conflict('track', 'package_creation_off'),
@@ -896,7 +923,7 @@ describe('create under the programme’s switch (006:T004)', () => {
     for (const enabled of [1, 0] as const) {
       const memory = new MemoryPackages();
       memory.grant(TEACHER, SUBJECT);
-      const { service } = serviceOver(memory, programmeSettings({ enabled, fee: 50_000 }));
+      const { service } = serviceOver(memory, programmeSettings({ enabled, fee: 1_000 }));
       expect(await refusedWith(service.create(TEACHER, OLD))).toEqual(shape('prices'));
       expect(memory.all()).toEqual([]);
     }
@@ -907,7 +934,7 @@ describe('create under the programme’s switch (006:T004)', () => {
   it('reads the switch after the locks and the subject, and the recitation switch only for a recitation package', async () => {
     const memory = new MemoryPackages();
     memory.grant(TEACHER, SUBJECT);
-    const settings = programmeSettings({ enabled: 1, fee: 50_000 }, memory.log);
+    const settings = programmeSettings({ enabled: 1, fee: 1_000 }, memory.log);
     await serviceOver(memory, settings).service.create(TEACHER, PROGRAMME_CREATE);
     expect(memory.log).toEqual([
       'lockProgrammeSwitch',
@@ -915,7 +942,7 @@ describe('create under the programme’s switch (006:T004)', () => {
       `lockApplication:${TEACHER}`,
       'holdsSubject',
       'read:programme_enabled',
-      'read:assessment_price_piasters',
+      'read:assessment_price_usd_cents',
       'insert',
     ]);
     const log: string[] = [];
@@ -939,9 +966,9 @@ describe('create under the programme’s switch (006:T004)', () => {
     const memory = new MemoryPackages();
     memory.grant(TEACHER, SUBJECT);
     const settings = programmeSettings({ enabled: 0, fee: 0 }, memory.log);
-    expect(await refusedWith(serviceOver(memory, settings).service.create(TEACHER, CREATE))).toEqual(
-      conflict('track', 'package_creation_off'),
-    );
+    expect(
+      await refusedWith(serviceOver(memory, settings).service.create(TEACHER, CREATE)),
+    ).toEqual(conflict('track', 'package_creation_off'));
     expect(memory.log).toEqual([
       'lockProgrammeSwitch',
       `lockAccount:${TEACHER}`,
@@ -958,7 +985,7 @@ describe('create under the programme’s switch (006:T004)', () => {
     memory.grant(TEACHER, SUBJECT);
     // The recitation creation is off in these settings: refused, after its own key.
     await refusedWith(
-      serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 })).service.create(TEACHER, {
+      serviceOver(memory, programmeSettings({ enabled: 1, fee: 1_000 })).service.create(TEACHER, {
         ...RECITATION_CREATE,
       }),
     );
@@ -999,7 +1026,7 @@ describe('update and the switch’s key (006:T004)', () => {
   it('takes none for a price, a deactivation, a count or a turn with prices', async () => {
     const memory = new MemoryPackages();
     const id = memory.plant(TEACHER, RECITATION);
-    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 }));
+    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 1_000 }));
     await service.update(TEACHER, { packageId: id, price_piasters: 90_000 });
     await service.update(TEACHER, { packageId: id, sessionCount: 5 });
     await service.update(TEACHER, { packageId: id, isActive: false });
@@ -1008,7 +1035,7 @@ describe('update and the switch’s key (006:T004)', () => {
       .update(TEACHER, {
         packageId: id,
         track: 'ijazah_track',
-        prices: PLAIN_PRICES,
+        usdPrices: PLAIN_PRICES,
         isActive: false,
       })
       .catch(() => undefined);
@@ -1017,8 +1044,8 @@ describe('update and the switch’s key (006:T004)', () => {
 });
 
 describe('update of a programme package and to one (006:T004)', () => {
-  const OPEN = { enabled: 1, fee: 50_000 } as const;
-  const NEW_PRICES = { m30_piasters: 21_000, m45_piasters: 29_000, m60_piasters: 36_000 };
+  const OPEN = { enabled: 1, fee: 1_000 } as const;
+  const NEW_PRICES = { m30_usd_cents: 420, m45_usd_cents: 580, m60_usd_cents: 720 };
 
   it('changes a programme package’s three prices', async () => {
     const memory = new MemoryPackages();
@@ -1026,9 +1053,9 @@ describe('update of a programme package and to one (006:T004)', () => {
     await expect(
       serviceOver(memory, programmeSettings(OPEN)).service.update(TEACHER, {
         packageId: id,
-        prices: NEW_PRICES,
+        usdPrices: NEW_PRICES,
       }),
-    ).resolves.toMatchObject({ isProgramme: true, prices: NEW_PRICES });
+    ).resolves.toMatchObject({ isProgramme: true, usdPrices: NEW_PRICES });
   });
 
   it('refuses activating a programme package while the assessment’s price is 0, assessment_fee_unset, writing nothing', async () => {
@@ -1047,8 +1074,8 @@ describe('update of a programme package and to one (006:T004)', () => {
     const id = memory.plant(TEACHER, PROGRAMME);
     const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 0 }));
     await expect(
-      service.update(TEACHER, { packageId: id, prices: NEW_PRICES, isActive: true }),
-    ).resolves.toMatchObject({ isActive: true, prices: NEW_PRICES });
+      service.update(TEACHER, { packageId: id, usdPrices: NEW_PRICES, isActive: true }),
+    ).resolves.toMatchObject({ isActive: true, usdPrices: NEW_PRICES });
     await expect(
       service.update(TEACHER, { packageId: id, isActive: false }),
     ).resolves.toMatchObject({ isActive: false });
@@ -1078,8 +1105,8 @@ describe('update of a programme package and to one (006:T004)', () => {
     const id = memory.plant(TEACHER, { ...RECITATION, track: 'ijazah_track' });
     const { service } = serviceOver(memory, programmeSettings(OPEN));
     expect(
-      await refusedWith(service.update(TEACHER, { packageId: id, prices: NEW_PRICES })),
-    ).toEqual(shape('prices'));
+      await refusedWith(service.update(TEACHER, { packageId: id, usdPrices: NEW_PRICES })),
+    ).toEqual(shape('usdPrices'));
     expect(memory.log).not.toContain('change');
   });
 
@@ -1087,16 +1114,22 @@ describe('update of a programme package and to one (006:T004)', () => {
   // ijazah track, which names an ijazah, so 006:T028's turn of a recitation package to a programme
   // package is refused under every switch and price, before the freeze, and writes nothing.
   it('refuses turning a recitation package onto the ijazah track, with prices or without, switch on or off, enrolled or not', async () => {
-    for (const values of [OPEN, { enabled: 0, fee: 50_000 }, { enabled: 1, fee: 0 }] as const) {
+    for (const values of [OPEN, { enabled: 0, fee: 1_000 }, { enabled: 1, fee: 0 }] as const) {
       const memory = new MemoryPackages();
       const id = memory.plant(TEACHER, RECITATION);
       const enrolled = memory.plant(TEACHER, RECITATION);
       memory.enrol(enrolled, { total: 1, active: 1 });
       const { service } = serviceOver(memory, programmeSettings(values));
       for (const packageId of [id, enrolled]) {
-        for (const turn of [{}, { prices: NEW_PRICES }, { prices: NEW_PRICES, isActive: false }]) {
+        for (const turn of [
+          {},
+          { usdPrices: NEW_PRICES },
+          { usdPrices: NEW_PRICES, isActive: false },
+        ]) {
           expect(
-            await refusedWith(service.update(TEACHER, { packageId, track: 'ijazah_track', ...turn })),
+            await refusedWith(
+              service.update(TEACHER, { packageId, track: 'ijazah_track', ...turn }),
+            ),
           ).toEqual(shape('track'));
         }
       }
@@ -1109,7 +1142,7 @@ describe('update of a programme package and to one (006:T004)', () => {
 // 006:T004 (SRS DEC-88 as amended, FR-704a): on the ijazah track the average is taken per length,
 // a programme package counted by its price of that length, beside the other packages of that length.
 describe('averagePrice over programme packages (006:T004)', () => {
-  it('counts each programme package by its price of the asked length, beside the packages of that length', async () => {
+  it('counts each programme package by its price of the asked length', async () => {
     const memory = new MemoryPackages();
     const peers = [
       OTHER_TEACHER,
@@ -1120,23 +1153,24 @@ describe('averagePrice over programme packages (006:T004)', () => {
     memory.plant(peers[0] ?? '', PROGRAMME);
     memory.plant(peers[1] ?? '', {
       ...PROGRAMME,
-      prices: { ...PRICES, m45_piasters: piasters(30_001) },
+      usdPrices: { ...PRICES, m45_usd_cents: usdCents(602) },
     });
-    // 90 000 over 3 at 45 minutes: 30 000 a session.
     memory.plant(peers[2] ?? '', {
-      ...RECITATION,
-      track: 'ijazah_track',
-      sessionCount: 3,
-      price_piasters: piasters(90_000),
+      ...PROGRAMME,
+      usdPrices: { ...PRICES, m45_usd_cents: usdCents(600) },
     });
-    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 50_000 }));
-    // 28 000, 30 001 and 30 000: 88 001 over 3 is 29 333.67.
+    const { service } = serviceOver(memory, programmeSettings({ enabled: 1, fee: 1_000 }));
+    // 560, 602 and 600: 1 762 over 3 is 587.33; 293.50 EGP at 50.
     await expect(
       service.averagePrice(TEACHER, REQUESTER, {
         track: 'ijazah_track',
         sessionDurationMinutes: 45,
       }),
-    ).resolves.toEqual({ averagePerSession_piasters: 29_334 });
+    ).resolves.toEqual({
+      averagePerSession_usd_cents: 587,
+      averageEquivalent: money('EGP', 29_350),
+      averagePerSession_piasters: 29_350,
+    });
   });
 });
 
@@ -1144,18 +1178,18 @@ describe('averagePrice over programme packages (006:T004)', () => {
 // while unset. Example: the ijazah track's 500 EGP, recitation's 300 EGP.
 describe('assessmentFeeOf (006:T025, T026): the track’s own assessment fee', () => {
   const fees: Record<string, number> = {
-    assessment_price_piasters: 50_000,
-    recitation_assessment_price_piasters: 30_000,
+    assessment_price_usd_cents: 1_000,
+    recitation_assessment_price_usd_cents: 600,
   };
   const settings: SettingsReader = {
     read: async (key, schema) => schema.parse(fees[key]),
   };
 
-  it('reads the ijazah track’s fee from assessment_price_piasters', async () => {
-    await expect(assessmentFeeOf(settings, 'ijazah_track')).resolves.toBe(50_000);
+  it('reads the ijazah track’s fee from assessment_price_usd_cents', async () => {
+    await expect(assessmentFeeOf(settings, 'ijazah_track')).resolves.toBe(1_000);
   });
 
-  it('reads recitation’s fee from recitation_assessment_price_piasters', async () => {
-    await expect(assessmentFeeOf(settings, 'recitation')).resolves.toBe(30_000);
+  it('reads recitation’s fee from recitation_assessment_price_usd_cents', async () => {
+    await expect(assessmentFeeOf(settings, 'recitation')).resolves.toBe(600);
   });
 });

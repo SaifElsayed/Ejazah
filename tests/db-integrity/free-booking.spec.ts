@@ -66,6 +66,10 @@ import {
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { addMinutes } from '../../packages/time/src/index.js';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const CAIRO = 'Africa/Cairo';
 const FEE = 50_000;
@@ -80,9 +84,9 @@ const SETTINGS: Record<string, unknown> = {
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
   programme_enabled: 1,
-  assessment_price_piasters: FEE,
+  assessment_price_usd_cents: FEE / 50,
   assessment_duration_minutes: 30,
-  recitation_assessment_price_piasters: 0,
+  recitation_assessment_price_usd_cents: 0,
   free_assessment_count_ijazah: 1,
   free_assessment_every_days_ijazah: 0,
   free_assessment_daily_cap_ijazah: 0,
@@ -257,9 +261,9 @@ async function teacher(days: readonly [number, number] = [4, 0]): Promise<Teache
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 25_000n,
-      price45Piasters: 30_000n,
-      price60Piasters: 35_000n,
+      price30UsdCents: 500n,
+      price45UsdCents: 600n,
+      price60UsdCents: 700n,
       isActive: true,
     },
     select: { id: true },

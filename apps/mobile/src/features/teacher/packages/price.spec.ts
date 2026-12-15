@@ -1,9 +1,17 @@
 // T021 (FR-311, R-MONEY-1): the editor's typed numbers: a price in pounds read as whole piasters,
 // a count of one to 52, the digits an Arabic keyboard types read as the Western ones.
 import { describe, expect, it } from '@jest/globals';
-import { piasters } from '@ijazah/money';
+import { piasters, rateOfText, usdCents } from '@ijazah/money';
 
-import { offerCountOf, piastersOfPounds, poundsOf, sessionCountOf } from './price';
+import {
+  dollarsOf,
+  expectedShare,
+  offerCountOf,
+  piastersOfPounds,
+  poundsOf,
+  sessionCountOf,
+  usdCentsOfDollars,
+} from './price';
 
 describe('piastersOfPounds', () => {
   it('reads pounds with up to two decimals as whole piasters', () => {
@@ -47,5 +55,36 @@ describe('offerCountOf', () => {
     for (const text of ['', '0', '201', '8.5', '-1', 'ستون']) {
       expect(offerCountOf(text)).toBeNull();
     }
+  });
+});
+
+// 006:T058 (FR-804): the programme package's price in dollars, and what a session brings in pounds.
+describe('usdCentsOfDollars', () => {
+  it('reads dollars with up to two decimals as whole cents', () => {
+    expect(usdCentsOfDollars('5')).toBe(500);
+    expect(usdCentsOfDollars('5.5')).toBe(550);
+    expect(usdCentsOfDollars('٥٫٥٠')).toBe(550);
+  });
+
+  it('refuses zero, a third decimal and anything not a number', () => {
+    for (const text of ['', '0', '0.00', '5.005', '-5', '1,200', '5$']) {
+      expect(usdCentsOfDollars(text)).toBeNull();
+    }
+  });
+});
+
+describe('dollarsOf', () => {
+  it('writes cents back as the dollars the editor shows', () => {
+    expect(dollarsOf(usdCents(500))).toBe('5');
+    expect(dollarsOf(usdCents(550))).toBe('5.50');
+  });
+});
+
+describe('expectedShare', () => {
+  const terms = { egpRate: rateOfText('50'), sharePercent: 70 };
+
+  it('is the share of the price in pounds, and of what a discounted student pays', () => {
+    expect(expectedShare(usdCents(500), terms)).toBe(17_500);
+    expect(expectedShare(usdCents(500), { ...terms, discountPercent: 50 })).toBe(8_750);
   });
 });
