@@ -898,7 +898,8 @@
         "title": "انتهت مهلة الدفع",
         "text": "{gender, select, female {لم يُدفع ثمن عرض المعلمة قبل {when}، فأُتيحت مواعيدك الأسبوعية لغيرك.} other {لم يُدفع ثمن عرض الشيخ قبل {when}، فأُتيحت مواعيدك الأسبوعية لغيرك.}}",
         "fee": "رسوم حلقة التقييم",
-        "feeValue": "{amount}، لا تُسترد"
+        "feeValue": "{amount}، لا تُسترد",
+        "bookAgain": "احجز من جديد"
       }
     },
     "teacher": {
@@ -973,6 +974,14 @@
         "paid": "الأشهر المدفوعة",
         "title": "الدفع الشهري"
       }
+    },
+    "notes": {
+      "lastEdit": "آخر تعديل {date}",
+      "edit": "تعديل الملاحظات",
+      "editTitle": "تعديل ملاحظات التقييم",
+      "count": "{count} من {max} حرف",
+      "teacherCaption": "{gender, select, female {تراها الطالبة ولا تعدّلها، وتبقى بينكما إن اشتركت معك مرة أخرى.} other {يراها الطالب ولا يعدّلها، وتبقى بينكما إن اشترك معك مرة أخرى.}}",
+      "studentCaption": "{gender, select, female {تكتبها المعلمة وتحدّثها متى شاءت.} other {يكتبها الشيخ ويحدّثها متى شاء.}}"
     }
   },
   "session": {
@@ -2844,7 +2853,8 @@
       "thisMonth": "هذا الشهر",
       "sessionPrice": "سعر الحلقة",
       "nextMonth": "الشهر القادم",
-      "monthAmount": "{count, plural, zero {لا حلقات} one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {total}"
+      "monthAmount": "{count, plural, zero {لا حلقات} one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {total}",
+      "monthEnds": "{ended, select, yes {{gender, select, female {انتهى شهرك مع المعلمة {date}.} other {انتهى شهرك مع الشيخ {date}.}}} other {{gender, select, female {ينتهي شهرك مع المعلمة {date}.} other {ينتهي شهرك مع الشيخ {date}.}}}}"
     },
     "offer": {
       "times": "مواعيد الطالب",
@@ -2880,7 +2890,8 @@
       }
     },
     "studentOffer": {
-      "swapped": "تم تبديل {old} بـ {new}"
+      "swapped": "تم تبديل {old} بـ {new}",
+      "stretched": "{count, plural, one {امتدّ موعدك} two {امتدّ موعداك} other {امتدّت مواعيدك}}{from, select, m30 { من نصف ساعة} m45 { من 45 دقيقة} other {}} إلى {to, select, m45 {45 دقيقة} other {ساعة}}{assessed, select, yes { كما اتفقتما في التقييم} other {}}."
     },
     "schedule": {
       "requestHold": "محجوز مؤقتًا – طلب في انتظار الرد"

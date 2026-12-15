@@ -182,6 +182,8 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     stretchesOf: async () => new Map(),
     // 006:T049: the pair has no notes on the track unless a case says so.
     pairNotesOf: async () => null,
+    // 006:T050 (rule d): a closed programme's offer did not lapse unless a case says so.
+    offerLapsed: async () => false,
     ...overrides,
   } as ProgrammeReadStore;
 }
@@ -1713,5 +1715,70 @@ describe('the offer’s stretched times on the reads (006:T048)', () => {
   it('shows the administrator the same times', async () => {
     const { store } = adminStoreOf(sentTimes);
     expect((await adminReads(store).get(tx, ENROLLMENT)).offer?.times).toEqual(TIMES);
+  });
+});
+
+// 006:T050 (R4; the owner's approval of 2026-12-15): a programme closed because its offer was not paid
+// in time says so to its student, whatever the assessment was, and never why another one closed.
+describe('programme.get’s offerLapsed (006:T050)', () => {
+  const CLOSED: ProgrammeView = { ...VIEW, state: 'closed', status: 'cancelled', closedAt: NOW };
+  type Pair = { readonly teacherUserId: string; readonly track: ProgrammeView['track'] };
+  const world = (view: ProgrammeView, lapsed: boolean, open = false) => {
+    const asked: unknown[] = [];
+    const store = readStoreOf({
+      viewOf: async () => view,
+      offerLapsed: async (_tx, enrollmentId, studentUserId) => {
+        asked.push(['lapsed', enrollmentId, studentUserId]);
+        return lapsed;
+      },
+    } as Partial<ProgrammeReadStore>);
+    const bookAgainOpen = async (_tx: Transaction, pair: Pair) => {
+      asked.push(['open', pair]);
+      return open;
+    };
+    const answer = async (userId: string) =>
+      (await readProgramme(tx, userId, ENROLLMENT, {
+        payments: paymentsOf(),
+        log: QUIET,
+        earlyDays: EARLY_DAYS,
+        stopDays: STOP_DAYS,
+        reminderHours: REMINDER_HOURS,
+        offerHours: OFFER_HOURS,
+        answerHours: 48,
+        store,
+        bookAgainOpen,
+      } as Parameters<typeof readProgramme>[3])) as { readonly offerLapsed?: unknown };
+    return { asked, answer };
+  };
+
+  it.each(['paid', 'free', 'none'] as const)(
+    'says it after a %s assessment, and whether booking again is open with that teacher on that track',
+    async (assessmentKind) => {
+      for (const open of [true, false]) {
+        const { asked, answer } = world({ ...CLOSED, assessmentKind }, true, open);
+        expect((await answer(STUDENT)).offerLapsed).toEqual({ bookAgainOpen: open });
+        expect(asked).toEqual([
+          ['lapsed', ENROLLMENT, STUDENT],
+          ['open', { teacherUserId: TEACHER, track: 'ijazah_track' }],
+        ]);
+      }
+    },
+  );
+
+  it('leaves it out of a programme closed for any other reason, asking nothing more', async () => {
+    const { asked, answer } = world(CLOSED, false, true);
+    expect(await answer(STUDENT)).not.toHaveProperty('offerLapsed');
+    expect(asked).toEqual([['lapsed', ENROLLMENT, STUDENT]]);
+  });
+
+  it('never tells the teacher, and reads no reason for him or while the programme is not closed', async () => {
+    const closed = world(CLOSED, true, true);
+    expect(await closed.answer(TEACHER)).not.toHaveProperty('offerLapsed');
+    expect(closed.asked).toEqual([]);
+    for (const state of ['awaiting_offer', 'offered', 'active', 'paused'] as const) {
+      const running = world({ ...VIEW, state }, true, true);
+      expect(await running.answer(STUDENT)).not.toHaveProperty('offerLapsed');
+      expect(running.asked).toEqual([]);
+    }
   });
 });

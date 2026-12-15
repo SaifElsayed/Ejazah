@@ -45,8 +45,12 @@
 // 006:T050's rest: on «شهريًا» the field says the total by instalments and over how many months, each
 // month's sum being the rest the checkout charges (no surcharge: DEC-117, DEC-122); «تغيير البطاقة»
 // opens its sheet (`ccard`): what the new card pays and replaces, the consent, «المتابعة إلى الدفع»; a
-// programme closed because the offer was not paid in time (`soexp`) says so, read from
-// `checkout.status` after a paid assessment only (the one whose enrollment always has an order).
+// programme closed because the offer was not paid in time (`soexp`) says so, after any assessment,
+// from `programme.get`'s `offerLapsed`, with «احجز من جديد» while the server says booking is open.
+// 006:T048 (R4; SRS DEC-139; FR-799): while a time stretched to the offer's length (`offer.times`), the
+// weekly times as a list, each stretched one with its new end, and the line saying so; the price is the
+// offer's own for that length. 006:T049 (FR-801): no notes section while the administration hides them
+// (`notesWithheld`); the mark the server sends in their place is never drawn.
 // 006:T051 (Batch R4; SRS DEC-145): the consent, on «شهريًا» and in `ccard`, is two ticks
 // (`AutoRenewConsent.tsx`); the renewal's state, «إيقاف» and its dialog stay as they are.
 import {
@@ -98,7 +102,6 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { LoadError } from '../../../shared/states';
 import { openProgrammeCheckout } from '../../checkout/hosted';
-import { useCheckoutStatus } from '../../checkout/outcome-api';
 import { useProgramme, useProgrammeActions } from '../api';
 import {
   type OfferView,
@@ -139,6 +142,7 @@ export function ProgrammePanel({
   programme,
   zone,
   weeklyTimes,
+  onBookAgain,
 }: {
   readonly enrollmentId: string;
   /** The enrollment's marker (Q-3 (a)); absent on an enrollment that is no programme. */
@@ -147,6 +151,8 @@ export function ProgrammePanel({
   readonly zone: string;
   /** The enrollment's current weekly times, N; unread, no months split. */
   readonly weeklyTimes?: number | undefined;
+  /** Opens the teacher's page, to book again once the offer lapsed. */
+  readonly onBookAgain?: (() => void) | undefined;
 }) {
   const read = useProgramme(enrollmentId, programme !== undefined);
   if (programme === undefined) return null;
@@ -157,6 +163,7 @@ export function ProgrammePanel({
         programme={read.data}
         zone={zone}
         weeklyTimes={weeklyTimes}
+        onBookAgain={onBookAgain}
       />
     );
   }
@@ -169,11 +176,13 @@ function Programme({
   programme,
   zone,
   weeklyTimes,
+  onBookAgain,
 }: {
   readonly enrollmentId: string;
   readonly programme: ProgrammeGetOutput;
   readonly zone: string;
   readonly weeklyTimes: number | undefined;
+  readonly onBookAgain: (() => void) | undefined;
 }) {
   const t = useT();
   const actions = useProgrammeActions(enrollmentId);
@@ -239,19 +248,18 @@ function Programme({
             : t('programme.student.awaiting.by', { when: when(programme.offerDueAt), gender })}
         </Text>
       ) : null}
-      {programme.state === 'closed' &&
-      programme.assessmentKind === 'paid' &&
-      programme.payBy !== null ? (
+      {programme.offerLapsed === undefined || programme.payBy === null ? null : (
         <OfferLapsed
-          enrollmentId={enrollmentId}
           payBy={when(programme.payBy)}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
           gender={gender}
+          onBookAgain={programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
         />
-      ) : null}
+      )}
       {view.offer === null || programme.offer === null ? null : (
         <OfferPart
           offer={programme.offer}
+          assessed={programme.assessmentKind !== 'none'}
           gender={gender}
           payBy={programme.payBy}
           monthCount={programme.monthCount}
@@ -322,27 +330,26 @@ function useWhen(zone: string): (instant: string) => string {
 }
 
 /**
- * «انتهت مهلة دفع العرض» (`soexp`): the programme closed because the offer was not paid in time
- * (`offer_lapsed`), which frees the weekly times; the assessment's fee as paid is not refunded. Any
- * other reason, and a reason not read, draws nothing.
+ * «انتهت مهلة دفع العرض» (`soexp`): the programme closed because the offer was not paid in time, which
+ * frees the weekly times; the assessment's fee as paid is not refunded. Drawn only while the server
+ * says so (`offerLapsed`): it names no other reason.
  */
 function OfferLapsed({
-  enrollmentId,
   payBy,
   assessmentPaid,
   gender,
+  onBookAgain,
 }: {
-  readonly enrollmentId: string;
   /** The pay-by instant as shown. */
   readonly payBy: string;
   /** The assessment's fee as paid; null while unknown. */
   readonly assessmentPaid: number | null;
   readonly gender: 'female' | 'male';
+  /** Absent while the teacher cannot be booked again. */
+  readonly onBookAgain: (() => void) | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
-  const status = useCheckoutStatus(enrollmentId);
-  if (status.data?.cancellationReason !== 'offer_lapsed') return null;
   return (
     <View style={{ gap: tokens.space['3'] }}>
       <IconTile icon={{ name: 'clock' }} tone="danger" />
@@ -358,12 +365,20 @@ function OfferLapsed({
           />
         </List>
       )}
+      {onBookAgain === undefined ? null : (
+        <Button
+          label={t('programme.student.lapsed.bookAgain')}
+          layout="block"
+          onPress={onBookAgain}
+        />
+      )}
     </View>
   );
 }
 
 function OfferPart({
   offer,
+  assessed,
   gender,
   payBy,
   monthCount,
@@ -376,6 +391,8 @@ function OfferPart({
   onCancel,
 }: {
   readonly offer: ProgrammeOffer;
+  /** Whether an assessment came before the offer, where the length was agreed. */
+  readonly assessed: boolean;
   /** The student's own gender, the teacher named by it. */
   readonly gender: 'female' | 'male';
   readonly payBy: string | null;
@@ -437,20 +454,40 @@ function OfferPart({
     },
   ];
   const swaps = offer.swaps ?? [];
+  const stretched = (offer.times ?? []).filter(({ stretchedMinutes }) => stretchedMinutes !== null);
   return (
     <View style={{ gap: tokens.space['4'] }}>
       <Text variant="headline">{t('programme.student.offer.title', { gender })}</Text>
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
-      <Section title={t('programme.student.offer.notes')}>
-        <Text variant="callout">{offer.assessmentNotes}</Text>
-      </Section>
-      {swaps.length === 0 ? null : (
+      {offer.notesWithheld === true ? null : (
+        <Section title={t('programme.student.offer.notes')}>
+          <Text variant="callout">{offer.assessmentNotes}</Text>
+        </Section>
+      )}
+      {swaps.length === 0 && stretched.length === 0 ? null : (
         <Section title={t('programme.student.offer.weekly')}>
+          {stretched.length === 0 ? null : (
+            <List>
+              {(offer.times ?? []).map((time) => (
+                <ListRow key={time.slotId} label={timeLabel(time)} />
+              ))}
+            </List>
+          )}
           {swaps.map(({ from, to }) => (
             <Text key={from.slotId} variant="callout">
               {t('weeklyTimes.studentOffer.swapped', { old: timeLabel(from), new: timeLabel(to) })}
             </Text>
           ))}
+          {stretched.length === 0 ? null : (
+            <Text variant="caption" tone="muted">
+              {t('weeklyTimes.studentOffer.stretched', {
+                count: stretched.length,
+                from: stretchedFromOf(stretched),
+                to: `m${offer.durationMinutes}`,
+                assessed: assessed ? 'yes' : 'no',
+              })}
+            </Text>
+          )}
         </Section>
       )}
       <Summary rows={rows} />
@@ -533,18 +570,48 @@ function OfferPart({
   );
 }
 
-/** A weekly time as its day and its start (the teacher's zone, as the swap was made). */
-function useTimeLabel(): (time: {
-  readonly dayOfWeek: number;
-  readonly startTimeLocal: string;
-}) => string {
+type OfferTime = NonNullable<ProgrammeOffer['times']>[number];
+
+/** The one length every stretched time had before («m30»), or «mixed» while they differ. */
+function stretchedFromOf(stretched: readonly OfferTime[]): string {
+  const [first, ...others] = new Set(stretched.map(({ durationMinutes }) => durationMinutes));
+  return first === undefined || others.length > 0 ? 'mixed' : `m${first}`;
+}
+
+const MINUTES_IN_HOUR = 60;
+const HOURS_IN_DAY = 24;
+
+/** The wall clock `minutes` after `start`, as the slot's own «HH:MM», past midnight from 00:00. */
+function clockAfter(start: string, minutes: number): string {
+  const [hour = 0, minute = 0] = start.split(':').map(Number);
+  const at = hour * MINUTES_IN_HOUR + minute + minutes;
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${two(Math.floor(at / MINUTES_IN_HOUR) % HOURS_IN_DAY)}:${two(at % MINUTES_IN_HOUR)}`;
+}
+
+/**
+ * A weekly time as its day and its start (the teacher's zone, as the swap was made), and its new end
+ * while it stretched (006:T048).
+ */
+function useTimeLabel(): (
+  time: Pick<OfferTime, 'dayOfWeek' | 'startTimeLocal'> &
+    Partial<Pick<OfferTime, 'durationMinutes' | 'stretchedMinutes'>>,
+) => string {
   const t = useT();
   const format = useFormatters();
-  return (time) =>
-    t('common.format.dateTime', {
-      date: format.weekday(time.dayOfWeek),
-      time: format.wallClock(time.startTimeLocal),
+  return ({ dayOfWeek, startTimeLocal, durationMinutes, stretchedMinutes }) => {
+    const start = format.wallClock(startTimeLocal);
+    return t('common.format.dateTime', {
+      date: format.weekday(dayOfWeek),
+      time:
+        durationMinutes === undefined || stretchedMinutes == null
+          ? start
+          : t('common.time.range', {
+              start,
+              end: format.wallClock(clockAfter(startTimeLocal, durationMinutes + stretchedMinutes)),
+            }),
     });
+  };
 }
 
 /**

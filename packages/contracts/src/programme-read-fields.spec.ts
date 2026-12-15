@@ -198,3 +198,28 @@ describe('platform.publicConfig’s packageCreation (Q-p6, replaced by 006:T034)
     );
   });
 });
+
+// 006:T050 (R4; the owner's approval of 2026-12-15): that the offer lapsed, and nothing of any other
+// closing: the field has no room for a reason.
+describe('programme.get’s offerLapsed', () => {
+  const said = (value: unknown) =>
+    (
+      programmeGetOutput.parse({ ...AWAITING, state: 'closed', ...(value as object) }) as {
+        offerLapsed?: unknown;
+      }
+    ).offerLapsed;
+
+  it('carries whether booking again is open, and is absent from an older server', () => {
+    expect(said({ offerLapsed: { bookAgainOpen: true } })).toEqual({ bookAgainOpen: true });
+    expect(said({})).toBeUndefined();
+  });
+
+  it('drops a reason put beside it', () => {
+    expect(said({ offerLapsed: { bookAgainOpen: false, reason: 'teacher_suspended' } })).toEqual({
+      bookAgainOpen: false,
+    });
+    expect(
+      programmeGetOutput.parse({ ...AWAITING, cancellationReason: 'admin' }),
+    ).not.toHaveProperty('cancellationReason');
+  });
+});

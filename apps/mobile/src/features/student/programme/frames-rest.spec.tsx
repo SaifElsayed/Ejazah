@@ -4,13 +4,9 @@
 // sessions and amount; the months' sum is the rest the checkout charges (no surcharge: DEC-117,
 // DEC-122). «برنامج الإجازة: تغيير البطاقة» (`ccard`): a sheet that says what the new card pays and which
 // card it replaces, the consent, then «المتابعة إلى الدفع». «انتهت مهلة دفع العرض» (`soexp`): a programme
-// closed `offer_lapsed` (`checkout.status`'s `cancellationReason`) after a paid assessment.
-import type {
-  CheckoutStatusOutput,
-  EnrollmentProgramme,
-  MeOutput,
-  ProgrammeGetOutput,
-} from '@ijazah/contracts';
+// closed because the offer was not paid in time (`programme.get`'s `offerLapsed`), after any
+// assessment, and «احجز من جديد» where the server says it is open.
+import type { EnrollmentProgramme, MeOutput, ProgrammeGetOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters, programmeMonthAmount, shareLeft } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -94,16 +90,22 @@ const pressed = (arabic: string, english: string) => async (direction: Direction
 let queries: QueryClient;
 const studentOf = (gender: 'female' | 'male') =>
   queries.setQueryData(ME_QUERY_KEY, { gender, timezone: CAIRO } as MeOutput);
-const panel = (state: EnrollmentProgramme['state'], weeklyTimes?: number) => (): ReactElement => (
-  <QueryClientProvider client={queries}>
-    <ProgrammePanel
-      enrollmentId={ENROLLMENT_ID}
-      programme={{ state, payBy: null, payReminderFrom: null }}
-      zone={CAIRO}
-      weeklyTimes={weeklyTimes}
-    />
-  </QueryClientProvider>
-);
+const panel =
+  (state: EnrollmentProgramme['state'], weeklyTimes?: number, onBookAgain?: () => void) =>
+  (): ReactElement => {
+    const props = {
+      enrollmentId: ENROLLMENT_ID,
+      programme: { state, payBy: null, payReminderFrom: null },
+      zone: CAIRO,
+      weeklyTimes,
+      ...(onBookAgain === undefined ? {} : { onBookAgain }),
+    };
+    return (
+      <QueryClientProvider client={queries}>
+        <ProgrammePanel {...props} />
+      </QueryClientProvider>
+    );
+  };
 const serve = (of: Partial<ProgrammeGetOutput> = {}) =>
   mockApi.api.programme.get.query.mockResolvedValue(programme(of));
 
@@ -282,19 +284,22 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
 });
 
 describe('«انتهت مهلة دفع العرض» (soexp)', () => {
-  const closed = (of: Partial<ProgrammeGetOutput> = {}) => serve({ state: 'closed', ...of });
-  const because = (cancellationReason: CheckoutStatusOutput['cancellationReason']) =>
-    mockApi.api.checkout.status.query.mockResolvedValue({
-      status: 'cancelled',
-      ...(cancellationReason === undefined ? {} : { cancellationReason }),
-      lastOrder: { status: 'paid', reference: 'R-1' },
-    } as unknown as CheckoutStatusOutput);
+  type Lapsed = { readonly bookAgainOpen: boolean };
+  const closed = (
+    of: Partial<ProgrammeGetOutput> = {},
+    offerLapsed: Lapsed | null = { bookAgainOpen: false },
+  ) =>
+    serve({
+      state: 'closed',
+      ...of,
+      ...(offerLapsed === null ? {} : { offerLapsed }),
+    } as Partial<ProgrammeGetOutput>);
   const when = (direction: Direction) => {
     const locale = direction === 'rtl' ? 'ar' : 'en';
     return plain(`${formatDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`);
   };
-  const statusRead = () =>
-    waitFor(() => expect(mockApi.api.checkout.status.query).toHaveBeenCalled());
+  const again = (direction: Direction) =>
+    screen.queryByRole('button', { name: by(direction, 'احجز من جديد', 'Book again') });
 
   it.each([
     ['male', 'عرض الشيخ'],
@@ -304,7 +309,6 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
     async (gender, offer) => {
       studentOf(gender);
       closed();
-      because('offer_lapsed');
       await inBothDirections(panel('closed'), async (_rendered, direction) => {
         expect(
           await screen.findByText(by(direction, 'انتهت مهلة الدفع', 'The time to pay has passed')),
@@ -320,50 +324,53 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
           by(direction, '500 ج.م، لا تُسترد', 'EGP 500, not refunded'),
         ]);
       });
+      // 006:T050: `programme.get` says it; the orders' status is not asked.
+      expect(mockApi.api.checkout.status.query).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['free', 'none'] as const)(
+    'after a %s assessment too, with no fee to speak of',
+    async (assessmentKind) => {
+      closed({ assessmentKind, assessmentPaid_piasters: 0 });
+      await renderIn('rtl', panel('closed')());
+      expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+      expect(texts()).not.toContain('رسوم حلقة التقييم');
     },
   );
 
   it('the fee’s row hides while the amount paid is unknown', async () => {
     closed({ assessmentPaid_piasters: null });
-    because('offer_lapsed');
     await renderIn('rtl', panel('closed')());
     expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
     expect(texts()).not.toContain('رسوم حلقة التقييم');
   });
 
-  it.each(['offer_declined', 'completed', undefined] as const)(
-    'nothing on a programme closed for another reason (%s)',
-    async (reason) => {
-      closed();
-      because(reason as CheckoutStatusOutput['cancellationReason']);
-      await renderIn('rtl', panel('closed')());
-      expect(await screen.findByText('منتهٍ')).toBeTruthy();
-      await statusRead();
-      await waitFor(() =>
-        expect(queries.getQueryData(['student', 'checkout', 'status', ENROLLMENT_ID])).toBeTruthy(),
-      );
-      expect(texts()).not.toContain('انتهت مهلة الدفع');
-    },
-  );
-
-  it.each(['free', 'none'] as const)(
-    'on a %s assessment, whose enrollment may have no order, the reason is not read and nothing is said',
-    async (assessmentKind) => {
-      closed({ assessmentKind });
-      because('offer_lapsed');
-      await renderIn('rtl', panel('closed')());
-      expect(await screen.findByText('منتهٍ')).toBeTruthy();
-      expect(mockApi.api.checkout.status.query).not.toHaveBeenCalled();
-      expect(texts()).not.toContain('انتهت مهلة الدفع');
-    },
-  );
-
-  it('nothing while the offer still awaits its payment', async () => {
-    serve();
-    because('offer_lapsed');
-    await renderIn('rtl', panel('offered', 1)());
-    expect(await screen.findByText('ملاحظات التقييم')).toBeTruthy();
-    expect(mockApi.api.checkout.status.query).not.toHaveBeenCalled();
+  it('nothing on a programme closed for another reason, which the server does not say', async () => {
+    closed({}, null);
+    await renderIn('rtl', panel('closed')());
+    expect(await screen.findByText('منتهٍ')).toBeTruthy();
     expect(texts()).not.toContain('انتهت مهلة الدفع');
+    expect(again('rtl')).toBeNull();
+  });
+
+  it('«احجز من جديد» only where the server says booking again is open', async () => {
+    const onBookAgain = jest.fn();
+    const withTeacher = () => panel('closed', undefined, onBookAgain)();
+    closed({}, { bookAgainOpen: true });
+    await inBothDirections(withTeacher, async (_rendered, direction) => {
+      await screen.findByText(by(direction, 'انتهت مهلة الدفع', 'The time to pay has passed'));
+      expect(again(direction)).not.toBeNull();
+      onBookAgain.mockClear();
+      await fireEvent.press(again(direction) as never);
+      expect(onBookAgain).toHaveBeenCalledTimes(1);
+    });
+    await cleanup();
+    queries.clear();
+    studentOf('male');
+    closed({}, { bookAgainOpen: false });
+    await renderIn('rtl', withTeacher());
+    expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+    expect(again('rtl')).toBeNull();
   });
 });

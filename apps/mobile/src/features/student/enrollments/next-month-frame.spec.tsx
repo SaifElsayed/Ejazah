@@ -13,6 +13,7 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
+import { formatWeekdayDate } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { NextMonthSection } from './components/NextMonthSection';
 
@@ -200,6 +201,59 @@ describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
     await renderIn('rtl', next());
     expect(await screen.findByText(TITLE[0])).toBeTruthy();
     expect(texts()).not.toContain(INTRO.male);
+  });
+});
+
+// 006:T047's `monthEndsAt`: the server's instant alone, in the student's zone; none from an older one.
+describe('when the month ends', () => {
+  // 23:30 in Cairo, far ahead; and a day long past.
+  const AHEAD = '2099-12-29T21:30:00.000Z';
+  const ends = (monthEndsAt?: string | null) =>
+    nextMonth.mockResolvedValue(
+      section(monthEndsAt === undefined ? {} : ({ monthEndsAt } as never)),
+    );
+  const dayOf = (direction: Direction, instant: string) =>
+    unmarked(formatWeekdayDate(instant, ZONE, direction === 'rtl' ? 'ar' : 'en'));
+
+  it.each([
+    ['male', 'ينتهي شهرك مع الشيخ', 'انتهى شهرك مع الشيخ'],
+    ['female', 'ينتهي شهرك مع المعلمة', 'انتهى شهرك مع المعلمة'],
+  ] as const)('to a %s student, ahead and once it has ended', async (gender, ahead, past) => {
+    studentOf(gender);
+    ends(AHEAD);
+    await inBothDirections(next, async (_rendered, direction) => {
+      const line = by(
+        direction,
+        `${ahead} ${dayOf(direction, AHEAD)}.`,
+        `Your month with the teacher ends on ${dayOf(direction, AHEAD)}.`,
+      );
+      expect(await screen.findByText(by(direction, ...TITLE))).toBeTruthy();
+      expect(texts()).toContain(line);
+      expect(texts().indexOf(line)).toBeLessThan(
+        texts().indexOf(by(direction, 'مواعيدك الأسبوعية', 'Your weekly times')),
+      );
+    });
+    await cleanup();
+    queries.clear();
+    studentOf(gender);
+    ends(PAST);
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(await screen.findByText(by(direction, ...TITLE))).toBeTruthy();
+      expect(texts()).toContain(
+        by(
+          direction,
+          `${past} ${dayOf(direction, PAST)}.`,
+          `Your month with the teacher ended on ${dayOf(direction, PAST)}.`,
+        ),
+      );
+    });
+  });
+
+  it.each([undefined, null])('no line when the server sends %s', async (none) => {
+    ends(none);
+    await renderIn('rtl', next());
+    expect(await screen.findByText(TITLE[0])).toBeTruthy();
+    expect(texts().some((text) => text.includes('شهرك مع'))).toBe(false);
   });
 });
 

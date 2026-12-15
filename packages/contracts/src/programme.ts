@@ -349,6 +349,13 @@ export const programmeGetOutput = z.object({
    */
   notes: programmeNotes.nullable().optional(),
   /**
+   * 006:T050 (R4): the programme closed because its offer was not paid in time (`offer_lapsed`), the
+   * student's alone; absent on every other closing, whose reason is never said, and to the teacher.
+   * `bookAgainOpen`: booking this teacher again on the track with no assessment is open now, by the
+   * ended tab's own rule (FR-803). Additive (R-API-9).
+   */
+  offerLapsed: z.object({ bookAgainOpen: z.boolean() }).optional(),
+  /**
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
    * months split read it; 0 when the assessment was free or there was none. Additive (R-API-9).

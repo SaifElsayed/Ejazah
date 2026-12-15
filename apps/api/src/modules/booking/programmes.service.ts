@@ -142,6 +142,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { keyShareRows, type LockedTable, lockRows } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import { type LivePublisher, publisherOn } from '../../platform/live/live-publisher.js';
 import {
@@ -170,7 +171,8 @@ import {
   sessionsOfEnrollments,
   windowDaysOf,
 } from '../sessions/index.js';
-import { ownActiveHold } from './checkout-holds.repository.js';
+import { type BookAgainPair, bookAgainOpenAmong } from './book-again.service.js';
+import { ownActiveHold, studentEnrollment } from './checkout-holds.repository.js';
 import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { enrollmentTimes } from './enrollment-slots.repository.js';
@@ -846,8 +848,15 @@ export interface ProgrammeServices {
     input: ProgrammeNotesUpdateInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeNotesUpdateOutput>;
-  /** 006:T018 (FR-726): `programme.get`, either party's. */
-  get(userId: string, input: ProgrammeGetInput): Promise<ProgrammeGetOutput>;
+  /**
+   * 006:T018 (FR-726): `programme.get`, either party's. 006:T050: `gender` is the session's, which
+   * booking again after a lapsed offer is decided by; closed where a caller gives none.
+   */
+  get(
+    userId: string,
+    input: ProgrammeGetInput,
+    gender?: RequesterGender,
+  ): Promise<ProgrammeGetOutput>;
   /** 006:T016 (FR-713a, DEC-95): `programme.autoRenewOff`, the student's. */
   autoRenewOff(
     studentUserId: string,
@@ -910,7 +919,7 @@ export function createProgrammeServices(
       ),
     autoRenewOff: (studentUserId, input, live) =>
       turnAutoRenewOff(studentUserId, input, live, dependencies),
-    get: async (userId, { enrollmentId }) => {
+    get: async (userId, { enrollmentId }, gender) => {
       const { reads } = dependencies;
       if (reads === undefined) throw new Error('programme.get: its reads are not bound');
       const { settings } = dependencies;
@@ -946,6 +955,13 @@ export function createProgrammeServices(
                 }
               : null,
           renewalSwitch: renewals.switchOf,
+          // 006:T050: the ended tab's own rule (006:T052), asked for this one pair.
+          ...(gender === undefined
+            ? {}
+            : {
+                bookAgainOpen: async (on: Transaction, pair: BookAgainPair) =>
+                  (await bookAgainOpenAmong(on, { userId, gender }, [pair], settings)).has(pair),
+              }),
         }),
       );
     },
@@ -2771,6 +2787,8 @@ export interface ProgrammeReadStore {
   pairNotesOf(tx: Transaction, pair: NotesPair): Promise<PairNotes | null>;
   /** 006:T049: whether a text the notes no longer hold was hidden when it last stood. */
   lastStoodHidden(tx: Transaction, notesId: string, text: string): Promise<boolean>;
+  /** 006:T050: whether the student's own enrollment was cancelled because its offer lapsed. */
+  offerLapsed(tx: Transaction, enrollmentId: string, studentUserId: string): Promise<boolean>;
   /** 006:T040 (§H 45): the teacher's active regular times free now, `exceptSlotIds` left out. */
   freeTimesOf(
     tx: Transaction,
@@ -3022,6 +3040,9 @@ export const programmeReadStore: ProgrammeReadStore = {
     offerStretchesOf(tx, asked, reads, stretchReadStoreOver(offerBusyTimesOf)),
   pairNotesOf,
   lastStoodHidden,
+  offerLapsed: async (tx, enrollmentId, studentUserId) =>
+    (await studentEnrollment(tx, enrollmentId, studentUserId))?.cancellationReason ===
+    'offer_lapsed',
 };
 
 /** The account states in which the teacher is unavailable to the student (FR-BOOK-19). */
@@ -3228,6 +3249,8 @@ export async function readProgramme(
       tx: Transaction,
       enrollmentId: string,
     ) => Promise<RenewalSwitchView | null>;
+    /** 006:T050: `bookAgainOpenAmong` for the student's own pair; closed where unbound. */
+    readonly bookAgainOpen?: (tx: Transaction, pair: BookAgainPair) => Promise<boolean>;
   },
 ): Promise<ProgrammeGetOutput> {
   const store = dependencies.store ?? programmeReadStore;
@@ -3295,6 +3318,12 @@ export async function readProgramme(
     isTeacher && view.track === 'recitation' && dependencies.renewalSwitch !== undefined
       ? await dependencies.renewalSwitch(tx, enrollmentId)
       : null;
+  // 006:T050: the one closing that is said, and to the student alone.
+  const offerLapsed =
+    !isTeacher &&
+    view.state === 'closed' &&
+    (await store.offerLapsed(tx, enrollmentId, view.studentUserId));
+  const { teacherUserId, track } = view;
   return {
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
@@ -3353,6 +3382,14 @@ export async function readProgramme(
             hidden: notes.hidden !== null,
           },
     ...(renewal === null ? {} : renewalFieldsOf(renewal)),
+    ...(offerLapsed
+      ? {
+          offerLapsed: {
+            bookAgainOpen:
+              (await dependencies.bookAgainOpen?.(tx, { teacherUserId, track })) ?? false,
+          },
+        }
+      : {}),
   };
 }
 

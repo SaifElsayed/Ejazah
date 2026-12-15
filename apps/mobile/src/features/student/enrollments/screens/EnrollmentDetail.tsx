@@ -42,6 +42,9 @@
 // كل أسبوع» above the weekly times. 003:T138 (SRS DEC-132; FR-418): the postpone entry
 // (`PostponePanel`) under the two buttons, only while its switch is on (`usePostponementOn`); a
 // postponed session keeps its line whatever the switch says.
+// 006:T049 (R4; SRS DEC-140; FR-795, FR-801): a programme's «ملاحظات التقييم» with its last edit, read
+// only (`AssessmentNotes`); nothing while there is none or the administration hides it. 006:T050: the
+// lapsed offer's «احجز من جديد» opens this enrollment's teacher's page.
 // `EnrollmentSessions` is «كل الحلقات» and, with a `session`, a past session that took place.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
@@ -56,6 +59,7 @@ import {
   ListRow,
   NavHeader,
   Progress,
+  Section,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
@@ -77,7 +81,7 @@ import { StackScreen } from '../../../shared/screen';
 import { useMoveRequestOn } from '../../../shared/sessions';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { STUDENT_CHAT_ROUTE } from '../../chat/api';
-import { PayReminder, ProgrammePanel } from '../../programme';
+import { PayReminder, ProgrammePanel, useProgramme } from '../../programme';
 import { RemedyStatusLine } from '../../remedies';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { useOnline } from '../../../../lib/online';
@@ -97,6 +101,8 @@ import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
 import { useTimeRequest } from '../time-requests';
 import { NOT_HELD_AGREED, SESSION_STATUS } from '../status';
+
+const TEACHER_PROFILE_ROUTE = '/(student)/discovery/[teacherId]';
 
 /** 003:T140: «كل الحلقات», and a past session's page with its `session`. */
 export const STUDENT_SESSIONS_ROUTE = '/(student)/enrollments/[id]/sessions';
@@ -181,6 +187,7 @@ export function EnrollmentDetail() {
       ) : null}
       <Buttons enrollment={shown} zone={zone} />
       {postponementOn ? <PostponePanel enrollment={shown} /> : null}
+      <AssessmentNotes enrollment={shown} zone={zone} />
       <UpcomingSessions
         sessions={shown.sessions}
         next={shown.next}
@@ -351,7 +358,44 @@ function ProgrammePart({
       programme={enrollment.programme}
       zone={zone}
       weeklyTimes={weeklyTimes === 0 ? undefined : weeklyTimes}
+      onBookAgain={() =>
+        router.push({
+          pathname: TEACHER_PROFILE_ROUTE,
+          params: { teacherId: enrollment.teacher.teacherId },
+        })
+      }
     />
+  );
+}
+
+/**
+ * 006:T049: the pair's notes on this track as they stand, when the teacher last wrote them, and that
+ * the teacher writes them. Not drawn while the offer on this page shows the same text.
+ */
+function AssessmentNotes({
+  enrollment,
+  zone,
+}: {
+  readonly enrollment: EnrollmentsGetOutput;
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const gender = useMe().data?.gender ?? 'male';
+  const programme = useProgramme(enrollment.enrollmentId, enrollment.programme !== undefined).data;
+  const notes = programme?.notes;
+  if (programme === undefined || notes == null) return null;
+  if (programme.state === 'offered' && programme.offer?.assessmentNotes === notes.text) return null;
+  return (
+    <Section title={t('programme.student.offer.notes')}>
+      <Text variant="callout">{notes.text}</Text>
+      <Text variant="caption" tone="muted">
+        {t('programme.notes.lastEdit', { date: format.date(notes.editedAt, zone) })}
+      </Text>
+      <Text variant="caption" tone="muted">
+        {t('programme.notes.studentCaption', { gender })}
+      </Text>
+    </Section>
   );
 }
 

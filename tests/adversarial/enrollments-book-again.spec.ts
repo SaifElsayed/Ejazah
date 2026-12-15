@@ -36,6 +36,7 @@ import {
 } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
+import { toErrorShape } from '../../apps/api/src/surfaces/procedures.js';
 import { enrollmentsListOutput } from '../../packages/contracts/src/index.js';
 import { discoverySurface } from './discovery-world.js';
 import { addDays, addMinutes, dateColumnOf, localDateIn } from '../../packages/time/src/index.js';
@@ -458,3 +459,94 @@ describe.each(DIRECTIONS)('enrollments.list through the surface, $name', ({ own,
     expect(await flag()).toBe(false);
   }, 180_000);
 });
+
+// 006:T050 (R4; the owner's approval of 2026-12-15): `programme.get` says to the student alone that the
+// offer lapsed unpaid, with the same rule's answer on booking again; of every other closing it says
+// only that the programme closed. The reasons name an administrator's or an account's matter
+// (`teacher_suspended`, `gender_correction`, `account_deleted`), so none may be read or guessed.
+describe.each(DIRECTIONS)(
+  'programme.get’s offerLapsed through the surface, $name',
+  ({ own, other }) => {
+    const OTHER_REASONS = [
+      'offer_declined',
+      'assessment_refused',
+      'programme_stopped',
+      'assessment_not_suitable',
+      'admin',
+      'gender_correction',
+      'teacher_suspended',
+      'account_deleted',
+    ] as const;
+
+    it('says the lapse to the own student only, and no other reason to anyone', async () => {
+      const surface = await discoverySurface();
+      const pair = await surface.offeredProgramme(own);
+      const { enrollmentId } = pair;
+      await database.programme.update({
+        where: { enrollmentId },
+        data: { state: 'closed', closedAt: new Date() },
+      });
+      const closedFor = (cancellationReason: 'offer_lapsed' | (typeof OTHER_REASONS)[number]) =>
+        database.enrollment.update({
+          where: { id: enrollmentId },
+          data: { status: 'cancelled', cancellationReason },
+        });
+      const asStudent = () => pair.student.caller.programme.get({ enrollmentId });
+
+      await closedFor('offer_lapsed');
+      const lapsed = (await asStudent()) as { readonly offerLapsed?: unknown };
+      expect(lapsed.offerLapsed).toEqual({ bookAgainOpen: true });
+      const teacherRead = await pair.teacher.caller.programme.get({ enrollmentId });
+      expect(teacherRead).not.toHaveProperty('offerLapsed');
+      for (const gender of [own, other]) {
+        const stranger = await surface.offeredProgramme(gender);
+        for (const { caller } of [stranger.student, stranger.teacher]) {
+          const refusal: unknown = await caller.programme
+            .get({ enrollmentId })
+            .catch((error: unknown) => error);
+          expect(toErrorShape(refusal as Parameters<typeof toErrorShape>[0]).body).toEqual({
+            code: 'NOT_FOUND',
+            message: 'Not found.',
+          });
+        }
+      }
+
+      // Every other closing reads the same to the student, whatever its reason.
+      const answers = new Set<string>();
+      for (const reason of OTHER_REASONS) {
+        await closedFor(reason);
+        const answer = await asStudent();
+        expect(answer).not.toHaveProperty('offerLapsed');
+        expect(JSON.stringify(answer)).not.toContain(reason);
+        answers.add(JSON.stringify(answer));
+      }
+      expect(answers.size).toBe(1);
+    }, 180_000);
+
+    it('closes booking again, the lapse still said, once the teacher is suspended or of the other gender', async () => {
+      const surface = await discoverySurface();
+      const pair = await surface.offeredProgramme(own);
+      const { enrollmentId } = pair;
+      await database.programme.update({
+        where: { enrollmentId },
+        data: { state: 'closed', closedAt: new Date() },
+      });
+      await database.enrollment.update({
+        where: { id: enrollmentId },
+        data: { status: 'cancelled', cancellationReason: 'offer_lapsed' },
+      });
+      const said = async () =>
+        ((await pair.student.caller.programme.get({ enrollmentId })) as { offerLapsed?: unknown })
+          .offerLapsed;
+      expect(await said()).toEqual({ bookAgainOpen: true });
+      await surface.setGender(pair.teacher.userId, other);
+      expect(await said()).toEqual({ bookAgainOpen: false });
+      await surface.setGender(pair.teacher.userId, own);
+      await database.user.update({
+        where: { id: pair.teacher.userId },
+        data: { accountStatus: 'suspended' },
+      });
+      expect(await said()).toEqual({ bookAgainOpen: false });
+    }, 180_000);
+  },
+);
