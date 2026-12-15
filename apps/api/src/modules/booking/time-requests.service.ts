@@ -25,6 +25,13 @@
 // times at its new time, by the booking's own overlap check (`session-overlap.service.ts`'
 // `partiesBusyBetween`, `overlapsAny`; the reviewer's addition of 2026-12-03), `SLOT_TAKEN` with the
 // proposed slot's id. Each refusal writes nothing and logs one line of ids and its reason.
+// 006:T048 (R4; SRS DEC-139; the owner's answers of 2026-12-15): a proposed time shorter than the
+// enrollment's sessions, in a swap or a next-month change, stretches over the minutes after it when
+// the teacher's week leaves them free (`offer-stretch.service.ts`), at the proposal and again at the
+// acceptance; otherwise `time_cannot_stretch` with its id. From the proposal the open request holds
+// them too (booking's occupancy). While `offer_stretch_enabled` is off no such time is listed or
+// taken in a new or edited proposal (`swap_time_not_offered`); a request open before may still be
+// accepted, and a return is to a time the enrollment already has, so the switch does not stop it.
 //
 // THE WINDOW (DEC-125). `answer_due_at` is the send plus `time_request_answer_hours`; while a
 // `teacher_suspended` or `student_suspended` case is open on the enrollment the window is paused
@@ -133,6 +140,13 @@ import {
 } from './enrollment-slots.repository.js';
 import { MULTIPLE_WEEKLY_TIMES_SETTING, WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
+import {
+  blockOf,
+  type StretchAsk,
+  stretchOn,
+  type TeacherWeek,
+  teacherWeekOf,
+} from './offer-stretch.service.js';
 import { moveFirstTime, offerSessionCountOf } from './programmes.repository.js';
 import { type RenewalSource, renewalSourceOf } from './renewals.repository.js';
 import {
@@ -147,7 +161,10 @@ import {
   SLOT_RELEASE_BUFFER_SETTING,
   slotReleaseBufferWeeks,
 } from './slot-occupancy.service.js';
-import { type AdminTimeRequestsRead, createAdminTimeRequestsRead } from './time-requests-admin.read.js';
+import {
+  type AdminTimeRequestsRead,
+  createAdminTimeRequestsRead,
+} from './time-requests-admin.read.js';
 import {
   acceptedNextChangesOf,
   type AcceptedNextRow,
@@ -240,7 +257,8 @@ type Refusal =
   | 'next_leaving_student_only'
   | 'next_times_none_kept'
   | 'next_return_not_returnable'
-  | 'next_return_student_only';
+  | 'next_return_student_only'
+  | 'time_cannot_stretch';
 
 /** What the requests read and write, over the owners' entries (catalog, sessions, moderation). */
 export interface TimeRequestStore {
@@ -273,6 +291,13 @@ export interface TimeRequestStore {
     exceptEnrollmentId: string,
     reads: OccupancyReads & { readonly now: Date },
   ): Promise<boolean>;
+  /** 006:T048: the teacher's week, the enrollment's own uses left out (`offer-stretch.service.ts`). */
+  teacherWeekOf(
+    tx: Transaction,
+    teacherUserId: string,
+    enrollmentId: string,
+    reads: OccupancyReads,
+  ): Promise<TeacherWeek>;
   /** The parties' sessions and reserved times in a window (the booking's overlap read). */
   busyBetween: SessionsBetween;
   sessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly SwapSession[]>;
@@ -333,6 +358,8 @@ export const timeRequestStore: TimeRequestStore = {
   markLeaving: markLeavingTimes,
   teacherSlots: teacherSlotsOf,
   slotTaken: slotTakenExcept,
+  teacherWeekOf: (tx, teacherUserId, enrollmentId, reads) =>
+    teacherWeekOf(tx, teacherUserId, enrollmentId, reads),
   busyBetween: partiesBusyBetween,
   sessionsOf: swapSessionsOf,
   pendingCancellations: pendingCancellationsAmong,
@@ -458,6 +485,8 @@ interface Ids {
   readonly adminId?: string;
   readonly enrollmentId?: string;
   readonly requestId?: string;
+  /** 006:T048: the time a refusal names. */
+  readonly slotId?: string;
 }
 
 /** A proposal, read and checked under the locks. */
@@ -503,7 +532,7 @@ interface NextSection {
 }
 
 /** A slot's use in the next month (`#nextUses`). */
-type NextUse = 'free' | 'slot_taken' | 'sessions_overlap';
+type NextUse = 'free' | 'slot_taken' | 'sessions_overlap' | 'cannot_stretch';
 
 /** Whether `source` renews by the month: a recitation programme with its renewal switch on. */
 function renewsMonthly(source: RenewalSource | null): source is RenewalSource {
@@ -599,6 +628,7 @@ class TimeRequests
           cutAt: new Date(addHours(now, terms.swapStartHours)),
           now,
           materialize: true,
+          sending: true,
         });
         const paused = await this.#store.suspended(tx, enrollment.id);
         const requestId = await this.#store.insertRequest(tx, {
@@ -653,6 +683,7 @@ class TimeRequests
             window: section.window,
             terms: nextTerms,
             materialize: false,
+            sending: true,
           });
           if (!(await this.#store.editProposed(tx, request.id, next.proposed.id))) {
             throw new Error('timeRequests.edit: an open request read under its lock did not move');
@@ -666,6 +697,7 @@ class TimeRequests
           cutAt: new Date(addHours(now, terms.swapStartHours)),
           now,
           materialize: false,
+          sending: true,
         });
         if (!(await this.#store.editProposed(tx, request.id, proposal.proposed.id))) {
           throw new Error('timeRequests.edit: an open request read under its lock did not move');
@@ -762,6 +794,7 @@ class TimeRequests
             window: section.window,
             terms: nextTerms,
             materialize: false,
+            sending: false,
           });
           await this.#close(tx, request, { state: 'accepted', cause: 'accepted', at: now });
           this.#dependencies.log.info(
@@ -777,6 +810,7 @@ class TimeRequests
           cutAt,
           now,
           materialize: false,
+          sending: false,
         });
         // kernel.md's T041 row: the moved sessions last, in one call in id order, then the plan read
         // again under their locks.
@@ -790,6 +824,7 @@ class TimeRequests
           cutAt,
           now,
           materialize: false,
+          sending: false,
         });
         await this.#applySwap(tx, enrollment, proposal, now, ids);
         await this.#close(tx, request, { state: 'accepted', cause: 'accepted', at: now });
@@ -851,12 +886,15 @@ class TimeRequests
         current.filter(({ id }) => id !== replaced.id).map(({ dayOfWeek }) => dayOfWeek),
       );
       const currentIds = new Set(current.map(({ slotId }) => slotId));
-      const candidates = [...slots.values()].filter(
-        (slot) =>
-          slot.isActive &&
-          !currentIds.has(slot.id) &&
-          slot.timezone === enrollment.timezone &&
-          !otherDays.has(slot.dayOfWeek),
+      const candidates = await this.#stretchable(
+        enrollment,
+        [...slots.values()].filter(
+          (slot) =>
+            slot.isActive &&
+            !currentIds.has(slot.id) &&
+            slot.timezone === enrollment.timezone &&
+            !otherDays.has(slot.dayOfWeek),
+        ),
       );
       const free: SlotRow[] = [];
       // One at a time on the one transaction: a teacher's regular times are few.
@@ -877,7 +915,26 @@ class TimeRequests
         facts.sessions,
         plans.map(({ plan }) => plan),
       );
-      const offered = plans.filter((_, index) => clear[index]).map(({ slot }) => slot);
+      const kept = current
+        .filter(({ id }) => id !== replaced.id)
+        .map(({ slotId }) => this.#slotOf(slots, slotId));
+      const stretch = await this.#stretchFrom(
+        tx,
+        enrollment,
+        plans.map(({ slot }) => slot),
+      );
+      const offered = plans
+        .filter(
+          ({ slot, plan }, index) =>
+            clear[index] &&
+            stretch({
+              slot,
+              own: [...kept, slot],
+              weeks: plan.moves.map(({ occurrence }) => occurrence),
+              at: now,
+            }),
+        )
+        .map(({ slot }) => slot);
       const own = [...current]
         .map(({ slotId }) => slots.get(slotId))
         .filter((slot): slot is SlotRow => slot !== undefined);
@@ -975,6 +1032,7 @@ class TimeRequests
           terms: nextTerms,
           // A swap names the replaced time's row (rule 98): a renewal's `slot_id` written as its row.
           materialize: input.kind === 'next_swap',
+          sending: true,
         });
         const paused = await this.#store.suspended(tx, enrollment.id);
         const requestId = await this.#store.insertRequest(tx, {
@@ -1024,14 +1082,20 @@ class TimeRequests
       const otherDays = new Set(
         times.filter(({ slotId }) => slotId !== replacedSlotId).map(({ dayOfWeek }) => dayOfWeek),
       );
-      const candidates = [...slots.values()].filter(
-        (slot) =>
-          slot.isActive &&
-          !held.has(slot.id) &&
-          slot.timezone === enrollment.timezone &&
-          !otherDays.has(slot.dayOfWeek),
+      const candidates = await this.#stretchable(
+        enrollment,
+        [...slots.values()].filter(
+          (slot) =>
+            slot.isActive &&
+            !held.has(slot.id) &&
+            slot.timezone === enrollment.timezone &&
+            !otherDays.has(slot.dayOfWeek),
+        ),
       );
-      const uses = await this.#nextUses(tx, enrollment, candidates, section.window, terms);
+      const kept = times
+        .filter(({ slotId }) => slotId !== replacedSlotId)
+        .map(({ slotId }) => this.#slotOf(slots, slotId));
+      const uses = await this.#nextUses(tx, enrollment, candidates, kept, section.window, terms);
       const offered = candidates
         .filter(({ id }) => uses.get(id) === 'free')
         .toSorted((one, other) =>
@@ -1157,6 +1221,7 @@ class TimeRequests
       sendable: false,
       opensAt: null,
       cutoffAt: null,
+      monthEndsAt: null,
       times: [],
       cap: terms.cap,
       cut: [],
@@ -1176,6 +1241,8 @@ class TimeRequests
       sendable: state === 'open',
       opensAt: section.window.opensAt.toISOString(),
       cutoffAt: section.window.cutoffAt.toISOString(),
+      // 006:T047: the month's end the renewal opens from (`lastRegularSessionOf`, the one rule).
+      monthEndsAt: section.window.lastSessionEndsAt.toISOString(),
       // B-MW lane h, round 6: a time an accepted change brought names it (an add's, a swap's new one).
       times: times.map(({ slotId }) => {
         const change = accepted.find(({ proposedSlotId }) => proposedSlotId === slotId);
@@ -1658,6 +1725,8 @@ class TimeRequests
       readonly cutAt: Date;
       readonly now: Date;
       readonly materialize: boolean;
+      /** 006:T048: a new or edited proposal, which the stretch's switch may refuse; false to accept. */
+      readonly sending: boolean;
     },
   ): Promise<CheckedProposal> {
     const slots = await this.#slotsOf(tx, enrollment);
@@ -1679,7 +1748,8 @@ class TimeRequests
     if (
       proposed === undefined ||
       !proposed.isActive ||
-      current.some(({ slotId }) => slotId === proposed.id)
+      current.some(({ slotId }) => slotId === proposed.id) ||
+      (proposal.sending && (await this.#stretchable(enrollment, [proposed])).length === 0)
     ) {
       throw this.#refused(ids, 'swap_time_not_offered');
     }
@@ -1699,9 +1769,62 @@ class TimeRequests
     const replacedSlot = this.#slotOf(slots, replaced.slotId);
     const facts = await this.#planFacts(tx, enrollment, slots, proposal.now);
     const plan = this.#planOf(enrollment, facts, replacedSlot, proposed, proposal.cutAt);
+    const stretch = await this.#stretchFrom(tx, enrollment, [proposed]);
+    const own = current
+      .filter(({ id }) => id !== replaced.id)
+      .map(({ slotId }) => this.#slotOf(slots, slotId));
+    if (
+      !stretch({
+        slot: proposed,
+        own: [...own, proposed],
+        weeks: plan.moves.map(({ occurrence }) => occurrence),
+        at: proposal.now,
+      })
+    ) {
+      throw this.#cannotStretch(ids, proposed.id);
+    }
     const [clear] = await this.#clearOfParties(tx, enrollment, facts.sessions, [plan]);
     if (clear !== true) throw this.#slotTaken(ids, proposed.id, 'sessions_overlap');
     return { replaced, replacedSlot, proposed, slots, plan };
+  }
+
+  /**
+   * 006:T048 (the owner's «أ: يقف في الاتنين» of 2026-12-15): `slots` a new proposal may take: while
+   * `offer_stretch_enabled` is off, none shorter than the enrollment's sessions. Read only for one.
+   */
+  async #stretchable(
+    enrollment: RequestEnrollment,
+    slots: readonly SlotRow[],
+  ): Promise<readonly SlotRow[]> {
+    const holds = slots.filter(
+      ({ durationMinutes }) => durationMinutes >= enrollment.durationMinutes,
+    );
+    if (holds.length === slots.length) return slots;
+    return (await stretchOn(this.#dependencies.settings)) ? slots : holds;
+  }
+
+  /**
+   * 006:T048 (SRS DEC-139; the owner's Q2 of 2026-12-15): whether a time holds the enrollment's
+   * sessions: long enough, or stretched over minutes the teacher's week leaves free (`blockOf`). The
+   * week is read once, and only when one of `slots` is shorter; the parties' own sessions are the
+   * overlap check's, at the sessions' length.
+   */
+  async #stretchFrom(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    slots: readonly SlotRow[],
+  ): Promise<(ask: Omit<StretchAsk, 'durationMinutes'>) => boolean> {
+    const { durationMinutes } = enrollment;
+    if (slots.every((slot) => slot.durationMinutes >= durationMinutes)) return () => true;
+    const week = await this.#store.teacherWeekOf(
+      tx,
+      enrollment.teacherUserId,
+      enrollment.id,
+      this.#occupancyReads(),
+    );
+    return (ask) =>
+      ask.slot.durationMinutes >= durationMinutes ||
+      blockOf(week, { ...ask, durationMinutes }) === null;
   }
 
   /** The plan's facts: the enrollment's sessions with their open matters, and the months' anchors. */
@@ -2021,12 +2144,17 @@ class TimeRequests
     if (proposal.proposedSlotId !== swap.replacedSlotId) {
       throw this.#refused(ids, 'swap_time_not_offered');
     }
-    const old = (await this.#slotsOf(tx, enrollment)).get(swap.replacedSlotId);
+    const slots = await this.#slotsOf(tx, enrollment);
+    const old = slots.get(swap.replacedSlotId);
     if (old === undefined || !old.isActive) throw this.#refused(ids, 'swap_time_not_offered');
-    const use = (await this.#nextUses(tx, enrollment, [old], proposal.window, proposal.terms)).get(
-      old.id,
-    );
-    if (use !== 'free') throw this.#slotTaken(ids, old.id, use ?? 'slot_taken');
+    const { times } = await this.#nextTimes(tx, enrollment, slots, false);
+    const kept = times
+      .filter(({ slotId }) => slotId !== swap.proposedSlotId)
+      .map(({ slotId }) => this.#slotOf(slots, slotId));
+    const use = (
+      await this.#nextUses(tx, enrollment, [old], kept, proposal.window, proposal.terms)
+    ).get(old.id);
+    if (use !== 'free') throw this.#useRefused(ids, old.id, use);
     return { swap, old };
   }
 
@@ -2152,11 +2280,14 @@ class TimeRequests
    * Of `slots`, each one's use in the next month: another hold, enrollment or open request on it from
    * its first date (`SLOT_TAKEN`, booking's occupancy), or one of its occurrences on the student's or
    * the teacher's other sessions and reserved times (the booking's overlap check), read once.
+   * 006:T048: or, for one shorter than the sessions, minutes after it the teacher's week does not
+   * leave free beside `kept`, the enrollment's other times of that month.
    */
   async #nextUses(
     tx: Transaction,
     enrollment: RequestEnrollment,
     slots: readonly SlotRow[],
+    kept: readonly SlotRow[],
     window: NextMonthWindow,
     terms: NextTerms,
   ): Promise<ReadonlyMap<string, NextUse>> {
@@ -2184,8 +2315,18 @@ class TimeRequests
         to: new Date(Math.max(...occurrences.map(({ endsAt }) => Date.parse(endsAt)))),
       },
     );
-    for (const { id } of rest) {
-      uses.set(id, overlapsAny(months.get(id) ?? [], busy) ? 'sessions_overlap' : 'free');
+    const stretch = await this.#stretchFrom(tx, enrollment, rest);
+    for (const slot of rest) {
+      const weeks = months.get(slot.id) ?? [];
+      const at = new Date(weeks[0]?.startsAt ?? window.lastSessionEndsAt);
+      uses.set(
+        slot.id,
+        !stretch({ slot, own: [...kept, slot], weeks, at })
+          ? 'cannot_stretch'
+          : overlapsAny(weeks, busy)
+            ? 'sessions_overlap'
+            : 'free',
+      );
     }
     return uses;
   }
@@ -2202,6 +2343,8 @@ class TimeRequests
       readonly window: NextMonthWindow;
       readonly terms: NextTerms;
       readonly materialize: boolean;
+      /** 006:T048: a new or edited proposal (`#proposalChecked`). */
+      readonly sending: boolean;
     },
   ): Promise<{ readonly replaced: EnrollmentTime | null; readonly proposed: SlotRow }> {
     const slots = await this.#slotsOf(tx, enrollment);
@@ -2227,7 +2370,8 @@ class TimeRequests
       proposed === undefined ||
       !proposed.isActive ||
       times.some(({ slotId }) => slotId === proposed.id) ||
-      leaving.includes(proposed.id)
+      leaving.includes(proposed.id) ||
+      (proposal.sending && (await this.#stretchable(enrollment, [proposed])).length === 0)
     ) {
       throw this.#refused(ids, 'swap_time_not_offered');
     }
@@ -2243,10 +2387,13 @@ class TimeRequests
     ) {
       throw this.#refused(ids, 'weekly_times_same_day');
     }
+    const kept = times
+      .filter(({ slotId }) => slotId !== proposal.replacedSlotId)
+      .map(({ slotId }) => this.#slotOf(slots, slotId));
     const use = (
-      await this.#nextUses(tx, enrollment, [proposed], proposal.window, proposal.terms)
+      await this.#nextUses(tx, enrollment, [proposed], kept, proposal.window, proposal.terms)
     ).get(proposed.id);
-    if (use !== 'free') throw this.#slotTaken(ids, proposed.id, use ?? 'slot_taken');
+    if (use !== 'free') throw this.#useRefused(ids, proposed.id, use);
     return { replaced, proposed };
   }
 
@@ -2382,8 +2529,7 @@ class TimeRequests
       proposedActive: proposed.isActive,
       ...(request.kind === 'next_return'
         ? {
-            freed:
-              returned === null ? null : timeOf(this.#slotOf(slots, returned.proposedSlotId)),
+            freed: returned === null ? null : timeOf(this.#slotOf(slots, returned.proposedSlotId)),
           }
         : {}),
     };
@@ -2420,6 +2566,20 @@ class TimeRequests
   #notFound(ids: Ids): DomainError {
     this.#dependencies.log.info({ ...ids, reason: 'not_found' }, 'A time request was refused');
     return markRefusalLogged(new DomainError('NOT_FOUND'));
+  }
+
+  /** 006:T048: the minutes after the proposed time are not free, with its id. */
+  #cannotStretch(ids: Ids, slotId: string): DomainError {
+    return this.#refused({ ...ids, slotId }, 'time_cannot_stretch', [
+      { path: 'slotId', code: slotId },
+    ]);
+  }
+
+  /** Why the next month cannot use a time. */
+  #useRefused(ids: Ids, slotId: string, use: Exclude<NextUse, 'free'> | undefined): DomainError {
+    return use === 'cannot_stretch'
+      ? this.#cannotStretch(ids, slotId)
+      : this.#slotTaken(ids, slotId, use ?? 'slot_taken');
   }
 
   #slotTaken(ids: Ids, slotId: string, reason: 'slot_taken' | 'sessions_overlap'): DomainError {

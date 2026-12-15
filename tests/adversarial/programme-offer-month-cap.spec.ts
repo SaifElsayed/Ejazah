@@ -98,6 +98,9 @@ const SETTINGS: Record<string, number> = {
   renewal_pay_days: 5,
   teacher_share_percent: 70,
   assessment_teacher_share_percent: 70,
+  // 006:T048 (rule d): the offer's stretch of a held time, seeded on, and the lead it reads.
+  offer_stretch_enabled: 1,
+  first_session_lead_hours: 24,
 };
 const settings = {
   read: async <T>(key: string, schema: { parse(value: unknown): T }): Promise<T> => {

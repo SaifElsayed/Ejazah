@@ -56,9 +56,17 @@ import {
   programmeEnabled,
 } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { programmeAvailabilityOf } from '../catalog/index.js';
-import { type AssessmentOutcome, assessmentOutcome } from '../sessions/index.js';
-import { pairProgrammesOf } from './book-again.repository.js';
+import { discoveryStore, programmeAvailabilityOf } from '../catalog/index.js';
+import { visibleTeachers } from '../identity/index.js';
+import {
+  type AssessmentOutcome,
+  assessmentOutcome,
+  assessmentOutcomeOf,
+  type EnrollmentSessionRow,
+  makeupOriginsAmong,
+  sessionsOfEnrollments,
+} from '../sessions/index.js';
+import { pairProgrammesAmong, pairProgrammesOf } from './book-again.repository.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
@@ -161,6 +169,145 @@ export async function heldAnAssessment(
   }
   return false;
 }
+
+/** 006:T052: one teacher and the track the student would book again on. */
+export interface BookAgainPair {
+  readonly teacherUserId: string;
+  readonly track: PackageTrack;
+}
+
+/** 006:T052: the pairs `bookAgainOpenAmong` found open. */
+export interface BookAgainOpen {
+  has(pair: BookAgainPair): boolean;
+}
+
+/** What `bookAgainOpenAmong` reads, each in one statement for every pair asked. */
+export interface BookAgainOpenReads {
+  /** Identity's predicate (FR-PAYG-12) for booking: the ids visible to the student. */
+  visibleTeachers(
+    tx: Transaction,
+    gender: RequesterGender,
+    query: { readonly purpose: 'book'; readonly teacherIds: readonly string[] },
+  ): Promise<readonly { readonly id: string }[]>;
+  /** Catalog's active packages of the teachers. */
+  packagesOf(
+    tx: Transaction,
+    teacherIds: readonly string[],
+  ): Promise<
+    readonly {
+      readonly teacherUserId: string;
+      readonly track: PackageTrack;
+      readonly isProgramme: boolean;
+    }[]
+  >;
+  /** The student's programmes with the teachers, any kind and state. */
+  programmesAmong(
+    tx: Transaction,
+    studentUserId: string,
+    teacherIds: readonly string[],
+  ): Promise<readonly (BookAgainPair & { readonly enrollmentId: string })[]>;
+  /** Of the enrollments, those whose assessment was held (sessions' `delivered`). */
+  heldAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlySet<string>>;
+}
+
+/** A pair as a key: ids and a track's word hold no space. */
+const keyOf = ({ teacherUserId, track }: BookAgainPair): string => `${teacherUserId} ${track}`;
+
+/**
+ * 006:T052 (SRS DEC-146; FR-803): of `pairs`, those `student` may book again now with no assessment,
+ * the one rule «احجز مجددًا مع الشيخ» is drawn by, whoever draws it: a whole page of ended enrollments,
+ * or one pair alone. Open when, in this order:
+ * - the track's own switch is on and its assessment fee is set (`programmeAvailabilityOf`: with none,
+ *   the teacher's page shows no package to book);
+ * - the teacher passes identity's visibility predicate for a booking by this student (the gender, the
+ *   approval, the payout account, a live and active account);
+ * - the teacher has an active programme package on the track;
+ * - the teacher already held an assessment with the student (`heldAnAssessment`'s rule and
+ *   `heldOnTrackOf`'s track: FR-761, FR-791).
+ * One statement of each kind for all the pairs, and none for what the step before closed. No lock:
+ * `bookAgain` decides again under its own.
+ */
+export async function bookAgainOpenAmong(
+  tx: Transaction,
+  student: BookAgainStudent,
+  pairs: readonly BookAgainPair[],
+  settings: SettingsReader,
+  reads: BookAgainOpenReads = bookAgainOpenReads,
+): Promise<BookAgainOpen> {
+  const open = new Set<string>();
+  const answer: BookAgainOpen = { has: (pair) => open.has(keyOf(pair)) };
+  const tracks = new Set<PackageTrack>();
+  for (const track of new Set(pairs.map((pair) => pair.track))) {
+    if (!(await bookAgainSwitchOn(settings, track))) continue;
+    if ((await programmeAvailabilityOf(settings, track)).open) tracks.add(track);
+  }
+  const asked = pairs.filter(({ track }) => tracks.has(track));
+  if (asked.length === 0) return answer;
+  const visible = await reads.visibleTeachers(tx, student.gender, {
+    purpose: 'book',
+    teacherIds: [...new Set(asked.map(({ teacherUserId }) => teacherUserId))],
+  });
+  if (visible.length === 0) return answer;
+  const teacherIds = visible.map(({ id }) => id);
+  const offered = new Set(
+    (await reads.packagesOf(tx, teacherIds))
+      .filter(({ isProgramme }) => isProgramme)
+      .map((one) => keyOf(one)),
+  );
+  const offering = asked
+    .filter((pair) => teacherIds.includes(pair.teacherUserId))
+    .filter((pair) => offered.has(keyOf(pair)));
+  if (offering.length === 0) return answer;
+  const programmes = await reads.programmesAmong(tx, student.userId, teacherIds);
+  const held = await reads.heldAmong(
+    tx,
+    programmes.map(({ enrollmentId }) => enrollmentId),
+  );
+  for (const pair of offering) {
+    const track = heldOnTrackOf(pair.track);
+    const assessed = programmes.some(
+      (one) =>
+        one.teacherUserId === pair.teacherUserId &&
+        (track === undefined || one.track === track) &&
+        held.has(one.enrollmentId),
+    );
+    if (assessed) open.add(keyOf(pair));
+  }
+  return answer;
+}
+
+/**
+ * Of `enrollmentIds`, those whose assessment was held: sessions' own walk (`assessmentOutcomeOf`)
+ * over the sessions and the make-ups' originals, each read for them all at once. No remedy is read:
+ * it tells a chain still waiting from one ended with none, never one delivered.
+ */
+export async function assessmentsHeldAmong(
+  tx: Transaction,
+  enrollmentIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  const sessions = await sessionsOfEnrollments(tx, enrollmentIds);
+  const origins = await makeupOriginsAmong(tx, enrollmentIds);
+  const delivered = (rows: readonly EnrollmentSessionRow[]): boolean =>
+    assessmentOutcomeOf(
+      rows.map(({ id, sequenceNumber, status, endsAt }) => ({
+        id,
+        sequenceNumber,
+        status,
+        endsAt,
+        makeupForSessionId: origins.get(id) ?? null,
+        remedyStatus: null,
+      })),
+    ).kind === 'delivered';
+  return new Set(enrollmentIds.filter((id) => delivered(sessions.get(id) ?? [])));
+}
+
+/** The reads over the owners' entries (R-API-6) and booking's own programmes. */
+const bookAgainOpenReads: BookAgainOpenReads = {
+  visibleTeachers,
+  packagesOf: discoveryStore.packagesOf,
+  programmesAmong: pairProgrammesAmong,
+  heldAmong: assessmentsHeldAmong,
+};
 
 /**
  * The rates a programme with no assessment starts with: those in force at the booking (FR-746), the

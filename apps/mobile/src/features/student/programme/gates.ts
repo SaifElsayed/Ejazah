@@ -4,18 +4,22 @@
 // deciding (`payBlocked`, FR-706b) or the teacher's payment details are unverified (`payeePending`,
 // FR-716), each with its line, the administration's first; the cancellation always (FR-706). On a
 // running programme (`active`, `paused`): «renew now» with no card saved, «pay now» and «change
-// card» with one, only while `renewOpen` and never while `payeePending` or `chargePending`, each
+// card» with one («change card» not on the last month, which no later month follows), only while
+// `renewOpen` and never while `payeePending` or `chargePending`, each
 // with its line; the automatic renewal's off row only while a card is saved (FR-713a). The consent
 // (FR-713) saves the card on «monthly» only: in full has no later month to charge; «change card»
-// saves the new card with the same consent ticked only (PR #161 r1 Follow-up 1 (a)). The reminder
+// saves the new card with the same consent ticked only (PR #161 r1 Follow-up 1 (a)); since 006:T051
+// the consent is two ticks, sent with their texts' versions beside `saveCard`. The reminder
 // (FR-708, SRS DEC-114): «pay before» while `offered`, from the server's `payReminderFrom` on.
 import { secondsUntil } from '@ijazah/time/calendar';
 
-import type {
-  EnrollmentProgramme,
-  ProgrammeGetOutput,
-  ProgrammePlan,
-  ProgrammeState,
+import {
+  type EnrollmentProgramme,
+  laterMonthFollows,
+  type ProgrammeConsents,
+  type ProgrammeGetOutput,
+  type ProgrammePlan,
+  type ProgrammeState,
 } from '@ijazah/contracts';
 
 export type RenewalButton = 'renewNow' | 'payNow' | 'changeCard';
@@ -59,13 +63,16 @@ function offerOf(programme: ProgrammeGetOutput): OfferView | null {
 
 function renewalOf(programme: ProgrammeGetOutput): RenewalView | null {
   if (!RUNNING.includes(programme.state)) return null;
-  const { renewOpen, payeePending, chargePending, card } = programme;
+  const { renewOpen, payeePending, chargePending, card, monthsPaid, monthCount } = programme;
   const open = renewOpen && !payeePending && !chargePending;
   const buttons: readonly RenewalButton[] = !open
     ? []
     : card === null
       ? ['renewNow']
-      : ['payNow', 'changeCard'];
+      : // 006:T051 (2026-12-15): a new card serves the later months; the last month has none.
+        monthCount !== null && laterMonthFollows(monthsPaid + 1, monthCount)
+        ? ['payNow', 'changeCard']
+        : ['payNow'];
   return { buttons, payeeLine: payeePending, chargeLine: chargePending };
 }
 
@@ -79,23 +86,31 @@ export function programmeViewOf(programme: ProgrammeGetOutput): ProgrammeView {
   };
 }
 
-/** `programme.pay`'s plan and consent: the card saved on «monthly» with the box ticked only. */
+/** 006:T051: whether a payment saves its card, and the two ticks it does so with (FR-713). */
+export type CardChoice =
+  { readonly saveCard: true; readonly consents: ProgrammeConsents } | { readonly saveCard: false };
+
+/** `programme.pay`'s plan and consent: the card saved on «monthly» with both ticks only. */
 export function payInputOf(
   plan: ProgrammePlan,
-  consent: boolean,
-): { readonly plan: ProgrammePlan; readonly saveCard: boolean } {
-  return { plan, saveCard: plan === 'monthly' && consent };
+  consents: ProgrammeConsents | null,
+): CardChoice & { readonly plan: ProgrammePlan } {
+  return plan === 'monthly' && consents !== null
+    ? { plan, saveCard: true, consents }
+    : { plan, saveCard: false };
 }
 
 /**
  * `programme.renew`'s `saveCard`: «change card» pays with a new card that replaces the saved one,
- * saved only with FR-713's consent ticked (PR #161 r1 Follow-up 1 (a)).
+ * saved only with FR-713's two ticks (PR #161 r1 Follow-up 1 (a); 006:T051).
  */
 export function renewInputOf(
   button: RenewalButton,
-  consent: boolean,
-): { readonly saveCard: boolean } {
-  return { saveCard: button === 'changeCard' && consent };
+  consents: ProgrammeConsents | null,
+): CardChoice {
+  return button === 'changeCard' && consents !== null
+    ? { saveCard: true, consents }
+    : { saveCard: false };
 }
 
 /**

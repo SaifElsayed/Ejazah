@@ -142,6 +142,8 @@ const booking: BookingServices = {
     requestRefund: unreached('programme.requestRefund'),
     // B-FA lane r2 (rule d): `programme.setRenewal` too.
     setRenewal: unreached('programme.setRenewal'),
+    // R4 006:T049 (rule d).
+    updateNotes: unreached('programme.notes.update'),
   },
   enrollments: async (...args) => {
     calls.push(['enrollments', ...args]);
@@ -286,8 +288,9 @@ describe("'enrollments.list' (T049)", () => {
       } as never);
     }
     expect(calls).toEqual([
-      ['enrollments', CALLER, { tab: 'ended', cursor: OWN }],
-      ['enrollments', CALLER, { tab: 'ended', cursor: OWN }],
+      // 006:T052 (FR-803): each with its own session's gender, for `bookAgainOpen`'s predicate.
+      ['enrollments', CALLER, { tab: 'ended', cursor: OWN }, 'female'],
+      ['enrollments', CALLER, { tab: 'ended', cursor: OWN }, 'male'],
     ]);
   });
 

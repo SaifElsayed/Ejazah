@@ -189,6 +189,10 @@ export const timeRequestRefusal = z.enum([
   'time_request_paused',
   'time_request_expired',
   'open_matter',
+  // 006:T048 (R4; SRS DEC-139; the owner's Q2 of 2026-12-15): a proposed time shorter than the
+  // enrollment's sessions whose minutes after it are not free, at the proposal or at the acceptance;
+  // `details` carries its `slotId`. Additive.
+  'time_cannot_stretch',
 ]);
 
 // 006:T042 of specs/006-programme (B-MW lane e2; SRS DEC-124; FR-778 to FR-781, FR-786; owner-
@@ -303,6 +307,12 @@ export const timeRequestNextMonthOutput = z.object({
   sendable: z.boolean(),
   opensAt: z.iso.datetime().nullable(),
   cutoffAt: z.iso.datetime().nullable(),
+  /**
+   * 006:T047 (R4; SRS DEC-133; FR-802): the month's end, its last regular session's scheduled end,
+   * from which the renewal opens whatever make-ups remain; null while the section is hidden. Additive
+   * (R-API-9).
+   */
+  monthEndsAt: z.iso.datetime().nullable().exactOptional(),
   /**
    * B-MW lane h, round 6: a time an accepted next-month request brought carries `acceptedChange`:
    * its kind, its request, and on a swap the time it replaced (null on an add); absent on a current

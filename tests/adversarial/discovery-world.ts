@@ -106,6 +106,7 @@ import {
 import {
   // 005:T009 (rule d): the parties' certificates, bound as `main.ts` binds them.
   certificatesRouter,
+  createCertificatePreviewService,
   createCertificatesService,
   createIjazahRequestService,
   ijazahRequestsRouter,
@@ -178,6 +179,7 @@ import {
   unboundBus,
 } from '../../apps/api/src/platform/live/live-publisher.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
+import { MemoryCertificatePreviews } from '../../apps/api/src/platform/redis/__fixtures__/certificate-previews.js';
 import {
   createPaymentPort,
   type PaymentConfig,
@@ -247,6 +249,7 @@ import type {
   EnrollmentsListOutput,
   IjazahRequestsGetInput,
   IjazahRequestsGetOutput,
+  IjazahRequestsPreviewImageOutput,
   IjazahRequestsPreviewInput,
   IjazahRequestsPreviewOutput,
   IjazahRequestsSendInput,
@@ -270,6 +273,9 @@ import type {
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
+  // 006:T049 (rule d): the pair's assessment notes.
+  ProgrammeNotesUpdateInput,
+  ProgrammeNotesUpdateOutput,
   ProgrammeOfferInput,
   ProgrammeOfferOutput,
   ProgrammePayInput,
@@ -616,6 +622,8 @@ const SETTINGS: Record<string, unknown> = {
   postponement_interval_weeks: 4,
   // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
   postponement_enabled: 1,
+  // 006:T048 (R4, rule d): the offer's stretch of a held time, seeded on.
+  offer_stretch_enabled: 1,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
@@ -847,6 +855,10 @@ export interface AppCaller {
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
+    /** 006:T049 (rule d): the teacher's edit of the pair's notes, attacked in the same file. */
+    readonly notes: {
+      update(input: ProgrammeNotesUpdateInput): Promise<ProgrammeNotesUpdateOutput>;
+    };
     /** 006:T041 (B-MW lane e1): the mid-subscription swap, attacked in `time-requests.attacks.ts`. */
     readonly timeRequests: {
       send(input: TimeRequestSendInput): Promise<TimeRequestOutput>;
@@ -1153,6 +1165,7 @@ export interface IjazahRequestsCaller {
   readonly teacher: {
     readonly ijazahRequests: {
       preview(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsPreviewOutput>;
+      previewImage(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsPreviewImageOutput>;
       send(input: IjazahRequestsSendInput): Promise<IjazahRequestsSendOutput>;
       get(input: IjazahRequestsGetInput): Promise<IjazahRequestsGetOutput>;
     };
@@ -1362,6 +1375,13 @@ async function build(): Promise<Built> {
     // 005:T032 (rule d): no world ijazah is re-frozen, so nothing is enqueued.
     renders: { enqueue: () => Promise.reject(new Error('no ijazah in this world')) },
   });
+  // 005:T036: the request's picture. No world request passes its checks, so nothing is queued.
+  const certificatePreviews = createCertificatePreviewService({
+    requests: certification,
+    previews: new MemoryCertificatePreviews(),
+    queue: { enqueue: () => Promise.reject(new Error('no preview is drawn in this world')) },
+    log,
+  });
   // 005:T009 (rule d): the parties' certificates over their own in-memory storage.
   const certificateStorage = storageStub();
   const certificates = createCertificatesService({
@@ -1460,7 +1480,7 @@ async function build(): Promise<Built> {
       storage: chatStorage,
     }),
     // T006 of specs/005-certification (rule d).
-    certification: { ijazahRequests: certification, certificates },
+    certification: { ijazahRequests: certification, certificates, certificatePreviews },
     // 005:T011 (Q-X1): `reports.create` over the `Pairings` bodies, as `main.ts` will bind them
     // (`AppServices.moderation` is the integration's line in `context.ts`).
     moderation: {

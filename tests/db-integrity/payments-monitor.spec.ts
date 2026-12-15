@@ -581,3 +581,70 @@ describe('no monitor procedure writes beyond its audit entry (FR-401)', () => {
     });
   });
 });
+
+// 006:T051 (Batch R4; SRS DEC-145): both ticks over the real tables. Month 1 saved a card, then a card
+// changed on month 3; the automatic month 2 answers month 1's consent and month 4 the changed card's.
+describe('the automatic renewal’s consent on the order’s page (006:T051)', () => {
+  it('answers each order the consent it runs on, and another enrollment’s never', async () => {
+    await rolledBack(async (tx) => {
+      const w = await world(tx);
+      const enrollmentOf = async (paymentId: string) =>
+        (await tx.payment.findUniqueOrThrow({ where: { id: paymentId } })).enrollmentId;
+      const own = await enrollmentOf(w.created.id);
+      const other = await enrollmentOf(w.paid.id);
+      expect(other).not.toBe(own);
+      const month = async (
+        enrollmentId: string,
+        instalmentMonth: number,
+        at: Date,
+        consented: boolean,
+      ): Promise<string> => {
+        const id = randomUUID();
+        const consentAt = consented ? at : null;
+        await tx.$executeRaw`
+          INSERT INTO payments (id, enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
+                                status, expires_at, created_at, updated_at, kind, instalment_month,
+                                automatic, attempt, card_consent_at, card_consent_version,
+                                terms_consent_at, terms_consent_version)
+          VALUES (${id}::uuid, ${enrollmentId}::uuid, 'fake', ${`consent_${id}`}, 95000, 'EGP',
+                  'paid', ${at}, ${at}, now(), 'instalment', ${instalmentMonth},
+                  ${!consented}, ${consented ? null : 0}::smallint, ${consentAt},
+                  ${consented ? '2026-12-13' : null}, ${consentAt}, ${consented ? '2026-12' : null})`;
+        if (consented) {
+          await tx.paymentEvent.create({
+            data: {
+              paymentId: id,
+              providerEventId: `consent_${id}:token`,
+              eventType: 'card_saved',
+              signatureVerifiedAt: at,
+              payloadHash: 'hash',
+              receivedAt: at,
+            },
+          });
+        }
+        return id;
+      };
+      const first = await month(own, 1, new Date('2026-08-01T08:00:00Z'), true);
+      const second = await month(own, 2, new Date('2026-08-29T08:00:00Z'), false);
+      // Saved between month 1's card and the automatic month 2, on another enrollment.
+      await month(other, 1, new Date('2026-08-15T08:00:00Z'), true);
+      const third = await month(own, 3, new Date('2026-09-26T08:00:00Z'), true);
+      const fourth = await month(own, 4, new Date('2026-10-24T08:00:00Z'), false);
+      for (const [paymentId, givenOn, at] of [
+        [first, first, '2026-08-01T08:00:00.000Z'],
+        [second, first, '2026-08-01T08:00:00.000Z'],
+        [third, third, '2026-09-26T08:00:00.000Z'],
+        [fourth, third, '2026-09-26T08:00:00.000Z'],
+      ] as const) {
+        const detail = paymentsGetOutput.parse(await monitor.get(tx, paymentId));
+        expect(detail.consent).toEqual({
+          paymentId: givenOn,
+          gatewayOrderId: `consent_${givenOn}`,
+          autoRenew: { textVersion: '2026-12-13', at },
+          terms: { textVersion: '2026-12', at },
+        });
+      }
+      expect(await monitor.get(tx, w.created.id)).not.toHaveProperty('consent');
+    });
+  });
+});

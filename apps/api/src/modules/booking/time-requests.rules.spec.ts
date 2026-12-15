@@ -467,14 +467,16 @@ describe('requestsLeftOf: the requests a party has left before the wait (FR-783)
 describe('006:T042 nextMonthWindowOf: the section from 7 days before the month’s end, sends until 48 h before its last session', () => {
   /** Sundays 18:00 Cairo (16:00 UTC), 45 minutes: 6, 13, 20 and 27 December 2026. */
   const SUNDAYS: MonthSession[] = [
-    ['2026-12-06T16:00:00Z', '2026-12-06T16:45:00Z', 'done'],
-    ['2026-12-13T16:00:00Z', '2026-12-13T16:45:00Z', 'scheduled'],
-    ['2026-12-20T16:00:00Z', '2026-12-20T16:45:00Z', 'scheduled'],
-    ['2026-12-27T16:00:00Z', '2026-12-27T16:45:00Z', 'scheduled'],
-  ].map(([startsAt, endsAt, status]) => ({
+    ['2026-12-06T16:00:00Z', '2026-12-06T16:45:00Z'],
+    ['2026-12-13T16:00:00Z', '2026-12-13T16:45:00Z'],
+    ['2026-12-20T16:00:00Z', '2026-12-20T16:45:00Z'],
+    ['2026-12-27T16:00:00Z', '2026-12-27T16:45:00Z'],
+  ].map(([startsAt, endsAt], index) => ({
+    sequenceNumber: index + 1,
+    programmeMonth: 1,
+    isMakeup: false,
     startsAt: new Date(startsAt!),
     endsAt: new Date(endsAt!),
-    status: status!,
   }));
   const RULE = { sectionDays: 7, cutoffHours: 48 };
 
@@ -487,25 +489,31 @@ describe('006:T042 nextMonthWindowOf: the section from 7 days before the month�
     });
   });
 
-  it('reads no cancelled, postponed or withdrawn session as the last one', () => {
-    const later = (status: string): MonthSession => ({
+  // 006:T047 (rule d: it replaces «no cancelled, postponed or withdrawn session as the last one»):
+  // the month ends at its last regular session's own time, the instant the renewal opens, whatever
+  // became of that session, and never at a make-up's.
+  it('counts from the last regular session, moved, postponed or cancelled too, never from a make-up', () => {
+    const makeup: MonthSession = {
+      sequenceNumber: 5,
+      programmeMonth: 1,
+      isMakeup: true,
       startsAt: new Date('2027-01-03T16:00:00Z'),
       endsAt: new Date('2027-01-03T16:45:00Z'),
-      status,
-    });
+    };
     for (const status of [
+      'scheduled',
       'cancelled_by_agreement',
       'cancelled_by_admin',
       'postponed',
-      'makeup_withdrawn',
+      'absent_teacher',
     ]) {
-      expect(nextMonthWindowOf([...SUNDAYS, later(status)], RULE)?.lastSessionStartsAt).toEqual(
-        new Date('2026-12-27T16:00:00Z'),
+      const month = SUNDAYS.map((session, index) =>
+        index === 3 ? { ...session, status } : { ...session, status: 'done' },
       );
+      expect(
+        nextMonthWindowOf([...month, { ...makeup, status: 'scheduled' }], RULE)?.lastSessionEndsAt,
+      ).toEqual(new Date('2026-12-27T16:45:00Z'));
     }
-    expect(nextMonthWindowOf([...SUNDAYS, later('scheduled')], RULE)?.lastSessionStartsAt).toEqual(
-      new Date('2027-01-03T16:00:00Z'),
-    );
   });
 
   it('is null with no session still held', () => {

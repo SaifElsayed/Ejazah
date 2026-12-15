@@ -617,6 +617,13 @@ function sweepOf(enrollmentId: string) {
               (row) => row.enrollmentId === enrollmentId,
             )
           : [],
+      // 006:T047 (rule d): the renewals' and the releases' pages read every recitation month of the
+      // shared database; no case here holds one, so both are empty.
+      renewals: {
+        ...real.renewals,
+        due: async () => ({ due: [], next: undefined }),
+        releasesDue: async () => ({ due: [], next: undefined }),
+      },
     },
     log: silent,
     report: (error) => errors.push(error),

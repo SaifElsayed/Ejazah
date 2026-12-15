@@ -66,6 +66,9 @@
 // R1 T205 as amended (SRS FR-AUTH-11, DEC-143): a version of the Terms to accept is a notice over the
 // routes, once per version (features/shared/terms-notice), never a landing: nothing waits on it, and
 // the deletion's landing, drawn in place of every route, wins.
+//
+// R4 T214 (FR-208): the moves between the routes are lib/stack-transitions.ts's, one per
+// presentation; the two legal routes keep none (T208).
 import * as Sentry from '@sentry/react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -110,6 +113,7 @@ import {
   signedInAs,
   useSession,
 } from '../lib/session';
+import { useStackTransitions } from '../lib/stack-transitions';
 import { deviceTimeZone } from '../lib/time-zone';
 
 initReporting();
@@ -224,6 +228,7 @@ function Landing({ children }: { readonly children: ReactNode }) {
 function Routes() {
   const insets = useSafeAreaInsets();
   const { scheme, color } = useTheme();
+  const transitions = useStackTransitions();
   const framed = {
     contentStyle: {
       paddingTop: insets.top,
@@ -233,7 +238,7 @@ function Routes() {
   };
   // An iOS modal is a sheet below the status bar, so it needs no top inset of its own.
   const modal = {
-    presentation: 'modal' as const,
+    ...transitions.modal,
     contentStyle: {
       ...framed.contentStyle,
       paddingTop: Platform.OS === 'ios' ? 0 : insets.top,
@@ -241,13 +246,13 @@ function Routes() {
   };
   // R1 T208: the two legal routes open the browser tab and leave; nothing of theirs is drawn.
   const browserTab = {
-    presentation: 'transparentModal' as const,
+    ...transitions.transparentModal,
     animation: 'none' as const,
     contentStyle: { backgroundColor: 'transparent' },
   };
   return (
     <NavigationThemeProvider value={navigationTheme(scheme)}>
-      <Stack screenOptions={{ headerShown: false }}>
+      <Stack screenOptions={{ headerShown: false, ...transitions.card }}>
         <Stack.Screen name="(auth)" options={framed} />
         <Stack.Screen name="restricted" options={framed} />
         <Stack.Screen name="verify-identity" options={framed} />

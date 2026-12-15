@@ -30,7 +30,7 @@ import {
 } from '../../design/components';
 import { type MessageKey, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
+import { dayMonth, dayMonthYear, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { usePackageName } from '../_shared';
 import { amountOrDash, HOLD_RELEASE_REASONS, orderHistory } from './history';
@@ -147,6 +147,73 @@ export function PaymentPanel({ paymentId }: { readonly paymentId: string }) {
   return <Skeleton shape="block" />;
 }
 
+/**
+ * 006:T051 (SRS DEC-145): the automatic renewal's consent as the student gave it, its two ticks, each
+ * with its text's version and its full date (it is read long after); on an automatic charge, which
+ * records none, the order it was given on.
+ */
+function ConsentSection({
+  consent,
+  paymentId,
+}: {
+  readonly consent: NonNullable<PaymentDetail['consent']>;
+  readonly paymentId: string;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const zone = panelTimeZone();
+  const tick = ({
+    textVersion,
+    at,
+  }: {
+    readonly textVersion?: string | undefined;
+    readonly at: string;
+  }) => (
+    <span className="stack">
+      <span>
+        {textVersion === undefined
+          ? t('admin.payments.detail.consent.noVersion')
+          : t('admin.payments.detail.consent.version', { version: textVersion })}
+      </span>
+      <span className="text-caption tone-muted">
+        {t('admin.common.dateTime', {
+          date: dayMonthYear(at, locale, zone),
+          time: timeOfDay(at, locale, zone),
+        })}
+      </span>
+    </span>
+  );
+  return (
+    <section className="section">
+      <h2 className="group-label">{t('admin.payments.detail.consent.title')}</h2>
+      {/* The one consent of before named no amount and no second item. */}
+      {consent.terms === undefined ? null : (
+        <p className="text-caption tone-muted">{t('admin.payments.detail.consent.note')}</p>
+      )}
+      <KeyValue
+        items={[
+          {
+            label: t('admin.payments.detail.consent.autoRenew'),
+            value: tick(consent.autoRenew),
+          },
+          {
+            label: t('admin.payments.detail.consent.terms'),
+            value:
+              consent.terms === undefined
+                ? t('admin.payments.detail.consent.none')
+                : tick(consent.terms),
+          },
+        ]}
+      />
+      {consent.paymentId === paymentId ? null : (
+        <p className="text-callout">
+          {t('admin.payments.detail.consent.givenOn', { order: consent.gatewayOrderId })}
+        </p>
+      )}
+    </section>
+  );
+}
+
 function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
   const t = useT();
   const locale = useLocale();
@@ -258,6 +325,9 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
             ]}
           />
         </section>
+      )}
+      {detail.consent === undefined ? null : (
+        <ConsentSection consent={detail.consent} paymentId={detail.paymentId} />
       )}
       <section className="section">
         <h2 className="group-label">{t('admin.payments.detail.referencesTitle')}</h2>

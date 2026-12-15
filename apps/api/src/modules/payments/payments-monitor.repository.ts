@@ -131,6 +131,64 @@ export async function monitoredOrderOf(
   });
 }
 
+/**
+ * 006:T051 (SRS DEC-145): an order's consent in two ticks, as its row keeps it; the order's own id and
+ * reference, so the page names the order it was given on.
+ */
+export interface MonitorConsentRow {
+  readonly id: string;
+  readonly gatewayOrderId: string | null;
+  readonly cardConsentAt: Date | null;
+  readonly cardConsentVersion: string | null;
+  readonly termsConsentAt: Date | null;
+  readonly termsConsentVersion: string | null;
+}
+
+/**
+ * 006:T051: the order whose consent this one runs on: itself, or for an automatic charge, which
+ * records no consent of its own, the order of the same enrollment whose card the gateway saved last
+ * before it (a changed card replaces the one before, so its consent does too). Null where none is.
+ */
+export async function consentOrderOf(
+  tx: Pick<Transaction, 'payment' | 'paymentEvent'>,
+  order: Pick<MonitorOrderRow, 'id' | 'enrollmentId' | 'automatic' | 'createdAt'>,
+): Promise<MonitorConsentRow | null> {
+  if (!order.automatic) {
+    return tx.payment.findUnique({
+      where: { id: order.id },
+      select: {
+        id: true,
+        gatewayOrderId: true,
+        cardConsentAt: true,
+        cardConsentVersion: true,
+        termsConsentAt: true,
+        termsConsentVersion: true,
+      },
+    });
+  }
+  const saved = await tx.paymentEvent.findFirst({
+    where: {
+      eventType: 'card_saved',
+      receivedAt: { lte: order.createdAt },
+      payment: { enrollmentId: order.enrollmentId, cardConsentAt: { not: null } },
+    },
+    orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
+    select: {
+      payment: {
+        select: {
+          id: true,
+          gatewayOrderId: true,
+          cardConsentAt: true,
+          cardConsentVersion: true,
+          termsConsentAt: true,
+          termsConsentVersion: true,
+        },
+      },
+    },
+  });
+  return saved?.payment ?? null;
+}
+
 /** The order's signed events, oldest first, the id breaking a tie. */
 export async function orderEventsOf(tx: Client, paymentId: string): Promise<MonitorEventRow[]> {
   const rows = await tx.paymentEvent.findMany({

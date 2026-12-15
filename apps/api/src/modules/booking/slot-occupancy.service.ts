@@ -29,7 +29,8 @@ import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lastSessionDateOf, type WindowDays } from '../sessions/index.js';
-import { slotUses } from './slot-occupancy.repository.js';
+import type { SlotReach } from '../catalog/index.js';
+import { reachedUses, slotUses } from './slot-occupancy.repository.js';
 
 /** The weeks a slot stays held after the week following its final session (FR-BOOK-10). */
 export const SLOT_RELEASE_BUFFER_SETTING = 'slot_release_buffer_weeks';
@@ -105,7 +106,20 @@ export async function occupancyOf(
   reads: OccupancyReads,
   exceptEnrollmentId?: string,
 ): Promise<ReadonlyMap<string, SlotOccupancy>> {
-  const uses = [...(await slotUses(tx, slotIds, reads.windowDays, exceptEnrollmentId)).values()];
+  return occupancyOver(
+    tx,
+    await slotUses(tx, slotIds, reads.windowDays, exceptEnrollmentId),
+    reads,
+  );
+}
+
+/** The occupancy of each slot used, the completed ones' dates and the buffer read when needed. */
+async function occupancyOver(
+  tx: Transaction,
+  used: ReadonlyMap<string, SlotUse>,
+  reads: OccupancyReads,
+): Promise<ReadonlyMap<string, SlotOccupancy>> {
+  const uses = [...used.values()];
   const completedIds = uses.flatMap(({ taken, completed }) =>
     taken ? [] : completed.map(({ enrollmentId }) => enrollmentId),
   );
@@ -139,8 +153,29 @@ export async function slotInUse(
   slotId: string,
   release: SlotRelease,
 ): Promise<boolean> {
-  const occupancy = (await occupancyOf(tx, [slotId], release)).get(slotId);
+  return standsAt((await occupancyOf(tx, [slotId], release)).get(slotId), release.now());
+}
+
+/**
+ * 006:T048 (SRS DEC-139; FR-799): whether a stretched lesson holds, now, one of the times `reaches`
+ * name, by `slotInUse`'s rule (`slot-occupancy.repository.ts`' head).
+ */
+export async function stretchHeld(
+  tx: Transaction,
+  reaches: readonly SlotReach[],
+  release: SlotRelease,
+): Promise<boolean> {
+  const occupancy = await occupancyOver(
+    tx,
+    await reachedUses(tx, reaches, release.windowDays),
+    release,
+  );
+  return [...occupancy.values()].some((one) => standsAt(one, release.now()));
+}
+
+/** Whether `occupancy` holds its slot at `at`, on its own zone's date. */
+export function standsAt(occupancy: SlotOccupancy | undefined, at: Date): boolean {
   if (occupancy === undefined) return false;
   if (occupancy.kind === 'taken') return true;
-  return !isFreeOn(occupancy, localDateIn(release.now(), occupancy.timezone));
+  return !isFreeOn(occupancy, localDateIn(at, occupancy.timezone));
 }

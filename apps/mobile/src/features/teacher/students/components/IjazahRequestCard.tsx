@@ -2,24 +2,34 @@
 // ijazah-track enrollment of the teacher's, as `teacher.students.get` answers its latest request. The
 // request's status: waiting for the student's certificate name (its own words, the note under T019),
 // pending, issued with its certificate (opened by its signed link; «being prepared» until signed off,
-// FR-629), rejected with the reason, or revoked. While the enrollment is confirmed or completed and
-// no request is open or issued (none, rejected, closed, or an issued one revoked), the prompt asks for
-// one and opens the request's sheet (FR-603's `already_issued` is one ijazah until a revocation). The
-// live channel's signal of the enrollment reads it again (`lib/live-channel.ts`), so the status
+// FR-629), rejected with the reason, or revoked. T035 (SRS DEC-141; FR-603 as amended; frames «…جارٍ،
+// بلا طلب إجازة», «…انتهى، طلب إجازة»): once the enrollment has ended (completed) and no request is
+// open or issued (none, rejected, closed, or an issued one revoked), the row «طلب إجازة» opens the
+// request's sheet (FR-603's `already_issued` is one ijazah until a revocation); a running enrollment
+// with no request draws nothing here. The live channel's signal of the enrollment reads it again (`lib/live-channel.ts`), so the status
 // follows each decision while the screen is open.
 import type { EnrollmentIjazahRequest, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
 import { useState } from 'react';
+import { View } from 'react-native';
 
-import { Banner, Button, Card, Section, Text } from '../../../../design/primitives';
+import {
+  Banner,
+  Button,
+  Card,
+  IconTile,
+  List,
+  ListRow,
+  Section,
+  Text,
+} from '../../../../design/primitives';
+import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { usePartyName } from '../../../../lib/party';
 import { certificateFailureOf, useIjazahRequestActions } from '../ijazah-request';
 import { IjazahRequestSheet } from './IjazahRequestSheet';
-
-/** The enrollment states a request may be sent from (R-404). */
-const REQUESTABLE: ReadonlySet<string> = new Set(['confirmed', 'completed']);
 
 /** The status's words, or null for a request that is no longer one (closed). */
 function statusWordOf(request: EnrollmentIjazahRequest): MessageKey | null {
@@ -55,13 +65,15 @@ export function IjazahRequestCard({
   const [requesting, setRequesting] = useState(false);
   const [opening, setOpening] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  // The student's gender is the teacher's own (ADR 0006).
+  const gender = useMe().data?.gender ?? 'male';
   if (enrollment.summary.track !== 'ijazah_track') return null;
   const request = enrollment.ijazahRequest;
   const word = request === null ? null : statusWordOf(request);
   const student = partyName(enrollment.student, 'student');
   const ijazahId =
     request?.status === 'approved' && request.revoked !== true ? request.ijazahId : undefined;
-  const askable = REQUESTABLE.has(enrollment.status) && mayRequest(request);
+  const askable = enrollment.status === 'completed' && mayRequest(request);
 
   async function openCertificate(id: string): Promise<void> {
     setFailure(null);
@@ -76,50 +88,60 @@ export function IjazahRequestCard({
   }
 
   return (
-    <Section title={t('teacher.enrollment.ijazah.title')}>
-      <Card variant="accent">
-        {word === null ? null : (
-          <Text weight="medium">
-            {t('teacher.enrollment.ijazahRequest.status', { status: t(word) })}
-          </Text>
-        )}
-        {request?.status === 'rejected' && request.reason !== undefined ? (
-          <Text variant="callout" tone="muted">
-            {t('teacher.enrollment.ijazahRequest.rejectedReason', { reason: request.reason })}
-          </Text>
-        ) : null}
-        {ijazahId === undefined ? null : (
-          <Button
-            label={t('teacher.enrollment.ijazah.view')}
-            variant="secondary"
-            loading={opening}
-            disabled={opening}
-            onPress={() => void openCertificate(ijazahId)}
+    <>
+      {word === null ? null : (
+        <Section title={t('teacher.enrollment.ijazah.title')}>
+          <Card variant="accent">
+            <Text weight="medium">
+              {t('teacher.enrollment.ijazahRequest.status', { status: t(word) })}
+            </Text>
+            {request?.status === 'rejected' && request.reason !== undefined ? (
+              <Text variant="callout" tone="muted">
+                {t('teacher.enrollment.ijazahRequest.rejectedReason', { reason: request.reason })}
+              </Text>
+            ) : null}
+            {ijazahId === undefined ? null : (
+              <Button
+                label={t('teacher.enrollment.ijazah.view')}
+                variant="secondary"
+                loading={opening}
+                disabled={opening}
+                onPress={() => void openCertificate(ijazahId)}
+              />
+            )}
+            {failure === null ? null : (
+              <Banner icon={{ name: 'info' }} tone="info">
+                {t(failure.key, failure.values)}
+              </Banner>
+            )}
+          </Card>
+        </Section>
+      )}
+      {askable ? (
+        <List>
+          <ListRow
+            leading={<IconTile icon={{ name: 'award', size: 'sm' }} tone="accent" size="sm" />}
+            label={
+              <View style={{ gap: tokens.space['1'] }}>
+                <Text weight="medium">{t('teacher.enrollment.ijazah.request')}</Text>
+                <Text variant="caption" tone="muted">
+                  {t('teacher.enrollment.ijazahRequest.endedNote', { gender })}
+                </Text>
+              </View>
+            }
+            onPress={() => setRequesting(true)}
           />
-        )}
-        {failure === null ? null : (
-          <Banner icon={{ name: 'info' }} tone="info">
-            {t(failure.key, failure.values)}
-          </Banner>
-        )}
-        {askable ? (
-          <>
-            <Text variant="callout">{t('teacher.enrollment.ijazah.prompt', { student })}</Text>
-            <Button
-              label={t('teacher.enrollment.ijazah.request')}
-              onPress={() => setRequesting(true)}
-            />
-          </>
-        ) : null}
-      </Card>
+        </List>
+      ) : null}
       {requesting ? (
         <IjazahRequestSheet
           enrollmentId={enrollment.enrollmentId}
           studentName={student}
+          subject={enrollment.summary.subject}
           earliest={enrollment.sessions[0]?.localDate}
           onClose={() => setRequesting(false)}
         />
       ) : null}
-    </Section>
+    </>
   );
 }

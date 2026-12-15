@@ -2,8 +2,10 @@
 // ended tab: the completed, ended and cancelled-after-confirmation enrollments, newest first, a page
 // at a time as the list reaches its end, each page asked with the cursor the last one answered;
 // each card opens its detail. Drawn only on answers read since the tab opened, the cached ones under
-// the offline banner with no connection.
+// the offline banner with no connection. 006:T052 (SRS DEC-146; FR-803): an item the server answers
+// `bookAgainOpen` carries «احجز مجددًا مع الشيخ», which opens the teacher's page.
 import type { StudentEnrollmentItem } from '@ijazah/contracts';
+import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { FlatList, View } from 'react-native';
 
@@ -19,6 +21,11 @@ import { ENDED_ENROLLMENTS_QUERY_KEY, useEndedEnrollments } from '../api';
 import { EnrollmentCard } from '../components/EnrollmentCard';
 import { EnrollmentTabs, openEnrollment } from '../components/EnrollmentTabs';
 import { EnrollmentsEndedEmpty } from './EnrollmentsEndedEmpty';
+
+/** 006:T052: the teacher's page (003:T030), where the package of that track is booked again. */
+function openTeacher(teacherId: string): void {
+  router.push({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
+}
 
 export function EnrollmentsEnded() {
   const t = useT();
@@ -67,7 +74,14 @@ export function EnrollmentsEnded() {
         keyExtractor={(item) => item.enrollmentId}
         renderItem={({ item }) =>
           zone === undefined ? null : (
-            <EnrollmentCard item={item} zone={zone} onPress={() => openEnrollment(item)} />
+            <EnrollmentCard
+              item={item}
+              zone={zone}
+              onPress={() => openEnrollment(item)}
+              onBookAgain={
+                item.bookAgainOpen === true ? () => openTeacher(item.teacher.teacherId) : undefined
+              }
+            />
           )
         }
         ListHeaderComponent={header}

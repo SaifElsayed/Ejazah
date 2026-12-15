@@ -17,8 +17,22 @@
 //   - THE TIME TAKEN IN THE GAP: another student's enrollment takes the weekly time between the
 //     completion and the step: no renewal, `time_taken`, and no line of the step's own (the sweep logs
 //     it once, the review session's decision 3 (b): `advance-programmes.spec.ts`).
-//   - THE DUE PAGE: an ended programme with its switch on is listed; with it off, renewed since, or
+//   - THE DUE PAGE: a month ended with its switch on is listed; with it off, renewed since, or
 //     ended past `renewal_late_open_days`, it is not.
+//
+// 006:T047 (R4 lane B; SRS DEC-133, FR-BOOK-10 as amended 2026-12-12; FR-802): the month ends at its
+// last regular session's scheduled end, not at the completion.
+//   - THE OPENING WITH A MAKE-UP TO COME, and with the last regular session moved: the renewal opens
+//     beside the old month, which stays `confirmed` with its make-up.
+//   - THE RELEASE: no renewal within the days, the weekly time given back while a make-up is booked;
+//     that make-up's row unchanged; a second run, or two at once, write nothing more.
+//   - THE LATE TURN-ON AGAINST ANOTHER STUDENT'S BOOKING of the time of a completed month, on the
+//     seventh day, when both may have it: both orders, one winner.
+//   - BESIDE THE ENDED MONTH: its make-up refused on the time another student booked since; a swap of
+//     its weekly time, which moves no make-up and after the release holds nothing; a time its paid
+//     renewal dropped, freed while it is still `confirmed`.
+//   - THE RENEWAL AGAINST THE RELEASE, both orders, each party held open inside its transaction: one
+//     outcome.
 //
 // The suite removes every row it wrote through an OWNER connection afterwards.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
@@ -29,9 +43,15 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   createEnrollmentSide,
+  createProgrammeAdminReads,
   createProgrammeServices,
   createRenewals,
+  createTimeRequests,
+  placeHold,
+  slotInUse,
 } from '../../apps/api/src/modules/booking/index.js';
+import { orderStandingsOf } from '../../apps/api/src/modules/payments/index.js';
+import { createMakeupBooking } from '../../apps/api/src/modules/sessions/index.js';
 import {
   closeDatabase,
   type Database,
@@ -42,6 +62,7 @@ import { lockRows } from '../../apps/api/src/platform/db/row-lock.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
+import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository.js';
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../apps/api/src/platform/logging/logger.js';
@@ -50,6 +71,14 @@ import {
   type SettingsReader,
 } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { programmeOfferAmounts } from '../../packages/money/src/index.js';
+import {
+  addDays,
+  addHours,
+  addMinutes,
+  dateColumnOf,
+  localDateIn,
+  resolveOccurrences,
+} from '../../packages/time/src/index.js';
 
 const CAIRO = 'Africa/Cairo';
 /** How long a party held open inside its transaction waits before it commits. */
@@ -69,6 +98,14 @@ const SETTINGS: Record<string, unknown> = {
   renewal_late_open_days: 7,
   programme_offer_hours: 24,
   assessment_not_held_answer_hours: 48,
+  // The swap's (006:T041), as seeded.
+  time_change_swap_enabled: 1,
+  offer_stretch_enabled: 1,
+  time_request_answer_hours: 48,
+  time_swap_start_hours: 24,
+  time_request_count: 2,
+  time_request_wait_days: 7,
+  time_request_grace_minutes: 10,
 };
 const settings: SettingsReader = {
   async read(key, schema) {
@@ -109,7 +146,21 @@ afterAll(async () => {
     await owner.query('BEGIN');
     const enrollments =
       'SELECT id FROM "enrollments" WHERE teacher_user_id = ANY($1) OR student_user_id = ANY($1)';
-    for (const table of ['sessions', 'enrollment_events', 'programmes']) {
+    await owner.query(
+      `DELETE FROM "session_remedies" WHERE session_id IN (SELECT id FROM "sessions" WHERE enrollment_id IN (${enrollments}))`,
+      [users],
+    );
+    await owner.query(
+      `DELETE FROM "session_events" WHERE session_id IN (SELECT id FROM "sessions" WHERE enrollment_id IN (${enrollments}))`,
+      [users],
+    );
+    for (const table of [
+      'sessions',
+      'enrollment_events',
+      'enrollment_time_requests',
+      'enrollment_slots',
+      'programmes',
+    ]) {
       await owner.query(`DELETE FROM "${table}" WHERE enrollment_id IN (${enrollments})`, [users]);
     }
     await owner.query(
@@ -264,6 +315,48 @@ async function lastSession(on: Teacher, studentId: string, enrollmentId: string)
   return id;
 }
 
+/** The database's clock, `minutes` ago. */
+async function minutesAgo(minutes: number): Promise<Date> {
+  const [row] = await database.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+  if (row === undefined) throw new Error('no clock');
+  return new Date(addMinutes(row.now, -minutes));
+}
+
+/** A session of the enrollment of 45 minutes, ending at `endsAt`; its id. */
+async function sessionEnding(
+  on: Teacher,
+  studentId: string,
+  enrollmentId: string,
+  endsAt: Date,
+  over: {
+    readonly sequenceNumber: number;
+    readonly status?: 'scheduled' | 'done' | 'cancelled_by_agreement';
+    readonly makeupForSessionId?: string;
+  },
+): Promise<string> {
+  const { id } = await database.session.create({
+    data: {
+      enrollmentId,
+      teacherUserId: on.teacherId,
+      studentUserId: studentId,
+      programmeMonth: 1,
+      status: 'done',
+      ...over,
+      scheduledDateLocal: dateColumnOf(localDateIn(endsAt, CAIRO)),
+      scheduledStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
+      timezone: CAIRO,
+      scheduledStartAt: new Date(addMinutes(endsAt, -45)),
+      scheduledEndAt: endsAt,
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** 006:T047: the month's last regular session, ended `ago` minutes ago. */
+const monthEnds = async (on: Teacher, studentId: string, enrollmentId: string, ago: number) =>
+  sessionEnding(on, studentId, enrollmentId, await minutesAgo(ago), { sequenceNumber: 5 });
+
 /** Sessions' `EnrollmentSide` as `main.ts` and `worker.ts` bind it. */
 function side() {
   return createEnrollmentSide({
@@ -393,6 +486,7 @@ describe('the sweep’s step against the switch-off (PR #165 r1 Major 1; kernel.
     const on = await teacher();
     const student = await person();
     const ended = await running(on, student, true);
+    await monthEnds(on, student, ended, 1);
     await complete(ended);
     const held = signal();
     const off = turnOff(on, ended, heldAfterEffect(held.fire));
@@ -406,6 +500,7 @@ describe('the sweep’s step against the switch-off (PR #165 r1 Major 1; kernel.
     const on = await teacher();
     const student = await person();
     const ended = await running(on, student, true);
+    await monthEnds(on, student, ended, 1);
     await complete(ended);
     const held = signal();
     const opening = step(ended, async () => {
@@ -425,6 +520,7 @@ describe('the sweep’s step, run twice (PR #165 r1 Major 1; R-API-14)', () => {
     const on = await teacher();
     const student = await person();
     const ended = await running(on, student, true);
+    await monthEnds(on, student, ended, 1);
     await complete(ended);
     // Both enter their transactions and meet here before either takes a lock.
     let arrived = 0;
@@ -446,6 +542,7 @@ describe('the sweep’s step, run twice (PR #165 r1 Major 1; R-API-14)', () => {
     const on = await teacher();
     const student = await person();
     const ended = await running(on, student, true);
+    await monthEnds(on, student, ended, 1);
     await complete(ended);
     expect(await step(ended)).toBe('renewal_opened');
     const [renewal] = await renewalsOf(on, student, ended);
@@ -464,6 +561,7 @@ describe('the time taken in the gap (PR #165 r1 Major 1; the owner’s «موا�
     const on = await teacher();
     const student = await person();
     const ended = await running(on, student, true);
+    await monthEnds(on, student, ended, 1);
     await complete(ended);
     await running(on, await person(), true);
     expect(await step(ended)).toBe('time_taken');
@@ -477,18 +575,23 @@ describe('the time taken in the gap (PR #165 r1 Major 1; the owner’s «موا�
 describe('the due page (PR #165 r1 Major 1; booking’s renewalsDue)', () => {
   it('lists an ended programme with its switch on; not one off, renewed since, or past the days', async () => {
     const on = await teacher();
-    const due = await running(on, await person(), true);
-    const off = await running(on, await person(), false);
+    const WEEK = 7 * 24 * 60;
+    // 006:T047 (rule d): each month ends at its last regular session; the teacher's do not overlap.
+    const ended = async (student: string, ago: number, renewalEnabled = true) => {
+      const enrollmentId = await running(on, student, renewalEnabled);
+      await monthEnds(on, student, enrollmentId, ago);
+      return enrollmentId;
+    };
+    const due = await ended(await person(), WEEK - 1);
+    const off = await ended(await person(), 60, false);
     const renewedStudent = await person();
-    const renewed = await running(on, renewedStudent, true);
-    const old = await running(on, await person(), true);
-    for (const enrollmentId of [due, off, renewed, old]) await complete(enrollmentId);
+    const renewed = await ended(renewedStudent, 120);
+    const old = await ended(await person(), WEEK + 60);
+    const ahead = await ended(await person(), -120);
+    // One still waits for a make-up (`confirmed`), the rest completed.
+    for (const enrollmentId of [off, renewed, old]) await complete(enrollmentId);
     // Renewed since its end: another enrollment of the student on the package.
     await running(on, renewedStudent, true);
-    await database.programme.update({
-      where: { enrollmentId: old },
-      data: { closedAt: new Date('2026-11-01T07:00:00Z') },
-    });
     const listed: string[] = [];
     let after: string | undefined;
     for (;;) {
@@ -498,6 +601,610 @@ describe('the due page (PR #165 r1 Major 1; booking’s renewalsDue)', () => {
       after = page.next;
     }
     expect(listed).toContain(due);
-    for (const enrollmentId of [off, renewed, old]) expect(listed).not.toContain(enrollmentId);
+    for (const enrollmentId of [off, renewed, old, ahead])
+      expect(listed).not.toContain(enrollmentId);
   });
+});
+
+/** The sweep's release step in a transaction of its own; `held` keeps it open before commit. */
+const release = (
+  enrollmentId: string,
+  {
+    over = settings,
+    held,
+  }: { readonly over?: SettingsReader; readonly held?: () => Promise<void> } = {},
+) =>
+  transactionsOver(database).run(async (tx) => {
+    const outcome = await createRenewals({ settings: over, log }).releaseEndedMonth(
+      tx,
+      enrollmentId,
+    );
+    await held?.();
+    return outcome;
+  });
+
+const releasedAtOf = async (enrollmentId: string) =>
+  (
+    await database.enrollment.findUniqueOrThrow({
+      where: { id: enrollmentId },
+      select: { slotReleasedAt: true },
+    })
+  ).slotReleasedAt;
+
+/** The administrator's answer of a month's renewal and release (`programmes.get`). */
+const monthTrace = (enrollmentId: string) =>
+  transactionsOver(database).run(async (tx) => {
+    const { renewalOpenedAt, weeklyTimeReleasedAt } = await createProgrammeAdminReads({
+      settings,
+      payments: {
+        payee: { unverifiedInLiveMode: async () => false },
+        monthOrders: async () => new Map(),
+        ordersOf: async () => [],
+        assessmentReleased: async () => true,
+      },
+    }).get(tx, enrollmentId);
+    return { renewalOpenedAt, weeklyTimeReleasedAt };
+  });
+
+const releaseEvents = (enrollmentId: string) =>
+  database.enrollmentEvent.count({ where: { enrollmentId, kind: 'slot_released' } });
+
+const WEEK_MINUTES = 7 * 24 * 60;
+
+describe('006:T047 the renewal opens at the last regular session’s end (FR-754 as amended)', () => {
+  it('with a make-up of the month still to come: opened beside it, the old month confirmed and its make-up kept', async () => {
+    const on = await teacher();
+    const student = await person();
+    const month = await running(on, student, true);
+    const last = await monthEnds(on, student, month, 1);
+    const makeup = await sessionEnding(on, student, month, await minutesAgo(-3 * 24 * 60), {
+      sequenceNumber: 6,
+      status: 'scheduled',
+      makeupForSessionId: last,
+    });
+    expect(await step(month)).toBe('renewal_opened');
+    expect(await renewalsOf(on, student, month)).toMatchObject([{ status: 'confirmed' }]);
+    const old = await database.enrollment.findUniqueOrThrow({
+      where: { id: month },
+      select: { status: true, slotReleasedAt: true },
+    });
+    expect(old).toEqual({ status: 'confirmed', slotReleasedAt: null });
+    expect(
+      (
+        await database.session.findUniqueOrThrow({
+          where: { id: makeup },
+          select: { status: true },
+        })
+      ).status,
+    ).toBe('scheduled');
+    // Run again, by the sweep's next minute: nothing more.
+    expect(await step(month)).toBe('already_renewed');
+    const [renewal] = await renewalsOf(on, student, month);
+    expect(await renewalsOf(on, student, month)).toHaveLength(1);
+    // The administrator reads the opening on the ended month's page; the renewal has none of its own.
+    const { offeredAt } = await database.programme.findUniqueOrThrow({
+      where: { enrollmentId: renewal?.id ?? '' },
+      select: { offeredAt: true },
+    });
+    expect(await monthTrace(month)).toEqual({
+      renewalOpenedAt: offeredAt?.toISOString(),
+      weeklyTimeReleasedAt: null,
+    });
+    expect(await monthTrace(renewal?.id ?? '')).toEqual({
+      renewalOpenedAt: null,
+      weeklyTimeReleasedAt: null,
+    });
+  });
+
+  it('with the last regular session moved later (004:T090): its own time decides', async () => {
+    const moved = async (ago: number) => {
+      const on = await teacher();
+      const student = await person();
+      const month = await running(on, student, true);
+      const original = await sessionEnding(on, student, month, await minutesAgo(ago), {
+        sequenceNumber: 5,
+        status: 'cancelled_by_agreement',
+      });
+      await sessionEnding(on, student, month, await minutesAgo(ago - 2 * 24 * 60), {
+        sequenceNumber: 6,
+        status: 'scheduled',
+        makeupForSessionId: original,
+      });
+      return month;
+    };
+    // Before its own time: nothing, though the session itself moved two days later.
+    expect(await step(await moved(-60))).toBe('month_not_ended');
+    expect(await step(await moved(5))).toBe('renewal_opened');
+  });
+});
+
+describe('006:T047 the weekly time’s release after an ended month (FR-802; SRS FR-BOOK-10)', () => {
+  it('not renewed within 7 days: given back with a make-up booked, the make-up and the enrollment kept; a second run writes nothing', async () => {
+    const on = await teacher();
+    const student = await person();
+    const month = await running(on, student, false);
+    const last = await monthEnds(on, student, month, WEEK_MINUTES + 1);
+    const makeup = await sessionEnding(on, student, month, await minutesAgo(-3 * 24 * 60), {
+      sequenceNumber: 6,
+      status: 'scheduled',
+      makeupForSessionId: last,
+    });
+    const before = await database.session.findUniqueOrThrow({ where: { id: makeup } });
+    expect(await release(month)).toBe('slot_released');
+    const releasedAt = await releasedAtOf(month);
+    expect(releasedAt).not.toBeNull();
+    expect(await monthTrace(month)).toEqual({
+      renewalOpenedAt: null,
+      weeklyTimeReleasedAt: releasedAt?.toISOString(),
+    });
+    expect(await release(month)).toBe('already_released');
+    expect(await releasedAtOf(month)).toEqual(releasedAt);
+    expect(await releaseEvents(month)).toBe(1);
+    expect(await database.session.findUniqueOrThrow({ where: { id: makeup } })).toEqual(before);
+    expect((await database.enrollment.findUniqueOrThrow({ where: { id: month } })).status).toBe(
+      'confirmed',
+    );
+  });
+
+  it('given back with a make-up left, it no longer takes the time from another month ending on it: that one renews', async () => {
+    const on = await teacher();
+    const former = await person();
+    const month = await running(on, former, false);
+    const last = await monthEnds(on, former, month, WEEK_MINUTES + 1);
+    await sessionEnding(on, former, month, await minutesAgo(-3 * 24 * 60), {
+      sequenceNumber: 6,
+      status: 'scheduled',
+      makeupForSessionId: last,
+    });
+    const student = await person();
+    const next = await running(on, student, true);
+    await monthEnds(on, student, next, 1);
+    expect(await step(next)).toBe('time_taken');
+    expect(await release(month)).toBe('slot_released');
+    expect(await step(next)).toBe('renewal_opened');
+  });
+
+  it('given back with a make-up left, no reader of the slot finds it in use: its first time, its weekly time nor the next month’s', async () => {
+    const on = await teacher();
+    const student = await person();
+    const month = await running(on, student, false);
+    const last = await monthEnds(on, student, month, WEEK_MINUTES + 1);
+    await sessionEnding(on, student, month, await minutesAgo(-3 * 24 * 60), {
+      sequenceNumber: 6,
+      status: 'scheduled',
+      makeupForSessionId: last,
+    });
+    const another = async (dayOfWeek: number) =>
+      (
+        await database.availabilitySlot.create({
+          data: {
+            teacherUserId: on.teacherId,
+            dayOfWeek,
+            startTimeLocal: new Date('1970-01-01T09:00:00Z'),
+            durationMinutes: 60,
+            timezone: CAIRO,
+            isActive: true,
+          },
+          select: { id: true },
+        })
+      ).id;
+    const [weekly, added] = [await another(1), await another(2)];
+    await database.enrollmentSlot.create({
+      data: { enrollmentId: month, slotId: weekly, dayOfWeek: 1, position: 2 },
+    });
+    await database.enrollmentTimeRequest.create({
+      data: {
+        enrollmentId: month,
+        kind: 'next_add',
+        state: 'accepted',
+        sentBy: 'student',
+        proposedSlotId: added,
+        closedAt: await minutesAgo(WEEK_MINUTES + 60),
+      },
+    });
+    const inUse = () =>
+      transactionsOver(database).run(async (tx) => {
+        const used: boolean[] = [];
+        for (const slotId of [on.slotId, weekly, added]) {
+          used.push(
+            await slotInUse(tx, slotId, {
+              now: () => new Date(),
+              bufferWeeks: async () => 0,
+              windowDays: async () => 14,
+            }),
+          );
+        }
+        return used;
+      });
+    expect(await inUse()).toEqual([true, true, true]);
+    expect(await release(month)).toBe('slot_released');
+    expect(await inUse()).toEqual([false, false, false]);
+  });
+
+  it('two releases at once write one release and one event', async () => {
+    const on = await teacher();
+    const student = await person();
+    const month = await running(on, student, false);
+    await monthEnds(on, student, month, WEEK_MINUTES + 1);
+    const outcome = await Promise.all([release(month), release(month)]);
+    expect([...outcome].sort()).toEqual(['already_released', 'slot_released']);
+    expect(await releaseEvents(month)).toBe(1);
+  });
+
+  it('lists the ended months not given back, running or completed, and none released or still running its month', async () => {
+    const on = await teacher();
+    const ended = async (ago: number) => {
+      const student = await person();
+      const month = await running(on, student, true);
+      await monthEnds(on, student, month, ago);
+      return month;
+    };
+    const waiting = await ended(WEEK_MINUTES + 60);
+    const completed = await ended(WEEK_MINUTES + 180);
+    await complete(completed);
+    const given = await ended(WEEK_MINUTES + 300);
+    expect(await release(given)).toBe('slot_released');
+    const ahead = await ended(-120);
+    const listed: string[] = [];
+    let after: string | undefined;
+    for (;;) {
+      const page = await transactionsOver(database).run((tx) =>
+        renewals().releasesDue(tx, after, 200),
+      );
+      listed.push(...page.due);
+      if (page.next === undefined) break;
+      after = page.next;
+    }
+    expect(listed).toEqual(expect.arrayContaining([waiting, completed]));
+    for (const month of [given, ahead]) expect(listed).not.toContain(month);
+  });
+});
+
+/** The teacher's weekly time on `dayOfWeek` 09:00, 60 minutes. */
+const weeklyTime = async (on: Teacher, dayOfWeek: number) =>
+  (
+    await database.availabilitySlot.create({
+      data: {
+        teacherUserId: on.teacherId,
+        dayOfWeek,
+        startTimeLocal: new Date('1970-01-01T09:00:00Z'),
+        durationMinutes: 60,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    })
+  ).id;
+
+/** A call's refusal as text, or `answered`. */
+const outcomeOf = (call: Promise<unknown>): Promise<string> =>
+  call.then(
+    () => 'answered',
+    (error: unknown) =>
+      error instanceof DomainError
+        ? [error.code, error.details?.[0]?.code].filter((part) => part !== undefined).join(':')
+        : `failed: ${String((error as Error).message).slice(-300)}`,
+  );
+
+/** Another student's hold of `slotId` on an ordinary package; `held` keeps it open before commit. */
+async function booking(
+  on: Teacher,
+  slotId: string,
+): Promise<(held?: () => Promise<void>) => Promise<string>> {
+  const studentId = await person();
+  const { id: packageId } = await database.package.create({
+    data: {
+      teacherUserId: on.teacherId,
+      subjectId: on.subjectId,
+      sessionCount: 4,
+      sessionDurationMinutes: 60,
+      pricePiasters: 40_000n,
+      isActive: true,
+    },
+    select: { id: true },
+  });
+  return (held) =>
+    outcomeOf(
+      database.$transaction(
+        async (tx: Transaction) => {
+          await placeHold(
+            tx,
+            { userId: studentId, gender: 'female' as RequesterGender },
+            { packageId, slotIds: [slotId] },
+            {
+              terms: {
+                now: new Date(),
+                ttlMinutes: 10,
+                graceMinutes: 5,
+                leadHours: 12,
+                bufferWeeks: async () => 0,
+                windowDays: async () => 14,
+              },
+              orders: orderStandingsOf,
+              notices: { record: async () => undefined },
+            },
+          );
+          await held?.();
+        },
+        { timeout: 20_000 },
+      ),
+    );
+}
+
+/** Whether another student finds each of `slotIds` in use now. */
+const usedNow = (slotIds: readonly string[]) =>
+  transactionsOver(database).run(async (tx) => {
+    const used: boolean[] = [];
+    for (const slotId of slotIds) {
+      used.push(
+        await slotInUse(tx, slotId, {
+          now: () => new Date(),
+          bufferWeeks: async () => 0,
+          windowDays: async () => 14,
+        }),
+      );
+    }
+    return used;
+  });
+
+describe('006:T047 the late turn-on against another student’s booking of the time (a race, both orders)', () => {
+  /** A completed month, its switch off, that ended a minute less than 7 days ago: its time is free
+   * to others from today (the buffer 0), and its renewal may still open. */
+  const contended = async () => {
+    const on = await teacher();
+    const student = await person();
+    const month = await running(on, student, false);
+    await monthEnds(on, student, month, WEEK_MINUTES - 1);
+    await complete(month);
+    return { on, student, month, book: await booking(on, on.slotId) };
+  };
+  const turnOn = (
+    on: Teacher,
+    enrollmentId: string,
+    over: IdempotencyService<Transaction> = idempotency,
+  ) =>
+    outcomeOf(
+      createProgrammeServices({
+        idempotency: over,
+        settings,
+        amounts: programmeOfferAmounts,
+        log,
+        // The late turn-on reads the payee alone of these, verified here.
+        reads: {
+          transactions: transactionsOver(database),
+          payments: { payee: { unverifiedInLiveMode: async () => false } },
+        } as unknown as NonNullable<Parameters<typeof createProgrammeServices>[0]['reads']>,
+      }).setRenewal(
+        on.teacherId,
+        { enrollmentId, on: true, idempotencyKey: `renewal-end-${randomUUID()}` },
+        log,
+      ),
+    );
+  const activeHolds = (slotId: string) =>
+    database.slotHold.count({ where: { slotId, releasedAt: null } });
+
+  it('the turn-on first: the renewal opens, and the booking then finds the time taken', async () => {
+    const { on, student, month, book } = await contended();
+    const inside = signal();
+    const turning = turnOn(on, month, heldAfterEffect(inside.fire));
+    await inside.wait;
+    expect(await Promise.all([turning, book()])).toEqual(['answered', `SLOT_TAKEN:${on.slotId}`]);
+    expect(await renewalsOf(on, student, month)).toMatchObject([{ status: 'confirmed' }]);
+    expect(await activeHolds(on.slotId)).toBe(0);
+  }, 30_000);
+
+  it('the booking first: it has the time, and the turn-on is refused time_taken, its switch still off', async () => {
+    const { on, student, month, book } = await contended();
+    const inside = signal();
+    const placing = book(async () => {
+      inside.fire();
+      await new Promise((resolve) => setTimeout(resolve, HELD_MS));
+    });
+    await inside.wait;
+    expect(await Promise.all([placing, turnOn(on, month)])).toEqual([
+      'answered',
+      'CONFLICT:time_taken',
+    ]);
+    expect(await renewalsOf(on, student, month)).toEqual([]);
+    expect(await switchOf(month)).toBe(false);
+    expect(await activeHolds(on.slotId)).toBe(1);
+  }, 30_000);
+});
+
+describe('006:T047 beside the ended month: its make-up, its swap and its renewal’s dropped time', () => {
+  it('a make-up of the month on its weekly time: booked while the time is free, refused once another student has it', async () => {
+    const placed = async (taken: boolean) => {
+      const on = await teacher();
+      const student = await person();
+      const month = await running(on, student, false);
+      const last = await monthEnds(on, student, month, WEEK_MINUTES + 1);
+      await database.session.update({ where: { id: last }, data: { status: 'teacher_no_show' } });
+      const [week] = resolveOccurrences(
+        { dayOfWeek: 4, startTimeLocal: '09:00:00', durationMinutes: 45, timezone: CAIRO },
+        { fromLocalDate: localDateIn(new Date(addDays(new Date(), 3)), CAIRO), count: 1 },
+      );
+      const now = new Date();
+      expect(await release(month)).toBe('slot_released');
+      const book = await booking(on, on.slotId);
+      if (taken) expect(await book()).toBe('answered');
+      // The teacher's counter on the month's own weekly time.
+      const { id: remedyId } = await database.sessionRemedy.create({
+        data: {
+          sessionId: last,
+          kind: 'makeup',
+          status: 'counter_proposed',
+          proposedDate: dateColumnOf(week!.requestedLocalDate),
+          offeredAt: now,
+          choiceClosesAt: new Date(addDays(now, 2)),
+          snapshotAnswerWindowHours: 72,
+          snapshotFirstSessionLeadHours: 24,
+          counterSlotId: on.slotId,
+          counterDate: dateColumnOf(week!.requestedLocalDate),
+          counterStartTimeLocal: new Date('1970-01-01T09:00:00Z'),
+          counterTimezone: CAIRO,
+          counterProposedAt: now,
+        },
+        select: { id: true },
+      });
+      // Pending, it keeps its own hour: no one books over it, the weekly time given back or not.
+      if (!taken) expect(await book()).toBe(`SLOT_TAKEN:${on.slotId}`);
+      const refusals: unknown[] = [];
+      const outcome = await outcomeOf(
+        createMakeupBooking({
+          transactions: transactionsOver(database),
+          enrollments: side(),
+          log: {
+            info: (fields: Record<string, unknown>) => refusals.push(fields.reason),
+            warn: () => undefined,
+          } as unknown as Pick<Logger, 'info' | 'warn'>,
+        }).book({ remedyId, booking: 'counter', operation: 'sessions.remedy.answerCounter' }),
+      );
+      const booked = await database.session.count({ where: { makeupForSessionId: last } });
+      return { outcome, refusals, booked };
+    };
+    expect(await placed(false)).toEqual({ outcome: 'answered', refusals: [], booked: 1 });
+    expect(await placed(true)).toEqual({
+      outcome: 'MAKEUP_REFUSED',
+      refusals: ['slot_taken'],
+      booked: 0,
+    });
+  });
+
+  it('a swap of the month’s weekly time after its end moves no make-up; after the release the new time is held for nobody', async () => {
+    const requests = createTimeRequests({
+      transactions: transactionsOver(database),
+      idempotency,
+      settings,
+      log,
+      clock: async () => new Date(),
+    });
+    const swapped = async (ago: number, released: boolean) => {
+      const on = await teacher();
+      const student = await person();
+      const month = await running(on, student, false);
+      const last = await monthEnds(on, student, month, ago);
+      const makeup = await sessionEnding(
+        on,
+        student,
+        month,
+        new Date(addHours(new Date(), 5 * 24)),
+        { sequenceNumber: 6, status: 'scheduled', makeupForSessionId: last },
+      );
+      const before = await database.session.findUniqueOrThrow({ where: { id: makeup } });
+      if (released) expect(await release(month)).toBe('slot_released');
+      const tuesday = await weeklyTime(on, 2);
+      const live = { afterCommit: () => undefined };
+      const { request } = await requests.send(
+        student,
+        {
+          enrollmentId: month,
+          replacedSlotId: on.slotId,
+          proposedSlotId: tuesday,
+          idempotencyKey: `renewal-end-${randomUUID()}`,
+        },
+        live,
+      );
+      const asked = await usedNow([on.slotId, tuesday]);
+      await requests.accept(
+        on.teacherId,
+        { requestId: request.id, idempotencyKey: `renewal-end-${randomUUID()}` },
+        live,
+      );
+      expect(await database.session.findUniqueOrThrow({ where: { id: makeup } })).toEqual(before);
+      return { asked, accepted: await usedNow([on.slotId, tuesday]) };
+    };
+    // Ended yesterday, its renewal may still open: the new time is held in the old one's place.
+    expect(await swapped(24 * 60, false)).toEqual({ asked: [true, true], accepted: [false, true] });
+    expect(await swapped(WEEK_MINUTES + 1, true)).toEqual({
+      asked: [false, false],
+      accepted: [false, false],
+    });
+  });
+
+  it('a time its paid renewal dropped is free at the next sweep, the month still confirmed; the kept one is the renewal’s', async () => {
+    const on = await teacher();
+    const student = await person();
+    const dropped = await weeklyTime(on, 1);
+    const month = await running(on, student, true);
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: month, slotId: on.slotId, dayOfWeek: 4, position: 1 },
+        { enrollmentId: month, slotId: dropped, dayOfWeek: 1, position: 2 },
+      ],
+    });
+    const last = await monthEnds(on, student, month, 1);
+    await sessionEnding(on, student, month, await minutesAgo(-3 * 24 * 60), {
+      sequenceNumber: 6,
+      status: 'scheduled',
+      makeupForSessionId: last,
+    });
+    // The student took Monday out of the next month (§H 59 (1)).
+    await database.enrollmentSlot.updateMany({
+      where: { enrollmentId: month, slotId: dropped },
+      data: { leavesAt: await minutesAgo(1) },
+    });
+    expect(await step(month)).toBe('renewal_opened');
+    const [renewal] = await renewalsOf(on, student, month);
+    expect(await release(month)).toBe('renewal_open');
+    expect(await usedNow([on.slotId, dropped])).toEqual([true, true]);
+    await database.programme.update({
+      where: { enrollmentId: renewal?.id ?? '' },
+      data: { state: 'active', paymentPlan: 'in_full' },
+    });
+    expect(await release(month)).toBe('slot_released');
+    expect((await database.enrollment.findUniqueOrThrow({ where: { id: month } })).status).toBe(
+      'confirmed',
+    );
+    expect(await usedNow([on.slotId, dropped])).toEqual([true, false]);
+  });
+});
+
+// The two steps cannot both be due at one instant (the end + 7 days opens, only after it releases), so
+// the race is made by the days read: the release reads a setting lowered to 1 while the opening
+// still reads 7, as at a change of the setting. The locks then leave one outcome.
+describe('006:T047 the renewal against the release of the same month (a race, both orders)', () => {
+  const lowered: SettingsReader = {
+    read: async (key, schema) =>
+      key === 'renewal_late_open_days' ? schema.parse(1) : settings.read(key, schema),
+  };
+  /** A month that ended a minute less than 7 days ago: its renewal may still open. */
+  const contended = async () => {
+    const on = await teacher();
+    const student = await person();
+    const month = await running(on, student, true);
+    await monthEnds(on, student, month, WEEK_MINUTES - 1);
+    return { on, student, month };
+  };
+
+  it('the opening first: the release waits on the accounts, then reads it open and gives nothing back', async () => {
+    const { on, student, month } = await contended();
+    const inside = signal();
+    const opening = step(month, async () => {
+      inside.fire();
+      await new Promise((resolve) => setTimeout(resolve, HELD_MS));
+    });
+    await inside.wait;
+    const outcome = await Promise.all([opening, release(month, { over: lowered })]);
+    expect(outcome).toEqual(['renewal_opened', 'renewal_open']);
+    expect(await releasedAtOf(month)).toBeNull();
+    expect(await releaseEvents(month)).toBe(0);
+    expect(await renewalsOf(on, student, month)).toHaveLength(1);
+  }, 30_000);
+
+  it('the release first: the opening then reads it given back and opens none', async () => {
+    const { on, student, month } = await contended();
+    const inside = signal();
+    const releasing = release(month, {
+      over: lowered,
+      held: async () => {
+        inside.fire();
+        await new Promise((resolve) => setTimeout(resolve, HELD_MS));
+      },
+    });
+    await inside.wait;
+    const outcome = await Promise.all([releasing, step(month)]);
+    expect(outcome).toEqual(['slot_released', 'late_open_passed']);
+    expect(await renewalsOf(on, student, month)).toEqual([]);
+    expect(await releaseEvents(month)).toBe(1);
+  }, 30_000);
 });

@@ -15,6 +15,7 @@ import {
   poundsText,
   programmeMonthAmount,
   programmeMonthCount,
+  programmeSplitsByMonth,
   programmeMonthSessions,
   programmeOfferAmounts,
   RefundPastGrossError,
@@ -615,6 +616,80 @@ describe('programmeMonthAmount (006:T027, SRS DEC-117, FR-748, Q-5 (a))', () => 
   it('refuses a rest whose rounded months before the last pass it (no negative month)', () => {
     // 7 piasters over 12 sessions: 1 a session, months 1 and 2 are 4 each, month 3 would be −1.
     expect(() => programmeMonthAmount(piasters(7), 12, 3)).toThrow(RangeError);
+  });
+});
+
+// 006:T051 (the owner's «موافق على الكل» of 2026-12-15): a session's share is rounded up to the
+// piaster, so that no month charges more than the first, the amount the student agrees to.
+describe('a month’s session is rounded up (006:T051, FR-748 and DEC-117 as amended 2026-12-15)', () => {
+  const monthsOf = (rest: number, count: number, weeklyTimes = 1) =>
+    Array.from({ length: programmeMonthCount(count, weeklyTimes) }, (_, index) =>
+      toPlainNumber(programmeMonthAmount(piasters(rest), count, index + 1, weeklyTimes)),
+    );
+
+  it('8,500 over 36 sessions: eight months of 944.48, then 944.16', () => {
+    expect(monthsOf(850_000, 36)).toEqual([...Array<number>(8).fill(94_448), 94_416]);
+  });
+
+  it('leaves 9,500 over 40 at 950 every month, and 10,000 over 42 at 952.40, then 476.00', () => {
+    expect(monthsOf(950_000, 40)).toEqual(Array<number>(10).fill(95_000));
+    expect(monthsOf(1_000_000, 42)).toEqual([...Array<number>(10).fill(95_240), 47_600]);
+  });
+
+  it('never charges a month above month 1, nor nothing, and sums to the rest, for every count and weekly times', () => {
+    for (const rest of [38_417, 99_999, 850_000, 1_000_001]) {
+      for (let count = 1; count <= 200; count += 1) {
+        for (let weeklyTimes = 1; weeklyTimes <= 7; weeklyTimes += 1) {
+          const months = monthsOf(rest, count, weeklyTimes);
+          expect(Math.max(...months)).toBe(months[0]);
+          expect(Math.min(...months)).toBeGreaterThan(0);
+          expect(months.reduce((sum, month) => sum + month, 0)).toBe(rest);
+        }
+      }
+    }
+  });
+
+  it('leaves the shown price of a session rounded half up (`perSession`)', () => {
+    expect(toPlainNumber(perSession(piasters(850_000), 36))).toBe(23_611);
+  });
+});
+
+// The last month is what the months before it leave. Where that is nothing or less, the rest is paid
+// in full only: every month is refused, so nobody starts a plan that cannot finish.
+describe('programmeSplitsByMonth (006:T051)', () => {
+  it.each<[string, number, number]>([
+    ['384.16 over 197 sessions: 49 months of 7.84 are the whole rest', 38_416, 197],
+    ['1 pound over 42 sessions: ten months of 0.12 pass it', 100, 42],
+    [
+      '1,050 less a fee of 1,046 over 21 sessions at 50: five months of 0.80 are the whole 4',
+      400,
+      21,
+    ],
+    ['nothing left to pay', 0, 4],
+  ])('is false for %s, and every month is refused', (_words, rest, count) => {
+    expect(programmeSplitsByMonth(piasters(rest), count, 1)).toBe(false);
+    for (let month = 1; month <= programmeMonthCount(count, 1); month += 1) {
+      expect(() => programmeMonthAmount(piasters(rest), count, month)).toThrow(RangeError);
+    }
+  });
+
+  it('is true one piaster above that limit: 384.17 over 197 sessions, the last month 0.01', () => {
+    expect(programmeSplitsByMonth(piasters(38_417), 197, 1)).toBe(true);
+    expect(toPlainNumber(programmeMonthAmount(piasters(38_417), 197, 49))).toBe(784);
+    expect(toPlainNumber(programmeMonthAmount(piasters(38_417), 197, 50))).toBe(1);
+  });
+
+  it('is true for an ordinary rest, for a small one that divides, and for a single month', () => {
+    expect(programmeSplitsByMonth(piasters(950_000), 40, 1)).toBe(true);
+    expect(programmeSplitsByMonth(piasters(500), 10, 1)).toBe(true);
+    expect(programmeSplitsByMonth(piasters(1), 4, 1)).toBe(true);
+  });
+
+  it('reads the enrollment’s weekly times: 4 pounds over 21 sessions split over two months at six', () => {
+    expect(programmeSplitsByMonth(piasters(400), 21, 1)).toBe(false);
+    // 20 a session: 24 a month at N = 6 is the one month; at N = 3, 12 sessions then 9.
+    expect(programmeSplitsByMonth(piasters(400), 21, 3)).toBe(true);
+    expect(toPlainNumber(programmeMonthAmount(piasters(400), 21, 2, 3))).toBe(160);
   });
 });
 

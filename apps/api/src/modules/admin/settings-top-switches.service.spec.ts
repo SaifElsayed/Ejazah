@@ -82,6 +82,8 @@ const TOP = [
   'move_request_enabled',
   'postponement_enabled',
   'makeup_end_placement_enabled',
+  // 006:T048 (R4; SRS §3.14, DEC-139): the offer's stretch.
+  'offer_stretch_enabled',
 ] as const;
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
@@ -94,7 +96,7 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
 }
 
 describe('settings.list’s top switches (006:T033, FR-763)', () => {
-  it('names the fifteen top switches, in order, each a registry key of 0 or 1', async () => {
+  it('names the sixteen top switches, in order, each a registry key of 0 or 1', async () => {
     const { service } = administration(0);
     const listed = await service.list(TX, ADMIN);
     expect(listed.topSwitches).toEqual([...TOP]);

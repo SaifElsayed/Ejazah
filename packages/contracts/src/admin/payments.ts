@@ -206,6 +206,20 @@ export const paymentsGetOutput = z.object({
    */
   refundReportedAt: z.iso.datetime().optional(),
   currency: z.string().length(3),
+  /**
+   * 006:T051 (SRS DEC-145; FR-713 as amended): the automatic renewal's consent, its two ticks, and the
+   * order it was given on: this one, or for an automatic charge the one whose saved card it uses.
+   * Absent where there is none; `terms` and the first tick's version absent on an order paid with the
+   * one consent of before. No card detail crosses (SC-707). Additive (R-API-9).
+   */
+  consent: z
+    .object({
+      paymentId: z.uuid(),
+      gatewayOrderId: z.string(),
+      autoRenew: z.object({ textVersion: z.string().optional(), at: z.iso.datetime() }),
+      terms: z.object({ textVersion: z.string(), at: z.iso.datetime() }).optional(),
+    })
+    .optional(),
   student: namedPerson,
   /** Absent only for an enrollment no ordinary read returns (a soft-deleted one, ERD §0). */
   enrollment: paymentEnrollment.optional(),

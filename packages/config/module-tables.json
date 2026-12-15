@@ -37,7 +37,9 @@
     "programme_requests",
     "free_assessment_offers",
     "enrollment_slots",
-    "enrollment_time_requests"
+    "enrollment_time_requests",
+    "assessment_notes",
+    "assessment_note_edits"
   ],
   "payments": [
     "payments",

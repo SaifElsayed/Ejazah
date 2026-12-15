@@ -219,7 +219,13 @@ describe('«عرض الشيخ بعد التقييم» (soffer; 006:T050 R2)', ()
           said(direction, 'weeklyTimes.offer.monthsFull', { months: 10, sessions: 4 }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'programme.student.consent'))).toBeTruthy();
+      // 006:T051 (rule d): the two ticks, the first with the month's amount.
+      expect(
+        await screen.findByText(
+          said(direction, 'programme.student.autoRenewConsent', { amount: '950' }),
+        ),
+      ).toBeTruthy();
+      expect(screen.getAllByRole('checkbox')).toHaveLength(2);
       expect(
         screen.getByText(
           said(direction, 'programme.student.pay.amount', {

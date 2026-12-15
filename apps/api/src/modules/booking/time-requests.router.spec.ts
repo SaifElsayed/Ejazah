@@ -97,6 +97,8 @@ const SECTION = {
   sendable: true,
   opensAt: '2026-08-18T16:00:00.000Z',
   cutoffAt: '2026-08-23T15:00:00.000Z',
+  // 006:T047 (R4 lane B).
+  monthEndsAt: '2026-08-25T16:00:00.000Z',
   times: [VIEW.replaced, VIEW.proposed],
   cap: 7,
   cut: [],

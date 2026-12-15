@@ -33,10 +33,13 @@
 // session length and the count N.
 // - The locks, kernel.md's one order (the owner's settled reading of B-P2's conflict check). The
 //   enrollment is read once with no lock for its teacher; any other caller answers NOT_FOUND, as an
-//   unknown id does. Then the teacher's `users` row, the lock every price writer takes («the
-//   package's lock», kernel.md's 006:T002 row), so a price edit waits for the offer or the offer
-//   reads the edited price; then the programme's row; then the enrollment's. The standing, the
-//   state, session 1, the weekly time and the price are read under them.
+//   unknown id does. Then both accounts' `users` rows, in one call in id order (006:T049: every
+//   offer may write the pair's notes, which reference both): the teacher's is the lock every price
+//   writer takes («the package's lock», kernel.md's 006:T002 row), so a price edit waits for the
+//   offer or the offer reads the edited price; then the programme's row; then the enrollment's. The
+//   standing, the state, session 1, the weekly time and the price are read under them.
+// - 006:T049 (R4; SRS DEC-140; FR-796 as amended, FR-801): the offer's notes become the pair's on the
+//   track (`writePairNotes`), its own copy kept as sent; THE NOTES below.
 // - One transaction, the keyed effect's: the offer, `pay_by_at` (the offer +
 //   `programme_pay_rest_hours`, data-model.md «set at the offer») and ⌈N ÷ 4⌉ months on the
 //   programme, moved to `offered`; the enrollment's snapshot (N + 1, the length, the total); and
@@ -50,7 +53,28 @@
 //   lock); `not_awaiting_offer` (the programme past `awaiting_offer`, or its enrollment no longer
 //   `confirmed`); `assessment_not_delivered`; `offer_due_passed` (past `offerWindowOf`'s deadline);
 //   `count_out_of_bounds` (1 to 200, the contract's bound, held here too); `length_exceeds_slot`.
+// - 006:T048 (R4; SRS DEC-139, FR-BOOK-14's note; FR-799, FR-800): a length longer than a weekly time
+//   the offer keeps or swaps in stretches it over the minutes after it, when they are free in every
+//   week of the sessions (`offer-stretch.service.ts`), read under the accounts' locks, which every
+//   path placing a time or a make-up takes; `time_cannot_stretch` with the time's `slotId` otherwise.
+//   Nothing is stored beside the snapshot's length: the occupancy derives what is held
+//   (`slot-occupancy.repository.ts`). With `offer_stretch_enabled` off it is `length_exceeds_slot`.
 // - `enrollment` to both parties after the commit, added inside the keyed effect: a replay sends none.
+//
+// THE NOTES (006:T049; R4; SRS DEC-140; FR-796 as amended, FR-801; contracts/app-surface.md
+// `programme.notes.update`). «ملاحظات التقييم» belong to the student, the teacher and the track: every
+// offer writes them, the teacher edits them at any time, whatever the programme's state, and
+// `programme.get` answers them to both. The teacher is their only writer (anyone else, the student
+// included, NOT_FOUND). Each change records the text before and after with its instant; a text
+// unchanged records nothing. Under both accounts, then the notes row, the old text read again under
+// its lock and the database's clock read after it, so the record is one true chain. `CONFLICT` with
+// `notes_not_written` while the pair has none on the track. The lines carry ids and a reason, never
+// the text. Keyed (`programme.notes.update`); `enrollment` to both parties after the commit.
+// The hide (the owner's «أ» of 2026-12-15; `programme-requests.service.ts`' end writes it): while an
+// administrator hides the text the student reads it nowhere, neither as the notes nor in an offer sent
+// with it, the deprecated fields included (`offerShownTo`); the teacher is told, with no reason, and
+// the offer form does not prefill it. Another text shows at once; the hidden text sent again keeps its
+// hide. A text hidden when another replaced it stays withheld in the offers sent with it.
 //
 // THE FIRST PAYMENT (006:T009; FR-710, R-509; FR-BOOK-12). `checkedProgrammePay` is `programme.pay`'s
 // check, run by payments' checkout before the gateway and again on the recording transaction. The
@@ -76,7 +100,12 @@ import type {
   ProgrammeRenewRefusal,
   ProgrammeGetInput,
   ProgrammeGetOutput,
+  ProgrammeNotesUpdateInput,
+  ProgrammeNotesUpdateOutput,
+  ProgrammeNotesUpdateRefusal,
   ProgrammeOfferTerms,
+  ProgrammeOfferedTime,
+  ProgrammeWeeklyTime,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
   ProgrammeSetRenewalInput,
@@ -103,9 +132,7 @@ import {
   addHours,
   calendarWeeksAfter,
   type DayOfWeek,
-  firstOccurrenceAfter,
   localDateIn,
-  type Occurrence,
   resolveOccurrences,
 } from '@ijazah/time';
 import { calendarDaysBefore } from '@ijazah/time/calendar';
@@ -135,7 +162,7 @@ import {
   teacherPackageOf,
   teacherSlotsOf,
 } from '../catalog/index.js';
-import { displayNamesOf, lockAccount, readStanding } from '../identity/index.js';
+import { displayNamesOf, readStanding } from '../identity/index.js';
 import { openCaseOf } from '../moderation/index.js';
 import {
   type AssessmentOutcome,
@@ -143,7 +170,6 @@ import {
   sessionsOfEnrollments,
   windowDaysOf,
 } from '../sessions/index.js';
-import { type NotesPair, pairLastNotesOf } from './book-again.repository.js';
 import { ownActiveHold } from './checkout-holds.repository.js';
 import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
@@ -182,8 +208,15 @@ import {
   type AssessmentKind,
   type FrozenOffer,
   insertAwaitingOffer,
+  insertPairNotes,
+  lastStoodHidden,
+  type NotesEdit,
+  notesEditsOf,
+  type NotesPair,
   type OfferEnrollment,
   openItemsPage,
+  type PairNotes,
+  pairNotesOf,
   type PausedProgramme,
   pausedPage,
   type ProgrammeRequestView,
@@ -192,12 +225,14 @@ import {
   programmeViewOf,
   type QueuedProgramme,
   queuedProgrammesAmong,
+  recordNotesEdit,
   removeOfferedTimes,
   moveFirstTime,
   offerEnrollmentOf,
   type OfferSwap,
   offerSwapsOf,
   swapOfferedTimes,
+  updatePairNotes,
   type PayEnrollment,
   payEnrollmentOf,
   type ProgrammeFacts,
@@ -241,8 +276,19 @@ import {
 } from './programmes.rules.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import {
+  addedMinutesOf,
+  blockOf,
+  firstMinutesOf,
+  lessonsFrom,
+  offerStretchesOf,
+  type StretchesAsked,
+  stretchOn,
+  stretchReadStoreOver,
+  teacherWeekOf,
+  type TeacherWeek,
+} from './offer-stretch.service.js';
+import {
   overlapsAny,
-  packageSessionsOn,
   partiesBusyBetween,
   type SessionsBetween,
   windowOfRuns,
@@ -258,6 +304,7 @@ import {
 } from './slot-occupancy.service.js';
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
 import { createRenewalSwitch } from './renewal-switch.service.js';
+import { type MonthTrace, monthTraceOf } from './renewals.repository.js';
 import { createRenewals, type RenewalSwitchView } from './renewals.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
@@ -379,14 +426,19 @@ function overlaps(time: HeldTime, window: { readonly from: Date; readonly to: Da
 /**
  * The weekly time's occurrences overlapping `window`, week by week from the day before the window's
  * first local date (an occurrence begun the evening before still overlaps it), each resolved on its
- * own date in `timezone`.
+ * own date in `timezone`. 006:T048: a lesson longer than its time (a stretched one) holds its own
+ * length.
  */
-function weeksOf(slot: SlotRow, timezone: string, window: { from: Date; to: Date }): HeldTime[] {
+function weeksOf(
+  slot: SlotRow,
+  { timezone, lessonMinutes }: Pick<ActiveProgrammeSlot, 'timezone' | 'lessonMinutes'>,
+  window: { from: Date; to: Date },
+): HeldTime[] {
   const weekly = {
     // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37); the package asserts it.
     dayOfWeek: slot.dayOfWeek as DayOfWeek,
     startTimeLocal: slot.startTimeLocal,
-    durationMinutes: slot.durationMinutes,
+    durationMinutes: Math.max(slot.durationMinutes, lessonMinutes),
     timezone,
   };
   const times: HeldTime[] = [];
@@ -421,17 +473,17 @@ export async function programmeTimesOf(
   // 006:T039 (ADR 0028 D1): every current weekly time of each programme, `enrollments.slot_id` the
   // one time of an enrollment with no `enrollment_slots` row.
   const weekly = await Promise.all(
-    programmes.map(async ({ enrollmentId, slotId, timezone }) => {
+    programmes.map(async ({ enrollmentId, slotId, ...lesson }) => {
       const current = await store.currentSlotIdsOf(tx, enrollmentId);
-      return (current.length === 0 ? [slotId] : current).map((id) => ({ slotId: id, timezone }));
+      return (current.length === 0 ? [slotId] : current).map((id) => ({ slotId: id, lesson }));
     }),
   );
   const slots = await Promise.all(
-    weekly.flat().map(async ({ slotId, timezone }) => {
+    weekly.flat().map(async ({ slotId, lesson }) => {
       const slot = await store.readSlot(tx, slotId);
       // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
       if (slot === null) throw new Error('programmeTimesOf: a programme without its slot');
-      return weeksOf(slot, timezone, window);
+      return weeksOf(slot, lesson, window);
     }),
   );
   return slots.flat().sort((one, other) => one.startsAt.getTime() - other.startsAt.getTime());
@@ -571,11 +623,21 @@ export function offerWindowOf(
   return { delivered: true, offerDueAt };
 }
 
+/** 006:T049 (THE NOTES): what a write of the pair's notes reads and writes. */
+export interface PairNotesStore {
+  pairNotesOf(tx: Transaction, pair: NotesPair): Promise<PairNotes | null>;
+  lockNotes(tx: Transaction, notesId: string): Promise<void>;
+  insertPairNotes(tx: Transaction, pair: NotesPair, text: string, editedAt: Date): Promise<string>;
+  updatePairNotes(tx: Transaction, notesId: string, text: string, editedAt: Date): Promise<void>;
+  recordNotesEdit(tx: Transaction, edit: NotesEdit): Promise<void>;
+}
+
+export type { PairNotes };
+
 /** What the offer reads and writes, over the owners' entries (catalog, identity, sessions). */
-export interface ProgrammeOfferStore {
+export interface ProgrammeOfferStore extends PairNotesStore {
   offerEnrollmentOf(tx: Transaction, enrollmentId: string): Promise<OfferEnrollment | null>;
-  lockAccount(tx: Transaction, userId: string): Promise<void>;
-  /** 006:T040 (the review of 2026-12-03): a swap's two accounts, one call, the ids sorted. */
+  /** The two parties' accounts, one call, the ids sorted (006:T040; 006:T049: every offer's). */
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   readStanding(tx: Transaction, userId: string): ReturnType<typeof readStanding>;
   lockProgramme(tx: Transaction, enrollmentId: string): Promise<void>;
@@ -611,6 +673,13 @@ export interface ProgrammeOfferStore {
   teacherSlotsOf(tx: Transaction, teacherUserId: string): Promise<readonly SlotRow[]>;
   /** 006:T040 (§H 45): whether a hold or an enrollment uses the slot now (booking's occupancy). */
   slotInUse(tx: Transaction, slotId: string, release: SlotRelease): Promise<boolean>;
+  /** 006:T048: the teacher's week, the enrollment's own uses left out (`offer-stretch.service.ts`). */
+  teacherWeekOf(
+    tx: Transaction,
+    teacherUserId: string,
+    enrollmentId: string,
+    reads: OccupancyReads,
+  ): Promise<TeacherWeek>;
   /**
    * 006:T040 (the review of 2026-12-03): both parties' busy times in `window`, as a hold reads them
    * (their sessions and reserved times, the student's other programmes' weekly times), the
@@ -658,9 +727,24 @@ export function firstKeptOf(
   return first;
 }
 
+/** Both parties' busy times as a hold reads them, the enrollment's own left out. */
+const offerBusyTimesOf: ProgrammeOfferStore['busyTimesOf'] = (
+  tx,
+  parties,
+  window,
+  exceptEnrollmentId,
+) =>
+  withProgrammeTimes(partiesBusyBetween, (readTx, studentUserIds, span) =>
+    programmeTimesOf(readTx, studentUserIds, span, { exceptEnrollmentId }),
+  )(tx, parties, window);
+
 export const programmeOfferStore: ProgrammeOfferStore = {
   offerEnrollmentOf,
-  lockAccount,
+  pairNotesOf,
+  lockNotes: (tx, notesId) => lockRows(tx, 'assessment_notes', [notesId]),
+  insertPairNotes,
+  updatePairNotes,
+  recordNotesEdit,
   lockAccounts: (tx, userIds) => lockRows(tx, 'users', userIds),
   readStanding,
   lockProgramme: (tx, enrollmentId) => lockRows(tx, 'programmes', [enrollmentId]),
@@ -678,11 +762,10 @@ export const programmeOfferStore: ProgrammeOfferStore = {
   lockSlots: (tx, slotIds) => lockRows(tx, 'availability_slots', slotIds),
   teacherSlotsOf,
   slotInUse,
+  teacherWeekOf: (tx, teacherUserId, enrollmentId, reads) =>
+    teacherWeekOf(tx, teacherUserId, enrollmentId, reads),
   swapTimes: swapOfferedTimes,
-  busyTimesOf: (tx, parties, window, exceptEnrollmentId) =>
-    withProgrammeTimes(partiesBusyBetween, (readTx, studentUserIds, span) =>
-      programmeTimesOf(readTx, studentUserIds, span, { exceptEnrollmentId }),
-    )(tx, parties, window),
+  busyTimesOf: offerBusyTimesOf,
   moveFirstTime,
 };
 
@@ -757,6 +840,12 @@ export interface ProgrammeServices {
     input: ProgrammeRequestInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeRequestOutput>;
+  /** 006:T049 (R4; SRS DEC-140; FR-801): `programme.notes.update`, the teacher's edit. */
+  updateNotes(
+    teacherUserId: string,
+    input: ProgrammeNotesUpdateInput,
+    live: Pick<LivePublisher, 'afterCommit'>,
+  ): Promise<ProgrammeNotesUpdateOutput>;
   /** 006:T018 (FR-726): `programme.get`, either party's. */
   get(userId: string, input: ProgrammeGetInput): Promise<ProgrammeGetOutput>;
   /** 006:T016 (FR-713a, DEC-95): `programme.autoRenewOff`, the student's. */
@@ -811,6 +900,7 @@ export function createProgrammeServices(
     requestRefund: (studentUserId, input, live) =>
       assessmentEnds.requestRefund(studentUserId, input, live),
     offer: (teacherUserId, input, live) => offers.offer(teacherUserId, input, live),
+    updateNotes: (teacherUserId, input, live) => offers.updateNotes(teacherUserId, input, live),
     cancel: (studentUserId, input, live) =>
       cancelProgramme(studentUserId, input, live, dependencies),
     request: (teacherUserId, { idempotencyKey, ...input }, live) =>
@@ -848,6 +938,13 @@ export function createProgrammeServices(
             bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
             windowDays: windowDaysOf(settings),
           },
+          // 006:T048: the switch, and the lead the offer resolves its first lessons at.
+          stretch: async () =>
+            (await stretchOn(settings))
+              ? {
+                  leadHours: await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours),
+                }
+              : null,
           renewalSwitch: renewals.switchOf,
         }),
       );
@@ -913,6 +1010,57 @@ class ProgrammeOffers {
     );
   }
 
+  /** 006:T049: `programme.notes.update` (this file's head, THE NOTES). */
+  async updateNotes(
+    teacherUserId: string,
+    { idempotencyKey, ...input }: ProgrammeNotesUpdateInput,
+    live: Pick<LivePublisher, 'afterCommit'>,
+  ): Promise<ProgrammeNotesUpdateOutput> {
+    const { enrollmentId, text } = input;
+    const ids: OfferIds = { teacherUserId, enrollmentId };
+    const store = this.#store;
+    return this.#dependencies.idempotency.run(
+      { scope: 'programme.notes.update', key: idempotencyKey, actorId: teacherUserId, input },
+      async (tx) => {
+        // The parties and the track never change on an enrollment, so this read needs no lock.
+        const seen = await store.offerEnrollmentOf(tx, enrollmentId);
+        if (seen === null || seen.teacherUserId !== teacherUserId) {
+          throw new DomainError('NOT_FOUND');
+        }
+        await store.lockAccounts(tx, [teacherUserId, seen.studentUserId].sort());
+        const standing = await lockedPairNotes(tx, store, seen);
+        if (standing === null) {
+          this.#dependencies.log.info(
+            { ...ids, reason: 'notes_not_written' satisfies ProgrammeNotesUpdateRefusal },
+            'An edit of the assessment notes was refused',
+          );
+          throw markRefusalLogged(
+            new DomainError('CONFLICT', undefined, {
+              details: [{ path: 'cause', code: 'notes_not_written' }],
+            }),
+          );
+        }
+        const answer = (editedAt: Date, hidden: boolean): ProgrammeNotesUpdateOutput => ({
+          text,
+          track: seen.track,
+          editedAt: editedAt.toISOString(),
+          canEdit: true,
+          hidden,
+        });
+        // The text as it stands: nothing to record, and a hide of it stays.
+        if (standing.text === text) return answer(standing.editedAt, standing.hidden !== null);
+        const now = await this.#clock(tx);
+        await replacePairNotes(tx, store, standing, text, now);
+        live.afterCommit([teacherUserId, seen.studentUserId], { type: 'enrollment', enrollmentId });
+        this.#dependencies.log.info(
+          { ...ids, reason: 'notes_edited' },
+          'The assessment notes were edited',
+        );
+        return answer(now, false);
+      },
+    );
+  }
+
   /** The offer on the keyed effect's transaction, in kernel.md's order (this file's head). */
   async #offerLocked(
     tx: Transaction,
@@ -925,14 +1073,11 @@ class ProgrammeOffers {
     const seen = await store.offerEnrollmentOf(tx, input.enrollmentId);
     if (seen === null || seen.teacherUserId !== teacherUserId) throw new DomainError('NOT_FOUND');
     const swaps = input.swappedTimes ?? [];
-    // 006:T040 (the review of 2026-12-03; kernel.md's offer row): a swap takes both accounts in one
-    // call in id order, as a hold does, so its overlap read waits on every path placing a session of
-    // either party (an enrollment's student never changes, read above with no lock).
-    if (swaps.length > 0) {
-      await store.lockAccounts(tx, [teacherUserId, seen.studentUserId].sort());
-    } else {
-      await store.lockAccount(tx, teacherUserId);
-    }
+    // 006:T040 (the review of 2026-12-03; kernel.md's offer row): both accounts in one call in id
+    // order, as a hold takes them, so a swap's overlap read waits on every path placing a session of
+    // either party (an enrollment's student never changes, read above with no lock). 006:T049: on
+    // every offer, since it may write the pair's first notes, a row referencing both.
+    await store.lockAccounts(tx, [teacherUserId, seen.studentUserId].sort());
     if (!isActiveTeacher(await store.readStanding(tx, teacherUserId))) {
       throw this.#refused(ids, 'teacher_not_active');
     }
@@ -991,15 +1136,17 @@ class ProgrammeOffers {
     ) {
       throw this.#refused(ids, 'recitation_sessions_above_month');
     }
-    // 006:T040: the length fits inside every time the offer keeps, a swap's new time included.
-    if (placed.some(({ durationMinutes }) => input.durationMinutes > durationMinutes)) {
+    // 006:T040: the length fits inside every time the offer keeps, a swap's new time included;
+    // 006:T048 (SRS DEC-139; FR-799): or stretches each shorter one, the switch read under the locks.
+    const short = placed.filter(({ durationMinutes }) => input.durationMinutes > durationMinutes);
+    if (short.length > 0 && !(await stretchOn(this.#dependencies.settings))) {
       throw this.#refused(ids, 'length_exceeds_slot');
     }
     const payByAt = new Date(addHours(now, hours.payRest));
-    if (swaps.length > 0) {
-      const fresh = placed.filter(({ id }) => swaps.some(({ toSlotId }) => toSlotId === id));
-      const run = { ...input, weeklyTimes: times.kept.length, from: [now, payByAt] };
-      await this.#freeOfPartiesSessions(tx, enrollment, fresh, run, ids);
+    const fresh = placed.filter(({ id }) => swaps.some(({ toSlotId }) => toSlotId === id));
+    if (fresh.length > 0 || short.length > 0) {
+      const run = { ...input, from: [now, payByAt] as const };
+      await this.#holdTheLessons(tx, enrollment, { placed, fresh, short }, run, ids);
     }
     const priced = this.#dependencies.amounts(
       await this.#priceFor(tx, enrollment, input.durationMinutes),
@@ -1041,6 +1188,8 @@ class ProgrammeOffers {
       enrollment.slotId,
       firstKeptOf(times.current, times.removed, swaps),
     );
+    // 006:T049 (SRS DEC-140): the offer's notes are the pair's from now on; its own copy stays.
+    await writePairNotes(tx, store, enrollment, input.assessmentNotes, now);
     await store.recordOffered(tx, enrollment.id, now);
     this.#dependencies.log.info({ ...ids, reason: 'offered' }, 'A programme offer was sent');
     return {
@@ -1142,12 +1291,7 @@ class ProgrammeOffers {
         placed.some((other, at) => at !== index && other.dayOfWeek === slot.dayOfWeek),
     );
     if (sameDay) throw this.#refused(ids, 'weekly_times_same_day');
-    const { settings } = this.#dependencies;
-    const release: SlotRelease = {
-      bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
-      windowDays: windowDaysOf(settings),
-      now: () => now,
-    };
+    const release: SlotRelease = { ...this.#occupancyReads(), now: () => now };
     for (const slot of placed.filter(isNew).sort((one, other) => (one.id < other.id ? -1 : 1))) {
       if (await store.slotInUse(tx, slot.id, release)) {
         this.#dependencies.log.info(
@@ -1164,44 +1308,48 @@ class ProgrammeOffers {
     return placed;
   }
 
+  /** What booking's occupancy reads only when it needs it. */
+  #occupancyReads(): OccupancyReads {
+    const { settings } = this.#dependencies;
+    return {
+      bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
+      windowDays: windowDaysOf(settings),
+    };
+  }
+
   /**
-   * 006:T040 (the review of 2026-12-03, the coordinator's item 1): each swapped-in time against both
-   * parties' own bookings, as a booking's times are (`session-overlap.service`, FR-BOOK-5): its
-   * share of the offer's sessions, ⌈count ÷ N⌉ over the kept times, from its first occurrence the
-   * lead after each of `from` (the offer and its pay-by: the first payment starts within them),
-   * each resolved on its own date (R-TIME-2); one read of the busy times over every run, under the
-   * locks this offer holds. A time a party is busy on is refused `SLOT_TAKEN` with its id, logged.
+   * 006:T040 (the review of 2026-12-03, the coordinator's item 1): each swapped-in time (`fresh`)
+   * against both parties' own bookings, as a booking's times are (`session-overlap.service`,
+   * FR-BOOK-5): its share of the offer's sessions, ⌈count ÷ N⌉ over the kept times, from its first
+   * occurrence the lead after each of `from` (the offer and its pay-by: the first payment starts
+   * within them), each resolved on its own date (R-TIME-2); one read of the busy times over every
+   * run, under the locks this offer holds. A time a party is busy on is refused `SLOT_TAKEN` with its
+   * id, logged. 006:T048 (SRS DEC-139; FR-799): and each time shorter than the length (`short`) over
+   * the minutes it adds in those same weeks: the teacher's other weekly times and make-up times
+   * (`blockOf`) and either party's bookings; the first not free is refused `time_cannot_stretch`.
    */
-  async #freeOfPartiesSessions(
+  async #holdTheLessons(
     tx: Transaction,
     enrollment: OfferEnrollment,
-    fresh: readonly SlotRow[],
+    { placed, fresh, short }: Readonly<Record<'placed' | 'fresh' | 'short', readonly SlotRow[]>>,
     run: Pick<ProgrammeOfferInput, 'durationMinutes' | 'sessionCount'> & {
-      readonly weeklyTimes: number;
-      readonly from: readonly Date[];
+      readonly from: readonly [Date, ...Date[]];
     },
     ids: OfferIds,
   ): Promise<void> {
-    const perTime = Math.ceil(run.sessionCount / run.weeklyTimes);
+    const { durationMinutes } = run;
+    const perTime = Math.ceil(run.sessionCount / placed.length);
     const leadHours = await this.#dependencies.settings.read(
       FIRST_SESSION_LEAD_SETTING,
       firstSessionLeadHours,
     );
-    const runs = fresh
+    const runs = placed
+      .filter((slot) => fresh.includes(slot) || short.includes(slot))
       .toSorted((one, other) => (one.id < other.id ? -1 : 1))
       .map((slot) => ({
         slot,
-        sessions: run.from.flatMap((instant): readonly Occurrence[] =>
-          packageSessionsOn(
-            { ...slot, durationMinutes: run.durationMinutes },
-            // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
-            firstOccurrenceAfter(
-              { ...slot, dayOfWeek: slot.dayOfWeek as DayOfWeek },
-              instant,
-              leadHours,
-            ),
-            perTime,
-          ),
+        sessions: run.from.flatMap((instant) =>
+          lessonsFrom(slot, durationMinutes, instant, { leadHours, count: perTime }),
         ),
       }));
     const busy = await this.#store.busyTimesOf(
@@ -1210,17 +1358,40 @@ class ProgrammeOffers {
       windowOfRuns(runs.map(({ sessions }) => sessions)),
       enrollment.id,
     );
-    const overlapping = runs.find(({ sessions }) => overlapsAny(sessions, busy));
-    if (overlapping === undefined) return;
-    this.#dependencies.log.info(
-      { ...ids, slotId: overlapping.slot.id, reason: 'session_overlap' },
-      'A programme offer was refused',
+    const overlapping = runs.find(
+      ({ slot, sessions }) =>
+        fresh.includes(slot) &&
+        overlapsAny(
+          firstMinutesOf(sessions, Math.min(durationMinutes, slot.durationMinutes)),
+          busy,
+        ),
     );
-    throw markRefusalLogged(
-      new DomainError('SLOT_TAKEN', undefined, {
-        details: [{ path: 'slotId', code: overlapping.slot.id }],
-      }),
+    if (overlapping !== undefined) {
+      this.#dependencies.log.info(
+        { ...ids, slotId: overlapping.slot.id, reason: 'session_overlap' },
+        'A programme offer was refused',
+      );
+      throw markRefusalLogged(
+        new DomainError('SLOT_TAKEN', undefined, {
+          details: [{ path: 'slotId', code: overlapping.slot.id }],
+        }),
+      );
+    }
+    if (short.length === 0) return;
+    const week = await this.#store.teacherWeekOf(
+      tx,
+      enrollment.teacherUserId,
+      enrollment.id,
+      this.#occupancyReads(),
     );
+    const stuck = runs.find(
+      ({ slot, sessions }) =>
+        short.includes(slot) &&
+        (blockOf(week, { slot, durationMinutes, own: placed, weeks: sessions, at: run.from[0] }) !==
+          null ||
+          overlapsAny(addedMinutesOf(sessions, slot.durationMinutes), busy)),
+    );
+    if (stuck !== undefined) throw this.#refused(ids, 'time_cannot_stretch', stuck.slot.id);
   }
 
   /**
@@ -1297,13 +1468,84 @@ class ProgrammeOffers {
     );
   }
 
-  /** A refusal, its one line logged (FR-733). */
-  #refused(ids: OfferIds, refusal: ProgrammeOfferRefusal): DomainError {
-    this.#dependencies.log.info({ ...ids, reason: refusal }, 'A programme offer was refused');
+  /** A refusal, its one line logged (FR-733); 006:T048: with the weekly time it names. */
+  #refused(ids: OfferIds, refusal: ProgrammeOfferRefusal, slotId?: string): DomainError {
+    this.#dependencies.log.info(
+      { ...ids, ...(slotId === undefined ? {} : { slotId }), reason: refusal },
+      'A programme offer was refused',
+    );
     return markRefusalLogged(
-      new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: refusal }] }),
+      new DomainError('CONFLICT', undefined, {
+        details: [
+          { path: 'cause', code: refusal },
+          ...(slotId === undefined ? [] : [{ path: 'slotId', code: slotId }]),
+        ],
+      }),
     );
   }
+}
+
+/**
+ * 006:T049: the pair's notes locked and read again under the lock; null while there are none. A
+ * caller that writes the first ones holds both accounts, so none appear before it does.
+ */
+export async function lockedPairNotes(
+  tx: Transaction,
+  store: Pick<PairNotesStore, 'pairNotesOf' | 'lockNotes'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+): Promise<PairNotes | null> {
+  const pair: NotesPair = { studentUserId, teacherUserId, track };
+  const seen = await store.pairNotesOf(tx, pair);
+  if (seen === null) return null;
+  await store.lockNotes(tx, seen.id);
+  return store.pairNotesOf(tx, pair);
+}
+
+/** 006:T049: a different text in place of the pair's, both recorded; the row is locked. */
+async function replacePairNotes(
+  tx: Transaction,
+  store: PairNotesStore,
+  standing: PairNotes,
+  text: string,
+  at: Date,
+): Promise<void> {
+  await store.updatePairNotes(tx, standing.id, text, at);
+  await store.recordNotesEdit(tx, {
+    notesId: standing.id,
+    oldText: standing.text,
+    oldHiddenAt: standing.hidden?.at ?? null,
+    newText: text,
+    editedAt: at,
+  });
+}
+
+/** 006:T049: an offer's notes as the pair's, the first ones or in place of a different text. */
+async function writePairNotes(
+  tx: Transaction,
+  store: PairNotesStore,
+  pair: NotesPair,
+  text: string,
+  at: Date,
+): Promise<void> {
+  const standing = await lockedPairNotes(tx, store, pair);
+  if (standing === null) {
+    const { studentUserId, teacherUserId, track } = pair;
+    const notesId = await store.insertPairNotes(
+      tx,
+      { studentUserId, teacherUserId, track },
+      text,
+      at,
+    );
+    await store.recordNotesEdit(tx, {
+      notesId,
+      oldText: null,
+      oldHiddenAt: null,
+      newText: text,
+      editedAt: at,
+    });
+    return;
+  }
+  if (standing.text !== text) await replacePairNotes(tx, store, standing, text, at);
 }
 
 /** An approved teacher whose account is active, read under the account's lock. */
@@ -2525,8 +2767,10 @@ export interface ProgrammeReadStore {
   refundRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** 006:T040 (§H 45): the offer's swaps, each from the old time to the new. */
   offerSwapsOf(tx: Transaction, enrollmentId: string, offeredAt: Date): Promise<OfferSwapsShown>;
-  /** 006:T046 (FR-796, §I 51): the pair's last notes on the track (`pairLastNotesOf`). */
-  pairLastNotesOf(tx: Transaction, pair: NotesPair): Promise<string | null>;
+  /** 006:T049 (SRS DEC-140): the pair's notes on the programme's own track. */
+  pairNotesOf(tx: Transaction, pair: NotesPair): Promise<PairNotes | null>;
+  /** 006:T049: whether a text the notes no longer hold was hidden when it last stood. */
+  lastStoodHidden(tx: Transaction, notesId: string, text: string): Promise<boolean>;
   /** 006:T040 (§H 45): the teacher's active regular times free now, `exceptSlotIds` left out. */
   freeTimesOf(
     tx: Transaction,
@@ -2534,10 +2778,18 @@ export interface ProgrammeReadStore {
     exceptSlotIds: readonly string[],
     release: SlotRelease,
   ): Promise<WeeklyTimesShown>;
+  /** 006:T048: the enrollment's current weekly times, in the student's order. */
+  weeklyTimesOf(tx: Transaction, enrollmentId: string): Promise<WeeklyTimesShown>;
+  /** 006:T048 (FR-799): what each time asked can stretch to (`offer-stretch.service.ts`). */
+  stretchesOf(
+    tx: Transaction,
+    asked: StretchesAsked,
+    reads: { readonly occupancy: OccupancyReads; readonly at: Date; readonly leadHours: number },
+  ): ReturnType<typeof offerStretchesOf>;
 }
 
 /** 006:T040 (§H 45): weekly times as the offer's reads show them. */
-type WeeklyTimesShown = NonNullable<ProgrammeOfferTerms['freeTimes']>;
+type WeeklyTimesShown = ProgrammeWeeklyTime[];
 type OfferSwapsShown = NonNullable<NonNullable<ProgrammeGetOutput['offer']>['swaps']>;
 
 /** 006:T040 (§H 45): a slot as the offer's reads show it, its start `HH:MM`. */
@@ -2613,20 +2865,7 @@ async function freeTimesOf(
 async function offerTermsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeOfferTerms> {
   const enrollment = await offerEnrollmentOf(tx, enrollmentId);
   if (enrollment === null) throw new Error('programme.get: a programme without its enrollment');
-  const read = await programmeTimesStore.currentSlotIdsOf(tx, enrollmentId);
-  const times: NonNullable<ProgrammeOfferTerms['times']>[number][] = [];
-  // One read at a time on the one transaction, the times being few (seven at most).
-  for (const slotId of read.length === 0 ? [enrollment.slotId] : read) {
-    const slot = await readSlot(tx, slotId);
-    // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
-    if (slot === null) throw new Error('programme.get: an enrollment without its slot');
-    times.push({
-      slotId: slot.id,
-      dayOfWeek: slot.dayOfWeek,
-      startTimeLocal: slot.startTimeLocal.slice(0, HOURS_MINUTES.length),
-      durationMinutes: slot.durationMinutes,
-    });
-  }
+  const times = await weeklyTimesOf(tx, enrollmentId);
   const [pkg, preferences] = await Promise.all([
     teacherPackageOf(tx, enrollment.teacherUserId, enrollment.packageId),
     programmePreferencesOf(tx, enrollmentId),
@@ -2641,6 +2880,39 @@ async function offerTermsOf(tx: Transaction, enrollmentId: string): Promise<Prog
     times,
     preferences,
   };
+}
+
+/**
+ * 006:T048: the enrollment's current weekly times as the reads show them, in the student's order
+ * (`enrollments.slot_id` alone with no `enrollment_slots` row).
+ */
+async function weeklyTimesOf(tx: Transaction, enrollmentId: string): Promise<WeeklyTimesShown> {
+  const enrollment = await offerEnrollmentOf(tx, enrollmentId);
+  if (enrollment === null) throw new Error('programme.get: a programme without its enrollment');
+  const read = await programmeTimesStore.currentSlotIdsOf(tx, enrollmentId);
+  const times: WeeklyTimesShown = [];
+  // One read at a time on the one transaction, the times being few (seven at most).
+  for (const slotId of read.length === 0 ? [enrollment.slotId] : read) {
+    const slot = await readSlot(tx, slotId);
+    // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
+    if (slot === null) throw new Error('programme.get: an enrollment without its slot');
+    times.push(weeklyTimeOf(slot));
+  }
+  return times;
+}
+
+/** 006:T048 (FR-799, FR-800): each weekly time with what the offer's length and swaps did to it. */
+function offeredTimesOf(
+  times: WeeklyTimesShown,
+  swaps: OfferSwapsShown,
+  lessonMinutes: number,
+): ProgrammeOfferedTime[] {
+  return times.map((time) => ({
+    ...time,
+    stretchedMinutes:
+      lessonMinutes > time.durationMinutes ? lessonMinutes - time.durationMinutes : null,
+    swappedFrom: swaps.find(({ to }) => to.slotId === time.slotId)?.from ?? null,
+  }));
 }
 
 /** A local time as the contract carries it, `HH:MM` (the column reads `HH:MM:SS`). */
@@ -2672,6 +2944,43 @@ async function withFreeTimes(
 }
 
 /**
+ * 006:T048 (FR-799): the offer form's times, the student's and the free ones, each with the longer
+ * lengths it can stretch to; the terms as they are while the switch is off.
+ */
+async function withStretches(
+  tx: Transaction,
+  terms: ProgrammeOfferTerms,
+  read: {
+    readonly view: ProgrammeView;
+    readonly at: Date;
+    readonly store: ProgrammeReadStore;
+    readonly occupancy: OccupancyReads | undefined;
+    readonly stretch: (() => Promise<{ readonly leadHours: number } | null>) | undefined;
+  },
+): Promise<ProgrammeOfferTerms> {
+  const { view, at, store, occupancy } = read;
+  const on = occupancy === undefined ? null : await read.stretch?.();
+  if (occupancy === undefined || on === null || on === undefined) return terms;
+  const { times = [], freeTimes = [] } = terms;
+  const stretches = await store.stretchesOf(
+    tx,
+    {
+      enrollmentId: view.enrollmentId,
+      studentUserId: view.studentUserId,
+      teacherUserId: view.teacherUserId,
+      ownSlotIds: times.map(({ slotId }) => slotId),
+      freeSlotIds: freeTimes.map(({ slotId }) => slotId),
+    },
+    { occupancy, at, leadHours: on.leadHours },
+  );
+  const stretched = (time: ProgrammeWeeklyTime) => ({
+    ...time,
+    stretches: stretches.get(time.slotId) ?? [],
+  });
+  return { ...terms, times: times.map(stretched), freeTimes: freeTimes.map(stretched) };
+}
+
+/**
  * 006:T035 (FR-765), 006:T040 (SRS DEC-122): the offer form's terms with the offer's own cap, 4 × N
  * on recitation, N the terms' current times (one where the store lists none).
  */
@@ -2686,25 +2995,12 @@ function withOfferCap(
   };
 }
 
-/**
- * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): on a programme
- * booked again (`none`), the offer form's terms with the pair's last notes on the programme's own
- * track, which the form prefills; an offer after an assessment starts empty, nothing read.
- */
-async function withLastNotes(
-  tx: Transaction,
-  terms: ProgrammeOfferTerms,
-  view: ProgrammeView,
-  store: ProgrammeReadStore,
-): Promise<ProgrammeOfferTerms> {
-  if (view.assessmentKind !== 'none') return terms;
-  const lastNotes = await store.pairLastNotesOf(tx, {
-    studentUserId: view.studentUserId,
-    teacherUserId: view.teacherUserId,
-    track: view.track,
-  });
-  return { ...terms, lastNotes };
-}
+/** 006:T049 (R4; SRS DEC-140; FR-801): a programme's pair and its own track, whose notes it shows. */
+const notesPairOf = ({ studentUserId, teacherUserId, track }: ProgrammeView): NotesPair => ({
+  studentUserId,
+  teacherUserId,
+  track,
+});
 
 export const programmeReadStore: ProgrammeReadStore = {
   viewOf: programmeViewOf,
@@ -2721,7 +3017,11 @@ export const programmeReadStore: ProgrammeReadStore = {
   refundRequestOpen: (tx, enrollmentId) => refundRequestOpenOf(tx, enrollmentId),
   offerSwapsOf: offerSwapsShownOf,
   freeTimesOf,
-  pairLastNotesOf,
+  weeklyTimesOf,
+  stretchesOf: (tx, asked, reads) =>
+    offerStretchesOf(tx, asked, reads, stretchReadStoreOver(offerBusyTimesOf)),
+  pairNotesOf,
+  lastStoodHidden,
 };
 
 /** The account states in which the teacher is unavailable to the student (FR-BOOK-19). */
@@ -2867,6 +3167,35 @@ export async function monthPaymentDueOf(
   return renewOpen ? due : null;
 }
 
+/** 006:T049: what the student's read carries in place of a withheld text, each field required. */
+const WITHHELD = '—';
+
+/**
+ * 006:T049 (the owner's «أ» of 2026-12-15): the offer as the student reads it, its notes withheld when
+ * they are a text the administration hides, or hid when another replaced it.
+ */
+async function offerShownToStudent(
+  tx: Transaction,
+  offer: ProgrammeGetOutput['offer'],
+  notes: PairNotes | null,
+  store: ProgrammeReadStore,
+): Promise<ProgrammeGetOutput['offer']> {
+  if (offer === null || notes === null) return offer;
+  const withheld =
+    offer.assessmentNotes === notes.text
+      ? notes.hidden !== null
+      : await store.lastStoodHidden(tx, notes.id, offer.assessmentNotes);
+  if (!withheld) return offer;
+  return {
+    ...offer,
+    assessmentNotes: WITHHELD,
+    level: WITHHELD,
+    readiness: WITHHELD,
+    expectedLength: WITHHELD,
+    notesWithheld: true,
+  };
+}
+
 /** `programme.get` on `tx` for `userId` (this section's head, THE PROGRAMME). */
 export async function readProgramme(
   tx: Transaction,
@@ -2888,6 +3217,8 @@ export async function readProgramme(
     readonly answerHours: number;
     /** 006:T040 (§H 45): the occupancy's settings the offer form's free times read; none unbound. */
     readonly occupancy?: OccupancyReads;
+    /** 006:T048: the first session's lead while the stretch is on, null while it is off; none unbound. */
+    readonly stretch?: () => Promise<{ readonly leadHours: number } | null>;
     readonly store?: ProgrammeReadStore;
     /**
      * 006:T028 amended (B-FA lane r2): a recitation enrollment's renewal switch, its lock and the late
@@ -2921,22 +3252,36 @@ export async function readProgramme(
   const pausedAt = view.state === 'paused' ? view.pausedAt : null;
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
+  // 006:T049 (SRS DEC-140; FR-796 as amended, FR-801): one read for the notes both parties see and
+  // for the offer form's prefill, whatever the assessment was.
+  const notes = await store.pairNotesOf(tx, notesPairOf(view));
   const offerTerms =
     isTeacher &&
     (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
-      ? await withLastNotes(
-          tx,
-          await withFreeTimes(
+      ? {
+          ...(await withStretches(
             tx,
-            withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
-            { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
-          ),
-          view,
-          store,
-        )
+            await withFreeTimes(
+              tx,
+              withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
+              { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
+            ),
+            {
+              view,
+              at,
+              store,
+              occupancy: dependencies.occupancy,
+              stretch: dependencies.stretch,
+            },
+          )),
+          // A hidden text is not prefilled, so it is not sent again by habit.
+          lastNotes: notes === null || notes.hidden !== null ? null : notes.text,
+        }
       : null;
   // 006:T040 (§H 45): the offer's swaps, to both parties.
-  const offer = offerOf(view);
+  const offer = isTeacher
+    ? offerOf(view)
+    : await offerShownToStudent(tx, offerOf(view), notes, store);
   const swaps =
     offer === null || view.offer === null
       ? []
@@ -2954,7 +3299,19 @@ export async function readProgramme(
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
     payBy: isoOrNull(view.payByAt),
-    offer: offer === null || swaps.length === 0 ? offer : { ...offer, swaps },
+    offer:
+      offer === null
+        ? null
+        : {
+            ...offer,
+            ...(swaps.length === 0 ? {} : { swaps }),
+            // 006:T048 (FR-799, FR-800): to both parties.
+            times: offeredTimesOf(
+              await store.weeklyTimesOf(tx, enrollmentId),
+              swaps,
+              offer.durationMinutes,
+            ),
+          },
     plan: view.plan,
     monthsPaid: view.monthsPaid,
     monthCount: view.monthCount,
@@ -2984,6 +3341,17 @@ export async function readProgramme(
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
+    // A hidden text is the teacher's alone to read, with no reason of the administration's.
+    notes:
+      notes === null || (notes.hidden !== null && !isTeacher)
+        ? null
+        : {
+            text: notes.text,
+            track: view.track,
+            editedAt: notes.editedAt.toISOString(),
+            canEdit: isTeacher,
+            hidden: notes.hidden !== null,
+          },
     ...(renewal === null ? {} : renewalFieldsOf(renewal)),
   };
 }
@@ -3114,6 +3482,8 @@ export interface ProgrammeAdminReadStore {
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   clock(tx: Transaction): Promise<Date>;
+  /** 006:T047: when the month's renewal opened, and when its weekly time was given back. */
+  monthTraceOf(tx: Transaction, enrollmentId: string): Promise<MonthTrace>;
   /** B-FA lane x (Q-a1): the assessment's columns (both postponements, the claim and its answer). */
   assessmentOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow | null>;
   /** B-FA lane x (Q-a1): the free return's instant and reason. */
@@ -3121,6 +3491,12 @@ export interface ProgrammeAdminReadStore {
     tx: Transaction,
     enrollmentId: string,
   ): Promise<Pick<FreeProgrammeRow, 'freeReturnedAt' | 'freeReturnReason'> | null>;
+  /** 006:T049 (SRS DEC-140): the pair's notes on the programme's track, and every change of them. */
+  pairNotesOf(tx: Transaction, pair: NotesPair): Promise<PairNotes | null>;
+  /** 006:T048: the weekly times and the offer's swaps, as `programme.get` reads them. */
+  weeklyTimesOf: ProgrammeReadStore['weeklyTimesOf'];
+  offerSwapsOf: ProgrammeReadStore['offerSwapsOf'];
+  notesEditsOf(tx: Transaction, notesId: string): ReturnType<typeof notesEditsOf>;
 }
 
 export const programmeAdminReadStore: ProgrammeAdminReadStore = {
@@ -3135,6 +3511,11 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   assessmentOutcome: assessmentOutcomeHeld,
   namesOf: displayNamesOf,
   clock: clockTimestamp,
+  monthTraceOf,
+  pairNotesOf,
+  weeklyTimesOf,
+  offerSwapsOf: offerSwapsShownOf,
+  notesEditsOf,
 };
 
 /** The administrator's two reads on the call's transaction. */
@@ -3276,6 +3657,11 @@ export function createProgrammeAdminReads(dependencies: {
       // B-FA lane x (Q-a1): the assessment's lines, in turn on the one transaction.
       const assessment = await store.assessmentOf(tx, enrollmentId);
       const free = await store.freeReturnOf(tx, enrollmentId);
+      const trace = await store.monthTraceOf(tx, enrollmentId);
+      // 006:T049 (FR-801): the pair's notes as they stand, with every change, the newest first.
+      const notes = await store.pairNotesOf(tx, notesPairOf(view));
+      const edits = notes === null ? [] : await store.notesEditsOf(tx, notes.id);
+      const offer = offerOf(view);
       return {
         enrollmentId,
         teacher: nameIn(names, view.teacherUserId),
@@ -3283,13 +3669,26 @@ export function createProgrammeAdminReads(dependencies: {
         state: view.state,
         offerDueAt: isoOrNull(view.offerDueAt),
         payBy: isoOrNull(view.payByAt),
-        offer: offerOf(view),
+        offer:
+          offer === null || view.offer === null
+            ? null
+            : {
+                ...offer,
+                // 006:T048 (FR-799, FR-800): stretched and swapped times, one read at a time.
+                times: offeredTimesOf(
+                  await store.weeklyTimesOf(tx, enrollmentId),
+                  await store.offerSwapsOf(tx, enrollmentId, view.offer.offeredAt),
+                  offer.durationMinutes,
+                ),
+              },
         plan: view.plan,
         monthsPaid: view.monthsPaid,
         monthCount: view.monthCount,
         nextDueAt: isoOrNull(monthDue(view) ? nextDueOf({ ...view, sessions }) : null),
         pausedAt: isoOrNull(view.pausedAt),
         closedAt: isoOrNull(view.closedAt),
+        renewalOpenedAt: isoOrNull(trace.renewalOpenedAt),
+        weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
         requests: requests.map((item) => requestItemOf(item, assessmentHeld)),
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
@@ -3305,6 +3704,22 @@ export function createProgrammeAdminReads(dependencies: {
           teacherPostponedAt: isoOrNull(assessment?.teacherPostponedAt ?? null),
         },
         notHeld: notHeldLineOf(assessment?.claim ?? null),
+        notes:
+          notes === null
+            ? null
+            : {
+                text: notes.text,
+                editedAt: notes.editedAt.toISOString(),
+                hidden:
+                  notes.hidden === null
+                    ? null
+                    : { hiddenAt: notes.hidden.at.toISOString(), reason: notes.hidden.reason },
+                edits: edits.map(({ editedAt, oldHiddenAt, ...texts }) => ({
+                  ...texts,
+                  oldHidden: oldHiddenAt !== null,
+                  editedAt: editedAt.toISOString(),
+                })),
+              },
       };
     },
   };

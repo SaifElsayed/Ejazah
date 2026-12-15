@@ -38,8 +38,13 @@
 //   reads too, so the two tables are checked one way). Every make-up time's write takes the same key
 //   first (kernel.md, the make-up time's row), so the kept times read under it are the ones there.
 // - Each of the two new refusals logs one info line of ids and a reason, never a name or text.
+//
+// 006:T048 (R4; SRS DEC-139; FR-799): a weekly time stretched by its offer holds the minutes after it
+// (booking's occupancy). `reachesInto` says which times a longer lesson would reach; a save whose
+// minutes a stretched lesson holds is refused `SLOT_OVERLAP`, booking asked through `CatalogUse`.
 import {
   makeupTimesMinimum,
+  SESSION_LENGTHS_MINUTES,
   type SlotState,
   type SlotsCreateInput,
   type SlotsCreateRefusalCause,
@@ -173,8 +178,60 @@ export function overlapsWeekly<T extends WeeklyTime>(
   return null;
 }
 
-/** Why a weekly slot was refused, as its one log line names it (003:T129). */
-type SlotRefusalReason = SlotsCreateRefusalCause | 'overlaps_makeup_time';
+/**
+ * 006:T048: `slotId`'s lesson, once `fromMinutes` long or longer, shares a minute of the week with the
+ * time `reachedId`. A lesson is longer than its weekly time only where an offer stretched it.
+ */
+export interface SlotReach {
+  readonly slotId: string;
+  readonly reachedId: string;
+  readonly fromMinutes: number;
+}
+
+/**
+ * 006:T048: every way a lesson on one of `slots`, longer than its weekly time, reaches one of
+ * `reached`: the shortest such length of the contract's, by the overlap's own rule
+ * (`overlapsWeekly`: the week a circle, two zones read in the newer one's). A slot never reaches
+ * itself, and one of the longest length reaches nothing.
+ */
+export function reachesInto(
+  slots: readonly SlotRow[],
+  reached: readonly (Omit<WeeklyTime, 'id'> & { readonly id: string })[],
+  weekOf: Date,
+): SlotReach[] {
+  return reached.flatMap((time) =>
+    slots.flatMap((slot): SlotReach[] => {
+      const fromMinutes = SESSION_LENGTHS_MINUTES.find(
+        (minutes) =>
+          minutes > slot.durationMinutes &&
+          overlapsWeekly({ ...slot, durationMinutes: minutes }, [time], weekOf) !== null,
+      );
+      return fromMinutes === undefined
+        ? []
+        : [{ slotId: slot.id, reachedId: time.id, fromMinutes }];
+    }),
+  );
+}
+
+/** A time not yet written, as `reachesInto` names it. */
+const NEW_TIME = 'new';
+
+/**
+ * 006:T048: the lessons on `slots` that, stretched, would hold minutes of `candidate`, for booking to
+ * say whether one does now (`CatalogUse.stretchHeld`): a slot's save and a make-up time's read it
+ * alike.
+ */
+export function reachesOf(
+  slots: readonly SlotRow[],
+  candidate: WeeklyTime,
+  weekOf: Date,
+): SlotReach[] {
+  return reachesInto(slots, [{ ...candidate, id: candidate.id ?? NEW_TIME }], weekOf);
+}
+
+/** Why a weekly slot was refused, as its one log line names it (003:T129; 006:T048). */
+type SlotRefusalReason =
+  SlotsCreateRefusalCause | 'overlaps_makeup_time' | 'overlaps_stretched_time';
 
 /**
  * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
@@ -404,6 +461,11 @@ export class SlotsService implements TeacherSlots {
     const weekOf = this.#now();
     if (overlapsWeekly(candidate, await this.#store.activeSlotsOf(tx, teacherUserId), weekOf)) {
       throw new DomainError('SLOT_OVERLAP');
+    }
+    // 006:T048: the minutes a stretched weekly time holds, a deactivated one's included.
+    const reaches = reachesOf(await this.#store.slotsOf(tx, teacherUserId), candidate, weekOf);
+    if (reaches.length > 0 && (await this.#use.stretchHeld(tx, reaches))) {
+      throw refusal(log, { teacherUserId }, 'SLOT_OVERLAP', 'overlaps_stretched_time');
     }
     const kept = makeupTimes ?? (await this.#store.keptMakeupTimesOf(tx, teacherUserId));
     const met = overlapsWeekly({ ...candidate, id: null }, kept, weekOf);

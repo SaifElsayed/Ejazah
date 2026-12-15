@@ -30,3 +30,19 @@ an audit entry (the card's `last4` is the student's only).
 > retries from the decision); extend writes the item `extended` (the asking goes on; no new item for that order); an
 > order already answered is refused `charge_answered` (additive in `programmesDecideRefusal`), nothing written. Audited
 > as the other decisions.
+
+> **R4 (006:T049, 2026-12-15; the owner's «أ» of that day; SRS DEC-140's note; FR-801 as amended; additive).**
+> `programmes.get` gains `notes: { text, editedAt, hidden: { hiddenAt, reason } | null, edits: [{ oldText | null,
+> oldHidden, newText, editedAt }] } | null`: the pair's assessment notes on the programme's track, every edit newest
+> first, unpaged. Two mutations, each `{ enrollmentId, textRead, reason, idempotencyKey }` (`reason` 1–1000, `adminReason`)
+> → `{ hidden }`: `programmes.hideNotes` (audit `programme.notes_hidden`) hides the pair's text as it stands from the
+> student; `programmes.showNotes` (audit `programme.notes_shown`) undoes it. Both audited on the enrollment with the
+> reason as written, never the text, which `assessment_note_edits` keeps. `textRead` is the text the administrator
+> read. Refusals (CONFLICT, `programmesNotesHideRefusal`, nothing written, one line of ids and the cause):
+> `notes_changed` (the teacher wrote another text since), `already_hidden`, `not_hidden`; NOT_FOUND for an enrollment with
+> no notes.
+
+> **R4 (006:T048, 2026-12-15; SRS DEC-139; FR-799, FR-800; additive).** No new procedure. `programmes.get`'s `offer`
+> gains `times: [{ slotId, dayOfWeek, startTimeLocal, durationMinutes, stretchedMinutes | null, swappedFrom: { slotId,
+> dayOfWeek, startTimeLocal, durationMinutes } | null }]`, as `programme.get` answers the two parties: the weekly times
+> the programme is on now, the minutes the offer's length takes beyond each, and the time a swap in the offer replaced.

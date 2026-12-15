@@ -499,6 +499,67 @@ describe('the student’s enrollments (FR-390, FR-392)', () => {
     expect(answer.nextCursor).toBe(E3);
   });
 
+  // 006:T052 (SRS DEC-146; FR-803): «احجز مجددًا مع الشيخ», one answer for the whole page.
+  describe('whether booking again is open, on the ended items (006:T052, FR-803)', () => {
+    const OTHER_TEACHER = '0199d0a0-0000-7000-8000-00000000f0f0';
+    const ended = [
+      row(E4, { status: 'completed' }),
+      row(E3, { status: 'cancelled', teacherUserId: OTHER_TEACHER, snapshotTrack: 'ijazah_track' }),
+      row(E2, { status: 'completed' }),
+    ];
+
+    it('asks once for the pairs of the page shown, and answers each item its own', async () => {
+      const { store } = storeOf({ ended });
+      const asked: unknown[] = [];
+      const answer = await studentEnrollmentsOf(
+        tx,
+        store,
+        STUDENT,
+        { tab: 'ended' },
+        CLOCK,
+        WINDOWS,
+        async (_tx, pairs) => {
+          asked.push(pairs);
+          return { has: ({ teacherUserId }) => teacherUserId === OTHER_TEACHER };
+        },
+      );
+      // The page's two, never the row read only to know more remain.
+      expect(asked).toEqual([
+        [
+          { teacherUserId: TEACHER, track: 'recitation' },
+          { teacherUserId: OTHER_TEACHER, track: 'ijazah_track' },
+        ],
+      ]);
+      expect(answer.items.map(({ bookAgainOpen }) => bookAgainOpen)).toEqual([false, true]);
+    });
+
+    it('is absent on the active tab, where nothing is asked, and where no rule was given', async () => {
+      const { store } = storeOf({ active: [row(E1)], ended });
+      const never = async () => {
+        throw new Error('asked');
+      };
+      const active = await studentEnrollmentsOf(
+        tx,
+        store,
+        STUDENT,
+        { tab: 'active' },
+        CLOCK,
+        WINDOWS,
+        never,
+      );
+      expect(active.items[0]).not.toHaveProperty('bookAgainOpen');
+      const without = await studentEnrollmentsOf(
+        tx,
+        store,
+        STUDENT,
+        { tab: 'ended' },
+        CLOCK,
+        WINDOWS,
+      );
+      expect(without.items[0]).not.toHaveProperty('bookAgainOpen');
+    });
+  });
+
   it('writes no cursor on the last page of the ended tab', async () => {
     const { store } = storeOf({ ended: [row(E4, { status: 'terminated_no_show' })] });
     const answer = await studentEnrollmentsOf(tx, store, STUDENT, { tab: 'ended' }, CLOCK, WINDOWS);
@@ -1675,7 +1736,14 @@ describe('006:T019, T020: the programme marker on the enrollment reads (Q-3 (a))
       active: [programmeRow],
       programmes: { [E1]: OFFERED },
     });
-    const student = await studentEnrollmentOf(tx, store, STUDENT, { enrollmentId: E1 }, NOW, WINDOWS);
+    const student = await studentEnrollmentOf(
+      tx,
+      store,
+      STUDENT,
+      { enrollmentId: E1 },
+      NOW,
+      WINDOWS,
+    );
     const list = await teacherStudentsOf(tx, store, TEACHER, { tab: 'active' }, CLOCK, WINDOWS);
     const teacher = await teacherStudentOf(tx, store, TEACHER, { enrollmentId: E1 }, NOW, WINDOWS);
     expect(student.programme).toEqual(OFFERED);
@@ -2094,13 +2162,11 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
     it('answers a month to pay by hand as a payment, first, by its due point', async () => {
       const { store } = monthly();
       const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
-      expect(required.map(({ kind, enrollmentId, dueAt }) => [kind, enrollmentId, dueAt])).toEqual(
-        [
-          ['pay_month', E1, hoursFromNow(30).toISOString()],
-          ['pay_offer', E3, hoursFromNow(72).toISOString()],
-          ['answer_time_change', E2, hoursFromNow(5).toISOString()],
-        ],
-      );
+      expect(required.map(({ kind, enrollmentId, dueAt }) => [kind, enrollmentId, dueAt])).toEqual([
+        ['pay_month', E1, hoursFromNow(30).toISOString()],
+        ['pay_offer', E3, hoursFromNow(72).toISOString()],
+        ['answer_time_change', E2, hoursFromNow(5).toISOString()],
+      ]);
       expect(required[0]?.session).toBeUndefined();
     });
 

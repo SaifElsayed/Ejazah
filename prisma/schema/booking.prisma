@@ -445,3 +445,53 @@ model EnrollmentTimeRequest {
   @@index([returnsRequestId])
   @@map("enrollment_time_requests")
 }
+
+// 006:T049 (R4; SRS DEC-140; FR-801; ERD changelog row 118, §15 rule 109): «ملاحظات التقييم» as the
+// student–teacher pair keeps them, one row per pair and track, written by the offer and edited by the
+// teacher at any time; `programmes.assessment_notes` keeps each offer's copy as sent. In migration
+// `20261215100000_assessment_notes_pair`, by hand: the checks, the back-fill from each pair's latest
+// offer, and the privileges (the application role updates the text, its instant and the hide alone,
+// never deletes). The hide (the owner's «أ» of 2026-12-15): an administrator withholds the text
+// from the student, the three set together (rule 111) and cleared by the undo or by a new text.
+model AssessmentNote {
+  id            String       @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  studentUserId String       @map("student_user_id") @db.Uuid
+  teacherUserId String       @map("teacher_user_id") @db.Uuid
+  track         PackageTrack
+  // 1 to 1,000 characters, not blank (rule 109).
+  notes         String
+  // The last change; on a back-filled row, the latest offer's instant.
+  editedAt      DateTime     @map("edited_at") @db.Timestamptz(6)
+  hiddenAt        DateTime?  @map("hidden_at") @db.Timestamptz(6)
+  hiddenByAdminId String?    @map("hidden_by_admin_id") @db.Uuid
+  hideReason      String?    @map("hide_reason")
+  createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  student User                 @relation("AssessmentNoteStudent", fields: [studentUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  teacher User                 @relation("AssessmentNoteTeacher", fields: [teacherUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  hiddenByAdmin AdminUser?     @relation(fields: [hiddenByAdminId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  edits   AssessmentNoteEdit[]
+
+  @@unique([studentUserId, teacherUserId, track])
+  @@index([teacherUserId])
+  @@index([hiddenByAdminId])
+  @@map("assessment_notes")
+}
+
+// 006:T049 (FR-801; ERD changelog row 118, §15 rule 110): one row per change of a pair's notes, the
+// text before (NULL on the first) and after. Written once. The teacher is the only writer, so no
+// writer is named.
+model AssessmentNoteEdit {
+  id               String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  assessmentNoteId String   @map("assessment_note_id") @db.Uuid
+  oldNotes         String?  @map("old_notes")
+  newNotes         String   @map("new_notes")
+  editedAt         DateTime @map("edited_at") @db.Timestamptz(6)
+  // Since when the text before was hidden from the student; NULL when it was not.
+  oldHiddenAt      DateTime? @map("old_hidden_at") @db.Timestamptz(6)
+
+  assessmentNote AssessmentNote @relation(fields: [assessmentNoteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([assessmentNoteId, editedAt])
+  @@map("assessment_note_edits")
+}

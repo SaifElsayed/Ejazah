@@ -153,7 +153,7 @@ interface World {
 
 /**
  * A committed world: an approved teacher with an approved credential and a signature, a named
- * student, a confirmed ijazah-track enrollment, its request sent (T006) and approved (T007).
+ * student, a completed ijazah-track enrollment, its request sent (T006) and approved (T007).
  */
 async function world(): Promise<World> {
   const offer = await makeOffer(db);
@@ -177,7 +177,7 @@ async function world(): Promise<World> {
   await insertRow(db, 'user_roles', { user_id: studentId, role: 'student', status: 'active' });
   const enrollmentId = await insertRow(db, 'enrollments', {
     ...enrollmentValues(offer, studentId),
-    status: 'confirmed',
+    status: 'completed',
     confirmed_at: '2026-10-04T08:00:00Z',
     snapshot_track: 'ijazah_track',
   });
@@ -225,7 +225,6 @@ const send = (teacherId: string, enrollmentId: string) =>
     {
       enrollmentId,
       completionDate: '2026-11-01',
-      language: 'ar',
       idempotencyKey: `probe-request-${randomUUID()}`,
     },
     live,

@@ -852,7 +852,8 @@
         "paymentProcessing": "Your payment is being confirmed; you can't decline the offer now."
       },
       "chargePending": "This month's charge is already under way.",
-      "consent": "I agree to my card being saved to pay the next months automatically; I can turn automatic renewal off at any time.",
+      "autoRenewConsent": "I agree to {amount} Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
+      "termsConsent": "I agree to the {terms} and the {privacy}.",
       "monthly": {
         "card": "Saved card",
         "cardValue": "•••• {last4}",
@@ -882,6 +883,7 @@
         "inFullHint": "All your sessions are booked once you pay.",
         "monthly": "Pay monthly",
         "plan": "How to pay",
+        "oneConsent": "Tick both to save the card, or neither to pay this month only.",
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "monthlyHint": "The total by instalments is {total} over {months, plural, one {one month} other {# months}}."
@@ -932,9 +934,11 @@
         "lede": "Write the assessment notes for the student, and choose the session length and the number of sessions.",
         "dueBy": "Send the offer by {when}",
         "notes": "Assessment notes",
-        "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, and fluency in reading.",
-        "notesHintRecitation": "For example: how strong and steady the memorisation is, the kind of mistakes that come most (forgetting, similar verses or tajweed), and how quickly the student takes things in.",
+        "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, fluency in recitation, and how much is recited in one session.",
+        "notesHintRecitation": "For example: how strong and steady the memorisation is, the kind of mistakes that come most (forgetting, similar verses or tajweed), how quickly the student takes things in, and how much is recited in one session.",
         "notesShown": "The student sees these notes.",
+        "notesFromBefore": "From your earlier subscription together. Edit them if anything has changed.",
+        "notesHidden": "The administration hid these notes from the student. You can write others.",
         "textError": "Write between 1 and {max} characters.",
         "duration": "Session length",
         "durationHint": "No longer than the reserved weekly time.",
@@ -1643,6 +1647,7 @@
         "title": "No active enrollments"
       },
       "card": {
+        "bookAgain": "{gender, select, female {Book again with the teacher} other {Book again with the teacher}}",
         "cancelPending": "Cancellation request awaiting your reply",
         "compensationPending": "Compensation awaiting the administration's decision",
         "completedOn": "{teacher} · completed {date}",
@@ -2264,6 +2269,7 @@
       },
       "ijazahRequest": {
         "awaitingName": "Waiting for the student's name",
+        "endedNote": "{gender, select, female {The enrollment has ended. Request it if you find she completed her recitation with you; the administration reviews the certificate before issuing it.} other {The enrollment has ended. Request it if you find he completed his recitation with you; the administration reviews the certificate before issuing it.}}",
         "preparing": "The certificate is being prepared and opens once it is signed off.",
         "rejectedReason": "Reason: {reason}",
         "status": "Ijazah request · {status}"
@@ -2313,11 +2319,15 @@
       "language": "Certificate language",
       "preview": "Preview the certificate",
       "previewAlt": "The ijazah as it will be issued: {student}, {subject} by the riwaya of {riwaya}, under the ijazah of {teacher}",
+      "previewLoading": "Preparing the preview",
+      "previewLoadingNote": "This is the ijazah as it will be issued. Its issue date and number are set when the request is approved.",
+      "previewNote": "This is the ijazah as it will be issued. Press it to enlarge it. Its issue date and number are set when the request is approved.",
       "refused": {
         "alreadyIssued": "An ijazah has already been issued for this enrollment.",
         "inFuture": "The completion date cannot be after today.",
         "noCredential": "You hold no approved ijazah in this subject.",
         "notActive": "You cannot request an ijazah while your account is not active.",
+        "notCompleted": "An ijazah is requested only after the enrollment has ended.",
         "notIjazahTrack": "This enrollment is not on the ijazah track.",
         "requestOpen": "This enrollment has an ijazah request not decided yet.",
         "studentBarred": "An ijazah cannot be requested for this student now."
@@ -2858,10 +2868,21 @@
     "offer": {
       "times": "The student's times",
       "remove": "Remove this time",
-      "swap": "Swap this time",
-      "swapped": "Swap {old} for {new}",
+      "swap": "Swap",
+      "swapTitle": "Swap {day} {time}",
+      "swapLede": "Your free times that fit a {minutes}-minute session, on days with no other time of this student.",
+      "swapHolds": "A {minutes}-minute time",
+      "swapStretches": "A {minutes}-minute time, stretched by {added} minutes because you are free after it",
+      "swapped": "{new} · instead of {old}",
+      "swappedStretched": "{new} · instead of {old} · stretched by {added} minutes",
       "undo": "Undo",
       "chooseNew": "Choose one of your free times",
+      "stretches": "Stretches by {added} minutes; you are free after it",
+      "stretchBlockedBy": "Cannot stretch: you have a session with {name} at {time}",
+      "stretchBlocked": "Cannot stretch: the time after it is not available",
+      "lengthBlocked": "{minutes} minutes is not possible: the {day} time cannot stretch. Choose a shorter length, or swap the {day} time for another free time of yours.",
+      "stretchHint": "If you choose a length longer than the reserved time ({minutes} minutes), the time stretches, provided you are free after it.",
+      "stretchNote": "The added time is held for the student, who sees it in the offer before paying.",
       "preference": "The student's preference (information only): {minutes} minutes",
       "recitationCount": "Sessions: {count} ({perTime} sessions a month per time × {times, plural, one {one time} other {# times}})",
       "monthsFull": "{months, plural, one {one month} other {# months}} of {sessions, plural, one {# session} other {# sessions}} each",

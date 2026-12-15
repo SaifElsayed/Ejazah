@@ -11,7 +11,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
-import { dayMonth, formatPounds } from '../../lib/format';
+import { dayMonth, dayMonthYear, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { currentPath, inBothLocales, refusal, renderApp } from '../../test/app-harness';
 import { piasters } from '@ijazah/money';
@@ -293,6 +293,96 @@ describe('a programme’s page (FR-726, FR-727)', () => {
         expect(box.getByText(t('admin.programme.detail.cardSaved'))).toBeTruthy();
         expect(box.getByText(t('admin.common.yes'))).toBeTruthy();
         expect(box.getByText(t('admin.programme.state.paused'))).toBeTruthy();
+      },
+    );
+  });
+
+  it('says when the month’s renewal opened and when its weekly time was given back, and neither before (006:T047)', async () => {
+    const openedAt = daysAgo(8);
+    const releasedAt = daysAgo(2);
+    const api = fakeApi();
+    api.programmes.get.query.mockResolvedValue(
+      detailOf({ renewalOpenedAt: openedAt, weeklyTimeReleasedAt: releasedAt }),
+    );
+    await inBothLocales(
+      () => openPage(api, `/programmes?programme=${E1}`),
+      async (t, locale) => {
+        const box = within(
+          await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
+        );
+        for (const [label, instant] of [
+          ['admin.programme.detail.renewalOpenedAt', openedAt],
+          ['admin.programme.detail.weeklyTimeReleasedAt', releasedAt],
+        ] as const) {
+          const name = await box.findByText(t(label));
+          expect(name.parentElement?.textContent).toContain(
+            t('admin.common.dateTime', {
+              date: dayMonthYear(instant, locale, panelTimeZone()),
+              time: timeOfDay(instant, locale, panelTimeZone()),
+            }),
+          );
+        }
+      },
+    );
+    await inBothLocales(
+      () => openPage(fakeApi(), `/programmes?programme=${E1}`),
+      async (t) => {
+        const box = within(
+          await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
+        );
+        await box.findByText(t('admin.programme.detail.planMonthly'));
+        expect(box.queryByText(t('admin.programme.detail.renewalOpenedAt'))).toBeNull();
+        expect(box.queryByText(t('admin.programme.detail.weeklyTimeReleasedAt'))).toBeNull();
+      },
+    );
+  });
+
+  // 006:T048 (R4; SRS DEC-139; FR-799, FR-800): the offer's weekly times, the minutes one was
+  // stretched by and the time one was swapped from; none listed for an answer that names none.
+  it('shows the offer’s weekly times, each stretched and swapped one saying so, in both languages', async () => {
+    const api = fakeApi();
+    const at = (n: number, dayOfWeek: number, startTimeLocal: string, durationMinutes = 30) => ({
+      slotId: `0199d0a0-0000-7000-8000-0000000048a${n}`,
+      dayOfWeek,
+      startTimeLocal,
+      durationMinutes,
+    });
+    api.programmes.get.query.mockResolvedValue(
+      detailOf({
+        offer: {
+          ...detailOf().offer,
+          times: [
+            { ...at(1, 6, '10:00'), stretchedMinutes: 30, swappedFrom: null },
+            { ...at(2, 3, '16:00'), stretchedMinutes: 30, swappedFrom: at(3, 2, '16:00') },
+            { ...at(4, 4, '19:00', 60), stretchedMinutes: null, swappedFrom: null },
+          ],
+        },
+      }),
+    );
+    const said = {
+      ar: [
+        'السبت 10:00 · امتدّ 30 دقيقة',
+        'الأربعاء 16:00 · بدلًا من الثلاثاء 16:00 · امتدّ 30 دقيقة',
+        'الخميس 19:00',
+      ],
+      en: [
+        'Saturday 10:00 · stretched by 30 minutes',
+        'Wednesday 16:00 · instead of Tuesday 16:00 · stretched by 30 minutes',
+        'Thursday 19:00',
+      ],
+    };
+    await inBothLocales(
+      () => openPage(api, `/programmes?programme=${E1}`),
+      async (t, locale) => {
+        const box = within(
+          await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
+        );
+        const list = await box.findByRole('list', { name: t('admin.programme.detail.offerTimes') });
+        expect(
+          within(list)
+            .getAllByRole('listitem')
+            .map((item) => item.textContent?.replace(/[\u2066-\u2069\u200e\u200f]/g, '')),
+        ).toEqual(said[locale]);
       },
     );
   });

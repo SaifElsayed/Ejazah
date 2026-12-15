@@ -390,6 +390,8 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
       'move_request_enabled',
       'postponement_enabled',
       'makeup_end_placement_enabled',
+      // 006:T048 (R4, rule d): the offer's stretch.
+      'offer_stretch_enabled',
     ]);
   });
 });

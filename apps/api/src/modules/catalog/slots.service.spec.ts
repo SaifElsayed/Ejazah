@@ -21,7 +21,14 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse } from './catalog-use.port.js';
 import type { MakeupTimeRow } from './makeup-times.service.js';
-import { type NewSlot, type SlotRow, SlotsService, type SlotsStore } from './slots.service.js';
+import {
+  type NewSlot,
+  reachesInto,
+  type SlotReach,
+  type SlotRow,
+  SlotsService,
+  type SlotsStore,
+} from './slots.service.js';
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000a1';
 const OTHER_TEACHER = '0199d0a0-0000-7000-8000-0000000000a2';
@@ -99,6 +106,8 @@ function world(
     readonly minimum?: number;
     /** Q-h1 (§H 66 (1)): the time requests awaiting an answer that propose a slot, by slot. */
     readonly requestHolds?: ReadonlyMap<string, { readonly until: Date | null }>;
+    /** 006:T048: the weekly times whose lesson an offer stretched, each with the lesson's length. */
+    readonly lessons?: Readonly<Record<string, number>>;
   } = {},
 ) {
   const events: string[] = [];
@@ -176,7 +185,7 @@ function world(
     // 006:T028 (rule d): the student's name on a renewal's hold; no renewal here.
     displayNamesOf: async () => new Map(),
   };
-  const use: CatalogUse = {
+  const use: Omit<CatalogUse, 'stretchHeld'> = {
     slotInUse: async (_tx, slotId) => {
       events.push(`in use? ${slotId}`);
       return inUse.has(slotId);
@@ -197,9 +206,12 @@ function world(
       );
     },
   };
+  // 006:T048: booking's answer: a lesson on the slot at least as long as the reach asks.
+  const stretchHeld = async (_tx: Transaction, reaches: readonly SlotReach[]) =>
+    reaches.some(({ slotId, fromMinutes }) => (options.lessons?.[slotId] ?? 0) >= fromMinutes);
   const service = new SlotsService({
     store,
-    use,
+    use: { ...use, stretchHeld },
     idempotency: {
       run: async (request, effect) => {
         keyed.push(request);
@@ -268,6 +280,8 @@ describe('teacher.slots.create and the make-up times (003:T129; Q-7 (a), Q-11 (a
       'read setting makeup_times_minimum',
       'read kept make-up times',
       'read active slots',
+      // 006:T048: every weekly time, for the minutes a stretched one holds.
+      'read slots',
       'insert',
     ]);
   });
@@ -385,6 +399,7 @@ describe('teacher.slots.create (FR-313, FR-317, R-206)', () => {
       'read setting makeup_times_minimum',
       'read kept make-up times',
       'read active slots',
+      'read slots',
       'insert',
     ]);
   });
@@ -704,5 +719,96 @@ describe('teacher.slots.list (FR-313, R-207)', () => {
     const { service, events } = world({ slots: [free] });
     await service.list(TEACHER, REQUESTER);
     expect(events.filter((event) => event.startsWith('lock'))).toEqual([]);
+  });
+});
+
+// 006:T048 (R4; SRS DEC-139; FR-799): a weekly time stretched by its offer holds the minutes after it.
+describe('a stretched weekly time’s minutes (006:T048)', () => {
+  const sunday = stored({ dayOfWeek: 0, startTimeLocal: '17:00:00', durationMinutes: 30 });
+  const at1730 = {
+    dayOfWeek: 0,
+    startTimeLocal: '17:30',
+    durationMinutes: 30,
+    idempotencyKey: KEY,
+  } as const;
+
+  it('refuses a new slot on them SLOT_OVERLAP, writing nothing, with one line of ids', async () => {
+    const { log, lines } = recordingLog();
+    const { service, events } = world({ slots: [sunday], lessons: { [sunday.id]: 60 } });
+    await expect(service.create(TEACHER, at1730, log)).rejects.toEqual(refusal('SLOT_OVERLAP'));
+    expect(events).not.toContain('insert');
+    expect(lines).toEqual([
+      {
+        at: 'info',
+        fields: {
+          teacherUserId: TEACHER,
+          errorCode: 'SLOT_OVERLAP',
+          reason: 'overlaps_stretched_time',
+        },
+        message: 'A weekly slot was refused',
+      },
+    ]);
+  });
+
+  it('refuses moving or reactivating a slot onto them, a deactivated time’s lesson counted', async () => {
+    const off = { ...sunday, isActive: false };
+    const monday = stored({ dayOfWeek: 1, startTimeLocal: '17:30:00', durationMinutes: 30 });
+    const inactive = stored({
+      dayOfWeek: 0,
+      startTimeLocal: '17:30:00',
+      durationMinutes: 30,
+      isActive: false,
+    });
+    const { service, events } = world({
+      slots: [off, monday, inactive],
+      lessons: { [off.id]: 60 },
+    });
+    await expect(service.update(TEACHER, { slotId: monday.id, dayOfWeek: 0 }, LOG)).rejects.toEqual(
+      refusal('SLOT_OVERLAP'),
+    );
+    await expect(
+      service.update(TEACHER, { slotId: inactive.id, isActive: true }, LOG),
+    ).rejects.toEqual(refusal('SLOT_OVERLAP'));
+    expect(events.some((event) => event.startsWith('update'))).toBe(false);
+  });
+
+  it('takes it while the lesson is as long as its time, or ends where the new slot starts', async () => {
+    await expect(
+      world({ slots: [sunday] }).service.create(TEACHER, at1730, LOG),
+    ).resolves.toMatchObject({ state: 'free' });
+    await expect(
+      world({ slots: [sunday], lessons: { [sunday.id]: 45 } }).service.create(
+        TEACHER,
+        { ...at1730, startTimeLocal: '17:45' },
+        LOG,
+      ),
+    ).resolves.toMatchObject({ state: 'free' });
+  });
+});
+
+describe('reachesInto (006:T048)', () => {
+  const at = (dayOfWeek: number, startTimeLocal: string, durationMinutes = 30) =>
+    stored({ dayOfWeek, startTimeLocal, durationMinutes });
+
+  it('names the shortest longer lesson that reaches each time after it, none before it', () => {
+    const [first, at30, at45, at60] = [
+      at(0, '17:00:00'),
+      at(0, '17:30:00'),
+      at(0, '17:45:00'),
+      at(0, '18:00:00'),
+    ];
+    expect(reachesInto([first], [first, at30, at45, at60], WINTER)).toEqual([
+      { slotId: first.id, reachedId: at30.id, fromMinutes: 45 },
+      { slotId: first.id, reachedId: at45.id, fromMinutes: 60 },
+    ]);
+    expect(reachesInto([at60], [first, at30], WINTER)).toEqual([]);
+  });
+
+  it('wraps the week from Saturday night to Sunday, and an hour reaches nothing', () => {
+    const [saturday, sunday] = [at(6, '23:30:00'), at(0, '00:00:00')];
+    expect(reachesInto([saturday], [sunday], WINTER)).toEqual([
+      { slotId: saturday.id, reachedId: sunday.id, fromMinutes: 45 },
+    ]);
+    expect(reachesInto([at(6, '23:00:00', 60)], [sunday], WINTER)).toEqual([]);
   });
 });
