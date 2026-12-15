@@ -13,33 +13,46 @@
 // paused, the banner that the student is late since the pause and the sessions wait; the stop request
 // as `StopRequest` draws it (the line saying when, the button, the row «بانتظار قرار الإدارة»); the
 // sent offer by the student's rows, «مدة الحلقة», «عدد الحلقات», «سعر الحلقة», then the total.
+// 006:T049 (R4; SRS DEC-140; FR-794, FR-801): under the card, «ملاحظات التقييم» of the pair on this track
+// with its last edit and «تعديل الملاحظات» (`tnotes`), in any state; while the offer form is open the
+// form is where they are written, so the section waits. Hidden by the administration, it says so
+// without the reason, and another text may be written. The sent offer leaves out its copy while it is
+// the same text.
 import type {
   ProgrammeGetOutput,
+  ProgrammeNotes,
   ProgrammeOffer,
   ProgrammeState,
   TeacherStudentsGetOutput,
 } from '@ijazah/contracts';
+import { PROGRAMME_NOTES_MAX_LENGTH } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
+import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
   Badge,
   type BadgeProps,
   Banner,
+  Button,
   Card,
+  Field,
+  Input,
   List,
   ListRow,
   Section,
+  Sheet,
   Summary,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { LoadError } from '../../../shared/states';
 import { useTeacherProgramme, useTeacherProgrammeActions } from '../api';
-import { teacherProgrammeViewOf } from '../gates';
+import { offerNotesOf, teacherProgrammeViewOf } from '../gates';
 import { OfferForm } from './OfferForm';
 import { StopRequest } from './StopRequest';
 
@@ -100,50 +113,174 @@ function Programme({
   const when = useWhen(enrollment.sessions[0]?.timezone ?? 'UTC');
   const dateOf = useDateOf(enrollment.sessions[0]?.timezone ?? 'UTC');
   const badge = STATE_BADGE[programme.state];
+  const { notes } = programme;
   return (
-    <Card variant="surface">
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['3'],
-        }}
-      >
-        <Text variant="headline">{t('programme.teacher.title')}</Text>
-        <Badge label={t(badge.label)} tone={badge.tone} />
-      </View>
-      {view.payBlocked ? (
-        <Banner icon={{ name: 'hourglass' }} tone="info">
-          {t('programme.teacher.payBlocked')}
-        </Banner>
+    <>
+      <Card variant="surface">
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: tokens.space['3'],
+          }}
+        >
+          <Text variant="headline">{t('programme.teacher.title')}</Text>
+          <Badge label={t(badge.label)} tone={badge.tone} />
+        </View>
+        {view.payBlocked ? (
+          <Banner icon={{ name: 'hourglass' }} tone="info">
+            {t('programme.teacher.payBlocked')}
+          </Banner>
+        ) : null}
+        {view.lateSince === null ? null : (
+          <Banner icon={{ name: 'credit-card' }} tone="warning">
+            {t('programme.teacher.lateSince', { date: dateOf(view.lateSince) })}
+          </Banner>
+        )}
+        {view.offerForm ? (
+          <OfferForm
+            terms={programme.offerTerms}
+            track={enrollment.summary.track}
+            assessmentPaid={programme.assessmentPaid_piasters ?? null}
+            offerDueAt={programme.offerDueAt}
+            when={when}
+            notesHidden={programme.notes?.hidden === true}
+            onSend={actions.offer}
+          />
+        ) : null}
+        {view.running ? <Months programme={programme} dateOf={dateOf} /> : null}
+        {view.sentOffer && programme.offer !== null ? (
+          <SentOffer
+            offer={programme.offer}
+            notesBelow={programme.notes?.text === programme.offer.assessmentNotes}
+            monthCount={programme.monthCount}
+            payBy={programme.payBy}
+            when={when}
+          />
+        ) : null}
+        <StopRequest programme={programme} dateOf={dateOf} onSend={actions.requestStop} />
+      </Card>
+      {notes == null || view.offerForm ? null : (
+        <AssessmentNotes notes={notes} dateOf={dateOf} onSave={actions.updateNotes} />
+      )}
+    </>
+  );
+}
+
+/**
+ * 006:T049: the pair's notes on this track, when they were last written, and their edit. Who reads
+ * them is said under them, or that the administration hid them from the student.
+ */
+function AssessmentNotes({
+  notes,
+  dateOf,
+  onSave,
+}: {
+  readonly notes: ProgrammeNotes;
+  readonly dateOf: (instant: string) => string;
+  readonly onSave: (text: string) => Promise<unknown>;
+}) {
+  const t = useT();
+  const gender = useMe().data?.gender ?? 'male';
+  const [editing, setEditing] = useState(false);
+  return (
+    <Section title={t('programme.teacher.offer.notes')}>
+      <Text variant="callout">{notes.text}</Text>
+      <Text variant="caption" tone="muted">
+        {t('programme.notes.lastEdit', { date: dateOf(notes.editedAt) })}
+      </Text>
+      {notes.canEdit ? (
+        <Button
+          label={t('programme.notes.edit')}
+          variant="secondary"
+          layout="block"
+          onPress={() => setEditing(true)}
+        />
       ) : null}
-      {view.lateSince === null ? null : (
-        <Banner icon={{ name: 'credit-card' }} tone="warning">
-          {t('programme.teacher.lateSince', { date: dateOf(view.lateSince) })}
+      <Text variant="caption" tone={notes.hidden ? 'warning' : 'muted'}>
+        {notes.hidden
+          ? t('programme.teacher.offer.notesHidden')
+          : t('programme.notes.teacherCaption', { gender })}
+      </Text>
+      {editing ? (
+        <NotesSheet notes={notes} onSave={onSave} onClose={() => setEditing(false)} />
+      ) : null}
+    </Section>
+  );
+}
+
+/** «تعديل ملاحظات التقييم» (`tnotes`): 1 to 1,000 characters, not blank, and not the same text again. */
+function NotesSheet({
+  notes,
+  onSave,
+  onClose,
+}: {
+  readonly notes: ProgrammeNotes;
+  readonly onSave: (text: string) => Promise<unknown>;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const [text, setText] = useState(notes.text);
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  const written = offerNotesOf(text);
+
+  async function save(): Promise<void> {
+    if (written === null) return;
+    setBusy(true);
+    setFailure(null);
+    try {
+      await onSave(written);
+      onClose();
+    } catch (caught: unknown) {
+      setFailure(genericErrorKey(caught, 'common.state.actionError'));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Sheet open onClose={onClose} title={t('programme.notes.editTitle')}>
+      <Field
+        label={t('programme.teacher.offer.notes')}
+        hint={t(
+          notes.track === 'recitation'
+            ? 'programme.teacher.offer.notesHintRecitation'
+            : 'programme.teacher.offer.notesHintIjazah',
+        )}
+        {...(written === null
+          ? { error: t('programme.teacher.offer.textError', { max: PROGRAMME_NOTES_MAX_LENGTH }) }
+          : {})}
+      >
+        <Input value={text} onChangeText={setText} multiline />
+      </Field>
+      <Text variant="caption" tone="muted">
+        {t(
+          notes.hidden
+            ? 'programme.teacher.offer.notesHidden'
+            : 'programme.teacher.offer.notesShown',
+        )}
+      </Text>
+      <Text variant="caption" tone="muted">
+        {t('programme.notes.count', {
+          count: String(text.trim().length),
+          max: String(PROGRAMME_NOTES_MAX_LENGTH),
+        })}
+      </Text>
+      {failure === null ? null : (
+        <Banner icon={{ name: 'triangle-alert' }} tone="danger">
+          {t(failure.key, failure.values)}
         </Banner>
       )}
-      {view.offerForm ? (
-        <OfferForm
-          terms={programme.offerTerms}
-          track={enrollment.summary.track}
-          assessmentPaid={programme.assessmentPaid_piasters ?? null}
-          offerDueAt={programme.offerDueAt}
-          when={when}
-          onSend={actions.offer}
-        />
-      ) : null}
-      {view.running ? <Months programme={programme} dateOf={dateOf} /> : null}
-      {view.sentOffer && programme.offer !== null ? (
-        <SentOffer
-          offer={programme.offer}
-          monthCount={programme.monthCount}
-          payBy={programme.payBy}
-          when={when}
-        />
-      ) : null}
-      <StopRequest programme={programme} dateOf={dateOf} onSend={actions.requestStop} />
-    </Card>
+      <Button
+        label={t('common.action.save')}
+        layout="block"
+        loading={busy}
+        disabled={written === null || written === notes.text}
+        onPress={() => void save()}
+      />
+    </Sheet>
   );
 }
 
@@ -182,11 +319,14 @@ function Months({
  */
 function SentOffer({
   offer,
+  notesBelow,
   monthCount,
   payBy,
   when,
 }: {
   readonly offer: ProgrammeOffer;
+  /** The notes' own section under the card shows this same text. */
+  readonly notesBelow: boolean;
   readonly monthCount: number | null;
   readonly payBy: string | null;
   readonly when: (instant: string) => string;
@@ -221,9 +361,11 @@ function SentOffer({
     <View style={{ gap: tokens.space['3'] }}>
       <Text variant="headline">{t('programme.teacher.sent.title')}</Text>
       {/* 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher sent. */}
-      <Section title={t('programme.teacher.offer.notes')}>
-        <Text variant="callout">{offer.assessmentNotes}</Text>
-      </Section>
+      {notesBelow ? null : (
+        <Section title={t('programme.teacher.offer.notes')}>
+          <Text variant="callout">{offer.assessmentNotes}</Text>
+        </Section>
+      )}
       <Summary rows={rows} />
     </View>
   );

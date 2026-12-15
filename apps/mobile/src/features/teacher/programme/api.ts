@@ -3,9 +3,11 @@
 // so the live channel's `enrollment` signal reads it again (lib/live-channel.ts `keyHoldsAny`). Each
 // action is keyed (the kernel's idempotency key): one key per action and input, the same after a
 // failure, a new one once it went through, as the student's panel keys its own. After any answer of
-// the server the enrollment's screens are read again.
+// the server the enrollment's screens are read again. 006:T049: the assessment notes' edit
+// (`programme.notes.update`).
 import type {
   ProgrammeGetOutput,
+  ProgrammeNotes,
   ProgrammeOfferInput,
   ProgrammeOfferOutput,
   ProgrammeRequestOutput,
@@ -38,9 +40,11 @@ export interface TeacherProgrammeActions {
   offer(terms: OfferTerms): Promise<ProgrammeOfferOutput>;
   /** The stop request (FR-723); the only kind the teacher sends (SRS DEC-112). */
   requestStop(reason: string): Promise<ProgrammeRequestOutput>;
+  /** The pair's assessment notes on the track, in any state of the programme (FR-801). */
+  updateNotes(text: string): Promise<ProgrammeNotes>;
 }
 
-/** The teacher's two actions on the programme of `enrollmentId`. */
+/** The teacher's actions on the programme of `enrollmentId`. */
 export function useTeacherProgrammeActions(enrollmentId: string): TeacherProgrammeActions {
   const { client } = useApi();
   const queries = useQueryClient();
@@ -79,6 +83,10 @@ export function useTeacherProgrammeActions(enrollmentId: string): TeacherProgram
             reason,
             idempotencyKey,
           }),
+        ),
+      updateNotes: (text) =>
+        run({ action: 'notes', text }, (idempotencyKey) =>
+          client.api.programme.notes.update.mutate({ enrollmentId, text, idempotencyKey }),
         ),
     };
   }, [client, queries, enrollmentId]);

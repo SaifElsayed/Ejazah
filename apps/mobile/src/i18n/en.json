@@ -898,7 +898,8 @@
         "title": "The time to pay has passed",
         "text": "The teacher's offer was not paid before {when}, so your weekly times opened to others.",
         "fee": "Assessment session fee",
-        "feeValue": "{amount}, not refunded"
+        "feeValue": "{amount}, not refunded",
+        "bookAgain": "Book again"
       }
     },
     "teacher": {
@@ -973,6 +974,14 @@
         "paid": "Months paid",
         "title": "Monthly payment"
       }
+    },
+    "notes": {
+      "lastEdit": "Last edited {date}",
+      "edit": "Edit the notes",
+      "editTitle": "Edit the assessment notes",
+      "count": "{count} of {max} characters",
+      "teacherCaption": "The student sees them and cannot edit them, and they stay between you if the student subscribes with you again.",
+      "studentCaption": "The teacher writes them and updates them at any time."
     }
   },
   "session": {
@@ -2844,7 +2853,8 @@
       "thisMonth": "This month",
       "sessionPrice": "Price per session",
       "nextMonth": "Next month",
-      "monthAmount": "{count, plural, one {# session} other {# sessions}} · {total}"
+      "monthAmount": "{count, plural, one {# session} other {# sessions}} · {total}",
+      "monthEnds": "Your month with the teacher {ended, select, yes {ended} other {ends}} on {date}."
     },
     "offer": {
       "times": "The student's times",
@@ -2878,7 +2888,8 @@
       }
     },
     "studentOffer": {
-      "swapped": "{old} was swapped for {new}"
+      "swapped": "{old} was swapped for {new}",
+      "stretched": "{count, plural, one {Your weekly time was} other {Your weekly times were}} extended{from, select, m30 { from half an hour} m45 { from 45 minutes} other {}} to {to, select, m45 {45 minutes} other {an hour}}{assessed, select, yes {, as you agreed in the assessment} other {}}."
     },
     "schedule": {
       "requestHold": "Held for now – a request awaits a reply"

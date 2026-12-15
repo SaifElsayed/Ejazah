@@ -22,9 +22,11 @@
 // with these times, «مواعيدك الأسبوعية» as a list, «لإضافة موعد أو تبديله أرسل طلبًا …» while a request can
 // be sent, then this month, the session's price and «الشهر القادم» as rows (in place of the one price
 // line). The removal stays the quiet link (FR-779), and nothing is paid here: the renewal opens as an
-// enrollment of its own. The teacher is named by the student's own gender.
+// enrollment of its own. The teacher is named by the student's own gender. «ينتهي شهرك … {date}.» is the
+// server's `monthEndsAt` (006:T047), in the student's zone; with none sent, no line.
 import type { TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
+import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -166,6 +168,15 @@ function Section({
   return (
     <Card variant="surface">
       <Text variant="headline">{t('weeklyTimes.nextMonth.title')}</Text>
+      {section.monthEndsAt == null ? null : (
+        <Text tone="muted">
+          {t('weeklyTimes.nextMonth.monthEnds', {
+            ended: secondsUntil(section.monthEndsAt, new Date()) === 0 ? 'yes' : 'no',
+            date: format.weekdayDate(section.monthEndsAt, zone),
+            gender,
+          })}
+        </Text>
+      )}
       {overCap ? (
         <Text variant="callout" tone="warning">
           {t('weeklyTimes.nextMonth.capLowered', { cap: section.cap })}
