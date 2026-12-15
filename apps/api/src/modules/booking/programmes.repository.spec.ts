@@ -80,7 +80,12 @@ describe('a student’s active programmes (U-1)', () => {
         {
           where: {
             state: { in: ['awaiting_offer', 'offered', 'active', 'paused'] },
-            enrollment: { studentUserId: { in: [STUDENT] }, deletedAt: null },
+            // 006:T047 (the owner's answer 10): a released month's times are nobody's.
+            enrollment: {
+              studentUserId: { in: [STUDENT] },
+              deletedAt: null,
+              slotReleasedAt: null,
+            },
           },
           orderBy: { enrollmentId: 'asc' },
           select: {

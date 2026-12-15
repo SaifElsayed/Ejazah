@@ -346,21 +346,7 @@ async function readersOf(tx: Transaction, on: World, slotIds: readonly string[],
     clock,
   );
   const discovery = await nearestFreeSlots(tx, MALE, [on.teacherId], clock);
-  const { offerTerms } = await createBookingServices({
-    database: databaseOn(tx),
-    settings,
-    ijazahRequests: { of: async () => new Map() },
-    log: { info: () => undefined },
-    programmeAmounts: programmeOfferAmountsOf,
-    programmeReads: {
-      payee: { unverifiedInLiveMode: async () => false },
-      monthOrders: async () => new Map(),
-      cardOf: async () => null,
-      assessmentPaidOf: async () => ({ unprocessed: [] }),
-    },
-  } as unknown as Parameters<typeof createBookingServices>[0]).programme.get(on.teacherId, {
-    enrollmentId: asking,
-  });
+  const offerTerms = await offerFormOf(tx, on, asking);
   const slots = createCatalogServices({
     database: databaseOn(tx),
     use: createCatalogUse({ settings }),
@@ -402,6 +388,28 @@ async function readersOf(tx: Transaction, on: World, slotIds: readonly string[],
     ),
   };
 }
+
+/** A hold of `slotId` by `userId` on the teacher's ordinary package, undone after. */
+const holdBy = (tx: Transaction, on: World, userId: string, slotId: string) =>
+  undone(tx, () =>
+    placeHold(
+      tx,
+      { userId, gender: MALE },
+      { packageId: on.packageId, slotIds: [slotId] },
+      {
+        terms: {
+          now: new Date(),
+          leadHours: 12,
+          bufferWeeks: async () => 0,
+          windowDays: async () => 14,
+          ttlMinutes: 10,
+          graceMinutes: 5,
+        },
+        orders: orderStandingsOf,
+        notices: { record: async () => undefined },
+      },
+    ),
+  );
 
 /** Neither time is another's to take. */
 const HELD = {
@@ -469,6 +477,26 @@ async function stretchedMonth(tx: Transaction) {
   return { on, month, asking, slotIds: [sunday, beside, monday] };
 }
 
+/** `programme.get` as the teacher reads it for `enrollmentId`'s offer. */
+const offerFormOf = async (tx: Transaction, on: World, enrollmentId: string) =>
+  (
+    await createBookingServices({
+      database: databaseOn(tx),
+      settings,
+      ijazahRequests: { of: async () => new Map() },
+      log: { info: () => undefined },
+      programmeAmounts: programmeOfferAmountsOf,
+      programmeReads: {
+        payee: { unverifiedInLiveMode: async () => false },
+        monthOrders: async () => new Map(),
+        cardOf: async () => null,
+        assessmentPaidOf: async () => ({ unprocessed: [] }),
+      },
+    } as unknown as Parameters<typeof createBookingServices>[0]).programme.get(on.teacherId, {
+      enrollmentId,
+    })
+  ).offerTerms;
+
 const release = (tx: Transaction, enrollmentId: string) =>
   createRenewals({ settings }).releaseEndedMonth(tx, enrollmentId);
 
@@ -527,6 +555,56 @@ describe('a released month whose times were stretched, through every reader (006
       expect(state).toBe('refused');
       await ask();
       expect(await taken()).toEqual([undefined, undefined]);
+    });
+  }, 60_000);
+
+  // The owner's answer 10 (2026-12-15): the release frees the time for the month's own student too.
+  it('is no longer the busy time of its own student: he books it again, as any other does', async () => {
+    await inRollback(async (tx) => {
+      const { on, month, slotIds } = await stretchedMonth(tx);
+      const [sunday, beside] = [slotIds[0]!, slotIds[1]!];
+      const asked = async () => ({
+        time: await holdBy(tx, on, month.studentId, sunday),
+        beside: await holdBy(tx, on, month.studentId, beside),
+      });
+      expect(await asked()).toEqual({ time: 'SLOT_TAKEN', beside: 'SLOT_TAKEN' });
+      expect(await release(tx, month.enrollmentId)).toBe('slot_released');
+      expect(await asked()).toEqual({ time: 'answered', beside: 'answered' });
+    });
+  }, 60_000);
+
+  it('names on the offer form the student who booked the time since, not the released month’s', async () => {
+    await inRollback(async (tx) => {
+      const { on, month, asking, slotIds } = await stretchedMonth(tx);
+      const rename = (id: string, displayName: string) =>
+        tx.user.update({ where: { id }, data: { displayName } });
+      await rename(month.studentId, 'Former student');
+      const named = async () =>
+        (await offerFormOf(tx, on, asking.enrollmentId))?.times
+          .flatMap(({ stretches = [] }) => stretches)
+          .map(({ blockedBy }) => blockedBy?.studentName);
+      expect(await named()).toEqual(['Former student', 'Former student']);
+      expect(await release(tx, month.enrollmentId)).toBe('slot_released');
+      const studentId = await person(tx);
+      await rename(studentId, 'New student');
+      await tx.enrollment.create({
+        data: {
+          studentUserId: studentId,
+          teacherUserId: on.teacherId,
+          packageId: on.packageId,
+          slotId: slotIds[0]!,
+          snapshotPricePiasters: 40_000n,
+          snapshotSessionCount: 4,
+          snapshotDurationMinutes: 30,
+          snapshotSubjectId: on.subjectId,
+          snapshotSlotTimezone: CAIRO,
+          status: 'confirmed',
+          confirmedAt: new Date(),
+          purchasedAt: new Date(),
+          quotedFirstSessionLocalDate: dateColumnOf(localDateIn(new Date(), CAIRO)),
+        },
+      });
+      expect(await named()).toEqual(['New student', 'New student']);
     });
   }, 60_000);
 });
