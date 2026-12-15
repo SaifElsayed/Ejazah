@@ -31,6 +31,7 @@ import {
 } from '../../apps/api/src/modules/payments/index.js';
 import {
   createCountryDiscounts,
+  createDiscountAdministration,
   createPriceTerms,
   createPricingCountries,
   createQuotes,
@@ -80,6 +81,7 @@ const SETTINGS: Record<string, unknown> = {
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 14,
   idempotency_key_ttl_hours: 24,
+  admin_list_page_size: 20,
   teacher_share_percent: 70,
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
@@ -980,10 +982,12 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
     expect(await database.enrollment.count({ where: { studentUserId: student.userId } })).toBe(0);
   });
 
-  it('a late payment that restores the enrollment takes its discount’s use again', async () => {
-    const discountId = await limited('SA', 5);
+  /**
+   * An assessment of a discounted fee ended before its payment, its use given back, then paid late: its
+   * confirmation, to run once the spec has changed what it wants in between.
+   */
+  async function paidLate() {
     const { enrollmentId, studentId, packageId, slotIds } = await awaitingOffer('SA');
-    expect(await liveUsesOf(discountId)).toBe(1);
     await database.programme.deleteMany({ where: { enrollmentId } }).catch(() => undefined);
     await database.enrollment.update({
       where: { id: enrollmentId },
@@ -995,7 +999,6 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         log,
       }),
     );
-    expect(await liveUsesOf(discountId)).toBe(0);
     await database.slotHold.create({
       data: {
         slotId: slotIds[0]!,
@@ -1006,19 +1009,55 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         expiresAt: new Date(addMinutes(await databaseNow(), 10)),
       },
     });
-    const [order] = await database.$queryRaw<{ id: string }[]>`
-      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
-                            status, expires_at, updated_at)
-      VALUES (${enrollmentId}::uuid, 'fake', ${`probe-${randomUUID()}`}, 7500, 'EGP',
-              'paid', now(), now())
-      RETURNING id::text AS id`;
-    const at = await databaseNow();
-    const notices = { record: async () => undefined };
-    await expect(
-      run((tx) =>
+    const confirm = async () => {
+      const [order] = await database.$queryRaw<{ id: string }[]>`
+        INSERT INTO payments (enrollment_id, kind, gateway, gateway_order_id, currency, charged_minor,
+                              teacher_topup_piasters, status, expires_at, updated_at)
+        VALUES (${enrollmentId}::uuid, 'assessment', 'fake', ${`probe-${randomUUID()}`}, 'SAR', 600,
+                2800, 'paid', now(), now())
+        RETURNING id::text AS id`;
+      const at = await databaseNow();
+      const notices = { record: async () => undefined };
+      return run((tx) =>
         confirmEnrollment(tx, { enrollmentId, paymentId: order!.id, at }, notices, quotes),
-      ),
-    ).resolves.toBe('confirmed');
+      );
+    };
+    return { enrollmentId, confirm };
+  }
+
+  it('a late payment that restores the enrollment takes its discount’s use again', async () => {
+    const discountId = await limited('SA', 5);
+    const { confirm } = await paidLate();
+    expect(await liveUsesOf(discountId)).toBe(0);
+    await expect(confirm()).resolves.toBe('confirmed');
     expect(await liveUsesOf(discountId)).toBe(1);
+  });
+
+  // 006:T061 (FR-814): never refused, its use past the limit; no purchase after it gets one.
+  it('a late payment past the discount’s limit is confirmed and counted: 2 of 1, with its cost', async () => {
+    const discountId = await limited('SA', 1);
+    const { enrollmentId, confirm } = await paidLate();
+    const second = await awaitingOffer('SA');
+    expect(await liveUsesOf(discountId)).toBe(1);
+    lines.length = 0;
+    await expect(confirm()).resolves.toBe('confirmed');
+    expect(lines).toEqual([{ enrollmentId, discountId, reason: 'late_payment_past_limit' }]);
+
+    const panel = createDiscountAdministration({
+      settings,
+      paidAdditions: paidAdditionsOf,
+      log,
+    });
+    const { items } = await run((tx) => panel.list(tx, { countryCode: 'SA' }));
+    const item = items.find((row) => row.discountId === discountId);
+    expect(item?.limits).toMatchObject({ maxSubscriptions: 1, usesTaken: 2 });
+    expect(item?.cost_piasters).toBe(2_800);
+
+    const third = await awaitingOffer('SA');
+    expect(
+      (await run((tx) => quotes.quoteOf(tx, third.enrollmentId, 'assessment')))?.discount,
+    ).toBeNull();
+    expect(second.enrollmentId).not.toBe(third.enrollmentId);
+    expect(await liveUsesOf(discountId)).toBe(2);
   });
 });

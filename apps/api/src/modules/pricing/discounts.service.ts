@@ -9,6 +9,12 @@
 // without the discount, and one line of ids and the cause is logged. An enrollment counts once, so a
 // use it holds already (its assessment's) serves its package too.
 //
+// A LATE PAYMENT'S USE (`recordLateUse`, 006:T061). An enrollment ended before its payment came gave
+// its use back, and another may have taken the last. The student paid the discounted amount, so the
+// payment is never refused and its use is recorded whatever the limit, or the discount's state, is by
+// then: the panel reads 2 of 1 with its cost, and one line says so. `LATE_PAYMENT_USE` is the rule's one
+// place. Only the confirm step calls it, so no purchase ever passes the limit.
+//
 // ANOTHER DISCOUNT'S USE. An enrollment holds one live use at most (rule 117). One priced again under
 // another discount (a renewal for another country) gives the old back in the same transaction, whether
 // or not it gets the new one, but for one a paid order has spent, which only the new one replaces.
@@ -183,6 +189,44 @@ export async function takeDiscountUse(
   }
   if (limited) await store.insertUse(tx, { discountId, enrollmentId, takenAt: at });
   return { applies: true };
+}
+
+/** FR-814, the owner's to switch: whether a late payment's use is recorded past the discount's limit. */
+export type LatePaymentUse = 'past_limit' | 'within_limit';
+export const LATE_PAYMENT_USE: LatePaymentUse = 'past_limit';
+
+/**
+ * The use of an enrollment paid late at the discounted amount, after its own was given back (this
+ * file's head). The caller holds the enrollment, which holds no live use.
+ */
+export async function recordLateUse(
+  tx: Transaction,
+  asked: { readonly enrollmentId: string; readonly discountId: string },
+  dependencies: DiscountUseDependencies,
+  rule: LatePaymentUse = LATE_PAYMENT_USE,
+): Promise<void> {
+  if (rule === 'within_limit') {
+    await takeDiscountUse(tx, asked, dependencies);
+    return;
+  }
+  const { log, store = discountUseStore } = dependencies;
+  const { enrollmentId, discountId } = asked;
+  if ((await store.discountById(tx, discountId))?.maxSubscriptions === null) return;
+  await store.lockDiscounts(tx, [discountId]);
+  const discount = await store.discountById(tx, discountId);
+  if (discount?.maxSubscriptions == null) throw new Error(`Discount ${discountId} has no limit`);
+  const at = await store.clock(tx);
+  const taken = await store.countLiveUses(tx, discountId);
+  await store.insertUse(tx, { discountId, enrollmentId, takenAt: at });
+  const reason =
+    taken >= discount.maxSubscriptions
+      ? 'late_payment_past_limit'
+      : isInForce(discount, at)
+        ? null
+        : 'late_payment_discount_stopped';
+  if (reason !== null) {
+    log.info({ enrollmentId, discountId, reason }, 'A late payment took a discount use');
+  }
 }
 
 export interface GiveBackDependencies {

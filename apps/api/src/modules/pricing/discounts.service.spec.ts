@@ -10,6 +10,7 @@ import {
   type DiscountUseStore,
   giveBackDiscountUses,
   type PaidAdditions,
+  recordLateUse,
   takeDiscountUse,
 } from './discounts.service.js';
 
@@ -139,6 +140,57 @@ describe('taking a use', () => {
       cause: 'not_in_force',
     });
     expect(steps).toEqual([['lock', A]]);
+  });
+});
+
+// 006:T061 (FR-814): the owner may switch this rule; `recordLateUse` is its one place.
+describe('a late payment whose use was given back', () => {
+  const another: LiveUse = { id: 'use-of-another', discountId: A, enrollmentId: 'another' };
+
+  it('records its use past the limit, under the discount’s lock, with one line of ids and the cause', async () => {
+    const { steps, lines, dependencies } = worldOf([discount(A)], [another]);
+    await recordLateUse(tx, ask(A), dependencies);
+    expect(steps).toEqual([
+      ['lock', A],
+      ['count', A],
+      ['take', A, ENROLLMENT],
+    ]);
+    expect(lines).toEqual([
+      { enrollmentId: ENROLLMENT, discountId: A, reason: 'late_payment_past_limit' },
+    ]);
+  });
+
+  it('records it within the limit, logging nothing', async () => {
+    const { steps, lines, dependencies } = worldOf([discount(A)]);
+    await recordLateUse(tx, ask(A), dependencies);
+    expect(steps.at(-1)).toEqual(['take', A, ENROLLMENT]);
+    expect(lines).toEqual([]);
+  });
+
+  it('records it where the discount stopped since: its price was paid', async () => {
+    const { steps, lines, dependencies } = worldOf([discount(A, { closedAt: NOW })]);
+    await recordLateUse(tx, ask(A), dependencies);
+    expect(steps.at(-1)).toEqual(['take', A, ENROLLMENT]);
+    expect(lines).toEqual([
+      { enrollmentId: ENROLLMENT, discountId: A, reason: 'late_payment_discount_stopped' },
+    ]);
+  });
+
+  it('records none for a discount with no limit', async () => {
+    const shared = discount(A, { maxSubscriptions: null, maxTopupPiasters: null });
+    const { steps, dependencies } = worldOf([shared]);
+    await recordLateUse(tx, ask(A), dependencies);
+    expect(steps).toEqual([]);
+  });
+
+  it('switched off, keeps to the limit as a purchase does', async () => {
+    const { steps, lines, dependencies } = worldOf([discount(A)], [another]);
+    await recordLateUse(tx, ask(A), dependencies, 'within_limit');
+    expect(steps).toEqual([
+      ['lock', A],
+      ['count', A],
+    ]);
+    expect(lines).toEqual([{ enrollmentId: ENROLLMENT, discountId: A, reason: 'none_left' }]);
   });
 });
 

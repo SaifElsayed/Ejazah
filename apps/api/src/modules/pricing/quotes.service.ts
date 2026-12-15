@@ -34,6 +34,7 @@ import {
   createCountryDiscounts,
   giveBackDiscountUses,
   type PaidAdditions,
+  recordLateUse,
   takeDiscountUse,
 } from './discounts.service.js';
 import { createPriceTerms, priceOf, type PriceTerms } from './price-terms.js';
@@ -114,7 +115,7 @@ export interface Quotes {
     payer: RenewalPayer,
     fallback: string | null,
   ): Promise<string | null>;
-  /** The use of a late-paid enrollment's discount taken again; the amount it paid stands. */
+  /** The use of a late-paid enrollment's discount recorded again (`recordLateUse`). */
   retakeUse(tx: Transaction, enrollmentId: string): Promise<void>;
 }
 
@@ -366,7 +367,7 @@ export function createQuotes({
       const { discountId } = named.discount;
       // Still held: nothing was given back.
       if ((await liveUsesOf(tx, [enrollmentId])).length > 0) return;
-      await takeDiscountUse(tx, { enrollmentId, discountId }, uses);
+      await recordLateUse(tx, { enrollmentId, discountId }, uses);
     },
   };
 }
