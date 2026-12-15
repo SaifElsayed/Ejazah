@@ -5,7 +5,15 @@
 import { piasters, usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
-import { cityName, dayMonth, dayMonthYear, formatDollars, formatPounds, timeOfDay, weekdayDate } from './format';
+import {
+  cityName,
+  dayMonth,
+  dayMonthYear,
+  formatDollars,
+  formatPounds,
+  timeOfDay,
+  weekdayDate,
+} from './format';
 
 const at = '2026-10-14T09:00:00.000Z';
 
