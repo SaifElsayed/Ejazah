@@ -205,6 +205,7 @@ import {
   stopRequestFromOf,
 } from './programme-requests.service.js';
 import {
+  type AcceptedNextTime,
   type ActiveProgrammeSlot,
   activeProgrammeSlotsOf,
   type AssessmentKind,
@@ -306,8 +307,8 @@ import {
 } from './slot-occupancy.service.js';
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
 import { createRenewalSwitch } from './renewal-switch.service.js';
-import { type MonthTrace, monthTraceOf } from './renewals.repository.js';
-import { createRenewals, type RenewalSwitchView } from './renewals.service.js';
+import { type MonthTrace, monthTraceOf, notRenewedAmong } from './renewals.repository.js';
+import { createRenewals, monthEndsAmong, type RenewalSwitchView } from './renewals.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
 /**
@@ -411,6 +412,21 @@ export interface ProgrammeTimesStore {
   readSlot(tx: Transaction, slotId: string): Promise<SlotRow | null>;
   /** 006:T039 (ADR 0028 D1): the enrollment's current weekly times; none before its rows exist. */
   currentSlotIdsOf(tx: Transaction, enrollmentId: string): Promise<readonly string[]>;
+  /**
+   * 006:T042: of the programmes with an accepted next-month change, each one's month: its end
+   * (006:T047's one rule) and whether a renewal has opened since; one with no session is absent.
+   */
+  monthsOf(
+    tx: Transaction,
+    programmes: readonly ActiveProgrammeSlot[],
+  ): Promise<ReadonlyMap<string, ProgrammeMonth>>;
+}
+
+/** 006:T042: a running month as its accepted next-month changes read it. */
+export interface ProgrammeMonth {
+  readonly endsAt: Date;
+  /** A renewal, or a new booking of the pair, since its end (`notRenewedAmong`). */
+  readonly renewed: boolean;
 }
 
 export const programmeTimesStore: ProgrammeTimesStore = {
@@ -418,7 +434,61 @@ export const programmeTimesStore: ProgrammeTimesStore = {
   readSlot,
   currentSlotIdsOf: async (tx, enrollmentId) =>
     (await enrollmentTimes(tx, enrollmentId)).current.map(({ slotId }) => slotId),
+  monthsOf: async (tx, programmes) => {
+    const ends = await monthEndsAmong(
+      tx,
+      programmes.map(({ enrollmentId }) => enrollmentId),
+    );
+    const ended = programmes.flatMap(({ enrollmentId, studentUserId, packageId }) => {
+      const endedAt = ends.get(enrollmentId);
+      return endedAt === undefined ? [] : [{ enrollmentId, studentUserId, packageId, endedAt }];
+    });
+    const waiting = new Set(await notRenewedAmong(tx, ended));
+    return new Map(
+      ended.map(({ enrollmentId, endedAt }) => [
+        enrollmentId,
+        { endsAt: endedAt, renewed: !waiting.has(enrollmentId) },
+      ]),
+    );
+  },
 };
+
+/** A weekly time a programme holds, and the instant it stops holding it, if one is set. */
+interface HoldingTime {
+  readonly slotId: string;
+  readonly until: Date | null;
+}
+
+/**
+ * 006:T042 (the owner's word of 2026-12-15; SRS DEC-124; FR-BOOK-5, U-1): the weekly times a
+ * programme holds with its accepted next-month changes, each time once.
+ *
+ * - A TIME ACCEPTED FOR THE NEXT MONTH holds from its acceptance, not from the month's change: a
+ *   booking and a request that moves no session are checked on one date, which may fall before the
+ *   change, and would pass a time that meets it in every later week. So a dated session of another
+ *   programme at that hour is refused in the last days of the month too (the section opens
+ *   `next_month_section_days` before its end).
+ * - It is its programme's until a renewal opens, which then holds the next month's times as its own
+ *   rows: a lapsed renewal holds nothing, and neither does the request it came from.
+ * - THE TIME A SWAP REPLACES holds until the month's end: the renewal does not carry it, and only a
+ *   return the teacher accepts brings it back, which reads the student's other programmes again.
+ */
+function timesHeldBy(
+  current: readonly string[],
+  acceptedNext: readonly AcceptedNextTime[],
+  month: ProgrammeMonth | undefined,
+): readonly HoldingTime[] {
+  const coming = new Set(
+    month?.renewed === true ? [] : acceptedNext.map(({ proposedSlotId }) => proposedSlotId),
+  );
+  const replaced = new Set(acceptedNext.map(({ replacedSlotId }) => replacedSlotId));
+  return [
+    ...[...coming].map((slotId) => ({ slotId, until: null })),
+    ...current
+      .filter((slotId) => !coming.has(slotId))
+      .map((slotId) => ({ slotId, until: replaced.has(slotId) ? (month?.endsAt ?? null) : null })),
+  ];
+}
 
 /** Whether `[startsAt, endsAt)` overlaps `window`; a range holds its start and not its end. */
 function overlaps(time: HeldTime, window: { readonly from: Date; readonly to: Date }): boolean {
@@ -473,19 +543,29 @@ export async function programmeTimesOf(
   );
   if (programmes.length === 0) return [];
   // 006:T039 (ADR 0028 D1): every current weekly time of each programme, `enrollments.slot_id` the
-  // one time of an enrollment with no `enrollment_slots` row.
+  // one time of an enrollment with no `enrollment_slots` row. 006:T042: with its accepted next-month
+  // changes (`timesHeldBy`), the months read only for the programmes that have one.
+  const changing = programmes.filter(({ acceptedNext }) => acceptedNext.length > 0);
+  const months =
+    changing.length === 0 ? new Map<string, ProgrammeMonth>() : await store.monthsOf(tx, changing);
   const weekly = await Promise.all(
-    programmes.map(async ({ enrollmentId, slotId, ...lesson }) => {
+    programmes.map(async ({ enrollmentId, slotId, acceptedNext, ...lesson }) => {
       const current = await store.currentSlotIdsOf(tx, enrollmentId);
-      return (current.length === 0 ? [slotId] : current).map((id) => ({ slotId: id, lesson }));
+      return timesHeldBy(
+        current.length === 0 ? [slotId] : current,
+        acceptedNext,
+        months.get(enrollmentId),
+      ).map((time) => ({ ...time, lesson }));
     }),
   );
   const slots = await Promise.all(
-    weekly.flat().map(async ({ slotId, lesson }) => {
+    weekly.flat().map(async ({ slotId, until, lesson }) => {
       const slot = await store.readSlot(tx, slotId);
       // `enrollments.slot_id` and `enrollment_slots.slot_id` are foreign keys to the slot (ERD).
       if (slot === null) throw new Error('programmeTimesOf: a programme without its slot');
-      return weeksOf(slot, lesson, window);
+      return weeksOf(slot, lesson, window).filter(
+        ({ startsAt }) => until === null || startsAt < until,
+      );
     }),
   );
   return slots.flat().sort((one, other) => one.startsAt.getTime() - other.startsAt.getTime());
