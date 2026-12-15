@@ -5,7 +5,8 @@
 // THE CASE IS DATA (ADR 0004, Consequences): every printed value is a string the template places as
 // text, never through `eval`, so a name holding Typst markup prints its characters. The dates and
 // the count of generations are formatted by the job (Hijri and Gregorian, FR-IJAZAH-2), never by the
-// template. The genders choose the words of the owner's approved text (2026-11-17).
+// template. The Arabic words themselves are `certificate-words.ts`'s, written into the case beside the
+// fields (005:T037, the owner's approved text of 2026-12-15); the genders choose among them.
 //
 // THE FOLDER. Typst reads only below `--root`, so each render gets a fresh folder in the system's
 // temporary directory holding the template, the case and the signature copy, and nothing else; the
@@ -23,15 +24,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import type { TypstRunner } from '../../../platform/typst/run-typst.js';
+import { certificateWords, type PrintedDate } from './certificate-words.js';
+
+export type { PrintedDate };
 
 export type CertificateLanguage = 'ar' | 'en';
 export type CertificateGender = 'male' | 'female';
-
-/** A date as the certificate prints it, in both calendars (FR-IJAZAH-2). */
-export interface PrintedDate {
-  readonly hijri: string;
-  readonly gregorian: string;
-}
 
 /** `case.json`: everything the template prints, as JSON data. */
 export interface CertificateCase {
@@ -46,7 +44,7 @@ export interface CertificateCase {
   readonly tariq: string | null;
   /** Origin first, each generation one or more names, the teacher's last (FR-ISNAD-7). */
   readonly generations: readonly (readonly string[])[];
-  /** The number of generations, formatted in the certificate's language. */
+  /** The number of generations, formatted; printed by the English branch alone (T037). */
   readonly generationCount: string;
   readonly completionDate: PrintedDate;
   readonly issueDate: PrintedDate;
@@ -105,8 +103,19 @@ export async function prepareCertificateFolder(
   const template = join(folder, TEMPLATE_NAME);
   await copyFile(CERTIFICATE_TEMPLATE_FILE, template);
   // A case with no number is the preview's: the template marks it and leaves the dated line out.
-  const mark = 'certificateNumber' in certificate ? {} : { preview: true };
-  const data = { ...certificate, signatureFile, ...mark };
+  const issued =
+    'certificateNumber' in certificate
+      ? { date: certificate.issueDate, certificateNumber: certificate.certificateNumber }
+      : null;
+  const data = {
+    ...certificate,
+    signatureFile,
+    ...(issued === null ? { preview: true } : {}),
+    // An `en` row of before T038 prints the template's own English.
+    ...(certificate.language === 'ar'
+      ? { words: certificateWords({ ...certificate, issued }) }
+      : {}),
+  };
   await writeFile(join(folder, CASE_NAME), JSON.stringify(data), 'utf8');
   return template;
 }
@@ -132,7 +141,7 @@ export function compileArguments(folder: string, template: string, output: strin
  */
 export type CertificatePreviewCase = Omit<
   CertificateCase,
-  'signatureFile' | 'issueDate' | 'certificateNumber' | 'studentName'
+  'signatureFile' | 'issueDate' | 'certificateNumber' | 'studentName' | 'generationCount'
 > & { readonly studentName: string | null };
 
 export interface RenderCertificatePdf {

@@ -9,10 +9,11 @@
 // this file never passes a value to `eval`, so a name holding Typst markup prints its characters.
 // It imports no package: the worker never fetches code at compile time (ADR 0004, Consequences).
 //
-// THE WORDS are the owner's approved text of 2026-11-17 (`ejazah-tools\b46\certificate-text.md`),
-// with «غيبًا عن ظهر قلب» after «قرأ / قرأت عليَّ» (T037): the student's verbs and pronouns follow the
-// student's declared gender, the grantor's label, the closing verb and the English pronoun the
-// teacher's. The English branch is reached only by a row stored in English before T038.
+// THE WORDS. The Arabic certificate's are `case.words`, made by `certificate-words.ts` beside this
+// file, the one source the request's text fallback reads too: the owner's approved text of 2026-12-15
+// (`ejazah-tools\redesign-build\r4\lane-e\certificate-text.md`). This file holds no Arabic sentence of
+// its own but the running header's. The English branch, its words here, is reached only by a row
+// stored in English before T038; it alone prints the number of generations.
 //
 // THE CHAIN, from its origin down to the grantor. A generation of one name is a box; a generation of
 // several is a row of boxes joined by a bus line (ADR 0004 D3). The first generations are centred, one
@@ -36,6 +37,8 @@
 #let ar = case.language == "ar"
 #let male-student = case.studentGender == "male"
 #let male-teacher = case.teacherGender == "male"
+// The Arabic words, one text each; none on the English branch.
+#let words = case.at("words", default: none)
 
 // The look's colours.
 #let paper = rgb("#edf6ef")
@@ -64,31 +67,19 @@
 // ---------------------------------------------------------------------------------------------
 // The words.
 
-#let grantor-label = if ar {
-  if male-teacher { "المُجيز" } else { "المُجيزة" }
-} else { "The grantor" }
+#let grantor-label = if ar { words.grantorLabel } else { "The grantor" }
 
-#let tariq-ar = if case.tariq == none { "" } else { " من طريق " + case.tariq }
 #let tariq-en = if case.tariq == none { "" } else { ", by the tariq of " + case.tariq }
 
 // Labelled so the template spec reads what was placed: the name as one text, never evaluated.
 #let student-name = if case.studentName == none {
   [#box(width: 45mm, height: 0.8em, stroke: (bottom: (paint: red, thickness: 0.2mm, dash: "dotted"))) <student-name-blank>]
 } else {
-  [#text(fill: red, weight: "bold", case.studentName) <student-name>]
+  [#text(fill: red, weight: "bold", case.studentName)<student-name>]
 }
 
 #let body-text = if ar {
-  let (verb, title, finished, granted, recite, read-by, counsel, forget, prayer) = if male-student {
-    ("قرأ", "الأخُ الكريم", "وأتمّها", "أجزتُه", "يقرأ ويُقرئ", "قرأ به", "وأوصيه", "ينساني", "دعائه")
-  } else {
-    ("قرأت", "الأختُ الكريمة", "وأتمّتها", "أجزتُها", "تقرأ وتُقرئ", "قرأت به", "وأوصيها", "تنساني", "دعائها")
-  }
-  [
-    #par[الحمدُ لله ربِّ العالمين، والصلاةُ والسلامُ على رسول الله، وبعد:]
-    #par[فقد #verb عليَّ غيبًا عن ظهر قلب #title #student-name #case.subjectName برواية #case.riwaya#tariq-ar، قراءةً تامّةً متقنة، #finished في #case.completionDate.hijri الموافق #case.completionDate.gregorian.]
-    #par[وقد #granted بأن #recite بما #read-by عليَّ، بالسند المذكور أعلاه، #counsel بتقوى الله في السرّ والعلن، وألّا #forget من صالح #prayer.]
-  ]
+  par[#words.beforeName#student-name#words.afterName]
 } else {
   let (subject-pronoun, object-pronoun, possessive) = if male-student {
     ("he", "him", "his")
@@ -102,10 +93,8 @@
   ]
 }
 
-#let closing = if ar {
-  let verb = if male-teacher { "وكتبه" } else { "وكتبته" }
-  [#verb #grantor-label: #text(weight: "bold", case.teacherName)]
-} else {
+// The English closing line; the Arabic signature's lines are in `closing-block`.
+#let closing = if not ar {
   let pronoun = if male-teacher { "his" } else { "her" }
   [The grantor, #text(weight: "bold", case.teacherName), has set #pronoun signature below.]
 }
@@ -119,7 +108,7 @@
 #let dated-line = if preview {
   none
 } else if ar {
-  [حُرِّرت في #case.issueDate.hijri الموافق #case.issueDate.gregorian — رقم الإجازة: #text(dir: ltr, case.certificateNumber)]
+  [#words.dated#text(dir: ltr, weight: "bold", words.number)]
 } else {
   [Issued on #case.issueDate.hijri (#case.issueDate.gregorian) · Certificate no. #case.certificateNumber]
 }
@@ -255,55 +244,101 @@
   centred(middle, middle, 20mm, circle(radius: 10mm, fill: green, stroke: 0.4mm + gold))
   centred(middle, middle, 17.8mm, star(8, 8.9mm, 4.4mm, fill: band, stroke: 0.2mm + gold))
   place(center + horizon, text(size: if ar { 13pt } else { 9pt }, weight: "bold", fill: green, if ar {
-    "إجازة"
+    words.emblem
   } else { "Ijazah" }))
 })
 
 // ---------------------------------------------------------------------------------------------
 // The header: the platform and the subject at the start, the title between, the star at the end.
 
-#let header = {
-  let title-size = 36pt
-  let title = if ar { "إجازة" } else { "Ijazah" }
+// A function: its words are the Arabic case's alone.
+#let arabic-header() = {
+  // The middle column, its gutter the clear space between the title and the platform's lines.
+  let middle = 78mm
+  let largest-title = 31pt
+  let word(size, fill) = text(
+    size: size,
+    weight: "bold",
+    fill: fill,
+    top-edge: 0.98em,
+    bottom-edge: -0.5em,
+    words.title,
+  )
+  let (platform, ..lines) = words.platform
   grid(
-    columns: (1fr, 1.9fr, 1fr),
+    columns: (1fr, middle, 1fr),
+    column-gutter: 3mm,
     align: center + horizon,
     text(fill: green, {
-      text(size: 14pt, weight: "bold", if ar { "منصة إجازة" } else { "Ijazah platform" })
-      linebreak()
-      text(size: 12pt, case.subjectName)
+      text(size: 13pt, weight: "bold", platform)
+      for (line, size) in lines.zip((9.5pt, 10pt)) {
+        linebreak()
+        text(size: size, line)
+      }
     }),
-    {
-      text(size: if ar { 11pt } else { 9pt }, fill: green, if ar { "بسم الله الرحمن الرحيم" } else {
-        "In the name of God, the Most Gracious, the Most Merciful"
-      })
+    context {
+      // The title on one line: a longer subject takes smaller type.
+      let natural = measure(word(largest-title, green)).width
+      let size = if natural > middle { largest-title * (middle / natural) * 0.98 } else { largest-title }
+      v(1.6mm)
+      [#metadata(measure(word(size, green)).width / 1mm) <title-width>]
+      [#text(size: 11pt, fill: green, words.basmala) <basmala>]
       v(0mm, weak: true)
-      // Two copies of one word, the gold one a shade behind the green.
-      let word(fill) = text(size: title-size, weight: "bold", fill: fill, top-edge: 0.8em, bottom-edge: -0.36em, title)
+      // Two copies of one title, the gold one a shade behind the green.
       block({
-        place(dx: 0.3mm, dy: 0.3mm, word(gold.lighten(35%)))
-        word(green)
+        place(center, dx: 0.3mm, dy: 0.3mm, word(size, gold.lighten(35%)))
+        [#word(size, green) <title>]
       })
-      v(0mm, weak: true)
-      block(text(size: 14pt, weight: "bold", fill: red, if ar [برواية #case.riwaya] else [
-        In the riwaya of #case.riwaya
-      ]))
-      if case.tariq != none {
+      v(0.8mm, weak: true)
+      block(text(size: 14pt, weight: "bold", fill: red, words.riwaya))
+      if words.tariq != none {
         v(0mm, weak: true)
-        block(text(size: 12pt, fill: green, if ar [من طريق #case.tariq] else [by the tariq of #case.tariq]))
+        block(text(size: 12pt, fill: green, words.tariq))
       }
     },
     emblem,
   )
 }
 
-#let chain-title = align(center, text(size: 12.5pt, weight: "bold", fill: green, if ar { "سند الإجازة" } else {
-  "The chain of transmission"
-}))
+#let english-header = grid(
+  columns: (1fr, 1.9fr, 1fr),
+  align: center + horizon,
+  text(fill: green, {
+    text(size: 14pt, weight: "bold", "Ijazah platform")
+    linebreak()
+    text(size: 12pt, case.subjectName)
+  }),
+  {
+    text(size: 9pt, fill: green, "In the name of God, the Most Gracious, the Most Merciful")
+    v(0mm, weak: true)
+    let word(fill) = text(size: 36pt, weight: "bold", fill: fill, top-edge: 0.8em, bottom-edge: -0.36em, "Ijazah")
+    block({
+      place(dx: 0.3mm, dy: 0.3mm, word(gold.lighten(35%)))
+      word(green)
+    })
+    v(0mm, weak: true)
+    block(text(size: 14pt, weight: "bold", fill: red)[In the riwaya of #case.riwaya])
+    if case.tariq != none {
+      v(0mm, weak: true)
+      block(text(size: 12pt, fill: green)[by the tariq of #case.tariq])
+    }
+  },
+  emblem,
+)
 
-#let count-line = block(width: 100%, text(size: 11pt, fill: red, if ar [عدد رجال السند: #case.generationCount] else [
-  Generations in the chain: #case.generationCount
-]))
+#let header = if ar { arabic-header() } else { english-header }
+
+// The English chain's title; the Arabic certificate has none.
+#let chain-title = if not ar {
+  align(center, text(size: 12.5pt, weight: "bold", fill: green, "The chain of transmission"))
+}
+
+// The line under the chain. The count of generations is the English branch's alone.
+#let chain-line = block(width: 100%, if ar {
+  text(size: 11.5pt, fill: red, [#words.chainLine <chain-line>])
+} else {
+  [#text(size: 11pt, fill: red)[Generations in the chain: #case.generationCount]<chain-line>]
+})
 
 // ---------------------------------------------------------------------------------------------
 // The chain. Every length below is computed from what `measure` answers, so each line starts and
@@ -557,7 +592,18 @@
   [#body-text <body>]
 })
 
-#let closing-block(size) = block(width: 100%, breakable: false, {
+// The Arabic closing: the blessing in the middle; at the right the label, the signature and the name.
+#let closing-block(size) = block(width: 100%, breakable: false, if ar {
+  block(width: 100%, align(center, text(size: size, fill: green, [#words.blessing <blessing>])))
+  v(1mm, weak: true)
+  [#block(align(center, {
+    text(size: size * 0.95, fill: green, words.grantorLabel)
+    v(0.4mm, weak: true)
+    signature
+    v(0.4mm, weak: true)
+    [#text(size: size, weight: "bold", fill: green, case.teacherName)<signed-name>]
+  })) <closing>]
+} else {
   block(text(size: size, fill: green, [#closing <closing>]))
   v(1mm, weak: true)
   pad(x: 8mm, signature)
@@ -610,7 +656,7 @@
 
 #let choose-fit(region) = {
   let height(body) = measure(block(width: region.width, body)).height
-  let fixed = height(header) + height(chain-title) + height(count-line) + height(dated-block) + between * 6
+  let fixed = height(header) + height(chain-title) + height(chain-line) + height(dated-block) + between * 6
   for inline in (false, true) {
     for (text-size, least) in tiers {
       let room = region.height + running - fixed - height(body-block(text-size)) - height(closing-block(text-size))
@@ -653,12 +699,14 @@
     set block(spacing: 0pt)
     header
     v(between)
-    v(0.6fr)
-    chain-title
-    v(between)
+    v(if ar { 0.4fr } else { 0.6fr })
+    if not ar {
+      chain-title
+      v(between)
+    }
     draw-chain(chain-rows(fit.columns, fit.size, region.width, fit.inline), fit.size, region.width)
     v(between)
-    count-line
+    chain-line
     v(between)
     v(1fr)
     body-block(fit.text-size)
@@ -677,11 +725,13 @@
   v(-running)
   header
   v(between * 2)
-  chain-title
-  v(between)
+  if not ar {
+    chain-title
+    v(between)
+  }
   draw-chain(chain-rows(flow-fit.columns, flow-fit.size, region.width, false), flow-fit.size, region.width)
   v(between * 2)
-  count-line
+  chain-line
   v(between * 2)
   body-block(13pt)
   v(between * 3)

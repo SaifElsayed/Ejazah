@@ -128,7 +128,9 @@ function runnerOf(world: World) {
   return async (run: TypstRun): Promise<void> => {
     world.runs.push(run);
     const folder = run.args[run.args.indexOf('--root') + 1] ?? '';
-    world.cases.push(JSON.parse(await readFile(join(folder, 'case.json'), 'utf8')) as CertificateCase);
+    world.cases.push(
+      JSON.parse(await readFile(join(folder, 'case.json'), 'utf8')) as CertificateCase,
+    );
     world.duringRender?.();
     await writeFile(run.args.at(-1) ?? '', `%PDF-stand-in`);
   };
@@ -223,11 +225,25 @@ describe('render-certificate (T008)', () => {
         tariq: 'الشاطبية',
         generations: [['محمد ﷺ'], ['عثمان بن عفان', 'علي بن أبي طالب'], ['فاطمة بنت علي']],
         generationCount: '٣',
-        completionDate: { hijri: '١ جمادى الآخرة ١٤٤٨ هـ', gregorian: '١١ نوفمبر ٢٠٢٦' },
+        completionDate: {
+          weekday: 'الأربعاء',
+          hijri: '١ جمادى الآخرة ١٤٤٨ هـ',
+          gregorian: '١١ نوفمبر ٢٠٢٦',
+        },
         // 23:30 UTC on the 16th is the 17th in Cairo, the teacher's zone.
-        issueDate: { hijri: '٧ جمادى الآخرة ١٤٤٨ هـ', gregorian: '١٧ نوفمبر ٢٠٢٦' },
+        issueDate: {
+          weekday: 'الثلاثاء',
+          hijri: '٧ جمادى الآخرة ١٤٤٨ هـ',
+          gregorian: '١٧ نوفمبر ٢٠٢٦',
+        },
         certificateNumber: 'IJZ-7Q4K-93XD',
         signatureFile: 'signature.png',
+        // 005:T037: the words, made beside the template from these same fields.
+        words: expect.objectContaining({
+          grantorLabel: 'المُجِيزُ',
+          beforeName: expect.stringContaining('فَقَدْ قَرَأَتْ عَلَيَّ'),
+          dated: expect.stringContaining('٧ جمادى الآخرة ١٤٤٨ هـ'),
+        }),
       },
     ]);
     expect(world.runs[0]?.bin).toBe(TYPST);
@@ -243,10 +259,18 @@ describe('render-certificate (T008)', () => {
         language: 'en',
         subjectName: 'The Holy Quran',
         generationCount: '3',
-        completionDate: { hijri: '1 Jumada II 1448 AH', gregorian: '11 November 2026' },
-        issueDate: { hijri: '7 Jumada II 1448 AH', gregorian: '17 November 2026' },
+        completionDate: expect.objectContaining({
+          hijri: '1 Jumada II 1448 AH',
+          gregorian: '11 November 2026',
+        }),
+        issueDate: expect.objectContaining({
+          hijri: '7 Jumada II 1448 AH',
+          gregorian: '17 November 2026',
+        }),
       }),
     ]);
+    // The Arabic words reach no English certificate.
+    expect(world.cases[0]).not.toHaveProperty('words');
   });
 
   it('writes nothing for an older generation, running no render', async () => {
@@ -258,14 +282,22 @@ describe('render-certificate (T008)', () => {
     expect(world.lines).toEqual([
       {
         level: 'info',
-        fields: { ijazahId: IJAZAH, generation: 1, currentGeneration: 2, reason: 'stale_generation' },
+        fields: {
+          ijazahId: IJAZAH,
+          generation: 1,
+          currentGeneration: 2,
+          reason: 'stale_generation',
+        },
         message: 'A certificate render was skipped',
       },
     ]);
   });
 
   it('writes nothing when a re-render lands during its render, removing no file the row names', async () => {
-    const world = worldOf({ renderGeneration: 1, certificateStorageKey: `certificates/${IJAZAH}/1.pdf` });
+    const world = worldOf({
+      renderGeneration: 1,
+      certificateStorageKey: `certificates/${IJAZAH}/1.pdf`,
+    });
     world.files.set(`certificates/${IJAZAH}/1.pdf`, PNG);
     world.duringRender = () => {
       world.row.renderGeneration = 2;
@@ -287,7 +319,10 @@ describe('render-certificate (T008)', () => {
   });
 
   it('removes a stale render’s own file after the commit when the row points elsewhere', async () => {
-    const world = worldOf({ renderGeneration: 1, certificateStorageKey: `certificates/${IJAZAH}/0.pdf` });
+    const world = worldOf({
+      renderGeneration: 1,
+      certificateStorageKey: `certificates/${IJAZAH}/0.pdf`,
+    });
     world.duringRender = () => {
       world.row.renderGeneration = 2;
     };
@@ -298,12 +333,17 @@ describe('render-certificate (T008)', () => {
   });
 
   it('removes the previous generation’s file once a newer one is recorded ⚠️ automatic', async () => {
-    const world = worldOf({ renderGeneration: 2, certificateStorageKey: `certificates/${IJAZAH}/1.pdf` });
+    const world = worldOf({
+      renderGeneration: 2,
+      certificateStorageKey: `certificates/${IJAZAH}/1.pdf`,
+    });
     world.files.set(`certificates/${IJAZAH}/1.pdf`, PNG);
     await jobOf(world).handle(renderCertificatePayload(IJAZAH, 2));
     expect(world.row.certificateStorageKey).toBe(`certificates/${IJAZAH}/2.pdf`);
     expect(world.removed).toEqual([`certificates/${IJAZAH}/1.pdf`]);
-    expect([...world.files.keys()].sort()).toEqual([`certificates/${IJAZAH}/2.pdf`, SIGNATURE_KEY].sort());
+    expect([...world.files.keys()].sort()).toEqual(
+      [`certificates/${IJAZAH}/2.pdf`, SIGNATURE_KEY].sort(),
+    );
   });
 
   it('refuses to render without the signature copy: signature_missing, by ids only, nothing written', async () => {
@@ -323,7 +363,10 @@ describe('render-certificate (T008)', () => {
 
   it('skips an unknown ijazah, writing nothing', async () => {
     const world = worldOf();
-    await jobOf(world).handle({ ijazahId: '0199d0a0-0000-7000-8000-0000000008ff', generation: '0' });
+    await jobOf(world).handle({
+      ijazahId: '0199d0a0-0000-7000-8000-0000000008ff',
+      generation: '0',
+    });
     expect(world.runs).toEqual([]);
     expect(world.lines.at(-1)?.fields).toEqual({
       ijazahId: '0199d0a0-0000-7000-8000-0000000008ff',
@@ -335,9 +378,9 @@ describe('render-certificate (T008)', () => {
   it('fails into the retries when TYPST_BIN is not set, writing nothing', async () => {
     const world = worldOf();
     const before = observe(world);
-    await expect(jobOf(world, null).handle(renderCertificatePayload(IJAZAH, 0))).rejects.toBeInstanceOf(
-      TypstNotConfigured,
-    );
+    await expect(
+      jobOf(world, null).handle(renderCertificatePayload(IJAZAH, 0)),
+    ).rejects.toBeInstanceOf(TypstNotConfigured);
     expect(observe(world)).toEqual(before);
   });
 
@@ -349,7 +392,10 @@ describe('render-certificate (T008)', () => {
   });
 
   it('logs ids, generations and reasons only, never a name or a key', async () => {
-    const world = worldOf({ renderGeneration: 1, certificateStorageKey: `certificates/${IJAZAH}/0.pdf` });
+    const world = worldOf({
+      renderGeneration: 1,
+      certificateStorageKey: `certificates/${IJAZAH}/0.pdf`,
+    });
     await jobOf(world).handle(renderCertificatePayload(IJAZAH, 1));
     const refused = worldOf({ signatureStorageKey: null });
     await jobOf(refused).handle(renderCertificatePayload(IJAZAH, 0));

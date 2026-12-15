@@ -197,6 +197,7 @@ export {
   type RenderSource,
   renderSourceOf,
 } from './certificate-render.repository.js';
+export { printedDate } from './template/certificate-words.js';
 export {
   type CertificateCase,
   type CertificateGender,
