@@ -151,9 +151,13 @@ interface World {
 
 /**
  * A committed world: an approved, active teacher with an approved credential (a two-generation
- * chain, no tariq) and a signature, a student, and a confirmed ijazah-track enrollment between them.
+ * chain, no tariq) and a signature, a student, and an ijazah-track enrollment between them,
+ * completed unless `status` says it still runs (005:T035).
  */
-async function world(certificateName: string | null = 'مريم بنت أحمد'): Promise<World> {
+async function world(
+  certificateName: string | null = 'مريم بنت أحمد',
+  status: 'completed' | 'confirmed' = 'completed',
+): Promise<World> {
   const offer = await makeOffer(db);
   const adminId = await makeAdmin(db);
   const identityDocument = await insertRow(db, 'verification_documents', {
@@ -175,7 +179,7 @@ async function world(certificateName: string | null = 'مريم بنت أحمد'
   await insertRow(db, 'user_roles', { user_id: studentId, role: 'student', status: 'active' });
   const enrollmentId = await insertRow(db, 'enrollments', {
     ...enrollmentValues(offer, studentId),
-    status: 'confirmed',
+    status,
     confirmed_at: '2026-10-04T08:00:00Z',
     snapshot_track: 'ijazah_track',
   });
@@ -298,6 +302,33 @@ describe('send freezes the request (T006)', () => {
     });
     const copy = await storage.read(`ijazah-requests/${requestId}/signature.png`);
     expect(copy).toEqual({ body: SIGNATURE, contentType: 'image/png' });
+  });
+
+  // 005:T035 (SRS DEC-141; FR-603 as amended): an ijazah is requested only after the enrollment ends.
+  it('refuses a running enrollment with not_completed and writes nothing; once it completes the send goes through', async () => {
+    const w = await world('مريم بنت أحمد', 'confirmed');
+    const key = `probe-request-${randomUUID()}`;
+    const input = { enrollmentId: w.enrollmentId, completionDate: '2026-11-01' };
+    expect(await codeOf(requests.preview(w.teacherId, input))).toBe('not_completed');
+    expect(await codeOf(requests.send(w.teacherId, { ...input, idempotencyKey: key }, live))).toBe(
+      'not_completed',
+    );
+    const written = await db.query<{ requests: number; keys: number }>(
+      `SELECT (SELECT count(*) FROM ijazah_requests WHERE enrollment_id = $1)::int AS requests,
+              (SELECT count(*) FROM idempotency_keys WHERE key = $2)::int AS keys`,
+      [w.enrollmentId, key],
+    );
+    expect(written.rows).toEqual([{ requests: 0, keys: 0 }]);
+    // The refused send's signature copy is gone; the teacher's own file is left.
+    expect(await storage.exists(w.signatureKey)).toBe(true);
+    await db.query(`UPDATE enrollments SET status = 'completed' WHERE id = $1`, [w.enrollmentId]);
+    const { requestId, status } = await requests.send(
+      w.teacherId,
+      { ...input, idempotencyKey: key },
+      live,
+    );
+    expect(status).toBe('pending');
+    expect((await requestRow(requestId))?.status).toBe('pending');
   });
 
   it("waits for the student's name, then T004's release moves it to pending", async () => {

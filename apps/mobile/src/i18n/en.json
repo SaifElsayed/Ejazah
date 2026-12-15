@@ -2229,6 +2229,7 @@
       },
       "ijazahRequest": {
         "awaitingName": "Waiting for the student's name",
+        "endedNote": "{gender, select, female {The enrollment has ended. Request it if you find she completed her recitation with you; the administration reviews the certificate before issuing it.} other {The enrollment has ended. Request it if you find he completed his recitation with you; the administration reviews the certificate before issuing it.}}",
         "preparing": "The certificate is being prepared and opens once it is signed off.",
         "rejectedReason": "Reason: {reason}",
         "status": "Ijazah request · {status}"
@@ -2283,6 +2284,7 @@
         "inFuture": "The completion date cannot be after today.",
         "noCredential": "You hold no approved ijazah in this subject.",
         "notActive": "You cannot request an ijazah while your account is not active.",
+        "notCompleted": "An ijazah is requested only after the enrollment has ended.",
         "notIjazahTrack": "This enrollment is not on the ijazah track.",
         "requestOpen": "This enrollment has an ijazah request not decided yet.",
         "studentBarred": "An ijazah cannot be requested for this student now."

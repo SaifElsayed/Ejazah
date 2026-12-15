@@ -322,6 +322,12 @@ describe('send: the refusals of FR-603, each logged with ids and its reason (T00
       (w) =>
         w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, track: 'recitation' }),
     ],
+    // 005:T035 (SRS DEC-141): the subscription must have ended.
+    [
+      'not_completed',
+      (w) =>
+        w.store.enrollment && (w.store.enrollment = { ...w.store.enrollment, status: 'confirmed' }),
+    ],
     ['student_barred', (w) => (w.store.barred = true)],
     ['no_credential', (w) => (w.store.chain = null)],
     ['no_signature', (w) => (w.store.signatureKey = null)],
@@ -548,6 +554,26 @@ describe('preview and get (T006)', () => {
     const v = world();
     if (v.store.enrollment) v.store.enrollment = { ...v.store.enrollment, track: 'recitation' };
     expect((await thrown(v.service.preview(TEACHER, INPUT))).details).toEqual([
+      { path: 'enrollmentId', code: 'not_ijazah_track' },
+    ]);
+  });
+
+  // 005:T035: an ijazah is requested only after the enrollment ends; the track's refusal comes first.
+  it('refuses the preview of an ijazah-track enrollment still running, logged', async () => {
+    const w = world();
+    if (w.store.enrollment) w.store.enrollment = { ...w.store.enrollment, status: 'confirmed' };
+    const error = await thrown(w.service.preview(TEACHER, INPUT));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details).toEqual([{ path: 'enrollmentId', code: 'not_completed' }]);
+    expect(w.lines).toEqual([
+      {
+        level: 'info',
+        fields: { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason: 'not_completed' },
+        message: 'An ijazah request was refused',
+      },
+    ]);
+    if (w.store.enrollment) w.store.enrollment = { ...w.store.enrollment, track: 'recitation' };
+    expect((await thrown(w.service.preview(TEACHER, INPUT))).details).toEqual([
       { path: 'enrollmentId', code: 'not_ijazah_track' },
     ]);
   });

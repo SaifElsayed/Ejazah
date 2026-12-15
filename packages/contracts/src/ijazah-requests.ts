@@ -18,6 +18,8 @@ import { calendarDate } from './onboarding.js';
 export const ijazahRequestRefusal = z.enum([
   'not_active',
   'not_ijazah_track',
+  // 005:T035 (SRS DEC-141): the enrollment has not ended yet.
+  'not_completed',
   'no_credential',
   'no_signature',
   'student_barred',

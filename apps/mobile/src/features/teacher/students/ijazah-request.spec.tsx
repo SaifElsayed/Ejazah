@@ -146,18 +146,48 @@ async function openPreview(direction: Direction): Promise<void> {
 }
 
 describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
-  it('asks for the request on an ijazah-track enrollment with none', async () => {
+  // T035 (SRS DEC-141; frames «…انتهى، طلب إجازة», «…جارٍ، بلا طلب إجازة»): the request is asked for
+  // only once the subscription has ended.
+  it('asks for the request on an ended ijazah-track enrollment with none', async () => {
     get().mockResolvedValue(enrollment());
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(
         await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.enrollment.ijazah.title'))).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'teacher.enrollment.ijazah.prompt', { student: 'يوسف أحمد' }),
+          said(direction, 'teacher.enrollment.ijazahRequest.endedNote', { gender: 'male' }),
         ),
       ).toBeTruthy();
+    });
+  });
+
+  it("addresses a woman teacher of her student in the request's note", async () => {
+    queries.setQueryData(ME_QUERY_KEY, { gender: 'female', timezone: CAIRO });
+    get().mockResolvedValue(enrollment());
+    await renderIn('rtl', ui());
+    expect(await screen.findByText(/اطلبيها إن رأيتِ أنها أتمّت التسميع عليكِ/u)).toBeTruthy();
+  });
+
+  it.each([
+    ['with no request', null],
+    ['whose request was rejected', { status: 'rejected' as const, reason: 'السند ناقص جيلًا' }],
+    [
+      'whose ijazah was revoked',
+      { status: 'approved' as const, ijazahId: IJAZAH_ID, revoked: true as const },
+    ],
+  ])('asks for none on a running enrollment %s', async (_name, ijazahRequest) => {
+    get().mockResolvedValue(
+      enrollment({ status: 'confirmed', next: { ...SESSION, status: 'scheduled' }, ijazahRequest }),
+    );
+    await inBothDirections(ui, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'teacher.enrollment.title'))).toBeTruthy();
+      expect((await screen.findAllByText('يوسف أحمد')).length).toBeGreaterThan(0);
+      expect(screen.queryByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeNull();
+      // With nothing to say, no empty section stands in its place.
+      expect(
+        screen.queryAllByText(said(direction, 'teacher.enrollment.ijazah.title')),
+      ).toHaveLength(ijazahRequest === null ? 0 : 1);
     });
   });
 
@@ -330,6 +360,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
   it.each([
     ['CONFLICT', 'not_active', 'teacher.ijazahRequest.refused.notActive'],
     ['CONFLICT', 'not_ijazah_track', 'teacher.ijazahRequest.refused.notIjazahTrack'],
+    ['CONFLICT', 'not_completed', 'teacher.ijazahRequest.refused.notCompleted'],
     ['CONFLICT', 'no_credential', 'teacher.ijazahRequest.refused.noCredential'],
     ['CONFLICT', 'student_barred', 'teacher.ijazahRequest.refused.studentBarred'],
     ['CONFLICT', 'request_open', 'teacher.ijazahRequest.refused.requestOpen'],

@@ -129,10 +129,11 @@ describe('teacher.ijazahRequests outputs (T006)', () => {
     ).not.toHaveProperty('revokedReason');
   });
 
-  it('lists the seven refusals of FR-603 and nothing else', () => {
+  it('lists the eight refusals of FR-603 and nothing else (005:T035: `not_completed`)', () => {
     expect(ijazahRequestRefusal.options).toEqual([
       'not_active',
       'not_ijazah_track',
+      'not_completed',
       'no_credential',
       'no_signature',
       'student_barred',

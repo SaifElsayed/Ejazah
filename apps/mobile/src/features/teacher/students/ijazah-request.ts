@@ -23,6 +23,7 @@ import { enrollmentQueryKey } from './api';
 const REFUSALS: ReadonlyMap<string, ErrorMessage> = new Map<string, ErrorMessage>([
   ['not_active', { key: 'teacher.ijazahRequest.refused.notActive' }],
   ['not_ijazah_track', { key: 'teacher.ijazahRequest.refused.notIjazahTrack' }],
+  ['not_completed', { key: 'teacher.ijazahRequest.refused.notCompleted' }],
   ['no_credential', { key: 'teacher.ijazahRequest.refused.noCredential' }],
   ['student_barred', { key: 'teacher.ijazahRequest.refused.studentBarred' }],
   ['request_open', { key: 'teacher.ijazahRequest.refused.requestOpen' }],

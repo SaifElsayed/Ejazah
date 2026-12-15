@@ -189,7 +189,7 @@ interface World {
 
 /**
  * A committed world: an approved teacher with an approved credential (two generations, no tariq)
- * and a signature, a named student, a confirmed ijazah-track enrollment and its pending request,
+ * and a signature, a named student, a completed ijazah-track enrollment and its pending request,
  * sent through T006's service.
  */
 async function world(): Promise<World> {
@@ -214,7 +214,7 @@ async function world(): Promise<World> {
   await insertRow(db, 'user_roles', { user_id: studentId, role: 'student', status: 'active' });
   const enrollmentId = await insertRow(db, 'enrollments', {
     ...enrollmentValues(offer, studentId),
-    status: 'confirmed',
+    status: 'completed',
     confirmed_at: '2026-10-04T08:00:00Z',
     snapshot_track: 'ijazah_track',
   });
@@ -465,7 +465,7 @@ describe('approve issues one ijazah (T007, FR-605, R-402)', () => {
     const secondEnrollment = await insertRow(db, 'enrollments', {
       ...enrollmentValues(w.offer, w.studentId),
       slot_id: slotId,
-      status: 'confirmed',
+      status: 'completed',
       confirmed_at: '2026-10-04T08:00:00Z',
       snapshot_track: 'ijazah_track',
     });

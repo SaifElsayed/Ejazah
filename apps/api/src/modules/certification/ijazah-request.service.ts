@@ -13,9 +13,11 @@
 //      credential (catalog's locked read), then the request's insert; lock, then read (rule 1): the
 //      standing, the status, the bar, the name and the open requests are read under the locks.
 //      FR-603's refusals, each one info line of ids and its reason, CONFLICT with its code:
-//      `not_active`, `not_ijazah_track`, `student_barred`, `no_credential`, `no_signature`,
-//      `request_open`, `already_issued`; an enrollment not the teacher's, not there, or not confirmed
-//      or completed answers NOT_FOUND; a completion date after the teacher's today in the teacher's
+//      `not_active`, `not_ijazah_track`, `not_completed` (005:T035, SRS DEC-141: the enrollment still
+//      runs; Completed is 004's `completeIfDue`: every session settled, every make-up among them, no
+//      remedy owed, the last window closed; no time limit after it), `student_barred`,
+//      `no_credential`, `no_signature`, `request_open`, `already_issued`; an enrollment not the
+//      teacher's, not there, or neither confirmed nor completed answers NOT_FOUND; a completion date after the teacher's today in the teacher's
 //      zone is VALIDATION_FAILED;
 //   4. the freeze: the chain (generations origin first, the holder name appended, FR-ISNAD-7), the
 //      holder name, the printed riwaya and tariq (Q5 (c)) and the copy's key; `awaiting_student_name`
@@ -232,12 +234,13 @@ const SEND_SCOPE: IdempotentProcedure = 'teacher.ijazahRequests.send';
 /** The two types a signature is, and the copy's extension (T003's kind). */
 const EXTENSION_OF: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
-/** The enrollment states a request may be sent from (R-404). */
-const REQUESTABLE: ReadonlySet<string> = new Set(['confirmed', 'completed']);
+/** The enrollment states a request is answered on: `confirmed` by its refusal (005:T035; R-404). */
+const ANSWERED: ReadonlySet<string> = new Set(['confirmed', 'completed']);
 
 type Refusal =
   | 'not_active'
   | 'not_ijazah_track'
+  | 'not_completed'
   | 'no_credential'
   | 'no_signature'
   | 'student_barred'
@@ -267,6 +270,7 @@ export class IjazahRequestService {
       const ids = { teacherUserId, enrollmentId: enrollment.id };
       const issueDate = await this.#checkedDate(tx, teacherUserId, input.completionDate, ids);
       if (enrollment.track !== 'ijazah_track') throw this.#refused(ids, 'not_ijazah_track');
+      if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
       const chain = await store.chainOf(tx, teacherUserId, enrollment.subjectId);
       if (chain === null) throw this.#refused(ids, 'no_credential');
       return {
@@ -554,6 +558,7 @@ export class IjazahRequestService {
       throw this.#refused(ids, 'not_active');
     }
     if (enrollment.track !== 'ijazah_track') throw this.#refused(ids, 'not_ijazah_track');
+    if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
     if (await store.hasOpenBar(tx, enrollment.studentUserId)) {
       throw this.#refused(ids, 'student_barred');
     }
@@ -593,7 +598,7 @@ export class IjazahRequestService {
     if (enrollment === null || enrollment.teacherUserId !== teacherUserId) {
       throw this.#notFound({ teacherUserId, enrollmentId }, 'not_found');
     }
-    if (!REQUESTABLE.has(enrollment.status)) {
+    if (!ANSWERED.has(enrollment.status)) {
       throw this.#notFound({ teacherUserId, enrollmentId }, 'enrollment_not_requestable');
     }
     return enrollment;
