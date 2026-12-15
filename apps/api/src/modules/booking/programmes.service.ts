@@ -729,8 +729,11 @@ export function firstKeptOf(
   return first;
 }
 
-/** Both parties' busy times as a hold reads them, the enrollment's own left out. */
-const offerBusyTimesOf: ProgrammeOfferStore['busyTimesOf'] = (
+/**
+ * Both parties' busy times as a hold reads them, the enrollment's own left out: the offer's read, and
+ * a time request's (the owner's answer 9 of 2026-12-15; `time-requests.service.ts`).
+ */
+export const offerBusyTimesOf: ProgrammeOfferStore['busyTimesOf'] = (
   tx,
   parties,
   window,

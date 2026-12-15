@@ -4,7 +4,13 @@
 // refusal with its cause, nothing written and one line of ids and its reason. The same over the real
 // tables, the races and the locks, is `tests/db-integrity/time-requests.spec.ts`'s.
 import type { TimeRequestSendInput } from '@ijazah/contracts';
-import { addHours, addMinutes, resolveOccurrences, type DayOfWeek } from '@ijazah/time';
+import {
+  addHours,
+  addMinutes,
+  type DayOfWeek,
+  localDateIn,
+  resolveOccurrences,
+} from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -116,6 +122,8 @@ interface World {
   stretch?: 0 | 1;
   taken: Set<string>;
   busy: SessionTime[];
+  /** The owner's answer 9: each busy read's window and the enrollment it leaves out. */
+  busyReads: { from: string; to: string; except: string }[];
   sessions: SwapSession[];
   pending: Set<string>;
   complaint: string | null;
@@ -170,6 +178,7 @@ function newWorld(): World {
     counted: [],
     taken: new Set(),
     busy: [],
+    busyReads: [],
     sessions: monthOne(),
     pending: new Set(),
     complaint: null,
@@ -231,7 +240,10 @@ function servicesOver(world: World) {
       makeupTimes: [],
     }),
     slotTaken: async (_tx, slotId) => world.taken.has(slotId),
-    busyBetween: async () => world.busy,
+    busyBetween: async (_tx, _parties, { from, to }, except) => {
+      world.busyReads.push({ from: from.toISOString(), to: to.toISOString(), except });
+      return world.busy;
+    },
     sessionsOf: async () => world.sessions,
     pendingCancellations: async () => world.pending,
     openComplaint: async () => world.complaint,
@@ -601,6 +613,27 @@ describe('006:T041 programme.timeRequests.send', () => {
       expect(world.lines.at(-1)?.[0]).toMatchObject({ slotId: THU, reason: 'sessions_overlap' });
     },
   );
+
+  // The owner's answer 9 (2026-12-15; red first): with no session to move the check was skipped.
+  it('checks a swap that moves no session on its time’s next occurrence from the swap’s start, its own enrollment left out', async () => {
+    const world = newWorld();
+    world.sessions = world.sessions.map((session) => ({ ...session, status: 'done' as const }));
+    const [next] = resolveOccurrences(
+      { dayOfWeek: 4, startTimeLocal: '18:00:00', durationMinutes: 60, timezone: TZ },
+      { fromLocalDate: localDateIn(new Date(addHours(world.now, 24)), TZ), count: 1 },
+    );
+    const startsAt = new Date(next!.startsAt);
+    const endsAt = new Date(next!.endsAt);
+    world.busy = [{ startsAt, endsAt }];
+    expect(await refusalOf(servicesOver(world).send(STUDENT, SEND, live(world)))).toEqual([
+      'SLOT_TAKEN',
+      THU,
+    ]);
+    expect(writes(world)).toEqual([]);
+    expect(world.busyReads).toEqual([
+      { from: startsAt.toISOString(), to: endsAt.toISOString(), except: ENROLLMENT },
+    ]);
+  });
 
   it('does not count a moved session’s own place as a clash (Tuesday 23:30 to Wednesday 00:00)', async () => {
     const world = newWorld();

@@ -30,7 +30,9 @@ export interface ActiveProgrammeSlot {
 
 /**
  * The active programmes of `studentUserIds`, `exceptEnrollmentId`'s left out, by enrollment id; none
- * for an empty list.
+ * for an empty list. 006:T047 (the owner's answer 10 of 2026-12-15): nor an ended month's whose
+ * weekly time was given back (`slot_released_at`), its make-ups still to come: its student books
+ * that time again as any other does; its make-ups are read as sessions.
  */
 export async function activeProgrammeSlotsOf(
   tx: Client,
@@ -44,6 +46,7 @@ export async function activeProgrammeSlotsOf(
       enrollment: {
         studentUserId: { in: [...studentUserIds] },
         deletedAt: null,
+        slotReleasedAt: null,
         ...(exceptEnrollmentId === undefined ? {} : { id: { not: exceptEnrollmentId } }),
       },
     },
@@ -67,7 +70,8 @@ export async function activeProgrammeSlotsOf(
  * 006:T048 (R4; SRS DEC-139; FR-799): of `slotIds`, each one's student where a confirmed enrollment
  * has it as a weekly time (a replaced one still held for its last sessions included), for the offer
  * form to say whose halaqa stands in the way; a time held by a booking not paid, a request or a
- * completed enrollment has no name. The slots are one teacher's few.
+ * completed enrollment has no name, nor has a released month's (006:T047), which holds no time. The
+ * slots are one teacher's few.
  */
 export async function studentsOnTimes(
   tx: Pick<Transaction, 'enrollment' | 'enrollmentSlot'>,
@@ -78,14 +82,14 @@ export async function studentsOnTimes(
     where: {
       slotId: { in: [...slotIds] },
       OR: [{ replacedAt: null }, { heldUntilAt: { not: null } }],
-      enrollment: { status: 'confirmed', deletedAt: null },
+      enrollment: { status: 'confirmed', deletedAt: null, slotReleasedAt: null },
     },
     orderBy: { id: 'asc' },
     select: { slotId: true, enrollment: { select: { studentUserId: true } } },
   });
   // `enrollments.slot_id`: the one time of an enrollment with no `enrollment_slots` row.
   const firsts = await tx.enrollment.findMany({
-    where: { slotId: { in: [...slotIds] }, status: 'confirmed' },
+    where: { slotId: { in: [...slotIds] }, status: 'confirmed', slotReleasedAt: null },
     orderBy: { id: 'asc' },
     select: { slotId: true, studentUserId: true },
   });
