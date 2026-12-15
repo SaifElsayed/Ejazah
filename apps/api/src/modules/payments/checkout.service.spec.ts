@@ -2059,17 +2059,137 @@ describe('the automatic renewal’s consent in two ticks (006:T051; SRS DEC-145,
     }
   });
 
-  it('«change card» on the last month agrees to that month’s own amount: 476.00 of 10,000 over 42 sessions', async () => {
-    const [, renew] = PAYMENTS;
-    const last = {
-      renew: { instalmentMonth: 11, offerSessionCount: 42, total_piasters: piasters(1_050_000) },
-    };
-    const world = setUp(last);
-    await renew.send(world.service, { consents: consentsOf(47_600) });
-    expect(world.inserted[0]).toMatchObject({ gross_piasters: 47_600, cardConsentAt: NOW });
-    await expect(
-      renew.send(setUp(last).service, { consents: consentsOf(95_240) }),
-    ).rejects.toMatchObject({ details: [{ path: 'cause', code: 'consent_outdated' }] });
+  // The owner's «موافق على الكل» of 2026-12-15: a card is saved for later months, so where none
+  // follows it is not asked: the last month, and a programme of a single month.
+  describe('no later month, no saved card', () => {
+    const [pay, renew] = PAYMENTS;
+    const lastOf = (instalmentMonth: number) => ({
+      renew: { instalmentMonth, offerSessionCount: 42, total_piasters: piasters(1_050_000) },
+    });
+    const single = { programme: { offerSessionCount: 4, total_piasters: piasters(150_000) } };
+
+    it.each([
+      ['the last month, its own amount read', renew, lastOf(11), 47_600],
+      ['an offer of one month', pay, single, 100_000],
+    ] as const)(
+      'refuses to save the card on %s, before any order',
+      async (_words, { send, message }, world, amount) => {
+        lines.length = 0;
+        const { service, inserted, log: steps } = setUp(world);
+        await expect(send(service, { consents: consentsOf(amount) })).rejects.toMatchObject({
+          code: 'CONFLICT',
+          details: [{ path: 'cause', code: 'consent_not_asked' }],
+        });
+        expect(inserted).toEqual([]);
+        expect(steps.some(([kind]) => kind === 'gateway create')).toBe(false);
+        expect(lines).toEqual([
+          [
+            { studentUserId: STUDENT, enrollmentId: ENROLLMENT, reason: 'consent_not_asked' },
+            message,
+          ],
+        ]);
+      },
+    );
+
+    it('takes both by hand, with no consent and no card asked for', async () => {
+      for (const [{ send }, world, amount] of [
+        [renew, lastOf(11), 47_600],
+        [pay, single, 100_000],
+      ] as const) {
+        const { service, inserted, saveCards } = setUp(world);
+        await send(service, { saveCard: false });
+        expect(inserted).toEqual([expect.objectContaining({ gross_piasters: amount })]);
+        expect(inserted[0]).not.toHaveProperty('cardConsentAt');
+        expect(saveCards).toEqual([undefined]);
+      }
+    });
+
+    it('still saves the card on the month before the last, and on the first of two', async () => {
+      const before = setUp(lastOf(10));
+      await renew.send(before.service, { consents: consentsOf(95_240) });
+      expect(before.inserted[0]).toMatchObject({ gross_piasters: 95_240, cardConsentAt: NOW });
+      const two = setUp({
+        programme: { offerSessionCount: 5, total_piasters: piasters(150_000) },
+      });
+      await pay.send(two.service, { consents: consentsOf(80_000) });
+      expect(two.inserted[0]).toMatchObject({ gross_piasters: 80_000, cardConsentAt: NOW });
+    });
+  });
+});
+
+// 006:T051 (2026-12-15): a rest whose last month would be nothing or less is paid in full only. The
+// rest decides, never the session's price: a large fee leaves a small rest on an ordinary price. The
+// fee here is 500.
+describe('a rest too small to split by months (006:T051)', () => {
+  const lines: [object, string][] = [];
+  const log = { info: (fields: object, message: string) => void lines.push([fields, message]) };
+  const payOf = (plan: 'in_full' | 'monthly') => ({
+    enrollmentId: ENROLLMENT,
+    plan,
+    saveCard: false,
+    idempotencyKey: KEY,
+  });
+  const restOf = (rest: number, offerSessionCount: number) => ({
+    offerSessionCount,
+    total_piasters: piasters(50_000 + rest),
+  });
+  const SMALL = [
+    ['384.16 over 197 sessions', 38_416, 197],
+    ['1 pound over 42 sessions', 100, 42],
+    ['21 sessions at 24, the fee of 500 leaving 4', 400, 21],
+  ] as const;
+
+  it.each(SMALL)(
+    'refuses «monthly» in_full_only, as an older build sends it, and writes no order: %s',
+    async (_words, rest, count) => {
+      lines.length = 0;
+      const world = setUp({ programme: restOf(rest, count) });
+      expect(await refusal(world.service.programmePay(student, payOf('monthly'), log))).toEqual(
+        new DomainError('CONFLICT', undefined, {
+          details: [{ path: 'cause', code: 'in_full_only' }],
+        }),
+      );
+      expect(world.inserted).toEqual([]);
+      expect(world.log.some(([kind]) => kind === 'gateway create')).toBe(false);
+      expect(lines).toEqual([
+        [
+          { studentUserId: STUDENT, enrollmentId: ENROLLMENT, reason: 'in_full_only' },
+          'A programme payment was refused',
+        ],
+      ]);
+    },
+  );
+
+  it.each(SMALL)('takes it in full: %s', async (_words, rest, count) => {
+    const { service, inserted } = setUp({ programme: restOf(rest, count) });
+    await service.programmePay(student, payOf('in_full'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([rest]);
+  });
+
+  it('takes by months the first rest above the limit: 384.17 over 197 sessions, month 1 is 7.84', async () => {
+    const { service, inserted } = setUp({ programme: restOf(38_417, 197) });
+    await service.programmePay(student, payOf('monthly'), log);
+    expect(inserted.map(({ gross_piasters }) => gross_piasters)).toEqual([784]);
+  });
+
+  it('a running programme that meets it is refused nothing_due, the real reason in its one line', async () => {
+    lines.length = 0;
+    const world = setUp({ renew: { instalmentMonth: 2, ...restOf(400, 21) } });
+    const sent = { enrollmentId: ENROLLMENT, saveCard: false, idempotencyKey: KEY };
+    expect(await refusal(world.service.programmeRenew(student, sent, log))).toEqual(
+      new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: 'nothing_due' }] }),
+    );
+    expect(world.inserted).toEqual([]);
+    expect(lines).toEqual([
+      [
+        {
+          studentUserId: STUDENT,
+          enrollmentId: ENROLLMENT,
+          reason: 'rest_does_not_split_by_month',
+        },
+        'A programme renewal was refused',
+      ],
+    ]);
   });
 });
 

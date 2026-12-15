@@ -110,6 +110,14 @@ describe('the renewal (FR-713a, FR-715, FR-716)', () => {
     ]);
   });
 
+  // 006:T051 (2026-12-15): a new card replaces the saved one for later months; the last has none.
+  it('«pay now» alone on the last month, both on the month before it', () => {
+    const buttonsAt = (monthsPaid: number) =>
+      programmeViewOf(programme({ renewOpen: true, card: CARD, monthsPaid })).renewal?.buttons;
+    expect(buttonsAt(8)).toEqual(['payNow', 'changeCard']);
+    expect(buttonsAt(9)).toEqual(['payNow']);
+  });
+
   it('paused: the renewal stays, and the line says since when', () => {
     const view = programmeViewOf(
       programme({

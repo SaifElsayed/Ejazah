@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  laterMonthFollows,
   AUTO_RENEW_CONSENT_VERSION,
   AUTO_RENEW_CONSENT_VERSIONS,
   programmePayInput,
@@ -77,6 +78,15 @@ describe('the two ticks on programme.pay and programme.renew (006:T051)', () => 
       expect(programmePayRefusal.options).toContain(cause);
       expect(programmeRenewRefusal.options).toContain(cause);
     }
+  });
+
+  // The one rule of the server and the phone: a card is saved for the months after this payment.
+  it('a later month follows every month but the last, and none a programme of one month', () => {
+    expect(laterMonthFollows(1, 10)).toBe(true);
+    expect(laterMonthFollows(9, 10)).toBe(true);
+    expect(laterMonthFollows(10, 10)).toBe(false);
+    expect(laterMonthFollows(11, 10)).toBe(false);
+    expect(laterMonthFollows(1, 1)).toBe(false);
   });
 
   it('the text in force is one of the published versions', () => {

@@ -98,7 +98,7 @@ const plain = (text: string) => unmarked(text).replace(/[⁦⁧]/g, '');
 const autoRenewText = (direction: Direction, amount: string) =>
   by(
     direction,
-    `أوافق على خصم ${amount} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com`,
+    `أوافق على خصم ${amount} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com`,
     `I agree to ${amount} Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com`,
   );
 const termsText = (direction: Direction) =>
@@ -106,6 +106,14 @@ const termsText = (direction: Direction) =>
     direction,
     'أوافق على الشروط والأحكام وسياسة الخصوصية.',
     'I agree to the Terms and Conditions and the Privacy Policy.',
+  );
+
+/** The line by «ادفع» while one tick stands alone (the owner, 2026-12-15). */
+const oneTickText = (direction: Direction) =>
+  by(
+    direction,
+    'اختر الموافقتين معًا لحفظ البطاقة، أو اتركهما لدفع هذا الشهر فقط.',
+    'Tick both to save the card, or neither to pay this month only.',
   );
 
 type Drawn = { readonly children?: unknown } | string | null;
@@ -215,6 +223,99 @@ describe('the two ticks at the first monthly payment (006:T051, SRS DEC-145)', (
     await press(0);
     await press(1);
     expect(disabled(PAY)).toBe(false);
+  });
+
+  it('says why by «ادفع» with exactly one tick, whichever it is, and not with both or neither', async () => {
+    serve();
+    await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
+      await monthly(direction);
+      await waitFor(() => expect(ticks()).toHaveLength(2));
+      const line = () => screen.queryByText(oneTickText(direction));
+      expect(line()).toBeNull();
+      for (const at of [0, 1] as const) {
+        await press(at);
+        expect(line()).toBeTruthy();
+        await press(at);
+        expect(line()).toBeNull();
+      }
+      await press(0);
+      await fireEvent.press(screen.getByText(by(direction, 'كامل المبلغ', 'In full')));
+      expect(line()).toBeNull();
+      await monthly(direction);
+      expect(line()).toBeTruthy();
+      await press(1);
+      expect(line()).toBeNull();
+    });
+  });
+
+  it('an offer of one month draws no ticks on «شهريًا» and pays by hand; of two, it asks', async () => {
+    serve({
+      offer: { ...OFFER, sessionCount: 4, total_piasters: 145_000 },
+      monthCount: 1,
+    } as Partial<ProgrammeGetOutput>);
+    await renderIn('rtl', panel('offered', 1)());
+    await monthly('rtl');
+    expect(await screen.findByText(/في كل شهر/)).toBeTruthy();
+    expect(ticks()).toEqual([]);
+    await pressNamed(PAY);
+    await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
+    expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledWith({
+      enrollmentId: ENROLLMENT_ID,
+      plan: 'monthly',
+      saveCard: false,
+      idempotencyKey: 'consent-key',
+    });
+    await cleanup();
+    queries.removeQueries({ predicate: ({ queryKey }) => queryKey !== ME_QUERY_KEY });
+    queries.setQueryData(ME_QUERY_KEY, {
+      gender: 'male',
+      timezone: CAIRO,
+      pending: {},
+    } as MeOutput);
+    serve({
+      offer: { ...OFFER, sessionCount: 5, total_piasters: 150_000 },
+      monthCount: 2,
+    } as Partial<ProgrammeGetOutput>);
+    await renderIn('rtl', panel('offered', 1)());
+    await monthly('rtl');
+    await waitFor(() => expect(ticks()).toHaveLength(2));
+  });
+
+  // The rest decides, the total less the fee as paid: a last month of nothing or less.
+  it.each<[string, number, number, number]>([
+    ['384.16 over 197 sessions', 197, 88_416, 50_000],
+    ['1 pound over 42 sessions', 42, 50_100, 50_000],
+    ['21 sessions at 50, a fee of 1,046 leaving 4', 21, 105_000, 104_600],
+  ])(
+    'a rest too small to split is paid in full only, with no «شهريًا» and no months: %s',
+    async (_words, sessionCount, total_piasters, assessmentPaid_piasters) => {
+      serve({
+        offer: { ...OFFER, sessionCount, total_piasters },
+        monthCount: Math.ceil(sessionCount / 4),
+        assessmentPaid_piasters,
+      } as Partial<ProgrammeGetOutput>);
+      await renderIn('rtl', panel('offered', 1)());
+      await waitFor(() => expect(buttonNamed(/^ادفع/)).toBeTruthy());
+      expect(screen.queryByText('شهريًا')).toBeNull();
+      expect(screen.queryByText(/في كل شهر/)).toBeNull();
+      await pressNamed(/^ادفع/);
+      await waitFor(() => expect(mockApi.api.programme.pay.mutate).toHaveBeenCalled());
+      expect(mockApi.api.programme.pay.mutate.mock.calls[0]?.[0]).toMatchObject({
+        plan: 'in_full',
+        saveCard: false,
+      });
+    },
+  );
+
+  it('the first rest above the limit splits: 384.17 over 197 sessions, 7.84 a month', async () => {
+    serve({
+      offer: { ...OFFER, sessionCount: 197, total_piasters: 88_417 },
+      monthCount: 50,
+    } as Partial<ProgrammeGetOutput>);
+    await renderIn('rtl', panel('offered', 1)());
+    await monthly('rtl');
+    await waitFor(() => expect(ticks()).toHaveLength(2));
+    expect(tickWords()[0]).toBe(autoRenewText('rtl', '7.84'));
   });
 
   it('sends both with their texts’ versions and the amount read', async () => {
@@ -374,25 +475,48 @@ describe('the two ticks of «تغيير البطاقة» (006:T051)', () => {
     expect(mockApi.api.programme.renew.mutate).not.toHaveBeenCalled();
   });
 
-  it('on the last month, agrees to that month’s own amount: 476 of 10,000 over 42 sessions', async () => {
-    running({
-      offer: { ...OFFER, sessionCount: 42, total_piasters: 1_050_000 },
-      monthCount: 11,
-      monthsPaid: 10,
-    } as Partial<ProgrammeGetOutput>);
+  const FORTY_TWO = {
+    offer: { ...OFFER, sessionCount: 42, total_piasters: 1_050_000 },
+    monthCount: 11,
+  };
+
+  it('on the last month there is no «تغيير البطاقة»: it is paid by hand, after a failed charge too', async () => {
+    running({ ...FORTY_TWO, monthsPaid: 10 } as Partial<ProgrammeGetOutput>);
+    await renderIn('rtl', panel('active', 1)());
+    await fireEvent.press(await screen.findByText('ادفع الآن'));
+    expect(screen.queryByText('تغيير البطاقة')).toBeNull();
+    await waitFor(() => expect(mockApi.api.programme.renew.mutate).toHaveBeenCalled());
+    expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
+      enrollmentId: ENROLLMENT_ID,
+      saveCard: false,
+      idempotencyKey: 'consent-key',
+    });
+  });
+
+  it('on the month before the last, still asks: 952.40 of 10,000 over 42 sessions', async () => {
+    running({ ...FORTY_TWO, monthsPaid: 9 } as Partial<ProgrammeGetOutput>);
     await renderIn('rtl', panel('active', 1)());
     await changeCard('rtl');
     await waitFor(() => expect(ticks()).toHaveLength(2));
-    expect(tickWords()[0]).toBe(autoRenewText('rtl', '476'));
+    expect(tickWords()[0]).toBe(autoRenewText('rtl', '952.40'));
     await press(0);
     await press(1);
     await pressNamed(CONTINUE);
     await waitFor(() => expect(mockApi.api.programme.renew.mutate).toHaveBeenCalled());
-    expect(mockApi.api.programme.renew.mutate).toHaveBeenCalledWith({
-      enrollmentId: ENROLLMENT_ID,
+    expect(mockApi.api.programme.renew.mutate.mock.calls[0]?.[0]).toMatchObject({
       saveCard: true,
-      consents: consents(47_600),
-      idempotencyKey: 'consent-key',
+      consents: consents(95_240),
+    });
+  });
+
+  // The sheet exists only to save a card, so «أو اتركهما…» is not drawn in it.
+  it('draws no line about one tick in the sheet', async () => {
+    running();
+    await inBothDirections(panel('active', 1), async (_rendered, direction) => {
+      await changeCard(direction);
+      await waitFor(() => expect(ticks()).toHaveLength(2));
+      await press(0);
+      expect(screen.queryByText(oneTickText(direction))).toBeNull();
     });
   });
 
@@ -403,6 +527,21 @@ describe('the two ticks of «تغيير البطاقة» (006:T051)', () => {
     expect(ticks()).toEqual([]);
     expect(disabled(CONTINUE)).toBe(true);
   });
+});
+
+// A running programme cannot come to this any more; were one served, the screen still draws.
+it('a running programme whose rest does not split draws, with no amount to agree to (006:T051)', async () => {
+  running({
+    offer: { ...OFFER, sessionCount: 21, total_piasters: 50_400 },
+    monthCount: 6,
+  } as Partial<ProgrammeGetOutput>);
+  await renderIn('rtl', panel('active', 1)());
+  await changeCard('rtl');
+  // The Terms' version has been read, so the amount alone keeps the ticks away.
+  await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+  await waitFor(() => expect(queries.isFetching()).toBe(0));
+  expect(ticks()).toEqual([]);
+  expect(disabled(CONTINUE)).toBe(true);
 });
 
 describe('the subscription’s card (006:T051: no charge line, «إيقاف» as today)', () => {
