@@ -72,3 +72,5 @@ export {
   type PriceTerms,
   type PriceTermsPort,
 } from './price-terms.js';
+// 006:T065 (FR-817): the reasons of the pricing acts, which admin answers from the audit.
+export type { CountrySwitchReason, DiscountActReason, PricingReasonsPort } from './reasons.port.js';

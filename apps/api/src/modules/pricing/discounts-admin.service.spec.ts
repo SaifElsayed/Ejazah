@@ -12,6 +12,7 @@ import {
   type DiscountAdminStore,
 } from './discounts-admin.service.js';
 import type { DiscountedQuote, ListedDiscount, NewDiscount } from './discounts.repository.js';
+import type { DiscountActReason } from './reasons.port.js';
 
 const tx = {} as Transaction;
 const NOW = new Date('2026-12-15T10:00:00Z');
@@ -56,7 +57,9 @@ const listed = (discountId: string, row: Partial<ListedDiscount> = {}): ListedDi
 function discountsOver(
   rows: readonly ListedDiscount[] = [],
   quotes: readonly DiscountedQuote[] = [],
+  acts: readonly DiscountActReason[] = [],
 ) {
+  const asked: (readonly string[])[] = [];
   const opened: NewDiscount[] = [];
   const lines: unknown[] = [];
   const store: DiscountAdminStore = {
@@ -86,11 +89,18 @@ function discountsOver(
         ]),
       ),
     log: { info: (fields: unknown) => void lines.push(fields) },
+    reasons: {
+      ofCountries: async () => [],
+      ofDiscounts: async (_tx, ids) => {
+        asked.push(ids);
+        return acts;
+      },
+    },
     store,
   });
   const create = (terms: DiscountTerms, countryCode = 'SD') =>
     refusalOf(discounts.create(tx, ADMIN, { countryCode, terms, reason: 'probe' }));
-  return { discounts, create, opened, lines };
+  return { discounts, create, opened, lines, asked };
 }
 
 /** The refusal as its path and code; `answered` where it was not refused. */
@@ -187,5 +197,60 @@ describe('the list', () => {
     }));
     const page = await discountsOver([platform], quotes).discounts.list(tx, {});
     expect(page.items[0]?.cost_piasters).toBe(41_000);
+  });
+});
+
+// 006:T065 (FR-817).
+describe('the reasons of a discount’s acts', () => {
+  const by = {
+    adminId: ADMIN,
+    adminName: 'سارة',
+    at: new Date('2026-12-14T09:00:00Z'),
+  };
+  const reasonOf = (
+    discountId: string,
+    act: DiscountActReason['act'],
+    reason: string,
+  ): DiscountActReason => ({ ...by, discountId, act, reason });
+
+  it('are the list’s, one read for the page: its making, its last switch and its end', async () => {
+    const { discounts, asked } = discountsOver(
+      [listed(id(3), { enabled: false, closedAt: NOW }), listed(id(2))],
+      [],
+      [
+        reasonOf(id(3), 'made', 'أول العام'),
+        reasonOf(id(3), 'turned_on', 'بداية الموسم'),
+        reasonOf(id(3), 'turned_off', 'انتهى الموسم'),
+        reasonOf(id(3), 'closed', 'خصم آخر مكانه'),
+      ],
+    );
+    const { items } = await discounts.list(tx, {});
+    expect(asked).toEqual([[id(3), id(2)]]);
+    expect(items[0]).toMatchObject({
+      createdReason: 'أول العام',
+      lastSwitch: {
+        adminId: ADMIN,
+        displayName: 'سارة',
+        enabled: false,
+        switchedAt: '2026-12-14T09:00:00.000Z',
+        reason: 'انتهى الموسم',
+      },
+      closedReason: 'خصم آخر مكانه',
+    });
+    // Made with the system and never touched: nothing to say, and nothing made up.
+    for (const field of ['createdReason', 'lastSwitch', 'closedReason']) {
+      expect(items[1]).not.toHaveProperty(field);
+    }
+  });
+
+  it('are not an act’s own answer: its entry is written after it', async () => {
+    const { discounts, asked } = discountsOver(
+      [listed(id(3))],
+      [],
+      [reasonOf(id(3), 'turned_on', 'قديم')],
+    );
+    const ended = await discounts.end(tx, ADMIN, { discountId: id(3), reason: 'probe' });
+    expect(ended).not.toHaveProperty('lastSwitch');
+    expect(asked).toEqual([]);
   });
 });

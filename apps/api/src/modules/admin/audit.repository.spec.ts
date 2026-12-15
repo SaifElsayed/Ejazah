@@ -11,10 +11,12 @@
 // repository files may write `admin_users` and `audit_logs` (R-API-6; #146's CI).
 import { randomUUID } from 'node:crypto';
 
+import { addMinutes } from '@ijazah/time';
 import { afterAll, describe, expect, it } from 'vitest';
+
 import { closeDatabase, type Transaction } from '../../platform/db/prisma.repository.js';
 import { openSpecDatabase, rolledBack } from './__fixtures__/admin.js';
-import { AuditRepository, latestStandingReasonOf } from './audit.repository.js';
+import { AuditRepository, latestStandingReasonOf, pricingReasons } from './audit.repository.js';
 import { TargetLabelError } from './labels/target-label.js';
 
 const ADMIN = '0199d0a0-0000-7000-8000-000000000001';
@@ -135,5 +137,109 @@ describe('latestStandingReasonOf over audit_logs (Q-C4 (a))', { tags: ['database
       latestStandingReasonOf(tx, randomUUID()),
     );
     expect(answer).toBeNull();
+  });
+});
+
+// 006:T065 (FR-817): why a pricing act was done, from its entry: each discount's and each country's
+// last act of a kind, whoever did it, other discounts' and other actions left out.
+describe('pricingReasons over audit_logs (006:T065)', { tags: ['database'] }, () => {
+  const START = new Date('2026-12-15T10:00:00Z');
+  const database = openSpecDatabase();
+  afterAll(() => closeDatabase(database));
+
+  /** Writes entries a minute apart, and answers what the reads find, rolled back. */
+  async function read<T>(
+    entries: readonly (readonly [action: string, reason: string, after: object, before?: object])[],
+    work: (tx: Transaction) => Promise<T>,
+  ): Promise<{ readonly answer: T; readonly adminId: string }> {
+    return rolledBack(database, async (tx) => {
+      const { id: adminId } = await tx.adminUser.create({
+        data: {
+          email: `probe-${randomUUID()}@example.invalid`,
+          mfaSecretEncrypted: Buffer.from('probe'),
+          displayName: 'سارة',
+          isActive: true,
+        },
+        select: { id: true },
+      });
+      for (const [index, [action, reason, after, before]] of entries.entries()) {
+        await tx.auditLog.create({
+          data: {
+            adminId,
+            action,
+            targetType: 'admin',
+            targetId: adminId,
+            targetLabel: 'probe',
+            reason,
+            after,
+            ...(before === undefined ? {} : { before }),
+            occurredAt: new Date(addMinutes(START, index)),
+          },
+        });
+      }
+      return { answer: await work(tx), adminId };
+    });
+  }
+
+  it('answers each discount’s making, last switch each way and end; a replacement makes one and closes the other', async () => {
+    const [first, second, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const { answer, adminId } = await read(
+      [
+        ['discount.created', 'أول', { discountId: first }],
+        ['discount.turned_off', 'إيقاف قديم', { discountId: first }],
+        ['discount.turned_on', 'تشغيل', { discountId: first }],
+        ['discount.turned_off', 'إيقاف أخير', { discountId: first }],
+        ['discount.replaced', 'استبدال', { discountId: second }, { discountId: first }],
+        ['discount.ended', 'إنهاء', { discountId: second }],
+        ['discount.created', 'غيره', { discountId: other }],
+        ['settings.updated', 'ليس خصمًا', { discountId: first }],
+      ],
+      (tx) => pricingReasons.ofDiscounts(tx, [first, second]),
+    );
+    const told = (discountId: string) =>
+      answer
+        .filter((one) => one.discountId === discountId)
+        .map(({ act, reason }) => `${act}: ${reason}`)
+        .toSorted();
+    expect(told(first)).toEqual([
+      'closed: استبدال',
+      'made: أول',
+      'turned_off: إيقاف أخير',
+      'turned_on: تشغيل',
+    ]);
+    expect(told(second)).toEqual(['closed: إنهاء', 'made: استبدال']);
+    expect(answer).toHaveLength(6);
+    expect(answer).toContainEqual({
+      discountId: first,
+      act: 'turned_off',
+      adminId,
+      adminName: 'سارة',
+      at: new Date('2026-12-15T10:03:00Z'),
+      reason: 'إيقاف أخير',
+    });
+  });
+
+  it('answers each country’s last turning on and last turning off', async () => {
+    const { answer } = await read(
+      [
+        ['pricing_country.turned_off', 'قديم', { country: 'SA', enabled: false }],
+        ['pricing_country.turned_on', 'عودة', { country: 'SA', enabled: true }],
+        ['pricing_country.turned_off', 'توقف', { country: 'SA', enabled: false }],
+        ['pricing_country.turned_off', 'غيرها', { country: 'TR', enabled: false }],
+        ['pricing_country.user_set', 'لمستخدم', { country: 'SA' }],
+      ],
+      (tx) => pricingReasons.ofCountries(tx, ['SA', 'EG']),
+    );
+    expect(answer.map(({ enabled, reason }) => [enabled, reason]).toSorted()).toEqual([
+      [false, 'توقف'],
+      [true, 'عودة'],
+    ]);
+    expect(answer.every(({ code }) => code === 'SA')).toBe(true);
+  });
+
+  it('asks nothing for an empty page', async () => {
+    const closed = {} as Transaction;
+    expect(await pricingReasons.ofDiscounts(closed, [])).toEqual([]);
+    expect(await pricingReasons.ofCountries(closed, [])).toEqual([]);
   });
 });
