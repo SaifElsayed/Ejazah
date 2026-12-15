@@ -11,17 +11,13 @@
 // the predicate has already answered.
 //
 // 006:T004 (R-503, R-516; Q-5 (a)): every package read here says whether it is a programme package
-// and reads its terms by shape (`packageTermsOf`); whether a programme package is shown is the
+// and reads its terms by shape (`egpTermsOver`); whether a programme package is shown is the
 // service's to decide (the switch and the assessment's price), so nothing here reads a setting.
 import type { PackageTrack, SubjectSummary } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import {
-  type FixedTerms,
-  type PackageIjazahRow,
-  packageTermsOf,
-  type ProgrammeTerms,
-} from './packages.repository.js';
+import { egpTermsOver } from './packages.egp-view.js';
+import type { FixedTerms, PackageIjazahRow, ProgrammeTerms } from './packages.repository.js';
 
 /**
  * One teacher's active packages on one subject and track, once however many there are; 006:T004:
@@ -107,7 +103,7 @@ export async function cardSubjects(
 
 /** The active packages of each of `teacherIds`: track and terms, by shape (006:T004). */
 export async function cardPackages(
-  tx: Pick<Transaction, 'package'>,
+  tx: Transaction,
   teacherIds: readonly string[],
 ): Promise<CardPackage[]> {
   if (teacherIds.length === 0) return [];
@@ -123,11 +119,15 @@ export async function cardPackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
+      price30UsdCents: true,
+      price45UsdCents: true,
+      price60UsdCents: true,
     },
   });
+  const termsOf = await egpTermsOver(tx, rows);
   return rows.map(({ teacherUserId, ...columns }) => ({
     teacherUserId,
-    ...packageTermsOf(columns),
+    ...termsOf(columns),
   }));
 }
 
@@ -147,7 +147,7 @@ export type ProfilePackage = {
 
 /** The teacher's active packages, oldest first (the id is a UUID v7), as the teacher's own list. */
 export async function profilePackages(
-  tx: Pick<Transaction, 'package'>,
+  tx: Transaction,
   teacherId: string,
 ): Promise<ProfilePackage[]> {
   const rows = await tx.package.findMany({
@@ -173,8 +173,12 @@ export async function profilePackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
+      price30UsdCents: true,
+      price45UsdCents: true,
+      price60UsdCents: true,
     },
   });
+  const termsOf = await egpTermsOver(tx, rows);
   return rows.map(({ id, subject, credential, ...columns }) => ({
     id,
     subject,
@@ -182,7 +186,7 @@ export async function profilePackages(
       credential?.status === 'approved'
         ? { credentialId: credential.id, riwaya: credential.listedRiwaya }
         : null,
-    ...packageTermsOf(columns),
+    ...termsOf(columns),
   }));
 }
 
