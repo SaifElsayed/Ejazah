@@ -739,6 +739,14 @@ describe('the offer’s weekly times (006:T044)', () => {
     screen.getAllByRole('button', { name: said(direction, 'weeklyTimes.offer.remove') });
   const swapButtons = (direction: Direction) =>
     screen.getAllByRole('button', { name: said(direction, 'weeklyTimes.offer.swap') });
+  /** 006:T048 (rule d; the owner's answer 3 of 2026-12-15): a press selects, the button swaps. */
+  const confirmOf = (direction: Direction, time: { dayOfWeek: number; startTimeLocal: string }) =>
+    screen.getByRole('button', {
+      name: said(direction, 'weeklyTimes.offer.swapConfirm', {
+        day: formatWeekday(time.dayOfWeek, localeOf(direction)),
+        time: formatWallClock(time.startTimeLocal, localeOf(direction)),
+      }),
+    });
 
   it('lists the student’s times, each with remove and swap, and the preferred length alone', async () => {
     withTimes();
@@ -787,6 +795,7 @@ describe('the offer’s weekly times (006:T044)', () => {
       // Tuesday is another kept time's day: never offered for Sunday.
       expect(screen.queryByText(labelOf(direction, tuesdayEarly))).toBeNull();
       await fireEvent.press(screen.getByText(labelOf(direction, monday)));
+      await fireEvent.press(confirmOf(direction, monday));
       expect(
         screen.getByText(
           said(direction, 'weeklyTimes.offer.swapped', {
@@ -800,6 +809,7 @@ describe('the offer’s weekly times (006:T044)', () => {
     await shown('rtl');
     await fireEvent.press(swapButtons('rtl')[0]!);
     await fireEvent.press(screen.getByText(labelOf('rtl', monday)));
+    await fireEvent.press(confirmOf('rtl', monday));
     await fill('rtl', '40');
     await fireEvent.press(sendOf('rtl'));
     await waitFor(() =>

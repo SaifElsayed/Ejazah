@@ -2854,6 +2854,8 @@
       "swapLede": "مواعيدك الفارغة التي تتسع لحلقة {minutes} دقيقة، في أيام ليس فيها موعد آخر لهذا الطالب.",
       "swapHolds": "موعد {minutes} دقيقة",
       "swapStretches": "موعد {minutes} دقيقة، ويمتد {added} دقيقة لأن وقتك بعده فارغ",
+      "swapHidden": "لا يظهر هنا موعد لا يتسع لحلقة {minutes} دقيقة{others, select, one {، ولا موعد في يوم {day} لأن فيه موعد الطالب الآخر} more {، ولا موعد في أيام مواعيد الطالب الأخرى} other {}}.",
+      "swapConfirm": "تبديل إلى {day} {time}",
       "swapped": "{new} · بدلًا من {old}",
       "swappedStretched": "{new} · بدلًا من {old} · يمتد {added} دقيقة",
       "undo": "تراجع",

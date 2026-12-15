@@ -37,6 +37,10 @@
 // nothing is sent until every one does. «تبديل» lists in a sheet the free times that hold the length,
 // by themselves or stretched. The server checks every week of the sessions again as it is sent
 // (`time_cannot_stretch`, said in the same words with the time's day).
+// The owner's answers of 2026-12-15 (the fourteen questions, 3 and 7): in the sheet a press selects,
+// and «تبديل إلى {day} {time}» swaps; under the list, what is not there. A rest that does not split by
+// months (006:T051, `programmeSplitsByMonth`) is paid in full only, as the student's offer says and
+// the server refuses it, so no month is shown.
 import type {
   PackageTrack,
   ProgrammeOfferTerms,
@@ -54,8 +58,8 @@ import {
   piasters,
   programmeMonthAmount,
   programmeOfferAmounts,
+  programmeSplitsByMonth,
   shareLeft,
-  toPlainNumber,
 } from '@ijazah/money';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -287,6 +291,16 @@ export function OfferForm({
     price_piasters !== undefined && sessionCount !== null
       ? programmeOfferAmounts(price_piasters, sessionCount, weeklyTimes)
       : undefined;
+  // What the checkout takes: the total less the assessment as paid; null while either is unknown.
+  const rest_piasters =
+    amounts === undefined || assessmentPaid === null
+      ? null
+      : shareLeft(amounts.total_piasters, [], piasters(assessmentPaid));
+  // 006:T051: a rest too small to split by months is paid in full only.
+  const byMonths =
+    sessionCount === null ||
+    rest_piasters === null ||
+    programmeSplitsByMonth(rest_piasters, sessionCount, weeklyTimes);
   const ready =
     notesText !== null &&
     sessionCount !== null &&
@@ -411,24 +425,24 @@ export function OfferForm({
           <Input value={countText} onChangeText={setCountText} keyboard="numeric" />
         </Field>
       )}
-      {recitation || sessionCount === null ? null : (
+      {recitation || sessionCount === null || !byMonths ? null : (
         <MonthsLines
           sessionCount={sessionCount}
           weeklyTimes={weeklyTimes}
-          rest_piasters={
-            amounts === undefined || assessmentPaid === null
-              ? null
-              : shareLeft(amounts.total_piasters, [], piasters(assessmentPaid))
-          }
+          rest_piasters={rest_piasters}
         />
       )}
       {amounts === undefined ? null : (
         <Summary
           rows={[
-            {
-              label: t('programme.teacher.offer.months'),
-              value: format.number(amounts.monthCount),
-            },
+            ...(byMonths
+              ? [
+                  {
+                    label: t('programme.teacher.offer.months'),
+                    value: format.number(amounts.monthCount),
+                  },
+                ]
+              : []),
             {
               label: t('programme.teacher.offer.total'),
               value: formatPounds(amounts.total_piasters, locale),
@@ -472,7 +486,7 @@ function MonthsLines({
   const split = monthsSplitOf(sessionCount, weeklyTimes);
   const months = split.last === null ? split.fullMonths : split.fullMonths + 1;
   const amountOf = (month: number) =>
-    rest_piasters === null || toPlainNumber(rest_piasters) === 0
+    rest_piasters === null
       ? null
       : formatPounds(programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes), locale);
   return (
@@ -515,8 +529,8 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
 /**
  * 006:T044 (FR-771; §A 2, §H 45): the student's times, each with «إزالة هذا الموعد» and «تبديل»; a
  * removed or swapped time says so with «تراجع». The last kept time cannot be removed. Swapping
- * lists the teacher's free times that pass the day rule; one press chooses. 006:T048 (FR-799,
- * FR-800): in a sheet, those that hold the length alone; and each kept time says whether it does.
+ * lists the teacher's free times that pass the day rule. 006:T048 (FR-799, FR-800): in a sheet,
+ * those that hold the length alone, confirmed by its button; and each kept time says whether it does.
  */
 function OfferTimes({
   times,
@@ -607,6 +621,14 @@ function OfferTimes({
         <SwapSheet
           time={swapping}
           choices={swapChoicesOf(times, freeTimes, choice, swapping.slotId)}
+          otherDays={[
+            ...new Set(
+              keptTimesOf(times, freeTimes, {
+                ...choice,
+                removed: [...choice.removed, swapping.slotId],
+              }).map(({ dayOfWeek }) => dayOfWeek),
+            ),
+          ]}
           minutes={minutes}
           onClose={() => setSwapping(null)}
           onChoose={(toSlotId) => {
@@ -647,10 +669,14 @@ function FitLine({ fit }: { readonly fit: Fit }) {
   );
 }
 
-/** 006:T048 (FR-800): the free times that hold the length, by themselves or stretched. */
+/**
+ * 006:T048 (FR-800): the free times that hold the length, by themselves or stretched. A press selects
+ * one; the button swaps, off until then (the owner's answer 3 of 2026-12-15). Closing swaps nothing.
+ */
 function SwapSheet({
   time,
   choices,
+  otherDays,
   minutes,
   onClose,
   onChoose,
@@ -659,6 +685,8 @@ function SwapSheet({
   readonly time: ProgrammeWeeklyTime;
   /** The teacher's free times that pass the day rule (`swapChoicesOf`). */
   readonly choices: readonly ProgrammeWeeklyTime[];
+  /** The days of the student's other kept times, where no time is offered. */
+  readonly otherDays: readonly number[];
   readonly minutes: SessionLengthMinutes;
   readonly onClose: () => void;
   readonly onChoose: (slotId: string) => void;
@@ -666,6 +694,9 @@ function SwapSheet({
   const t = useT();
   const format = useFormatters();
   const label = useTimeLabel(minutes);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const selected = choices.find(({ slotId }) => slotId === selectedId);
+  const [otherDay, ...moreDays] = otherDays;
   const options = choices.flatMap((free) => {
     const fit = fitOf(free, minutes);
     if (fit.kind === 'blocked') return [];
@@ -696,7 +727,37 @@ function SwapSheet({
             ? t('weeklyTimes.request.noOptions')
             : t('weeklyTimes.offer.swapLede', { minutes })}
         </Text>
-        <Picker options={options} onChange={onChoose} />
+        {options.length === 0 ? null : (
+          <>
+            <Picker
+              options={options}
+              {...(selected === undefined ? {} : { value: selected.slotId })}
+              onChange={setSelectedId}
+            />
+            <Text variant="caption" tone="muted">
+              {t('weeklyTimes.offer.swapHidden', {
+                minutes,
+                others: otherDay === undefined ? 'none' : moreDays.length === 0 ? 'one' : 'more',
+                day: otherDay === undefined ? '' : format.weekday(otherDay),
+              })}
+            </Text>
+            <Button
+              label={
+                selected === undefined
+                  ? t('weeklyTimes.offer.swap')
+                  : t('weeklyTimes.offer.swapConfirm', {
+                      day: format.weekday(selected.dayOfWeek),
+                      time: format.wallClock(selected.startTimeLocal),
+                    })
+              }
+              layout="block"
+              disabled={selected === undefined}
+              onPress={() => {
+                if (selected !== undefined) onChoose(selected.slotId);
+              }}
+            />
+          </>
+        )}
       </View>
     </Sheet>
   );

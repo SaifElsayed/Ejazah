@@ -233,6 +233,8 @@
         "issueIjazahOnRequest": "Issue ijazah on teacher's request",
         "paymentsListed": "View payments",
         "paymentsViewed": "View a payment order",
+        "programmeNotesHidden": "Assessment notes hidden from the student",
+        "programmeNotesShown": "Assessment notes shown to the student",
         "programmeReopened": "Programme reopened",
         "programmeRequestApproved": "Programme request approved",
         "programmeRequestDeclined": "Programme request declined",
