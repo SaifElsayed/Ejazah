@@ -65,9 +65,18 @@
 // `pending`). Any answer refused so, at any time, calls `onAccountPending` once for that answer, so
 // the root reads `account.me` again and lands on the state's screen; the standing's own refusal
 // names no such state.
+//
+// THE PRICING COUNTRY (006:T064; SRS FR-805; ADR 0031 D3). The Play country (lib/play-country.ts) is
+// followed from the client's creation and travels in `x-pricing-country` on the session's calls; with
+// none, no header at all. A call that shows or takes a price (`PRICED`) first waits for the read of
+// Play under way, two seconds at most from its start, so the first prices are the person's own; every
+// other call, the opening's among them, goes at once with what is known. Not on an upload, the refresh
+// or the live channel, which price nothing.
 import {
   type ChatUploadOutput,
   chatUploadOutput,
+  type PricingCountryRefusal,
+  pricingCountryRefusal,
   type PublicConfig,
   publicConfigOutput,
   refreshOutput,
@@ -88,6 +97,7 @@ import { File } from 'expo-file-system';
 import type { AppRouter } from '../../../api/src/surfaces/app.router';
 import { UPDATE_REQUIRED, withAppBuild } from './app-build';
 import { liveEventSource } from './live';
+import { type PlayCountry, playCountry } from './play-country';
 import type { SessionStore } from './storage';
 
 export interface ApiClientOptions {
@@ -110,6 +120,8 @@ export interface ApiClientOptions {
   readonly onUpdateRequired?: () => void;
   /** Called once for each answer refused for a state to settle first (R1 T206). */
   readonly onAccountPending?: () => void;
+  /** The country the prices are for (006:T064); the app's own unless a test hands one in. */
+  readonly pricingCountry?: Pick<PlayCountry, 'follow' | 'settled' | 'stamp'>;
   /** The transport; the platform's own unless a test hands one in. */
   readonly fetch?: typeof fetch;
 }
@@ -188,6 +200,8 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
   const appBuild = options.appBuild ?? null;
   const onUpdateRequired = options.onUpdateRequired ?? (() => undefined);
   const onAccountPending = options.onAccountPending ?? (() => undefined);
+  const pricingCountry = options.pricingCountry ?? playCountry;
+  pricingCountry.follow();
 
   /** `next` with the build's header on each request, noticing an answer refusing the build (T184). */
   const gated =
@@ -256,7 +270,12 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       return send(input, init);
     };
   }
-  const sessionFetch = sessionFetchWithin(CALL_TIMEOUT_MS);
+  const callFetch = sessionFetchWithin(CALL_TIMEOUT_MS);
+  /** A call with the pricing country, a priced one after the read of Play under way (T064). */
+  const sessionFetch: Transport = async (input, init) => {
+    if (isPriced(input, url)) await pricingCountry.settled();
+    return callFetch(input, { ...init, headers: pricingCountry.stamp(new Headers(init?.headers)) });
+  };
   const uploadFetch = sessionFetchWithin(UPLOAD_TIMEOUT_MS);
 
   const api = createTRPCClient<AppRouter>({
@@ -380,6 +399,14 @@ function timed(transport: Transport, timeoutMs: number): Transport {
     });
 }
 
+/** The procedures that show or take a price, by how their path starts (006:T064). */
+const PRICED = /^(discovery|booking|checkout|enrollments|programme|teacher\.packages)\./;
+
+/** Whether the call to `input`, under the endpoint `url`, is one of them. */
+function isPriced(input: RequestInfo | URL, url: string): boolean {
+  return PRICED.test(String(input).slice(url.length + 1));
+}
+
 /** The transport `httpLink` takes (tRPC names the type but does not export it). */
 type LinkFetch = NonNullable<Parameters<typeof httpLink>[0]['fetch']>;
 
@@ -423,6 +450,12 @@ export interface ErrorDetail {
  */
 export function errorDetailsOf(error: unknown): readonly ErrorDetail[] {
   return detailsOf(bodyOf(error));
+}
+
+/** Why a payment was refused for its country (006:T056), or undefined for any other failure. */
+export function pricingRefusalOf(error: unknown): PricingCountryRefusal | undefined {
+  const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
+  return pricingCountryRefusal.safeParse(cause).data;
 }
 
 /** The details an error body carries, or none. */

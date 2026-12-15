@@ -62,6 +62,10 @@
       "male": "ذكر"
     },
     "language": "اللغة",
+    "trialCountry": {
+      "title": "بلد التجربة",
+      "none": "بلا"
+    },
     "languages": {
       "ar": "العربية",
       "en": "\u200FEnglish"
@@ -875,7 +879,8 @@
   },
   "pricing": {
     "unavailable": "الدفع غير متاح في بلدك حاليًا. يمكنك تصفّح المعلمين.",
-    "installFromPlay": "لإتمام الدفع، ثبّت التطبيق من Google Play وسجّل الدخول إلى المتجر."
+    "installFromPlay": "لإتمام الدفع، ثبّت التطبيق من Google Play وسجّل الدخول إلى المتجر.",
+    "tryAgain": "تعذّر التحقق من بلدك. حاول مرة أخرى."
   },
   "programme": {
     "student": {
