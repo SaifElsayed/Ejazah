@@ -308,6 +308,8 @@ function decisionWorld(state: ProgrammeState = 'paused', { pending = false } = {
       updateMany: async () => ({ count: 1 }),
     },
     programmeRequest: { updateMany: async () => ({ count: 0 }) },
+    // 006:T057: the hook reads the programme's discount uses, none here.
+    discountUse: { findMany: async () => [] },
   } as unknown as Transaction;
   const decisions = createProgrammeDecisions({
     idempotency: {
@@ -1135,6 +1137,8 @@ function noOfferWorld(now: Date) {
       updateMany: async () => ({ count: 1 }),
     },
     programmeRequest: { updateMany: async () => ({ count: 0 }) },
+    // 006:T057: the hook reads the programme's discount uses, none here.
+    discountUse: { findMany: async () => [] },
   } as unknown as Transaction;
   const decisions = createProgrammeDecisions({
     idempotency: {

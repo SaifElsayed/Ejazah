@@ -1819,6 +1819,8 @@ const hookTx = {
     updateMany: async () => ({ count: 1 }),
   },
   programmeRequest: { updateMany: async () => ({ count: 0 }) },
+  // 006:T057: the hook reads the programme's discount uses, none here.
+  discountUse: { findMany: async () => [] },
 } as unknown as Transaction;
 
 describe('a claim holds the offer’s 24 h for at most the answer hours, per reader (006:T029, Q-s10 (a))', () => {

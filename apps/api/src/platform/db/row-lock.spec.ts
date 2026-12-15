@@ -33,6 +33,9 @@
 // `enrollment_time_requests`, after `enrollments` and before `sessions`: its statement, and that the
 // role may run it.
 //
+// 006:T057 (the country batch; SRS DEC-153; kernel.md, the discount use's row) widens it to
+// `country_discounts`, after `payments`: its statement.
+//
 // 006:T037 (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the `settings.update` row) adds
 // `lockSettings`, the settings rows of the keys asked, in key order: its statement, no statement for
 // no keys, and that the role may run it. The pair's race is `settings.repository.spec.ts`.
@@ -98,6 +101,8 @@ describe('lockRows (T126, T005)', () => {
     'cancellation_requests',
     'disputes',
     'payments',
+    // 006:T057 (ADR 0031 D7): a limited discount, after the orders of the enrollment that takes a use.
+    'country_discounts',
     // B46 lane A (T006, Q-A1 (a)): the credential a request freezes, before the request.
     'teacher_credentials',
     // B46 (specs/005-certification, Q3 (a); contracts/kernel.md, the ijazah row): a request, then its ijazah, after the payments.

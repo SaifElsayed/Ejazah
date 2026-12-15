@@ -185,6 +185,7 @@ import {
   type DeleteProgrammeCard,
   endProgramme,
   noProgrammeCardYet,
+  type ProgrammeCloseDependencies,
   type ProgrammeEndStore,
   refundRequestOpenOf,
 } from './programme-close.service.js';
@@ -879,6 +880,8 @@ export interface ProgrammeServiceDependencies {
    * deleted), bound by `main.ts` through `createBookingServices`; none where a caller binds none.
    */
   readonly deleteProgrammeCard?: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
   readonly cancelStore?: ProgrammeCancelStore;
   readonly end?: ProgrammeEndStore;
@@ -975,6 +978,7 @@ export function createProgrammeServices(
     settings: dependencies.settings,
     log: dependencies.log,
     deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
+    paidAdditions: dependencies.paidAdditions,
     ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
   });
   // 006:T028 amended (B-FA lane r2): the renewals over the same settings, for the switch and the
@@ -1769,6 +1773,7 @@ export function cancelProgramme(
       }
       const ended = await endProgramme(tx, facts.enrollmentId, 'offer_declined', {
         deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
+        paidAdditions: dependencies.paidAdditions,
         log: dependencies.log,
         ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
         ...(dependencies.end === undefined ? {} : { end: dependencies.end }),
@@ -1846,6 +1851,8 @@ export interface ProgrammeWindowDependencies {
     unverifiedInLiveMode(tx: Transaction, teacherUserId: string): Promise<boolean>;
   };
   readonly deleteProgrammeCard: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
   /**
    * 006:T015 («pending», A-1; Q-8 (a)): payments' `checkoutOrdersAmong`, read past `pay_by_at`
    * under the enrollment's lock: a payable or paid, unconfirmed programme order holds the lapse.
@@ -1934,6 +1941,7 @@ export function createProgrammeWindows(
     if (step === 'none') return 'none';
     const lapsed = await endProgramme(tx, facts.enrollmentId, 'offer_lapsed', {
       deleteProgrammeCard: dependencies.deleteProgrammeCard,
+      paidAdditions: dependencies.paidAdditions,
       log: dependencies.log,
       clock,
       ...(dependencies.end === undefined ? {} : { end: dependencies.end }),

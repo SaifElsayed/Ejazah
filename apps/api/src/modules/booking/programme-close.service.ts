@@ -15,6 +15,11 @@
 // no renewal (PR #165 r1 Major 1): a recitation renewal at the package's end is the
 // `advance-programmes` sweep's, in a transaction of its own (`renewals.service.ts`' `openAtEnd`).
 //
+// A DISCOUNT'S USE (006:T057; SRS DEC-153; FR-814). The close gives back the use the enrollment holds
+// of a limited country discount, unless a paid order carries the platform's addition: payments' answer,
+// handed in as `paidAdditions` as the card's entry is; where none is bound the use is kept (pricing's
+// `giveBackDiscountUses`). It adds no lock.
+//
 // THE LOCKS (kernel.md, 006:T008's row). The caller holds the programmes' rows, taken before the
 // enrollments' (`lockRows(tx, 'programmes', …)`, the one order: … `slot_holds`, `programmes`,
 // `enrollments` …), so the hook's writes touch rows already held: the programme's update, the items'
@@ -52,6 +57,7 @@ import {
   type CompensationReason,
   openCompensationCase,
 } from '../moderation/index.js';
+import { giveBackDiscountUses, type PaidAdditions } from '../pricing/index.js';
 import {
   type AssessmentOutcome,
   assessmentChainRowsOf,
@@ -84,16 +90,26 @@ export interface ProgrammeCloseStore {
     closedAt: Date,
   ): Promise<string[]>;
   withdrawOpenRequests(tx: Transaction, enrollmentIds: readonly string[]): Promise<number>;
+  /** 006:T057: the closed programmes' unspent discount uses; a spec's store may have none. */
+  giveBackDiscountUses?(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+    cause: ProgrammeCloseCause,
+    dependencies: Pick<ProgrammeCloseDependencies, 'paidAdditions' | 'log'>,
+  ): Promise<unknown>;
 }
 
 export const programmeCloseStore: ProgrammeCloseStore = {
   closeProgrammeRows,
   withdrawOpenRequests,
+  giveBackDiscountUses,
 };
 
 /** What the close hook is built over; the composition root binds payments' entry and the log. */
 export interface ProgrammeCloseDependencies {
   readonly deleteProgrammeCard: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a use is kept. */
+  readonly paidAdditions?: PaidAdditions | undefined;
   readonly log: ProgrammeLog;
   /** The database's clock on the transaction (`clock_timestamp()`), the close's instant. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
@@ -121,6 +137,7 @@ export async function closeProgrammes(
   const closed = await store.closeProgrammeRows(tx, enrollmentIds, await clock(tx));
   if (closed.length === 0) return closed;
   await store.withdrawOpenRequests(tx, closed);
+  await store.giveBackDiscountUses?.(tx, closed, cause, dependencies);
   for (const enrollmentId of closed) {
     await dependencies.deleteProgrammeCard(tx, enrollmentId);
     dependencies.log.info({ enrollmentId, reason: cause }, 'A programme was closed');
@@ -365,6 +382,8 @@ export interface AssessmentEndDependencies {
   readonly settings: SettingsReader;
   readonly log: ProgrammeLog;
   readonly deleteProgrammeCard: DeleteProgrammeCard;
+  /** 006:T057: as `ProgrammeCloseDependencies`'. */
+  readonly paidAdditions?: PaidAdditions | undefined;
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: AssessmentEndStore;
   /** `closeAssessmentForRefund` by default; faked in a spec. */
@@ -431,6 +450,7 @@ export function createAssessmentEnds(dependencies: AssessmentEndDependencies): A
           scope === 'programme.requestRefund' ? 'teacher_absent' : 'teacher_postponed_no_time';
         const done = await close(tx, input.enrollmentId, kind, reason, {
           deleteProgrammeCard: dependencies.deleteProgrammeCard,
+          paidAdditions: dependencies.paidAdditions,
           log: dependencies.log,
           clock,
         });
