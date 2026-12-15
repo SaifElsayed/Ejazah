@@ -197,7 +197,7 @@ describe('the tap to book', () => {
 describe('the line for a refusal', () => {
   it.each([
     ['install, where Play is not on the phone', noPlay, 'pricing.installFromPlay'],
-    ['try again, where Play refused', unavailable, 'pricing.tryAgain'],
+    ['sign in to the store, where Play refused', unavailable, 'pricing.signInToPlay'],
     ['try again, where Play did not answer', failed, 'pricing.tryAgain'],
     ['try again, where Play answered since', of('SA'), 'pricing.tryAgain'],
   ])('of an unknown country says %s', async (_what, answer, key) => {
@@ -215,6 +215,17 @@ describe('the line for a refusal', () => {
     expect(others.map((cause) => country.refusalKey(cause))).toEqual(
       others.map(() => 'pricing.unavailable'),
     );
+  });
+});
+
+describe('who is told of a country', () => {
+  it('is told nothing when Play answered before any price was asked for', async () => {
+    const { country } = over(of('SA'));
+    const changed = jest.fn();
+    country.subscribe(changed);
+    country.follow();
+    await country.settled();
+    expect(changed).not.toHaveBeenCalled();
   });
 });
 

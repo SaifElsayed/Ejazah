@@ -880,7 +880,8 @@
   "pricing": {
     "unavailable": "Payment is not available in your country yet. You can browse the teachers.",
     "installFromPlay": "To pay, install the app from Google Play and sign in to the store.",
-    "tryAgain": "Your country could not be verified. Try again."
+    "tryAgain": "Your country could not be verified. Try again.",
+    "signInToPlay": "Sign in to the Google Play Store, then try again."
   },
   "programme": {
     "student": {

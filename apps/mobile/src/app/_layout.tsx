@@ -67,6 +67,9 @@
 // routes, once per version (features/shared/terms-notice), never a landing: nothing waits on it, and
 // the deletion's landing, drawn in place of every route, wins.
 //
+// 006:T064 (FR-805): a country that comes after prices were read, or another one, reads them again
+// (lib/play-country.ts).
+//
 // R4 T214 (FR-208): the moves between the routes are lib/stack-transitions.ts's, one per
 // presentation; the two legal routes keep none (T208).
 import * as Sentry from '@sentry/react-native';
@@ -103,6 +106,7 @@ import { followAppState } from '../lib/focus';
 import { useLiveChannel } from '../lib/live-channel';
 import { registerVideoGlobals } from '../lib/livekit';
 import { followNetInfo } from '../lib/online';
+import { playCountry } from '../lib/play-country';
 import { initReporting, setReportingRoute, setReportingUser } from '../lib/reporting';
 import {
   allows,
@@ -130,6 +134,7 @@ function RootLayout() {
     () => new QueryClient({ defaultOptions: { queries: { retry: retryNetworkFailure } } }),
   );
   const fontsReady = useFontsReady();
+  useEffect(() => playCountry.subscribe(() => void queries.invalidateQueries()), [queries]);
   if (!fontsReady) return null;
   return (
     <ThemeProvider>

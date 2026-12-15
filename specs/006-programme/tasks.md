@@ -2111,7 +2111,9 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **The administrator.** Nothing new.
   - **Strings (MSA).** «بلد التجربة»؛ «تعذّر التحقق من بلدك. حاول مرة أخرى.» (the owner, 2026-12-15).
   - **Done** (country batch lane A, 2026-12-15).
-    - The phone's side is proved on a stand-in of the native ask. **The Kotlin is neither compiled nor run:** `com.android.billingclient:billing:8.0.0` waits for the owner's word to be downloaded, so the merged manifest's permissions are not listed yet.
+    - The phone's side is proved on a stand-in of the native ask. The library is `billing` **9.2.1** (the owner, 2026-12-16; Google accepts 9 until 2028-08-31; 614 KB, its Google dependencies 1.3 MB). The module's Kotlin compiles against the real library, with Expo's types as stand-ins; **no APK was built and no phone has answered yet**: the next EAS build is the first.
+    - Permissions by the published manifests, the library's and its Google dependencies': `com.android.vending.BILLING`, `INTERNET`, `ACCESS_NETWORK_STATE`. The merged manifest is read from the next build.
+    - On the owner's word (2026-12-16): a phone whose Google Play refuses, signed out among the causes, reads «سجّل الدخول إلى متجر Google Play، ثم حاول مرة أخرى.»; one line in `apps/mobile/src/app/_layout.tsx` reads the prices again when the country comes after them or changes.
     - The asks again (three at most, after a passing failure alone) are in `lib/play-country.ts`, over a module that asks once; there a spec can hold them.
     - Discovery, booking, checkout, enrollments, the programme and the teacher's packages wait for the read under way, two seconds at most from its start; every other call goes at once. An upload, the refresh and the live channel carry no country.
     - «بلد التجربة» is on «إعدادات الحساب», for both roles; «بلا» goes back to Google Play's country. The choice lasts until the app closes.

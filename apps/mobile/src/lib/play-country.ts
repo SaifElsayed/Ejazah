@@ -8,8 +8,8 @@
 // another. Requests that show or take a price wait for the read under way, at most two seconds from its
 // start (`settled`); the rest of the app never waits, and an answer that comes later is still kept.
 //
-// NO COUNTRY. The app says why it has none by the last read: Google Play is not on the phone, or it is
-// there and did not answer. The server decides what can be paid (an administrator's own country for the
+// NO COUNTRY. The app says why it has none by the last read: Google Play is not on the phone, it is
+// there and refuses (signed out of the store), or it did not answer. The server decides what can be paid (an administrator's own country for the
 // user wins over this one), so the request to book is sent either way and `pricingRefusalKey` words the
 // refusal.
 //
@@ -43,7 +43,9 @@ const native = requireOptionalNativeModule<{ ask(): Promise<PlayAnswer> }>('Play
 export function createPlayCountry(ask: () => Promise<PlayAnswer>) {
   let known: string | null = null;
   let trial: string | null = null;
-  let playMissing = false;
+  let last: PlayAnswer['status'] = 'failed';
+  /** Prices were asked for with no country, so a country found later changes them. */
+  let pricedWithout = false;
   let following = false;
   let reading: { readonly done: Promise<void>; readonly forPrices: Promise<void> } | null = null;
   const listeners = new Set<() => void>();
@@ -56,10 +58,11 @@ export function createPlayCountry(ask: () => Promise<PlayAnswer>) {
       await new Promise<void>((resolve) => setTimeout(resolve, pause));
       answer = await askOnce(ask);
     }
-    playMissing = answer.status === 'no_play';
+    last = answer.status;
     if (answer.country === undefined || answer.country === known) return;
+    const changed = known !== null || pricedWithout;
     known = answer.country;
-    tell();
+    if (changed) tell();
   }
 
   /** The read under way, or a new one. */
@@ -83,7 +86,10 @@ export function createPlayCountry(ask: () => Promise<PlayAnswer>) {
       });
     },
     /** Settles with the read under way, or two seconds after its start; at once with none. */
-    settled: (): Promise<void> => reading?.forPrices ?? Promise.resolve(),
+    async settled(): Promise<void> {
+      await reading?.forPrices;
+      if (known === null && trial === null) pricedWithout = true;
+    },
     /** `headers` with the country, or without the header when there is none. */
     stamp(headers: Headers): Headers {
       const stamped = new Headers(headers);
@@ -103,7 +109,9 @@ export function createPlayCountry(ask: () => Promise<PlayAnswer>) {
     /** The line for a refusal's cause, or the cause a price came with. */
     refusalKey(cause: PricingCountryRefusal): MessageKey {
       if (cause !== 'country_unknown') return 'pricing.unavailable';
-      return playMissing && known === null ? 'pricing.installFromPlay' : 'pricing.tryAgain';
+      if (known !== null) return 'pricing.tryAgain';
+      if (last === 'no_play') return 'pricing.installFromPlay';
+      return last === 'unavailable' ? 'pricing.signInToPlay' : 'pricing.tryAgain';
     },
     trialCountry: (): string | null => trial,
     /** Chooses the trial's country by hand; null goes back to Play's. */
@@ -112,7 +120,7 @@ export function createPlayCountry(ask: () => Promise<PlayAnswer>) {
       trial = code;
       tell();
     },
-    /** Calls `listener` when the country sent changes. Returns how to stop. */
+    /** Calls `listener` when prices already asked for are another country's. Returns how to stop. */
     subscribe(listener: () => void): () => void {
       listeners.add(listener);
       return () => void listeners.delete(listener);
