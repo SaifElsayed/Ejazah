@@ -53,6 +53,11 @@
 // another reason pushes nothing and needs none (`recordEnrollmentEvents` refuses a payment outcome
 // without it).
 //
+// 006:T057 (SRS DEC-153; FR-814). A release that cancels an enrollment with no paid order gives back
+// the use it holds of a limited country discount, through pricing's entry, after its orders: no lock
+// is added (kernel.md, the discount use's row). An enrollment cancelled under `slot_unavailable` with a
+// paid order keeps its use.
+//
 // 006:T039 (SRS DEC-121; FR-766 to FR-768, FR-770; ADR 0028 D2, D5, D6). A booking holds one to
 // seven weekly times, one `slot_holds` row per time: the first time asked is the group's lead
 // (`group_id` its own id, by the trigger), the others carry its id; the student's one active
@@ -86,6 +91,7 @@ import {
   programmeAvailabilityOf,
 } from '../catalog/index.js';
 import { readStanding, type VisibilityPurpose, visibleTeachers } from '../identity/index.js';
+import { giveBackDiscountUses, nothingPaid } from '../pricing/index.js';
 import { type SessionTime, windowDaysOf } from '../sessions/index.js';
 import {
   type EnrollmentCancellationReason,
@@ -124,6 +130,7 @@ import {
   type ProgrammeReader,
   refusedStart,
   withProgrammeTimes,
+  type ProgrammeLog,
 } from './programmes.service.js';
 import {
   freeOfPartiesSessions,
@@ -195,6 +202,13 @@ export interface HoldRows {
    * together; a store with no groups (a spec's) leaves the ids as they are.
    */
   groupMemberIds?(tx: Transaction, holdIds: readonly string[]): Promise<readonly string[]>;
+  /** 006:T057: the discount uses of unpaid, cancelled enrollments; a spec's store may have none. */
+  giveBackDiscountUses?(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+    cause: EnrollmentCancellationReason,
+    log: ProgrammeLog | undefined,
+  ): Promise<unknown>;
   /** The enrollment's package and snapshot count, read under its lock (the re-hold's). */
   enrollmentTerms(
     tx: Transaction,
@@ -250,6 +264,11 @@ export const holdRows: HoldRows = {
   insertHold,
   enrollmentTerms: enrollmentTermsOf,
   groupMemberIds,
+  giveBackDiscountUses: (tx, enrollmentIds, cause, log) =>
+    giveBackDiscountUses(tx, enrollmentIds, cause, {
+      paidAdditions: nothingPaid,
+      ...(log === undefined ? {} : { log }),
+    }),
 };
 
 /** The placement's store over booking's rows and catalog's, identity's and sessions' entries. */
@@ -395,6 +414,8 @@ export interface ReleaseDependencies {
   readonly store?: HoldRows;
   /** 005:T016: the pushes, required of a release that can cancel for an expired payment. */
   readonly notices?: PaymentOutcomeNotices;
+  /** 006:T057: the line of each discount use given back, ids and the cause; none where not bound. */
+  readonly log?: ProgrammeLog;
 }
 
 /** What a release did: the holds it released, the enrollments it cancelled and those it kept. */
@@ -477,6 +498,8 @@ async function release(
   for (const why of new Set(cancelled.map((one) => one.reason))) {
     const ids = cancelled.filter((one) => one.reason === why).map((one) => one.enrollmentId);
     await store.cancelPending(tx, ids, why);
+    const unpaid = ids.filter((enrollmentId) => standings.get(enrollmentId)?.paid !== true);
+    await store.giveBackDiscountUses?.(tx, unpaid, why, dependencies.log);
   }
   await store.recordEvents(
     tx,
