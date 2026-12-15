@@ -308,6 +308,12 @@ export const timeRequestNextMonthOutput = z.object({
   opensAt: z.iso.datetime().nullable(),
   cutoffAt: z.iso.datetime().nullable(),
   /**
+   * 006:T047 (R4; SRS DEC-133; FR-802): the month's end, its last regular session's scheduled end,
+   * from which the renewal opens whatever make-ups remain; null while the section is hidden. Additive
+   * (R-API-9).
+   */
+  monthEndsAt: z.iso.datetime().nullable().exactOptional(),
+  /**
    * B-MW lane h, round 6: a time an accepted next-month request brought carries `acceptedChange`:
    * its kind, its request, and on a swap the time it replaced (null on an add); absent on a current
    * time. Additive (R-API-9).

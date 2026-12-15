@@ -557,13 +557,20 @@ describe("slotUses leaving out the asking enrollment (T008, R-205; the owner's d
     const [openAsked, acceptedAsked, openAll, acceptedAll] = requestCalls;
     // 006:T048 (rule d): with its enrollment, whose lesson may reach further.
     const select = { proposedSlotId: true, enrollmentId: true };
+    // 006:T047 (rule d): never the request of a released month.
+    const enrollment = { slotReleasedAt: null, deletedAt: null };
     expect([openAsked, openAll]).toEqual([
       {
-        where: { proposedSlotId: { in: [id(2)] }, state: 'open', enrollmentId: { not: id(1) } },
+        where: {
+          proposedSlotId: { in: [id(2)] },
+          state: 'open',
+          enrollment,
+          enrollmentId: { not: id(1) },
+        },
         select,
       },
       {
-        where: { proposedSlotId: { in: [id(2)] }, state: 'open' },
+        where: { proposedSlotId: { in: [id(2)] }, state: 'open', enrollment },
         select,
       },
     ]);
