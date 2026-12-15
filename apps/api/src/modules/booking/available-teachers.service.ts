@@ -17,7 +17,7 @@ import type { Database, Transaction } from '../../platform/db/prisma.repository.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { discoveryStore, programmeAvailabilityOf } from '../catalog/index.js';
+import { discoveryStore, type ProgrammeFloors } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
 import { windowDaysOf } from '../sessions/index.js';
 import {
@@ -25,7 +25,7 @@ import {
   FIRST_SESSION_LEAD_SETTING,
   firstSessionLeadHours,
   nearestFreeSlots,
-  programmeFloorOf,
+  programmeFloorsOf,
 } from './nearest-slot.service.js';
 import { SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks } from './slot-occupancy.service.js';
 
@@ -53,7 +53,7 @@ export async function availableTeachersOf(
   tx: Transaction,
   requester: RequesterGender,
   clock: DiscoveryClock,
-  programmeMinMinutes: number | undefined,
+  programmeMinMinutes: ProgrammeFloors | undefined,
   reads: AvailableTeacherReads = availableTeacherReads,
 ): Promise<DiscoveryAvailableOutput> {
   const offerings = await reads.offerings(tx);
@@ -121,7 +121,7 @@ export function createAvailableTeachers({
         bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
         windowDays: windowDaysOf(settings),
       };
-      const floor = programmeFloorOf(await programmeAvailabilityOf(settings));
+      const floor = await programmeFloorsOf(settings);
       return transactions.run((tx) => availableTeachersOf(tx, requester, clock, floor, reads));
     },
   };

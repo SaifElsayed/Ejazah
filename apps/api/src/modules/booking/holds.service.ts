@@ -370,6 +370,14 @@ export async function weeklyTimesRuleOf(
   return { enabled: enabled === 1, cap };
 }
 
+/**
+ * The programme's availability of a package's own track (006:T028, FR-752), for the hold, the checkout
+ * and the booking sheet alike.
+ */
+export function programmeReaderOf(settings: SettingsReader): ProgrammeReader {
+  return (track) => programmeAvailabilityOf(settings, track);
+}
+
 /** The hold's terms from settings, read before the caller's transaction (R-MONEY-12). */
 export async function readHoldTerms(settings: SettingsReader, now: Date): Promise<HoldTerms> {
   const [ttlMinutes, graceMinutes, leadHours] = await Promise.all([
@@ -385,8 +393,8 @@ export async function readHoldTerms(settings: SettingsReader, now: Date): Promis
     bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
     // T070 of specs/004-sessions: a closing's hold reads its window.
     windowDays: windowDaysOf(settings),
-    // 006:T005: a programme package's assessment reads the switch, the fee and the length.
-    programme: () => programmeAvailabilityOf(settings),
+    // 006:T005: a programme package's assessment reads its fee and its length.
+    programme: programmeReaderOf(settings),
     // 006:T039: the switch and the cap, read only for a booking of several times.
     weeklyTimes: (track) => weeklyTimesRuleOf(settings, track),
   };

@@ -30,6 +30,7 @@ import {
   offeredSlotsOf,
   type ProgrammeAvailability,
   programmeAvailabilityOf,
+  type ProgrammeFloors,
 } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
 import { windowDaysOf } from '../sessions/index.js';
@@ -111,16 +112,16 @@ export interface DiscoveryClock extends FirstSessionRule, OccupancyReads {}
 
 /**
  * Of `teacherIds` (one page), the nearest free slot of each teacher the requester may book, on the
- * caller's transaction; a teacher with none is absent. 006:T004: `programmeMinMinutes`, named only
- * while the programme is open (`programmeFloorOf`), lets a programme package offer its teacher's
- * slots at least that long.
+ * caller's transaction; a teacher with none is absent. 006:T004: `programmeMinMinutes`, each open
+ * track's (`programmeFloorsOf`), lets a programme package offer its teacher's slots at least that
+ * long.
  */
 export async function nearestFreeSlots(
   tx: Transaction,
   requester: RequesterGender,
   teacherIds: readonly string[],
   clock: DiscoveryClock,
-  programmeMinMinutes?: number,
+  programmeMinMinutes?: ProgrammeFloors,
 ): Promise<ReadonlyMap<string, NearestSlot>> {
   const bookable = await visibleTeachers(tx, requester, { purpose: 'book', teacherIds });
   const slots = await offeredSlotsOf(
@@ -143,6 +144,24 @@ export async function nearestFreeSlots(
  */
 export function programmeFloorOf(availability: ProgrammeAvailability): number | undefined {
   return availability.open ? availability.assessmentDurationMinutes : undefined;
+}
+
+/** Each open track's floor, read at each request: a track has its own fee and length (006:T028, FR-752). */
+export async function programmeFloorsOf(
+  settings: SettingsReader,
+): Promise<Exclude<ProgrammeFloors, number>> {
+  const [ijazah, recitation] = await Promise.all([
+    programmeAvailabilityOf(settings, 'ijazah_track'),
+    programmeAvailabilityOf(settings, 'recitation'),
+  ]);
+  const floors = {
+    ijazah_track: programmeFloorOf(ijazah),
+    recitation: programmeFloorOf(recitation),
+  };
+  return {
+    ...(floors.ijazah_track === undefined ? {} : { ijazah_track: floors.ijazah_track }),
+    ...(floors.recitation === undefined ? {} : { recitation: floors.recitation }),
+  };
 }
 
 /** Booking's nearest slots for a page, as the discovery service asks them. */
@@ -182,7 +201,7 @@ export function createNearestSlots({
         windowDays: windowDaysOf(settings),
       };
       // 006:T004 (Q-5 (a)): the programme's availability, read at each request.
-      const floor = programmeFloorOf(await programmeAvailabilityOf(settings));
+      const floor = await programmeFloorsOf(settings);
       return transactions.run((tx) => nearest(tx, requester, teacherIds, clock, floor));
     },
   };

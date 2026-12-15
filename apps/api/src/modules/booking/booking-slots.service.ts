@@ -53,13 +53,17 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { type WeeklyTimesRule, weeklyTimesCapOf, weeklyTimesRuleOf } from './holds.service.js';
+import {
+  programmeReaderOf,
+  type WeeklyTimesRule,
+  weeklyTimesCapOf,
+  weeklyTimesRuleOf,
+} from './holds.service.js';
 import {
   type BookablePackage,
   bookablePackageOf,
   type OfferedSlot,
   offeredSlotsOf,
-  programmeAvailabilityOf,
 } from '../catalog/index.js';
 import { accountTimezone, visibleTeachers } from '../identity/index.js';
 import { windowDaysOf } from '../sessions/index.js';
@@ -373,7 +377,7 @@ export function createBookingServices({
           student,
           input,
           clock,
-          () => programmeAvailabilityOf(settings),
+          programmeReaderOf(settings),
           // 006:T039: the switch and the track's cap of weekly times, as the hold reads them.
           (track) => weeklyTimesRuleOf(settings, track),
         ),

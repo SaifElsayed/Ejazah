@@ -12,6 +12,7 @@
 //
 // 006:T048: `slotReachesInto`, which of a teacher's times a longer lesson on another would reach, for
 // booking's occupancy; read-only, no lock, the rule `slots.service.ts`'s `reachesInto`.
+import type { PackageTrack } from '@ijazah/contracts';
 import { type LocalTime, localTimeOf, timeColumnOf } from '@ijazah/time';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -130,6 +131,12 @@ export interface OfferedSlot {
 }
 
 /**
+ * The shortest slot a programme package offers, its track's assessment's length: one number for a
+ * single package's, or each open track's, a track left out offering nothing.
+ */
+export type ProgrammeFloors = number | Readonly<Partial<Record<PackageTrack, number>>>;
+
+/**
  * Of `teacherIds` (a page of discovery, already visible), each teacher's active slots whose length
  * is the length of one of that teacher's active packages, by id (T026, R-205: booking decides which
  * are free). Bounded by the page and the week: a teacher's active slots never overlap (R-206).
@@ -138,12 +145,13 @@ export interface OfferedSlot {
  * length of its own; it offers each of its teacher's active slots at least `programmeMinMinutes`
  * long, the assessment's length (`assessment_duration_minutes`), which the caller names only while
  * the programme is open (`programmeAvailabilityOf`). With none named, a programme package offers
- * nothing, so a closed programme is never offered by default.
+ * nothing, so a closed programme is never offered by default. Each track has its own assessment
+ * (006:T028, FR-752): a page names both, and a teacher of both tracks offers from the shorter.
  */
 export async function offeredSlotsOf(
   tx: Pick<Transaction, 'availabilitySlot' | 'package'>,
   teacherIds: readonly string[],
-  programmeMinMinutes?: number,
+  programmeMinMinutes?: ProgrammeFloors,
 ): Promise<OfferedSlot[]> {
   if (teacherIds.length === 0) return [];
   const packages = await tx.package.findMany({
@@ -152,28 +160,33 @@ export async function offeredSlotsOf(
       isActive: true,
       ...(programmeMinMinutes === undefined ? { isProgramme: false } : {}),
     },
-    distinct: ['teacherUserId', 'isProgramme', 'sessionDurationMinutes'],
-    select: { teacherUserId: true, isProgramme: true, sessionDurationMinutes: true },
+    distinct: ['teacherUserId', 'isProgramme', 'track', 'sessionDurationMinutes'],
+    select: { teacherUserId: true, isProgramme: true, track: true, sessionDurationMinutes: true },
   });
   const lengths = new Set<number>();
   const offered = new Set<string>();
-  const programmeTeachers = new Set<string>();
-  for (const { teacherUserId, isProgramme, sessionDurationMinutes } of packages) {
-    if (isProgramme) programmeTeachers.add(teacherUserId);
-    else if (sessionDurationMinutes !== null) {
+  const floors = new Map<string, number>();
+  for (const { teacherUserId, isProgramme, track, sessionDurationMinutes } of packages) {
+    if (isProgramme) {
+      const floor =
+        typeof programmeMinMinutes === 'number'
+          ? programmeMinMinutes
+          : programmeMinMinutes?.[track];
+      if (floor === undefined) continue;
+      floors.set(teacherUserId, Math.min(floor, floors.get(teacherUserId) ?? floor));
+    } else if (sessionDurationMinutes !== null) {
       lengths.add(sessionDurationMinutes);
       offered.add(lengthKey(teacherUserId, sessionDurationMinutes));
     }
   }
-  const floor = programmeTeachers.size === 0 ? undefined : programmeMinMinutes;
-  if (lengths.size === 0 && floor === undefined) return [];
+  if (lengths.size === 0 && floors.size === 0) return [];
   const slots = await tx.availabilitySlot.findMany({
     where: {
       teacherUserId: { in: [...teacherIds] },
       isActive: true,
       OR: [
         { durationMinutes: { in: [...lengths] } },
-        ...(floor === undefined ? [] : [{ durationMinutes: { gte: floor } }]),
+        ...(floors.size === 0 ? [] : [{ durationMinutes: { gte: Math.min(...floors.values()) } }]),
       ],
     },
     orderBy: { id: 'asc' },
@@ -190,9 +203,7 @@ export async function offeredSlotsOf(
     .filter(
       (row) =>
         offered.has(lengthKey(row.teacherUserId, row.durationMinutes)) ||
-        (floor !== undefined &&
-          programmeTeachers.has(row.teacherUserId) &&
-          row.durationMinutes >= floor),
+        row.durationMinutes >= (floors.get(row.teacherUserId) ?? Infinity),
     )
     .map(({ startTimeLocal, ...row }) => ({ ...row, startTimeLocal: localTimeOf(startTimeLocal) }));
 }

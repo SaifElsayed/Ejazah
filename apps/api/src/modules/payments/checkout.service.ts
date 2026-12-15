@@ -141,7 +141,10 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
-import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
+import type {
+  IdempotencyService,
+  JsonValue,
+} from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import {
@@ -392,7 +395,7 @@ interface KeyedRequest {
     'checkout.hold' | 'checkout.pay' | 'checkout.retry' | 'programme.pay' | 'programme.renew';
   readonly key: string;
   readonly actorId: string;
-  readonly input: { readonly [key: string]: string | number };
+  readonly input: { readonly [key: string]: JsonValue };
 }
 
 /** What `run` stores for an order: no address (the owner's decision of 2026-11-03). */

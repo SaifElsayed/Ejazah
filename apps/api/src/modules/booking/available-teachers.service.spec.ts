@@ -177,6 +177,8 @@ describe('003:T137: createAvailableTeachers', () => {
       first_session_lead_hours: 12,
       assessment_price_usd_cents: 1_000,
       assessment_duration_minutes: 45,
+      recitation_assessment_price_usd_cents: 500,
+      recitation_assessment_duration_minutes: 30,
     };
     const settings: SettingsReader = {
       read: async (key, schema) => {
@@ -201,7 +203,12 @@ describe('003:T137: createAvailableTeachers', () => {
     const answer = await available.of(FEMALE);
     expect(seen).toEqual([TX]);
     expect(asked.nearest).toEqual([
-      [FEMALE, [T1, T2, T3, T4], expect.objectContaining({ now: NOW, leadHours: 12 }), 45],
+      [
+        FEMALE,
+        [T1, T2, T3, T4],
+        expect.objectContaining({ now: NOW, leadHours: 12 }),
+        { ijazah_track: 45, recitation: 30 },
+      ],
     ]);
     expect(answer.teachers.map(({ teacherId }) => teacherId)).toEqual([T1]);
   });
@@ -227,6 +234,8 @@ describe('003:T137: booking’s entry and the discovery services', () => {
       first_session_lead_hours: 12,
       assessment_price_usd_cents: 1_000,
       assessment_duration_minutes: 45,
+      recitation_assessment_price_usd_cents: 500,
+      recitation_assessment_duration_minutes: 30,
     };
     const settings: SettingsReader = {
       read: async (key, schema) => {
@@ -245,7 +254,12 @@ describe('003:T137: booking’s entry and the discovery services', () => {
     const answer = await services.available(FEMALE);
     expect(answer.teachers.map(({ teacherId }) => teacherId)).toEqual([T2]);
     expect(asked.nearest).toEqual([
-      [FEMALE, [T1, T2, T3, T4], expect.objectContaining({ now: NOW, leadHours: 12 }), 45],
+      [
+        FEMALE,
+        [T1, T2, T3, T4],
+        expect.objectContaining({ now: NOW, leadHours: 12 }),
+        { ijazah_track: 45, recitation: 30 },
+      ],
     ]);
   });
 });

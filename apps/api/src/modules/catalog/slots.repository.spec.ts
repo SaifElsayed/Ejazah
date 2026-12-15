@@ -11,6 +11,7 @@ import { offeredSlotsOf } from './slots.repository.js';
 
 const FIXED_TEACHER = '0199d0a0-0000-7000-8000-0000000006d1';
 const PROGRAMME_TEACHER = '0199d0a0-0000-7000-8000-0000000006d2';
+const RECITATION_TEACHER = '0199d0a0-0000-7000-8000-0000000006d3';
 const START = new Date('1970-01-01T17:00:00.000Z');
 
 function slot(id: string, teacherUserId: string, durationMinutes: number) {
@@ -30,12 +31,25 @@ const SLOTS = [
   slot('s3', PROGRAMME_TEACHER, 30),
   slot('s4', PROGRAMME_TEACHER, 45),
   slot('s5', PROGRAMME_TEACHER, 60),
+  slot('s6', RECITATION_TEACHER, 30),
+  slot('s7', RECITATION_TEACHER, 60),
 ];
 
 /** The teachers' active packages: one of 30 minutes, and a programme package. */
 const PACKAGES = [
   { teacherUserId: FIXED_TEACHER, isProgramme: false, sessionDurationMinutes: 30 },
-  { teacherUserId: PROGRAMME_TEACHER, isProgramme: true, sessionDurationMinutes: null },
+  {
+    teacherUserId: PROGRAMME_TEACHER,
+    isProgramme: true,
+    track: 'ijazah_track',
+    sessionDurationMinutes: null,
+  },
+  {
+    teacherUserId: RECITATION_TEACHER,
+    isProgramme: true,
+    track: 'recitation',
+    sessionDurationMinutes: null,
+  },
 ];
 
 function clientOf() {
@@ -92,4 +106,20 @@ describe('offeredSlotsOf by package shape (006:T004)', () => {
       's5',
     ]);
   });
+
+  // The owner's word of 2026-12-15 on the country batch: each track has its own assessment.
+  it.each([
+    ['each track its own length', { ijazah_track: 60, recitation: 30 }, ['s5', 's6', 's7']],
+    ['the ijazah track closed', { recitation: 60 }, ['s7']],
+    ['the recitation track closed', { ijazah_track: 45 }, ['s4', 's5']],
+    ['both closed', {}, []],
+  ] as const)(
+    'offers a teacher the length of their own packages’ track: %s',
+    async (_, floors, expected) => {
+      const { client } = clientOf();
+      expect(
+        ids(await offeredSlotsOf(client, [PROGRAMME_TEACHER, RECITATION_TEACHER], floors)),
+      ).toEqual(expected);
+    },
+  );
 });

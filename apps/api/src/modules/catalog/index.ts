@@ -357,7 +357,7 @@ export type { MakeupTimeBookings, TeacherMakeupTimes };
  * teacher's slots at least the third argument long (the assessment's length, named only while the
  * programme is open); none named, a programme package offers nothing.
  */
-export { type OfferedSlot, offeredSlotsOf } from './slots.repository.js';
+export { type OfferedSlot, offeredSlotsOf, type ProgrammeFloors } from './slots.repository.js';
 /**
  * A slot by its id, active or not, on the caller's transaction: the weekday and local start the
  * confirm job generates an enrollment's sessions on, read under the slot's lock (T039, T034's note).
