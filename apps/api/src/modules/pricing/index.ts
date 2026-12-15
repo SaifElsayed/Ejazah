@@ -1,4 +1,23 @@
 // PUBLIC ENTRY of the pricing module (006:T054). Other modules import this file and nothing below it (R-API-3).
+// 006:T055: the exchange rates (FR-809).
+export {
+  createExchangeRateFetch,
+  createExchangeRatesAdmin,
+  type ExchangeRateFetch,
+  type ExchangeRatesAdmin,
+  ratesInForce,
+} from './rates.service.js';
+export { exchangeRatesAdminRouter } from './rates-admin.router.js';
+export { pricingCountriesAdminRouter } from './countries-admin.router.js';
+export { readCountryClaim } from './countries.header.js';
+export {
+  createPricingCountries,
+  createPricingCountriesAdmin,
+  type PayableCountries,
+  payableCountriesOver,
+  type PricingCountriesAdmin,
+} from './countries.service.js';
+
 // 006:T057: a country's discount in force and the uses of a limited one (booking takes one where a
 // quote is frozen and gives it back at the enrollment's end), and the administrators' discounts.
 export {

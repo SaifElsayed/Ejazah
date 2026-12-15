@@ -71,6 +71,8 @@ const [
   { DELIVER_NOTIFICATION },
   // R1 T206: the deletion's composition, shared with worker.ts.
   { composeAccountDeletion },
+  // 006:T055 to T058 (SRS §3.6.4; ADR 0031): the rates, the countries and the discounts.
+  pricing,
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -113,6 +115,7 @@ const [
   import('./modules/notifications/index.js'),
   import('./jobs/deliver-notification.js'),
   import('./account-deletion.js'),
+  import('./modules/pricing/index.js'),
 ]);
 
 // R3 T183: the crash reports' environment and release (`SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`).
@@ -127,6 +130,14 @@ const database = openDatabase(config.DATABASE_URL, {
   poolMax: config.DATABASE_POOL_MAX,
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+});
+// 006:T057 (FR-810): the country's discount in force.
+const countryDiscounts = pricing.createCountryDiscounts();
+// 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
+catalog.bindEgpView({
+  database,
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
 });
 
 // Every operational number is read through this reader (FR-034); the process refuses to start
@@ -176,6 +187,12 @@ const administration = {
 // (R-API-15).
 // 003:T101 (track 2, B-M1): the payment gateway writes its warn line to the process's logger.
 const ports = selectPorts(config, log);
+// 006:T056 (FR-805): the country of a request or a hold, and the one check of the paying entries.
+const pricingCountries = pricing.createPricingCountries({
+  gateway: ports.payment,
+  paymentMode: config.PAYMENT_MODE,
+});
+const payableCountries = pricing.payableCountriesOver(pricingCountries, log);
 
 // What the identity module's services are built over (T048): the database, the settings, the key
 // its tokens are signed under, and the single-use marks of nonces and onboarding tokens in Redis,
@@ -386,6 +403,12 @@ const services = {
       use: booking.createCatalogUse({ settings }),
       // 003:T129 (SRS DEC-111): sessions' answer to the make-ups booked on a make-up time.
       makeupTimeBookings: { nextBookedOf: sessionsModule.makeupTimeBookingsOf },
+      // 006:T058 (FR-804): the rates, the teacher's own country and the discounts they share.
+      pricing: {
+        rates: pricing.ratesInForce,
+        countries: pricingCountries,
+        discounts: countryDiscounts,
+      },
     }),
     // T003 of specs/005-certification: `teacher.signature.get`.
     signature: teacherSignatures,
@@ -462,6 +485,8 @@ const services = {
     // 006:T039 of specs/006-programme (B-MW integration; FR-766, FR-767): the process's logger, to
     // which `checkout.hold` writes a refusal of the weekly times (ids and the cause).
     log,
+    // 006:T056 (FR-805): the hold, Pay and a renewal's payment refused where nothing is payable.
+    countries: payableCountries,
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's
@@ -538,6 +563,7 @@ const services = {
         firstSequenceNumber: 1,
       }),
     programmeOrders: payments.payableProgrammeOrderAmong,
+    countries: payableCountries,
   }),
   // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; kernel.md's `bookAgain` row): a
   // later recitation package with the same teacher, keyed through the kernel's idempotency, Pay's
@@ -549,6 +575,7 @@ const services = {
     settings,
     log,
     programmeOrders: payments.payableProgrammeOrderAmong,
+    countries: payableCountries,
   }),
 };
 
@@ -656,6 +683,8 @@ const routes = {
 
 // The admin module's services behind the administrator surface (T067), bound to the surface's port.
 // `admins.add` queues `deliver-admin-invite` with the id alone (R-110), on the queue above.
+// 006:T055 (SRS DEC-149): the rates' acts, and their two counts on the admin home.
+const exchangeRatesAdmin = pricing.createExchangeRatesAdmin({ idempotency, settings, log });
 const adminModuleServices = createAdminServices({
   database,
   settings,
@@ -671,6 +700,7 @@ const adminModuleServices = createAdminServices({
   // T081 of specs/004-sessions (FR-512): `users.delete`, identity's deletion without the
   // re-authentication and without T080's check, on the administrator's transaction.
   userDeletion: services.identity.deletion,
+  exchangeRates: (tx) => exchangeRatesAdmin.home(tx),
   // T004 of specs/005-certification (FR-602): `users.setCertificateName`, identity's certificate-name
   // service on the administrator's transaction.
   certificateNames: services.identity.certificateName,
@@ -775,6 +805,19 @@ const adminServices = {
   // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): `chatBlocks.*`, a user's or an enrollment's
   // chat blocks, read audited, and the administrator's lift with its reason.
   chatBlocks: chat.createChatBlockAdministration({ settings }),
+  // 006:T055 to T057 (FR-817): `exchangeRates.*`, `pricingCountries.*` and `discounts.*`, each act
+  // with its reason.
+  exchangeRates: exchangeRatesAdmin,
+  pricingCountries: pricing.createPricingCountriesAdmin({
+    idempotency,
+    gateway: ports.payment,
+    log,
+  }),
+  countryDiscounts: pricing.createDiscountAdministration({
+    settings,
+    paidAdditions: payments.paidAdditionsOf,
+    log,
+  }),
   // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
   // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.
   enrollmentTimeRequests: booking.createTimeRequestAdmin({

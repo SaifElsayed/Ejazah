@@ -183,8 +183,13 @@ describe('the equivalent in the currency of the teacher’s own country (FR-804)
     ['Saudi Arabia', SAUDI, money('SAR', 1_875)],
     ['Kuwait', { payable: true, country: 'KW', currency: 'KWD' }, money('KWD', 1_535)],
     [
+      'Saudi Arabia, turned off',
+      { payable: false, cause: 'country_off', country: 'SA', currency: 'SAR' },
+      money('SAR', 1_875),
+    ],
+    [
       'none known',
-      { payable: false, cause: 'country_unknown', country: null },
+      { payable: false, cause: 'country_unknown', country: null, currency: null },
       money('EGP', 25_000),
     ],
     [

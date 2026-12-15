@@ -77,8 +77,17 @@
       ],
       "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
       "notificationGroup": ["earlier", "last_7_days", "today"],
-      "packageCreateRefusal": ["ijazah_not_approved", "package_creation_off"],
-      "packageReactivationRefusal": ["package_creation_off", "programme_switch_on"],
+      "packageCreateRefusal": [
+        "dollar_prices_required",
+        "ijazah_not_approved",
+        "package_creation_off",
+        "rate_missing"
+      ],
+      "packageReactivationRefusal": [
+        "dollar_prices_required",
+        "package_creation_off",
+        "programme_switch_on"
+      ],
       "packageTrack": ["ijazah_track", "recitation"],
       "paymentCurrency": [
         "AED",
@@ -105,6 +114,13 @@
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
       "payoutState": ["not_configured", "pending_verification", "rejected", "verified"],
+      "pricingCountryRefusal": [
+        "country_off",
+        "country_unknown",
+        "country_unsupported",
+        "currency_not_chargeable",
+        "rate_missing"
+      ],
       "programmeAssessmentEndRefusal": [
         "closed",
         "new_time_booked",
@@ -1517,6 +1533,280 @@
           "$.riwayat[].readingEn": { "required": true, "type": "string" }
         }
       },
+      "discounts.create": {
+        "input": {
+          "$": { "type": "object" },
+          "$.countryCode": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.terms": { "required": true, "type": "object" },
+          "$.terms.bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.terms.enabled": { "required": true, "type": "boolean" },
+          "$.terms.end": { "type": "object" },
+          "$.terms.end.localDate": { "required": true, "type": "string" },
+          "$.terms.end.localTime": { "required": true, "type": "string" },
+          "$.terms.explanation": { "type": "object" },
+          "$.terms.explanation.ar": { "required": true, "type": "string" },
+          "$.terms.explanation.en": { "required": true, "type": "string" },
+          "$.terms.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.terms.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.terms.percent": { "required": true, "type": "integer" },
+          "$.terms.shownMost_piasters": { "type": "integer" },
+          "$.terms.start": { "type": "object" },
+          "$.terms.start.localDate": { "required": true, "type": "string" },
+          "$.terms.start.localTime": { "required": true, "type": "string" },
+          "$.terms.timezone": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.closedAt": { "required": true, "type": "null|string" },
+          "$.closedBy": { "required": true, "type": "null|object" },
+          "$.closedBy.adminId": { "required": true, "type": "string" },
+          "$.closedBy.displayName": { "required": true, "type": "string" },
+          "$.cost_piasters": { "required": true, "type": "integer" },
+          "$.countryCode": { "required": true, "type": "string" },
+          "$.createdAt": { "required": true, "type": "string" },
+          "$.createdBy": { "required": true, "type": "null|object" },
+          "$.createdBy.adminId": { "required": true, "type": "string" },
+          "$.createdBy.displayName": { "required": true, "type": "string" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.endsAt": { "required": true, "type": "null|string" },
+          "$.explanation": { "required": true, "type": "null|object" },
+          "$.explanation.ar": { "required": true, "type": "string" },
+          "$.explanation.en": { "required": true, "type": "string" },
+          "$.inForce": { "required": true, "type": "boolean" },
+          "$.limits": { "required": true, "type": "null|object" },
+          "$.limits.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.limits.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.limits.most_piasters": { "required": true, "type": "integer" },
+          "$.limits.usesTaken": { "required": true, "type": "integer" },
+          "$.percent": { "required": true, "type": "integer" },
+          "$.priced": { "required": true, "type": "object" },
+          "$.priced.assessments": { "required": true, "type": "integer" },
+          "$.priced.packages": { "required": true, "type": "integer" },
+          "$.startsAt": { "required": true, "type": "string" }
+        }
+      },
+      "discounts.end": {
+        "input": {
+          "$": { "type": "object" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.closedAt": { "required": true, "type": "null|string" },
+          "$.closedBy": { "required": true, "type": "null|object" },
+          "$.closedBy.adminId": { "required": true, "type": "string" },
+          "$.closedBy.displayName": { "required": true, "type": "string" },
+          "$.cost_piasters": { "required": true, "type": "integer" },
+          "$.countryCode": { "required": true, "type": "string" },
+          "$.createdAt": { "required": true, "type": "string" },
+          "$.createdBy": { "required": true, "type": "null|object" },
+          "$.createdBy.adminId": { "required": true, "type": "string" },
+          "$.createdBy.displayName": { "required": true, "type": "string" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.endsAt": { "required": true, "type": "null|string" },
+          "$.explanation": { "required": true, "type": "null|object" },
+          "$.explanation.ar": { "required": true, "type": "string" },
+          "$.explanation.en": { "required": true, "type": "string" },
+          "$.inForce": { "required": true, "type": "boolean" },
+          "$.limits": { "required": true, "type": "null|object" },
+          "$.limits.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.limits.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.limits.most_piasters": { "required": true, "type": "integer" },
+          "$.limits.usesTaken": { "required": true, "type": "integer" },
+          "$.percent": { "required": true, "type": "integer" },
+          "$.priced": { "required": true, "type": "object" },
+          "$.priced.assessments": { "required": true, "type": "integer" },
+          "$.priced.packages": { "required": true, "type": "integer" },
+          "$.startsAt": { "required": true, "type": "string" }
+        }
+      },
+      "discounts.list": {
+        "input": {
+          "$": { "type": "object" },
+          "$.countryCode": { "type": "string" },
+          "$.cursor": { "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.items": { "required": true, "type": "array" },
+          "$.items[]": { "type": "object" },
+          "$.items[].bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.items[].closedAt": { "required": true, "type": "null|string" },
+          "$.items[].closedBy": { "required": true, "type": "null|object" },
+          "$.items[].closedBy.adminId": { "required": true, "type": "string" },
+          "$.items[].closedBy.displayName": { "required": true, "type": "string" },
+          "$.items[].cost_piasters": { "required": true, "type": "integer" },
+          "$.items[].countryCode": { "required": true, "type": "string" },
+          "$.items[].createdAt": { "required": true, "type": "string" },
+          "$.items[].createdBy": { "required": true, "type": "null|object" },
+          "$.items[].createdBy.adminId": { "required": true, "type": "string" },
+          "$.items[].createdBy.displayName": { "required": true, "type": "string" },
+          "$.items[].discountId": { "required": true, "type": "string" },
+          "$.items[].enabled": { "required": true, "type": "boolean" },
+          "$.items[].endsAt": { "required": true, "type": "null|string" },
+          "$.items[].explanation": { "required": true, "type": "null|object" },
+          "$.items[].explanation.ar": { "required": true, "type": "string" },
+          "$.items[].explanation.en": { "required": true, "type": "string" },
+          "$.items[].inForce": { "required": true, "type": "boolean" },
+          "$.items[].limits": { "required": true, "type": "null|object" },
+          "$.items[].limits.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.items[].limits.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.items[].limits.most_piasters": { "required": true, "type": "integer" },
+          "$.items[].limits.usesTaken": { "required": true, "type": "integer" },
+          "$.items[].percent": { "required": true, "type": "integer" },
+          "$.items[].priced": { "required": true, "type": "object" },
+          "$.items[].priced.assessments": { "required": true, "type": "integer" },
+          "$.items[].priced.packages": { "required": true, "type": "integer" },
+          "$.items[].startsAt": { "required": true, "type": "string" },
+          "$.nextCursor": { "type": "string" }
+        }
+      },
+      "discounts.preview": {
+        "input": {
+          "$": { "type": "object" },
+          "$.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.maxSubscriptions": { "required": true, "type": "integer" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.most_piasters": { "required": true, "type": "integer" }
+        }
+      },
+      "discounts.replace": {
+        "input": {
+          "$": { "type": "object" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.terms": { "required": true, "type": "object" },
+          "$.terms.bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.terms.enabled": { "required": true, "type": "boolean" },
+          "$.terms.end": { "type": "object" },
+          "$.terms.end.localDate": { "required": true, "type": "string" },
+          "$.terms.end.localTime": { "required": true, "type": "string" },
+          "$.terms.explanation": { "type": "object" },
+          "$.terms.explanation.ar": { "required": true, "type": "string" },
+          "$.terms.explanation.en": { "required": true, "type": "string" },
+          "$.terms.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.terms.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.terms.percent": { "required": true, "type": "integer" },
+          "$.terms.shownMost_piasters": { "type": "integer" },
+          "$.terms.start": { "type": "object" },
+          "$.terms.start.localDate": { "required": true, "type": "string" },
+          "$.terms.start.localTime": { "required": true, "type": "string" },
+          "$.terms.timezone": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.closedAt": { "required": true, "type": "null|string" },
+          "$.closedBy": { "required": true, "type": "null|object" },
+          "$.closedBy.adminId": { "required": true, "type": "string" },
+          "$.closedBy.displayName": { "required": true, "type": "string" },
+          "$.cost_piasters": { "required": true, "type": "integer" },
+          "$.countryCode": { "required": true, "type": "string" },
+          "$.createdAt": { "required": true, "type": "string" },
+          "$.createdBy": { "required": true, "type": "null|object" },
+          "$.createdBy.adminId": { "required": true, "type": "string" },
+          "$.createdBy.displayName": { "required": true, "type": "string" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.endsAt": { "required": true, "type": "null|string" },
+          "$.explanation": { "required": true, "type": "null|object" },
+          "$.explanation.ar": { "required": true, "type": "string" },
+          "$.explanation.en": { "required": true, "type": "string" },
+          "$.inForce": { "required": true, "type": "boolean" },
+          "$.limits": { "required": true, "type": "null|object" },
+          "$.limits.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.limits.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.limits.most_piasters": { "required": true, "type": "integer" },
+          "$.limits.usesTaken": { "required": true, "type": "integer" },
+          "$.percent": { "required": true, "type": "integer" },
+          "$.priced": { "required": true, "type": "object" },
+          "$.priced.assessments": { "required": true, "type": "integer" },
+          "$.priced.packages": { "required": true, "type": "integer" },
+          "$.startsAt": { "required": true, "type": "string" }
+        }
+      },
+      "discounts.switch": {
+        "input": {
+          "$": { "type": "object" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.shownMost_piasters": { "type": "integer" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.bearer": {
+            "required": true,
+            "type": "string",
+            "values": ["platform", "teacher_and_platform"]
+          },
+          "$.closedAt": { "required": true, "type": "null|string" },
+          "$.closedBy": { "required": true, "type": "null|object" },
+          "$.closedBy.adminId": { "required": true, "type": "string" },
+          "$.closedBy.displayName": { "required": true, "type": "string" },
+          "$.cost_piasters": { "required": true, "type": "integer" },
+          "$.countryCode": { "required": true, "type": "string" },
+          "$.createdAt": { "required": true, "type": "string" },
+          "$.createdBy": { "required": true, "type": "null|object" },
+          "$.createdBy.adminId": { "required": true, "type": "string" },
+          "$.createdBy.displayName": { "required": true, "type": "string" },
+          "$.discountId": { "required": true, "type": "string" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.endsAt": { "required": true, "type": "null|string" },
+          "$.explanation": { "required": true, "type": "null|object" },
+          "$.explanation.ar": { "required": true, "type": "string" },
+          "$.explanation.en": { "required": true, "type": "string" },
+          "$.inForce": { "required": true, "type": "boolean" },
+          "$.limits": { "required": true, "type": "null|object" },
+          "$.limits.maxAddition_piasters": { "required": true, "type": "integer" },
+          "$.limits.maxSubscriptions": { "required": true, "type": "integer" },
+          "$.limits.most_piasters": { "required": true, "type": "integer" },
+          "$.limits.usesTaken": { "required": true, "type": "integer" },
+          "$.percent": { "required": true, "type": "integer" },
+          "$.priced": { "required": true, "type": "object" },
+          "$.priced.assessments": { "required": true, "type": "integer" },
+          "$.priced.packages": { "required": true, "type": "integer" },
+          "$.startsAt": { "required": true, "type": "string" }
+        }
+      },
       "disputes.chat": {
         "input": {
           "$": { "type": "object" },
@@ -2041,6 +2331,484 @@
           "$.timezone": { "required": true, "type": "string" }
         }
       },
+      "exchangeRates.accept": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.rateId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.fromSource": { "required": true, "type": "null|object" },
+          "$.fromSource.decision": { "required": true, "type": "null|object" },
+          "$.fromSource.decision.adminId": { "required": true, "type": "string" },
+          "$.fromSource.decision.adminName": { "required": true, "type": "string" },
+          "$.fromSource.decision.decidedAt": { "required": true, "type": "string" },
+          "$.fromSource.decision.reason": { "required": true, "type": "string" },
+          "$.fromSource.fetchedAt": { "required": true, "type": "string" },
+          "$.fromSource.rate": { "required": true, "type": "string" },
+          "$.fromSource.rateId": { "required": true, "type": "string" },
+          "$.fromSource.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.fromSource.sourceDate": { "required": true, "type": "null|string" },
+          "$.hoursSinceFetched": { "required": true, "type": "integer|null" },
+          "$.inForce": { "required": true, "type": "null|object" },
+          "$.inForce.decision": { "required": true, "type": "null|object" },
+          "$.inForce.decision.adminId": { "required": true, "type": "string" },
+          "$.inForce.decision.adminName": { "required": true, "type": "string" },
+          "$.inForce.decision.decidedAt": { "required": true, "type": "string" },
+          "$.inForce.decision.reason": { "required": true, "type": "string" },
+          "$.inForce.fetchedAt": { "required": true, "type": "string" },
+          "$.inForce.rate": { "required": true, "type": "string" },
+          "$.inForce.rateId": { "required": true, "type": "string" },
+          "$.inForce.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.stale": { "required": true, "type": "boolean" },
+          "$.waiting": { "required": true, "type": "null|object" },
+          "$.waiting.decision": { "required": true, "type": "null|object" },
+          "$.waiting.decision.adminId": { "required": true, "type": "string" },
+          "$.waiting.decision.adminName": { "required": true, "type": "string" },
+          "$.waiting.decision.decidedAt": { "required": true, "type": "string" },
+          "$.waiting.decision.reason": { "required": true, "type": "string" },
+          "$.waiting.fetchedAt": { "required": true, "type": "string" },
+          "$.waiting.movedPercent": { "required": true, "type": "number" },
+          "$.waiting.rate": { "required": true, "type": "string" },
+          "$.waiting.rateId": { "required": true, "type": "string" },
+          "$.waiting.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.waiting.sourceDate": { "required": true, "type": "null|string" }
+        }
+      },
+      "exchangeRates.list": {
+        "input": { "$": { "type": "object" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.items": { "required": true, "type": "array" },
+          "$.items[]": { "type": "object" },
+          "$.items[].currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.items[].fromSource": { "required": true, "type": "null|object" },
+          "$.items[].fromSource.decision": { "required": true, "type": "null|object" },
+          "$.items[].fromSource.decision.adminId": { "required": true, "type": "string" },
+          "$.items[].fromSource.decision.adminName": { "required": true, "type": "string" },
+          "$.items[].fromSource.decision.decidedAt": { "required": true, "type": "string" },
+          "$.items[].fromSource.decision.reason": { "required": true, "type": "string" },
+          "$.items[].fromSource.fetchedAt": { "required": true, "type": "string" },
+          "$.items[].fromSource.rate": { "required": true, "type": "string" },
+          "$.items[].fromSource.rateId": { "required": true, "type": "string" },
+          "$.items[].fromSource.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.items[].fromSource.sourceDate": { "required": true, "type": "null|string" },
+          "$.items[].hoursSinceFetched": { "required": true, "type": "integer|null" },
+          "$.items[].inForce": { "required": true, "type": "null|object" },
+          "$.items[].inForce.decision": { "required": true, "type": "null|object" },
+          "$.items[].inForce.decision.adminId": { "required": true, "type": "string" },
+          "$.items[].inForce.decision.adminName": { "required": true, "type": "string" },
+          "$.items[].inForce.decision.decidedAt": { "required": true, "type": "string" },
+          "$.items[].inForce.decision.reason": { "required": true, "type": "string" },
+          "$.items[].inForce.fetchedAt": { "required": true, "type": "string" },
+          "$.items[].inForce.rate": { "required": true, "type": "string" },
+          "$.items[].inForce.rateId": { "required": true, "type": "string" },
+          "$.items[].inForce.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.items[].inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.items[].stale": { "required": true, "type": "boolean" },
+          "$.items[].waiting": { "required": true, "type": "null|object" },
+          "$.items[].waiting.decision": { "required": true, "type": "null|object" },
+          "$.items[].waiting.decision.adminId": { "required": true, "type": "string" },
+          "$.items[].waiting.decision.adminName": { "required": true, "type": "string" },
+          "$.items[].waiting.decision.decidedAt": { "required": true, "type": "string" },
+          "$.items[].waiting.decision.reason": { "required": true, "type": "string" },
+          "$.items[].waiting.fetchedAt": { "required": true, "type": "string" },
+          "$.items[].waiting.movedPercent": { "required": true, "type": "number" },
+          "$.items[].waiting.rate": { "required": true, "type": "string" },
+          "$.items[].waiting.rateId": { "required": true, "type": "string" },
+          "$.items[].waiting.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.items[].waiting.sourceDate": { "required": true, "type": "null|string" }
+        }
+      },
+      "exchangeRates.refuse": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.rateId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.fromSource": { "required": true, "type": "null|object" },
+          "$.fromSource.decision": { "required": true, "type": "null|object" },
+          "$.fromSource.decision.adminId": { "required": true, "type": "string" },
+          "$.fromSource.decision.adminName": { "required": true, "type": "string" },
+          "$.fromSource.decision.decidedAt": { "required": true, "type": "string" },
+          "$.fromSource.decision.reason": { "required": true, "type": "string" },
+          "$.fromSource.fetchedAt": { "required": true, "type": "string" },
+          "$.fromSource.rate": { "required": true, "type": "string" },
+          "$.fromSource.rateId": { "required": true, "type": "string" },
+          "$.fromSource.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.fromSource.sourceDate": { "required": true, "type": "null|string" },
+          "$.hoursSinceFetched": { "required": true, "type": "integer|null" },
+          "$.inForce": { "required": true, "type": "null|object" },
+          "$.inForce.decision": { "required": true, "type": "null|object" },
+          "$.inForce.decision.adminId": { "required": true, "type": "string" },
+          "$.inForce.decision.adminName": { "required": true, "type": "string" },
+          "$.inForce.decision.decidedAt": { "required": true, "type": "string" },
+          "$.inForce.decision.reason": { "required": true, "type": "string" },
+          "$.inForce.fetchedAt": { "required": true, "type": "string" },
+          "$.inForce.rate": { "required": true, "type": "string" },
+          "$.inForce.rateId": { "required": true, "type": "string" },
+          "$.inForce.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.stale": { "required": true, "type": "boolean" },
+          "$.waiting": { "required": true, "type": "null|object" },
+          "$.waiting.decision": { "required": true, "type": "null|object" },
+          "$.waiting.decision.adminId": { "required": true, "type": "string" },
+          "$.waiting.decision.adminName": { "required": true, "type": "string" },
+          "$.waiting.decision.decidedAt": { "required": true, "type": "string" },
+          "$.waiting.decision.reason": { "required": true, "type": "string" },
+          "$.waiting.fetchedAt": { "required": true, "type": "string" },
+          "$.waiting.movedPercent": { "required": true, "type": "number" },
+          "$.waiting.rate": { "required": true, "type": "string" },
+          "$.waiting.rateId": { "required": true, "type": "string" },
+          "$.waiting.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.waiting.sourceDate": { "required": true, "type": "null|string" }
+        }
+      },
+      "exchangeRates.returnToSource": {
+        "input": {
+          "$": { "type": "object" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.fromSource": { "required": true, "type": "null|object" },
+          "$.fromSource.decision": { "required": true, "type": "null|object" },
+          "$.fromSource.decision.adminId": { "required": true, "type": "string" },
+          "$.fromSource.decision.adminName": { "required": true, "type": "string" },
+          "$.fromSource.decision.decidedAt": { "required": true, "type": "string" },
+          "$.fromSource.decision.reason": { "required": true, "type": "string" },
+          "$.fromSource.fetchedAt": { "required": true, "type": "string" },
+          "$.fromSource.rate": { "required": true, "type": "string" },
+          "$.fromSource.rateId": { "required": true, "type": "string" },
+          "$.fromSource.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.fromSource.sourceDate": { "required": true, "type": "null|string" },
+          "$.hoursSinceFetched": { "required": true, "type": "integer|null" },
+          "$.inForce": { "required": true, "type": "null|object" },
+          "$.inForce.decision": { "required": true, "type": "null|object" },
+          "$.inForce.decision.adminId": { "required": true, "type": "string" },
+          "$.inForce.decision.adminName": { "required": true, "type": "string" },
+          "$.inForce.decision.decidedAt": { "required": true, "type": "string" },
+          "$.inForce.decision.reason": { "required": true, "type": "string" },
+          "$.inForce.fetchedAt": { "required": true, "type": "string" },
+          "$.inForce.rate": { "required": true, "type": "string" },
+          "$.inForce.rateId": { "required": true, "type": "string" },
+          "$.inForce.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.stale": { "required": true, "type": "boolean" },
+          "$.waiting": { "required": true, "type": "null|object" },
+          "$.waiting.decision": { "required": true, "type": "null|object" },
+          "$.waiting.decision.adminId": { "required": true, "type": "string" },
+          "$.waiting.decision.adminName": { "required": true, "type": "string" },
+          "$.waiting.decision.decidedAt": { "required": true, "type": "string" },
+          "$.waiting.decision.reason": { "required": true, "type": "string" },
+          "$.waiting.fetchedAt": { "required": true, "type": "string" },
+          "$.waiting.movedPercent": { "required": true, "type": "number" },
+          "$.waiting.rate": { "required": true, "type": "string" },
+          "$.waiting.rateId": { "required": true, "type": "string" },
+          "$.waiting.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.waiting.sourceDate": { "required": true, "type": "null|string" }
+        }
+      },
+      "exchangeRates.setByHand": {
+        "input": {
+          "$": { "type": "object" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.rate": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.fromSource": { "required": true, "type": "null|object" },
+          "$.fromSource.decision": { "required": true, "type": "null|object" },
+          "$.fromSource.decision.adminId": { "required": true, "type": "string" },
+          "$.fromSource.decision.adminName": { "required": true, "type": "string" },
+          "$.fromSource.decision.decidedAt": { "required": true, "type": "string" },
+          "$.fromSource.decision.reason": { "required": true, "type": "string" },
+          "$.fromSource.fetchedAt": { "required": true, "type": "string" },
+          "$.fromSource.rate": { "required": true, "type": "string" },
+          "$.fromSource.rateId": { "required": true, "type": "string" },
+          "$.fromSource.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.fromSource.sourceDate": { "required": true, "type": "null|string" },
+          "$.hoursSinceFetched": { "required": true, "type": "integer|null" },
+          "$.inForce": { "required": true, "type": "null|object" },
+          "$.inForce.decision": { "required": true, "type": "null|object" },
+          "$.inForce.decision.adminId": { "required": true, "type": "string" },
+          "$.inForce.decision.adminName": { "required": true, "type": "string" },
+          "$.inForce.decision.decidedAt": { "required": true, "type": "string" },
+          "$.inForce.decision.reason": { "required": true, "type": "string" },
+          "$.inForce.fetchedAt": { "required": true, "type": "string" },
+          "$.inForce.rate": { "required": true, "type": "string" },
+          "$.inForce.rateId": { "required": true, "type": "string" },
+          "$.inForce.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.stale": { "required": true, "type": "boolean" },
+          "$.waiting": { "required": true, "type": "null|object" },
+          "$.waiting.decision": { "required": true, "type": "null|object" },
+          "$.waiting.decision.adminId": { "required": true, "type": "string" },
+          "$.waiting.decision.adminName": { "required": true, "type": "string" },
+          "$.waiting.decision.decidedAt": { "required": true, "type": "string" },
+          "$.waiting.decision.reason": { "required": true, "type": "string" },
+          "$.waiting.fetchedAt": { "required": true, "type": "string" },
+          "$.waiting.movedPercent": { "required": true, "type": "number" },
+          "$.waiting.rate": { "required": true, "type": "string" },
+          "$.waiting.rateId": { "required": true, "type": "string" },
+          "$.waiting.source": {
+            "required": true,
+            "type": "string",
+            "values": ["admin", "provider"]
+          },
+          "$.waiting.sourceDate": { "required": true, "type": "null|string" }
+        }
+      },
       "freeOffers.countAgain": {
         "input": {
           "$": { "type": "object" },
@@ -2331,6 +3099,10 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.exchangeRates": { "type": "object" },
+          "$.exchangeRates.oldestStaleHours": { "type": "integer" },
+          "$.exchangeRates.stale": { "required": true, "type": "integer" },
+          "$.exchangeRates.waiting": { "required": true, "type": "integer" },
           "$.latestActions": { "required": true, "type": "array" },
           "$.latestActions[]": { "type": "object" },
           "$.latestActions[].action": { "required": true, "type": "string" },
@@ -3049,6 +3821,170 @@
         },
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
+      },
+      "pricingCountries.liftForUser": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.country": { "required": true, "type": "null|object" },
+          "$.country.adminId": { "required": true, "type": "string" },
+          "$.country.adminName": { "required": true, "type": "string" },
+          "$.country.code": { "required": true, "type": "string" },
+          "$.country.reason": { "required": true, "type": "string" },
+          "$.country.setAt": { "required": true, "type": "string" },
+          "$.userId": { "required": true, "type": "string" }
+        }
+      },
+      "pricingCountries.list": {
+        "input": { "$": { "type": "object" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.items": { "required": true, "type": "array" },
+          "$.items[]": { "type": "object" },
+          "$.items[].code": { "required": true, "type": "string" },
+          "$.items[].currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.items[].enabled": { "required": true, "type": "boolean" },
+          "$.items[].lastChange": { "required": true, "type": "null|object" },
+          "$.items[].lastChange.adminId": { "required": true, "type": "string" },
+          "$.items[].lastChange.adminName": { "required": true, "type": "string" },
+          "$.items[].lastChange.changedAt": { "required": true, "type": "string" },
+          "$.items[].refusal": {
+            "required": true,
+            "type": "null|string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          }
+        }
+      },
+      "pricingCountries.ofUser": {
+        "input": {
+          "$": { "type": "object" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.country": { "required": true, "type": "null|object" },
+          "$.country.adminId": { "required": true, "type": "string" },
+          "$.country.adminName": { "required": true, "type": "string" },
+          "$.country.code": { "required": true, "type": "string" },
+          "$.country.reason": { "required": true, "type": "string" },
+          "$.country.setAt": { "required": true, "type": "string" },
+          "$.userId": { "required": true, "type": "string" }
+        }
+      },
+      "pricingCountries.setEnabled": {
+        "input": {
+          "$": { "type": "object" },
+          "$.code": { "required": true, "type": "string" },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.code": { "required": true, "type": "string" },
+          "$.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.enabled": { "required": true, "type": "boolean" },
+          "$.lastChange": { "required": true, "type": "null|object" },
+          "$.lastChange.adminId": { "required": true, "type": "string" },
+          "$.lastChange.adminName": { "required": true, "type": "string" },
+          "$.lastChange.changedAt": { "required": true, "type": "string" },
+          "$.refusal": {
+            "required": true,
+            "type": "null|string",
+            "values": [
+              "country_off",
+              "country_unknown",
+              "country_unsupported",
+              "currency_not_chargeable",
+              "rate_missing"
+            ]
+          }
+        }
+      },
+      "pricingCountries.setForUser": {
+        "input": {
+          "$": { "type": "object" },
+          "$.code": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.country": { "required": true, "type": "null|object" },
+          "$.country.adminId": { "required": true, "type": "string" },
+          "$.country.adminName": { "required": true, "type": "string" },
+          "$.country.code": { "required": true, "type": "string" },
+          "$.country.reason": { "required": true, "type": "string" },
+          "$.country.setAt": { "required": true, "type": "string" },
+          "$.userId": { "required": true, "type": "string" }
+        }
       },
       "programmes.decide": {
         "input": {
@@ -8417,7 +9353,36 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
-          "$.averagePerSession_piasters": { "type": "integer" }
+          "$.averageEquivalent": { "type": "object" },
+          "$.averageEquivalent.amount_minor": { "required": true, "type": "integer" },
+          "$.averageEquivalent.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.averagePerSession_piasters": { "type": "integer" },
+          "$.averagePerSession_usd_cents": { "type": "integer" }
         }
       },
       "teacher.packages.create": {
@@ -8439,12 +9404,101 @@
             "required": true,
             "type": "string",
             "values": ["ijazah_track", "recitation"]
-          }
+          },
+          "$.usdPrices": { "type": "object" },
+          "$.usdPrices.m30_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m45_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m60_usd_cents": { "required": true, "type": "integer" }
         },
         "kind": "mutation",
         "output": {
           "$": { "type": "object" },
           "$.activeEnrollmentCount": { "required": true, "type": "integer" },
+          "$.equivalents": { "type": "object" },
+          "$.equivalents.m30": { "required": true, "type": "object" },
+          "$.equivalents.m30.amount_minor": { "required": true, "type": "integer" },
+          "$.equivalents.m30.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.equivalents.m45": { "required": true, "type": "object" },
+          "$.equivalents.m45.amount_minor": { "required": true, "type": "integer" },
+          "$.equivalents.m45.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.equivalents.m60": { "required": true, "type": "object" },
+          "$.equivalents.m60.amount_minor": { "required": true, "type": "integer" },
+          "$.equivalents.m60.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.frozen": { "required": true, "type": "boolean" },
           "$.id": { "required": true, "type": "string" },
           "$.ijazah": { "type": "object" },
@@ -8475,7 +9529,11 @@
             "required": true,
             "type": "string",
             "values": ["ijazah_track", "recitation"]
-          }
+          },
+          "$.usdPrices": { "type": "object" },
+          "$.usdPrices.m30_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m45_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m60_usd_cents": { "required": true, "type": "integer" }
         }
       },
       "teacher.packages.list": {
@@ -8487,6 +9545,91 @@
           "$.packages": { "required": true, "type": "array" },
           "$.packages[]": { "type": "object" },
           "$.packages[].activeEnrollmentCount": { "required": true, "type": "integer" },
+          "$.packages[].equivalents": { "type": "object" },
+          "$.packages[].equivalents.m30": { "required": true, "type": "object" },
+          "$.packages[].equivalents.m30.amount_minor": { "required": true, "type": "integer" },
+          "$.packages[].equivalents.m30.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].equivalents.m45": { "required": true, "type": "object" },
+          "$.packages[].equivalents.m45.amount_minor": { "required": true, "type": "integer" },
+          "$.packages[].equivalents.m45.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.packages[].equivalents.m60": { "required": true, "type": "object" },
+          "$.packages[].equivalents.m60.amount_minor": { "required": true, "type": "integer" },
+          "$.packages[].equivalents.m60.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.packages[].frozen": { "required": true, "type": "boolean" },
           "$.packages[].id": { "required": true, "type": "string" },
           "$.packages[].ijazah": { "type": "object" },
@@ -8522,6 +9665,44 @@
             "type": "string",
             "values": ["ijazah_track", "recitation"]
           },
+          "$.packages[].usdPrices": { "type": "object" },
+          "$.packages[].usdPrices.m30_usd_cents": { "required": true, "type": "integer" },
+          "$.packages[].usdPrices.m45_usd_cents": { "required": true, "type": "integer" },
+          "$.packages[].usdPrices.m60_usd_cents": { "required": true, "type": "integer" },
+          "$.pricing": { "type": "object" },
+          "$.pricing.egp_rate_e8": { "required": true, "type": "integer" },
+          "$.pricing.own": { "required": true, "type": "object" },
+          "$.pricing.own.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.pricing.own.rate_e8": { "required": true, "type": "integer" },
+          "$.pricing.sharedDiscounts": { "required": true, "type": "array" },
+          "$.pricing.sharedDiscounts[]": { "type": "object" },
+          "$.pricing.sharedDiscounts[].countryCode": { "required": true, "type": "string" },
+          "$.pricing.sharedDiscounts[].percent": { "required": true, "type": "integer" },
           "$.published": { "required": true, "type": "boolean" }
         }
       },
@@ -8538,12 +9719,101 @@
           "$.prices.m60_piasters": { "required": true, "type": "integer" },
           "$.sessionCount": { "type": "integer" },
           "$.sessionDurationMinutes": { "type": "number", "values": ["30", "45", "60"] },
-          "$.track": { "type": "string", "values": ["ijazah_track", "recitation"] }
+          "$.track": { "type": "string", "values": ["ijazah_track", "recitation"] },
+          "$.usdPrices": { "type": "object" },
+          "$.usdPrices.m30_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m45_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m60_usd_cents": { "required": true, "type": "integer" }
         },
         "kind": "mutation",
         "output": {
           "$": { "type": "object" },
           "$.activeEnrollmentCount": { "required": true, "type": "integer" },
+          "$.equivalents": { "type": "object" },
+          "$.equivalents.m30": { "required": true, "type": "object" },
+          "$.equivalents.m30.amount_minor": { "required": true, "type": "integer" },
+          "$.equivalents.m30.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.equivalents.m45": { "required": true, "type": "object" },
+          "$.equivalents.m45.amount_minor": { "required": true, "type": "integer" },
+          "$.equivalents.m45.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.equivalents.m60": { "required": true, "type": "object" },
+          "$.equivalents.m60.amount_minor": { "required": true, "type": "integer" },
+          "$.equivalents.m60.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.frozen": { "required": true, "type": "boolean" },
           "$.id": { "required": true, "type": "string" },
           "$.ijazah": { "type": "object" },
@@ -8574,7 +9844,11 @@
             "required": true,
             "type": "string",
             "values": ["ijazah_track", "recitation"]
-          }
+          },
+          "$.usdPrices": { "type": "object" },
+          "$.usdPrices.m30_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m45_usd_cents": { "required": true, "type": "integer" },
+          "$.usdPrices.m60_usd_cents": { "required": true, "type": "integer" }
         }
       },
       "teacher.payout.get": {

@@ -79,6 +79,7 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { assessmentFeeOf, readSlot } from '../catalog/index.js';
 import { accountCreatedAt } from '../identity/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { bookedOnTrackBetween, countedOf } from './free-assessment.repository.js';
@@ -246,6 +247,8 @@ export interface FreeAssessmentDependencies {
   readonly generate: GenerateAssessment;
   /** Payments' read of a payable programme order (Pay's check, 006:T009), bound by `main.ts`. */
   readonly programmeOrders: PayableProgrammeOrderOf;
+  /** 006:T056 (FR-805): the check of the hold's country, pricing's; none bound, no refusal. */
+  readonly countries?: PayableCountries;
   /** The clock before the transaction; the system's unless a spec sets one. */
   readonly now?: () => Date;
 }
@@ -327,6 +330,7 @@ export function createFreeAssessmentServices({
   log,
   generate,
   programmeOrders,
+  countries,
   now = () => new Date(),
 }: FreeAssessmentDependencies): FreeAssessmentServices {
   const transactions = transactionsOver(database);
@@ -355,6 +359,7 @@ export function createFreeAssessmentServices({
       { studentUserId: student.userId, holdId: input.holdId, at: before },
       quoted,
       payStore,
+      countries,
     );
     if (target.kind !== 'assessment') throw new DomainError('NOT_FOUND');
     if (payByOf(target.hold.expiresAt, read.terms).getTime() <= before.getTime()) {

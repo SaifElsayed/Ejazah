@@ -30,7 +30,8 @@ function gateway(): FakePaymentAdapter {
 
 describe('the payment port (T117, ADR 0007)', () => {
   // 006:T014 adds the saved card's charge and the inquiry; neither moves funds between parties.
-  it('has exactly seven operations: no balance, transfer or refund exists', () => {
+  // 006:T056 adds the question which currencies it charges, which moves nothing.
+  it('has exactly eight operations: no balance, transfer or refund exists', () => {
     expectTypeOf<keyof PaymentPort>().toEqualTypeOf<
       | 'createCheckout'
       | 'cancelCheckout'
@@ -39,6 +40,7 @@ describe('the payment port (T117, ADR 0007)', () => {
       | 'getRecipientStatus'
       | 'chargeSavedCard'
       | 'inquireOrder'
+      | 'canCharge'
     >();
   });
 

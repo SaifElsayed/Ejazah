@@ -51,7 +51,7 @@ export interface PricingStandIn {
 
 export function pricingStandIn({
   rates = WORKED_RATES,
-  country = { payable: false, cause: 'country_unknown', country: null },
+  country = { payable: false, cause: 'country_unknown', country: null, currency: null },
   discounts = [],
 }: {
   readonly rates?: ReadonlyMap<Currency, RateE8>;

@@ -595,7 +595,7 @@ export class PackagesService {
     claim: CountryClaim | null,
   ): Promise<TeacherRates | undefined> {
     const country = await this.#countries.countryOf(tx, { userId, claim });
-    const currency = country.payable ? country.currency : 'EGP';
+    const currency = country.currency ?? 'EGP';
     const rates = await this.#rates.ratesInForce(tx, [...new Set<Currency>(['EGP', currency])]);
     const egpRate = rates.get('EGP');
     if (egpRate === undefined) return undefined;

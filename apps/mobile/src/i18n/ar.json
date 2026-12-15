@@ -873,6 +873,10 @@
       "byTeacher": "أجّلها المعلم · السبب: {reason}"
     }
   },
+  "pricing": {
+    "unavailable": "الدفع غير متاح في بلدك حاليًا. يمكنك تصفّح المعلمين.",
+    "installFromPlay": "لإتمام الدفع، ثبّت التطبيق من Google Play وسجّل الدخول إلى المتجر."
+  },
   "programme": {
     "student": {
       "autoRenew": {

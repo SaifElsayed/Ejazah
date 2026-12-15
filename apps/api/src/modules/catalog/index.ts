@@ -212,7 +212,12 @@ export interface PackagePricingPorts {
 const UNPRICED: PackagePricingPorts = {
   rates: { ratesInForce: async () => new Map() },
   countries: {
-    countryOf: async () => ({ payable: false, cause: 'country_unknown', country: null }),
+    countryOf: async () => ({
+      payable: false,
+      cause: 'country_unknown',
+      country: null,
+      currency: null,
+    }),
   },
   discounts: { sharedDiscounts: async () => [] },
 };

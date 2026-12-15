@@ -20,6 +20,8 @@ export interface PayHoldRow {
   readonly enrollmentId: string | null;
   readonly expiresAt: Date;
   readonly releasedAt: Date | null;
+  /** 006:T056 (FR-808): the pricing country fixed when the hold was placed; null with none. */
+  readonly countryCode?: string | null;
 }
 
 /**
@@ -42,6 +44,7 @@ export function studentHold(
       enrollmentId: true,
       expiresAt: true,
       releasedAt: true,
+      countryCode: true,
     },
   });
 }

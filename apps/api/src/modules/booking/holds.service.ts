@@ -91,7 +91,7 @@ import {
   programmeAvailabilityOf,
 } from '../catalog/index.js';
 import { readStanding, type VisibilityPurpose, visibleTeachers } from '../identity/index.js';
-import { giveBackDiscountUses, nothingPaid } from '../pricing/index.js';
+import { type CountryClaim, giveBackDiscountUses, nothingPaid } from '../pricing/index.js';
 import { type SessionTime, windowDaysOf } from '../sessions/index.js';
 import {
   type EnrollmentCancellationReason,
@@ -566,6 +566,8 @@ export async function releaseExpiredHoldsOn(
 export interface HoldStudent {
   readonly userId: string;
   readonly gender: RequesterGender;
+  /** 006:T056 (FR-805): the country the request claims; none claimed, none. */
+  readonly countryClaim?: CountryClaim | null;
 }
 
 /**
@@ -613,6 +615,8 @@ export interface PlacementDependencies {
   readonly notices: PaymentOutcomeNotices;
   /** 006:T039: where a refusal of the weekly times is logged; none bound, it is not logged here. */
   readonly log?: RefusalLog;
+  /** 006:T056 (FR-808): the pricing country the caller found payable, kept on every time's row. */
+  readonly countryCode?: string;
 }
 
 /**
@@ -786,6 +790,7 @@ export async function placeHold(
     studentUserId: student.userId,
     packageId: pkg.id,
     sessionCount: booking.sessionCount,
+    ...(dependencies.countryCode === undefined ? {} : { countryCode: dependencies.countryCode }),
   };
   const [lead, ...followers] = slots;
   if (lead === undefined) throw new DomainError('NOT_FOUND');

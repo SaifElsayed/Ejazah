@@ -172,6 +172,15 @@ export const idempotentProcedures = [
   // and its return to the weekly count, on the kind's transaction (runOn).
   'sessions.moveRequests.withdraw',
   'sessions.moveRequests.return',
+  // 006:T055 (SRS DEC-149): an administrator's acts on an exchange rate, on the kind's transaction (runOn).
+  'exchangeRates.accept',
+  'exchangeRates.refuse',
+  'exchangeRates.setByHand',
+  'exchangeRates.returnToSource',
+  // 006:T056 (SRS DEC-147): a country turned on or off, and a user's own country set or lifted (runOn).
+  'pricingCountries.setEnabled',
+  'pricingCountries.setForUser',
+  'pricingCountries.liftForUser',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

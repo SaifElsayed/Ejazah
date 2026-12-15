@@ -28,13 +28,8 @@ import type { DiscountAdministration } from './discounts-admin.service.js';
 
 const actionLimit = { key: 'rate_limit_pricing_action', subject: 'caller' } as const;
 
-/** `countryDiscounts` joins `AdminSurfaceServices` when the integration wires it (`context.ts`). */
-type WithDiscounts = AdminContext['services'] & {
-  readonly countryDiscounts?: DiscountAdministration;
-};
-
 function servicesOf(ctx: Pick<AdminContext, 'services'>): DiscountAdministration {
-  const { countryDiscounts } = ctx.services as WithDiscounts;
+  const { countryDiscounts } = ctx.services;
   // Unwired only on a surface built for a spec: fail closed rather than answer nothing.
   if (countryDiscounts === undefined) throw new DomainError('INTERNAL');
   return countryDiscounts;

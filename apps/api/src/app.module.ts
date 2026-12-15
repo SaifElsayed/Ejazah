@@ -93,6 +93,7 @@ import { DomainError, type ErrorCode } from './platform/errors/domain-error.js';
 import { mapError, type MappedError } from './platform/errors/error-filter.js';
 import { reportError } from './platform/errors/reporting.js';
 // 002:T184 (R3, DEC-99): the user surface's `x-app-build`, read into its context.
+import { readCountryClaim } from './modules/pricing/index.js';
 import { readAppBuild } from './platform/guards/app-build.guard.js';
 import type { RateLimiter } from './platform/guards/rate-limit.guard.js';
 import {
@@ -498,6 +499,8 @@ export async function createApplication({
           services,
           // 002:T184: the user surface only; the panel's context never reads it.
           appBuild: readAppBuild(request.headers),
+          // 006:T056 (ADR 0031 D3): the user surface only; a claim of this request, never logged.
+          countryClaim: readCountryClaim(request.headers),
           ...channel,
         });
         logProxyFallback(context.log, fallback);

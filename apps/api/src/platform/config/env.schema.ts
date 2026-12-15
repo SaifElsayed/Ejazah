@@ -3,6 +3,7 @@
 // spec asserts the two sets are equal, so neither can drift from the other.
 import { Buffer } from 'node:buffer';
 import { isIP } from 'node:net';
+import { type Currency, isCurrency } from '@ijazah/money';
 import { z } from 'zod';
 import { columnKeyId } from '../crypto/encryption.js';
 
@@ -54,6 +55,32 @@ const integrationId = z.coerce
   .number()
   .int({ error: 'must be a whole number' })
   .positive({ error: 'must be a positive whole number' });
+
+// 006:T056 (ADR 0031 D9): the integrations of the currencies beside the pound, `SAR=1000001,KWD=1000002`.
+// Each a currency of `packages/money` named once; the pound's is PAYMENT_GATEWAY_INTEGRATION_ID.
+const currencyIntegrations = z.string().transform((text, context) => {
+  const integrations: Partial<Record<Currency, number>> = {};
+  for (const entry of text.split(',')) {
+    const [currency = '', id = '', ...rest] = entry.trim().split('=');
+    const number = integrationId.safeParse(id);
+    if (
+      !isCurrency(currency) ||
+      currency === 'EGP' ||
+      currency in integrations ||
+      !number.success ||
+      rest.length > 0
+    ) {
+      context.addIssue({
+        code: 'custom',
+        message:
+          'must list each currency beside the pound once, as SAR=1000001,KWD=1000002 (the pound has PAYMENT_GATEWAY_INTEGRATION_ID)',
+      });
+      return z.NEVER;
+    }
+    integrations[currency] = number.data;
+  }
+  return integrations;
+});
 
 // T056 (R-HONEST-1): the keys the gateway selected by `PAYMENT_GATEWAY=paymob` cannot start without.
 const paymobKeys = [
@@ -122,6 +149,7 @@ const standInProviderKeys = [
   'PUSH_PROVIDER',
   'SIGN_IN_PROVIDER',
   'EMAIL_PROVIDER',
+  'EXCHANGE_RATE_PROVIDER',
 ] as const;
 
 // T009 (research R-302): the keys the provider selected by `VIDEO_PROVIDER=livekit` cannot start
@@ -230,6 +258,9 @@ const envObject = z.object({
   // 006:T014 (R-509; SRS DEC-113): Paymob's Moto integration a saved card is charged on, optional in
   // both modes; the automatic charge runs only with it and PAYMENT_GATEWAY_API_KEY both set.
   PAYMENT_GATEWAY_MOTO_INTEGRATION_ID: integrationId.optional(),
+  // 006:T056 (ADR 0031 D9): the other currencies' integrations; a currency absent cannot be charged,
+  // and a country paying in it is refused before any order.
+  PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: currencyIntegrations.optional(),
 
   // Select the adapter behind the video, push and messaging ports (T121, FR-056). Each has only its
   // stand-in until the phase that first calls the port adds its real member (FR-054), so each
@@ -253,6 +284,10 @@ const envObject = z.object({
   EMAIL_FROM_NAME: senderName.default('إجازة'),
   // 002:T177: Resend's API key, made on the server by the owner; required with `resend` (below).
   EMAIL_PROVIDER_KEY: nonEmpty.optional(),
+
+  // 006:T055 (SRS DEC-149; ADR 0031 D8): the source of the daily exchange rates. `frankfurter` asks
+  // for no key; the stand-in is refused on a hosted server as the others are.
+  EXCHANGE_RATE_PROVIDER: z.enum(['fake', 'frankfurter']).default('fake'),
 
   // T001 (FR-145, ADR 0021 D4): the support address four screens show, served by the public
   // configuration query. Required in every mode, a valid address, no default, never an admin setting.
@@ -352,11 +387,13 @@ const envKeyKinds = {
   PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID: 'provider',
   PAYMENT_GATEWAY_SAVED_CARD_INTEGRATION_ID: 'provider',
   PAYMENT_GATEWAY_MOTO_INTEGRATION_ID: 'provider',
+  PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: 'provider',
   VIDEO_PROVIDER: 'platform',
   PUSH_PROVIDER: 'platform',
   SMS_PROVIDER: 'platform',
   SIGN_IN_PROVIDER: 'platform',
   EMAIL_PROVIDER: 'platform',
+  EXCHANGE_RATE_PROVIDER: 'platform',
   EMAIL_FROM: 'platform',
   // 002:T177: the sender's name is the platform's own; Resend's key is a third party's credential.
   EMAIL_FROM_NAME: 'platform',

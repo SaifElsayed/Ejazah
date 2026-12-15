@@ -35,7 +35,10 @@ export const checkoutRouter = createAppRouter({
     input: checkoutHoldInput,
     output: checkoutHoldOutput,
     rateLimit: initiation,
-  }).mutation(({ ctx, input }) => ctx.services.checkout.hold(studentOf(ctx.caller), input)),
+  }).mutation(({ ctx, input }) =>
+    // 006:T056 (FR-805, FR-808): the country the request claims; Pay reads the hold's.
+    ctx.services.checkout.hold({ ...studentOf(ctx.caller), countryClaim: ctx.countryClaim }, input),
+  ),
 
   pay: studentProcedure({
     input: checkoutPayInput,

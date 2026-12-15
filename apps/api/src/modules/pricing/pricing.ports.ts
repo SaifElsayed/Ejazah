@@ -24,7 +24,13 @@ export type CountryRefusal = (typeof COUNTRY_REFUSALS)[number];
 /** A request's pricing country: payable, or the cause that it is not, and the country where one is known. */
 export type PricingCountryAnswer =
   | { readonly payable: true; readonly country: string; readonly currency: Currency }
-  | { readonly payable: false; readonly cause: CountryRefusal; readonly country: string | null };
+  | {
+      readonly payable: false;
+      readonly cause: CountryRefusal;
+      readonly country: string | null;
+      /** The country's own currency, null where the country is unknown or not supported. */
+      readonly currency: Currency | null;
+    };
 
 /** 006:T056. The administrator's country for the user wins over the claim. */
 export interface PricingCountryPort {

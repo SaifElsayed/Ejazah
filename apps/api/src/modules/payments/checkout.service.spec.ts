@@ -297,6 +297,8 @@ function setUp(world: World = {}) {
   let renewChecks = 0;
   /** 006:T009: what each placement was handed as payments' read of the programme orders. */
   const handed: string[] = [];
+  /** 006:T056: the country each programme check was handed. */
+  const claims: unknown[] = [];
   /** 006:T039: the weekly times each placement was asked. */
   const asked: (readonly string[])[] = [];
   // 006:T040 (§H 52 (3)): the preferences handed to the placement.
@@ -436,6 +438,7 @@ function setUp(world: World = {}) {
       checks += 1;
       log.push(['programme check', request.studentUserId, request.enrollmentId, checks]);
       expect(typeof dependencies.orders).toBe('function');
+      claims.push(request.countryClaim);
       const refused = world.programmeRefusal;
       if (refused !== undefined && (refused.at === 'first') === (checks === 1)) {
         throw refused.error;
@@ -565,6 +568,7 @@ function setUp(world: World = {}) {
     recipientsAsked,
     readers,
     handed,
+    claims,
     asked,
     preferred,
   };
@@ -1302,6 +1306,13 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
       'EGP',
       ORDER_EXPIRES.toISOString(),
     ]);
+  });
+
+  it('checks the programme with the country the request claims, before the gateway and on the record (006:T056)', async () => {
+    const { service, claims } = setUp();
+    const countryClaim = { code: 'SA', source: 'play' } as const;
+    await service.programmePay({ ...student, countryClaim }, payRest('in_full'), log);
+    expect(claims).toEqual([countryClaim, countryClaim]);
   });
 
   it('006:T027 red first: pays month 1 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 1', async () => {

@@ -110,7 +110,8 @@ export const programmesRouter = createAppRouter({
     rateLimit: initiation,
   }).mutation(({ ctx, input }) =>
     ctx.services.checkout.programmePay(
-      { userId: ctx.caller.userId, gender: ctx.caller.gender },
+      // 006:T056 (FR-805): with the country the request claims, which a renewal's payment is priced in.
+      { userId: ctx.caller.userId, gender: ctx.caller.gender, countryClaim: ctx.countryClaim },
       input,
       ctx.log,
     ),

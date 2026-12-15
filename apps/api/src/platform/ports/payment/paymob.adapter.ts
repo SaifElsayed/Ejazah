@@ -324,8 +324,10 @@ export interface PaymobOptions {
   readonly secretKey: string;
   readonly publicKey: string;
   readonly hmacSecret: string;
-  /** The card integration the intention is paid on. */
+  /** The card integration the intention is paid on: the pound's. */
   readonly integrationId: number;
+  /** 006:T056 (ADR 0031 D9): the card integrations of the other currencies; one absent is not charged. */
+  readonly currencyIntegrations?: Readonly<Partial<Record<string, number>>>;
   /** The auth integration a split is paid on; without it, a split is refused. */
   readonly splitIntegrationId?: number;
   /**
@@ -372,6 +374,10 @@ export class PaymobPaymentAdapter implements PaymentPort {
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
     this.#now = options.now ?? (() => new Date());
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  }
+
+  canCharge(currency: string): boolean {
+    return currency === 'EGP' || Object.hasOwn(this.#options.currencyIntegrations ?? {}, currency);
   }
 
   // 006:T013: `saveCard` adds nothing to the intention. Paymob takes no field that asks to save a card:

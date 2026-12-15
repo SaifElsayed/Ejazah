@@ -88,6 +88,10 @@ const [
   { composeAccountDeletion },
   // R1 T205 as amended: the Terms notice sweep.
   { mailTermsNotice },
+  // 006:T055 to T058 (SRS §3.6.4; ADR 0031): the rates and the discounts, the fetch and its source.
+  pricing,
+  { fetchExchangeRates },
+  { createExchangeRatePort },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -149,6 +153,9 @@ const [
   import('./account-deletion.js'),
   // R1 T205 as amended.
   import('./jobs/mail-terms-notice.js'),
+  import('./modules/pricing/index.js'),
+  import('./jobs/fetch-exchange-rates.js'),
+  import('./platform/ports/exchange-rate/index.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -163,6 +170,12 @@ const database = openDatabase(config.DATABASE_URL, {
   poolMax: config.DATABASE_POOL_MAX,
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+});
+// 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
+catalog.bindEgpView({
+  database,
+  rates: pricing.ratesInForce,
+  discounts: pricing.createCountryDiscounts(),
 });
 
 // Every operational number a job reads comes through this reader (FR-034); the worker refuses to
@@ -471,6 +484,9 @@ const jobs: readonly Job[] = [
     held: (userIds) => booking.heldFileOwnersAmong(database, userIds),
     log,
   }),
+  // 006:T055 (FR-809; ADR 0031 D8), every hour at :15 ⚠️ automatic: the day's exchange rates, asked
+  // once a day of the source, and the alert of a stale one.
+  fetchExchangeRates({ database, source: createExchangeRatePort(config), settings, log }),
   // 006:T015 (FR-714, FR-717, FR-721; R-508, R-509; SRS DEC-110, DEC-113; Q-1 (a), Q-3 (a), Q-8 (a);
   // the owner's Q-B3 (a), DEC-112), every minute ⚠️ automatic: the programmes' sweep. The windows'
   // step (T008: the `no_offer` and `pay_blocked` items, the lapse), with payments' «unverified in

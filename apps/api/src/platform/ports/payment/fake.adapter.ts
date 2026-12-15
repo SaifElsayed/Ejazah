@@ -33,7 +33,7 @@
 // (the callback carries none, as Paymob's signs none), `none` with no transaction, or what
 // `onInquiry` set for the order.
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { piasters, type Piasters } from '@ijazah/money';
+import { isCurrency, piasters, type Piasters } from '@ijazah/money';
 import { z } from 'zod';
 import { StandIn } from '../stand-in.js';
 import {
@@ -255,6 +255,11 @@ export class FakePaymentAdapter
     this.#webhookSecret = options.webhookSecret;
     this.#origin = options.origin;
     this.#now = options.now ?? (() => new Date());
+  }
+
+  /** 006:T056: every supported currency, so each country can be tried without a gateway. */
+  canCharge(currency: string): boolean {
+    return isCurrency(currency);
   }
 
   createCheckout(

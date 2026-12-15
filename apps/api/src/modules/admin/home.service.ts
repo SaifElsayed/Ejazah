@@ -9,6 +9,10 @@
 //
 // 003:T109 (SRS DEC-87; Q-B4 (a)): the summary also answers the server's payment mode, handed in by
 // `main.ts` from `PAYMENT_MODE`, so the console draws «نسخة تجريبية» in `test`.
+//
+// 006:T055 (SRS DEC-149): and the exchange rates that wait for a decision or have gone stale, pricing's
+// counts on the call's transaction.
+import type { HomeExchangeRates } from '@ijazah/contracts/admin';
 import { wholeHoursSince } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -42,6 +46,8 @@ export interface HomeDependencies {
   readonly queues: HomeQueues;
   /** 003:T109: the server's payment mode (`config.PAYMENT_MODE`). */
   readonly paymentMode: 'test' | 'live';
+  /** 006:T055 (SRS DEC-149): pricing's counts; a home built without them answers none. */
+  readonly exchangeRates?: ((tx: Transaction) => Promise<HomeExchangeRates>) | undefined;
   readonly now?: () => Date;
 }
 
@@ -50,6 +56,7 @@ export class HomeService {
   readonly #audit: HomeDependencies['audit'];
   readonly #queues: HomeQueues;
   readonly #paymentMode: HomeDependencies['paymentMode'];
+  readonly #exchangeRates: HomeDependencies['exchangeRates'];
   readonly #now: () => Date;
 
   constructor(dependencies: HomeDependencies) {
@@ -57,6 +64,7 @@ export class HomeService {
     this.#audit = dependencies.audit;
     this.#queues = dependencies.queues;
     this.#paymentMode = dependencies.paymentMode;
+    this.#exchangeRates = dependencies.exchangeRates;
     this.#now = dependencies.now ?? (() => new Date());
   }
 
@@ -76,11 +84,13 @@ export class HomeService {
     };
     readonly latestActions: AuditListRow[];
     readonly paymentMode: HomeDependencies['paymentMode'];
+    readonly exchangeRates?: HomeExchangeRates;
   }> {
     const count = await this.#settings.read(LATEST_ACTIONS_SETTING, positiveWhole);
     const applications = await this.#queues.applications(tx);
     const credentials = await this.#queues.credentials(tx);
     const latestActions = await this.#audit.latest(tx, count);
+    const exchangeRates = await this.#exchangeRates?.(tx);
     const oldest = applications.oldestSubmittedAt;
     const oldestCredential = credentials.oldestSubmittedAt;
     return {
@@ -100,6 +110,7 @@ export class HomeService {
       },
       latestActions,
       paymentMode: this.#paymentMode,
+      ...(exchangeRates === undefined ? {} : { exchangeRates }),
     };
   }
 }

@@ -26,6 +26,12 @@ import { programmesAdminRouter } from '../modules/booking/index.js';
 import { freeOffersAdminRouter } from '../modules/booking/index.js';
 // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): chat's `chatBlocks` namespace.
 import { chatBlocksAdminRouter } from '../modules/chat/index.js';
+// 006:T055 to T057 (the country batch): pricing's three.
+import {
+  discountsAdminRouter,
+  exchangeRatesAdminRouter,
+  pricingCountriesAdminRouter,
+} from '../modules/pricing/index.js';
 // T007 of specs/005-certification: certification's `ijazahRequests`; T010 and T032 its `ijazahs`.
 import { ijazahRequestsAdminRouter, ijazahsAdminRouter } from '../modules/certification/index.js';
 // 005:T011 (B47): moderation's administrators' `reports`.
@@ -80,6 +86,11 @@ export const adminRouter = createAdminRouter({
   // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): a user's or an enrollment's chat blocks, and
   // their lift with a reason.
   chatBlocks: chatBlocksAdminRouter,
+  // 006:T055 to T057 (SRS §3.6.4; FR-817): the exchange rates, the countries and a user's own, and
+  // the country discounts.
+  exchangeRates: exchangeRatesAdminRouter,
+  pricingCountries: pricingCountriesAdminRouter,
+  discounts: discountsAdminRouter,
 });
 
 /** The administrator surface's type, for apps/admin only. */

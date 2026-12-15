@@ -31,6 +31,8 @@ import { checkoutRouter } from './checkout.router.js';
 import type { CheckoutServices } from './index.js';
 
 const CALLER = '0199d0a0-0000-7000-8000-0000000000e1';
+/** 006:T056: the country the request claims (`x-pricing-country`). */
+const CLAIM = { code: 'SA', source: 'play' } as const;
 const PACKAGE = '0199d0a0-0000-7000-8000-0000000000e2';
 const SLOT = '0199d0a0-0000-7000-8000-0000000000e3';
 const HOLD = '0199d0a0-0000-7000-8000-0000000000e4';
@@ -180,7 +182,15 @@ function callerAs(session: UserSession | null): Caller {
     }),
   } as unknown as RateLimiter;
   return callerFor(
-    createAppContext({ session, log, rateLimiter, clientAddress: '203.0.113.9', services }),
+    createAppContext({
+      session,
+      log,
+      rateLimiter,
+      clientAddress: '203.0.113.9',
+      services,
+      // 006:T056 (rule d): the country the request claims, handed to the hold alone.
+      countryClaim: CLAIM,
+    }),
   );
 }
 
@@ -289,7 +299,7 @@ describe('the session, never the input (R-GENDER-4)', () => {
     expect(calls).toEqual([
       [
         'hold',
-        { userId: CALLER, gender: 'female' },
+        { userId: CALLER, gender: 'female', countryClaim: CLAIM },
         { packageId: PACKAGE, slotId: SLOT, idempotencyKey: KEY },
       ],
       ['pay', { userId: CALLER, gender: 'female' }, { holdId: HOLD, quoted, idempotencyKey: KEY }],
@@ -300,7 +310,7 @@ describe('the session, never the input (R-GENDER-4)', () => {
       ],
       [
         'hold',
-        { userId: CALLER, gender: 'male' },
+        { userId: CALLER, gender: 'male', countryClaim: CLAIM },
         { packageId: PACKAGE, slotId: SLOT, idempotencyKey: KEY },
       ],
       ['pay', { userId: CALLER, gender: 'male' }, { holdId: HOLD, quoted, idempotencyKey: KEY }],

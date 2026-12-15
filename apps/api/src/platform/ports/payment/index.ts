@@ -51,7 +51,7 @@ export type PaymentConfig = Pick<
   | 'PAYMENT_GATEWAY_MOTO_INTEGRATION_ID'
   | 'PUBLIC_WEBHOOK_ORIGIN'
 > &
-  Partial<Pick<Config, 'SUPPORT_EMAIL'>>;
+  Partial<Pick<Config, 'SUPPORT_EMAIL' | 'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS'>>;
 
 // The payments module's `PAYMENT_WEBHOOK_PATH` (T077), written out as the stand-in writes it: the
 // kernel imports no module.
@@ -109,6 +109,9 @@ function paymobFrom(config: PaymentConfig, log?: PaymentLog): PaymobPaymentAdapt
       config.PAYMENT_GATEWAY_INTEGRATION_ID,
       'PAYMENT_GATEWAY_INTEGRATION_ID',
     ),
+    ...(config.PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS === undefined
+      ? {}
+      : { currencyIntegrations: config.PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS }),
     ...(config.PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID === undefined
       ? {}
       : { splitIntegrationId: config.PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID }),

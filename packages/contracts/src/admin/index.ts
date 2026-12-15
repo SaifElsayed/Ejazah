@@ -39,5 +39,5 @@ export * from './programme.js';
 export * from './free-offers.js';
 // R3 004:T094 (SRS DEC-137; the owner's Q-E3): the `chatBlocks` namespace, the chat's blocks and the lift.
 export * from './chat-blocks.js';
-// 006:T055 to T057 (the country batch; ADR 0031): the panel's rates, countries and discounts.
+// 006:T055 to T057 (ADR 0031): the exchange rates, the countries and the discounts.
 export * from './pricing.js';

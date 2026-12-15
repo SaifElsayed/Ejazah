@@ -165,6 +165,7 @@ import {
 } from '../catalog/index.js';
 import { displayNamesOf, readStanding } from '../identity/index.js';
 import { openCaseOf } from '../moderation/index.js';
+import type { CountryClaim, PayableCountries } from '../pricing/index.js';
 import {
   type AssessmentOutcome,
   type HeldTime,
@@ -2066,16 +2067,21 @@ export async function checkedProgrammePay(
     studentUserId,
     enrollmentId,
     plan,
+    countryClaim,
   }: {
     readonly studentUserId: string;
     readonly enrollmentId: string;
     /** 006:T028 (FR-753): the plan asked; a recitation offer is paid in full only. */
     readonly plan?: 'in_full' | 'monthly';
+    /** 006:T056 (FR-805): the country the request claims, read for a renewal alone. */
+    readonly countryClaim?: CountryClaim | null;
   },
   dependencies: {
     readonly orders: CheckoutOrdersAmong;
     readonly log: ProgrammeLog;
     readonly store?: ProgrammePayStore;
+    /** 006:T056: the country's check, pricing's; none bound, no refusal. */
+    readonly countries?: Pick<PayableCountries, 'ofRequest'>;
   },
 ): Promise<ProgrammePayTarget> {
   const store = dependencies.store ?? programmePayStore;
@@ -2135,6 +2141,14 @@ export async function checkedProgrammePay(
   // `offered`), as the own hold's paid order above.
   if (own?.programmeProcessing === true) {
     throw refused('previous_checkout', previousCheckout(enrollmentId, 'processing'));
+  }
+  // 006:T056 (FR-805, FR-806): a renewal's payment alone; an offer after a held assessment is paid
+  // whatever the country has become since, as a running programme's months are.
+  if (programme.isRenewal === true) {
+    await dependencies.countries?.ofRequest(tx, {
+      userId: studentUserId,
+      claim: countryClaim ?? null,
+    });
   }
   return {
     enrollmentId,

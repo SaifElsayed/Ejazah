@@ -34,6 +34,8 @@ import type { BookingServices } from './index.js';
 import { programmesRouter } from './programmes.router.js';
 
 const CALLER = '0199d0a0-0000-7000-8000-0000000009f1';
+/** 006:T056: the country the request claims (`x-pricing-country`). */
+const CLAIM = { code: 'SA', source: 'play' } as const;
 const OWN = '0199d0a0-0000-7000-8000-0000000009f2';
 const OTHERS = '0199d0a0-0000-7000-8000-0000000009f3';
 const KEY = '0199d0a0-0000-7000-8000-0000000009f4';
@@ -251,7 +253,15 @@ function callerAs(who: UserSession | null) {
     check: async (...args: unknown[]) => void limited.push(args),
   } as unknown as RateLimiter;
   const caller: Caller = callerFor(
-    createAppContext({ session: who, log, rateLimiter, clientAddress: '203.0.113.9', services }),
+    createAppContext({
+      session: who,
+      log,
+      rateLimiter,
+      clientAddress: '203.0.113.9',
+      services,
+      // 006:T056 (rule d): the country the request claims, handed with the student.
+      countryClaim: CLAIM,
+    }),
   );
   return { caller, calls, limited };
 }
@@ -481,7 +491,7 @@ describe("'programme.pay' (006:T009, FR-710)", () => {
     const [name, student, input, log] = calls[0] ?? [];
     expect([name, student, input]).toEqual([
       'programmePay',
-      { userId: CALLER, gender: 'female' },
+      { userId: CALLER, gender: 'female', countryClaim: CLAIM },
       PAY_INPUT,
     ]);
     expect(log).toHaveProperty('info');

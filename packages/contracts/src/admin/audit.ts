@@ -8,6 +8,7 @@ import { calendarDate, timeZone } from '../onboarding.js';
 // 003:T109: the payment mode, as `platform.publicConfig` answers it.
 import { paymentMode } from '../platform.js';
 import { adminPage, adminSearch } from './admins.js';
+import { homeExchangeRates } from './pricing.js';
 
 /**
  * R1a (002:T174, SRS DEC-97, R-API-12, NFR-SEC-6, FR-ADMIN-17 as amended; the owner's Q-1 (a) of
@@ -107,6 +108,8 @@ export const homeSummaryOutput = z.object({
   }),
   /** The latest `admin_home_latest_actions` entries, newest first. */
   latestActions: z.array(auditRow),
+  /** 006:T055 (SRS DEC-149): the exchange rates that wait for a decision or have gone stale. */
+  exchangeRates: homeExchangeRates.optional(),
   /** 003:T109 (SRS DEC-87): the server's payment mode; the console shows «نسخة تجريبية» in `test`. */
   paymentMode,
 });

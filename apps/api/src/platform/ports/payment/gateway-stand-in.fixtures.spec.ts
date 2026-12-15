@@ -265,6 +265,7 @@ describe('the harness builds signed events the webhook accepts (T013, R-213)', (
       config: CONFIG,
     });
     const anotherGateway: PaymentPort = {
+      canCharge: () => true,
       createCheckout: () => Promise.reject(new Error('unused')),
       cancelCheckout: () => Promise.reject(new Error('unused')),
       verifyAndParseEvent: () => Promise.reject(new Error('unused')),

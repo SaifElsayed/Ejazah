@@ -126,7 +126,7 @@ import { AdminUsersRepository, readAdministratorNames } from './admin-users.repo
 import { type AdminInviteQueue, AdminsService } from './admins.service.js';
 import { AuditQueryService } from './audit-query.service.js';
 import { AuditRepository, latestStandingReasonOf } from './audit.repository.js';
-import { HomeService } from './home.service.js';
+import { type HomeDependencies, HomeService } from './home.service.js';
 // 002:T180 (R2): the start-up report of the registry's keys missing from the database.
 import { reportMissingKeys } from './settings-report.js';
 import { SettingsRepository } from './settings.repository.js';
@@ -320,6 +320,8 @@ export interface AdminServices {
 }
 
 export interface AdminServiceDependencies extends AdminSessionDependencies {
+  /** 006:T055 (SRS DEC-149): pricing's counts for the home, filled by `main.ts`. */
+  readonly exchangeRates?: HomeDependencies['exchangeRates'];
   readonly encryptionKey: string;
   readonly inviteQueue: AdminInviteQueue;
   /** For the document viewer's signed links (T068). */

@@ -194,6 +194,7 @@ import {
   withOutcomeNotices,
 } from '../booking/index.js';
 import { payoutRecipientOf } from '../identity/index.js';
+import type { CountryClaim, PayableCountries } from '../pricing/index.js';
 import {
   type AddressedOrder,
   type AssessmentOrder,
@@ -381,6 +382,8 @@ export const IJAZAH_HALF_RELEASE_SETTING = 'ijazah_half_release_percent';
 export interface CheckoutStudent {
   readonly userId: string;
   readonly gender: RequesterGender;
+  /** 006:T056 (FR-805): the country the request claims, read by a hold and a renewal's payment. */
+  readonly countryClaim?: CountryClaim | null;
 }
 
 /** A keyed request of the checkout (`packages/contracts`' `idempotent-procedures.ts`). */
@@ -489,6 +492,8 @@ export interface CheckoutSteps {
       readonly enrollmentId: string;
       // 006:T028 (FR-753): the plan asked, refused `in_full_only` by months on recitation.
       readonly plan?: 'in_full' | 'monthly';
+      /** 006:T056 (FR-805): read for a renewal alone. */
+      readonly countryClaim?: CountryClaim | null;
     },
     dependencies: { readonly orders: CheckoutOrdersAmong; readonly log: ProgrammeLog },
   ): Promise<ProgrammePayTarget>;
@@ -519,7 +524,9 @@ export interface CheckoutSteps {
 /**
  * The steps over the process's client and the owners' entries; 005:T016: `notices`, the payment
  * pushes' port, handed to the placement (the failed order's record pushes nothing, Major 2).
- * 006:T039: `log`, where the placement logs a refusal of the weekly times.
+ * 006:T039: `log`, where the placement logs a refusal of the weekly times. 006:T056: `countries`,
+ * pricing's check of the country (FR-805), on the hold, Pay and a renewal's payment; none bound, none
+ * is refused for its country.
  */
 export function checkoutStepsOver(
   database: Database,
@@ -527,13 +534,14 @@ export function checkoutStepsOver(
   notices: PaymentOutcomeNotices,
   now: () => Date = () => new Date(),
   log?: Pick<Logger, 'info'>,
+  countries?: PayableCountries,
 ): CheckoutSteps {
   const pay = payStoreOver(payableProgrammeOrderAmong);
   return {
     currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule),
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId),
-    payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay),
+    payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay, countries),
     enrollOnHold: async (tx, target, enrolment) => {
       await enrollOnHold(tx, target, enrolment, pay);
     },
@@ -544,6 +552,7 @@ export function checkoutStepsOver(
         ...dependencies,
         notices,
         ...(log === undefined ? {} : { log }),
+        ...(countries === undefined ? {} : { countries }),
       }),
     retryTarget: (tx, studentUserId, enrollmentId) =>
       retryTargetOf(tx, studentUserId, enrollmentId),
@@ -564,7 +573,11 @@ export function checkoutStepsOver(
     lastOrderOf,
     drawRowId: () => drawRowId(database),
     payoutRecipient: (teacherUserId) => payoutRecipientOf(database, cipher, teacherUserId),
-    programmePayTarget: checkedProgrammePay,
+    programmePayTarget: (tx, request, dependencies) =>
+      checkedProgrammePay(tx, request, {
+        ...dependencies,
+        ...(countries === undefined ? {} : { countries }),
+      }),
     programmeOrderOf: async (tx, studentUserId, at) =>
       payableProgrammeOrderAmong(tx, await activeProgrammeEnrollmentsOf(tx, studentUserId), at),
     assessmentOrderOf,
@@ -1107,7 +1120,12 @@ export class CheckoutService {
       this.#steps.programmePayTarget(
         tx,
         // 006:T028 (B-FA; SRS DEC-116, FR-753): the plan, a recitation offer in full only.
-        { studentUserId: student.userId, enrollmentId, plan },
+        {
+          studentUserId: student.userId,
+          enrollmentId,
+          plan,
+          countryClaim: student.countryClaim ?? null,
+        },
         { orders: checkoutOrdersAmong, log },
       );
     const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {

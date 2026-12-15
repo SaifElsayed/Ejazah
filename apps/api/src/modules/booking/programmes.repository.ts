@@ -504,6 +504,12 @@ export interface PayEnrollment {
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
   readonly assessmentKind: AssessmentKind;
   readonly rates: ProgrammeRates;
+  /**
+   * 006:T056 (FR-805, FR-806): whether it is a renewal, its payment priced in the student's country
+   * of then: offered with no assessment at the instant it was purchased (`insertRenewal`). A package
+   * booked again is offered later, by its teacher.
+   */
+  readonly isRenewal?: boolean;
 }
 
 /**
@@ -523,6 +529,7 @@ export async function payEnrollmentOf(
     select: {
       state: true,
       payByAt: true,
+      offeredAt: true,
       // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
       assessmentKind: true,
       teacherSharePercent: true,
@@ -537,6 +544,7 @@ export async function payEnrollmentOf(
           snapshotSessionCount: true,
           snapshotPricePiasters: true,
           snapshotTrack: true,
+          purchasedAt: true,
           // 006:T040 (owner-decisions §H 52 (1)): the current weekly times, a month 4 sessions of each.
           _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
@@ -558,6 +566,10 @@ export async function payEnrollmentOf(
     track: enrollment.snapshotTrack,
     assessmentKind: row.assessmentKind,
     rates: ratesOf(row),
+    isRenewal:
+      row.assessmentKind === 'none' &&
+      row.offeredAt !== null &&
+      row.offeredAt.getTime() === enrollment.purchasedAt?.getTime(),
   };
 }
 

@@ -17,7 +17,12 @@ export const PRICING_STAND_IN: PackagePricingPorts = {
       new Map(currencies.includes('EGP') ? [['EGP', rateOfText('50')]] : []),
   },
   countries: {
-    countryOf: async () => ({ payable: false, cause: 'country_unknown', country: null }),
+    countryOf: async () => ({
+      payable: false,
+      cause: 'country_unknown',
+      country: null,
+      currency: null,
+    }),
   },
   discounts,
 };
