@@ -1213,7 +1213,11 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   else from the Play country the app sends, else none, and MUST keep it on the hold and the quote only. With none, or
   one that is off, has no rate or has a currency the gateway cannot charge, it MUST refuse a hold, a paid or free
   assessment, a package booked again and a renewal, with a named code for each cause, and leave browsing as it is. In
-  `live` payment mode a country chosen by hand MUST be read as none (`006:` T056, T064).
+  `live` payment mode a country chosen by hand MUST be read as none. For a renewal alone, none MUST fall back on the
+  country the subscription it renews was priced in, still refused where that country is not payable. The app MUST ask
+  Google Play again after a passing failure and when the student books, and MUST tell apart a phone without Google Play
+  (install from it) from one whose Google Play did not answer (try again) (the owner, 2026-12-15; `006:` T056, T060,
+  T064).
 - **FR-806**: Turning a country off MUST NOT touch a running subscription, its months, or an offer due or sent after a
   held assessment (`006:` T056, T060).
 - **FR-807**: Every amount a student reads or pays MUST be computed by the server in this order: dollars × rate, up to

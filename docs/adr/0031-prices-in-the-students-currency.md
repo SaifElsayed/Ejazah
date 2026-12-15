@@ -75,7 +75,12 @@ A small native module reads the Play country afresh when the app comes to the fr
 app sends it as a header with its requests; the server turns it into the **pricing country** of that request:
 1. an administrator's own country for that user, set with a reason, wins;
 2. else the header, when it names a country that is on and payable;
-3. else none: browsing only.
+3. else none: browsing only. For a renewal alone, none falls back on the country the subscription it renews was
+   priced in, read from that sale's quote (the owner, 2026-12-15): a passing failure of Google Play must not cost a
+   student their weekly times.
+
+Passing failures (the network, the service, a lost connection) are asked again by the app, and once more when the
+student books; a phone without Google Play is told to install from it, one whose Google Play did not answer to try again.
 
 It is stored only where it prices something: on the hold, then in the frozen quote (D4). No user row carries it, which
 keeps to the spirit of Google's note; that a paid order keeps the country it was priced for is a record of the sale.
