@@ -1,7 +1,7 @@
 // 005:T019 (FR-603, FR-IJAZAH-15, FR-LOC-4; contracts/app-surface.md, `teacher.ijazahRequests.preview`
 // and `.send`): the ijazah request's sheet on the teacher's enrollment. First the details: the
-// completion date (the teacher's today unless changed, in three lists, `CompletionDateLists`) and the
-// certificate's language (Arabic unless chosen); then the certificate as it will be filled, read from
+// completion date (the teacher's today unless changed, in three lists, `CompletionDateLists`; T038,
+// SRS DEC-141: no language, certificates are Arabic only); then the certificate as it will be filled, read from
 // `preview` (the chain origin first with the teacher last, the riwaya and its tariq, the student's
 // certificate name or that the student will be asked for it, the dates); then «إرسال الطلب». A refusal
 // of either step is said in the sheet in its own words; a missing signature says so with the way to
@@ -24,7 +24,6 @@ import {
   Field,
   List,
   ListRow,
-  Segmented,
   Select,
   Sheet,
   SheetScrollView,
@@ -39,8 +38,6 @@ import { Chain } from '../../../shared/credentials/components/Chain';
 import { SIGNATURE_ROUTE } from '../../signature/navigation';
 import { type RequestFailure, requestFailureOf, useIjazahRequestActions } from '../ijazah-request';
 import { CompletionDateLists } from './CompletionDateLists';
-
-type Language = 'ar' | 'en';
 
 type Step =
   | { readonly kind: 'details' }
@@ -66,11 +63,10 @@ export function IjazahRequestSheet({
   const actions = useIjazahRequestActions(enrollmentId);
   const today = calendarDateOfPicked(new Date());
   const [completionDate, setCompletionDate] = useState(today);
-  const [language, setLanguage] = useState<Language>('ar');
   const [step, setStep] = useState<Step>({ kind: 'details' });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<RequestFailure | null>(null);
-  const input = { enrollmentId, completionDate, language };
+  const input = { enrollmentId, completionDate };
 
   async function attempt(work: () => Promise<void>): Promise<void> {
     setFailure(null);
@@ -115,7 +111,6 @@ export function IjazahRequestSheet({
       ) : step.kind === 'preview' ? (
         <Preview
           certificate={step.certificate}
-          language={language}
           onOpenChain={() => {
             setFailure(null);
             setStep({ kind: 'chain', certificate: step.certificate });
@@ -131,17 +126,6 @@ export function IjazahRequestSheet({
                 setFailure(null);
                 setStep({ kind: 'date' });
               }}
-            />
-          </Field>
-          <Field label={t('teacher.ijazahRequest.language')}>
-            <Segmented
-              accessibilityLabel={t('teacher.ijazahRequest.language')}
-              value={language}
-              onChange={(value) => setLanguage(value === 'en' ? 'en' : 'ar')}
-              options={[
-                { value: 'ar', label: t('account.languages.ar') },
-                { value: 'en', label: t('account.languages.en') },
-              ]}
             />
           </Field>
         </>
@@ -186,11 +170,9 @@ export function IjazahRequestSheet({
 /** The certificate as `preview` fills it. */
 function Preview({
   certificate,
-  language,
   onOpenChain,
 }: {
   readonly certificate: IjazahRequestsPreviewOutput;
-  readonly language: Language;
   readonly onOpenChain: () => void;
 }) {
   const t = useT();
@@ -220,10 +202,6 @@ function Preview({
           {
             label: t('teacher.ijazahRequest.issueDate'),
             value: format.calendarDate(certificate.dates.issueDate),
-          },
-          {
-            label: t('teacher.ijazahRequest.language'),
-            value: t(language === 'en' ? 'account.languages.en' : 'account.languages.ar'),
           },
         ]}
       />

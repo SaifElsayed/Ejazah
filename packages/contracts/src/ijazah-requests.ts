@@ -2,8 +2,8 @@
 // `.send` and `.get` (FR-603, FR-608, FR-627; research R-403, R-404; contracts/app-surface.md,
 // `teacher.ijazahRequests.*` and «Enrollment reads gain»).
 //
-// The caller names the enrollment, the completion date and the certificate's language (Arabic unless
-// said, FR-LOC-4); the parties, the subject and the frozen chain come from the server's rows, never
+// The caller names the enrollment and the completion date; T038 (SRS DEC-141; FR-603, FR-LOC-4 as
+// amended): no language, since certificates are Arabic only, and one sent is refused; the parties, the subject and the frozen chain come from the server's rows, never
 // the input. A party reads the request's state only: its status, the reason once rejected, the
 // ijazah once approved; never the signature copy's storage key (R-SEC-3) or the frozen chain, which
 // the output schemas strip. The preview's `riwaya` and `tariq` are the credential's as the
@@ -11,7 +11,6 @@
 // (R-API-9).
 import { z } from 'zod';
 
-import { language } from './account.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 
@@ -40,7 +39,11 @@ export const ijazahRequestsPreviewInput = z.object({
   enrollmentId: z.uuid(),
   /** Not in the future, in the teacher's own day (the service's rule). */
   completionDate: calendarDate,
-  language: language.default('ar'),
+  /**
+   * T038: refused, whatever it holds. Every new request is Arabic (the server writes `ar`); an
+   * update that brings English back gives the field its values again.
+   */
+  language: z.never().optional(),
 });
 
 export const ijazahRequestsSendInput = ijazahRequestsPreviewInput.extend({ idempotencyKey });

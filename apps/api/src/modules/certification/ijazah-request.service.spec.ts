@@ -50,7 +50,7 @@ const KEY = `probe-request-${randomUUID()}`;
 const SIGNATURE_KEY = `signatures/${TEACHER}/0199d0a0-0000-7000-8000-000000000051.png`;
 const COPY_KEY = `ijazah-requests/${REQUEST}/signature.png`;
 const NOW = new Date('2026-11-17T21:30:00Z');
-const INPUT = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10', language: 'ar' as const };
+const INPUT = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10' };
 
 const CHAIN: CredentialChain = {
   credentialId: CREDENTIAL,
@@ -486,6 +486,14 @@ describe('send: the freeze and the lock order (T006)', () => {
       body: new Uint8Array([1, 2, 3]),
       contentType: 'image/png',
     });
+  });
+
+  // T038 (SRS DEC-141; FR-603, FR-LOC-4 as amended): the caller names no language; the column keeps
+  // `ar` for every new row, and the certificate is rendered in the row's language.
+  it('writes every new request in Arabic, the caller naming no language', async () => {
+    const w = world();
+    await send(w);
+    expect(w.store.requests.map(({ language }) => language)).toEqual(['ar']);
   });
 
   it("waits for the student's certificate name when none is held", async () => {

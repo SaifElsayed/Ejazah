@@ -1,7 +1,7 @@
 // 005:T019 (FR-603, FR-608; contracts/app-surface.md, `teacher.ijazahRequests.preview` and `.send`,
 // «Enrollment reads gain», «Live event»): the ijazah request on `TeacherEnrollment`, in both
 // languages. An ijazah-track enrollment with no request asks for one; the sheet takes the completion
-// date (today unless changed) and the certificate's language (Arabic unless chosen), previews the
+// date (today unless changed; T038: no language, certificates are Arabic only), previews the
 // certificate as it will be filled, sends it keyed and reads the enrollment again; each refusal of
 // FR-603 is said in its own words, a missing signature with the way to upload one. The request's
 // status: waiting for the student's name, pending, issued with its certificate (opened by its signed
@@ -165,7 +165,6 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
     'previews the certificate as it will be filled, sends it keyed and reads the enrollment again (%s)',
     async (direction) => {
       const today = TODAY;
-      const language = direction === 'rtl' ? 'ar' : 'en';
       get()
         .mockResolvedValueOnce(enrollment())
         .mockResolvedValue(enrollment({ ijazahRequest: { status: 'pending' } }));
@@ -174,9 +173,9 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
       );
       expect(screen.getByText(formatCalendarDate(today, localeOf(direction)))).toBeTruthy();
-      // Arabic unless chosen (FR-LOC-4): the English run picks English.
-      if (language === 'en')
-        await fireEvent.press(screen.getByText(said(direction, 'account.languages.en')));
+      // T038 (SRS DEC-141; FR-LOC-4 as amended): no language choice, the certificate is Arabic.
+      expect(screen.queryByText(said(direction, 'account.languages.ar'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'account.languages.en'))).toBeNull();
       await fireEvent.press(screen.getByText(said(direction, 'teacher.ijazahRequest.preview')));
       // 003:T136 (rule d): the chain sits behind its row «السند · {n} جيلًا» (the next cases).
       expect(
@@ -191,17 +190,16 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         ),
       ).toBeTruthy();
       expect(screen.getByText('يوسف أحمد علي')).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'account.languages.ar'))).toBeNull();
       expect(preview).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
         completionDate: today,
-        language,
       });
       await fireEvent.press(screen.getByText(said(direction, 'teacher.ijazahRequest.send')));
       await waitFor(() =>
         expect(send).toHaveBeenCalledWith({
           enrollmentId: ENROLLMENT_ID,
           completionDate: today,
-          language,
           idempotencyKey: 'request-key-1',
         }),
       );
@@ -325,7 +323,6 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
       expect(preview).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
         completionDate: '2026-11-11',
-        language: 'ar',
       }),
     );
   });

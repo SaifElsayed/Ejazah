@@ -44,6 +44,8 @@ interface Row {
 
 interface World {
   readonly row: Row;
+  /** T038: the ijazah's stored language; `en` only on a row issued before certificates were Arabic only. */
+  readonly language: 'ar' | 'en';
   readonly files: Map<string, Uint8Array>;
   readonly removed: string[];
   readonly lines: { level: string; fields: Record<string, unknown>; message: string }[];
@@ -53,9 +55,10 @@ interface World {
   duringRender?: () => void;
 }
 
-function worldOf(row: Partial<Row> = {}): World {
+function worldOf(row: Partial<Row> = {}, language: 'ar' | 'en' = 'ar'): World {
   const files = new Map<string, Uint8Array>([[SIGNATURE_KEY, PNG]]);
   return {
+    language,
     row: {
       renderGeneration: 0,
       renderedAt: null,
@@ -78,7 +81,7 @@ function sourceOf(world: World): RenderSource {
     studentUserId: STUDENT,
     teacherUserId: TEACHER,
     subjectId: SUBJECT,
-    language: 'ar',
+    language: world.language,
     certificateNumber: 'IJZ-7Q4K-93XD',
     studentNamePrinted: STUDENT_NAME,
     teacherNamePrinted: 'فاطمة بنت علي',
@@ -228,6 +231,22 @@ describe('render-certificate (T008)', () => {
       },
     ]);
     expect(world.runs[0]?.bin).toBe(TYPST);
+  });
+
+  // T038 (SRS DEC-141; FR-606 as amended): a new ijazah is Arabic; a row that holds `en` from before
+  // renders as it did, through the English branch the template keeps.
+  it('still renders an ijazah stored in English in English', async () => {
+    const world = worldOf({}, 'en');
+    await jobOf(world).handle(renderCertificatePayload(IJAZAH, 0));
+    expect(world.cases).toEqual([
+      expect.objectContaining({
+        language: 'en',
+        subjectName: 'The Holy Quran',
+        generationCount: '3',
+        completionDate: { hijri: '1 Jumada II 1448 AH', gregorian: '11 November 2026' },
+        issueDate: { hijri: '7 Jumada II 1448 AH', gregorian: '17 November 2026' },
+      }),
+    ]);
   });
 
   it('writes nothing for an older generation, running no render', async () => {

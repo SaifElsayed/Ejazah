@@ -1,7 +1,7 @@
 // 005:T019 (FR-603, FR-608; contracts/app-surface.md, `teacher.ijazahRequests.preview` and `.send`,
 // `certificates.link`): the ijazah request as the teacher's enrollment screen calls it. The preview
 // reads the certificate as it will be filled with no lock; the send is keyed as a session's request is
-// (`keyed-reason.ts`: one key per completion date and language, reused after a failure, a new one once
+// (`keyed-reason.ts`: one key per completion date, reused after a failure, a new one once
 // it went through), and every answer of the server, the request sent or a refusal, reads the
 // enrollment again. A refusal of FR-603 is told apart by its detail's code; a missing signature leads
 // to the signature screen. The certificate opens by the signed link `certificates.link` answers;
@@ -72,7 +72,7 @@ export function useIjazahRequestActions(enrollmentId: string): IjazahRequestActi
   return {
     preview: (input) => client.api.teacher.ijazahRequests.preview.query(input),
     async send(input) {
-      const idempotencyKey = key.keyFor(`${input.completionDate} ${input.language}`);
+      const idempotencyKey = key.keyFor(input.completionDate);
       let answer: IjazahRequestsSendOutput;
       try {
         answer = await client.api.teacher.ijazahRequests.send.mutate({ ...input, idempotencyKey });

@@ -224,7 +224,6 @@ const send = (w: World) =>
     {
       enrollmentId: w.enrollmentId,
       completionDate: '2026-11-01',
-      language: 'ar',
       idempotencyKey: `probe-request-${randomUUID()}`,
     },
     live,

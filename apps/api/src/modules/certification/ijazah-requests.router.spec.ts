@@ -30,7 +30,7 @@ import { ijazahRequestsRouter } from './ijazah-requests.router.js';
 
 const CALLER = '0199d0a0-0000-7000-8000-0000000006c1';
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000006e1';
-const PREVIEW = { enrollmentId: ENROLLMENT, completionDate: '2026-11-16', language: 'ar' } as const;
+const PREVIEW = { enrollmentId: ENROLLMENT, completionDate: '2026-11-16' } as const;
 const SEND = { ...PREVIEW, idempotencyKey: 'spec-router-0000-0000-0000' } as const;
 const GET = { enrollmentId: ENROLLMENT } as const;
 

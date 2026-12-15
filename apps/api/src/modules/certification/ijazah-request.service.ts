@@ -573,7 +573,8 @@ export class IjazahRequestService {
       studentUserId: enrollment.studentUserId,
       subjectId: enrollment.subjectId,
       completionDate: input.completionDate,
-      language: input.language,
+      // T038 (SRS DEC-141; FR-LOC-4 as amended): certificates are Arabic only; the column keeps it.
+      language: 'ar',
       status,
       ...frozenOf(chain),
       signatureStorageKey: copy.key,

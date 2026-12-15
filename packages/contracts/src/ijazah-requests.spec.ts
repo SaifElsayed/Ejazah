@@ -1,8 +1,9 @@
 // T006 of specs/005-certification: the `teacher.ijazahRequests` contracts (FR-603, FR-608, FR-627;
 // contracts/app-surface.md, `teacher.ijazahRequests.*` and «Enrollment reads gain»).
 //
-// - The input names the enrollment, the completion date and the language (Arabic unless said,
-//   FR-LOC-4); `send` adds the kernel's idempotency key.
+// - The input names the enrollment and the completion date; `send` adds the kernel's idempotency key.
+//   T038 (SRS DEC-141; FR-LOC-4 as amended): no language, and one sent is refused: certificates are
+//   Arabic only.
 // - The preview answers the filled certificate: the chain's generations, the teacher's printed name,
 //   the riwaya and the tariq, the student's certificate name or null, and the two dates.
 // - The request's state as a party reads it: its status, the reason once rejected, the ijazah once
@@ -29,24 +30,28 @@ const IJAZAH = '0199d0a0-0000-7000-8000-00000000b1b1';
 const KEY = `probe-request-${randomUUID()}`;
 
 describe('teacher.ijazahRequests inputs (T006)', () => {
-  it('defaults the language to Arabic and keeps an English one', () => {
+  // T038 (SRS DEC-141; FR-603, FR-LOC-4 as amended): certificates are Arabic only.
+  it('carries no language: the enrollment and the completion date alone', () => {
     expect(
       ijazahRequestsPreviewInput.parse({ enrollmentId: ENROLLMENT, completionDate: '2026-11-10' }),
-    ).toEqual({ enrollmentId: ENROLLMENT, completionDate: '2026-11-10', language: 'ar' });
-    expect(
-      ijazahRequestsPreviewInput.parse({
-        enrollmentId: ENROLLMENT,
-        completionDate: '2026-11-10',
-        language: 'en',
-      }).language,
-    ).toBe('en');
+    ).toEqual({ enrollmentId: ENROLLMENT, completionDate: '2026-11-10' });
   });
 
-  it('refuses a date that is not a calendar date, a third language and an id that is not one', () => {
+  it.each(['ar', 'en', 'fr'])('refuses a `language` field (%s) on preview and on send', (language) => {
+    const input = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10' };
+    for (const parsed of [
+      ijazahRequestsPreviewInput.safeParse({ ...input, language }),
+      ijazahRequestsSendInput.safeParse({ ...input, language, idempotencyKey: KEY }),
+    ]) {
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map(({ path }) => path)).toEqual([['language']]);
+    }
+  });
+
+  it('refuses a date that is not a calendar date and an id that is not one', () => {
     for (const input of [
       { enrollmentId: ENROLLMENT, completionDate: '2026-11-10T00:00:00Z' },
       { enrollmentId: ENROLLMENT, completionDate: '2026-13-01' },
-      { enrollmentId: ENROLLMENT, completionDate: '2026-11-10', language: 'fr' },
       { enrollmentId: 'not an id', completionDate: '2026-11-10' },
     ]) {
       expect(ijazahRequestsPreviewInput.safeParse(input).success).toBe(false);
@@ -58,7 +63,6 @@ describe('teacher.ijazahRequests inputs (T006)', () => {
     expect(ijazahRequestsSendInput.safeParse(input).success).toBe(false);
     expect(ijazahRequestsSendInput.parse({ ...input, idempotencyKey: KEY })).toEqual({
       ...input,
-      language: 'ar',
       idempotencyKey: KEY,
     });
   });
