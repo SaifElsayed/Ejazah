@@ -40,6 +40,10 @@
 //                A branded value leaves the brand through `toPlainNumber()` and a number enters it
 //                through `piasters()`; a cast is neither.
 //
+// 006:T053 (ADR 0031 D1) — `_usd_cents` and `_minor` are suffixes of money too. `minor` is one only
+// after another word, since alone it is a version's part or a child; `cents` only after `usd`, since a
+// gateway's own `amount_cents` is its field's name and not ours.
+//
 // `packages/money` is exempt: it is where a plain number becomes money and back (the constructor,
 // the guard and the unwrap), which is the one place the constitution puts that. The exemption is
 // matched as the pair of path segments `packages`, `money` wherever it appears in the file's
@@ -105,8 +109,11 @@ const PASS_THROUGH = new Set([
 
 function isMoneyName(name) {
   if (typeof name !== 'string') return false;
-  const last = wordsOf(name).at(-1);
-  return last !== undefined && SUFFIX_WORDS.has(last);
+  const words = wordsOf(name);
+  const last = words.at(-1);
+  if (last === undefined) return false;
+  if (last === 'minor') return words.length > 1;
+  return SUFFIX_WORDS.has(last) || (last === 'cents' && words.at(-2) === 'usd');
 }
 
 function referenceName(reference) {
@@ -225,11 +232,11 @@ module.exports = defineRule({
   messages: {
     // Written without the identifier; `defineRule` appends it (FR-011).
     plainNumber:
-      '"{{name}}" is a money position typed as a plain number — type it Piasters from packages/money, because the brand is what keeps a float or an unvalidated number out of an amount',
+      '"{{name}}" is a money position typed as a plain number — type it Piasters, UsdCents or MinorUnits from packages/money, because the brand is what keeps a float or an unvalidated number out of an amount',
     plainNumberReturned:
-      '"{{name}}" returns money typed as a plain number — return Piasters from packages/money, because the brand is what keeps a float or an unvalidated number out of an amount',
+      '"{{name}}" returns money typed as a plain number — return Piasters, UsdCents or MinorUnits from packages/money, because the brand is what keeps a float or an unvalidated number out of an amount',
     castToNumber:
-      '"{{name}}" is money and is cast to a plain number — build an amount with piasters() and unwrap one with toPlainNumber(), because a cast does neither and removes the brand without a trace',
+      '"{{name}}" is money and is cast to a plain number — build an amount with a constructor of packages/money and unwrap piasters with toPlainNumber(), because a cast does neither and removes the brand without a trace',
   },
   create(context) {
     if (after(segmentsOf(context.filename), MONEY_PACKAGE) !== -1) return {};

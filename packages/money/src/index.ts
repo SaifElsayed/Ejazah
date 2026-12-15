@@ -3,6 +3,11 @@
 // Money values are package prices, the gross/fee/net a gateway reports on a payment record (ADR 0007),
 // and the teacher's share of an order (ADR 0025). There is no wallet, ledger or balance; the platform
 // never holds money. Every value was constructed here.
+// 006:T053 (ADR 0031) adds dollars and the student's own currency in `currency.ts`, published here.
+import { monthsOfRest } from './months.js';
+
+export * from './currency.js';
+
 declare const piastersBrand: unique symbol;
 
 export type Piasters = number & { readonly [piastersBrand]: true };
@@ -39,9 +44,10 @@ export type Piasters = number & { readonly [piastersBrand]: true };
 export class MoneyError extends Error {
   readonly offendingValue: number;
 
-  constructor(offendingValue: number, detail: string) {
+  /** `unit` names the amount refused where it is not piasters (006:T053). */
+  constructor(offendingValue: number, detail: string, unit?: string) {
     super(
-      `Not a piaster amount (FR-012, R-MONEY-1): ${detail} — received ${String(offendingValue)}`,
+      `Not a ${unit === undefined ? 'piaster amount' : `whole amount of ${unit}`} (FR-012, R-MONEY-1): ${detail} — received ${String(offendingValue)}`,
     );
     this.name = 'MoneyError';
     this.offendingValue = offendingValue;
@@ -398,16 +404,6 @@ export function programmeMonthAmount(
     );
   }
   return piasters(Number(month < monthCount ? full : last));
-}
-
-/** A rest's months: how many, each one before the last, and what those leave for the last. */
-function monthsOfRest(rest_piasters: Piasters, sessionCount: number, weeklyTimes: number) {
-  const monthCount = programmeMonthCount(sessionCount, weeklyTimes);
-  const sessions = BigInt(sessionCount);
-  // Rounded up, in integers only (R-MONEY-1).
-  const session = (BigInt(rest_piasters) + sessions - 1n) / sessions;
-  const full = session * BigInt(programmeMonthSessions(weeklyTimes));
-  return { monthCount, full, last: BigInt(rest_piasters) - full * BigInt(monthCount - 1) };
 }
 
 /**

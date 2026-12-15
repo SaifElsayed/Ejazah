@@ -36,6 +36,15 @@ function withBrand(code: string): string {
   return `${brand}\n${code}`;
 }
 
+// 006:T053 (ADR 0031 D1): the dollars' brand and the student's currency's, declared as
+// `packages/money/src/currency.ts` declares them.
+const currencyBrands = [
+  'declare const usdCentsBrand: unique symbol;',
+  'declare const minorBrand: unique symbol;',
+  'type UsdCents = number & { readonly [usdCentsBrand]: true };',
+  'type MinorUnits = number & { readonly [minorBrand]: true };',
+].join('\n');
+
 typeAwareRuleTester().run(
   'money/no-arithmetic-outside-package',
   loadRule('no-money-arithmetic.js'),
@@ -93,6 +102,15 @@ typeAwareRuleTester().run(
       },
     ],
     invalid: [
+      {
+        name: 'dollars and another currency’s amount (006:T053)',
+        code: `${currencyBrands}\nexport const f = (price_usd_cents: UsdCents, charged_minor: MinorUnits): number[] => [price_usd_cents * 50, charged_minor - 1];`,
+        filename: feature,
+        errors: [
+          { messageId: 'arithmetic', data: { operand: 'price_usd_cents', operator: '*' } },
+          { messageId: 'arithmetic', data: { operand: 'charged_minor', operator: '-' } },
+        ],
+      },
       {
         name: 'a binary operator between two amounts, reported once',
         code: withBrand(
@@ -253,5 +271,25 @@ describe('the money brand key the rules read (T044)', () => {
     )?.[1];
     expect(declared).toBe(MONEY_BRAND_KEY);
     expect(keyed).toBe(MONEY_BRAND_KEY);
+  });
+
+  it('reads the dollars’ and the minor units’ brands as currency.ts declares them (006:T053)', () => {
+    const { MONEY_BRANDS } = require(
+      path.join(repositoryRoot, ...'packages/config/eslint-plugin-ijazah/types.js'.split('/')),
+    ) as { readonly MONEY_BRANDS: Readonly<Record<string, string>> };
+    const source = readFileSync(
+      path.join(repositoryRoot, 'packages', 'money', 'src', 'currency.ts'),
+      'utf8',
+    );
+
+    const keyOf = (type: string): string | undefined =>
+      new RegExp(`export type ${type} = number & \\{ readonly \\[(\\w+)\\]: true \\};`).exec(
+        source,
+      )?.[1];
+    expect(MONEY_BRANDS).toEqual({
+      piastersBrand: '_piasters',
+      [String(keyOf('UsdCents'))]: '_usd_cents',
+      [String(keyOf('MinorUnits'))]: '_minor',
+    });
   });
 });

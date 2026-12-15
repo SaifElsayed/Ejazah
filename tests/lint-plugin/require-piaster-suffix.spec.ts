@@ -29,8 +29,22 @@ function withBrand(code: string): string {
   return `${brand}\n${code}`;
 }
 
+// 006:T053 (ADR 0031 D1): the dollars' brand and the student's currency's, declared as
+// `packages/money/src/currency.ts` declares them.
+const currencyBrands = [
+  'declare const usdCentsBrand: unique symbol;',
+  'declare const minorBrand: unique symbol;',
+  'type UsdCents = number & { readonly [usdCentsBrand]: true };',
+  'type MinorUnits = number & { readonly [minorBrand]: true };',
+].join('\n');
+
 typeAwareRuleTester().run('money/require-piaster-suffix', loadRule('require-piaster-suffix.js'), {
   valid: [
+    {
+      name: 'dollars and another currency’s amount under their own suffixes (006:T053)',
+      code: `${currencyBrands}\nexport interface Row { readonly price_usd_cents: UsdCents; readonly charged_minor: MinorUnits | null }`,
+      filename: feature,
+    },
     {
       name: 'a parameter carrying the suffix',
       code: withBrand(
@@ -109,6 +123,25 @@ typeAwareRuleTester().run('money/require-piaster-suffix', loadRule('require-pias
     },
   ],
   invalid: [
+    {
+      name: 'dollars and another currency’s amount under a bare name (006:T053)',
+      code: `${currencyBrands}\nexport const show = (price: UsdCents, total: MinorUnits | null): string => String(price) + String(total);`,
+      filename: feature,
+      errors: [
+        { messageId: 'missingUsdCentsSuffix', data: { name: 'price' } },
+        { messageId: 'missingMinorSuffix', data: { name: 'total' } },
+      ],
+    },
+    {
+      name: 'each amount under another kind’s suffix: the suffix says which money it is (006:T053)',
+      code: `${withBrand(currencyBrands)}\nexport interface Row { readonly price_piasters: UsdCents; readonly total_piasters: MinorUnits; readonly gross_minor: Piasters }`,
+      filename: feature,
+      errors: [
+        { messageId: 'missingUsdCentsSuffix', data: { name: 'price_piasters' } },
+        { messageId: 'missingMinorSuffix', data: { name: 'total_piasters' } },
+        { messageId: 'missingSuffix', data: { name: 'gross_minor' } },
+      ],
+    },
     {
       name: 'a parameter named price',
       code: withBrand('export const show = (price: Piasters): string => String(price);'),

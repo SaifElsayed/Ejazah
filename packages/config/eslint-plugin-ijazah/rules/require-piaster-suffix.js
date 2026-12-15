@@ -40,12 +40,21 @@
 // Piasters` is an amount; shared with `money/no-arithmetic-outside-package`, T044). An array or
 // other collection of amounts is deliberately not in scope. The rule applies everywhere,
 // `packages/money` included, because the constitution names no exemption for R-MONEY-2.
+//
+// 006:T053 (ADR 0031 D1) — three kinds of amount, each with its own suffix: `_piasters` for pounds,
+// `_usd_cents` for what is typed in dollars, `_minor` for a student's own currency. An amount under
+// another kind's suffix is refused as one with none is, since a wrong suffix says the wrong currency.
+// The kinds and their suffixes are `MONEY_BRANDS` in `../types.js`.
 const { defineRule } = require('../rule');
-const { isMoneyType, requireProgram } = require('../types');
+const { moneySuffixesOf, requireProgram } = require('../types');
 
 const RULE_ID = 'money/require-piaster-suffix';
 
-const SUFFIX = '_piasters';
+const MESSAGE_OF = {
+  _piasters: 'missingSuffix',
+  _usd_cents: 'missingUsdCentsSuffix',
+  _minor: 'missingMinorSuffix',
+};
 
 // Every node whose `params` declare parameters, whether or not it has a body.
 const FUNCTION_LIKE = [
@@ -97,20 +106,26 @@ function propertyName(node) {
 
 module.exports = defineRule({
   constitutionId: 'R-MONEY-2',
-  description: 'Requires the _piasters suffix on a name whose type is a piaster amount',
+  description: 'Requires the suffix of its kind on a name whose type is an amount of money',
   messages: {
     // Written without the identifier; `defineRule` appends it (FR-011).
     missingSuffix:
       "'{{name}}' holds a piaster amount, so its name must end with _piasters (price_piasters, not price).",
+    missingUsdCentsSuffix:
+      "'{{name}}' holds US cents, so its name must end with _usd_cents (price_usd_cents, not price).",
+    missingMinorSuffix:
+      "'{{name}}' holds an amount in a student's own currency, so its name must end with _minor (charged_minor, not charged).",
   },
   create(context) {
     const program = requireProgram(context, RULE_ID);
 
     /** `nameNode` is what gets reported; `typedNode` is what holds the type, the name itself by default. */
     function check(nameNode, name, typedNode = nameNode) {
-      if (name.endsWith(SUFFIX) && name.length > SUFFIX.length) return;
-      if (!isMoneyType(program.typeOf(typedNode), program.checker)) return;
-      context.report({ node: nameNode, messageId: 'missingSuffix', data: { name } });
+      const suffixes = moneySuffixesOf(program.typeOf(typedNode), program.checker);
+      const [first] = suffixes;
+      if (first === undefined) return;
+      if (suffixes.some((suffix) => name.endsWith(suffix) && name.length > suffix.length)) return;
+      context.report({ node: nameNode, messageId: MESSAGE_OF[first], data: { name } });
     }
 
     function checkBindings(pattern) {
