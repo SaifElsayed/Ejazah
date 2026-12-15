@@ -12,7 +12,12 @@
 // fonts come from the vendored Amiri beside this file (`--font-path`), the system's never
 // (`--ignore-system-fonts`). The template imports no package, so the compiler fetches nothing. The
 // folder is removed when the render settles, whatever its outcome.
-import { copyFile, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+//
+// 005:T036: THE PREVIEW is the same template over the same case, less the certificate number and the
+// issue date (its case never holds them), marked «معاينة» on every page, drawn as one PNG a page.
+// ⚠️ It runs the same CLI, so it runs where the certificate's render runs, never in a request
+// (R-API-13); nothing calls it yet (`lane-e/t036-design.md`, the owner's answer).
+import { copyFile, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -87,7 +92,7 @@ export class UnsupportedSignatureType extends Error {
  */
 export async function prepareCertificateFolder(
   folder: string,
-  certificate: Omit<CertificateCase, 'signatureFile'>,
+  certificate: Omit<CertificateCase, 'signatureFile'> | CertificatePreviewCase,
   signature: SignatureImage | null,
 ): Promise<string> {
   let signatureFile: string | null = null;
@@ -99,7 +104,9 @@ export async function prepareCertificateFolder(
   }
   const template = join(folder, TEMPLATE_NAME);
   await copyFile(CERTIFICATE_TEMPLATE_FILE, template);
-  const data: CertificateCase = { ...certificate, signatureFile };
+  // A case with no number is the preview's: the template marks it and leaves the dated line out.
+  const mark = 'certificateNumber' in certificate ? {} : { preview: true };
+  const data = { ...certificate, signatureFile, ...mark };
   await writeFile(join(folder, CASE_NAME), JSON.stringify(data), 'utf8');
   return template;
 }
@@ -118,12 +125,32 @@ export function compileArguments(folder: string, template: string, output: strin
   ];
 }
 
+/**
+ * 005:T036 (SRS DEC-141; FR-603, FR-IJAZAH-15 as amended): what the request's preview prints. The
+ * certificate's case without the number and the issue date, which the issue alone gives; the
+ * student's name is null while the student has set none.
+ */
+export type CertificatePreviewCase = Omit<
+  CertificateCase,
+  'signatureFile' | 'issueDate' | 'certificateNumber' | 'studentName'
+> & { readonly studentName: string | null };
+
 export interface RenderCertificatePdf {
   readonly run: TypstRunner;
   /** `TYPST_BIN`. */
   readonly bin: string;
   readonly certificate: Omit<CertificateCase, 'signatureFile'>;
   readonly signature: SignatureImage | null;
+}
+
+/** Runs `work` in a folder of its own, gone when it settles, whatever its outcome. */
+async function inRenderFolder<T>(work: (folder: string) => Promise<T>): Promise<T> {
+  const folder = await mkdtemp(join(tmpdir(), 'ijazah-certificate-'));
+  try {
+    return await work(folder);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 }
 
 /** Renders one certificate and answers the PDF's bytes; the folder is gone when it settles. */
@@ -133,13 +160,44 @@ export async function renderCertificatePdf({
   certificate,
   signature,
 }: RenderCertificatePdf): Promise<Uint8Array> {
-  const folder = await mkdtemp(join(tmpdir(), 'ijazah-certificate-'));
-  try {
+  return inRenderFolder(async (folder) => {
     const template = await prepareCertificateFolder(folder, certificate, signature);
     const output = join(folder, PDF_NAME);
     await run({ bin, args: compileArguments(folder, template, output) });
     return new Uint8Array(await readFile(output));
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
+  });
+}
+
+/** The preview's pixels an inch: the chain reads once the picture is enlarged on a phone. */
+const PREVIEW_PPI = 150;
+/** A page's file: its number, so a chain of any length is read back in order. */
+const PREVIEW_PAGE = /^page-(\d+)\.png$/;
+
+export interface RenderCertificatePreview {
+  readonly run: TypstRunner;
+  /** `TYPST_BIN`. */
+  readonly bin: string;
+  readonly certificate: CertificatePreviewCase;
+  readonly signature: SignatureImage | null;
+}
+
+/** Renders the request's preview and answers its pages, each a PNG, in order. */
+export async function renderCertificatePreview({
+  run,
+  bin,
+  certificate,
+  signature,
+}: RenderCertificatePreview): Promise<Uint8Array[]> {
+  return inRenderFolder(async (folder) => {
+    const template = await prepareCertificateFolder(folder, certificate, signature);
+    const args = compileArguments(folder, template, join(folder, 'page-{p}.png'));
+    await run({ bin, args: [...args, '--ppi', String(PREVIEW_PPI)] });
+    const pages = (await readdir(folder))
+      .map((name) => ({ name, page: Number(PREVIEW_PAGE.exec(name)?.[1]) }))
+      .filter(({ page }) => Number.isInteger(page))
+      .sort((left, right) => left.page - right.page);
+    return Promise.all(
+      pages.map(async ({ name }) => new Uint8Array(await readFile(join(folder, name)))),
+    );
+  });
 }

@@ -12,7 +12,7 @@
 // T037's `<frame>`, `<box>`, `<fit>`) and answers JSON; the text is the placed text nodes joined. A PDF's Arabic text layer cannot be
 // searched (ADR 0004, «The text layer»), so the labels are how the words are seen.
 import { execFileSync } from 'node:child_process';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -25,9 +25,11 @@ import {
   type CertificateCase,
   type CertificateGender,
   type CertificateLanguage,
+  type CertificatePreviewCase,
   compileArguments,
   prepareCertificateFolder,
   renderCertificatePdf,
+  renderCertificatePreview,
   type SignatureImage,
 } from './certificate-case.js';
 
@@ -122,7 +124,7 @@ function plainText(node: unknown): string {
 }
 
 async function compile(
-  certificate: Omit<CertificateCase, 'signatureFile'>,
+  certificate: Omit<CertificateCase, 'signatureFile'> | CertificatePreviewCase,
   signature: SignatureImage | null = PIXEL_PNG,
 ): Promise<Compiled> {
   const typst = bin ?? '';
@@ -425,5 +427,93 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
     expect(Buffer.from(pdf.subarray(0, 5)).toString('latin1')).toBe('%PDF-');
     expect(pagesOf(pdf)).toBe(1);
     expect(await readFile(CERTIFICATE_TEMPLATE_FILE, 'utf8')).toBe(before);
+  });
+
+  // 005:T036: the request's preview is the same certificate, marked, without what the issue gives.
+  describe('the preview (T036)', () => {
+    function previewOf(options: CaseOptions = {}, named = true): CertificatePreviewCase {
+      const full: Partial<Omit<CertificateCase, 'signatureFile'>> = { ...caseOf(options) };
+      delete full.issueDate;
+      delete full.certificateNumber;
+      return {
+        ...(full as Omit<CertificatePreviewCase, 'studentName'>),
+        studentName: named ? (full.studentName ?? null) : null,
+      };
+    }
+
+    it('is marked «معاينة» on every page and has no dated line, so no number and no issue date', async () => {
+      for (const [count, pages] of [
+        [25, 1],
+        [61, 2],
+      ] as const) {
+        const preview = await compile(previewOf({ generations: chainOf(count) }));
+        expect(pagesOf(preview.pdf)).toBe(pages);
+        expect(preview.valuesOf('preview-mark')).toEqual(
+          Array.from({ length: pages }, () => 'معاينة'),
+        );
+        expect(preview.placesOf('dated-line')).toEqual([]);
+        expect(preview.valuesOf('generation')).toHaveLength(count);
+      }
+      const issued = await compile(caseOf());
+      expect(issued.valuesOf('preview-mark')).toEqual([]);
+      expect(issued.placesOf('dated-line')).toHaveLength(1);
+    });
+
+    it('says the same text as the certificate, in the same place and type', async () => {
+      const [preview, issued] = [await compile(previewOf()), await compile(caseOf())];
+      expect(preview.textOf('body')).toEqual(issued.textOf('body'));
+      expect(preview.textOf('closing')).toEqual(issued.textOf('closing'));
+      expect(preview.valuesOf('fit')).toEqual(issued.valuesOf('fit'));
+      expect(preview.placesOf('box')).toEqual(issued.placesOf('box'));
+    });
+
+    it('leaves a blank where the student has set no certificate name', async () => {
+      const preview = await compile(previewOf({}, false));
+      expect(preview.placesOf('student-name-blank')).toHaveLength(1);
+      expect(preview.textOf('student-name')).toEqual([]);
+      const named = await compile(previewOf());
+      expect(named.placesOf('student-name-blank')).toEqual([]);
+      expect(named.textOf('student-name')).toEqual(['عمر بن خالد الأنصاري']);
+    });
+
+    it('is drawn as one PNG a page, in order, and leaves no file behind', async () => {
+      const folders = async () =>
+        (await readdir(tmpdir())).filter((name) => name.startsWith('ijazah-certificate-')).sort();
+      const before = await folders();
+      for (const [count, pages] of [
+        [25, 1],
+        [120, 3],
+      ] as const) {
+        const images = await renderCertificatePreview({
+          run: runTypst,
+          bin: bin ?? '',
+          certificate: previewOf({ generations: chainOf(count) }),
+          signature: PIXEL_PNG,
+        });
+        expect(images).toHaveLength(pages);
+        for (const image of images) {
+          expect(Buffer.from(image.subarray(0, 8)).toString('latin1')).toBe('\x89PNG\r\n\x1a\n');
+          // A4 at 150 a inch: wide enough to read the chain once enlarged on a phone.
+          const header = Buffer.from(image);
+          expect([header.readUInt32BE(16), header.readUInt32BE(20)]).toEqual([1240, 1754]);
+        }
+      }
+      expect(await folders()).toEqual(before);
+    });
+
+    it('leaves no file behind when the render fails', async () => {
+      const folders = async () =>
+        (await readdir(tmpdir())).filter((name) => name.startsWith('ijazah-certificate-')).sort();
+      const before = await folders();
+      await expect(
+        renderCertificatePreview({
+          run: () => Promise.reject(new Error('no render')),
+          bin: bin ?? '',
+          certificate: previewOf(),
+          signature: PIXEL_PNG,
+        }),
+      ).rejects.toThrow('no render');
+      expect(await folders()).toEqual(before);
+    });
   });
 });

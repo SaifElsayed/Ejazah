@@ -26,7 +26,13 @@
 // following page under a running header, with page numbers, and the text, the signature and the dated
 // line follow its end.
 
+//
+// THE PREVIEW (005:T036; FR-IJAZAH-15 as amended). `preview` true is the Teacher's request before it is
+// sent: the same certificate marked «معاينة» on every page, its dated line left empty, since the issue
+// alone gives the date and the number, and a blank where the student has set no certificate name.
+
 #let case = json("case.json")
+#let preview = case.at("preview", default: false)
 #let ar = case.language == "ar"
 #let male-student = case.studentGender == "male"
 #let male-teacher = case.teacherGender == "male"
@@ -66,7 +72,11 @@
 #let tariq-en = if case.tariq == none { "" } else { ", by the tariq of " + case.tariq }
 
 // Labelled so the template spec reads what was placed: the name as one text, never evaluated.
-#let student-name = [#text(fill: red, weight: "bold", case.studentName) <student-name>]
+#let student-name = if case.studentName == none {
+  [#box(width: 45mm, height: 0.8em, stroke: (bottom: (paint: red, thickness: 0.2mm, dash: "dotted"))) <student-name-blank>]
+} else {
+  [#text(fill: red, weight: "bold", case.studentName) <student-name>]
+}
 
 #let body-text = if ar {
   let (verb, title, finished, granted, recite, read-by, counsel, forget, prayer) = if male-student {
@@ -106,7 +116,9 @@
   image(case.signatureFile, height: 1.6cm, width: 6cm, fit: "contain")
 }
 
-#let dated-line = if ar {
+#let dated-line = if preview {
+  none
+} else if ar {
   [حُرِّرت في #case.issueDate.hijri الموافق #case.issueDate.gregorian — رقم الإجازة: #text(dir: ltr, case.certificateNumber)]
 } else {
   [Issued on #case.issueDate.hijri (#case.issueDate.gregorian) · Certificate no. #case.certificateNumber]
@@ -551,7 +563,20 @@
   pad(x: 8mm, signature)
 })
 
-#let dated-block = block(width: 100%, align(center, text(size: 11pt, dated-line)))
+// One line high with nothing in it on a preview, so the rest stands where the certificate has it.
+#let dated-block = if preview { block(width: 100%, height: 11pt * 1.48) } else {
+  block(width: 100%, align(center, text(size: 11pt, [#dated-line <dated-line>])))
+}
+
+#let preview-mark = {
+  [#metadata("معاينة") <preview-mark>]
+  place(center + horizon, rotate(-35deg, text(
+    size: 110pt,
+    weight: "bold",
+    fill: gold.transparentize(62%),
+    "معاينة",
+  )))
+}
 
 #let one-page-limit = 60
 // The text's type, and the least type of the chain it is worth keeping for: the chain shrinks before
@@ -605,6 +630,7 @@
   paper: "a4",
   margin: (x: 20mm, top: 19.5mm + running, bottom: 19mm),
   background: frame,
+  foreground: if preview { preview-mark },
   header-ascent: 0pt,
   footer-descent: 0pt,
   header: context {
