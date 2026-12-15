@@ -563,6 +563,7 @@ the refusal while the recitation path stays open.
   > *(Amended 2026-12-01, DEC-115, DEC-116.)* The programme is each track's, behind its own switch; the assessment MAY
   > be booked free under the track's open offer, with no gateway order (FR-738 to FR-745); a recitation package is a
   > programme while `recitation_programme_enabled` is on (FR-752).
+  *(Amended 2026-12-15, SRS DEC-147: an assessment, paid or free, is booked only with a payable pricing country, FR-805.)*
 - **FR-702**: The assessment's fee MUST NOT be refunded, except as part of an ijazah teacher's dropout (DEC-85); its
   order MUST carry the rate in force (70 % by default) and the 25 % in force, which become the programme's for every
   later order (ADR 0025 D6, Q6).
@@ -584,8 +585,10 @@ the refusal while the recitation path stays open.
   per-session range (lowest to highest of the three) before booking (DEC-93).
   > *(Amended 2026-12-01, DEC-116.)* The fee and the length are per track: the two existing settings are the ijazah
   > track's, and the recitation track has its own (§3.14).
+  *(Amended 2026-12-15, SRS DEC-148: the fees are typed in US dollars and the student reads their own currency, FR-804, FR-807.)*
 - **FR-704a**: The package editor's average price (DEC-88) MUST be shown per length on the ijazah track, beside each of
   the three prices, over the other teachers' ijazah-track prices for that length.
+  *(Amended 2026-12-15, SRS DEC-148: the prices and the average are in US dollars, with the equivalent in the teacher's own currency, FR-804.)*
 
 **The offer and the 48 hours**
 
@@ -598,6 +601,7 @@ the refusal while the recitation path stays open.
   > *(Note 2026-12-03, SRS DEC-128; FR-794 to FR-797.)* The level, the readiness and the expected length are replaced
   > by one required field, «ملاحظات التقييم», at most 1,000 characters, kept with the student–teacher pair.
   *(Amended 2026-12-12, SRS DEC-139, the owner's decisions of 2026-12-11 (notes items 50س and 50ع, «نسمح»): a length longer than a reserved weekly time is allowed where the time stretches (FR-799), and a time that cannot stretch may be swapped (FR-800) (`006:` T048). Was: the length fits inside the reserved weekly time.)*
+  *(Amended 2026-12-15, SRS DEC-149: sending the offer also freezes the country, the currency, the rates and the discount, FR-808; the offer form shows the teacher their expected share in EGP, and not the student's country.)*
 - **FR-706**: The package's weekly time MUST stay reserved from the assessment until the student cancels, or until
   48 hours (§3.14) after the offer is sent pass with the rest unpaid («ال 48 ساعة دي بتبدأ من وقت عرض الباقة», DEC-94);
   then it is offered to anyone again, and the fee is kept (FR-BOOK-15, research R-505).
@@ -644,17 +648,20 @@ the refusal while the recitation path stays open.
 - **FR-710**: The student MUST be able to pay the rest in full or by months, within the 48 hours (FR-BOOK-16,
   DEC-92). Each payment MUST be an ordinary gateway order carrying the payee split (T101) and the programme's rate
   (FR-702), of kind «rest in full» or «instalment» for a numbered month.
+  *(Amended 2026-12-15, SRS DEC-153: a rest of 0 is confirmed with no gateway call, in full only, FR-815.)*
 - **FR-711**: A month MUST be 4 consecutive sessions of the weekly time, its amount 4 × the offer's session price; the
   last month takes the remainder (the sessions and the amount left). Paying in full MUST cost the offer's total less
   the assessment fee; paying by months MUST cost the offer's total, the fee not deducted (DEC-93).
   > *(Amended 2026-12-01, DEC-117.)* By months the fee is deducted too: `(total − fee) ÷ N` per session, 4 sessions a
   > month, the last month the exact remainder (10,000 − 500 with 40 sessions: 10 × 950; FR-748).
+  *(Amended 2026-12-15, SRS DEC-151: each month also carries the instalment fee's equal part, FR-811.)*
 - **FR-712**: A month's sessions MUST open only when its order is paid (FR-BOOK-4 as amended).
 - **FR-713**: Paying the first month by card MUST save the card for the automatic charge, with the student's explicit
   consent in words at that moment, the words saying that the automatic renewal can be turned off at any time; a
   student MAY instead choose to renew by hand each month.
   *(Amended 2026-12-12, SRS DEC-145, the owner's decision of 2026-12-12 (notes item 50ب8, «موافق على الكل»): the consent is two separate ticks, the first «أوافق على خصم {المبلغ} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com» (the owner's answers of 2026-12-13 to R0's second conflict check, R10-1 and R10-2: the card about to be used, no first or last charge date; the text is final), the second on its own «أوافق على الشروط والأحكام وسياسة الخصوصية.»; the subscription card gains no charge line (the owner's word of 2026-12-13: no charge line on the card, since the student knows the amount from the subscription; the card keeps the automatic renewal's state and the small «إيقاف» with its confirmation, as today) (`006:` T051). Was: one consent in words saying that the automatic renewal can be turned off at any time.)*
   *(Amended 2026-12-15, the owner's «موافق على الكل»: the first tick names the button by its own label, «إيقاف التجديد التلقائي», where it said «إيقاف»; nothing was released with the older words, so the text keeps its first version. Where no later month follows, the last month and a programme of one month, no consent is asked and no card is saved: the month is paid by hand, and `saveCard` is refused `consent_not_asked` (`006:` T051).)*
+  *(Amended 2026-12-15, SRS DEC-151: {المبلغ} is the whole charge in the student's currency, the instalment fee inside it, and the word «جنيه» gives way to that currency's name; the text takes a new version, FR-811.)*
 - **FR-713a**: The student MUST be able to turn the automatic renewal off at any time. Turning it off deletes the
   saved card; every later month is renewed by hand under the same due point, early renewal and pause rules (FR-714 to
   FR-722) (the owner's decision of 2026-11-20, DEC-95). A charge already recorded for the month stays as it is (settled by the review session as the reading of the owner's (a): a charge already sent cannot be recalled),
@@ -749,6 +756,7 @@ the refusal while the recitation path stays open.
   included (DEC-85, DEC-92). In every case the programme's automatic charges stop at once and its saved card is deleted
   (DEC-94); while a teacher's or a student's suspension is open, no month falls due, no charge or retry runs, no
   pause is set, and no payment by hand is taken (refused `party_suspended`).
+  *(Amended 2026-12-15, SRS DEC-151: the instalment fee is in the amount only where an ijazah-track teacher withdraws or is gone, FR-816.)*
 - **FR-730**: A close on a complaint against the student, a ban or a confirmed fault MUST follow DEC-86 and DEC-91 as
   for any package.
 - **FR-731**: Code MUST NOT refund or release money; the automatic charge is the only payment the platform starts,
@@ -810,6 +818,7 @@ the refusal while the recitation path stays open.
   month 4 sessions, the last month the exact remainder (10,000 − 500 over 40 sessions: 10 × 950; over 42: 10 × 952.40
   and 476.00). With a free assessment or none the fee is 0.
   *(Amended 2026-12-15, the owner's «موافق على الكل» on T051's questions: a session's share is rounded up to the piaster, where it was rounded half up, so no month is above month 1, the amount agreed to: 8,500 over 36 is 8 × 944.48, then 944.16; the two examples above are unchanged. A rest whose last month would be nothing or less (384.16 over 197 sessions) is paid in full only, `in_full_only` (`006:` T051).)*
+  *(Amended 2026-12-15, SRS DEC-148, DEC-151: the rounding is up to the currency's pay step, the piaster in Egypt, so its numbers are unchanged; the month's charge adds the instalment fee's part, FR-807, FR-811.)*
 - **FR-749**: The 25 % release MUST be of the teacher's share of the offer's total in both plans (10,000 at 70 %:
   1,750), at half the offer's N sessions delivered, the assessment never counted (40: at 20).
 - **FR-750**: A free assessment MUST hold and release nothing. Continued, the student pays the offer's whole total and
@@ -1190,6 +1199,72 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   booked again by FR-761 or FR-791 (visible to the student under the predicate, with an active package on that track);
   the card itself still opens the details (the owner's decision of 2026-12-11, notes item 50أ3; `006:` T052).
 
+**Countries, currencies and discounts** *(new 2026-12-15; SRS §3.6.4, DEC-147 to DEC-153; ADR 0031)*
+
+The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EGP, 3.75 SAR and 0.307 KWD to the dollar.
+
+- **FR-804**: A teacher MUST type a package's three prices, and an administrator each track's assessment fee, in US
+  dollars (whole cents). The equivalent beside each, and the average (DEC-88), MUST be in dollars and in the currency
+  of the teacher's own country, EGP when it is unknown, at the day's rate and marked approximate. A package with the
+  old EGP prices is inactive until its teacher types dollar ones (`006:` T058).
+- **FR-805**: The server MUST take each request's pricing country from the administrator's own country for that user,
+  else from the Play country the app sends, else none, and MUST keep it on the hold and the quote only. With none, or
+  one that is off, has no rate or has a currency the gateway cannot charge, it MUST refuse a hold, a paid or free
+  assessment, a package booked again and a renewal, with a named code for each cause, and leave browsing as it is. In
+  `live` payment mode a country chosen by hand MUST be read as none (`006:` T056, T064).
+- **FR-806**: Turning a country off MUST NOT touch a running subscription, its months, or an offer due or sent after a
+  held assessment (`006:` T056, T060).
+- **FR-807**: Every amount a student reads or pays MUST be computed by the server in this order: dollars × rate, up to
+  the price step; less the discount, up again; × the sessions; less the fee as paid; by months, per session up to the
+  pay step × the month's sessions, the last month the remainder. Egypt at 50 %: 250 → 125 EGP, total 5,000, rest
+  4,925, a month 492.52, the last 492.32. Saudi Arabia: 19 SAR, 760, 748, 74.80. Kuwait: 1.600 KWD, 64.000, 63.000,
+  6.320, the last 6.120. The student sees the price after the discount, and the price before it only where the
+  discount is explained (`006:` T053, T059, T060).
+- **FR-808**: The country MUST be fixed at the hold. The assessment's amounts MUST be frozen at «ادفع», or at the free
+  booking; were they to change after the hold, `SUMMARY_CHANGED` MUST show the new amount before any payment. The
+  programme's MUST be frozen when the offer is sent, in the assessment's country and currency, at that day's rates and
+  discount. A renewal's dollars, discount and rates MUST be frozen when it opens, its country being the student's at
+  the payment. A package booked again takes its country at the booking and the rest at the offer (`006:` T060).
+- **FR-809**: The rates MUST be fetched daily, through a port. A failure MUST keep the last. A rate older than
+  `exchange_rate_stale_hours`, and one that moved more than `exchange_rate_jump_percent`, MUST alert administrators;
+  the second MUST wait for one to accept it. One set by hand, with a reason, MUST stand until an administrator returns
+  the currency to the source (`006:` T055).
+- **FR-810**: A country MUST have at most one current discount. A change of its percent, bearer or limits MUST be a new
+  row, and every quote MUST keep the one it was priced with. Egypt MUST start with 50 %, borne by both, permanent, not
+  explained. Where it is explained, the app shows the administrator's text in the reader's language (`006:` T057).
+- **FR-811**: By months, the instalment fee MUST be the base × the months × the country's factor, converted, up to the
+  price step, then ÷ the months, up to the pay step, the same in each. Egypt, ten months: 3 × 10 × 3 = 90 EGP, 9 a
+  month, 501.52 charged and 501.32 the last, 5,090 in all against 5,000 in full. Saudi Arabia: 3 × 10 × 5 = 150 EGP =
+  12 SAR, 1.20 a month, 76.00 charged, 772 against 760. No screen names it as a line: the offer shows both totals. The
+  automatic renewal's consent MUST name the amount the order charges. It is not added on the recitation track, whose
+  month is a package of its own (`006:` T061).
+- **FR-812**: The teacher's share of an order MUST be its rate of the EGP the order brought, less the instalment fee's
+  part, up to the piaster: 1,013.33 EGP for 76.00 SAR gives 698.14 EGP; 501.52 EGP gives 344.77 EGP. The split sent
+  MUST be the same part in the order's currency (52.36 SAR). An event whose amount or currency is not the order's MUST
+  still be refused (`006:` T062).
+- **FR-813**: While the EGP of a paid order is unknown, the payment and the sessions MUST go on, the teacher MUST read
+  that the amount is set once the payment is received, no release of that order MUST fall due, and administrators MUST
+  have an item where one records the figure with a reason. A later different figure from the gateway MUST be shown
+  beside it and not overwrite it (`006:` T062, T065).
+- **FR-814**: Under a discount the platform alone bears, the teacher's share MUST be of the price before it. The part
+  above the payment's own share is the platform's addition: released at the same milestones, shown apart to the
+  teacher and the administrator, and paid outside the gateway. Egypt at 50 %, in full: 3,447.50 + 3,447.50 EGP; on the
+  fee 52.50 + 52.50. Such a discount MUST carry the most subscriptions it covers and the most the platform adds for
+  one, and the panel MUST show their product before it is on (20 × 7,000 = 140,000 EGP). A use is taken when an
+  enrollment's first quote with the discount is frozen, a renewal included, and given back if it ends unpaid. The last
+  use MUST go to one student only; the next is priced without the discount, and an amount already shown to that
+  student changes through `SUMMARY_CHANGED` (`006:` T057, T062).
+- **FR-815**: An order whose amount the server computed as 0 MUST be `paid` and its enrollment confirmed in one
+  transaction, with no gateway call and no saved card. It is paid in full only. Nothing a client sends may lead to it
+  (`006:` T061).
+- **FR-816**: A refund MUST be in the order's currency, and its effect on the teacher's share in EGP, in the proportion
+  it bears to the order's price without the instalment fee. The instalment fee MUST be refunded in an ijazah-track
+  teacher's withdrawal alone, for the months paid: after three months in Egypt, 3 × 501.52 + 75 = 1,579.56 EGP, 27 of
+  it the fee. The platform's addition not yet released MUST stop with the release it belongs to (`006:` T063).
+- **FR-817**: The panel MUST list countries, rates and discounts with who changed each and why, every subscription's
+  country, and each order's charge in its currency beside its EGP. An administrator MUST be able to set or lift a
+  user's country, with a reason, for what is priced afterwards (`006:` T056, T065).
+
 ### Key Entities _(include if feature involves data)_
 
 - **Ijazah-track prices**: a teacher's price per session for 30, 45 and 60 minutes on their ijazah-track package.
@@ -1213,6 +1288,10 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
 - **Programme** *(amended 2026-12-01, DEC-115 to DEC-118)*: also its assessment's kind (paid, free, none), its free
   offer and any return, the three rates in force at its start, each party's postponement, and a «did not happen» claim
   with its session, reason and answer.
+- **Pricing country, exchange rate, country discount** *(added 2026-12-15, SRS §3.6.4)*: a supported country with its
+  currency and switch; a currency's units for one dollar, fetched or typed; a country's one current discount, its
+  bearer and limits.
+- **Price quote** *(added 2026-12-15, FR-808)*: what one enrollment's assessment, or its programme, was priced at, frozen.
 
 ## Success Criteria _(mandatory)_
 

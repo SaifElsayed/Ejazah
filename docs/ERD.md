@@ -11,7 +11,7 @@ This is the complete data model for the MVP — 44 tables across twelve module d
 Conventions, binding on every table:
 
 - Primary keys are `id` — UUID v7 (time-ordered, index-friendly).
-- Money is integer piasters, columns end `_piasters`. Never decimal, never float. The only money columns are package prices, their enrollment snapshot, and the gross, fee and net amounts the gateway reports on a `payments` row. The platform never holds a balance (ADR 0007).
+- Money is integer piasters, columns end `_piasters`. Never decimal, never float. The only money columns are package prices, their enrollment snapshot, and the gross, fee and net amounts the gateway reports on a `payments` row. The platform never holds a balance (ADR 0007). *(Planned 2026-12-15, ADR 0031 D1; changelog rows 120 to 126.)* `_piasters` is EGP alone. A typed price is `_usd_cents`. A Student's amount is `_minor`, whole smallest units of the `currency` column beside it. A rate is `_e8`, units for one dollar × 10^8. All are `bigint`.
 - Timestamps are UTC `timestamptz`, columns end `_at`.
 - Local wall-clock values end `_local` and always sit next to a timezone column.
 - Booleans read as assertions: `is_minor`, `is_active`.
@@ -35,6 +35,7 @@ Twelve domains, named exactly as the backend modules that own them (ADR 0005 D2,
 | CATALOG | `catalog` | `subjects` · `teacher_subjects` · `packages` · `availability_slots` · `isnad_entries` · `teacher_signatures` · `teacher_credentials` · `teacher_credential_history` · `makeup_times` |
 | BOOKING | `booking` | `slot_holds` · `enrollments` · `enrollment_events` · `programmes` · `programme_requests` · `free_assessment_offers` · `enrollment_slots` · `enrollment_time_requests` · `assessment_notes` · `assessment_note_edits` |
 | PAYMENTS | `payments` | `payments` · `payment_events` · `teacher_share_releases` · `programme_cards` |
+| PRICING | `pricing` | *(planned, ADR 0031; changelog rows 120 to 123)* `pricing_countries` · `pricing_country_overrides` · `exchange_rates` · `country_discounts` · `discount_uses` · `price_quotes` |
 | SESSIONS | `sessions` | `sessions` · `session_participant_events` · `cancellation_requests` · `session_remedies` · `session_events` · `provider_outages` · `session_postponements` |
 | CHAT | `chat` | `chat_messages` · `chat_blocks` |
 | CERTIFICATION | `certification` | `ijazahs` · `ijazah_bars` · `ijazah_requests` |
@@ -308,7 +309,7 @@ Admin-initiated "provide ID" demands (FR-VERIFY-10) — distinct from the teache
 | is_active | boolean | Deactivation never touches existing enrollments (FR-PROFILE-3) |
 | track | enum recitation · ijazah_track | The teacher's choice at creation (ADR 0018 D1; Phase 1 pass, migration `20261018000300`, default `recitation` since no row existed). An ijazah can be requested only from the ijazah track (FR-IJAZAH-1) |
 | is_programme | boolean, default false | A programme package: an `ijazah_track` one created while `programme_enabled` is on (R-503, DEC-94), or since 006:T024 a `recitation` one created while `recitation_programme_enabled` is on (SRS DEC-116; §15 rule 73 as amended by rule 92). False on every other package, a pre-switch ijazah-track one included, so the shape check and every reader branch on it, not on the track alone (§15 rule 73; 006:T001, changelog row 69) |
-| price_30_piasters / price_45_piasters / price_60_piasters | bigint, nullable | A programme package's session price for each length, all three set exactly on one, each > 0 (§15 rules 73 and 74; R-503; changelog row 69) |
+| price_30_piasters / price_45_piasters / price_60_piasters | bigint, nullable | A programme package's session price for each length, all three set exactly on one, each > 0 (§15 rules 73 and 74; R-503; changelog row 69) *(Planned 2026-12-15, changelog row 124: `price_30_usd_cents`, `price_45_usd_cents`, `price_60_usd_cents` take their place on every new programme package; an old EGP one is deactivated and keeps these.)* |
 | renewal_enabled | boolean, default false | The teacher's renewal switch, read on a recitation programme package only: on at a package's end, its renewal is shown; turned on after an end, it opens that renewal only within `renewal_late_open_days` of the end and while the weekly time is free (SRS DEC-116, the owner's Q-8 (b) modified; §15 rule 93; 006:T024, changelog row 90). *Dropped 2026-12-01 (changelog row 92; the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): the switch is each enrollment's, `programmes.renewal_enabled`; never released, no reader left.* |
 
 **ADR 0018, landed by the Phase 1 pass (migration `20261018000300`).** `packages.track`; `enrollments.snapshot_track` (§5); `sessions.makeup_for_session_id` and the `session_remedies` table (§5) record what each session not consumed is owed (FR-MAKEUP-1..6); `settings` holds the make-up choice window (seeded by T002).
@@ -468,7 +469,7 @@ The central entity: one student's purchase of one package. Snapshots everything 
 | teacher_user_id | FK → users | Denormalised for query sanity; check ≠ student_user_id (FR-BOOK-11) |
 | package_id | FK → packages | |
 | slot_id | FK → availability_slots | *(2026-12-02, 006:T036, ADR 0028 D1.)* The first weekly time, the booking's; every time, this one included at position 1, is a row of `enrollment_slots`. A reader that means «the times» reads that table. *(2026-12-03, 006:T040; owner-decisions §H 52 (2), Q-d1 (a); ADR 0028 D1's note.)* When the offer removes or swaps it, it moves to the first kept time in the offer's transaction, freeing the old time at once |
-| snapshot_price_piasters | bigint | |
+| snapshot_price_piasters | bigint | *(Planned 2026-12-15, changelog row 125: the amount in EGP at the frozen quote's rates, equal to the Student's own amount in Egypt; what he is charged is `price_quotes`'.)* |
 | snapshot_session_count | int | |
 | snapshot_duration_minutes | int | |
 | snapshot_subject_id | FK → subjects | *(Planned 2026-12-13, R0, the redesign's record; changelog row 106; 003:T135.)* Kept as frozen; no longer shown |
@@ -840,12 +841,12 @@ One row per gateway order. An enrollment may have several (a failed or expired a
 | gateway | enum fake, then one value per integrated gateway | Declared in `base.prisma` by T059 with the single member `fake`, the recording stand-in the port carries from day one; production refuses `fake` in config (note under T059 in tasks.md). A real gateway's member is added when it is integrated (OPEN-11): `paymob` since T056 of `specs/003-booking/tasks.md` (migration `20261104120000_payment_gateway_paymob`). The adapter is selected by config (R-API-4), independently of this enum |
 | gateway_order_id | text, unique, nullable | Created by the platform on the gateway (FR-PAYG-2). NULL only on an automatic order `created` until the gateway answers, `expired` with no answer, or `failed` with a `hard` decline refused before the gateway (§15 rule 72; R-509; 006:T001, changelog row 68); the unique index keeps the others unique (§15 rule 14) |
 | gateway_transaction_id | text, unique, nullable | Reported by the paid event |
-| gross_piasters | bigint | Gross — the snapshot price charged. Named for what it is, so the R-MONEY-6 confinement rule recognises it by its words (PR #20) |
+| gross_piasters | bigint | Gross — the snapshot price charged. Named for what it is, so the R-MONEY-6 confinement rule recognises it by its words (PR #20) *(Planned 2026-12-15, changelog row 125: nullable, the EGP the payment brought before the gateway's fee; equal to `charged_minor` on an EGP order, NULL on another until the gateway's event or an Administrator gives it.)* |
 | gateway_fee_piasters | bigint, nullable | Reported by the gateway on the paid event |
 | net_piasters | bigint, nullable | Settled to the teacher; `gross − fee`, as reported, never computed here (R-MONEY-5) |
 | teacher_share_rate_percent | smallint, nullable | The teacher's share rate read from the setting `teacher_share_percent` when the order was created, whole percent, kept so a later change of the setting reaches new orders only (SRS FR-PAYG-1 as amended, DEC-80; ADR 0025 D1; T104; changelog row 46). NULL on an order created before the commission; both or neither (§15 rule 52) |
-| teacher_share_piasters | bigint, nullable | The teacher's share it gave: the gross times the rate, rounded up to the piaster by `packages/money`'s `teacherShare`, the split it asks for when a payee and a split integration exist (ADR 0025 D1; T104; changelog row 46). From 0 to the gross (§15 rule 52) |
-| refunded_piasters | bigint, NOT NULL, default 0 | The order's refunded total: the sum, by `packages/money`, of the refunds the gateway's signed child events reported, each added under the order's lock while the order is `paid`; a total past the gross is refused and reported, nothing recorded (SRS DEC-82; ADR 0025 D3; T102; changelog row 56). From 0 to the gross (§15 rule 61) |
+| teacher_share_piasters | bigint, nullable | The teacher's share it gave: the gross times the rate, rounded up to the piaster by `packages/money`'s `teacherShare`, the split it asks for when a payee and a split integration exist (ADR 0025 D1; T104; changelog row 46). From 0 to the gross (§15 rule 52) *(Planned 2026-12-15, changelog row 125: the rate of `gross_piasters` less the instalment fee's part; NULL while the gross is. `teacher_share_minor` is the split sent, in the order's currency; `teacher_topup_piasters` the platform's addition, outside the split.)* |
+| refunded_piasters | bigint, NOT NULL, default 0 | The order's refunded total: the sum, by `packages/money`, of the refunds the gateway's signed child events reported, each added under the order's lock while the order is `paid`; a total past the gross is refused and reported, nothing recorded (SRS DEC-82; ADR 0025 D3; T102; changelog row 56). From 0 to the gross (§15 rule 61) *(Planned 2026-12-15, changelog row 125: `refunded_minor`, in the order's currency, is what the gateway reported and decides «refunded»; this is its part of the gross, written with it.)* |
 | refund_reported_at | timestamptz, nullable | When the gateway first flagged a refund on the original payment (`refund_reported`), which reports no amount; set once, adds no money and moves nothing, so an administrator sees a refund whose child event never came (SRS DEC-82; T102, Q-2 (a); changelog row 56) |
 | half_release_rate_percent | smallint, nullable | The percent of the teacher's share released at half the sessions, read from the setting `ijazah_half_release_percent` when an `ijazah_track` order is created and kept on it, so a later change reaches new orders only; NULL on every other order (SRS DEC-81; ADR 0025 D2, D6; T105, Q-4 (a); changelog row 57). NULL or 0 to 100 (§15 rule 64) |
 | currency | char(3) | |
@@ -911,6 +912,90 @@ The card a student consented to save at a programme's payment, one per programme
 | created_at / updated_at | timestamptz | |
 
 The row is deleted by the close hook, at the programme's end, by the account's erasure, when the student turns the automatic renewal off (DEC-95), and at a teacher's suspension, ban or departure (DEC-94); the application role keeps DELETE.
+
+## 7.1 Pricing (planned 2026-12-15, ADR 0031; `specs/006-programme/tasks.md` T054)
+
+Owned by `pricing`. Each column is final with T054's migration, which amends this file's counts when it lands.
+
+### `pricing_countries`
+
+One row per supported country, inserted by the migration (§15 rule 113).
+
+| Column | Type | Notes |
+|---|---|---|
+| code | char(2) | PK, ISO 3166-1 alpha-2 |
+| currency | char(3) | ISO 4217, one of `packages/money`'s |
+| enabled | boolean, default true | The country's switch |
+| updated_by_admin_id / updated_at | FK → admin_users, nullable / timestamptz | |
+
+### `pricing_country_overrides`
+
+A User's pricing country as an Administrator set it. Never the Play country, which no row of a User holds.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| user_id | FK → users | One live row per User (§15 rule 113) |
+| country_code | FK → pricing_countries | |
+| reason / set_by_admin_id / set_at | text / FK → admin_users / timestamptz | |
+| lifted_at / lifted_by_admin_id / lift_reason | nullable | Set together |
+
+### `exchange_rates`
+
+Append-only: each rate fetched or typed. The rate in force is the currency's latest `applied` row.
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| currency | char(3) | EGP among them |
+| rate_e8 | bigint | Units for one dollar × 10^8, above zero: 50 is 5,000,000,000 |
+| source | enum provider · admin | An `admin` rate in force is not replaced by a fetch until the currency is returned to the source |
+| state | enum applied · waiting · refused · recorded | `waiting`: moved past `exchange_rate_jump_percent`. `recorded`: fetched while a typed rate stands |
+| source_date | date, nullable | The day the source gives it for |
+| fetched_at | timestamptz | |
+| decided_by_admin_id / decided_at / reason | nullable | Who typed, accepted, refused or returned it, and why |
+
+### `country_discounts`
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| country_code | FK → pricing_countries | One current row per country (§15 rule 116) |
+| percent | smallint | 1 to 100 |
+| bearer | enum teacher_and_platform · platform | |
+| starts_at / ends_at | timestamptz / nullable | NULL end: permanent |
+| enabled | boolean | The discount's switch |
+| explained / explanation_ar / explanation_en | boolean, default false / text, nullable | |
+| max_subscriptions | int, nullable | Set exactly when `platform` |
+| max_topup_piasters | bigint, nullable | The most the platform adds for one subscription; set exactly when `platform` |
+| created_by_admin_id / created_at / closed_by_admin_id / closed_at | | The first is NULL only on Egypt's seeded row. Closed: replaced or ended, kept for its quotes |
+
+### `discount_uses`
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| discount_id | FK → country_discounts | Taken with that row locked; live uses never pass `max_subscriptions` |
+| enrollment_id | FK → enrollments | Unique (§15 rule 117) |
+| taken_at / given_back_at | timestamptz / nullable | Given back when the enrollment ends with no paid order of its package |
+
+### `price_quotes`
+
+What an enrollment was priced at. Written once; a renewal's unpaid row alone is rewritten, for another country (ADR 0031 D4).
+
+| Column | Type | Notes |
+|---|---|---|
+| id | uuid | PK |
+| enrollment_id / stage | FK → enrollments / enum assessment · offer | Unique together |
+| country_code / currency | | |
+| rate_e8 / egp_rate_e8 | bigint | The currency's and the pound's, as frozen |
+| unit_usd_cents | bigint | A session's price, or the fee |
+| unit_count | int | The sessions; 1 for an assessment |
+| list_unit_minor / unit_minor | bigint | Before and after the discount |
+| list_total_minor / total_minor | bigint | The total may fall by less than the percent under `max_topup_piasters` |
+| discount_id / discount_percent / discount_bearer | nullable | Set together |
+| instalment_fee_month_minor | bigint, default 0 | One month's part; 0 on recitation, in full, or a total of 0 |
+| frozen_at | timestamptz | |
 
 ## 8. Certification
 
@@ -1507,6 +1592,26 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 112. `payments`: `num_nulls(card_consent_version, terms_consent_at, terms_consent_version) IN (0, 3) AND (card_consent_version IS NULL OR card_consent_at IS NOT NULL) AND (card_consent_version IS NULL OR char_length(btrim(card_consent_version)) BETWEEN 1 AND 32) AND (terms_consent_version IS NULL OR char_length(btrim(terms_consent_version)) BETWEEN 1 AND 32)` — check `payments_consents_check`: the automatic renewal's consent in two ticks is whole, each tick's version beside its instant, only where the first tick's instant is (so where rule 82 admits it); an order paid with the one consent of before keeps `card_consent_at` alone (SRS DEC-145; `specs/006-programme/tasks.md` T051; changelog row 119).
 
+*(Rules 113 to 121: planned 2026-12-15, ADR 0031; built by 006:T054 with the checks' names.)*
+
+113. `pricing_countries`: `code` two capital letters and `currency` three; `pricing_country_overrides`: one row per user with `lifted_at` NULL (partial unique), the lift's three columns set together (changelog row 120).
+
+114. `exchange_rates`: `rate_e8 > 0`; an `admin` rate, and any `refused` one, names its administrator, instant and reason (changelog row 121).
+
+115. `country_discounts`: `percent BETWEEN 1 AND 100`; `ends_at` after `starts_at`; `(bearer = 'platform') = (max_subscriptions IS NOT NULL)` and the same for `max_topup_piasters`, each above zero; both explanations set where `explained` (changelog row 122).
+
+116. `country_discounts`: one row per country with `closed_at` NULL (partial unique; changelog row 122).
+
+117. `discount_uses`: unique `enrollment_id`. The count within `max_subscriptions` is held by the service under the discount row's lock, proved by a race spec (changelog row 122).
+
+118. `price_quotes`: unique `(enrollment_id, stage)`; `0 <= unit_minor <= list_unit_minor`, `0 <= total_minor <= list_total_minor`, both rates above zero, the discount's three columns set together (changelog row 123).
+
+119. `payments`: `charged_minor >= 0`; `0 <= instalment_fee_minor <= charged_minor`; `0 <= refunded_minor <= charged_minor`; `0 <= teacher_share_minor <= charged_minor`; `teacher_topup_piasters >= 0`; `currency <> 'EGP' OR gross_piasters = charged_minor`; the columns of an administrator's record of the EGP received set together. Rule 52 stands for the split: the share is at most the gross. Its both-or-neither check allows a rate with no share exactly while the gross is NULL. The share with `teacher_topup_piasters` may pass the gross (changelog row 125).
+
+120. `payments`: rule 72 also allows no `gateway_order_id` where `charged_minor = 0` and `status = 'paid'`, and such a row has none (changelog row 125).
+
+121. `packages`: rules 73 and 74 as amended: an active programme package carries its three `_usd_cents` prices, each above zero, and no `_piasters` price; one with the old prices is inactive (changelog row 124).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
@@ -2047,3 +2152,15 @@ Amended on 2026-12-15 by Batch R4's lane D (`specs/006-programme/tasks.md` T051;
 | # | Change | Migration |
 |---|---|---|
 | 119 | §7 `payments.card_consent_version`, `terms_consent_at`, `terms_consent_version` (nullable, NULL on every existing row): the automatic renewal's consent in two ticks on the order that was paid, each tick's text version and instant, the amount agreed being the order's own gross; §15 rule 112 | `20261215110000_checkout_consents` (Batch R4) |
+
+Planned on 2026-12-15 by the country batch's documents commit (SRS DEC-147 to DEC-153; ADR 0031). Nothing is migrated here: `specs/006-programme/tasks.md` T054's one migration, `20261216100000_country_pricing`, carries rows 120 to 125 and amends this file's counts when it lands (61 tables → 67).
+
+| # | Change | Migration |
+|---|---|---|
+| 120 | §7.1 `pricing_countries`, with its 20 rows inserted by the migration, and `pricing_country_overrides`; §15 rule 113 | T054 |
+| 121 | §7.1 `exchange_rates`; §15 rule 114 | T054 |
+| 122 | §7.1 `country_discounts`, with Egypt's 50 % inserted by the migration, and `discount_uses`; §15 rules 115 to 117 | T054 |
+| 123 | §7.1 `price_quotes`; §15 rule 118. No row is written for an enrollment before it | T054 |
+| 124 | §4 `packages.price_30_usd_cents`, `price_45_usd_cents`, `price_60_usd_cents`; every package with EGP prices deactivated; §15 rule 121 | T054 |
+| 125 | §7 `payments.charged_minor`, `instalment_fee_minor`, `refunded_minor`, `teacher_share_minor`, `teacher_topup_piasters`, `gross_recorded_by_admin_id`, `gross_recorded_at`, `gross_recorded_reason`; `gross_piasters` nullable; existing rows take their EGP amounts; `teacher_share_releases.topup_piasters` (0 to the release's amount); §5 `slot_holds.country_code` (nullable); §15 rules 52, 61 and 72 as amended by 119 and 120 | T054 |
+| 126 | §12 `settings`: `assessment_price_usd_cents` 0 and `recitation_assessment_price_usd_cents` 0 in place of the two `_piasters` keys, whose rows stay unread; `instalment_fee_base_piasters` 300, `instalment_fee_factor_egypt` 3, `instalment_fee_factor_abroad` 5, `exchange_rate_stale_hours` 48, `exchange_rate_jump_percent` 20, `pricing_action_rate_limit` 10 per 60 s (169 → 175) | none (the registry and the seed) |
