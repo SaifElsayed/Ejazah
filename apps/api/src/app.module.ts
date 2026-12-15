@@ -406,9 +406,12 @@ function surfaceHandler<TContext extends Correlated>(
     // A live stream's response (T063, a subscription) closes its connection when it ends: its socket
     // is never reused (the client opens a new request), and a keep-alive socket left idle would hold
     // the stop's `server.close()` until the client let it go (FR-429).
+    // Every other answer is `no-store` (PR #175 r1 C1): a read is a GET, and the phone's network layer
+    // would keep it on disk past the sign-out; the stream keeps tRPC's `no-cache, no-transform`.
     responseMeta: ({ errors, type }) => {
       const headers: Record<string, string[] | string> = { vary: ['Origin'] };
       if (type === 'subscription') headers['connection'] = 'close';
+      else headers['cache-control'] = 'no-store';
       const [first] = errors;
       if (first === undefined) return { headers };
       return { status: toErrorShape(first).status, headers };
