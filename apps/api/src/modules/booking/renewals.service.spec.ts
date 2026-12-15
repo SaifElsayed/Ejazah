@@ -205,6 +205,11 @@ function worldOf({
       read('slotTaken');
       return timeTaken || takenSlots.includes(slotId);
     },
+    // 006:T047 (PR #175 r1 A1): an empty week; what stands in one is `recitation-renewal.spec.ts`'s.
+    teacherWeekOf: async () => {
+      read('teacherWeek');
+      return { slots: [], occupancy: new Map(), makeupTimes: [] };
+    },
     packageOf: async () => {
       read('package');
       return {

@@ -257,6 +257,7 @@ async function programmeOf(
   studentId: string,
   status: 'confirmed' | 'completed',
   renewalEnabled = true,
+  lessonMinutes = 45,
 ): Promise<string> {
   const { id: enrollmentId } = await database.enrollment.create({
     data: {
@@ -266,7 +267,7 @@ async function programmeOf(
       slotId: on.slotId,
       snapshotPricePiasters: 100_000n,
       snapshotSessionCount: 5,
-      snapshotDurationMinutes: 45,
+      snapshotDurationMinutes: lessonMinutes,
       snapshotSubjectId: on.subjectId,
       snapshotSlotTimezone: CAIRO,
       snapshotTrack: 'recitation',
@@ -754,6 +755,86 @@ describe('the late turn-on: the read and the procedure agree (006:T028, FR-754; 
       where: { slotId: on.slotId, studentUserId: other, releasedAt: null },
     });
     expect([renewal === null ? 0 : 1, holds]).toEqual(outcome[0] === 'opened' ? [1, 0] : [0, 1]);
+  });
+});
+
+// Saif's r1 Major A1 on PR #175 (006:T047 with T048; SRS DEC-139): a renewal's lesson longer than its
+// weekly time takes the minutes after it too. Another student who booked them since the month's end,
+// or whose own stretched lesson reaches the kept time, takes the time: paid, the renewal would
+// generate no session (`sessions_teacher_no_overlap`). One check for the step and the late turn-on.
+describe('the minutes a renewal’s lessons stretch over (PR #175 r1 A1)', () => {
+  /** A 30-minute weekly time of the teacher's on Thursday. */
+  const halfHour = async (on: Teacher, startTimeLocal: Date): Promise<string> =>
+    (
+      await database.availabilitySlot.create({
+        data: {
+          teacherUserId: on.teacherId,
+          dayOfWeek: 4,
+          startTimeLocal,
+          durationMinutes: 30,
+          timezone: CAIRO,
+          isActive: true,
+        },
+        select: { id: true },
+      })
+    ).id;
+  /**
+   * The teacher's 30-minute time at 17:00, its month of `lesson` minutes ended 2 days ago, and
+   * another student's programme of `other.lesson` minutes on the 30-minute time at `other.start`.
+   */
+  async function worldOf(lesson: number, other: { readonly start: Date; readonly lesson: number }) {
+    const base = await teacher();
+    const on = { ...base, slotId: await halfHour(base, new Date('1970-01-01T17:00:00Z')) };
+    const beside = { ...base, slotId: await halfHour(base, other.start) };
+    const student = await person();
+    const ended = await programmeOf(on, student, 'completed', false, lesson);
+    await monthEnds(on, student, ended, new Date(addDays(await databaseNow(), -2)));
+    await programmeOf(beside, await person(), 'confirmed', true, other.lesson);
+    return { on, student, ended };
+  }
+  const step = (ended: string) =>
+    transactionsOver(database).run((tx) =>
+      createRenewals({
+        settings,
+        log,
+        payee: { unverifiedInLiveMode: async () => false },
+      }).openAtEnd(tx, ended),
+    );
+
+  it.each([
+    [
+      'its own added minutes booked: 60 minutes on 17:00, another on 17:30',
+      60,
+      new Date('1970-01-01T17:30:00Z'),
+      30,
+    ],
+    [
+      'another’s stretched lesson reaches it: 60 minutes on 16:30',
+      30,
+      new Date('1970-01-01T16:30:00Z'),
+      60,
+    ],
+  ])('%s: time_taken on the read, the turn-on and the step', async (_name, lesson, start, long) => {
+    const { on, student, ended } = await worldOf(lesson, { start, lesson: long });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('time_taken');
+    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:time_taken');
+    expect(await switchOf(ended)).toBe(false);
+    await database.programme.update({
+      where: { enrollmentId: ended },
+      data: { renewalEnabled: true },
+    });
+    expect(await step(ended)).toBe('time_taken');
+    expect(await renewalOf(on, student)).toBeNull();
+  });
+
+  it.each([
+    ['another on 18:00, after the added minutes', new Date('1970-01-01T18:00:00Z'), 30],
+    ['another’s 30 minutes on 16:30, ending as it starts', new Date('1970-01-01T16:30:00Z'), 30],
+  ])('%s: it opens with its 60 minutes', async (_name, start, long) => {
+    const { on, student, ended } = await worldOf(60, { start, lesson: long });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('can_open');
+    await setRenewal(on, ended, true);
+    expect((await renewalOf(on, student))?.snapshotDurationMinutes).toBe(60);
   });
 });
 

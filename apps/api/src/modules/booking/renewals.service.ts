@@ -66,14 +66,17 @@
 // quoted first session the earliest of its times'; its times written as `enrollment_slots` rows
 // when more than one (one is its `slot_id` alone, as before). Every kept
 // time must be free (`time_taken`), read under the locks of all of them (`renewal-locks.ts`). A
-// deactivated time still renews (§C 25: no `is_active` is read). The ended enrollment's open time
+// deactivated time still renews (§C 25: no `is_active` is read). 006:T047 (PR #175 r1 A1): free for
+// the whole lesson. The teacher's week is read once as the renewal finds it (`anyTimeTaken`): another
+// student's stretched lesson over a kept time, and anything in the minutes a longer lesson takes after
+// it (`blockOf`), are `time_taken` too, or the paid month would generate no session. The ended enrollment's open time
 // requests are closed `refused` at the opening, one `closed_at_renewal` line each.
 import {
   type SessionLengthMinutes,
   sessionLengthMinutes,
   teacherSharePercent,
 } from '@ijazah/contracts';
-import { programmeOfferAmounts } from '@ijazah/money';
+import { programmeMonthSessions, programmeOfferAmounts } from '@ijazah/money';
 import {
   addDays,
   addWeeks,
@@ -92,10 +95,11 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { priceForLength, readSlot, teacherPackageOf } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
-import { makeupOriginsAmong, sessionsOfEnrollments } from '../sessions/index.js';
+import { makeupOriginsAmong, sessionsOfEnrollments, windowDaysOf } from '../sessions/index.js';
 import { type EnrollmentTime, enrollmentTimes } from './enrollment-slots.repository.js';
 import { WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
+import { blockOf, lessonsFrom, type TeacherWeek, teacherWeekOf } from './offer-stretch.service.js';
 import { type ProgrammeRates } from './programmes.repository.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
 import {
@@ -119,7 +123,12 @@ import {
   renewedAfter,
   slotTakenExcept,
 } from './renewals.repository.js';
-import { SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks } from './slot-occupancy.service.js';
+import {
+  type OccupancyReads,
+  SLOT_RELEASE_BUFFER_SETTING,
+  slotReleaseBufferWeeks,
+  standsAt,
+} from './slot-occupancy.service.js';
 import { type EndedMonthRelease, releaseEndedMonth } from './slot-release.service.js';
 import {
   type AcceptedNextRow,
@@ -208,6 +217,13 @@ export interface RenewalStore extends RenewalLockStore {
     exceptEnrollmentId: string,
     at: Date,
   ): Promise<boolean>;
+  /** 006:T047: the teacher's week, the ended enrollment's own uses left out. */
+  teacherWeekOf(
+    tx: Transaction,
+    teacherUserId: string,
+    exceptEnrollmentId: string,
+    reads: OccupancyReads,
+  ): Promise<TeacherWeek>;
   packageOf(
     tx: Transaction,
     teacherUserId: string,
@@ -257,6 +273,8 @@ const renewalReads: Omit<RenewalStore, 'insertRenewal'> = {
     (await monthEndsAmong(tx, [enrollmentId])).get(enrollmentId) ?? null,
   renewedAfter,
   slotTakenExcept,
+  teacherWeekOf: (tx, teacherUserId, exceptEnrollmentId, reads) =>
+    teacherWeekOf(tx, teacherUserId, exceptEnrollmentId, reads),
   packageOf: teacherPackageOf,
   slotOf: readSlot,
   standingOf: readStanding,
@@ -360,7 +378,15 @@ export function createRenewals({
     return { ...capCutOf(times, cap), cap, slots };
   };
 
-  /** 006:T042: whether another enrollment, hold or request takes a kept time at `at`. */
+  const occupancyReads: OccupancyReads = {
+    bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
+    windowDays: windowDaysOf(settings),
+  };
+
+  /**
+   * 006:T042: whether another enrollment, hold or request takes a kept time at `at`; 006:T047 (PR
+   * #175 r1 A1): or any minute of the renewal's lessons on it, from the first (this file's head).
+   */
   const anyTimeTaken = async (
     tx: Transaction,
     source: RenewalSource,
@@ -371,7 +397,22 @@ export function createRenewals({
     for (const { slotId } of times.kept) {
       if (await store.slotTakenExcept(tx, slotId, source.enrollmentId, at)) return true;
     }
-    return false;
+    const { teacherUserId, enrollmentId, durationMinutes } = source;
+    const week = await store.teacherWeekOf(tx, teacherUserId, enrollmentId, occupancyReads);
+    const leadHours = await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours);
+    const own = times.kept.map(({ slotId }) => times.slots.get(slotId) as RenewalSlot);
+    return own.some((slot) => {
+      const weeks = lessonsFrom(slot, durationMinutes, at, {
+        leadHours,
+        count: programmeMonthSessions(1),
+      });
+      const first = new Date((weeks[0] as Occurrence).startsAt);
+      return (
+        standsAt(week.occupancy.get(slot.id), first) ||
+        (durationMinutes > slot.durationMinutes &&
+          blockOf(week, { slot, durationMinutes, own, weeks, at: first }) !== null)
+      );
+    });
   };
 
   /** Writes the renewal of `source` opened at `at`; its enrollment id, or null when none is due. */
