@@ -29,7 +29,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import type { LiveEvent } from '../../packages/contracts/src/index.js';
+import { ijazahRequestsSendInput, type LiveEvent } from '../../packages/contracts/src/index.js';
 import { createCredentialReviewService } from '../../apps/api/src/modules/catalog/index';
 import {
   createIjazahRequestService,
@@ -379,6 +379,23 @@ describe('send freezes the request (T006)', () => {
         event: { type: 'ijazahRequest', enrollmentId: w.enrollmentId },
       },
     ]);
+  });
+
+  // 005:T038, the owner's answer of 2026-12-15 (R-API-9): an installed client's `language` is ignored.
+  it('stores `ar` for a request whose client sent English', async () => {
+    const w = await world();
+    const input = ijazahRequestsSendInput.parse({
+      enrollmentId: w.enrollmentId,
+      completionDate: '2026-11-01',
+      language: 'en',
+      idempotencyKey: `probe-request-${randomUUID()}`,
+    });
+    const { requestId } = await requests.send(w.teacherId, input, live);
+    const { rows } = await db.query<{ language: string }>(
+      `SELECT language FROM ijazah_requests WHERE id = $1`,
+      [requestId],
+    );
+    expect(rows).toEqual([{ language: 'ar' }]);
   });
 
   it('refuses a second send request_open and writes nothing, its copy removed', async () => {

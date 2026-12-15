@@ -2,15 +2,16 @@
 // `.send` and `.get` (FR-603, FR-608, FR-627; research R-403, R-404; contracts/app-surface.md,
 // `teacher.ijazahRequests.*` and «Enrollment reads gain»).
 //
-// The caller names the enrollment and the completion date; T038 (SRS DEC-141; FR-603, FR-LOC-4 as
-// amended): no language, since certificates are Arabic only, and one sent is refused; the parties, the subject and the frozen chain come from the server's rows, never
-// the input. A party reads the request's state only: its status, the reason once rejected, the
+// The caller names the enrollment and the completion date; the parties, the subject and the frozen
+// chain come from the server's rows, never the input. T038 (SRS DEC-141; FR-603, FR-LOC-4 as
+// amended): certificates are Arabic only, so the `language` an installed client sends is ignored. A party reads the request's state only: its status, the reason once rejected, the
 // ijazah once approved; never the signature copy's storage key (R-SEC-3) or the frozen chain, which
 // the output schemas strip. The preview's `riwaya` and `tariq` are the credential's as the
 // certificate prints them (B46 Q5 (c), the printed riwaya and tariq). Additive only once merged
 // (R-API-9).
 import { z } from 'zod';
 
+import { language } from './account.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 
@@ -42,10 +43,16 @@ export const ijazahRequestsPreviewInput = z.object({
   /** Not in the future, in the teacher's own day (the service's rule). */
   completionDate: calendarDate,
   /**
-   * T038: refused, whatever it holds. Every new request is Arabic (the server writes `ar`); an
-   * update that brings English back gives the field its values again.
+   * @deprecated T038 (R-API-9; the owner's answer of 2026-12-15): accepted, whatever it holds, and
+   * dropped; the server writes `ar` on every new request. It leaves once the least client build
+   * allowed no longer sends it (T039).
    */
-  language: z.never().optional(),
+  language: language
+    .optional()
+    .catch(undefined)
+    .transform((): undefined => undefined)
+    // Optional on what is read too, so a caller of the service names no language.
+    .optional(),
 });
 
 export const ijazahRequestsSendInput = ijazahRequestsPreviewInput.extend({ idempotencyKey });

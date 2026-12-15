@@ -2,8 +2,8 @@
 // contracts/app-surface.md, `teacher.ijazahRequests.*` and «Enrollment reads gain»).
 //
 // - The input names the enrollment and the completion date; `send` adds the kernel's idempotency key.
-//   T038 (SRS DEC-141; FR-LOC-4 as amended): no language, and one sent is refused: certificates are
-//   Arabic only.
+//   T038 (SRS DEC-141; FR-LOC-4 as amended): `language` is deprecated (R-API-9): any value is
+//   accepted and dropped, since certificates are Arabic only.
 // - The preview answers the filled certificate: the chain's generations, the teacher's printed name,
 //   the riwaya and the tariq, the student's certificate name or null, and the two dates.
 // - The request's state as a party reads it: its status, the reason once rejected, the ijazah once
@@ -37,16 +37,21 @@ describe('teacher.ijazahRequests inputs (T006)', () => {
     ).toEqual({ enrollmentId: ENROLLMENT, completionDate: '2026-11-10' });
   });
 
-  it.each(['ar', 'en', 'fr'])('refuses a `language` field (%s) on preview and on send', (language) => {
-    const input = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10' };
-    for (const parsed of [
-      ijazahRequestsPreviewInput.safeParse({ ...input, language }),
-      ijazahRequestsSendInput.safeParse({ ...input, language, idempotencyKey: KEY }),
-    ]) {
-      expect(parsed.success).toBe(false);
-      expect(parsed.error?.issues.map(({ path }) => path)).toEqual([['language']]);
-    }
-  });
+  // The owner's answer of 2026-12-15: the field stays for the clients already installed (R-API-9).
+  it.each(['ar', 'en', 'fr', null, 7])(
+    'accepts a `language` (%s) from an installed client, reading no choice from it',
+    (language) => {
+      const input = { enrollmentId: ENROLLMENT, completionDate: '2026-11-10' };
+      const send = { ...input, idempotencyKey: KEY };
+      for (const parsed of [
+        ijazahRequestsPreviewInput.safeParse({ ...input, language }),
+        ijazahRequestsSendInput.safeParse({ ...send, language }),
+      ]) {
+        expect(parsed.error).toBeUndefined();
+        expect(parsed.data?.language).toBeUndefined();
+      }
+    },
+  );
 
   it('refuses a date that is not a calendar date and an id that is not one', () => {
     for (const input of [

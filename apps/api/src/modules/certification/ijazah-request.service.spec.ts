@@ -22,7 +22,7 @@
 //   bound it is refused before any write; with none waiting it needs no list.
 import { randomUUID } from 'node:crypto';
 
-import type { LiveEvent } from '@ijazah/contracts';
+import { ijazahRequestsSendInput, type LiveEvent } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -499,6 +499,17 @@ describe('send: the freeze and the lock order (T006)', () => {
   it('writes every new request in Arabic, the caller naming no language', async () => {
     const w = world();
     await send(w);
+    expect(w.store.requests.map(({ language }) => language)).toEqual(['ar']);
+  });
+
+  // The owner's answer of 2026-12-15 (R-API-9): an installed client's `language` is ignored.
+  it('writes `ar` for a request whose client sent English', async () => {
+    const w = world();
+    await w.service.send(
+      TEACHER,
+      ijazahRequestsSendInput.parse({ ...INPUT, language: 'en', idempotencyKey: KEY }),
+      w.live,
+    );
     expect(w.store.requests.map(({ language }) => language)).toEqual(['ar']);
   });
 
