@@ -2051,6 +2051,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None new.
   - **The administrator.** The order shows the charge with its currency and the fee in it.
   - **Strings (MSA).** FR-713's first tick with the currency's name in place of «جنيه»; «الإجمالي كاملًا: {المبلغ}»، «الإجمالي بالأقساط: {المبلغ}» with, beside it in small type, «({العدد} × {المبلغ})», or «({العدد} × {المبلغ}، والأخير {المبلغ})» where the last month differs: 5,090 (9 × 501.52، والأخير 501.32), 772 (10 × 76.00).
+  - **Also accepted only if** (the reviewer, 2026-12-15): every production writer of an order gives `charged_minor` itself. The trigger `payments_egp_charged` (T054) fills a missing one silently, so once all give it, either a later migration of this batch drops the trigger, or a spec fails when a production writer leaves it out.
   - Batch: country.
 - [ ] T062 The EGP received, the teacher's share and the platform's addition (FR-812 to FR-814; DEC-152, DEC-153; ADR 0031 D6, D7).
   - **What is built.** The paid event's optional `received_piasters` (the stand-in fills it; the Paymob adapter answers none for a foreign currency). The share, the releases, the half release, the dues and the payouts read it. An administrator records it with a reason where it is missing. The addition is kept on the order and on each release, in its own column.
@@ -2069,6 +2070,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None new.
   - **The administrator.** The case shows both amounts, each with its currency.
   - **Strings (MSA).** None.
+  - **Also accepted only if** (the reviewer, 2026-12-15): a refund moves `refunded_minor` and `refunded_piasters` together, the two equal on every EGP order. Until here it moves `refunded_piasters` alone; an order refunded in between is brought level.
   - Batch: country.
 - [ ] T064 The Play country on the phone (FR-805; DEC-147; ADR 0031 D3).
   - **What is built.** A local native module, as `google-id` is, that reads the Play country through `getBillingConfigAsync` and sells nothing; read when the app comes to the front and before a price, kept in memory only, sent as the request's header. While the server's payment mode is `test`, a row in the account chooses a country by hand.
@@ -2096,6 +2098,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None new.
   - **The administrator.** Nothing new.
   - **Strings (MSA).** None.
+  - **Also checked here** (the reviewer, 2026-12-15): no production writer relies on `payments_egp_charged` (T061), and `refunded_minor` equals `refunded_piasters` on every EGP order the suites leave (T063).
   - Batch: country.
 
 ## Dependencies and Execution Order
