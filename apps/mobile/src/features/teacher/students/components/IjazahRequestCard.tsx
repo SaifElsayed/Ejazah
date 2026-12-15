@@ -137,6 +137,7 @@ export function IjazahRequestCard({
         <IjazahRequestSheet
           enrollmentId={enrollment.enrollmentId}
           studentName={student}
+          subject={enrollment.summary.subject}
           earliest={enrollment.sessions[0]?.localDate}
           onClose={() => setRequesting(false)}
         />

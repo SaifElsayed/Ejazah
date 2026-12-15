@@ -12,48 +12,76 @@
 // accent tone with «أنت · يُضاف اسمك عند إصدار الإجازة», the student's certificate name with «تُمنح
 // له الإجازة» (لها for a woman teacher's student, the same gender, ADR 0006), and the line «… الإدارة
 // وحدها تصحّح السند.»; «رجوع» goes back to the preview.
-import type { IjazahRequestsPreviewOutput } from '@ijazah/contracts';
+// T036 (SRS DEC-141; the owner's answer of 2026-12-15; frames «طلب إجازة: المعاينة»): the preview is the
+// certificate's own picture, drawn by the server (`previewImage`): a loader with no text and «إرسال»
+// held until it comes, then its pages alone, each opening larger. Only when it could not be drawn does
+// the text stand in its place, with the certificate's own sentences, the way to load the picture again
+// and «إرسال» open. Going back, or closing, stops the wait.
+import type { IjazahRequestsPreviewOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { router } from 'expo-router';
-import { useState } from 'react';
-import { View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { Image, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import {
   Banner,
   Button,
+  Card,
   Field,
   List,
   ListRow,
   Select,
   Sheet,
   SheetScrollView,
+  Spinner,
   Summary,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { Chain } from '../../../shared/credentials/components/Chain';
 import { SIGNATURE_ROUTE } from '../../signature/navigation';
-import { type RequestFailure, requestFailureOf, useIjazahRequestActions } from '../ijazah-request';
+import {
+  isRefusal,
+  type RequestFailure,
+  requestFailureOf,
+  useIjazahRequestActions,
+} from '../ijazah-request';
 import { CompletionDateLists } from './CompletionDateLists';
 
 type Step =
   | { readonly kind: 'details' }
   | { readonly kind: 'date' }
   | { readonly kind: 'preview'; readonly certificate: IjazahRequestsPreviewOutput }
+  | { readonly kind: 'picture'; readonly certificate: IjazahRequestsPreviewOutput }
   | { readonly kind: 'chain'; readonly certificate: IjazahRequestsPreviewOutput };
+
+/** T036: the certificate's picture; `refused` when the server refused the request itself. */
+type Picture =
+  | { readonly kind: 'loading' }
+  | { readonly kind: 'drawn'; readonly pages: readonly string[] }
+  | { readonly kind: 'failed' }
+  | { readonly kind: 'refused' };
+
+/** An A4 page, as wide as it is high. */
+const PAGE_RATIO = 210 / 297;
+/** How many times the window's width a page opened larger takes. */
+const LARGER = 2;
 
 export function IjazahRequestSheet({
   enrollmentId,
   studentName,
+  subject,
   earliest,
   onClose,
 }: {
   readonly enrollmentId: string;
   /** The student as the screen names them, for the missing signature's words. */
   readonly studentName: string;
+  /** The enrollment's subject, for the picture's label. */
+  readonly subject: TeacherStudentsGetOutput['summary']['subject'];
   /** The first day the completion date may be: the enrollment's first session's. */
   readonly earliest: string | undefined;
   readonly onClose: () => void;
@@ -66,6 +94,9 @@ export function IjazahRequestSheet({
   const [step, setStep] = useState<Step>({ kind: 'details' });
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<RequestFailure | null>(null);
+  const [picture, setPicture] = useState<Picture>({ kind: 'loading' });
+  const loading = useRef<AbortController | null>(null);
+  useEffect(() => () => loading.current?.abort(), []);
   const input = { enrollmentId, completionDate };
 
   async function attempt(work: () => Promise<void>): Promise<void> {
@@ -83,7 +114,25 @@ export function IjazahRequestSheet({
   const preview = () =>
     attempt(async () => {
       setStep({ kind: 'preview', certificate: await actions.preview(input) });
+      void loadPicture();
     });
+  /** Asks for the picture; an answer to a wait already stopped changes nothing. */
+  async function loadPicture(): Promise<void> {
+    loading.current?.abort();
+    const wait = new AbortController();
+    loading.current = wait;
+    setFailure(null);
+    setPicture({ kind: 'loading' });
+    try {
+      const { pages } = await actions.previewImage(input, wait.signal);
+      if (!wait.signal.aborted)
+        setPicture(pages === null ? { kind: 'failed' } : { kind: 'drawn', pages });
+    } catch (caught: unknown) {
+      if (wait.signal.aborted) return;
+      if (isRefusal(caught)) setFailure(requestFailureOf(caught));
+      setPicture({ kind: isRefusal(caught) ? 'refused' : 'failed' });
+    }
+  }
   const send = () =>
     attempt(async () => {
       await actions.send(input);
@@ -108,14 +157,86 @@ export function IjazahRequestSheet({
           studentName={studentName}
           onBack={() => setStep({ kind: 'preview', certificate: step.certificate })}
         />
-      ) : step.kind === 'preview' ? (
-        <Preview
+      ) : step.kind === 'picture' ? (
+        <LargePicture
+          pages={picture.kind === 'drawn' ? picture.pages : []}
           certificate={step.certificate}
-          onOpenChain={() => {
-            setFailure(null);
-            setStep({ kind: 'chain', certificate: step.certificate });
-          }}
+          subject={subject}
+          onBack={() => setStep({ kind: 'preview', certificate: step.certificate })}
         />
+      ) : step.kind === 'preview' ? (
+        <SheetScrollView>
+          <View style={{ gap: tokens.space['4'] }}>
+            {picture.kind === 'loading' ? (
+              <PictureLoading />
+            ) : picture.kind === 'drawn' ? (
+              <>
+                {picture.pages.map((page, index) => (
+                  <Card
+                    key={index}
+                    onPress={() => setStep({ kind: 'picture', certificate: step.certificate })}
+                  >
+                    <PagePicture
+                      page={page}
+                      certificate={step.certificate}
+                      subject={subject}
+                      width="100%"
+                    />
+                  </Card>
+                ))}
+                <Text variant="caption" tone="muted">
+                  {t('teacher.ijazahRequest.previewNote')}
+                </Text>
+              </>
+            ) : (
+              <>
+                {picture.kind === 'failed' ? (
+                  <Banner icon={{ name: 'alert-circle' }} tone="warning">
+                    <View style={{ gap: tokens.space['2'] }}>
+                      <Text>{t('common.state.loadError')}</Text>
+                      <Button
+                        label={t('common.action.retry')}
+                        variant="secondary"
+                        disabled={busy}
+                        onPress={() => void loadPicture()}
+                      />
+                    </View>
+                  </Banner>
+                ) : null}
+                <Preview
+                  certificate={step.certificate}
+                  onOpenChain={() => {
+                    setFailure(null);
+                    setStep({ kind: 'chain', certificate: step.certificate });
+                  }}
+                />
+              </>
+            )}
+            {failure === null ? null : (
+              <Failure failure={failure} studentName={studentName} onUpload={onClose} />
+            )}
+            <View style={{ gap: tokens.space['2'] }}>
+              <Button
+                label={t('teacher.ijazahRequest.send')}
+                layout="block"
+                loading={busy}
+                disabled={busy || picture.kind === 'loading'}
+                onPress={() => void send()}
+              />
+              <Button
+                label={t('common.action.back')}
+                layout="block"
+                variant="ghost"
+                disabled={busy}
+                onPress={() => {
+                  loading.current?.abort();
+                  setFailure(null);
+                  setStep({ kind: 'details' });
+                }}
+              />
+            </View>
+          </View>
+        </SheetScrollView>
       ) : (
         <>
           <Field label={t('teacher.ijazahRequest.completionDate')}>
@@ -130,7 +251,7 @@ export function IjazahRequestSheet({
           </Field>
         </>
       )}
-      {failure === null ? null : (
+      {failure === null || step.kind === 'preview' ? null : (
         <Failure failure={failure} studentName={studentName} onUpload={onClose} />
       )}
       {step.kind === 'details' ? (
@@ -142,32 +263,102 @@ export function IjazahRequestSheet({
           onPress={() => void preview()}
         />
       ) : null}
-      {step.kind === 'preview' ? (
-        <View style={{ gap: tokens.space['2'] }}>
-          <Button
-            label={t('teacher.ijazahRequest.send')}
-            layout="block"
-            loading={busy}
-            disabled={busy}
-            onPress={() => void send()}
-          />
-          <Button
-            label={t('common.action.back')}
-            layout="block"
-            variant="ghost"
-            disabled={busy}
-            onPress={() => {
-              setFailure(null);
-              setStep({ kind: 'details' });
-            }}
-          />
-        </View>
-      ) : null}
     </Sheet>
   );
 }
 
-/** The certificate as `preview` fills it. */
+/** T036: the picture's place while the server draws it. */
+function PictureLoading() {
+  const t = useT();
+  return (
+    <>
+      <Card>
+        <View
+          style={{
+            aspectRatio: PAGE_RATIO,
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: tokens.space['3'],
+          }}
+        >
+          <Spinner />
+          <Text tone="muted">{t('teacher.ijazahRequest.previewLoading')}</Text>
+        </View>
+      </Card>
+      <Text variant="caption" tone="muted">
+        {t('teacher.ijazahRequest.previewLoadingNote')}
+      </Text>
+    </>
+  );
+}
+
+/** One page of the certificate, said to a screen reader by what it grants. */
+function PagePicture({
+  page,
+  certificate,
+  subject,
+  width,
+}: {
+  readonly page: string;
+  readonly certificate: IjazahRequestsPreviewOutput;
+  readonly subject: TeacherStudentsGetOutput['summary']['subject'];
+  readonly width: number | '100%';
+}) {
+  const t = useT();
+  const locale = useLocale();
+  return (
+    <Image
+      accessible
+      accessibilityLabel={t('teacher.ijazahRequest.previewAlt', {
+        student: certificate.studentName ?? t('teacher.ijazahRequest.studentMissing'),
+        subject: locale === 'ar' ? subject.nameAr : subject.nameEn,
+        riwaya: certificate.riwaya,
+        teacher: certificate.teacherName,
+      })}
+      source={{ uri: `data:image/png;base64,${page}` }}
+      resizeMode="contain"
+      style={{ width, aspectRatio: PAGE_RATIO }}
+    />
+  );
+}
+
+/** T036: the pages at twice the window's width, read by moving over them. */
+function LargePicture({
+  pages,
+  certificate,
+  subject,
+  onBack,
+}: {
+  readonly pages: readonly string[];
+  readonly certificate: IjazahRequestsPreviewOutput;
+  readonly subject: TeacherStudentsGetOutput['summary']['subject'];
+  readonly onBack: () => void;
+}) {
+  const t = useT();
+  const { width } = useWindowDimensions();
+  return (
+    <SheetScrollView>
+      <View style={{ gap: tokens.space['4'] }}>
+        <ScrollView horizontal>
+          <View>
+            {pages.map((page, index) => (
+              <PagePicture
+                key={index}
+                page={page}
+                certificate={certificate}
+                subject={subject}
+                width={width * LARGER}
+              />
+            ))}
+          </View>
+        </ScrollView>
+        <Button label={t('common.action.back')} layout="block" variant="ghost" onPress={onBack} />
+      </View>
+    </SheetScrollView>
+  );
+}
+
+/** The certificate as `preview` fills it, in words: shown when its picture could not be drawn. */
 function Preview({
   certificate,
   onOpenChain,
@@ -205,6 +396,11 @@ function Preview({
           },
         ]}
       />
+      {/* T036: the certificate's own sentences, from the function the certificate prints. */}
+      <Text tone="danger">{certificate.words.chainLine}</Text>
+      <Text>
+        {`${certificate.words.beforeName}${certificate.studentName ?? '……'}${certificate.words.afterName}`}
+      </Text>
     </>
   );
 }

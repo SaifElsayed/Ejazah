@@ -2279,6 +2279,9 @@
       "language": "Certificate language",
       "preview": "Preview the certificate",
       "previewAlt": "The ijazah as it will be issued: {student}, {subject} by the riwaya of {riwaya}, under the ijazah of {teacher}",
+      "previewLoading": "Preparing the preview",
+      "previewLoadingNote": "This is the ijazah as it will be issued. Its issue date and number are set when the request is approved.",
+      "previewNote": "This is the ijazah as it will be issued. Press it to enlarge it. Its issue date and number are set when the request is approved.",
       "refused": {
         "alreadyIssued": "An ijazah has already been issued for this enrollment.",
         "inFuture": "The completion date cannot be after today.",
