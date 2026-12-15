@@ -150,6 +150,8 @@ describe('AdminNav', () => {
       [translate('ar', 'admin.nav.items.payments'), '/payments'],
       // 003:T105 (DEC-89): «تحويلات المعلمين», beside the payments monitor.
       [translate('ar', 'admin.money.payouts.nav'), '/payouts'],
+      // 006:T065: «الأسعار والدول», beside the money pages.
+      [translate('ar', 'admin.pricing.title'), '/pricing'],
       [translate('ar', 'admin.nav.items.outages'), '/outages'],
       // 005:T024 (B49): «Settings» opens the settings page, which leads to the administrators.
       [translate('ar', 'admin.nav.items.settings'), '/settings'],

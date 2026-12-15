@@ -5,7 +5,8 @@ import { useQuery } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 
-const HOME = ['home', 'summary'] as const;
+/** Read again by the pricing acts: the home counts the exchange rates (006:T065). */
+export const HOME = ['home', 'summary'] as const;
 const FRESH_MS = 30_000;
 
 export function useHomeSummary() {

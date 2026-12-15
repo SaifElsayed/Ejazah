@@ -9,6 +9,7 @@
 // link carries and not by a session, so it sits outside the guard, in the sign-in frame.
 //
 // T053: `/payments`, the read-only payments monitor, behind the same guard as every console page.
+// 006:T065: `/pricing`, «الأسعار والدول»; `?part=` opens the rates or the discounts.
 // 003:T105: `/payouts`, «تحويلات المعلمين», beside it; `?teacher=` opens one teacher's detail.
 // 005:T022 (B49, Q-X2 (a)): `/ijazah-requests` (`?request=` opens one) and `/ijazahs` (`?ijazah=`).
 // 005:T023 (B49): `/reports` (`?report=` opens one) and `/gender` (`?flag=`).
@@ -48,6 +49,7 @@ import { AdminMfaSetup } from './pages/mfa/AdminMfaSetup';
 import { AdminOutages } from './pages/outages/AdminOutages';
 import { AdminPayments } from './pages/payments/AdminPayments';
 import { AdminPayouts } from './pages/payouts/AdminPayouts';
+import { AdminPricing } from './pages/pricing/AdminPricing';
 import { AdminProgrammes } from './pages/programmes/AdminProgrammes';
 import { AdminReports } from './pages/reports/AdminReports';
 import { AdminReview } from './pages/review/AdminReview';
@@ -117,6 +119,7 @@ export function App({ client, sessions, queries: given }: AppProps) {
               <Route path="/programmes" element={<AdminProgrammes />} />
               <Route path="/payments" element={<AdminPayments />} />
               <Route path="/payouts" element={<AdminPayouts />} />
+              <Route path="/pricing" element={<AdminPricing />} />
               <Route path="/sessions" element={<AdminSessions />} />
               <Route path="/review" element={<AdminReview />} />
               <Route path="/outages" element={<AdminOutages />} />

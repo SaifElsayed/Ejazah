@@ -33,6 +33,8 @@
 // instant of the erasure; cancelling it waits for `users.cancelDeletion`'s wiring.
 // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E8): below the record, the chat
 // blocks the user placed or received, with the lift of a standing one (`ChatBlocksSection`).
+// 006:T065 (FR-804, FR-817): the country an administrator set for the user, set, changed and cleared
+// here (`PricingCountrySection`); not on a deleted account, which is priced for no more.
 // R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as amended):
 // a teacher's record shows the tracks the teacher is shown on and each ijazah by its riwaya of the
 // list («إجازة برواية …», or that none is set yet) with its status (`TeachingSection`); a student's
@@ -67,6 +69,7 @@ import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import { ChatBlocksSection } from '../chat-blocks/ChatBlocksSection';
 import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
 import { type UserRecord, useRereadUsers, useUserRecord } from './queries';
+import { PricingCountrySection } from './PricingCountrySection';
 import { UserLiftDialog, type UserLiftKind } from './LiftDialogs';
 import { StudentStandingDialog, type StudentStandingKind } from './StudentStandingDialogs';
 import { userLabel } from './UserName';
@@ -331,6 +334,7 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           <MakeupTimesSection makeupTimes={record.makeupTimes} />
         )}
       </Panel>
+      {profile.deleted ? null : <PricingCountrySection userId={record.userId} />}
       <ChatBlocksSection kind="user" userId={record.userId} />
       {opened?.action === 'lift' ? (
         <UserLiftDialog

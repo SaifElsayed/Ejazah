@@ -2011,7 +2011,12 @@
         "waiting": "{waiting, plural, one {one waiting on the applicant} other {# waiting on the applicant}}"
       },
       "subtitle": "{date} · {city} time",
-      "title": "Overview"
+      "title": "Overview",
+      "exchangeRates": {
+        "waiting": "{count, plural, one {# rate waits for your approval} other {# rates wait for your approval}}",
+        "stale": "{count, plural, one {# currency with no new rate} other {# currencies with no new rate}}",
+        "clear": "No rate waits for you and none is late"
+      }
     },
     "ijazahRequests": {
       "columns": {
@@ -4180,6 +4185,33 @@
           "openFailed": "Open that enrollment",
           "busy": "The action met another action on the same enrollments. Nothing changed; try again.",
           "notFound": "This account was not found, or it was deleted. Nothing changed."
+        }
+      },
+      "pricingCountry": {
+        "title": "Pricing country",
+        "explain": "A user’s country comes from their Google Play account with each request. It is not kept on their record, so it is not shown here.\nYou can set a country for them by hand where needed, and it comes before the Google Play one: a student sees and pays prices in that country’s currency with its discount, and a teacher sees the approximate value of their prices in it.\nIt applies only to what is priced afterwards.",
+        "none": "No country is set for this user. The country of their Google Play account is used.",
+        "country": "The country set",
+        "setBy": "Set by",
+        "reason": "Reason",
+        "set": {
+          "action": "Set a country",
+          "change": "Change the country",
+          "title": "Set the pricing country",
+          "confirm": "Confirm the country",
+          "legend": "Country",
+          "effect": "Every new price for this user takes this country until you clear it. Running enrollments and what was priced before do not change."
+        },
+        "lift": {
+          "action": "Clear the country set",
+          "title": "Clear the country set",
+          "confirm": "Clear the country",
+          "effect": "This user goes back to the country of their Google Play account for what is priced from now on."
+        },
+        "refused": {
+          "country_unsupported": "This country is not among those supported. Nothing changed.",
+          "country_unchanged": "This country is already set for this user. Nothing changed.",
+          "user_country_not_set": "This user no longer has a country set. Nothing changed."
         }
       }
     },

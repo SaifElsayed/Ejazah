@@ -4,7 +4,9 @@
 // applicant, how many are for an added subject; then the latest actions as the audit names them,
 // the whole log one link away. An empty list, and a summary that could not be read, are said. The
 // applications card is titled as its page, «Teacher applications» on AdminHomeEn (T112). T111: the
-// target wraps rather than being cut at the table's edge.
+// target wraps rather than being cut at the table's edge. 006:T065 (FR-809, FR-817): the exchange
+// rates that wait for a decision and the currencies with no new rate, on their page's card.
+import type { HomeExchangeRates } from '@ijazah/contracts/admin';
 import { useNavigate } from 'react-router';
 
 import {
@@ -22,6 +24,7 @@ import { errorMessageKey } from '../../lib/error-message';
 import { cityName, dayMonth, timeOfDay, weekdayDate } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { actionText, targetHref, targetText } from '../audit/actions';
+import { staleText } from '../pricing/words';
 import { useHomeSummary } from './queries';
 
 const HOURS_A_DAY = 24;
@@ -33,6 +36,7 @@ export function AdminHome() {
   const zone = panelTimeZone();
   const summary = useHomeSummary();
   const answer = summary.data;
+  const rates = answer?.exchangeRates;
   const loadFailure = errorMessageKey(summary.error, 'admin.common.loadError.text');
 
   /** What a card says of the oldest: its age in days, «from today» under a day. */
@@ -122,6 +126,16 @@ export function AdminHome() {
                 )}
                 onNavigate={(href) => void navigate(href)}
               />
+              {rates === undefined ? null : (
+                <QueueCard
+                  href="/pricing?part=rates"
+                  icon="globe"
+                  title={t('admin.pricing.parts.rates')}
+                  count={rates.waiting + rates.stale}
+                  {...hintOf(ratesHint(rates, t), locale)}
+                  onNavigate={(href) => void navigate(href)}
+                />
+              )}
             </div>
           </section>
           <section className="section" aria-labelledby="home-actions">
@@ -178,6 +192,19 @@ export function AdminHome() {
       )}
     </Page>
   );
+}
+
+/** What the rates' card says: the rates that wait, the currencies with no new one, and since when. */
+function ratesHint(
+  { waiting, stale, oldestStaleHours }: HomeExchangeRates,
+  t: ReturnType<typeof useT>,
+): readonly string[] {
+  const parts = [
+    ...(waiting === 0 ? [] : [t('admin.home.exchangeRates.waiting', { count: waiting })]),
+    ...(stale === 0 ? [] : [t('admin.home.exchangeRates.stale', { count: stale })]),
+    ...(oldestStaleHours === undefined ? [] : [staleText(oldestStaleHours, t)]),
+  ];
+  return parts.length === 0 ? [t('admin.home.exchangeRates.clear')] : parts;
 }
 
 /**
