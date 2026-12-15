@@ -404,7 +404,7 @@ describe('a paid event that does not match its order (T056)', () => {
     const order = await plantOrder();
     await db.query(
       change === 'amount'
-        ? 'UPDATE payments SET gross_piasters = gross_piasters + 1 WHERE id = $1'
+        ? 'UPDATE payments SET gross_piasters = gross_piasters + 1, charged_minor = charged_minor + 1 WHERE id = $1'
         : "UPDATE payments SET currency = 'USD' WHERE id = $1",
       [order.paymentId],
     );

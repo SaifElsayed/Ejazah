@@ -80,6 +80,28 @@
       "packageCreateRefusal": ["ijazah_not_approved", "package_creation_off"],
       "packageReactivationRefusal": ["package_creation_off", "programme_switch_on"],
       "packageTrack": ["ijazah_track", "recitation"],
+      "paymentCurrency": [
+        "AED",
+        "BHD",
+        "DZD",
+        "EGP",
+        "ILS",
+        "IQD",
+        "IRR",
+        "JOD",
+        "KWD",
+        "LBP",
+        "LYD",
+        "MAD",
+        "OMR",
+        "QAR",
+        "SAR",
+        "SDG",
+        "SYP",
+        "TND",
+        "TRY",
+        "YER"
+      ],
       "paymentMode": ["live", "test"],
       "paymentStatus": ["created", "expired", "failed", "paid", "refunded"],
       "payoutState": ["not_configured", "pending_verification", "rejected", "verified"],
@@ -292,6 +314,7 @@
       "CancellationRequestStatus": ["accepted", "declined", "expired", "pending", "withdrawn"],
       "DeclineKind": ["hard", "soft"],
       "DevicePlatform": ["android", "ios"],
+      "DiscountBearer": ["platform", "teacher_and_platform"],
       "DisputeKind": ["absence_complaint", "compensation_case", "session_dispute"],
       "DisputeResolution": [
         "compensation_ordered",
@@ -325,6 +348,8 @@
         "pending_payment",
         "terminated_no_show"
       ],
+      "ExchangeRateSource": ["admin", "provider"],
+      "ExchangeRateState": ["applied", "recorded", "refused", "waiting"],
       "FreeOfferEndReason": ["admin", "end_date"],
       "FreeOfferPeriodMode": ["days_from_signup", "none", "same_day_for_all"],
       "FreeReturnReason": [
@@ -386,6 +411,7 @@
       ],
       "PaymentGateway": ["fake", "paymob"],
       "PaymentStatus": ["created", "expired", "failed", "paid", "refunded"],
+      "PriceQuoteStage": ["assessment", "offer"],
       "ProgrammePlan": ["in_full", "monthly"],
       "ProgrammeRequestKind": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"],
       "ProgrammeRequestStatus": ["approved", "declined", "extended", "open", "withdrawn"],
@@ -4148,6 +4174,7 @@
               "piasters",
               "rate_limit",
               "seconds",
+              "usd_cents",
               "version",
               "weeks"
             ]

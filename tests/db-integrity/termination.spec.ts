@@ -731,7 +731,7 @@ async function enrolledInTen(taken: number) {
   const studentId = await person(await hashPassword(PASSWORD));
   const enrollmentId = await confirmed(on, on.slotIds[0] ?? '', studentId);
   await database.$executeRaw`
-    UPDATE payments SET gross_piasters = 1000000, teacher_share_rate_percent = 70,
+    UPDATE payments SET gross_piasters = 1000000, charged_minor = 1000000, teacher_share_rate_percent = 70,
                         teacher_share_piasters = 700000
     WHERE enrollment_id = ${enrollmentId}::uuid`;
   const states = await sessionStates(enrollmentId);
