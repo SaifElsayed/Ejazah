@@ -87,6 +87,8 @@ interface Hold extends HeldRow {
   releaseReason?: string;
   // 006:T040 (§H 52 (3)): the lead hold's preferences, as written.
   preferredDurationMinutes?: number;
+  // 006:T056: the pricing country, as written.
+  countryCode?: string;
 }
 
 interface World {
