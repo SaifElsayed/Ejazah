@@ -213,7 +213,9 @@ export function createEncryptedColumns(
  * the `orders` a caller of booking's hold functions hands in, on the caller's transaction, after the
  * enrollments' locks (T005).
  */
-export { orderStandingsOf } from './order-standing.repository.js';
+// 006:T057 (FR-814): and the platform's additions on an enrollment's paid orders, which decide whether
+// its use of a limited discount is given back at its end.
+export { orderStandingsOf, paidAdditionsOf } from './order-standing.repository.js';
 
 /**
  * What the `confirm-enrollment` job reads of its paid order (T039, R-215): the order's enrollment,

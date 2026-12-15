@@ -280,6 +280,8 @@ export interface ProgrammeSweepDependencies {
   readonly payee: booking.ProgrammeWindowDependencies['payee'];
   /** Payments' `deleteProgrammeCard`, the close hook's card entry. */
   readonly deleteProgrammeCard: booking.ProgrammeWindowDependencies['deleteProgrammeCard'];
+  /** 006:T057: payments' `paidAdditionsOf`; where none is bound a lapsed offer's discount use is kept. */
+  readonly paidAdditions?: booking.ProgrammeWindowDependencies['paidAdditions'];
   /** Payments' `checkoutOrdersAmong`: the windows' «pending». */
   readonly orders: booking.ProgrammeWindowDependencies['orders'];
   /** Payments' `programmeMonthOrdersOf`: a month's orders and whether a card is saved. */
@@ -298,6 +300,7 @@ export function programmeSweepOver({
   log,
   payee,
   deleteProgrammeCard,
+  paidAdditions,
   orders,
   monthOrders,
   charges,
@@ -327,6 +330,7 @@ export function programmeSweepOver({
       settings,
       payee,
       deleteProgrammeCard,
+      paidAdditions,
       orders,
       log,
     }),

@@ -307,6 +307,7 @@ export function createBookingServices({
   log,
   programmeAmounts,
   deleteProgrammeCard,
+  paidAdditions,
   programmeOrders,
   programmeReads,
   now = () => new Date(),
@@ -332,6 +333,8 @@ export function createBookingServices({
    * `programme.cancel`, which `main.ts` hands in; none deleted where a caller binds none.
    */
   readonly deleteProgrammeCard?: ProgrammeServiceDependencies['deleteProgrammeCard'];
+  /** 006:T057: payments' `paidAdditionsOf`, for the same close; unbound, a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeServiceDependencies['paidAdditions'];
   /**
    * 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): payments' `checkoutOrdersAmong`, which
    * `programme.cancel` reads to refuse `payment_processing`; `main.ts` hands it in.
@@ -384,6 +387,7 @@ export function createBookingServices({
       amounts: programmeAmounts,
       log,
       ...(deleteProgrammeCard === undefined ? {} : { deleteProgrammeCard }),
+      paidAdditions,
       ...(programmeOrders === undefined ? {} : { orders: programmeOrders }),
       ...(programmeReads === undefined
         ? {}

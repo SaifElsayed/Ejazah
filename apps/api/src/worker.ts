@@ -279,7 +279,11 @@ const enrollmentSide = booking.createEnrollmentSide({
   settings,
   // 006:T028, PR #165 r1 Major 1: the close hook opens no renewal; the `advance-programmes` sweep
   // below does, in a transaction of its own (`programmeSweepOver`'s renewals).
-  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
+  programmes: {
+    deleteProgrammeCard: payments.deleteProgrammeCard,
+    paidAdditions: payments.paidAdditionsOf,
+    log,
+  },
 });
 const completion = sessions.createCompletion({ enrollments: enrollmentSide, settings });
 
@@ -481,6 +485,7 @@ const jobs: readonly Job[] = [
       log,
       payee: payments.createProgrammePayee({ paymentMode: config.PAYMENT_MODE, cipher }),
       deleteProgrammeCard: payments.deleteProgrammeCard,
+      paidAdditions: payments.paidAdditionsOf,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
       charges: payments.createProgrammeCharges({

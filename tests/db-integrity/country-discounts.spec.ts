@@ -26,6 +26,7 @@ import {
   checkoutOrdersAmong,
   createProgrammePayee,
   orderStandingsOf,
+  paidAdditionsOf,
   programmeOfferAmountsOf,
 } from '../../apps/api/src/modules/payments/index';
 import {
@@ -48,7 +49,6 @@ import { transactionsOver } from '../../apps/api/src/platform/db/transaction.rep
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository';
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
-import { piasters } from '../../packages/money/src/index.js';
 import { addHours, addMinutes } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, LATER, NOW } from './confirmation-world';
 
@@ -75,25 +75,8 @@ const SETTINGS: Record<string, number> = {
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
 
-/** Payments' entry, stood in: the additions on the paid orders, the assessment's apart. */
-const paidAdditions: PaidAdditions = async (tx, enrollmentIds) => {
-  const rows = await tx.payment.findMany({
-    where: { enrollmentId: { in: [...enrollmentIds] }, status: 'paid' },
-    select: { enrollmentId: true, kind: true, teacherTopupPiasters: true },
-  });
-  const additions = new Map<string, { assessment: number; other: number }>();
-  for (const { enrollmentId, kind, teacherTopupPiasters } of rows) {
-    const one = additions.get(enrollmentId) ?? { assessment: 0, other: 0 };
-    one[kind === 'assessment' ? 'assessment' : 'other'] += Number(teacherTopupPiasters);
-    additions.set(enrollmentId, one);
-  }
-  return new Map(
-    [...additions].map(([id, one]) => [
-      id,
-      { assessment_piasters: piasters(one.assessment), package_piasters: piasters(one.other) },
-    ]),
-  );
-};
+/** Payments' own entry, as the composition roots bind it. */
+const paidAdditions: PaidAdditions = paidAdditionsOf;
 
 /** Deletes what this file writes on its countries; the application role may not. */
 async function clean(): Promise<void> {
@@ -201,12 +184,19 @@ async function paidOrder(
   enrollmentId: string,
   kind: 'assessment' | 'package',
   added: number,
+  refunded = false,
 ): Promise<void> {
+  const orderId = `probe-order-${randomUUID()}`;
   await database.$executeRaw`
     INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency, status,
                           expires_at, updated_at, kind, teacher_topup_piasters)
-    VALUES (${enrollmentId}::uuid, 'fake', ${`probe-order-${randomUUID()}`}, 10000, 'EGP', 'paid',
+    VALUES (${enrollmentId}::uuid, 'fake', ${orderId}, 10000, 'EGP', 'paid',
             ${LATER}, now(), ${kind}::order_kind, ${added})`;
+  if (!refunded) return;
+  await database.payment.updateMany({
+    where: { gatewayOrderId: orderId },
+    data: { status: 'refunded', refundedPiasters: 10_000n, refundedMinor: 10_000n },
+  });
 }
 
 /** An offered programme, its assessment held, whose student may still decline. */
@@ -507,6 +497,20 @@ describe('the unpaid ends give the use back (FR-814)', () => {
     const { studentId, enrollmentId } = await offeredProgramme();
     await take(enrollmentId, discountId);
     await paidOrder(enrollmentId, 'assessment', 5_000);
+    await decline(studentId, enrollmentId);
+    await expect(usesOf(enrollmentId)).resolves.toEqual([live(discountId)]);
+    const next = await world();
+    await expect(take(next.enrollmentId, discountId)).resolves.toEqual({
+      applies: false,
+      cause: 'none_left',
+    });
+  });
+
+  it('limit 1, a refunded assessment, the offer declined: its use stays spent', async () => {
+    const discountId = await limited('SD', 1);
+    const { studentId, enrollmentId } = await offeredProgramme();
+    await take(enrollmentId, discountId);
+    await paidOrder(enrollmentId, 'assessment', 5_000, true);
     await decline(studentId, enrollmentId);
     await expect(usesOf(enrollmentId)).resolves.toEqual([live(discountId)]);
     const next = await world();

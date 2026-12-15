@@ -113,6 +113,7 @@ import {
   answerHoursOf,
   assessmentOutcomeHeld,
   type DeleteProgrammeCard,
+  type ProgrammeCloseDependencies,
   endProgramme,
   type ProgrammeEndReason,
   type ProgrammeEndStore,
@@ -377,6 +378,8 @@ export interface ProgrammeDecisionDependencies {
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'runOn'>;
   readonly settings: SettingsReader;
   readonly deleteProgrammeCard: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
   readonly log: ProgrammeLog;
   /** The database's clock on the transaction (`clock_timestamp()`), the decision's instant. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
@@ -478,6 +481,7 @@ export function createProgrammeDecisions(
   ): Promise<void> => {
     const ended = await endProgramme(tx, enrollmentId, reason, {
       deleteProgrammeCard: dependencies.deleteProgrammeCard,
+      paidAdditions: dependencies.paidAdditions,
       log,
       clock,
       ...(dependencies.end === undefined ? {} : { end: dependencies.end }),

@@ -286,7 +286,11 @@ const enrollmentSide = booking.createEnrollmentSide({
   settings,
   // 006:T028, PR #165 r1 Major 1: the close hook opens no renewal; the `advance-programmes` sweep does
   // (`worker.ts`, its own transaction).
-  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
+  programmes: {
+    deleteProgrammeCard: payments.deleteProgrammeCard,
+    paidAdditions: payments.paidAdditionsOf,
+    log,
+  },
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).
@@ -425,6 +429,8 @@ const services = {
     programmeAmounts: payments.programmeOfferAmountsOf,
     // 006:T013 (DEC-112 Q-B2 (a)): `programme.cancel`'s close hook deletes the saved card.
     deleteProgrammeCard: payments.deleteProgrammeCard,
+    // 006:T057 (FR-814): and gives back the enrollment's use of a limited discount.
+    paidAdditions: payments.paidAdditionsOf,
     // 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): `programme.cancel` refuses `payment_processing`
     // while a programme order is payable or paid and not yet processed.
     programmeOrders: payments.checkoutOrdersAmong,
@@ -731,6 +737,7 @@ const adminServices = {
       idempotency,
       settings,
       deleteProgrammeCard: payments.deleteProgrammeCard,
+      paidAdditions: payments.paidAdditionsOf,
       log,
       // 006:T021 (SRS DEC-113; B-P4, Q-1 (a) amended; kernel.md 006:T021): a `charge_unknown`
       // decision's payments entries: the month's orders, the order's lock and status, the expiry.
