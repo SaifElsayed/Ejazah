@@ -172,6 +172,19 @@ export function fakeProcedures() {
       },
       today: { query: procedure() },
     },
+    // 005:T029: the notification centre; nothing recorded unless a case plants rows.
+    notifications: {
+      list: {
+        query: jest.fn(async (): Promise<unknown> => ({
+          items: [],
+          timezone: 'Africa/Cairo',
+          answeredAt: '2026-12-15T10:00:00.000Z',
+        })) as Procedure,
+      },
+      unreadCount: { query: jest.fn(async (): Promise<unknown> => ({ unread: 0 })) as Procedure },
+      markRead: { mutate: procedure() },
+      markAllRead: { mutate: procedure() },
+    },
     // B40a (T065): the live channel the root opens while signed in; a stream that never says anything.
     live: {
       events: { subscribe: subscription() },

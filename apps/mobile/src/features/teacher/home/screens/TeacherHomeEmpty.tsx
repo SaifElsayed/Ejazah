@@ -26,6 +26,7 @@ export function TeacherHomeEmpty({
   day,
   teacher,
   required,
+  bell,
 }: {
   readonly notice?: ReactNode;
   /** The day read by `teacher.today`, whose date, next session and next 3 it draws. */
@@ -33,6 +34,8 @@ export function TeacherHomeEmpty({
   readonly teacher?: { readonly name: string; readonly gender: MeOutput['gender'] } | undefined;
   /** «مطلوب منك», drawn under the greeting. */
   readonly required?: ReactNode;
+  /** 005:T029: the bell, drawn on the greeting's line. */
+  readonly bell?: ReactNode;
 }) {
   const t = useT();
   if (day === undefined) {
@@ -47,7 +50,7 @@ export function TeacherHomeEmpty({
   return (
     <TabScreen header={null}>
       {notice}
-      <DayHeading day={day} teacher={teacher} />
+      <DayHeading day={day} teacher={teacher} bell={bell} />
       <MakeupTimesWarning />
       {required}
       {day.next === undefined ? null : <NextCard session={day.next} />}

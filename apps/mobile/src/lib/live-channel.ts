@@ -253,7 +253,15 @@ const LIVE_QUERY_ROOTS: readonly (readonly string[])[] = [
   ['teacher', 'students'],
   ['teacher', 'today'],
   ['chat', 'first'],
+  // 005:T029: the bell's unread count and the open notification centre.
+  ['notifications'],
 ];
+/**
+ * 005:T029 (SRS DEC-142): the notification centre's reads: either signal may come with a row recorded
+ * for the person. Payments and reminders are recorded with no live event, so theirs wait for the next
+ * read (a return to the app, the home's opening, or the next signal).
+ */
+const NOTIFICATIONS_ROOT = ['notifications'] as const;
 /** The lists an `enrollment` signal reads again (contracts/app-surface.md, "`live`"). */
 const ENROLLMENT_LIST_ROOTS: readonly (readonly string[])[] = [
   ['student', 'enrollments', 'list'],
@@ -283,6 +291,7 @@ export class Rereads {
     this.#readAgain(
       (key) =>
         keyHoldsAny(key, ids) ||
+        startsWith(key, NOTIFICATIONS_ROOT) ||
         (event.type === 'enrollment' &&
           ENROLLMENT_LIST_ROOTS.some((root) => startsWith(key, root))),
     );

@@ -40,6 +40,7 @@ import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
 import { usePartyName } from '../../../../lib/party';
+import { NotificationBell } from '../../../shared/notifications';
 import { useAskForPush } from '../../../shared/push';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { useJoinWindow } from '../../../shared/room/join-window';
@@ -51,6 +52,7 @@ import { openEnrollment, useInViewerZone } from '../../students';
 import { TEACHER_TODAY_QUERY_KEY, TRACK_LABEL, useTeacherToday } from '../api';
 import { AgendaRow } from '../components/AgendaRow';
 import { DayHeading } from '../components/DayHeading';
+import { TEACHER_NOTIFICATIONS_ROUTE } from '../notifications';
 import { TeacherHomeEmpty } from './TeacherHomeEmpty';
 
 export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
@@ -83,8 +85,11 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
     </>
   );
   const required = <RequiredSection rows={day.required ?? []} zone={day.timezone} />;
+  const bell = <NotificationBell route={TEACHER_NOTIFICATIONS_ROUTE} />;
   if (day.sessions.length === 0) {
-    return <TeacherHomeEmpty notice={lead} day={day} teacher={teacher} required={required} />;
+    return (
+      <TeacherHomeEmpty notice={lead} day={day} teacher={teacher} required={required} bell={bell} />
+    );
   }
   const { hero } = day;
   const done = day.sessions.filter(({ status }) => status === 'done');
@@ -94,7 +99,7 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
   return (
     <TabScreen header={null}>
       {lead}
-      <DayHeading day={day} teacher={teacher} />
+      <DayHeading day={day} teacher={teacher} bell={bell} />
       {required}
       {hero === undefined ? null : <Hero hero={hero} zone={day.timezone} onEnded={retry} />}
       {rest.length === 0 ? null : (

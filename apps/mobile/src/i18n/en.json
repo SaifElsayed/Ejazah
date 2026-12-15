@@ -586,6 +586,25 @@
     "a11y": {
       "unread": "Unread"
     },
+    "centre": {
+      "emptyTeacher": "We will tell you here about anything new in your sessions and your students’ requests.",
+      "more": "Show more",
+      "other": {
+        "body": "Update the app to see its details.",
+        "title": "A new notification"
+      },
+      "phoneOff": {
+        "action": "Turn on in settings",
+        "text": "You won’t receive reminders for your sessions or the requests waiting for your reply.",
+        "title": "Notifications are off on this phone"
+      },
+      "time": {
+        "hours": "{count, plural, one {# hour ago} other {# hours ago}}",
+        "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
+        "now": "Now"
+      },
+      "unavailable": "The notifications page is not available now."
+    },
     "channel": {
       "default": "Notifications"
     },
@@ -595,7 +614,7 @@
     },
     "groups": {
       "earlier": "Earlier",
-      "thisWeek": "This week",
+      "last7Days": "Last 7 days",
       "today": "Today"
     },
     "items": {

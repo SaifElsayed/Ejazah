@@ -402,6 +402,23 @@ describe('the re-reads after a signal (T065, R-325)', () => {
     rereads.dispose();
   });
 
+  // 005:T029 (SRS DEC-142): the bell's count and the open centre follow what may have recorded a row.
+  it.each([
+    ['a session signal', (rereads: Rereads) => rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID })],
+    ['an enrollment signal', (rereads: Rereads) => rereads.signal({ type: 'enrollment', enrollmentId: ENROLLMENT_ID })],
+    ['a (re)start', (rereads: Rereads) => rereads.readOpenLiveScreens()],
+  ])('%s reads the notification centre’s count and list again (005:T029)', async (_name, act) => {
+    const countKey = ['notifications', 'unreadCount'];
+    const listKey = ['notifications', 'list'];
+    const cache = observing([countKey, listKey, discoveryKey]);
+    await advance(0);
+    const rereads = new Rereads(cache.queries);
+    act(rereads);
+    await advance(0);
+    expect([countKey, listKey, discoveryKey].map(cache.reads)).toEqual([2, 2, 1]);
+    rereads.dispose();
+  });
+
   it('on a (re)start reads the open live screens again, and nothing else', async () => {
     const cache = observing([sessionKey, enrollmentKey, todayKey, discoveryKey]);
     await advance(0);

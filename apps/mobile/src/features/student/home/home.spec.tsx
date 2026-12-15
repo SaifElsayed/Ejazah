@@ -656,3 +656,27 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
     expect(screen.queryByText(ar('student.home.available.title', { gender: 'female' }))).toBeNull();
   });
 });
+
+// 005:T029 (FR-632; SRS DEC-142): the bell on the greeting's line, on both student homes.
+describe('the bell on the student’s home (005:T029)', () => {
+  it.each([
+    ['with an enrollment', home()],
+    ['with none', home({ enrolled: false, upcoming: [] })],
+  ])('%s: its dot says something is unread, and it opens «الإشعارات»', async (_name, output) => {
+    answer(output);
+    mockApi.api.notifications.unreadCount.query.mockResolvedValue({ unread: 1 });
+    await renderIn('rtl', within(<Main />)());
+    await fireEvent.press(await screen.findByLabelText(ar('common.a11y.notificationsUnread')));
+    expect(mockPush).toHaveBeenCalledWith('/(student)/notifications');
+  });
+
+  it('is not there with the switch off', async () => {
+    answer(home());
+    const config = await mockApi.value.client.publicConfig();
+    queries.setQueryData(['platform', 'publicConfig'], { ...config, notificationCentre: false });
+    mockApi.value.client.publicConfig.mockResolvedValue({ ...config, notificationCentre: false });
+    await renderIn('rtl', within(<Main />)());
+    expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+    expect(screen.queryByLabelText(ar('common.a11y.notifications'))).toBeNull();
+  });
+});
