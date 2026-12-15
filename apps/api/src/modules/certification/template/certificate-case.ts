@@ -168,8 +168,6 @@ export async function renderCertificatePdf({
   });
 }
 
-/** The preview's pixels an inch: the chain reads once the picture is enlarged on a phone. */
-const PREVIEW_PPI = 150;
 /** A page's file: its number, so a chain of any length is read back in order. */
 const PREVIEW_PAGE = /^page-(\d+)\.png$/;
 
@@ -190,8 +188,9 @@ export async function renderCertificatePreview({
 }: RenderCertificatePreview): Promise<Uint8Array[]> {
   return inRenderFolder(async (folder) => {
     const template = await prepareCertificateFolder(folder, certificate, signature);
+    // At the CLI's own density (144 an inch): the chain reads once the picture is enlarged on a phone.
     const args = compileArguments(folder, template, join(folder, 'page-{p}.png'));
-    await run({ bin, args: [...args, '--ppi', String(PREVIEW_PPI)] });
+    await run({ bin, args });
     const pages = (await readdir(folder))
       .map((name) => ({ name, page: Number(PREVIEW_PAGE.exec(name)?.[1]) }))
       .filter(({ page }) => Number.isInteger(page))

@@ -432,12 +432,13 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
   // 005:T036: the request's preview is the same certificate, marked, without what the issue gives.
   describe('the preview (T036)', () => {
     function previewOf(options: CaseOptions = {}, named = true): CertificatePreviewCase {
-      const full: Partial<Omit<CertificateCase, 'signatureFile'>> = { ...caseOf(options) };
-      delete full.issueDate;
-      delete full.certificateNumber;
+      const { studentName, ...issued } = caseOf(options);
+      const fields = Object.entries(issued).filter(
+        ([key]) => key !== 'issueDate' && key !== 'certificateNumber',
+      );
       return {
-        ...(full as Omit<CertificatePreviewCase, 'studentName'>),
-        studentName: named ? (full.studentName ?? null) : null,
+        ...(Object.fromEntries(fields) as Omit<CertificatePreviewCase, 'studentName'>),
+        studentName: named ? studentName : null,
       };
     }
 
@@ -493,9 +494,9 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
         expect(images).toHaveLength(pages);
         for (const image of images) {
           expect(Buffer.from(image.subarray(0, 8)).toString('latin1')).toBe('\x89PNG\r\n\x1a\n');
-          // A4 at 150 a inch: wide enough to read the chain once enlarged on a phone.
+          // A4 at the CLI's 144 an inch: wide enough to read the chain once enlarged on a phone.
           const header = Buffer.from(image);
-          expect([header.readUInt32BE(16), header.readUInt32BE(20)]).toEqual([1240, 1754]);
+          expect([header.readUInt32BE(16), header.readUInt32BE(20)]).toEqual([1191, 1684]);
         }
       }
       expect(await folders()).toEqual(before);
