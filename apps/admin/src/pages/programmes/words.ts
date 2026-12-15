@@ -13,16 +13,18 @@ import type {
   ProgrammeRequestItem,
   ProgrammesDecideRefusal,
   ProgrammesDecision,
+  ProgrammesNotesHideRefusal,
   ProgrammesQueueFilter,
   ProgrammesReopenRefusal,
 } from '@ijazah/contracts/admin';
 
 import type { StatusTone } from '../../design/components';
-import { formattingTag, type Locale, type MessageKey } from '../../i18n';
+import { formattingTag, type Locale, type MessageKey, type useT } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
 import type { ProgrammeDetail } from './queries';
 
+type Translate = ReturnType<typeof useT>;
 type State = ProgrammeDetail['state'];
 type Kind = ProgrammeRequestItem['kind'];
 type RequestStatus = ProgrammeRequestItem['status'];
@@ -267,6 +269,30 @@ function weeklyTimeName(dayOfWeek: string, startTimeLocal: string, locale: Local
   return `${name} ${start}`;
 }
 
+type OfferedTime = NonNullable<NonNullable<ProgrammeDetail['offer']>['times']>[number];
+
+/**
+ * 006:T048 (SRS DEC-139): one weekly time of the sent offer: «الأربعاء 16:00 · بدلًا من الثلاثاء
+ * 16:00 · امتدّ 30 دقيقة», the swap and the stretch only where the offer made them.
+ */
+export function offerTimeText(time: OfferedTime, t: Translate, locale: Locale): string {
+  const name = ({ dayOfWeek, startTimeLocal }: Pick<OfferedTime, 'dayOfWeek' | 'startTimeLocal'>) =>
+    weeklyTimeName(String(dayOfWeek), startTimeLocal, locale) ?? startTimeLocal;
+  return [
+    name(time),
+    ...(time.swappedFrom === null
+      ? []
+      : [t('admin.programme.detail.offerTimeSwapped', { old: name(time.swappedFrom) })]),
+    ...(time.stretchedMinutes === null
+      ? []
+      : [
+          t('admin.programme.detail.offerTimeStretched', {
+            minutes: t('admin.common.minutes', { count: time.stretchedMinutes }),
+          }),
+        ]),
+  ].join(' · ');
+}
+
 /** The words of a refused reopen in `locale`, a refused weekly time named when it can be. */
 export function reopenFailureIn(locale: Locale): (error: unknown) => ErrorMessage {
   return (error) => {
@@ -315,3 +341,13 @@ export const allowanceFailure = failureBy(
   ALLOWANCE_REFUSED,
   'admin.programme.assessment.refused.notFound',
 );
+
+// 006:T049 (the owner's «أ» of 2026-12-15): a refused hide of the pair's notes, or its undo.
+const NOTES_REFUSED: Readonly<Record<ProgrammesNotesHideRefusal, MessageKey>> = {
+  notes_changed: 'admin.programme.notes.refused.notesChanged',
+  already_hidden: 'admin.programme.notes.refused.alreadyHidden',
+  not_hidden: 'admin.programme.notes.refused.notHidden',
+};
+
+/** The words of a refused hide of the notes, or of a refused undo. */
+export const notesFailure = failureBy(NOTES_REFUSED, 'admin.programme.notes.refused.notFound');

@@ -19,6 +19,7 @@ import {
   SLOT_RELEASE_BUFFER_SETTING,
   slotInUse,
   slotReleaseBufferWeeks,
+  stretchHeld,
 } from './slot-occupancy.service.js';
 // 005:T011: the `Pairings` port's enrollment reads (at the end of this file).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -77,6 +78,8 @@ export function createCatalogUse({
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
     requestHoldsOf: openRequestHoldsOn,
+    // 006:T048: a stretched time's minutes, by the occupancy's own rule.
+    stretchHeld: (tx, reaches) => stretchHeld(tx, reaches, release),
   };
 }
 

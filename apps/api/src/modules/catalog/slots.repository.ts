@@ -9,11 +9,21 @@
 //
 // T026: `offeredSlotsOf`, the slots booking's discovery read may offer, reached through the entry;
 // read-only, no lock.
+//
+// 006:T048: `slotReachesInto`, which of a teacher's times a longer lesson on another would reach, for
+// booking's occupancy; read-only, no lock, the rule `slots.service.ts`'s `reachesInto`.
 import { type LocalTime, localTimeOf, timeColumnOf } from '@ijazah/time';
 
+import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockKey, lockRows } from '../../platform/db/row-lock.js';
-import type { NewSlot, SlotChange, SlotRow } from './slots.service.js';
+import {
+  type NewSlot,
+  reachesInto,
+  type SlotChange,
+  type SlotReach,
+  type SlotRow,
+} from './slots.service.js';
 
 type Client = Pick<Transaction, 'availabilitySlot'>;
 
@@ -185,6 +195,49 @@ export async function offeredSlotsOf(
           row.durationMinutes >= floor),
     )
     .map(({ startTimeLocal, ...row }) => ({ ...row, startTimeLocal: localTimeOf(startTimeLocal) }));
+}
+
+/**
+ * 006:T048 (SRS DEC-139; FR-799): every way a longer lesson on a teacher's weekly time reaches one of
+ * `slotIds` (`reachesInto`), whatever that time's state: a deactivated time keeps its lessons. One
+ * statement for all the slots asked, over `availability_slots.teacher_user_id`'s index, bounded by
+ * their teachers' weekly times; the database's clock is read only for a teacher with times of two
+ * zones, whose week the rule then needs.
+ */
+export async function slotReachesInto(
+  tx: Transaction,
+  slotIds: readonly string[],
+): Promise<SlotReach[]> {
+  if (slotIds.length === 0) return [];
+  const rows = await tx.availabilitySlot.findMany({
+    where: { teacher: { availabilitySlots: { some: { id: { in: [...slotIds] } } } } },
+    orderBy: { id: 'asc' },
+    select: {
+      id: true,
+      teacherUserId: true,
+      dayOfWeek: true,
+      startTimeLocal: true,
+      durationMinutes: true,
+      timezone: true,
+      isActive: true,
+      createdAt: true,
+    },
+  });
+  const asked = new Set(slotIds);
+  const byTeacher = new Map<string, SlotRow[]>();
+  for (const { teacherUserId, ...columns } of rows) {
+    byTeacher.set(teacherUserId, [...(byTeacher.get(teacherUserId) ?? []), rowOf(columns)]);
+  }
+  const groups = [...byTeacher.values()];
+  const mixed = groups.some((slots) => new Set(slots.map(({ timezone }) => timezone)).size > 1);
+  const weekOf = mixed ? await clockTimestamp(tx) : new Date(0);
+  return groups.flatMap((slots) =>
+    reachesInto(
+      slots,
+      slots.filter(({ id }) => asked.has(id)),
+      weekOf,
+    ),
+  );
 }
 
 /** A teacher's package length, as one key. */

@@ -108,6 +108,9 @@ model User {
   // R3 004:T094: the chat blocks a party placed and received, back-relations only.
   chatBlocksPlaced        ChatBlock[]               @relation("ChatBlockBlocker")
   chatBlocksReceived      ChatBlock[]               @relation("ChatBlockBlocked")
+  // R4 006:T049: the assessment notes a pair keeps, back-relations only.
+  assessmentNotesAsStudent AssessmentNote[]         @relation("AssessmentNoteStudent")
+  assessmentNotesAsTeacher AssessmentNote[]         @relation("AssessmentNoteTeacher")
 
   @@map("users")
 }

@@ -183,6 +183,8 @@ export interface StoppedProgrammeRow {
   readonly monthsPaid: number;
   /** The offer's count N, the assessment left out (R-501). */
   readonly offerSessionCount: number;
+  /** 006:T048: the offer's lesson length, longer than a weekly time it stretched. */
+  readonly lessonMinutes: number;
 }
 
 /** The enrollment's programme, or null for an enrollment that is no programme or is soft-deleted. */
@@ -204,18 +206,25 @@ export async function stoppedProgrammeOf(
           cancellationReason: true,
           snapshotSlotTimezone: true,
           snapshotSessionCount: true,
+          snapshotDurationMinutes: true,
         },
       },
     },
   });
   if (row === null) return null;
-  const { snapshotSlotTimezone, snapshotSessionCount, ...enrollment } = row.enrollment;
+  const {
+    snapshotSlotTimezone,
+    snapshotSessionCount,
+    snapshotDurationMinutes: lessonMinutes,
+    ...enrollment
+  } = row.enrollment;
   return {
     enrollmentId,
     state: row.state,
     monthsPaid: row.monthsPaid,
     timezone: snapshotSlotTimezone,
     offerSessionCount: snapshotSessionCount - 1,
+    lessonMinutes,
     ...enrollment,
   };
 }

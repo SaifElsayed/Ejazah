@@ -1,7 +1,10 @@
 // 006:T020 (FR-705, FR-706a, R-506): the teacher's offer after the delivered assessment. 006:T046
 // (SRS DEC-128; FR-794, FR-796; owner-decisions §I 47, §I 51): one field, «ملاحظات التقييم», 1 to
 // 1,000 characters, its example by the track and «تظهر هذه الملاحظات للطالب.» under it; on a programme
-// booked again, prefilled with the pair's last notes on the track (`offerTerms.lastNotes`); the
+// booked again, prefilled with the pair's last notes on the track (`offerTerms.lastNotes`). 006:T049
+// (SRS DEC-140; FR-796 as amended): prefilled on every offer of the pair on the track, under the line
+// that they come from the earlier subscription; notes the administration hides are not there, and a
+// line says so (`notesHidden`, `programme.get`'s `notes.hidden`). The
 // session length, 30, 45 or 60 minutes (the server refuses one longer than the reserved weekly time,
 // `length_exceeds_slot`, said in its words); the count, 1 to 200. The deadline as a date and a time in
 // the teacher's zone. The total and the months as `packages/money` computes them from the teacher's
@@ -27,9 +30,17 @@
 // Round 8 (§H 56): each month's amount beside its line, of the rest (the total less the assessment as
 // paid, `programme.get`'s `assessmentPaid_piasters`), as the checkout charges it
 // (`programmeMonthAmount`); unknown (null, or an older server that sends none), no amounts.
+// 006:T048 (R4; SRS DEC-139; FR-799, FR-800): while the server answers what each time can stretch to
+// (`stretches`; absent with the switch off, the lengths then those that fit, as before), the three
+// lengths are offered. Each kept time shorter than the length says that it stretches, with its new
+// end, or whose halaqa stands in the way; the length's line says which time does not hold it, and
+// nothing is sent until every one does. «تبديل» lists in a sheet the free times that hold the length,
+// by themselves or stretched. The server checks every week of the sessions again as it is sent
+// (`time_cannot_stretch`, said in the same words with the time's day).
 import type {
   PackageTrack,
   ProgrammeOfferTerms,
+  ProgrammeStretch,
   SessionLengthMinutes,
 } from '@ijazah/contracts';
 import {
@@ -54,7 +65,9 @@ import {
   Button,
   Field,
   Input,
+  Picker,
   Segmented,
+  Sheet,
   Slot,
   Summary,
   Text,
@@ -100,9 +113,60 @@ const REFUSAL: Readonly<Record<string, ErrorMessage>> = {
   weekly_times_mixed_zones: { key: 'weeklyTimes.offer.refusal.weekly_times_mixed_zones' },
 };
 
-function offerRefusalOf(caught: unknown): ErrorMessage {
+/** 006:T048: whether a time holds the chosen length: by itself, stretched, or not, and why. */
+type Fit =
+  | { readonly kind: 'holds' }
+  | { readonly kind: 'stretches'; readonly added: number }
+  | { readonly kind: 'blocked'; readonly by: ProgrammeStretch['blockedBy'] };
+
+function fitOf(time: ProgrammeWeeklyTime, minutes: SessionLengthMinutes): Fit {
+  if (time.durationMinutes >= minutes) return { kind: 'holds' };
+  const stretch = time.stretches?.find(({ durationMinutes }) => durationMinutes === minutes);
+  return stretch?.free === true
+    ? { kind: 'stretches', added: stretch.addedMinutes }
+    : { kind: 'blocked', by: stretch?.blockedBy ?? null };
+}
+
+const MINUTES_IN_HOUR = 60;
+const HOURS_IN_DAY = 24;
+
+/** The wall clock `minutes` after `start`, as the slot's own «HH:MM», past midnight from 00:00. */
+function clockAfter(start: string, minutes: number): string {
+  const [hour = 0, minute = 0] = start.split(':').map(Number);
+  const at = hour * MINUTES_IN_HOUR + minute + minutes;
+  const two = (value: number) => String(value).padStart(2, '0');
+  return `${two(Math.floor(at / MINUTES_IN_HOUR) % HOURS_IN_DAY)}:${two(at % MINUTES_IN_HOUR)}`;
+}
+
+/** A weekly time in words: its day and start, and its new end while it stretches. */
+function useTimeLabel(minutes: SessionLengthMinutes) {
+  const t = useT();
+  const format = useFormatters();
+  return (time: ProgrammeWeeklyTime, stretched: boolean): string => {
+    const start = format.wallClock(time.startTimeLocal);
+    return t('common.format.dateTime', {
+      date: format.weekday(time.dayOfWeek),
+      time: stretched
+        ? t('common.time.range', {
+            start,
+            end: format.wallClock(clockAfter(time.startTimeLocal, minutes)),
+          })
+        : start,
+    });
+  };
+}
+
+function offerRefusalOf(
+  caught: unknown,
+  lengthBlocked: (slotId: string | undefined) => ErrorMessage | null,
+): ErrorMessage {
   if (errorCodeOf(caught) === 'SLOT_TAKEN') return { key: 'weeklyTimes.offer.refusal.slotTaken' };
-  const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
+  const details = errorDetailsOf(caught);
+  const cause = details.find(({ path }) => path === 'cause')?.code;
+  if (cause === 'time_cannot_stretch') {
+    const blocked = lengthBlocked(details.find(({ path }) => path === 'slotId')?.code);
+    if (blocked !== null) return blocked;
+  }
   const worded = cause === undefined ? undefined : REFUSAL[cause];
   return errorCodeOf(caught) === 'CONFLICT' && worded !== undefined
     ? worded
@@ -111,21 +175,33 @@ function offerRefusalOf(caught: unknown): ErrorMessage {
 
 /**
  * 006:T046 (FR-794): the offer's notes, its example by the track, the line that the student reads them,
- * and its error once typed and out of bounds.
+ * and its error once typed and out of bounds. 006:T049: where the text it opened with comes from, or
+ * that the administration hid the earlier one.
  */
 function OfferNotes({
   track,
   value,
+  origin,
   onChange,
 }: {
   readonly track: PackageTrack;
   readonly value: string;
+  readonly origin: 'earlier' | 'hidden' | null;
   readonly onChange: (text: string) => void;
 }) {
   const t = useT();
   const wrong = value !== '' && offerNotesOf(value) === null;
   return (
     <View style={{ gap: tokens.space['1'] }}>
+      {origin === null ? null : (
+        <Text variant="caption" tone="muted">
+          {t(
+            origin === 'hidden'
+              ? 'programme.teacher.offer.notesHidden'
+              : 'programme.teacher.offer.notesFromBefore',
+          )}
+        </Text>
+      )}
       <Field
         label={t('programme.teacher.offer.notes')}
         hint={t(
@@ -152,6 +228,7 @@ export function OfferForm({
   assessmentPaid,
   offerDueAt,
   when,
+  notesHidden = false,
   onSend,
 }: {
   /** The offer's terms the server answers: the weekly time's length and the package's prices. */
@@ -164,6 +241,8 @@ export function OfferForm({
   readonly offerDueAt: string | null;
   /** An instant as a date and a time in the teacher's zone. */
   readonly when: (instant: string) => string;
+  /** 006:T049: the administration hides the pair's notes (`programme.get`'s `notes.hidden`). */
+  readonly notesHidden?: boolean;
   readonly onSend: (terms: OfferTerms) => Promise<unknown>;
 }) {
   const t = useT();
@@ -180,6 +259,13 @@ export function OfferForm({
   const times = terms?.times ?? [];
   const freeTimes = terms?.freeTimes ?? [];
   const kept = keptTimesOf(times, freeTimes, choice);
+  // 006:T048: the lengths a time can stretch to are answered only while the switch is on.
+  const stretching = times.some(({ stretches }) => stretches !== undefined);
+  const blocked = kept.find((time) => fitOf(time, minutes).kind === 'blocked');
+  const lengthBlocked = (time: ProgrammeWeeklyTime): ErrorMessage => ({
+    key: 'weeklyTimes.offer.lengthBlocked',
+    values: { minutes, day: format.weekday(time.dayOfWeek) },
+  });
   // An answer of a server before 006:T040 names no times: one weekly time, as before.
   const weeklyTimes = times.length === 0 ? 1 : kept.length;
   const recitation = track === 'recitation';
@@ -193,7 +279,8 @@ export function OfferForm({
       ? typedCount
       : null;
   const countWrong = !recitation && countText.trim() !== '' && sessionCount === null;
-  const lengths = terms === null ? [] : offerLengthsOf(terms);
+  const lengths =
+    terms === null ? [] : stretching ? SESSION_LENGTHS_MINUTES : offerLengthsOf(terms);
   const price_piasters =
     terms === null || !lengths.includes(minutes) ? undefined : offerPriceOf(terms, minutes);
   const amounts =
@@ -205,6 +292,7 @@ export function OfferForm({
     sessionCount !== null &&
     weeklyTimes > 0 &&
     lengths.includes(minutes) &&
+    blocked === undefined &&
     !sending;
 
   async function send(): Promise<void> {
@@ -217,13 +305,38 @@ export function OfferForm({
         durationMinutes: minutes,
         sessionCount,
         ...(choice.removed.length === 0 ? {} : { removedSlotIds: [...choice.removed] }),
-        ...(choice.swaps.length === 0 ? {} : { swappedTimes: choice.swaps.map((swap) => ({ ...swap })) }),
+        ...(choice.swaps.length === 0
+          ? {}
+          : { swappedTimes: choice.swaps.map((swap) => ({ ...swap })) }),
       });
     } catch (caught: unknown) {
-      setFailure(offerRefusalOf(caught));
+      setFailure(
+        offerRefusalOf(caught, (slotId) => {
+          const time = kept.find((one) => one.slotId === slotId);
+          return time === undefined ? null : lengthBlocked(time);
+        }),
+      );
     } finally {
       setSending(false);
     }
+  }
+
+  /** The length's line: which time does not hold it, what the stretch means, or the bound. */
+  function durationLine(): { readonly hint: string } | { readonly error: string } {
+    if (blocked !== undefined) {
+      const { key, values } = lengthBlocked(blocked);
+      return { error: t(key, values) };
+    }
+    if (kept.some((time) => fitOf(time, minutes).kind === 'stretches')) {
+      return { hint: t('weeklyTimes.offer.stretchNote') };
+    }
+    const shortest = Math.min(...kept.map(({ durationMinutes }) => durationMinutes));
+    return {
+      hint:
+        stretching && shortest < Math.max(...SESSION_LENGTHS_MINUTES)
+          ? t('weeklyTimes.offer.stretchHint', { minutes: shortest })
+          : t('programme.teacher.offer.durationHint'),
+    };
   }
 
   return (
@@ -240,6 +353,7 @@ export function OfferForm({
           times={times}
           freeTimes={freeTimes}
           choice={choice}
+          minutes={minutes}
           onChange={(next) => {
             setChoice(next);
             setFailure(null);
@@ -251,11 +365,13 @@ export function OfferForm({
           {t('weeklyTimes.offer.preference', { minutes: terms.preferences.durationMinutes })}
         </Text>
       )}
-      <OfferNotes track={track} value={notes} onChange={setNotes} />
-      <Field
-        label={t('programme.teacher.offer.duration')}
-        hint={t('programme.teacher.offer.durationHint')}
-      >
+      <OfferNotes
+        track={track}
+        value={notes}
+        origin={notesHidden ? 'hidden' : (terms?.lastNotes ?? null) === null ? null : 'earlier'}
+        onChange={setNotes}
+      />
+      <Field label={t('programme.teacher.offer.duration')} {...durationLine()}>
         <Segmented
           accessibilityLabel={t('programme.teacher.offer.duration')}
           options={lengths.map((value) => ({
@@ -263,7 +379,10 @@ export function OfferForm({
             label: t('teacher.packages.editor.durationOption', { minutes: value }),
           }))}
           value={String(minutes)}
-          onChange={(value) => setMinutes(Number(value) as SessionLengthMinutes)}
+          onChange={(value) => {
+            setMinutes(Number(value) as SessionLengthMinutes);
+            setFailure(null);
+          }}
         />
       </Field>
       {recitation ? (
@@ -394,30 +513,29 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
 }
 
 /**
- * 006:T044 (FR-771; §A 2, §H 45): the student's times, each with «إزالة هذا الموعد» and «تبديل هذا
- * الموعد»; a removed or swapped time says so with «تراجع». The last kept time cannot be removed.
- * Swapping lists the teacher's free times that pass the day rule; one press chooses.
+ * 006:T044 (FR-771; §A 2, §H 45): the student's times, each with «إزالة هذا الموعد» and «تبديل»; a
+ * removed or swapped time says so with «تراجع». The last kept time cannot be removed. Swapping
+ * lists the teacher's free times that pass the day rule; one press chooses. 006:T048 (FR-799,
+ * FR-800): in a sheet, those that hold the length alone; and each kept time says whether it does.
  */
 function OfferTimes({
   times,
   freeTimes,
   choice,
+  minutes,
   onChange,
 }: {
   readonly times: readonly ProgrammeWeeklyTime[];
   readonly freeTimes: readonly ProgrammeWeeklyTime[];
   readonly choice: OfferTimesChoice;
+  /** The session's length as chosen. */
+  readonly minutes: SessionLengthMinutes;
   readonly onChange: (choice: OfferTimesChoice) => void;
 }) {
   const t = useT();
-  const format = useFormatters();
-  const [swapping, setSwapping] = useState<string | null>(null);
+  const [swapping, setSwapping] = useState<ProgrammeWeeklyTime | null>(null);
   const keptCount = keptTimesOf(times, freeTimes, choice).length;
-  const label = (time: ProgrammeWeeklyTime) =>
-    t('common.format.dateTime', {
-      date: format.weekday(time.dayOfWeek),
-      time: format.wallClock(time.startTimeLocal),
-    });
+  const label = useTimeLabel(minutes);
   const undo = (slotId: string) =>
     onChange({
       removed: choice.removed.filter((one) => one !== slotId),
@@ -432,22 +550,37 @@ function OfferTimes({
         const removed = choice.removed.includes(time.slotId);
         const swap = choice.swaps.find(({ fromSlotId }) => fromSlotId === time.slotId);
         const swappedTo = freeTimes.find(({ slotId }) => slotId === swap?.toSlotId);
-        const choices =
-          swapping === time.slotId ? swapChoicesOf(times, freeTimes, choice, time.slotId) : [];
+        const kept = swappedTo ?? time;
+        const fit = fitOf(kept, minutes);
+        const stretched = fit.kind === 'stretches';
         return (
           <View key={time.slotId} style={{ gap: tokens.space['2'] }}>
             {removed ? (
-              <Slot label={label(time)} state="disabled" />
+              <Slot label={label(time, false)} state="disabled" />
             ) : swappedTo !== undefined ? (
               <Text variant="callout">
-                {t('weeklyTimes.offer.swapped', { old: label(time), new: label(swappedTo) })}
+                {fit.kind === 'stretches'
+                  ? t('weeklyTimes.offer.swappedStretched', {
+                      old: label(time, false),
+                      new: label(swappedTo, true),
+                      added: fit.added,
+                    })
+                  : t('weeklyTimes.offer.swapped', {
+                      old: label(time, false),
+                      new: label(swappedTo, false),
+                    })}
               </Text>
             ) : (
-              <Slot label={label(time)} state="selected" />
+              <Slot label={label(time, stretched)} state="selected" />
             )}
+            {removed || (stretched && swappedTo !== undefined) ? null : <FitLine fit={fit} />}
             <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
               {removed || swappedTo !== undefined ? (
-                <Button label={t('weeklyTimes.offer.undo')} variant="ghost" onPress={() => undo(time.slotId)} />
+                <Button
+                  label={t('weeklyTimes.offer.undo')}
+                  variant="ghost"
+                  onPress={() => undo(time.slotId)}
+                />
               ) : (
                 <>
                   <Button
@@ -462,38 +595,109 @@ function OfferTimes({
                   <Button
                     label={t('weeklyTimes.offer.swap')}
                     variant="ghost"
-                    onPress={() => setSwapping(swapping === time.slotId ? null : time.slotId)}
+                    onPress={() => setSwapping(time)}
                   />
                 </>
               )}
             </View>
-            {swapping === time.slotId ? (
-              <View style={{ gap: tokens.space['2'] }}>
-                <Text variant="caption" tone="muted">
-                  {choices.length === 0
-                    ? t('weeklyTimes.request.noOptions')
-                    : t('weeklyTimes.offer.chooseNew')}
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-                  {choices.map((free) => (
-                    <Slot
-                      key={free.slotId}
-                      label={label(free)}
-                      onPress={() => {
-                        setSwapping(null);
-                        onChange({
-                          ...choice,
-                          swaps: [...choice.swaps, { fromSlotId: time.slotId, toSlotId: free.slotId }],
-                        });
-                      }}
-                    />
-                  ))}
-                </View>
-              </View>
-            ) : null}
           </View>
         );
       })}
+      {swapping === null ? null : (
+        <SwapSheet
+          time={swapping}
+          choices={swapChoicesOf(times, freeTimes, choice, swapping.slotId)}
+          minutes={minutes}
+          onClose={() => setSwapping(null)}
+          onChoose={(toSlotId) => {
+            setSwapping(null);
+            onChange({
+              ...choice,
+              swaps: [...choice.swaps, { fromSlotId: swapping.slotId, toSlotId }],
+            });
+          }}
+        />
+      )}
     </View>
+  );
+}
+
+/** 006:T048 (FR-799): under a time shorter than the length, that it stretches or what is in the way. */
+function FitLine({ fit }: { readonly fit: Fit }) {
+  const t = useT();
+  const format = useFormatters();
+  if (fit.kind === 'holds') return null;
+  if (fit.kind === 'stretches') {
+    return (
+      <Text variant="caption" tone="muted">
+        {t('weeklyTimes.offer.stretches', { added: fit.added })}
+      </Text>
+    );
+  }
+  const name = fit.by?.studentName ?? null;
+  return (
+    <Text variant="caption" tone="danger">
+      {name === null || fit.by === null
+        ? t('weeklyTimes.offer.stretchBlocked')
+        : t('weeklyTimes.offer.stretchBlockedBy', {
+            name,
+            time: format.wallClock(fit.by.startTimeLocal),
+          })}
+    </Text>
+  );
+}
+
+/** 006:T048 (FR-800): the free times that hold the length, by themselves or stretched. */
+function SwapSheet({
+  time,
+  choices,
+  minutes,
+  onClose,
+  onChoose,
+}: {
+  /** The student's time swapped. */
+  readonly time: ProgrammeWeeklyTime;
+  /** The teacher's free times that pass the day rule (`swapChoicesOf`). */
+  readonly choices: readonly ProgrammeWeeklyTime[];
+  readonly minutes: SessionLengthMinutes;
+  readonly onClose: () => void;
+  readonly onChoose: (slotId: string) => void;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const label = useTimeLabel(minutes);
+  const options = choices.flatMap((free) => {
+    const fit = fitOf(free, minutes);
+    if (fit.kind === 'blocked') return [];
+    const own = free.durationMinutes;
+    return [
+      {
+        value: free.slotId,
+        label: label(free, fit.kind === 'stretches'),
+        hint:
+          fit.kind === 'stretches'
+            ? t('weeklyTimes.offer.swapStretches', { minutes: own, added: fit.added })
+            : t('weeklyTimes.offer.swapHolds', { minutes: own }),
+      },
+    ];
+  });
+  return (
+    <Sheet
+      open
+      onClose={onClose}
+      title={t('weeklyTimes.offer.swapTitle', {
+        day: format.weekday(time.dayOfWeek),
+        time: format.wallClock(time.startTimeLocal),
+      })}
+    >
+      <View style={{ gap: tokens.space['3'] }}>
+        <Text variant="callout" tone="muted">
+          {options.length === 0
+            ? t('weeklyTimes.request.noOptions')
+            : t('weeklyTimes.offer.swapLede', { minutes })}
+        </Text>
+        <Picker options={options} onChange={onChoose} />
+      </View>
+    </Sheet>
   );
 }

@@ -12,7 +12,7 @@ import { dateColumnOf, type LocalDate } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { NewEnrollmentTime } from './enrollment-slots.repository.js';
-import type { ProgrammeRates } from './programmes.repository.js';
+import { pairNotesOf, type ProgrammeRates } from './programmes.repository.js';
 
 type Client = Pick<
   Transaction,
@@ -45,9 +45,14 @@ export interface RenewalSource {
   readonly slotReleasedAt?: Date | null;
 }
 
-/** The ended enrollment and its programme; null for one that is no programme or is soft-deleted. */
+/**
+ * The ended enrollment and its programme; null for one that is no programme or is soft-deleted.
+ * 006:T049 (R4; SRS DEC-140): its notes are the pair's as they stand on the programme's track, so the
+ * renewal's offer shows the teacher's last edit; the ended programme's own copy where the pair keeps
+ * none. The renewal never writes the pair's.
+ */
 export async function renewalSourceOf(
-  tx: Pick<Transaction, 'programme'>,
+  tx: Pick<Transaction, 'programme' | 'assessmentNote'>,
   enrollmentId: string,
 ): Promise<RenewalSource | null> {
   const row = await tx.programme.findFirst({
@@ -75,6 +80,11 @@ export async function renewalSourceOf(
   });
   if (row === null) return null;
   const { enrollment } = row;
+  const kept = await pairNotesOf(tx, {
+    studentUserId: enrollment.studentUserId,
+    teacherUserId: enrollment.teacherUserId,
+    track: row.track,
+  });
   return {
     enrollmentId,
     studentUserId: enrollment.studentUserId,
@@ -86,7 +96,7 @@ export async function renewalSourceOf(
     snapshotSessionCount: enrollment.snapshotSessionCount,
     durationMinutes: enrollment.snapshotDurationMinutes,
     assessmentKind: row.assessmentKind,
-    assessmentNotes: row.assessmentNotes,
+    assessmentNotes: kept?.text ?? row.assessmentNotes,
     track: row.track,
     status: enrollment.status,
     renewalEnabled: row.renewalEnabled,

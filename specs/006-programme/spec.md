@@ -1024,6 +1024,10 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
 - **FR-774**: During a subscription a time MUST only be swapped: either party proposes one of the teacher's free regular
   times (the replaced time's day counts as free), held until the answer; the other accepts within the answer window
   (48 hours, §3.14) or it closes as refused and the time is freed (DEC-123).
+  *(Amended 2026-12-15, the owner's answer on `006:` T048: a proposed time shorter than the enrollment's sessions is taken
+  only when the minutes after it are free by FR-799's check, at the proposal and again at the acceptance, and they are
+  held with it; not free, refused `time_cannot_stretch`, nothing written. With FR-799's switch off such a time is neither
+  listed nor taken; a request already open keeps what it holds and may still be accepted.)*
 - **FR-775**: An accepted swap MUST apply 24 hours (§3.14) after the acceptance, inside each session's own month: the
   anchor is the month's first session as first generated, never moved; four 7-day blocks in the teacher's zone; each
   moved session to the new weekday in its own block; a block whose old session or new occurrence is past or under 24
@@ -1042,6 +1046,7 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   meanwhile, sent until 48 hours (§3.14) before the month's last session and open until the renewal opens; still open
   then, it closes as refused and the renewal opens with the old times; the ijazah track never adds or removes
   (DEC-124).
+  *(Amended 2026-12-15, `006:` T048: a time shorter than the sessions by FR-774's rule as amended that day.)*
 - **FR-781**: A lowered recitation cap MUST apply at the next renewal: the section asks the student to choose; with no
   choice by the opening, the first times in week order from Saturday are kept and the rest freed, logged; a lowered
   ijazah cap binds new students only (DEC-121, DEC-124).
@@ -1123,6 +1128,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   programme's panel, and to no one else: every read that returns them stays behind today's ownership and visibility
   guards, attacked in both gender directions (DEC-128).
   *(Amended 2026-12-12, SRS DEC-140, the owner's decision of 2026-12-11 (notes item 50ف): the notes are also shown on both parties' «تفاصيل الاشتراك» under «ملاحظات التقييم» with «آخر تعديل {التاريخ}», the student reading them at any time with «يكتبها الشيخ ويحدّثها متى شاء.» (FR-801; `006:` T049). Was: shown to the student in the offer only.)*
+  *(Amended 2026-12-15, the owner's «أ», typed in the R4 review session; SRS DEC-140's note: while an administrator hides them (FR-801 as amended) the student's every read carries neither the text nor the reason: not «ملاحظات التقييم», not an offer whose copy is that text, its three deprecated fields included, on a running and on an ended enrollment. `006:` T049.)*
 - **FR-796**: The notes MUST stay with the student–teacher pair: the teacher's offer read of a programme booked again
   MUST answer the pair's last notes on the same track (the notes of the pair's programme on that track with the latest
   `offered_at` whose notes are set, read on the path the book-again rule already reads; the owner's «موافق» on (a),
@@ -1130,6 +1136,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   programme's own and the earlier programmes' notes are unchanged. Notes of the other track are never prefilled. An
   offer after an assessment starts empty, the owner's words naming the offer booked again only (DEC-128).
   *(Amended 2026-12-12, SRS DEC-140, the owner's decision of 2026-12-11 (notes item 50ف, «الملاحظات بتفضل مع الشيخ والطالب»): the notes are the pair's one text, which the teacher edits at any time (FR-801); the offer of a package booked again opens with them prefilled under «من اشتراككما السابق. عدّلها إن تغيّر شيء.» (`006:` T049). Was: each programme's own notes, the earlier ones unchanged, edited by the teacher only in a new offer.)*
+  *(Amended 2026-12-15, `006:` T049: every new offer of the pair on the track opens prefilled, one after an assessment too, in place of «An offer after an assessment starts empty»; the other track's notes are still never prefilled, nor a text an administrator hides.)*
 - **FR-797**: The rows written before T046 MUST keep their words: the migration writes each programme's notes from its
   level, readiness and expected length, the set ones joined by a line break in that order (none set: NULL), stops if
   a joined text is above 1,000 characters, then drops the three columns; no row is deleted (the old three are test data
@@ -1167,6 +1174,12 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   بينكما إن اشترك معك مرة أخرى.»), each save 1 to 1,000 characters, not blank, audit-logged with its old and new text
   and shown to administrators on the programme's panel; the student reads them at any time and never edits them (the
   owner's decision of 2026-12-11, notes item 50ف; `006:` T049).
+  *(Amended 2026-12-15, the owner's «أ», typed in the R4 review session; `006:` T049.)* An administrator MAY hide the
+  pair's text as it stands from the student, with a reason, and undo it with a reason, each in the audit log under his
+  name with the reason and never the text; the hide applies to the text he read (another written meanwhile: refused
+  `notes_changed`). The teacher reads «أخفت الإدارة هذه الملاحظات عن الطالب. يمكنك كتابة ملاحظات أخرى.», never the
+  reason; another text from him shows at once, the same text sent again stays hidden. The programme's panel lists every
+  edit with both texts and whether the earlier one stood hidden.
 - **FR-802**: (New 2026-12-12, SRS DEC-133) On the recitation track a make-up MUST never hold the weekly time: the
   renewal holds it from its opening (FR-754 as amended); with no renewal opened, or one that lapses unpaid, the weekly
   time is freed as at any end (`003` FR-394 as amended), whatever make-ups of the old month are still to come (the

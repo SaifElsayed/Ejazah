@@ -233,6 +233,8 @@ function makeupTimesStoreOver(database: Database): MakeupTimesStore {
     keptMakeupTimesOf,
     ownsKeptMakeupTime,
     activeSlotsOf,
+    // 006:T048: the times a stretched lesson may reach from.
+    slotsOf,
     insertMakeupTime,
     softDeleteMakeupTime,
   };
@@ -261,6 +263,7 @@ export function createCatalogServices({
     makeupTimes: new MakeupTimesService({
       store: makeupTimesStoreOver(database),
       bookings: makeupTimeBookings,
+      use,
       settings,
       idempotency,
     }),
@@ -336,6 +339,13 @@ export { readSlot } from './slots.repository.js';
  */
 export { lockTeacherSlots, slotsOf as teacherSlotsOf } from './slots.repository.js';
 export type { SlotRow } from './slots.service.js';
+/**
+ * 006:T048 (SRS DEC-139; FR-799): which weekly times a longer lesson on another of the teacher's
+ * times reaches, read by booking's occupancy (a stretched time holds them) and by its free-minutes
+ * check.
+ */
+export { slotReachesInto } from './slots.repository.js';
+export { overlapsWeekly, type SlotReach, type WeeklyTime } from './slots.service.js';
 /**
  * 003:T130 (SRS DEC-111, FR-MAKEUP-3 as amended): a teacher's kept make-up times, on the caller's
  * transaction, with no lock: sessions' remedy offer, options and booking read them after the

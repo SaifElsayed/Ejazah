@@ -1,7 +1,7 @@
 // T051 of specs/006-programme/tasks.md (Batch R4; SRS DEC-145; FR-713 as amended) — the migration
 // `20261215110000_checkout_consents` on this database: the two ticks' evidence on the order paid,
 // `card_consent_version`, `terms_consent_at` and `terms_consent_version`, and its check
-// `payments_consents_check` (ERD §15 rule 109).
+// `payments_consents_check` (ERD §15 rule 112).
 //
 // As programme-card-consent.spec.ts: each probe first writes the rows the rule admits, so a refusal is
 // the rule and not a broken row, then each forbidden one, expecting its SQLSTATE; every probe runs as

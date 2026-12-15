@@ -53,3 +53,34 @@ pause, request, decision, close, reopen); no new member.
 > otherwise and to the student; Q-B2 (a)) and `stopRequestOpen: boolean` (a `stop` request is open; false to the
 > student; Q-B3 (a)). `platform.publicConfig` gains `programmeEnabled: boolean` (`programme_enabled` = 1, read on
 > every call; Q-B1 (a)).
+
+> **R4 (006:T049, 2026-12-15; SRS DEC-140; FR-795, FR-796 and FR-801 as amended; additive, R-API-9).** A new
+> procedure and three optional fields. `programme.notes.update` (teacher, `approved`; the signed-in default limit):
+> `{ enrollmentId, text, idempotencyKey }`, strict, `text` trimmed, 1 to 1,000 characters, not blank → the notes as they
+> stand (`notes` below); another teacher's or an unknown enrollment NOT_FOUND, the student FORBIDDEN by the kind; refusal
+> (CONFLICT, `programmeNotesUpdateRefusal`): `notes_not_written` (no offer wrote the pair's notes on the track yet). In
+> any state of the programme, an ended one too; the text as it stands writes nothing.
+> `programme.get` gains `notes: { text, track, editedAt, canEdit, hidden } | null`: the pair's notes on the programme's
+> track, null while none were written; `canEdit` true to the teacher alone; `hidden` true to the teacher alone while the
+> administration hides them, when the student's `notes` is null. `offerTerms.lastNotes` is the pair's text as it stands on
+> the track, on every offer still to send; null while none or while hidden. The student's `offer` gains
+> `notesWithheld: true` when its copy is a text hidden from him: `assessmentNotes` and the three deprecated fields then
+> carry «—», and the screen leaves the notes out. No field anywhere carries the administrator's reason.
+
+> **R4 (006:T048, 2026-12-15; SRS DEC-139, FR-BOOK-14's note; FR-799, FR-800; additive, R-API-9).** No new procedure.
+> `programme.offer` takes a `durationMinutes` longer than a weekly time it keeps or swaps in while
+> `offer_stretch_enabled` is 1: the time stretches over the minutes after it, held for the student from the offer's
+> commit. Refusal (CONFLICT, `programmeOfferRefusal`, nothing written, one line of ids): `time_cannot_stretch`, with
+> `details` `slotId` naming the time; with the switch 0 a longer length is `length_exceeds_slot`, as before.
+> `programme.get`: each of `offerTerms.times` and `offerTerms.freeTimes` gains `stretches: [{ durationMinutes,
+> addedMinutes, free, blockedBy: { studentName | null, dayOfWeek, startTimeLocal } | null }]`, one entry per lesson
+> length longer than the time, absent while the switch is 0. `blockedBy` names the teacher's own student when a booked
+> time of his stands there; with no name it is a make-up time, a booking not paid or a request's time; null with
+> `free: false` is a session of either party, not described further. `offer` gains `times: [{ slotId, dayOfWeek,
+> startTimeLocal, durationMinutes, stretchedMinutes | null, swappedFrom: { slotId, dayOfWeek, startTimeLocal,
+> durationMinutes } | null }]`, to both parties and the administrator's `programmes.get`: `durationMinutes` is the weekly
+> time's own, `stretchedMinutes` what the sessions take beyond it, `swappedFrom` the time it replaced.
+> `programme.timeRequests`: `timeRequestRefusal` gains `time_cannot_stretch` (`slotId`): a proposed time shorter than
+> the enrollment's sessions whose minutes after it are not free, at the proposal or the acceptance (the owner's Q2 of
+> 2026-12-15). With the switch 0 such a time is not listed and is refused `swap_time_not_offered`; a request already
+> open keeps what it holds and may still be accepted.

@@ -63,11 +63,16 @@ describe('a student’s active programmes (U-1)', () => {
     const { client, calls } = clientOf([
       {
         enrollmentId: ENROLLMENT,
-        enrollment: { slotId: SLOT, snapshotSlotTimezone: 'Africa/Cairo' },
+        enrollment: {
+          slotId: SLOT,
+          snapshotSlotTimezone: 'Africa/Cairo',
+          snapshotDurationMinutes: 60,
+        },
       },
     ]);
+    // 006:T048 (rule d): with the lesson's length, longer than a time its offer stretched.
     await expect(activeProgrammeSlotsOf(client, [STUDENT])).resolves.toStrictEqual([
-      { enrollmentId: ENROLLMENT, slotId: SLOT, timezone: 'Africa/Cairo' },
+      { enrollmentId: ENROLLMENT, slotId: SLOT, timezone: 'Africa/Cairo', lessonMinutes: 60 },
     ]);
     expect(calls).toEqual([
       [
@@ -80,7 +85,9 @@ describe('a student’s active programmes (U-1)', () => {
           orderBy: { enrollmentId: 'asc' },
           select: {
             enrollmentId: true,
-            enrollment: { select: { slotId: true, snapshotSlotTimezone: true } },
+            enrollment: {
+              select: { slotId: true, snapshotSlotTimezone: true, snapshotDurationMinutes: true },
+            },
           },
         },
       ],

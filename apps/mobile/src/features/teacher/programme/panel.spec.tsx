@@ -510,8 +510,12 @@ describe('the offer (FR-705)', () => {
       expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();
       expect(screen.queryByText(OFFER.level)).toBeNull();
       // 006:T050's R2 frame (rule d): the length and the count as rows, as the student reads them.
-      expect(screen.getByText(said(direction, 'common.format.duration', { minutes: 60 }))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'common.format.sessions', { count: 40 }))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'common.format.duration', { minutes: 60 })),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'common.format.sessions', { count: 40 })),
+      ).toBeTruthy();
       expect(screen.getByText(formatPounds(piasters(1_000_000), locale))).toBeTruthy();
       expect(screen.getByText(formatNumber(10, locale))).toBeTruthy();
       expect(screen.getByText(when(direction, PAY_BY))).toBeTruthy();
@@ -547,7 +551,11 @@ describe('a running programme (FR-726)', () => {
       expect(screen.getByText(said(direction, 'programme.teacher.monthly.next'))).toBeTruthy();
       expect(screen.getByText(formatDate(NEXT_DUE, CAIRO, localeOf(direction)))).toBeTruthy();
       expect(
-        screen.getByText(said(direction, 'programme.teacher.lateSince', { date: formatDate(SINCE, CAIRO, localeOf(direction)) })),
+        screen.getByText(
+          said(direction, 'programme.teacher.lateSince', {
+            date: formatDate(SINCE, CAIRO, localeOf(direction)),
+          }),
+        ),
       ).toBeTruthy();
     });
   });
@@ -559,7 +567,9 @@ describe('a running programme (FR-726)', () => {
     // 006:T050's R2 frame (rule d): the months as a row, the date as a date.
     expect(screen.getByText(ar('common.format.progress', { done: 2, total: 10 }))).toBeTruthy();
     expect(
-      screen.queryByText(ar('programme.teacher.lateSince', { date: formatDate(SINCE, CAIRO, 'ar') })),
+      screen.queryByText(
+        ar('programme.teacher.lateSince', { date: formatDate(SINCE, CAIRO, 'ar') }),
+      ),
     ).toBeNull();
   });
 });
@@ -630,7 +640,9 @@ describe('the stop request (FR-723, SRS DEC-112, Q-2 (a))', () => {
         screen.getByRole('button', { name: said(direction, 'programme.teacher.stop.send') }),
       );
       // 006:T050's R2 frame (rule d): once sent, the row with «بانتظار قرار الإدارة».
-      expect(await screen.findByText(said(direction, 'programme.teacher.stop.waiting'))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'programme.teacher.stop.waiting')),
+      ).toBeTruthy();
     });
     expect(request()).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
@@ -766,12 +778,15 @@ describe('the offer’s weekly times (006:T044)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       await fireEvent.press(swapButtons(direction)[0]!);
-      expect(screen.getByText(said(direction, 'weeklyTimes.offer.chooseNew'))).toBeTruthy();
-      expect(screen.getByRole('button', { name: labelOf(direction, monday) })).toBeTruthy();
-      expect(screen.getByRole('button', { name: labelOf(direction, friday) })).toBeTruthy();
+      // 006:T048 (rule d; FR-800): the free times open in a sheet named for the time swapped.
+      expect(
+        screen.getByText(said(direction, 'weeklyTimes.offer.swapLede', { minutes: 30 })),
+      ).toBeTruthy();
+      expect(screen.getByText(labelOf(direction, monday))).toBeTruthy();
+      expect(screen.getByText(labelOf(direction, friday))).toBeTruthy();
       // Tuesday is another kept time's day: never offered for Sunday.
-      expect(screen.queryByRole('button', { name: labelOf(direction, tuesdayEarly) })).toBeNull();
-      await fireEvent.press(screen.getByRole('button', { name: labelOf(direction, monday) }));
+      expect(screen.queryByText(labelOf(direction, tuesdayEarly))).toBeNull();
+      await fireEvent.press(screen.getByText(labelOf(direction, monday)));
       expect(
         screen.getByText(
           said(direction, 'weeklyTimes.offer.swapped', {
@@ -784,7 +799,7 @@ describe('the offer’s weekly times (006:T044)', () => {
     await renderIn('rtl', ui());
     await shown('rtl');
     await fireEvent.press(swapButtons('rtl')[0]!);
-    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', monday) }));
+    await fireEvent.press(screen.getByText(labelOf('rtl', monday)));
     await fill('rtl', '40');
     await fireEvent.press(sendOf('rtl'));
     await waitFor(() =>
@@ -800,7 +815,9 @@ describe('the offer’s weekly times (006:T044)', () => {
     withTimes('recitation');
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.queryByLabelText(said(direction, 'programme.teacher.offer.sessionCount'))).toBeNull();
+      expect(
+        screen.queryByLabelText(said(direction, 'programme.teacher.offer.sessionCount')),
+      ).toBeNull();
       expect(
         screen.getByText(
           said(direction, 'weeklyTimes.offer.recitationCount', { count: 12, times: 3, perTime: 4 }),
@@ -828,7 +845,9 @@ describe('the offer’s weekly times (006:T044)', () => {
       await shown(direction);
       await typeIn(direction, 'programme.teacher.offer.sessionCount', '40');
       expect(
-        screen.getByText(said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 })),
+        screen.getByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
+        ),
       ).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 })),
@@ -836,9 +855,13 @@ describe('the offer’s weekly times (006:T044)', () => {
       expect(screen.getByText(formatNumber(4, localeOf(direction)))).toBeTruthy();
       await fireEvent.press(removeButtons(direction)[0]!);
       expect(
-        screen.getByText(said(direction, 'weeklyTimes.offer.monthsFull', { months: 5, sessions: 8 })),
+        screen.getByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 5, sessions: 8 }),
+        ),
       ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 }))).toBeNull();
+      expect(
+        screen.queryByText(said(direction, 'weeklyTimes.offer.monthsLast', { sessions: 4 })),
+      ).toBeNull();
     });
   });
 
@@ -848,7 +871,9 @@ describe('the offer’s weekly times (006:T044)', () => {
   // for the last 4; on two times, 1,200 a month of 8. Unknown (null) or absent, the amounts hide.
   it('each month’s amount of the rest, live as the count and the times change', async () => {
     withTimes();
-    get().mockResolvedValue(programme({ offerTerms: WEEKLY_TERMS, assessmentPaid_piasters: 40_000 }));
+    get().mockResolvedValue(
+      programme({ offerTerms: WEEKLY_TERMS, assessmentPaid_piasters: 40_000 }),
+    );
     await inBothDirections(ui, async (_rendered, direction) => {
       const locale = localeOf(direction);
       await shown(direction);
@@ -894,7 +919,10 @@ describe('the offer’s weekly times (006:T044)', () => {
         apiError('CONFLICT', [{ path: 'cause', code: cause }]),
         ar(`weeklyTimes.offer.refusal.${cause}`),
       ]),
-      [apiError('SLOT_TAKEN', [{ path: 'slotId', code: monday.slotId }]), ar('weeklyTimes.offer.refusal.slotTaken')],
+      [
+        apiError('SLOT_TAKEN', [{ path: 'slotId', code: monday.slotId }]),
+        ar('weeklyTimes.offer.refusal.slotTaken'),
+      ],
     ];
     for (const [refusal, line] of words) {
       offer().mockRejectedValueOnce(refusal);

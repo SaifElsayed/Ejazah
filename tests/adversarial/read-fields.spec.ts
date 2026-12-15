@@ -132,6 +132,8 @@ describe.each(directions)(
         // 006:T040 (2026-12-03, FR-771, §H 45 and 52): the enrollment's times, the teacher's own free times
         // for a swap and the student's preferences, all on the teacher's own offer.
         'freeTimes',
+        // 006:T049 (rule d; FR-796 as amended): the pair's notes, on every offer's form; null with none.
+        'lastNotes',
         'maxSessionCount',
         'preferences',
         'prices',

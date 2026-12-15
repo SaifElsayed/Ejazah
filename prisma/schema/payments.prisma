@@ -72,7 +72,7 @@ model Payment {
   cardConsentAt           DateTime?      @map("card_consent_at") @db.Timestamptz(6)
   // 006:T051 (SRS DEC-145, FR-713 as amended): the consent in two ticks. `cardConsentAt` is the first
   // tick's instant and this its text's version; then the second tick's, the Terms in force and when.
-  // The three together or none, only beside `cardConsentAt` (ERD section 15 rule 109, in the
+  // The three together or none, only beside `cardConsentAt` (ERD section 15 rule 112, in the
   // migration); NULL on an order paid with the one consent of before.
   cardConsentVersion      String?        @map("card_consent_version")
   termsConsentAt          DateTime?      @map("terms_consent_at") @db.Timestamptz(6)

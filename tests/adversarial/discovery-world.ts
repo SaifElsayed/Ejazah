@@ -259,6 +259,9 @@ import type {
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
+  // 006:T049 (rule d): the pair's assessment notes.
+  ProgrammeNotesUpdateInput,
+  ProgrammeNotesUpdateOutput,
   ProgrammeOfferInput,
   ProgrammeOfferOutput,
   ProgrammePayInput,
@@ -603,6 +606,8 @@ const SETTINGS: Record<string, unknown> = {
   postponement_interval_weeks: 4,
   // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
   postponement_enabled: 1,
+  // 006:T048 (R4, rule d): the offer's stretch of a held time, seeded on.
+  offer_stretch_enabled: 1,
   makeup_choice_window_days: 7,
   makeup_counter_answer_hours: 72,
   // 003:T130 (rule d): the make-up-only times every offer now reads, as seeded.
@@ -827,6 +832,10 @@ export interface AppCaller {
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
+    /** 006:T049 (rule d): the teacher's edit of the pair's notes, attacked in the same file. */
+    readonly notes: {
+      update(input: ProgrammeNotesUpdateInput): Promise<ProgrammeNotesUpdateOutput>;
+    };
     /** 006:T041 (B-MW lane e1): the mid-subscription swap, attacked in `time-requests.attacks.ts`. */
     readonly timeRequests: {
       send(input: TimeRequestSendInput): Promise<TimeRequestOutput>;

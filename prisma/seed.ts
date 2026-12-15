@@ -281,6 +281,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['chat_attachments_enabled', 1],
   // R3 004:T094 (SRS §3.14, DEC-137): the chat's block, a top switch, on (157 → 158).
   ['chat_block_enabled', 1],
+  // 006:T048 (R4; SRS §3.14, DEC-139): the offer's stretch, a top switch, on (167 → 168).
+  ['offer_stretch_enabled', 1],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
   ['rate_limit_chat_message', { limit: 30, window_seconds: 60 }],

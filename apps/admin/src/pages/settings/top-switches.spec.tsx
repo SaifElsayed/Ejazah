@@ -496,3 +496,32 @@ describe('the chat block switch’s words (R3 T094, Q-E5)', () => {
     view.unmount();
   });
 });
+
+// 006:T048 (R4; SRS §3.14, DEC-139; FR-799; the owner's «أ: يقف في الاتنين» of 2026-12-15): the offer's
+// stretch says what each act does, as the server does it: off refuses a longer lesson in an offer and
+// a time shorter than the sessions in a change of times, what was sent before kept.
+describe('the offer stretch switch’s words (006:T048)', () => {
+  const STRETCH = 'offer_stretch_enabled';
+
+  it('off says what is refused and that what was sent stays', async () => {
+    const { view } = open(fakeApi([...ITEMS, switchOf(STRETCH, 1)], [...TOP, STRETCH]));
+    const dialog = await toLastStep(STRETCH, 'off');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.offerStretchStop'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.settings.switch.effects.offerStretchKept'))).toBeTruthy();
+    view.unmount();
+  });
+
+  it('on says a held time may be stretched again', async () => {
+    const { view } = open(fakeApi([...ITEMS, switchOf(STRETCH, 0)], [...TOP, STRETCH]));
+    const dialog = await toLastStep(STRETCH, 'on');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.offerStretchStart'))).toBeTruthy();
+    expect(dialog.queryByText(ar('admin.settings.switch.effects.offerStretchKept'))).toBeNull();
+    view.unmount();
+  });
+
+  it('its «i» says the rule and what the turn-off does', () => {
+    const text = ar('admin.settings.explain.offer_stretch_enabled');
+    expect(text).toContain('بمدّ موعد الطالب المحجوز إلى مدة أطول');
+    expect(text).toContain('ولا يُقبل تبديل موعد أو إضافة موعد أقصر من مدة الحلقة.');
+  });
+});

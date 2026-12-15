@@ -46,6 +46,16 @@ const notReached = async (): Promise<never> => {
   throw new Error('not reached');
 };
 
+/** 006:T049 (rule d): the namespace's service, nothing of it reached unless a case names it. */
+const NONE: AdminSurfaceServices['programmes'] = {
+  decide: notReached,
+  reopen: notReached,
+  queue: notReached,
+  get: notReached,
+  hideNotes: notReached,
+  showNotes: notReached,
+};
+
 function surface(answer: Answer | Error) {
   const reached: unknown[][] = [];
   const decide: Decide = async (_tx, adminId, input) => {
@@ -54,7 +64,7 @@ function surface(answer: Answer | Error) {
     return answer;
   };
   const contexts = adminContextsOver({
-    programmes: { decide, reopen: notReached, queue: notReached, get: notReached },
+    programmes: { ...NONE, decide },
   });
   return {
     reached,
@@ -197,7 +207,7 @@ function reopenSurface(answer: Reopened | Error) {
     return answer;
   };
   const contexts = adminContextsOver({
-    programmes: { decide: notReached, reopen, queue: notReached, get: notReached },
+    programmes: { ...NONE, reopen },
   });
   return {
     reached,
@@ -303,8 +313,7 @@ function readsSurface() {
   const reached: unknown[][] = [];
   const contexts = adminContextsOver({
     programmes: {
-      decide: notReached,
-      reopen: notReached,
+      ...NONE,
       queue: async (tx, input) => {
         reached.push(['queue', tx, input]);
         return QUEUE_ANSWER as never;
@@ -377,5 +386,101 @@ describe('programmes.queue and programmes.get (006:T018, R-API-12)', () => {
       'NOT_FOUND',
     );
     expect(written).toEqual([]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T049 (FR-795, FR-801; the owner's «أ» of 2026-12-15; admin-surface.md `programmes.hideNotes`,
+// `programmes.showNotes`): the session's administrator and the validated input on the kind's
+// transaction; one entry on the enrollment with the administrator's reason as written, never the
+// notes' text; a replay with no second entry; a refusal with none.
+describe.each([
+  ['hideNotes', 'programme.notes_hidden', true],
+  ['showNotes', 'programme.notes_shown', false],
+] as const)('programmes.%s (006:T049, R-API-12)', (procedure, action, hidden) => {
+  const INPUT = {
+    enrollmentId: ENROLLMENT,
+    textRead: 'نص الملاحظات',
+    reason: 'ألفاظ مسيئة',
+    idempotencyKey: KEY,
+  };
+  type Hidden = Awaited<ReturnType<AdminSurfaceServices['programmes']['hideNotes']>>;
+
+  function notesSurface(outcome: { readonly replayed?: boolean } | Error = {}) {
+    const reached: unknown[][] = [];
+    const contexts = adminContextsOver({
+      programmes: {
+        ...NONE,
+        [procedure]: async (tx: unknown, adminId: string, input: unknown) => {
+          reached.push([tx, adminId, input]);
+          if (outcome instanceof Error) throw outcome;
+          return {
+            answer: { hidden, text: 'never sent' } as Hidden['answer'],
+            replayed: outcome.replayed ?? false,
+            enrollmentId: ENROLLMENT,
+          };
+        },
+      },
+    });
+    return {
+      reached,
+      written: contexts.written,
+      as: (session: Parameters<typeof contexts.contextFor>[0]) =>
+        callerFor(contexts.contextFor(session)),
+    };
+  }
+
+  it('refuses an anonymous caller and an unverified second factor, writing nothing', async () => {
+    const { as, written, reached } = notesSurface();
+    expect((await shapeOf(as(null).programmes[procedure](INPUT))).code).toBe('UNAUTHENTICATED');
+    expect(
+      (await shapeOf(as({ ...VERIFIED, mfaVerified: false }).programmes[procedure](INPUT))).code,
+    ).toBe('MFA_REQUIRED');
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
+  });
+
+  it('hands the administrator and the input on, and audits one entry with the reason', async () => {
+    const { as, written, reached } = notesSurface();
+    expect(await as(VERIFIED).programmes[procedure](INPUT)).toStrictEqual({ hidden });
+    expect(reached).toEqual([[SPEC_TX, SPEC_ADMIN, INPUT]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action,
+        targetType: 'enrollment',
+        targetId: ENROLLMENT,
+        reason: INPUT.reason,
+      },
+    ]);
+  });
+
+  it('answers a replay the first result and records no second entry', async () => {
+    const { as, written } = notesSurface({ replayed: true });
+    expect(await as(VERIFIED).programmes[procedure](INPUT)).toEqual({ hidden });
+    expect(written).toEqual([]);
+  });
+
+  it.each([
+    new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: 'notes_changed' }] }),
+    new DomainError('NOT_FOUND'),
+  ])('answers the service’s $code and keeps no entry', async (error) => {
+    const { as, written } = notesSurface(error);
+    expect((await shapeOf(as(VERIFIED).programmes[procedure](INPUT))).code).toBe(error.code);
+    expect(written).toEqual([]);
+  });
+
+  it('refuses no reason, no text named or another field VALIDATION_FAILED, reaching nothing', async () => {
+    const { as, reached } = notesSurface();
+    for (const input of [
+      { ...INPUT, reason: ' ' },
+      { ...INPUT, textRead: '' },
+      { ...INPUT, text: 'نص' },
+    ]) {
+      expect((await shapeOf(as(VERIFIED).programmes[procedure](input))).code).toBe(
+        'VALIDATION_FAILED',
+      );
+    }
+    expect(reached).toEqual([]);
   });
 });

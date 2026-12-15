@@ -19,6 +19,11 @@
 //   its proposal on that weekday, is read at the held time; each close carries its `close_cause`
 //   (rule 103, T042's column).
 //
+// - 006:T048 (R4; SRS DEC-139; the owner's answers of 2026-12-15): a proposed time shorter than the
+//   sessions stretches over the minutes after it, held from the proposal, freed by the refusal, checked
+//   again at the acceptance; the switch off stops a new one and leaves an open one acceptable. Red
+//   against the code before it, which read no length.
+//
 // Committed worlds of their own, each with new accounts, so no case reads another's rows. The
 // requests' clock is injected (Monday 8 February 2027, 08:00 UTC) so the month's dates are fixed; the
 // occupancy's held time is read against the database's clock, before it.
@@ -77,6 +82,7 @@ const NOW = new Date('2027-02-08T08:00:00.000Z');
 
 const VALUES: Record<string, unknown> = {
   time_change_swap_enabled: 1,
+  offer_stretch_enabled: 1,
   time_request_answer_hours: 48,
   time_swap_start_hours: 24,
   time_request_count: 2,
@@ -103,7 +109,9 @@ beforeAll(() => {
     settings,
   });
   const common = {
-    transactions: { run: <T>(work: (tx: Transaction) => Promise<T>) => database.$transaction(work) },
+    transactions: {
+      run: <T>(work: (tx: Transaction) => Promise<T>) => database.$transaction(work),
+    },
     settings,
     log: { info: (fields: Readonly<Record<string, unknown>>) => void lines.push({ ...fields }) },
     clock: async () => NOW,
@@ -122,13 +130,19 @@ const noSignal = { afterCommit: () => undefined };
 const timeOf = (hhmm: string) => timeColumnOf(`${hhmm}:00`);
 const dateOf = (localDate: string) => dateColumnOf(localDate);
 
-async function slotOf(teacherId: string, dayOfWeek: number, hhmm: string, isActive = true) {
+async function slotOf(
+  teacherId: string,
+  dayOfWeek: number,
+  hhmm: string,
+  isActive = true,
+  durationMinutes = 60,
+) {
   const { id } = await database.availabilitySlot.create({
     data: {
       teacherUserId: teacherId,
       dayOfWeek,
       startTimeLocal: timeOf(hhmm),
-      durationMinutes: 60,
+      durationMinutes,
       timezone: CAIRO,
       isActive,
     },
@@ -163,7 +177,12 @@ async function subject() {
 /** One session row of `enrollmentId` at `occurrence`, scheduled. */
 async function sessionAt(
   ids: { enrollmentId: string; teacherId: string; studentId: string },
-  occurrence: { requestedLocalDate: string; requestedStartTimeLocal: string; startsAt: string; endsAt: string },
+  occurrence: {
+    requestedLocalDate: string;
+    requestedStartTimeLocal: string;
+    startsAt: string;
+    endsAt: string;
+  },
   sequenceNumber: number,
   programmeMonth: number | null,
 ) {
@@ -264,9 +283,10 @@ async function subscription() {
     },
   });
   const ids = { enrollmentId, teacherId, studentId };
-  const month = [...weekly(6, '18:00', '2027-02-06', 4), ...weekly(2, '18:00', '2027-02-09', 4)].toSorted(
-    (one, other) => one.startsAt.localeCompare(other.startsAt),
-  );
+  const month = [
+    ...weekly(6, '18:00', '2027-02-06', 4),
+    ...weekly(2, '18:00', '2027-02-09', 4),
+  ].toSorted((one, other) => one.startsAt.localeCompare(other.startsAt));
   const sessions: Record<string, string> = {};
   for (const [index, occurrence] of month.entries()) {
     sessions[occurrence.requestedLocalDate] = await sessionAt(ids, occurrence, index + 2, 1);
@@ -340,7 +360,10 @@ async function causeOf(call: Promise<unknown>): Promise<string> {
 
 async function rowsOf(enrollmentId: string) {
   const [enrollment, times, requestRows, sessions] = await Promise.all([
-    database.enrollment.findUniqueOrThrow({ where: { id: enrollmentId }, select: { slotId: true } }),
+    database.enrollment.findUniqueOrThrow({
+      where: { id: enrollmentId },
+      select: { slotId: true },
+    }),
     database.enrollmentSlot.findMany({
       where: { enrollmentId },
       select: { slotId: true, position: true, replacedAt: true, heldUntilAt: true },
@@ -428,7 +451,12 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
           scheduledStartAt.toISOString(),
           scheduledEndAt.toISOString(),
         ]),
-    ).toEqual(thursdays.map(({ startsAt, endsAt }) => [new Date(startsAt).toISOString(), new Date(endsAt).toISOString()]));
+    ).toEqual(
+      thursdays.map(({ startsAt, endsAt }) => [
+        new Date(startsAt).toISOString(),
+        new Date(endsAt).toISOString(),
+      ]),
+    );
     expect(rows.slotId).toBe(world.slots.thu);
     expect(rows.times).toEqual([
       { slotId: world.slots.tue, position: 1, replacedAt: NOW, heldUntilAt: null },
@@ -457,7 +485,9 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     const holds = () =>
       database.$transaction(async (tx) =>
         Object.fromEntries(
-          (await use.requestHoldsOf(tx as Transaction, [world.slots.thu, world.slots.sat])).entries(),
+          (
+            await use.requestHoldsOf(tx as Transaction, [world.slots.thu, world.slots.sat])
+          ).entries(),
         ),
       );
     expect(await holds()).toEqual({});
@@ -468,7 +498,11 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     });
     expect(answerDueAt).not.toBeNull();
     expect(await holds()).toEqual({ [world.slots.thu]: { until: answerDueAt } });
-    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    await requests.accept(
+      world.teacherId,
+      { requestId: request.id, idempotencyKey: SWAP_KEY() },
+      noSignal,
+    );
     expect(await holds()).toEqual({});
   });
 
@@ -478,7 +512,11 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
   it('answers the last swap from the first Thursday session, unmoved by a later setting change', async () => {
     const world = await subscription();
     const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
-    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    await requests.accept(
+      world.teacherId,
+      { requestId: request.id, idempotencyKey: SWAP_KEY() },
+      noSignal,
+    );
     const first = new Date(weekly(4, '18:00', '2027-02-11', 1)[0]!.startsAt).toISOString();
     const read = async () =>
       (await requests.get(world.studentId, { enrollmentId: world.enrollmentId })).lastSwap;
@@ -504,7 +542,11 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
       },
     });
     const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
-    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    await requests.accept(
+      world.teacherId,
+      { requestId: request.id, idempotencyKey: SWAP_KEY() },
+      noSignal,
+    );
     const rows = await rowsOf(world.enrollmentId);
     expect(rows.dates).toEqual([
       '2027-02-06',
@@ -535,7 +577,12 @@ describe('a remedy on a session kept on the replaced time (006:T041, Q-e1-2)', (
     const world = await subscription();
     const kept = world.sessions['2027-02-16']!;
     await database.cancellationRequest.create({
-      data: { sessionId: kept, requestedByUserId: world.studentId, reason: 'سفر', status: 'pending' },
+      data: {
+        sessionId: kept,
+        requestedByUserId: world.studentId,
+        reason: 'سفر',
+        status: 'pending',
+      },
     });
     const { id: remedyId } = await database.sessionRemedy.create({
       data: {
@@ -551,13 +598,29 @@ describe('a remedy on a session kept on the replaced time (006:T041, Q-e1-2)', (
       select: { id: true },
     });
     const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
-    await requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
-    expect((await rowsOf(world.enrollmentId)).times[0]).toEqual(
-      expect.objectContaining({ slotId: world.slots.tue, replacedAt: NOW, heldUntilAt: expect.any(Date) }),
+    await requests.accept(
+      world.teacherId,
+      { requestId: request.id, idempotencyKey: SWAP_KEY() },
+      noSignal,
     );
-    const february = { from: new Date('2027-02-01T00:00:00Z'), to: new Date('2027-03-01T00:00:00Z') };
+    expect((await rowsOf(world.enrollmentId)).times[0]).toEqual(
+      expect.objectContaining({
+        slotId: world.slots.tue,
+        replacedAt: NOW,
+        heldUntilAt: expect.any(Date),
+      }),
+    );
+    const february = {
+      from: new Date('2027-02-01T00:00:00Z'),
+      to: new Date('2027-03-01T00:00:00Z'),
+    };
     const reserved = await database.$transaction((tx) =>
-      reservedTimesOf(tx as Transaction, [world.studentId], february, createEnrollmentSide({ settings })),
+      reservedTimesOf(
+        tx as Transaction,
+        [world.studentId],
+        february,
+        createEnrollmentSide({ settings }),
+      ),
     );
     const [tuesday] = weekly(2, '18:00', '2027-02-23', 1);
     expect(reserved).toEqual([
@@ -619,11 +682,97 @@ describe('the parties’ overlap check over the real tables (the reviewer’s ad
     const before = await rowsOf(world.enrollmentId);
     expect(
       await causeOf(
-        requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal),
+        requests.accept(
+          world.teacherId,
+          { requestId: request.id, idempotencyKey: SWAP_KEY() },
+          noSignal,
+        ),
       ),
     ).toBe(`SLOT_TAKEN:${world.slots.thu}`);
     expect(await rowsOf(world.enrollmentId)).toEqual(before);
     expect(linesOf(world.enrollmentId)).toEqual(['sent', 'sessions_overlap']);
+  });
+});
+
+// The sessions are an hour; Wednesday 18:00 is 30 minutes, with another 30-minute time after it.
+describe('the swap to a time shorter than the sessions (006:T048)', () => {
+  async function short() {
+    const world = await subscription();
+    const wed = await slotOf(world.teacherId, 3, '18:00', true, 30);
+    const after = await slotOf(world.teacherId, 3, '18:30', true, 30);
+    const send = () =>
+      requests.send(world.studentId, { ...sendOf(world), proposedSlotId: wed }, noSignal);
+    const answer = (requestId: string) => ({ requestId, idempotencyKey: SWAP_KEY() });
+    const sessionEnds = async () =>
+      (await rowsOf(world.enrollmentId)).sessions
+        .filter(({ scheduledDateLocal }) => scheduledDateLocal.getUTCDay() === 3)
+        .map(({ scheduledStartAt, scheduledEndAt }) => [
+          scheduledStartAt.toISOString().slice(11, 16),
+          scheduledEndAt.toISOString().slice(11, 16),
+        ]);
+    return { world, wed, after, send, answer, sessionEnds };
+  }
+
+  it('holds the minutes after it from the proposal, frees them on the refusal, keeps them on the acceptance', async () => {
+    const { world, wed, after, send, answer, sessionEnds } = await short();
+    expect(await takenForOthers(after)).toBe(false);
+    const first = await send();
+    expect([await takenForOthers(wed), await takenForOthers(after)]).toEqual([true, true]);
+    await requests.refuse(world.teacherId, answer(first.request.id), noSignal);
+    expect([await takenForOthers(wed), await takenForOthers(after)]).toEqual([false, false]);
+    const second = await send();
+    await requests.accept(world.teacherId, answer(second.request.id), noSignal);
+    expect([await takenForOthers(wed), await takenForOthers(after)]).toEqual([true, true]);
+    // 18:00 to 19:00 in Cairo's winter, UTC+2.
+    expect(new Set((await sessionEnds()).map(String))).toEqual(new Set(['16:00,17:00']));
+  });
+
+  it('refuses time_cannot_stretch at the proposal while another student has them, writing nothing', async () => {
+    const { world, wed, after, send } = await short();
+    await otherBooking(await person('male'), world.teacherId, after, {
+      dayOfWeek: 3,
+      hhmm: '18:30',
+      localDate: '2027-05-05',
+    });
+    const before = await rowsOf(world.enrollmentId);
+    expect(await causeOf(send())).toBe('CONFLICT:time_cannot_stretch');
+    expect(await rowsOf(world.enrollmentId)).toEqual(before);
+    expect(lines.filter(({ enrollmentId }) => enrollmentId === world.enrollmentId)).toEqual([
+      expect.objectContaining({ slotId: wed, reason: 'time_cannot_stretch' }),
+    ]);
+  });
+
+  it('checks them again at the acceptance, moving nothing when they were taken since', async () => {
+    const { world, after, send, answer } = await short();
+    const { request } = await send();
+    // A row no booking could write while the request holds them: the check does not trust the hold.
+    await otherBooking(await person('male'), world.teacherId, after, {
+      dayOfWeek: 3,
+      hhmm: '18:30',
+      localDate: '2027-05-05',
+    });
+    const before = await rowsOf(world.enrollmentId);
+    expect(await causeOf(requests.accept(world.teacherId, answer(request.id), noSignal))).toBe(
+      'CONFLICT:time_cannot_stretch',
+    );
+    expect(await rowsOf(world.enrollmentId)).toEqual(before);
+  });
+
+  it('the switch off refuses a new one swap_time_not_offered, and an open one keeps its minutes and is accepted', async () => {
+    const open = await short();
+    const { request } = await open.send();
+    const other = await short();
+    VALUES['offer_stretch_enabled'] = 0;
+    try {
+      expect(await causeOf(other.send())).toBe('CONFLICT:swap_time_not_offered');
+      expect(await takenForOthers(open.after)).toBe(true);
+      expect(
+        await causeOf(requests.accept(open.world.teacherId, open.answer(request.id), noSignal)),
+      ).toBe('answered');
+      expect(await takenForOthers(open.after)).toBe(true);
+    } finally {
+      VALUES['offer_stretch_enabled'] = 1;
+    }
   });
 });
 
@@ -655,8 +804,20 @@ describe('the requests’ races over the real tables (kernel.md’s T041 row)', 
     const world = await subscription();
     const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
     const causes = await Promise.all([
-      causeOf(requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal)),
-      causeOf(requests.withdraw(world.studentId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal)),
+      causeOf(
+        requests.accept(
+          world.teacherId,
+          { requestId: request.id, idempotencyKey: SWAP_KEY() },
+          noSignal,
+        ),
+      ),
+      causeOf(
+        requests.withdraw(
+          world.studentId,
+          { requestId: request.id, idempotencyKey: SWAP_KEY() },
+          noSignal,
+        ),
+      ),
     ]);
     expect(causes.filter((cause) => cause === 'answered')).toHaveLength(1);
     expect(causes).toContain('CONFLICT:time_request_not_open');
@@ -680,7 +841,11 @@ describe('the requests’ races over the real tables (kernel.md’s T041 row)', 
     await database.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM sessions WHERE id = ${locked}::uuid FOR UPDATE`;
       accepted = causeOf(
-        requests.accept(world.teacherId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal),
+        requests.accept(
+          world.teacherId,
+          { requestId: request.id, idempotencyKey: SWAP_KEY() },
+          noSignal,
+        ),
       );
       // The accept has read its plan and now waits on this session's row.
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -725,7 +890,11 @@ describe('the administrator’s return over the real tables (§C3 23)', () => {
       where: { id: request.id },
       data: { createdAt: new Date('2027-02-08T07:00:00Z') },
     });
-    await requests.withdraw(world.studentId, { requestId: request.id, idempotencyKey: SWAP_KEY() }, noSignal);
+    await requests.withdraw(
+      world.studentId,
+      { requestId: request.id, idempotencyKey: SWAP_KEY() },
+      noSignal,
+    );
     expect((await rowsOf(world.enrollmentId)).requests[0]).toMatchObject({
       state: 'withdrawn',
       closeCause: 'withdrawn',
@@ -744,7 +913,12 @@ describe('the administrator’s return over the real tables (§C3 23)', () => {
     expect(
       await causeOf(
         database.$transaction((tx) =>
-          admin.returnTimeRequest(tx as Transaction, adminId, { ...input, idempotencyKey: SWAP_KEY() }, noSignal),
+          admin.returnTimeRequest(
+            tx as Transaction,
+            adminId,
+            { ...input, idempotencyKey: SWAP_KEY() },
+            noSignal,
+          ),
         ),
       ),
     ).toBe('CONFLICT:time_request_returned');

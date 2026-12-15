@@ -79,7 +79,7 @@ export type PaymentGateway = $Enums.PaymentGateway;
 
 /**
  * 006:T051 (SRS DEC-145; FR-713 as amended): the evidence of the consent in two ticks, kept on the
- * order that was paid, each tick's text version and instant, all or none (ERD §15 rules 82, 109). The
+ * order that was paid, each tick's text version and instant, all or none (ERD §15 rules 82, 112). The
  * first tick's amount is the order's own gross, compared before the order is created. 006:T009 (Q-4
  * (a)): `cardConsentAt`, the first tick's instant, is what the saved card copies.
  */

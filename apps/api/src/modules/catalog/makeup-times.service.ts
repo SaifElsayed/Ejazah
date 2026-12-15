@@ -47,8 +47,9 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import type { CatalogUse } from './catalog-use.port.js';
 import type { MakeupTimeBookings } from './makeup-times.port.js';
-import { overlapsWeekly, type SlotRow, type WeeklyTime } from './slots.service.js';
+import { overlapsWeekly, reachesOf, type SlotRow, type WeeklyTime } from './slots.service.js';
 
 /** A make-up time as the service reads it: its start `HH:MM:SS`, as the column holds it. */
 export interface MakeupTimeRow {
@@ -93,6 +94,8 @@ export interface MakeupTimesStore {
   ): Promise<boolean>;
   /** The teacher's active weekly slots (`slots.repository.ts`). */
   activeSlotsOf(tx: Transaction, teacherUserId: string): Promise<SlotRow[]>;
+  /** 006:T048: every weekly slot of the teacher, a deactivated one keeping its lessons. */
+  slotsOf(tx: Transaction, teacherUserId: string): Promise<SlotRow[]>;
   insertMakeupTime(tx: Transaction, time: NewMakeupTime): Promise<MakeupTimeRow>;
   softDeleteMakeupTime(tx: Transaction, makeupTimeId: string, at: Date): Promise<boolean>;
 }
@@ -113,6 +116,8 @@ export interface MakeupTimesServiceDependencies {
   readonly store: MakeupTimesStore;
   /** Sessions' answer: the make-ups booked on a time (`main.ts` binds it). */
   readonly bookings: MakeupTimeBookings;
+  /** 006:T048: booking's answer, whether a stretched weekly time holds the minutes. */
+  readonly use: Pick<CatalogUse, 'stretchHeld'>;
   /** `makeup_times_minimum`. */
   readonly settings: SettingsReader;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
@@ -120,7 +125,11 @@ export interface MakeupTimesServiceDependencies {
 
 /** Why a make-up time's write was refused, as its one log line names it. */
 type RefusalReason =
-  MakeupTimesDeleteRefusalCause | 'overlaps_weekly_slot' | 'overlaps_makeup_time' | 'not_found';
+  | MakeupTimesDeleteRefusalCause
+  | 'overlaps_weekly_slot'
+  | 'overlaps_stretched_time'
+  | 'overlaps_makeup_time'
+  | 'not_found';
 
 /**
  * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
@@ -171,12 +180,14 @@ const idsOf = (rows: readonly MakeupTimeRow[]): string[] => rows.map(({ id }) =>
 export class MakeupTimesService implements TeacherMakeupTimes {
   readonly #store: MakeupTimesStore;
   readonly #bookings: MakeupTimeBookings;
+  readonly #use: MakeupTimesServiceDependencies['use'];
   readonly #settings: SettingsReader;
   readonly #idempotency: MakeupTimesServiceDependencies['idempotency'];
 
-  constructor({ store, bookings, settings, idempotency }: MakeupTimesServiceDependencies) {
+  constructor({ store, bookings, use, settings, idempotency }: MakeupTimesServiceDependencies) {
     this.#store = store;
     this.#bookings = bookings;
+    this.#use = use;
     this.#settings = settings;
     this.#idempotency = idempotency;
   }
@@ -231,6 +242,11 @@ export class MakeupTimesService implements TeacherMakeupTimes {
             'SLOT_OVERLAP',
             'overlaps_weekly_slot',
           );
+        }
+        // 006:T048 (SRS DEC-139; FR-799): the minutes a stretched weekly time holds.
+        const reaches = reachesOf(await this.#store.slotsOf(tx, teacherUserId), candidate, at);
+        if (reaches.length > 0 && (await this.#use.stretchHeld(tx, reaches))) {
+          throw refusal(log, { teacherUserId }, 'SLOT_OVERLAP', 'overlaps_stretched_time');
         }
         const other = overlapsWeekly(candidate, kept, at);
         if (other !== null) {

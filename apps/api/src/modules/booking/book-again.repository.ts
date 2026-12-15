@@ -1,7 +1,7 @@
 // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; the conflict check's §2.2a):
 // booking's query for `booking.programme.bookAgain`, on the caller's transaction. Queries only;
 // `book-again.service.ts` holds the rule. 006:T046 (B-MW; SRS DEC-127, DEC-128; FR-791, FR-796): the
-// pair's programmes on one track, and the pair's last notes on a track, on the same path.
+// pair's programmes on one track, on the same path.
 //
 // Bounded: a student's programmes with one teacher are few (one per package they booked with that
 // teacher), read by the enrollments' `student_user_id` index and the programmes' primary key.
@@ -63,33 +63,4 @@ export async function pairProgrammesAmong(
     teacherUserId: enrollment.teacherUserId,
     track,
   }));
-}
-
-/** 006:T046 (FR-796): the pair and the track whose last notes an offer booked again prefills. */
-export interface NotesPair {
-  readonly studentUserId: string;
-  readonly teacherUserId: string;
-  readonly track: PackageTrack;
-}
-
-/**
- * 006:T046 (SRS DEC-128; FR-796; the owner's «موافق» on (a), owner-decisions §I 51): the notes of
- * the pair's programme on `track` with the latest offer whose notes are set, a soft-deleted
- * enrollment left out; null when there is none. Notes of the other track are never read.
- */
-export async function pairLastNotesOf(
-  tx: Pick<Transaction, 'programme'>,
-  { studentUserId, teacherUserId, track }: NotesPair,
-): Promise<string | null> {
-  const row = await tx.programme.findFirst({
-    where: {
-      track,
-      assessmentNotes: { not: null },
-      offeredAt: { not: null },
-      enrollment: { studentUserId, teacherUserId, deletedAt: null },
-    },
-    orderBy: [{ offeredAt: 'desc' }, { enrollmentId: 'desc' }],
-    select: { assessmentNotes: true },
-  });
-  return row?.assessmentNotes ?? null;
 }

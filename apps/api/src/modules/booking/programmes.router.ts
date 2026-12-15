@@ -21,6 +21,11 @@
 // the offer; keyed (scope `programme.setRenewal`); the service handed the session's own account and
 // the request's log for its refusals' lines. Another teacher's enrollment answers NOT_FOUND. It
 // replaces the package's `teacher.packages.setRenewal` (never released).
+//
+// 006:T049 (R4; SRS DEC-140; FR-801; contracts/app-surface.md `programme.notes.update`): the teacher's
+// edit of the pair's assessment notes, the teacher kind admitting an approved teacher, as the offer;
+// keyed (scope `programme.notes.update`), the general limit. Another teacher's enrollment answers
+// NOT_FOUND. The read is `programme.get`'s `notes`, to both parties.
 import {
   programmeActionInput,
   programmeActionOutput,
@@ -28,6 +33,8 @@ import {
   programmeCheckoutOutput,
   programmeGetInput,
   programmeGetOutput,
+  programmeNotesUpdateInput,
+  programmeNotesUpdateOutput,
   programmeOfferInput,
   programmeOfferOutput,
   programmePayInput,
@@ -51,6 +58,15 @@ import { timeRequestsRouter } from './time-requests.router.js';
 const initiation = { key: defaultRateLimits.paymentInitiation, subject: 'caller' } as const;
 
 export const programmesRouter = createAppRouter({
+  notes: createAppRouter({
+    update: teacherProcedure({
+      admits: 'approved',
+      input: programmeNotesUpdateInput,
+      output: programmeNotesUpdateOutput,
+    }).mutation(({ ctx, input }) =>
+      ctx.services.booking.programme.updateNotes(ctx.caller.userId, input, ctx.live),
+    ),
+  }),
   offer: teacherProcedure({
     admits: 'approved',
     input: programmeOfferInput,

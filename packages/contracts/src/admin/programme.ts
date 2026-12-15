@@ -19,7 +19,9 @@ import { paymentStatus } from '../checkout.js';
 import { idempotencyKey } from '../idempotency-key.js';
 import {
   assessmentKind,
+  PROGRAMME_NOTES_MAX_LENGTH,
   PROGRAMME_TEXT_MAX_LENGTH,
+  programmeNotes,
   programmeOffer,
   programmePlan,
   programmeRequestKind,
@@ -114,6 +116,18 @@ export const freeReturnReason = z.enum([
   'admin_returned',
 ]);
 
+/**
+ * 006:T049 (R4; SRS DEC-140; FR-801): one change of the pair's assessment notes: the text before
+ * (null on the first one, written with an offer) and whether it stood hidden from the student, the
+ * text after and its instant. The teacher is the only writer, so none is named.
+ */
+export const programmeNoteEdit = z.object({
+  oldText: programmeNotes.shape.text.nullable(),
+  oldHidden: z.boolean(),
+  newText: programmeNotes.shape.text,
+  editedAt: z.iso.datetime(),
+});
+
 /** `programmes.get`'s answer: the programme, its months and orders by kind, its requests. */
 export const programmesGetOutput = z.object({
   enrollmentId: z.uuid(),
@@ -176,6 +190,21 @@ export const programmesGetOutput = z.object({
       sessionId: z.uuid(),
       answer: z.enum(['agreed', 'refused']).nullable(),
       answeredAt: z.iso.datetime().nullable(),
+    })
+    .nullable()
+    .optional(),
+  /**
+   * 006:T049 (SRS DEC-140; FR-801): the pair's notes on this programme's track as they stand, with
+   * every edit, the newest first; null while the pair has none. `offer.assessmentNotes` stays the
+   * text the offer was sent with. Additive (R-API-9).
+   */
+  notes: z
+    .object({
+      text: programmeNotes.shape.text,
+      editedAt: z.iso.datetime(),
+      /** Since when an administrator hides the text from the student, and why; null while it shows. */
+      hidden: z.object({ hiddenAt: z.iso.datetime(), reason: adminReason }).nullable(),
+      edits: z.array(programmeNoteEdit),
     })
     .nullable()
     .optional(),
@@ -252,6 +281,36 @@ export const programmesReopenRefusal = z.enum([
   'time_taken',
 ]);
 
+/**
+ * 006:T049 (FR-795, FR-801; the owner's «أ» of 2026-12-15): `programmes.hideNotes`, an
+ * administrator's hide of the pair's notes from the student, with a reason. `textRead` is the text the
+ * administrator read, so a text written since is never hidden unread (`notes_changed`); the text
+ * itself, since a copied row has no edit to name and an input takes no instant (R-TIME-6). Keyed;
+ * audited with the reason, never the text.
+ */
+export const programmesHideNotesInput = z.strictObject({
+  enrollmentId: z.uuid(),
+  textRead: z.string().min(1).max(PROGRAMME_NOTES_MAX_LENGTH),
+  reason: adminReason,
+  idempotencyKey,
+});
+
+/** `programmes.showNotes`, its undo: the student reads the text again. */
+export const programmesShowNotesInput = programmesHideNotesInput;
+
+/** Whether the text is hidden from the student now. */
+export const programmesNotesHiddenOutput = z.object({ hidden: z.boolean() });
+
+/**
+ * The two's `CONFLICT` causes: `notes_changed`, the teacher wrote another text since the
+ * administrator's read (read the programme again); `already_hidden`; `not_hidden`.
+ */
+export const programmesNotesHideRefusal = z.enum(['notes_changed', 'already_hidden', 'not_hidden']);
+
+export type ProgrammesHideNotesInput = z.infer<typeof programmesHideNotesInput>;
+export type ProgrammesShowNotesInput = z.infer<typeof programmesShowNotesInput>;
+export type ProgrammesNotesHiddenOutput = z.infer<typeof programmesNotesHiddenOutput>;
+export type ProgrammesNotesHideRefusal = z.infer<typeof programmesNotesHideRefusal>;
 export type ProgrammesQueueFilter = z.infer<typeof programmesQueueFilter>;
 export type ProgrammesQueueInput = z.infer<typeof programmesQueueInput>;
 export type ProgrammeRequestItem = z.infer<typeof programmeRequestItem>;
@@ -259,6 +318,7 @@ export type ProgrammesQueueItem = z.infer<typeof programmesQueueItem>;
 export type ProgrammesQueueOutput = z.infer<typeof programmesQueueOutput>;
 export type ProgrammesGetInput = z.infer<typeof programmesGetInput>;
 export type ProgrammeOrderItem = z.infer<typeof programmeOrderItem>;
+export type ProgrammeNoteEdit = z.infer<typeof programmeNoteEdit>;
 export type ProgrammesGetOutput = z.infer<typeof programmesGetOutput>;
 export type ProgrammesDecision = z.infer<typeof programmesDecision>;
 export type ProgrammesDecideInput = z.infer<typeof programmesDecideInput>;

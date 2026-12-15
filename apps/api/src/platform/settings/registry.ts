@@ -1220,6 +1220,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 006:T048 (R4; SRS §3.14's row of 2026-12-12, DEC-139, FR-BOOK-14): the offer's stretch, a top
+  // switch, 0 or 1, on; read by booking's `offer-stretch.service.ts` (settings 167 → 168).
+  offer_stretch_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    "Offer stretch turned on (off: the offer's length fits the time held, as DEC-93 said; stretched times already accepted stand)",
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_evaluation_delay_minutes: whole(
     wholeNonNegative,
     'minutes',
