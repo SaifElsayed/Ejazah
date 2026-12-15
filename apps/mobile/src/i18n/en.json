@@ -2854,6 +2854,8 @@
       "swapLede": "Your free times that fit a {minutes}-minute session, on days with no other time of this student.",
       "swapHolds": "A {minutes}-minute time",
       "swapStretches": "A {minutes}-minute time, stretched by {added} minutes because you are free after it",
+      "swapHidden": "Times that do not fit a {minutes}-minute session are not shown here{others, select, one {, nor any on {day}, the day of the student's other time} more {, nor any on the days of the student's other times} other {}}.",
+      "swapConfirm": "Swap to {day} {time}",
       "swapped": "{new} · instead of {old}",
       "swappedStretched": "{new} · instead of {old} · stretched by {added} minutes",
       "undo": "Undo",

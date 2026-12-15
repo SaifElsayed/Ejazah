@@ -945,6 +945,31 @@ describe('006:T021: the programme reads by name', () => {
   );
 });
 
+// 006:T049 (R4; the owner's answer 4 of 2026-12-15): `programmes.hideNotes` and its undo, on the
+// enrollment, by name.
+const T049_NOTES_ACTIONS: readonly (readonly [string, string, string])[] = [
+  [
+    'programme.notes_hidden',
+    'إخفاء ملاحظات التقييم عن الطالب',
+    'Assessment notes hidden from the student',
+  ],
+  [
+    'programme.notes_shown',
+    'إظهار ملاحظات التقييم للطالب',
+    'Assessment notes shown to the student',
+  ],
+];
+
+describe('006:T049: the notes’ hide and its undo by name', () => {
+  it.each(T049_NOTES_ACTIONS)(
+    '%s reads «%s» and "%s", never the stored code',
+    (action, arText, enText) => {
+      expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+      expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+    },
+  );
+});
+
 // 002:T178 (R2, Q-4 (a); SRS DEC-108, ADR 0019 D3): the server owner's script
 // (`scripts/ops/first-admin.ts`), audited under the seeded administrator on the administrator it
 // wrote or recovered (`admin`), so no new target type.
