@@ -864,7 +864,8 @@
         "monthly": "Pay monthly",
         "plan": "How to pay",
         "planInFull": "In full",
-        "planMonthly": "Monthly"
+        "planMonthly": "Monthly",
+        "monthlyHint": "The total by instalments is {total} over {months, plural, one {one month} other {# months}}."
       },
       "payBlocked": "Payment is stopped until the administration decides.",
       "payReminder": "Pay before {date} {time}",
@@ -878,7 +879,9 @@
       "renew": {
         "changeCard": "Change card",
         "now": "Renew now",
-        "payNow": "Pay now"
+        "payNow": "Pay now",
+        "changeCardText": "You pay the next month now with a new card; it replaces your saved card {card} for the months after.",
+        "continue": "Continue to payment"
       },
       "state": {
         "active": "In progress",
@@ -888,7 +891,13 @@
         "paused": "Programme paused"
       },
       "title": "Ijazah programme",
-      "unavailable": "The teacher is unavailable."
+      "unavailable": "The teacher is unavailable.",
+      "lapsed": {
+        "title": "The time to pay has passed",
+        "text": "The teacher's offer was not paid before {when}, so your weekly times opened to others.",
+        "fee": "Assessment session fee",
+        "feeValue": "{amount}, not refunded"
+      }
     },
     "teacher": {
       "title": "Ijazah programme",
@@ -975,9 +984,9 @@
         "reason": "Reason",
         "text": "Write why the session did not happen. The other side receives the request to agree or refuse.",
         "waiting": "Your request awaits the other side’s answer until {when}",
-        "incoming": "The {by, select, teacher {teacher} other {student}} sent a request that the session did not happen: {reason}. Answer by {when}",
-        "agree": "I agree, it did not happen",
-        "disagree": "I do not agree",
+        "incoming": "The {by, select, teacher {teacher} other {student}} says the assessment session of {date} did not happen, and asks to repeat it.",
+        "agree": "I agree, repeat the session",
+        "disagree": "Refuse, the session happened",
         "refused": {
           "windowPassed": "The time to send this request has passed. Nothing changed.",
           "once": "A request that the assessment did not happen was already sent; it can be sent once. Nothing changed.",
@@ -989,12 +998,19 @@
             "windowPassed": "The time to answer this request has passed. Nothing changed.",
             "once": "This request was already answered. Nothing changed."
           }
-        }
+        },
+        "redo": "Repeat the assessment session",
+        "incomingReason": "Reason: {reason}",
+        "ifAgreed": "If you agree, the session is recorded “Did not happen (both sides agreed)” and is repeated once. Answer before {when}."
       },
       "postpone": {
         "action": "Postpone the assessment",
         "once": "Each side may postpone only once.",
-        "text": "The assessment is postponed, and a new time is offered from the make-up times the teacher adds."
+        "text": "{viewer, select, teacher {The assessment is postponed, and a new time is offered from the make-up times you add.} other {The assessment is postponed, and a new time is offered from the make-up times the teacher adds.}}",
+        "with": "The assessment session with {name}",
+        "reason": "Reason",
+        "hint": "{viewer, select, teacher {The student sees the reason.} other {The teacher sees the reason.}}",
+        "send": "Postpone the session"
       },
       "end": {
         "noTime": "Cancel the assessment: no suitable time",
@@ -2785,9 +2801,8 @@
       "nextSwapAccepted": "This time can’t be swapped now; swapping it next month was already accepted. The request was not sent."
     },
     "nextMonth": {
-      "title": "Next month",
-      "renewing": "The times that will renew",
-      "price": "{currentCount, plural, one {# session} other {# sessions}} × {price} = {currentTotal} → {nextCount, plural, one {# session} other {# sessions}} = {nextTotal}",
+      "title": "Renew the subscription",
+      "renewing": "Your weekly times",
       "reduce": "Remove a time",
       "reduceTitle": "Choose the times you want to remove from next month",
       "reduceConfirm": "Confirm the removal",
@@ -2813,7 +2828,13 @@
       "returnOldGone": "{old} is no longer available with the teacher, so you can’t go back to it. The request was not sent.",
       "returnOpen": "You have an open request to go back for this time; withdraw it first if you want to remove it.",
       "addAgain": "To add it again, send the teacher a new request; it counts against your requests ({left} of {total} left).",
-      "addAgainWait": "To add it again, send the teacher a new request after {date}; it counts against your requests."
+      "addAgainWait": "To add it again, send the teacher a new request after {date}; it counts against your requests.",
+      "intro": "Your subscription with the teacher renews next month with these times.",
+      "requestHint": "To {of, select, add {add a time} swap {swap a time} other {add a time or swap one}}, send the teacher a request.",
+      "thisMonth": "This month",
+      "sessionPrice": "Price per session",
+      "nextMonth": "Next month",
+      "monthAmount": "{count, plural, one {# session} other {# sessions}} · {total}"
     },
     "offer": {
       "times": "The student's times",

@@ -325,17 +325,21 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
       for (const one of [sunday, tuesday, thursday]) {
         expect(screen.getByText(labelOf(direction, one))).toBeTruthy();
       }
-      expect(
-        screen.getByText(
-          said(direction, 'weeklyTimes.nextMonth.price', {
-            currentCount: 8,
-            price: formatPounds(piasters(10_000), locale),
-            currentTotal: formatPounds(piasters(80_000), locale),
-            nextCount: 12,
-            nextTotal: formatPounds(piasters(120_000), locale),
-          }),
-        ),
-      ).toBeTruthy();
+      // 006:T050's rest (rule d): the one price line is rows, this month, the price, the next.
+      for (const [count, total] of [
+        [8, 80_000],
+        [12, 120_000],
+      ] as const) {
+        expect(
+          screen.getByText(
+            said(direction, 'weeklyTimes.nextMonth.monthAmount', {
+              count,
+              total: formatPounds(piasters(total), locale),
+            }),
+          ),
+        ).toBeTruthy();
+      }
+      expect(screen.getByText(formatPounds(piasters(10_000), locale))).toBeTruthy();
       const reduce = said(direction, 'weeklyTimes.nextMonth.reduce');
       expect(screen.getByRole('link', { name: reduce })).toBeTruthy();
       expect(screen.queryByRole('button', { name: reduce })).toBeNull();
@@ -700,6 +704,8 @@ describe('removing a time that exists only next month (finding 3 (a1); §H 66, �
     said(direction, 'weeklyTimes.nextMonth.nextOnlyFinalSwap', { old: labelOf(direction, thursday) });
   /** `get.requests`: the requests left of the total. */
   const counted = (left: number, total: number) => ({ left, total });
+  // 006:T050's rest (rule d): the teacher named by the student's gender, male while it is unread.
+  const gender = 'male';
   const reduce = async () =>
     fireEvent.press(await screen.findByRole('link', { name: ar('weeklyTimes.nextMonth.reduce') }));
   beforeEach(() => {
@@ -758,7 +764,7 @@ describe('removing a time that exists only next month (finding 3 (a1); §H 66, �
       );
       await fireEvent.press(screen.getByRole('checkbox', { name: labelOf(direction, monday) }));
       expect(
-        await screen.findByText(said(direction, 'weeklyTimes.nextMonth.addAgain', counted(1, 2))),
+        await screen.findByText(said(direction, 'weeklyTimes.nextMonth.addAgain', { ...counted(1, 2), gender })),
       ).toBeTruthy();
     });
   });
@@ -777,7 +783,7 @@ describe('removing a time that exists only next month (finding 3 (a1); §H 66, �
     await fireEvent.press(screen.getByRole('checkbox', { name: labelOf('rtl', monday) }));
     expect(
       await screen.findByText(
-        ar('weeklyTimes.nextMonth.addAgainWait', { date: formatDate(WAIT, ZONE, 'ar') }),
+        ar('weeklyTimes.nextMonth.addAgainWait', { date: formatDate(WAIT, ZONE, 'ar'), gender }),
       ),
     ).toBeTruthy();
     expect(screen.queryByText(/المتبقي لك/)).toBeNull();
@@ -824,6 +830,7 @@ describe('the return to the old time (006:T043; §H 67, §H 70)', () => {
         ar('weeklyTimes.nextMonth.returnNote', {
           old: labelOf('rtl', thursday),
           new: labelOf('rtl', friday),
+          gender: 'male',
         }),
       ),
     ).toBeTruthy();
@@ -867,7 +874,7 @@ describe('the return to the old time (006:T043; §H 67, §H 70)', () => {
     await renderIn('rtl', next());
     await confirm();
     expect(
-      await screen.findByText(ar('weeklyTimes.nextMonth.returnOldGone', { old: labelOf('rtl', thursday) })),
+      await screen.findByText(ar('weeklyTimes.nextMonth.returnOldGone', { old: labelOf('rtl', thursday), gender: 'male' })),
     ).toBeTruthy();
   });
 
@@ -922,6 +929,7 @@ describe('the return to the old time (006:T043; §H 67, §H 70)', () => {
           said(direction, 'weeklyTimes.nextMonth.returnAccepted', {
             old: labelOf(direction, thursday),
             new: labelOf(direction, friday),
+            gender: 'male',
           }),
         ),
       ).toBeTruthy();

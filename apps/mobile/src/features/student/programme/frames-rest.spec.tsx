@@ -276,8 +276,8 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
     mockApi.api.checkout.status.query.mockResolvedValue({
       status: 'cancelled',
       ...(cancellationReason === undefined ? {} : { cancellationReason }),
-      lastOrder: { status: 'captured', reference: 'R-1' },
-    } as CheckoutStatusOutput);
+      lastOrder: { status: 'paid', reference: 'R-1' },
+    } as unknown as CheckoutStatusOutput);
   const when = (direction: Direction) => {
     const locale = direction === 'rtl' ? 'ar' : 'en';
     return plain(`${formatDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`);
