@@ -967,7 +967,7 @@ Append-only: each rate fetched or typed. The rate in force is the currency's lat
 | enabled | boolean | The discount's switch |
 | explained / explanation_ar / explanation_en | boolean, default false / text, nullable | |
 | max_subscriptions | int, nullable | Set exactly when `platform` |
-| max_topup_piasters | bigint, nullable | The most the platform adds for one subscription; set exactly when `platform` |
+| max_topup_piasters | bigint, nullable | The most the platform adds for one subscription, on its assessment and its package together; set exactly when `platform` |
 | created_by_admin_id / created_at / closed_by_admin_id / closed_at | | The first is NULL only on Egypt's seeded row. Closed: replaced or ended, kept for its quotes |
 
 ### `discount_uses`
@@ -976,8 +976,8 @@ Append-only: each rate fetched or typed. The rate in force is the currency's lat
 |---|---|---|
 | id | uuid | PK |
 | discount_id | FK → country_discounts | Taken with that row locked; live uses never pass `max_subscriptions` |
-| enrollment_id | FK → enrollments | Unique (§15 rule 117) |
-| taken_at / given_back_at | timestamptz / nullable | Given back when the enrollment ends with no paid order of its package |
+| enrollment_id | FK → enrollments | One live use per enrollment (§15 rule 117) |
+| taken_at / given_back_at | timestamptz / nullable | Given back when the enrollment ends and no paid order of it, the assessment's included, carries an addition; or when a renewal is repriced for another country |
 
 ### `price_quotes`
 
@@ -1602,11 +1602,11 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 116. `country_discounts`: one row per country with `closed_at` NULL (partial unique; changelog row 122).
 
-117. `discount_uses`: unique `enrollment_id`. The count within `max_subscriptions` is held by the service under the discount row's lock, proved by a race spec (changelog row 122).
+117. `discount_uses`: one row per enrollment with `given_back_at` NULL (partial unique). The count within `max_subscriptions` is held by the service under the discount row's lock, proved by a race spec (changelog row 122).
 
 118. `price_quotes`: unique `(enrollment_id, stage)`; `0 <= unit_minor <= list_unit_minor`, `0 <= total_minor <= list_total_minor`, both rates above zero, the discount's three columns set together (changelog row 123).
 
-119. `payments`: `charged_minor >= 0`; `0 <= instalment_fee_minor <= charged_minor`; `0 <= refunded_minor <= charged_minor`; `0 <= teacher_share_minor <= charged_minor`; `teacher_topup_piasters >= 0`; `currency <> 'EGP' OR gross_piasters = charged_minor`; the columns of an administrator's record of the EGP received set together. Rule 52 stands for the split: the share is at most the gross. Its both-or-neither check allows a rate with no share exactly while the gross is NULL. The share with `teacher_topup_piasters` may pass the gross (changelog row 125).
+119. `payments`: `charged_minor >= 0`; `0 <= instalment_fee_minor <= charged_minor`; `0 <= refunded_minor <= charged_minor`; `0 <= teacher_share_minor <= charged_minor`; `teacher_topup_piasters >= 0`; `currency <> 'EGP' OR gross_piasters = charged_minor`; the columns of an administrator's record of the EGP received set together. Rule 52 stands for the split: the share is at most the gross. Its both-or-neither check allows a rate with no share exactly while the gross is NULL. The share with `teacher_topup_piasters` may pass the gross. One enrollment's `teacher_topup_piasters`, all its orders added, are at most its discount's `max_topup_piasters`: held by the service where the quote is frozen, proved by a spec (changelog row 125).
 
 120. `payments`: rule 72 also allows no `gateway_order_id` where `charged_minor = 0` and `status = 'paid'`, and such a row has none (changelog row 125).
 

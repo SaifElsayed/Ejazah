@@ -55,7 +55,8 @@ out to use for three decimals. The last five currencies have no smaller unit in 
 4. By months: the rest ÷ the sessions, rounded up to the pay step, × the month's sessions; the last month takes the
    remainder (DEC-117's rule). Plus the month's instalment fee (D5).
 
-The server computes every amount; the phone formats one and never computes it.
+The server computes every amount a student reads or pays; the phone formats one and never computes it. The teacher's
+editor alone computes while a price is typed, with `packages/money` on rates and discounts the server gives it.
 
 Worked, with $5 a session, a $3 fee, 40 sessions and 4 a month, at 50 EGP, 3.75 SAR and 0.307 KWD to the dollar:
 
@@ -105,6 +106,14 @@ fee.
 | The offer is sent | The offer's quote: the **assessment's country and currency**, so the fee deducted is in the same currency, with the offer day's rates and discount. Every month is charged from it |
 | A package booked again with no assessment | The country at the booking; the rest at the offer |
 | A renewal opens | The dollars, the discount and that day's rates. The country is the student's at the payment, so a student who moved pays in the new country at the opening day's rate; until then the renewal shows the country his app reports |
+| A next-month change is being chosen (DEC-124) | Nothing: it is an estimate, at the day's rate and discount, for the student's country as the app reports it. The month ending keeps its own frozen amounts |
+
+The student reads that estimate in their own currency, marked as such. The teacher reads their own expected share in
+pounds, never the student's price or country.
+
+A renewal repriced for another country changes its discount with its quote, in one transaction: the use of the old
+country's discount is given back and one of the new country's is taken, both discount rows locked in the order of their
+ids. If the new one's last use is gone, the renewal is priced without it.
 
 A running subscription never changes: not with the rate, nor the student's country, nor a discount, nor its country
 turned off. A country turned off, or with no rate, refuses new bookings, new assessments and renewals; an offer already
@@ -158,10 +167,12 @@ On Egypt's example at 50 % borne by the platform, in full: 3,447.50 from the pay
 
 Two limits, both required on such a discount:
 - **The number of subscriptions.** A use is taken under a lock on the discount's row when the first quote with it is
-  frozen, so of two students at the last one, one gets it. It is given back if that subscription ends unpaid. Each
-  enrollment counts one, a renewal included.
-- **The most the platform adds for one subscription** (OPEN-D). Past it, the student's price falls by less. The panel
-  shows the product before the discount is turned on: 20 × 7,000 = 140,000 EGP.
+  frozen, so of two students at the last one, one gets it. It is given back when the subscription ends, only if no paid
+  order of it carries an addition: a student who pays the assessment and goes no further has already cost 52.50 EGP, so
+  that use is spent. Each enrollment counts one, a renewal included.
+- **The most the platform adds for one subscription** (OPEN-D), the assessment's addition and the programme's together:
+  at 7,000 with 52.50 added on the fee, the offer may add 6,947.50. Past it, the student's price falls by less. The
+  months' additions are parts of the offer's one figure, the last month taking the remainder. The panel shows the product before the discount is turned on: 20 × 7,000 = 140,000 EGP.
 
 **An order of 0.** The gateway is not called. The server writes the order `paid` with 0 and confirms the enrollment in
 the same transaction, by the confirm step's own function, as the free assessment does. Only an amount the server itself
@@ -199,6 +210,7 @@ serves are payable.
 | OPEN-C | Nothing stops a forged country in this release | Accepted, visible to the administrator |
 | OPEN-D | The most the platform adds for one subscription, without which no true maximum can be shown | Required |
 | OPEN-E | The currency shown where payment is not available | USD, without a discount |
+| OPEN-G | What the teacher reads as their share while typing a price, when a country's discount lowers it | Two amounts: at $5, about 87.50 EGP from a student in Egypt and about 175 from any other |
 | OPEN-F | The constitution's R-MONEY-1 and R-MONEY-2 name piasters only | Amended by T053 as D1 says |
 
 ## Consequences

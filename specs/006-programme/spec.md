@@ -1206,7 +1206,9 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
 - **FR-804**: A teacher MUST type a package's three prices, and an administrator each track's assessment fee, in US
   dollars (whole cents). The equivalent beside each, and the average (DEC-88), MUST be in dollars and in the currency
   of the teacher's own country, EGP when it is unknown, at the day's rate and marked approximate. A package with the
-  old EGP prices is inactive until its teacher types dollar ones (`006:` T058).
+  old EGP prices is inactive until its teacher types dollar ones. While typing, the teacher MUST read the share each
+  price brings, in EGP: one amount, and another for each country whose discount the teacher shares ($5: about 175 EGP,
+  and about 87.50 from a student in Egypt; OPEN-G) (`006:` T058).
 - **FR-805**: The server MUST take each request's pricing country from the administrator's own country for that user,
   else from the Play country the app sends, else none, and MUST keep it on the hold and the quote only. With none, or
   one that is off, has no rate or has a currency the gateway cannot charge, it MUST refuse a hold, a paid or free
@@ -1224,7 +1226,10 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   booking; were they to change after the hold, `SUMMARY_CHANGED` MUST show the new amount before any payment. The
   programme's MUST be frozen when the offer is sent, in the assessment's country and currency, at that day's rates and
   discount. A renewal's dollars, discount and rates MUST be frozen when it opens, its country being the student's at
-  the payment. A package booked again takes its country at the booking and the rest at the offer (`006:` T060).
+  the payment; repriced for another country, it MUST give back its discount's use and take the new country's in one
+  transaction. A package booked again takes its country at the booking and the rest at the offer. The next month's price
+  shown beside a change of times (FR-778) is an estimate that freezes nothing: the student reads it in the currency of
+  their country now, at the day's rate and discount; the teacher reads their expected share in EGP only (`006:` T060).
 - **FR-809**: The rates MUST be fetched daily, through a port. A failure MUST keep the last. A rate older than
   `exchange_rate_stale_hours`, and one that moved more than `exchange_rate_jump_percent`, MUST alert administrators;
   the second MUST wait for one to accept it. One set by hand, with a reason, MUST stand until an administrator returns
@@ -1235,7 +1240,8 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
 - **FR-811**: By months, the instalment fee MUST be the base × the months × the country's factor, converted, up to the
   price step, then ÷ the months, up to the pay step, the same in each. Egypt, ten months: 3 × 10 × 3 = 90 EGP, 9 a
   month, 501.52 charged and 501.32 the last, 5,090 in all against 5,000 in full. Saudi Arabia: 3 × 10 × 5 = 150 EGP =
-  12 SAR, 1.20 a month, 76.00 charged, 772 against 760. No screen names it as a line: the offer shows both totals. The
+  12 SAR, 1.20 a month, 76.00 charged, 772 against 760. No screen names it as a line: the offer shows both totals, and beside the one by instalments its
+  months: «10 × 76.00», or «9 × 501.52، والأخير 501.32» where the last differs. The
   automatic renewal's consent MUST name the amount the order charges. It is not added on the recitation track, whose
   month is a package of its own (`006:` T061).
 - **FR-812**: The teacher's share of an order MUST be its rate of the EGP the order brought, less the instalment fee's
@@ -1251,7 +1257,9 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   teacher and the administrator, and paid outside the gateway. Egypt at 50 %, in full: 3,447.50 + 3,447.50 EGP; on the
   fee 52.50 + 52.50. Such a discount MUST carry the most subscriptions it covers and the most the platform adds for
   one, and the panel MUST show their product before it is on (20 × 7,000 = 140,000 EGP). A use is taken when an
-  enrollment's first quote with the discount is frozen, a renewal included, and given back if it ends unpaid. The last
+  enrollment's first quote with the discount is frozen, a renewal included, and given back at its end only if no paid
+  order of it, the assessment's included, carries an addition. The most for one subscription MUST cover its assessment's
+  addition and its programme's together. The last
   use MUST go to one student only; the next is priced without the discount, and an amount already shown to that
   student changes through `SUMMARY_CHANGED` (`006:` T057, T062).
 - **FR-815**: An order whose amount the server computed as 0 MUST be `paid` and its enrollment confirmed in one
