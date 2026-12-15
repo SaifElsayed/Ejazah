@@ -1,5 +1,5 @@
 // 006:T058 (FR-804, SRS DEC-148; the country batch): packages and fees are priced in US dollars, while
-// discovery, the checkout, the offer, the renewal and the next month's estimate still read EGP until
+// the checkout, the offer, the renewal and the next month's estimate still read EGP until
 // 006:T059 to T061 give them the student's currency and the frozen quotes. This file is the one bridge
 // between the two, and goes with the last of them: what a Student in Egypt pays, the dollars at the
 // pound's rate in force up to the price step, less Egypt's discount, up again (ADR 0031 D2).
@@ -16,15 +16,10 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { CountryDiscountsPort, RatesInForcePort } from '../pricing/index.js';
 import {
-  type FixedTerms,
   packageOf,
   type PackageRow,
-  packageTermsOf,
   type ProgrammePriceRow,
-  type ProgrammeTerms,
   type ProgrammeUsdPriceRow,
-  type TermsColumns,
-  usdPricesOf,
 } from './packages.repository.js';
 
 /** What the view reads by, bound by `main.ts`, `worker.ts` and the specs that read EGP prices. */
@@ -91,28 +86,4 @@ export async function egpPackageOf(
   // The row's shape check (rule 121): one of the two is there.
   if (prices === null) throw new Error('packages: a programme package with no price');
   return { ...rest, prices };
-}
-
-type PricedColumns = TermsColumns & Parameters<typeof usdPricesOf>[0];
-
-/**
- * `packageTermsOf` in EGP, for the rows of one read (discovery's); the rate is read once, and only
- * where one of them is in dollars.
- */
-export async function egpTermsOver(
-  tx: Transaction,
-  rows: readonly PricedColumns[],
-): Promise<(columns: PricedColumns) => FixedTerms | ProgrammeTerms> {
-  const inDollars = rows.some((row) => row.isProgramme && usdPricesOf(row) !== null);
-  if (!inDollars) return packageTermsOf;
-  const egpPrice = await egpPriceIn(tx);
-  return (columns) => {
-    const usdPrices = columns.isProgramme ? usdPricesOf(columns) : null;
-    if (usdPrices === null) return packageTermsOf(columns);
-    return {
-      track: columns.track,
-      isProgramme: true,
-      prices: egpPricesOf(usdPrices, egpPrice),
-    };
-  };
 }

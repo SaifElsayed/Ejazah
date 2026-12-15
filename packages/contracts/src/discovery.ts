@@ -29,6 +29,7 @@ import {
   riwayaSummary,
   sessionLengthMinutes,
 } from './packages.js';
+import { studentPrice, studentPricing } from './pricing.js';
 import { chainGeneration } from './teacher-credentials.js';
 
 /** The longest name search, in characters, as the admin console's search (`adminSearch`). */
@@ -117,6 +118,8 @@ export const discoveryCard = z.object({
   nearestSlot: z.object({ startsAt: z.iso.datetime(), timezone: timeZone }).optional(),
   /** The lowest price per session of the teacher's active packages. */
   lowestPerSession_piasters: perSessionPiasters,
+  /** 006:T059 (FR-805, FR-807): that price as the student reads it; additive (R-API-9). */
+  lowestPerSession: studentPrice.optional(),
 });
 
 /** `discovery.browse`'s answer: the tabs on the first page only, and a cursor while more remain. */
@@ -126,6 +129,8 @@ export const discoveryBrowseOutput = z.object({
   /** 003:T135: «الكل», «مسار الإجازة», «مسار الحفظ», on the first page only. */
   trackTabs: z.array(discoveryTrackTab).optional(),
   cards: z.array(discoveryCard),
+  /** 006:T059: whether the student can pay now, and the cards' amounts' currency with it. */
+  pricing: studentPricing.optional(),
   nextCursor: discoveryCursor.optional(),
 });
 
@@ -196,6 +201,14 @@ export const discoveryProgrammePackage = z.object({
   }),
   assessmentPrice_piasters: packagePricePiasters,
   /**
+   * 006:T059 (FR-805, FR-807): the same prices as the student reads them: a session's by its length,
+   * their lowest and highest, and the fee of the package's own track. The `_piasters` fields stay,
+   * their worth in pounds (R-API-9).
+   */
+  sessionPrices: z.object({ m30: studentPrice, m45: studentPrice, m60: studentPrice }).optional(),
+  sessionPriceRange: z.object({ lowest: studentPrice, highest: studentPrice }).optional(),
+  assessmentPrice: studentPrice.optional(),
+  /**
    * B-FA lane x (T030; Q-p4, the owner's «موافق», 2026-12-01): `booking.programme.bookAgain` would
    * take a hold of this package for the asking student: a recitation package of a teacher who
    * already held an assessment with them (`bookAgain`'s pair check); false otherwise. Booking
@@ -229,6 +242,8 @@ export const discoveryTeacherOutput = z.object({
   rating: rating.optional(),
   reviewCount,
   packages: z.array(discoveryTeacherPackage),
+  /** 006:T059: whether the student can pay now; the reason stands in place of the booking buttons. */
+  pricing: studentPricing.optional(),
   /** 003:T135 (T209's «مساراتك»): the tracks the teacher is listed on. */
   tracks: z.array(packageTrack).optional(),
   /** 003:T136: the approved ijazahs, read after the predicate. */

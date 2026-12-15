@@ -16,7 +16,9 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { BookablePackage, PackageRow, SlotRow } from '../catalog/index.js';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import { type BookingSlotsStore, bookingSlotsOf } from './booking-slots.service.js';
+import type { PricingCountryAnswer } from '../pricing/index.js';
 import type { CheckoutEnrollmentRow } from './checkout-holds.repository.js';
+import { checkoutPricesStandIn } from './checkout-prices.fixtures.js';
 import {
   type CheckoutReadsStore,
   currentHoldOf,
@@ -104,6 +106,7 @@ interface World {
     slotId: string;
     enrollmentId: string | null;
     expiresAt: Date;
+    countryCode?: string | null;
   } | null;
   readonly visible?: boolean;
   readonly enrollment?: CheckoutEnrollmentRow | null;
@@ -300,6 +303,63 @@ describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', ()
       },
       firstSession: { localDate: '2026-11-05' },
       lastSession: { localDate: '2026-11-05' },
+    });
+  });
+
+  // 006:T059 (FR-805, FR-807, FR-808).
+  describe('priced in the hold’s country (006:T059)', () => {
+    const FEES = { ijazah_track: 500, recitation: 400 };
+    const held = (countryCode: string | null) => ({
+      id: HOLD,
+      packageId: PACKAGE,
+      slotId: SLOT,
+      enrollmentId: null,
+      expiresAt: LATER,
+      countryCode,
+    });
+    const summaryAt = async (countryCode: string | null, country: PricingCountryAnswer) => {
+      const prices = checkoutPricesStandIn(FEES, country);
+      const current = await currentHoldOf(
+        tx,
+        student,
+        { ...RULE, programme },
+        storeOf({ pkg: programmePackage, hold: held(countryCode) }),
+        prices,
+      );
+      return { summary: current?.summary, asked: prices.asked };
+    };
+
+    it('reads the fee in its currency, and its worth in the published pounds', async () => {
+      const { summary, asked } = await summaryAt('KW', {
+        payable: true,
+        country: 'KW',
+        currency: 'KWD',
+      });
+      expect(summary?.price).toEqual({ currency: 'KWD', amount_minor: 1_600 });
+      // 1.600 at 0.307 a dollar and 50 pounds: 260.59.
+      expect(summary?.price_piasters).toBe(26_059);
+      expect(asked).toEqual([{ userId: null, claim: { code: 'KW', source: 'play' } }]);
+    });
+
+    it('reads dollars and the cause where that country can no longer be paid from', async () => {
+      const { summary } = await summaryAt('KW', {
+        payable: false,
+        cause: 'country_off',
+        country: 'KW',
+        currency: 'KWD',
+      });
+      expect(summary?.notPayable).toEqual({ cause: 'country_off', price_usd_cents: 500 });
+      expect(summary).not.toHaveProperty('price');
+    });
+
+    it('stays in pounds for a hold with no country, and asks none', async () => {
+      const { summary, asked } = await summaryAt(null, {
+        payable: true,
+        country: 'KW',
+        currency: 'KWD',
+      });
+      expect(summary?.price_piasters).toBe(20_000);
+      expect(asked).toEqual([]);
     });
   });
 

@@ -15,10 +15,6 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { VisibleTeacher } from '../identity/index.js';
 import type { ApprovedIjazahRow, Offering } from './discovery.repository.js';
 import { DiscoveryService, type DiscoveryStore } from './discovery.service.js';
-import { bindStandInEgpView } from './pricing.fixtures.js';
-
-// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
-bindStandInEgpView();
 
 const TX = {} as Transaction;
 const PACKAGE_IJAZAH = '0199d0a0-0000-7000-8000-00000000c009';
@@ -182,6 +178,8 @@ function world() {
           discovery_page_size: 20,
           programme_enabled: 1,
           assessment_price_usd_cents: 1_000,
+          // 006:T059 (rule d): each track's own fee.
+          recitation_assessment_price_usd_cents: 1_000,
           assessment_duration_minutes: 30,
           document_link_ttl_seconds: 300,
         };

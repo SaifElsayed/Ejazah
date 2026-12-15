@@ -5,7 +5,8 @@
 // validated, one service call with the session's gender (R-GENDER-4, R-GENDER-5), the output
 // parsed by its schema (R-API-1). Mounted under `discovery` by `app.router.ts`. `teacher` is the
 // profile (T027, FR-336): an excluded or unknown teacher answers NOT_FOUND with no field (FR-331,
-// R-GENDER-2). 003:T137 (FR-416): `available`, «معلمون متاحون هذا الأسبوع».
+// R-GENDER-2). 003:T137 (FR-416): `available`, «معلمون متاحون هذا الأسبوع». 006:T059 (FR-805):
+// `browse` and `teacher` are priced for the caller, by the country the request claims.
 import {
   discoveryAvailableOutput,
   discoveryBrowseInput,
@@ -27,7 +28,12 @@ export const discoveryRouter = createAppRouter({
     input: discoveryBrowseInput,
     output: discoveryBrowseOutput,
     rateLimit: { key: search, subject: 'caller' },
-  }).query(({ ctx, input }) => ctx.services.discovery.browse(ctx.caller.gender, input)),
+  }).query(({ ctx, input }) =>
+    ctx.services.discovery.browse(ctx.caller.gender, input, {
+      userId: ctx.caller.userId,
+      claim: ctx.countryClaim,
+    }),
+  ),
 
   filters: studentProcedure({
     input: discoveryFiltersInput,
@@ -41,7 +47,7 @@ export const discoveryRouter = createAppRouter({
     rateLimit: { key: search, subject: 'caller' },
   }).query(({ ctx, input }) =>
     // B-FA lane x (Q-p4): with the asking student's own id, for `bookAgainOpen`.
-    ctx.services.discovery.teacher(ctx.caller.gender, input, ctx.caller.userId),
+    ctx.services.discovery.teacher(ctx.caller.gender, input, ctx.caller.userId, ctx.countryClaim),
   ),
 
   // 003:T137 (FR-416; the notes items 17, 18): «معلمون متاحون هذا الأسبوع» on the first-time home,

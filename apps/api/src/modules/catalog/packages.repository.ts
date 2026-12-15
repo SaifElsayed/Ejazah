@@ -207,7 +207,7 @@ function pricesOf(columns: PriceColumns): ProgrammePriceRow {
 /**
  * The package's terms by shape; a row of neither shape is refused, never answered (006:T004).
  * Discovery's reads of the same columns map them here too. 006:T058: in EGP, so a package in dollars
- * is refused here (`egpTermsOver` reads one at the day's rate).
+ * is refused here (006:T059: discovery reads its dollars by `usdPricesOf`).
  */
 export function packageTermsOf(columns: TermsColumns): FixedTerms | ProgrammeTerms {
   if (columns.isProgramme) {

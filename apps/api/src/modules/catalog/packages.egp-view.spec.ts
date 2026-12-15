@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { bindEgpView, egpFeeOf, egpPackageOf, egpTermsOver } from './packages.egp-view.js';
+import { bindEgpView, egpFeeOf, egpPackageOf } from './packages.egp-view.js';
 import { bindStandInEgpView, discountStandIn, pricingStandIn } from './pricing.fixtures.js';
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000d1';
@@ -74,30 +74,15 @@ describe('a dollar price as a Student in Egypt pays it', () => {
     },
   );
 
-  it('is read for many rows at once, one of before as it was typed', async () => {
-    bindStandInEgpView();
-    const termsOf = await egpTermsOver({} as Transaction, [COLUMNS, OLD]);
-    expect(termsOf(COLUMNS)).toEqual({
-      track: 'recitation',
-      isProgramme: true,
-      prices: egp(20_000, 25_000, 30_000),
-    });
-    expect(termsOf(OLD)).toMatchObject({ prices: egp(15_000, 20_000, 25_000) });
-  });
-
   it('is never guessed: refused with no rate bound, with none in force, and where nothing is left', async () => {
-    const reads = () => [
-      egpPackageOf(txOf(COLUMNS), TEACHER, PACKAGE),
-      egpTermsOver({} as Transaction, [COLUMNS]).then((termsOf) => termsOf(COLUMNS)),
-      egpFeeOf(usdCents(300)),
-    ];
+    const reads = () => [egpPackageOf(txOf(COLUMNS), TEACHER, PACKAGE), egpFeeOf(usdCents(300))];
     const missing = ['CONFLICT', 'rate_missing'];
-    expect(await Promise.all(reads().map(causeOf))).toEqual([missing, missing, missing]);
+    expect(await Promise.all(reads().map(causeOf))).toEqual([missing, missing]);
     bindStandInEgpView(pricingStandIn({ rates: new Map() }));
-    expect(await Promise.all(reads().map(causeOf))).toEqual([missing, missing, missing]);
+    expect(await Promise.all(reads().map(causeOf))).toEqual([missing, missing]);
     bindStandInEgpView(pricingStandIn({ discounts: [discountStandIn('EG', 100)] }));
     const nothing = ['CONFLICT', 'price_unavailable'];
-    expect(await Promise.all(reads().map(causeOf))).toEqual([nothing, nothing, nothing]);
+    expect(await Promise.all(reads().map(causeOf))).toEqual([nothing, nothing]);
   });
 
   it('asks no rate for a package of before', async () => {

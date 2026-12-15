@@ -280,6 +280,7 @@ export {
   type CheckoutHoldDependencies,
   type CheckoutHoldStore,
   checkoutHoldStore,
+  type CheckoutPrices,
   checkoutTeacherName,
   type HeldOrders,
   type HeldOrdersOf,

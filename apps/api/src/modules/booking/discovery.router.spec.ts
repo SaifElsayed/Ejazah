@@ -113,6 +113,9 @@ beforeEach(() => {
   refuseAtLimit = false;
 });
 
+const CLAIM = { code: 'SA', source: 'play' } as const;
+const READER = { userId: CALLER, claim: CLAIM };
+
 function callerAs(session: UserSession | null): Caller {
   const services: AppServices = {
     settings: { read: async () => Promise.reject(new Error('no setting in this spec')) },
@@ -138,7 +141,15 @@ function callerAs(session: UserSession | null): Caller {
     }),
   } as unknown as RateLimiter;
   return callerFor(
-    createAppContext({ session, log, rateLimiter, clientAddress: '203.0.113.9', services }),
+    createAppContext({
+      session,
+      log,
+      rateLimiter,
+      clientAddress: '203.0.113.9',
+      // 006:T059 (FR-805): the country the request claims, read from its header alone.
+      countryClaim: CLAIM,
+      services,
+    }),
   );
 }
 
@@ -209,12 +220,12 @@ describe('the namespace', () => {
       await caller.discovery.teacher({ teacherId: TEACHER, gender: other } as never);
     }
     expect(calls).toEqual([
-      ['browse', 'female', { subjectId: SUBJECT }],
+      ['browse', 'female', { subjectId: SUBJECT }, READER],
       ['filters', 'female', { subjectId: SUBJECT }],
-      ['teacher', 'female', { teacherId: TEACHER }, CALLER],
-      ['browse', 'male', { subjectId: SUBJECT }],
+      ['teacher', 'female', { teacherId: TEACHER }, CALLER, CLAIM],
+      ['browse', 'male', { subjectId: SUBJECT }, READER],
       ['filters', 'male', { subjectId: SUBJECT }],
-      ['teacher', 'male', { teacherId: TEACHER }, CALLER],
+      ['teacher', 'male', { teacherId: TEACHER }, CALLER, CLAIM],
     ]);
   });
 });
@@ -258,7 +269,7 @@ describe("'discovery.teacher' hands the session's own id (B-FA lane x, Q-p4)", (
   it('hands the caller’s user id from the session, whatever the input carries', async () => {
     const caller = callerAs(sessionOf('student', 'female'));
     await caller.discovery.teacher({ teacherId: TEACHER, studentUserId: TEACHER } as never);
-    expect(calls.at(-1)).toEqual(['teacher', 'female', { teacherId: TEACHER }, CALLER]);
+    expect(calls.at(-1)).toEqual(['teacher', 'female', { teacherId: TEACHER }, CALLER, CLAIM]);
   });
 });
 
