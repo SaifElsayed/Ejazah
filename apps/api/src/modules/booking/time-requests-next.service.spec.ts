@@ -120,6 +120,8 @@ interface World {
   counted: Date[];
   taken: Set<string>;
   busy: SessionTime[];
+  /** The owner's answer 9: the enrollment each busy read leaves out. */
+  busyExcept: string[];
   sessions: SwapSession[];
   suspended: boolean;
   values: Record<string, number>;
@@ -187,6 +189,7 @@ function newWorld(): World {
     counted: [],
     taken: new Set(),
     busy: [],
+    busyExcept: [],
     sessions: theMonth(),
     suspended: false,
     values: {
@@ -245,7 +248,10 @@ function servicesOver(world: World) {
       occupancy: new Map([...world.taken].map((one) => [one, { kind: 'taken' as const }])),
       makeupTimes: [],
     }),
-    busyBetween: async () => world.busy,
+    busyBetween: async (_tx, _parties, _window, except) => {
+      world.busyExcept.push(except);
+      return world.busy;
+    },
     sessionsOf: async () => world.sessions,
     pendingCancellations: async () => new Set(),
     openComplaint: async () => null,
@@ -600,6 +606,8 @@ describe('006:T042 programme.timeRequests.sendNext', () => {
       THU,
     ]);
     expect(world.lines.at(-1)?.[0]).toMatchObject({ reason: 'sessions_overlap', slotId: THU });
+    // The owner's answer 9: the request's own enrollment left out of the weekly times read.
+    expect(world.busyExcept).toEqual([ENROLLMENT]);
   });
 
   it('refuses a second open request and after the party’s count', async () => {

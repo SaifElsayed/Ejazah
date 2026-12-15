@@ -23,8 +23,14 @@
 // hold, enrollment or other open request (`SLOT_TAKEN` with its id, booking's occupancy); and every
 // session the swap would move free of the student's and the teacher's other sessions and reserved
 // times at its new time, by the booking's own overlap check (`session-overlap.service.ts`'
-// `partiesBusyBetween`, `overlapsAny`; the reviewer's addition of 2026-12-03), `SLOT_TAKEN` with the
-// proposed slot's id. Each refusal writes nothing and logs one line of ids and its reason.
+// `overlapsAny`; the reviewer's addition of 2026-12-03), `SLOT_TAKEN` with the proposed slot's id.
+// Each refusal writes nothing and logs one line of ids and its reason.
+// THE STUDENT'S OTHER PROGRAMMES (the owner's answer 9, 2026-12-15; FR-BOOK-5; U-1). That check reads
+// the weekly times of his other active programmes too, at their lessons' length, in weeks not
+// generated yet (the offer's own read, `offerBusyTimesOf`): a time accepted over one would leave a
+// paid month of either with no session. The request's own enrollment is left out, its given-up time
+// with it. A swap that moves no session is checked on its new time's next occurrence. Two acceptances
+// at once in two programmes of one student meet on his `users` row, the first lock below.
 // 006:T048 (R4; SRS DEC-139; the owner's answers of 2026-12-15): a proposed time shorter than the
 // enrollment's sessions, in a swap or a next-month change, stretches over the minutes after it when
 // the teacher's week leaves them free (`offer-stretch.service.ts`), at the proposal and again at the
@@ -148,12 +154,9 @@ import {
   teacherWeekOf,
 } from './offer-stretch.service.js';
 import { moveFirstTime, offerSessionCountOf } from './programmes.repository.js';
+import { offerBusyTimesOf, type ProgrammeOfferStore } from './programmes.service.js';
 import { type RenewalSource, renewalSourceOf } from './renewals.repository.js';
-import {
-  overlapsAny,
-  partiesBusyBetween,
-  type SessionsBetween,
-} from './session-overlap.service.js';
+import { overlapsAny, windowOfRuns } from './session-overlap.service.js';
 import {
   isFreeOn,
   occupancyOf,
@@ -298,8 +301,11 @@ export interface TimeRequestStore {
     enrollmentId: string,
     reads: OccupancyReads,
   ): Promise<TeacherWeek>;
-  /** The parties' sessions and reserved times in a window (the booking's overlap read). */
-  busyBetween: SessionsBetween;
+  /**
+   * The parties' sessions and reserved times in a window, with the student's other programmes' weekly
+   * times, the request's own enrollment left out (the offer's read).
+   */
+  busyBetween: ProgrammeOfferStore['busyTimesOf'];
   sessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly SwapSession[]>;
   pendingCancellations(
     tx: Transaction,
@@ -360,7 +366,7 @@ export const timeRequestStore: TimeRequestStore = {
   slotTaken: slotTakenExcept,
   teacherWeekOf: (tx, teacherUserId, enrollmentId, reads) =>
     teacherWeekOf(tx, teacherUserId, enrollmentId, reads),
-  busyBetween: partiesBusyBetween,
+  busyBetween: offerBusyTimesOf,
   sessionsOf: swapSessionsOf,
   pendingCancellations: pendingCancellationsAmong,
   openComplaint: openComplaintOf,
@@ -581,6 +587,15 @@ function partyOf(enrollment: RequestEnrollment, userId: string): TimeRequestSend
   if (enrollment.teacherUserId === userId) return 'teacher';
   return null;
 }
+
+/** The enrollment's lessons on `slot`: at their own length, in its zone (the snapshot's). */
+const recurringOn = (enrollment: RequestEnrollment, slot: SlotRow): RecurringSlot => ({
+  // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
+  dayOfWeek: slot.dayOfWeek as DayOfWeek,
+  startTimeLocal: slot.startTimeLocal,
+  durationMinutes: enrollment.durationMinutes,
+  timezone: enrollment.timezone as TimeZoneId,
+});
 
 const isSubscription = (enrollment: RequestEnrollment): boolean =>
   enrollment.status === 'confirmed' &&
@@ -909,12 +924,7 @@ class TimeRequests
         slot,
         plan: this.#planOf(enrollment, facts, replacedSlot, slot, cutAt),
       }));
-      const clear = await this.#clearOfParties(
-        tx,
-        enrollment,
-        facts.sessions,
-        plans.map(({ plan }) => plan),
-      );
+      const clear = await this.#clearOfParties(tx, enrollment, facts.sessions, plans, cutAt);
       const kept = current
         .filter(({ id }) => id !== replaced.id)
         .map(({ slotId }) => this.#slotOf(slots, slotId));
@@ -1783,7 +1793,13 @@ class TimeRequests
     ) {
       throw this.#cannotStretch(ids, proposed.id);
     }
-    const [clear] = await this.#clearOfParties(tx, enrollment, facts.sessions, [plan]);
+    const [clear] = await this.#clearOfParties(
+      tx,
+      enrollment,
+      facts.sessions,
+      [{ slot: proposed, plan }],
+      proposal.cutAt,
+    );
     if (clear !== true) throw this.#slotTaken(ids, proposed.id, 'sessions_overlap');
     return { replaced, replacedSlot, proposed, slots, plan };
   }
@@ -1887,30 +1903,38 @@ class TimeRequests
 
   /**
    * For each plan, whether every move is free of the student's and the teacher's other sessions and
-   * reserved times (the booking's check, `session-overlap.service.ts`), read once over the window
-   * all the moves span. A moved session's own place now is left out of what it is checked against.
+   * reserved times and of the student's other programmes' weekly times (the booking's check,
+   * `session-overlap.service.ts`), read once over the window all the moves span. A moved session's own
+   * place now is left out of what it is checked against. A plan that moves none is checked on its
+   * time's next occurrence from `cutAt`, the enrollment's own sessions left out, none being there.
    */
   async #clearOfParties(
     tx: Transaction,
     enrollment: RequestEnrollment,
     sessions: readonly PlannedSession[],
-    plans: readonly SwapPlan[],
+    plans: readonly { readonly slot: SlotRow; readonly plan: SwapPlan }[],
+    cutAt: Date,
   ): Promise<readonly boolean[]> {
-    const moves = plans.flatMap(({ moves: planned }) => planned);
-    if (moves.length === 0) return plans.map(() => true);
-    const from = new Date(Math.min(...moves.map(({ startsAt }) => startsAt.getTime())));
-    const to = new Date(Math.max(...moves.map(({ endsAt }) => endsAt.getTime())));
+    if (plans.length === 0) return [];
+    const runs = plans.map(({ slot, plan: { moves } }) =>
+      moves.length > 0
+        ? {
+            lessons: moves.map(({ occurrence }) => occurrence),
+            leftOut: new Set(moves.map(({ sessionId }) => sessionId)),
+          }
+        : {
+            lessons: [firstOccurrenceAfter(recurringOn(enrollment, slot), cutAt, 0)],
+            leftOut: new Set(sessions.map(({ id }) => id)),
+          },
+    );
     const busy = await this.#store.busyBetween(
       tx,
       { studentUserId: enrollment.studentUserId, teacherUserId: enrollment.teacherUserId },
-      { from, to },
+      windowOfRuns(runs.map(({ lessons }) => lessons)),
+      enrollment.id,
     );
-    const placeOf = new Map(sessions.map(({ id, startsAt, endsAt }) => [id, { startsAt, endsAt }]));
-    return plans.map(({ moves: planned }) => {
-      const own = planned.flatMap(({ sessionId }) => {
-        const place = placeOf.get(sessionId);
-        return place === undefined ? [] : [place];
-      });
+    return runs.map(({ lessons, leftOut }) => {
+      const own = sessions.filter(({ id }) => leftOut.has(id));
       const others: SessionTime[] = busy.filter(
         (time) =>
           !own.some(
@@ -1919,10 +1943,7 @@ class TimeRequests
               place.endsAt.getTime() === time.endsAt.getTime(),
           ),
       );
-      return !overlapsAny(
-        planned.map(({ occurrence }) => occurrence),
-        others,
-      );
+      return !overlapsAny(lessons, others);
     });
   }
 
@@ -2262,13 +2283,7 @@ class TimeRequests
     window: NextMonthWindow,
     terms: NextTerms,
   ): readonly Occurrence[] {
-    const recurring: RecurringSlot = {
-      // `availability_slots.day_of_week` is 0 to 6 by its check (ERD §15 rule 37).
-      dayOfWeek: slot.dayOfWeek as DayOfWeek,
-      startTimeLocal: slot.startTimeLocal,
-      durationMinutes: enrollment.durationMinutes,
-      timezone: enrollment.timezone as TimeZoneId,
-    };
+    const recurring = recurringOn(enrollment, slot);
     const first = firstOccurrenceAfter(recurring, window.lastSessionEndsAt, terms.leadHours);
     return resolveOccurrences(recurring, {
       fromLocalDate: first.requestedLocalDate,
@@ -2279,7 +2294,8 @@ class TimeRequests
   /**
    * Of `slots`, each one's use in the next month: another hold, enrollment or open request on it from
    * its first date (`SLOT_TAKEN`, booking's occupancy), or one of its occurrences on the student's or
-   * the teacher's other sessions and reserved times (the booking's overlap check), read once.
+   * the teacher's other sessions and reserved times, or on a weekly time of another programme of the
+   * student (the booking's overlap check), read once.
    * 006:T048: or, for one shorter than the sessions, minutes after it the teacher's week does not
    * leave free beside `kept`, the enrollment's other times of that month.
    */
@@ -2314,6 +2330,7 @@ class TimeRequests
         from: new Date(Math.min(...occurrences.map(({ startsAt }) => Date.parse(startsAt)))),
         to: new Date(Math.max(...occurrences.map(({ endsAt }) => Date.parse(endsAt)))),
       },
+      enrollment.id,
     );
     const stretch = await this.#stretchFrom(tx, enrollment, rest);
     for (const slot of rest) {
