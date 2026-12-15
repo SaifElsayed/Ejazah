@@ -258,6 +258,7 @@ import {
 } from './slot-occupancy.service.js';
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
 import { createRenewalSwitch } from './renewal-switch.service.js';
+import { type MonthTrace, monthTraceOf } from './renewals.repository.js';
 import { createRenewals, type RenewalSwitchView } from './renewals.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
@@ -3114,6 +3115,8 @@ export interface ProgrammeAdminReadStore {
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   clock(tx: Transaction): Promise<Date>;
+  /** 006:T047: when the month's renewal opened, and when its weekly time was given back. */
+  monthTraceOf(tx: Transaction, enrollmentId: string): Promise<MonthTrace>;
   /** B-FA lane x (Q-a1): the assessment's columns (both postponements, the claim and its answer). */
   assessmentOf(tx: Transaction, enrollmentId: string): Promise<AssessmentRow | null>;
   /** B-FA lane x (Q-a1): the free return's instant and reason. */
@@ -3135,6 +3138,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   assessmentOutcome: assessmentOutcomeHeld,
   namesOf: displayNamesOf,
   clock: clockTimestamp,
+  monthTraceOf,
 };
 
 /** The administrator's two reads on the call's transaction. */
@@ -3276,6 +3280,7 @@ export function createProgrammeAdminReads(dependencies: {
       // B-FA lane x (Q-a1): the assessment's lines, in turn on the one transaction.
       const assessment = await store.assessmentOf(tx, enrollmentId);
       const free = await store.freeReturnOf(tx, enrollmentId);
+      const trace = await store.monthTraceOf(tx, enrollmentId);
       return {
         enrollmentId,
         teacher: nameIn(names, view.teacherUserId),
@@ -3290,6 +3295,8 @@ export function createProgrammeAdminReads(dependencies: {
         nextDueAt: isoOrNull(monthDue(view) ? nextDueOf({ ...view, sessions }) : null),
         pausedAt: isoOrNull(view.pausedAt),
         closedAt: isoOrNull(view.closedAt),
+        renewalOpenedAt: isoOrNull(trace.renewalOpenedAt),
+        weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
         requests: requests.map((item) => requestItemOf(item, assessmentHeld)),
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).

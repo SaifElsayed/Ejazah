@@ -38,6 +38,9 @@ const HOLD = '0199d0a0-0000-7000-8000-00000000d001';
 const NOW = new Date('2026-12-03T08:00:00Z');
 /** The package ended a minute before. */
 const ENDED_AT = new Date('2026-12-03T07:59:00Z');
+/** A millisecond after `NOW`, and after the 7 late-open days of `ENDED_AT` (003:T046's boundary). */
+const JUST_AFTER_NOW = new Date('2026-12-03T08:00:00.001Z');
+const JUST_PAST_THE_DAYS = new Date('2026-12-10T07:59:00.001Z');
 const CAIRO = 'Africa/Cairo';
 
 const SOURCE: RenewalSource = {
@@ -117,6 +120,9 @@ interface World {
   /** 006:T042: the weekly times another enrollment or hold takes. */
   readonly takenSlots?: readonly string[];
   readonly inactive?: boolean;
+  /** 006:T047: the month's end and the database's clock at the step. */
+  readonly endedAt?: Date | null;
+  readonly now?: Date;
 }
 
 function worldOf({
@@ -133,6 +139,8 @@ function worldOf({
   openRequests = [],
   takenSlots = [],
   inactive = false,
+  endedAt = ENDED_AT,
+  now = NOW,
 }: World = {}) {
   const calls: string[] = [];
   const closed: [string, TimeRequestClose][] = [];
@@ -184,10 +192,10 @@ function worldOf({
       closed.push([requestId, close]);
       return true;
     },
-    clock: async () => NOW,
-    completedAtOf: async () => {
-      read('completedAt');
-      return ENDED_AT;
+    clock: async () => now,
+    monthEndOf: async () => {
+      read('monthEnd');
+      return endedAt;
     },
     renewedAfter: async () => {
       read('renewedAfter');
@@ -245,7 +253,8 @@ function worldOf({
     lines,
     closed,
     openAtEnd: () => renewals.openAtEnd(tx, ENDED),
-    lateOpenOf: (source: RenewalSource) => renewals.lateOpenOf(tx, source, NOW),
+    openLate: (source: RenewalSource) => renewals.openLate(tx, source, now),
+    lateOpenOf: (source: RenewalSource) => renewals.lateOpenOf(tx, source, now),
   };
 }
 
@@ -265,7 +274,7 @@ describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md�
     expect(world.calls).toEqual(
       expect.arrayContaining([
         'source',
-        'completedAt',
+        'monthEnd',
         'renewedAfter',
         'package',
         'payee',
@@ -299,12 +308,13 @@ describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md�
   });
 
   it.each([
+    // 006:T047 (rule d): the month's end in place of the completion (`not_completed`).
     [
-      'not_completed: no longer completed under the locks',
-      { underLocks: { status: 'confirmed' } },
-      'not_completed',
+      'month_not_ended: closed under the locks',
+      { underLocks: { status: 'cancelled' } },
+      'month_not_ended',
     ],
-    ['not_completed: gone under the locks', { underLocks: null }, 'not_completed'],
+    ['month_not_ended: gone under the locks', { underLocks: null }, 'month_not_ended'],
     [
       'switch_off: the switch read again under the locks',
       { underLocks: { renewalEnabled: false } },
@@ -580,6 +590,79 @@ describe('006:T042 the renewal opens with the next month’s times', () => {
     });
     expect((await world.lateOpenOf({ ...SOURCE, renewalEnabled: false }))?.state).toBe(
       'time_taken',
+    );
+  });
+});
+
+// 006:T047 (R4 lane B; SRS DEC-133; FR-754 as amended, FR-802): the renewal opens at the month's end,
+// its last regular session's scheduled end, whatever make-ups the enrollment still waits for, and no
+// later than the late-open days after it.
+describe('006:T047 the renewal opens at the last regular session’s end', () => {
+  const CONFIRMED = { status: 'confirmed' } as const;
+
+  it('opens with the enrollment still confirmed, a make-up of the month still to come', async () => {
+    const world = worldOf({ underLocks: CONFIRMED });
+    await expect(world.openAtEnd()).resolves.toBe('renewal_opened');
+    expect(world.inserted).toHaveLength(1);
+  });
+
+  it('opens at that instant itself, and not a millisecond before', async () => {
+    const before = worldOf({ underLocks: CONFIRMED, endedAt: JUST_AFTER_NOW });
+    await expect(before.openAtEnd()).resolves.toBe('month_not_ended');
+    expect(before.inserted).toEqual([]);
+    await expect(worldOf({ underLocks: CONFIRMED, endedAt: NOW }).openAtEnd()).resolves.toBe(
+      'renewal_opened',
+    );
+  });
+
+  it('a programme with no regular session ended no month', async () => {
+    await expect(worldOf({ endedAt: null }).openAtEnd()).resolves.toBe('month_not_ended');
+  });
+
+  it('counts the 7 late-open days from that end: the last instant opens, a millisecond later does not', async () => {
+    const last = new Date(addDays(ENDED_AT, 7));
+    for (const status of ['confirmed', 'completed'] as const) {
+      await expect(worldOf({ underLocks: { status }, now: last }).openAtEnd()).resolves.toBe(
+        'renewal_opened',
+      );
+      const late = worldOf({ underLocks: { status }, now: JUST_PAST_THE_DAYS });
+      await expect(late.openAtEnd()).resolves.toBe('late_open_passed');
+      expect(late.inserted).toEqual([]);
+    }
+  });
+
+  it('a month whose weekly time was given back opens none, the late turn-on alike', async () => {
+    const world = worldOf({ underLocks: { ...CONFIRMED, slotReleasedAt: NOW } });
+    await expect(world.openAtEnd()).resolves.toBe('late_open_passed');
+    expect(world.inserted).toEqual([]);
+    const off: RenewalSource = { ...SOURCE, renewalEnabled: false, slotReleasedAt: NOW };
+    expect((await worldOf().lateOpenOf(off))?.state).toBe('late_open_passed');
+  });
+
+  it('turned on late, on day 6 or 7: the student has the full 5 days from that opening', async () => {
+    for (const days of [6, 7]) {
+      const now = new Date(addDays(ENDED_AT, days));
+      const world = worldOf({ now });
+      await world.openLate({ ...SOURCE, ...CONFIRMED, renewalEnabled: false });
+      expect(world.inserted[0]).toMatchObject({
+        openedAt: now,
+        payByAt: new Date(addDays(now, 5)),
+      });
+    }
+  });
+
+  it('the ijazah track has no renewal at its end', async () => {
+    const world = worldOf({ underLocks: { track: 'ijazah_track' } });
+    await expect(world.openAtEnd()).resolves.toBe('month_not_ended');
+    expect(world.inserted).toEqual([]);
+  });
+
+  it('the late turn-on reads it alike: none before the month’s end, can_open after it while confirmed', async () => {
+    const off: RenewalSource = { ...SOURCE, ...CONFIRMED, renewalEnabled: false };
+    expect((await worldOf().lateOpenOf(off))?.state).toBe('can_open');
+    expect(await worldOf({ endedAt: JUST_AFTER_NOW }).lateOpenOf(off)).toBeNull();
+    expect((await worldOf({ now: JUST_PAST_THE_DAYS }).lateOpenOf(off))?.state).toBe(
+      'late_open_passed',
     );
   });
 });

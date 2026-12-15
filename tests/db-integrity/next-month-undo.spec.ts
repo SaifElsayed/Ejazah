@@ -64,8 +64,10 @@ import { piasters, programmeOfferAmounts } from '../../packages/money/src/index.
 import {
   dateColumnOf,
   type DayOfWeek,
+  localDateIn,
   resolveOccurrences,
   timeColumnOf,
+  addSeconds,
 } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld } from './confirmation-world';
 
@@ -409,8 +411,39 @@ async function holdOn(on: Teacher, slotId: string): Promise<string> {
   });
 }
 
+/**
+ * 006:T047 (rule d): the month passes: its sessions moved back as one, the last regular one ending a
+ * minute ago by the database's clock, the instant its renewal opens from.
+ */
+async function monthPasses(enrollmentId: string): Promise<void> {
+  const sessions = await database.session.findMany({
+    where: { enrollmentId },
+    orderBy: { scheduledStartAt: 'asc' },
+    select: { id: true, scheduledStartAt: true, scheduledEndAt: true },
+  });
+  const last = sessions.at(-1);
+  if (last === undefined) throw new Error('no session');
+  // The whole seconds that leave the last session ended a minute ago on the database's clock.
+  const [row] = await database.$queryRaw<{ seconds: number }[]>`
+    SELECT (ceil(extract(epoch FROM ${last.scheduledEndAt}::timestamptz - clock_timestamp())) + 60)::int
+      AS seconds`;
+  if (row === undefined) throw new Error('no clock');
+  for (const { id, scheduledStartAt, scheduledEndAt } of sessions) {
+    const startsAt = new Date(addSeconds(scheduledStartAt, -row.seconds));
+    await database.session.update({
+      where: { id },
+      data: {
+        scheduledStartAt: startsAt,
+        scheduledEndAt: new Date(addSeconds(scheduledEndAt, -row.seconds)),
+        scheduledDateLocal: dateColumnOf(localDateIn(startsAt, CAIRO)),
+      },
+    });
+  }
+}
+
 /** The completion as `main.ts` binds it, then the `advance-programmes` sweep's step. */
 async function completeThenOpen(enrollmentId: string) {
+  await monthPasses(enrollmentId);
   await database.$transaction((tx: Transaction) =>
     createEnrollmentSide({ settings }).complete(tx, enrollmentId),
   );
@@ -534,7 +567,10 @@ describe('finding 3 (a1): an accepted next-month change undone (specs 1 to 4)', 
       { slotId: on.slots.tue, leavesAt: MONTH_END },
       { slotId: on.slots.sat, leavesAt: null },
     ]);
-    expect(await requestRow(requestId)).toMatchObject({ undoneAt: NOW, undoCause: 'removed_by_student' });
+    expect(await requestRow(requestId)).toMatchObject({
+      undoneAt: NOW,
+      undoCause: 'removed_by_student',
+    });
     expect(await causeOf(leave(world, [on.slots.sat]))).toBe('CONFLICT:next_times_none_kept');
   });
 
@@ -576,6 +612,7 @@ describe('finding 3 (a1): the renewal opens without the undone change (spec 5)',
       where: { enrollmentId: world.enrollmentId },
       data: { renewalEnabled: false },
     });
+    await monthPasses(world.enrollmentId);
     await database.$transaction((tx: Transaction) =>
       createEnrollmentSide({ settings }).complete(tx, world.enrollmentId),
     );

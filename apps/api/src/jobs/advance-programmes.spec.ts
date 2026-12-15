@@ -79,7 +79,11 @@ function sweepOf(world: World, change: Partial<ProgrammeSweep> = {}): ProgrammeS
       return 'paid';
     },
     // PR #165 r1 Major 1: no renewal due unless a case says so.
-    renewals: { due: async () => ({ due: [], next: undefined }), openAtEnd: async () => 'none' },
+    renewals: {
+      due: async () => ({ due: [], next: undefined }),
+      openAtEnd: async () => 'none',
+      ...noReleases,
+    },
     ...change,
   };
 }
@@ -89,6 +93,12 @@ function sweepOf(world: World, change: Partial<ProgrammeSweep> = {}): ProgrammeS
 // first page, paged by the page's own cursor; one row's failure logged by its id and reported.
 const R1 = '019a4a00-0000-7000-8000-0000000000b1';
 const R2 = '019a4a00-0000-7000-8000-0000000000b2';
+
+/** 006:T047 (rule d): no weekly time to give back unless a case says so. */
+const noReleases = {
+  releasesDue: async () => ({ due: [], next: undefined }),
+  releaseEndedMonth: async () => 'renewed',
+} satisfies Partial<ProgrammeSweep['renewals']>;
 
 /** The renewals' stand-in: two pages, the first with a suspended row (C), its steps recorded. */
 function renewalsOf(world: World, failOn?: string): ProgrammeSweep['renewals'] {
@@ -103,6 +113,7 @@ function renewalsOf(world: World, failOn?: string): ProgrammeSweep['renewals'] {
       if (id === failOn) throw new Error('renewal boom');
       return 'renewal_opened';
     },
+    ...noReleases,
   };
 }
 
@@ -141,6 +152,7 @@ function oneRowRenewals(world: World, outcomes: string[]): ProgrammeSweep['renew
       }
       return outcome;
     },
+    ...noReleases,
   };
 }
 
@@ -283,5 +295,45 @@ describe('advance-programmes (006:T015; R-508)', () => {
     });
     expect(twice).toEqual(once);
     expect(once).toEqual({ order: 'recorded', charges: 1 });
+  });
+});
+
+// 006:T047 (14) (SRS FR-BOOK-10 as amended 2026-12-12): after the renewals, the ended months whose
+// weekly time is not released, page after page, a suspended one left out, one failure caught.
+describe('006:T047 the sweep gives back the ended months’ weekly times, after the renewals', () => {
+  const releasing = (world: World, failOn?: string): ProgrammeSweep['renewals'] => {
+    const name = (id: string) => (id === R1 ? 'R1' : id === R2 ? 'R2' : 'C');
+    return {
+      ...renewalsOf(world),
+      releasesDue: async (after) => {
+        world.calls.push(`releases after ${after === undefined ? '-' : name(after)}`);
+        return after === undefined ? { due: [R1, C], next: C } : { due: [R2], next: undefined };
+      },
+      releaseEndedMonth: async (id) => {
+        world.calls.push(`release ${name(id)}`);
+        if (id === failOn) throw new Error('release boom');
+        return id === R1 ? 'slot_released' : 'may_still_open';
+      },
+    };
+  };
+
+  it('runs each page after the last renewal, none for a suspended one, and logs nothing of its own', async () => {
+    const world = fresh();
+    await jobOver(world, { renewals: releasing(world) }).handle({});
+    expect(world.calls.slice(world.calls.indexOf('openAtEnd R2') + 1)).toEqual([
+      'releases after -',
+      'release R1',
+      'releases after C',
+      'release R2',
+    ]);
+    expect(world.info).toEqual([]);
+  });
+
+  it('one release’s failure is logged by its id and reported; the next still runs', async () => {
+    const world = fresh();
+    await jobOver(world, { renewals: releasing(world, R1) }).handle({});
+    expect(world.lines).toEqual([{ enrollmentId: R1 }]);
+    expect(world.errors.map(({ message }) => message)).toEqual(['release boom']);
+    expect(world.calls).toContain('release R2');
   });
 });

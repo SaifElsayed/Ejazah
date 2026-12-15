@@ -679,6 +679,7 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
     // B-FA lane x (rule d; Q-a1): no postponement, no claim, no free return.
     assessmentOf: async () => null,
     freeReturnOf: async () => null,
+    monthTraceOf: async () => ({ renewalOpenedAt: null, weeklyTimeReleasedAt: null }),
     ...overrides,
   };
   return { store, asked };
@@ -834,6 +835,9 @@ describe('programmes.get (006:T018, FR-727)', () => {
       nextDueAt: DUE.toISOString(),
       pausedAt: null,
       closedAt: null,
+      // 006:T047 (FR-754, FR-802): no renewal opened, its weekly time not given back.
+      renewalOpenedAt: null,
+      weeklyTimeReleasedAt: null,
       orders: [
         {
           paymentId: id(11),
@@ -870,6 +874,24 @@ describe('programmes.get (006:T018, FR-727)', () => {
       postponements: { studentPostponedAt: null, teacherPostponedAt: null },
       notHeld: null,
     });
+  });
+
+  it('says when the month’s renewal opened and when its weekly time was given back (006:T047)', async () => {
+    const asked: string[] = [];
+    const { store } = adminStoreOf({
+      monthTraceOf: async (_tx, enrollmentId) => {
+        asked.push(enrollmentId);
+        return {
+          renewalOpenedAt: new Date('2026-12-10T16:01:00Z'),
+          weeklyTimeReleasedAt: new Date('2026-12-24T22:01:00Z'),
+        };
+      },
+    });
+    expect(await adminReads(store).get(tx, ENROLLMENT)).toMatchObject({
+      renewalOpenedAt: '2026-12-10T16:01:00.000Z',
+      weeklyTimeReleasedAt: '2026-12-24T22:01:00.000Z',
+    });
+    expect(asked).toEqual([ENROLLMENT]);
   });
 
   it('answers cardSaved as a boolean only, never a card detail (SC-707)', async () => {
@@ -1048,8 +1070,12 @@ describe('programme.get’s assessment fee as paid (Q-h2)', () => {
 
   it('logs the same line at info where the caller binds no warn', async () => {
     const lines: unknown[] = [];
-    const log = { info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]) };
-    expect((await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters).toBeNull();
+    const log = {
+      info: (fields: Readonly<Record<string, unknown>>) => lines.push(['info', fields]),
+    };
+    expect(
+      (await read(TEACHER, { payments: unprocessed, log })).assessmentPaid_piasters,
+    ).toBeNull();
     expect(lines).toEqual([['info', LINE]]);
   });
 });

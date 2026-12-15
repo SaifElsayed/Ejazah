@@ -129,6 +129,14 @@ export const programmesGetOutput = z.object({
   nextDueAt: z.iso.datetime().nullable(),
   pausedAt: z.iso.datetime().nullable(),
   closedAt: z.iso.datetime().nullable(),
+  /**
+   * 006:T047 (R4; SRS DEC-133; FR-754, FR-802): on a recitation month, when its renewal opened by
+   * itself or by the teacher's late turn-on, paid since or not; null while none has. Additive
+   * (R-API-9), as the next.
+   */
+  renewalOpenedAt: z.iso.datetime().nullable().optional(),
+  /** 006:T047: when the enrollment gave its weekly time back; null while it has not. */
+  weeklyTimeReleasedAt: z.iso.datetime().nullable().optional(),
   orders: z.array(programmeOrderItem),
   requests: z.array(programmeRequestItem),
   /** 006:T018 (Q-9 (a)): whether a card is saved for the automatic charge; never a card detail. */

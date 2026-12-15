@@ -2658,11 +2658,13 @@
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "planNone": "Not paid yet",
+        "renewalOpenedAt": "Renewal opened after the last regular session",
         "requestsEmpty": "No item on this programme.",
         "requestsTitle": "Items and requests",
         "stopReason": "The teacher's reason",
         "student": "Student",
-        "teacher": "Teacher"
+        "teacher": "Teacher",
+        "weeklyTimeReleasedAt": "Weekly time released"
       },
       "effects": {
         "chargeUnknown": {
@@ -3245,7 +3247,7 @@
         "rate_limit_failed_one_time_code": "Failed one-time codes per e-mail address and purpose within the window, after which no new code is sent to that address until the window passes.",
         "rate_limit_free_offer_switch": "Turn-ons and turn-offs of a track’s free assessment offer per administrator within the window. Anything over the limit is refused until the window passes.",
         "assessment_no_time_cancel_days": "Cairo days after the teacher postpones the assessment with no new time booked, after which the student may cancel it. A cancel opens the fee refund request on a paid assessment and returns the free chance on a free one. Once a new time is booked, this cancel is not allowed. 1 to 28.",
-        "renewal_pay_days": "The days a student has to pay a recitation package's renewal from when the renewal opens; the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is free, and nothing is owed. Default: 5 days.",
+        "renewal_pay_days": "The days a student has to pay a recitation package's renewal, counted from the moment the renewal opens. It opens at the end of the month's last regular session, or when the teacher turns the renewal switch on after it; the student has the full days either way, and the weekly time stays held for them meanwhile. Unpaid by then, the renewal closes, the time is released, and nothing is owed. Default: 5 days.",
         "book_again_enabled": "Lets a student who has already attended an assessment session with a teacher book a new package with the same teacher with no new assessment session. The weekly times they chose are held for the student until they pay.\nWhen turned off: the «Book again» button disappears from the app, and the server refuses any new booking made this way.\nA booking made before it was turned off stays as it is, and the student can pay it.\nWhen turned on: the button shows again for every student who attended an assessment session with the teacher.",
         "ijazah_book_again_enabled": "Lets a student who has already attended an assessment session on the ijazah track with a teacher book a new ijazah package with the same teacher without a new assessment session, and the weekly times they chose are held for them until they pay.\nWhen turned off: the «Book again» button for ijazah packages disappears from the app, and the server refuses any new booking made this way.\nA booking made before it was turned off stays as it is, and the student can pay it.\nWhen turned on: the button shows again for every student who attended an ijazah assessment session with the teacher.",
         "multiple_weekly_times_enabled": "Lets a student pick more than one time a week when booking, up to each track's cap.\nWhen turned off: a booking takes one time and the server refuses more; running enrollments keep their times.\nWhen turned on: new bookings can take several times again.",
@@ -3301,7 +3303,7 @@
         "recitation_assessment_price_piasters": "The recitation assessment's fee, one amount for every recitation teacher. While it is zero no recitation programme package is published, no recitation assessment is booked and no free offer of this track can be turned on.",
         "recitation_programme_enabled": "Lets recitation-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new recitation-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "reminder_offsets_minutes": "When both parties are reminded before each session, in minutes before it starts; one value per reminder.",
-        "renewal_late_open_days": "If a teacher turns the renewal switch on after a recitation package has ended, its renewal still opens within this many days of the end, and only while its weekly time is free. Example: 7 days; ended Monday, it can open until the next Monday; on day 8 it cannot.",
+        "renewal_late_open_days": "A recitation package's renewal can open within this many days of the end of the month's last regular session, even if the teacher turns the renewal switch on after it, and only while its weekly time is free. Make-up sessions do not delay the count. If no renewal opens within these days, the weekly time is released. Example: 7 days; the last regular session ended Monday at 6 pm, so it can open until the next Monday at 6 pm, and not after.",
         "repeated_absence_flag_count": "The number of teacher no-shows in one enrollment after which the enrollment shows the «repeated absence» mark, to administrators only. No number ends an enrollment by itself.",
         "room_close_grace_minutes": "The minutes after a session’s scheduled end after which its video room is closed, whatever the session’s status. Zero closes it at the end.",
         "room_close_retry_minutes": "The period after the end plus the grace during which the video provider is asked each minute to close the room, until it reports the room ended.",
