@@ -1208,7 +1208,7 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   of the teacher's own country, EGP when it is unknown, at the day's rate and marked approximate. A package with the
   old EGP prices is inactive until its teacher types dollar ones. While typing, the teacher MUST read the share each
   price brings, in EGP: one amount, and another for each country whose discount the teacher shares ($5: about 175 EGP,
-  and about 87.50 from a student in Egypt; OPEN-G) (`006:` T058).
+  and about 87.50 from a student in Egypt) (`006:` T058).
 - **FR-805**: The server MUST take each request's pricing country from the administrator's own country for that user,
   else from the Play country the app sends, else none, and MUST keep it on the hold and the quote only. With none, or
   one that is off, has no rate or has a currency the gateway cannot charge, it MUST refuse a hold, a paid or free

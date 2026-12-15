@@ -1,4 +1,14 @@
 <!--
+SYNC IMPACT REPORT (R-MONEY-1 and R-MONEY-2 amended, 2026-12-15)
+=====================================
+Version change: none yet. The amendment is MINOR (two rules reach two more kinds of amount)
+and takes its number at the integration's version pass; until then the version stays 2.6.2.
+
+Modified rules: R-MONEY-1 and R-MONEY-2 name US cents and the smallest units of a student's
+own currency beside piasters, each with its suffix. Templates: none changed. Cited by
+ADR 0031 D1, SRS DEC-147 and DEC-148, `specs/006-programme/` T053.
+Source: the owner's answer of 2026-12-15 to the country batch's OPEN-F.
+
 SYNC IMPACT REPORT (R-MONEY-12's list, 2026-12-15)
 =====================================
 Version change: none yet. The amendment is PATCH (the exception's list completed; its
@@ -159,8 +169,8 @@ Rules 8 and 9 are reinstated for gateway events.
 
 | ID | Rule | Enforced |
 |---|---|---|
-| R-MONEY-1 | **Never** represent money as float or decimal. Integer piasters only. | `TYPE` - the `Piasters` branded type in `packages/money`; `LINT` bans `number` in money positions; `CI` - the schema gate refuses a `_piasters` column that is not an integer type |
-| R-MONEY-2 | **Never** name a money variable without the `_piasters` suffix (`price` is forbidden; `price_piasters` is required). | `LINT` custom rule |
+| R-MONEY-1 | **Never** represent money as float or decimal. Integer piasters only. *(Amended 2026-12-15, ADR 0031 D1: piasters are Egyptian pounds alone, what the platform receives and owes. A price typed in US dollars is whole US cents, and what a student sees, pays and is refunded is a whole number of the smallest units of one named currency. Two currencies are never added or compared as one.)* | `TYPE` - the `Piasters`, `UsdCents` and `MinorUnits` branded types in `packages/money`, and `Money`, which carries its currency and throws on another's; `LINT` bans `number` in money positions; `CI` - the schema gate refuses a `_piasters` column that is not an integer type |
+| R-MONEY-2 | **Never** name a money variable without the `_piasters` suffix (`price` is forbidden; `price_piasters` is required). *(Amended 2026-12-15, ADR 0031 D1: US cents end `_usd_cents`, and an amount in another named currency ends `_minor`, beside its `currency`.)* | `LINT` custom rule |
 | R-MONEY-3 | *Superseded (ADR 0005).* Was: never store a balance. There is no balance to store. | — |
 | R-MONEY-4 | *Superseded (ADR 0005).* Was: never UPDATE or DELETE a ledger row. There is no ledger. Hard-deletion of every other record that matters is R-DB-3. | — |
 | R-MONEY-5 | **Never** do money arithmetic outside `packages/money`. No `+`, `-`, `*` on piaster values in feature code. | `LINT` - arithmetic on `Piasters` type banned outside the package |
@@ -477,6 +487,7 @@ that was rejected.
 | Version | Date | Change |
 |---|---|---|
 | 1.1.0 | 2026-08-25 | Initial ratification, materializing "Ijazah - The Rules" v1.1: ten principles, 99 rules, the enforcement map and the twelve-item PR checklist. |
+| (its number at the integration's version pass) | 2026-12-15 | MINOR, its number taken at the integration's version pass (tracks-coordination.md section 3); the version line stays 2.6.2 until then ([ADR 0031](../../docs/adr/0031-prices-in-the-students-currency.md); SRS DEC-147, DEC-148; the owner's answer of 2026-12-15 to the country batch's OPEN-F): R-MONEY-1 and R-MONEY-2 reach two more kinds of amount beside piasters, which stay Egyptian pounds: whole US cents (`_usd_cents`) and whole smallest units of a student's own currency (`_minor`, beside its `currency`). Still never a float or a decimal. |
 | (its number at the integration's version pass) | 2026-12-15 | PATCH, its number taken at the integration's version pass (tracks-coordination.md section 3); the version line stays 2.6.2 until then (the owner's answer of 2026-12-15 to batch R4's lane E; `specs/005-certification` T036): R-MONEY-12's exception names four more numbers of the kernel, each with its reason: the ijazah preview's wait (10 s), its picture's life in Redis (60 s), how often a waiting read looks (250 ms) and the most reads that wait at once (8). The exception's reach is unchanged. |
 | (its number at the integration's version pass) | 2026-12-08 | MAJOR, its number taken at the integration's version pass (tracks-coordination.md section 3); the version line stays 2.6.2 until then ([ADR 0029](../../docs/adr/0029-any-file-in-chat.md); SRS DEC-129; the owner's decision of 2026-12-08): R-SEC-5, the ban on images in chat, is superseded, its id retained, and R-SEC-4 says how the chat keeps and serves a file of any type. ADR 0029 records what replaces the protection. The enforcement map's runtime row and Phase 3 CI row lose R-SEC-5. |
 | 2.7.0 (at the integration's version pass) | 2026-11-24 | MINOR, taking 2.7.0 at the integration's version pass (tracks-coordination.md section 3; the owner, 2026-11-24, «Yes, keep 2.6.2»); the version line stays 2.6.2 until then ([ADR 0026](../../docs/adr/0026-inquiry-answer-confirms-an-automatic-charge.md); the owner's answer (a) on PR #160's first review, Major 1; SRS DEC-110, DEC-113): R-HONEST-1 and its line in the five rules name a second confirmation source, for an automatic charge only: the gateway's authenticated answer to the platform's own inquiry, asked by the order's own gateway id over TLS with an auth token from the gateway's API key, read only in a final state, on the adapter's integrations, its amount checked against the order, and recorded through the webhook's branch under the callback's provider event id (a late callback is a replay). Every other order stays confirmed by the signed webhook alone. The prohibition is weakened for that case, so ADR 0026 records what replaces the signature, the open check (the gateway's question on finality, and a void or refund with no signed callback) and the fallback. The CI test that holds R-HONEST-1 is unchanged: the confirm step still writes `confirmed_at` alone. Follows 2.6.2. |

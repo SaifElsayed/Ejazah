@@ -94,7 +94,7 @@ describe('the amounts’ types (ADR 0031 D1)', () => {
 
 describe('the currencies (ADR 0031 D1’s table)', () => {
   const rows: [Currency[], number, number, number][] = [
-    [['EGP', 'SAR', 'AED', 'QAR', 'TRY', 'MAD', 'DZD', 'SDG'], 2, 100, 1],
+    [['EGP', 'SAR', 'AED', 'QAR', 'TRY', 'MAD', 'DZD', 'SDG', 'ILS'], 2, 100, 1],
     [['KWD', 'BHD', 'OMR', 'JOD'], 3, 100, 10],
     [['LYD', 'TND'], 3, 1000, 10],
     [['IQD'], 3, 1000, 1000],
@@ -167,6 +167,11 @@ describe('what is typed in dollars (FR-804)', () => {
 });
 
 describe('the price and the discount (FR-807; ADR 0031 D2)', () => {
+  it('prices Palestine in shekels and Jordan in dinars (the owner, 2026-12-15)', () => {
+    expect(listPrice(SESSION_usd_cents, 'ILS', rateOfText('3.71'))).toEqual(money('ILS', 1_900));
+    expect(listPrice(SESSION_usd_cents, 'JOD', rateOfText('0.709'))).toEqual(money('JOD', 3_600));
+  });
+
   it('converts a session and rounds it up to the price step', () => {
     expect(listPrice(SESSION_usd_cents, 'EGP', RATE.EGP)).toEqual(egp(25_000));
     expect(listPrice(SESSION_usd_cents, 'SAR', RATE.SAR)).toEqual(sar(1_900));

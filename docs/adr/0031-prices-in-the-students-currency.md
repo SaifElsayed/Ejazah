@@ -1,6 +1,6 @@
 # ADR 0031 — Prices typed in dollars, paid in the student's currency, received in pounds
 
-**Status:** accepted, except the points marked OPEN, which wait for the owner's answer · **Date:** 2026-12-15 · **Decided by:** the owner, 2026-11-30 (typed in B-MK's review session) and 2026-12-15 (typed in the country batch's review session) · **Amends:** [ADR 0007](0007-direct-gateway-checkout.md) (one currency), [ADR 0025](0025-commission-teacher-share-held-to-milestones-and-payment-mode.md) D1, D2 and D4, [ADR 0024](0024-assessment-and-ijazah-programme-by-instalments.md) (the month's amount) · SRS DEC-147 to DEC-153, §3.6.4 · ERD changelog rows 120 to 126 · `specs/006-programme/tasks.md` T053 to T066
+**Status:** accepted · **Date:** 2026-12-15 · **Decided by:** the owner, 2026-11-30 (typed in B-MK's review session) and 2026-12-15 (typed in the country batch's review session) · **Amends:** [ADR 0007](0007-direct-gateway-checkout.md) (one currency), [ADR 0025](0025-commission-teacher-share-held-to-milestones-and-payment-mode.md) D1, D2 and D4, [ADR 0024](0024-assessment-and-ijazah-programme-by-instalments.md) (the month's amount) · SRS DEC-147 to DEC-153, §3.6.4 · ERD changelog rows 120 to 126 · `specs/006-programme/tasks.md` T053 to T066
 
 ## Context
 
@@ -37,12 +37,11 @@ is rounded up.
 
 | Countries | Currency | Decimals | Price step | Pay step |
 |---|---|---|---|---|
-| EG, SA, AE, QA, TR, MA, DZ, SD | EGP, SAR, AED, QAR, TRY, MAD, DZD, SDG | 2 | 1 | 0.01 |
+| EG, SA, AE, QA, TR, MA, DZ, SD, PS | EGP, SAR, AED, QAR, TRY, MAD, DZD, SDG, ILS | 2 | 1 | 0.01 |
 | KW, BH, OM, JO | KWD, BHD, OMR, JOD | 3 | 0.1 | 0.010 |
 | LY, TN | LYD, TND | 3 | 1 | 0.010 |
 | IQ | IQD | 3 | 1 | 1 |
 | LB, SY, YE, IR | LBP, SYP, YER, IRR | 2 | 1 | 1 |
-| PS | JOD (OPEN-A) | 3 | 0.1 | 0.010 |
 
 The pay step of 0.010 keeps every amount whole in hundredths too, so it can be sent whichever unit the gateway turns
 out to use for three decimals. The last five currencies have no smaller unit in use.
@@ -81,13 +80,13 @@ app sends it as a header with its requests; the server turns it into the **prici
 It is stored only where it prices something: on the hold, then in the frozen quote (D4). No user row carries it, which
 keeps to the spirit of Google's note; that a paid order keeps the country it was priced for is a record of the sale.
 The use of this country for a sale outside Play Billing is not addressed by the pages read. It is a known risk
-(OPEN-B), and the module is the one thing to replace if Google objects.
+the owner accepted (2026-12-15), and the module is the one thing to replace if Google objects.
 
 **What stops a forged country: nothing, in this release.** Someone who rewrites the app's requests can claim Egypt and
 pay half. An ordinary user cannot: the app has no field for it, and Play lets the country be changed only from inside
 the new country, with a payment method from it, at most once in 90 days. The administrator sees every subscription's
 country, filters by it, and can set a user's country for what comes after. Closing it needs Play Integrity or a check
-of the card's country; neither is in this batch (OPEN-C).
+of the card's country; neither is in this batch.
 
 Test builds choose the country by hand. The app shows that row only while the server's payment mode is `test`, and a
 country marked «test» is read as no country by a server in `live` mode, so the hand-set country cannot price a live
@@ -170,7 +169,7 @@ Two limits, both required on such a discount:
   frozen, so of two students at the last one, one gets it. It is given back when the subscription ends, only if no paid
   order of it carries an addition: a student who pays the assessment and goes no further has already cost 52.50 EGP, so
   that use is spent. Each enrollment counts one, a renewal included.
-- **The most the platform adds for one subscription** (OPEN-D), the assessment's addition and the programme's together:
+- **The most the platform adds for one subscription**, the assessment's addition and the programme's together:
   at 7,000 with 52.50 added on the fee, the offer may add 6,947.50. Past it, the student's price falls by less. The
   months' additions are parts of the offer's one figure, the last month taking the remainder. The panel shows the product before the discount is turned on: 20 × 7,000 = 140,000 EGP.
 
@@ -201,17 +200,20 @@ lists the others, currency by currency. The port answers whether it can charge a
 cannot is treated as off, and the panel says why. So all countries may start on, and only those the gateway really
 serves are payable.
 
-## Open points (the owner's, asked once in the implementing session)
+## The seven open points, closed
 
-| # | Question | Written as |
+The owner's answer of 2026-12-15 (night), typed in the country batch's review session: «موافق زيك بس الاولى يدفع بالشيكل ولو من الاردن بالدينار الاردني», on the review
+session's recommendation of each (`ejazah-tools\country-batch\owner-answers.md`).
+
+| # | Question | Decided |
 |---|---|---|
-| OPEN-A | Palestine has no currency of its own: JOD or ILS | JOD |
-| OPEN-B | The Play Billing library (`com.android.billingclient:billing`), its billing permission, and Google's note | Used |
+| OPEN-A | Palestine has no currency of its own: JOD or ILS | ILS; Jordan JOD |
+| OPEN-B | The Play Billing library (`com.android.billingclient:billing`), its billing permission, and Google's note | Used, for the country only; the note's risk accepted. The download is asked for apart |
 | OPEN-C | Nothing stops a forged country in this release | Accepted, visible to the administrator |
-| OPEN-D | The most the platform adds for one subscription, without which no true maximum can be shown | Required |
+| OPEN-D | The most the platform adds for one subscription, without which no true maximum can be shown | Required; a renewal counts as a subscription |
 | OPEN-E | The currency shown where payment is not available | USD, without a discount |
+| OPEN-F | The constitution's R-MONEY-1 and R-MONEY-2 name piasters only | Amended as D1 says |
 | OPEN-G | What the teacher reads as their share while typing a price, when a country's discount lowers it | Two amounts: at $5, about 87.50 EGP from a student in Egypt and about 175 from any other |
-| OPEN-F | The constitution's R-MONEY-1 and R-MONEY-2 name piasters only | Amended by T053 as D1 says |
 
 ## Consequences
 
