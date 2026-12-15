@@ -1,5 +1,5 @@
-// T006 of specs/005-certification — `teacher.ijazahRequests.preview`, `.send` and `.get` attacked in
-// both directions (contracts/app-surface.md, «Adversarial suite»; FR-603, FR-608; R-GENDER-2,
+// T006 of specs/005-certification — `teacher.ijazahRequests.preview`, `.previewImage` (005:T036),
+// `.send` and `.get` attacked in both directions (contracts/app-surface.md, «Adversarial suite»; FR-603, FR-608; R-GENDER-2,
 // R-GENDER-4; R-413). A teacher procedure is not student-facing, so the procedure harness's
 // coverage does not reach it (`procedure-harness.ts`, «WHAT MUST BE REGISTERED»); these cases run
 // on their own, as `chat-upload.attacks.spec.ts` does, in the discovery world, on each gender's
@@ -53,6 +53,7 @@ function callsOn(caller: IjazahRequestsCaller, enrollmentId: string, extra: obje
   const input = { enrollmentId, completionDate: COMPLETED, ...extra };
   return [
     () => caller.teacher.ijazahRequests.preview(input as never),
+    () => caller.teacher.ijazahRequests.previewImage(input as never),
     () =>
       caller.teacher.ijazahRequests.send({
         ...input,
@@ -86,19 +87,18 @@ async function expectOwnReached(
   expect(await caller.teacher.ijazahRequests.get({ enrollmentId, ...extra } as never)).toEqual({
     request: null,
   });
-  const preview = await refusalOf(() =>
-    caller.teacher.ijazahRequests.preview({
-      enrollmentId,
-      completionDate: COMPLETED,
-      ...extra,
-    } as never),
-  );
-  // The pair's enrollment is a recitation one: its own refusal, never NOT_FOUND.
-  expect(preview.body).toEqual({
-    code: 'CONFLICT',
-    message: expect.any(String),
-    details: [{ path: 'enrollmentId', code: 'not_ijazah_track' }],
-  });
+  const input = { enrollmentId, completionDate: COMPLETED, ...extra } as never;
+  for (const call of [
+    () => caller.teacher.ijazahRequests.preview(input),
+    () => caller.teacher.ijazahRequests.previewImage(input),
+  ]) {
+    // The pair's enrollment is a recitation one: its own refusal, never NOT_FOUND.
+    expect((await refusalOf(call)).body).toEqual({
+      code: 'CONFLICT',
+      message: expect.any(String),
+      details: [{ path: 'enrollmentId', code: 'not_ijazah_track' }],
+    });
+  }
 }
 
 describe(

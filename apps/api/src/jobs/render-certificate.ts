@@ -39,7 +39,7 @@ import {
   type CertificateLanguage,
   type MarkOutcome,
   markRendered,
-  type PrintedDate,
+  printedDate,
   type RenderedMark,
   renderCertificatePdf,
   type RenderSource,
@@ -135,26 +135,7 @@ function certificateKey(ijazahId: string, generation: number): string {
 
 const chainSchema = z.array(z.array(z.string().min(1)).min(1)).min(1);
 
-const LOCALES: Readonly<Record<CertificateLanguage, { hijri: string; gregorian: string }>> = {
-  ar: { hijri: 'ar-SA-u-ca-islamic-umalqura-nu-arab', gregorian: 'ar-EG-u-ca-gregory-nu-arab' },
-  en: { hijri: 'en-GB-u-ca-islamic-umalqura', gregorian: 'en-GB-u-ca-gregory' },
-};
-
-/**
- * A calendar day, held as a date column holds it (midnight UTC), in both calendars and the
- * certificate's language. The day is read in UTC, so no zone moves it (R-TIME-6).
- */
-export function printedDate(day: Date, language: CertificateLanguage): PrintedDate {
-  const format = (locale: string) =>
-    new Intl.DateTimeFormat(locale, {
-      timeZone: 'UTC',
-      day: 'numeric',
-      month: 'long',
-      year: 'numeric',
-    }).format(day);
-  return { hijri: format(LOCALES[language].hijri), gregorian: format(LOCALES[language].gregorian) };
-}
-
+/** Printed by the English branch alone (005:T037: no number of men on an Arabic certificate). */
 function printedCount(count: number, language: CertificateLanguage): string {
   return new Intl.NumberFormat(language === 'ar' ? 'ar-EG-u-nu-arab' : 'en-GB').format(count);
 }
@@ -183,7 +164,12 @@ export function renderCertificate({
       await storage.remove(key);
     } catch (error: unknown) {
       log.warn(
-        { ijazahId, generation, reason, errorName: error instanceof Error ? error.name : 'unknown' },
+        {
+          ijazahId,
+          generation,
+          reason,
+          errorName: error instanceof Error ? error.name : 'unknown',
+        },
         'A certificate file could not be removed; left for the orphan sweep',
       );
     }
@@ -265,7 +251,12 @@ export function renderCertificate({
       switch (marked.outcome) {
         case 'written':
           if (marked.previousKey !== key) {
-            await removeAfterCommit(ijazahId, generation, marked.previousKey, 'previous_generation');
+            await removeAfterCommit(
+              ijazahId,
+              generation,
+              marked.previousKey,
+              'previous_generation',
+            );
           }
           log.info({ ijazahId, generation }, 'A certificate was rendered');
           return;

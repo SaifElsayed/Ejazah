@@ -13,9 +13,11 @@
 //      credential (catalog's locked read), then the request's insert; lock, then read (rule 1): the
 //      standing, the status, the bar, the name and the open requests are read under the locks.
 //      FR-603's refusals, each one info line of ids and its reason, CONFLICT with its code:
-//      `not_active`, `not_ijazah_track`, `student_barred`, `no_credential`, `no_signature`,
-//      `request_open`, `already_issued`; an enrollment not the teacher's, not there, or not confirmed
-//      or completed answers NOT_FOUND; a completion date after the teacher's today in the teacher's
+//      `not_active`, `not_ijazah_track`, `not_completed` (005:T035, SRS DEC-141: the enrollment still
+//      runs; Completed is 004's `completeIfDue`: every session settled, every make-up among them, no
+//      remedy owed, the last window closed; no time limit after it), `student_barred`,
+//      `no_credential`, `no_signature`, `request_open`, `already_issued`; an enrollment not the
+//      teacher's, not there, or neither confirmed nor completed answers NOT_FOUND; a completion date after the teacher's today in the teacher's
 //      zone is VALIDATION_FAILED;
 //   4. the freeze: the chain (generations origin first, the holder name appended, FR-ISNAD-7), the
 //      holder name, the printed riwaya and tariq (Q5 (c)) and the copy's key; `awaiting_student_name`
@@ -58,7 +60,7 @@ import type {
   IjazahRequestsSendOutput,
   IjazahRequestStatus,
 } from '@ijazah/contracts';
-import { localDateIn } from '@ijazah/time';
+import { dateColumnOf, localDateIn } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
@@ -70,6 +72,7 @@ import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import type { CredentialChain } from '../catalog/index.js';
 import type { AccountConsequence } from '../identity/index.js';
 import type { RenderQueue } from './ijazah-decision.service.js';
+import { certificateWords, printedDate } from './template/certificate-words.js';
 
 export type { CredentialChain };
 
@@ -153,6 +156,13 @@ export interface IjazahRequestStore {
   chainById(tx: Transaction, credentialId: string): Promise<CredentialChain | null>;
   certificateNameOf(tx: Transaction, studentUserId: string): Promise<string | null>;
   signatureKeyOf(tx: Transaction, teacherUserId: string): Promise<string | null>;
+  /** 005:T036: the declared gender of each account read; a deleted one is absent. */
+  gendersOf(
+    tx: Transaction,
+    userIds: readonly string[],
+  ): Promise<ReadonlyMap<string, 'male' | 'female'>>;
+  /** 005:T036: the subject's Arabic name, as the certificate prints it. */
+  subjectNameOf(tx: Transaction, subjectId: string): Promise<string | null>;
   lockAccounts(tx: Transaction, userIds: readonly string[]): Promise<void>;
   lockEnrollment(tx: Transaction, enrollmentId: string): Promise<void>;
   lockRequests(tx: Transaction, ids: readonly string[]): Promise<void>;
@@ -232,12 +242,13 @@ const SEND_SCOPE: IdempotentProcedure = 'teacher.ijazahRequests.send';
 /** The two types a signature is, and the copy's extension (T003's kind). */
 const EXTENSION_OF: Readonly<Record<string, string>> = { 'image/png': 'png', 'image/jpeg': 'jpg' };
 
-/** The enrollment states a request may be sent from (R-404). */
-const REQUESTABLE: ReadonlySet<string> = new Set(['confirmed', 'completed']);
+/** The enrollment states a request is answered on: `confirmed` by its refusal (005:T035; R-404). */
+const ANSWERED: ReadonlySet<string> = new Set(['confirmed', 'completed']);
 
 type Refusal =
   | 'not_active'
   | 'not_ijazah_track'
+  | 'not_completed'
   | 'no_credential'
   | 'no_signature'
   | 'student_barred'
@@ -267,9 +278,29 @@ export class IjazahRequestService {
       const ids = { teacherUserId, enrollmentId: enrollment.id };
       const issueDate = await this.#checkedDate(tx, teacherUserId, input.completionDate, ids);
       if (enrollment.track !== 'ijazah_track') throw this.#refused(ids, 'not_ijazah_track');
+      if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
       const chain = await store.chainOf(tx, teacherUserId, enrollment.subjectId);
       if (chain === null) throw this.#refused(ids, 'no_credential');
+      const genders = await store.gendersOf(tx, [teacherUserId, enrollment.studentUserId]);
+      const teacherGender = genders.get(teacherUserId);
+      const studentGender = genders.get(enrollment.studentUserId);
+      const subjectName = await store.subjectNameOf(tx, enrollment.subjectId);
+      // A deleted student's ended enrollment has no certificate to word.
+      if (teacherGender === undefined || studentGender === undefined || subjectName === null) {
+        throw this.#notFound(ids, 'party_missing');
+      }
+      // 005:T036: the sentences the certificate prints, for the text shown without its picture.
+      const { chainLine, beforeName, afterName } = certificateWords({
+        teacherGender,
+        studentGender,
+        subjectName,
+        riwaya: chain.riwaya,
+        tariq: chain.tariq,
+        completionDate: printedDate(dateColumnOf(input.completionDate), 'ar'),
+        issued: null,
+      });
       return {
+        words: { chainLine, beforeName, afterName },
         chain: frozenChainOf(chain).map((names) => [...names]),
         teacherName: chain.holderName,
         riwaya: chain.riwaya,
@@ -277,6 +308,38 @@ export class IjazahRequestService {
         studentName: await store.certificateNameOf(tx, enrollment.studentUserId),
         dates: { completionDate: input.completionDate, issueDate },
       };
+    });
+  }
+
+  /**
+   * 005:T036: what `previewImage` asks before anything is queued: the send's own refusals, in its
+   * order, with no lock and nothing written. Its transaction has ended when it answers, so none is
+   * open while the picture is waited for. The send decides again under its locks.
+   */
+  async checkPreview(teacherUserId: string, input: IjazahRequestsPreviewInput): Promise<void> {
+    const { transactions, store } = this.#dependencies;
+    await transactions.run(async (tx) => {
+      const enrollment = await this.#teachersEnrollment(tx, teacherUserId, input.enrollmentId);
+      const ids = { teacherUserId, enrollmentId: enrollment.id };
+      await this.#checkedDate(tx, teacherUserId, input.completionDate, ids);
+      if (!isActiveTeacher(await store.standingOf(tx, teacherUserId))) {
+        throw this.#refused(ids, 'not_active');
+      }
+      if (enrollment.track !== 'ijazah_track') throw this.#refused(ids, 'not_ijazah_track');
+      if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
+      if (await store.hasOpenBar(tx, enrollment.studentUserId)) {
+        throw this.#refused(ids, 'student_barred');
+      }
+      if ((await store.chainOf(tx, teacherUserId, enrollment.subjectId)) === null) {
+        throw this.#refused(ids, 'no_credential');
+      }
+      if ((await store.signatureKeyOf(tx, teacherUserId)) === null) {
+        throw this.#refused(ids, 'no_signature');
+      }
+      if (await store.hasOpenRequest(tx, enrollment.id)) throw this.#refused(ids, 'request_open');
+      if (await store.hasUnrevokedIjazah(tx, enrollment.id)) {
+        throw this.#refused(ids, 'already_issued');
+      }
     });
   }
 
@@ -554,6 +617,7 @@ export class IjazahRequestService {
       throw this.#refused(ids, 'not_active');
     }
     if (enrollment.track !== 'ijazah_track') throw this.#refused(ids, 'not_ijazah_track');
+    if (enrollment.status !== 'completed') throw this.#refused(ids, 'not_completed');
     if (await store.hasOpenBar(tx, enrollment.studentUserId)) {
       throw this.#refused(ids, 'student_barred');
     }
@@ -573,7 +637,8 @@ export class IjazahRequestService {
       studentUserId: enrollment.studentUserId,
       subjectId: enrollment.subjectId,
       completionDate: input.completionDate,
-      language: input.language,
+      // T038 (SRS DEC-141; FR-LOC-4 as amended): certificates are Arabic only; the column keeps it.
+      language: 'ar',
       status,
       ...frozenOf(chain),
       signatureStorageKey: copy.key,
@@ -592,7 +657,7 @@ export class IjazahRequestService {
     if (enrollment === null || enrollment.teacherUserId !== teacherUserId) {
       throw this.#notFound({ teacherUserId, enrollmentId }, 'not_found');
     }
-    if (!REQUESTABLE.has(enrollment.status)) {
+    if (!ANSWERED.has(enrollment.status)) {
       throw this.#notFound({ teacherUserId, enrollmentId }, 'enrollment_not_requestable');
     }
     return enrollment;
@@ -673,7 +738,7 @@ function isActiveTeacher(standing: RequestStanding | null): boolean {
 }
 
 /** The chain as printed: the credential's generations, origin first, the holder appended. */
-function frozenChainOf(chain: CredentialChain): readonly (readonly string[])[] {
+export function frozenChainOf(chain: CredentialChain): readonly (readonly string[])[] {
   return [...chain.generations, [chain.holderName]];
 }
 
