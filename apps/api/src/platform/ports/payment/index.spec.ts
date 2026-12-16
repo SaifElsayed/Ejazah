@@ -273,6 +273,32 @@ describe('the gateway (T056)', () => {
     expect(bodies).toMatchObject([{ payment_methods: [1_000_004] }]);
   });
 
+  // 006:T061 (the review at 18280864): each currency's own Moto and split integrations reach Paymob.
+  it('hands Paymob the currencies’ Moto and split integrations', async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal('fetch', (_url: URL, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Promise.resolve(Response.json({ detail: 'refused' }, { status: 400 }));
+    });
+    await createPaymentPort({
+      ...paymob,
+      PAYMENT_GATEWAY_API_KEY: 'placeholder-api-key',
+      PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS: { SAR: 1_000_014 },
+      PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS: { SAR: 1_000_012 },
+    }).chargeSavedCard(
+      'pay-1',
+      money('SAR', 7_600).amount_minor,
+      'SAR',
+      new Date('2099-01-01T00:00:00Z'),
+      'token',
+      { recipientRef: '600001', share_minor: money('SAR', 5_236).amount_minor },
+      () => Promise.resolve(true),
+    );
+    expect(bodies).toMatchObject([
+      { payment_methods: [1_000_014], split_payment_methods: [1_000_012] },
+    ]);
+  });
+
   it.each([
     ['neither', {}],
     ['the Moto integration alone', { PAYMENT_GATEWAY_MOTO_INTEGRATION_ID: 1_000_004 }],

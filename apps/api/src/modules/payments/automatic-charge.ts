@@ -46,6 +46,7 @@ import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import {
+  type ChargeRefusal,
   ChargeRefusedError,
   type CheckoutPayee,
   type PaymentPort,
@@ -169,6 +170,7 @@ export function createAutomaticCharges(
   ): Promise<ChargeResult> {
     const { paymentId, enrollmentId } = order;
     let result: ChargeResult;
+    let cause: ChargeRefusal | undefined;
     try {
       const charged = await payment.chargeSavedCard(
         paymentId,
@@ -193,8 +195,13 @@ export function createAutomaticCharges(
       if (!(error instanceof ChargeRefusedError)) throw error;
       await closeUnsent(enrollmentId, paymentId, 'failed');
       result = 'refused';
+      cause = error.reason;
     }
-    log.info({ enrollmentId, paymentId, reason: result }, LOG_CHARGED);
+    // A refusal before the gateway names its cause (no `charge_off` is the card's decline).
+    log.info(
+      { enrollmentId, paymentId, reason: result, ...(cause === undefined ? {} : { cause }) },
+      LOG_CHARGED,
+    );
     return result;
   }
 

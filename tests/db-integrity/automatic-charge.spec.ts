@@ -610,8 +610,11 @@ describe('the call (006:T014, SRS DEC-113 (2))', () => {
     if (answer.outcome !== 'recorded') throw new Error('not recorded');
     fake.failNext('chargeSavedCard', new ChargeRefusedError('charge_off'));
     const pushed = pushes.length;
+    const before = logLines.length;
 
     await expect(answer.charge()).resolves.toBe('refused');
+    // 006:T061: the line names the cause, so an unset integration is never read as a decline.
+    expect(logLines.slice(before).join('')).toContain('"cause":"charge_off"');
 
     expect(await automaticOrdersOf(world.enrollmentId)).toMatchObject([
       { status: 'failed', decline_kind: 'hard', gateway_order_id: null },

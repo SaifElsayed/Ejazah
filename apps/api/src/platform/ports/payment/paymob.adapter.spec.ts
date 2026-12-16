@@ -68,6 +68,7 @@ function adapter(
     savedCardIntegrationId?: number;
     /** 006:T061: the other currencies' card integrations; none unless a case sets them. */
     currencyIntegrations?: Readonly<Record<string, number>>;
+    currencySplitIntegrations?: Readonly<Record<string, number>>;
   } = {},
 ): PaymobPaymentAdapter {
   return new PaymobPaymentAdapter({
@@ -82,6 +83,9 @@ function adapter(
     ...(options.currencyIntegrations === undefined
       ? {}
       : { currencyIntegrations: options.currencyIntegrations }),
+    ...(options.currencySplitIntegrations === undefined
+      ? {}
+      : { currencySplitIntegrations: options.currencySplitIntegrations }),
     now: () => NOW,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -671,6 +675,7 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
       fetch: recorder.fetch,
       splitIntegrationId: SPLIT_INTEGRATION_ID,
       currencyIntegrations: { SAR: 1_000_009, KWD: 1_000_010 },
+      currencySplitIntegrations: { SAR: 1_000_012 },
     }).createCheckout('enr-1', money('SAR', 7_600).amount_minor, 'SAR', PAY_BY, {
       recipientRef: '600001',
       share_minor: money('SAR', 5_236).amount_minor,
@@ -682,7 +687,38 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
       payment_methods: [1_000_009],
       items: [{ name: 'Package', amount: 7_600, quantity: 1 }],
       split_amounts: [{ mid: '600001', amount_cents: 5_236, description: 'Package' }],
+      split_payment_methods: [1_000_012],
     });
+  });
+
+  // 006:T061 (the review at 18280864): the pound's rule (003:T101), and never the pound's integration.
+  it('with no split integration of the currency, goes unsplit in test and is refused in live, unsent', async () => {
+    const checkout = async (mode: 'test' | 'live') => {
+      const recorder = recordingFetch(intentionAnswer);
+      const warned: unknown[] = [];
+      const answer = await adapter({
+        fetch: recorder.fetch,
+        mode,
+        log: { warn: (fields) => void warned.push(fields) },
+        splitIntegrationId: SPLIT_INTEGRATION_ID,
+        currencyIntegrations: { SAR: 1_000_009 },
+        currencySplitIntegrations: { KWD: 1_000_013 },
+      })
+        .createCheckout('enr-1', money('SAR', 7_600).amount_minor, 'SAR', PAY_BY, {
+          recipientRef: '600001',
+          share_minor: money('SAR', 5_236).amount_minor,
+        })
+        .catch((error: unknown) => error);
+      return { answer, warned, requests: recorder.requests };
+    };
+    const test = await checkout('test');
+    expect(test.requests).toHaveLength(1);
+    expect(test.requests[0]?.body).not.toHaveProperty('split_payment_methods');
+    expect(test.requests[0]?.body).not.toHaveProperty('split_amounts');
+    expect(test.warned).toMatchObject([{ reason: 'no_split_integration' }]);
+    const live = await checkout('live');
+    expect(live.requests).toEqual([]);
+    expect(String(live.answer)).toContain('PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS');
   });
 
   it('refuses a currency with no integration, sending nothing (006:T061)', async () => {

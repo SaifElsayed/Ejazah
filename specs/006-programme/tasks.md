@@ -641,6 +641,9 @@ No open question remains.
   > **Closed-test checklist (PR #160 r1, 2026-11-24, Major 1; Paymob question 11 in `ejazah-tools\paymob-questions-additions.md`).**
   > ⚠️ Is the inquiry's `success: true` / `pending: false` as final as the signed callback, and can a transaction it
   > reports paid be voided, refunded or charged back with no signed callback?
+  > ⚠️ (T061, 2026-12-16) Is `amount_cents` for KWD, BHD, OMR, JOD, TND, IQD and LYD in thousandths or in hundredths?
+  > The adapter sends the currency's smallest unit, thousandths. Such a currency gets an integration id only after one
+  > real test charge of it showed the right amount.
   > **Follow-up (PR #160 r1, 2026-11-24, Follow-up 5).** The stand-in's `inquireOrder` about an order it does not hold (a worker restarted
   > after the charge) rejects «unknown order»: the month stays `charge_pending`, the error is reported every 10 minutes
   > and no item opens. Development only; answering `no_answer` would follow DEC-110.
@@ -2104,6 +2107,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Done** (2026-12-16).
     - Every order takes its amount from the frozen quote: the assessment, the rest in full, each month with its instalment fee, the renewal and the automatic charge with its retry. An enrollment with no quote is charged in pounds as before. The amount is computed again under the locks before the order is written; a different one is `SUMMARY_CHANGED` and the gateway's order is cancelled.
     - A currency the gateway holds no integration for is refused `currency_not_chargeable` before the gateway (`chargeable-currency.ts`, now over the port's `canCharge`).
+    - The split and the automatic charge run on the currency's own integration too: `PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS` and `PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS`. With no Moto id the automatic charge is refused `charge_off` before any request and the student pays by hand; with no split id the order goes unsplit in test and is refused in live, where the server does not start with such a currency listed.
     - Each of the three writers of an order gives `charged_minor`; `payments/order-writers.spec.ts` fails when one leaves it out or a fourth appears, so the trigger `payments_egp_charged` stays and needs no migration.
     - A paid event is compared with the order's own charge and currency, never with its quote: an order expired in SAR and paid late is taken after its renewal was priced again in EGP. T062 and T063 keep to the same rule.
     - An order of 0 is written `paid` and settled by the confirm job's own step in one transaction (`createZeroOrders` in `jobs/confirm-enrollment.ts`); where that step would open a case or cancel, the payment is refused and nothing is written. It answers `paid: true`, and the phone opens no page.
