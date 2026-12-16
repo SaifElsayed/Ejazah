@@ -10,7 +10,7 @@
 //   to `/payments?enrollment=`, and no amount anywhere;
 // - the cancellation, the restore, the correction and the manual case, each shown only while the
 //   server's field allows it, each a dialog with its mandatory reason, each refusal in plain words.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import arCatalogue from '../../i18n/ar.json';
@@ -67,6 +67,8 @@ const confirmedItem = {
   remaining: 5,
   teacherNoShows: 5,
   repeatedAbsence: true,
+  // 006:T065 (FR-817).
+  pricing: { country: 'EG', discount: { percent: 50, bearer: 'platform' } },
   nextSession: {
     sessionId: S5,
     localDate: '2026-11-17',
@@ -87,6 +89,8 @@ const closedItem = {
   remaining: 3,
   teacherNoShows: 2,
   repeatedAbsence: false,
+  // 006:T065: from before the country batch.
+  pricing: null,
 } as const;
 
 const RESTORABLE_UNTIL = '2026-11-20T10:00:00.000Z';
@@ -230,6 +234,8 @@ function fakeApi() {
     chatBlocks: { ofUser: query(), ofEnrollment: query(), lift: mutation() },
     cases: { openManual: mutation() },
     payments: { list: query(), get: query() },
+    // 006:T065: the country filter's choices.
+    pricingCountries: { list: query() },
     home: { summary: query() },
     auth: { me: query() },
   };
@@ -1750,5 +1756,131 @@ describe('R3 004:T094 the enrollment’s chat blocks (Q-E8)', () => {
     await waitFor(() =>
       expect(api.chatBlocks.ofEnrollment.query).toHaveBeenCalledWith({ enrollmentId: E2 }),
     );
+  });
+});
+
+// 006:T065 (FR-817): the country a subscription was priced in, and its discount.
+describe('a subscription’s country (006:T065)', () => {
+  const egypt = (t: Translate) => t('admin.pricing.countryNames.EG');
+  const withCountries = () => {
+    const api = fakeApi();
+    api.pricingCountries.list.query.mockResolvedValue({
+      items: [
+        { code: 'EG', currency: 'EGP', enabled: true, refusal: null, lastChange: null },
+        { code: 'SA', currency: 'SAR', enabled: true, refusal: null, lastChange: null },
+      ],
+    });
+    return api;
+  };
+  const openFilter = async (country: 'EG' | 'SA') => {
+    fireEvent.click(screen.getByRole('button', { name: ar('admin.sessions.filters.country') }));
+    const choice = await screen.findByRole('radio', {
+      name: ar(`admin.pricing.countryNames.${country}`),
+    });
+    fireEvent.click(choice);
+  };
+
+  it('stands on its row with its discount, and is said to be missing where it was not recorded', async () => {
+    await inBothLocales(
+      () => open(),
+      async (t) => {
+        const first = within(await rowOf(AMAL.displayName));
+        expect(first.getByText(egypt(t))).toBeTruthy();
+        expect(first.getByText(t('admin.sessions.pricing.discount', { percent: 50 }))).toBeTruthy();
+        const old = within(await rowOf(t('admin.shared.party.deletedStudent')));
+        expect(old.getByText(t('admin.sessions.pricing.noCountry'))).toBeTruthy();
+      },
+    );
+  });
+
+  it('stands on the enrollment opened, with who bears the discount and that the teacher does not see it', async () => {
+    await inBothLocales(
+      () => open(fakeApi(), `/sessions?enrollment=${E1}`),
+      async (t) => {
+        const panel = await panelOf(t);
+        expect(panel.getByText(egypt(t))).toBeTruthy();
+        expect(
+          panel.getByText(
+            t('admin.sessions.detail.discountLine', {
+              percent: 50,
+              bearer: t('admin.pricing.discounts.bearer.platform'),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(panel.getByText(t('admin.sessions.detail.countryPrivate'))).toBeTruthy();
+      },
+    );
+  });
+
+  it('is said with no discount, and as not recorded with nothing more', async () => {
+    const api = fakeApi();
+    api.sessions.monitor.get.query.mockResolvedValue({
+      ...confirmedDetail,
+      enrollment: { ...confirmedDetail.enrollment, pricing: { country: 'SA', discount: null } },
+    });
+    const { panel } = await openDetail(`/sessions?enrollment=${E1}`, api);
+    expect(panel.getByText(ar('admin.pricing.countryNames.SA'))).toBeTruthy();
+    expect(panel.getByText(ar('admin.sessions.detail.noDiscount'))).toBeTruthy();
+    cleanup();
+    const old = await openDetail();
+    expect(old.panel.getByText(ar('admin.sessions.detail.noCountry'))).toBeTruthy();
+    expect(old.panel.queryByText(ar('admin.sessions.detail.discount'))).toBeNull();
+  });
+
+  it('filters the list from its first page, beside the other filters, until its chip is removed', async () => {
+    const api = withCountries();
+    const unfiltered = api.sessions.monitor.list.query.getMockImplementation();
+    api.sessions.monitor.list.query.mockImplementation(async (input) =>
+      (input as { country?: string }).country === undefined
+        ? unfiltered?.(input)
+        : { items: [closedItem] },
+    );
+    open(api);
+    await rowOf(AMAL.displayName);
+    // The countries are read only to choose one.
+    expect(api.pricingCountries.list.query).not.toHaveBeenCalled();
+    fireEvent.click(
+      within(screen.getByRole('navigation', { name: ar('admin.common.a11y.pages') })).getByRole(
+        'button',
+        { name: '2' },
+      ),
+    );
+    await waitFor(() =>
+      expect(api.sessions.monitor.list.query).toHaveBeenLastCalledWith({ cursor: E2 }),
+    );
+    await openFilter('SA');
+    await waitFor(() =>
+      expect(api.sessions.monitor.list.query).toHaveBeenLastCalledWith({ country: 'SA' }),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: ar('admin.status.enrollment.cancelled') }));
+    await waitFor(() =>
+      expect(api.sessions.monitor.list.query).toHaveBeenLastCalledWith({
+        status: 'cancelled',
+        country: 'SA',
+      }),
+    );
+    await waitFor(() => expect(screen.queryByText(AMAL.displayName)).toBeNull());
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const chip = screen.getByRole('button', { name: ar('admin.sessions.filters.countryRemove') });
+    expect(chip.textContent).toBe(
+      ar('admin.sessions.filters.countryChip', { country: ar('admin.pricing.countryNames.SA') }),
+    );
+    fireEvent.click(chip);
+    await rowOf(AMAL.displayName);
+    expect(
+      screen.queryByRole('button', { name: ar('admin.sessions.filters.countryRemove') }),
+    ).toBeNull();
+  });
+
+  it('explains the filter, and changes nothing when it is closed with no choice', async () => {
+    const api = withCountries();
+    open(api);
+    await rowOf(AMAL.displayName);
+    fireEvent.click(screen.getByRole('button', { name: ar('admin.sessions.filters.country') }));
+    const box = within(await screen.findByRole('dialog'));
+    expect(box.getByText(ar('admin.sessions.filters.countryExplain'))).toBeTruthy();
+    fireEvent.click(box.getByRole('button', { name: ar('admin.common.action.cancel') }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(api.sessions.monitor.list.query).toHaveBeenLastCalledWith({});
   });
 });
