@@ -39,6 +39,8 @@ export interface MonitorOrderRow {
   readonly grossRecordedByAdminId: string | null;
   readonly grossRecordedAt: Date | null;
   readonly grossRecordedReason: string | null;
+  /** The gateway's later figure, where it is not the one recorded (rule 122). */
+  readonly gatewayGrossPiasters: bigint | null;
   /** 006:T062 (FR-814): the platform's addition to the teacher's share. */
   readonly teacherTopupPiasters: bigint;
   readonly gatewayFeePiasters: bigint | null;
@@ -121,6 +123,7 @@ export async function orderPage(
       grossRecordedByAdminId: true,
       grossRecordedAt: true,
       grossRecordedReason: true,
+      gatewayGrossPiasters: true,
       teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
@@ -158,6 +161,7 @@ export async function monitoredOrderOf(
       grossRecordedByAdminId: true,
       grossRecordedAt: true,
       grossRecordedReason: true,
+      gatewayGrossPiasters: true,
       teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
@@ -269,6 +273,7 @@ export async function paidOrdersOf(
       grossRecordedByAdminId: true,
       grossRecordedAt: true,
       grossRecordedReason: true,
+      gatewayGrossPiasters: true,
       teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
@@ -311,6 +316,7 @@ export async function enrollmentOrdersOf(
       grossRecordedByAdminId: true,
       grossRecordedAt: true,
       grossRecordedReason: true,
+      gatewayGrossPiasters: true,
       teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,

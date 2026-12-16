@@ -614,6 +614,15 @@ export class PaymentsRepository {
     return writeOrderReceived(this.#tx, paymentId, order, received_piasters, null);
   }
 
+  /** 006:T062 (FR-813): the gateway's later figure of the pounds, beside the one recorded. */
+  async keepGatewayFigure(paymentId: string, received_piasters: Piasters): Promise<void> {
+    await this.#tx.payment.update({
+      where: { id: paymentId },
+      data: { gatewayGrossPiasters: BigInt(received_piasters) },
+      select: { id: true },
+    });
+  }
+
   /** The order's status, read under `lockOrder`. */
   async statusOf(paymentId: string): Promise<OrderStatus> {
     const { status } = await this.#tx.payment.findUniqueOrThrow({

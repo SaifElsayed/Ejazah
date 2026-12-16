@@ -2693,6 +2693,7 @@
         "recorded": "Recorded by an administrator on {when}. The name is in the audit log.",
         "reason": "Reason:",
         "reported": "This figure arrived with the payment notice, so it is not corrected here.",
+        "gatewaySaid": "A later payment notice said another amount: {amount}. The recorded amount stands. Check the Paymob account.",
         "closedOncePaid": "The correction closes once a release computed from this order is paid to the teacher.",
         "amountLabel": "What arrived, in Egyptian pounds",
         "amountHint": "As Paymob’s account shows it: above zero, with at most two decimals.",
@@ -4826,6 +4827,7 @@
           "effect": "This rate applies to every booking and offer from now on, and the source does not change it until you return the currency to it.",
           "rateLabel": "How much is one dollar in this currency?",
           "rateHint": "A number above zero, with at most eight digits after the point. Example: 3.75",
+          "confirmFar": "The rate is right, confirm",
           "rateInvalid": "Write a number above zero, such as 3.75."
         },
         "returnToSource": {
@@ -4839,7 +4841,8 @@
         "refused": {
           "rate_not_waiting": "This rate no longer waits for a decision: another administrator decided it, or a newer one arrived. Nothing changed.",
           "rate_not_set_by_hand": "The rate in force is already the source’s. Nothing changed.",
-          "no_source_rate": "There is no rate from the source to return to. Nothing changed."
+          "no_source_rate": "There is no rate from the source to return to. Nothing changed.",
+          "rate_far": "This rate is far from the one in force now, and it is not recorded yet. Check the two figures, then confirm if the new one is right."
         }
       },
       "discounts": {

@@ -495,6 +495,35 @@ describe('the pounds the paid event says (FR-812)', () => {
     expect(await orderOf(untold)).toEqual(['paid', null, null, null, null]);
   });
 
+  /** The gateway's later figure as the order's row keeps it. */
+  const gatewayFigure = async ({ paymentId }: Sold) => {
+    const [row] = await database.$queryRaw<{ figure: bigint | null }[]>`
+      SELECT gateway_gross_piasters AS figure FROM payments WHERE id = ${paymentId}::uuid`;
+    return row?.figure;
+  };
+
+  it('keeps the gateway’s figure beside the record only where it is another one (FR-813)', async () => {
+    const adminId = await admin();
+    const [other, same] = [await sold(), await sold()];
+    for (const one of [other, same]) await record(one, adminId, 101_333);
+    await paidWith(other, 90_000);
+    await paidWith(same, 101_333);
+    expect([await gatewayFigure(other), await gatewayFigure(same)]).toEqual([90_000n, null]);
+    // An administrator takes it: the record is theirs to correct, and the two agree.
+    expect(await correct(other, adminId, 101_333, 90_000)).toBe('done');
+    expect(await orderOf(other)).toEqual(['paid', 90_000n, 62_006n, adminId, REASON]);
+  });
+
+  it('the database refuses the gateway’s figure beside no record, and one of nothing (ERD §15 rule 122)', async () => {
+    const write = ({ paymentId }: Sold, figure: number) =>
+      database.$executeRaw`
+        UPDATE payments SET gateway_gross_piasters = ${figure} WHERE id = ${paymentId}::uuid`;
+    const one = await sold();
+    await expect(write(one, 90_000)).rejects.toThrow(/payments_gateway_gross_check/);
+    await record(one, await admin(), 101_333);
+    await expect(write(one, 0)).rejects.toThrow(/payments_gateway_gross_check/);
+  });
+
   it('never overwrites a figure recorded: another one is reported, ids alone, and the record stands', async () => {
     const one = await sold();
     const adminId = await admin();

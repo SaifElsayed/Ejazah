@@ -2766,6 +2766,7 @@
               "YER"
             ]
           },
+          "$.farConfirmed": { "type": "boolean", "values": ["true"] },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.rate": { "required": true, "type": "string" },
           "$.reason": { "required": true, "type": "string" }
@@ -3805,6 +3806,7 @@
           },
           "$.events[].receivedAt": { "required": true, "type": "string" },
           "$.gatewayFee_piasters": { "type": "integer" },
+          "$.gatewayGross_piasters": { "type": "integer" },
           "$.gatewayOrderId": { "required": true, "type": "string" },
           "$.gatewayTransactionId": { "type": "string" },
           "$.gross_piasters": { "required": true, "type": "integer" },

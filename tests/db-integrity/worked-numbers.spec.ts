@@ -30,7 +30,7 @@ const TABLE = [
     rest: 492_500,
     instalmentFee: 900,
     month: { charged: 50_152, last: 50_132 },
-    byMonths: 509_000,
+    byMonths: 501_500,
     // The charge is its pounds; the teacher shares the 50 % Egypt's discount takes off.
     pounds: { brought: 492_500, share: 344_750 },
     refund: { own: 246_250, pounds: 246_250 },
@@ -44,7 +44,7 @@ const TABLE = [
     rest: 74_800,
     instalmentFee: 120,
     month: { charged: 7_600, last: 7_600 },
-    byMonths: 77_200,
+    byMonths: 76_000,
     // 748.00 SAR at 13.3333 EGP to the riyal; the share is rounded up to the piaster.
     pounds: { brought: 997_333, share: 698_134 },
     refund: { own: 37_400, pounds: 498_667 },
@@ -58,7 +58,7 @@ const TABLE = [
     rest: 63_000,
     instalmentFee: 100,
     month: { charged: 6_420, last: 6_220 },
-    byMonths: 65_000,
+    byMonths: 64_000,
     // 63.000 KWD at 162.866 EGP to the dinar.
     pounds: { brought: 1_026_059, share: 718_242 },
     refund: { own: 31_500, pounds: 513_030 },
@@ -209,8 +209,8 @@ describe.each(TABLE)('ADR 0031’s worked numbers in $country', (row) => {
       order('assessment', fee.paid),
       ...charged.map((amount) => order('instalment', amount, instalmentFee)),
     ]);
-    // The total by months the offer showed is what was charged.
-    expect(written.reduce((sum, { charged: amount }) => sum + Number(amount), 0)).toBe(byMonths);
+    // The total by months the offer showed, what was left to pay, is what the months charged.
+    expect(charged.reduce((sum, amount) => sum + amount, 0)).toBe(byMonths);
   });
 
   it('the rest in full', async () => {

@@ -182,8 +182,8 @@ export const programmeOffer = z.object({
       assessmentPaid: moneyAmount,
       rest: moneyAmount,
       /**
-       * 006:T061 (FR-811): paid by months: how many, what each charges, the last, and the programme's
-       * whole total by months, beside `total` in full. Nothing of either is explained further. Absent
+       * 006:T061 (FR-811): paid by months: how many, what each charges, the last, and what
+       * is left to pay by months, their sum, beside `rest` in full. Nothing of either is explained further. Absent
        * where it is paid in full only, and on a renewal. Additive (R-API-9).
        */
       months: z

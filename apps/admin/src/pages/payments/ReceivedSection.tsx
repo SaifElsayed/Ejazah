@@ -27,6 +27,7 @@ export function ReceivedSection({ detail }: { readonly detail: PaymentDetail }) 
   const recorded = (
     <p className="text-title-3">{formatPounds(piasters(detail.gross_piasters), locale)}</p>
   );
+  const said = detail.gatewayGross_piasters;
   return (
     <section className="section" aria-label={title}>
       <span className="row gap-2">
@@ -74,6 +75,13 @@ export function ReceivedSection({ detail }: { readonly detail: PaymentDetail }) 
           </span>
           <p className="text-caption tone-muted">{t('admin.payments.received.closedOncePaid')}</p>
         </>
+      )}
+      {said === undefined ? null : (
+        <Banner icon={{ name: 'alert-circle' }} tone="warning">
+          {t('admin.payments.received.gatewaySaid', {
+            amount: formatPounds(piasters(said), locale),
+          })}
+        </Banner>
       )}
       {open ? (
         <ReceivedDialog

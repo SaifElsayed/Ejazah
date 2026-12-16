@@ -74,10 +74,15 @@ export const exchangeRatesDecideInput = z.strictObject({
   idempotencyKey,
 });
 
-/** `setByHand`: a rate that stands until the currency is returned to the source. */
+/**
+ * `setByHand`: a rate that stands until the currency is returned to the source. `farConfirmed` is the
+ * administrator's second confirmation of one that moves the rate in force by more than
+ * `exchange_rate_jump_percent` (FR-809; the owner, 2026-12-16): without it the act is refused `rate_far`.
+ */
 export const exchangeRatesSetInput = z.strictObject({
   currency: paymentCurrency,
   rate: exchangeRateText,
+  farConfirmed: z.literal(true).exactOptional(),
   reason: pricingReason,
   idempotencyKey,
 });
@@ -97,6 +102,7 @@ export const exchangeRatesRefusal = z.enum([
   'rate_not_waiting',
   'rate_not_set_by_hand',
   'no_source_rate',
+  'rate_far',
 ]);
 
 /** The home's items: how many currencies wait for a decision, and how many have a stale rate. */

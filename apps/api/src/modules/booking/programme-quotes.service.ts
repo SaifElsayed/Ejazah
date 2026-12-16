@@ -249,7 +249,8 @@ function monthsOf(
     count,
     month: amountOf(chargeOf(1)),
     last: amountOf(chargeOf(count)),
-    total: amountOf(addMoney(quote.total, moneyTimes(quote.instalmentFeeMonth, count))),
+    // What is left to pay (the owner, 2026-12-16): the months shown beside it add up to it.
+    total: amountOf(addMoney(restOf(quote, paid), moneyTimes(quote.instalmentFeeMonth, count))),
   };
 }
 

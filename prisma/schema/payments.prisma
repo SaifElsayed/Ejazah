@@ -61,6 +61,9 @@ model Payment {
   grossRecordedByAdminId  String?        @map("gross_recorded_by_admin_id") @db.Uuid
   grossRecordedAt         DateTime?      @map("gross_recorded_at") @db.Timestamptz(6)
   grossRecordedReason     String?        @map("gross_recorded_reason")
+  // The gateway's later figure where it is not the one recorded: shown beside it, never in its place
+  // (FR-813; ERD section 15 rule 122, in the migration).
+  gatewayGrossPiasters    BigInt?        @map("gateway_gross_piasters")
   // `refunded` is learned from the gateway's signed event; the platform never initiates one (FR-PAYG-10).
   status                  PaymentStatus
   // The order's expiry as created: no later than the hold's expiry minus the grace (T004,

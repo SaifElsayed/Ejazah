@@ -528,7 +528,7 @@
       "averageDollarsAbout": "متوسط الشيوخ {amount} دولار، أي نحو {equivalent} {currency}"
     },
     "currency": {
-      "EGP": "جنيه",
+      "EGP": "ج.م",
       "SAR": "ر.س",
       "AED": "د.إ",
       "QAR": "ر.ق",

@@ -409,6 +409,22 @@ describe('the administrators’ acts (006:T055, FR-809)', () => {
       expect(await world.inForce('SYP')).toEqual({ SYP: '11000' });
     }));
 
+  it('a rate by hand more than 20 % from the one in force is set only once confirmed (the owner, 2026-12-16)', () =>
+    probe(async (world, tx) => {
+      world.give({ EGP: '50' });
+      await world.run();
+      world.at(1);
+      const far = { currency: 'EGP', rate: '5', ...act() } as const;
+      expect(await causeOf(world.admin.setByHand(tx, adminId, far))).toBe('rate_far');
+      expect(await world.inForce('EGP')).toEqual({ EGP: '50' });
+      await world.admin.setByHand(tx, adminId, { ...far, farConfirmed: true });
+      expect(await world.inForce('EGP')).toEqual({ EGP: '5' });
+      // Measured from the rate in force, and 20 % itself is not past it.
+      world.at(2);
+      await world.admin.setByHand(tx, adminId, { currency: 'EGP', rate: '6', ...act() });
+      expect(await world.inForce('EGP')).toEqual({ EGP: '6' });
+    }));
+
   it('refuses a rate of zero', () =>
     probe(async (world, tx) => {
       const zero = { currency: 'EGP', rate: '0.00', ...act() } as const;

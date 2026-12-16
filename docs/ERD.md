@@ -1612,6 +1612,8 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 121. `packages`: rules 73 and 74 as amended: an active programme package carries its three `_usd_cents` prices, each above zero, and no `_piasters` price; one with the old prices is inactive (changelog row 124).
 
+122. `payments`: `gateway_gross_piasters` only beside a known `gross_piasters`, above zero, on an order in another currency than EGP — check `payments_gateway_gross_check` (`20261217100000_gateway_gross`; changelog row 127).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
@@ -2164,3 +2166,4 @@ Planned on 2026-12-15 by the country batch's documents commit (SRS DEC-147 to DE
 | 124 | §4 `packages.price_30_usd_cents`, `price_45_usd_cents`, `price_60_usd_cents`; every package with EGP prices deactivated; §15 rule 121 | T054 |
 | 125 | §7 `payments.charged_minor`, `instalment_fee_minor`, `refunded_minor`, `teacher_share_minor`, `teacher_topup_piasters`, `gross_recorded_by_admin_id`, `gross_recorded_at`, `gross_recorded_reason`; `gross_piasters` nullable; existing rows take their EGP amounts; `teacher_share_releases.topup_piasters` (0 to the release's amount); §5 `slot_holds.country_code` (FK → `pricing_countries`, nullable, indexed); the trigger `payments_egp_charged`; §15 rules 52, 61 and 72 as amended by 119 and 120 | T054 |
 | 126 | §12 `settings`: `assessment_price_usd_cents` 0 and `recitation_assessment_price_usd_cents` 0 in place of the two `_piasters` keys, whose rows stay unread; `instalment_base_piasters` 300, `instalment_fee_factor_egypt` 3, `instalment_fee_factor_abroad` 5, `exchange_rate_stale_hours` 48, `exchange_rate_jump_percent` 20, `rate_limit_pricing_action` 10 per 60 s (169 → 175) | none (the registry and the seed) |
+| 127 | §7 `payments.gateway_gross_piasters` (bigint, nullable; NULL on every existing row): the EGP a later payment notice said, kept where it is not the figure recorded and shown beside it (FR-813; the owner, 2026-12-16); §15 rule 122 | `20261217100000_gateway_gross` (T062) |

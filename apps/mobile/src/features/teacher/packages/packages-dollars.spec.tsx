@@ -89,14 +89,14 @@ beforeEach(() => {
 });
 
 describe('a price typed in dollars (FR-804)', () => {
-  it('shows $5 as «≈ 250 جنيه» in Egypt, its share 175 and 87.50 from a student in Egypt, whose discount is shared', async () => {
+  it('shows $5 as «≈ 250 ج.م» in Egypt, its share 175 and 87.50 from a student in Egypt, whose discount is shared', async () => {
     listed([dollars], EGYPT);
     await draw('editor');
     expect(await screen.findByText('السعر بالدولار')).toBeTruthy();
     expect(field(45).props.value).toBe('5');
     expect(field(60).props.value).toBe('6.50');
     const lines = linesOf(45);
-    expect(lines.getByText('≈ 250 جنيه بسعر اليوم', PLAIN)).toBeTruthy();
+    expect(lines.getByText('≈ 250 ج.م بسعر اليوم', PLAIN)).toBeTruthy();
     expect(await lines.findByText('نصيبك من الحلقة: نحو 175 جنيه', PLAIN)).toBeTruthy();
     expect(lines.getByText('من طالب في مصر: نحو 87.50 جنيه', PLAIN)).toBeTruthy();
   });
@@ -122,7 +122,7 @@ describe('a price typed in dollars (FR-804)', () => {
     await draw('editor');
     await screen.findByTestId('length-price-30');
     await fireEvent.changeText(field(30), '٥');
-    expect(linesOf(30).getByText('≈ 250 جنيه بسعر اليوم', PLAIN)).toBeTruthy();
+    expect(linesOf(30).getByText('≈ 250 ج.م بسعر اليوم', PLAIN)).toBeTruthy();
   });
 
   it('draws no equivalent and no share while the pound has no rate', async () => {

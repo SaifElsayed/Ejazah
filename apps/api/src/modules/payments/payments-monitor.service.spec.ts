@@ -55,6 +55,7 @@ function order(n: number, overrides: Partial<MonitorOrderRow> = {}): MonitorOrde
     grossRecordedByAdminId: null,
     grossRecordedAt: null,
     grossRecordedReason: null,
+    gatewayGrossPiasters: null,
     teacherTopupPiasters: 0n,
     gatewayFeePiasters: null,
     netPiasters: null,

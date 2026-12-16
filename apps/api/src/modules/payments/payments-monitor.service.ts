@@ -221,6 +221,16 @@ function receivedRecordOf(row: MonitorOrderRow): Pick<PaymentsGetOutput, 'receiv
   return { receivedRecord: { adminId, at: at.toISOString(), reason } };
 }
 
+/** 006:T062 (FR-813): the gateway's own figure, only while it is not the one that stands. */
+function gatewayFigureOf({
+  gatewayGrossPiasters,
+  grossPiasters,
+}: MonitorOrderRow): Pick<PaymentsGetOutput, 'gatewayGross_piasters'> {
+  return gatewayGrossPiasters === null || gatewayGrossPiasters === grossPiasters
+    ? {}
+    : { gatewayGross_piasters: piasters(Number(gatewayGrossPiasters)) };
+}
+
 /** The fee and net as reported, each present only once reported (FR-PAYG-7). */
 function settlementOf(row: MonitorOrderRow) {
   const fee_piasters = reported(row.gatewayFeePiasters);
@@ -355,6 +365,7 @@ export class PaymentsMonitorService {
       ...countryIn(pricing, order),
       ...chargeOf(order),
       ...receivedRecordOf(order),
+      ...gatewayFigureOf(order),
       ...settlementOf(order),
       ...teacherShareOf(order),
       refunded_piasters: piasters(Number(order.refundedPiasters)),

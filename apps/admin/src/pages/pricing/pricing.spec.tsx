@@ -465,6 +465,36 @@ describe('/pricing: the rates (FR-809)', () => {
     });
   });
 
+  it('one far from the rate in force is sent again, confirmed, only by a second press; another figure starts over', async () => {
+    const api = fakeApi();
+    api.exchangeRates.setByHand.mutate.mockRejectedValue(
+      refusal('CONFLICT', [{ path: 'cause', code: 'rate_far' }]),
+    );
+    open('rates', api);
+    const title = ar('admin.pricing.rates.setByHand.title', { currency: currency('SAR') });
+    fireEvent.click(await screen.findByRole('button', { name: title }));
+    const box = await dialog(title);
+    fill(box, ar('admin.pricing.rates.reasonLabel'), REASON);
+    const label = ar('admin.pricing.rates.setByHand.rateLabel');
+    const plain = ar('admin.pricing.rates.setByHand.confirm');
+    const again = ar('admin.pricing.rates.setByHand.confirmFar');
+    const sent = { currency: 'SAR', rate: '37.5', reason: REASON, idempotencyKey: KEY };
+    fill(box, label, '37.5');
+    fireEvent.click(button(box, plain));
+    expect(await box.findByText(ar('admin.pricing.rates.refused.rate_far'))).toBeTruthy();
+    expect(api.exchangeRates.setByHand.mutate).toHaveBeenLastCalledWith(sent);
+    fill(box, label, '3.8');
+    expect(button(box, plain)).toBeTruthy();
+    fill(box, label, '37.5');
+    api.exchangeRates.setByHand.mutate.mockResolvedValue(undefined);
+    fireEvent.click(button(box, again));
+    await closed(title);
+    expect(api.exchangeRates.setByHand.mutate).toHaveBeenLastCalledWith({
+      ...sent,
+      farConfirmed: true,
+    });
+  });
+
   it('returns to the source only a rate set by hand, and says its refusal in place', async () => {
     const api = fakeApi();
     api.exchangeRates.returnToSource.mutate.mockRejectedValue(

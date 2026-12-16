@@ -1237,15 +1237,17 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
 - **FR-809**: The rates MUST be fetched daily, through a port. A failure MUST keep the last. A rate older than
   `exchange_rate_stale_hours`, and one that moved more than `exchange_rate_jump_percent`, MUST alert administrators;
   the second MUST wait for one to accept it. One set by hand, with a reason, MUST stand until an administrator returns
-  the currency to the source (`006:` T055).
+  the currency to the source; one that moves the rate in force by more than `exchange_rate_jump_percent` MUST be
+  confirmed a second time (the owner, 2026-12-16) (`006:` T055, T065).
 - **FR-810**: A country MUST have at most one current discount. A change of its percent, bearer or limits MUST be a new
   row, and every quote MUST keep the one it was priced with. Egypt MUST start with 50 %, borne by both, permanent, not
   explained. Where it is explained, the app shows the administrator's text in the reader's language (`006:` T057).
 - **FR-811**: By months, the instalment fee MUST be the base × the months × the country's factor, converted, up to the
   price step, then ÷ the months, up to the pay step, the same in each. Egypt, ten months: 3 × 10 × 3 = 90 EGP, 9 a
-  month, 501.52 charged and 501.32 the last, 5,090 in all against 5,000 in full. Saudi Arabia: 3 × 10 × 5 = 150 EGP =
-  12 SAR, 1.20 a month, 76.00 charged, 772 against 760. No screen names it as a line: the offer shows both totals, and beside the one by instalments its
-  months: «10 × 76.00», or «9 × 501.52، والأخير 501.32» where the last differs. The
+  month, 501.52 charged and 501.32 the last, 5,015 left to pay against 4,925 in full. Saudi Arabia: 3 × 10 × 5 = 150 EGP =
+  12 SAR, 1.20 a month, 76.00 charged, 760 left against 748. No screen names it as a line: the offer shows both totals,
+  each what is left to pay after the assessment (the owner, 2026-12-16), and beside the one by instalments its months,
+  which add up to it: «10 × 76.00», or «9 × 501.52، والأخير 501.32» where the last differs. The
   automatic renewal's consent MUST name the amount the order charges. It is not added on the recitation track, whose
   month is a package of its own (`006:` T061).
 - **FR-812**: The teacher's share of an order MUST be its rate of the EGP the order brought, less the instalment fee's
@@ -1254,8 +1256,8 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   still be refused (`006:` T062).
 - **FR-813**: While the EGP of a paid order is unknown, the payment and the sessions MUST go on, the teacher MUST read
   that the amount is set once the payment is received, no release of that order MUST fall due, and administrators MUST
-  have an item where one records the figure with a reason. A later different figure from the gateway MUST be shown
-  beside it and not overwrite it (`006:` T062, T065).
+  have an item where one records the figure with a reason. A later different figure from the gateway MUST be kept,
+  shown beside it and not overwrite it (`006:` T062, T065).
 - **FR-814**: Under a discount the platform alone bears, the teacher's share MUST be of the price before it. The part
   above the payment's own share is the platform's addition: released at the same milestones, shown apart to the
   teacher and the administrator, and paid outside the gateway. Egypt at 50 %, in full: 3,447.50 + 3,447.50 EGP; on the
@@ -1266,7 +1268,9 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   (the owner, 2026-12-15). The most for one subscription MUST cover its assessment's
   addition and its programme's together. The last
   use MUST go to one student only; the next is priced without the discount, and an amount already shown to that
-  student changes through `SUMMARY_CHANGED` (`006:` T057, T062).
+  student changes through `SUMMARY_CHANGED`. A payment that arrives late, its use given back and taken by another meanwhile,
+  MUST keep its price, and the platform bears its addition past the limit: 21 of 20, at most 147,000 EGP for 140,000
+  (the owner, 2026-12-16) (`006:` T057, T061, T062).
 - **FR-815**: An order whose amount the server computed as 0 MUST be `paid` and its enrollment confirmed in one
   transaction, with no gateway call and no saved card. It is paid in full only. Nothing a client sends may lead to it
   (`006:` T061).

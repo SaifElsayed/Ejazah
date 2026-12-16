@@ -153,6 +153,7 @@ const RATE_REFUSED: Readonly<Record<RatesRefusal, MessageKey>> = {
   rate_not_waiting: 'admin.pricing.rates.refused.rate_not_waiting',
   rate_not_set_by_hand: 'admin.pricing.rates.refused.rate_not_set_by_hand',
   no_source_rate: 'admin.pricing.rates.refused.no_source_rate',
+  rate_far: 'admin.pricing.rates.refused.rate_far',
 };
 const DISCOUNT_REFUSED: Readonly<Record<DiscountRefusal, MessageKey>> = {
   discount_exists: 'admin.pricing.discounts.refused.discount_exists',
@@ -188,6 +189,11 @@ export function countryFailure(error: unknown): ErrorMessage {
 export function userCountryFailure(error: unknown): ErrorMessage {
   const cause = pricingCountriesRefusal.safeParse(causeOf(error));
   return keyedFailure(error, cause.success ? USER_COUNTRY_REFUSED[cause.data] : undefined);
+}
+
+/** Whether a rate typed by hand was refused only until it is confirmed as far from the one in force. */
+export function isFarRate(error: unknown): boolean {
+  return causeOf(error) === exchangeRatesRefusal.enum.rate_far;
 }
 
 export function rateFailure(error: unknown): ErrorMessage {

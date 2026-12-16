@@ -53,7 +53,7 @@
 // (`notesWithheld`); the mark the server sends in their place is never drawn.
 // 006:T051 (Batch R4; SRS DEC-145): the consent, on «شهريًا» and in `ccard`, is two ticks
 // (`AutoRenewConsent.tsx`); the renewal's state, «إيقاف» and its dialog stay as they are.
-// 006:T061 (FR-811; ADR 0031 D5): under «طريقة الدفع», the programme's whole total each way, and beside the one
+// 006:T061 (FR-811; ADR 0031 D5): under «طريقة الدفع», what is left to pay each way, and beside the one
 // by instalments its months in small type. On a quoted offer the months are the server's
 // (`offer.price.months`), each amount the one its order charges, in the student's currency; nothing here
 // says why the two totals differ. An offer from before the quotes computes them as before.
@@ -545,7 +545,9 @@ function OfferPart({
                 : formatPounds(rest_piasters, locale)
           }
           inFullTotal={
-            price === undefined ? formatPounds(total_piasters, locale) : money(price.total)
+            price === undefined
+              ? formatPounds(rest_piasters ?? total_piasters, locale)
+              : money(price.rest)
           }
           split={months}
           shown={shown}
@@ -966,7 +968,7 @@ function monthsOfOffer(
     count,
     month: amountOf(1),
     last: amountOf(count),
-    total: moneyOf('EGP', total_piasters),
+    total: moneyOf('EGP', rest_piasters),
   };
 }
 

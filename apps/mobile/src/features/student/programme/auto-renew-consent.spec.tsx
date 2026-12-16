@@ -101,7 +101,7 @@ const plain = (text: string) => unmarked(text).replace(/[⁦⁧]/g, '');
 const autoRenewText = (
   direction: Direction,
   amount: string,
-  currency = by(direction, ' جنيه', ' Egyptian pounds'),
+  currency = by(direction, ' ج.م', ' Egyptian pounds'),
 ) =>
   by(
     direction,

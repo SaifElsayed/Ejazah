@@ -246,6 +246,11 @@ export const paymentsGetOutput = z.object({
   receivedRecord: z
     .object({ adminId: z.uuid(), at: z.iso.datetime(), reason: z.string() })
     .optional(),
+  /**
+   * 006:T062 (FR-813): the pounds a later payment notice said, where they are not `gross_piasters`, which
+   * stands; absent where the two agree or none came. Additive (R-API-9).
+   */
+  gatewayGross_piasters: z.int().positive().optional(),
   currency: z.string().length(3),
   /**
    * 006:T051 (SRS DEC-145; FR-713 as amended): the automatic renewal's consent, its two ticks, and the

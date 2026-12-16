@@ -128,7 +128,7 @@ afterEach(async () => {
 describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', () => {
   const monthly = pressed('شهريًا', 'Monthly');
 
-  it('10,000 less the 500 paid, over ten months: 10,000 in all, 950 each, 950 on the button', async () => {
+  it('10,000 less the 500 paid, over ten months: 9,500 left in all, 950 each, 950 on the button', async () => {
     serve();
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
@@ -138,7 +138,7 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
         by(direction, 'الإجمالي', 'Total'),
         by(direction, '9,500 ج.م', 'EGP 9,500'),
         by(direction, 'طريقة الدفع', 'How to pay'),
-        by(direction, 'الإجمالي بالأقساط: 10,000 ج.م', 'Total by instalments: EGP 10,000'),
+        by(direction, 'الإجمالي بالأقساط: 9,500 ج.م', 'Total by instalments: EGP 9,500'),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
         by(direction, '950 ج.م', 'EGP 950'),
         by(direction, 'ادفع 950 ج.م', 'Pay EGP 950'),
@@ -162,7 +162,7 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
       inOrder([
-        by(direction, 'الإجمالي بالأقساط: 10,500 ج.م', 'Total by instalments: EGP 10,500'),
+        by(direction, 'الإجمالي بالأقساط: 10,000 ج.م', 'Total by instalments: EGP 10,000'),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
         by(direction, 'ثم شهر أخير فيه حلقتان', 'then a last month of 2 sessions'),
       ]);
@@ -182,11 +182,11 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     await renderIn('rtl', panel('offered', 1)());
     expect(await screen.findByText('تُحجز حلقاتك كلها بعد الدفع.')).toBeTruthy();
     // 006:T061 (FR-811): the two totals side by side.
-    inOrder(['الإجمالي كاملًا: 10,000 ج.م', 'الإجمالي بالأقساط: 10,000 ج.م', '(10 × 950 ج.م)']);
+    inOrder(['الإجمالي كاملًا: 9,500 ج.م', 'الإجمالي بالأقساط: 9,500 ج.م', '(10 × 950 ج.م)']);
   });
 
   // 006:T061 (FR-811): the server’s months, in the student’s currency; nothing drawn names the fee.
-  const quoted = (currency: MoneyAmount['currency'], total: number, months?: object) => {
+  const quoted = (currency: MoneyAmount['currency'], total: number, months?: object, paid = 0) => {
     const of = (minor: number) => ({ currency, amount_minor: minor });
     serve({
       offer: {
@@ -194,8 +194,8 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
         price: {
           unit: of(total / 40),
           total: of(total),
-          assessmentPaid: of(0),
-          rest: of(total),
+          assessmentPaid: of(paid),
+          rest: of(total - paid),
           ...(months === undefined ? {} : { months }),
         },
       },
@@ -209,32 +209,33 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     total: { currency, amount_minor: total },
   });
 
-  it('5,000 in Egypt: 5,090 by instalments, nine of 501.52 and a last of 501.32', async () => {
-    quoted('EGP', 500_000, monthsOf('EGP', 50_152, 50_132, 509_000));
+  it('4,925 left in Egypt: 5,015 by instalments, what the months beside it add up to, nine of 501.52 and a last of 501.32', async () => {
+    quoted('EGP', 500_000, monthsOf('EGP', 50_152, 50_132, 501_500), 7_500);
     await renderIn('rtl', panel('offered', 1)());
     await monthly('rtl');
     const egp = (minor: number) =>
       plain(formatMoney({ currency: 'EGP', amount_minor: minor }, 'ar'));
     inOrder([
-      `الإجمالي كاملًا: ${egp(500_000)}`,
-      `الإجمالي بالأقساط: ${egp(509_000)}`,
+      `الإجمالي كاملًا: ${egp(492_500)}`,
+      `الإجمالي بالأقساط: ${egp(501_500)}`,
       `(9 × ${egp(50_152)}، والأخير ${egp(50_132)})`,
       egp(50_152),
       `ادفع ${egp(50_152)}`,
     ]);
     expect(egp(50_152)).toContain('501.52');
+    expect(9 * 50_152 + 50_132).toBe(501_500);
     expect(texts().filter((text) => FEE_WORDS.test(text))).toEqual([]);
   });
 
-  it('760 riyals: 772 by instalments, ten of 76, and the first tick names that month in riyals', async () => {
-    quoted('SAR', 76_000, monthsOf('SAR', 7_600, 7_600, 77_200));
+  it('748 riyals left: 760 by instalments, ten of 76, and the first tick names that month in riyals', async () => {
+    quoted('SAR', 76_000, monthsOf('SAR', 7_600, 7_600, 76_000), 1_200);
     await renderIn('rtl', panel('offered', 1)());
     await monthly('rtl');
     const sar = (minor: number) =>
       plain(formatMoney({ currency: 'SAR', amount_minor: minor }, 'ar'));
     inOrder([
-      `الإجمالي كاملًا: ${sar(76_000)}`,
-      `الإجمالي بالأقساط: ${sar(77_200)}`,
+      `الإجمالي كاملًا: ${sar(74_800)}`,
+      `الإجمالي بالأقساط: ${sar(76_000)}`,
       `(10 × ${sar(7_600)})`,
       `ادفع ${sar(7_600)}`,
     ]);
@@ -324,7 +325,7 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
         ),
         by(
           direction,
-          'أوافق على خصم 950 جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
+          'أوافق على خصم 950 ج.م تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
           'I agree to 950 Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com',
         ),
         by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),

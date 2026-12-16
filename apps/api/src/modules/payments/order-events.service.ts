@@ -334,7 +334,7 @@ export class ReceivedAmountDiffersError extends Error {
 /**
  * 006:T062 (FR-812, FR-813): the pounds a paid event says an order in another currency brought, and the
  * teacher's share of them, where they are not known yet. A figure already recorded is never
- * overwritten: another one is reported, for an administrator to correct the record. The caller holds
+ * overwritten: another one is kept beside it and reported, for an administrator to correct the record. The caller holds
  * the order's lock.
  */
 async function recordReceived(
@@ -351,6 +351,7 @@ async function recordReceived(
     return;
   }
   if (order.charged.currency === POUNDS || order.received_piasters === received_piasters) return;
+  await payments.keepGatewayFigure(paymentId, received_piasters);
   log.warn(
     { paymentId, providerEventId, reason: 'received_differs' },
     'A paid event names another amount in pounds than the one recorded; the record stands',

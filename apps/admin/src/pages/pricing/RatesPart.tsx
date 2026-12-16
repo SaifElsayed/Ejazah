@@ -5,7 +5,8 @@
 // what needs an administrator is not below the fold.
 // The acts, each with a reason: accept or refuse the rate that waits, set one by hand, return the
 // currency to the source (only from a rate set by hand). Every dialog shows the rate in force now and
-// the one that follows, so a misplaced point is seen before it is confirmed.
+// the one that follows, so a misplaced point is seen before it is confirmed; one typed far from the rate
+// in force is refused by the server until it is confirmed a second time, the button saying so.
 import type { ExchangeRateItem, ExchangeRateRecord } from '@ijazah/contracts/admin';
 import { rateOfText } from '@ijazah/money';
 import { useState } from 'react';
@@ -18,7 +19,7 @@ import { panelTimeZone } from '../../lib/zone';
 import { ActDialog } from './ActDialog';
 import { PartSection } from './PartSection';
 import { useExchangeRates, usePricingActions } from './queries';
-import { currencyName, movedText, rateFailure, rateLine, staleText } from './words';
+import { currencyName, isFarRate, movedText, rateFailure, rateLine, staleText } from './words';
 
 type RateAct = 'accept' | 'refuse' | 'setByHand' | 'returnToSource';
 interface Opened {
@@ -184,8 +185,11 @@ function RateDialog({ act, item, onClose }: Opened & { readonly onClose: () => v
   const t = useT();
   const actions = usePricingActions();
   const [typed, setTyped] = useState('');
+  /** The rate the server said is far from the one in force: sending it again confirms it. */
+  const [far, setFar] = useState<string | null>(null);
   const { currency, inForce, waiting, fromSource } = item;
   const byHand = rateTyped(typed);
+  const confirmsFar = byHand !== undefined && byHand === far;
   // The rate that follows, where the act names one.
   const next = {
     accept: waiting?.rate,
@@ -198,7 +202,18 @@ function RateDialog({ act, item, onClose }: Opened & { readonly onClose: () => v
     switch (act) {
       case 'setByHand':
         if (byHand === undefined) break;
-        return actions.setRate({ currency, rate: byHand, reason, idempotencyKey });
+        return actions
+          .setRate({
+            currency,
+            rate: byHand,
+            ...(confirmsFar ? { farConfirmed: true } : {}),
+            reason,
+            idempotencyKey,
+          })
+          .catch((error: unknown) => {
+            if (isFarRate(error)) setFar(byHand);
+            throw error;
+          });
       case 'returnToSource':
         return actions.returnRate({ currency, reason, idempotencyKey });
       default: {
@@ -216,7 +231,11 @@ function RateDialog({ act, item, onClose }: Opened & { readonly onClose: () => v
       icon={{ name: 'refresh-cw' }}
       effects={[t(`admin.pricing.rates.${act}.effect`)]}
       reasonLabel={t('admin.pricing.rates.reasonLabel')}
-      confirm={t(`admin.pricing.rates.${act}.confirm`)}
+      confirm={t(
+        confirmsFar
+          ? 'admin.pricing.rates.setByHand.confirmFar'
+          : `admin.pricing.rates.${act}.confirm`,
+      )}
       ready={act !== 'setByHand' || byHand !== undefined}
       send={send}
       failureOf={rateFailure}

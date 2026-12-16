@@ -6,7 +6,7 @@
 // reason, and corrects the record, each through a confirmation that repeats the figure beside the
 // charge; every refusal is said in words.
 import { piasters } from '@ijazah/money';
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
@@ -236,6 +236,18 @@ describe('006:T065 what the order brought, on its panel', () => {
     open(fakeApi(awaited), at);
     const dialog = await filled(ar('admin.payments.received.record.action'), amount, reason);
     expect(next(dialog).hasAttribute('disabled')).toBe(true);
+  });
+
+  it('shows the figure a later notice said beside the record, and nothing where none did', async () => {
+    open(fakeApi({ ...recorded, gatewayGross_piasters: 62_006 }), at);
+    const said = ar('admin.payments.received.gatewaySaid', {
+      amount: formatPounds(piasters(62_006), 'ar'),
+    });
+    expect(await screen.findByText(said)).toBeTruthy();
+    cleanup();
+    open(fakeApi(recorded), at);
+    await screen.findByText(ar('admin.payments.received.closedOncePaid'));
+    expect(screen.queryByText(/إشعار دفع بمبلغ آخر/)).toBeNull();
   });
 
   it('corrects the record, naming the figure it replaces; the same figure does not go on', async () => {

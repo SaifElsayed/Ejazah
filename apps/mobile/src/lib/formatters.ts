@@ -123,7 +123,7 @@ function formatDigits(text: string, locale: Locale): string {
 }
 
 /**
- * 006:T059 (FR-807): an amount with its currency's name: «125 جنيه», «19 ر.س», «1.600 د.ك». The
+ * 006:T059 (FR-807): an amount with its currency's name: «125 ج.م», «19 ر.س», «1.600 د.ك». The
  * amount is the server's; nothing is computed here.
  */
 export function formatMoney({ currency, amount_minor }: MoneyAmount, locale: Locale): string {

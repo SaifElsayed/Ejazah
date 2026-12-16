@@ -14,7 +14,8 @@
 //
 // THE ADMINISTRATORS (`createExchangeRatesAdmin`), each act keyed on the kind's transaction (`runOn`)
 // and then under the same lock: a waiting rate accepted (it becomes the one in force) or refused (the
-// last stands); a rate set by hand, which stands whatever the source says; a currency returned to the
+// last stands); a rate set by hand, which stands whatever the source says, one that moves the rate in
+// force by more than `exchange_rate_jump_percent` only once confirmed (`rate_far`); a currency returned to the
 // source, whose newest rate not refused takes the hand-set one's place. Only the source's last rate
 // waits: an older one, or one a hand-set rate came after, is refused `rate_not_waiting`.
 //
@@ -185,6 +186,7 @@ export function createExchangeRatesAdmin({
   clock = clockTimestamp,
 }: ExchangeRatesAdminDependencies): ExchangeRatesAdmin {
   const staleHours = () => settings.read('exchange_rate_stale_hours', exchangeRateStaleHours);
+  const jumpPercent = () => settings.read('exchange_rate_jump_percent', exchangeRateJumpPercent);
 
   const items = async (tx: Transaction, currencies: readonly Currency[]) => {
     const hours = await staleHours();
@@ -282,8 +284,13 @@ export function createExchangeRatesAdmin({
             details: [{ path: 'rate', code: 'not_a_rate' }],
           });
         }
-        return act(on, { adminId, action: 'set_by_hand', currency }, reason, (_rates, decision) =>
-          insertRates(on, [
+        const fields = { adminId, action: 'set_by_hand', currency };
+        return act(on, fields, reason, async ({ inForce }, decision) => {
+          if (inForce !== null && input.farConfirmed !== true) {
+            const percent = await jumpPercent();
+            if (movedPast(inForce.rate, rate, percent)) refuse(fields, 'rate_far');
+          }
+          await insertRates(on, [
             {
               currency,
               rate,
@@ -293,8 +300,8 @@ export function createExchangeRatesAdmin({
               fetchedAt: decision.at,
               decision,
             },
-          ]),
-        );
+          ]);
+        });
       }),
 
     returnToSource: (tx, adminId, input) =>

@@ -537,12 +537,12 @@ describe('the offer frozen (FR-807, FR-808)', () => {
       total: { currency: 'SAR', amount_minor: 76_000 },
       assessmentPaid: { currency: 'SAR', amount_minor: 1_200 },
       rest: { currency: 'SAR', amount_minor: 74_800 },
-      // 006:T061: the totals the offer shows, 760 in full and 772 by months, and no fee by name.
+      // 006:T061: what is left, 748 in full and 760 by months (10 × 76), and no fee by name.
       months: {
         count: 10,
         month: { currency: 'SAR', amount_minor: 7_600 },
         last: { currency: 'SAR', amount_minor: 7_600 },
-        total: { currency: 'SAR', amount_minor: 77_200 },
+        total: { currency: 'SAR', amount_minor: 76_000 },
       },
     });
     expect(student.offer?.expectedShare_piasters).toBeUndefined();
