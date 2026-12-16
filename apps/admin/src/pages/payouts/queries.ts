@@ -15,6 +15,7 @@ export type PayoutsPage = Awaited<ReturnType<Payouts['list']['query']>>;
 export type PayoutsRow = PayoutsPage['items'][number];
 export type PayoutsDetail = Awaited<ReturnType<Payouts['get']['query']>>;
 export type PayoutReleaseRow = PayoutsDetail['releases'][number];
+export type PayoutUndeterminedRow = NonNullable<PayoutsDetail['undetermined']>[number];
 export type PayoutDeductionRow = PayoutsDetail['deductions'][number];
 
 const PAYOUTS = ['payouts'] as const;
@@ -43,13 +44,19 @@ export function useTeacherPayouts(teacherUserId: string) {
   });
 }
 
-/** «تم الصرف» on one written release, under the key its dialog minted when it opened. */
-export function useMarkPaid(releaseId: string, idempotencyKey: string) {
+/**
+ * «تم الصرف» on one written release of the amount shown, under the key its dialog minted when it opened.
+ * 006:T065: read again once settled, a refusal included: it says the page was behind.
+ */
+export function useMarkPaid(
+  release: { readonly releaseId: string; readonly amount_piasters: Piasters },
+  idempotencyKey: string,
+) {
   const { client } = useAdmin();
   const queries = useQueryClient();
   return useMutation({
-    mutationFn: () => client.api.payouts.mark.mutate({ releaseId, idempotencyKey }),
-    onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+    mutationFn: () => client.api.payouts.mark.mutate({ ...release, idempotencyKey }),
+    onSettled: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
   });
 }
 

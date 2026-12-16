@@ -71,7 +71,19 @@ const FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
   historyId: 'admin.audit.fields.historyId',
   // 006:T032: the cap an excused release was added under.
   cap_piasters: 'admin.audit.fields.cap',
+  // 006:T065 (FR-813): the order, what it brought, and the figure a correction replaced.
+  paymentId: 'admin.audit.fields.paymentId',
+  received_piasters: 'admin.audit.fields.received',
+  previous_piasters: 'admin.audit.fields.previousReceived',
 };
+
+/** The fields that hold pounds on any entry. */
+const IN_POUNDS: ReadonlySet<string> = new Set([
+  'amount_piasters',
+  'cap_piasters',
+  'received_piasters',
+  'previous_piasters',
+]);
 
 /** 006:T031: a free offer's entries' fields (`free_offer.*`), named only on those entries. */
 const FREE_OFFER_FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
@@ -495,11 +507,7 @@ function plainText(
       time: timeOfDay(value, locale, zone),
     });
   }
-  if (
-    (field === 'amount_piasters' || field === 'cap_piasters') &&
-    typeof value === 'number' &&
-    isPiasters(value)
-  ) {
+  if (IN_POUNDS.has(field) && typeof value === 'number' && isPiasters(value)) {
     return formatPounds(value, locale);
   }
   if (Array.isArray(value)) {

@@ -2,7 +2,10 @@
 // its worked table): $5 a session, a $3 fee, 40 sessions, 4 a month, at 50 EGP, 3.75 SAR and 0.307 KWD
 // to the dollar, from the hold to the last month, through the user surface and the payment stand-in
 // (`pricing-world.ts`). What is asserted is what the gateway was asked to charge and what the order
-// records, each amount a whole number of its currency's smallest units.
+// records, each amount a whole number of its currency's smallest units; then (FR-813, FR-814, FR-816)
+// what the rest in full brought in pounds, said by its order in Egypt and recorded by an administrator
+// elsewhere, the teacher's 70 % of it, and half of it refunded; and the platform's addition where it
+// bears a discount alone.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
@@ -28,6 +31,9 @@ const TABLE = [
     instalmentFee: 900,
     month: { charged: 50_152, last: 50_132 },
     byMonths: 509_000,
+    // The charge is its pounds; the teacher shares the 50 % Egypt's discount takes off.
+    pounds: { brought: 492_500, share: 344_750 },
+    refund: { own: 246_250, pounds: 246_250 },
   },
   {
     country: 'SA',
@@ -39,6 +45,9 @@ const TABLE = [
     instalmentFee: 120,
     month: { charged: 7_600, last: 7_600 },
     byMonths: 77_200,
+    // 748.00 SAR at 13.3333 EGP to the riyal; the share is rounded up to the piaster.
+    pounds: { brought: 997_333, share: 698_134 },
+    refund: { own: 37_400, pounds: 498_667 },
   },
   {
     country: 'KW',
@@ -50,6 +59,9 @@ const TABLE = [
     instalmentFee: 100,
     month: { charged: 6_420, last: 6_220 },
     byMonths: 65_000,
+    // 63.000 KWD at 162.866 EGP to the dinar.
+    pounds: { brought: 1_026_059, share: 718_242 },
+    refund: { own: 31_500, pounds: 513_030 },
   },
 ] as const;
 
@@ -75,10 +87,58 @@ const ordersOf = (enrollmentId: string) =>
      WHERE enrollment_id = ${enrollmentId}::uuid
      ORDER BY id`;
 
+/** The enrollment's last order in pounds: what it brought, the share, the addition, and its refunds. */
+async function poundsOf(enrollmentId: string) {
+  const [order] = await world.database.$queryRaw<
+    { readonly id: string; readonly figures: readonly (bigint | null)[] }[]
+  >`
+    SELECT id, ARRAY[gross_piasters, teacher_share_piasters, teacher_topup_piasters, refunded_minor,
+                     refunded_piasters] AS figures
+      FROM payments
+     WHERE enrollment_id = ${enrollmentId}::uuid
+     ORDER BY id DESC
+     LIMIT 1`;
+  return { paymentId: order!.id, figures: order!.figures };
+}
+
 const key = () => `worked-${randomUUID()}`;
+
+describe('a discount the administration bears alone (FR-814)', () => {
+  it('50 % in Kuwait: the teacher has 70 % of the price before it, half of it added by the platform', async () => {
+    const student = await world.student();
+    const teacher = await world.teacher();
+    const end = await world.borneAlone('KW');
+    try {
+      const enrollmentId = await world.assessed(student, teacher, 'KW');
+      await world.offer(teacher, enrollmentId);
+      await world.as(student, 'KW;play').programme.pay({
+        enrollmentId,
+        plan: 'in_full',
+        saveCard: false,
+        idempotencyKey: key(),
+      });
+      await world.settle(enrollmentId);
+      // 40 × 0.800 less the fee of 0.500, where the price before the discount leaves 63.000.
+      expect((await ordersOf(enrollmentId)).at(-1)).toMatchObject({ charged: 31_500 });
+
+      const { paymentId } = await poundsOf(enrollmentId);
+      await world.received(paymentId, 513_030);
+      expect((await poundsOf(enrollmentId)).figures).toEqual([
+        513_030n,
+        359_121n,
+        359_121n,
+        0n,
+        0n,
+      ]);
+    } finally {
+      await end();
+    }
+  });
+});
 
 describe.each(TABLE)('ADR 0031’s worked numbers in $country', (row) => {
   const { country, currency, unit, fee, total, rest, instalmentFee, month, byMonths } = row;
+  const { pounds, refund } = row;
   const header = `${country};play`;
   const money = (units: number) => ({ currency, amount_minor: units });
   const order = (kind: string, charged: number, its = 0) => ({
@@ -166,5 +226,21 @@ describe.each(TABLE)('ADR 0031’s worked numbers in $country', (row) => {
       order('rest_in_full', rest),
     ]);
     expect(fee.paid + rest).toBe(total);
+
+    const { paymentId, figures } = await poundsOf(enrollmentId);
+    if (currency !== 'EGP') {
+      // Paid, its pounds unknown: no share is written before an administrator records them (FR-813).
+      expect(figures).toEqual([null, null, 0n, 0n, 0n]);
+      await world.received(paymentId, pounds.brought);
+    }
+    const brought = [pounds.brought, pounds.share, 0].map(BigInt);
+    expect((await poundsOf(enrollmentId)).figures).toEqual([...brought, 0n, 0n]);
+
+    await world.refunded(paymentId, refund.own);
+    expect((await poundsOf(enrollmentId)).figures).toEqual([
+      ...brought,
+      BigInt(refund.own),
+      BigInt(refund.pounds),
+    ]);
   });
 });

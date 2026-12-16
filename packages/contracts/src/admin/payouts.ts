@@ -18,6 +18,7 @@ import { z } from 'zod';
 
 import { idempotencyKey } from '../idempotency-key.js';
 import { adminReason } from './admins.js';
+import { moneyAmount } from '../pricing.js';
 import { shareReleaseMilestone, shareReleaseState } from '../teacher-dues.js';
 
 /** A whole number of piasters (ERD §0). */
@@ -79,6 +80,11 @@ export const payoutReleaseOrder = z.object({
   paymentId: z.uuid(),
   amount_piasters: amountPiasters,
   ...addition,
+  /**
+   * 006:T065 (FR-817): what the student was charged for the order, in their currency, the
+   * administrator's alone. Additive (R-API-9).
+   */
+  charged: moneyAmount.optional(),
 });
 
 /** One release of the teacher («ليه»), with the order and the student behind it. */
@@ -143,7 +149,16 @@ export const payoutsGetOutput = z.object({
   deductions: z.array(payoutDeduction),
 });
 
-export const payoutsMarkInput = z.strictObject({ releaseId: z.uuid(), idempotencyKey });
+/**
+ * 006:T065 (FR-813): `amount_piasters` is the amount the administrator saw. A correction of an order's
+ * pounds changes a release not yet paid, so a mark of another amount is refused `CONFLICT`
+ * `amount_changed`. Optional (R-API-9); the panel always sends it.
+ */
+export const payoutsMarkInput = z.strictObject({
+  releaseId: z.uuid(),
+  amount_piasters: amountPiasters.optional(),
+  idempotencyKey,
+});
 
 /**
  * The undo of a mark made in error (the owner's «موافق على الاتنين», 2026-11-18; SRS DEC-89): the

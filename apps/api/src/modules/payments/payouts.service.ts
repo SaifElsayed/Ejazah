@@ -85,6 +85,7 @@ import {
   type PaidCursor,
   type PaidReleaseRow,
   paidReleasesOfTeacher,
+  type ReleaseMark,
   type ReleaseRow,
   releaseById,
   releasesAfter,
@@ -140,6 +141,8 @@ type ExcusedRefusal =
   | 'egp_awaited'
   | 'above_cap'
   | 'not_excused'
+  // 006:T065 (FR-813): the release holds another amount than the one the administrator saw.
+  | 'amount_changed'
   | 'cancelled';
 
 /** 006:T018 (FU-E1): a paid order a release draws from, and the amount from it. */
@@ -368,6 +371,12 @@ function undeterminedOf<T>(
   return unknown.length === 0 ? {} : { undetermined: unknown.map(shown) };
 }
 
+/** 006:T065 (FR-817): what the student was charged for the order, in their currency. */
+function chargeOf(one: EnrollmentReleases | undefined, paymentId: string) {
+  const charged = one?.facts.orders.find((order) => order.paymentId === paymentId)?.charged;
+  return charged === undefined ? {} : { charged };
+}
+
 /** 006:T062: the enrollment's paid orders whose pounds an administrator has still to record. */
 function awaitedPaymentsOf(one: EnrollmentReleases | undefined): string[] {
   return (one?.facts.orders ?? []).flatMap(({ paymentId, paid_piasters }) =>
@@ -432,10 +441,8 @@ export interface PayoutsStore {
   payoutReferenceOf(tx: Transaction, teacherUserId: string): Promise<string | null>;
   /** 006:T032: the release with its cancel's instant, which the mark and the cancel refuse on. */
   releaseById(tx: Transaction, releaseId: string): Promise<CheckedRelease | null>;
-  markRelease(
-    tx: Transaction,
-    mark: { readonly releaseId: string; readonly adminId: string; readonly at: Date },
-  ): Promise<boolean>;
+  /** 006:T065: the release as marked, or null where nothing was (marked, cancelled, another amount). */
+  markRelease(tx: Transaction, mark: ReleaseMark): Promise<ReleaseRow | null>;
   /** The undo of a mark: true when this call cleared it. */
   unmarkRelease(tx: Transaction, releaseId: string): Promise<boolean>;
   /**
@@ -475,8 +482,8 @@ export function payoutsStoreOver(cipher: Pick<ColumnCipher, 'decrypt'>): Payouts
 
 /**
  * 003:T126 (SRS DEC-96's last clause; Q15 (a)): the release a mark or an unmark touched, as its
- * audit entry's `after` names it: ids and an amount, no personal data. Read before the write, so the
- * unmark's names the release although it clears the mark's columns; the key's row stores it (JSON).
+ * audit entry's `after` names it: ids and an amount, no personal data. A mark's is the row the update
+ * answered (006:T065), an unmark's the read before it; the key's row stores it (JSON).
  */
 export type MarkedRelease = {
   readonly releaseId: string;
@@ -484,6 +491,15 @@ export type MarkedRelease = {
   readonly milestone: ShareReleaseMilestone;
   readonly amount_piasters: Piasters;
 };
+
+/**
+ * Why a release there is was not marked. 006:T032 (the review session's amendment 1): a cancelled
+ * excused one by name; 006:T065 (FR-813): one still unmarked holds another amount than the one named.
+ */
+function unmarkableOf({ cancelledAt, markedAt }: CheckedRelease) {
+  if (cancelledAt !== null) return 'cancelled';
+  return markedAt === null ? 'amount_changed' : 'already_marked';
+}
 
 /** What a mark or an unmark answers: the teacher and the release, for the audit entry. */
 export type MarkOutcome = {
@@ -870,6 +886,7 @@ export function createPayouts({
           paymentId,
           amount_piasters: toPlainNumber(amount_piasters),
           ...additionIn({ topup_piasters }),
+          ...chargeOf(byEnrollment.get(line.enrollmentId), paymentId),
         })),
       }));
       const deductions: PayoutDeduction[] = refunded.flatMap((order) => {
@@ -916,23 +933,23 @@ export function createPayouts({
       };
     },
 
-    mark: async (tx, adminId, { releaseId, idempotencyKey }) => {
+    mark: async (tx, adminId, { idempotencyKey, ...input }) => {
+      const { releaseId } = input;
+      const seen =
+        input.amount_piasters === undefined
+          ? {}
+          : { amount_piasters: piasters(input.amount_piasters) };
       const { outcome, replayed } = await idempotency.runOn<MarkOutcome>(
         tx,
-        { scope: MARK_SCOPE, key: idempotencyKey, actorId: adminId, input: { releaseId } },
+        { scope: MARK_SCOPE, key: idempotencyKey, actorId: adminId, input },
         async (on) => {
           const ids = { adminId, releaseId };
           const at = await clock(on);
-          const release = await store.releaseById(on, releaseId);
-          if (release === null) throw refusal(ids, 'NOT_FOUND', 'no_release');
-          if (!(await store.markRelease(on, { releaseId, adminId, at }))) {
-            // 006:T032 (the review session's amendment 1): a cancelled excused release by name.
-            const after = await store.releaseById(on, releaseId);
-            throw refusal(
-              ids,
-              'CONFLICT',
-              after === null || after.cancelledAt === null ? 'already_marked' : 'cancelled',
-            );
+          const release = await store.markRelease(on, { releaseId, adminId, at, ...seen });
+          if (release === null) {
+            const now = await store.releaseById(on, releaseId);
+            if (now === null) throw refusal(ids, 'NOT_FOUND', 'no_release');
+            throw refusal(ids, 'CONFLICT', unmarkableOf(now));
           }
           log.info(
             {

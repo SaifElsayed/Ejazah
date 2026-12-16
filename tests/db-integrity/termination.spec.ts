@@ -807,6 +807,7 @@ describe("a student's deletion's case (003:T125, DEC-96)", () => {
       instalmentMonth: null,
       paid_piasters: piasters(1_000_000),
       share_piasters: piasters(700_000),
+      topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
       refund: null,

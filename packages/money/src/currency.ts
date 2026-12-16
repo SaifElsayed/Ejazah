@@ -513,3 +513,12 @@ export function refundedPiasters(
 export function shareOffRefund(share_piasters: Piasters, refunded: Money, price: Money): Piasters {
   return partOf(share_piasters, refunded, price);
 }
+
+/** 006:T062 (FR-814): the rate at which the platform's addition is what the discount took off. */
+export const WHOLE_PERCENT = 100;
+
+/**
+ * 006:T062 (FR-813): more pounds than any order brings, ten thousand million: what an order whose pounds
+ * are not known yet is tried with, so an amount that rests on it shows by changing.
+ */
+export const MORE_THAN_ANY_ORDER_PIASTERS = 1e12;

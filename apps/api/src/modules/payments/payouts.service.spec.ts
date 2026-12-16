@@ -240,7 +240,11 @@ function store(overrides: Partial<PayoutsStore> = {}): {
     },
     markRelease: async (_tx, mark) => {
       marks.push(mark);
-      return written.find((row) => row.id === mark.releaseId)?.markedAt === null;
+      const row = written.find((one) => one.id === mark.releaseId);
+      return row?.markedAt === null &&
+        (mark.amount_piasters ?? row.amount_piasters) === row.amount_piasters
+        ? { ...row, markedAt: mark.at }
+        : null;
     },
     // 006:T032 (rule d): none of the reads above writes an excused release.
     lockForExcuse: () => Promise.reject(new Error('no excused release in this fixture')),
@@ -561,6 +565,44 @@ describe('payouts.mark: «تم الصرف»', () => {
     ]);
   });
 
+  // 006:T065 (FR-813): a correction changes an unmarked release, so the administrator says the amount seen.
+  it('marks the amount the administrator saw, and refuses another by name, marking nothing', async () => {
+    const { service, lines, marks } = payouts();
+    const mark = (seen: number) =>
+      service
+        .mark(tx, ADMIN, {
+          releaseId: id(502),
+          amount_piasters: seen,
+          idempotencyKey: 'k'.repeat(16),
+        })
+        .then(
+          ({ release }) => release.amount_piasters,
+          (error: unknown) => (error as DomainError).details?.[0],
+        );
+
+    expect(await mark(700_000)).toBe(700_000);
+    expect(await mark(620_060)).toEqual({ path: 'releaseId', code: 'amount_changed' });
+    expect(marks).toEqual([
+      { releaseId: id(502), adminId: ADMIN, at: NOW, amount_piasters: 700_000 },
+      { releaseId: id(502), adminId: ADMIN, at: NOW, amount_piasters: 620_060 },
+    ]);
+    expect(JSON.stringify(lines)).not.toMatch(/620060|700000/);
+  });
+
+  it('names the amount of the row the mark wrote, not of a read before it', async () => {
+    const { service } = payouts({
+      markRelease: async (_tx, { at }) =>
+        written
+          .filter((row) => row.id === id(502))
+          .map((row) => ({ ...row, markedAt: at, amount_piasters: piasters(620_060) }))[0] ?? null,
+    });
+    const { release } = await service.mark(tx, ADMIN, {
+      releaseId: id(502),
+      idempotencyKey: 'k'.repeat(16),
+    });
+    expect(release.amount_piasters).toBe(620_060);
+  });
+
   it('refuses an unknown release NOT_FOUND, logging ids and the reason', async () => {
     const { service, lines } = payouts();
     const refused = await service
@@ -837,12 +879,13 @@ describe('003:T126 the mark and the unmark name the release and its amount', () 
       refundTakenOff_piasters: piasters(0),
       topup_piasters: piasters(0),
     }));
-    const write = (releaseId: string, markedAt: Date | null): boolean => {
+    const write = (releaseId: string, markedAt: Date | null): ReleaseRow | null => {
       const at = rows.findIndex((row) => row.id === releaseId);
       const row = rows[at];
-      if (row === undefined || (row.markedAt === null) === (markedAt === null)) return false;
-      rows[at] = { ...row, markedAt };
-      return true;
+      if (row === undefined || (row.markedAt === null) === (markedAt === null)) return null;
+      const now = { ...row, markedAt };
+      rows[at] = now;
+      return now;
     };
     return {
       // 006:T032 (rule d): the release with its cancel's instant, none cancelled here.
@@ -853,7 +896,7 @@ describe('003:T126 the mark and the unmark name the release and its amount', () 
       releasesAfter: async (_tx, after, take) =>
         rows.filter((row) => after === undefined || row.id > after).slice(0, take),
       markRelease: async (_tx, mark) => write(mark.releaseId, mark.at),
-      unmarkRelease: async (_tx, releaseId) => write(releaseId, null),
+      unmarkRelease: async (_tx, releaseId) => write(releaseId, null) !== null,
     };
   }
 
@@ -1051,7 +1094,7 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
       },
       markRelease: async (_tx, mark) => {
         const row = rows.find((one) => one.id === mark.releaseId);
-        return row !== undefined && row.markedAt === null && row.cancelledAt === null;
+        return row !== undefined && row.markedAt === null && row.cancelledAt === null ? row : null;
       },
     };
     return { ...payouts(extra), added, locks, cancels, rows };

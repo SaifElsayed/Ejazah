@@ -57,7 +57,11 @@ export function markFailure(error: unknown): ErrorMessage {
   }
 }
 
+/** 006:T065 (FR-813): the refusal of an amount that is no longer the release's. */
+export const AMOUNT_CHANGED = 'admin.money.payouts.mark.refused.amountChanged' satisfies MessageKey;
+
 const MARK_REFUSED: Readonly<Record<string, MessageKey>> = {
+  amount_changed: AMOUNT_CHANGED,
   already_marked: 'admin.money.payouts.mark.refused.alreadyMarked',
   cancelled: 'admin.money.payouts.mark.refused.cancelled',
 };
@@ -75,6 +79,8 @@ const ADD_EXCUSED_REFUSED: Readonly<Record<string, MessageKey>> = {
   above_cap: 'admin.money.payouts.excuse.refused.aboveCap',
   excused_live: 'admin.money.payouts.excuse.refused.excusedLive',
   amount_invalid: 'admin.money.payouts.excuse.refused.amountInvalid',
+  // 006:T065 (FR-813): the cap is not known while what the sessions taken brought is not recorded.
+  egp_awaited: 'admin.money.payouts.excuse.refused.egpAwaited',
 };
 
 /** 006:T032: the cancel's refusals (`payoutsCancelExcusedInput`), each by its cause. */

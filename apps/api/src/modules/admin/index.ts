@@ -324,6 +324,8 @@ export interface AdminServices {
 export interface AdminServiceDependencies extends AdminSessionDependencies {
   /** 006:T055 (SRS DEC-149): pricing's counts for the home, filled by `main.ts`. */
   readonly exchangeRates?: HomeDependencies['exchangeRates'];
+  /** 006:T065 (FR-813): payments' count for the home, filled by `main.ts`. */
+  readonly paymentsAwaitingEgp?: HomeDependencies['paymentsAwaitingEgp'];
   readonly encryptionKey: string;
   readonly inviteQueue: AdminInviteQueue;
   /** For the document viewer's signed links (T068). */

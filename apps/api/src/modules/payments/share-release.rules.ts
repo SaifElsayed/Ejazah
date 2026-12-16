@@ -65,6 +65,8 @@
 import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
 import {
   lowest,
+  MORE_THAN_ANY_ORDER_PIASTERS,
+  type Money,
   type Piasters,
   piasters,
   shareLeft,
@@ -115,6 +117,8 @@ export interface ReleaseOrder {
    * while it has not.
    */
   readonly processedAt?: Date | null;
+  /** 006:T065 (FR-817): what the student was charged, for the administrator's pages alone. */
+  readonly charged?: Money;
 }
 
 /** The enrollment as booking answers it. */
@@ -613,7 +617,7 @@ export interface PlanAt {
  * 006:T062 (FR-813): more pounds than any order brings. An amount that is the same whether an order not
  * known yet brought nothing or this does not rest on it; any other is not known.
  */
-const moreThanAny_piasters = piasters(1e12);
+const moreThanAny_piasters = piasters(MORE_THAN_ANY_ORDER_PIASTERS);
 
 /** The teacher's share of what the orders brought, one not known yet counted as `unknown_piasters`. */
 function shareFacts(facts: ReleaseFacts, unknown_piasters: Piasters): PartFacts {

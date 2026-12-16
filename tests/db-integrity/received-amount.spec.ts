@@ -12,6 +12,7 @@ import {
   createPayouts,
   createShareReleaseSweep,
   orderEventsOf,
+  ordersAwaitingEgp,
   payoutsStoreOver,
   type ReleaseReads,
 } from '../../apps/api/src/modules/payments/index.js';
@@ -294,6 +295,154 @@ describe('the correction of that record', () => {
   });
 });
 
+/** «تم الصرف» on one release, naming the amount seen. */
+const mark = (one: Sold, adminId: string, releaseId: string, seen: number) =>
+  settled(async (tx) => {
+    await payoutsOver(one).mark(tx, adminId, {
+      releaseId,
+      amount_piasters: seen,
+      idempotencyKey: randomUUID(),
+    });
+  });
+
+/** The order's one release once its pounds were recorded and the sweep wrote it: 698.14. */
+async function written698(): Promise<{
+  readonly one: Sold;
+  readonly adminId: string;
+  readonly releaseId: string;
+}> {
+  const one = await sold();
+  const adminId = await admin();
+  await record(one, adminId, 101_333);
+  await sweep(one);
+  const [release] = await releasesOf(one);
+  return { one, adminId, releaseId: release?.id ?? '' };
+}
+const markedOf = (releaseId: string) =>
+  database.teacherShareRelease.findUniqueOrThrow({
+    where: { id: releaseId },
+    select: { amountPiasters: true, markedByAdminId: true },
+  });
+/** Until the database holds `waiters` transactions waiting on another's row. */
+async function untilBlocked(waiters = 1n): Promise<void> {
+  for (let asked = 0; asked < 100; asked += 1) {
+    const [row] = await database.$queryRaw<{ waiting: bigint }[]>`
+      SELECT count(*) AS waiting FROM pg_stat_activity
+      WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
+    if ((row?.waiting ?? 0n) >= waiters) return;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error('nothing waited');
+}
+
+describe('006:T065 what the panel reads of it (FR-817)', () => {
+  it('a release’s order carries its charge, 698.14 EGP beside 76.00 SAR, and the teacher never reads it', async () => {
+    const { one, adminId } = await written698();
+    const read = <T>(work: (tx: Transaction) => Promise<T>) => database.$transaction(work);
+    const { releases } = await read((tx) => payoutsOver(one).get(tx, adminId, one.teacherId));
+    expect(releases.map(({ orders }) => orders)).toEqual([
+      [
+        {
+          paymentId: one.paymentId,
+          amount_piasters: 69_814,
+          charged: { currency: 'SAR', amount_minor: 7_600 },
+        },
+      ],
+    ]);
+    const dues = await read((tx) => payoutsOver(one).teacherDues(tx, one.teacherId));
+    expect(dues.releases).toHaveLength(1);
+    expect(JSON.stringify(dues)).not.toMatch(/SAR|charged/);
+  });
+
+  it('counts the paid orders whose pounds are not recorded, for the home', async () => {
+    const count = () => ordersAwaitingEgp(database);
+    const before = await count();
+    const one = await sold();
+    await sold({ status: 'created' });
+    await sold({ currency: 'EGP' });
+    expect((await count()) - before).toBe(1);
+    await record(one, await admin(), 101_333);
+    expect((await count()) - before).toBe(0);
+  });
+});
+
+describe('006:T065 «تم الصرف» names the amount the administrator saw', () => {
+  it('after a correction, 698.14 is refused and marks nothing, and 620.06 marks', async () => {
+    const { one, adminId, releaseId } = await written698();
+    expect(await correct(one, adminId, 101_333, 90_000)).toBe('done');
+
+    expect(await mark(one, adminId, releaseId, 69_814)).toBe('CONFLICT amount_changed');
+    expect(await markedOf(releaseId)).toEqual({ amountPiasters: 62_006n, markedByAdminId: null });
+
+    expect(await mark(one, adminId, releaseId, 62_006)).toBe('done');
+    expect(await markedOf(releaseId)).toEqual({
+      amountPiasters: 62_006n,
+      markedByAdminId: adminId,
+    });
+  });
+
+  it('a mark that waits on a correction finds the amount changed; a correction that waits on a mark is refused whole', async () => {
+    const first = await written698();
+    let marking: Promise<string> | undefined;
+    const corrected = await settled(async (tx) => {
+      await payoutsOver(first.one).correctReceived(tx, first.adminId, {
+        paymentId: first.one.paymentId,
+        current_piasters: 101_333,
+        received_piasters: 90_000,
+        reason: REASON,
+        idempotencyKey: randomUUID(),
+      });
+      marking = mark(first.one, first.adminId, first.releaseId, 69_814);
+      await untilBlocked();
+    });
+    expect([corrected, await marking]).toEqual(['done', 'CONFLICT amount_changed']);
+    expect(await markedOf(first.releaseId)).toEqual({
+      amountPiasters: 62_006n,
+      markedByAdminId: null,
+    });
+
+    const second = await written698();
+    let correcting: Promise<string> | undefined;
+    const marked = await settled(async (tx) => {
+      await payoutsOver(second.one).mark(tx, second.adminId, {
+        releaseId: second.releaseId,
+        amount_piasters: 69_814,
+        idempotencyKey: randomUUID(),
+      });
+      correcting = correct(second.one, second.adminId, 101_333, 90_000);
+      await untilBlocked();
+    });
+    expect([marked, await correcting]).toEqual(['done', 'CONFLICT release_paid']);
+    expect(await markedOf(second.releaseId)).toEqual({
+      amountPiasters: 69_814n,
+      markedByAdminId: second.adminId,
+    });
+    expect((await orderOf(second.one)).slice(0, 3)).toEqual(['paid', 101_333n, 69_814n]);
+  });
+
+  it('a mark and a correction at once end in one of the two whole states', async () => {
+    const { one, adminId, releaseId } = await written698();
+    const answers = await Promise.all([
+      mark(one, adminId, releaseId, 69_814),
+      correct(one, adminId, 101_333, 90_000),
+    ]);
+    const [, pounds] = await orderOf(one);
+    expect([answers, pounds, await markedOf(releaseId)]).toEqual(
+      answers[0] === 'done'
+        ? [
+            ['done', 'CONFLICT release_paid'],
+            101_333n,
+            { amountPiasters: 69_814n, markedByAdminId: adminId },
+          ]
+        : [
+            ['CONFLICT amount_changed', 'done'],
+            90_000n,
+            { amountPiasters: 62_006n, markedByAdminId: null },
+          ],
+    );
+  });
+});
+
 describe('the pounds the paid event says (FR-812)', () => {
   const gateway = createPaymentPort({
     PAYMENT_GATEWAY: 'fake',
@@ -320,7 +469,7 @@ describe('the pounds the paid event says (FR-812)', () => {
       one.enrollmentId,
       chargedMinorOf('SAR', 7_600),
       'SAR',
-      addDays(new Date(), 1),
+      new Date(addDays(new Date(), 1)),
     );
     const { rawBody, headers } = gateway.orderEvent(
       made.gatewayOrderId,
@@ -390,7 +539,7 @@ describe('006:T063 a refund moves both totals, in the order’s currency and in 
       one.enrollmentId,
       chargedMinorOf(currency, 7_600),
       currency,
-      addDays(new Date(), 1),
+      new Date(addDays(new Date(), 1)),
     );
     const { rawBody, headers } = gateway.orderEvent(
       made.gatewayOrderId,
@@ -435,6 +584,32 @@ describe('006:T063 a refund moves both totals, in the order’s currency and in 
 
     expect(await refund(one, 3_860)).toBe('done');
     expect(await totalsOf(one)).toEqual(['refunded', 7_600n, 101_333n]);
+  });
+
+  // 006:T066: each reads the refunds so far under the order's lock, so neither is lost.
+  it('two refunds of one order at once are both counted, and the two never pass what was charged', async () => {
+    /** Both refunds held at the order's row, then let go together. */
+    const both = async (one: Sold, first: number, second: number) => {
+      let refunds: Promise<string[]> = Promise.resolve([]);
+      await database.$transaction(
+        async (tx: Transaction) => {
+          await tx.$queryRaw`SELECT id FROM payments WHERE id = ${one.paymentId}::uuid FOR UPDATE`;
+          refunds = Promise.all([refund(one, first), refund(one, second)]);
+          await untilBlocked(2n);
+        },
+        { timeout: 30_000 },
+      );
+      return (await refunds).toSorted();
+    };
+    const whole = await sold();
+    await record(whole, await admin(), 101_333);
+    expect(await both(whole, 3_740, 3_860)).toEqual(['done', 'done']);
+    expect(await totalsOf(whole)).toEqual(['refunded', 7_600n, 101_333n]);
+
+    const past = await sold();
+    await record(past, await admin(), 101_333);
+    expect(await both(past, 3_801, 3_801)).toEqual(['VALIDATION_FAILED', 'done']);
+    expect((await totalsOf(past)).slice(0, 2)).toEqual(['paid', 3_801n]);
   });
 
   it('the whole order while its pounds are unknown: refunded, and level once they are recorded', async () => {

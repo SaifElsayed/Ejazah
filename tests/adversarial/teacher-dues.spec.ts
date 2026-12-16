@@ -87,9 +87,9 @@ async function paidOrder(enrollmentId: string, refunded = 0): Promise<void> {
   await database.$executeRaw`
     INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency, status,
                           expires_at, updated_at, teacher_share_rate_percent, teacher_share_piasters,
-                          refunded_piasters)
+                          refunded_piasters, refunded_minor)
     VALUES (${enrollmentId}::uuid, 'fake', ${`probe-order-${randomUUID()}`}, 100000, 'EGP', 'paid',
-            now(), now(), 70, 70000, ${refunded})`;
+            now(), now(), 70, 70000, ${refunded}, ${refunded})`;
 }
 
 /** The caller's teacher, his enrollment running with a held release; the other's, released. */

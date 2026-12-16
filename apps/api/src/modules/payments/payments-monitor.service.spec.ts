@@ -181,6 +181,9 @@ function storeOf(orders: readonly MonitorOrderRow[]): Recorded {
       );
     },
     enrollmentOf: async (_tx, enrollmentId) => (enrollmentId === E_AMAL ? monitored : null),
+    // 006:T065 (FR-PAYG-11 as amended): Amal's enrollment was priced in Saudi Arabia, the rest have no quote.
+    pricingOf: async (_tx, ids) =>
+      new Map(ids.includes(E_AMAL) ? [[E_AMAL, { country: 'SA', discount: null }]] : []),
     namesOf: async (_tx, ids) => {
       asked.push(['namesOf', [...ids].sort()]);
       return new Map(ids.flatMap((id) => (names.has(id) ? [[id, names.get(id)!]] : [])));
@@ -229,6 +232,17 @@ describe('payments.list', () => {
     const answer = await serviceOver(storeOf([order(1), order(2)])).list(tx, {});
     expect(answer.items).toHaveLength(PAGE_SIZE);
     expect(answer).not.toHaveProperty('nextCursor');
+  });
+
+  it('names the country each order was priced in, and none for an enrollment with no quote (006:T065)', async () => {
+    const service = serviceOver(storeOf([order(1), order(2)]));
+    const { items } = await service.list(tx, {});
+    expect(items.map(({ paymentId, country }) => [paymentId, country])).toEqual([
+      [orderId(2), undefined],
+      [orderId(1), 'SA'],
+    ]);
+    expect(items[0]).not.toHaveProperty('country');
+    expect((await service.get(tx, orderId(1))).country).toBe('SA');
   });
 
   it('hands the status filter to the store', async () => {
@@ -300,6 +314,7 @@ describe('payments.list', () => {
         gatewayOrderId: 'fake_order_1',
         createdAt: '2026-11-01T10:00:00.000Z',
         student: { displayName: 'آمال علي' },
+        country: 'SA',
         charged: { currency: 'EGP', amount_minor: 120_000 },
         instalmentFee: { currency: 'EGP', amount_minor: 0 },
         gross_piasters: piasters(120_000),
@@ -441,6 +456,7 @@ describe('payments.get', () => {
       gatewayTransactionId: 'txn_3',
       status: 'paid',
       createdAt: '2026-11-03T10:00:00.000Z',
+      country: 'SA',
       charged: { currency: 'EGP', amount_minor: 120_000 },
       instalmentFee: { currency: 'EGP', amount_minor: 0 },
       gross_piasters: piasters(120_000),

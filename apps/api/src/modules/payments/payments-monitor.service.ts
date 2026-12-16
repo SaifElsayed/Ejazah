@@ -55,6 +55,7 @@ import {
   orderEnrollmentPartiesAmong,
 } from '../booking/index.js';
 import { displayNamesOf } from '../identity/index.js';
+import { type EnrollmentPricing, enrollmentPricingOf } from '../pricing/index.js';
 import {
   consentOrderOf,
   type MonitorConsentRow,
@@ -96,6 +97,11 @@ export interface PaymentsMonitorStore {
     enrollmentId: string,
     now: Date,
   ): Promise<MonitoredEnrollment | null>;
+  /** Pricing's: the country each enrollment that has a quote was priced in (006:T065). */
+  pricingOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, EnrollmentPricing>>;
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   /** The kernel's: of `candidateIds`, those whose name, folded, begins with `typed`, folded. */
@@ -115,6 +121,7 @@ export const paymentsMonitorStore: PaymentsMonitorStore = {
   consentOrderOf,
   enrollmentPartiesAmong: (tx, enrollmentIds) => orderEnrollmentPartiesAmong(tx, enrollmentIds),
   enrollmentOf: (tx, enrollmentId, now) => monitoredEnrollmentOf(tx, enrollmentId, now),
+  pricingOf: enrollmentPricingOf,
   namesOf: displayNamesOf,
   namePrefixMatches: idsWithFoldedNamePrefix,
 };
@@ -169,6 +176,15 @@ function consentOf(row: MonitorConsentRow | null): Pick<PaymentsGetOutput, 'cons
           }),
     },
   };
+}
+
+/** 006:T065 (FR-PAYG-11 as amended): the country the order's enrollment was priced in. */
+function countryIn(
+  pricing: ReadonlyMap<string, EnrollmentPricing>,
+  { enrollmentId }: MonitorOrderRow,
+): Pick<PaymentsListItem, 'country'> {
+  const priced = pricing.get(enrollmentId);
+  return priced === undefined ? {} : { country: priced.country };
 }
 
 /** 006:T061 (FR-811): what the student was charged, and the instalment fee inside it. */
@@ -269,10 +285,16 @@ export class PaymentsMonitorService {
       window += window;
     }
     const page = kept.slice(0, pageSize);
-    const names = await this.#store.namesOf(tx, [
-      ...new Set(page.flatMap(({ party }) => (party === undefined ? [] : [party.studentUserId]))),
+    const [names, pricing] = await Promise.all([
+      this.#store.namesOf(tx, [
+        ...new Set(page.flatMap(({ party }) => (party === undefined ? [] : [party.studentUserId]))),
+      ]),
+      this.#store.pricingOf(tx, [...new Set(page.map(({ row }) => row.enrollmentId))]),
     ]);
-    const items = page.map(({ row, party }) => itemOf(row, party, names));
+    const items = page.map(({ row, party }) => ({
+      ...itemOf(row, party, names),
+      ...countryIn(pricing, row),
+    }));
     const lastShown = page.at(-1);
     return kept.length > pageSize && lastShown !== undefined
       ? { items, nextCursor: lastShown.row.id }
@@ -308,11 +330,12 @@ export class PaymentsMonitorService {
   async get(tx: Transaction, paymentId: string): Promise<PaymentsGetOutput> {
     const order = await this.#store.orderOf(tx, paymentId);
     if (order === null) throw new DomainError('NOT_FOUND');
-    const [events, enrollment, paid, consent] = await Promise.all([
+    const [events, enrollment, paid, consent, pricing] = await Promise.all([
       this.#store.eventsOf(tx, order.id),
       this.#store.enrollmentOf(tx, order.enrollmentId, this.#now()),
       this.#store.paidOrdersOf(tx, order.enrollmentId),
       this.#store.consentOrderOf(tx, order),
+      this.#store.pricingOf(tx, [order.enrollmentId]),
     ]);
     const names =
       enrollment === null
@@ -329,6 +352,7 @@ export class PaymentsMonitorService {
         : { gatewayTransactionId: order.gatewayTransactionId }),
       status: order.status,
       createdAt: order.createdAt.toISOString(),
+      ...countryIn(pricing, order),
       ...chargeOf(order),
       ...receivedRecordOf(order),
       ...settlementOf(order),

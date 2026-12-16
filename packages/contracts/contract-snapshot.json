@@ -3175,6 +3175,7 @@
             ]
           },
           "$.paymentMode": { "required": true, "type": "string", "values": ["live", "test"] },
+          "$.paymentsAwaitingEgp": { "type": "integer" },
           "$.queues": { "required": true, "type": "object" },
           "$.queues.applications": { "required": true, "type": "object" },
           "$.queues.applications.oldestAgeHours": { "type": "integer" },
@@ -3717,6 +3718,7 @@
           "$.consent.terms": { "type": "object" },
           "$.consent.terms.at": { "required": true, "type": "string" },
           "$.consent.terms.textVersion": { "required": true, "type": "string" },
+          "$.country": { "type": "string" },
           "$.createdAt": { "required": true, "type": "string" },
           "$.currency": { "required": true, "type": "string" },
           "$.declineKind": { "type": "string", "values": ["hard", "soft"] },
@@ -3989,6 +3991,7 @@
               "YER"
             ]
           },
+          "$.items[].country": { "type": "string" },
           "$.items[].createdAt": { "required": true, "type": "string" },
           "$.items[].declineKind": { "type": "string", "values": ["hard", "soft"] },
           "$.items[].egpAwaited": { "type": "boolean", "values": ["true"] },
@@ -4145,6 +4148,34 @@
           "$.releases[].orders[]": { "type": "object" },
           "$.releases[].orders[].addition_piasters": { "type": "integer" },
           "$.releases[].orders[].amount_piasters": { "required": true, "type": "integer" },
+          "$.releases[].orders[].charged": { "type": "object" },
+          "$.releases[].orders[].charged.amount_minor": { "required": true, "type": "integer" },
+          "$.releases[].orders[].charged.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.releases[].orders[].paymentId": { "required": true, "type": "string" },
           "$.releases[].paidAt": { "type": "string" },
           "$.releases[].part": {
@@ -4238,6 +4269,7 @@
       "payouts.mark": {
         "input": {
           "$": { "type": "object" },
+          "$.amount_piasters": { "type": "integer" },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.releaseId": { "required": true, "type": "string" }
         },

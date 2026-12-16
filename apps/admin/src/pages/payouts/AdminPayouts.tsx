@@ -6,7 +6,8 @@
 // keyset pages by `nextCursor`. A row opens the teacher's detail beside the table (`PayoutsPanel`);
 // `?teacher=` opens one at once (the link on a teacher's record in `/users`). Every read is audited
 // on the server (`payouts.listed`, `payouts.viewed`). The figures are computed on the server; the page
-// only formats piasters.
+// only formats piasters. 006:T065 (FR-813): every figure is of pounds, and a total that leaves out
+// releases whose pounds are not recorded says how many, as each teacher's row does.
 import { type Piasters, piasters } from '@ijazah/money';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router';
@@ -27,6 +28,7 @@ import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { AwaitingNote } from './AwaitingNote';
 import { PayoutsPanel } from './PayoutsPanel';
 import { type PayoutsFilter, usePayoutsPage } from './queries';
 
@@ -95,6 +97,7 @@ export function AdminPayouts() {
             },
           ]}
         />
+        <AwaitingNote count={listed.totals.awaitingEgp} />
       </section>
     );
 
@@ -153,7 +156,16 @@ export function AdminPayouts() {
         rows={listed.items.map((row) => ({
           key: row.teacher.userId,
           cells: {
-            teacher: <bdi>{row.teacher.displayName}</bdi>,
+            teacher: (
+              <span className="stack">
+                <bdi>{row.teacher.displayName}</bdi>
+                {row.awaitingEgp === undefined ? null : (
+                  <span className="text-caption tone-muted">
+                    {t('admin.money.payouts.awaiting.row', { count: row.awaitingEgp })}
+                  </span>
+                )}
+              </span>
+            ),
             held: pounds(piasters(row.held_piasters)),
             dueNow: pounds(piasters(row.dueNow_piasters)),
             paid: pounds(piasters(row.paid_piasters)),

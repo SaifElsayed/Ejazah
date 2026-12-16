@@ -15,6 +15,7 @@ import {
   type ProgrammeOfferAmounts,
   programmeOfferAmounts,
   splitOf,
+  WHOLE_PERCENT,
 } from '@ijazah/money';
 
 import {
@@ -78,7 +79,6 @@ export function poundsOrder(amount_piasters: Piasters): OrderAmount {
   return wholeOrder(money(POUNDS, amount_piasters));
 }
 
-const WHOLE_PERCENT = 100;
 const additionOfAll = ({ additionAt }: OrderAmount): Piasters =>
   additionAt?.(WHOLE_PERCENT) ?? piasters(0);
 

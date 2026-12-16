@@ -9,7 +9,11 @@
 // «التراجع عن الصرف» on a written paid row (`UnmarkDialog`; the owner's «موافق», 2026-11-18).
 // 006:T032 (SRS DEC-120, FR-762; the owner's (b)): an excused release («صرف بعذر») not yet marked also
 // offers its cancel (`CancelExcusedDialog`); a cancelled one never arrives from the server.
-import { type Piasters, piasters } from '@ijazah/money';
+// 006:T065 (FR-813, FR-814, FR-817): each order's charge in its own currency beside the release's pounds;
+// the administration's addition apart from his share, on the row and on the mark, since it is paid
+// outside Paymob; and the releases with no amount yet in their own list, each leading to the orders whose
+// pounds are to be recorded, never drawn as 0. The mark sends the amount it showed.
+import { type Piasters, piasters, shareLeft } from '@ijazah/money';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -24,15 +28,17 @@ import {
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
+import { dayMonth, formatMoney, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { CancelExcusedDialog } from './ExcusedDialogs';
+import { AwaitingNote } from './AwaitingNote';
 import { MarkDialog } from './MarkDialog';
 import { UnmarkDialog } from './UnmarkDialog';
 import {
   type PayoutDeductionRow,
   type PayoutReleaseRow,
   type PayoutsDetail,
+  type PayoutUndeterminedRow,
   useTeacherPayouts,
 } from './queries';
 import { caseReasonLabel, PART, STATE } from './words';
@@ -57,6 +63,18 @@ interface Marking {
   readonly kind: 'mark' | 'unmark' | 'cancelExcused';
   readonly releaseId: string;
   readonly lead: string;
+  readonly amount_piasters: Piasters;
+  readonly addition_piasters?: Piasters;
+}
+
+/** The administration's addition in an amount, and his share, the rest of it (FR-814). */
+function partsOf(row: Pick<PayoutReleaseRow, 'amount_piasters' | 'addition_piasters'>) {
+  if (row.addition_piasters === undefined) return undefined;
+  const addition_piasters = piasters(row.addition_piasters);
+  return {
+    share_piasters: shareLeft(piasters(row.amount_piasters), [addition_piasters], piasters(0)),
+    addition_piasters,
+  };
 }
 
 function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
@@ -105,22 +123,30 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
       ) : null;
     }
     const { releaseId } = release;
+    const amount_piasters = piasters(release.amount_piasters);
+    const shown = {
+      releaseId,
+      amount_piasters,
+      ...(release.addition_piasters === undefined
+        ? {}
+        : { addition_piasters: piasters(release.addition_piasters) }),
+    };
     const lead = t('admin.money.payouts.mark.lead', {
       part: t(PART[release.part]),
-      amount: pounds(piasters(release.amount_piasters)),
+      amount: pounds(amount_piasters),
     });
     return release.state === 'due' ? (
       <>
         <Button
           label={t('admin.money.payouts.mark.action')}
           variant="primary"
-          onPress={() => setMarking({ kind: 'mark', releaseId, lead })}
+          onPress={() => setMarking({ kind: 'mark', ...shown, lead })}
         />
         {release.part === 'dropout_excused' ? (
           <Button
             label={t('admin.money.payouts.cancelExcuse.action')}
             variant="danger"
-            onPress={() => setMarking({ kind: 'cancelExcused', releaseId, lead })}
+            onPress={() => setMarking({ kind: 'cancelExcused', ...shown, lead })}
           />
         ) : null}
       </>
@@ -128,7 +154,7 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
       <Button
         label={t('admin.money.payouts.unmark.action')}
         variant="secondary"
-        onPress={() => setMarking({ kind: 'unmark', releaseId, lead })}
+        onPress={() => setMarking({ kind: 'unmark', ...shown, lead })}
       />
     );
   };
@@ -136,6 +162,8 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
   const releaseItem = (release: PayoutReleaseRow, index: number) => {
     const state = STATE[release.state];
     const actions = actionsOf(release);
+    const parts = partsOf(release);
+    const [only] = release.orders;
     return (
       <li
         key={release.releaseId ?? `${release.part}-${release.enrollmentId}-${index}`}
@@ -146,6 +174,25 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
           <span>{pounds(piasters(release.amount_piasters))}</span>
           <Badge label={t(state.label)} tone={state.tone} />
         </span>
+        {parts === undefined ? null : (
+          <span className="row wrap gap-2">
+            <span>
+              {t('admin.money.payouts.detail.ownShare', { amount: pounds(parts.share_piasters) })}
+            </span>
+            <span>
+              {t('admin.money.payouts.detail.addition', {
+                amount: pounds(parts.addition_piasters),
+              })}
+            </span>
+          </span>
+        )}
+        {release.orders.length > 1 || only?.charged === undefined ? null : (
+          <span>
+            {t('admin.money.payouts.detail.charged', {
+              charged: formatMoney(only.charged, locale),
+            })}
+          </span>
+        )}
         <span className="text-caption tone-muted">{stateLine(release)}</span>
         <span className="row wrap gap-2 text-caption">
           <bdi>
@@ -167,9 +214,14 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
               {release.orders.map((order) => (
                 <span key={order.paymentId}>
                   {link(
-                    t('admin.money.payouts.detail.drawnFrom', {
-                      amount: pounds(piasters(order.amount_piasters)),
-                    }),
+                    order.charged === undefined
+                      ? t('admin.money.payouts.detail.drawnFrom', {
+                          amount: pounds(piasters(order.amount_piasters)),
+                        })
+                      : t('admin.money.payouts.detail.drawnFromCharged', {
+                          amount: pounds(piasters(order.amount_piasters)),
+                          charged: formatMoney(order.charged, locale),
+                        }),
                     `/payments?payment=${order.paymentId}`,
                   )}
                 </span>
@@ -181,6 +233,31 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
       </li>
     );
   };
+
+  /** 006:T065 (FR-813): a release with no amount yet, and the orders to record before it has one. */
+  const undeterminedItem = (release: PayoutUndeterminedRow) => (
+    <li key={`${release.part}-${release.enrollmentId}`} className="stack gap-1 text-callout">
+      <strong>{t(PART[release.part])}</strong>
+      {release.addition_piasters === undefined ? null : (
+        <span>
+          {t('admin.money.payouts.detail.addition', {
+            amount: pounds(piasters(release.addition_piasters)),
+          })}
+        </span>
+      )}
+      <span className="row wrap gap-2 text-caption">
+        <bdi>{t('admin.money.payouts.detail.student', { name: release.student.displayName })}</bdi>
+        {release.awaitedPaymentIds.map((paymentId) => (
+          <span key={paymentId}>
+            {link(
+              t('admin.money.payouts.detail.undeterminedOrder'),
+              `/payments?payment=${paymentId}`,
+            )}
+          </span>
+        ))}
+      </span>
+    </li>
+  );
 
   const deductionItem = (deduction: PayoutDeductionRow) => (
     <li key={deduction.paymentId} className="stack gap-1 text-callout">
@@ -225,7 +302,7 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
     </li>
   );
 
-  const { figures } = detail;
+  const { figures, undetermined = [] } = detail;
   return (
     <>
       <Panel
@@ -270,7 +347,20 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
               },
             ]}
           />
+          <AwaitingNote count={figures.awaitingEgp} />
         </section>
+        {undetermined.length === 0 ? null : (
+          <section
+            className="section"
+            aria-label={t('admin.money.payouts.detail.undeterminedTitle')}
+          >
+            <h2 className="group-label">{t('admin.money.payouts.detail.undeterminedTitle')}</h2>
+            <p className="text-caption tone-muted">
+              {t('admin.money.payouts.detail.undeterminedLede')}
+            </p>
+            <ul className="stack gap-3">{undetermined.map(undeterminedItem)}</ul>
+          </section>
+        )}
         <section className="section" aria-label={t('admin.money.payouts.detail.releasesTitle')}>
           <h2 className="group-label">{t('admin.money.payouts.detail.releasesTitle')}</h2>
           <p className="text-caption tone-muted">{t('admin.money.payouts.detail.releasesLede')}</p>
@@ -299,6 +389,10 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
       {marking?.kind === 'mark' ? (
         <MarkDialog
           releaseId={marking.releaseId}
+          amount_piasters={marking.amount_piasters}
+          {...(marking.addition_piasters === undefined
+            ? {}
+            : { addition_piasters: marking.addition_piasters })}
           teacher={detail.teacher.displayName}
           lead={marking.lead}
           onClose={() => setMarking(null)}
