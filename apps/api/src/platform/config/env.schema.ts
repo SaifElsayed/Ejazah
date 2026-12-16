@@ -57,7 +57,7 @@ const integrationId = z.coerce
   .positive({ error: 'must be a positive whole number' });
 
 // 006:T056 (ADR 0031 D9): the integrations of the currencies beside the pound, `SAR=1000001,KWD=1000002`.
-// Each a currency of `packages/money` named once; the pound's is PAYMENT_GATEWAY_INTEGRATION_ID.
+// Each a currency of `packages/money` named once; the pound's ids have their own keys.
 const currencyIntegrations = z.string().transform((text, context) => {
   const integrations: Partial<Record<Currency, number>> = {};
   for (const entry of text.split(',')) {
@@ -73,7 +73,7 @@ const currencyIntegrations = z.string().transform((text, context) => {
       context.addIssue({
         code: 'custom',
         message:
-          'must list each currency beside the pound once, as SAR=1000001,KWD=1000002 (the pound has PAYMENT_GATEWAY_INTEGRATION_ID)',
+          'must list each currency beside the pound once, as SAR=1000001,KWD=1000002 (the pound has its own key)',
       });
       return z.NEVER;
     }
@@ -261,6 +261,11 @@ const envObject = z.object({
   // 006:T056 (ADR 0031 D9): the other currencies' integrations; a currency absent cannot be charged,
   // and a country paying in it is refused before any order.
   PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: currencyIntegrations.optional(),
+  // 006:T061 (ADR 0031 D9): an order's currency must be its integration's, so the split and the
+  // automatic charge have theirs by currency too. With no Moto id the student pays by hand; with no
+  // split id an order goes unsplit in test and is refused in live.
+  PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS: currencyIntegrations.optional(),
+  PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS: currencyIntegrations.optional(),
 
   // Select the adapter behind the video, push and messaging ports (T121, FR-056). Each has only its
   // stand-in until the phase that first calls the port adds its real member (FR-054), so each
@@ -388,6 +393,8 @@ const envKeyKinds = {
   PAYMENT_GATEWAY_SAVED_CARD_INTEGRATION_ID: 'provider',
   PAYMENT_GATEWAY_MOTO_INTEGRATION_ID: 'provider',
   PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: 'provider',
+  PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS: 'provider',
+  PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS: 'provider',
   VIDEO_PROVIDER: 'platform',
   PUSH_PROVIDER: 'platform',
   SMS_PROVIDER: 'platform',
@@ -550,6 +557,20 @@ export const envSchema = envObject.superRefine((env, ctx) => {
         path: ['PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID'],
         message:
           "required in live mode: the split sends the teacher's share to the teacher (R-MONEY-6, T104, T109)",
+      });
+    }
+    // 006:T061: the same rule, currency by currency.
+    const split = env.PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS ?? {};
+    const charged = Object.keys(env.PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS ?? {});
+    if (
+      env.PAYMENT_MODE === 'live' &&
+      charged.some((currency) => !Object.hasOwn(split, currency))
+    ) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS'],
+        message:
+          'must name in live mode every currency of PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS (R-MONEY-6, T109)',
       });
     }
   }

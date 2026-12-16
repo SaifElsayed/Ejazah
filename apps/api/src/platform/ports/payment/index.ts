@@ -51,7 +51,16 @@ export type PaymentConfig = Pick<
   | 'PAYMENT_GATEWAY_MOTO_INTEGRATION_ID'
   | 'PUBLIC_WEBHOOK_ORIGIN'
 > &
-  Partial<Pick<Config, 'SUPPORT_EMAIL' | 'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS'>>;
+  Partial<
+    Pick<
+      Config,
+      | 'SUPPORT_EMAIL'
+      | 'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS'
+      // 006:T061: the split's and the automatic charge's, by currency.
+      | 'PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS'
+      | 'PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS'
+    >
+  >;
 
 // The payments module's `PAYMENT_WEBHOOK_PATH` (T077), written out as the stand-in writes it: the
 // kernel imports no module.
@@ -112,6 +121,12 @@ function paymobFrom(config: PaymentConfig, log?: PaymentLog): PaymobPaymentAdapt
     ...(config.PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS === undefined
       ? {}
       : { currencyIntegrations: config.PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS }),
+    ...(config.PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS === undefined
+      ? {}
+      : { currencySplitIntegrations: config.PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS }),
+    ...(config.PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS === undefined
+      ? {}
+      : { currencyMotoIntegrations: config.PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS }),
     ...(config.PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID === undefined
       ? {}
       : { splitIntegrationId: config.PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID }),

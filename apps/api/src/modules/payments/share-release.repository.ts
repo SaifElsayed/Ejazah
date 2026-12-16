@@ -21,11 +21,17 @@ import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { keyShareRows, lockRows } from '../../platform/db/row-lock.js';
+import { orderMoneyOf, type OrderRefund, refundOf } from './order-refund.js';
 
 type Client = Pick<Transaction, 'payment' | 'teacherShareRelease'>;
 
 /** The statuses of an order the gateway was paid on (a refunded one included, T102). */
 const PAID_STATUSES = ['paid', 'refunded'] as const;
+
+/** 006:T063: a refund recorded on an order; in its currency alone while its pounds are not known. */
+const REFUNDED = {
+  OR: [{ refundedPiasters: { gt: 0n } }, { refundedMinor: { gt: 0n } }],
+};
 
 /** An order that carries a teacher's share. */
 export interface ShareOrderRow {
@@ -35,12 +41,15 @@ export interface ShareOrderRow {
   readonly kind: 'package' | 'assessment' | 'rest_in_full' | 'instalment';
   /** 006:T012: an `instalment` order's month; null on any other. */
   readonly instalmentMonth: number | null;
-  /** 006:T011: the order's gross as charged. */
-  readonly paid_piasters: Piasters;
-  readonly share_piasters: Piasters;
+  /** 006:T011: the pounds the order brought; 006:T062 (FR-813): null while they are not known. */
+  readonly paid_piasters: Piasters | null;
+  readonly share_piasters: Piasters | null;
+  /** 006:T062 (FR-814): the platform's addition on the order. */
+  readonly topup_piasters: Piasters;
   readonly sharePercent: number;
   readonly halfPercent: number | null;
-  readonly refunded_piasters: Piasters;
+  /** The order's refunded total (T102), against its price (006:T063); null for none. */
+  readonly refund: OrderRefund | null;
   /** 006:T014 (Q-5 (a)): when the confirm step processed the order; null while it has not. */
   readonly processedAt?: Date | null;
 }
@@ -52,6 +61,8 @@ export interface ReleaseRow {
   readonly teacherUserId: string;
   readonly milestone: ShareReleaseMilestone;
   readonly amount_piasters: Piasters;
+  /** 006:T062 (FR-814): the platform's addition in the amount. */
+  readonly topup_piasters: Piasters;
   readonly dueAt: Date;
   readonly markedAt: Date | null;
   /** 003:T127 (ERD §15 rule 83): the refund share an end release took off; 0 on every other. */
@@ -64,6 +75,7 @@ export interface DueRelease {
   readonly teacherUserId: string;
   readonly milestone: ShareReleaseMilestone;
   readonly amount_piasters: Piasters;
+  readonly topup_piasters: Piasters;
   readonly dueAt: Date;
   /** 003:T127: written with the row (rule 83 refuses it on a milestone that is no end). */
   readonly refundTakenOff_piasters: Piasters;
@@ -76,29 +88,39 @@ interface SelectedOrder {
   readonly instalmentMonth: number | null;
   readonly grossPiasters: bigint | null;
   readonly teacherSharePiasters: bigint | null;
+  readonly teacherTopupPiasters: bigint;
   readonly teacherShareRatePercent: number | null;
   readonly halfReleaseRatePercent: number | null;
   readonly refundedPiasters: bigint;
+  readonly refundedMinor: bigint;
+  readonly currency: string;
+  readonly chargedMinor: bigint;
+  readonly instalmentFeeMinor: bigint;
   readonly confirmedAt: Date | null;
 }
 
+/** A column's amount, null as the column is. */
+function knownAmount(column: bigint | null): Piasters | null {
+  return column === null ? null : piasters(Number(column));
+}
+
 /**
- * An order read with a share, or null for one created before the commission (rule 52's pair), or one
- * whose EGP is not known yet, so nothing of it falls due (006:T054; FR-812).
+ * An order read with a share, or null for one created before the commission (rule 52's pair). 006:T062
+ * (FR-813): one whose pounds are not known yet has none of either amount, and says so.
  */
 function shareOrderOf(row: SelectedOrder): ShareOrderRow | null {
-  if (row.teacherSharePiasters === null || row.teacherShareRatePercent === null) return null;
-  if (row.grossPiasters === null) return null;
+  if (row.teacherShareRatePercent === null) return null;
   return {
     paymentId: row.id,
     enrollmentId: row.enrollmentId,
     kind: row.kind,
     instalmentMonth: row.instalmentMonth,
-    paid_piasters: piasters(Number(row.grossPiasters)),
-    share_piasters: piasters(Number(row.teacherSharePiasters)),
+    paid_piasters: knownAmount(row.grossPiasters),
+    share_piasters: knownAmount(row.teacherSharePiasters),
+    topup_piasters: piasters(Number(row.teacherTopupPiasters)),
     sharePercent: row.teacherShareRatePercent,
     halfPercent: row.halfReleaseRatePercent,
-    refunded_piasters: piasters(Number(row.refundedPiasters)),
+    refund: refundOf(orderMoneyOf(row), knownAmount(row.grossPiasters)),
     processedAt: row.confirmedAt,
   };
 }
@@ -109,6 +131,7 @@ interface SelectedRelease {
   readonly teacherUserId: string;
   readonly milestone: ShareReleaseMilestone;
   readonly amountPiasters: bigint;
+  readonly topupPiasters: bigint;
   readonly dueAt: Date;
   readonly markedAt: Date | null;
   readonly refundTakenOffPiasters: bigint;
@@ -121,6 +144,7 @@ function releaseOf(row: SelectedRelease): ReleaseRow {
     teacherUserId: row.teacherUserId,
     milestone: row.milestone,
     amount_piasters: piasters(Number(row.amountPiasters)),
+    topup_piasters: piasters(Number(row.topupPiasters)),
     dueAt: row.dueAt,
     markedAt: row.markedAt,
     refundTakenOff_piasters: piasters(Number(row.refundTakenOffPiasters)),
@@ -128,8 +152,9 @@ function releaseOf(row: SelectedRelease): ReleaseRow {
 }
 
 /**
- * A page of the paid orders with a share above nothing, after `after` in id order: the sweep's
- * candidates. Over the primary key.
+ * A page of the paid orders with something of the teacher's in them, after `after` in id order: the
+ * sweep's candidates. Over the primary key. 006:T062: a share above nothing or not known yet, or the
+ * platform's addition alone.
  */
 export async function shareOrdersAfter(
   tx: Client,
@@ -139,7 +164,12 @@ export async function shareOrdersAfter(
   const rows = await tx.payment.findMany({
     where: {
       status: { in: [...PAID_STATUSES] },
-      teacherSharePiasters: { gt: 0n },
+      teacherShareRatePercent: { not: null },
+      OR: [
+        { teacherSharePiasters: null },
+        { teacherSharePiasters: { gt: 0n } },
+        { teacherTopupPiasters: { gt: 0n } },
+      ],
       ...(after === undefined ? {} : { id: { gt: after } }),
     },
     orderBy: { id: 'asc' },
@@ -152,9 +182,14 @@ export async function shareOrdersAfter(
       confirmedAt: true,
       grossPiasters: true,
       teacherSharePiasters: true,
+      teacherTopupPiasters: true,
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   return rows.flatMap((row) => shareOrderOf(row) ?? []);
@@ -176,7 +211,7 @@ export async function shareOrdersOf(
     where: {
       enrollmentId: { in: [...enrollmentIds] },
       status: { in: [...PAID_STATUSES] },
-      teacherSharePiasters: { not: null },
+      teacherShareRatePercent: { not: null },
     },
     orderBy: { id: 'asc' },
     select: {
@@ -187,9 +222,14 @@ export async function shareOrdersOf(
       confirmedAt: true,
       grossPiasters: true,
       teacherSharePiasters: true,
+      teacherTopupPiasters: true,
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   for (const row of rows) {
@@ -210,8 +250,8 @@ export async function refundedShareOrdersAfter(
 ): Promise<readonly ShareOrderRow[]> {
   const rows = await tx.payment.findMany({
     where: {
-      refundedPiasters: { gt: 0n },
-      teacherSharePiasters: { not: null },
+      ...REFUNDED,
+      teacherShareRatePercent: { not: null },
       ...(after === undefined ? {} : { id: { gt: after } }),
     },
     orderBy: { id: 'asc' },
@@ -224,9 +264,14 @@ export async function refundedShareOrdersAfter(
       confirmedAt: true,
       grossPiasters: true,
       teacherSharePiasters: true,
+      teacherTopupPiasters: true,
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   return rows.flatMap((row) => shareOrderOf(row) ?? []);
@@ -241,8 +286,8 @@ export async function refundedShareOrdersOf(
   const rows = await tx.payment.findMany({
     where: {
       enrollmentId: { in: [...enrollmentIds] },
-      refundedPiasters: { gt: 0n },
-      teacherSharePiasters: { not: null },
+      ...REFUNDED,
+      teacherShareRatePercent: { not: null },
     },
     orderBy: { id: 'asc' },
     select: {
@@ -253,9 +298,14 @@ export async function refundedShareOrdersOf(
       confirmedAt: true,
       grossPiasters: true,
       teacherSharePiasters: true,
+      teacherTopupPiasters: true,
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   return rows.flatMap((row) => shareOrderOf(row) ?? []);
@@ -277,6 +327,7 @@ export async function releasesOf(
       teacherUserId: true,
       milestone: true,
       amountPiasters: true,
+      topupPiasters: true,
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,
@@ -328,6 +379,7 @@ export async function paidReleasesOfTeacher(
       teacherUserId: true,
       milestone: true,
       amountPiasters: true,
+      topupPiasters: true,
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,
@@ -356,6 +408,7 @@ export async function releasesAfter(
       teacherUserId: true,
       milestone: true,
       amountPiasters: true,
+      topupPiasters: true,
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,
@@ -387,6 +440,7 @@ export async function insertDueReleases(
         teacherUserId,
         milestone,
         amount_piasters,
+        topup_piasters,
         dueAt,
         refundTakenOff_piasters,
       }) => ({
@@ -394,6 +448,7 @@ export async function insertDueReleases(
         teacherUserId,
         milestone,
         amountPiasters: BigInt(toPlainNumber(amount_piasters)),
+        topupPiasters: BigInt(toPlainNumber(topup_piasters)),
         dueAt,
         refundTakenOffPiasters: BigInt(toPlainNumber(refundTakenOff_piasters)),
       }),
@@ -405,6 +460,7 @@ export async function insertDueReleases(
       teacherUserId: true,
       milestone: true,
       amountPiasters: true,
+      topupPiasters: true,
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,
@@ -426,6 +482,7 @@ export async function releaseById(tx: Client, releaseId: string): Promise<Checke
       teacherUserId: true,
       milestone: true,
       amountPiasters: true,
+      topupPiasters: true,
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,
@@ -464,6 +521,31 @@ export async function unmarkRelease(tx: Client, releaseId: string): Promise<bool
   const { count } = await tx.teacherShareRelease.updateMany({
     where: { id: releaseId, markedAt: { not: null } },
     data: { markedAt: null, markedByAdminId: null },
+  });
+  return count === 1;
+}
+
+/**
+ * 006:T062 (FR-813): an unmarked release's amounts written again, after the pounds of an order were
+ * corrected; one conditional update, so it and a mark at once: exactly one wins. True when this call
+ * wrote them. The caller holds the enrollment's row, so no sweep writes a release meanwhile.
+ */
+export async function rewriteRelease(
+  tx: Client,
+  releaseId: string,
+  {
+    amount_piasters,
+    topup_piasters,
+    refundTakenOff_piasters,
+  }: Pick<DueRelease, 'amount_piasters' | 'topup_piasters' | 'refundTakenOff_piasters'>,
+): Promise<boolean> {
+  const { count } = await tx.teacherShareRelease.updateMany({
+    where: { id: releaseId, markedAt: null, cancelledAt: null },
+    data: {
+      amountPiasters: BigInt(amount_piasters),
+      topupPiasters: BigInt(topup_piasters),
+      refundTakenOffPiasters: BigInt(refundTakenOff_piasters),
+    },
   });
   return count === 1;
 }
@@ -516,6 +598,7 @@ export async function insertExcusedRelease(
       teacherUserId: true,
       milestone: true,
       amountPiasters: true,
+      topupPiasters: true,
       dueAt: true,
       markedAt: true,
       refundTakenOffPiasters: true,

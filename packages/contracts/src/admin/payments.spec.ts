@@ -47,6 +47,33 @@ describe('payments.caseAmount: a close on a student’s ban or confirmed fault (
   });
 });
 
+describe('006:T063 a case in two currencies (DEC-151, FR-816)', () => {
+  it('carries what the student is owed in the order’s currency beside the pounds, the pounds awaited or not', () => {
+    const amount = {
+      ...FAULT,
+      owed: { currency: 'SAR', amount_minor: 935 },
+      decision: { currency: 'SAR', amount_minor: 2_805 },
+      refunded: { currency: 'SAR', amount_minor: 0 },
+      releaseAddition_piasters: 5_000,
+      egpAwaited: true,
+    };
+    expect(paymentsCaseAmountOutput.parse({ amount })).toEqual({ amount });
+    const ijazah = {
+      cause: 'ijazah_dropout',
+      total_piasters: 157_956,
+      held_piasters: 100_000,
+      platformPart_piasters: 57_956,
+      released_piasters: 0,
+      refunded_piasters: 0,
+      total: { currency: 'EGP', amount_minor: 157_956 },
+      instalmentFee: { currency: 'EGP', amount_minor: 2_700 },
+      additionReleased_piasters: 0,
+      additionStopped_piasters: 1,
+    };
+    expect(paymentsCaseAmountOutput.parse({ amount: ijazah })).toEqual({ amount: ijazah });
+  });
+});
+
 // 003:T125 (SRS DEC-104, DEC-96; Q-3 (a)): the case of an end by the administration (the student's
 // stop, a student's deletion by an administrator, a gender correction), `direct_end`: the refund of
 // the sessions not taken and the teacher's release of those consumed, less what was already

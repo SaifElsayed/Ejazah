@@ -840,13 +840,30 @@ describe('the gateway (T056)', () => {
   });
 
   // 006:T056 (ADR 0031 D9): the other currencies' integrations.
-  it('reads the other currencies’ integrations, none by default, refusing a malformed list (006:T056)', () => {
-    const read = (value: string) =>
-      loadConfig({ ...paymobTest, PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: value })
-        .PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS;
-    expect(loadConfig(paymobTest).PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS).toBeUndefined();
+  const CURRENCY_LISTS = [
+    'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS',
+    // 006:T061 (the review at 18280864): the split's and the saved card's, by currency too.
+    'PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS',
+    'PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS',
+  ] as const;
+
+  it.each(CURRENCY_LISTS)('reads %s, none by default (006:T056, T061)', (key) => {
+    const read = (value: string) => loadConfig({ ...paymobTest, [key]: value })[key];
+    expect(loadConfig(paymobTest)[key]).toBeUndefined();
     expect(read('')).toBeUndefined();
     expect(read('SAR=1000001, KWD=1000002')).toEqual({ SAR: 1_000_001, KWD: 1_000_002 });
+  });
+
+  // 006:T061: the pound's rule in live (003:T109), currency by currency.
+  it('refuses in live a currency charged with no split integration of its own, naming the key', () => {
+    const live = {
+      ...paymobLive,
+      PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: 'SAR=1000001,KWD=1000002',
+    };
+    const split = 'PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS';
+    expect(refusal(live).offendingKeys).toEqual([split]);
+    expect(refusal({ ...live, [split]: 'SAR=1000003' }).offendingKeys).toEqual([split]);
+    expect(loadConfig({ ...live, [split]: 'SAR=1000003,KWD=1000004' }).PAYMENT_MODE).toBe('live');
   });
 
   it.each([
@@ -857,10 +874,10 @@ describe('the gateway (T056)', () => {
     ['no id', 'SAR='],
     ['a second sign', 'SAR=1000001=2'],
     ['a hanging comma', 'SAR=1000001,'],
-  ])('refuses in PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS %s', (_name, value) => {
-    expect(
-      refusal({ ...paymobTest, PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: value }).offendingKeys,
-    ).toEqual(['PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS']);
+  ])('refuses in a list of the currencies’ integrations %s', (_name, value) => {
+    for (const key of CURRENCY_LISTS) {
+      expect(refusal({ ...paymobTest, [key]: value }).offendingKeys).toEqual([key]);
+    }
   });
 
   it.each([
@@ -1031,7 +1048,7 @@ describe('the gateway (T056)', () => {
       'PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID',
       'PAYMENT_GATEWAY_SAVED_CARD_INTEGRATION_ID',
       'PAYMENT_GATEWAY_MOTO_INTEGRATION_ID',
-      'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS',
+      ...CURRENCY_LISTS,
     ]) {
       expect(providerKeys).toContain(key);
       expect(platformKeys).not.toContain(key);

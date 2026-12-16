@@ -74,6 +74,11 @@ export type GatewayEvent =
       /** In pounds, as the gateway reported them; null when its event reports none (T056), never computed. */
       readonly gateway_fee_piasters: Piasters | null;
       readonly net_piasters: Piasters | null;
+      /**
+       * 006:T062 (FR-813): the pounds an order in another currency brought, where the gateway says it;
+       * absent where it does not, and an administrator records it. Never computed.
+       */
+      readonly received_piasters?: Piasters;
       readonly currency: string;
     }
   | {
@@ -108,8 +113,10 @@ export type GatewayEvent =
       /**
        * 003:T102 (DEC-82, ADR 0025 D3): the refund's signed amount as the gateway reported it, a
        * part of the order or all of it; `whole_order` for a void, which ends the whole order.
+       * 006:T063 (FR-816): in `currency`, the one the order was charged in.
        */
-      readonly refunded_piasters: Piasters | 'whole_order';
+      readonly refunded_minor: ChargedMinor | 'whole_order';
+      readonly currency: string;
     }
   | {
       /**

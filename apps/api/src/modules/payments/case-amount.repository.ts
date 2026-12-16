@@ -6,6 +6,7 @@ import { piasters } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { CaseOrder } from './case-amount.rules.js';
+import { orderMoneyOf } from './order-refund.js';
 
 /** The statuses of an order the gateway was paid on (a refunded one included, T102). */
 const PAID_STATUSES = ['paid', 'refunded'] as const;
@@ -23,7 +24,7 @@ export async function caseOrdersOf(
     where: {
       enrollmentId,
       status: { in: [...PAID_STATUSES] },
-      teacherSharePiasters: { not: null },
+      teacherShareRatePercent: { not: null },
     },
     orderBy: { id: 'asc' },
     select: {
@@ -32,22 +33,23 @@ export async function caseOrdersOf(
       instalmentMonth: true,
       grossPiasters: true,
       teacherSharePiasters: true,
+      teacherTopupPiasters: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
+      refundedMinor: true,
       refundedPiasters: true,
     },
   });
-  return rows.flatMap(
-    ({ id, kind, instalmentMonth, grossPiasters, teacherSharePiasters, refundedPiasters }) =>
-      teacherSharePiasters === null
-        ? []
-        : [
-            {
-              paymentId: id,
-              kind,
-              instalmentMonth,
-              paid_piasters: piasters(Number(grossPiasters)),
-              share_piasters: piasters(Number(teacherSharePiasters)),
-              refunded_piasters: piasters(Number(refundedPiasters)),
-            },
-          ],
-  );
+  return rows.map((row) => ({
+    paymentId: row.id,
+    kind: row.kind,
+    instalmentMonth: row.instalmentMonth,
+    ...orderMoneyOf(row),
+    // 006:T063 (FR-813): null while the order's pounds are not known.
+    paid_piasters: row.grossPiasters === null ? null : piasters(Number(row.grossPiasters)),
+    share_piasters:
+      row.teacherSharePiasters === null ? null : piasters(Number(row.teacherSharePiasters)),
+    topup_piasters: piasters(Number(row.teacherTopupPiasters)),
+  }));
 }

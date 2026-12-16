@@ -492,7 +492,7 @@ describe('programmes.decide on a stop over the real tables (006:T017, FR-725, R-
                 share_piasters: piasters(17_500),
                 sharePercent: 70,
                 halfPercent: 25,
-                refunded_piasters: piasters(0),
+                refund: null,
               },
             ]
           : [],

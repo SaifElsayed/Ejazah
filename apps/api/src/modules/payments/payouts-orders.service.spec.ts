@@ -29,9 +29,10 @@ const order = (
   instalmentMonth: month,
   paid_piasters: piasters(paid),
   share_piasters: piasters(share),
+  topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: 25,
-  refunded_piasters: piasters(0),
+  refund: null,
   processedAt: null,
 });
 
@@ -70,6 +71,7 @@ function releasesOf(
     written: written.map(({ milestone, amount }) => ({
       milestone,
       amount_piasters: piasters(amount),
+      topup_piasters: piasters(0),
     })),
   };
   return {
@@ -83,6 +85,7 @@ function releasesOf(
       dueAt: NOW,
       markedAt: null,
       refundTakenOff_piasters: piasters(0),
+      topup_piasters: piasters(0),
     })),
     cases: [],
   };
@@ -100,6 +103,22 @@ const take = (one: ReleaseOrder, amount: number): [string, Piasters] => [
 ];
 
 describe('the orders a release draws from (006:T018, FU-E1)', () => {
+  // 006:T062 (FR-814): the share and the addition are each drawn from the orders' own, shown together.
+  it('names the platform’s addition in each order’s part', () => {
+    const half_piasters = piasters(17_500);
+    const one = releasesOf(
+      [{ ...ASSESSMENT, share_piasters: half_piasters, topup_piasters: half_piasters }],
+      [{ milestone: 'assessment', amount: 35_000 }],
+    );
+    const [line] = releaseLinesOf(
+      { ...one, written: one.written.map((row) => ({ ...row, topup_piasters: half_piasters })) },
+      { windowHours: 72, now: NOW },
+    );
+    expect(line?.orders).toEqual([
+      { paymentId: ASSESSMENT.paymentId, amount_piasters: 35_000, topup_piasters: 17_500 },
+    ]);
+  });
+
   it('draws the worked example: the half from the assessment and months 1 to 3, the end from months 3 to 10', () => {
     const one = releasesOf(
       [ASSESSMENT, ...MONTHS],
@@ -155,7 +174,7 @@ describe('the orders a release draws from (006:T018, FU-E1)', () => {
       { windowHours: 72, now: NOW },
     );
     expect(line?.orders).toEqual([
-      { paymentId: pkg.paymentId, amount_piasters: piasters(280_000) },
+      { paymentId: pkg.paymentId, amount_piasters: piasters(280_000), topup_piasters: piasters(0) },
     ]);
   });
 });

@@ -35,10 +35,10 @@ afterAll(async () => {
 const { world, order } = confirmationWorld(() => database);
 
 /** The order's share at 70% (70,000 of its 100,000 piasters) and its refunded total. */
-async function withShare(paymentId: string, refunded: number): Promise<void> {
+async function withShare(paymentId: string, refunded: number, level = true): Promise<void> {
   await database.$executeRaw`
     UPDATE payments SET teacher_share_rate_percent = 70, teacher_share_piasters = 70000,
-                        refunded_piasters = ${refunded}
+                        refunded_piasters = ${refunded}, refunded_minor = ${level ? refunded : 0}
     WHERE id = ${paymentId}::uuid`;
 }
 
@@ -60,17 +60,23 @@ describe('a case’s orders (003:T110)', () => {
         paymentId: paid,
         kind: 'package',
         instalmentMonth: null,
+        charged: { currency: 'EGP', amount_minor: 100_000 },
+        instalmentFee: { currency: 'EGP', amount_minor: 0 },
+        refunded: { currency: 'EGP', amount_minor: 10_000 },
         paid_piasters: 100_000,
         share_piasters: 70_000,
-        refunded_piasters: 10_000,
+        topup_piasters: 0,
       },
       {
         paymentId: refunded,
         kind: 'package',
         instalmentMonth: null,
+        charged: { currency: 'EGP', amount_minor: 100_000 },
+        instalmentFee: { currency: 'EGP', amount_minor: 0 },
+        refunded: { currency: 'EGP', amount_minor: 100_000 },
         paid_piasters: 100_000,
         share_piasters: 70_000,
-        refunded_piasters: 100_000,
+        topup_piasters: 0,
       },
     ]);
   });

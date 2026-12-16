@@ -259,9 +259,10 @@ async function sweep(enrollmentId: string, paymentId: string) {
               instalmentMonth: null,
               paid_piasters: piasters(50_000),
               share_piasters: piasters(35_000),
+              topup_piasters: piasters(0),
               sharePercent: 70,
               halfPercent: 25,
-              refunded_piasters: piasters(0),
+              refund: null,
             },
           ]
         : [],

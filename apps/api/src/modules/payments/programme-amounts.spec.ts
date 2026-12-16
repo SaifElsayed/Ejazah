@@ -104,6 +104,7 @@ describe('an order off the frozen quotes (006:T061)', () => {
       teacherShare_minor: 5_236,
       gross_piasters: null,
       teacherShare_piasters: null,
+      teacherTopup_piasters: 0,
     });
     expect(orderAmountsOf(poundsOrder(piasters(95_000)), 70)).toEqual({
       currency: 'EGP',
@@ -112,7 +113,36 @@ describe('an order off the frozen quotes (006:T061)', () => {
       teacherShare_minor: 66_500,
       gross_piasters: 95_000,
       teacherShare_piasters: 66_500,
+      teacherTopup_piasters: 0,
     });
+  });
+
+  // 006:T062 (FR-814): at 50 % the platform bears alone, the student pays 4,925 and the same is added.
+  it('carries the platform’s addition on the rest, and only where it bears the discount alone', () => {
+    const halved = (
+      listTotal: number,
+      total: number,
+      unitCount: number,
+      bearer: 'platform' | 'teacher_and_platform',
+    ): Quote => ({
+      ...quote(money('EGP', total), unitCount, 0),
+      rate: rateOfText('50'),
+      listTotal: money('EGP', listTotal),
+      discount: { discountId: 'd', percent: 50, bearer },
+    });
+    const addedOn = (bearer: 'platform' | 'teacher_and_platform') =>
+      orderAmountsOf(
+        quotedRest({
+          offer: halved(1_000_000, 500_000, 40, bearer),
+          paid: halved(15_000, 7_500, 1, bearer),
+        }),
+        70,
+      );
+    expect(addedOn('platform')).toMatchObject({
+      teacherShare_piasters: 344_750,
+      teacherTopup_piasters: 344_750,
+    });
+    expect(addedOn('teacher_and_platform').teacherTopup_piasters).toBe(0);
   });
 
   it('two orders are one amount only where the currency, the charge and the fee in it agree', () => {

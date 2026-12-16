@@ -63,6 +63,7 @@ import { z } from 'zod';
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { OrderRefund } from './order-refund.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
@@ -71,6 +72,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import { enrollmentIdsOfTeacher } from '../booking/index.js';
 import type { EnrollmentCase } from '../moderation/index.js';
 import { displayNamesOf, payoutRecipientOf } from '../identity/index.js';
+import { createReceivedAmounts, type ReceivedAmounts } from './received-amount.service.js';
 import {
   type CheckedRelease,
   type ExcusedCancel,
@@ -95,11 +97,12 @@ import {
   awaitedOrdersOf,
   END_RELEASES,
   excusedAddOf,
+  isProgramme,
   plannedReleases,
-  programmeSharesOf,
   type RefundPart,
   refundPartsOf,
   refundShareOf,
+  type ReleaseOrder,
 } from './share-release.rules.js';
 import {
   type EnrollmentReleases,
@@ -133,6 +136,8 @@ type ExcusedRefusal =
   | 'not_recitation'
   | 'not_teacher_dropout'
   | 'excused_live'
+  // 006:T062 (FR-813): what the sessions taken brought is not recorded yet.
+  | 'egp_awaited'
   | 'above_cap'
   | 'not_excused'
   | 'cancelled';
@@ -141,6 +146,8 @@ type ExcusedRefusal =
 export interface ReleaseDraw {
   readonly paymentId: string;
   readonly amount_piasters: Piasters;
+  /** 006:T062 (FR-814): the platform's addition in it, paid outside the gateway. */
+  readonly topup_piasters: Piasters;
 }
 
 /** One release of an enrollment as both pages read it. */
@@ -151,7 +158,10 @@ export interface ReleaseLine {
   readonly teacherUserId: string;
   readonly studentUserId: string;
   readonly part: ShareReleaseMilestone;
-  readonly amount_piasters: Piasters;
+  /** 006:T062 (FR-813): null while what an order it rests on brought is not known; never shown as 0. */
+  readonly amount_piasters: Piasters | null;
+  /** 006:T062 (FR-814): the platform's addition in the amount. */
+  readonly topup_piasters: Piasters;
   readonly state: ShareReleaseState;
   readonly fallsDueAt?: Date;
   readonly waitsForCase: boolean;
@@ -170,31 +180,57 @@ export interface ReleaseLine {
  */
 function drawsOf(
   facts: EnrollmentReleases['facts'],
-  amounts: readonly Piasters[],
+  releases: readonly Pick<ReleaseLine, 'amount_piasters' | 'topup_piasters'>[],
 ): readonly (readonly ReleaseDraw[])[] {
-  if (programmeSharesOf(facts) === undefined) {
-    return amounts.map((amount_piasters) => [
-      { paymentId: facts.order.paymentId, amount_piasters },
-    ]);
-  }
-  const pool = awaitedOrdersOf(facts.orders);
+  const { paymentId } = facts.order;
+  // 006:T062 (FR-814): the share and the addition draw each from the orders' own.
+  const added = releases.map(({ topup_piasters }) => topup_piasters);
+  const shared = releases.map(({ amount_piasters, topup_piasters }) =>
+    amount_piasters === null
+      ? piasters(0)
+      : shareLeft(amount_piasters, [topup_piasters], piasters(0)),
+  );
+  const drawn = (amounts: readonly Piasters[], of: (order: ReleaseOrder) => Piasters) =>
+    isProgramme(facts)
+      ? drawnInOrder(awaitedOrdersOf(facts.orders), amounts, of)
+      : amounts.map((amount_piasters) => new Map([[paymentId, amount_piasters]]));
+  const shares = drawn(shared, ({ share_piasters }) => share_piasters ?? piasters(0));
+  const additions = drawn(added, ({ topup_piasters }) => topup_piasters);
+  return releases.map(({ amount_piasters }, index) => {
+    // A release not known yet draws nothing so far.
+    if (amount_piasters === null) return [];
+    const share = shares[index] ?? new Map<string, Piasters>();
+    const addition = additions[index] ?? new Map<string, Piasters>();
+    return facts.orders.flatMap((order) => {
+      const topup_piasters = addition.get(order.paymentId) ?? piasters(0);
+      const drawn_piasters = sumOf([share.get(order.paymentId) ?? piasters(0), topup_piasters]);
+      return drawn_piasters === 0
+        ? []
+        : [{ paymentId: order.paymentId, amount_piasters: drawn_piasters, topup_piasters }];
+    });
+  });
+}
+
+/** Each of `amounts` taken from the orders in turn, by payment id, each less what went before. */
+function drawnInOrder(
+  orders: readonly ReleaseOrder[],
+  amounts: readonly Piasters[],
+  of: (order: ReleaseOrder) => Piasters,
+): readonly ReadonlyMap<string, Piasters>[] {
   const taken = new Map<string, Piasters[]>();
   return amounts.map((amount_piasters) => {
-    const orders: ReleaseDraw[] = [];
+    const drawn = new Map<string, Piasters>();
     let need_piasters = amount_piasters;
-    for (const paid of pool) {
+    for (const order of orders) {
       if (need_piasters === 0) break;
-      const before = taken.get(paid.paymentId) ?? [];
-      const draw_piasters = lowest([
-        shareLeft(paid.share_piasters, before, piasters(0)),
-        need_piasters,
-      ]);
+      const before = taken.get(order.paymentId) ?? [];
+      const draw_piasters = lowest([shareLeft(of(order), before, piasters(0)), need_piasters]);
       if (draw_piasters === 0) continue;
-      taken.set(paid.paymentId, [...before, draw_piasters]);
+      taken.set(order.paymentId, [...before, draw_piasters]);
       need_piasters = shareLeft(need_piasters, [draw_piasters], piasters(0));
-      orders.push({ paymentId: paid.paymentId, amount_piasters: draw_piasters });
+      drawn.set(order.paymentId, draw_piasters);
     }
-    return orders;
+    return drawn;
   });
 }
 
@@ -211,16 +247,14 @@ export function releaseLinesOf(
     studentUserId: enrollment.studentUserId,
   };
   const planned = plannedReleases(one.facts, { windowHours, now });
-  const draws = drawsOf(one.facts, [
-    ...one.written.map(({ amount_piasters }) => amount_piasters),
-    ...planned.map(({ amount_piasters }) => amount_piasters),
-  ]);
+  const draws = drawsOf(one.facts, [...one.written, ...planned]);
   const drawnBy = (index: number): readonly ReleaseDraw[] => draws[index] ?? [];
   const written = one.written.map((row, index): ReleaseLine => ({
     ...base,
     releaseId: row.id,
     part: row.milestone,
     amount_piasters: row.amount_piasters,
+    topup_piasters: row.topup_piasters,
     state: row.markedAt === null ? 'due' : 'paid',
     fallsDueAt: row.dueAt,
     waitsForCase: false,
@@ -231,6 +265,7 @@ export function releaseLinesOf(
     ...base,
     part: release.milestone,
     amount_piasters: release.amount_piasters,
+    topup_piasters: release.topup_piasters,
     state: release.due ? 'due' : 'held',
     ...(release.dueAt === undefined ? {} : { fallsDueAt: release.dueAt }),
     waitsForCase: release.waitsForCase,
@@ -246,8 +281,21 @@ function closingCaseOf(one: EnrollmentReleases | undefined): EnrollmentCase | un
   return status === 'cancelled' || status === 'terminated_no_show' ? one.cases[0] : undefined;
 }
 
+/** 006:T062 (FR-813): a release whose amount is known, the only kind a total or a list of amounts has. */
+type KnownLine = ReleaseLine & { readonly amount_piasters: Piasters };
+const isKnown = (line: ReleaseLine): line is KnownLine => line.amount_piasters !== null;
+
 const amountsIn = (lines: readonly ReleaseLine[], state: ShareReleaseState): Piasters =>
-  sumOf(lines.filter((line) => line.state === state).map(({ amount_piasters }) => amount_piasters));
+  sumOf(
+    lines
+      .filter(isKnown)
+      .filter((line) => line.state === state)
+      .map(({ amount_piasters }) => amount_piasters),
+  );
+
+/** 006:T062: the platform's addition, named only where there is one. */
+const additionIn = ({ topup_piasters }: { readonly topup_piasters: Piasters }) =>
+  topup_piasters === 0 ? {} : { addition_piasters: toPlainNumber(topup_piasters) };
 
 /** 003:T127: the share an enrollment's end releases took off, or undefined while none is written. */
 function endTakenOffOf(written: readonly ReleaseRow[]): Piasters | undefined {
@@ -264,7 +312,7 @@ function endTakenOffOf(written: readonly ReleaseRow[]): Piasters | undefined {
  * it once. By payment id.
  */
 function splitRefunds(
-  orders: readonly ShareOrderRow[],
+  orders: readonly RefundedOrder[],
   left: Map<string, Piasters | undefined>,
 ): ReadonlyMap<string, RefundPart> {
   const parts = new Map<string, RefundPart>();
@@ -284,8 +332,19 @@ function splitRefunds(
   return parts;
 }
 
+/**
+ * 006:T063 (FR-813): a refunded order whose pounds are known: until they are, what its refund takes off
+ * the teacher is not, and nothing of it is drawn or summed.
+ */
+type RefundedOrder = ShareOrderRow & {
+  readonly refund: OrderRefund & { readonly refunded_piasters: Piasters };
+  readonly share_piasters: Piasters;
+};
+const isRefundKnown = (order: ShareOrderRow): order is RefundedOrder =>
+  order.share_piasters !== null && (order.refund?.refunded_piasters ?? null) !== null;
+
 /** 003:T127: the teacher's part of an order's refund share, the whole share where none is split. */
-const teacherPartOf = (parts: ReadonlyMap<string, RefundPart>, order: ShareOrderRow): Piasters =>
+const teacherPartOf = (parts: ReadonlyMap<string, RefundPart>, order: RefundedOrder): Piasters =>
   parts.get(order.paymentId)?.teacher_piasters ?? refundShareOf(order);
 
 /** The first instant of `now`'s calendar month in the payouts' zone. */
@@ -300,14 +359,34 @@ export function maskedReference(reference: string): string {
   return `${MASK}${reference.slice(-MASK.length)}`;
 }
 
+/** 006:T062 (FR-813): the releases whose amount is not known, as `shown`; none named where none is. */
+function undeterminedOf<T>(
+  lines: readonly ReleaseLine[],
+  shown: (line: ReleaseLine) => T,
+): { readonly undetermined?: T[] } {
+  const unknown = lines.filter((line) => !isKnown(line));
+  return unknown.length === 0 ? {} : { undetermined: unknown.map(shown) };
+}
+
+/** 006:T062: the enrollment's paid orders whose pounds an administrator has still to record. */
+function awaitedPaymentsOf(one: EnrollmentReleases | undefined): string[] {
+  return (one?.facts.orders ?? []).flatMap(({ paymentId, paid_piasters }) =>
+    paid_piasters === null ? [paymentId] : [],
+  );
+}
+
 function figuresOf(
   lines: readonly ReleaseLine[],
   takenOff: readonly Piasters[],
   monthStart: Date,
 ): PayoutFigures {
-  const paidThisMonth = lines.filter(
-    (line) => line.state === 'paid' && line.paidAt !== undefined && line.paidAt >= monthStart,
-  );
+  const paidThisMonth = lines
+    .filter(isKnown)
+    .filter(
+      (line) => line.state === 'paid' && line.paidAt !== undefined && line.paidAt >= monthStart,
+    );
+  // 006:T062 (FR-813): in no total until its amount is known, so it is counted beside them.
+  const awaited = lines.filter((line) => !isKnown(line)).length;
   return {
     held_piasters: toPlainNumber(amountsIn(lines, 'held')),
     dueNow_piasters: toPlainNumber(amountsIn(lines, 'due')),
@@ -316,6 +395,7 @@ function figuresOf(
       sumOf(paidThisMonth.map(({ amount_piasters }) => amount_piasters)),
     ),
     takenOff_piasters: toPlainNumber(sumOf(takenOff)),
+    ...(awaited === 0 ? {} : { awaitingEgp: awaited }),
   };
 }
 
@@ -417,8 +497,8 @@ export type MarkOutcome = {
  */
 export type ExcusedOutcome = MarkOutcome & { readonly cap_piasters?: Piasters };
 
-/** The teacher's read and the administrator's six procedures. */
-export interface Payouts {
+/** The teacher's read and the administrator's procedures; 006:T062: an order's pounds among them. */
+export interface Payouts extends ReceivedAmounts {
   /** `teacher.dues.get`: the caller's own releases and his share of each refund. */
   teacherDues(tx: Transaction, teacherUserId: string): Promise<TeacherDuesGetOutput>;
   /** 003:T142: `teacher.dues.paid`, «وصلك»: the caller's paid releases, newest first, 20 a load. */
@@ -518,7 +598,9 @@ export function createPayouts({
     const lines = own.flatMap((one) => releaseLinesOf(one, { windowHours, now }));
     const byEnrollment = new Map(own.map((one) => [one.facts.enrollment.enrollmentId, one]));
     // His own refunded orders only, as his own releases.
-    const ownRefunded = refunded.filter(({ enrollmentId }) => byEnrollment.has(enrollmentId));
+    const ownRefunded = refunded
+      .filter(({ enrollmentId }) => byEnrollment.has(enrollmentId))
+      .filter(isRefundKnown);
     // 003:T127: each refund's share split by the end release's taken-off share (DEC-98).
     const parts = splitRefunds(
       ownRefunded,
@@ -546,6 +628,15 @@ export function createPayouts({
   };
 
   return {
+    ...createReceivedAmounts({
+      settings,
+      idempotency,
+      reads: store.reads,
+      linesOf: releaseLinesOf,
+      log,
+      clock,
+    }),
+
     teacherDues: async (tx, teacherUserId) => {
       const { lines, refunded, parts, byEnrollment, windowHours } = await teacherPicture(
         tx,
@@ -554,13 +645,20 @@ export function createPayouts({
       return {
         held_piasters: toPlainNumber(amountsIn(lines, 'held')),
         paid_piasters: toPlainNumber(amountsIn(lines, 'paid')),
-        releases: lines.map((line) => ({
+        releases: lines.filter(isKnown).map((line) => ({
           part: line.part,
           amount_piasters: toPlainNumber(line.amount_piasters),
+          ...additionIn(line),
           state: line.state,
           ...(line.fallsDueAt === undefined ? {} : { fallsDueAt: line.fallsDueAt.toISOString() }),
           waitsForCase: line.waitsForCase,
           ...(line.paidAt === undefined ? {} : { paidAt: line.paidAt.toISOString() }),
+        })),
+        ...undeterminedOf(lines, (line) => ({
+          part: line.part,
+          ...additionIn(line),
+          ...(line.fallsDueAt === undefined ? {} : { fallsDueAt: line.fallsDueAt.toISOString() }),
+          waitsForCase: line.waitsForCase,
         })),
         // 003:T127 (DEC-98): a refund after the end release is the platform's, never listed here.
         deductions: refunded.flatMap((order) => {
@@ -602,6 +700,7 @@ export function createPayouts({
         items: page.map((row) => ({
           part: row.milestone,
           amount_piasters: toPlainNumber(row.amount_piasters),
+          ...additionIn(row),
           paidAt: row.markedAt.toISOString(),
         })),
         ...(own.length > take && last !== undefined ? { nextCursor: paidCursorText(last) } : {}),
@@ -644,6 +743,7 @@ export function createPayouts({
             studentUserId: '',
             part: row.milestone,
             amount_piasters: row.amount_piasters,
+            topup_piasters: row.topup_piasters,
             state: row.markedAt === null ? 'due' : 'paid',
             fallsDueAt: row.dueAt,
             waitsForCase: false,
@@ -661,7 +761,8 @@ export function createPayouts({
       let refundsFrom: string | undefined;
       const left = new Map<string, Piasters | undefined>();
       for (;;) {
-        const orders = await store.refundedOrdersAfter(tx, refundsFrom, pageSize);
+        const page = await store.refundedOrdersAfter(tx, refundsFrom, pageSize);
+        const orders = page.filter(isRefundKnown);
         const ids = [...new Set(orders.map(({ enrollmentId }) => enrollmentId))];
         const fresh = ids.filter((enrollmentId) => !left.has(enrollmentId));
         const [enrollments, written] = await Promise.all([
@@ -683,8 +784,8 @@ export function createPayouts({
             teacherPartOf(parts, order),
           ]);
         }
-        const next = orders.at(-1)?.paymentId;
-        if (orders.length < pageSize || next === undefined || next === refundsFrom) break;
+        const next = page.at(-1)?.paymentId;
+        if (page.length < pageSize || next === undefined || next === refundsFrom) break;
         refundsFrom = next;
       }
 
@@ -753,10 +854,11 @@ export function createPayouts({
         store.payoutReferenceOf(tx, teacherUserId),
       ]);
       const named = (userId: string) => ({ userId, displayName: names.get(userId) ?? '' });
-      const releases: PayoutRelease[] = lines.map((line) => ({
+      const releases: PayoutRelease[] = lines.filter(isKnown).map((line) => ({
         ...(line.releaseId === undefined ? {} : { releaseId: line.releaseId }),
         part: line.part,
         amount_piasters: toPlainNumber(line.amount_piasters),
+        ...additionIn(line),
         state: line.state,
         ...(line.fallsDueAt === undefined ? {} : { fallsDueAt: line.fallsDueAt.toISOString() }),
         waitsForCase: line.waitsForCase,
@@ -764,9 +866,10 @@ export function createPayouts({
         enrollmentId: line.enrollmentId,
         paymentId: line.paymentId,
         student: named(line.studentUserId),
-        orders: line.orders.map(({ paymentId, amount_piasters }) => ({
+        orders: line.orders.map(({ paymentId, amount_piasters, topup_piasters }) => ({
           paymentId,
           amount_piasters: toPlainNumber(amount_piasters),
+          ...additionIn({ topup_piasters }),
         })),
       }));
       const deductions: PayoutDeduction[] = refunded.flatMap((order) => {
@@ -782,7 +885,7 @@ export function createPayouts({
             paymentId: order.paymentId,
             enrollmentId: order.enrollmentId,
             student: named(one.facts.enrollment.studentUserId),
-            refunded_piasters: toPlainNumber(order.refunded_piasters),
+            refunded_piasters: toPlainNumber(order.refund.refunded_piasters),
             share_piasters: toPlainNumber(refundShareOf(order)),
             ...(platform === 0 ? {} : { platformShare_piasters: platform }),
             ...(closing === undefined
@@ -800,6 +903,15 @@ export function createPayouts({
           monthStartOf(now),
         ),
         releases,
+        ...undeterminedOf(lines, (line) => ({
+          part: line.part,
+          ...additionIn(line),
+          ...(line.fallsDueAt === undefined ? {} : { fallsDueAt: line.fallsDueAt.toISOString() }),
+          waitsForCase: line.waitsForCase,
+          enrollmentId: line.enrollmentId,
+          student: named(line.studentUserId),
+          awaitedPaymentIds: awaitedPaymentsOf(byEnrollment.get(line.enrollmentId)),
+        })),
         deductions,
       };
     },
@@ -889,8 +1001,7 @@ export function createPayouts({
         },
         async (on) => {
           const ids = { adminId, enrollmentId };
-          const refuse = (cause: ExcusedRefusal) =>
-            refusal(ids, 'CONFLICT', cause, 'excused add');
+          const refuse = (cause: ExcusedRefusal) => refusal(ids, 'CONFLICT', cause, 'excused add');
           if (!isPiasters(requested) || requested === 0) {
             throw refuse('amount_invalid');
           }

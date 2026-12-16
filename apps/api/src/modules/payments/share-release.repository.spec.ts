@@ -26,9 +26,14 @@ const row = (
   instalmentMonth,
   grossPiasters: gross,
   teacherSharePiasters: share,
+  teacherTopupPiasters: 0n,
   teacherShareRatePercent: share === null ? null : 70,
   halfReleaseRatePercent: 25,
   refundedPiasters: 0n,
+  refundedMinor: 0n,
+  currency: 'EGP',
+  chargedMinor: gross,
+  instalmentFeeMinor: 0n,
 });
 
 function clientOf(rows: readonly unknown[]) {
@@ -96,7 +101,7 @@ describe('shareOrdersOf (006:T011: every paid order with a share, with its kind)
         where: {
           enrollmentId: { in: [PROGRAMME] },
           status: { in: ['paid', 'refunded'] },
-          teacherSharePiasters: { not: null },
+          teacherShareRatePercent: { not: null },
         },
         orderBy: { id: 'asc' },
         select: expect.objectContaining({ kind: true, grossPiasters: true }),

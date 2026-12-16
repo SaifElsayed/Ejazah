@@ -52,11 +52,16 @@ function order(n: number, overrides: Partial<MonitorOrderRow> = {}): MonitorOrde
     chargedMinor: 120_000n,
     instalmentFeeMinor: 0n,
     grossPiasters: 120_000n,
+    grossRecordedByAdminId: null,
+    grossRecordedAt: null,
+    grossRecordedReason: null,
+    teacherTopupPiasters: 0n,
     gatewayFeePiasters: null,
     netPiasters: null,
     teacherShareRatePercent: null,
     teacherSharePiasters: null,
     refundedPiasters: 0n,
+    refundedMinor: 0n,
     refundReportedAt: null,
     currency: 'EGP',
     createdAt: new Date(CREATED[n - 1] ?? '2026-11-09T10:00:00Z'),
@@ -316,6 +321,32 @@ describe('payments.list', () => {
     expect(answer.items[1]).not.toHaveProperty('teacherShare_piasters');
   });
 
+  // 006:T062 (FR-813, FR-814).
+  it('marks an order whose pounds are not known, and names its platform’s addition', async () => {
+    const waiting = order(2, {
+      status: 'paid',
+      currency: 'SAR',
+      grossPiasters: null,
+      teacherShareRatePercent: 70,
+      teacherTopupPiasters: 5_250n,
+    });
+    const asked: unknown[] = [];
+    const base = storeOf([order(1), waiting]);
+    const store = {
+      ...base,
+      orderPage: async (...args: Parameters<typeof base.orderPage>) => {
+        asked.push(args[1]);
+        return base.orderPage(...args);
+      },
+    };
+    const [item, known] = (await serviceOver(store).list(tx, { egpAwaited: true })).items;
+    expect(item).toMatchObject({ egpAwaited: true, teacherAddition_piasters: 5_250 });
+    expect(item).not.toHaveProperty('teacherShare_piasters');
+    expect(known).not.toHaveProperty('egpAwaited');
+    expect(known).not.toHaveProperty('teacherAddition_piasters');
+    expect(asked[0]).toMatchObject({ egpAwaited: true });
+  });
+
   it('answers each order’s refunded total, a partly refunded order still paid (003:T102, DEC-82)', async () => {
     const partly = order(2, { status: 'paid', refundedPiasters: 30_000n });
     const answer = await serviceOver(storeOf([order(1), partly])).list(tx, {});
@@ -493,16 +524,20 @@ describe('payments.get', () => {
     const flagged = order(3, {
       status: 'paid',
       refundedPiasters: 30_000n,
+      refundedMinor: 30_000n,
       refundReportedAt: new Date('2026-11-18T09:00:00Z'),
     });
     const answer = await serviceOver(storeOf([orders[0]!, flagged, refunded])).get(tx, orderId(3));
     expect(answer).toMatchObject({
       status: 'paid',
       refunded_piasters: piasters(30_000),
+      // 006:T063: the total in the order's currency beside it.
+      refunded: { currency: 'EGP', amount_minor: 30_000 },
       refundReportedAt: '2026-11-18T09:00:00.000Z',
     });
     const unflagged = await serviceOver(storeOf(orders)).get(tx, orderId(3));
     expect(unflagged).not.toHaveProperty('refundReportedAt');
+    expect(unflagged).not.toHaveProperty('refunded');
   });
 
   it('answers an unpaid order with no fee, no net and no transaction', async () => {

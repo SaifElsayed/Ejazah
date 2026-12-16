@@ -18,12 +18,14 @@ interface Row {
   readonly enrollmentId: string;
   readonly status: string;
   readonly refundedPiasters: bigint;
+  readonly refundedMinor: bigint;
 }
 
 interface Where {
   readonly enrollmentId?: string;
   readonly status?: string;
   readonly refundedPiasters?: { readonly gt: bigint };
+  readonly refundedMinor?: { readonly gt: bigint };
   readonly OR?: readonly Where[];
 }
 
@@ -34,8 +36,8 @@ function matches(row: Row, where: Where): boolean {
       if (!(condition as readonly Where[]).some((branch) => matches(row, branch))) return false;
     } else if (field === 'enrollmentId' || field === 'status') {
       if (row[field] !== condition) return false;
-    } else if (field === 'refundedPiasters') {
-      if (!(row.refundedPiasters > (condition as { gt: bigint }).gt)) return false;
+    } else if (field === 'refundedPiasters' || field === 'refundedMinor') {
+      if (!(row[field] > (condition as { gt: bigint }).gt)) return false;
     } else {
       throw new Error(`the read names a field this double does not know: ${field}`);
     }
@@ -62,6 +64,7 @@ const order = (n: number, overrides: Partial<Row> = {}): Row => ({
   enrollmentId: ENROLLMENT,
   status: 'paid',
   refundedPiasters: 0n,
+  refundedMinor: 0n,
   ...overrides,
 });
 
@@ -79,6 +82,11 @@ describe('refundedOf (T073, FR-507, Q4 (a); 003:T102, Q-3 (a))', () => {
 
   it('answers true after a partial refund, the order still paid', async () => {
     const { client } = orders([order(1, { refundedPiasters: 7_500n })]);
+    expect(await refundedOf(client, ENROLLMENT)).toBe(true);
+  });
+
+  it('006:T063 answers true after a part refund in riyals whose pounds are not known', async () => {
+    const { client } = orders([order(1, { refundedMinor: 3_740n })]);
     expect(await refundedOf(client, ENROLLMENT)).toBe(true);
   });
 

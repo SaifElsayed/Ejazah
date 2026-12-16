@@ -435,7 +435,15 @@ export { type ReleaseRow, releasesOf } from './share-release.repository.js';
  */
 export type AdminPayouts = Pick<
   Payouts,
-  'list' | 'get' | 'mark' | 'unmark' | 'addExcused' | 'cancelExcused'
+  | 'list'
+  | 'get'
+  | 'mark'
+  | 'unmark'
+  | 'addExcused'
+  | 'cancelExcused'
+  // 006:T062 (FR-813): what an order in another currency brought, recorded and corrected.
+  | 'recordReceived'
+  | 'correctReceived'
 >;
 
 // 006:T032 (B-FA; SRS DEC-120; rule d, exports only): the payouts' service and its store over the real
@@ -481,6 +489,8 @@ export function createPayoutServices({
       // 006:T032 (SRS DEC-120): an excused release on a recitation teacher's dropout, and its cancel.
       addExcused: (tx, adminId, input) => payouts.addExcused(tx, adminId, input),
       cancelExcused: (tx, adminId, input) => payouts.cancelExcused(tx, adminId, input),
+      recordReceived: (tx, adminId, input) => payouts.recordReceived(tx, adminId, input),
+      correctReceived: (tx, adminId, input) => payouts.correctReceived(tx, adminId, input),
     },
     teacher: {
       get: (teacherUserId) => transactions.run((tx) => payouts.teacherDues(tx, teacherUserId)),

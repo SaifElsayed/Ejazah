@@ -126,7 +126,11 @@ describe('the payment stand-in: signed events (T117, FR-074, R-MONEY-8, R-MONEY-
       gateway_fee_piasters: 750,
       net_piasters: 24_250,
       currency: 'EGP',
-    } satisfies Record<keyof Extract<GatewayEvent, { type: 'paid' }>, unknown>);
+    } satisfies Record<
+      // An order in pounds says nothing of what it brought (006:T062).
+      Exclude<keyof Extract<GatewayEvent, { type: 'paid' }>, 'received_piasters'>,
+      unknown
+    >);
   });
 
   it('reports an order in another currency in its own units, with no pounds (006:T061)', async () => {
@@ -192,21 +196,22 @@ describe('the payment stand-in: signed events (T117, FR-074, R-MONEY-8, R-MONEY-
     );
 
     const parsed = [];
-    for (const refunded_piasters of [piasters(7_500), 'whole_order', undefined] as const) {
+    for (const refunded_minor of [piasters(7_500), 'whole_order', undefined] as const) {
       const { rawBody, headers } = payments.orderEvent(
         gatewayOrderId,
         'refunded',
-        refunded_piasters === undefined ? {} : { refunded_piasters },
+        refunded_minor === undefined ? {} : { refunded_minor },
       );
       parsed.push(await payments.verifyAndParseEvent(rawBody, headers));
     }
 
     expect(parsed).toEqual(
-      [7_500, 'whole_order', 25_000].map((refunded_piasters) => ({
+      [7_500, 'whole_order', 25_000].map((refunded_minor) => ({
         type: 'refunded',
         providerEventId: expect.any(String) as unknown,
         gatewayOrderId,
-        refunded_piasters,
+        refunded_minor,
+        currency: 'EGP',
       })),
     );
   });

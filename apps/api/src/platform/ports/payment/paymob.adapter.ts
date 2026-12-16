@@ -332,6 +332,8 @@ export interface PaymobOptions {
   readonly currencyIntegrations?: Readonly<Partial<Record<string, number>>>;
   /** The auth integration a split is paid on; without it, a split is refused. */
   readonly splitIntegrationId?: number;
+  /** 006:T061: the split integrations of the other currencies; one absent has no split. */
+  readonly currencySplitIntegrations?: Readonly<Partial<Record<string, number>>>;
   /**
    * 006:T013 (R-510): the saved-card integration. Without it the token callback is off: every
    * `TOKEN` callback is refused (`MalformedEventError`) and no card is saved.
@@ -342,6 +344,8 @@ export interface PaymobOptions {
    * `apiKey`, the automatic charge is off: `chargeSavedCard` refuses `charge_off` before any request.
    */
   readonly motoIntegrationId?: number;
+  /** 006:T061: the Moto integrations of the other currencies; one absent has no automatic charge. */
+  readonly currencyMotoIntegrations?: Readonly<Partial<Record<string, number>>>;
   /**
    * 006:T014 (Q-11 (a)): the API key the inquiry's auth token is made from. Without it the live
    * inquiry is off: `inquireOrder` answers `no_answer`, sending nothing.
@@ -379,7 +383,8 @@ export class PaymobPaymentAdapter implements PaymentPort {
   }
 
   canCharge(currency: string): boolean {
-    return currency === 'EGP' || Object.hasOwn(this.#options.currencyIntegrations ?? {}, currency);
+    const { integrationId, currencyIntegrations } = this.#options;
+    return idOf(currency, integrationId, currencyIntegrations) !== undefined;
   }
 
   // 006:T013: `saveCard` adds nothing to the intention. Paymob takes no field that asks to save a card:
@@ -419,7 +424,7 @@ export class PaymobPaymentAdapter implements PaymentPort {
         },
         expiration: lifetimeSeconds,
         notification_url: this.#options.notificationUrl,
-        ...this.#split({ enrollmentId }, payee),
+        ...this.#split({ enrollmentId }, currency, payee),
       }),
     );
     if (!answer.success) throw new GatewayRequestError('unreadable');
@@ -447,9 +452,21 @@ export class PaymobPaymentAdapter implements PaymentPort {
     payee: CheckoutPayee | undefined,
     recordOrder: (gatewayOrderId: string) => Promise<boolean>,
   ): Promise<SavedCardCharge> {
-    const { motoIntegrationId } = this.#options;
+    const options = this.#options;
+    const motoIntegrationId = idOf(
+      currency,
+      options.motoIntegrationId,
+      options.currencyMotoIntegrations,
+    );
     // Off unless both are set: a payment with no answer must be one the inquiry can ask about.
-    if (motoIntegrationId === undefined || this.#options.apiKey === undefined) {
+    if (motoIntegrationId === undefined || options.apiKey === undefined) {
+      options.log?.warn(
+        {
+          paymentId,
+          reason: motoIntegrationId === undefined ? 'no_moto_integration' : 'no_api_key',
+        },
+        'An automatic charge is off: the student pays by hand',
+      );
       throw new ChargeRefusedError('charge_off');
     }
     if (this.#options.mode === 'live' && payee === undefined) {
@@ -464,7 +481,7 @@ export class PaymobPaymentAdapter implements PaymentPort {
       throw new RangeError('The latest expiry leaves the order less than a second.');
     }
     const amount: number = charged_minor;
-    const split = this.#split({ paymentId }, payee);
+    const split = this.#split({ paymentId }, currency, payee);
     let order: z.infer<typeof motoIntentionAnswer>;
     try {
       const answer = motoIntentionAnswer.safeParse(
@@ -564,24 +581,22 @@ export class PaymobPaymentAdapter implements PaymentPort {
 
   /** 006:T061 (ADR 0031 D9): the card integration of a currency; one without is refused unsent. */
   #integrationOf(currency: string): number {
-    const id =
-      currency === 'EGP'
-        ? this.#options.integrationId
-        : this.#options.currencyIntegrations?.[currency];
+    const id = idOf(currency, this.#options.integrationId, this.#options.currencyIntegrations);
     if (id === undefined) throw new Error('No card integration is set for the order’s currency.');
     return id;
   }
 
   /** The integrations this adapter's orders are paid on. */
   #integrations(): readonly number[] {
-    const { integrationId, splitIntegrationId, motoIntegrationId, currencyIntegrations } =
-      this.#options;
+    const options = this.#options;
     // 006:T014: an automatic charge's transaction is paid on the Moto integration.
     return [
-      integrationId,
-      splitIntegrationId,
-      motoIntegrationId,
-      ...Object.values(currencyIntegrations ?? {}),
+      options.integrationId,
+      options.splitIntegrationId,
+      options.motoIntegrationId,
+      ...Object.values(options.currencyIntegrations ?? {}),
+      ...Object.values(options.currencySplitIntegrations ?? {}),
+      ...Object.values(options.currencyMotoIntegrations ?? {}),
     ].filter((id): id is number => id !== undefined);
   }
 
@@ -590,20 +605,26 @@ export class PaymobPaymentAdapter implements PaymentPort {
    * test mode with no auth integration set, the order goes with no split and one warn line of ids
    * and the reason (003:T101): the gateway's test account has no split integration, and refusing
    * would fail every checkout there. Live mode always has one (the env schema, T109); its absence
-   * there is refused, sending nothing.
+   * there is refused, sending nothing. 006:T061: on the order's currency's own integration, under the
+   * same rule.
    */
-  #split(ids: object, payee: CheckoutPayee | undefined): Record<string, unknown> {
+  #split(ids: object, currency: string, payee: CheckoutPayee | undefined): Record<string, unknown> {
     if (payee === undefined) return {};
-    const { splitIntegrationId } = this.#options;
+    const { splitIntegrationId: pounds, currencySplitIntegrations } = this.#options;
+    const splitIntegrationId = idOf(currency, pounds, currencySplitIntegrations);
+    const key =
+      currency === POUNDS
+        ? 'PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID'
+        : 'PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS';
     if (splitIntegrationId === undefined) {
       if (this.#options.mode === 'test') {
         this.#options.log?.warn(
           { ...ids, reason: 'no_split_integration' },
-          'A test-mode checkout goes with no split: no PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID is set',
+          `A test-mode checkout goes with no split: ${key} names no integration for it`,
         );
         return {};
       }
-      throw new Error('A split needs PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID, which is not set.');
+      throw new Error(`A split needs its integration, which ${key} does not name.`);
     }
     return {
       split_amounts: [
@@ -696,6 +717,18 @@ export class PaymobPaymentAdapter implements PaymentPort {
   }
 }
 
+const POUNDS = 'EGP';
+
+/** 006:T061 (ADR 0031 D9): a currency's integration: the pound's own key, or the list's entry. */
+function idOf(
+  currency: string,
+  pounds: number | undefined,
+  others: Readonly<Partial<Record<string, number>>> | undefined,
+): number | undefined {
+  if (currency === POUNDS) return pounds;
+  return others !== undefined && Object.hasOwn(others, currency) ? others[currency] : undefined;
+}
+
 /** 006:T013: the port's `card_saved` for a signed card, read from its signed fields alone. */
 function cardEventOf(saved: SignedCard): GatewayEvent {
   return {
@@ -731,7 +764,8 @@ function eventOf(transaction: SignedTransaction): GatewayEvent {
       type: 'refunded',
       providerEventId: providerEventId('refunded'),
       gatewayOrderId,
-      refunded_piasters: transaction.is_voided ? 'whole_order' : signedPiasters(transaction),
+      refunded_minor: transaction.is_voided ? 'whole_order' : signedAmount(transaction),
+      currency: transaction.currency,
     };
   }
   if (!transaction.has_parent_transaction && (transaction.is_refunded || transaction.is_voided)) {
@@ -808,15 +842,6 @@ function inquiredEventOf(
 function signedAmount(transaction: SignedTransaction): ChargedMinor {
   try {
     return chargedMinorOf(transaction.currency, transaction.amount_cents);
-  } catch {
-    throw new MalformedEventError();
-  }
-}
-
-/** A refund's signed amount, recorded in pounds until a refund in another currency is (006:T063). */
-function signedPiasters(transaction: SignedTransaction): Piasters {
-  try {
-    return piasters(transaction.amount_cents);
   } catch {
     throw new MalformedEventError();
   }

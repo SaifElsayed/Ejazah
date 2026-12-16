@@ -19,7 +19,15 @@ type Client = Pick<Transaction, 'payment'>;
 /** Whether any gateway order of the enrollment has a refund recorded (Q-3 (a)), read with no lock (N3). */
 export async function refundedOf(tx: Client, enrollmentId: string): Promise<boolean> {
   const refunded = await tx.payment.findFirst({
-    where: { enrollmentId, OR: [{ status: 'refunded' }, { refundedPiasters: { gt: 0n } }] },
+    where: {
+      enrollmentId,
+      OR: [
+        { status: 'refunded' },
+        { refundedPiasters: { gt: 0n } },
+        // 006:T063: an order in another currency whose pounds are not known.
+        { refundedMinor: { gt: 0n } },
+      ],
+    },
     select: { id: true },
   });
   return refunded !== null;

@@ -46,14 +46,16 @@ export type {
   RatesInForcePort,
 } from './pricing.ports.js';
 // 006:T060: the frozen quotes, and what is read off one.
-export { quoteOf } from './quotes.repository.js';
+export { offerQuotesOf, quoteOf } from './quotes.repository.js';
 export {
   additionOf,
   expectedShareOf,
   isAsQuoted,
+  monthAdditionOf,
   monthChargeOf,
   type PricedAmounts,
   type Quote,
+  restAdditionOf,
   restOf,
   worthOf,
 } from './quotes.rules.js';

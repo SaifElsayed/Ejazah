@@ -45,6 +45,7 @@ import { z } from 'zod';
 
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { orderMoneyOf } from './order-refund.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
@@ -171,12 +172,37 @@ function consentOf(row: MonitorConsentRow | null): Pick<PaymentsGetOutput, 'cons
 }
 
 /** 006:T061 (FR-811): what the student was charged, and the instalment fee inside it. */
-function chargeOf({ currency, chargedMinor, instalmentFeeMinor }: MonitorOrderRow) {
+function chargeOf(row: MonitorOrderRow) {
+  const { currency, chargedMinor, instalmentFeeMinor, teacherTopupPiasters } = row;
   const order = paymentCurrency.parse(currency);
+  const { refunded } = orderMoneyOf(row);
   return {
+    // 006:T063 (DEC-151): the refunded total in the order's currency, where there is one.
+    ...(refunded.amount_minor === 0 ? {} : { refunded }),
+    ...grossOf(row),
+    ...(teacherTopupPiasters === 0n
+      ? {}
+      : { teacherAddition_piasters: piasters(Number(teacherTopupPiasters)) }),
     charged: { currency: order, amount_minor: Number(chargedMinor) },
     instalmentFee: { currency: order, amount_minor: Number(instalmentFeeMinor) },
   };
+}
+
+/**
+ * 006:T062 (FR-813): the pounds the order brought, or that they are not known: the published field is
+ * required, so it carries 0 beside the mark that says never to show it.
+ */
+function grossOf({ grossPiasters }: MonitorOrderRow) {
+  return grossPiasters === null
+    ? { gross_piasters: piasters(0), egpAwaited: true as const }
+    : { gross_piasters: piasters(Number(grossPiasters)) };
+}
+
+/** 006:T062: the administrator's record of those pounds, its three columns together. */
+function receivedRecordOf(row: MonitorOrderRow): Pick<PaymentsGetOutput, 'receivedRecord'> {
+  const { grossRecordedByAdminId: adminId, grossRecordedAt: at, grossRecordedReason: reason } = row;
+  if (adminId === null || at === null || reason === null) return {};
+  return { receivedRecord: { adminId, at: at.toISOString(), reason } };
 }
 
 /** The fee and net as reported, each present only once reported (FR-PAYG-7). */
@@ -227,6 +253,7 @@ export class PaymentsMonitorService {
       const rows = await this.#store.orderPage(tx, {
         status: query.status,
         enrollmentId: query.enrollmentId,
+        egpAwaited: query.egpAwaited,
         after,
         limit: window,
       });
@@ -303,7 +330,7 @@ export class PaymentsMonitorService {
       status: order.status,
       createdAt: order.createdAt.toISOString(),
       ...chargeOf(order),
-      gross_piasters: piasters(Number(order.grossPiasters)),
+      ...receivedRecordOf(order),
       ...settlementOf(order),
       ...teacherShareOf(order),
       refunded_piasters: piasters(Number(order.refundedPiasters)),
@@ -387,7 +414,6 @@ function itemOf(
       displayName: party === undefined ? '' : (names.get(party.studentUserId) ?? ''),
     },
     ...chargeOf(row),
-    gross_piasters: piasters(Number(row.grossPiasters)),
     ...settlementOf(row),
     ...teacherShareOf(row),
     // 003:T102 (DEC-82): the refunded total, 0 until a refund is recorded.

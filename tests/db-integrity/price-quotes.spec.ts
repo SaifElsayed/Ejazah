@@ -43,6 +43,8 @@ import {
   payableCountriesOver,
   type Quote,
   ratesInForce,
+  additionOf,
+  restAdditionOf,
 } from '../../apps/api/src/modules/pricing/index.js';
 import { ColumnCipher } from '../../apps/api/src/platform/crypto/encryption.js';
 import {
@@ -63,7 +65,7 @@ import {
 } from '../../apps/api/src/platform/ports/payment/payment.port.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import type { MoneyAmount } from '../../packages/contracts/src/index.js';
-import { piasters, usdCents } from '../../packages/money/src/index.js';
+import { piasters, sumOf, usdCents } from '../../packages/money/src/index.js';
 import {
   addDays,
   addHours,
@@ -261,7 +263,12 @@ async function closeDiscounts(): Promise<void> {
 }
 
 /** A discount the platform bears alone, 50 % by default, `most` subscriptions at most. */
-async function limited(countryCode: string, most: number, percent = 50): Promise<string> {
+async function limited(
+  countryCode: string,
+  most: number,
+  percent = 50,
+  ceiling = 70_000_000n,
+): Promise<string> {
   const { id } = await database.countryDiscount.create({
     data: {
       countryCode,
@@ -270,7 +277,7 @@ async function limited(countryCode: string, most: number, percent = 50): Promise
       startsAt: new Date('2026-12-01T00:00:00Z'),
       enabled: true,
       maxSubscriptions: most,
-      maxTopupPiasters: 70_000_000n,
+      maxTopupPiasters: ceiling,
       createdByAdminId: adminId,
     },
     select: { id: true },
@@ -494,6 +501,30 @@ describe('the offer frozen (FR-807, FR-808)', () => {
     expect(before).toEqual([50_152, 50_152, 50_132]);
     await rateNow('EGP', 5_500_000_000n);
     expect(await months(enrollmentId)).toEqual(before);
+  });
+
+  // 006:T062 (FR-814): the ceiling is over the assessment and the programme together.
+  it('a ceiling of 1,000 EGP is spent by the assessment and the offer together, never passed', async () => {
+    await closeDiscounts();
+    await limited('SA', 5, 50, 100_000n);
+    const { teacherId, enrollmentId } = await awaitingOffer('SA');
+    const fee = await run((tx) => quotes.quoteOf(tx, enrollmentId, 'assessment'));
+    if (fee === null) throw new Error('no fee quote');
+    const added_piasters = additionOf(fee, 70);
+    expect(added_piasters).toBeGreaterThan(0);
+    await database.$executeRaw`
+      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, currency, charged_minor,
+                            teacher_share_rate_percent, teacher_topup_piasters, kind, status,
+                            expires_at, updated_at)
+      VALUES (${enrollmentId}::uuid, 'fake', ${`probe-order-${randomUUID()}`}, 'SAR',
+              ${fee.total.amount_minor}, 70, ${added_piasters}, 'assessment', 'paid', now(), now())`;
+    await programmes().offer(teacherId, offerOf(enrollmentId), noSignal);
+    const offer = await offerQuote(enrollmentId);
+    if (offer === null) throw new Error('no offer quote');
+    const both_piasters = sumOf([added_piasters, restAdditionOf(offer, fee, 70)]);
+    expect(both_piasters).toBeLessThanOrEqual(100_000);
+    // Within the riyal the price is rounded up to: 13.34 EGP, 9.34 of it the teacher's.
+    expect(both_piasters).toBeGreaterThan(99_065);
   });
 
   it('is in the assessment’s country: 760 SAR less the 12 paid to the student, pounds to the teacher', async () => {

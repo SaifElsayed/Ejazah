@@ -3475,6 +3475,8 @@
         "output": {
           "$": { "type": "object" },
           "$.amount": { "type": "object" },
+          "$.amount.additionReleased_piasters": { "type": "integer" },
+          "$.amount.additionStopped_piasters": { "type": "integer" },
           "$.amount.cause": {
             "required": true,
             "type": "string",
@@ -3486,16 +3488,186 @@
               "student_fault_close"
             ]
           },
+          "$.amount.decision": { "type": "object" },
+          "$.amount.decision.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.decision.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.amount.decision_piasters": { "required": true, "type": "integer" },
+          "$.amount.egpAwaited": { "type": "boolean", "values": ["true"] },
           "$.amount.excusableCap_piasters": { "type": "integer" },
           "$.amount.excusedLive": { "type": "boolean", "values": ["true"] },
           "$.amount.held_piasters": { "required": true, "type": "integer" },
+          "$.amount.instalmentFee": { "type": "object" },
+          "$.amount.instalmentFee.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.instalmentFee.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.amount.owed": { "type": "object" },
+          "$.amount.owed.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.owed.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.amount.owed_piasters": { "required": true, "type": "integer" },
           "$.amount.platformPart_piasters": { "required": true, "type": "integer" },
+          "$.amount.refund": { "type": "object" },
+          "$.amount.refund.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.refund.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.amount.refund_piasters": { "required": true, "type": "integer" },
+          "$.amount.refunded": { "type": "object" },
+          "$.amount.refunded.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.refunded.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.amount.refunded_piasters": { "required": true, "type": "integer" },
+          "$.amount.releaseAddition_piasters": { "type": "integer" },
           "$.amount.release_piasters": { "required": true, "type": "integer" },
           "$.amount.released_piasters": { "required": true, "type": "integer" },
+          "$.amount.total": { "type": "object" },
+          "$.amount.total.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.total.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.amount.total_piasters": { "required": true, "type": "integer" }
         }
       },
@@ -3548,6 +3720,7 @@
           "$.createdAt": { "required": true, "type": "string" },
           "$.currency": { "required": true, "type": "string" },
           "$.declineKind": { "type": "string", "values": ["hard", "soft"] },
+          "$.egpAwaited": { "type": "boolean", "values": ["true"] },
           "$.enrollment": { "type": "object" },
           "$.enrollment.cancellationReason": {
             "type": "string",
@@ -3724,7 +3897,39 @@
             "values": ["created", "expired", "failed", "paid", "refunded"]
           },
           "$.paymentId": { "required": true, "type": "string" },
+          "$.receivedRecord": { "type": "object" },
+          "$.receivedRecord.adminId": { "required": true, "type": "string" },
+          "$.receivedRecord.at": { "required": true, "type": "string" },
+          "$.receivedRecord.reason": { "required": true, "type": "string" },
           "$.refundReportedAt": { "type": "string" },
+          "$.refunded": { "type": "object" },
+          "$.refunded.amount_minor": { "required": true, "type": "integer" },
+          "$.refunded.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.refunded_piasters": { "required": true, "type": "integer" },
           "$.status": {
             "required": true,
@@ -3733,6 +3938,7 @@
           },
           "$.student": { "required": true, "type": "object" },
           "$.student.displayName": { "required": true, "type": "string" },
+          "$.teacherAddition_piasters": { "type": "integer" },
           "$.teacherShareRatePercent": { "type": "integer" },
           "$.teacherShare_piasters": { "type": "integer" }
         }
@@ -3741,6 +3947,7 @@
         "input": {
           "$": { "type": "object" },
           "$.cursor": { "type": "string" },
+          "$.egpAwaited": { "type": "boolean", "values": ["true"] },
           "$.enrollmentId": { "type": "string" },
           "$.search": { "type": "string" },
           "$.status": {
@@ -3784,6 +3991,7 @@
           },
           "$.items[].createdAt": { "required": true, "type": "string" },
           "$.items[].declineKind": { "type": "string", "values": ["hard", "soft"] },
+          "$.items[].egpAwaited": { "type": "boolean", "values": ["true"] },
           "$.items[].enrollmentCancelled": { "required": true, "type": "boolean" },
           "$.items[].gatewayFee_piasters": { "type": "integer" },
           "$.items[].gatewayOrderId": { "required": true, "type": "string" },
@@ -3823,6 +4031,34 @@
           },
           "$.items[].net_piasters": { "type": "integer" },
           "$.items[].paymentId": { "required": true, "type": "string" },
+          "$.items[].refunded": { "type": "object" },
+          "$.items[].refunded.amount_minor": { "required": true, "type": "integer" },
+          "$.items[].refunded.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.items[].refunded_piasters": { "required": true, "type": "integer" },
           "$.items[].status": {
             "required": true,
@@ -3831,6 +4067,7 @@
           },
           "$.items[].student": { "required": true, "type": "object" },
           "$.items[].student.displayName": { "required": true, "type": "string" },
+          "$.items[].teacherAddition_piasters": { "type": "integer" },
           "$.items[].teacherShareRatePercent": { "type": "integer" },
           "$.items[].teacherShare_piasters": { "type": "integer" },
           "$.nextCursor": { "type": "string" }
@@ -3857,6 +4094,18 @@
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
       },
+      "payouts.correctReceived": {
+        "input": {
+          "$": { "type": "object" },
+          "$.current_piasters": { "required": true, "type": "integer" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.paymentId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.received_piasters": { "required": true, "type": "integer" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "payouts.get": {
         "input": {
           "$": { "type": "object" },
@@ -3879,6 +4128,7 @@
           "$.deductions[].student.displayName": { "required": true, "type": "string" },
           "$.deductions[].student.userId": { "required": true, "type": "string" },
           "$.figures": { "required": true, "type": "object" },
+          "$.figures.awaitingEgp": { "type": "integer" },
           "$.figures.dueNow_piasters": { "required": true, "type": "integer" },
           "$.figures.held_piasters": { "required": true, "type": "integer" },
           "$.figures.paidThisMonth_piasters": { "required": true, "type": "integer" },
@@ -3887,11 +4137,13 @@
           "$.payoutAccountMasked": { "type": "string" },
           "$.releases": { "required": true, "type": "array" },
           "$.releases[]": { "type": "object" },
+          "$.releases[].addition_piasters": { "type": "integer" },
           "$.releases[].amount_piasters": { "required": true, "type": "integer" },
           "$.releases[].enrollmentId": { "required": true, "type": "string" },
           "$.releases[].fallsDueAt": { "type": "string" },
           "$.releases[].orders": { "required": true, "type": "array" },
           "$.releases[].orders[]": { "type": "object" },
+          "$.releases[].orders[].addition_piasters": { "type": "integer" },
           "$.releases[].orders[].amount_piasters": { "required": true, "type": "integer" },
           "$.releases[].orders[].paymentId": { "required": true, "type": "string" },
           "$.releases[].paidAt": { "type": "string" },
@@ -3923,7 +4175,33 @@
           "$.releases[].waitsForCase": { "required": true, "type": "boolean" },
           "$.teacher": { "required": true, "type": "object" },
           "$.teacher.displayName": { "required": true, "type": "string" },
-          "$.teacher.userId": { "required": true, "type": "string" }
+          "$.teacher.userId": { "required": true, "type": "string" },
+          "$.undetermined": { "type": "array" },
+          "$.undetermined[]": { "type": "object" },
+          "$.undetermined[].addition_piasters": { "type": "integer" },
+          "$.undetermined[].awaitedPaymentIds": { "required": true, "type": "array" },
+          "$.undetermined[].awaitedPaymentIds[]": { "type": "string" },
+          "$.undetermined[].enrollmentId": { "required": true, "type": "string" },
+          "$.undetermined[].fallsDueAt": { "type": "string" },
+          "$.undetermined[].part": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "assessment",
+              "direct_end",
+              "dropout_excused",
+              "ijazah_end",
+              "ijazah_half",
+              "programme_stopped",
+              "recitation_end",
+              "student_complaint_close",
+              "teacher_dropout"
+            ]
+          },
+          "$.undetermined[].student": { "required": true, "type": "object" },
+          "$.undetermined[].student.displayName": { "required": true, "type": "string" },
+          "$.undetermined[].student.userId": { "required": true, "type": "string" },
+          "$.undetermined[].waitsForCase": { "required": true, "type": "boolean" }
         }
       },
       "payouts.list": {
@@ -3937,6 +4215,7 @@
           "$": { "type": "object" },
           "$.items": { "required": true, "type": "array" },
           "$.items[]": { "type": "object" },
+          "$.items[].awaitingEgp": { "type": "integer" },
           "$.items[].dueNow_piasters": { "required": true, "type": "integer" },
           "$.items[].held_piasters": { "required": true, "type": "integer" },
           "$.items[].oldestDueAt": { "type": "string" },
@@ -3948,6 +4227,7 @@
           "$.items[].teacher.userId": { "required": true, "type": "string" },
           "$.nextCursor": { "type": "string" },
           "$.totals": { "required": true, "type": "object" },
+          "$.totals.awaitingEgp": { "type": "integer" },
           "$.totals.dueNow_piasters": { "required": true, "type": "integer" },
           "$.totals.held_piasters": { "required": true, "type": "integer" },
           "$.totals.paidThisMonth_piasters": { "required": true, "type": "integer" },
@@ -3960,6 +4240,17 @@
           "$": { "type": "object" },
           "$.idempotencyKey": { "required": true, "type": "string" },
           "$.releaseId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
+      "payouts.recordReceived": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.paymentId": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.received_piasters": { "required": true, "type": "integer" }
         },
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
@@ -10682,6 +10973,7 @@
           "$.paid_piasters": { "required": true, "type": "integer" },
           "$.releases": { "required": true, "type": "array" },
           "$.releases[]": { "type": "object" },
+          "$.releases[].addition_piasters": { "type": "integer" },
           "$.releases[].amount_piasters": { "required": true, "type": "integer" },
           "$.releases[].fallsDueAt": { "type": "string" },
           "$.releases[].paidAt": { "type": "string" },
@@ -10705,7 +10997,27 @@
             "type": "string",
             "values": ["due", "held", "paid"]
           },
-          "$.releases[].waitsForCase": { "required": true, "type": "boolean" }
+          "$.releases[].waitsForCase": { "required": true, "type": "boolean" },
+          "$.undetermined": { "type": "array" },
+          "$.undetermined[]": { "type": "object" },
+          "$.undetermined[].addition_piasters": { "type": "integer" },
+          "$.undetermined[].fallsDueAt": { "type": "string" },
+          "$.undetermined[].part": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "assessment",
+              "direct_end",
+              "dropout_excused",
+              "ijazah_end",
+              "ijazah_half",
+              "programme_stopped",
+              "recitation_end",
+              "student_complaint_close",
+              "teacher_dropout"
+            ]
+          },
+          "$.undetermined[].waitsForCase": { "required": true, "type": "boolean" }
         }
       },
       "teacher.dues.paid": {
@@ -10716,6 +11028,7 @@
           "$": { "type": "object" },
           "$.items": { "required": true, "type": "array" },
           "$.items[]": { "type": "object" },
+          "$.items[].addition_piasters": { "type": "integer" },
           "$.items[].amount_piasters": { "required": true, "type": "integer" },
           "$.items[].paidAt": { "required": true, "type": "string" },
           "$.items[].part": {

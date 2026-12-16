@@ -79,9 +79,10 @@ describe('the sweep insert against a path in the one order (003:T105, T005 rule 
       instalmentMonth: null,
       paid_piasters: piasters(100_000),
       share_piasters: piasters(70_000),
+      topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
-      refunded_piasters: piasters(0),
+      refund: null,
     };
     const reads: ReleaseReads = {
       shareOrdersOf: async () => new Map([[w.enrollmentId, [order]]]),
@@ -106,6 +107,7 @@ describe('the sweep insert against a path in the one order (003:T105, T005 rule 
       casesAmong: async () => new Map([[w.enrollmentId, []]]),
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
+      offerQuotesOf: async () => new Map(),
       makeupsAmong: async () => new Map(),
     };
     const reported: Error[] = [];
@@ -140,9 +142,9 @@ describe('the sweep insert against a path in the one order (003:T105, T005 rule 
     releasePath();
 
     const [pathOutcome, runOutcome] = await Promise.allSettled([path, run]);
-    expect(pathOutcome.status === 'rejected' ? causeOf(pathOutcome.reason as Error) : 'committed').toBe(
-      'committed',
-    );
+    expect(
+      pathOutcome.status === 'rejected' ? causeOf(pathOutcome.reason as Error) : 'committed',
+    ).toBe('committed');
     expect(reported.map(causeOf)).toEqual([]);
     expect(runOutcome.status === 'fulfilled' ? runOutcome.value.failed : 'rejected').toEqual([]);
 

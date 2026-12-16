@@ -641,6 +641,11 @@ No open question remains.
   > **Closed-test checklist (PR #160 r1, 2026-11-24, Major 1; Paymob question 11 in `ejazah-tools\paymob-questions-additions.md`).**
   > ⚠️ Is the inquiry's `success: true` / `pending: false` as final as the signed callback, and can a transaction it
   > reports paid be voided, refunded or charged back with no signed callback?
+  > ⚠️ (T061, 2026-12-16) Is `amount_cents` for KWD, BHD, OMR, JOD, TND, IQD and LYD in thousandths or in hundredths?
+  > The adapter sends the currency's smallest unit, thousandths. Such a currency gets an integration id only after one
+  > real test charge of it showed the right amount.
+  > ⚠️ (T062, 2026-12-16) Which field says the pounds that an order in another currency brought, and is it in the
+  > callback or only in the inquiry?
   > **Follow-up (PR #160 r1, 2026-11-24, Follow-up 5).** The stand-in's `inquireOrder` about an order it does not hold (a worker restarted
   > after the charge) rejects «unknown order»: the month stays `charge_pending`, the error is reported every 10 minutes
   > and no item opens. Development only; answering `no_answer` would follow DEC-110.
@@ -2104,6 +2109,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Done** (2026-12-16).
     - Every order takes its amount from the frozen quote: the assessment, the rest in full, each month with its instalment fee, the renewal and the automatic charge with its retry. An enrollment with no quote is charged in pounds as before. The amount is computed again under the locks before the order is written; a different one is `SUMMARY_CHANGED` and the gateway's order is cancelled.
     - A currency the gateway holds no integration for is refused `currency_not_chargeable` before the gateway (`chargeable-currency.ts`, now over the port's `canCharge`).
+    - The split and the automatic charge run on the currency's own integration too: `PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS` and `PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS`. With no Moto id the automatic charge is refused `charge_off` before any request and the student pays by hand; with no split id the order goes unsplit in test and is refused in live, where the server does not start with such a currency listed.
     - Each of the three writers of an order gives `charged_minor`; `payments/order-writers.spec.ts` fails when one leaves it out or a fourth appears, so the trigger `payments_egp_charged` stays and needs no migration.
     - A paid event is compared with the order's own charge and currency, never with its quote: an order expired in SAR and paid late is taken after its renewal was priced again in EGP. T062 and T063 keep to the same rule.
     - An order of 0 is written `paid` and settled by the confirm job's own step in one transaction (`createZeroOrders` in `jobs/confirm-enrollment.ts`); where that step would open a case or cancel, the payment is refused and nothing is written. It answers `paid: true`, and the phone opens no page.
@@ -2114,7 +2120,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - Files past the list: `platform/ports/payment/**` and `platform/web/stand-in-checkout.ts`; `payments/{payments,checkout,payments-monitor}.repository.ts`, `payments/{order-events,payments-monitor}.service.ts`, `payments/{index,chargeable-currency}.ts`; `booking/{programme-quotes,programmes,checkout-reads}.service.ts`, `booking/programmes.repository.ts`; `pricing/{discounts,quotes}.service.ts`; `contracts/src/packages.ts` and `contracts/src/admin/payments.ts`; the phone's `checkout/{hosted,outcome-api}.ts`, `checkout/screens/{Checkout,CheckoutPrevious}.tsx`; and the specs the change broke (rule d).
     - (country batch lane C, 2026-12-16)
   - Batch: country.
-- [ ] T062 The EGP received, the teacher's share and the platform's addition (FR-812 to FR-814; DEC-152, DEC-153; ADR 0031 D6, D7).
+- [x] T062 The EGP received, the teacher's share and the platform's addition (FR-812 to FR-814; DEC-152, DEC-153; ADR 0031 D6, D7).
   - **What is built.** The paid event's optional `received_piasters` (the stand-in fills it; the Paymob adapter answers none for a foreign currency). The share, the releases, the half release, the dues and the payouts read it. An administrator records it with a reason where it is missing. The addition is kept on the order and on each release, in its own column.
   - **Files.** `apps/api/src/modules/payments/{order-events.service,share-release.rules,share-release.service,payouts.service}.ts` with their repositories and `teacher-dues.router.ts`, `apps/api/src/jobs/release-teacher-shares.ts`, `packages/contracts/src/teacher-dues.ts`, `packages/contracts/src/admin/**` (payments, payouts); `apps/mobile/src/features/teacher/dues/**`.
   - **Acceptance (red first).** 76.00 SAR bringing 1,013.33 EGP: 698.14; bringing 900.00: 620.06; 501.52 EGP: 344.77; unknown: the enrollment is confirmed, no release falls due and the item appears, and recording 1,013.33 lets what was due go, once under two administrators; an event of another amount or currency is refused as today; platform-borne 50 %, in full: 3,447.50 + 3,447.50, the releases adding up to both; an order of 0 has the addition alone; a ceiling of 7,000 with 52.50 added on the assessment lets the offer add 6,947.50, its months' additions adding up to exactly that.
@@ -2122,8 +2128,19 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None new.
   - **The administrator.** Records the EGP received, and corrects that record, with a reason, until a release of that order is paid.
   - **Strings (MSA).** «يُحدَّد المبلغ بعد وصول الدفعة»، «إضافة من الإدارة: {المبلغ}».
+  - **Done** (2026-12-16).
+    - An order's pounds are null until they are known, and no reader takes that as 0: `paid_piasters` and `share_piasters` are `Piasters | null` in the releases, the dues, the payouts and the cases. A release that rests on such an order has no amount and never falls due; one that does not is released as before.
+    - A release is planned in two parts by the same rules, the share and the platform's addition, and written with both (`amount_piasters`, `topup_piasters`). The half's addition is 25 % of the addition on the whole offer at its frozen rates.
+    - The sweep judges again under the enrollment's lock before it writes, so no release is written on pounds being corrected.
+    - `payouts.recordReceived` and `payouts.correctReceived`, keyed, with a reason, under `rate_limit_payout_mark`, audited on the order. The correction rewrites a release not yet paid, and is refused once one is, where the gateway said the figure, or where today's facts would not write that release again (`release_fixed`).
+    - A figure the gateway says after a record is not written: it is reported to the process's errors and the record stands. **Owed:** FR-813 has it shown beside the record, which needs a column (asked of the coordinator).
+    - The panel reads `egpAwaited`, `teacherAddition_piasters` and `receivedRecord` on an order, the filter `egpAwaited` on `payments.list`, and `undetermined` with the orders to record on `payouts.get`. A teacher reads «يُحدَّد المبلغ بعد وصول الدفعة» with no reason.
+    - An excused release has no cap while what the sessions taken brought is not known (`egp_awaited`), and its cap holds no addition.
+    - **To ask Paymob:** which field of the callback, or of the transaction's inquiry, says the pounds an order in another currency brought; until then the adapter says none and an administrator records each.
+    - Files past the list: `payments/received-amount.service.ts` (new), `payments/{programme-amounts,payments-monitor.service,payments-monitor.repository,checkout.service,checkout.repository,payouts-admin.router,index}.ts`; `pricing/quotes.{rules,service,repository}.ts` and `pricing/index.ts`; `booking/programme-quotes.service.ts` (the ceiling over both); `platform/ports/payment/{payment.port,fake.adapter}.ts`; `contracts/src/idempotent-procedures.ts`; and the specs the change broke (rule d).
+    - (country batch lane C, 2026-12-16)
   - Batch: country.
-- [ ] T063 Cases, refunds and a teacher's withdrawal in two currencies (FR-816; DEC-85, DEC-151; ADR 0031 D6).
+- [x] T063 Cases, refunds and a teacher's withdrawal in two currencies (FR-816; DEC-85, DEC-151; ADR 0031 D6).
   - **What is built.** What a student is owed is in the order's currency, and what it takes off the teacher in EGP; the instalment fee enters the ijazah-track withdrawal's amount alone; the refunded total is kept in the order's currency, with its EGP part.
   - **Files.** `apps/api/src/modules/payments/{case-amount.rules,case-amount.service,order-events.service,share-release.rules}.ts`, `apps/api/src/modules/booking/programme-close.service.ts`, the cases' contracts in `packages/contracts/src/admin/**`.
   - **Acceptance (red first).** An ijazah withdrawal after three months in Egypt: 3 × 501.52 + 75 = 1,579.56 EGP, 27 of it the fee; any other whole refund of a month: 492.52, the 9 left out; a refund of 37.40 SAR of a 76.00 order takes off half the share (349.07 EGP of 698.14); a full refund is «refunded» by the order's currency even while the EGP is unknown; an addition not yet released stops.
@@ -2132,6 +2149,15 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **The administrator.** The case shows both amounts, each with its currency.
   - **Strings (MSA).** None.
   - **Also accepted only if** (the reviewer, 2026-12-15): a refund moves `refunded_minor` and `refunded_piasters` together, the two equal on every EGP order. Until here it moves `refunded_piasters` alone; an order refunded in between is brought level.
+  - **Done** (2026-12-16).
+    - An order's refund is read in its own currency (`payments/order-refund.ts`, new). A refund writes `refunded_minor` and `refunded_piasters` together: equal on an order in pounds; on another, the pounds are the same part of what it brought, and stay 0 until that is recorded, when they are written with it.
+    - An order in pounds whose refunded total is in `refunded_piasters` alone is read at that total at once, and its columns are brought level by its next refund; no migration and no write outside that path.
+    - An order is `refunded` when the whole of what was charged is, in its own currency, its pounds known or not. A refund event of another currency than the order's, or past the charge, is refused and reported.
+    - A refund takes off the teacher's share, and off the addition not yet released, the proportion it bears to the price without the fee. The share's part alone is drawn as taken off him; an order whose pounds are not known is left out of it until they are.
+    - `payments.caseAmount` answers what the student is owed in the orders' currency (`total`, `refund`, `owed`, `decision`, `refunded`) beside the pounds; `instalmentFee` on the ijazah withdrawal alone; `releaseAddition_piasters`, `additionReleased_piasters` and `additionStopped_piasters` for the addition. Where an order's pounds are not known it says `egpAwaited`, and the amounts in pounds beside it are never to be shown. `payments.list` and `payments.get` answer `refunded` in the order's currency.
+    - `programme-close.service.ts` holds no amount and was not changed.
+    - Files past the list: `payments/{case-amount,payments,share-release,enrollment-refund,payments-monitor}.repository.ts`, `payments/{payouts,payments-monitor}.service.ts`; `platform/ports/payment/{payment.port,paymob.adapter,fake.adapter}.ts` (a refund event carries its currency); and the specs the change broke (rule d).
+    - (country batch lane C, 2026-12-16)
   - Batch: country.
 - [x] T064 The Play country on the phone (FR-805; DEC-147; ADR 0031 D3).
   - **What is built.** A local native module, as `google-id` is, that reads the Play country through `getBillingConfigAsync` and sells nothing; read when the app comes to the front and before a price, kept in memory only, sent as the request's header. While the server's payment mode is `test`, a row in the account chooses a country by hand. A passing failure is asked again by the module, and once more when the student taps to book; the app knows a phone without Google Play from one whose Google Play did not answer (the owner, 2026-12-15).
