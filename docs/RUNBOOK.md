@@ -442,6 +442,51 @@ refused), and restart; no code change. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 
+**Switch on prices in the student's currency** (the country batch, 006:T053 to
+T066; ADR 0031) — in this order, on each database:
+
+1. **Migrate, then seed.** The migration inserts the twenty countries, all on,
+   and Egypt's 50% discount; it makes every active package inactive, since a
+   price in pounds is no longer sold. The seed inserts the two assessment fees
+   at 0 and the exchange rates' settings.
+2. **The rates' source.** `EXCHANGE_RATE_PROVIDER=frankfurter` in the
+   environment of both processes. It asks for no key; a hosted server refuses
+   to start on `fake`.
+3. **The first fetch.** Restart both processes; the worker's
+   `fetch-exchange-rates` runs hourly at :15 and stores the day's rates. Look
+   at the panel's exchange rates before going on: each currency has a rate in
+   force, and the Lebanese, Syrian and Yemeni ones are near the market's. A
+   reference rate far from it is set by hand there, with a reason. A currency
+   with no rate cannot be paid in, and with none for the pound none can.
+4. **The fees.** In the settings, `assessment_price_usd_cents` and
+   `recitation_assessment_price_usd_cents`, in US cents. At 0 a track is not
+   offered. Teachers then type their packages' prices in dollars and make them
+   active again.
+5. **The gateway, currency by currency.** Each currency needs its card,
+   saved-card and split integrations. The pound's are the four keys of before;
+   the others' card integrations are `PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS`
+   (`SAR=…,KWD=…`), their saved-card and split ones beside it. A country whose
+   currency has no card integration there cannot pay, and the panel says why.
+   Before the first order in a currency, settle with Paymob, in writing:
+   - the unit of `amount_cents` in a currency of three decimals (KWD, BHD, OMR,
+     JOD, TND, IQD, LYD): hundredths or thousandths. Leave such a currency out
+     until one real test charge has shown it;
+   - whether the split and the saved card work in that currency, and on an
+     integration of their own.
+6. **The countries.** In the panel, turn off each country not to be sold in
+   yet. Turning one off refuses new holds and renewals' payments there at once;
+   what is already paid goes on.
+7. **Egypt's discount.** Check that it reads 50%, borne by the teacher and the
+   platform, with no end, and enabled.
+8. **The app's build, last.** The country comes from Google Play, read by a
+   build that has the billing library. A build without it sends none, so its
+   student sees dollars and cannot pay.
+
+**The store reviewer's account** — Google's reviewer opens the app from any
+country, perhaps one not supported. In the panel, set the review account's
+country to Egypt, with the reason, before each submission: an administrator's
+country is taken before the one Google Play gives, in the app's next request.
+
 **Open a webhook tunnel for a device run** — a cloudflared quick tunnel to a
 proxy, never to the API: the API runs with `SIGN_IN_PROVIDER=fake` in
 development, so anyone holding the tunnel's address could sign in as anyone.

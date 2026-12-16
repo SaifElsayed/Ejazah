@@ -24,6 +24,8 @@ The gateway is reached only through the payment port (`PaymentPort`, `apps/api/s
 
 003:T110: `case-amount.rules.ts` (pure: what a compensation case that closes an enrollment shows, by the releases' closed set of causes, the amounts from `packages/money`), `case-amount.repository.ts` (the enrollment's paid orders with a share) and `case-amount.service.ts` (the facts read through moderation's, booking's and sessions' entries), behind `payments.caseAmount` on `payments-admin.router.ts`.
 
+006:T061 (the country batch): an order is created in the currency of its enrollment's quote, for the amount the quote says, and compared with it again under the locks (`SUMMARY_CHANGED` where it moved); a paid event is compared with the order's own charge and currency, never with the quote. An order of 0 reaches no gateway: `checkout.service.ts` writes it `paid` and runs the `confirm-enrollment` job's own step in the same transaction (`ZeroOrders`, which `main.ts` binds from `createZeroOrders`), so a refusal leaves neither the order nor the enrollment.
+
 ## Locks
 
 T005's order (`apps/api/src/platform/db/row-lock.ts`): an order's lock always comes after its enrollment's. The order branch locks the enrollment, then the order, before it reads the order's status again (T038); `heldOrdersOf` and `orderStandingsOf` expect the caller to hold the enrollments and lock their orders after them, in id order in one `lockRows(tx, 'payments', ids)` call; `markOrdersExpired` locks the expired orders before it moves them. The port is called outside any transaction (ARCHITECTURE §8.1). The monitor's reads take no lock.

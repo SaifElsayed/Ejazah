@@ -2172,6 +2172,11 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **The administrator.** Nothing new.
   - **Strings (MSA).** None.
   - **Also checked here** (the reviewer, 2026-12-15): no production writer relies on `payments_egp_charged` (T061), and `refunded_minor` equals `refunded_piasters` on every EGP order the suites leave (T063).
+  - **Done, the part that waits for neither T062 nor T063.** ADR 0031's worked numbers are charged end to end on the stand-in in Egypt, Saudi Arabia and Kuwait (`worked-numbers.spec.ts`): the assessment, the offer, the ten months one after the other and the rest in full, each order paid by its signed event and the confirm job; the ten months and the assessment add up to the total the offer showed. `pricing-reach.spec.ts`: every pricing act is refused to a student's and a teacher's token and to an administrator whose second factor has not passed; another's priced programme answers as a nonexistent one, in both directions, and its own teacher reads neither the country nor the price; a forged header, and a country an administrator sets later, move no amount held or frozen; a forged `test` country holds nothing in `live`.
+    - Proved before this part, so not written again: the last use of a discount under two offers, and an order of 0 under two taps with two keys (`price-quotes.spec.ts`, `country-discounts.spec.ts`); each new user procedure in the harness (T059 to T061).
+    - The documents: the READMEs of pricing, catalog, booking and payments (the checkout's part), `contracts/jobs.md`, the kernel's rows of the quotes, the rates and the countries, and the RUNBOOK's switch-on order with what to ask Paymob.
+    - Left: the share, the EGP received, the refunds and the cases in the worked numbers, two records of one EGP figure, and «Also checked here» (after T062 and T063); ARCHITECTURE §4, which still counts twelve modules and has no `pricing`; the two new integration keys' names in the RUNBOOK, at lane C's merge. The box stays open until then.
+    - (country batch lane A, 2026-12-16)
   - Batch: country.
 
 ## Dependencies and Execution Order
