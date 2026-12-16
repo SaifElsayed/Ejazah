@@ -1,0 +1,364 @@
+// 006:T062 — the pounds an order in another currency brought, over the real tables (SRS DEC-149; FR-812,
+// FR-813; ADR 0031 D6; ERD §15 rule 119): said by the paid event, or recorded by an administrator and
+// corrected. The order is 76.00 SAR with 1.20 of fee in it: 1,013.33 EGP make a share of 698.14, 900.00
+// one of 620.06. Two administrators at once record one figure; no release is written before it is
+// known; the correction rewrites the release not yet paid and is refused once one is.
+// @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
+import { randomBytes, randomUUID } from 'node:crypto';
+
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+
+import {
+  createPayouts,
+  createShareReleaseSweep,
+  orderEventsOf,
+  payoutsStoreOver,
+  type ReleaseReads,
+} from '../../apps/api/src/modules/payments/index.js';
+import type { EnrollmentSessionRow } from '../../apps/api/src/modules/sessions/index.js';
+import {
+  closeDatabase,
+  type Database,
+  openDatabase,
+  type Transaction,
+} from '../../apps/api/src/platform/db/prisma.repository.js';
+import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
+import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
+import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
+import { createPaymentPort } from '../../apps/api/src/platform/ports/payment/index.js';
+import {
+  chargedMinorOf,
+  type PaymentPort,
+} from '../../apps/api/src/platform/ports/payment/payment.port.js';
+import { type Piasters, piasters } from '../../packages/money/src/index.js';
+import { addDays } from '../../packages/time/src/index.js';
+import { confirmationWorld } from './confirmation-world.js';
+
+let database: Database;
+
+beforeAll(() => {
+  database = openDatabase(specDatabaseUrl('DATABASE_URL'), {
+    poolMax: 4,
+    statementTimeoutMs: 30_000,
+    idleInTransactionTimeoutMs: 60_000,
+  });
+});
+
+afterAll(async () => {
+  await closeDatabase(database);
+});
+
+const { world } = confirmationWorld(() => database);
+/** Long after the sessions' window. */
+const NOW = new Date('2026-12-01T00:00:00Z');
+const REASON = 'the gateway’s statement of the day';
+const store = payoutsStoreOver({ decrypt: () => '' });
+const lines: unknown[][] = [];
+const log = { info: (...line: unknown[]) => void lines.push(line) };
+
+async function admin(): Promise<string> {
+  const { id } = await database.adminUser.create({
+    data: {
+      email: `probe-admin-${randomUUID()}@example.invalid`,
+      passwordHash: 'probe-hash',
+      mfaSecretEncrypted: Buffer.from('probe'),
+      displayName: 'Probe administrator',
+      isActive: true,
+    },
+    select: { id: true },
+  });
+  return id;
+}
+
+/** A completed package and its order of 76.00 in `currency`: the rows real, the rest handed in. */
+async function sold({
+  currency = 'SAR',
+  status = 'paid',
+}: {
+  readonly currency?: 'SAR' | 'EGP';
+  readonly status?: 'created' | 'paid';
+} = {}) {
+  const w = await world();
+  const gatewayOrderId = `probe-order-${randomUUID()}`;
+  const gross = currency === 'EGP' ? 7_600 : null;
+  const [row] = await database.$queryRaw<{ id: string }[]>`
+    INSERT INTO payments (enrollment_id, gateway, gateway_order_id, currency, charged_minor,
+                          instalment_fee_minor, gross_piasters, teacher_share_piasters,
+                          teacher_share_rate_percent, status, expires_at, updated_at)
+    VALUES (${w.enrollmentId}::uuid, 'fake', ${gatewayOrderId}, ${currency}, 7600,
+            120, ${gross}, ${gross === null ? null : 5_236}, 70, ${status}::payment_status,
+            ${NOW}, now())
+    RETURNING id::text AS id`;
+  if (row === undefined) throw new Error('no order written');
+  const only = <T>(ids: readonly string[], value: T) =>
+    new Map(ids.includes(w.enrollmentId) ? [[w.enrollmentId, value]] : []);
+  const sessions = Array.from({ length: 4 }, (_, index) => ({
+    sequenceNumber: index + 1,
+    endsAt: new Date(addDays(new Date('2026-10-01T10:00:00Z'), index)),
+    status: 'done',
+  })) as unknown as EnrollmentSessionRow[];
+  const reads: ReleaseReads = {
+    ...store.reads,
+    enrollmentsAmong: async (_tx, ids) =>
+      only(ids, {
+        enrollmentId: w.enrollmentId,
+        teacherUserId: w.teacherId,
+        studentUserId: w.studentId,
+        track: 'recitation' as const,
+        status: 'completed' as const,
+        sessionCount: 4,
+        cancellationReason: null,
+        programme: null,
+      }),
+    sessionsAmong: async (_tx, ids) => only(ids, sessions),
+    casesAmong: async () => new Map(),
+    openMattersAmong: async () => new Set(),
+    makeupsAmong: async () => new Map(),
+  };
+  return { ...w, reads, gatewayOrderId, paymentId: row.id };
+}
+type Sold = Awaited<ReturnType<typeof sold>>;
+
+/** The payouts over the real store; `gate` runs inside each keyed effect, before it reads. */
+function payoutsOver({ reads }: Sold, gate: () => Promise<void> = async () => {}) {
+  return createPayouts({
+    settings: { read: async (_key, schema) => schema.parse(72) },
+    idempotency: {
+      runOn: async <T>(
+        tx: Transaction,
+        _request: unknown,
+        effect: (on: Transaction) => Promise<T>,
+      ) => {
+        await gate();
+        return { outcome: await effect(tx), replayed: false };
+      },
+    } as never,
+    store: { ...store, reads },
+    log,
+  });
+}
+
+/** The sweep over this one enrollment's orders. */
+const sweep = ({ reads, enrollmentId }: Sold) =>
+  createShareReleaseSweep({
+    transactions: transactionsOver(database),
+    settings: { read: async (_key, schema) => schema.parse(72) },
+    log: { info: () => undefined, error: () => undefined, warn: () => undefined },
+    pageSize: 10,
+    report: (error) => {
+      throw error;
+    },
+    clock: async () => NOW,
+    reads,
+    ordersAfter: async (tx, after) =>
+      after === undefined
+        ? ((await reads.shareOrdersOf(tx, [enrollmentId])).get(enrollmentId) ?? [])
+        : [],
+  }).run();
+
+/** One call on a transaction of its own: 'done', or the refusal's code and cause. */
+function settled(work: (tx: Transaction) => Promise<unknown>): Promise<string> {
+  return database
+    .$transaction((tx: Transaction) => work(tx), { timeout: 30_000 })
+    .then(
+      () => 'done',
+      (error: unknown) =>
+        error instanceof DomainError
+          ? [error.code, error.details?.[0]?.code].filter(Boolean).join(' ')
+          : `error ${(error as { code?: string }).code ?? String(error)}`,
+    );
+}
+
+const record = (one: Sold, adminId: string, amount: number, payouts = payoutsOver(one)) =>
+  settled((tx) =>
+    payouts.recordReceived(tx, adminId, {
+      paymentId: one.paymentId,
+      received_piasters: amount,
+      reason: REASON,
+      idempotencyKey: randomUUID(),
+    }),
+  );
+
+const correct = (one: Sold, adminId: string, current: number, amount: number) =>
+  settled((tx) =>
+    payoutsOver(one).correctReceived(tx, adminId, {
+      paymentId: one.paymentId,
+      current_piasters: current,
+      received_piasters: amount,
+      reason: REASON,
+      idempotencyKey: randomUUID(),
+    }),
+  );
+
+/** The order's status, the pounds it brought, the share of them, and who recorded them and why. */
+async function orderOf({ paymentId }: Pick<Sold, 'paymentId'>) {
+  const [row] = await database.$queryRaw<
+    { status: string; pounds: bigint; share: bigint; admin: string; reason: string }[]
+  >`
+    SELECT status::text AS status, gross_piasters AS pounds, teacher_share_piasters AS share,
+           gross_recorded_by_admin_id::text AS admin, gross_recorded_reason AS reason
+    FROM payments WHERE id = ${paymentId}::uuid`;
+  return row === undefined ? [] : [row.status, row.pounds, row.share, row.admin, row.reason];
+}
+
+const releasesOf = ({ enrollmentId }: Sold) =>
+  database.teacherShareRelease.findMany({
+    where: { enrollmentId },
+    select: { id: true, milestone: true, amountPiasters: true },
+  });
+
+describe('the pounds an administrator records (FR-813)', () => {
+  it('no release falls due before it; 1,013.33 recorded writes a share of 698.14, and what was due goes', async () => {
+    const one = await sold();
+    const adminId = await admin();
+
+    expect((await sweep(one)).written).toEqual([]);
+    expect(await releasesOf(one)).toEqual([]);
+
+    expect(await record(one, adminId, 101_333)).toBe('done');
+    expect(await orderOf(one)).toEqual(['paid', 101_333n, 69_814n, adminId, REASON]);
+
+    expect((await sweep(one)).written).toHaveLength(1);
+    expect(await releasesOf(one)).toMatchObject([
+      { milestone: 'recitation_end', amountPiasters: 69_814n },
+    ]);
+    expect((await sweep(one)).written).toEqual([]);
+  });
+
+  it('two administrators at once record one figure, whole, and the other is told', async () => {
+    const one = await sold();
+    const [first, second] = [await admin(), await admin()];
+    let arrived = 0;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const payouts = payoutsOver(one, async () => {
+      arrived += 1;
+      if (arrived === 2) open();
+      await gate;
+    });
+
+    const answers = await Promise.all([
+      record(one, first, 101_333, payouts),
+      record(one, second, 90_000, payouts),
+    ]);
+
+    expect(answers.toSorted()).toEqual(['CONFLICT already_recorded', 'done']);
+    const won = answers[0] === 'done';
+    expect(await orderOf(one)).toEqual(
+      won ? ['paid', 101_333n, 69_814n, first, REASON] : ['paid', 90_000n, 62_006n, second, REASON],
+    );
+  });
+
+  it('refuses an order in pounds, one not paid, and one no order has', async () => {
+    const adminId = await admin();
+    expect(await record(await sold({ currency: 'EGP' }), adminId, 1)).toBe('CONFLICT in_pounds');
+    expect(await record(await sold({ status: 'created' }), adminId, 1)).toBe('CONFLICT not_paid');
+    const none = { ...(await sold()), paymentId: randomUUID() };
+    expect(await record(none, adminId, 1)).toBe('NOT_FOUND');
+  });
+});
+
+describe('the correction of that record', () => {
+  it('rewrites the release not yet paid, 698.14 to 620.06, naming the figure it replaces', async () => {
+    const one = await sold();
+    const adminId = await admin();
+    expect(await correct(one, adminId, 101_333, 90_000)).toBe('CONFLICT not_recorded');
+    await record(one, adminId, 101_333);
+    await sweep(one);
+
+    expect(await correct(one, adminId, 100_000, 90_000)).toBe('CONFLICT changed_meanwhile');
+    expect(await correct(one, adminId, 101_333, 90_000)).toBe('done');
+
+    expect(await orderOf(one)).toEqual(['paid', 90_000n, 62_006n, adminId, REASON]);
+    expect(await releasesOf(one)).toMatchObject([
+      { milestone: 'recitation_end', amountPiasters: 62_006n },
+    ]);
+  });
+
+  it('is refused once a release of the order is marked paid, and writes nothing', async () => {
+    const one = await sold();
+    const adminId = await admin();
+    await record(one, adminId, 101_333);
+    await sweep(one);
+    const [release] = await releasesOf(one);
+    await database.teacherShareRelease.update({
+      where: { id: release?.id ?? '' },
+      data: { markedAt: NOW, markedByAdminId: adminId },
+    });
+
+    expect(await correct(one, adminId, 101_333, 90_000)).toBe('CONFLICT release_paid');
+    expect(await orderOf(one)).toEqual(['paid', 101_333n, 69_814n, adminId, REASON]);
+  });
+});
+
+describe('the pounds the paid event says (FR-812)', () => {
+  const gateway = createPaymentPort({
+    PAYMENT_GATEWAY: 'fake',
+    PAYMENT_MODE: 'test',
+    ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  }) as PaymentPort & {
+    orderEvent(
+      id: string,
+      type: 'paid',
+      options: { readonly received_piasters?: Piasters },
+    ): { rawBody: Buffer; headers: Record<string, string> };
+  };
+  const paidWith = async (one: Sold, received?: number, reported: Error[] = []) => {
+    const warned: unknown[][] = [];
+    const events = orderEventsOf({
+      database,
+      confirmations: { enqueue: async () => undefined },
+      notices: {} as never,
+      log: { warn: (...line: unknown[]) => void warned.push(line) } as never,
+      report: (error) => void reported.push(error),
+    });
+    // The stand-in's own signed event of an order of this amount, told of the one sold.
+    const made = await gateway.createCheckout(
+      one.enrollmentId,
+      chargedMinorOf('SAR', 7_600),
+      'SAR',
+      addDays(new Date(), 1),
+    );
+    const { rawBody, headers } = gateway.orderEvent(
+      made.gatewayOrderId,
+      'paid',
+      received === undefined ? {} : { received_piasters: piasters(received) },
+    );
+    const event = await gateway.verifyAndParseEvent(rawBody, headers);
+    if (event?.type !== 'paid') throw new Error('not a paid event');
+    await events.record(
+      { ...event, gatewayOrderId: one.gatewayOrderId },
+      { rawBody, signatureVerifiedAt: NOW, receivedAt: NOW },
+    );
+    return warned;
+  };
+
+  it('writes the share with the payment; with none said the order is paid and its pounds stay unknown', async () => {
+    const told = await sold({ status: 'created' });
+    await paidWith(told, 90_000);
+    expect(await orderOf(told)).toEqual(['paid', 90_000n, 62_006n, null, null]);
+
+    const untold = await sold({ status: 'created' });
+    await paidWith(untold);
+    expect(await orderOf(untold)).toEqual(['paid', null, null, null, null]);
+  });
+
+  it('never overwrites a figure recorded: another one is reported, ids alone, and the record stands', async () => {
+    const one = await sold();
+    const adminId = await admin();
+    await record(one, adminId, 101_333);
+    const reported: Error[] = [];
+
+    const warned = await paidWith(one, 90_000, reported);
+
+    expect(await orderOf(one)).toEqual(['paid', 101_333n, 69_814n, adminId, REASON]);
+    expect(reported.map(({ name }) => name)).toEqual(['ReceivedAmountDiffersError']);
+    expect(JSON.stringify(warned)).not.toMatch(/90000|101333/);
+    // A figure the gateway said itself is not an administrator's to correct.
+    const told = await sold({ status: 'created' });
+    await paidWith(told, 90_000);
+    expect(await correct(told, adminId, 90_000, 101_333)).toBe('CONFLICT reported_by_gateway');
+  });
+});

@@ -89,6 +89,7 @@ async function dropout() {
     instalmentMonth: null,
     paid_piasters: piasters(gross),
     share_piasters: piasters(share),
+    topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: null,
     refunded_piasters: piasters(0),
@@ -137,6 +138,7 @@ async function dropout() {
       ]),
     openMattersAmong: async () => new Set(),
     caseRecordOf: async () => null,
+    offerQuotesOf: async () => new Map(),
     makeupsAmong: async () => new Map(),
   };
   return { ...w, reads };

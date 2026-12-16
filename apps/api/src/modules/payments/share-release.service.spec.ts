@@ -65,6 +65,7 @@ function world(count: number, failOn?: number): World {
       instalmentMonth: null,
       paid_piasters: piasters(1_000_000),
       share_piasters: piasters(700_000),
+      topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
       refunded_piasters: piasters(0),
@@ -114,6 +115,7 @@ function sweepOver(w: World, pageSize = 2) {
     casesAmong: async (_tx, ids) => new Map(ids.map((one) => [one, []])),
     openMattersAmong: async () => new Set(),
     caseRecordOf: async () => null,
+    offerQuotesOf: async () => new Map(),
     makeupsAmong: async () => new Map(),
   };
   const insert = async (_tx: Transaction, releases: readonly DueRelease[]) => {
@@ -143,6 +145,7 @@ function sweepOver(w: World, pageSize = 2) {
     clock: async () => NOW,
     reads,
     insert,
+    lock: async () => undefined,
     ordersAfter: async (_tx, after, take) =>
       w.orders.filter((o) => after === undefined || o.paymentId > after).slice(0, take),
   });
@@ -239,6 +242,7 @@ describe('a make-up valued as the session it makes up (Q-B1-4 (a))', () => {
       casesAmong: async () => new Map([[enrollmentId, []]]),
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
+      offerQuotesOf: async () => new Map(),
       // 11 makes up 3, and 12 makes up 11.
       makeupsAmong: async () =>
         new Map([
@@ -273,6 +277,7 @@ const assessmentOf = (enrollmentId: string, paymentId: string): ShareOrderRow =>
   instalmentMonth: null,
   paid_piasters: piasters(50_000),
   share_piasters: piasters(35_000),
+  topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: 25,
   refunded_piasters: piasters(0),
@@ -330,6 +335,7 @@ describe('006:T011 a programme’s facts (R-512)', () => {
       casesAmong: async () => new Map([[enrollmentId, []]]),
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
+      offerQuotesOf: async () => new Map(),
       makeupsAmong: async () => new Map(),
     };
     const [one] = await releasesAmong({} as Transaction, [enrollmentId], reads);
@@ -517,6 +523,7 @@ describe('003:T125 the covered-suspension fact', () => {
         ]),
       openMattersAmong: async () => new Set(),
       makeupsAmong: async () => new Map(),
+      offerQuotesOf: async () => new Map(),
       caseRecordOf: async (_tx, caseId) => {
         asked.push(caseId);
         return {

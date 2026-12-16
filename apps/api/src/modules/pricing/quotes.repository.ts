@@ -9,6 +9,7 @@ import type { QuoteStage } from './discounts.repository.js';
 import type { Quote } from './quotes.rules.js';
 
 type Client = Pick<Transaction, 'priceQuote' | 'exchangeRate'>;
+type QuoteRow = NonNullable<Awaited<ReturnType<Client['priceQuote']['findUnique']>>>;
 
 function currencyOf(value: string): Currency {
   if (!isCurrency(value)) throw new Error(`price_quotes holds an unsupported currency: ${value}`);
@@ -24,12 +25,27 @@ export async function quoteOf(
   const row = await tx.priceQuote.findUnique({
     where: { enrollmentId_stage: { enrollmentId, stage } },
   });
-  if (row === null) return null;
+  return row === null ? null : quoteOfRow(row);
+}
+
+/** 006:T062: of `enrollmentIds`, each one's offer as frozen; those without one absent. One query. */
+export async function offerQuotesOf(
+  tx: Client,
+  enrollmentIds: readonly string[],
+): Promise<ReadonlyMap<string, Quote>> {
+  if (enrollmentIds.length === 0) return new Map();
+  const rows = await tx.priceQuote.findMany({
+    where: { enrollmentId: { in: [...enrollmentIds] }, stage: 'offer' },
+  });
+  return new Map(rows.map((row) => [row.enrollmentId, quoteOfRow(row)]));
+}
+
+function quoteOfRow(row: QuoteRow): Quote {
   const currency = currencyOf(row.currency);
   const { discountId, discountPercent: percent, discountBearer: bearer } = row;
   return {
-    enrollmentId,
-    stage,
+    enrollmentId: row.enrollmentId,
+    stage: row.stage,
     country: row.countryCode,
     currency,
     rate: rateE8(Number(row.rateE8)),

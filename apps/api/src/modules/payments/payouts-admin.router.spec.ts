@@ -124,6 +124,20 @@ function surfaceOver(replayed = false): Surface {
       reached.push(['cancelExcused', tx, adminId, input]);
       return { teacherUserId: TEACHER, release: EXCUSED, replayed };
     },
+    // 006:T062: the pounds an order brought, and their correction.
+    recordReceived: async (tx, adminId, input) => {
+      reached.push(['recordReceived', tx, adminId, input]);
+      return { paymentId: ORDER, received_piasters: piasters(101_333), replayed };
+    },
+    correctReceived: async (tx, adminId, input) => {
+      reached.push(['correctReceived', tx, adminId, input]);
+      return {
+        paymentId: ORDER,
+        received_piasters: piasters(90_000),
+        previous_piasters: piasters(101_333),
+        replayed,
+      };
+    },
   };
   const services = new Proxy(unusedAdminServices, {
     get: (target, name, receiver) =>
@@ -175,6 +189,57 @@ async function codeOf(call: Promise<unknown>): Promise<string> {
   return (toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body as { code: string }).code;
 }
 
+// 006:T062 (SRS DEC-149; FR-813): the pounds an order in another currency brought.
+const ORDER = '0199d0a0-0000-7000-8000-000000000077';
+const RECEIVED = {
+  paymentId: ORDER,
+  received_piasters: 101_333,
+  reason: REASON,
+  idempotencyKey: KEY,
+};
+const CORRECTED = { ...RECEIVED, received_piasters: 90_000, current_piasters: 101_333 };
+
+describe('payouts.recordReceived and payouts.correctReceived', () => {
+  it('are audited on the order with the reason and the figure, the correction with the one it replaced', async () => {
+    const surface = surfaceOver();
+    await surface.verified().payouts.recordReceived(RECEIVED);
+    await surface.verified().payouts.correctReceived(CORRECTED);
+    expect(surface.reached).toEqual([
+      ['recordReceived', TX, ADMIN, RECEIVED],
+      ['correctReceived', TX, ADMIN, CORRECTED],
+    ]);
+    const entry = { adminId: ADMIN, targetType: 'payment', targetId: ORDER, reason: REASON };
+    expect(surface.written).toEqual([
+      {
+        ...entry,
+        action: 'payment.received_recorded',
+        after: { paymentId: ORDER, received_piasters: 101_333 },
+      },
+      {
+        ...entry,
+        action: 'payment.received_corrected',
+        after: { paymentId: ORDER, received_piasters: 90_000, previous_piasters: 101_333 },
+      },
+    ]);
+  });
+
+  it('write no second entry on a replay', async () => {
+    const surface = surfaceOver(true);
+    await surface.verified().payouts.recordReceived(RECEIVED);
+    await surface.verified().payouts.correctReceived(CORRECTED);
+    expect(surface.written).toEqual([]);
+  });
+
+  it('refuse no reason, a part of a piaster and nothing received, reaching nothing', async () => {
+    const surface = surfaceOver();
+    for (const wrong of [{ reason: '  ' }, { received_piasters: 0.5 }, { received_piasters: 0 }]) {
+      const call = surface.verified().payouts.recordReceived({ ...RECEIVED, ...wrong });
+      expect(await codeOf(call)).toBe('VALIDATION_FAILED');
+    }
+    expect(surface.reached).toEqual([]);
+  });
+});
+
 describe('the administrator kind', () => {
   const calls = {
     'payouts.list': (caller: PayoutsCaller) => caller.payouts.list({}),
@@ -197,6 +262,9 @@ describe('the administrator kind', () => {
         reason: EXCUSE_REASON,
         idempotencyKey: KEY,
       }),
+    // 006:T062 (FR-813).
+    'payouts.recordReceived': (caller: PayoutsCaller) => caller.payouts.recordReceived(RECEIVED),
+    'payouts.correctReceived': (caller: PayoutsCaller) => caller.payouts.correctReceived(CORRECTED),
   } as const;
 
   it.each(Object.keys(calls) as (keyof typeof calls)[])(

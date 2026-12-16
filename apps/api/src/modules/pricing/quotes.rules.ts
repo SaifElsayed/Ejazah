@@ -3,6 +3,7 @@
 // later change of any of them reaches no amount below.
 import {
   addMoney,
+  cappedTotal,
   type Currency,
   money,
   type Money,
@@ -11,6 +12,7 @@ import {
   type Piasters,
   piastersOfMoney,
   platformAddition,
+  platformAdditionOfMonth,
   type RateE8,
   shareOfReceived,
   subtractMoney,
@@ -80,6 +82,69 @@ export function additionOf(priced: PricedAmounts, ratePercent: number): Piasters
 }
 
 /**
+ * What is left of an offer after its assessment, before the discount and after it. The assessment's own
+ * price before its discount can pass the offer's only where nothing is left.
+ */
+function leftOf<T extends PricedAmounts>(offer: T, paid: PricedAmounts | null): T {
+  const rest = restOf(offer, paid);
+  const listRest = paid === null ? offer.listTotal : less(offer.listTotal, paid.listTotal);
+  return {
+    ...offer,
+    listTotal: listRest.amount_minor < rest.amount_minor ? rest : listRest,
+    total: rest,
+  };
+}
+
+/** 006:T062 (FR-814): what the platform adds on the rest of an offer, its assessment aside. */
+export function restAdditionOf(
+  offer: PricedAmounts,
+  paid: PricedAmounts | null,
+  ratePercent: number,
+): Piasters {
+  return additionOf(leftOf(offer, paid), ratePercent);
+}
+
+/** 006:T062 (FR-814): a month's part of `restAdditionOf`; the months add up to exactly it. */
+export function monthAdditionOf(
+  offer: Quote,
+  paid: PricedAmounts | null,
+  { month, weeklyTimes }: { readonly month: number; readonly weeklyTimes: number },
+  ratePercent: number,
+): Piasters {
+  if (offer.discount?.bearer !== 'platform') return piasters(0);
+  const { listTotal, total, rate, egpRate } = leftOf(offer, paid);
+  return platformAdditionOfMonth({
+    listRest: listTotal,
+    rest: total,
+    sessionCount: offer.unitCount,
+    month,
+    weeklyTimes,
+    ratePercent,
+    rate,
+    egpRate,
+  });
+}
+
+/**
+ * 006:T062 (ADR 0031 D7): an offer's total under a ceiling part of which its assessment took. The
+ * ceiling is over both, so what is left of it holds the rest's own addition: 7,000 with 52.50 added on
+ * the assessment leaves the rest 6,947.50. `offer` is priced with no ceiling.
+ */
+export function totalWithin(
+  left_piasters: Piasters,
+  offer: PricedAmounts,
+  paid: PricedAmounts,
+  ratePercent: number,
+): Money {
+  const rest = leftOf(offer, paid);
+  if (rest.total.amount_minor === 0) return offer.total;
+  return addMoney(
+    paid.total,
+    cappedTotal(rest.listTotal, rest.total, left_piasters, ratePercent, offer.rate, offer.egpRate),
+  );
+}
+
+/**
  * The teacher's expected share in pounds (FR-808): the rate of the price valued at the quote's rates,
  * less what the assessment paid, with the platform's addition. An estimate: the share itself is of what
  * the payment brings (FR-812).
@@ -90,22 +155,13 @@ export function expectedShareOf(
   ratePercent: number,
 ): Piasters {
   const rest = restOf(offer, paid);
-  const listTotal = paid === null ? offer.listTotal : less(offer.listTotal, paid.listTotal);
   const ofPayment_piasters = shareOfReceived(
     piastersOfMoney(rest, offer.rate, offer.egpRate),
     rest,
     money(rest.currency, 0),
     ratePercent,
   );
-  const added_piasters = additionOf(
-    // The assessment's own price before its discount can pass the rest's only where nothing is left.
-    {
-      ...offer,
-      listTotal: listTotal.amount_minor < rest.amount_minor ? rest : listTotal,
-      total: rest,
-    },
-    ratePercent,
-  );
+  const added_piasters = restAdditionOf(offer, paid, ratePercent);
   return piasters(Number(BigInt(ofPayment_piasters) + BigInt(added_piasters)));
 }
 

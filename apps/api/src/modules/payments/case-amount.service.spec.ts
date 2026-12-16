@@ -191,6 +191,7 @@ describe('payments.caseAmount’s service', () => {
       markedAt,
       // 003:T127 (rule d): a release row carries the refund share an end release took off.
       refundTakenOff_piasters: EGP(0),
+      topup_piasters: EGP(0),
     });
     const { reads } = fake({
       track: 'ijazah_track',

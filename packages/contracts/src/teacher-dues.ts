@@ -36,6 +36,12 @@ export const shareReleaseMilestone = z.enum([
 /** Where a release stands: computed and not yet due, due and awaiting the mark, or marked paid. */
 export const shareReleaseState = z.enum(['held', 'due', 'paid']);
 
+/**
+ * 006:T062 (SRS DEC-149; FR-814): the part of the amount the platform adds of its own, under a discount
+ * it bears alone; absent where there is none. Additive (R-API-9).
+ */
+const addition = { addition_piasters: amountPiasters.optional() };
+
 /** One of the teacher's releases, as «مستحقاتي» shows it. */
 export const teacherDuesRelease = z.object({
   part: shareReleaseMilestone,
@@ -50,6 +56,18 @@ export const teacherDuesRelease = z.object({
   waitsForCase: z.boolean(),
   /** When the administrator marked it paid; `paid` only. */
   paidAt: z.iso.datetime().optional(),
+  ...addition,
+});
+
+/**
+ * 006:T062 (SRS DEC-149; FR-813): a release whose amount is set once what its payment brought is known:
+ * no amount, and in no total. Why, the teacher is not told.
+ */
+export const teacherDuesUndetermined = teacherDuesRelease.pick({
+  part: true,
+  fallsDueAt: true,
+  waitsForCase: true,
+  addition_piasters: true,
 });
 
 /** One refund recorded on the teacher's orders: his own share of it, and the closing case's reason. */
@@ -63,6 +81,8 @@ export const teacherDuesGetOutput = z.object({
   held_piasters: amountPiasters,
   paid_piasters: amountPiasters,
   releases: z.array(teacherDuesRelease),
+  /** 006:T062: absent where every amount is known. Additive (R-API-9). */
+  undetermined: z.array(teacherDuesUndetermined).optional(),
   deductions: z.array(teacherDuesDeduction),
   /**
    * The dispute window in hours (SRS §3.14, `dispute_window_hours`, 72 by default), read at this
@@ -75,6 +95,7 @@ export const teacherDuesGetOutput = z.object({
 export type ShareReleaseMilestone = z.infer<typeof shareReleaseMilestone>;
 export type ShareReleaseState = z.infer<typeof shareReleaseState>;
 export type TeacherDuesRelease = z.infer<typeof teacherDuesRelease>;
+export type TeacherDuesUndetermined = z.infer<typeof teacherDuesUndetermined>;
 export type TeacherDuesDeduction = z.infer<typeof teacherDuesDeduction>;
 export type TeacherDuesGetOutput = z.infer<typeof teacherDuesGetOutput>;
 
@@ -105,6 +126,7 @@ export const teacherDuesPaidItem = z
     part: shareReleaseMilestone,
     amount_piasters: amountPiasters,
     paidAt: z.iso.datetime(),
+    ...addition,
   })
   .strict();
 

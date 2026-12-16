@@ -83,6 +83,7 @@ async function sweepOne({
     instalmentMonth: null,
     paid_piasters: piasters(100_000),
     share_piasters: piasters(70_000),
+    topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: null,
     refunded_piasters: piasters(10_000),
@@ -126,6 +127,7 @@ async function sweepOne({
     openMattersAmong: async () => new Set(),
     makeupsAmong: async () => new Map(),
     caseRecordOf: async () => null,
+    offerQuotesOf: async () => new Map(),
   };
   const reported: Error[] = [];
   const run = await createShareReleaseSweep({

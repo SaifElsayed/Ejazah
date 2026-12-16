@@ -35,7 +35,7 @@ import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useTeacherDues, useTeacherDuesPaid } from '../api';
-import { ComingRows, comingOf, DueRow } from '../components/DueRows';
+import { additionIn, ComingRows, comingOf, DueRow, hasAmount } from '../components/DueRows';
 import { COMING_DUES_ROUTE } from '../navigation';
 import { reasonKey } from '../words';
 
@@ -74,9 +74,11 @@ export function TeacherDues() {
   };
 
   const dues = read.data;
-  const coming = dues === undefined ? [] : comingOf(dues.releases);
+  const coming = dues === undefined ? [] : comingOf(dues);
+  // 006:T062 (FR-813): an amount not known yet is in no total and is never drawn as 0.
+  const known = coming.filter(hasAmount);
   const paid = paidRead.data?.pages.flatMap(({ items }) => items) ?? [];
-  const nearest = coming[0];
+  const nearest = known[0];
   return (
     <StackScreen
       // T198 (the owner's (a) to lane A2's Q4, 2026-12-13): a tab root, so no back arrow.
@@ -92,7 +94,7 @@ export function TeacherDues() {
       ) : (
         <>
           <OfflineNotice onRetry={() => void read.refetch()} />
-          {dues.releases.length === 0 ? (
+          {dues.releases.length === 0 && coming.length === 0 ? (
             <EmptyState
               icon={{ name: 'landmark' }}
               title={t('money.dues.empty.title')}
@@ -105,9 +107,14 @@ export function TeacherDues() {
                   <Text variant="callout" tone="muted">
                     {t('money.dues.coming.title')}
                   </Text>
-                  <Text variant="hero-day" weight="bold">
-                    {pounds(sumOf(coming.map(({ amount_piasters }) => piasters(amount_piasters))))}
-                  </Text>
+                  {coming.length > 0 && known.length === 0 ? null : (
+                    <Text variant="hero-day" weight="bold">
+                      {pounds(sumOf(known.map(({ amount_piasters }) => piasters(amount_piasters))))}
+                    </Text>
+                  )}
+                  {known.length === coming.length ? null : (
+                    <Text variant="callout">{t('money.dues.undetermined')}</Text>
+                  )}
                   <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
                     {nearest?.fallsDueAt === undefined ? null : (
                       <Badge
@@ -160,6 +167,7 @@ export function TeacherDues() {
                           key={`paid-${index}`}
                           part={item.part}
                           amount_piasters={piasters(item.amount_piasters)}
+                          addition_piasters={additionIn(item)}
                           line={format.date(item.paidAt, zone)}
                         />
                       ))}

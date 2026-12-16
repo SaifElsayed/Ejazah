@@ -74,6 +74,11 @@ export type GatewayEvent =
       /** In pounds, as the gateway reported them; null when its event reports none (T056), never computed. */
       readonly gateway_fee_piasters: Piasters | null;
       readonly net_piasters: Piasters | null;
+      /**
+       * 006:T062 (FR-813): the pounds an order in another currency brought, where the gateway says it;
+       * absent where it does not, and an administrator records it. Never computed.
+       */
+      readonly received_piasters?: Piasters;
       readonly currency: string;
     }
   | {

@@ -4,7 +4,12 @@
 // its amount (the server's, formatted only). A coming part's line is «متوقّع {date}» in the
 // account's zone, or with no date yet by its part: the ijazah's first part at half the sessions,
 // any other after the last.
-import type { ShareReleaseMilestone, TeacherDuesRelease } from '@ijazah/contracts';
+import type {
+  ShareReleaseMilestone,
+  TeacherDuesGetOutput,
+  TeacherDuesRelease,
+  TeacherDuesUndetermined,
+} from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
@@ -14,9 +19,30 @@ import { useLocale, useT } from '../../../../i18n';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { PART } from '../words';
 
+/** A part coming; 006:T062 (FR-813): one whose payment has not arrived has no amount yet. */
+export type ComingRelease = TeacherDuesRelease | TeacherDuesUndetermined;
+
+/** Whether the part's amount is known, so that it may be drawn or summed. */
+export function hasAmount(release: ComingRelease): release is TeacherDuesRelease {
+  return 'amount_piasters' in release;
+}
+
+/** 006:T062 (FR-814): the administration's addition in a part, where it has one. */
+export function additionIn({
+  addition_piasters,
+}: Pick<TeacherDuesRelease, 'addition_piasters'>): Piasters | undefined {
+  return addition_piasters === undefined ? undefined : piasters(addition_piasters);
+}
+
 /** Held and due, the nearest expected date first; a part with no date yet after the dated ones. */
-export function comingOf(releases: readonly TeacherDuesRelease[]): readonly TeacherDuesRelease[] {
-  const coming = releases.filter(({ state }) => state !== 'paid');
+export function comingOf({
+  releases,
+  undetermined = [],
+}: Pick<TeacherDuesGetOutput, 'releases' | 'undetermined'>): readonly ComingRelease[] {
+  const coming: readonly ComingRelease[] = [
+    ...releases.filter(({ state }) => state !== 'paid'),
+    ...undetermined,
+  ];
   const dated = coming.filter(({ fallsDueAt }) => fallsDueAt !== undefined);
   const undated = coming.filter(({ fallsDueAt }) => fallsDueAt === undefined);
   return [
@@ -25,14 +51,19 @@ export function comingOf(releases: readonly TeacherDuesRelease[]): readonly Teac
   ];
 }
 
-/** One part: its name and its date line, its amount beside. */
+/**
+ * One part: its name and its date line, its amount beside. 006:T062 (FR-813, FR-814): the words in
+ * place of an amount not known yet, and the administration's addition in its own line.
+ */
 export function DueRow({
   part,
   amount_piasters,
+  addition_piasters,
   line,
 }: {
   readonly part: ShareReleaseMilestone;
-  readonly amount_piasters: Piasters;
+  readonly amount_piasters: Piasters | null;
+  readonly addition_piasters?: Piasters | undefined;
   readonly line: string;
 }) {
   const t = useT();
@@ -47,13 +78,29 @@ export function DueRow({
           <Text variant="caption" tone="muted">
             {line}
           </Text>
+          {addition_piasters === undefined ? null : (
+            <Text variant="caption" tone="muted">
+              {t('money.dues.addition', {
+                amount: formatPounds(addition_piasters, locale),
+              })}
+            </Text>
+          )}
+          {amount_piasters !== null ? null : (
+            <Text variant="caption" tone="muted">
+              {t('money.dues.undetermined')}
+            </Text>
+          )}
         </View>
       }
-      value={
-        <Text variant="callout" weight="bold">
-          {formatPounds(amount_piasters, locale)}
-        </Text>
-      }
+      {...(amount_piasters === null
+        ? {}
+        : {
+            value: (
+              <Text variant="callout" weight="bold">
+                {formatPounds(amount_piasters, locale)}
+              </Text>
+            ),
+          })}
     />
   );
 }
@@ -63,12 +110,12 @@ export function ComingRows({
   releases,
   zone,
 }: {
-  readonly releases: readonly TeacherDuesRelease[];
+  readonly releases: readonly ComingRelease[];
   readonly zone: string;
 }) {
   const t = useT();
   const format = useFormatters();
-  const lineOf = (release: TeacherDuesRelease): string => {
+  const lineOf = (release: ComingRelease): string => {
     if (release.fallsDueAt !== undefined) {
       return t('money.dues.coming.expected', { date: format.date(release.fallsDueAt, zone) });
     }
@@ -83,7 +130,8 @@ export function ComingRows({
           <DueRow
             key={`coming-${index}`}
             part={release.part}
-            amount_piasters={piasters(release.amount_piasters)}
+            amount_piasters={hasAmount(release) ? piasters(release.amount_piasters) : null}
+            addition_piasters={additionIn(release)}
             line={lineOf(release)}
           />
         ))}

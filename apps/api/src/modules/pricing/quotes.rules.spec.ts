@@ -7,6 +7,7 @@ import {
   money,
   piasters,
   rateOfText,
+  sumOf,
   usdCents,
 } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
@@ -16,9 +17,12 @@ import {
   additionOf,
   expectedShareOf,
   isAsQuoted,
+  monthAdditionOf,
   monthChargeOf,
   type Quote,
+  restAdditionOf,
   restOf,
+  totalWithin,
   worthOf,
 } from './quotes.rules.js';
 
@@ -128,5 +132,41 @@ describe('the amount the student saw', () => {
     expect(worthOf(now)).toBe(16_000);
     expect(isAsQuoted(now, { price_piasters: piasters(16_000) })).toBe(true);
     expect(isAsQuoted(now, { price_piasters: piasters(16_001) })).toBe(false);
+  });
+});
+
+// 006:T062 (FR-814; ADR 0031 D7): the ceiling is over the assessment and the rest, and the months'
+// additions are parts of one figure.
+describe('the platform’s addition on what is left of an offer (006:T062)', () => {
+  const fee = quote('EGP', 'assessment', PLATFORM);
+  /** 100 sessions, 25,000 EGP before the discount: more than the ceiling covers at 50 %. */
+  const open: Quote = {
+    ...quote('EGP', 'offer', PLATFORM),
+    listTotal: money('EGP', 2_500_000),
+    total: money('EGP', 1_250_000),
+    unitCount: 100,
+  };
+  const added = (offer: Quote) =>
+    Array.from({ length: Math.ceil(offer.unitCount / 4) }, (_, index) =>
+      monthAdditionOf(offer, fee, { month: index + 1, weeklyTimes: 1 }, 70),
+    );
+
+  it('in full at 50 %: 52.50 on the assessment and 3,447.50 on the rest, the share’s own figures', () => {
+    const offer = quote('EGP', 'offer', PLATFORM);
+    expect(additionOf(fee, 70)).toBe(5_250);
+    expect(restAdditionOf(offer, fee, 70)).toBe(344_750);
+    expect(sumOf(added(offer))).toBe(344_750);
+  });
+
+  it('a ceiling of 7,000 with 52.50 added on the assessment lets the offer add 6,947.50, its months exactly that', () => {
+    const left_piasters = piasters(694_750);
+    const offer = { ...open, total: totalWithin(left_piasters, open, fee, 70) };
+    expect(restAdditionOf(offer, fee, 70)).toBe(694_750);
+    expect(sumOf(added(offer))).toBe(694_750);
+  });
+
+  it('adds nothing on a month of a discount both bear', () => {
+    const shared = quote('EGP', 'offer', SHARED);
+    expect(monthAdditionOf(shared, fee, { month: 1, weeklyTimes: 1 }, 70)).toBe(0);
   });
 });

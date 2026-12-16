@@ -644,6 +644,8 @@ No open question remains.
   > ⚠️ (T061, 2026-12-16) Is `amount_cents` for KWD, BHD, OMR, JOD, TND, IQD and LYD in thousandths or in hundredths?
   > The adapter sends the currency's smallest unit, thousandths. Such a currency gets an integration id only after one
   > real test charge of it showed the right amount.
+  > ⚠️ (T062, 2026-12-16) Which field says the pounds that an order in another currency brought, and is it in the
+  > callback or only in the inquiry?
   > **Follow-up (PR #160 r1, 2026-11-24, Follow-up 5).** The stand-in's `inquireOrder` about an order it does not hold (a worker restarted
   > after the charge) rejects «unknown order»: the month stays `charge_pending`, the error is reported every 10 minutes
   > and no item opens. Development only; answering `no_answer` would follow DEC-110.
@@ -2118,7 +2120,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - Files past the list: `platform/ports/payment/**` and `platform/web/stand-in-checkout.ts`; `payments/{payments,checkout,payments-monitor}.repository.ts`, `payments/{order-events,payments-monitor}.service.ts`, `payments/{index,chargeable-currency}.ts`; `booking/{programme-quotes,programmes,checkout-reads}.service.ts`, `booking/programmes.repository.ts`; `pricing/{discounts,quotes}.service.ts`; `contracts/src/packages.ts` and `contracts/src/admin/payments.ts`; the phone's `checkout/{hosted,outcome-api}.ts`, `checkout/screens/{Checkout,CheckoutPrevious}.tsx`; and the specs the change broke (rule d).
     - (country batch lane C, 2026-12-16)
   - Batch: country.
-- [ ] T062 The EGP received, the teacher's share and the platform's addition (FR-812 to FR-814; DEC-152, DEC-153; ADR 0031 D6, D7).
+- [x] T062 The EGP received, the teacher's share and the platform's addition (FR-812 to FR-814; DEC-152, DEC-153; ADR 0031 D6, D7).
   - **What is built.** The paid event's optional `received_piasters` (the stand-in fills it; the Paymob adapter answers none for a foreign currency). The share, the releases, the half release, the dues and the payouts read it. An administrator records it with a reason where it is missing. The addition is kept on the order and on each release, in its own column.
   - **Files.** `apps/api/src/modules/payments/{order-events.service,share-release.rules,share-release.service,payouts.service}.ts` with their repositories and `teacher-dues.router.ts`, `apps/api/src/jobs/release-teacher-shares.ts`, `packages/contracts/src/teacher-dues.ts`, `packages/contracts/src/admin/**` (payments, payouts); `apps/mobile/src/features/teacher/dues/**`.
   - **Acceptance (red first).** 76.00 SAR bringing 1,013.33 EGP: 698.14; bringing 900.00: 620.06; 501.52 EGP: 344.77; unknown: the enrollment is confirmed, no release falls due and the item appears, and recording 1,013.33 lets what was due go, once under two administrators; an event of another amount or currency is refused as today; platform-borne 50 %, in full: 3,447.50 + 3,447.50, the releases adding up to both; an order of 0 has the addition alone; a ceiling of 7,000 with 52.50 added on the assessment lets the offer add 6,947.50, its months' additions adding up to exactly that.
@@ -2126,6 +2128,17 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Switch.** None new.
   - **The administrator.** Records the EGP received, and corrects that record, with a reason, until a release of that order is paid.
   - **Strings (MSA).** «يُحدَّد المبلغ بعد وصول الدفعة»، «إضافة من الإدارة: {المبلغ}».
+  - **Done** (2026-12-16).
+    - An order's pounds are null until they are known, and no reader takes that as 0: `paid_piasters` and `share_piasters` are `Piasters | null` in the releases, the dues, the payouts and the cases. A release that rests on such an order has no amount and never falls due; one that does not is released as before.
+    - A release is planned in two parts by the same rules, the share and the platform's addition, and written with both (`amount_piasters`, `topup_piasters`). The half's addition is 25 % of the addition on the whole offer at its frozen rates.
+    - The sweep judges again under the enrollment's lock before it writes, so no release is written on pounds being corrected.
+    - `payouts.recordReceived` and `payouts.correctReceived`, keyed, with a reason, under `rate_limit_payout_mark`, audited on the order. The correction rewrites a release not yet paid, and is refused once one is, where the gateway said the figure, or where today's facts would not write that release again (`release_fixed`).
+    - A figure the gateway says after a record is not written: it is reported to the process's errors and the record stands. **Owed:** FR-813 has it shown beside the record, which needs a column (asked of the coordinator).
+    - The panel reads `egpAwaited`, `teacherAddition_piasters` and `receivedRecord` on an order, the filter `egpAwaited` on `payments.list`, and `undetermined` with the orders to record on `payouts.get`. A teacher reads «يُحدَّد المبلغ بعد وصول الدفعة» with no reason.
+    - An excused release has no cap while what the sessions taken brought is not known (`egp_awaited`), and its cap holds no addition.
+    - **To ask Paymob:** which field of the callback, or of the transaction's inquiry, says the pounds an order in another currency brought; until then the adapter says none and an administrator records each.
+    - Files past the list: `payments/received-amount.service.ts` (new), `payments/{programme-amounts,payments-monitor.service,payments-monitor.repository,checkout.service,checkout.repository,payouts-admin.router,index}.ts`; `pricing/quotes.{rules,service,repository}.ts` and `pricing/index.ts`; `booking/programme-quotes.service.ts` (the ceiling over both); `platform/ports/payment/{payment.port,fake.adapter}.ts`; `contracts/src/idempotent-procedures.ts`; and the specs the change broke (rule d).
+    - (country batch lane C, 2026-12-16)
   - Batch: country.
 - [ ] T063 Cases, refunds and a teacher's withdrawal in two currencies (FR-816; DEC-85, DEC-151; ADR 0031 D6).
   - **What is built.** What a student is owed is in the order's currency, and what it takes off the teacher in EGP; the instalment fee enters the ijazah-track withdrawal's amount alone; the refunded total is kept in the order's currency, with its EGP part.

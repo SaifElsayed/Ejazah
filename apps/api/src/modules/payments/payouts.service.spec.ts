@@ -109,6 +109,7 @@ const order = (f: Fixture): ShareOrderRow => ({
   instalmentMonth: null,
   paid_piasters: piasters(1_000_000),
   share_piasters: piasters(700_000),
+  topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: null,
   refunded_piasters: piasters(f.refunded ?? 0),
@@ -124,6 +125,7 @@ const written: ReleaseRow[] = [
     dueAt: new Date('2026-10-13T10:00:00Z'),
     markedAt: new Date('2026-11-02T09:00:00Z'),
     refundTakenOff_piasters: piasters(0),
+    topup_piasters: piasters(0),
   },
   {
     id: id(502),
@@ -134,6 +136,7 @@ const written: ReleaseRow[] = [
     dueAt: new Date('2026-10-13T10:00:00Z'),
     markedAt: null,
     refundTakenOff_piasters: piasters(0),
+    topup_piasters: piasters(0),
   },
   {
     id: id(505),
@@ -144,6 +147,7 @@ const written: ReleaseRow[] = [
     dueAt: new Date('2026-10-05T10:00:00Z'),
     markedAt: null,
     refundTakenOff_piasters: piasters(0),
+    topup_piasters: piasters(0),
   },
 ];
 
@@ -198,6 +202,7 @@ function store(overrides: Partial<PayoutsStore> = {}): {
       casesAmong: async (_tx, ids) => byIds(ids, (f) => [...(f.cases ?? [])]),
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
+      offerQuotesOf: async () => new Map(),
       makeupsAmong: async () => new Map(),
     },
     enrollmentIdsOfTeacher: async (_tx, teacherUserId) =>
@@ -303,6 +308,58 @@ describe('teacher.dues.get: «مستحقاتي» (DEC-89)', () => {
       deductions: [{ share_piasters: 70_000, caseReason: 'admin_cancellation' }],
       disputeWindowHours: 72,
     });
+  });
+
+  // 006:T062 (FR-813, FR-814): the confirmed enrollment's order, changed as `change` says.
+  const changed = (change: Partial<ShareOrderRow>): Partial<PayoutsStore> => {
+    const { reads } = store().store;
+    return {
+      reads: {
+        ...reads,
+        shareOrdersOf: async (on, ids) =>
+          new Map(
+            [...(await reads.shareOrdersOf(on, ids))].map(([enrollmentId, orders]) => [
+              enrollmentId,
+              enrollmentId === id(103) ? orders.map((one) => ({ ...one, ...change })) : orders,
+            ]),
+          ),
+      },
+    };
+  };
+
+  it('lists a release whose amount is not known apart, in no total, with the order to record', async () => {
+    const unknown = changed({ paid_piasters: null, share_piasters: null });
+    const dues = await payouts(unknown).service.teacherDues(tx, T1);
+    expect(dues.releases.map(({ state }) => state)).toEqual(['paid', 'due']);
+    expect(dues.held_piasters).toBe(0);
+    const line = {
+      part: 'recitation_end',
+      fallsDueAt: '2026-10-13T10:00:00.000Z',
+      waitsForCase: false,
+    };
+    expect(dues.undetermined).toEqual([line]);
+
+    const panel = await payouts(unknown).service.get(tx, id(900), T1);
+    expect(panel.figures).toMatchObject({ held_piasters: 0, awaitingEgp: 1 });
+    expect(panel.undetermined).toEqual([
+      {
+        ...line,
+        enrollmentId: id(103),
+        student: { userId: id(203), displayName: 'name-203' },
+        awaitedPaymentIds: [id(903)],
+      },
+    ]);
+  });
+
+  it('says the platform’s addition apart in a release’s amount, and nothing of it where there is none', async () => {
+    const added = changed({ topup_piasters: piasters(10_000) });
+    const { releases, undetermined } = await payouts(added).service.teacherDues(tx, T1);
+    expect(undetermined).toBeUndefined();
+    expect(releases.map((one) => [one.amount_piasters, one.addition_piasters])).toEqual([
+      [700_000, undefined],
+      [700_000, undefined],
+      [710_000, 10_000],
+    ]);
   });
 
   it('answers the dispute window read from its setting at each request, 72 or 48 hours, never a constant (the owner, 2026-11-18)', async () => {
@@ -756,6 +813,7 @@ describe('003:T126 the mark and the unmark name the release and its amount', () 
       dueAt: new Date('2026-11-10T10:00:00Z'),
       markedAt: null,
       refundTakenOff_piasters: piasters(0),
+      topup_piasters: piasters(0),
     }));
     const write = (releaseId: string, markedAt: Date | null): boolean => {
       const at = rows.findIndex((row) => row.id === releaseId);
@@ -935,6 +993,7 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
           ),
         openMattersAmong: async () => new Set(),
         caseRecordOf: async () => null,
+        offerQuotesOf: async () => new Map(),
         makeupsAmong: async () => new Map(),
       },
       lockForExcuse: async (_tx, ids) => void locks.push(ids),
@@ -949,6 +1008,7 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
           dueAt: release.dueAt,
           markedAt: null,
           refundTakenOff_piasters: piasters(0),
+          topup_piasters: piasters(0),
           cancelledAt: null,
         };
         rows.push(row);
@@ -1171,6 +1231,7 @@ describe('teacher.dues.paid: «وصلك», 20 a load (003:T142)', () => {
       dueAt: new Date('2026-10-13T10:00:00Z'),
       markedAt: new Date(addDays(new Date('2026-11-01T09:00:00Z'), Math.floor(index / 2))),
       refundTakenOff_piasters: piasters(0),
+      topup_piasters: piasters(0),
     }));
   const reading = (rows: readonly ReleaseRow[]) => {
     const calls: unknown[] = [];

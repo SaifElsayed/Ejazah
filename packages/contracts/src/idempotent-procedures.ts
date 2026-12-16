@@ -162,6 +162,10 @@ export const idempotentProcedures = [
   // teacher's dropout and its cancel, on the kind's transaction (runOn).
   'payouts.addExcused',
   'payouts.cancelExcused',
+  // 006:T062 (SRS DEC-149; FR-813): the pounds an order in another currency brought, recorded and
+  // corrected by an administrator, on the kind's transaction (runOn).
+  'payouts.recordReceived',
+  'payouts.correctReceived',
   // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): an administrator's «إلغاء الحذف» of a pending
   // deletion, on the kind's transaction (runOn), as `users.delete` is.
   'users.cancelDeletion',

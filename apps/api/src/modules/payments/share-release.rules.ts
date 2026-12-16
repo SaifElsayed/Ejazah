@@ -93,9 +93,15 @@ export interface ReleaseOrder {
   readonly kind: 'package' | 'assessment' | 'rest_in_full' | 'instalment';
   /** 006:T012: an `instalment` order's month; null on any other. */
   readonly instalmentMonth: number | null;
-  /** 006:T011: the order's gross as charged (an `assessment` order's is the fee). */
-  readonly paid_piasters: Piasters;
-  readonly share_piasters: Piasters;
+  /**
+   * 006:T011: the pounds the order brought (an `assessment` order's is the fee); 006:T062 (FR-813): null
+   * while an order in another currency's are not known.
+   */
+  readonly paid_piasters: Piasters | null;
+  /** The teacher's share of them; null as `paid_piasters` is, never 0. */
+  readonly share_piasters: Piasters | null;
+  /** 006:T062 (FR-814): what the platform adds of its own, paid outside the gateway. */
+  readonly topup_piasters: Piasters;
   /** The teacher's share rate kept on the order (T104). */
   readonly sharePercent: number;
   /** The ijazah half's percent kept on an `ijazah_track` order; null on any other. */
@@ -137,10 +143,11 @@ export interface ReleaseProgramme {
   readonly payBlockedOpen: boolean;
 }
 
-/** A release already written for the enrollment. */
+/** A release already written for the enrollment; 006:T062: its amount, the platform's addition in it. */
 export interface WrittenRelease {
   readonly milestone: ShareReleaseMilestone;
   readonly amount_piasters: Piasters;
+  readonly topup_piasters: Piasters;
 }
 
 export interface ReleaseFacts {
@@ -160,12 +167,44 @@ export interface ReleaseFacts {
    */
   readonly coversSuspension: boolean;
   readonly written: readonly WrittenRelease[];
+  /**
+   * 006:T062 (FR-814): the platform's addition on the whole offer at the frozen rates, the half's base
+   * of it; absent where no order has one.
+   */
+  readonly offerAddition_piasters?: Piasters;
+}
+
+/**
+ * 006:T062: an order as one of a release's two parts reads it: the teacher's share of what it brought,
+ * or the platform's addition to it. The rules below are the same for both.
+ */
+interface PartOrder extends Omit<ReleaseOrder, 'share_piasters'> {
+  readonly share_piasters: Piasters;
+  /** What its refunds take off this part. */
+  readonly refundShare_piasters: Piasters;
+}
+
+interface PartFacts extends Pick<
+  ReleaseFacts,
+  'enrollment' | 'sessions' | 'caseReasons' | 'caseOpen' | 'coversSuspension'
+> {
+  readonly order: PartOrder;
+  readonly orders: readonly PartOrder[];
+  readonly written: readonly Pick<WrittenRelease, 'milestone' | 'amount_piasters'>[];
+  /** The part's amount on the offer's total, whose 25 % is the half; none before an order of it. */
+  offerBase_piasters(rest: PartOrder): Piasters;
 }
 
 /** A release the enrollment owes and has not written: due now, or held until `dueAt`. */
 export interface PlannedRelease {
   readonly milestone: ShareReleaseMilestone;
-  readonly amount_piasters: Piasters;
+  /**
+   * The share and the addition; 006:T062 (FR-813): null while it rests on an order whose pounds are not
+   * known, and such a release never falls due.
+   */
+  readonly amount_piasters: Piasters | null;
+  /** 006:T062 (FR-814): the platform's addition in it, known whatever the order brought. */
+  readonly topup_piasters: Piasters;
   /** When it falls due (held: when it would); absent while no session tells it. */
   readonly dueAt?: Date;
   readonly due: boolean;
@@ -177,6 +216,11 @@ export interface PlannedRelease {
    */
   readonly refundTakenOff_piasters: Piasters;
 }
+
+/** One part of a planned release. */
+type PlannedPart = Omit<PlannedRelease, 'amount_piasters' | 'topup_piasters'> & {
+  readonly amount_piasters: Piasters;
+};
 
 /** The release a closing's case gives (Q-5 (a); 003:T125's `direct_end`). */
 export type ClosingCause = 'teacher_dropout' | 'student_complaint_close' | 'direct_end';
@@ -222,7 +266,7 @@ export const CONSUMED: ReadonlySet<string> = new Set(['done', 'student_no_show']
  * Q-B1-1 (a): an end takes off the teacher's share of the order's refunded total, the figure «عليه»
  * shows (Q-6 as revised), so no release pays back money already returned to the student.
  */
-export function takenOffAtEnd(order: ReleaseOrder): Piasters {
+export function takenOffAtEnd(order: Pick<ReleaseOrder, RefundTerms>): Piasters {
   return refundShareOf(order);
 }
 
@@ -341,8 +385,11 @@ export function sumByOrder<O extends PlacedOrder>(
   );
 }
 
+/** What a refund's part of the share is read from. */
+type RefundTerms = 'refunded_piasters' | 'sharePercent';
+
 /** The teacher's share of the order's refunded total, «عليه» (Q-6 as revised: T104's rounding up). */
-export function refundShareOf(order: ReleaseOrder): Piasters {
+export function refundShareOf(order: Pick<ReleaseOrder, RefundTerms>): Piasters {
   return teacherShare(order.refunded_piasters, order.sharePercent);
 }
 
@@ -384,7 +431,7 @@ export interface ProgrammeShares {
    * The assessment's paid order; 006:T027 (DEC-115, DEC-117): none on a free assessment or a
    * programme with none, which hold and release nothing for it.
    */
-  readonly assessment: ReleaseOrder | undefined;
+  readonly assessment: PartOrder | undefined;
   /**
    * The student continued: the rest in full or a month paid. Months are paid in order (T009), so
    * any paid month means month 1 was.
@@ -410,11 +457,21 @@ const PROGRAMME_KINDS: ReadonlySet<ReleaseOrder['kind']> = new Set([
  * sweep logs one warn line. 006:T027: told by orders only a programme has; the row alone tells a
  * programme (FR-747).
  */
-export function programmeRowMissing(facts: ReleaseFacts): boolean {
+export function programmeRowMissing(facts: OrdersOfEnrollment): boolean {
   return (
     facts.enrollment.programme === null &&
     facts.orders.some(({ kind }) => PROGRAMME_KINDS.has(kind))
   );
+}
+
+interface OrdersOfEnrollment {
+  readonly enrollment: Pick<ReleaseEnrollment, 'programme'>;
+  readonly orders: readonly Pick<ReleaseOrder, 'kind'>[];
+}
+
+/** 006:T027 (FR-747): whether the enrollment is a programme's: its row, or orders only one has. */
+export function isProgramme(facts: OrdersOfEnrollment): boolean {
+  return facts.enrollment.programme !== null || programmeRowMissing(facts);
 }
 
 /**
@@ -427,10 +484,9 @@ export function programmeRowMissing(facts: ReleaseFacts): boolean {
  * the student continued nothing reads the half. FU-E3: a programme's orders with no row (should not
  * happen, T005) are read as a programme's with no half, from no other figure.
  */
-export function programmeSharesOf(facts: ReleaseFacts): ProgrammeShares | undefined {
+function programmeSharesOf(facts: PartFacts): ProgrammeShares | undefined {
   const { programme } = facts.enrollment;
-  const rowMissing = programmeRowMissing(facts);
-  if (programme === null && !rowMissing) return undefined;
+  if (!isProgramme(facts)) return undefined;
   const awaited = awaitedOrdersOf(facts.orders);
   const rest = facts.orders.find(({ kind }) => CONTINUED_KINDS.has(kind));
   return {
@@ -439,13 +495,10 @@ export function programmeSharesOf(facts: ReleaseFacts): ProgrammeShares | undefi
     halfBase_piasters:
       programme === null || rest === undefined
         ? piasters(0)
-        : teacherShare(
-            teacherShare(programme.total_piasters, rest.sharePercent),
-            rest.halfPercent ?? 0,
-          ),
+        : teacherShare(facts.offerBase_piasters(rest), rest.halfPercent ?? 0),
     // 006:T014 (Q-5 (a)): a duplicate's share and its refunds are the `duplicate_payment` case's.
     paidShares_piasters: sumOf(awaited.map(({ share_piasters }) => share_piasters)),
-    refund_piasters: sumOf(awaited.map(refundShareOf)),
+    refund_piasters: sumOf(awaited.map(({ refundShare_piasters }) => refundShare_piasters)),
   };
 }
 
@@ -471,9 +524,9 @@ function assessmentSessionIn(sessions: readonly ReleaseSession[]): boolean {
  * full counts only before any month, a month only when it is the next one, and nothing after the
  * rest. Month 1 paid twice, 1,000 EGP each: the second and its refunds are left out.
  */
-export function awaitedOrdersOf(orders: readonly ReleaseOrder[]): ReleaseOrder[] {
+export function awaitedOrdersOf<O extends WalkedOrder>(orders: readonly O[]): O[] {
   const programmeOrders = orders.filter(({ kind }) => CONTINUED_KINDS.has(kind)).sort(walkOrder);
-  const awaited = new Set<ReleaseOrder>();
+  const awaited = new Set<O>();
   let next = 1;
   let inFull = false;
   for (const order of programmeOrders) {
@@ -491,9 +544,11 @@ export function awaitedOrdersOf(orders: readonly ReleaseOrder[]): ReleaseOrder[]
   return orders.filter((order) => !CONTINUED_KINDS.has(order.kind) || awaited.has(order));
 }
 
+type WalkedOrder = Pick<ReleaseOrder, 'paymentId' | 'kind' | 'instalmentMonth' | 'processedAt'>;
+
 /** The confirm step's order: processed first, by `confirmed_at` then id; the unprocessed by id. */
-function walkOrder(a: ReleaseOrder, b: ReleaseOrder): number {
-  const at = (order: ReleaseOrder) => order.processedAt?.getTime() ?? Number.POSITIVE_INFINITY;
+function walkOrder(a: WalkedOrder, b: WalkedOrder): number {
+  const at = (order: WalkedOrder) => order.processedAt?.getTime() ?? Number.POSITIVE_INFINITY;
   if (at(a) !== at(b)) return at(a) < at(b) ? -1 : 1;
   return a.paymentId < b.paymentId ? -1 : a.paymentId > b.paymentId ? 1 : 0;
 }
@@ -517,7 +572,10 @@ export function programmeHalf(
  * continue: the latest of the close, `pay_by` where an offer was sent, and session 1's dispute
  * window (a made-up assessment's by its make-up). Undefined while the close is not recorded.
  */
-export function assessmentDueAt(facts: ReleaseFacts, windowHours: number): Date | undefined {
+export function assessmentDueAt(
+  facts: Pick<ReleaseFacts, 'enrollment' | 'sessions'>,
+  windowHours: number,
+): Date | undefined {
   const closedAt = facts.enrollment.programme?.closedAt ?? null;
   const assessed = lastToEnd(facts.sessions.filter((one) => valuedSequence(one) === 1));
   if (closedAt === null || assessed === undefined) return undefined;
@@ -540,16 +598,96 @@ export function assessmentHeld(sessions: readonly ReleaseSession[]): boolean {
   );
 }
 
-/** The releases `facts` owe and have not written, at `now`, with a dispute window of `windowHours`. */
-export function plannedReleases(
-  facts: ReleaseFacts,
-  { windowHours, now }: { readonly windowHours: number; readonly now: Date },
-): readonly PlannedRelease[] {
+/** When the releases are planned, and the dispute window then. */
+export interface PlanAt {
+  readonly windowHours: number;
+  readonly now: Date;
+}
+
+/**
+ * 006:T062 (FR-813): more pounds than any order brings. An amount that is the same whether an order not
+ * known yet brought nothing or this does not rest on it; any other is not known.
+ */
+const moreThanAny_piasters = piasters(1e12);
+
+/** The teacher's share of what the orders brought, one not known yet counted as `unknown_piasters`. */
+function shareFacts(facts: ReleaseFacts, unknown_piasters: Piasters): PartFacts {
+  const partOf = (order: ReleaseOrder): PartOrder => ({
+    ...order,
+    share_piasters: order.share_piasters ?? unknown_piasters,
+    refundShare_piasters: refundShareOf(order),
+  });
+  return {
+    ...facts,
+    order: partOf(facts.order),
+    orders: facts.orders.map(partOf),
+    written: facts.written.map(({ milestone, amount_piasters, topup_piasters }) => ({
+      milestone,
+      amount_piasters: shareLeft(amount_piasters, [topup_piasters], piasters(0)),
+    })),
+    offerBase_piasters: ({ sharePercent }) =>
+      teacherShare(facts.enrollment.programme?.total_piasters ?? piasters(0), sharePercent),
+  };
+}
+
+/** 006:T062 (FR-814): the platform's addition on the orders, released at the share's milestones. */
+function additionFacts(facts: ReleaseFacts): PartFacts {
+  const partOf = (order: ReleaseOrder): PartOrder => ({
+    ...order,
+    share_piasters: order.topup_piasters,
+    refundShare_piasters: piasters(0),
+  });
+  return {
+    ...facts,
+    order: partOf(facts.order),
+    orders: facts.orders.map(partOf),
+    written: facts.written.map(({ milestone, topup_piasters }) => ({
+      milestone,
+      amount_piasters: topup_piasters,
+    })),
+    offerBase_piasters: () => facts.offerAddition_piasters ?? piasters(0),
+  };
+}
+
+/** Whether what some order brought is not known yet. */
+function awaitsPounds({ orders }: Pick<ReleaseFacts, 'orders'>): boolean {
+  return orders.some(({ share_piasters }) => share_piasters === null);
+}
+
+/**
+ * The releases `facts` owe and have not written, at `now`, with a dispute window of `windowHours`:
+ * 006:T062: the share's part and the addition's, each planned by the same rules.
+ */
+export function plannedReleases(facts: ReleaseFacts, at: PlanAt): readonly PlannedRelease[] {
+  const least = plannedParts(shareFacts(facts, piasters(0)), at);
+  const most = awaitsPounds(facts)
+    ? plannedParts(shareFacts(facts, moreThanAny_piasters), at)
+    : least;
+  const added = plannedParts(additionFacts(facts), at);
+  const other = (parts: readonly PlannedPart[], { milestone }: PlannedPart): PlannedPart => {
+    const found = parts.find((part) => part.milestone === milestone);
+    if (found === undefined) throw new Error(`The parts of ${milestone} were planned apart`);
+    return found;
+  };
+  return least.flatMap((part) => {
+    const top = other(most, part);
+    const topup_piasters = other(added, part).amount_piasters;
+    const known =
+      top.amount_piasters === part.amount_piasters &&
+      top.refundTakenOff_piasters === part.refundTakenOff_piasters;
+    const amount_piasters = known ? sumOf([part.amount_piasters, topup_piasters]) : null;
+    if (amount_piasters === 0) return [];
+    return [{ ...part, amount_piasters, topup_piasters, due: part.due && known }];
+  });
+}
+
+/** One part of every release owed and not written, one of nothing included. */
+function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly PlannedPart[] {
   const { enrollment, order, sessions, caseReasons, caseOpen } = facts;
   const written = new Map(facts.written.map((one) => [one.milestone, one.amount_piasters]));
   const after = (session: ReleaseSession | undefined, hours: number): Date | undefined =>
     session === undefined ? undefined : new Date(addHours(session.endsAt, hours));
-  const plan: PlannedRelease[] = [];
+  const plan: PlannedPart[] = [];
   const owe = (
     milestone: ShareReleaseMilestone,
     amount_piasters: Piasters,
@@ -557,7 +695,7 @@ export function plannedReleases(
     ready: boolean,
     refundTakenOff_piasters: Piasters = piasters(0),
   ): void => {
-    if (written.has(milestone) || amount_piasters === 0) return;
+    if (written.has(milestone)) return;
     const due = ready && !caseOpen && dueAt !== undefined && dueAt.getTime() <= now.getTime();
     plan.push({
       milestone,
@@ -581,7 +719,7 @@ export function plannedReleases(
     // 006:T027 (DEC-116, FR-753): a recitation programme's end releases its paid shares, the
     // assessment's and the rest's, less the refunds' share.
     const takenOff_piasters =
-      programme === undefined ? takenOffAtEnd(order) : programme.refund_piasters;
+      programme === undefined ? order.refundShare_piasters : programme.refund_piasters;
     owe(
       'recitation_end',
       shareLeft(
@@ -624,7 +762,7 @@ export function plannedReleases(
       ...(halfOwed === undefined ? [] : [halfOwed.amount_piasters]),
     ];
     const endTakenOff_piasters =
-      programme === undefined ? takenOffAtEnd(order) : programme.refund_piasters;
+      programme === undefined ? order.refundShare_piasters : programme.refund_piasters;
     owe(
       'ijazah_end',
       programme === undefined
@@ -743,6 +881,8 @@ export function refundPartsOf(
 /** 006:T032: what the excused release's cap answers. */
 export type ExcusedCap =
   | { readonly cause: 'not_recitation' }
+  // 006:T062: what the sessions taken brought is not known yet, so no cap is.
+  | { readonly cause: 'egp_awaited' }
   | { readonly cause: 'not_teacher_dropout' }
   | { readonly cause: 'capped'; readonly cap_piasters: Piasters };
 
@@ -756,6 +896,15 @@ export type ExcusedCap =
  * = 385.00 (006:T035, FR-765: a month at most). A computation read when the release is added, never a planned release (DEC-119).
  */
 export function excusedCapOf(facts: ReleaseFacts): ExcusedCap {
+  const least = excusedCapOn(shareFacts(facts, piasters(0)));
+  if (least.cause !== 'capped' || !awaitsPounds(facts)) return least;
+  const most = excusedCapOn(shareFacts(facts, moreThanAny_piasters));
+  return most.cause === 'capped' && most.cap_piasters === least.cap_piasters
+    ? least
+    : { cause: 'egp_awaited' };
+}
+
+function excusedCapOn(facts: PartFacts): ExcusedCap {
   const { enrollment, order, sessions } = facts;
   if (enrollment.track !== 'recitation') return { cause: 'not_recitation' };
   const closed = enrollment.status === 'cancelled' || enrollment.status === 'terminated_no_show';

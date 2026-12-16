@@ -38,6 +38,11 @@ export const paymentsListInput = z.strictObject({
    * `/sessions` and `/cases`, no payment id crossing to them (FR-497). Additive (R-API-9).
    */
   enrollmentId: z.uuid().optional(),
+  /**
+   * 006:T062 (SRS DEC-149; FR-813): only the paid orders whose pounds an administrator has to record.
+   * Additive (R-API-9).
+   */
+  egpAwaited: z.literal(true).optional(),
 });
 
 /** A person the monitor names: their display name alone. */
@@ -72,12 +77,18 @@ const programmeOrderTerms = {
 
 /**
  * 006:T061 (SRS DEC-149; FR-811): what the student was charged, in their currency, and the instalment fee
- * inside it, 0 where the order has none; the panel alone names the fee. An order in another currency
- * than the pound reads 0 in `gross_piasters` until what it brought is known. Additive (R-API-9).
+ * inside it, 0 where the order has none; the panel alone names the fee. Additive (R-API-9).
  */
 const orderCharge = {
   charged: moneyAmount.exactOptional(),
   instalmentFee: moneyAmount.exactOptional(),
+  /**
+   * 006:T062 (FR-813): what the order brought in pounds is not known: `gross_piasters`, required as
+   * published, carries 0 and is never to be shown or summed.
+   */
+  egpAwaited: z.literal(true).optional(),
+  /** 006:T062 (FR-814): what the platform adds to the teacher's share of its own; absent when none. */
+  teacherAddition_piasters: reportedPiasters.optional(),
 };
 
 /** One gateway order as the list shows it (FR-400). */
@@ -218,6 +229,13 @@ export const paymentsGetOutput = z.object({
    * payment, which reports no amount; absent while it has not. Additive (R-API-9).
    */
   refundReportedAt: z.iso.datetime().optional(),
+  /**
+   * 006:T062 (FR-813): who recorded what the order brought, when and why; absent where the gateway said
+   * it or nobody has. Additive (R-API-9).
+   */
+  receivedRecord: z
+    .object({ adminId: z.uuid(), at: z.iso.datetime(), reason: z.string() })
+    .optional(),
   currency: z.string().length(3),
   /**
    * 006:T051 (SRS DEC-145; FR-713 as amended): the automatic renewal's consent, its two ticks, and the

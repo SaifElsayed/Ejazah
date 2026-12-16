@@ -77,6 +77,7 @@ describe('two release sweeps at once (003:T105, rule 62)', () => {
       instalmentMonth: null,
       paid_piasters: piasters(100_000),
       share_piasters: piasters(70_000),
+      topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
       refunded_piasters: piasters(0),
@@ -104,6 +105,7 @@ describe('two release sweeps at once (003:T105, rule 62)', () => {
       casesAmong: async () => new Map([[w.enrollmentId, []]]),
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
+      offerQuotesOf: async () => new Map(),
       makeupsAmong: async () => new Map(),
     };
     const lines: unknown[][] = [];

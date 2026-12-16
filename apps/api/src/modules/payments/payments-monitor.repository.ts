@@ -33,6 +33,12 @@ export interface MonitorOrderRow {
   readonly instalmentFeeMinor: bigint;
   /** 006:T054: null while a foreign order's EGP is not known (ERD §15 rule 119). */
   readonly grossPiasters: bigint | null;
+  /** 006:T062: the administrator's record of it, together or none (rule 119). */
+  readonly grossRecordedByAdminId: string | null;
+  readonly grossRecordedAt: Date | null;
+  readonly grossRecordedReason: string | null;
+  /** 006:T062 (FR-814): the platform's addition to the teacher's share. */
+  readonly teacherTopupPiasters: bigint;
   readonly gatewayFeePiasters: bigint | null;
   readonly netPiasters: bigint | null;
   /** 003:T104: the rate and the teacher's share kept on the order; null before the commission. */
@@ -64,6 +70,8 @@ export interface OrderPageQuery {
   readonly limit: number;
   /** One enrollment's orders alone (B42, T047; the note under T047, Q6 (a)). */
   readonly enrollmentId?: string | undefined;
+  /** 006:T062 (FR-813): the paid orders whose pounds are not recorded yet alone. */
+  readonly egpAwaited?: true | undefined;
 }
 
 /**
@@ -72,11 +80,14 @@ export interface OrderPageQuery {
  */
 export async function orderPage(
   tx: Pick<Transaction, 'payment'>,
-  { status, after, limit, enrollmentId }: OrderPageQuery,
+  { status, after, limit, enrollmentId, egpAwaited }: OrderPageQuery,
 ): Promise<MonitorOrderRow[]> {
   return tx.payment.findMany({
     where: {
       ...(status === undefined ? {} : { status }),
+      ...(egpAwaited === undefined
+        ? {}
+        : { AND: [{ grossPiasters: null, status: { in: ['paid', 'refunded'] } }] }),
       ...(enrollmentId === undefined ? {} : { enrollmentId }),
       ...(after === undefined ? {} : { id: { lt: after } }),
     },
@@ -91,6 +102,10 @@ export async function orderPage(
       chargedMinor: true,
       instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
@@ -123,6 +138,10 @@ export async function monitoredOrderOf(
       chargedMinor: true,
       instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
@@ -229,6 +248,10 @@ export async function paidOrdersOf(
       chargedMinor: true,
       instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
@@ -266,6 +289,10 @@ export async function enrollmentOrdersOf(
       chargedMinor: true,
       instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,

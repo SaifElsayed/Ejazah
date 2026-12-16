@@ -137,6 +137,8 @@ export interface PaidEventOptions extends EventOptions {
    */
   readonly gateway_fee_piasters?: Piasters | null;
   readonly net_piasters?: Piasters | null;
+  /** 006:T062: the pounds an order in another currency brought; not said by default. */
+  readonly received_piasters?: Piasters;
 }
 
 export interface OrderEventOptions extends PaidEventOptions {
@@ -209,6 +211,7 @@ const eventBody = z.discriminatedUnion('type', [
     charged_minor: z.int().nonnegative(),
     gateway_fee_piasters: reportedAmount,
     net_piasters: reportedAmount,
+    received_piasters: z.int().positive().transform(piasters).optional(),
     currency: z.string().regex(/^[A-Z]{3}$/),
   }),
   z.object({
@@ -510,6 +513,9 @@ export class FakePaymentAdapter
           charged_minor: chargedMinorOf(body.currency, body.charged_minor),
           gateway_fee_piasters: body.gateway_fee_piasters,
           net_piasters: body.net_piasters,
+          ...(body.received_piasters === undefined
+            ? {}
+            : { received_piasters: body.received_piasters }),
           currency: body.currency,
         });
       case 'refunded':
@@ -597,6 +603,9 @@ export class FakePaymentAdapter
               ? {}
               : { gateway_fee_piasters: options.gateway_fee_piasters }),
             ...(options.net_piasters === undefined ? {} : { net_piasters: options.net_piasters }),
+            ...(options.received_piasters === undefined
+              ? {}
+              : { received_piasters: options.received_piasters }),
             currency: order.currency,
           }
         : type === 'refunded'

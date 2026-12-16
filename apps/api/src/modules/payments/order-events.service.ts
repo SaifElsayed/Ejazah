@@ -153,6 +153,8 @@ export class PaidAmountMismatchError extends Error {
   }
 }
 
+const POUNDS = 'EGP';
+
 /** The statuses each event moves an order from (the header's table). */
 const MOVES_FROM: Readonly<Record<OrderEventType, readonly OrderStatus[]>> = {
   paid: ['created', 'failed', 'expired'],
@@ -189,6 +191,10 @@ export class OrderEventsService {
     this.#report = report;
     this.#now = now;
     this.#cards = cards;
+  }
+
+  get #context(): EventContext {
+    return { log: this.#log, report: this.#report, now: this.#now };
   }
 
   /** Records `event` and applies it once; what happened, for the webhook to acknowledge. */
@@ -247,17 +253,14 @@ export class OrderEventsService {
       await recordDeclineKind(payments, order, event);
       return 'replayed';
     }
+    if (event.type === 'paid') await recordReceived(payments, order, event, this.#context);
     // 006:T013 (R-510): the card written beside its event, under the locks above; no status moves.
     if (event.type === 'card_saved') {
       await this.#cards.save(tx, order, event);
       return 'unchanged';
     }
     if (event.type === 'refunded' || event.type === 'refund_reported') {
-      return applyRefund(payments, order, event, {
-        log: this.#log,
-        report: this.#report,
-        now: this.#now,
-      });
+      return applyRefund(payments, order, event, this.#context);
     }
     const status = await payments.statusOf(order.paymentId);
     if (!MOVES_FROM[event.type].includes(status)) {
@@ -317,8 +320,46 @@ function reportedBy(event: OrderEvent): ReportedPayment | undefined {
   };
 }
 
-/** 003:T102: what the refund functions use of the service: its log, its reporting and its clock. */
-interface RefundContext {
+/** 006:T062: an event names other pounds than the ones recorded; ids only (FR-813). */
+export class ReceivedAmountDiffersError extends Error {
+  constructor(paymentId: string, providerEventId: string) {
+    super(
+      `The paid event ${providerEventId} says order ${paymentId} brought another amount in pounds ` +
+        'than the one recorded; the record stands.',
+    );
+    this.name = 'ReceivedAmountDiffersError';
+  }
+}
+
+/**
+ * 006:T062 (FR-812, FR-813): the pounds a paid event says an order in another currency brought, and the
+ * teacher's share of them, where they are not known yet. A figure already recorded is never
+ * overwritten: another one is reported, for an administrator to correct the record. The caller holds
+ * the order's lock.
+ */
+async function recordReceived(
+  payments: PaymentsRepository,
+  { paymentId }: OrderRef,
+  event: Extract<OrderEvent, { readonly type: 'paid' }>,
+  { log, report }: EventContext,
+): Promise<void> {
+  const { received_piasters, providerEventId } = event;
+  if (received_piasters === undefined) return;
+  const order = await payments.receivedOf(paymentId);
+  if (order.received_piasters === null) {
+    await payments.writeReceived(paymentId, order, received_piasters);
+    return;
+  }
+  if (order.charged.currency === POUNDS || order.received_piasters === received_piasters) return;
+  log.warn(
+    { paymentId, providerEventId, reason: 'received_differs' },
+    'A paid event names another amount in pounds than the one recorded; the record stands',
+  );
+  report(new ReceivedAmountDiffersError(paymentId, providerEventId));
+}
+
+/** 003:T102: what the event functions use of the service: its log, its reporting and its clock. */
+interface EventContext {
   readonly log: Pick<Logger, 'warn'>;
   readonly report: (error: Error) => void;
   readonly now: () => Date;
@@ -355,7 +396,7 @@ async function applyRefund(
   payments: PaymentsRepository,
   order: OrderRef,
   event: Extract<OrderEvent, { readonly type: 'refunded' | 'refund_reported' }>,
-  context: RefundContext,
+  context: EventContext,
 ): Promise<OrderOutcome> {
   if (event.type === 'refund_reported') return reportRefund(payments, order, event, context);
   const refunds = await payments.refundsOf(order.paymentId);
@@ -376,7 +417,7 @@ function totalAfter(
   order: OrderRef,
   event: OrderEvent,
   refund_piasters: Piasters,
-  { log, report }: RefundContext,
+  { log, report }: EventContext,
 ): Piasters {
   try {
     return refundedTotal(refunds.refunded_piasters, refund_piasters, refunds.gross_piasters);
@@ -408,7 +449,7 @@ async function reportRefund(
   payments: PaymentsRepository,
   order: OrderRef,
   event: OrderEvent,
-  { log, now }: RefundContext,
+  { log, now }: EventContext,
 ): Promise<OrderOutcome> {
   if (await payments.markRefundReported(order.paymentId, now())) {
     log.warn(

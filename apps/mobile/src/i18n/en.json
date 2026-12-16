@@ -587,6 +587,8 @@
         "atHalf": "At half the sessions",
         "atEnd": "After the last session"
       },
+      "undetermined": "The amount is set once the payment arrives",
+      "addition": "Added by the administration: {amount}",
       "paid": {
         "title": "Paid to you",
         "total": "Paid to you {amount}",

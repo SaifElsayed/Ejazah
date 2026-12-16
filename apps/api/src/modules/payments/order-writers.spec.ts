@@ -97,10 +97,13 @@ describe('the writers of an order (006:T061)', () => {
         id: 'p',
         currency: 'SAR',
         halfReleaseRatePercent: 25,
+        teacherTopup_piasters: piasters(700_000),
         kind: 'rest_in_full',
       }),
     );
     expect(row).toMatchObject({ status: 'paid', currency: 'SAR', chargedMinor: 0n });
+    // 006:T062 (FR-814): nothing is charged, so the platform's addition is all the teacher has of it.
+    expect(row).toMatchObject({ teacherTopupPiasters: 700_000n });
     expect(row).not.toHaveProperty('gatewayOrderId');
   });
 

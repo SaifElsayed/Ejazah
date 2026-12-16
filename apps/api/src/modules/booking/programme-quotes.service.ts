@@ -161,6 +161,7 @@ export async function freezeOffer(
     count: offer.sessionCount,
     ratePercent,
     added_piasters,
+    paid,
     months: offer.months,
     at: offer.at,
   });

@@ -152,13 +152,19 @@ export type ZeroOrder = Pick<
   | 'expiresAt'
   | 'teacherShareRatePercent'
   | 'halfReleaseRatePercent'
+  // 006:T062: under a whole discount the platform bears, the teacher has its addition alone.
+  | 'teacherTopup_piasters'
 > & { readonly kind: 'assessment' | 'rest_in_full' };
 
 /** Writes it `paid`; the caller settles it in the same transaction, under its enrollment's lock. */
-export async function insertZeroOrder(tx: Client, order: ZeroOrder): Promise<void> {
+export async function insertZeroOrder(
+  tx: Client,
+  { teacherTopup_piasters, ...order }: ZeroOrder,
+): Promise<void> {
   await tx.payment.create({
     data: {
       ...order,
+      teacherTopupPiasters: BigInt(teacherTopup_piasters),
       chargedMinor: 0n,
       instalmentFeeMinor: 0n,
       teacherShareMinor: 0n,

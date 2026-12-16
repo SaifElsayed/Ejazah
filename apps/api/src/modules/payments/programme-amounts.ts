@@ -17,7 +17,15 @@ import {
   splitOf,
 } from '@ijazah/money';
 
-import { monthChargeOf, type Quote, restOf } from '../pricing/index.js';
+import {
+  additionOf,
+  monthAdditionOf,
+  monthChargeOf,
+  type PricedAmounts,
+  type Quote,
+  restAdditionOf,
+  restOf,
+} from '../pricing/index.js';
 
 export type { ProgrammeOfferAmounts };
 
@@ -40,6 +48,24 @@ const POUNDS = 'EGP';
 export interface OrderAmount {
   readonly charged: Money;
   readonly instalmentFee: Money;
+  /**
+   * 006:T062 (FR-814): what the platform adds to the teacher's share at his rate, under a discount it
+   * bears alone; absent under any other.
+   */
+  readonly additionAt?: (ratePercent: number) => Piasters;
+}
+
+/** The order's addition, of a price whose discount the platform may bear. */
+function addedBy(
+  { discount }: PricedAmounts,
+  additionAt: (ratePercent: number) => Piasters,
+): Pick<OrderAmount, 'additionAt'> {
+  return discount?.bearer === 'platform' ? { additionAt } : {};
+}
+
+/** An assessment's order: its fee as priced. */
+export function pricedOrder(priced: PricedAmounts): OrderAmount {
+  return { ...wholeOrder(priced.total), ...addedBy(priced, (rate) => additionOf(priced, rate)) };
 }
 
 /** An order with no instalment fee: a package's, an assessment's, the rest in full. */
@@ -52,12 +78,17 @@ export function poundsOrder(amount_piasters: Piasters): OrderAmount {
   return wholeOrder(money(POUNDS, amount_piasters));
 }
 
-/** Whether two orders would charge the same, the instalment fee in them included. */
+const WHOLE_PERCENT = 100;
+const additionOfAll = ({ additionAt }: OrderAmount): Piasters =>
+  additionAt?.(WHOLE_PERCENT) ?? piasters(0);
+
+/** Whether two orders would charge the same, the instalment fee and the addition on them included. */
 export function sameOrderAmount(one: OrderAmount, other: OrderAmount): boolean {
   return (
     one.charged.currency === other.charged.currency &&
     one.charged.amount_minor === other.charged.amount_minor &&
-    one.instalmentFee.amount_minor === other.instalmentFee.amount_minor
+    one.instalmentFee.amount_minor === other.instalmentFee.amount_minor &&
+    additionOfAll(one) === additionOfAll(other)
   );
 }
 
@@ -69,7 +100,10 @@ export interface QuotedOffer {
 
 /** The rest in full: the offer's total less the assessment's fee as paid, no instalment fee. */
 export function quotedRest({ offer, paid }: QuotedOffer): OrderAmount {
-  return wholeOrder(restOf(offer, paid));
+  return {
+    ...wholeOrder(restOf(offer, paid)),
+    ...addedBy(offer, (rate) => restAdditionOf(offer, paid, rate)),
+  };
 }
 
 /** A month's order, or null where the rest does not split by months (a rest of 0 never does). */
@@ -82,6 +116,7 @@ export function quotedMonth(
   return {
     charged: monthChargeOf(offer, paid, month, weeklyTimes),
     instalmentFee: offer.instalmentFeeMonth,
+    ...addedBy(offer, (rate) => monthAdditionOf(offer, paid, { month, weeklyTimes }, rate)),
   };
 }
 
@@ -94,11 +129,13 @@ export interface OrderAmounts {
   /** The pounds it brings and the teacher's share of them: not known yet in another currency. */
   readonly gross_piasters: Piasters | null;
   readonly teacherShare_piasters: Piasters | null;
+  /** 006:T062 (FR-814): the platform's addition, paid to the teacher outside the gateway. */
+  readonly teacherTopup_piasters: Piasters;
 }
 
 /** The order's amounts at the teacher's rate, none of the instalment fee the teacher's (FR-812). */
 export function orderAmountsOf(
-  { charged, instalmentFee }: OrderAmount,
+  { charged, instalmentFee, additionAt }: OrderAmount,
   teacherShareRatePercent: number,
 ): OrderAmounts {
   const share = splitOf(charged, instalmentFee, teacherShareRatePercent);
@@ -110,5 +147,6 @@ export function orderAmountsOf(
     teacherShare_minor: share.amount_minor,
     gross_piasters: inPounds ? piasters(charged.amount_minor) : null,
     teacherShare_piasters: inPounds ? piasters(share.amount_minor) : null,
+    teacherTopup_piasters: additionAt?.(teacherShareRatePercent) ?? piasters(0),
   };
 }

@@ -233,11 +233,11 @@ import {
   type OrderAmount,
   orderAmountsOf,
   poundsOrder,
+  pricedOrder,
   quotedMonth,
   type QuotedOffer,
   quotedRest,
   sameOrderAmount,
-  wholeOrder,
 } from './programme-amounts.js';
 import type { ProgrammePayee } from './programme-payee.js';
 
@@ -981,7 +981,7 @@ export class CheckoutService {
         amount:
           payOrder.priced === undefined
             ? poundsOrder(payOrder.price_piasters)
-            : wholeOrder(payOrder.priced.total),
+            : pricedOrder(payOrder.priced),
         amountNow: (tx) =>
           this.#firstOrder(tx, enrollmentId, payOrder.kind, payOrder.price_piasters),
         // The quoted track: booking checks it against the package under the locks (SUMMARY_CHANGED).
@@ -1020,7 +1020,7 @@ export class CheckoutService {
   ): Promise<OrderAmount> {
     const quote =
       kind === 'assessment' ? await this.#steps.quoteOf?.(tx, enrollmentId, 'assessment') : null;
-    return quote == null ? poundsOrder(price_piasters) : wholeOrder(quote.total);
+    return quote == null ? poundsOrder(price_piasters) : pricedOrder(quote);
   }
 
   /**
@@ -1156,6 +1156,8 @@ export class CheckoutService {
           enrollmentId,
           gateway: this.#gateway,
           currency: amount.charged.currency,
+          teacherTopup_piasters: orderAmountsOf(amount, rates.teacherShareRatePercent)
+            .teacherTopup_piasters,
           expiresAt: order.latestExpiry,
           ...rates,
           kind,

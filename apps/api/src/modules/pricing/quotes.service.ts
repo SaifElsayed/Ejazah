@@ -46,7 +46,7 @@ import type {
   RatesInForcePort,
 } from './pricing.ports.js';
 import { insertQuote, quoteOf, rateAt, rewriteQuote } from './quotes.repository.js';
-import type { PricedAmounts, Quote } from './quotes.rules.js';
+import { type PricedAmounts, type Quote, totalWithin } from './quotes.rules.js';
 
 const EGYPT = 'EG';
 const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
@@ -64,6 +64,8 @@ export interface Asked {
   readonly ratePercent: number;
   /** What the assessment's discount already had the platform add (FR-814's ceiling). */
   readonly added_piasters?: Piasters;
+  /** 006:T062: the assessment as paid, where one was: the ceiling is over it and the rest. */
+  readonly paid?: PricedAmounts | null;
   /** The enrollment priced: the use it holds already is its own. */
   readonly enrollmentId?: string;
 }
@@ -141,6 +143,19 @@ function refusal(
 
 /** A discount is named on a quote only where it took something off it. */
 function pricedOf(terms: PriceTerms, asked: Asked): PricedAmounts {
+  const { paid = null, added_piasters = piasters(0), ratePercent } = asked;
+  const { discount } = terms;
+  const ceiling = discount?.bearer === 'platform' ? discount.maxTopupPiasters : null;
+  if (paid === null || discount === null || ceiling === null || paid.currency !== terms.currency) {
+    return amountsOf(terms, asked);
+  }
+  const open = amountsOf({ ...terms, discount: { ...discount, maxTopupPiasters: null } }, asked);
+  const left = ceiling - BigInt(added_piasters);
+  const left_piasters = piasters(Number(left > 0n ? left : 0n));
+  return { ...open, total: totalWithin(left_piasters, open, paid, ratePercent) };
+}
+
+function amountsOf(terms: PriceTerms, asked: Asked): PricedAmounts {
   const { country, currency, rate, egpRate, discount } = terms;
   return {
     country,

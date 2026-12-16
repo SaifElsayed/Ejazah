@@ -18,6 +18,8 @@
 // a name or a text. Run twice, or by two workers at once, it leaves one row per enrollment and
 // milestone (R-API-14). A programme's enrollment, met on each page that holds one of its orders, is
 // judged again there and writes nothing more (006:T011).
+import type { Piasters } from '@ijazah/money';
+
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -26,6 +28,7 @@ import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { enrollmentsAmong } from '../booking/index.js';
+import { additionOf, offerQuotesOf, type Quote } from '../pricing/index.js';
 import {
   type CaseRecord,
   caseRecordOf,
@@ -42,6 +45,7 @@ import {
 import {
   type DueRelease,
   insertDueReleases,
+  lockForExcuse,
   type ReleaseRow,
   releasesOf,
   type ShareOrderRow,
@@ -93,6 +97,11 @@ export interface ReleaseReads {
   ): Promise<ReadonlyMap<string, string>>;
   /** 003:T125: moderation's, a case by its id, any kind, or null (the covered suspension). */
   caseRecordOf(tx: Transaction, caseId: string): Promise<CaseRecord | null>;
+  /** 006:T062: pricing's, each enrollment's offer as frozen; asked only where the platform adds. */
+  offerQuotesOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Quote>>;
 }
 
 /** 006:T012: sessions' `PAUSED_CASE_REASON` (`teacher-suspension.service.ts`). */
@@ -166,7 +175,38 @@ export const releaseReads: ReleaseReads = {
   openMattersAmong: enrollmentsWithOpenMatterAmong,
   makeupsAmong: makeupOriginsAmong,
   caseRecordOf,
+  offerQuotesOf,
 };
+
+/** 006:T062: the orders of an offer, whose rate its half is at. */
+const OFFER_KINDS: ReadonlySet<ShareOrderRow['kind']> = new Set(['rest_in_full', 'instalment']);
+
+/**
+ * 006:T062 (FR-814): the platform's addition on each enrollment's whole offer, at the rate its orders
+ * keep, its half's base; absent where no order has an addition.
+ */
+async function offerAdditionsAmong(
+  tx: Transaction,
+  orders: ReadonlyMap<string, readonly ShareOrderRow[]>,
+  reads: Pick<ReleaseReads, 'offerQuotesOf'>,
+): Promise<ReadonlyMap<string, Piasters>> {
+  const added = new Map(
+    [...orders].flatMap(([enrollmentId, own]) => {
+      const one = own.find(
+        ({ kind, topup_piasters }) => OFFER_KINDS.has(kind) && topup_piasters > 0,
+      );
+      return one === undefined ? [] : [[enrollmentId, one.sharePercent] as const];
+    }),
+  );
+  if (added.size === 0) return new Map();
+  const quotes = await reads.offerQuotesOf(tx, [...added.keys()]);
+  return new Map(
+    [...quotes].map(([enrollmentId, quote]) => [
+      enrollmentId,
+      additionOf(quote, added.get(enrollmentId) ?? 0),
+    ]),
+  );
+}
 
 /**
  * The enrollment's sessions as the rules read them: a disputed one by its frozen outcome, as
@@ -229,6 +269,7 @@ export async function releasesAmong(
   ]);
   // 003:T125: after the cases, which tell which suspension cases to read.
   const covered = await suspensionsCoveredAmong(tx, cases, reads.caseRecordOf);
+  const additions = await offerAdditionsAmong(tx, orders, reads);
   return ids.flatMap((enrollmentId) => {
     const paid = orders.get(enrollmentId) ?? [];
     const [order] = paid;
@@ -236,6 +277,7 @@ export async function releasesAmong(
     if (order === undefined || enrollment === undefined) return [];
     const own = written.filter((row) => row.enrollmentId === enrollmentId);
     const enrollmentCases = cases.get(enrollmentId) ?? [];
+    const offerAddition_piasters = additions.get(enrollmentId);
     return [
       {
         facts: {
@@ -246,7 +288,12 @@ export async function releasesAmong(
           caseReasons: enrollmentCases.map(({ reason }) => reason),
           caseOpen: open.has(enrollmentId),
           coversSuspension: covered.has(enrollmentId),
-          written: own.map(({ milestone, amount_piasters }) => ({ milestone, amount_piasters })),
+          written: own.map(({ milestone, amount_piasters, topup_piasters }) => ({
+            milestone,
+            amount_piasters,
+            topup_piasters,
+          })),
+          ...(offerAddition_piasters === undefined ? {} : { offerAddition_piasters }),
         },
         written: own,
         cases: enrollmentCases,
@@ -284,6 +331,14 @@ export interface ShareReleaseSweepDependencies {
   /** The database's clock on the transaction. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly reads?: ReleaseReads;
+  /**
+   * 006:T062: the teacher's account and the enrollment locked before its releases are judged again and
+   * written (`lockForExcuse`), so none is written on pounds an administrator has corrected since.
+   */
+  readonly lock?: (
+    tx: Transaction,
+    ids: { readonly teacherUserId: string; readonly enrollmentId: string },
+  ) => Promise<void>;
   /** Payments' insert, `ON CONFLICT DO NOTHING`; a spec may narrow it. */
   readonly insert?: (
     tx: Transaction,
@@ -298,20 +353,22 @@ export interface ShareReleaseSweepDependencies {
 }
 
 function dueOf(one: EnrollmentReleases, planned: readonly PlannedRelease[]): DueRelease[] {
-  return planned.flatMap(({ milestone, amount_piasters, dueAt, due, refundTakenOff_piasters }) =>
-    due && dueAt !== undefined
-      ? [
-          {
-            enrollmentId: one.facts.enrollment.enrollmentId,
-            teacherUserId: one.facts.enrollment.teacherUserId,
-            milestone,
-            amount_piasters,
-            dueAt,
-            // 003:T127: the refund share an end release took off, written with it (rule 83).
-            refundTakenOff_piasters,
-          },
-        ]
-      : [],
+  return planned.flatMap(
+    ({ milestone, amount_piasters, topup_piasters, dueAt, due, refundTakenOff_piasters }) =>
+      due && dueAt !== undefined && amount_piasters !== null
+        ? [
+            {
+              enrollmentId: one.facts.enrollment.enrollmentId,
+              teacherUserId: one.facts.enrollment.teacherUserId,
+              milestone,
+              amount_piasters,
+              topup_piasters,
+              dueAt,
+              // 003:T127: the refund share an end release took off, written with it (rule 83).
+              refundTakenOff_piasters,
+            },
+          ]
+        : [],
   );
 }
 
@@ -324,6 +381,7 @@ export function createShareReleaseSweep({
   clock = clockTimestamp,
   reads = releaseReads,
   insert = insertDueReleases,
+  lock = lockForExcuse,
   ordersAfter = shareOrdersAfter,
 }: ShareReleaseSweepDependencies): ShareReleaseSweep {
   return {
@@ -335,7 +393,7 @@ export function createShareReleaseSweep({
       const warned = new Set<string>();
       let after: string | undefined;
       for (;;) {
-        const { page, due, rowless } = await transactions.run(async (tx) => {
+        const { page, due, rowless, at } = await transactions.run(async (tx) => {
           const orders = await ordersAfter(tx, after, pageSize);
           const [now, among] = await Promise.all([
             clock(tx),
@@ -346,6 +404,7 @@ export function createShareReleaseSweep({
             ),
           ]);
           return {
+            at: { windowHours, now },
             page: orders,
             due: among
               .map((one) => dueOf(one, plannedReleases(one.facts, { windowHours, now })))
@@ -367,7 +426,14 @@ export function createShareReleaseSweep({
           const [first] = releases;
           if (first === undefined) continue;
           try {
-            const rows = await transactions.run((tx) => insert(tx, releases));
+            const { enrollmentId, teacherUserId } = first;
+            const rows = await transactions.run(async (tx) => {
+              await lock(tx, { teacherUserId, enrollmentId });
+              const [one] = await releasesAmong(tx, [enrollmentId], reads);
+              if (one === undefined) return [];
+              const again = dueOf(one, plannedReleases(one.facts, at));
+              return again.length === 0 ? [] : insert(tx, again);
+            });
             for (const row of rows) {
               written.push(row.id);
               log.info(

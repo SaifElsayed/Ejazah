@@ -12,7 +12,16 @@
 // committed. The table is append-only (`20261007000500_append_only_tables`), so nothing here updates
 // or deletes a row of it. Since T004 the module's `_encrypted` column is reached here too, for the
 // `reencrypt-columns` job.
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import {
+  type Currency,
+  isCurrency,
+  money,
+  type Money,
+  type Piasters,
+  piasters,
+  shareOfReceived,
+  toPlainNumber,
+} from '@ijazah/money';
 
 import type { EncryptedColumn, EncryptedValue } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -96,6 +105,18 @@ export async function orderNamed(
     select: { id: true, enrollmentId: true },
   });
   return order === null ? null : { paymentId: order.id, enrollmentId: order.enrollmentId };
+}
+
+/** 006:T062: the order of that id with its enrollment, which never changes; null for none. */
+export async function orderById(
+  tx: Pick<Transaction, 'payment'>,
+  paymentId: string,
+): Promise<OrderRef | null> {
+  const order = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: { enrollmentId: true },
+  });
+  return order === null ? null : { paymentId, enrollmentId: order.enrollmentId };
 }
 
 /**
@@ -199,6 +220,7 @@ export function amountColumnsOf<T extends OrderAmounts>(order: T) {
     teacherShare_minor,
     gross_piasters,
     teacherShare_piasters,
+    teacherTopup_piasters,
     ...rest
   } = order;
   return {
@@ -210,6 +232,7 @@ export function amountColumnsOf<T extends OrderAmounts>(order: T) {
       teacherShareMinor: BigInt(teacherShare_minor),
       grossPiasters: gross_piasters === null ? null : BigInt(gross_piasters),
       teacherSharePiasters: teacherShare_piasters === null ? null : BigInt(teacherShare_piasters),
+      teacherTopupPiasters: BigInt(teacherTopup_piasters),
     },
   };
 }
@@ -442,6 +465,91 @@ export interface RecipientEventRecord {
   readonly receivedAt: Date;
 }
 
+/** An order's currency as `packages/money` knows it. */
+export function orderCurrencyOf(value: string): Currency {
+  if (!isCurrency(value)) throw new Error(`An order holds an unsupported currency: ${value}`);
+  return value;
+}
+
+/** 006:T062 (FR-812, FR-813): what an order charged and the pounds it brought, null while not known. */
+export interface OrderReceived {
+  readonly status: OrderStatus;
+  readonly charged: Money;
+  readonly instalmentFee: Money;
+  /** The teacher's rate kept on the order; null before the commission. */
+  readonly sharePercent: number | null;
+  readonly received_piasters: Piasters | null;
+  /** Whether an administrator recorded it, rather than the gateway. */
+  readonly byAdmin: boolean;
+}
+
+/** 006:T062: an administrator's record of what an order brought (ERD §15 rule 119: all three or none). */
+export interface ReceivedRecord {
+  readonly adminId: string;
+  readonly at: Date;
+  readonly reason: string;
+}
+
+/** 006:T062: the order's amounts as `OrderReceived`; the caller holds its lock, or only shows it. */
+export async function orderReceivedOf(
+  tx: Pick<Transaction, 'payment'>,
+  paymentId: string,
+): Promise<OrderReceived> {
+  const row = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: {
+      status: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
+      teacherShareRatePercent: true,
+      grossPiasters: true,
+      grossRecordedAt: true,
+    },
+  });
+  const currency = orderCurrencyOf(row.currency);
+  return {
+    status: row.status,
+    charged: money(currency, Number(row.chargedMinor)),
+    instalmentFee: money(currency, Number(row.instalmentFeeMinor)),
+    sharePercent: row.teacherShareRatePercent,
+    received_piasters: row.grossPiasters === null ? null : piasters(Number(row.grossPiasters)),
+    byAdmin: row.grossRecordedAt !== null,
+  };
+}
+
+/**
+ * 006:T062 (FR-812; ERD §15 rule 119): writes the pounds the order brought and the teacher's share of
+ * them, the instalment fee's part aside, with who recorded them where the gateway did not. The caller
+ * holds the order's lock.
+ */
+export async function writeOrderReceived(
+  tx: Pick<Transaction, 'payment'>,
+  paymentId: string,
+  { charged, instalmentFee, sharePercent }: OrderReceived,
+  received_piasters: Piasters,
+  record: ReceivedRecord | null,
+): Promise<void> {
+  await tx.payment.update({
+    where: { id: paymentId },
+    data: {
+      grossPiasters: BigInt(received_piasters),
+      teacherSharePiasters:
+        sharePercent === null
+          ? null
+          : BigInt(shareOfReceived(received_piasters, charged, instalmentFee, sharePercent)),
+      ...(record === null
+        ? {}
+        : {
+            grossRecordedByAdminId: record.adminId,
+            grossRecordedAt: record.at,
+            grossRecordedReason: record.reason,
+          }),
+    },
+    select: { id: true },
+  });
+}
+
 export class PaymentsRepository {
   readonly #tx: Client;
 
@@ -492,6 +600,19 @@ export class PaymentsRepository {
       select: { cardConsentAt: true },
     });
     return cardConsentAt;
+  }
+
+  /** 006:T062: `orderReceivedOf` and `writeOrderReceived`, under `lockOrder`. */
+  receivedOf(paymentId: string): Promise<OrderReceived> {
+    return orderReceivedOf(this.#tx, paymentId);
+  }
+
+  writeReceived(
+    paymentId: string,
+    order: OrderReceived,
+    received_piasters: Piasters,
+  ): Promise<void> {
+    return writeOrderReceived(this.#tx, paymentId, order, received_piasters, null);
   }
 
   /** The order's status, read under `lockOrder`. */
