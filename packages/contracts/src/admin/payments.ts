@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { enrollmentCancellationReason, enrollmentStatus, paymentStatus } from '../checkout.js';
 import { enrollmentTerms } from '../enrollments.js';
 import { teacherSharePercent } from '../platform.js';
-import { moneyAmount } from '../pricing.js';
+import { moneyAmount, pricingCountryCode } from '../pricing.js';
 import { adminSearch } from './admins.js';
 
 /** An amount the gateway reported, in whole piasters (ERD `payments`). */
@@ -80,6 +80,11 @@ const programmeOrderTerms = {
  * inside it, 0 where the order has none; the panel alone names the fee. Additive (R-API-9).
  */
 const orderCharge = {
+  /**
+   * 006:T065 (FR-PAYG-11 as amended, FR-817): the country the order's enrollment was priced in, the
+   * administrators' alone; absent for one with no quote.
+   */
+  country: pricingCountryCode.exactOptional(),
   charged: moneyAmount.exactOptional(),
   instalmentFee: moneyAmount.exactOptional(),
   /**

@@ -5,7 +5,8 @@
 // the whole log one link away. An empty list, and a summary that could not be read, are said. The
 // applications card is titled as its page, «Teacher applications» on AdminHomeEn (T112). T111: the
 // target wraps rather than being cut at the table's edge. 006:T065 (FR-809, FR-817): the exchange
-// rates that wait for a decision and the currencies with no new rate, on their page's card.
+// rates that wait for a decision and the currencies with no new rate, on their page's card; (FR-813)
+// and the paid orders whose pounds an administrator has to record, leading to those orders alone.
 import type { HomeExchangeRates } from '@ijazah/contracts/admin';
 import { useNavigate } from 'react-router';
 
@@ -37,6 +38,7 @@ export function AdminHome() {
   const summary = useHomeSummary();
   const answer = summary.data;
   const rates = answer?.exchangeRates;
+  const awaitingEgp = answer?.paymentsAwaitingEgp;
   const loadFailure = errorMessageKey(summary.error, 'admin.common.loadError.text');
 
   /** What a card says of the oldest: its age in days, «from today» under a day. */
@@ -133,6 +135,20 @@ export function AdminHome() {
                   title={t('admin.pricing.parts.rates')}
                   count={rates.waiting + rates.stale}
                   {...hintOf(ratesHint(rates, t), locale)}
+                  onNavigate={(href) => void navigate(href)}
+                />
+              )}
+              {awaitingEgp === undefined ? null : (
+                <QueueCard
+                  href="/payments?awaiting=egp"
+                  icon="credit-card"
+                  title={t('admin.home.awaitingEgp.title')}
+                  count={awaitingEgp}
+                  hint={
+                    awaitingEgp === 0
+                      ? t('admin.home.awaitingEgp.clear')
+                      : t('admin.home.awaitingEgp.hint', { count: awaitingEgp })
+                  }
                   onNavigate={(href) => void navigate(href)}
                 />
               )}

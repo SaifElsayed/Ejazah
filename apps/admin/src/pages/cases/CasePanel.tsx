@@ -22,6 +22,10 @@
 // admit an add now), and its dialog states that cap; the add itself decides again under its lock.
 // Where the amount answers an excused release already live (`excusedLive`, Q-a6 (a)), the section
 // says so and links to the teacher's payouts (`/payouts?teacher=`), where it is cancelled.
+// 006:T065 (FR-813, FR-816, FR-817): what the student is owed in their own currency beside its pounds, the
+// instalment fee in it, and the administration's addition apart. An amount in pounds that rests on an
+// order whose pounds are not recorded is said to be awaited, never drawn as 0.
+import type { MoneyAmount } from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -43,7 +47,13 @@ import { UserText } from '../../i18n/UserText';
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
+import {
+  dayMonth,
+  formatMoney,
+  formatMoneyAndPounds,
+  formatPounds,
+  timeOfDay,
+} from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { HeldFilesSection, ManualCaseDialog, NoShowMark, PartyName, partyLabel } from '../_shared';
 import { AddExcusedDialog } from '../payouts/ExcusedDialogs';
@@ -269,6 +279,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         {detail.kind === 'compensation_case' ? (
           <CaseAmountSection
             caseId={detail.caseId}
+            paymentsHref={paymentsHref}
             teacherUserId={enrollment.teacher.userId}
             onExcuse={(cap_piasters) => setOpened({ kind: 'excuse', cap_piasters })}
           />
@@ -351,42 +362,80 @@ const CAUSE: Readonly<Record<CaseAmount['cause'], MessageKey>> = {
   direct_end: 'admin.money.caseAmount.cause.directEnd',
 };
 
-/** One part of the amount: its words and its value, written in pounds. */
+/** How a part is written: in pounds, in the orders' currency, or in both. */
+interface Writers {
+  readonly pounds: (value: number) => string;
+  readonly money: (amount: MoneyAmount) => string;
+  readonly both: (amount: MoneyAmount | undefined, value: number) => string;
+}
+
+/** The refunds recorded: in the orders' currency beside their pounds, or the pounds alone for none. */
+function refundedOf(amount: CaseAmount, both: Writers['both'], none: string): string {
+  return amount.refunded === undefined && amount.refunded_piasters === 0
+    ? none
+    : both(amount.refunded, amount.refunded_piasters);
+}
+
+/** One part of the amount: its words and its value. */
 interface Part {
   readonly label: MessageKey;
   readonly value: string;
 }
 
 /**
- * The amount's parts by its cause, each written by `pounds`. 003:T124 (Q-7a (a), Q-7b (a)): a ban's
+ * The amount's parts by its cause, each written by `write`: in pounds, and beside the orders' currency
+ * where the part is the student's. 003:T124 (Q-7a (a), Q-7b (a)): a ban's
  * or a confirmed fault's close shows the sessions owed before it as owed to the student, the rest
  * not taken as the administration's decision, and the teacher's release; no part of it is labelled
  * a refund.
  */
-function partsOf(amount: CaseAmount, pounds: (value: number) => string): readonly Part[] {
+function partsOf(amount: CaseAmount, { pounds, both, money }: Writers): readonly Part[] {
+  const addition = (label: MessageKey, value: number | undefined): readonly Part[] =>
+    value === undefined ? [] : [{ label, value: pounds(value) }];
   switch (amount.cause) {
     case 'ijazah_dropout':
       return [
-        { label: 'admin.money.caseAmount.total', value: pounds(amount.total_piasters) },
+        {
+          label: 'admin.money.caseAmount.total',
+          value: both(amount.total, amount.total_piasters),
+        },
+        ...(amount.instalmentFee === undefined || amount.instalmentFee.amount_minor === 0
+          ? []
+          : [
+              {
+                label: 'admin.money.caseAmount.instalmentFee' as const,
+                value: money(amount.instalmentFee),
+              },
+            ]),
         { label: 'admin.money.caseAmount.held', value: pounds(amount.held_piasters) },
         {
           label: 'admin.money.caseAmount.platformPart',
           value: pounds(amount.platformPart_piasters),
         },
         { label: 'admin.money.caseAmount.released', value: pounds(amount.released_piasters) },
+        ...addition('admin.money.caseAmount.additionReleased', amount.additionReleased_piasters),
+        ...addition('admin.money.caseAmount.additionStopped', amount.additionStopped_piasters),
       ];
     case 'student_fault_close':
       return [
-        { label: 'admin.money.caseAmount.owed', value: pounds(amount.owed_piasters) },
-        { label: 'admin.money.caseAmount.decision', value: pounds(amount.decision_piasters) },
+        { label: 'admin.money.caseAmount.owed', value: both(amount.owed, amount.owed_piasters) },
+        {
+          label: 'admin.money.caseAmount.decision',
+          value: both(amount.decision, amount.decision_piasters),
+        },
         { label: 'admin.money.caseAmount.release', value: pounds(amount.release_piasters) },
+        ...addition('admin.money.caseAmount.releaseAddition', amount.releaseAddition_piasters),
       ];
     case 'recitation_dropout':
     case 'student_complaint_close':
     case 'direct_end':
       return [
-        { label: 'admin.money.caseAmount.refund', value: pounds(amount.refund_piasters) },
+        {
+          label: 'admin.money.caseAmount.refund',
+          value: both(amount.refund, amount.refund_piasters),
+        },
         { label: 'admin.money.caseAmount.release', value: pounds(amount.release_piasters) },
+        ...addition('admin.money.caseAmount.releaseAddition', amount.releaseAddition_piasters),
       ];
   }
 }
@@ -406,10 +455,13 @@ function useCaseAmount(caseId: string) {
  */
 function CaseAmountSection({
   caseId,
+  paymentsHref,
   teacherUserId,
   onExcuse,
 }: {
   readonly caseId: string;
+  /** The enrollment's orders on the payments monitor. */
+  readonly paymentsHref: string;
   readonly teacherUserId: string;
   readonly onExcuse: (cap_piasters: Piasters) => void;
 }) {
@@ -418,11 +470,22 @@ function CaseAmountSection({
   const locale = useLocale();
   const amount = useCaseAmount(caseId).data?.amount;
   if (amount === undefined) return null;
-  const pounds = (value: number) => formatPounds(piasters(value), locale);
+  const awaited = amount.egpAwaited === true;
+  // An amount that rests on an order whose pounds are not recorded carries 0 (FR-813).
+  const pounds = (value: number) =>
+    awaited && value === 0
+      ? t('admin.money.caseAmount.awaited')
+      : formatPounds(piasters(value), locale);
+  const both = (own: MoneyAmount | undefined, value: number) =>
+    formatMoneyAndPounds(own, pounds(value), locale);
   const cap = 'excusableCap_piasters' in amount ? amount.excusableCap_piasters : undefined;
   const excusedLive = 'excusedLive' in amount && amount.excusedLive === true;
   const payoutsHref = `/payouts?teacher=${teacherUserId}`;
-  const parts = partsOf(amount, pounds).map((part) => ({
+  const parts = partsOf(amount, {
+    pounds,
+    both,
+    money: (own) => formatMoney(own, locale),
+  }).map((part) => ({
     label: t(part.label),
     value: part.value,
   }));
@@ -435,10 +498,22 @@ function CaseAmountSection({
           ...parts,
           {
             label: t('admin.money.caseAmount.refundedSoFar'),
-            value: pounds(amount.refunded_piasters),
+            value: refundedOf(amount, both, formatPounds(piasters(0), locale)),
           },
         ]}
       />
+      {awaited ? (
+        <Banner icon={{ name: 'clock' }} tone="warning">
+          <span className="stack gap-1">
+            <span>{t('admin.money.caseAmount.awaitedNote')}</span>
+            <TextLink
+              label={t('admin.money.caseAmount.awaitedLink')}
+              href={paymentsHref}
+              onPress={() => void navigate(paymentsHref)}
+            />
+          </span>
+        </Banner>
+      ) : null}
       {amount.cause === 'student_fault_close' ? (
         <p className="text-caption tone-muted">{t('admin.money.caseAmount.decisionNote')}</p>
       ) : null}

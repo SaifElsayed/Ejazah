@@ -90,6 +90,35 @@ describe('AdminHome (FR-176)', () => {
     expect(screen.queryByText(ar('admin.pricing.parts.rates'))).toBeNull();
   });
 
+  // 006:T065 (FR-813, FR-817): the paid orders whose pounds an administrator has to record.
+  it('counts the orders whose pounds are to be recorded, and leads to those alone', async () => {
+    const summary = (count?: number) => ({
+      queues: {
+        applications: { open: 0, waitingOnApplicant: 0 },
+        credentials: { open: 0, addedSubjects: 0 },
+      },
+      latestActions: [],
+      ...(count === undefined ? {} : { paymentsAwaitingEgp: count }),
+    });
+    await inBothLocales(
+      () => open(fakeApi(summary(4))),
+      async (t) => {
+        const card = (
+          await screen.findByText(t('admin.home.awaitingEgp.title'), { selector: '.text-headline' })
+        ).closest('a') as HTMLElement;
+        expect(card.getAttribute('href')).toBe('/payments?awaiting=egp');
+        expect(within(card).getByText('4')).toBeTruthy();
+        expect(within(card).getByText(t('admin.home.awaitingEgp.hint', { count: 4 }))).toBeTruthy();
+      },
+    );
+    const calm = open(fakeApi(summary(0)));
+    expect(await screen.findByText(ar('admin.home.awaitingEgp.clear'))).toBeTruthy();
+    calm.view.unmount();
+    open(fakeApi(summary()));
+    await screen.findByText(ar('admin.applications.title'), { selector: '.text-headline' });
+    expect(screen.queryByText(ar('admin.home.awaitingEgp.title'))).toBeNull();
+  });
+
   it('draws today, the two queues and the latest actions, in both languages', async () => {
     await inBothLocales(
       () => open(),

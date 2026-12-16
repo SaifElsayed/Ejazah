@@ -110,6 +110,8 @@ export const homeSummaryOutput = z.object({
   latestActions: z.array(auditRow),
   /** 006:T055 (SRS DEC-149): the exchange rates that wait for a decision or have gone stale. */
   exchangeRates: homeExchangeRates.optional(),
+  /** 006:T065 (FR-813): the paid orders whose pounds an administrator has to record. */
+  paymentsAwaitingEgp: z.int().min(0).optional(),
   /** 003:T109 (SRS DEC-87): the server's payment mode; the console shows «نسخة تجريبية» in `test`. */
   paymentMode,
 });

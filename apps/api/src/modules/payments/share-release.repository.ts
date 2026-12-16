@@ -17,7 +17,7 @@
 // milestone = 'dropout_excused' AND marked_at IS NULL AND cancelled_at IS NULL`, so a cancel and a
 // mark at once: exactly one wins, the second updating nothing.
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { type Money, type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { keyShareRows, lockRows } from '../../platform/db/row-lock.js';
@@ -52,6 +52,8 @@ export interface ShareOrderRow {
   readonly refund: OrderRefund | null;
   /** 006:T014 (Q-5 (a)): when the confirm step processed the order; null while it has not. */
   readonly processedAt?: Date | null;
+  /** 006:T065 (FR-817): what the student was charged, for the administrator alone. */
+  readonly charged?: Money;
 }
 
 /** A release as written. */
@@ -110,6 +112,7 @@ function knownAmount(column: bigint | null): Piasters | null {
  */
 function shareOrderOf(row: SelectedOrder): ShareOrderRow | null {
   if (row.teacherShareRatePercent === null) return null;
+  const money = orderMoneyOf(row);
   return {
     paymentId: row.id,
     enrollmentId: row.enrollmentId,
@@ -120,8 +123,9 @@ function shareOrderOf(row: SelectedOrder): ShareOrderRow | null {
     topup_piasters: piasters(Number(row.teacherTopupPiasters)),
     sharePercent: row.teacherShareRatePercent,
     halfPercent: row.halfReleaseRatePercent,
-    refund: refundOf(orderMoneyOf(row), knownAmount(row.grossPiasters)),
+    refund: refundOf(money, knownAmount(row.grossPiasters)),
     processedAt: row.confirmedAt,
+    charged: money.charged,
   };
 }
 
@@ -492,24 +496,46 @@ export async function releaseById(tx: Client, releaseId: string): Promise<Checke
   return row === null ? null : { ...releaseOf(row), cancelledAt: row.cancelledAt };
 }
 
+/** A mark: who, when, and 006:T065 the amount the administrator saw. */
+export interface ReleaseMark {
+  readonly releaseId: string;
+  readonly adminId: string;
+  readonly at: Date;
+  readonly amount_piasters?: Piasters;
+}
+
 /**
  * Marks the release executed in the gateway's dashboard: `marked_at` and `marked_by_admin_id`
- * together (rule 63), only while unmarked. True when this call marked it.
+ * together (rule 63), only while unmarked. 006:T065 (FR-813): and only while it holds the amount the
+ * administrator saw, where one is named: a correction rewrites an unmarked release, and the update's
+ * own condition is judged again on the row it waited for. Answers the row as marked, or null.
  */
 export async function markRelease(
   tx: Client,
-  {
-    releaseId,
-    adminId,
-    at,
-  }: { readonly releaseId: string; readonly adminId: string; readonly at: Date },
-): Promise<boolean> {
-  const { count } = await tx.teacherShareRelease.updateMany({
-    // 006:T032 (the review session's amendment 1): never a cancelled one.
-    where: { id: releaseId, markedAt: null, cancelledAt: null },
+  { releaseId, adminId, at, amount_piasters }: ReleaseMark,
+): Promise<ReleaseRow | null> {
+  const [row] = await tx.teacherShareRelease.updateManyAndReturn({
+    where: {
+      id: releaseId,
+      markedAt: null,
+      // 006:T032 (the review session's amendment 1): never a cancelled one.
+      cancelledAt: null,
+      ...(amount_piasters === undefined ? {} : { amountPiasters: BigInt(amount_piasters) }),
+    },
     data: { markedAt: at, markedByAdminId: adminId },
+    select: {
+      id: true,
+      enrollmentId: true,
+      teacherUserId: true,
+      milestone: true,
+      amountPiasters: true,
+      topupPiasters: true,
+      dueAt: true,
+      markedAt: true,
+      refundTakenOffPiasters: true,
+    },
   });
-  return count === 1;
+  return row === undefined ? null : releaseOf(row);
 }
 
 /**

@@ -46,6 +46,7 @@ function home(
   latest = SEEDED_ADMIN_SETTINGS['admin_home_latest_actions'],
   paymentMode: 'test' | 'live' = 'test',
   exchangeRates?: HomeDependencies['exchangeRates'],
+  paymentsAwaitingEgp?: HomeDependencies['paymentsAwaitingEgp'],
 ): HomeService {
   const settings = settingsOf({ ...SEEDED_ADMIN_SETTINGS, admin_home_latest_actions: latest });
   return new HomeService({
@@ -58,6 +59,7 @@ function home(
     // 003:T109.
     paymentMode,
     ...(exchangeRates === undefined ? {} : { exchangeRates }),
+    ...(paymentsAwaitingEgp === undefined ? {} : { paymentsAwaitingEgp }),
     now: () => NOW,
   });
 }
@@ -115,6 +117,20 @@ describe('home.summary', () => {
       expect(summary.exchangeRates).toEqual(counts);
       expect(asked).toEqual([tx]);
       expect(await home(quietQueues).summary(tx)).not.toHaveProperty('exchangeRates');
+    });
+  });
+
+  // 006:T065 (FR-813).
+  it('counts the paid orders whose pounds an administrator has to record, and says none when unwired', async () => {
+    await rolledBack(database, async (tx) => {
+      const asked: unknown[] = [];
+      const summary = await home(quietQueues, undefined, 'test', undefined, async (on) => {
+        asked.push(on);
+        return 0;
+      }).summary(tx);
+      expect(summary.paymentsAwaitingEgp).toBe(0);
+      expect(asked).toEqual([tx]);
+      expect(await home(quietQueues).summary(tx)).not.toHaveProperty('paymentsAwaitingEgp');
     });
   });
 

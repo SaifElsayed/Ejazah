@@ -11,7 +11,8 @@
 // `main.ts` from `PAYMENT_MODE`, so the console draws «نسخة تجريبية» in `test`.
 //
 // 006:T055 (SRS DEC-149): and the exchange rates that wait for a decision or have gone stale, pricing's
-// counts on the call's transaction.
+// counts on the call's transaction. 006:T065 (FR-813): and the paid orders whose pounds an
+// administrator has to record, payments' count.
 import type { HomeExchangeRates } from '@ijazah/contracts/admin';
 import { wholeHoursSince } from '@ijazah/time';
 import { z } from 'zod';
@@ -48,6 +49,8 @@ export interface HomeDependencies {
   readonly paymentMode: 'test' | 'live';
   /** 006:T055 (SRS DEC-149): pricing's counts; a home built without them answers none. */
   readonly exchangeRates?: ((tx: Transaction) => Promise<HomeExchangeRates>) | undefined;
+  /** 006:T065 (FR-813): payments' count of the paid orders whose pounds are to be recorded. */
+  readonly paymentsAwaitingEgp?: ((tx: Transaction) => Promise<number>) | undefined;
   readonly now?: () => Date;
 }
 
@@ -57,6 +60,7 @@ export class HomeService {
   readonly #queues: HomeQueues;
   readonly #paymentMode: HomeDependencies['paymentMode'];
   readonly #exchangeRates: HomeDependencies['exchangeRates'];
+  readonly #paymentsAwaitingEgp: HomeDependencies['paymentsAwaitingEgp'];
   readonly #now: () => Date;
 
   constructor(dependencies: HomeDependencies) {
@@ -65,6 +69,7 @@ export class HomeService {
     this.#queues = dependencies.queues;
     this.#paymentMode = dependencies.paymentMode;
     this.#exchangeRates = dependencies.exchangeRates;
+    this.#paymentsAwaitingEgp = dependencies.paymentsAwaitingEgp;
     this.#now = dependencies.now ?? (() => new Date());
   }
 
@@ -85,12 +90,14 @@ export class HomeService {
     readonly latestActions: AuditListRow[];
     readonly paymentMode: HomeDependencies['paymentMode'];
     readonly exchangeRates?: HomeExchangeRates;
+    readonly paymentsAwaitingEgp?: number;
   }> {
     const count = await this.#settings.read(LATEST_ACTIONS_SETTING, positiveWhole);
     const applications = await this.#queues.applications(tx);
     const credentials = await this.#queues.credentials(tx);
     const latestActions = await this.#audit.latest(tx, count);
     const exchangeRates = await this.#exchangeRates?.(tx);
+    const paymentsAwaitingEgp = await this.#paymentsAwaitingEgp?.(tx);
     const oldest = applications.oldestSubmittedAt;
     const oldestCredential = credentials.oldestSubmittedAt;
     return {
@@ -111,6 +118,7 @@ export class HomeService {
       latestActions,
       paymentMode: this.#paymentMode,
       ...(exchangeRates === undefined ? {} : { exchangeRates }),
+      ...(paymentsAwaitingEgp === undefined ? {} : { paymentsAwaitingEgp }),
     };
   }
 }

@@ -15,6 +15,8 @@
 // NULL, so a page holding such an order is listed whole; only the contract's edge maps it to `''`
 // (`payments-monitor.service.ts`). Each read also selects the programme's terms of the order (its
 // kind, its month, whether it is automatic and why it failed), columns of the same row.
+import type { Prisma } from '@prisma/client';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { OrderEventType, OrderStatus } from './payments.repository.js';
 
@@ -76,6 +78,20 @@ export interface OrderPageQuery {
   readonly egpAwaited?: true | undefined;
 }
 
+/** 006:T062 (FR-813): a paid order whose pounds are not recorded yet. */
+const AWAITING_EGP = {
+  grossPiasters: null,
+  status: { in: ['paid', 'refunded'] },
+} satisfies Prisma.PaymentWhereInput;
+
+/**
+ * 006:T065 (FR-813): how many they are, for the administrators' home. No index serves it (R-DB-9): a
+ * scan of the orders on each read of the home.
+ */
+export function ordersAwaitingEgp(tx: Pick<Transaction, 'payment'>): Promise<number> {
+  return tx.payment.count({ where: AWAITING_EGP });
+}
+
 /**
  * Up to `limit` orders, newest first, after `after`, of `status` and of `enrollmentId` when given;
  * an enrollment's orders over `payments_enrollment_id_idx`, an enrollment holding a few at most.
@@ -87,9 +103,7 @@ export async function orderPage(
   return tx.payment.findMany({
     where: {
       ...(status === undefined ? {} : { status }),
-      ...(egpAwaited === undefined
-        ? {}
-        : { AND: [{ grossPiasters: null, status: { in: ['paid', 'refunded'] } }] }),
+      ...(egpAwaited === undefined ? {} : { AND: [AWAITING_EGP] }),
       ...(enrollmentId === undefined ? {} : { enrollmentId }),
       ...(after === undefined ? {} : { id: { lt: after } }),
     },

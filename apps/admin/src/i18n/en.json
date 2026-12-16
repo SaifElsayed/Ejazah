@@ -326,7 +326,9 @@
           "discountEnded": "End a country’s discount",
           "discountTurnedOn": "Turn a country’s discount on",
           "discountTurnedOff": "Turn a country’s discount off"
-        }
+        },
+        "paymentReceivedRecorded": "Record the pounds an order brought",
+        "paymentReceivedCorrected": "Correct the pounds an order brought"
       },
       "clearAll": "Clear all",
       "columns": {
@@ -411,7 +413,10 @@
           "maxSubscriptions": "The most subscriptions",
           "maxAddition": "The most the administration adds for one",
           "closedAt": "Ended at"
-        }
+        },
+        "paymentId": "Payment order",
+        "received": "Pounds received",
+        "previousReceived": "Recorded before"
       },
       "lede": "Every binding decision an admin takes, with its reason and what was before and after. The log is append-only.",
       "pagerSummary": "{shown} of {total} · last {days} days · {city} time",
@@ -785,7 +790,9 @@
         "email": "Email and password",
         "google": "Google"
       },
-      "yes": "Yes"
+      "yes": "Yes",
+      "money": "{amount} {currency}",
+      "moneyAndPounds": "{money} · {pounds}"
     },
     "compensation": {
       "columns": {
@@ -2016,6 +2023,11 @@
         "waiting": "{count, plural, one {# rate waits for your approval} other {# rates wait for your approval}}",
         "stale": "{count, plural, one {# currency with no new rate} other {# currencies with no new rate}}",
         "clear": "No rate waits for you and none is late"
+      },
+      "awaitingEgp": {
+        "title": "Pounds to record",
+        "hint": "{count, plural, one {# paid order with its pounds not recorded} other {# paid orders with their pounds not recorded}}",
+        "clear": "No paid order waits for its pounds"
       }
     },
     "ijazahRequests": {
@@ -2246,7 +2258,14 @@
           "platformShare": "Of it, {amount} is the platform's: refunded after the teacher's share was released, so not taken off them",
           "drawnTitle": "Drawn from the orders:",
           "drawnFrom": "{amount} from this order",
-          "student": "Student: {name}"
+          "student": "Student: {name}",
+          "charged": "The student paid {charged}",
+          "drawnFromCharged": "{amount} from the order paid {charged}",
+          "ownShare": "Share of what was paid: {amount}",
+          "addition": "Added by the administration: {amount}",
+          "undeterminedTitle": "Releases with no amount yet",
+          "undeterminedLede": "They are computed from orders paid in another currency whose pounds are not recorded, and fall due only once they are.",
+          "undeterminedOrder": "Open the order to record its pounds"
         },
         "empty": {
           "text": "No teacher has a release awaiting payment now.",
@@ -2270,9 +2289,11 @@
           "refused": {
             "alreadyMarked": "This release was already marked paid. Nothing changed.",
             "notFound": "This release was not found. Nothing changed.",
-            "cancelled": "This excused release was cancelled, so it cannot be marked paid. Nothing changed."
+            "cancelled": "This excused release was cancelled, so it cannot be marked paid. Nothing changed.",
+            "amountChanged": "This release’s amount changed after you opened the page. Close this window and check the new amount before paying. Nothing was recorded."
           },
-          "title": "Mark {teacher}'s release paid"
+          "title": "Mark {teacher}'s release paid",
+          "addition": "Of this amount, {share} is transferred from Paymob’s dashboard, and {addition} is the administration’s addition, paid outside Paymob. Mark it once both are paid."
         },
         "nav": "Teacher payouts",
         "pagerPage": "Page {page}",
@@ -2336,7 +2357,8 @@
             "notTeacherDropout": "This package did not end on the teacher's withdrawal. Nothing changed.",
             "aboveCap": "The amount is above the cap: the teacher's share of the sessions taken. Nothing changed.",
             "excusedLive": "This package already has an excused release. Cancel it first to add another amount. Nothing changed.",
-            "amountInvalid": "The amount must be above zero, in whole piasters. Nothing changed."
+            "amountInvalid": "The amount must be above zero, in whole piasters. Nothing changed.",
+            "egpAwaited": "What one of this package’s orders brought in pounds is not recorded yet, so the cap is not known. Record it on the payments page first. Nothing changed."
           },
           "cap": "This package's cap now: {cap}",
           "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page."
@@ -2354,6 +2376,11 @@
             "alreadyMarked": "This release is marked paid, so it cannot be cancelled. Nothing changed.",
             "cancelled": "This excused release was already cancelled. Nothing changed."
           }
+        },
+        "awaiting": {
+          "note": "{count, plural, one {These figures leave out # release with no amount yet: what its order brought in pounds is not recorded.} other {These figures leave out # releases with no amount yet: what their orders brought in pounds is not recorded.}}",
+          "open": "Open the orders to record",
+          "row": "{count, plural, one {and # release with no amount yet} other {and # releases with no amount yet}}"
         }
       },
       "caseAmount": {
@@ -2375,7 +2402,14 @@
         "decision": "The administration’s decision",
         "decisionNote": "«The administration’s decision» is refunded to the student only if the administration decides so in the case; what is not refunded stays where the gateway holds it, and none of it is released to the teacher.",
         "refundedSoFar": "Refunded so far",
-        "note": "An administrator decides the case and executes the amount by hand in the gateway’s dashboard; nothing here moves money."
+        "note": "An administrator decides the case and executes the amount by hand in the gateway’s dashboard; nothing here moves money.",
+        "instalmentFee": "Instalment fees in it",
+        "releaseAddition": "The administration’s addition in it",
+        "additionReleased": "The administration’s addition already paid to the teacher",
+        "additionStopped": "The administration’s addition stopped by this close",
+        "awaited": "Awaiting the pounds received",
+        "awaitedNote": "What one of this enrollment’s orders brought in pounds is not recorded yet, so the amounts computed from it are not shown. What the student gets back is known in their currency.",
+        "awaitedLink": "Record it on the payments page"
       },
       "testMode": "Test version"
     },
@@ -2504,12 +2538,12 @@
       "title": "Video outages"
     },
     "payments": {
-      "banner": "View only. No action on this page moves, holds or refunds money. Any compensation is executed outside the platform, and appears here when the gateway reports it.",
+      "banner": "No action on this page moves, holds or refunds money. Any compensation is executed outside the platform, and appears here when the gateway reports it.",
       "columns": {
         "automatic": "Automatic",
         "declineKind": "Decline",
         "fee": "Fee",
-        "gross": "Gross",
+        "gross": "Gross in pounds",
         "kind": "Kind",
         "month": "Month",
         "net": "Net",
@@ -2517,7 +2551,8 @@
         "status": "Status",
         "student": "Student",
         "teacherShare": "Teacher share",
-        "refunded": "Refunded"
+        "refunded": "Refunded",
+        "charged": "In the student’s currency"
       },
       "dash": "—",
       "noOrderNo": "No Paymob order number: refused before it was sent, or Paymob gave none",
@@ -2564,7 +2599,7 @@
         "eventsTitle": "What happened to the order",
         "footer": "There are no financial actions in the admin panel. If the administration decides to compensate the student, that is executed outside the platform, and the order status shows \"Refunded\" when the gateway reports it.",
         "gatewayFee": "Gateway fee",
-        "gross": "Gross",
+        "gross": "Gross in Egyptian pounds",
         "netToTeacher": "Net after the gateway's fee",
         "orderNo": "Order number",
         "packageName": {
@@ -2586,14 +2621,18 @@
         "holdReasonNotRecorded": "reason not recorded",
         "teacherShare": "Teacher share",
         "refundedTotal": "Refunded so far",
-        "refundReported": "The gateway reported a refund on this order without its amount; the refunded total above counts only the refunds whose amount arrived."
+        "refundReported": "The gateway reported a refund on this order without its amount; the refunded total above counts only the refunds whose amount arrived.",
+        "charged": "In the student’s currency",
+        "instalmentFee": "Instalment fee in it",
+        "addition": "Added by the administration to the teacher’s share",
+        "country": "Pricing country"
       },
       "empty": {
         "text": "Try another reference or name, or remove a filter.",
         "title": "No payments match the search"
       },
       "enrollmentCancelled": "Enrollment cancelled",
-      "lede": "The order record as reported by the payment gateway. Amounts in Egyptian pounds.",
+      "lede": "The order record as reported by the payment gateway: the amount in the student’s currency, and beside it what it brought in Egyptian pounds.",
       "pagerPage": "Page {page} · newest first",
       "pagerSummary": "{shown} of {total} · newest first",
       "search": {
@@ -2641,7 +2680,54 @@
         "teacherSuspended": "Teacher suspended, banned or approval revoked",
         "accountDeleted": "Account deleted"
       },
-      "teacherShare": "{amount} at {percent}%"
+      "teacherShare": "{amount} at {percent}%",
+      "addition": "Added by the administration: {amount}",
+      "awaited": {
+        "value": "Awaiting the record",
+        "filter": "Pounds to record"
+      },
+      "received": {
+        "title": "What arrived in Egyptian pounds",
+        "explain": "The student pays in their own currency, and the amount arrives in Egyptian pounds. Where the payment notice does not say the pounds, an administrator records them as Paymob’s account shows them.\nThe teacher’s share is computed from this figure, and nothing of the order falls due to the teacher before it is recorded. The student’s sessions go on as they are.\nA recorded figure can be corrected as long as no release computed from this order has been paid to the teacher. After that the teacher holds money paid on the old figure, and changing it would make the record differ from what was paid. If the payment was marked by mistake, undo it on the «Teacher payouts» page first, then correct.",
+        "awaited": "This order was paid in another currency, and what it brought in pounds is not recorded yet. Nothing of it falls due to the teacher before that.",
+        "recorded": "Recorded by an administrator on {when}. The name is in the audit log.",
+        "reason": "Reason:",
+        "reported": "This figure arrived with the payment notice, so it is not corrected here.",
+        "closedOncePaid": "The correction closes once a release computed from this order is paid to the teacher.",
+        "amountLabel": "What arrived, in Egyptian pounds",
+        "amountHint": "As Paymob’s account shows it: above zero, with at most two decimals.",
+        "order": "The order: {charged}",
+        "next": "Continue",
+        "back": "Back",
+        "reasonTooLong": "The reason is longer than {max} characters.",
+        "check": "The student paid {charged}, and it brought {amount}. Check both figures before confirming.",
+        "record": {
+          "action": "Record the pounds received",
+          "title": "Record the pounds received",
+          "reasonLabel": "Reason for the record",
+          "confirm": "Confirm the record",
+          "effect": "The teacher’s share is computed from this figure, and what has fallen due of it appears for payment on the next periodic run. This moves no money."
+        },
+        "correct": {
+          "action": "Correct the recorded figure",
+          "title": "Correct the pounds received",
+          "current": "Recorded now: {amount}",
+          "reasonLabel": "Reason for the correction",
+          "confirm": "Confirm the correction",
+          "effect": "This figure replaces {amount}, and the teacher’s share is computed again, with every release not yet paid. This moves no money."
+        },
+        "refused": {
+          "notFound": "This order was not found. Nothing changed.",
+          "inPounds": "This order is in Egyptian pounds, so there is nothing to record. Nothing changed.",
+          "notPaid": "This order was not paid, so there is nothing to record. Nothing changed.",
+          "alreadyRecorded": "What this order brought is already recorded. Close this window and check the recorded figure. Nothing changed.",
+          "notRecorded": "No figure is recorded for this order yet, so there is nothing to correct. Nothing changed.",
+          "reportedByGateway": "This figure arrived with the payment notice, so it is not corrected here. Nothing changed.",
+          "changedMeanwhile": "Another administrator changed this figure after you opened the page. Close this window and check the new one. Nothing changed.",
+          "releasePaid": "A release computed from this order was paid to the teacher, so the correction is closed. If it was marked by mistake, undo it first on the «Teacher payouts» page. Nothing changed.",
+          "releaseFixed": "A release was written from this order and what it rests on changed since, such as a later refund, so it cannot be computed again. Nothing changed."
+        }
+      }
     },
     "programme": {
       "columns": {

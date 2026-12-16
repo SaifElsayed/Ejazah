@@ -385,6 +385,8 @@ export function createCheckoutServices({
  */
 export { paymentsAdminRouter } from './payments-admin.router.js';
 export { type PaymentsMonitorStore, paymentsMonitorStore } from './payments-monitor.service.js';
+// 006:T065 (FR-813): the home's count of the orders whose pounds wait, handed to it by `main.ts`.
+export { ordersAwaitingEgp } from './payments-monitor.repository.js';
 
 /**
  * The monitor over the module's queries and the owners' entries, its page size from settings; and

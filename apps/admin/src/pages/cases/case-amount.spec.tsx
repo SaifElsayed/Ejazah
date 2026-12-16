@@ -286,3 +286,98 @@ describe('an end by the administration (003:T125, DEC-104)', () => {
     expect(words).not.toContain('شكوى');
   });
 });
+
+// 006:T065 (FR-813, FR-814, FR-816, FR-817): an order in another currency: what the student is owed in
+// their currency beside its pounds, the instalment fee in it, the administration's addition apart, and
+// the pounds not recorded said to be awaited, never 0.
+describe('006:T065 a case’s amount in the order’s currency', () => {
+  const sar = (halalas: number) => ({ currency: 'SAR', amount_minor: halalas });
+  const bare = (text: string | null) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
+  const section = (t: (key: 'admin.money.caseAmount.title') => string) =>
+    screen.findByRole('region', { name: t('admin.money.caseAmount.title') });
+  const valueOf = (within_: HTMLElement, label: string) =>
+    bare(
+      within(within_).getByText(label).closest('.kv__item')?.querySelector('dd')?.textContent ??
+        null,
+    );
+
+  it('an ijazah dropout: the total and the refund in both currencies, the fee, the addition paid and stopped', async () => {
+    const api = fakeApi({
+      amount: {
+        ...IJAZAH,
+        total: sar(75_000),
+        instalmentFee: sar(1_800),
+        refunded: sar(7_500),
+        refunded_piasters: EGP(1_000),
+        additionReleased_piasters: EGP(90),
+        additionStopped_piasters: EGP(270),
+      },
+    });
+    await inBothLocales(
+      () => open(api),
+      async (t, locale) => {
+        const part = await section(t);
+        const egp = (pounds: number) => bare(formatPounds(piasters(EGP(pounds)), locale));
+        const own = (amount: string) => `${amount} ${t('admin.pricing.currencyNames.SAR')}`;
+        expect(valueOf(part, t('admin.money.caseAmount.total'))).toBe(
+          `${own('750.00')} · ${egp(10_000)}`,
+        );
+        expect(valueOf(part, t('admin.money.caseAmount.instalmentFee'))).toBe(own('18.00'));
+        expect(valueOf(part, t('admin.money.caseAmount.refundedSoFar'))).toBe(
+          `${own('75.00')} · ${egp(1_000)}`,
+        );
+        expect(valueOf(part, t('admin.money.caseAmount.additionReleased'))).toBe(egp(90));
+        expect(valueOf(part, t('admin.money.caseAmount.additionStopped'))).toBe(egp(270));
+      },
+    );
+  });
+
+  it('a close on the student’s fault: what is owed and the decision in both, the addition in the release', async () => {
+    open(
+      fakeApi({
+        amount: {
+          ...FAULT,
+          owed: sar(950),
+          decision: sar(2_850),
+          releaseAddition_piasters: EGP(50),
+        },
+      }),
+    );
+    const part = await section((key) => translate('ar', key));
+    const value = (key: 'owed' | 'decision' | 'releaseAddition') =>
+      valueOf(part, translate('ar', `admin.money.caseAmount.${key}`));
+    expect(value('owed')).toContain('9.50');
+    expect(value('decision')).toContain('28.50');
+    expect(value('releaseAddition')).toBe(bare(formatPounds(piasters(EGP(50)), 'ar')));
+  });
+
+  it('pounds not recorded are awaited, never 0; the refund is known in its currency, and a link leads to the record', async () => {
+    open(
+      fakeApi({
+        amount: {
+          cause: 'recitation_dropout',
+          refund: sar(3_800),
+          refund_piasters: 0,
+          release_piasters: 0,
+          refunded_piasters: 0,
+          egpAwaited: true,
+        },
+      }),
+    );
+    const part = await section((key) => translate('ar', key));
+    const awaited = translate('ar', 'admin.money.caseAmount.awaited');
+    expect(valueOf(part, translate('ar', 'admin.money.caseAmount.refund'))).toBe(
+      `38.00 ${translate('ar', 'admin.pricing.currencyNames.SAR')} · ${awaited}`,
+    );
+    expect(valueOf(part, translate('ar', 'admin.money.caseAmount.release'))).toBe(awaited);
+    // Nothing was refunded: no order's pounds are missing from a refund there was none of.
+    expect(valueOf(part, translate('ar', 'admin.money.caseAmount.refundedSoFar'))).toBe(
+      bare(formatPounds(piasters(0), 'ar')),
+    );
+    expect(
+      within(part)
+        .getByRole('link', { name: translate('ar', 'admin.money.caseAmount.awaitedLink') })
+        .getAttribute('href'),
+    ).toBe(`/payments?enrollment=${ENROLLMENT}`);
+  });
+});

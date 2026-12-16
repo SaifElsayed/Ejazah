@@ -65,6 +65,7 @@
 import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
 import {
   lowest,
+  type Money,
   type Piasters,
   piasters,
   shareLeft,
@@ -115,6 +116,8 @@ export interface ReleaseOrder {
    * while it has not.
    */
   readonly processedAt?: Date | null;
+  /** 006:T065 (FR-817): what the student was charged, for the administrator's pages alone. */
+  readonly charged?: Money;
 }
 
 /** The enrollment as booking answers it. */

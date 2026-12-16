@@ -219,9 +219,9 @@ describe('AdminPayments (FR-400)', () => {
     open();
     const row = within(await rowOf(unreported.gatewayOrderId));
     // The fee, the net, (003:T104) the teacher's share of an order created before the commission,
-    // (003:T102) a refunded total of 0, and (006:T021) the four programme terms this order's fixture
-    // does not carry.
-    expect(row.getAllByText(ar('admin.payments.dash'))).toHaveLength(8);
+    // (003:T102) a refunded total of 0, (006:T021) the four programme terms and (006:T065) the charge
+    // in its own currency this order's fixture does not carry.
+    expect(row.getAllByText(ar('admin.payments.dash'))).toHaveLength(9);
     expect(row.queryByText(ar('admin.common.amount', { amount: '0.00' }))).toBeNull();
     expect(row.getByText(ar('admin.common.amount', { amount: '950.00' }))).toBeTruthy();
     expect(row.getByText(ar('admin.status.payment.paid'))).toBeTruthy();
@@ -815,7 +815,8 @@ describe('the programme’s order terms (006:T021)', () => {
         const paidByHand = within(await rowOf(reported.gatewayOrderId));
         expect(paidByHand.getByText(t('admin.payments.terms.kind.package'))).toBeTruthy();
         expect(paidByHand.getByText(t('admin.common.no'))).toBeTruthy();
-        expect(paidByHand.getAllByText(t('admin.payments.dash'))).toHaveLength(2);
+        // The month, the decline kind and (006:T065) the charge this fixture does not carry.
+        expect(paidByHand.getAllByText(t('admin.payments.dash'))).toHaveLength(3);
       },
     );
   });

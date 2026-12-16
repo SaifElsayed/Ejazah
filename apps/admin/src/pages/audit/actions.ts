@@ -139,6 +139,9 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'payouts.listed': 'admin.money.audit.payoutsListed',
   'payouts.viewed': 'admin.money.audit.payoutsViewed',
   'payout_release.marked': 'admin.money.audit.payoutReleaseMarked',
+  // 006:T065 (FR-813): what a paid order brought in pounds, recorded and corrected, on the teacher.
+  'payment.received_recorded': 'admin.audit.actions.paymentReceivedRecorded',
+  'payment.received_corrected': 'admin.audit.actions.paymentReceivedCorrected',
   // The undo of a mark made in error (the owner, 2026-11-18).
   'payout_release.unmarked': 'admin.money.audit.payoutReleaseUnmarked',
   // 003:T110 (track 2, B-M2; ADR 0025 D4; Q-C5): what a compensation case shows, audited on the case.

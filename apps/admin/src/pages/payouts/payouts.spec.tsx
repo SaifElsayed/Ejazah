@@ -514,6 +514,8 @@ describe('«تم الصرف» (DEC-89)', () => {
     expect(api.payouts.mark.mutate).toHaveBeenCalledTimes(1);
     expect(api.payouts.mark.mutate).toHaveBeenCalledWith({
       releaseId: R1,
+      // 006:T065 (FR-813): the amount the page showed.
+      amount_piasters: 700_000,
       idempotencyKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
     });
     // The list and the detail are read again.
