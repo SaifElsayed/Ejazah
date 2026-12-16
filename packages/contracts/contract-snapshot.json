@@ -2438,6 +2438,7 @@
             "values": ["admin", "provider"]
           },
           "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.returnRate": { "required": true, "type": "null|string" },
           "$.stale": { "required": true, "type": "boolean" },
           "$.waiting": { "required": true, "type": "null|object" },
           "$.waiting.decision": { "required": true, "type": "null|object" },
@@ -2521,6 +2522,7 @@
             "values": ["admin", "provider"]
           },
           "$.items[].inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.items[].returnRate": { "required": true, "type": "null|string" },
           "$.items[].stale": { "required": true, "type": "boolean" },
           "$.items[].waiting": { "required": true, "type": "null|object" },
           "$.items[].waiting.decision": { "required": true, "type": "null|object" },
@@ -2607,6 +2609,7 @@
             "values": ["admin", "provider"]
           },
           "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.returnRate": { "required": true, "type": "null|string" },
           "$.stale": { "required": true, "type": "boolean" },
           "$.waiting": { "required": true, "type": "null|object" },
           "$.waiting.decision": { "required": true, "type": "null|object" },
@@ -2718,6 +2721,7 @@
             "values": ["admin", "provider"]
           },
           "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.returnRate": { "required": true, "type": "null|string" },
           "$.stale": { "required": true, "type": "boolean" },
           "$.waiting": { "required": true, "type": "null|object" },
           "$.waiting.decision": { "required": true, "type": "null|object" },
@@ -2831,6 +2835,7 @@
             "values": ["admin", "provider"]
           },
           "$.inForce.sourceDate": { "required": true, "type": "null|string" },
+          "$.returnRate": { "required": true, "type": "null|string" },
           "$.stale": { "required": true, "type": "boolean" },
           "$.waiting": { "required": true, "type": "null|object" },
           "$.waiting.decision": { "required": true, "type": "null|object" },

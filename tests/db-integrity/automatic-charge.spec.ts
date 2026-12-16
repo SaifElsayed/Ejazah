@@ -155,7 +155,11 @@ afterAll(async () => {
 const { person } = confirmationWorld(() => database);
 
 function charges(
-  options: { readonly mode?: 'test' | 'live'; readonly payment?: PaymentPort } = {},
+  options: {
+    readonly mode?: 'test' | 'live';
+    readonly payment?: PaymentPort;
+    readonly log?: typeof log;
+  } = {},
 ) {
   return createProgrammeCharges({
     database,
@@ -164,7 +168,7 @@ function charges(
     gateway: 'fake',
     paymentMode: options.mode ?? 'test',
     settings,
-    log,
+    log: options.log ?? log,
     confirmations,
     notices: notices as never,
     report: () => undefined,
@@ -326,7 +330,8 @@ async function automaticOrdersOf(enrollmentId: string): Promise<OrderRow[]> {
             gateway_order_id, decline_kind::text,
             gross_piasters = 95000 AS month_gross,
             teacher_share_piasters = 66500 AND teacher_share_rate_percent = 70 AS share_at_rate,
-            expires_at - created_at BETWEEN interval '9 minutes 59 seconds' AND interval '10 minutes 1 second'
+            -- The expiry is a whole second, up to one second early, and created_at keeps its fraction.
+            expires_at - created_at BETWEEN interval '9 minutes 58 seconds' AND interval '10 minutes 1 second'
               AS ten_minutes
        FROM payments WHERE enrollment_id = $1 AND automatic ORDER BY id`,
     [enrollmentId],
@@ -459,6 +464,27 @@ describe('order before call (006:T014, R-509)', () => {
 
     await expect(recorded(world)).resolves.toEqual({ outcome: 'no_card' });
     expect(await automaticOrdersOf(world.enrollmentId)).toEqual([]);
+  });
+
+  it('records nothing in a currency the gateway no longer charges, with one line of its cause (PR #176 r1 Minor 1)', async () => {
+    const world = await programmeWorld();
+    const calls = fake.calls.length;
+    const said: unknown[][] = [];
+    const closed = charges({
+      payment: { ...fake, canCharge: () => false } as unknown as PaymentPort,
+      log: { ...log, info: (...line: unknown[]) => void said.push(line) } as unknown as typeof log,
+    });
+    await expect(
+      database.$transaction((tx) => closed.record(tx as Transaction, month2(world))),
+    ).resolves.toEqual({ outcome: 'not_chargeable' });
+    expect(await automaticOrdersOf(world.enrollmentId)).toEqual([]);
+    expect(fake.calls.length).toBe(calls);
+    expect(said).toEqual([
+      [
+        { enrollmentId: world.enrollmentId, cause: 'currency_not_chargeable' },
+        'A payment was refused for its currency',
+      ],
+    ]);
   });
 
   it('in live mode with no payee, records failed/hard with no gateway id, no call, no push, never expired (PR #153 r3 Major 1)', async () => {

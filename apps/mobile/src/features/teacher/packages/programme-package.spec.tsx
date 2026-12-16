@@ -341,7 +341,7 @@ describe('the programme package in the editor (FR-704, FR-704a)', () => {
     expect(save().props.accessibilityState).toMatchObject({ disabled: true });
     await typeIn('rtl', 45, '1.234');
     expect(save().props.accessibilityState).toMatchObject({ disabled: true });
-    await typeIn('rtl', 45, '210');
+    await typeIn('rtl', 45, '21');
     expect(save().props.accessibilityState).not.toMatchObject({ disabled: true });
   });
 });
@@ -441,22 +441,22 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
     await chooseTrack('rtl', 'common.track.ijazahTrack');
     await fireEvent.changeText(
       await screen.findByLabelText(ar('programme.teacher.package.price', { minutes: 30 })),
-      '150',
+      '15',
     );
     await fireEvent.changeText(
       screen.getByLabelText(ar('programme.teacher.package.price', { minutes: 45 })),
-      '٢٠٠',
+      '٢٠',
     );
     await fireEvent.changeText(
       screen.getByLabelText(ar('programme.teacher.package.price', { minutes: 60 })),
-      '250.5',
+      '25.05',
     );
     await fireEvent.press(screen.getByRole('button', { name: ar('teacher.packages.editor.save') }));
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
         track: 'ijazah_track',
         credentialId: '0193a6f0-0000-7000-8000-0000000000d1',
-        usdPrices: { m30_usd_cents: 15_000, m45_usd_cents: 20_000, m60_usd_cents: 25_050 },
+        usdPrices: { m30_usd_cents: 1_500, m45_usd_cents: 2_000, m60_usd_cents: 2_505 },
         isActive: true,
         idempotencyKey: 'package-key-0193a6f0-1',
       }),
@@ -559,9 +559,9 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       await renderIn('rtl', withQueries(() => <PackageEditor />)());
       await chooseTrack('rtl', 'common.track.recitation');
       for (const [minutes, text] of [
-        [30, '150'],
-        [45, '200'],
-        [60, '250'],
+        [30, '15'],
+        [45, '20'],
+        [60, '25'],
       ] as const) {
         await fireEvent.changeText(
           await screen.findByLabelText(ar('programme.teacher.package.price', { minutes })),
@@ -574,7 +574,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
       await waitFor(() =>
         expect(mockApi.api.teacher.packages.create.mutate).toHaveBeenCalledWith({
           track: 'recitation',
-          usdPrices: { m30_usd_cents: 15_000, m45_usd_cents: 20_000, m60_usd_cents: 25_000 },
+          usdPrices: { m30_usd_cents: 1_500, m45_usd_cents: 2_000, m60_usd_cents: 2_500 },
           isActive: true,
           idempotencyKey: 'package-key-0193a6f0-1',
         }),
@@ -595,7 +595,7 @@ describe('a new programme package while the programme is on (Q-B1 (a))', () => {
               screen.getByLabelText(
                 said(direction, 'programme.teacher.package.price', { minutes }),
               ),
-              '200',
+              '20',
             );
           }
           const save = screen.getByRole('button', {

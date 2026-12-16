@@ -9,7 +9,7 @@
 import { type Currency, isCurrency, rateE8, type RateE8 } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { lockSettings } from '../../platform/db/row-lock.js';
+import { lockKey } from '../../platform/db/row-lock.js';
 
 export type RateSource = 'provider' | 'admin';
 export type RateState = 'applied' | 'waiting' | 'recorded' | 'refused';
@@ -52,6 +52,8 @@ export interface CurrencyRates {
   readonly currency: Currency;
   readonly inForce: RateRow | null;
   readonly fromSource: RateRow | null;
+  /** The source's last rate no administrator refused, which a return to the source applies. */
+  readonly returnTo: RateRow | null;
 }
 
 function currencyOf(value: string): Currency {
@@ -68,7 +70,13 @@ function decisionColumns(decision: RateDecision | null) {
 }
 
 /** Which rows a «latest» is taken among. */
-type Among = { readonly state: 'applied' } | { readonly source: 'provider' };
+type Among =
+  | { readonly state: 'applied' }
+  | { readonly source: 'provider' }
+  | { readonly source: 'provider'; readonly state: { readonly not: 'refused' } };
+
+/** What a return to the source applies: its newest rate no administrator refused. */
+const NOT_REFUSED = { source: 'provider', state: { not: 'refused' } } as const;
 
 /** Each currency's latest row among those; a currency with none is absent. */
 async function latestOf(
@@ -136,10 +144,12 @@ export async function currencyRatesOf(
 ): Promise<readonly CurrencyRates[]> {
   const inForce = await latestOf(tx, currencies, { state: 'applied' });
   const fromSource = await latestOf(tx, currencies, { source: 'provider' });
+  const returnTo = await latestOf(tx, currencies, NOT_REFUSED);
   return currencies.map((currency) => ({
     currency,
     inForce: inForce.get(currency) ?? null,
     fromSource: fromSource.get(currency) ?? null,
+    returnTo: returnTo.get(currency) ?? null,
   }));
 }
 
@@ -158,7 +168,7 @@ export async function lastSourceRateNotRefused(
   currency: Currency,
 ): Promise<string | null> {
   const found = await tx.exchangeRate.findFirst({
-    where: { currency, source: 'provider', state: { not: 'refused' } },
+    where: { currency, ...NOT_REFUSED },
     orderBy: [{ fetchedAt: 'desc' }, { id: 'desc' }],
     select: { id: true },
   });
@@ -209,9 +219,10 @@ export async function retireHandSet(tx: Transaction, currency: Currency): Promis
 }
 
 /**
- * Takes the rates' turn until the transaction ends: every writer of `exchange_rates` holds the row of
- * the setting its decision reads, FOR UPDATE, so a fetch and an administrator's act never interleave.
+ * Takes the rates' turn until the transaction ends, every writer of `exchange_rates` first, so a fetch
+ * and an administrator's act never interleave. An advisory lock, and no row's: a row that is not there
+ * locks nothing (PR #176 r1 Major 2).
  */
 export function lockRates(tx: Transaction): Promise<void> {
-  return lockSettings(tx, ['exchange_rate_jump_percent']);
+  return lockKey(tx, 'exchange-rates', 'all');
 }

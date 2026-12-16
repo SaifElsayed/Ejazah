@@ -449,20 +449,26 @@ T066; ADR 0031) — in this order, on each database:
    and Egypt's 50% discount; it makes every active package inactive, since a
    price in pounds is no longer sold. The seed inserts the two assessment fees
    at 0 and the exchange rates' settings.
-2. **The rates' source.** `EXCHANGE_RATE_PROVIDER=frankfurter` in the
+2. **The countries, off.** In the panel, turn every country off before anything
+   else: they start on, and the first rate, fee and gateway would open payment to
+   students whose app is still the old one. Turning one off refuses new holds and
+   renewals' payments there at once; what is already paid goes on.
+3. **The rates' source.** `EXCHANGE_RATE_PROVIDER=frankfurter` in the
    environment of both processes. It asks for no key; a hosted server refuses
    to start on `fake`.
-3. **The first fetch.** Restart both processes; the worker's
+4. **The first fetch.** Restart both processes; the worker's
    `fetch-exchange-rates` runs hourly at :15 and stores the day's rates. Look
    at the panel's exchange rates before going on: each currency has a rate in
    force, and the Lebanese, Syrian and Yemeni ones are near the market's. A
    reference rate far from it is set by hand there, with a reason. A currency
    with no rate cannot be paid in, and with none for the pound none can.
-4. **The fees.** In the settings, `assessment_price_usd_cents` and
+5. **The fees.** In the settings, `assessment_price_usd_cents` and
    `recitation_assessment_price_usd_cents`, in US cents. At 0 a track is not
    offered. Teachers then type their packages' prices in dollars and make them
    active again.
-5. **The gateway, currency by currency.** Each currency needs its card,
+6. **Egypt's discount.** Check that it reads 50%, borne by the teacher and the
+   platform, with no end, and enabled.
+7. **The gateway, currency by currency.** Each currency needs its card,
    saved-card and split integrations. The pound's are the four keys of before;
    the others' card integrations are `PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS`
    (`SAR=…,KWD=…`). In the same form, `PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS`
@@ -482,14 +488,14 @@ T066; ADR 0031) — in this order, on each database:
      records them for every such order (below);
    - whether the split and the saved card work in that currency, and on an
      integration of their own.
-6. **The countries.** In the panel, turn off each country not to be sold in
-   yet. Turning one off refuses new holds and renewals' payments there at once;
-   what is already paid goes on.
-7. **Egypt's discount.** Check that it reads 50%, borne by the teacher and the
-   platform, with no end, and enabled.
-8. **The app's build, last.** The country comes from Google Play, read by a
-   build that has the billing library. A build without it sends none, so its
-   student sees dollars and cannot pay.
+8. **The app's build.** The country comes from Google Play, read by a build that
+   has the billing library. A build without it sends none, so its student sees
+   dollars and cannot pay. Publish the new build to every Play track in use.
+9. **The floor.** Raise `min_app_build` to that build by its rule («Raising the
+   floor», above), so no student is left on a build that cannot pay.
+10. **The countries, on, last.** In the panel, turn on each country to be sold in.
+    This is what opens payment; the panel says why a country that is on still
+    cannot pay.
 
 **Record the pounds a foreign order brought** (FR-813) — while Paymob's callback
 does not say them, an administrator does this for every paid order in another

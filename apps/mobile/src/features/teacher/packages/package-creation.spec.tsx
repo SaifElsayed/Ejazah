@@ -234,7 +234,7 @@ describe('«باقة جديدة» (FR-764)', () => {
         await screen.findByLabelText(
           translate('ar', 'programme.teacher.package.price', { minutes }),
         ),
-        '200',
+        '20',
       );
     }
     await fireEvent.press(screen.getByRole('button', { name: ar('teacher.packages.editor.save') }));

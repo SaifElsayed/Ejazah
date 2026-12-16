@@ -2341,6 +2341,7 @@ export interface ProgrammeChargeRequest {
 /** What payments' `record` wrote; `charge` is run once, after the step's commit. */
 export type RecordedProgrammeCharge =
   | { readonly outcome: 'no_card' }
+  | { readonly outcome: 'not_chargeable' }
   | { readonly outcome: 'refused'; readonly paymentId: string }
   | {
       readonly outcome: 'recorded';
@@ -2535,7 +2536,7 @@ export function createProgrammeMonths(dependencies: ProgrammeMonthDependencies):
       assessmentKind: row.assessmentKind,
       rates: row.rates,
     });
-    if (recorded.outcome === 'no_card') return undefined;
+    if (recorded.outcome === 'no_card' || recorded.outcome === 'not_chargeable') return undefined;
     await store.writeAttempt(tx, row.enrollmentId, attempt);
     return recorded.outcome === 'recorded' ? recorded.charge : undefined;
   };
@@ -3642,9 +3643,11 @@ export async function readProgramme(
     assessmentKind: view.assessmentKind,
     // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing;
     // round 7: null, unknown, while the paid order is not processed yet.
-    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price.
+    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price,
+    // on the offer as sent and on the form before it (PR #176 r1 Minor 7).
     assessmentPaid_piasters:
-      view.assessmentKind === 'paid' && !(isTeacher && quoted)
+      view.assessmentKind === 'paid' &&
+      !(isTeacher && (quoted || offerTerms?.expectedShares !== undefined))
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,

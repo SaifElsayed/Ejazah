@@ -73,6 +73,7 @@ const plain: ExchangeRateItem = {
   currency: 'SAR',
   inForce: rate(1, '3.75'),
   fromSource: rate(1, '3.75'),
+  returnRate: '3.75',
   waiting: null,
   hoursSinceFetched: 3,
   stale: false,
@@ -91,6 +92,7 @@ const byHand: ExchangeRateItem = {
     },
   },
   fromSource: rate(3, '3.67'),
+  returnRate: '3.65',
   waiting: null,
   hoursSinceFetched: 3,
   stale: false,
@@ -99,6 +101,7 @@ const late: ExchangeRateItem = {
   currency: 'KWD',
   inForce: rate(4, '0.307'),
   fromSource: rate(4, '0.307'),
+  returnRate: '0.307',
   waiting: null,
   hoursSinceFetched: 76,
   stale: true,
@@ -107,6 +110,7 @@ const waiting: ExchangeRateItem = {
   currency: 'EGP',
   inForce: rate(5, '50'),
   fromSource: rate(6, '61'),
+  returnRate: '61',
   waiting: { ...rate(6, '61'), movedPercent: 22 },
   hoursSinceFetched: 3,
   stale: false,
@@ -508,7 +512,9 @@ describe('/pricing: the rates (FR-809)', () => {
     expect(screen.queryByRole('button', { name: titleOf('SAR') })).toBeNull();
     fireEvent.click(back);
     const box = await dialog(titleOf('AED'));
-    expect(box.getByText(line('3.67', 'AED'))).toBeTruthy();
+    // PR #176 r1 Minor 4: the rate the return applies, not the source's last one.
+    expect(box.getByText(line('3.65', 'AED'))).toBeTruthy();
+    expect(box.queryByText(line('3.67', 'AED'))).toBeNull();
     fill(box, ar('admin.pricing.rates.reasonLabel'), REASON);
     fireEvent.click(button(box, ar('admin.pricing.rates.returnToSource.confirm')));
     expect(await box.findByText(ar('admin.pricing.rates.refused.no_source_rate'))).toBeTruthy();

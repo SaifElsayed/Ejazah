@@ -25,7 +25,7 @@ import type {
   SessionLengthMinutes,
   TeacherProgrammePackage,
 } from '@ijazah/contracts';
-import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
+import { MAX_PACKAGE_PRICE_USD_CENTS, SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { usdCents } from '@ijazah/money';
 import { router } from 'expo-router';
 import { useState } from 'react';
@@ -43,6 +43,7 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
+import { useFormatters } from '../../../../lib/formatters';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { StackScreen } from '../../../shared/screen';
 import {
@@ -53,7 +54,7 @@ import {
   usePackageActions,
   usePackageCreation,
 } from '../api';
-import { dollarsOf, usdCentsOfDollars } from '../price';
+import { dollarsOf, isPastMostDollars, usdCentsOfDollars } from '../price';
 import { TRACK_LABEL } from './PackageCard';
 import { usePackageIjazahLine } from './PackageIjazahPicker';
 import { AverageLine, PriceLines } from './PriceGuide';
@@ -99,12 +100,20 @@ function LengthPrice({
   const t = useT();
   const average = useAveragePrice(track, minutes);
   const price_usd_cents = usdCentsOfDollars(text);
-  const wrong = text.trim() !== '' && price_usd_cents === null;
+  const format = useFormatters();
+  const error =
+    text.trim() === '' || price_usd_cents !== null
+      ? undefined
+      : isPastMostDollars(text)
+        ? t('money.packageEditor.priceTooHigh', {
+            amount: format.number(Number(dollarsOf(usdCents(MAX_PACKAGE_PRICE_USD_CENTS)))),
+          })
+        : t('money.packageEditor.priceWrong');
   return (
     <View testID={`length-price-${minutes}`} style={{ gap: tokens.space['1'] }}>
       <Field
         label={t('programme.teacher.package.price', { minutes })}
-        {...(wrong ? { error: t('money.packageEditor.priceWrong') } : {})}
+        {...(error === undefined ? {} : { error })}
       >
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
           <View style={{ flex: 1, minWidth: 0 }}>

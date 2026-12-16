@@ -41,6 +41,7 @@ import {
   formatWallClock,
   formatWeekday,
 } from '../../../lib/formatters';
+import { pricingRefusalKey } from '../../../lib/play-country';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail } from '../enrollments';
 
@@ -493,6 +494,39 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     await pay();
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     expect(mockOpenAuth).not.toHaveBeenCalled();
+  });
+});
+
+describe('a payment refused for the country or its currency (PR #176 r1 Major 3)', () => {
+  const REFUSALS = [
+    'country_off',
+    'rate_missing',
+    'country_unknown',
+    'currency_not_chargeable',
+  ] as const;
+
+  it.each(REFUSALS)('says why, on pay and on renew: %s', async (code) => {
+    const refusal = apiError('CONFLICT', [{ path: 'cause', code }]);
+    const words = ar(pricingRefusalKey(code));
+    get().mockResolvedValue(offered());
+    mockApi.api.programme.pay.mutate.mockRejectedValue(refusal);
+    const view = await renderIn('rtl', ui());
+    await shown('rtl');
+    await fireEvent.press(screen.getByRole('button', { name: ar('programme.student.pay.inFull') }));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText(ar('common.state.actionError'))).toBeNull();
+    await view.unmount();
+
+    queries.removeQueries({ queryKey: ['student'] });
+    get().mockResolvedValue(programme({ renewOpen: true, card: CARD }));
+    mockApi.api.programme.renew.mutate.mockRejectedValue(refusal);
+    await renderIn('rtl', ui());
+    await shown('rtl');
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('programme.student.renew.payNow') }),
+    );
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(screen.queryByText(ar('common.state.actionError'))).toBeNull();
   });
 });
 

@@ -795,7 +795,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
   ),
   // 003:T105: the administrator's mark «تم الصرف» and its undo, §3.14's row of 2026-11-18 (Q-B1-12 (a)).
   rate_limit_payout_mark: rateLimit(
-    'Payout release mark or unmark rate limit (per Administrator, per window)',
+    'Payout release mark or unmark and EGP received rate limit (per Administrator, per window)',
     { limit: 10, window_seconds: 60 },
   ),
   // 003:T112 (SRS §3.8.6, DEC-86, DEC-90): a postponement's notice before each session it covers
@@ -1309,7 +1309,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     { max: PERCENT_MAX },
   ),
   rate_limit_pricing_action: rateLimit(
-    "Pricing action rate limit: a country, a rate, a discount, a User's country and the EGP received (per Administrator, per window)",
+    "Pricing action rate limit: a country, a rate, a discount and a User's country (per Administrator, per window)",
     { limit: 10, window_seconds: 60 },
   ),
   session_evaluation_delay_minutes: whole(

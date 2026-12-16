@@ -4,8 +4,9 @@
 // between the two, and goes with the last of them: what a Student in Egypt pays, the dollars at the
 // pound's rate in force up to the price step, less Egypt's discount, up again (ADR 0031 D2).
 //
-// REFUSED, NEVER GUESSED. With no rate for the pound (or none bound), and where the discount leaves
-// nothing, the read is refused `CONFLICT` `rate_missing` or `price_unavailable`.
+// REFUSED, NEVER GUESSED. With no rate for the pound (or none bound), the read is refused `CONFLICT`
+// `rate_missing`. A discount of 100 % leaves 0, which is an answer (FR-815): this view sits under every
+// country's fee and package, so a refusal here would stop them all (PR #176 r1 Major 1).
 //
 // The readers are functions booking binds by name (`teacherPackageOf`,
 // `programmeAvailabilityOf`), with no constructor to take a port by, so the two processes bind the
@@ -39,7 +40,7 @@ export function bindEgpView(sources: EgpViewSources | undefined): void {
   bound = sources;
 }
 
-function refused(code: 'rate_missing' | 'price_unavailable'): never {
+function refused(code: 'rate_missing'): never {
   throw new DomainError('CONFLICT', undefined, { details: [{ path: 'price', code }] });
 }
 
@@ -50,10 +51,8 @@ async function egpPriceIn(tx: Transaction): Promise<(amount_usd_cents: UsdCents)
   const rate = (await rates.ratesInForce(tx, ['EGP'])).get('EGP');
   if (rate === undefined) return refused('rate_missing');
   const percent = (await discounts.discountOf(tx, EGYPT))?.percent ?? 0;
-  return (amount_usd_cents) => {
-    const { amount_minor } = discounted(listPrice(amount_usd_cents, 'EGP', rate), percent);
-    return amount_minor === 0 ? refused('price_unavailable') : piasters(amount_minor);
-  };
+  return (amount_usd_cents) =>
+    piasters(discounted(listPrice(amount_usd_cents, 'EGP', rate), percent).amount_minor);
 }
 
 function egpPricesOf(

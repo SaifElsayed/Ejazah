@@ -39,9 +39,15 @@ describe('a package’s dollar prices (006:T058, FR-804)', () => {
     ['a part of a cent ($5.005)', 500.5],
     ['0', 0],
     ['a negative', -500],
+    ['more than 100 dollars (PR #176 r1 Minor 6)', 10_001],
   ])('refuses %s', (_, m45_usd_cents) => {
     const usdPrices = { ...USD, m45_usd_cents };
     expect(packagesUpdateInput.safeParse({ ...UPDATE, usdPrices }).success).toBe(false);
+  });
+
+  it('takes 100 dollars, the most', () => {
+    const usdPrices = { ...USD, m45_usd_cents: 10_000 };
+    expect(packagesUpdateInput.safeParse({ ...UPDATE, usdPrices }).success).toBe(true);
   });
 
   it('refuses one beside a count, a length or a total', () => {

@@ -397,6 +397,26 @@ describe('the administrators’ acts (006:T055, FR-809)', () => {
       expect(await world.inForce('EGP')).toEqual({ EGP: '50' });
     }));
 
+  // PR #176 r1 Minor 4: the panel shows the rate a return applies, not a refused one.
+  it('names the rate a return would apply, past a refused one, and applies it', () =>
+    probe(async (world, tx) => {
+      expect(await world.item('EGP')).toMatchObject({ returnRate: null });
+      world.give({ EGP: '50' });
+      await world.run();
+      world.at(24);
+      world.give({ EGP: '61' });
+      await world.run();
+      const { waiting } = await world.item('EGP');
+      await world.admin.refuse(tx, adminId, { rateId: waiting!.rateId, ...act() });
+      await world.admin.setByHand(tx, adminId, { currency: 'EGP', rate: '52', ...act() });
+      expect(await world.item('EGP')).toMatchObject({
+        fromSource: { rate: '61' },
+        returnRate: '50',
+      });
+      await world.admin.returnToSource(tx, adminId, { currency: 'EGP', ...act() });
+      expect(await world.inForce('EGP')).toEqual({ EGP: '50' });
+    }));
+
   it('returns nothing that is not hand-set, and nothing the source never gave', () =>
     probe(async (world, tx) => {
       world.give({ EGP: '50' });
@@ -498,7 +518,12 @@ describe('two fetches at once (006:T055)', () => {
         clock: async () => now,
       }),
     );
-    await Promise.all(workers.map((worker) => worker.run()));
+    // PR #176 r1 Major 2: the rates' turn rests on no row of the settings, which a database with no seed
+    // does not have: every one of them held by another here, the two still take turns.
+    await database.$transaction(async (held) => {
+      await held.$queryRaw`SELECT 1 FROM settings FOR UPDATE`;
+      await Promise.all(workers.map((worker) => worker.run()));
+    });
     expect(await database.exchangeRate.count({ where: { currency: 'IRR', fetchedAt: now } })).toBe(
       1,
     );

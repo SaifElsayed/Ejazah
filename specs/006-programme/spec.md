@@ -1204,7 +1204,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
 The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EGP, 3.75 SAR and 0.307 KWD to the dollar.
 
 - **FR-804**: A teacher MUST type a package's three prices, and an administrator each track's assessment fee, in US
-  dollars (whole cents). The equivalent beside each, and the average (DEC-88), MUST be in dollars and in the currency
+  dollars (whole cents), a package's price at most 100 dollars a session (the owner, 2026-12-16). The equivalent beside each, and the average (DEC-88), MUST be in dollars and in the currency
   of the teacher's own country, EGP when it is unknown, at the day's rate and marked approximate. A package with the
   old EGP prices is inactive until its teacher types dollar ones. While typing, the teacher MUST read the share each
   price brings, in EGP: one amount, and another for each country whose discount the teacher shares ($5: about 175 EGP,

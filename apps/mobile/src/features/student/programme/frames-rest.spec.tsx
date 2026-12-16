@@ -388,6 +388,26 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
   const again = (direction: Direction) =>
     screen.queryByRole('button', { name: by(direction, 'احجز من جديد', 'Book again') });
 
+  it('names the fee in the currency the student paid in (PR #176 r1 Major 4)', async () => {
+    const riyals = (halalas: number) => ({ currency: 'SAR' as const, amount_minor: halalas });
+    closed({
+      assessmentPaid_piasters: 16_000,
+      offer: {
+        ...OFFER,
+        price: {
+          unit: riyals(1_900),
+          total: riyals(76_000),
+          assessmentPaid: riyals(1_200),
+          rest: riyals(74_800),
+        },
+      },
+    });
+    await renderIn('rtl', panel('closed')());
+    expect(await screen.findByText('رسوم حلقة التقييم')).toBeTruthy();
+    inOrder(['رسوم حلقة التقييم', '12 ر.س، لا تُسترد']);
+    expect(screen.queryByText(/ج\.م/)).toBeNull();
+  });
+
   it.each([
     ['male', 'عرض الشيخ'],
     ['female', 'عرض المعلمة'],

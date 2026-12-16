@@ -102,9 +102,10 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
+import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatMoney, formatNumber, formatPounds, useFormatters } from '../../../../lib/formatters';
+import { pricingRefusalKey } from '../../../../lib/play-country';
 import { LoadError } from '../../../shared/states';
 import { openProgrammeCheckout } from '../../checkout/hosted';
 import { useProgramme, useProgrammeActions } from '../api';
@@ -256,6 +257,7 @@ function Programme({
         <OfferLapsed
           payBy={when(programme.payBy)}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
+          charged={programme.offer?.price?.assessmentPaid}
           gender={gender}
           onBookAgain={programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
         />
@@ -308,7 +310,8 @@ function Programme({
 
 /**
  * The words for a refused action (the owner, 2026-11-25): the declining refused `payment_processing`
- * says the payment is being confirmed; every other refusal is the generic error.
+ * says the payment is being confirmed; a payment or a renewal refused for the country says why (FR-805);
+ * every other refusal is the generic error.
  */
 function refusalOf(what: Exclude<Busy, null>, caught: unknown): ErrorMessage {
   const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
@@ -319,6 +322,8 @@ function refusalOf(what: Exclude<Busy, null>, caught: unknown): ErrorMessage {
   if (what === 'pay' && errorCodeOf(caught) === 'SUMMARY_CHANGED') {
     return { key: 'student.checkout.summaryChanged' };
   }
+  const country = pricingRefusalOf(caught);
+  if (country !== undefined) return { key: pricingRefusalKey(country) };
   return genericErrorKey(caught, 'common.state.actionError');
 }
 
@@ -347,13 +352,16 @@ function useWhen(zone: string): (instant: string) => string {
 function OfferLapsed({
   payBy,
   assessmentPaid,
+  charged,
   gender,
   onBookAgain,
 }: {
   /** The pay-by instant as shown. */
   readonly payBy: string;
-  /** The assessment's fee as paid; null while unknown. */
+  /** The assessment's fee as paid, in pounds; null while unknown. */
   readonly assessmentPaid: number | null;
+  /** The same in the currency the student paid in, where the offer was quoted in one. */
+  readonly charged: MoneyAmount | undefined;
   readonly gender: 'female' | 'male';
   /** Absent while the teacher cannot be booked again. */
   readonly onBookAgain: (() => void) | undefined;
@@ -370,7 +378,10 @@ function OfferLapsed({
           <ListRow
             label={t('programme.student.lapsed.fee')}
             value={t('programme.student.lapsed.feeValue', {
-              amount: formatPounds(piasters(assessmentPaid), locale),
+              amount:
+                charged === undefined
+                  ? formatPounds(piasters(assessmentPaid), locale)
+                  : formatMoney(charged, locale),
             })}
           />
         </List>

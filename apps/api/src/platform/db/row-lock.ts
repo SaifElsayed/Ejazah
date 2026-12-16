@@ -220,8 +220,11 @@ export async function keyShareRows(
  * 002:T194 (R1; PR #172 r1, Saif's half A #2): `'otp-code'`, one address's one-time codes of one
  * purpose, keyed `destination:purpose`, taken first in the request's write; the latest code is read
  * again under it, so two requests at the same instant pass the resend wait once. No row lock follows.
+ * 006:T055 (PR #176 r1 Major 2; kernel.md's `exchange_rates` row): `'exchange-rates'`, the rates' turn,
+ * one for every currency, taken by each writer of `exchange_rates` before it reads what it decides on.
  */
-export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment' | 'otp-code';
+export type LockScope =
+  'teacher-slots' | 'programme-switch' | 'free-assessment' | 'otp-code' | 'exchange-rates';
 
 /**
  * Takes the advisory lock of `scope` and `id` until the transaction ends, at commit or rollback; a

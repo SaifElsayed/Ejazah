@@ -75,15 +75,20 @@ describe('a dollar price as a Student in Egypt pays it', () => {
     },
   );
 
-  it('is never guessed: refused with no rate bound, with none in force, and where nothing is left', async () => {
+  it('is never guessed: refused with no rate bound and with none in force', async () => {
     const reads = () => [egpPackageOf(txOf(COLUMNS), TEACHER, PACKAGE), egpFeeOf(usdCents(300))];
     const missing = ['CONFLICT', 'rate_missing'];
     expect(await Promise.all(reads().map(causeOf))).toEqual([missing, missing]);
     bindStandInEgpView(pricingStandIn({ rates: new Map() }));
     expect(await Promise.all(reads().map(causeOf))).toEqual([missing, missing]);
+  });
+
+  it('is 0 where Egypt’s discount is 100 %, never a refusal (PR #176 r1 Major 1)', async () => {
     bindStandInEgpView(pricingStandIn({ discounts: [discountStandIn('EG', 100)] }));
-    const nothing = ['CONFLICT', 'price_unavailable'];
-    expect(await Promise.all(reads().map(causeOf))).toEqual([nothing, nothing]);
+    await expect(egpPackageOf(txOf(COLUMNS), TEACHER, PACKAGE)).resolves.toMatchObject({
+      prices: egp(0, 0, 0),
+    });
+    await expect(egpFeeOf(usdCents(300))).resolves.toBe(0);
   });
 
   it('asks no rate for a package of before', async () => {

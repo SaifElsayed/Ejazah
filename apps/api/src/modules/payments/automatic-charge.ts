@@ -10,7 +10,8 @@
 // quote, the month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
 // DEC-117: (total − fee) ÷ N, the last month the remainder; the fee only where the assessment was
 // paid), and its rates are the programme's (R-511; 006:T027, FR-746: booking's request carries
-// them, never the assessment order's), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
+// them, never the assessment order's), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`), nor
+// in a currency the gateway no longer charges (`not_chargeable`; PR #176 r1 Minor 1). In
 // live mode with the teacher's payout account unverified (no payee), the order is written `failed`
 // with a `hard` decline and no gateway id instead (ERD §15 rule 72): no gateway call, no expiry, no
 // retry, and no `payment_failed` push (the push is the webhook's, through booking's
@@ -66,7 +67,7 @@ import {
   programmeCardTokenOf,
   recordGatewayOrderId,
 } from './payments.repository.js';
-import { requireChargeable } from './chargeable-currency.js';
+import { isChargeable } from './chargeable-currency.js';
 import {
   type OrderAmount,
   orderAmountsOf,
@@ -108,6 +109,7 @@ export type ChargeResult = 'sent' | 'not_sent' | 'soft_declined' | 'refused';
 /** What `record` wrote. `charge` is called once, after the caller's commit. */
 export type RecordedCharge =
   | { readonly outcome: 'no_card' }
+  | { readonly outcome: 'not_chargeable' }
   | { readonly outcome: 'refused'; readonly paymentId: string }
   | {
       readonly outcome: 'recorded';
@@ -221,7 +223,9 @@ export function createAutomaticCharges(
       const { ttlMinutes } = await readHoldTerms(dependencies.settings, now());
       const { teacherSharePercent, halfReleasePercent } = request.rates;
       const amounts = orderAmountsOf(amount, teacherSharePercent);
-      requireChargeable(dependencies.payment, amounts.currency, enrollmentId, log);
+      if (!isChargeable(dependencies.payment, amounts.currency, enrollmentId, log)) {
+        return { outcome: 'not_chargeable' };
+      }
       const refused = dependencies.paymentMode === 'live' && recipientRef === null;
       const expiresAt = new Date(addMinutes(at, ttlMinutes));
       const paymentId = await insertAutomaticOrder(tx, {

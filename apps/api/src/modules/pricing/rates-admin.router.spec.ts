@@ -43,6 +43,7 @@ const ITEM = {
   currency: 'EGP',
   inForce: IN_FORCE,
   fromSource: IN_FORCE,
+  returnRate: '61',
   waiting: null,
   hoursSinceFetched: 1,
   stale: false,

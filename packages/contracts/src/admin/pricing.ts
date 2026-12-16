@@ -51,6 +51,8 @@ export const exchangeRateItem = z.object({
   inForce: exchangeRateRecord.nullable(),
   /** The last rate the source gave, whatever became of it; null when it never gave one. */
   fromSource: exchangeRateRecord.nullable(),
+  /** The rate a return to the source would apply, its last one not refused; null with none. */
+  returnRate: exchangeRateText.nullable(),
   /** The source's rate that waits for an administrator, with its move from the one in force. */
   waiting: exchangeRateRecord
     .extend({

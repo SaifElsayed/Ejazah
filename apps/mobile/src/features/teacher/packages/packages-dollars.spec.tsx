@@ -147,6 +147,14 @@ describe('a price typed in dollars (FR-804)', () => {
       ).toBeTruthy();
       expect(saveButton().props.accessibilityState).toMatchObject({ disabled: true });
     }
+    // PR #176 r1 Minor 6: the most is 100 dollars.
+    await fireEvent.changeText(field(45), '100.01');
+    expect(linesOf(45).getByText('أقصى سعر للحلقة 100 دولار.', PLAIN)).toBeTruthy();
+    expect(linesOf(45).queryByText(/≈|نصيبك/)).toBeNull();
+    expect(saveButton().props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.changeText(field(45), '100');
+    expect(linesOf(45).queryByText(/أقصى سعر/)).toBeNull();
+    expect(saveButton().props.accessibilityState).toMatchObject({ disabled: false });
     await fireEvent.changeText(field(45), '5.25');
     await fireEvent.press(saveButton());
     await waitFor(() =>

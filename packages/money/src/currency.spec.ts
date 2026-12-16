@@ -358,6 +358,30 @@ describe('what the platform adds under a discount it bears alone (FR-814; ADR 00
     expect(months.reduce((sum, amount_piasters) => sum + amount_piasters, 0)).toBe(344_750);
   });
 
+  // PR #176 r1 Minor 3: $3 a session and a $3 fee, 40 % borne by the platform under 500 EGP, 60 sessions.
+  it('gives the last month what is left where its list amount rounds under its paid one', () => {
+    const listRest = kwd(59_000);
+    const rest = kwd(55_100);
+    expect(moneyMonthAmount(listRest, 60, 15, 1).amount_minor).toBeLessThan(
+      moneyMonthAmount(rest, 60, 15, 1).amount_minor,
+    );
+    const months = Array.from({ length: 15 }, (_, index) =>
+      platformAdditionOfMonth({
+        listRest,
+        rest,
+        sessionCount: 60,
+        month: index + 1,
+        weeklyTimes: 1,
+        ratePercent: 70,
+        rate: RATE.KWD,
+        egpRate: RATE.EGP,
+      }),
+    );
+    expect(months.reduce((sum, amount_piasters) => sum + amount_piasters, 0)).toBe(
+      platformAddition(listRest, rest, 70, RATE.KWD, RATE.EGP),
+    );
+  });
+
   it('lowers the discount where the ceiling is passed, and only there', () => {
     const cap = (ceiling: number, off: Money) =>
       cappedTotal(egp(1_000_000), off, piasters(ceiling), 70, RATE.EGP, RATE.EGP);

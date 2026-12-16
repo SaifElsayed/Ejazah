@@ -113,7 +113,7 @@ function justBefore(id: string): string {
  * its page is booking's own, started just before this world's enrollment and narrowed to it, so the
  * suite's other programmes on the shared database are left alone.
  */
-function sweepOf(enrollmentId: string) {
+function sweepOf(enrollmentId: string, payment: PaymentPort = fake) {
   const real = programmeSweepOver({
     database,
     settings,
@@ -124,7 +124,7 @@ function sweepOf(enrollmentId: string) {
     monthOrders: programmeMonthOrdersOf,
     charges: createProgrammeCharges({
       database,
-      payment: fake,
+      payment,
       cipher,
       gateway: 'fake',
       paymentMode: 'test',
@@ -379,6 +379,28 @@ describe('the double run over the real tables (006:T015; R-API-14)', () => {
     expect(items).toEqual([{ status: 'open' }]);
     expect(await automaticOrdersOf(enrollmentId)).toHaveLength(1);
     expect(errors).toEqual([]);
+  });
+});
+
+// PR #176 r1 Minor 1: the currency's integration taken away while the programme runs in it.
+describe('a month due in a currency the gateway no longer charges (006:T061)', () => {
+  it('records no order, calls nothing, reports nothing, and pauses the unpaid programme', async () => {
+    const { enrollmentId } = await dueWorld();
+    // Its last session more than a week ago: the weekly time has come round with the month unpaid.
+    const endsAt = new Date(addHours(await dbNow(), -24 * 9));
+    await database.session.updateMany({
+      where: { enrollmentId },
+      data: { scheduledStartAt: new Date(addMinutes(endsAt, -60)), scheduledEndAt: endsAt },
+    });
+    const calls = fake.calls.length;
+    const closed = { ...fake, canCharge: () => false } as unknown as PaymentPort;
+    await sweepOf(enrollmentId, closed).run();
+    expect(errors).toEqual([]);
+    expect(await automaticOrdersOf(enrollmentId)).toEqual([]);
+    expect(fake.calls.length).toBe(calls);
+    await expect(
+      database.programme.findUniqueOrThrow({ where: { enrollmentId }, select: { state: true } }),
+    ).resolves.toEqual({ state: 'paused' });
   });
 });
 

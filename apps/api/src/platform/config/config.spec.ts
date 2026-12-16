@@ -1491,7 +1491,10 @@ describe('the entrypoints refuse to start on an invalid configuration (T093, FR-
   it.each(['apps/api/src/main.ts', 'apps/api/src/worker.ts'])(
     '%s exits 1 naming the offending keys, before anything else',
     (entrypoint) => {
-      const result = spawnSync(process.execPath, ['--import', 'tsx', entrypoint], {
+      // The workspace packages from source, as `dev:worker` runs: this stage builds none of them, and the
+      // configuration reads the currencies from `packages/money` (006:T061).
+      const node = ['--conditions=@ijazah/source', '--import', 'tsx', entrypoint];
+      const result = spawnSync(process.execPath, node, {
         cwd: repositoryRoot,
         env: { ...system, ...invalidEnv },
         encoding: 'utf8',

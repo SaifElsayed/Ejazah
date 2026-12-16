@@ -2004,7 +2004,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **Strings (MSA).** The panel's: «سعر ينتظر موافقتك: تغيّر بنسبة {النسبة}»، «لم يصل سعر جديد منذ {المدة}».
   - **Done** (country batch lane A, 2026-12-15).
     - `fetch-exchange-rates` runs hourly at :15 and asks the source once a UTC day, so a source that was down is asked again within the hour. A rate set by hand keeps the source's later ones as `recorded`.
-    - Every writer of `exchange_rates` first locks the `exchange_rate_jump_percent` row of `settings` (`lockSettings`), so two fetches, or a fetch and an act, never interleave.
+    - Every writer of `exchange_rates` first takes the rates' turn (`lockRates`; since PR #176's round 1 an advisory lock), so two fetches, or a fetch and an act, never interleave.
     - Files past the list: `.env.example` and `config.spec.ts` (the new key), `packages/contracts/src/admin/index.ts` (the export), `packages/contracts/src/idempotent-procedures.ts` (the four keyed acts), `apps/api/src/surfaces/context.ts` (the service).
     - Left to the integration: the mount, the job in `worker.ts`, the service and the home's counts in `main.ts` and `admin/index.ts`, `homeSummaryOutput`'s field, `kernel.md`'s lock row and the contract snapshot. A hosted server now refuses to start without `EXCHANGE_RATE_PROVIDER=frankfurter`.
     - Not proved: the shape of Frankfurter's real answer; the specs read it as documented.
@@ -2211,6 +2211,20 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - The documents: the payments README, the kernel's rows of the release sweep, the mark, the record and the refund, the RUNBOOK's integration keys, what to ask Paymob, and the administrator's step that records the pounds. `docs/ERD.md`'s counts stand: 67 tables, 66 enums.
     - **For the owner**: `docs/ARCHITECTURE.md` §4 still counts twelve modules and has no `pricing`.
   - **The owner's answers, «أ في كله»** (2026-12-16, the implementing session). «ج.م» for the pound wherever the student reads a price; the offer's two totals are what is left to pay, 4,925 and 5,015 in Egypt; a rate typed by hand more than `exchange_rate_jump_percent` from the one in force is refused `rate_far` until confirmed a second time; a later, different figure from the gateway is kept in `payments.gateway_gross_piasters` (migration `20261217100000_gateway_gross`) and shown beside the administrator's; a late payment past a discount's limit stays the platform's to bear (FR-814); `docs/ARCHITECTURE.md` names the module `pricing`.
+  - **PR #176, review round 1** (2026-12-16: 0 Critical, 5 Major, 8 Minor; the owner's «صلح», and his limit of 100 dollars a session, the implementing session). All thirteen are fixed:
+    - Majors: a discount of 100 % in Egypt reads 0 and stops no country; the rates' turn is `lockKey('exchange-rates', 'all')`, no row's; a programme's payment or renewal refused for the country says why; a lapsed offer names the fee in the currency it was paid in; the RUNBOOK's switch-on order is the owner's (countries off, rates, fees, gateway, build, floor, countries on).
+    - Minors: an automatic charge in a currency the gateway no longer charges writes nothing, so the pause still comes; the ten-minutes bound of `automatic-charge.spec.ts`; the last month of a capped three-decimal plan; the rate a return to the source applies (`returnRate`); the two limits' words; a session's price is at most 100 dollars; the teacher reads no fee before the offer either; the spec of the offer as sent.
+  - **Follow-ups of round 1** (not built):
+    - A renewal priced again because the student moved country finds no discount where the opening day's has since been replaced or ended, and another rate where the opening day's was set by hand and then returned to the source (`discountsOfDay`, `rateAt`).
+    - `isStale` counts from our fetch: a source that repeats one old date daily never shows as stale.
+    - `payments.caseAmount` fails where one renewal holds two paid orders of two currencies (a change of country and a late second payment).
+    - A charge refused `charge_off` is stored as a hard decline, so the panel does not tell it from a card's refusal.
+    - A figure the gateway itself reported cannot be corrected by an administrator (`reported_by_gateway`); settle it with Paymob's answer.
+    - `canCharge` is optional in the payments services' types: a composition root that leaves it out skips the check.
+    - **The owner, before the store release:** the privacy policy, and Play's Data safety form, do not say that the Google Play country is read and kept on the sale.
+    - A country turned off between the hold and the free booking, or the booking again, reads the generic error (`BookingSheet.tsx`).
+    - A currency in the split or saved-card integrations and missing from the card list is accepted with no warning at start.
+    - The home's rates card counts a currency that both waits and is stale twice.
   - Batch: country.
 
 ## Dependencies and Execution Order

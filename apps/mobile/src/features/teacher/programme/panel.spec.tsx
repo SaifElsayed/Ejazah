@@ -39,6 +39,7 @@ import type { Direction } from '../../../lib/direction';
 import {
   formatDate,
   formatNumber,
+  formatPoundAmount,
   formatPounds,
   formatTime,
   formatWallClock,
@@ -519,6 +520,36 @@ describe('the offer (FR-705)', () => {
       expect(screen.getByText(formatPounds(piasters(1_000_000), locale))).toBeTruthy();
       expect(screen.getByText(formatNumber(10, locale))).toBeTruthy();
       expect(screen.getByText(when(direction, PAY_BY))).toBeTruthy();
+    });
+  });
+
+  it('the offer as sent with an expected share: its two lines, no total and no session price (PR #176 r1 Minor 8)', async () => {
+    const sent = offered();
+    get().mockResolvedValue({
+      ...sent,
+      offer: {
+        ...sent.offer!,
+        expectedShare_piasters: 698_134,
+        total_piasters: 698_134,
+        sessionPrice_piasters: 17_454,
+      },
+    });
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = localeOf(direction);
+      await shown(direction);
+      expect(
+        screen.getByText(
+          said(direction, 'programme.teacher.offer.expectedShare', {
+            amount: formatPoundAmount(piasters(698_134), locale),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'programme.teacher.offer.expectedShareNote')),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'programme.teacher.offer.total'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'programme.teacher.sent.sessionPrice'))).toBeNull();
+      expect(screen.queryByText(formatPounds(piasters(698_134), locale))).toBeNull();
     });
   });
 

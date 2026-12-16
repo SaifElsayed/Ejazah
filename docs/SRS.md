@@ -819,7 +819,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71) *(2026-11-25, DEC-114)* *(Amended 2026-12-01, T035: 1 to 71, was 1 to 47, the period to pay being 72 hours.)* | 12 | FR-BOOK-15 |
 | Teacher's share of each gateway order (whole percent, 0–100) *(2026-11-17, ADR 0025, DEC-80; read when an order is created, a change reaching new orders only)* | 70 | FR-PAYG-1 |
 | Ijazah track: share released at half the sessions (percent of the Teacher's share, 0–100) *(2026-11-17, ADR 0025, DEC-81; fixed for a programme at its first order)* | 25 | FR-PAYG-10 |
-| Payout release mark or unmark rate limit (per Administrator, per window) *(2026-11-18, DEC-89; 003:T105)* | 10 per 60 s | FR-PAYG-11 |
+| Payout release mark or unmark and EGP received rate limit (per Administrator, per window) *(2026-11-18, DEC-89; 003:T105)* | 10 per 60 s | FR-PAYG-11 |
 | Postponement notice before a session (hours, at least 1) *(2026-11-17, DEC-86)* | 12 | FR-POSTPONE-3 |
 | Postponement interval per party (weeks, at least 1) *(2026-11-17, DEC-86)* | 4 | FR-POSTPONE-4 |
 | Fewest other Teachers for the average price (whole number, 2–100: at least 2, so no single Teacher's price is shown) *(2026-11-17, DEC-88; the Package editor's average price per session is shown only over at least this many other Teachers; read at each request)* | 3 | FR-PROFILE-2 |
@@ -882,7 +882,7 @@ Every value below shall be adjustable from the admin panel without a code deploy
 | Instalment fee: the factor in every other country (whole number, 0 to 100) *(2026-12-15, DEC-151)* | 5 | FR-PRICE-10 |
 | Exchange rates: hours without a new rate before Administrators are alerted (hours, 24 to 720) *(2026-12-15, DEC-149)* | 48 | FR-PRICE-7 |
 | Exchange rates: the move from the last rate past which a new one waits for an Administrator (percent, 1 to 100) *(2026-12-15, DEC-149)* | 20 | FR-PRICE-7 |
-| Pricing action rate limit: a country, a rate, a discount, a User's country and the EGP received (per Administrator, per window) *(2026-12-15)* | 10 per 60 s | FR-PRICE-1, 2, 7, 8, 11 |
+| Pricing action rate limit: a country, a rate, a discount and a User's country (per Administrator, per window) *(2026-12-15)* | 10 per 60 s | FR-PRICE-1, 2, 7, 8, 11 |
 | Currency: what the platform receives and owes Teachers *(amended 2026-12-15, DEC-147: a Student pays his country's currency; the countries and discounts are the panel's own page, not rows here)* | EGP | §2.5 |
 
 Operational settings *(Phase 1)*, seeded with the table above and adjustable the same way, but read by the sweeps and the session service rather than by a person's decision: one-time code purge after 24 hours; expired session purge after 30 days; refresh-token reuse grace of 30 seconds; stale push token purge after 90 days; an unreferenced uploaded document deleted after 72 hours, and at most 30 unreferenced documents per person *(2026-11-17, restated from `specs/002-identity/data-model.md:257-258`, B45 lane B's Q-B3: both were seeded and unnamed here)*. Every key is seeded by `prisma/seed.ts` at its default (`specs/002-identity/data-model.md` §4; `specs/003-booking/data-model.md` §4 for the *(Phase 2)* rows; `specs/004-sessions/data-model.md` §4 for the *(Phase 3)* rows).

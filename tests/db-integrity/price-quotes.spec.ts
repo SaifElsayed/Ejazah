@@ -74,7 +74,8 @@ import {
   localDateIn,
 } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, THURSDAY_0900 } from './confirmation-world';
-import { bindStandInEgpView } from './pricing.fixtures.js';
+import { bindEgpView } from '../../apps/api/src/modules/catalog/index.js';
+import { bindStandInEgpView, PRICING_STAND_IN } from './pricing.fixtures.js';
 
 // 006:T058: the pounds view of the dollar prices, 50 to the dollar and undiscounted.
 bindStandInEgpView();
@@ -152,10 +153,22 @@ const countries = createPricingCountries({
   gateway: { canCharge: () => true },
   paymentMode: 'test',
 });
+/** Egypt's discount read as this percent, its row untouched; null: as the database holds it. */
+let egyptPercent: number | null = null;
+const inForce = createCountryDiscounts();
+const discounts: typeof inForce = {
+  ...inForce,
+  discountOf: async (tx, countryCode) => {
+    const found = await inForce.discountOf(tx, countryCode);
+    return found === null || countryCode !== 'EG' || egyptPercent === null
+      ? found
+      : { ...found, percent: egyptPercent };
+  },
+};
 const quotes = createQuotes({
   countries,
   rates: ratesInForce,
-  discounts: createCountryDiscounts(),
+  discounts,
   settings,
   paidAdditions: paidAdditionsOf,
   log,
@@ -567,6 +580,14 @@ describe('the offer frozen (FR-807, FR-808)', () => {
     });
   });
 
+  it('never names the fee the student paid to the teacher, before the offer too (PR #176 r1 Minor 7)', async () => {
+    const { teacherId, studentId, enrollmentId } = await awaitingOffer('EG');
+    const { assessmentPaid_piasters } = await programmes().get(teacherId, { enrollmentId }, MALE);
+    expect(assessmentPaid_piasters).toBe(0);
+    const own = await programmes().get(studentId, { enrollmentId }, MALE);
+    expect(own.assessmentPaid_piasters).toBe(7_500);
+  });
+
   it('stands when its discount ends after it', async () => {
     const discountId = await limited('SA', 5);
     const { teacherId, enrollmentId } = await awaitingOffer('SA');
@@ -930,7 +951,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
       prices: {
         settings,
         countries,
-        terms: createPriceTerms({ rates: ratesInForce, discounts: createCountryDiscounts() }),
+        terms: createPriceTerms({ rates: ratesInForce, discounts }),
       },
       quotes,
       // 006:T061: the confirm job's own step, as the composition root binds it.
@@ -1305,6 +1326,41 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         },
       ]);
       expect(await liveUsesOf(discountId)).toBe(1);
+    });
+
+    // PR #176 r1 Major 1: the view of the prices as Egypt pays them sits under every country's path.
+    it('in Egypt, stops no other country, and the Egyptian student gets the paid order of 0', async () => {
+      egyptPercent = 100;
+      bindEgpView({ database, rates: PRICING_STAND_IN.rates, discounts });
+      orders.length = 0;
+      try {
+        const payOf = async (country: string, price: MoneyAmount) => {
+          const { student, holdId, quoted } = await held(country);
+          const pounds_piasters = price.currency === 'EGP' ? price.amount_minor : 0;
+          const { enrollmentId } = await checkout().pay(student, {
+            holdId,
+            quoted: { ...quoted, price_piasters: pounds_piasters, price },
+            idempotencyKey: `quote-pay-${randomUUID()}`,
+          });
+          return ordersOf(enrollmentId);
+        };
+        await payOf('SA', { currency: 'SAR', amount_minor: 1_200 });
+        expect(orders.map((asked) => asked.slice(1, 3))).toEqual([[1_200, 'SAR']]);
+        const free = await payOf('EG', { currency: 'EGP', amount_minor: 0 });
+        expect(free).toEqual([
+          expect.objectContaining({ status: 'paid', currency: 'EGP', charged: 0, share: 0 }),
+        ]);
+        expect(orders).toHaveLength(1);
+        const { teacherId, enrollmentId } = await awaitingOffer('SA');
+        await programmes().offer(teacherId, offerOf(enrollmentId), noSignal);
+        expect((await offerQuote(enrollmentId))?.total).toEqual({
+          currency: 'SAR',
+          amount_minor: 76_000,
+        });
+      } finally {
+        egyptPercent = null;
+        bindStandInEgpView();
+      }
     });
 
     it('the rest in full under two taps: one paid order of 0, the 40 sessions; by month it is refused', async () => {

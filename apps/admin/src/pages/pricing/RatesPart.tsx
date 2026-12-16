@@ -187,7 +187,7 @@ function RateDialog({ act, item, onClose }: Opened & { readonly onClose: () => v
   const [typed, setTyped] = useState('');
   /** The rate the server said is far from the one in force: sending it again confirms it. */
   const [far, setFar] = useState<string | null>(null);
-  const { currency, inForce, waiting, fromSource } = item;
+  const { currency, inForce, waiting, returnRate } = item;
   const byHand = rateTyped(typed);
   const confirmsFar = byHand !== undefined && byHand === far;
   // The rate that follows, where the act names one.
@@ -195,7 +195,7 @@ function RateDialog({ act, item, onClose }: Opened & { readonly onClose: () => v
     accept: waiting?.rate,
     refuse: inForce?.rate,
     setByHand: byHand,
-    returnToSource: fromSource?.rate,
+    returnToSource: returnRate ?? undefined,
   }[act];
 
   const send = (reason: string, idempotencyKey: string): Promise<unknown> => {

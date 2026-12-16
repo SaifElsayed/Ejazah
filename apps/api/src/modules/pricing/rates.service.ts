@@ -114,11 +114,12 @@ function recordOf(row: RateRow): ExchangeRateRecord {
 }
 
 function itemOf(rates: CurrencyRates, now: Date, staleHours: number): ExchangeRateItem {
-  const { currency, inForce, fromSource } = rates;
+  const { currency, inForce, fromSource, returnTo } = rates;
   return {
     currency,
     inForce: inForce === null ? null : recordOf(inForce),
     fromSource: fromSource === null ? null : recordOf(fromSource),
+    returnRate: returnTo === null ? null : rateText(returnTo.rate),
     waiting:
       fromSource !== null && waits(rates)
         ? {

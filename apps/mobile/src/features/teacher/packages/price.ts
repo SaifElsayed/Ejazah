@@ -6,7 +6,11 @@
 // `poundsText`), shared with the panel; the price's «above zero» stays here. 006:T058 (FR-804, ADR
 // 0031): a programme package's price is typed in dollars and sent in whole US cents, the same way, and
 // what it brings the teacher in pounds is computed by `packages/money` at the rates served.
-import { MAX_PROGRAMME_SESSION_COUNT, MAX_SESSION_COUNT } from '@ijazah/contracts';
+import {
+  MAX_PACKAGE_PRICE_USD_CENTS,
+  MAX_PROGRAMME_SESSION_COUNT,
+  MAX_SESSION_COUNT,
+} from '@ijazah/contracts';
 import {
   discounted,
   listPrice,
@@ -44,10 +48,20 @@ export function poundsOf(amount_piasters: Piasters): string {
   return poundsText(amount_piasters);
 }
 
-/** 006:T058: the price typed in dollars as US cents, or null while it is not a price above zero. */
+/**
+ * 006:T058: the price typed in dollars as US cents, or null while it is not a price above zero, or is
+ * past the most a session may cost.
+ */
 export function usdCentsOfDollars(text: string): UsdCents | null {
   const amount_usd_cents = usdCentsOfText(text);
-  return amount_usd_cents !== null && amount_usd_cents > 0 ? amount_usd_cents : null;
+  return amount_usd_cents !== null && amount_usd_cents > 0 && !isPastMostDollars(text)
+    ? amount_usd_cents
+    : null;
+}
+
+/** Whether the price typed in dollars is past the most a session may cost (PR #176 r1 Minor 6). */
+export function isPastMostDollars(text: string): boolean {
+  return (usdCentsOfText(text) ?? 0) > MAX_PACKAGE_PRICE_USD_CENTS;
 }
 
 /** A price in dollars as the editor shows it to be edited, and a card: «5», «5.50». */

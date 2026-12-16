@@ -439,12 +439,16 @@ export function platformAdditionOfMonth(terms: PlatformAdditionMonth): Piasters 
       ),
     );
   // Read before the arithmetic, so a month outside the plan is refused and not priced.
-  const own = ofMonth(month);
+  moneyMonthAmount(rest, sessionCount, month, weeklyTimes);
   const all = BigInt(platformAddition(listRest, rest, ratePercent, rate, egpRate));
   // Every month before the last is the same amount.
   const before = month === 1 ? 0n : ofMonth(1) * BigInt(month - 1);
   const left = all > before ? all - before : 0n;
-  return piasters(Number(month === monthCount || own > left ? left : own));
+  // The last month is never priced on its own: rounded to the pay step, its list amount can be less
+  // than its paid one, which is no addition at all (PR #176 r1 Minor 3).
+  if (month === monthCount) return piasters(Number(left));
+  const own = ofMonth(month);
+  return piasters(Number(own > left ? left : own));
 }
 
 /**

@@ -90,8 +90,11 @@ export const programmePrices = z.object({
   m60_piasters: packagePricePiasters,
 });
 
+/** The most a teacher may ask for a session, 100 dollars (the owner, 2026-12-16; PR #176 r1 Minor 6). */
+export const MAX_PACKAGE_PRICE_USD_CENTS = 10_000;
+
 /** 006:T058 (FR-804, SRS DEC-148): a price as its teacher types it, whole US cents above zero. */
-export const packagePriceUsdCents = z.int().positive();
+export const packagePriceUsdCents = z.int().positive().max(MAX_PACKAGE_PRICE_USD_CENTS);
 
 /**
  * 006:T058 (FR-804): a programme package's three session prices in US cents (ERD section 15 rule

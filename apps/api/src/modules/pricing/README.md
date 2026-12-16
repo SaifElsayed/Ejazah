@@ -28,7 +28,7 @@ The kernel's rows are in `specs/004-sessions/contracts/kernel.md` (006:T055, T05
 
 - A quote is written, or a renewal's rewritten, under its enrollment's lock, which the caller holds, or on the transaction that inserted the enrollment.
 - A limited discount is the one row this module locks beside an enrollment: `country_discounts`, after the enrollment and its orders, and nothing after it. A discount with no limit, and a use given back, lock none.
-- A rate is written under the rates' lock, the settings row `exchange_rate_jump_percent`, by the fetch and by each act.
+- A rate is written under the rates' lock, `lockKey('exchange-rates', 'all')`, by the fetch and by each act.
 - A user's country is set and lifted under the user's `users` row. A country's switch is one conditional update.
 
 ## Requirement ids
