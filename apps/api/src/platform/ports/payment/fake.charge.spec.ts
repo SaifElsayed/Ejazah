@@ -99,7 +99,7 @@ describe('the stand-in answers the inquiry (006:T014)', () => {
 
     expect(inquiry).toMatchObject({
       answer: 'transaction',
-      event: { type: 'paid', gatewayOrderId, gross_piasters: 100_000, currency: 'EGP' },
+      event: { type: 'paid', gatewayOrderId, charged_minor: 100_000, currency: 'EGP' },
     });
     expect(inquiry.answer === 'transaction' && inquiry.event.providerEventId).toBe(
       callback.providerEventId,

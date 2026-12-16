@@ -1,0 +1,99 @@
+// 006:T060, 006:T061 and 006:T065 of specs/006-programme (FR-808, FR-815, FR-817): the composition roots
+// bind the frozen quotes to every service that prices or takes a payment, the confirm step of an order of
+// 0, and the audit's reasons. Each dependency is optional, so one left out compiles and prices nothing.
+// The entrypoints start a process when imported, so their source is read, as
+// `advance-programmes-binds.spec.ts` does.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
+
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const here = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1'));
+
+function sourceOf(file: string): ts.SourceFile {
+  const text = readFileSync(path.join(here, file), 'utf8');
+  return ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true);
+}
+
+/** A call's first argument, an object literal: each property's name and its value's text. */
+type Bound = ReadonlyMap<string, string>;
+
+/** Every call of `callee({ … })` in the file, by its argument's properties. */
+function callsOf(file: string, callee: string): Bound[] {
+  const found: Bound[] = [];
+  const source = sourceOf(file);
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && node.expression.getText(source) === callee) {
+      const [argument] = node.arguments;
+      const properties = new Map<string, string>();
+      if (argument !== undefined && ts.isObjectLiteralExpression(argument)) {
+        for (const property of argument.properties) {
+          if (ts.isPropertyAssignment(property)) {
+            properties.set(property.name.getText(source), printed(property.initializer, source));
+          } else if (ts.isShorthandPropertyAssignment(property)) {
+            properties.set(property.name.text, property.name.text);
+          }
+        }
+      }
+      found.push(properties);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return found;
+}
+
+/** A value as the printer writes it, comments left out, on one line. */
+function printed(node: ts.Node, source: ts.SourceFile): string {
+  return ts
+    .createPrinter({ removeComments: true })
+    .printNode(ts.EmitHint.Expression, node, source)
+    .replace(/\s+/g, ' ');
+}
+
+const QUOTED: readonly (readonly [string, string])[] = [
+  ['main.ts', 'booking.createBookingServices'],
+  ['main.ts', 'booking.createFreeAssessmentServices'],
+  ['main.ts', 'booking.createBookAgainServices'],
+  ['main.ts', 'payments.createCheckoutServices'],
+  ['main.ts', 'createZeroOrders'],
+  ['worker.ts', 'confirmEnrollment'],
+  ['worker.ts', 'programmeJobs.programmeSweepOver'],
+];
+
+describe('the frozen quotes reach every service that prices (006:T060)', () => {
+  it.each(QUOTED)('%s hands them to %s', (file, callee) => {
+    const [call, ...more] = callsOf(file, callee);
+    expect(more).toEqual([]);
+    expect(call?.get('quotes')).toBe('quotes');
+  });
+
+  it.each(['main.ts', 'worker.ts'])('%s builds them over the rates and the discounts', (file) => {
+    const [call, ...more] = callsOf(file, 'pricing.createQuotes');
+    expect(more).toEqual([]);
+    expect(call?.get('rates')).toBe('pricing.ratesInForce');
+    expect(call?.has('discounts')).toBe(true);
+    expect(call?.get('paidAdditions')).toBe('payments.paidAdditionsOf');
+  });
+});
+
+describe('the checkout prices in the hold’s country and settles an order of 0 (006:T059, T061)', () => {
+  it('main.ts binds both', () => {
+    const [call] = callsOf('main.ts', 'payments.createCheckoutServices');
+    expect(call?.get('countries')).toBe('payableCountries');
+    expect(call?.get('prices')).toContain('pricing.createPriceTerms(');
+    expect(call?.get('zeroOrders')).toMatch(/^createZeroOrders\(/);
+  });
+});
+
+describe('why each pricing act was done (006:T065)', () => {
+  it.each(['pricing.createPricingCountriesAdmin', 'pricing.createDiscountAdministration'])(
+    'main.ts hands the audit’s reasons to %s',
+    (callee) => {
+      expect(callsOf('main.ts', callee).map((call) => call.get('reasons'))).toEqual([
+        'pricingReasons',
+      ]);
+    },
+  );
+});

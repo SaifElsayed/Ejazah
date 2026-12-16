@@ -22,8 +22,11 @@ export const sessionLengthMinutes = z.literal(SESSION_LENGTHS_MINUTES);
 /** ERD `package_track` (ADR 0018 D1). */
 export const packageTrack = z.enum(['recitation', 'ijazah_track']);
 
-/** A package's total price, whole piasters, more than zero (FR-311). */
-export const packagePricePiasters = z.int().positive();
+/** A package's total price as its teacher set it, whole piasters, more than zero (FR-311). */
+const teacherPricePiasters = z.int().positive();
+
+/** A price as a student reads it: 0 where it is wholly discounted (006:T061; FR-815). */
+export const packagePricePiasters = z.int().nonnegative();
 
 /**
  * The most sessions a package may have (the owner's decision of 2026-11-02): the confirmation
@@ -66,7 +69,7 @@ export const teacherFixedPackage = z.object({
   isProgramme: z.literal(false).exactOptional(),
   sessionCount,
   sessionDurationMinutes: sessionLengthMinutes,
-  price_piasters: packagePricePiasters,
+  price_piasters: teacherPricePiasters,
   /** `packages/money`'s `perSession` of the price over the count (R-212); rounding may give zero. */
   perSession_piasters: z.int().nonnegative(),
   isActive: z.boolean(),
@@ -181,7 +184,7 @@ const packageCreateTerms = z.object({
   /** Set on today's package; absent on a programme package (006:T003). */
   sessionCount: sessionCount.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
-  price_piasters: packagePricePiasters.optional(),
+  price_piasters: teacherPricePiasters.optional(),
   /** Deprecated (006:T058, FR-804): EGP prices, refused by name (`dollar_prices_required`). */
   prices: programmePrices.optional(),
   /** 006:T058: a programme package's three prices in US cents, on either track. */
@@ -246,7 +249,7 @@ export const packagesUpdateInput = z.object({
   sessionCount: sessionCount.optional(),
   track: packageTrack.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
-  price_piasters: packagePricePiasters.optional(),
+  price_piasters: teacherPricePiasters.optional(),
   /** Deprecated (006:T058, FR-804): EGP prices, refused by name (`dollar_prices_required`). */
   prices: programmePrices.optional(),
   /** 006:T058: a programme package's three prices in US cents; the service refuses them on any other. */

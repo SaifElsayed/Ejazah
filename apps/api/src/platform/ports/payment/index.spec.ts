@@ -3,7 +3,7 @@
 // secret derived from `ENCRYPTION_KEY`, so every process of one deployment verifies what another
 // signed and no credential is needed (SC-005).
 import { createHmac } from 'node:crypto';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakePaymentAdapter } from './fake.adapter.js';
 import { createPaymentPort, standInCheckoutOf, type PaymentConfig } from './index.js';
@@ -301,7 +301,7 @@ describe('the gateway (T056)', () => {
 
     await port.createCheckout('enr-1', piasters(100), 'EGP', PAY_BY_LATER, {
       recipientRef: '600001',
-      share_piasters: piasters(70),
+      share_minor: money('EGP', 70).amount_minor,
     });
     expect(warned).toEqual([{ enrollmentId: 'enr-1', reason: 'no_split_integration' }]);
   });

@@ -228,7 +228,12 @@ describe('«عرض الشيخ بعد التقييم» (soffer; 006:T050 R2)', ()
       // 006:T051 (rule d): the two ticks, the first with the month's amount.
       expect(
         await screen.findByText(
-          said(direction, 'programme.student.autoRenewConsent', { amount: '950' }),
+          said(direction, 'programme.student.autoRenewConsent', {
+            amount: formatMoney(
+              { currency: 'EGP', amount_minor: 95_000 },
+              direction === 'rtl' ? 'ar' : 'en',
+            ),
+          }),
         ),
       ).toBeTruthy();
       expect(screen.getAllByRole('checkbox')).toHaveLength(2);

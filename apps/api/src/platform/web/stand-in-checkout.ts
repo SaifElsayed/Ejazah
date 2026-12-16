@@ -24,7 +24,7 @@
 // echoes the id, escaped like any value; it carries no secret, no signature and no event. Its words
 // are written here, as the Terms' title is, since the page is not the product's and the phone's
 // catalogue has none of them.
-import { toPlainNumber } from '@ijazah/money';
+import { isCurrency, money, moneyText } from '@ijazah/money';
 import { DomainError } from '../errors/domain-error.js';
 import type { Locale } from '../http/locale.js';
 import {
@@ -48,6 +48,8 @@ import {
 } from './route.js';
 
 export { STAND_IN_CHECKOUT_PATH };
+
+const POUNDS = 'EGP';
 
 /** Where the page sends the student back to: the app's checkout return (contracts/gateway.md). */
 const RETURN_LINK = 'ijazah://checkout/return';
@@ -169,6 +171,12 @@ function screen(lang: Locale, title: string, body: SafeHtml): SafeHtml {
 
 function payable(lang: Locale, order: PayableOrder): SafeHtml {
   const text = words[lang];
+  // 006:T061: pounds as piasters, as before; another currency as its amount reads.
+  const { currency, charged_minor } = order;
+  const amount =
+    currency !== POUNDS && isCurrency(currency)
+      ? { text: moneyText(money(currency, charged_minor)), unit: '' }
+      : { text: String(charged_minor), unit: text.piasters };
   const buttons = STAND_IN_ACTIONS.map(
     (action) =>
       html`<form method="post">
@@ -187,9 +195,7 @@ function payable(lang: Locale, order: PayableOrder): SafeHtml {
     html`<p>${text.order} <span class="ltr">${order.gatewayOrderId}</span></p>
       <p>
         ${text.amount}:
-        <span class="ltr">${toPlainNumber(order.amount_piasters)}</span> ${text.piasters} (<span
-          class="ltr"
-          >${order.currency}</span
+        <span class="ltr">${amount.text}</span> ${amount.unit} (<span class="ltr">${currency}</span
         >)
       </p>
       ${buttons}`,

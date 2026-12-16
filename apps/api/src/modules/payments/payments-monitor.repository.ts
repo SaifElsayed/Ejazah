@@ -28,7 +28,10 @@ export interface MonitorOrderRow {
   readonly gatewayOrderId: string | null;
   readonly gatewayTransactionId: string | null;
   readonly status: OrderStatus;
-  /** 006:T054: null while a foreign order's EGP is not known (ERD §15 rule 119); none exists before T061. */
+  /** 006:T061 (FR-811): what the student was charged, in `currency`, and the instalment fee in it. */
+  readonly chargedMinor: bigint;
+  readonly instalmentFeeMinor: bigint;
+  /** 006:T054: null while a foreign order's EGP is not known (ERD §15 rule 119). */
   readonly grossPiasters: bigint | null;
   readonly gatewayFeePiasters: bigint | null;
   readonly netPiasters: bigint | null;
@@ -85,6 +88,8 @@ export async function orderPage(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
@@ -115,6 +120,8 @@ export async function monitoredOrderOf(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
@@ -219,6 +226,8 @@ export async function paidOrdersOf(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
@@ -254,6 +263,8 @@ export async function enrollmentOrdersOf(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,

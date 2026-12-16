@@ -3508,6 +3508,34 @@
         "output": {
           "$": { "type": "object" },
           "$.automatic": { "type": "boolean" },
+          "$.charged": { "type": "object" },
+          "$.charged.amount_minor": { "required": true, "type": "integer" },
+          "$.charged.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.consent": { "type": "object" },
           "$.consent.autoRenew": { "required": true, "type": "object" },
           "$.consent.autoRenew.at": { "required": true, "type": "string" },
@@ -3605,6 +3633,34 @@
           "$.gatewayOrderId": { "required": true, "type": "string" },
           "$.gatewayTransactionId": { "type": "string" },
           "$.gross_piasters": { "required": true, "type": "integer" },
+          "$.instalmentFee": { "type": "object" },
+          "$.instalmentFee.amount_minor": { "required": true, "type": "integer" },
+          "$.instalmentFee.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.instalmentMonth": { "type": "integer" },
           "$.kind": {
             "type": "string",
@@ -3698,12 +3754,68 @@
           "$.items": { "required": true, "type": "array" },
           "$.items[]": { "type": "object" },
           "$.items[].automatic": { "type": "boolean" },
+          "$.items[].charged": { "type": "object" },
+          "$.items[].charged.amount_minor": { "required": true, "type": "integer" },
+          "$.items[].charged.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.items[].createdAt": { "required": true, "type": "string" },
           "$.items[].declineKind": { "type": "string", "values": ["hard", "soft"] },
           "$.items[].enrollmentCancelled": { "required": true, "type": "boolean" },
           "$.items[].gatewayFee_piasters": { "type": "integer" },
           "$.items[].gatewayOrderId": { "required": true, "type": "string" },
           "$.items[].gross_piasters": { "required": true, "type": "integer" },
+          "$.items[].instalmentFee": { "type": "object" },
+          "$.items[].instalmentFee.amount_minor": { "required": true, "type": "integer" },
+          "$.items[].instalmentFee.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.items[].instalmentMonth": { "type": "integer" },
           "$.items[].kind": {
             "type": "string",
@@ -4119,6 +4231,92 @@
           "$.offer.price.assessmentPaid": { "required": true, "type": "object" },
           "$.offer.price.assessmentPaid.amount_minor": { "required": true, "type": "integer" },
           "$.offer.price.assessmentPaid.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.offer.price.months": { "type": "object" },
+          "$.offer.price.months.count": { "required": true, "type": "integer" },
+          "$.offer.price.months.last": { "required": true, "type": "object" },
+          "$.offer.price.months.last.amount_minor": { "required": true, "type": "integer" },
+          "$.offer.price.months.last.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.offer.price.months.month": { "required": true, "type": "object" },
+          "$.offer.price.months.month.amount_minor": { "required": true, "type": "integer" },
+          "$.offer.price.months.month.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.offer.price.months.total": { "required": true, "type": "object" },
+          "$.offer.price.months.total.amount_minor": { "required": true, "type": "integer" },
+          "$.offer.price.months.total.currency": {
             "required": true,
             "type": "string",
             "values": [
@@ -6403,7 +6601,8 @@
         "output": {
           "$": { "type": "object" },
           "$.checkoutUrl": { "required": true, "type": "string" },
-          "$.orderExpiresAt": { "required": true, "type": "string" }
+          "$.orderExpiresAt": { "required": true, "type": "string" },
+          "$.paid": { "type": "boolean", "values": ["true"] }
         }
       },
       "checkout.current": {
@@ -6646,7 +6845,8 @@
           "$": { "type": "object" },
           "$.checkoutUrl": { "required": true, "type": "string" },
           "$.enrollmentId": { "required": true, "type": "string" },
-          "$.orderExpiresAt": { "required": true, "type": "string" }
+          "$.orderExpiresAt": { "required": true, "type": "string" },
+          "$.paid": { "type": "boolean", "values": ["true"] }
         }
       },
       "checkout.retry": {
@@ -6660,7 +6860,8 @@
         "output": {
           "$": { "type": "object" },
           "$.checkoutUrl": { "required": true, "type": "string" },
-          "$.orderExpiresAt": { "required": true, "type": "string" }
+          "$.orderExpiresAt": { "required": true, "type": "string" },
+          "$.paid": { "type": "boolean", "values": ["true"] }
         }
       },
       "checkout.status": {
@@ -8382,6 +8583,92 @@
               "YER"
             ]
           },
+          "$.offer.price.months": { "type": "object" },
+          "$.offer.price.months.count": { "required": true, "type": "integer" },
+          "$.offer.price.months.last": { "required": true, "type": "object" },
+          "$.offer.price.months.last.amount_minor": { "required": true, "type": "integer" },
+          "$.offer.price.months.last.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.offer.price.months.month": { "required": true, "type": "object" },
+          "$.offer.price.months.month.amount_minor": { "required": true, "type": "integer" },
+          "$.offer.price.months.month.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.offer.price.months.total": { "required": true, "type": "object" },
+          "$.offer.price.months.total.amount_minor": { "required": true, "type": "integer" },
+          "$.offer.price.months.total.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.offer.price.rest": { "required": true, "type": "object" },
           "$.offer.price.rest.amount_minor": { "required": true, "type": "integer" },
           "$.offer.price.rest.currency": {
@@ -8691,7 +8978,35 @@
           "$": { "type": "object" },
           "$.consents": { "type": "object" },
           "$.consents.autoRenew": { "type": "object" },
-          "$.consents.autoRenew.amount_piasters": { "required": true, "type": "integer" },
+          "$.consents.autoRenew.amount": { "type": "object" },
+          "$.consents.autoRenew.amount.amount_minor": { "required": true, "type": "integer" },
+          "$.consents.autoRenew.amount.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.consents.autoRenew.amount_piasters": { "type": "integer" },
           "$.consents.autoRenew.textVersion": { "required": true, "type": "string" },
           "$.consents.terms": { "type": "object" },
           "$.consents.terms.termsVersion": { "required": true, "type": "string" },
@@ -8731,7 +9046,8 @@
         "kind": "mutation",
         "output": {
           "$": { "type": "object" },
-          "$.checkoutUrl": { "required": true, "type": "string" }
+          "$.checkoutUrl": { "required": true, "type": "string" },
+          "$.paid": { "type": "boolean", "values": ["true"] }
         }
       },
       "programme.renew": {
@@ -8740,7 +9056,35 @@
           "$": { "type": "object" },
           "$.consents": { "type": "object" },
           "$.consents.autoRenew": { "type": "object" },
-          "$.consents.autoRenew.amount_piasters": { "required": true, "type": "integer" },
+          "$.consents.autoRenew.amount": { "type": "object" },
+          "$.consents.autoRenew.amount.amount_minor": { "required": true, "type": "integer" },
+          "$.consents.autoRenew.amount.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.consents.autoRenew.amount_piasters": { "type": "integer" },
           "$.consents.autoRenew.textVersion": { "required": true, "type": "string" },
           "$.consents.terms": { "type": "object" },
           "$.consents.terms.termsVersion": { "required": true, "type": "string" },
@@ -8751,7 +9095,8 @@
         "kind": "mutation",
         "output": {
           "$": { "type": "object" },
-          "$.checkoutUrl": { "required": true, "type": "string" }
+          "$.checkoutUrl": { "required": true, "type": "string" },
+          "$.paid": { "type": "boolean", "values": ["true"] }
         }
       },
       "programme.request": {

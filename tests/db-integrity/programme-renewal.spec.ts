@@ -658,7 +658,7 @@ describe('programme.renew and programme.pay in live mode through the composed ch
 // tables: month 2 of 9,750 over forty sessions once a week is 975.
 describe('the automatic renewal’s consent on the order that was paid (006:T051)', () => {
   const consentsOf = (termsVersion: string) => ({
-    autoRenew: { textVersion: '2026-12-13', amount_piasters: 97_500 },
+    autoRenew: { textVersion: '2026-12-16', amount_piasters: 97_500 },
     terms: { termsVersion },
   });
   /** Month 2's orders: whose charge each is, its amount in piasters, and the consent it keeps. */
@@ -693,7 +693,7 @@ describe('the automatic renewal’s consent on the order that was paid (006:T051
       automatic: false,
       charged: 97_500,
       card_consent_at: expect.any(Date),
-      card_consent_version: '2026-12-13',
+      card_consent_version: '2026-12-16',
       terms_consent_at: order?.card_consent_at,
       terms_consent_version: '2026-12',
     });

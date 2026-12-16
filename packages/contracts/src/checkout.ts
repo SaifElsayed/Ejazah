@@ -170,9 +170,16 @@ export const checkoutPayInput = z.object({
   idempotencyKey,
 });
 
+/**
+ * 006:T061 (FR-815): the order was of 0 and is settled: the app opens no page and reads the enrollment.
+ * `checkoutUrl` then names one where nothing is paid, for an app built before. Additive (R-API-9).
+ */
+export const checkoutPaid = z.literal(true).exactOptional();
+
 /** The hosted checkout handed over, and the order's expiry the countdown runs to (FR-358). */
 export const checkoutHandover = z.object({
   checkoutUrl,
+  paid: checkoutPaid,
   orderExpiresAt: z.iso.datetime(),
 });
 

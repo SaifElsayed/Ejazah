@@ -53,7 +53,7 @@ const [
   { filesRoutes },
   payments,
   { standInCheckoutRoutes },
-  { CONFIRM_ENROLLMENT },
+  { CONFIRM_ENROLLMENT, createZeroOrders },
   sessionsModule,
   chat,
   // T003 of specs/005-certification, the owner's Q16 (b): the image line's numbers (T073).
@@ -513,6 +513,16 @@ const services = {
       terms: pricing.createPriceTerms({ rates: pricing.ratesInForce, discounts: countryDiscounts }),
     },
     quotes,
+    // 006:T061 (FR-815): an order of 0 is settled by the confirm job's own step. An app from before
+    // `paid` opens the address, a page of the platform's where nothing is paid.
+    zeroOrders: createZeroOrders({
+      settings,
+      notices: notificationWriter,
+      quotes,
+      log,
+      address: new URL(TERMS_PATH, config.API_PUBLIC_ORIGIN ?? `http://localhost:${config.PORT}`)
+        .href,
+    }),
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's

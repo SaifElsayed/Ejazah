@@ -107,6 +107,8 @@ import { addHours } from '@ijazah/time';
 import { clockTimestamp } from '../platform/db/db-clock.js';
 import { isExclusionViolation, isUniqueViolation } from '../platform/db/db-errors.js';
 import type { Database, Transaction } from '../platform/db/prisma.repository.js';
+import { DomainError } from '../platform/errors/domain-error.js';
+import { markRefusalLogged } from '../platform/errors/logged-refusal.js';
 import type { Logger } from '../platform/logging/logger.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import * as booking from '../modules/booking/index.js';
@@ -141,6 +143,7 @@ import {
   type ProcessedProgrammeOrder,
   processedProgrammeOrdersOf,
   TEACHER_SHARE_SETTING,
+  type ZeroOrders,
 } from '../modules/payments/index.js';
 import {
   enrollmentSessionsOf,
@@ -747,6 +750,60 @@ export function confirmEnrollment({
       }
     },
   });
+}
+
+/** What `createZeroOrders` is built from: the job's own dependencies, and the address. */
+export interface ZeroOrdersOptions extends Omit<ConfirmEnrollmentOptions, 'database'> {
+  /** What an app that does not read `paid` opens: a page of the platform's own. */
+  readonly address: string;
+}
+
+/**
+ * 006:T061 (FR-815; ADR 0031 D7): this job's step for an order of 0, run by the checkout inside the
+ * transaction that records the order, where no paid event follows. The decision is the job's own; what
+ * differs is the refusal. Nothing was paid, so there is no case: whatever the job would open one or
+ * cancel for is thrown, and the order goes with the transaction.
+ */
+export function createZeroOrders({
+  settings,
+  notices,
+  quotes,
+  steps = confirmationStepsOf(notices, quotes),
+  clock = () => new Date(),
+  enrollments = booking.createEnrollmentSide({ settings }),
+  log,
+  address,
+}: ZeroOrdersOptions): ZeroOrders {
+  const refuse = () => Promise.reject(new DomainError('ORDER_NOT_PAYABLE'));
+  const own: ConfirmationSteps = { ...steps, openCase: refuse, refuse };
+  return {
+    address,
+    prepare: async () => {
+      const [terms, sharePercent] = await Promise.all([
+        booking.readHoldTerms(settings, clock()),
+        settings.read(TEACHER_SHARE_SETTING, teacherSharePercent),
+      ]);
+      const confirmer = new Confirmer(own, terms, enrollments, log, () =>
+        Promise.resolve(sharePercent),
+      );
+      return {
+        lock: async (tx, enrollmentId) => {
+          const parties = await own.partiesOf(tx, enrollmentId);
+          if (parties === null) throw new DomainError('NOT_FOUND');
+          await own.lock(tx, parties);
+        },
+        settle: async (tx, paymentId) => {
+          try {
+            await confirmer.settle(tx, paymentId, 'confirm');
+          } catch (error) {
+            if (!refusedByDatabase(error)) throw error;
+            log?.info({ paymentId, reason: 'slot_taken' }, 'An order of 0 was refused');
+            throw markRefusalLogged(new DomainError('SLOT_TAKEN'));
+          }
+        },
+      };
+    },
+  };
 }
 
 /**

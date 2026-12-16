@@ -61,6 +61,8 @@ const OFFERED_ROW = {
     snapshotDurationMinutes: 45,
     snapshotPricePiasters: 1_000_000n,
     confirmedAt: AT,
+    // 006:T061 (rule d): the weekly times its months are counted over.
+    _count: { weeklyTimes: 2 },
   },
 };
 
@@ -94,6 +96,7 @@ describe('programmeViewOf (006:T018)', () => {
       // 006:T060 (rule d): an offer after an assessment is no renewal.
       teacherSharePercent: 70,
       isRenewal: false,
+      weeklyTimes: 2,
     });
     expect(calls[0]?.[1]).toMatchObject({
       where: { enrollmentId: ENROLLMENT, enrollment: { deletedAt: null } },

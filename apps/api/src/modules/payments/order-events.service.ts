@@ -298,12 +298,12 @@ async function refuseAnotherCharge(
   event: Extract<OrderEvent, { readonly type: 'paid' }>,
 ): Promise<void> {
   const charge = await payments.chargeOf(order.paymentId);
-  if (event.gross_piasters === charge.gross_piasters && event.currency === charge.currency) return;
+  if (event.charged_minor === charge.charged_minor && event.currency === charge.currency) return;
   throw new PaidAmountMismatchError({
     gatewayOrderId: event.gatewayOrderId,
     gatewayTransactionId: event.gatewayTransactionId,
-    callback: { amount: toPlainNumber(event.gross_piasters), currency: event.currency },
-    order: { amount: toPlainNumber(charge.gross_piasters), currency: charge.currency },
+    callback: { amount: Number(event.charged_minor), currency: event.currency },
+    order: { amount: Number(charge.charged_minor), currency: charge.currency },
   });
 }
 

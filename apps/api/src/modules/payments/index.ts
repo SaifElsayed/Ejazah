@@ -52,9 +52,14 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
-import type { PayableCountries, Quotes } from '../pricing/index.js';
+import { type PayableCountries, quoteOf, type Quotes, worthOf } from '../pricing/index.js';
 import { assessmentOrdersOf, type PaymentGateway } from './checkout.repository.js';
-import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
+import {
+  type CheckoutStudent,
+  CheckoutService,
+  checkoutStepsOver,
+  type ZeroOrders,
+} from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
 import { caseAmount } from './case-amount.service.js';
 import { checkoutAddresses } from './payments.repository.js';
@@ -124,7 +129,7 @@ export function createPaymentWebhookRoute({
 }
 
 /** The webhook's order branch, as the webhook and the automatic charge's inquiry (006:T014) use it. */
-function orderEventsOf({
+export function orderEventsOf({
   database,
   confirmations,
   notices,
@@ -299,6 +304,7 @@ export interface CheckoutServices {
 export { checkoutRouter } from './checkout.router.js';
 // 003:T104 (Q-A3 (a)): the teacher's share setting, which `platform.publicConfig` answers too.
 export { TEACHER_SHARE_SETTING } from './checkout.service.js';
+export type { ZeroOrders, ZeroOrderSettlement } from './checkout.service.js';
 export type { CheckoutStudent };
 
 /**
@@ -320,11 +326,13 @@ export function createCheckoutServices({
   countries,
   prices,
   quotes,
+  zeroOrders,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'completed'>;
-  readonly payment: Pick<PaymentPort, 'createCheckout' | 'cancelCheckout'>;
+  readonly payment: Pick<PaymentPort, 'createCheckout' | 'cancelCheckout'> &
+    Partial<Pick<PaymentPort, 'canCharge'>>;
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
   readonly gateway: PaymentGateway;
   /** 005:T016: the payment pushes' port. */
@@ -343,6 +351,8 @@ export function createCheckoutServices({
   readonly prices?: CheckoutPrices;
   /** 006:T060 (FR-808): pricing's quotes; none bound, Pay freezes nothing and prices in pounds. */
   readonly quotes?: Quotes;
+  /** 006:T061 (FR-815): the confirm step of an order of 0 (the job's `createZeroOrders`). */
+  readonly zeroOrders?: ZeroOrders;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -354,6 +364,7 @@ export function createCheckoutServices({
     ...(now === undefined ? {} : { now }),
     ...(log === undefined ? {} : { log }),
     payee: createProgrammePayee({ paymentMode, cipher }),
+    ...(zeroOrders === undefined ? {} : { zeroOrders }),
   });
   return {
     hold: (student, input) => service.hold(student, input),
@@ -552,7 +563,11 @@ export async function assessmentPaidOf(
 ): Promise<Piasters | { readonly unprocessed: readonly string[] }> {
   const orders = await assessmentOrdersOf(tx, enrollmentId);
   const processed = orders.find(({ processed: done }) => done);
-  return processed === undefined
-    ? { unprocessed: orders.map(({ id }) => id) }
-    : processed.gross_piasters;
+  if (processed === undefined) return { unprocessed: orders.map(({ id }) => id) };
+  if (processed.gross_piasters !== null) return processed.gross_piasters;
+  // 006:T061: paid in another currency: what it was worth in pounds at its frozen rates.
+  const quote = await quoteOf(tx, enrollmentId, 'assessment');
+  if (quote === null)
+    throw new Error(`Assessment order ${processed.id} has no pounds and no quote`);
+  return worthOf(quote);
 }

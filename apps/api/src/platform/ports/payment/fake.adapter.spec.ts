@@ -10,7 +10,7 @@
 import { createHmac } from 'node:crypto';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { afterAll, beforeAll, beforeEach, describe, expect, expectTypeOf, it } from 'vitest';
 import { FakePaymentAdapter, StandInDeliveryError } from './fake.adapter.js';
 import { StandInFailure } from '../stand-in.js';
@@ -122,11 +122,29 @@ describe('the payment stand-in: signed events (T117, FR-074, R-MONEY-8, R-MONEY-
       providerEventId: expect.stringMatching(/^fake_evt_/) as unknown,
       gatewayOrderId,
       gatewayTransactionId: expect.stringMatching(/^fake_txn_/) as unknown,
-      gross_piasters: 25_000,
+      charged_minor: 25_000,
       gateway_fee_piasters: 750,
       net_piasters: 24_250,
       currency: 'EGP',
     } satisfies Record<keyof Extract<GatewayEvent, { type: 'paid' }>, unknown>);
+  });
+
+  it('reports an order in another currency in its own units, with no pounds (006:T061)', async () => {
+    const payments = gateway();
+    const { gatewayOrderId } = await payments.createCheckout(
+      'enr-1',
+      money('SAR', 7_600).amount_minor,
+      'SAR',
+      PAY_BY,
+    );
+    const { rawBody, headers } = payments.orderEvent(gatewayOrderId, 'paid');
+
+    await expect(payments.verifyAndParseEvent(rawBody, headers)).resolves.toMatchObject({
+      charged_minor: 7_600,
+      currency: 'SAR',
+      gateway_fee_piasters: null,
+      net_piasters: null,
+    });
   });
 
   it('reports no fee and no net when told the gateway reports none, as Paymob does (T056)', async () => {
@@ -139,7 +157,7 @@ describe('the payment stand-in: signed events (T117, FR-074, R-MONEY-8, R-MONEY-
 
     await expect(payments.verifyAndParseEvent(rawBody, headers)).resolves.toMatchObject({
       type: 'paid',
-      gross_piasters: 500,
+      charged_minor: 500,
       gateway_fee_piasters: null,
       net_piasters: null,
     });
@@ -471,7 +489,7 @@ describe('the payment stand-in: records and induced failure (T122)', () => {
 
   it("records the payee and the teacher's share a checkout was given (T104)", async () => {
     const payments = gateway();
-    const payee = { recipientRef: 'fake_rcp_1', share_piasters: piasters(70) };
+    const payee = { recipientRef: 'fake_rcp_1', share_minor: money('EGP', 70).amount_minor };
     await payments.createCheckout('enr-1', piasters(100), 'EGP', PAY_BY, payee);
 
     expect(payments.calls).toEqual([
@@ -580,7 +598,7 @@ describe('the payment stand-in: its hosted page and configured cancel (T012, R-2
 
     expect(payments.payableOrder(gatewayOrderId)).toEqual({
       gatewayOrderId,
-      amount_piasters: 25_000,
+      charged_minor: 25_000,
       currency: 'EGP',
       expiresAt: PAY_BY,
     });
@@ -721,7 +739,7 @@ describe("the payment stand-in: its hosted page's events over HTTP (T012, FR-372
           providerEventId: expect.stringMatching(/^fake_evt_/),
           gatewayOrderId,
           gatewayTransactionId: expect.stringMatching(/^fake_txn_/),
-          gross_piasters: 25_000,
+          charged_minor: 25_000,
           gateway_fee_piasters: 0,
           net_piasters: 25_000,
           currency: 'EGP',

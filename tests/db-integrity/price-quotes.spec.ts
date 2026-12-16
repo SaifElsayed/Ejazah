@@ -23,14 +23,18 @@ import {
   createRenewals,
   createTimeRequests,
 } from '../../apps/api/src/modules/booking/index.js';
+import { createZeroOrders } from '../../apps/api/src/jobs/confirm-enrollment.js';
 import {
   checkoutOrdersAmong,
   createCheckoutServices,
+  createProgrammeCharges,
+  orderEventsOf,
   paidAdditionsOf,
   programmeOfferAmountsOf,
 } from '../../apps/api/src/modules/payments/index.js';
 import {
   createCountryDiscounts,
+  createDiscountAdministration,
   createPriceTerms,
   createPricingCountries,
   createQuotes,
@@ -52,6 +56,11 @@ import { transactionsOver } from '../../apps/api/src/platform/db/transaction.rep
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository.js';
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service.js';
+import { createPaymentPort } from '../../apps/api/src/platform/ports/payment/index.js';
+import {
+  chargedMinorOf,
+  type PaymentPort,
+} from '../../apps/api/src/platform/ports/payment/payment.port.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import type { MoneyAmount } from '../../packages/contracts/src/index.js';
 import { piasters, usdCents } from '../../packages/money/src/index.js';
@@ -80,6 +89,7 @@ const SETTINGS: Record<string, unknown> = {
   enrollment_restore_window_days: 14,
   ban_restore_window_days: 14,
   idempotency_key_ttl_hours: 24,
+  admin_list_page_size: 20,
   teacher_share_percent: 70,
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
@@ -250,12 +260,12 @@ async function closeDiscounts(): Promise<void> {
   });
 }
 
-/** A discount of 50 % the platform bears alone, `most` subscriptions at most. */
-async function limited(countryCode: string, most: number): Promise<string> {
+/** A discount the platform bears alone, 50 % by default, `most` subscriptions at most. */
+async function limited(countryCode: string, most: number, percent = 50): Promise<string> {
   const { id } = await database.countryDiscount.create({
     data: {
       countryCode,
-      percent: 50,
+      percent,
       bearer: 'platform',
       startsAt: new Date('2026-12-01T00:00:00Z'),
       enabled: true,
@@ -481,7 +491,7 @@ describe('the offer frozen (FR-807, FR-808)', () => {
     });
     expect(await snapshotOf(enrollmentId)).toBe(500_000n);
     const before = await months(enrollmentId);
-    expect(before.slice(0, 2)).toEqual([50_152, 50_152]);
+    expect(before).toEqual([50_152, 50_152, 50_132]);
     await rateNow('EGP', 5_500_000_000n);
     expect(await months(enrollmentId)).toEqual(before);
   });
@@ -495,6 +505,13 @@ describe('the offer frozen (FR-807, FR-808)', () => {
       total: { currency: 'SAR', amount_minor: 76_000 },
       assessmentPaid: { currency: 'SAR', amount_minor: 1_200 },
       rest: { currency: 'SAR', amount_minor: 74_800 },
+      // 006:T061: the totals the offer shows, 760 in full and 772 by months, and no fee by name.
+      months: {
+        count: 10,
+        month: { currency: 'SAR', amount_minor: 7_600 },
+        last: { currency: 'SAR', amount_minor: 7_600 },
+        total: { currency: 'SAR', amount_minor: 77_200 },
+      },
     });
     expect(student.offer?.expectedShare_piasters).toBeUndefined();
 
@@ -620,7 +637,7 @@ async function endedMonth(country: string | null, times = 1) {
 type Month = Awaited<ReturnType<typeof endedMonth>>;
 
 /** The month's renewal as the sweep opens it; its enrollment. */
-async function renewed(month: Month): Promise<string> {
+async function renewed(month: Month, priced = true): Promise<string> {
   const at = await databaseNow();
   await session(month, month, new Date(addMinutes(at, -1)), 5, 1);
   await database.enrollment.update({
@@ -639,7 +656,7 @@ async function renewed(month: Month): Promise<string> {
       settings,
       log,
       payee: { unverifiedInLiveMode: async () => false },
-      quotes,
+      ...(priced ? { quotes } : {}),
     }).openAtEnd(tx, month.enrollmentId),
   );
   const { id } = await database.enrollment.findFirstOrThrow({
@@ -670,6 +687,16 @@ const tap = (
     ),
   );
 
+const SAR_76: MoneyAmount = { currency: 'SAR', amount_minor: 7_600 };
+
+/** The renewal's total as `programme.get` shows it to the student in `country`. */
+async function totalIn(month: Month, renewal: string, country: string): Promise<MoneyAmount> {
+  const asked = { enrollmentId: renewal };
+  const read = await programmes().get(month.studentId, asked, 'male', claimOf(country));
+  if (read.offer?.price === undefined) throw new Error('the renewal has no price');
+  return read.offer.price.total;
+}
+
 describe('the renewal’s quote (FR-805, FR-807)', () => {
   it('opens in the renewed quote’s country, and one who moved reads and pays the new one at the opening day’s rate', async () => {
     const month = await endedMonth('EG');
@@ -687,7 +714,7 @@ describe('the renewal’s quote (FR-805, FR-807)', () => {
     expect(read.offer?.price?.total).toEqual({ currency: 'SAR', amount_minor: 7_600 });
     expect((await offerQuote(renewal))?.country).toBe('EG');
 
-    const target = await tap(month, renewal, 'SA');
+    const target = await tap(month, renewal, 'SA', SAR_76);
     const quote = await offerQuote(renewal);
     expect(quote).toMatchObject({ country: 'SA', currency: 'SAR', discount: null });
     expect(quote?.total.amount_minor).toBe(7_600);
@@ -720,9 +747,12 @@ describe('the renewal’s quote (FR-805, FR-807)', () => {
       await causeOf(tap(month, renewal, 'SA', { currency: 'EGP', amount_minor: 50_000 })),
     ).toBe('SUMMARY_CHANGED:SAR 7600');
     expect((await offerQuote(renewal))?.country).toBe('EG');
-    expect(await causeOf(tap(month, renewal, 'SA', { currency: 'SAR', amount_minor: 7_600 }))).toBe(
-      'answered',
-    );
+    // 006:T061 (the owner's decision 3): an app that sends no total has not shown the new price.
+    expect(await causeOf(tap(month, renewal, 'SA'))).toBe('SUMMARY_CHANGED:SAR 7600');
+    expect((await offerQuote(renewal))?.country).toBe('EG');
+    expect(await causeOf(tap(month, renewal, 'SA', SAR_76))).toBe('answered');
+    // Priced there already, nothing has moved.
+    expect(await causeOf(tap(month, renewal, 'SA'))).toBe('answered');
   });
 
   it('repriced under two taps gives the old country’s use back and takes the new one’s once', async () => {
@@ -732,7 +762,8 @@ describe('the renewal’s quote (FR-805, FR-807)', () => {
     const next = await limitedSince(renewal, 'SA', 5);
     // The month's own use, and its renewal's.
     expect(await liveUsesOf(old)).toBe(2);
-    await Promise.all([tap(month, renewal, 'SA'), tap(month, renewal, 'SA')]);
+    const seen = await totalIn(month, renewal, 'SA');
+    await Promise.all([tap(month, renewal, 'SA', seen), tap(month, renewal, 'SA', seen)]);
     expect((await offerQuote(renewal))?.discount?.discountId).toBe(next);
     expect(await liveUsesOf(old)).toBe(1);
     expect(await database.discountUse.count({ where: { discountId: next } })).toBe(1);
@@ -748,7 +779,7 @@ describe('the renewal’s quote (FR-805, FR-807)', () => {
     await database.discountUse.create({
       data: { discountId: next, enrollmentId: taken.enrollmentId, takenAt: new Date() },
     });
-    await tap(month, renewal, 'SA');
+    await tap(month, renewal, 'SA', SAR_76);
     const quote = await offerQuote(renewal);
     expect(quote?.discount).toBeNull();
     expect(quote?.total.amount_minor).toBe(7_600);
@@ -756,11 +787,18 @@ describe('the renewal’s quote (FR-805, FR-807)', () => {
     expect(await liveUsesOf(next)).toBe(1);
   });
 
-  it('is opened and paid as before where the renewed enrollment has no quote', async () => {
+  it('006:T061: opens in Egypt where the renewed enrollment has no quote, and is paid with no country sent', async () => {
     const month = await endedMonth(null);
     const renewal = await renewed(month);
+    expect(await offerQuote(renewal)).toMatchObject({ country: 'EG', currency: 'EGP' });
+    expect(await snapshotOf(renewal)).toBe(50_000n);
+    expect((await tap(month, renewal, null)).total_piasters).toBe(50_000);
+  });
+
+  it('a renewal opened before that, with no quote of its own, is paid as before', async () => {
+    const month = await endedMonth(null);
+    const renewal = await renewed(month, false);
     expect(await offerQuote(renewal)).toBeNull();
-    expect(await snapshotOf(renewal)).toBe(100_000n);
     const target = await tap(month, renewal, 'EG');
     expect(target.total_piasters).toBe(100_000);
     expect(await causeOf(tap(month, renewal, null))).toBe('CONFLICT:country_unknown');
@@ -863,6 +901,14 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         terms: createPriceTerms({ rates: ratesInForce, discounts: createCountryDiscounts() }),
       },
       quotes,
+      // 006:T061: the confirm job's own step, as the composition root binds it.
+      zeroOrders: createZeroOrders({
+        settings,
+        notices: { record: async () => undefined },
+        quotes,
+        log,
+        address: 'https://api.example.invalid',
+      }),
     });
 
   /** A hold of the ijazah assessment placed from `country`, and what its summary quoted. */
@@ -963,10 +1009,10 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
     expect(await database.enrollment.count({ where: { studentUserId: student.userId } })).toBe(0);
   });
 
-  it('creates no order in a currency the gateway is not asked for yet (until T061)', async () => {
+  it('006:T061: freezes 12 SAR in Saudi Arabia, and the order is of it, the pounds left unknown', async () => {
     orders.length = 0;
     const { student, holdId, quoted } = await held('SA');
-    const pay = checkout().pay(student, {
+    const { enrollmentId } = await checkout().pay(student, {
       holdId,
       quoted: {
         ...quoted,
@@ -975,15 +1021,285 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
       },
       idempotencyKey: `quote-pay-${randomUUID()}`,
     });
-    expect(await causeOf(pay)).toBe('CONFLICT:currency_not_chargeable');
-    expect(orders).toEqual([]);
-    expect(await database.enrollment.count({ where: { studentUserId: student.userId } })).toBe(0);
+    expect(orders.map((asked) => asked.slice(1, 3))).toEqual([[1_200, 'SAR']]);
+    expect(await ordersOf(enrollmentId)).toEqual([
+      {
+        kind: 'assessment',
+        status: 'created',
+        currency: 'SAR',
+        charged: 1_200,
+        fee: 0,
+        share: 840,
+        pounds: null,
+        poundsShare: null,
+      },
+    ]);
   });
 
-  it('a late payment that restores the enrollment takes its discount’s use again', async () => {
-    const discountId = await limited('SA', 5);
+  /** An enrollment's orders, oldest first, by their amounts. */
+  const ordersOf = (enrollmentId: string) =>
+    database.$queryRaw<Readonly<Record<string, unknown>>[]>`
+      SELECT kind::text AS kind, status::text AS status, currency::text AS currency,
+             charged_minor::int AS charged, instalment_fee_minor::int AS fee,
+             teacher_share_minor::int AS share, gross_piasters::int AS pounds,
+             teacher_share_piasters::int AS "poundsShare"
+        FROM payments
+       WHERE enrollment_id = ${enrollmentId}::uuid
+       ORDER BY id`;
+
+  /** An offer of 40 sessions on an assessment paid in `country`, its student ready to pay it. */
+  async function offered(country: string) {
+    const world = await awaitingOffer(country);
+    await programmes().offer(world.teacherId, offerOf(world.enrollmentId), noSignal);
+    const student = {
+      userId: world.studentId,
+      gender: 'male' as RequesterGender,
+      countryClaim: claimOf(country),
+    };
+    return { ...world, student };
+  }
+  const payment = (enrollmentId: string, plan: 'in_full' | 'monthly') => ({
+    enrollmentId,
+    plan,
+    saveCard: false,
+    idempotencyKey: `quote-rest-${randomUUID()}`,
+  });
+
+  it.each([
+    ['EG', 'EGP', 50_152n, 900n],
+    ['SA', 'SAR', 7_600n, 120n],
+  ])(
+    '006:T061: %s: the first month is charged with its fee, off the quote alone',
+    async (country, currency, charged, fee) => {
+      const { enrollmentId, student } = await offered(country);
+      // Neither a rate nor a fee that changes after the offer reaches it.
+      const before = { ...SETTINGS };
+      Object.assign(SETTINGS, { instalment_base_piasters: 900 });
+      await rateNow(country === 'EG' ? 'EGP' : 'SAR', 900_000_000n);
+      orders.length = 0;
+      try {
+        await checkout().programmePay(student, payment(enrollmentId, 'monthly'), log);
+      } finally {
+        Object.assign(SETTINGS, before);
+      }
+      expect(orders.map((asked) => asked.slice(1, 3))).toEqual([[Number(charged), currency]]);
+      expect(await ordersOf(enrollmentId)).toEqual([
+        expect.objectContaining({
+          kind: 'instalment',
+          currency,
+          charged: Number(charged),
+          fee: Number(fee),
+        }),
+      ]);
+    },
+  );
+
+  it('006:T061: the automatic charge and its retry take the same month, in its currency', async () => {
+    const { enrollmentId, teacherId } = await offered('SA');
+    const cipher = new ColumnCipher(randomBytes(32).toString('base64'));
+    await database.programmeCard.create({
+      data: {
+        enrollmentId,
+        tokenEncrypted: Uint8Array.from(
+          cipher.encrypt('placeholder-card-token', 'programme_cards.token_encrypted', enrollmentId),
+        ),
+        last4: '4242',
+        brand: 'Visa',
+        consentedAt: new Date(),
+      },
+    });
+    const charged: unknown[][] = [];
+    const charges = createProgrammeCharges({
+      database,
+      payment: {
+        chargeSavedCard: async (...asked: unknown[]) => {
+          charged.push(asked);
+          throw new Error('no answer');
+        },
+      } as never,
+      cipher,
+      gateway: 'fake',
+      paymentMode: 'test',
+      settings,
+      log: log as never,
+      confirmations: { enqueue: async () => undefined },
+      notices: { record: async () => undefined },
+      report: () => undefined,
+    });
+    for (const [instalmentMonth, attempt] of [
+      [2, 0],
+      [2, 1],
+      [10, 0],
+    ] as const) {
+      const answer = await run((tx) =>
+        charges.record(tx, {
+          enrollmentId,
+          teacherUserId: teacherId,
+          instalmentMonth,
+          attempt,
+          // The pounds of the snapshot, which no longer price a month.
+          offerTotal_piasters: piasters(1_013_333),
+          offerSessionCount: 40,
+          weeklyTimes: 1,
+          assessmentKind: 'paid',
+          rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
+        }),
+      );
+      expect(answer.outcome).toBe('recorded');
+      if (answer.outcome === 'recorded') await answer.charge().catch(() => undefined);
+      await database.payment.updateMany({
+        where: { enrollmentId, status: 'created' },
+        data: { status: 'expired' },
+      });
+    }
+    expect(charged).toHaveLength(3);
+    for (const asked of charged) {
+      expect(asked).toEqual(expect.arrayContaining([7_600, 'SAR']));
+    }
+    const written = await ordersOf(enrollmentId);
+    expect(written).toHaveLength(3);
+    for (const order of written) {
+      expect(order).toMatchObject({
+        currency: 'SAR',
+        charged: 7_600,
+        fee: 120,
+        // 70 % of 74.80.
+        share: 5_236,
+        pounds: null,
+      });
+    }
+  });
+
+  // The coordinator's case 2: the order's own currency and charge, never the quote as it is now.
+  it('006:T061: an order expired in SAR and paid late is taken as it was, its renewal since priced in EGP', async () => {
+    const month = await endedMonth('SA');
+    const renewal = await renewed(month);
+    const student = { userId: month.studentId, gender: 'male' as RequesterGender };
+    const asked = { ...payment(renewal, 'in_full'), quotedTotal: SAR_76 };
+    await checkout().programmePay({ ...student, countryClaim: claimOf('SA') }, asked, log);
+    const order = await database.payment.findFirstOrThrow({
+      where: { enrollmentId: renewal },
+      select: { id: true, gatewayOrderId: true, chargedMinor: true, currency: true },
+    });
+    expect(order).toMatchObject({ chargedMinor: 7_600n, currency: 'SAR' });
+    await database.payment.update({
+      where: { id: order.id },
+      data: { status: 'expired', expiresAt: new Date(addMinutes(await databaseNow(), -1)) },
+    });
+    await tap(month, renewal, 'EG', { currency: 'EGP', amount_minor: 50_000 });
+    expect((await offerQuote(renewal))?.currency).toBe('EGP');
+
+    const paid: string[] = [];
+    const events = orderEventsOf({
+      database,
+      notices: { record: async () => undefined } as never,
+      confirmations: { enqueue: async (paymentId) => void paid.push(paymentId) },
+      log: log as never,
+      report: () => undefined,
+    });
+    const gateway = createPaymentPort({
+      PAYMENT_GATEWAY: 'fake',
+      PAYMENT_MODE: 'test',
+      ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+    }) as PaymentPort & {
+      orderEvent(id: string, type: 'paid'): { rawBody: Buffer; headers: Record<string, string> };
+    };
+    /** The stand-in's signed event of an order of this amount, told of the expired order. */
+    const event = async (currency: 'SAR' | 'EGP', charged: number) => {
+      const made = await gateway.createCheckout(
+        renewal,
+        chargedMinorOf(currency, charged),
+        currency,
+        addMinutes(await databaseNow(), 10),
+      );
+      const { rawBody, headers } = gateway.orderEvent(made.gatewayOrderId, 'paid');
+      const read = await gateway.verifyAndParseEvent(rawBody, headers);
+      if (read?.type !== 'paid') throw new Error('not a paid event');
+      return events.record(
+        { ...read, gatewayOrderId: order.gatewayOrderId! },
+        { rawBody, signatureVerifiedAt: new Date(), receivedAt: new Date() },
+      );
+    };
+    expect(await causeOf(event('EGP', 50_000))).toBe('VALIDATION_FAILED:');
+    expect(paid).toEqual([]);
+    await expect(event('SAR', 7_600)).resolves.toBe('moved');
+    expect(paid).toEqual([order.id]);
+  });
+
+  describe('006:T061 (FR-815; ADR 0031 D7): a discount of 100 %', () => {
+    it('the assessment under two taps: no gateway, one paid order of 0, one enrollment confirmed with its session', async () => {
+      const discountId = await limited('SA', 5, 100);
+      orders.length = 0;
+      const { student, holdId, quoted } = await held('SA');
+      const price = { currency: 'SAR' as const, amount_minor: 0 };
+      const input = () => ({
+        holdId,
+        quoted: { ...quoted, price_piasters: 0, price },
+        idempotencyKey: `quote-pay-${randomUUID()}`,
+      });
+      const taps = await Promise.allSettled([
+        checkout().pay(student, input()),
+        checkout().pay(student, input()),
+      ]);
+      expect(orders).toEqual([]);
+      expect(taps.filter(({ status }) => status === 'fulfilled')).toEqual([
+        {
+          status: 'fulfilled',
+          value: expect.objectContaining({
+            paid: true,
+            checkoutUrl: 'https://api.example.invalid',
+          }),
+        },
+      ]);
+      const [enrollment, ...others] = await database.enrollment.findMany({
+        where: { studentUserId: student.userId },
+        select: { id: true, status: true, sessions: { select: { id: true } } },
+      });
+      expect(others).toEqual([]);
+      expect(enrollment?.status).toBe('confirmed');
+      expect(enrollment?.sessions).toHaveLength(1);
+      expect(await ordersOf(enrollment!.id)).toEqual([
+        {
+          kind: 'assessment',
+          status: 'paid',
+          currency: 'SAR',
+          charged: 0,
+          fee: 0,
+          share: 0,
+          pounds: 0,
+          poundsShare: 0,
+        },
+      ]);
+      expect(await liveUsesOf(discountId)).toBe(1);
+    });
+
+    it('the rest in full under two taps: one paid order of 0, the 40 sessions; by month it is refused', async () => {
+      await limited('SA', 5, 100);
+      const { enrollmentId, student } = await offered('SA');
+      orders.length = 0;
+      const monthly = checkout().programmePay(student, payment(enrollmentId, 'monthly'), log);
+      expect(await causeOf(monthly)).toBe('CONFLICT:in_full_only');
+      const taps = await Promise.allSettled(
+        [1, 2].map(() => checkout().programmePay(student, payment(enrollmentId, 'in_full'), log)),
+      );
+      expect(orders).toEqual([]);
+      expect(taps.filter(({ status }) => status === 'fulfilled')).toHaveLength(1);
+      expect(await ordersOf(enrollmentId)).toEqual([
+        expect.objectContaining({ kind: 'rest_in_full', status: 'paid', charged: 0 }),
+      ]);
+      expect(
+        await database.programme.findUnique({ where: { enrollmentId }, select: { state: true } }),
+      ).toEqual({ state: 'active' });
+      expect(await database.session.count({ where: { enrollmentId } })).toBe(41);
+    });
+  });
+
+  /**
+   * An assessment of a discounted fee ended before its payment, its use given back, then paid late: its
+   * confirmation, to run once the spec has changed what it wants in between.
+   */
+  async function paidLate() {
     const { enrollmentId, studentId, packageId, slotIds } = await awaitingOffer('SA');
-    expect(await liveUsesOf(discountId)).toBe(1);
     await database.programme.deleteMany({ where: { enrollmentId } }).catch(() => undefined);
     await database.enrollment.update({
       where: { id: enrollmentId },
@@ -995,7 +1311,6 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         log,
       }),
     );
-    expect(await liveUsesOf(discountId)).toBe(0);
     await database.slotHold.create({
       data: {
         slotId: slotIds[0]!,
@@ -1006,19 +1321,55 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         expiresAt: new Date(addMinutes(await databaseNow(), 10)),
       },
     });
-    const [order] = await database.$queryRaw<{ id: string }[]>`
-      INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
-                            status, expires_at, updated_at)
-      VALUES (${enrollmentId}::uuid, 'fake', ${`probe-${randomUUID()}`}, 7500, 'EGP',
-              'paid', now(), now())
-      RETURNING id::text AS id`;
-    const at = await databaseNow();
-    const notices = { record: async () => undefined };
-    await expect(
-      run((tx) =>
+    const confirm = async () => {
+      const [order] = await database.$queryRaw<{ id: string }[]>`
+        INSERT INTO payments (enrollment_id, kind, gateway, gateway_order_id, currency, charged_minor,
+                              teacher_topup_piasters, status, expires_at, updated_at)
+        VALUES (${enrollmentId}::uuid, 'assessment', 'fake', ${`probe-${randomUUID()}`}, 'SAR', 600,
+                2800, 'paid', now(), now())
+        RETURNING id::text AS id`;
+      const at = await databaseNow();
+      const notices = { record: async () => undefined };
+      return run((tx) =>
         confirmEnrollment(tx, { enrollmentId, paymentId: order!.id, at }, notices, quotes),
-      ),
-    ).resolves.toBe('confirmed');
+      );
+    };
+    return { enrollmentId, confirm };
+  }
+
+  it('a late payment that restores the enrollment takes its discount’s use again', async () => {
+    const discountId = await limited('SA', 5);
+    const { confirm } = await paidLate();
+    expect(await liveUsesOf(discountId)).toBe(0);
+    await expect(confirm()).resolves.toBe('confirmed');
     expect(await liveUsesOf(discountId)).toBe(1);
+  });
+
+  // 006:T061 (FR-814): never refused, its use past the limit; no purchase after it gets one.
+  it('a late payment past the discount’s limit is confirmed and counted: 2 of 1, with its cost', async () => {
+    const discountId = await limited('SA', 1);
+    const { enrollmentId, confirm } = await paidLate();
+    const second = await awaitingOffer('SA');
+    expect(await liveUsesOf(discountId)).toBe(1);
+    lines.length = 0;
+    await expect(confirm()).resolves.toBe('confirmed');
+    expect(lines).toEqual([{ enrollmentId, discountId, reason: 'late_payment_past_limit' }]);
+
+    const panel = createDiscountAdministration({
+      settings,
+      paidAdditions: paidAdditionsOf,
+      log,
+    });
+    const { items } = await run((tx) => panel.list(tx, { countryCode: 'SA' }));
+    const item = items.find((row) => row.discountId === discountId);
+    expect(item?.limits).toMatchObject({ maxSubscriptions: 1, usesTaken: 2 });
+    expect(item?.cost_piasters).toBe(2_800);
+
+    const third = await awaitingOffer('SA');
+    expect(
+      (await run((tx) => quotes.quoteOf(tx, third.enrollmentId, 'assessment')))?.discount,
+    ).toBeNull();
+    expect(second.enrollmentId).not.toBe(third.enrollmentId);
+    expect(await liveUsesOf(discountId)).toBe(2);
   });
 });

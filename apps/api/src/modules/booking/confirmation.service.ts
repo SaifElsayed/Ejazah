@@ -220,7 +220,7 @@ export async function confirmEnrollment(
     notices,
   );
   // 006:T060 (FR-814): a release gave the discount's use back, and the late payment restored the
-  // enrollment at the discounted fee: taken again, where one is left. One still held stays.
+  // enrollment at the discounted fee: taken again, past the discount's limit where none is left (006:T061). One still held stays.
   await quotes?.retakeUse(tx, enrollmentId);
   return 'confirmed';
 }

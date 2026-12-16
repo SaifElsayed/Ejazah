@@ -124,14 +124,14 @@ import {
   termsVersion,
 } from '@ijazah/contracts';
 import {
-  type Currency,
+  money,
+  type Money,
   type Piasters,
   piasters,
   programmeMonthAmount,
   programmeMonthCount,
   programmeSplitsByMonth,
   shareLeft,
-  teacherShare,
   toPlainNumber,
   type UsdCents,
 } from '@ijazah/money';
@@ -203,7 +203,13 @@ import {
   withOutcomeNotices,
 } from '../booking/index.js';
 import { payoutRecipientOf } from '../identity/index.js';
-import type { CountryClaim, PayableCountries, PricedAmounts, Quotes } from '../pricing/index.js';
+import {
+  type CountryClaim,
+  type PayableCountries,
+  type PricedAmounts,
+  quoteOf,
+  type Quotes,
+} from '../pricing/index.js';
 import {
   type AddressedOrder,
   type AssessmentOrder,
@@ -211,16 +217,28 @@ import {
   checkoutOrdersAmong,
   heldOrdersOf,
   insertOrder,
+  insertZeroOrder,
   lastOrderOf,
   type NewOrder,
   type OrderConsents,
   orderById,
   payableProgrammeOrderAmong,
   type PaymentGateway,
+  type ZeroOrder,
 } from './checkout.repository.js';
-import { quotedCurrencyOf, requireChargeable } from './chargeable-currency.js';
+import { requireChargeable } from './chargeable-currency.js';
 import { orderStandingsOf } from './order-standing.repository.js';
 import { lockOrder, PaymentsRepository, programmeMonthOrdersOf } from './payments.repository.js';
+import {
+  type OrderAmount,
+  orderAmountsOf,
+  poundsOrder,
+  quotedMonth,
+  type QuotedOffer,
+  quotedRest,
+  sameOrderAmount,
+  wholeOrder,
+} from './programme-amounts.js';
 import type { ProgrammePayee } from './programme-payee.js';
 
 /**
@@ -236,18 +254,31 @@ import type { ProgrammePayee } from './programme-payee.js';
 function firstPaymentOf(
   plan: ProgrammePayInput['plan'],
   target: Pick<ProgrammePayTarget, 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'>,
-  fee_piasters: Piasters,
+  price: ProgrammePrice,
   refuse: Refuse,
-): Piasters {
+): OrderAmount {
   const { offerSessionCount, weeklyTimes } = target;
+  if ('offer' in price) {
+    // 006:T061: a rest of 0 is confirmed with no gateway, in full only (FR-815).
+    const amount = plan === 'in_full' ? quotedRest(price) : quotedMonth(price, 1, weeklyTimes);
+    if (amount === null) throw refuse('in_full_only');
+    return amount;
+  }
+  const { fee_piasters } = price;
   const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
   if (toPlainNumber(rest_piasters) === 0) throw refuse('rest_not_positive');
-  if (plan === 'in_full') return rest_piasters;
+  if (plan === 'in_full') return poundsOrder(rest_piasters);
   if (!programmeSplitsByMonth(rest_piasters, offerSessionCount, weeklyTimes)) {
     throw refuse('in_full_only');
   }
-  return programmeMonthAmount(rest_piasters, offerSessionCount, 1, weeklyTimes);
+  return poundsOrder(programmeMonthAmount(rest_piasters, offerSessionCount, 1, weeklyTimes));
 }
+
+/**
+ * 006:T061 (FR-807, FR-811): what a programme's orders are priced from: its frozen quotes, or, on one
+ * from before the country batch, the assessment's fee as paid, in pounds.
+ */
+type ProgrammePrice = QuotedOffer | { readonly fee_piasters: Piasters };
 
 /** A refusal's code, and the reason its line logs where the code alone does not say it. */
 type Refuse = (code: string, reason?: string) => DomainError;
@@ -293,28 +324,50 @@ function keyedConsents(
       ? {}
       : {
           consentText: consents.autoRenew.textVersion,
-          consentAmount_piasters: consents.autoRenew.amount_piasters,
+          ...(consents.autoRenew.amount === undefined
+            ? {}
+            : {
+                consentCurrency: consents.autoRenew.amount.currency,
+                consentAmount_minor: consents.autoRenew.amount.amount_minor,
+              }),
+          ...(consents.autoRenew.amount_piasters === undefined
+            ? {}
+            : { consentAmount_piasters: consents.autoRenew.amount_piasters }),
         }),
     ...(consents?.terms === undefined ? {} : { consentTerms: consents.terms.termsVersion }),
   };
 }
 
-/** 006:T051: the amount read in the first tick is the one the order charges, to the piaster. */
+/**
+ * 006:T051, 006:T061 (FR-811): the amount read in the first tick is the one the order charges, in its
+ * currency and to its smallest unit, the instalment fee in it.
+ */
 function requireAmountRead(
   ticks: CheckedTicks | null,
-  gross_piasters: Piasters,
+  { charged }: OrderAmount,
   refuse: Refuse,
 ): void {
-  if (ticks !== null && ticks.amount_piasters !== gross_piasters) {
+  if (ticks === null) return;
+  const { currency, amount_minor } = ticks.read;
+  if (currency !== charged.currency || amount_minor !== charged.amount_minor) {
     throw refuse('consent_outdated');
   }
+}
+
+/** 006:T061: the amount the first tick named; none where the request gave neither field. */
+function amountRead({
+  amount,
+  amount_piasters,
+}: NonNullable<ProgrammeConsents['autoRenew']>): Money | undefined {
+  if (amount !== undefined) return money(amount.currency, amount.amount_minor);
+  return amount_piasters === undefined ? undefined : money(ORDER_CURRENCY, amount_piasters);
 }
 
 /** 006:T051: both ticks of a payment that saves the card, as checked; the evidence its order keeps. */
 interface CheckedTicks {
   readonly evidence: OrderConsents;
   /** The amount the student read in the first tick. */
-  readonly amount_piasters: Piasters;
+  readonly read: Money;
 }
 
 /**
@@ -331,20 +384,23 @@ function monthPaymentOf(
     ProgrammeRenewTarget,
     'instalmentMonth' | 'offerSessionCount' | 'weeklyTimes' | 'total_piasters'
   >,
-  fee_piasters: Piasters,
+  price: ProgrammePrice,
   refuse: Refuse,
-): Piasters {
+): OrderAmount {
   const { offerSessionCount, weeklyTimes } = target;
+  if ('offer' in price) {
+    const amount = quotedMonth(price, target.instalmentMonth, weeklyTimes);
+    if (amount === null) throw refuse('nothing_due', 'rest_does_not_split_by_month');
+    return amount;
+  }
+  const { fee_piasters } = price;
   const rest_piasters = shareLeft(target.total_piasters, [], fee_piasters);
   // 006:T051: no programme starts by months on such a rest; were one running, a typed refusal.
   if (!programmeSplitsByMonth(rest_piasters, offerSessionCount, weeklyTimes)) {
     throw refuse('nothing_due', 'rest_does_not_split_by_month');
   }
-  return programmeMonthAmount(
-    rest_piasters,
-    offerSessionCount,
-    target.instalmentMonth,
-    weeklyTimes,
+  return poundsOrder(
+    programmeMonthAmount(rest_piasters, offerSessionCount, target.instalmentMonth, weeklyTimes),
   );
 }
 
@@ -361,11 +417,16 @@ function orderRatesOf(
   };
 }
 
+/** A programme payment's answer: its page, and that nothing is left to pay for an order of 0. */
+function addressOf({ checkoutUrl, paid }: CheckoutHandover): ProgrammeCheckoutOutput {
+  return { checkoutUrl, ...(paid === undefined ? {} : { paid }) };
+}
+
 /** The column the hosted checkout's address is encrypted under, bound to the order's id (R-DB-8). */
 export const CHECKOUT_URL_COLUMN = 'payments.checkout_url_encrypted';
 
-/** The currency of every order: piasters are the Egyptian pound's hundredths (R-MONEY-1). */
-export const ORDER_CURRENCY = 'EGP';
+/** The currency of an order priced with no quote: piasters are the pound's hundredths (R-MONEY-1). */
+const ORDER_CURRENCY = 'EGP';
 
 /**
  * T104 (ADR 0025 D1, SRS DEC-80, §3.14): the teacher's share of each gateway order, whole percent,
@@ -408,6 +469,7 @@ interface KeyedRequest {
 /** What `run` stores for an order: no address (the owner's decision of 2026-11-03). */
 interface StoredOrder {
   readonly paymentId: string;
+  /** 006:T061: `paid` is `yes` on an order of 0, settled where it was recorded. */
   readonly orderExpiresAt: string;
   /** Pay's also holds `enrollmentId`, the enrollment it wrote. */
   readonly [key: string]: string;
@@ -462,18 +524,16 @@ export interface CheckoutSteps {
     stillPayable: (holdExpiresAt: Date) => boolean,
   ): Promise<void>;
   insertOrder(tx: Transaction, order: NewOrder): Promise<void>;
+  /** 006:T061 (FR-815): an order of 0, written `paid`. */
+  insertZeroOrder(tx: Transaction, order: ZeroOrder): Promise<void>;
   /** 006:T060: the fee in the hold's country now; undefined with none (booking's `feeInCountry`). */
   feeInCountry?(
     tx: Transaction,
     hold: PayTarget['hold'],
     fee_usd_cents: UsdCents | undefined,
   ): Promise<PricedAmounts | undefined>;
-  /** 006:T060: the currency the enrollment's quote freezes for an order of the kind. */
-  quotedCurrency?(
-    tx: Transaction,
-    enrollmentId: string,
-    kind: OrderToCreate['kind'],
-  ): Promise<Currency | undefined>;
+  /** 006:T061: the enrollment's frozen quotes; none where nothing was frozen (pounds, as before). */
+  quoteOf?: typeof quoteOf;
   /** Records an order the gateway cancelled as failed, in a transaction of its own (FR-BOOK-12 (b)). */
   recordCancelled(enrollmentId: string, paymentId: string): Promise<void>;
   studentEnrollment(
@@ -566,7 +626,7 @@ export function checkoutStepsOver(
   return {
     currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule, undefined, prices),
     feeInCountry: (tx, hold, fee_usd_cents) => feeInCountry(tx, hold, fee_usd_cents, quotes),
-    quotedCurrency: quotedCurrencyOf,
+    quoteOf,
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
       enrollmentStatusOf(tx, studentUserId, enrollmentId),
     payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay, countries),
@@ -587,6 +647,7 @@ export function checkoutStepsOver(
       retryTargetOf(tx, studentUserId, enrollmentId),
     lockOrderTarget: (tx, target, stillPayable) => lockOrderTarget(tx, target, stillPayable),
     insertOrder,
+    insertZeroOrder,
     recordCancelled: (enrollmentId, paymentId) =>
       database.$transaction(async (tx) => {
         // The enrollment and the order (T005), as the order event branch locks them (T038); no
@@ -615,10 +676,32 @@ export function checkoutStepsOver(
   };
 }
 
+/**
+ * 006:T061 (FR-815; ADR 0031 D7): how an order of 0 is settled in the transaction that records it, the
+ * confirm job's own step handed in by the composition root (payments imports no job, and the job stays
+ * the one path to a confirmed enrollment, R-HONEST-1).
+ */
+export interface ZeroOrders {
+  /** What an app from before `paid` opens in the browser, where nothing is paid. */
+  readonly address: string;
+  /** Reads the settings the step needs, before the transaction. */
+  prepare(): Promise<ZeroOrderSettlement>;
+}
+
+export interface ZeroOrderSettlement {
+  /** The confirm step's locks, before any other of the transaction's. */
+  lock(tx: Transaction, enrollmentId: string): Promise<void>;
+  /** Settles the order; throws where the enrollment is not confirmed by it. */
+  settle(tx: Transaction, paymentId: string): Promise<void>;
+}
+
 export interface CheckoutDependencies {
   readonly settings: SettingsReader;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'completed'>;
-  readonly payment: Pick<PaymentPort, 'createCheckout' | 'cancelCheckout'>;
+  readonly payment: Pick<PaymentPort, 'createCheckout' | 'cancelCheckout'> &
+    Partial<Pick<PaymentPort, 'canCharge'>>;
+  /** 006:T061 (FR-815): the confirm step of an order of 0; none bound, such an order throws. */
+  readonly zeroOrders?: ZeroOrders;
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
   /** The gateway the payment port is: `config.PAYMENT_GATEWAY` (ERD `payments.gateway`). */
   readonly gateway: PaymentGateway;
@@ -676,7 +759,13 @@ interface OrderToCreate {
   readonly enrollmentId: string;
   /** 003:T101: whose payout recipient the share is split to. */
   readonly teacherUserId: string;
-  readonly gross_piasters: ReturnType<typeof piasters>;
+  /** 006:T061: what it charges, computed here before the gateway. */
+  readonly amount: OrderAmount;
+  /**
+   * 006:T061: the same computed again under the record's locks, once `lockTarget` wrote or repriced
+   * the quote; another amount than the gateway's order refuses `SUMMARY_CHANGED`.
+   */
+  readonly amountNow: (tx: Transaction) => Promise<OrderAmount>;
   /** 003:T105: the package's track, which decides whether the ijazah half's percent is kept. */
   readonly track: 'recitation' | 'ijazah_track';
   /**
@@ -710,6 +799,7 @@ export class CheckoutService {
   readonly #report: (error: Error) => void;
   readonly #payee: CheckoutDependencies['payee'];
   readonly #log: CheckoutDependencies['log'];
+  readonly #zeroOrders: ZeroOrders | undefined;
 
   constructor(dependencies: CheckoutDependencies) {
     this.#settings = dependencies.settings;
@@ -722,6 +812,7 @@ export class CheckoutService {
     this.#report = dependencies.report ?? reportError;
     this.#payee = dependencies.payee;
     this.#log = dependencies.log;
+    this.#zeroOrders = dependencies.zeroOrders;
   }
 
   /** `checkout.hold` (FR-351 to FR-353, FR-BOOK-12, FR-357). */
@@ -812,18 +903,23 @@ export class CheckoutService {
     const lastMoment = (holdExpiresAt: Date) => payByOf(holdExpiresAt, terms);
     const stillPayable = (holdExpiresAt: Date) =>
       lastMoment(holdExpiresAt).getTime() > now.getTime();
-    const { enrollment, hold, kind } = await this.#steps.transaction(async (tx) => {
+    const { enrollment, hold, kind, amount } = await this.#steps.transaction(async (tx) => {
       const found = await this.#steps.retryTarget(tx, student.userId, enrollmentId);
-      await this.#chargeable(tx, enrollmentId, found.kind);
-      return found;
+      const price_piasters = piasters(Number(found.enrollment.snapshotPricePiasters));
+      return {
+        ...found,
+        amount: await this.#firstOrder(tx, enrollmentId, found.kind, price_piasters),
+      };
     });
     if (hold === null || enrollment.status !== 'pending_payment' || !stillPayable(hold.expiresAt)) {
       throw new DomainError('ORDER_NOT_PAYABLE');
     }
+    const snapshotPrice_piasters = piasters(Number(enrollment.snapshotPricePiasters));
     const { checkoutUrl, orderExpiresAt } = await this.#createAndRecord(request, {
       enrollmentId,
       teacherUserId: enrollment.teacherUserId,
-      gross_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
+      amount,
+      amountNow: (tx) => this.#firstOrder(tx, enrollmentId, kind, snapshotPrice_piasters),
       track: enrollment.snapshotTrack,
       kind,
       latestExpiry: lastMoment(hold.expiresAt),
@@ -856,10 +952,7 @@ export class CheckoutService {
     };
     const stored = await this.#idempotency.completed<StoredOrder>(request);
     if (stored !== undefined) {
-      return {
-        enrollmentId: enrollmentOf(stored),
-        ...(await this.#handoverAgain(stored.paymentId)),
-      };
+      return { enrollmentId: enrollmentOf(stored), ...(await this.#answerAgain(stored)) };
     }
     const now = this.#now();
     const terms = await readHoldTerms(this.#settings, now);
@@ -879,14 +972,18 @@ export class CheckoutService {
           this.#steps.feeInCountry?.(tx, target.hold, fee_usd_cents),
         ),
     );
-    requireChargeable(payOrder.priced?.currency, null, this.#log);
     const enrollmentId = await this.#steps.drawRowId();
     const recorded = await this.#createAndRecord(
       request,
       {
         enrollmentId,
         teacherUserId: target.teacherUserId,
-        gross_piasters: payOrder.price_piasters,
+        amount:
+          payOrder.priced === undefined
+            ? poundsOrder(payOrder.price_piasters)
+            : wholeOrder(payOrder.priced.total),
+        amountNow: (tx) =>
+          this.#firstOrder(tx, enrollmentId, payOrder.kind, payOrder.price_piasters),
         // The quoted track: booking checks it against the package under the locks (SUMMARY_CHANGED).
         track: quoted.track,
         kind: payOrder.kind,
@@ -907,7 +1004,23 @@ export class CheckoutService {
       enrollmentId: enrollmentOf(recorded.stored),
       checkoutUrl: recorded.checkoutUrl,
       orderExpiresAt: recorded.orderExpiresAt,
+      ...(recorded.paid === undefined ? {} : { paid: recorded.paid }),
     };
+  }
+
+  /**
+   * 006:T061 (FR-807, FR-808): an enrollment's first order: the assessment's frozen fee in the
+   * student's currency; a package's price, or a fee with no quote, in pounds.
+   */
+  async #firstOrder(
+    tx: Transaction,
+    enrollmentId: string,
+    kind: OrderToCreate['kind'],
+    price_piasters: Piasters,
+  ): Promise<OrderAmount> {
+    const quote =
+      kind === 'assessment' ? await this.#steps.quoteOf?.(tx, enrollmentId, 'assessment') : null;
+    return quote == null ? poundsOrder(price_piasters) : wholeOrder(quote.total);
   }
 
   /**
@@ -924,17 +1037,25 @@ export class CheckoutService {
     // 006:T009 (R-511): a programme's later order copies both from its assessment order instead.
     const { teacherShareRatePercent, halfReleaseRatePercent } =
       order.rates ?? (await this.#ratesNow(order.track, order.kind));
-    const teacherShare_piasters = teacherShare(order.gross_piasters, teacherShareRatePercent);
+    // 006:T061 (FR-812): in the order's own currency, none of the instalment fee the teacher's.
+    const amounts = orderAmountsOf(order.amount, teacherShareRatePercent);
+    if (order.amount.charged.amount_minor === 0) {
+      return this.#recordZero(request, order, {
+        rates: { teacherShareRatePercent, halfReleaseRatePercent },
+        alsoStored,
+      });
+    }
+    requireChargeable(this.#payment, amounts.currency, order.enrollmentId, this.#log);
     // T101 (Q-B2 (a)): the share split to the teacher's verified recipient, read before the gateway.
     // With none, no split is asked for: test mode creates the order, live mode's gateway refuses it.
     const recipientRef = await this.#steps.payoutRecipient(order.teacherUserId);
     const payee =
-      recipientRef === null ? undefined : { recipientRef, share_piasters: teacherShare_piasters };
+      recipientRef === null ? undefined : { recipientRef, share_minor: amounts.teacherShare_minor };
     const paymentId = await this.#steps.drawRowId();
     const checkout = await this.#payment.createCheckout(
       order.enrollmentId,
-      order.gross_piasters,
-      ORDER_CURRENCY,
+      amounts.charged_minor,
+      amounts.currency,
       order.latestExpiry,
       payee,
       // 006:T013 (R-510, FR-713): the card is asked to be saved only with the student's consent.
@@ -946,14 +1067,13 @@ export class CheckoutService {
       stored = await this.#idempotency.run(request, async (tx) => {
         recordedHere = true;
         await order.lockTarget(tx);
-        await this.#chargeable(tx, order.enrollmentId, order.kind);
+        await this.#requireSameAmount(tx, order);
         await this.#steps.insertOrder(tx, {
           id: paymentId,
           enrollmentId: order.enrollmentId,
           gateway: this.#gateway,
           gatewayOrderId: checkout.gatewayOrderId,
-          gross_piasters: order.gross_piasters,
-          currency: ORDER_CURRENCY,
+          ...amounts,
           expiresAt: checkout.expiresAt,
           checkoutUrlEncrypted: this.#cipher.encrypt(
             checkout.checkoutUrl,
@@ -961,7 +1081,6 @@ export class CheckoutService {
             paymentId,
           ),
           teacherShareRatePercent,
-          teacherShare_piasters,
           halfReleaseRatePercent,
           kind: order.kind,
           ...(order.instalmentMonth === undefined
@@ -982,19 +1101,86 @@ export class CheckoutService {
     }
     if (!recordedHere) {
       await this.#cancelQuietly(checkout.gatewayOrderId);
-      return { ...(await this.#handoverAgain(stored.paymentId)), stored };
+      return { ...(await this.#answerAgain(stored)), stored };
     }
     return { checkoutUrl: checkout.checkoutUrl, orderExpiresAt: stored.orderExpiresAt, stored };
   }
 
-  /** 006:T060: refuses an order whose price is frozen in a currency it could not be created in. */
-  async #chargeable(
-    tx: Transaction,
-    enrollmentId: string,
-    kind: OrderToCreate['kind'],
-  ): Promise<void> {
-    const currency = await this.#steps.quotedCurrency?.(tx, enrollmentId, kind);
-    requireChargeable(currency, enrollmentId, this.#log);
+  /** 006:T061: the order charges what the quote under the locks says, or `SUMMARY_CHANGED`. */
+  async #requireSameAmount(tx: Transaction, order: OrderToCreate): Promise<void> {
+    const now = await order.amountNow(tx);
+    if (sameOrderAmount(order.amount, now)) return;
+    const { currency, amount_minor } = now.charged;
+    throw new DomainError('SUMMARY_CHANGED', undefined, {
+      details: [{ path: 'summary.price', code: `${currency} ${String(amount_minor)}` }],
+    });
+  }
+
+  /**
+   * 006:T061 (FR-815; ADR 0031 D7): an order of 0: no gateway, no card; written `paid` and settled by
+   * the confirm step in one transaction, so a refusal there leaves neither the order nor the
+   * enrollment. A second tap with the key answers the first; with another, its hold or its offer is
+   * taken already. The amount is the server's alone, computed again under the locks.
+   */
+  async #recordZero(
+    request: KeyedRequest,
+    order: OrderToCreate,
+    {
+      rates,
+      alsoStored,
+    }: {
+      readonly rates: Pick<AssessmentOrder, 'teacherShareRatePercent' | 'halfReleaseRatePercent'>;
+      readonly alsoStored: Readonly<Record<string, string>>;
+    },
+  ): Promise<CheckoutHandover & { readonly stored: StoredOrder }> {
+    const { enrollmentId, kind, amount } = order;
+    const zeroOrders = this.#zeroOrders;
+    if (zeroOrders === undefined) throw new Error('checkout: no confirm step for an order of 0');
+    if (kind !== 'assessment' && kind !== 'rest_in_full') {
+      throw new Error(`checkout: an order of 0 of the kind ${kind}`);
+    }
+    const [paymentId, settlement] = await Promise.all([
+      this.#steps.drawRowId(),
+      zeroOrders.prepare(),
+    ]);
+    const stored = await withOutcomeNotices<StoredOrder>(
+      (work) => this.#idempotency.run(request, work),
+      async (tx) => {
+        // The rest's enrollment stands already, so its locks come first, in the confirm step's order;
+        // an assessment's is written by `lockTarget`, under the hold's.
+        if (kind === 'rest_in_full') await settlement.lock(tx, enrollmentId);
+        await order.lockTarget(tx);
+        await this.#requireSameAmount(tx, order);
+        await this.#steps.insertZeroOrder(tx, {
+          id: paymentId,
+          enrollmentId,
+          gateway: this.#gateway,
+          currency: amount.charged.currency,
+          expiresAt: order.latestExpiry,
+          ...rates,
+          kind,
+        });
+        await settlement.settle(tx, paymentId);
+        return {
+          ...alsoStored,
+          paymentId,
+          orderExpiresAt: order.latestExpiry.toISOString(),
+          paid: 'yes',
+        };
+      },
+    );
+    return { ...(await this.#answerAgain(stored)), stored };
+  }
+
+  /** A stored outcome answered: the order's page again, or `paid` for an order of 0. */
+  async #answerAgain(stored: StoredOrder): Promise<CheckoutHandover> {
+    if (stored['paid'] !== 'yes') return this.#handoverAgain(stored.paymentId);
+    if (this.#zeroOrders === undefined) throw new Error('checkout: no address for an order of 0');
+    return {
+      checkoutUrl: this.#zeroOrders.address,
+      orderExpiresAt: stored.orderExpiresAt,
+      paid: true,
+    };
   }
 
   /** `checkout.current` (FR-BOOK-12 (c), T037): what `CheckoutPrevious` shows. */
@@ -1159,9 +1345,7 @@ export class CheckoutService {
       },
     };
     const stored = await this.#idempotency.completed<StoredOrder>(request);
-    if (stored !== undefined) {
-      return { checkoutUrl: (await this.#handoverAgain(stored.paymentId)).checkoutUrl };
-    }
+    if (stored !== undefined) return addressOf(await this.#answerAgain(stored));
     const now = this.#now();
     const refuse: Refuse = (code, reason) =>
       programmeRefusal(
@@ -1188,26 +1372,27 @@ export class CheckoutService {
         },
         { orders: checkoutOrdersAmong, log },
       );
-    const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {
+    const { target, price, payeeUnverified } = await this.#steps.transaction(async (tx) => {
       const checked = await check(tx);
-      await this.#chargeable(tx, enrollmentId, 'instalment');
       return {
         target: checked,
-        fee_piasters: await this.#feeOf(tx, checked),
+        price: await this.#priceOf(tx, checked),
         payeeUnverified: await this.#payeeUnverified(tx, checked.teacherUserId),
       };
     });
     // 006:T016 (FR-716, FR-720): before the gateway, in live mode only.
     if (payeeUnverified) throw refuse('payee_unverified');
-    const gross_piasters = firstPaymentOf(plan, target, fee_piasters, refuse);
+    const amount = firstPaymentOf(plan, target, price, refuse);
     requireLaterMonth(1, target, saveCard, refuse);
-    requireAmountRead(ticks, gross_piasters, refuse);
+    requireAmountRead(ticks, amount, refuse);
     // No hold (R-509): the checkout's TTL, cut at the 48 hours' end.
     const ttlEnd = new Date(addMinutes(now, ttlMinutes));
-    const { checkoutUrl } = await this.#createAndRecord(request, {
+    const handover = await this.#createAndRecord(request, {
       enrollmentId,
       teacherUserId: target.teacherUserId,
-      gross_piasters,
+      amount,
+      amountNow: async (tx) =>
+        firstPaymentOf(plan, target, await this.#priceOf(tx, target), refuse),
       track: target.track,
       kind: plan === 'in_full' ? 'rest_in_full' : 'instalment',
       ...(plan === 'in_full' ? {} : { instalmentMonth: 1 }),
@@ -1218,7 +1403,7 @@ export class CheckoutService {
         await check(tx);
       },
     });
-    return { checkoutUrl };
+    return addressOf(handover);
   }
 
   /**
@@ -1238,9 +1423,7 @@ export class CheckoutService {
       input: { enrollmentId, saveCard: saveCard ? 1 : 0, ...keyedConsents(consents) },
     };
     const stored = await this.#idempotency.completed<StoredOrder>(request);
-    if (stored !== undefined) {
-      return { checkoutUrl: (await this.#handoverAgain(stored.paymentId)).checkoutUrl };
-    }
+    if (stored !== undefined) return addressOf(await this.#answerAgain(stored));
     const now = this.#now();
     const refuse: Refuse = (code, reason) =>
       programmeRefusal(
@@ -1261,24 +1444,24 @@ export class CheckoutService {
         { studentUserId: student.userId, enrollmentId },
         { orders: checkoutOrdersAmong, monthOrders: programmeMonthOrdersOf, earlyDays, log },
       );
-    const { target, fee_piasters, payeeUnverified } = await this.#steps.transaction(async (tx) => {
+    const { target, price, payeeUnverified } = await this.#steps.transaction(async (tx) => {
       const checked = await check(tx);
-      await this.#chargeable(tx, enrollmentId, 'instalment');
       return {
         target: checked,
-        fee_piasters: await this.#feeOf(tx, checked),
+        price: await this.#priceOf(tx, checked),
         payeeUnverified: await this.#payeeUnverified(tx, checked.teacherUserId),
       };
     });
     // FR-716, FR-720: before the gateway, in live mode only.
     if (payeeUnverified) throw refuse('payee_unverified');
-    const gross_piasters = monthPaymentOf(target, fee_piasters, refuse);
+    const amount = monthPaymentOf(target, price, refuse);
     requireLaterMonth(target.instalmentMonth, target, saveCard, refuse);
-    requireAmountRead(ticks, gross_piasters, refuse);
-    const { checkoutUrl } = await this.#createAndRecord(request, {
+    requireAmountRead(ticks, amount, refuse);
+    const handover = await this.#createAndRecord(request, {
       enrollmentId,
       teacherUserId: target.teacherUserId,
-      gross_piasters,
+      amount,
+      amountNow: async (tx) => monthPaymentOf(target, await this.#priceOf(tx, target), refuse),
       track: target.track,
       kind: 'instalment',
       instalmentMonth: target.instalmentMonth,
@@ -1290,7 +1473,7 @@ export class CheckoutService {
         await check(tx);
       },
     });
-    return { checkoutUrl };
+    return addressOf(handover);
   }
 
   /**
@@ -1306,6 +1489,9 @@ export class CheckoutService {
     if (autoRenew === undefined && terms === undefined && !sent.saveCard) return null;
     if (autoRenew === undefined || terms === undefined) throw refuse('consent_required');
     if (!sent.saveCard) throw refuse('consent_not_asked');
+    const read = amountRead(autoRenew);
+    // The contract refuses a tick with neither amount.
+    if (read === undefined) throw refuse('consent_required');
     if (
       !AUTO_RENEW_CONSENT_VERSIONS.includes(autoRenew.textVersion) ||
       terms.termsVersion !== (await this.#settings.read(TERMS_VERSION_SETTING, termsVersion))
@@ -1319,8 +1505,26 @@ export class CheckoutService {
         termsConsentAt: now,
         termsConsentVersion: terms.termsVersion,
       },
-      amount_piasters: piasters(autoRenew.amount_piasters),
+      read,
     };
+  }
+
+  /**
+   * 006:T061 (FR-807, FR-811): the programme's frozen quotes, the assessment's only where it was paid;
+   * with none, the fee as paid, in pounds as before the country batch.
+   */
+  async #priceOf(
+    tx: Transaction,
+    target: Pick<ProgrammePayTarget, 'enrollmentId' | 'assessmentKind'>,
+  ): Promise<ProgrammePrice> {
+    const { enrollmentId, assessmentKind } = target;
+    const offer = (await this.#steps.quoteOf?.(tx, enrollmentId, 'offer')) ?? null;
+    if (offer === null) return { fee_piasters: await this.#feeOf(tx, target) };
+    const paid =
+      assessmentKind === 'paid'
+        ? ((await this.#steps.quoteOf?.(tx, enrollmentId, 'assessment')) ?? null)
+        : null;
+    return { offer, paid };
   }
 
   /**

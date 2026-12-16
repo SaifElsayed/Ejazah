@@ -164,7 +164,7 @@ function PreviousOrder({
     setFailure(null);
     resume.mutate(payable.enrollmentId, {
       onSuccess: (handover) =>
-        openHostedCheckout(handover.checkoutUrl, payable.enrollmentId).catch((caught: unknown) =>
+        openHostedCheckout(handover, payable.enrollmentId).catch((caught: unknown) =>
           setFailure(genericErrorKey(caught, 'common.state.actionError')),
         ),
       onError: (error) => {
@@ -254,7 +254,7 @@ function ProgrammeOrder({
     setFailure(null);
     resume.mutate(payable.enrollmentId, {
       onSuccess: (handover) =>
-        openProgrammeCheckout(handover.checkoutUrl).then(
+        openProgrammeCheckout(handover).then(
           () => router.back(),
           (caught: unknown) => setFailure(genericErrorKey(caught, 'common.state.actionError')),
         ),

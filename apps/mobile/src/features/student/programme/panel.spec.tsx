@@ -241,7 +241,10 @@ const withAmounts = () => {
   get().mockResolvedValue(offered({ assessmentPaid_piasters: 50_000 }));
 };
 const CONSENTS = {
-  autoRenew: { textVersion: AUTO_RENEW_CONSENT_VERSION, amount_piasters: 95_000 },
+  autoRenew: {
+    textVersion: AUTO_RENEW_CONSENT_VERSION,
+    amount: { currency: 'EGP', amount_minor: 95_000 },
+  },
   terms: { termsVersion: '2026-10' },
 } as const;
 const bothTicks = async () => {

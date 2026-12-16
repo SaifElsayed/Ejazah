@@ -1203,6 +1203,8 @@ export interface ProgrammeView {
   /** 006:T060: the teacher's rate, and whether it is a renewal (`PayEnrollment.isRenewal`). */
   readonly teacherSharePercent?: number;
   readonly isRenewal?: boolean;
+  /** 006:T061: the current weekly times, its months four sessions of each (`PayEnrollment`'s). */
+  readonly weeklyTimes?: number;
 }
 
 export async function programmeViewOf(
@@ -1238,6 +1240,7 @@ export async function programmeViewOf(
           snapshotPricePiasters: true,
           // 006:T028 (FR-761): the booking a programme with no assessment counts its offer from.
           confirmedAt: true,
+          _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
       },
     },
@@ -1273,6 +1276,7 @@ export async function programmeViewOf(
     track: row.track,
     teacherSharePercent: row.teacherSharePercent,
     isRenewal: isRenewalOf(row.assessmentKind, offeredAt, enrollment.purchasedAt),
+    weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
   };
 }
 

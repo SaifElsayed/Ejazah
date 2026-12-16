@@ -113,7 +113,7 @@ describe('the harness builds signed events the webhook accepts (T013, R-213)', (
         providerEventId: event.providerEventId,
         gatewayOrderId,
         gatewayTransactionId: expect.stringMatching(/^fake_txn_/),
-        gross_piasters: 25_000,
+        charged_minor: 25_000,
         gateway_fee_piasters: 750,
         net_piasters: 24_250,
         currency: 'EGP',

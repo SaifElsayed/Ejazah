@@ -124,7 +124,7 @@ function OpenCheckout({
     setRefused(null);
     pay.mutate(quotedOf(summary), {
       onSuccess: (handover) =>
-        openHostedCheckout(handover.checkoutUrl, handover.enrollmentId).catch((caught: unknown) =>
+        openHostedCheckout(handover, handover.enrollmentId).catch((caught: unknown) =>
           setRefused(genericErrorKey(caught, 'common.state.actionError')),
         ),
       onError: (error) => {
