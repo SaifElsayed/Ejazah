@@ -323,13 +323,13 @@ const markedOf = (releaseId: string) =>
     where: { id: releaseId },
     select: { amountPiasters: true, markedByAdminId: true },
   });
-/** Until the database holds a transaction of this spec waiting on another's row. */
-async function untilBlocked(): Promise<void> {
+/** Until the database holds `waiters` transactions waiting on another's row. */
+async function untilBlocked(waiters = 1n): Promise<void> {
   for (let asked = 0; asked < 100; asked += 1) {
     const [row] = await database.$queryRaw<{ waiting: bigint }[]>`
       SELECT count(*) AS waiting FROM pg_stat_activity
       WHERE datname = current_database() AND cardinality(pg_blocking_pids(pid)) > 0`;
-    if ((row?.waiting ?? 0n) > 0n) return;
+    if ((row?.waiting ?? 0n) >= waiters) return;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error('nothing waited');
@@ -469,7 +469,7 @@ describe('the pounds the paid event says (FR-812)', () => {
       one.enrollmentId,
       chargedMinorOf('SAR', 7_600),
       'SAR',
-      addDays(new Date(), 1),
+      new Date(addDays(new Date(), 1)),
     );
     const { rawBody, headers } = gateway.orderEvent(
       made.gatewayOrderId,
@@ -539,7 +539,7 @@ describe('006:T063 a refund moves both totals, in the order’s currency and in 
       one.enrollmentId,
       chargedMinorOf(currency, 7_600),
       currency,
-      addDays(new Date(), 1),
+      new Date(addDays(new Date(), 1)),
     );
     const { rawBody, headers } = gateway.orderEvent(
       made.gatewayOrderId,
@@ -584,6 +584,32 @@ describe('006:T063 a refund moves both totals, in the order’s currency and in 
 
     expect(await refund(one, 3_860)).toBe('done');
     expect(await totalsOf(one)).toEqual(['refunded', 7_600n, 101_333n]);
+  });
+
+  // 006:T066: each reads the refunds so far under the order's lock, so neither is lost.
+  it('two refunds of one order at once are both counted, and the two never pass what was charged', async () => {
+    /** Both refunds held at the order's row, then let go together. */
+    const both = async (one: Sold, first: number, second: number) => {
+      let refunds: Promise<string[]> = Promise.resolve([]);
+      await database.$transaction(
+        async (tx: Transaction) => {
+          await tx.$queryRaw`SELECT id FROM payments WHERE id = ${one.paymentId}::uuid FOR UPDATE`;
+          refunds = Promise.all([refund(one, first), refund(one, second)]);
+          await untilBlocked(2n);
+        },
+        { timeout: 30_000 },
+      );
+      return (await refunds).toSorted();
+    };
+    const whole = await sold();
+    await record(whole, await admin(), 101_333);
+    expect(await both(whole, 3_740, 3_860)).toEqual(['done', 'done']);
+    expect(await totalsOf(whole)).toEqual(['refunded', 7_600n, 101_333n]);
+
+    const past = await sold();
+    await record(past, await admin(), 101_333);
+    expect(await both(past, 3_801, 3_801)).toEqual(['VALIDATION_FAILED', 'done']);
+    expect((await totalsOf(past)).slice(0, 2)).toEqual(['paid', 3_801n]);
   });
 
   it('the whole order while its pounds are unknown: refunded, and level once they are recorded', async () => {

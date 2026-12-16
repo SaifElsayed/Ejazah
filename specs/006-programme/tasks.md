@@ -2192,7 +2192,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - At the merge: `main.ts` hands `payments.ordersAwaitingEgp` to the home as `paymentsAwaitingEgp`.
     - **For the owner, not built** (FR-813): an extra confirmation of a hand-typed exchange rate far from the one in force; and a different figure from the gateway after an administrator's record, shown beside it.
   - Batch: country.
-- [ ] T066 The adversarial reach and the close of the batch.
+- [x] T066 The adversarial reach and the close of the batch.
   - **What is built.** Every new procedure in the adversarial harness; the races (the last use, an order of 0, two records of one EGP figure); ADR 0031's worked numbers end to end on the stand-in for EG, SA and KW; the documents' final counts.
   - **Files.** `tests/adversarial/**`, `tests/db-integrity/**`, `docs/ERD.md`, this file.
   - **Acceptance (red first).** Another's quote, and every pricing act, is out of reach of a student, a teacher and an administrator without the right; a forged header changes no frozen amount; a forged `test` country is refused in `live`; the local gates of the batch's brief green.
@@ -2206,6 +2206,10 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - The documents: the READMEs of pricing, catalog, booking and payments (the checkout's part), `contracts/jobs.md`, the kernel's rows of the quotes, the rates and the countries, and the RUNBOOK's switch-on order with what to ask Paymob.
     - Left: the share, the EGP received, the refunds and the cases in the worked numbers, two records of one EGP figure, and «Also checked here» (after T062 and T063); ARCHITECTURE §4, which still counts twelve modules and has no `pricing`; the two new integration keys' names in the RUNBOOK, at lane C's merge. The box stays open until then.
     - (country batch lane A, 2026-12-16)
+  - **Last part done** (country batch lane A, 2026-12-16). The worked numbers go on to the pounds each order brought, its teacher's share and half of it refunded, in Egypt, Saudi Arabia and Kuwait, and a discount the platform bears alone in Kuwait to its addition. `payouts.recordReceived` and `payouts.correctReceived` are in the harness and in `pricing-reach.spec.ts`: no student, no teacher and no administrator whose second factor has not passed reaches them. Two refunds of one order at once are both counted (`received-amount.spec.ts`, where two records of one figure at once were proved already).
+    - «Also checked here»: each of the three inserts of an order hands its charge, its fee and its share itself, and a fourth writer fails `order-writers.spec.ts`, so nothing in production relies on `payments_egp_charged`. The one writer of a refund writes both totals; of the 20 refunded EGP orders the five suites that refund left, none has them apart (`teacher-dues.spec.ts` planted one column alone, and now plants both).
+    - The documents: the payments README, the kernel's rows of the release sweep, the mark, the record and the refund, the RUNBOOK's integration keys, what to ask Paymob, and the administrator's step that records the pounds. `docs/ERD.md`'s counts stand: 67 tables, 66 enums.
+    - **For the owner**: `docs/ARCHITECTURE.md` §4 still counts twelve modules and has no `pricing`.
   - Batch: country.
 
 ## Dependencies and Execution Order

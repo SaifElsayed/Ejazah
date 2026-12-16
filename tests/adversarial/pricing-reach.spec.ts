@@ -2,10 +2,10 @@
 // D3, D4; R-SEC-8): what a caller cannot reach of the country batch, over the composed services.
 //
 // - EVERY PRICING ACT, read from `adminRouter` so a later one is attacked too: the rates, the
-//   countries, a user's country and the discounts. A student's and a teacher's real bearer tokens name
-//   no administrator's session, and one whose second factor has not passed is refused; a verified one
-//   is let in, so the refusals are not a refusal of everything. None of the three namespaces is on the
-//   user surface. (A signed-out, a lapsed or a disabled administrator's token resolves to no session:
+//   countries, a user's country, the discounts, and the pounds an order brought, recorded or corrected
+//   (FR-813). A student's and a teacher's real bearer tokens name no administrator's session, and one
+//   whose second factor has not passed is refused; a verified one is let in, so the refusals are not a
+//   refusal of everything. None of them is on the user surface. (A signed-out, a lapsed or a disabled administrator's token resolves to no session:
 //   `admin-session.service.spec.ts`.)
 // - ANOTHER'S QUOTE, in both directions: a stranger's calls on a priced programme, of either role and
 //   gender, answer as on one that never existed; its own teacher reads neither its country nor price.
@@ -68,8 +68,8 @@ async function administrator(): Promise<string> {
   return id;
 }
 
-describe('every pricing act is an administrator’s with the right (FR-809, FR-810, FR-817)', () => {
-  const PRICING = /^(exchangeRates|pricingCountries|discounts)\./;
+describe('every pricing act is an administrator’s with the right (FR-809, FR-810, FR-813, FR-817)', () => {
+  const PRICING = /^((exchangeRates|pricingCountries|discounts)\.|payouts\.\w+Received$)/;
   const acts = Object.keys(adminRouter._def.procedures).filter((path) => PRICING.test(path));
   const callerOf = createAdminCallerFactory(adminRouter);
 
@@ -91,9 +91,18 @@ describe('every pricing act is an administrator’s with the right (FR-809, FR-8
     return refusalOf((procedure as (input: unknown) => Promise<unknown>)(undefined));
   }
 
-  it('the three namespaces are the panel’s alone', () => {
+  it('they are the panel’s alone, the pounds received among them', () => {
     const namespaces = new Set(acts.map((path) => path.split('.')[0]));
-    expect([...namespaces].sort()).toEqual(['discounts', 'exchangeRates', 'pricingCountries']);
+    expect([...namespaces].sort()).toEqual([
+      'discounts',
+      'exchangeRates',
+      'payouts',
+      'pricingCountries',
+    ]);
+    expect(acts.filter((path) => path.startsWith('payouts.')).sort()).toEqual([
+      'payouts.correctReceived',
+      'payouts.recordReceived',
+    ]);
     const shared = Object.keys(appRouter._def.procedures).filter((path) => PRICING.test(path));
     expect(shared).toEqual([]);
   });

@@ -7,7 +7,7 @@
 // recorded (`orderEventsOf`), and the `confirm-enrollment` job run on the payment it queues.
 //
 // $5 a session of 45 minutes and a $3 fee, at 50 EGP, 3.75 SAR and 0.307 KWD to the dollar: the rates
-// are rows of this world's own, deleted by `close`. Egypt's 50 % is the migration's.
+// are rows of this world's own, deleted by `close`, as a discount of its own is. Egypt's 50 % is the migration's.
 import { randomBytes, randomUUID } from 'node:crypto';
 
 import pg from 'pg';
@@ -19,8 +19,10 @@ import {
   assessmentPaidOf,
   checkoutOrdersAmong,
   createCheckoutServices,
+  createPayouts,
   orderEventsOf,
   paidAdditionsOf,
+  payoutsStoreOver,
   programmeCardOf,
   programmeMonthOrdersOf,
   programmeOfferAmountsOf,
@@ -47,7 +49,11 @@ import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/i
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
 import { createPaymentPort } from '../../apps/api/src/platform/ports/payment/index.js';
-import type { PaymentPort } from '../../apps/api/src/platform/ports/payment/payment.port.js';
+import {
+  type ChargedMinor,
+  chargedMinorOf,
+  type PaymentPort,
+} from '../../apps/api/src/platform/ports/payment/payment.port.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { appRouter } from '../../apps/api/src/surfaces/app.router.js';
 import { type AppServices, createAppContext } from '../../apps/api/src/surfaces/context.js';
@@ -119,7 +125,8 @@ const SOURCE_DATE = new Date('2026-12-02T00:00:00Z');
 type StandInGateway = PaymentPort & {
   orderEvent(
     gatewayOrderId: string,
-    type: 'paid',
+    type: 'paid' | 'refunded',
+    options?: { readonly refunded_minor?: ChargedMinor },
   ): { readonly rawBody: Buffer; readonly headers: Record<string, string> };
 };
 
@@ -319,12 +326,12 @@ export async function pricingWorld() {
   }
   type Teacher = Awaited<ReturnType<typeof teacher>>;
 
-  /** The gateway reports the enrollment's open order paid, and the job confirms it. */
-  async function settle(enrollmentId: string): Promise<void> {
-    const order = await database.payment.findFirstOrThrow({
-      where: { enrollmentId, status: 'created' },
-      select: { gatewayOrderId: true },
-    });
+  /** The stand-in's signed event of the order, verified and recorded: the payments it queued. */
+  async function reported(
+    gatewayOrderId: string,
+    type: 'paid' | 'refunded',
+    options?: { readonly refunded_minor?: ChargedMinor },
+  ): Promise<readonly string[]> {
     const queued: string[] = [];
     const events = orderEventsOf({
       database,
@@ -337,15 +344,97 @@ export async function pricingWorld() {
       log,
       report: () => undefined,
     });
-    const { rawBody, headers } = gateway.orderEvent(order.gatewayOrderId!, 'paid');
+    const { rawBody, headers } = gateway.orderEvent(gatewayOrderId, type, options);
     const event = await gateway.verifyAndParseEvent(rawBody, headers);
-    if (event.type !== 'paid') throw new Error('the stand-in reported no paid order');
+    if (event.type !== type) throw new Error(`the stand-in reported no ${type} order`);
     const at = new Date();
     await events.record(event, { rawBody, signatureVerifiedAt: at, receivedAt: at });
+    return queued;
+  }
+
+  /** The gateway reports the enrollment's open order paid, and the job confirms it. */
+  async function settle(enrollmentId: string): Promise<void> {
+    const order = await database.payment.findFirstOrThrow({
+      where: { enrollmentId, status: 'created' },
+      select: { gatewayOrderId: true },
+    });
+    const queued = await reported(order.gatewayOrderId!, 'paid');
     const { quotes } = pricingIn('test');
     for (const paymentId of queued) {
       await confirmEnrollment({ database, settings, notices, quotes, log }).handle({ paymentId });
     }
+  }
+
+  /** The gateway reports `units` of the order refunded, in its currency. */
+  async function refunded(paymentId: string, units: number): Promise<void> {
+    const order = await database.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { gatewayOrderId: true, currency: true },
+    });
+    await reported(order.gatewayOrderId!, 'refunded', {
+      refunded_minor: chargedMinorOf(order.currency, units),
+    });
+  }
+
+  async function administrator(): Promise<string> {
+    const { id } = await database.adminUser.create({
+      data: {
+        email: `probe-admin-${randomUUID()}@example.invalid`,
+        passwordHash: 'probe-hash',
+        mfaSecretEncrypted: Buffer.from('probe'),
+        displayName: 'Probe administrator',
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    return id;
+  }
+
+  /** The discounts of this world's own, deleted by `close` with what was priced under them. */
+  const borne: string[] = [];
+  /** The country's discount of 50 % the platform bears alone, until the call it answers. */
+  async function borneAlone(countryCode: string): Promise<() => Promise<void>> {
+    const adminId = await administrator();
+    const { id } = await database.countryDiscount.create({
+      data: {
+        countryCode,
+        percent: 50,
+        bearer: 'platform',
+        startsAt: new Date('2026-12-01T00:00:00Z'),
+        enabled: true,
+        maxSubscriptions: 10,
+        maxTopupPiasters: 70_000_000n,
+        createdByAdminId: adminId,
+      },
+      select: { id: true },
+    });
+    borne.push(id);
+    return async () => {
+      const [clock] = await database.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
+      await database.countryDiscount.update({
+        where: { id },
+        data: { closedAt: clock!.now, closedByAdminId: adminId },
+      });
+    };
+  }
+
+  /** An administrator records the pounds the order brought (FR-813). */
+  async function received(paymentId: string, pounds: number): Promise<void> {
+    const adminId = await administrator();
+    const payouts = createPayouts({
+      settings,
+      idempotency,
+      store: payoutsStoreOver({ decrypt: () => '' }),
+      log,
+    });
+    await database.$transaction((tx: Transaction) =>
+      payouts.recordReceived(tx, adminId, {
+        paymentId,
+        received_piasters: pounds,
+        reason: 'the gateway’s statement of the day',
+        idempotencyKey: `pricing-received-${randomUUID()}`,
+      }),
+    );
   }
 
   /** The assessment held with `header`, and what `checkout.pay` sends back of its summary. */
@@ -413,6 +502,10 @@ export async function pricingWorld() {
     });
     await owner.connect();
     try {
+      for (const table of ['price_quotes', 'discount_uses']) {
+        await owner.query(`DELETE FROM ${table} WHERE discount_id = ANY($1::uuid[])`, [borne]);
+      }
+      await owner.query('DELETE FROM country_discounts WHERE id = ANY($1::uuid[])', [borne]);
       await owner.query('DELETE FROM exchange_rates WHERE source_date = $1', ['2026-12-02']);
     } finally {
       await owner.end();
@@ -420,7 +513,22 @@ export async function pricingWorld() {
     }
   }
 
-  return { database, orders, as, student, teacher, held, deliver, assessed, offer, settle, close };
+  return {
+    database,
+    orders,
+    as,
+    student,
+    teacher,
+    held,
+    deliver,
+    assessed,
+    offer,
+    settle,
+    borneAlone,
+    received,
+    refunded,
+    close,
+  };
 }
 
 export type PricingWorld = Awaited<ReturnType<typeof pricingWorld>>;

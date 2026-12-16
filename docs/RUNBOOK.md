@@ -465,12 +465,21 @@ T066; ADR 0031) — in this order, on each database:
 5. **The gateway, currency by currency.** Each currency needs its card,
    saved-card and split integrations. The pound's are the four keys of before;
    the others' card integrations are `PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS`
-   (`SAR=…,KWD=…`), their saved-card and split ones beside it. A country whose
-   currency has no card integration there cannot pay, and the panel says why.
+   (`SAR=…,KWD=…`). In the same form, `PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS`
+   are their split ones: in `live` the server refuses to start while a currency
+   of the first has none there, and in `test` its orders go unsplit.
+   `PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS` are those their saved cards are
+   charged on: without one, the currency has no automatic charge and the student
+   pays each month by hand. A country whose currency has no card integration
+   cannot pay, and the panel says why.
    Before the first order in a currency, settle with Paymob, in writing:
    - the unit of `amount_cents` in a currency of three decimals (KWD, BHD, OMR,
-     JOD, TND, IQD, LYD): hundredths or thousandths. Leave such a currency out
-     until one real test charge has shown it;
+     JOD, TND, IQD, LYD): hundredths or thousandths, for a refund as for a
+     charge. Leave such a currency out until one real test charge and one real
+     refund of it have shown both;
+   - which field of the callback, or of the transaction's inquiry, says the
+     pounds a foreign order brought. None is read today, so an administrator
+     records them for every such order (below);
    - whether the split and the saved card work in that currency, and on an
      integration of their own.
 6. **The countries.** In the panel, turn off each country not to be sold in
@@ -481,6 +490,21 @@ T066; ADR 0031) — in this order, on each database:
 8. **The app's build, last.** The country comes from Google Play, read by a
    build that has the billing library. A build without it sends none, so its
    student sees dollars and cannot pay.
+
+**Record the pounds a foreign order brought** (FR-813) — while Paymob's callback
+does not say them, an administrator does this for every paid order in another
+currency; until then nothing of it falls due to the teacher, and the student's
+sessions go on.
+
+1. On the panel's home, open «مبالغ تنتظر التسجيل بالجنيه»: the paid orders that
+   wait.
+2. In Paymob's dashboard, find the transaction by the order's reference and read
+   the pounds it settled.
+3. On the order's panel, type that figure and the reason, check it beside the
+   student's charge, and confirm. No money moves.
+4. A wrong figure is corrected on the same panel while no release computed from
+   the order is marked paid. Once one is, undo that mark first if it was made in
+   error («التراجع عن الصرف»); if the teacher was really paid, the figure stays.
 
 **The store reviewer's account** — Google's reviewer opens the app from any
 country, perhaps one not supported. In the panel, set the review account's

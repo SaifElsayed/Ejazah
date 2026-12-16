@@ -82,6 +82,7 @@ bindStandInEgpView();
 const OPTIONS = { maxWait: 10_000, timeout: 30_000 };
 /** The countries whose discounts this file writes; Egypt's is the migration's. */
 const MINE = ['SA', 'AE', 'KW'];
+const MALE = 'male' as RequesterGender;
 
 const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
@@ -530,7 +531,7 @@ describe('the offer frozen (FR-807, FR-808)', () => {
   it('is in the assessment’s country: 760 SAR less the 12 paid to the student, pounds to the teacher', async () => {
     const { teacherId, studentId, enrollmentId } = await awaitingOffer('SA');
     await programmes().offer(teacherId, offerOf(enrollmentId), noSignal);
-    const student = await programmes().get(studentId, { enrollmentId }, 'male', claimOf('EG'));
+    const student = await programmes().get(studentId, { enrollmentId }, MALE, claimOf('EG'));
     expect(student.offer?.price).toEqual({
       unit: { currency: 'SAR', amount_minor: 1_900 },
       total: { currency: 'SAR', amount_minor: 76_000 },
@@ -546,7 +547,7 @@ describe('the offer frozen (FR-807, FR-808)', () => {
     });
     expect(student.offer?.expectedShare_piasters).toBeUndefined();
 
-    const read = await programmes().get(teacherId, { enrollmentId }, 'male', claimOf('SA'));
+    const read = await programmes().get(teacherId, { enrollmentId }, MALE, claimOf('SA'));
     // 748 SAR at 3.75 and 50 is 9,973.33 EGP, of which 70 %, up to the piaster.
     expect(read.offer?.expectedShare_piasters).toBe(698_134);
     expect(read.offer?.total_piasters).toBe(698_134);
@@ -557,7 +558,7 @@ describe('the offer frozen (FR-807, FR-808)', () => {
 
   it('shows the form the share of a session of each length, the fee’s part apart', async () => {
     const { teacherId, enrollmentId } = await awaitingOffer('EG');
-    const { offerTerms } = await programmes().get(teacherId, { enrollmentId }, 'male');
+    const { offerTerms } = await programmes().get(teacherId, { enrollmentId }, MALE);
     expect(offerTerms?.expectedShares).toEqual({
       session30_piasters: 7_000,
       session45_piasters: 8_750,
@@ -597,7 +598,7 @@ describe('the offer frozen (FR-807, FR-808)', () => {
 
   it('goes on in pounds as before where the assessment has no quote', async () => {
     const { teacherId, studentId, enrollmentId } = await awaitingOffer(null);
-    const terms = await programmes().get(teacherId, { enrollmentId }, 'male');
+    const terms = await programmes().get(teacherId, { enrollmentId }, MALE);
     expect(terms.offerTerms?.expectedShares).toBeUndefined();
     await expect(
       programmes().offer(teacherId, offerOf(enrollmentId), noSignal),
@@ -608,7 +609,7 @@ describe('the offer frozen (FR-807, FR-808)', () => {
     });
     expect(await offerQuote(enrollmentId)).toBeNull();
     expect(await snapshotOf(enrollmentId)).toBe(1_000_000n);
-    const read = await programmes().get(studentId, { enrollmentId }, 'male', claimOf('SA'));
+    const read = await programmes().get(studentId, { enrollmentId }, MALE, claimOf('SA'));
     expect(read.offer?.total_piasters).toBe(1_000_000);
     expect(read.offer?.price).toBeUndefined();
   });
@@ -723,7 +724,7 @@ const SAR_76: MoneyAmount = { currency: 'SAR', amount_minor: 7_600 };
 /** The renewal's total as `programme.get` shows it to the student in `country`. */
 async function totalIn(month: Month, renewal: string, country: string): Promise<MoneyAmount> {
   const asked = { enrollmentId: renewal };
-  const read = await programmes().get(month.studentId, asked, 'male', claimOf(country));
+  const read = await programmes().get(month.studentId, asked, MALE, claimOf(country));
   if (read.offer?.price === undefined) throw new Error('the renewal has no price');
   return read.offer.price.total;
 }
@@ -739,7 +740,7 @@ describe('the renewal’s quote (FR-805, FR-807)', () => {
     const read = await programmes().get(
       month.studentId,
       { enrollmentId: renewal },
-      'male',
+      MALE,
       claimOf('SA'),
     );
     expect(read.offer?.price?.total).toEqual({ currency: 'SAR', amount_minor: 7_600 });
@@ -947,7 +948,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
     const on = await teacher('ijazah_track');
     const student = {
       userId: await person('male'),
-      gender: 'male' as RequesterGender,
+      gender: MALE,
       countryClaim: claimOf(country),
     };
     const { holdId, summary } = await checkout().hold(student, {
@@ -994,14 +995,16 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
       });
       const student = {
         userId: await person('male'),
-        gender: 'male' as RequesterGender,
+        gender: MALE,
         countryClaim: claimOf('EG'),
       };
-      const booking = createBookingServices({ database, settings });
+      const booking = createBookingServices({ database, settings } as unknown as Parameters<
+        typeof createBookingServices
+      >[0]);
       const offered = await booking.slots(student, { packageId: on.packageId });
       expect(offered.slots.map(({ slotId }) => slotId).sort()).toEqual([...on.slotIds].sort());
       const discovery = createNearestSlots({ database, settings });
-      expect((await discovery.of('male' as RequesterGender, [on.teacherId])).size).toBe(1);
+      expect((await discovery.of(MALE, [on.teacherId])).size).toBe(1);
       const { holdId, summary } = await checkout().hold(student, {
         packageId: on.packageId,
         slotId: on.slotIds[0]!,
@@ -1084,7 +1087,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
     await programmes().offer(world.teacherId, offerOf(world.enrollmentId), noSignal);
     const student = {
       userId: world.studentId,
-      gender: 'male' as RequesterGender,
+      gender: MALE,
       countryClaim: claimOf(country),
     };
     return { ...world, student };
@@ -1205,7 +1208,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
   it('006:T061: an order expired in SAR and paid late is taken as it was, its renewal since priced in EGP', async () => {
     const month = await endedMonth('SA');
     const renewal = await renewed(month);
-    const student = { userId: month.studentId, gender: 'male' as RequesterGender };
+    const student = { userId: month.studentId, gender: MALE };
     const asked = { ...payment(renewal, 'in_full'), quotedTotal: SAR_76 };
     await checkout().programmePay({ ...student, countryClaim: claimOf('SA') }, asked, log);
     const order = await database.payment.findFirstOrThrow({
@@ -1241,7 +1244,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
         renewal,
         chargedMinorOf(currency, charged),
         currency,
-        addMinutes(await databaseNow(), 10),
+        new Date(addMinutes(await databaseNow(), 10)),
       );
       const { rawBody, headers } = gateway.orderEvent(made.gatewayOrderId, 'paid');
       const read = await gateway.verifyAndParseEvent(rawBody, headers);

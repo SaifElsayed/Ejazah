@@ -489,6 +489,8 @@ const BFA =
 const BMW = '006:T041 (B-MW lane e1; SRS §3.14, DEC-125)';
 // 006:T055 to T057 (the country batch): every act on a rate, a country or a discount.
 const PRICING = '006:T055 to T057 (SRS §3.14, §3.6.4)';
+// 006:T062: the pounds an order brought, recorded or corrected, under the release mark's limit.
+const RECEIVED = '006:T062 (FR-813; SRS §3.14)';
 
 /**
  * Every limit T052's line and its follow-up name, per surface: the user kinds' `rateLimit` and the
@@ -580,6 +582,8 @@ export const DECLARED_LIMITS: {
     { path: 'discounts.replace', key: 'rate_limit_pricing_action', source: PRICING },
     { path: 'discounts.end', key: 'rate_limit_pricing_action', source: PRICING },
     { path: 'discounts.switch', key: 'rate_limit_pricing_action', source: PRICING },
+    { path: 'payouts.recordReceived', key: 'rate_limit_payout_mark', source: RECEIVED },
+    { path: 'payouts.correctReceived', key: 'rate_limit_payout_mark', source: RECEIVED },
   ],
 };
 

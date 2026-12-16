@@ -38,9 +38,9 @@ describe('006:T065 the pounds an order brought, in the audit log', () => {
       occurredAt: '2026-12-16T09:00:00.000Z',
       adminName: 'سارة عادل',
       action: 'payment.received_corrected',
-      targetLabel: ADMIN,
-      targetType: 'user',
-      targetId: ADMIN,
+      targetLabel: PAYMENT,
+      targetType: 'payment',
+      targetId: PAYMENT,
     };
     const api = {
       audit: { list: query(), get: query() },
@@ -63,7 +63,8 @@ describe('006:T065 the pounds an order brought, in the audit log', () => {
           await screen.findByRole('complementary', { name: t('admin.audit.a11y.detail') }),
         );
         for (const label of ['paymentId', 'received', 'previousReceived'] as const)
-          expect(await entry.findByText(t(`admin.audit.fields.${label}`))).toBeTruthy();
+          // The order is named twice: as what the act was done to, and as its own field.
+          expect(await entry.findAllByText(t(`admin.audit.fields.${label}`))).not.toHaveLength(0);
         expect(entry.getByText(formatPounds(piasters(62_006), locale))).toBeTruthy();
         expect(entry.getByText(formatPounds(piasters(69_814), locale))).toBeTruthy();
       },

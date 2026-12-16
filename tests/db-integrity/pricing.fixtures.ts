@@ -11,7 +11,9 @@ const discounts: CountryDiscountsPort = {
   sharedDiscounts: async () => [],
 };
 
-export const PRICING_STAND_IN: PackagePricingPorts = {
+export const PRICING_STAND_IN: PackagePricingPorts & {
+  readonly discounts: CountryDiscountsPort;
+} = {
   rates: {
     ratesInForce: async (_tx, currencies) =>
       new Map(currencies.includes('EGP') ? [['EGP', rateOfText('50')]] : []),
