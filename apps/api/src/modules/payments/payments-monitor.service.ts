@@ -39,6 +39,7 @@ import type {
   PaymentsListItem,
   PaymentsListOutput,
 } from '@ijazah/contracts/admin';
+import { paymentCurrency } from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
 import { z } from 'zod';
 
@@ -169,6 +170,15 @@ function consentOf(row: MonitorConsentRow | null): Pick<PaymentsGetOutput, 'cons
   };
 }
 
+/** 006:T061 (FR-811): what the student was charged, and the instalment fee inside it. */
+function chargeOf({ currency, chargedMinor, instalmentFeeMinor }: MonitorOrderRow) {
+  const order = paymentCurrency.parse(currency);
+  return {
+    charged: { currency: order, amount_minor: Number(chargedMinor) },
+    instalmentFee: { currency: order, amount_minor: Number(instalmentFeeMinor) },
+  };
+}
+
 /** The fee and net as reported, each present only once reported (FR-PAYG-7). */
 function settlementOf(row: MonitorOrderRow) {
   const fee_piasters = reported(row.gatewayFeePiasters);
@@ -292,6 +302,7 @@ export class PaymentsMonitorService {
         : { gatewayTransactionId: order.gatewayTransactionId }),
       status: order.status,
       createdAt: order.createdAt.toISOString(),
+      ...chargeOf(order),
       gross_piasters: piasters(Number(order.grossPiasters)),
       ...settlementOf(order),
       ...teacherShareOf(order),
@@ -375,6 +386,7 @@ function itemOf(
     student: {
       displayName: party === undefined ? '' : (names.get(party.studentUserId) ?? ''),
     },
+    ...chargeOf(row),
     gross_piasters: piasters(Number(row.grossPiasters)),
     ...settlementOf(row),
     ...teacherShareOf(row),

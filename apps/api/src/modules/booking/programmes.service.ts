@@ -2234,8 +2234,9 @@ export async function checkedProgrammePay(
   if (programme.isRenewal === true && renewal === null) {
     await dependencies.countries?.ofRequest(tx, payer);
   }
-  if (quotedTotal !== undefined) {
-    const quote = renewal ?? (await dependencies.quotes?.quoteOf(tx, enrollmentId, 'offer'));
+  // 006:T061 (the owner's decision 3): an app that sends no total has not shown the new price.
+  if (quotedTotal !== undefined || renewal?.repriced === true) {
+    const quote = renewal?.quote ?? (await dependencies.quotes?.quoteOf(tx, enrollmentId, 'offer'));
     if (quote != null) requireSeenTotal(quote, quotedTotal);
   }
   return {
@@ -2246,7 +2247,7 @@ export async function checkedProgrammePay(
     payByAt: programme.payByAt,
     offerSessionCount: programme.offerSessionCount,
     weeklyTimes: programme.weeklyTimes,
-    total_piasters: renewal === null ? programme.total_piasters : worthOf(renewal),
+    total_piasters: renewal === null ? programme.total_piasters : worthOf(renewal.quote),
     assessmentKind: programme.assessmentKind,
     rates: programme.rates,
   };
@@ -3304,6 +3305,8 @@ async function pricedOfferOf(
     teacherSharePercent: view.teacherSharePercent,
     sessionCount: offer.sessionCount,
     openRenewal: view.isRenewal === true && view.state === 'offered',
+    // ERD §15 rule 92: recitation is paid in full only.
+    monthlyTimes: view.track === 'recitation' ? null : (view.weeklyTimes ?? null),
   };
   if (reader === 'teacher') {
     const share = await teacherOfferOf(tx, quotes, programme);

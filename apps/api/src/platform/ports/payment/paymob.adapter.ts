@@ -85,7 +85,7 @@
 // Every request has a timeout and is aborted when it passes (R-API rules: no outbound call without
 // one). A refusal by the gateway carries its status alone, never its answer or the key.
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { piasters, toPlainNumber, type Piasters } from '@ijazah/money';
+import { piasters, type Piasters } from '@ijazah/money';
 import { addSeconds, unixSeconds } from '@ijazah/time';
 import { z } from 'zod';
 import {
@@ -93,7 +93,9 @@ import {
   EventSignatureError,
   MalformedEventError,
   NonFinalEventError,
+  chargedMinorOf,
   type CancelOutcome,
+  type ChargedMinor,
   type Checkout,
   type CheckoutPayee,
   type DeclineKind,
@@ -385,7 +387,7 @@ export class PaymobPaymentAdapter implements PaymentPort {
   // an order that carries the student's consent (`paymob-docs.md` §1).
   async createCheckout(
     enrollmentId: string,
-    gross_piasters: Piasters,
+    charged_minor: ChargedMinor,
     currency: string,
     latestExpiry: Date,
     payee?: CheckoutPayee,
@@ -402,12 +404,12 @@ export class PaymobPaymentAdapter implements PaymentPort {
     if (lifetimeSeconds < ONE_SECOND) {
       throw new RangeError('The latest expiry leaves the order less than a second.');
     }
-    const amount = toPlainNumber(gross_piasters);
+    const amount: number = charged_minor;
     const answer = intentionAnswer.safeParse(
       await this.#post(INTENTION_PATH, {
         amount,
         currency,
-        payment_methods: [this.#options.integrationId],
+        payment_methods: [this.#integrationOf(currency)],
         items: [{ name: ITEM_NAME, amount, quantity: 1 }],
         billing_data: {
           first_name: NOT_GIVEN,
@@ -438,7 +440,7 @@ export class PaymobPaymentAdapter implements PaymentPort {
   // 006:T014: this file's head, THE AUTOMATIC CHARGE.
   async chargeSavedCard(
     paymentId: string,
-    gross_piasters: Piasters,
+    charged_minor: ChargedMinor,
     currency: string,
     latestExpiry: Date,
     cardToken: string,
@@ -461,7 +463,7 @@ export class PaymobPaymentAdapter implements PaymentPort {
     if (lifetimeSeconds < ONE_SECOND) {
       throw new RangeError('The latest expiry leaves the order less than a second.');
     }
-    const amount = toPlainNumber(gross_piasters);
+    const amount: number = charged_minor;
     const split = this.#split({ paymentId }, payee);
     let order: z.infer<typeof motoIntentionAnswer>;
     try {
@@ -560,13 +562,27 @@ export class PaymobPaymentAdapter implements PaymentPort {
     return Promise.reject(new Error(ONBOARDING_AT_CONTRACTING));
   }
 
+  /** 006:T061 (ADR 0031 D9): the card integration of a currency; one without is refused unsent. */
+  #integrationOf(currency: string): number {
+    const id =
+      currency === 'EGP'
+        ? this.#options.integrationId
+        : this.#options.currencyIntegrations?.[currency];
+    if (id === undefined) throw new Error('No card integration is set for the order’s currency.');
+    return id;
+  }
+
   /** The integrations this adapter's orders are paid on. */
   #integrations(): readonly number[] {
-    const { integrationId, splitIntegrationId, motoIntegrationId } = this.#options;
+    const { integrationId, splitIntegrationId, motoIntegrationId, currencyIntegrations } =
+      this.#options;
     // 006:T014: an automatic charge's transaction is paid on the Moto integration.
-    return [integrationId, splitIntegrationId, motoIntegrationId].filter(
-      (id): id is number => id !== undefined,
-    );
+    return [
+      integrationId,
+      splitIntegrationId,
+      motoIntegrationId,
+      ...Object.values(currencyIntegrations ?? {}),
+    ].filter((id): id is number => id !== undefined);
   }
 
   /**
@@ -593,7 +609,7 @@ export class PaymobPaymentAdapter implements PaymentPort {
       split_amounts: [
         {
           mid: payee.recipientRef,
-          amount_cents: toPlainNumber(payee.share_piasters),
+          amount_cents: Number(payee.share_minor),
           description: ITEM_NAME,
         },
       ],
@@ -715,7 +731,7 @@ function eventOf(transaction: SignedTransaction): GatewayEvent {
       type: 'refunded',
       providerEventId: providerEventId('refunded'),
       gatewayOrderId,
-      refunded_piasters: transaction.is_voided ? 'whole_order' : signedAmount(transaction),
+      refunded_piasters: transaction.is_voided ? 'whole_order' : signedPiasters(transaction),
     };
   }
   if (!transaction.has_parent_transaction && (transaction.is_refunded || transaction.is_voided)) {
@@ -732,7 +748,7 @@ function eventOf(transaction: SignedTransaction): GatewayEvent {
     providerEventId: providerEventId('paid'),
     gatewayOrderId,
     gatewayTransactionId: transactionId,
-    gross_piasters: signedAmount(transaction),
+    charged_minor: signedAmount(transaction),
     gateway_fee_piasters: null,
     net_piasters: null,
     currency: transaction.currency,
@@ -767,9 +783,9 @@ function inquiredEventOf(
       ),
     };
   }
-  let gross_piasters: Piasters;
+  let charged_minor: ChargedMinor;
   try {
-    gross_piasters = piasters(transaction.amount_cents);
+    charged_minor = chargedMinorOf(transaction.currency, transaction.amount_cents);
   } catch {
     return null;
   }
@@ -778,15 +794,27 @@ function inquiredEventOf(
     providerEventId: `paymob:${transactionId}:paid`,
     gatewayOrderId,
     gatewayTransactionId: transactionId,
-    gross_piasters,
+    charged_minor,
     gateway_fee_piasters: null,
     net_piasters: null,
     currency: transaction.currency,
   };
 }
 
-/** The transaction's signed `amount_cents` as piasters; a body this port does not record otherwise. */
-function signedAmount(transaction: SignedTransaction): Piasters {
+/**
+ * The transaction's signed `amount_cents` in its currency's smallest units; a body this port does not
+ * record otherwise.
+ */
+function signedAmount(transaction: SignedTransaction): ChargedMinor {
+  try {
+    return chargedMinorOf(transaction.currency, transaction.amount_cents);
+  } catch {
+    throw new MalformedEventError();
+  }
+}
+
+/** A refund's signed amount, recorded in pounds until a refund in another currency is (006:T063). */
+function signedPiasters(transaction: SignedTransaction): Piasters {
   try {
     return piasters(transaction.amount_cents);
   } catch {

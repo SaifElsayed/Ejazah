@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { enrollmentCancellationReason, enrollmentStatus, paymentStatus } from '../checkout.js';
 import { enrollmentTerms } from '../enrollments.js';
 import { teacherSharePercent } from '../platform.js';
+import { moneyAmount } from '../pricing.js';
 import { adminSearch } from './admins.js';
 
 /** An amount the gateway reported, in whole piasters (ERD `payments`). */
@@ -69,6 +70,16 @@ const programmeOrderTerms = {
   declineKind: declineKind.optional(),
 };
 
+/**
+ * 006:T061 (SRS DEC-149; FR-811): what the student was charged, in their currency, and the instalment fee
+ * inside it, 0 where the order has none; the panel alone names the fee. An order in another currency
+ * than the pound reads 0 in `gross_piasters` until what it brought is known. Additive (R-API-9).
+ */
+const orderCharge = {
+  charged: moneyAmount.exactOptional(),
+  instalmentFee: moneyAmount.exactOptional(),
+};
+
 /** One gateway order as the list shows it (FR-400). */
 export const paymentsListItem = z.object({
   paymentId: z.uuid(),
@@ -76,6 +87,7 @@ export const paymentsListItem = z.object({
   gatewayOrderId: z.string(),
   createdAt: z.iso.datetime(),
   student: namedPerson,
+  ...orderCharge,
   gross_piasters: reportedPiasters,
   /** Absent until the gateway reports it, a paid order included (FR-PAYG-7). */
   gatewayFee_piasters: reportedPiasters.optional(),
@@ -192,6 +204,7 @@ export const paymentsGetOutput = z.object({
   gatewayTransactionId: z.string().optional(),
   status: paymentStatus,
   createdAt: z.iso.datetime(),
+  ...orderCharge,
   gross_piasters: reportedPiasters,
   gatewayFee_piasters: reportedPiasters.optional(),
   net_piasters: reportedPiasters.optional(),

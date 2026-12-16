@@ -4,7 +4,7 @@
 // `fetch`; the shapes are Paymob's pages as read for B-P3 (`track2\b-p3\paymob-docs.md`). No value
 // below is a real key or a real card token (R-SEC-1, SC-707).
 import { createHmac } from 'node:crypto';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { describe, expect, it, vi } from 'vitest';
 import { ChargeRefusedError } from './payment.port.js';
 import { declineKindOf, PaymobPaymentAdapter, paymobHmacMessage } from './paymob.adapter.js';
@@ -24,7 +24,10 @@ const NOW = new Date('2026-11-26T16:31:00.400Z');
 const EXPIRES = new Date('2026-11-26T16:41:00.900Z');
 const PAYMENT_ID = '019a0000-0000-7000-8000-00000000c0de';
 const ORDER_ID = 317_503_754;
-const PAYEE = { recipientRef: 'mid-placeholder', share_piasters: piasters(70_000) } as const;
+const PAYEE = {
+  recipientRef: 'mid-placeholder',
+  share_minor: money('EGP', 70_000).amount_minor,
+} as const;
 
 interface Recorded {
   readonly url: string;
@@ -459,7 +462,7 @@ describe('the inquiry (SRS DEC-110, DEC-113 (1); Q-11 (a))', () => {
         providerEventId: 'paymob:292036465:paid',
         gatewayOrderId: String(ORDER_ID),
         gatewayTransactionId: '292036465',
-        gross_piasters: 100_000,
+        charged_minor: 100_000,
         gateway_fee_piasters: null,
         net_piasters: null,
         currency: 'EGP',

@@ -18,7 +18,12 @@ import type { EncryptedColumn, EncryptedValue } from '../../platform/crypto/encr
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
-import type { DeclineKind } from '../../platform/ports/payment/payment.port.js';
+import {
+  type ChargedMinor,
+  chargedMinorOf,
+  type DeclineKind,
+} from '../../platform/ports/payment/payment.port.js';
+import type { OrderAmounts } from './programme-amounts.js';
 
 type Client = Pick<Transaction, 'paymentEvent' | 'payment'>;
 
@@ -50,7 +55,7 @@ export interface OrderRef {
 
 /** What an order was created for: its amount and currency (T056). */
 export interface OrderCharge {
-  readonly gross_piasters: Piasters;
+  readonly charged_minor: ChargedMinor;
   readonly currency: string;
 }
 
@@ -183,18 +188,42 @@ export async function markOrderConfirmed(tx: Transaction, paymentId: string): Pr
 }
 
 /**
+ * 006:T061 (ERD §15 rule 119): an order's amounts as its columns, for the two writers of an order,
+ * each of which gives what it charges itself; the rest of what they are handed beside them.
+ */
+export function amountColumnsOf<T extends OrderAmounts>(order: T) {
+  const {
+    currency,
+    charged_minor,
+    instalmentFee_minor,
+    teacherShare_minor,
+    gross_piasters,
+    teacherShare_piasters,
+    ...rest
+  } = order;
+  return {
+    rest,
+    amounts: {
+      currency,
+      chargedMinor: BigInt(charged_minor),
+      instalmentFeeMinor: BigInt(instalmentFee_minor),
+      teacherShareMinor: BigInt(teacherShare_minor),
+      grossPiasters: gross_piasters === null ? null : BigInt(gross_piasters),
+      teacherSharePiasters: teacherShare_piasters === null ? null : BigInt(teacherShare_piasters),
+    },
+  };
+}
+
+/**
  * 006:T014 (R-509; SRS DEC-113): an automatic charge's order as it is recorded, before any gateway
  * call: `created` with no gateway id until the gateway's order answers, or `failed` with a `hard`
  * decline when it was refused before the gateway (`no_payee`; ERD §15 rule 72 admits both NULL).
  */
-export interface NewAutomaticOrder {
+export interface NewAutomaticOrder extends OrderAmounts {
   readonly enrollmentId: string;
   readonly gateway: 'fake' | 'paymob';
-  readonly gross_piasters: Piasters;
-  readonly currency: string;
   readonly expiresAt: Date;
   readonly teacherShareRatePercent: number;
-  readonly teacherShare_piasters: Piasters;
   readonly halfReleaseRatePercent: number | null;
   readonly instalmentMonth: number;
   readonly attempt: number;
@@ -206,12 +235,12 @@ export async function insertAutomaticOrder(
   tx: Pick<Transaction, 'payment'>,
   order: NewAutomaticOrder,
 ): Promise<string> {
-  const { gross_piasters, teacherShare_piasters, status, ...rest } = order;
+  const { amounts, rest: fields } = amountColumnsOf(order);
+  const { status, ...rest } = fields;
   const { id } = await tx.payment.create({
     data: {
       ...rest,
-      grossPiasters: BigInt(toPlainNumber(gross_piasters)),
-      teacherSharePiasters: BigInt(toPlainNumber(teacherShare_piasters)),
+      ...amounts,
       kind: 'instalment',
       automatic: true,
       status,
@@ -441,13 +470,16 @@ export class PaymentsRepository {
     return count === 1;
   }
 
-  /** The amount and currency the order was created for (T056). */
+  /**
+   * The amount and currency the order was created for (T056): the order's own row (006:T061), never
+   * its quote, which a renewal may have had priced again for another country since.
+   */
   async chargeOf(paymentId: string): Promise<OrderCharge> {
-    const { grossPiasters, currency } = await this.#tx.payment.findUniqueOrThrow({
+    const { chargedMinor, currency } = await this.#tx.payment.findUniqueOrThrow({
       where: { id: paymentId },
-      select: { grossPiasters: true, currency: true },
+      select: { chargedMinor: true, currency: true },
     });
-    return { gross_piasters: piasters(Number(grossPiasters)), currency };
+    return { charged_minor: chargedMinorOf(currency, Number(chargedMinor)), currency };
   }
 
   /**

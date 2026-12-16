@@ -7,7 +7,7 @@
 // and last session the student would get if confirmed at the read's instant (FR-386, FR-368), as the
 // booking sheet computes them for the held slot and the package's count. Over the real tables:
 // `tests/db-integrity/checkout.spec.ts`.
-import { piasters } from '@ijazah/money';
+import { money, piasters, rateOfText } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -406,6 +406,35 @@ describe('enrollmentStatusOf: the enrollment as the server holds it (FR-380 to F
         price_piasters: 100_000,
       },
     });
+  });
+
+  // 006:T061 (FR-807): the quote whose worth the snapshot is, the offer's before the assessment's.
+  it('answers the price as it was frozen, in the student’s currency', async () => {
+    const quoteOf = (totals: Partial<Record<'assessment' | 'offer', number>>) =>
+      (async (_tx: Transaction, _enrollment: string, stage: 'assessment' | 'offer') =>
+        totals[stage] === undefined
+          ? null
+          : {
+              total: money('SAR', totals[stage]),
+              rate: rateOfText('3.75'),
+              egpRate: rateOfText('50'),
+            }) as unknown as NonNullable<CheckoutReadsStore['quoteOf']>;
+    const priceOf = async (totals: Parameters<typeof quoteOf>[0]) =>
+      (
+        await enrollmentStatusOf(tx, STUDENT, ENROLLMENT, {
+          ...storeOf({}),
+          quoteOf: quoteOf(totals),
+        })
+      ).summary.price;
+    // 75 SAR at 3.75 and 50 is the snapshot's 1,000 EGP.
+    expect(await priceOf({ offer: 7_500, assessment: 1_200 })).toEqual({
+      currency: 'SAR',
+      amount_minor: 7_500,
+    });
+    expect(await priceOf({ assessment: 7_500 })).toEqual({ currency: 'SAR', amount_minor: 7_500 });
+    // An offer from before the quotes, in pounds: the assessment's is not its price.
+    expect(await priceOf({ assessment: 1_200 })).toBeUndefined();
+    expect(await priceOf({})).toBeUndefined();
   });
 
   it('answers a cancellation with its reason', async () => {

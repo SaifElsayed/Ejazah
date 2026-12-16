@@ -25,6 +25,8 @@ const order = (n: number, gatewayOrderId: string | null = `fake_${String(n)}`) =
   gatewayOrderId,
   gatewayTransactionId: null,
   status: 'paid',
+  chargedMinor: 10_000n,
+  instalmentFeeMinor: 0n,
   grossPiasters: 10_000n,
   gatewayFeePiasters: null,
   netPiasters: null,

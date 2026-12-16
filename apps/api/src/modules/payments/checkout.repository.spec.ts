@@ -18,6 +18,7 @@ import {
   orderReferenceOf,
   payableProgrammeOrderAmong,
 } from './checkout.repository.js';
+import { orderAmountsOf, poundsOrder } from './programme-amounts.js';
 
 const ENROLLMENT = '0199d0a0-0000-7000-8000-00000000c0e1';
 const NO_GATEWAY_ID = /an order with no gateway id on a manual path/;
@@ -275,6 +276,8 @@ describe('the orders programme.pay reads (006:T009)', () => {
             id: true,
             enrollmentId: true,
             gatewayOrderId: true,
+            // 006:T061 (rule d): an order of 0 has no gateway reference.
+            chargedMinor: true,
             status: true,
             expiresAt: true,
             checkoutUrlEncrypted: true,
@@ -284,6 +287,15 @@ describe('the orders programme.pay reads (006:T009)', () => {
     ]);
   });
 
+  it('006:T061: an order of 0, which no gateway took, is its own reference', async () => {
+    const free = { ...order(1, { gatewayOrderId: null, status: 'paid' }), chargedMinor: 0n };
+    const { client } = recording({ findFirst: free });
+    expect((await lastOrderOf(client, ENROLLMENT))?.gatewayOrderId).toBe(free.id);
+    expect(await orderReferenceOf(orders([free]), free.id)).toBe(free.id);
+    const owed = { ...free, chargedMinor: 1n };
+    await expect(orderReferenceOf(orders([owed]), owed.id)).rejects.toThrow(NO_GATEWAY_ID);
+  });
+
   it('writes a programme order with its kind, its month and the card consent, and a package order without them', async () => {
     const { client, calls } = recording({ create: { id: 'x' } });
     const base = {
@@ -291,12 +303,10 @@ describe('the orders programme.pay reads (006:T009)', () => {
       enrollmentId: ENROLLMENT,
       gateway: 'fake' as const,
       gatewayOrderId: 'fake_1',
-      gross_piasters: piasters(100_000),
-      currency: 'EGP',
+      ...orderAmountsOf(poundsOrder(piasters(100_000)), 70),
       expiresAt: AT,
       checkoutUrlEncrypted: Uint8Array.from([1]),
       teacherShareRatePercent: 70,
-      teacherShare_piasters: piasters(70_000),
       halfReleaseRatePercent: 25,
     };
     // 006:T051 (rule d): the consent is both ticks' evidence, written as one.

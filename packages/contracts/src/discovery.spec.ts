@@ -275,7 +275,7 @@ describe('discovery.teacher (FR-331, FR-336)', () => {
     const [item] = profile.packages;
     for (const change of [
       { sessionDurationMinutes: 31 },
-      { price_piasters: 0 },
+      { price_piasters: -1 },
       { price_piasters: 1200.5 },
       { perSession_piasters: 1.5 },
       { sessionCount: 0 },

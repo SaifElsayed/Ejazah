@@ -49,6 +49,8 @@ function order(n: number, overrides: Partial<MonitorOrderRow> = {}): MonitorOrde
     gatewayOrderId: `fake_order_${n}`,
     gatewayTransactionId: null,
     status: 'created',
+    chargedMinor: 120_000n,
+    instalmentFeeMinor: 0n,
     grossPiasters: 120_000n,
     gatewayFeePiasters: null,
     netPiasters: null,
@@ -241,6 +243,26 @@ describe('payments.list', () => {
     expect(store.asked).toContainEqual(['orderPage.enrollmentId', E_HUDA]);
   });
 
+  // 006:T061 (FR-811): the panel alone names the instalment fee.
+  it('answers what the student was charged in their currency, with the fee inside it', async () => {
+    const month = order(1, {
+      kind: 'instalment',
+      instalmentMonth: 2,
+      currency: 'SAR',
+      chargedMinor: 7_600n,
+      instalmentFeeMinor: 120n,
+      grossPiasters: null,
+    });
+    const { items } = await serviceOver(storeOf([month])).list(tx, {});
+    const read = await serviceOver(storeOf([month])).get(tx, orderId(1));
+    for (const answer of [items[0], read]) {
+      expect(answer).toMatchObject({
+        charged: { currency: 'SAR', amount_minor: 7_600 },
+        instalmentFee: { currency: 'SAR', amount_minor: 120 },
+      });
+    }
+  });
+
   it('answers the amounts as reported, fee and net absent until paid, and names the student', async () => {
     const paid = order(2, {
       status: 'paid',
@@ -257,6 +279,8 @@ describe('payments.list', () => {
         gatewayOrderId: 'fake_order_2',
         createdAt: '2026-11-02T10:00:00.000Z',
         student: { displayName: 'هدى سمير' },
+        charged: { currency: 'EGP', amount_minor: 120_000 },
+        instalmentFee: { currency: 'EGP', amount_minor: 0 },
         gross_piasters: piasters(120_000),
         gatewayFee_piasters: piasters(3_480),
         net_piasters: piasters(116_520),
@@ -271,6 +295,8 @@ describe('payments.list', () => {
         gatewayOrderId: 'fake_order_1',
         createdAt: '2026-11-01T10:00:00.000Z',
         student: { displayName: 'آمال علي' },
+        charged: { currency: 'EGP', amount_minor: 120_000 },
+        instalmentFee: { currency: 'EGP', amount_minor: 0 },
         gross_piasters: piasters(120_000),
         refunded_piasters: piasters(0),
         status: 'created',
@@ -384,6 +410,8 @@ describe('payments.get', () => {
       gatewayTransactionId: 'txn_3',
       status: 'paid',
       createdAt: '2026-11-03T10:00:00.000Z',
+      charged: { currency: 'EGP', amount_minor: 120_000 },
+      instalmentFee: { currency: 'EGP', amount_minor: 0 },
       gross_piasters: piasters(120_000),
       gatewayFee_piasters: piasters(3_480),
       net_piasters: piasters(116_520),
@@ -589,6 +617,8 @@ describe("the programme's orders on the monitor (006:T018)", () => {
   const unanswered = order(4, {
     gatewayOrderId: null,
     status: 'expired',
+    chargedMinor: 100_000n,
+    instalmentFeeMinor: 0n,
     grossPiasters: 100_000n,
     kind: 'instalment',
     instalmentMonth: 2,
@@ -597,6 +627,8 @@ describe("the programme's orders on the monitor (006:T018)", () => {
   const refused = order(5, {
     gatewayOrderId: null,
     status: 'failed',
+    chargedMinor: 100_000n,
+    instalmentFeeMinor: 0n,
     grossPiasters: 100_000n,
     kind: 'instalment',
     instalmentMonth: 3,
@@ -622,6 +654,8 @@ describe("the programme's orders on the monitor (006:T018)", () => {
       instalmentMonth: 3,
       automatic: true,
       declineKind: 'hard',
+      charged: { currency: 'EGP', amount_minor: 100_000 },
+      instalmentFee: { currency: 'EGP', amount_minor: 0 },
       gross_piasters: piasters(100_000),
     });
     expect(answer.items[1]).toMatchObject({ kind: 'package', automatic: false });

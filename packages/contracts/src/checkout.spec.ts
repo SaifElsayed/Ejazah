@@ -143,9 +143,11 @@ describe('pay carries the summary the student saw (T036, the owner’s decisions
     }
   });
 
-  it('refuses a price that is not a positive whole number of piasters, and values no package holds', () => {
+  it('refuses a price that is not a whole number of piasters, and values no package holds', () => {
+    // 006:T061 (FR-815): 0 where the price is wholly discounted.
+    const free = { ...body, quoted: { ...quoted, price_piasters: 0 } };
+    expect(checkoutPayInput.safeParse(free).success).toBe(true);
     for (const change of [
-      { price_piasters: 0 },
       { price_piasters: -1 },
       { price_piasters: 1.5 },
       { price_piasters: '150000' },
@@ -250,8 +252,9 @@ describe('the payment summary (FR-358)', () => {
     expect(checkoutSummary.parse(summary)).toEqual(summary);
   });
 
-  it('refuses a price that is not whole piasters above zero, and pounds as text (R-MONEY-1)', () => {
-    for (const price_piasters of [0, -100, 1200.5, '1200', undefined]) {
+  it('refuses a price that is not whole piasters, and pounds as text (R-MONEY-1)', () => {
+    expect(checkoutSummary.safeParse({ ...summary, price_piasters: 0 }).success).toBe(true);
+    for (const price_piasters of [-100, 1200.5, '1200', undefined]) {
       expect(checkoutSummary.safeParse({ ...summary, price_piasters }).success).toBe(false);
     }
   });

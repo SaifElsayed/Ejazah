@@ -20,13 +20,15 @@
 // its status and reason as the database holds them (R-HONEST-1), the snapshot's summary, its
 // sessions once generated, each with its local date, local start, zone and instants (FR-393), and
 // the first session's move when session 1 is not on the date the checkout showed (FR-386, R-209).
+// 006:T061 (FR-807): its price as it was frozen for the student, in their currency: the offer's total
+// once one is sent, else the assessment's; on one with no quote the pounds alone, as before.
 import type {
   CheckoutStatusOutput,
   CheckoutSummary,
   RiwayaSummary,
   SubjectSummary,
 } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
+import { piasters, type Piasters } from '@ijazah/money';
 import { calendarDateOf } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -42,6 +44,7 @@ import {
   teacherPackageOf,
 } from '../catalog/index.js';
 import { readTargetPerson, visibleTeachers } from '../identity/index.js';
+import { quoteOf, worthOf } from '../pricing/index.js';
 import { type EnrollmentSessionRow, enrollmentSessionsOf } from '../sessions/index.js';
 import { type SessionPreviews, sessionPreviewsOn } from './booking-slots.service.js';
 import {
@@ -86,6 +89,8 @@ export interface CheckoutReadsStore {
     tx: Transaction,
     packageIds: readonly string[],
   ): Promise<ReadonlyMap<string, RiwayaSummary>>;
+  /** 006:T061: pricing's frozen quotes; none bound, the price in pounds alone. */
+  quoteOf?: typeof quoteOf;
 }
 
 export const checkoutReadsStore: CheckoutReadsStore = {
@@ -106,7 +111,24 @@ export const checkoutReadsStore: CheckoutReadsStore = {
   subjectsOf: subjectSummariesOf,
   sessionsOf: enrollmentSessionsOf,
   packageRiwayasOf,
+  quoteOf,
 };
+
+/** The quote the snapshot's price was written from, in the student's currency; none, undefined. */
+async function frozenPriceOf(
+  tx: Transaction,
+  enrollmentId: string,
+  price_piasters: Piasters,
+  read: CheckoutReadsStore['quoteOf'],
+): Promise<CheckoutSummary['price']> {
+  for (const stage of ['offer', 'assessment'] as const) {
+    const quote = (await read?.(tx, enrollmentId, stage)) ?? null;
+    if (quote !== null && worthOf(quote) === price_piasters) {
+      return { currency: quote.total.currency, amount_minor: quote.total.amount_minor };
+    }
+  }
+  return undefined;
+}
 
 /** The current hold as `checkout.current` answers it, before payments adds its last order. */
 export interface CurrentHold extends SessionPreviews {
@@ -191,6 +213,8 @@ export async function enrollmentStatusOf(
   ]);
   const subject = subjects.get(enrollment.snapshotSubjectId);
   if (subject === undefined) throw new Error('checkout: an enrollment without its subject');
+  const price_piasters = piasters(Number(enrollment.snapshotPricePiasters));
+  const price = await frozenPriceOf(tx, enrollment.id, price_piasters, store.quoteOf);
   const summary = summaryOf(
     { teacherId: enrollment.teacherUserId, displayName },
     {
@@ -198,7 +222,8 @@ export async function enrollmentStatusOf(
       track: enrollment.snapshotTrack,
       sessionCount: enrollment.snapshotSessionCount,
       sessionDurationMinutes: enrollment.snapshotDurationMinutes,
-      price_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
+      price_piasters,
+      ...(price === undefined ? {} : { price }),
     },
     riwayas.get(enrollment.packageId),
   );

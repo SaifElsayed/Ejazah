@@ -13,7 +13,7 @@
 import { z } from 'zod';
 
 import { MAX_WEEKLY_TIMES } from './booking.js';
-import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
+import { checkoutPaid, checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
@@ -58,7 +58,8 @@ const assessmentNotes = z.string().trim().min(1).max(PROGRAMME_NOTES_MAX_LENGTH)
 const deprecatedOfferText = assessmentNotes;
 
 /** A whole number of piasters above zero (ERD section 0). */
-const programmePiasters = z.int().positive();
+/** 006:T061 (FR-815): 0 is a programme wholly discounted in the student's country. */
+const programmePiasters = z.int().nonnegative();
 
 /** ERD `programme_state`: where a programme stands (data-model.md, «State transitions»). */
 export const programmeState = z.enum(['awaiting_offer', 'offered', 'active', 'paused', 'closed']);
@@ -180,6 +181,19 @@ export const programmeOffer = z.object({
       total: moneyAmount,
       assessmentPaid: moneyAmount,
       rest: moneyAmount,
+      /**
+       * 006:T061 (FR-811): paid by months: how many, what each charges, the last, and the programme's
+       * whole total by months, beside `total` in full. Nothing of either is explained further. Absent
+       * where it is paid in full only, and on a renewal. Additive (R-API-9).
+       */
+      months: z
+        .object({
+          count: z.int().positive(),
+          month: moneyAmount,
+          last: moneyAmount,
+          total: moneyAmount,
+        })
+        .exactOptional(),
     })
     .exactOptional(),
   /**
@@ -552,8 +566,10 @@ export const programmeOfferRefusal = z.enum([
  * 006:T051 (SRS DEC-145; FR-713 as amended): the version of the first tick's text, `programme.student.
  * autoRenewConsent` in the phone's catalogues, the Arabic and its English together. A changed text
  * takes a new version here, and the older ones stay in the list while a build that shows them is out.
+ * 006:T061 (FR-811): the amount in the student's own currency, the currency's name where «جنيه» was; the
+ * text of before named pounds alone, in no released build, so it is refused.
  */
-export const AUTO_RENEW_CONSENT_VERSION = '2026-12-13';
+export const AUTO_RENEW_CONSENT_VERSION = '2026-12-16';
 export const AUTO_RENEW_CONSENT_VERSIONS: readonly string[] = [AUTO_RENEW_CONSENT_VERSION];
 
 /**
@@ -567,13 +583,24 @@ export function laterMonthFollows(month: number, monthCount: number): boolean {
 
 /**
  * 006:T051 (SRS DEC-145): the automatic renewal's consent, two separate ticks, sent beside `saveCard:
- * true`. The first agrees to a charge of `amount_piasters` every 4 weeks, the amount the student read,
- * which must be what this order charges; the second to the Terms and the privacy policy, at the Terms'
+ * true`. The first agrees to a charge of `amount` every 4 weeks, the amount the student read, in their
+ * currency (006:T061; FR-811), which must be what this order charges; the second to the Terms and the privacy policy, at the Terms'
  * version in force. Each is optional here so that one tick alone reaches the server's own refusal
  * (`consent_required`). Never a card's number or token (SC-707).
  */
 export const programmeConsents = z.object({
-  autoRenew: z.object({ textVersion: termsVersion, amount_piasters: programmePiasters }).optional(),
+  autoRenew: z
+    .object({
+      textVersion: termsVersion,
+      /** 006:T061: additive (R-API-9); it stands before the pounds beside it. */
+      amount: moneyAmount.exactOptional(),
+      /** @deprecated 006:T061: the amount in pounds, from a text that named them. */
+      amount_piasters: z.int().positive().exactOptional(),
+    })
+    .refine(({ amount, amount_piasters }) => (amount ?? amount_piasters) !== undefined, {
+      message: 'The first tick names the amount the student read.',
+    })
+    .optional(),
   terms: z.object({ termsVersion }).optional(),
 });
 
@@ -603,7 +630,7 @@ export const programmeRenewInput = z.object({
 });
 
 /** `programme.pay`'s and `programme.renew`'s answer: the gateway's hosted checkout. */
-export const programmeCheckoutOutput = z.object({ checkoutUrl });
+export const programmeCheckoutOutput = z.object({ checkoutUrl, paid: checkoutPaid });
 
 /**
  * `programme.pay`'s refusals; `payee_unverified` before the gateway, in live mode only (FR-716),

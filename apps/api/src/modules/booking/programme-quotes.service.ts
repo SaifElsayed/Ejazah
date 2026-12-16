@@ -9,7 +9,9 @@
 //
 // THE RENEWAL. Opened in the country of the quote it renews, at its opening day's rates. Its read and
 // its payment take the student's country, else its own quote's; a payment from another country prices it
-// again (`reprice`). A renewal of an enrollment with no quote has none and is paid as before.
+// again (`reprice`), and is refused `SUMMARY_CHANGED` from an app that sends no total, its price having
+// moved. 006:T061: one of an enrollment with no quote was paid in pounds, so it opens in Egypt; one
+// opened before that, with none of its own, is paid as before.
 //
 // ⚠️ WHO READS WHAT. The student reads the amounts in their currency; the teacher reads an expected
 // share in pounds and never the price, its currency or the country, in an answer, a log or a push.
@@ -19,7 +21,16 @@ import {
   SESSION_LENGTHS_MINUTES,
   type SessionLengthMinutes,
 } from '@ijazah/contracts';
-import { money, perSession, piasters, type Piasters } from '@ijazah/money';
+import {
+  addMoney,
+  money,
+  moneySplitsByMonth,
+  moneyTimes,
+  perSession,
+  piasters,
+  type Piasters,
+  programmeMonthCount,
+} from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -29,6 +40,7 @@ import {
   type CountryClaim,
   expectedShareOf,
   isAsQuoted,
+  monthChargeOf,
   type PricedAmounts,
   type Quote,
   type Quotes,
@@ -40,6 +52,9 @@ import {
   heldCountryOf,
   type ProgrammeRates,
 } from './programmes.repository.js';
+
+/** Where an enrollment from before the country batch was priced. */
+const EGYPT = 'EG';
 
 const [SHORT, MIDDLE, LONG] = SESSION_LENGTHS_MINUTES;
 
@@ -216,6 +231,25 @@ export interface OfferedProgramme extends PricedProgramme {
   readonly sessionCount: number;
   /** Its renewal is still to pay: read in the student's country (this file's head, THE RENEWAL). */
   readonly openRenewal: boolean;
+  /** Its weekly times where it may be paid by months; null where it may not. */
+  readonly monthlyTimes: number | null;
+}
+
+/** The quoted offer by months (FR-811), each month's fee inside it; null where it does not split. */
+function monthsOf(
+  quote: Quote,
+  paid: Quote | null,
+  weeklyTimes: number,
+): StudentOfferPrice['months'] | null {
+  if (!moneySplitsByMonth(restOf(quote, paid), quote.unitCount, weeklyTimes)) return null;
+  const count = programmeMonthCount(quote.unitCount, weeklyTimes);
+  const chargeOf = (month: number) => monthChargeOf(quote, paid, month, weeklyTimes);
+  return {
+    count,
+    month: amountOf(chargeOf(1)),
+    last: amountOf(chargeOf(count)),
+    total: amountOf(addMoney(quote.total, moneyTimes(quote.instalmentFeeMonth, count))),
+  };
 }
 
 /** The offer's amounts as the student reads them; null for one offered as before. */
@@ -232,6 +266,8 @@ export async function studentOfferOf(
     ? await quotes.renewalNow(tx, payer, { quote, ratePercent })
     : quote;
   const paid = await paidAssessmentOf(tx, quotes, programme);
+  const { monthlyTimes, openRenewal } = programme;
+  const months = monthlyTimes === null || openRenewal ? null : monthsOf(quote, paid, monthlyTimes);
   return {
     total_piasters: worthOf(shown),
     price: {
@@ -239,6 +275,7 @@ export async function studentOfferOf(
       total: amountOf(shown.total),
       assessmentPaid: amountOf(paid?.total ?? money(shown.currency, 0)),
       rest: amountOf(restOf(shown, paid)),
+      ...(months == null ? {} : { months }),
     },
   };
 }
@@ -266,8 +303,8 @@ export async function teacherOfferOf(
 }
 
 /**
- * A renewal opened, frozen in the country of the quote it renews; the total's worth where it is frozen,
- * null where the renewed enrollment has no quote.
+ * A renewal opened, frozen in the country of the quote it renews, Egypt's where that enrollment has
+ * none; the total's worth, or null for a package with no dollar price.
  */
 export async function freezeRenewal(
   tx: Transaction,
@@ -285,12 +322,11 @@ export async function freezeRenewal(
   const { usdPrices } = renewal;
   if (quotes === undefined || usdPrices == null) return null;
   const renewed = await quotes.quoteOf(tx, renewal.renewedEnrollmentId, 'offer');
-  if (renewed === null) return null;
   return worthOf(
     await quotes.freeze(tx, {
       enrollmentId: renewal.enrollmentId,
       stage: 'offer',
-      country: renewed.country,
+      country: renewed?.country ?? EGYPT,
       unit_usd_cents: usdPriceForLength(usdPrices, renewal.minutes),
       count: renewal.sessionCount,
       ratePercent: renewal.ratePercent,
@@ -301,7 +337,7 @@ export async function freezeRenewal(
 
 /**
  * A renewal's payment (this file's head, THE RENEWAL), under its enrollment's lock: its quote for the
- * student's country, rewritten with the snapshot where it was another's. Null with no quote.
+ * student's country, rewritten with the snapshot where it was another's (`repriced`). Null with no quote.
  */
 export async function renewalToPay(
   tx: Transaction,
@@ -309,21 +345,22 @@ export async function renewalToPay(
   payer: RenewalAsked,
   renewal: { readonly enrollmentId: string; readonly ratePercent: number },
   writeTotal: WriteTotal,
-): Promise<Quote | null> {
+): Promise<{ readonly quote: Quote; readonly repriced: boolean } | null> {
   const quote = (await quotes?.quoteOf(tx, renewal.enrollmentId, 'offer')) ?? null;
   if (quotes === undefined || quote === null) return null;
   const country = await quotes.countryOfRenewal(tx, payer, quote);
-  if (country === quote.country) return quote;
+  if (country === quote.country) return { quote, repriced: false };
   const repriced = await quotes.reprice(tx, { quote, ratePercent: renewal.ratePercent }, country);
   await writeTotal(tx, renewal.enrollmentId, worthOf(repriced));
-  return repriced;
+  return { quote: repriced, repriced: true };
 }
 
-/** `SUMMARY_CHANGED` where the total is no longer the one the student saw; none sent, none compared. */
+/** `SUMMARY_CHANGED` where the total is not the one the student saw; none sent is none seen. */
 export function requireSeenTotal(quote: PricedAmounts, seen: MoneyAmount | undefined): void {
-  if (seen === undefined) return;
-  const price = money(seen.currency, seen.amount_minor);
-  if (isAsQuoted(quote, { price, price_piasters: worthOf(quote) })) return;
+  if (seen !== undefined) {
+    const price = money(seen.currency, seen.amount_minor);
+    if (isAsQuoted(quote, { price, price_piasters: worthOf(quote) })) return;
+  }
   const { currency, amount_minor } = quote.total;
   throw new DomainError('SUMMARY_CHANGED', undefined, {
     details: [{ path: 'summary.price', code: `${currency} ${String(amount_minor)}` }],
