@@ -62,12 +62,12 @@
 // failure first (the replay) and once only.
 import { createHash } from 'node:crypto';
 
-import { type Piasters, RefundPastGrossError, refundedTotal, toPlainNumber } from '@ijazah/money';
+import { type Money, money, refundedMoney, RefundPastChargeError } from '@ijazah/money';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
-import type { GatewayEvent } from '../../platform/ports/payment/payment.port.js';
+import type { ChargedMinor, GatewayEvent } from '../../platform/ports/payment/payment.port.js';
 import {
   lockOrder,
   type OrderEventType,
@@ -153,6 +153,8 @@ export class PaidAmountMismatchError extends Error {
   }
 }
 
+const POUNDS = 'EGP';
+
 /** The statuses each event moves an order from (the header's table). */
 const MOVES_FROM: Readonly<Record<OrderEventType, readonly OrderStatus[]>> = {
   paid: ['created', 'failed', 'expired'],
@@ -189,6 +191,10 @@ export class OrderEventsService {
     this.#report = report;
     this.#now = now;
     this.#cards = cards;
+  }
+
+  get #context(): EventContext {
+    return { log: this.#log, report: this.#report, now: this.#now };
   }
 
   /** Records `event` and applies it once; what happened, for the webhook to acknowledge. */
@@ -247,17 +253,14 @@ export class OrderEventsService {
       await recordDeclineKind(payments, order, event);
       return 'replayed';
     }
+    if (event.type === 'paid') await recordReceived(payments, order, event, this.#context);
     // 006:T013 (R-510): the card written beside its event, under the locks above; no status moves.
     if (event.type === 'card_saved') {
       await this.#cards.save(tx, order, event);
       return 'unchanged';
     }
     if (event.type === 'refunded' || event.type === 'refund_reported') {
-      return applyRefund(payments, order, event, {
-        log: this.#log,
-        report: this.#report,
-        now: this.#now,
-      });
+      return applyRefund(payments, order, event, this.#context);
     }
     const status = await payments.statusOf(order.paymentId);
     if (!MOVES_FROM[event.type].includes(status)) {
@@ -298,12 +301,12 @@ async function refuseAnotherCharge(
   event: Extract<OrderEvent, { readonly type: 'paid' }>,
 ): Promise<void> {
   const charge = await payments.chargeOf(order.paymentId);
-  if (event.gross_piasters === charge.gross_piasters && event.currency === charge.currency) return;
+  if (event.charged_minor === charge.charged_minor && event.currency === charge.currency) return;
   throw new PaidAmountMismatchError({
     gatewayOrderId: event.gatewayOrderId,
     gatewayTransactionId: event.gatewayTransactionId,
-    callback: { amount: toPlainNumber(event.gross_piasters), currency: event.currency },
-    order: { amount: toPlainNumber(charge.gross_piasters), currency: charge.currency },
+    callback: { amount: Number(event.charged_minor), currency: event.currency },
+    order: { amount: Number(charge.charged_minor), currency: charge.currency },
   });
 }
 
@@ -317,11 +320,58 @@ function reportedBy(event: OrderEvent): ReportedPayment | undefined {
   };
 }
 
-/** 003:T102: what the refund functions use of the service: its log, its reporting and its clock. */
-interface RefundContext {
+/** 006:T062: an event names other pounds than the ones recorded; ids only (FR-813). */
+export class ReceivedAmountDiffersError extends Error {
+  constructor(paymentId: string, providerEventId: string) {
+    super(
+      `The paid event ${providerEventId} says order ${paymentId} brought another amount in pounds ` +
+        'than the one recorded; the record stands.',
+    );
+    this.name = 'ReceivedAmountDiffersError';
+  }
+}
+
+/**
+ * 006:T062 (FR-812, FR-813): the pounds a paid event says an order in another currency brought, and the
+ * teacher's share of them, where they are not known yet. A figure already recorded is never
+ * overwritten: another one is kept beside it and reported, for an administrator to correct the record. The caller holds
+ * the order's lock.
+ */
+async function recordReceived(
+  payments: PaymentsRepository,
+  { paymentId }: OrderRef,
+  event: Extract<OrderEvent, { readonly type: 'paid' }>,
+  { log, report }: EventContext,
+): Promise<void> {
+  const { received_piasters, providerEventId } = event;
+  if (received_piasters === undefined) return;
+  const order = await payments.receivedOf(paymentId);
+  if (order.received_piasters === null) {
+    await payments.writeReceived(paymentId, order, received_piasters);
+    return;
+  }
+  if (order.charged.currency === POUNDS || order.received_piasters === received_piasters) return;
+  await payments.keepGatewayFigure(paymentId, received_piasters);
+  log.warn(
+    { paymentId, providerEventId, reason: 'received_differs' },
+    'A paid event names another amount in pounds than the one recorded; the record stands',
+  );
+  report(new ReceivedAmountDiffersError(paymentId, providerEventId));
+}
+
+/** 003:T102: what the event functions use of the service: its log, its reporting and its clock. */
+interface EventContext {
   readonly log: Pick<Logger, 'warn'>;
   readonly report: (error: Error) => void;
   readonly now: () => Date;
+}
+
+/** 006:T063: a refund event of another currency than its order's; ids only. */
+export class RefundCurrencyError extends Error {
+  constructor(gatewayOrderId: string, providerEventId: string) {
+    super(`The refund event ${providerEventId} is not in the currency of order ${gatewayOrderId}.`);
+    this.name = 'RefundCurrencyError';
+  }
 }
 
 /** 003:T102: a refund that would take its order's refunded total past the gross; ids and amounts. */
@@ -355,33 +405,48 @@ async function applyRefund(
   payments: PaymentsRepository,
   order: OrderRef,
   event: Extract<OrderEvent, { readonly type: 'refunded' | 'refund_reported' }>,
-  context: RefundContext,
+  context: EventContext,
 ): Promise<OrderOutcome> {
   if (event.type === 'refund_reported') return reportRefund(payments, order, event, context);
   const refunds = await payments.refundsOf(order.paymentId);
   if (refunds.status !== 'paid') return 'unchanged';
-  const total_piasters =
-    event.refunded_piasters === 'whole_order'
-      ? refunds.gross_piasters
-      : totalAfter(refunds, order, event, event.refunded_piasters, context);
-  await payments.recordRefundedTotal(order.paymentId, total_piasters);
-  if (total_piasters !== refunds.gross_piasters) return 'unchanged';
+  const { charged } = refunds;
+  const total =
+    event.refunded_minor === 'whole_order'
+      ? charged
+      : totalAfter(refunds, order, event, event.refunded_minor, context);
+  await payments.recordRefundedTotal(order.paymentId, refunds, total);
+  // 006:T063 (FR-816): by the order's own currency, whether or not its pounds are known.
+  if (total.amount_minor !== charged.amount_minor) return 'unchanged';
   await payments.moveOrder(order.paymentId, 'refunded', undefined);
   return 'moved';
 }
 
-/** The refunded total after `refund_piasters`; refused, logged and reported past the gross. */
+/** The refunded total after a refund; refused, logged and reported past what was charged. */
 function totalAfter(
   refunds: OrderRefunds,
   order: OrderRef,
-  event: OrderEvent,
-  refund_piasters: Piasters,
-  { log, report }: RefundContext,
-): Piasters {
+  event: Extract<OrderEvent, { readonly type: 'refunded' }>,
+  refund_minor: ChargedMinor,
+  { log, report }: EventContext,
+): Money {
+  const { charged, refunded } = refunds;
+  if (event.currency !== charged.currency) {
+    log.warn(
+      {
+        paymentId: order.paymentId,
+        providerEventId: event.providerEventId,
+        reason: 'refund_of_another_currency',
+      },
+      'A refund event is in another currency than its order; nothing was recorded',
+    );
+    report(new RefundCurrencyError(event.gatewayOrderId, event.providerEventId));
+    throw new DomainError('VALIDATION_FAILED', 'The refund event is in another currency.');
+  }
   try {
-    return refundedTotal(refunds.refunded_piasters, refund_piasters, refunds.gross_piasters);
+    return refundedMoney(refunded, money(charged.currency, refund_minor), charged);
   } catch (error: unknown) {
-    if (!(error instanceof RefundPastGrossError)) throw error;
+    if (!(error instanceof RefundPastChargeError)) throw error;
     log.warn(
       {
         paymentId: order.paymentId,
@@ -394,9 +459,9 @@ function totalAfter(
       new RefundPastOrderError({
         gatewayOrderId: event.gatewayOrderId,
         providerEventId: event.providerEventId,
-        refund: toPlainNumber(refund_piasters),
-        refunded: toPlainNumber(refunds.refunded_piasters),
-        order: toPlainNumber(refunds.gross_piasters),
+        refund: Number(refund_minor),
+        refunded: Number(refunded.amount_minor),
+        order: Number(charged.amount_minor),
       }),
     );
     throw new DomainError('VALIDATION_FAILED', 'The refund event passes its order’s amount.');
@@ -408,7 +473,7 @@ async function reportRefund(
   payments: PaymentsRepository,
   order: OrderRef,
   event: OrderEvent,
-  { log, now }: RefundContext,
+  { log, now }: EventContext,
 ): Promise<OrderOutcome> {
   if (await payments.markRefundReported(order.paymentId, now())) {
     log.warn(

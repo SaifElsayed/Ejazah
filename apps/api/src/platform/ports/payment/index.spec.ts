@@ -3,7 +3,7 @@
 // secret derived from `ENCRYPTION_KEY`, so every process of one deployment verifies what another
 // signed and no credential is needed (SC-005).
 import { createHmac } from 'node:crypto';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakePaymentAdapter } from './fake.adapter.js';
 import { createPaymentPort, standInCheckoutOf, type PaymentConfig } from './index.js';
@@ -65,6 +65,12 @@ describe('payment selection (T121, FR-056)', () => {
   });
 });
 
+it('the stand-in charges every supported currency, and no other (006:T056)', () => {
+  const port = createPaymentPort(base);
+  const asked = ['EGP', 'SAR', 'KWD', 'EUR', 'USD'];
+  expect(asked.filter((currency) => port.canCharge(currency))).toEqual(['EGP', 'SAR', 'KWD']);
+});
+
 describe("the stand-in's hosted page (T012, R-213)", () => {
   it('places the page on API_PUBLIC_ORIGIN when it is set', async () => {
     const port = createPaymentPort({ ...base, API_PUBLIC_ORIGIN: 'http://192.168.1.20:3000' });
@@ -80,6 +86,7 @@ describe("the stand-in's hosted page (T012, R-213)", () => {
 
   it('hands the page its order operations only when the port is the stand-in', () => {
     const stub: PaymentPort = {
+      canCharge: () => false,
       createCheckout: () => Promise.reject(new Error('unused')),
       cancelCheckout: () => Promise.reject(new Error('unused')),
       verifyAndParseEvent: () => Promise.reject(new Error('unused')),
@@ -108,6 +115,17 @@ describe('the gateway (T056)', () => {
     PUBLIC_WEBHOOK_ORIGIN: 'https://tunnel.example.com',
     SUPPORT_EMAIL: 'support@ijazah.invalid',
   };
+
+  // 006:T056 (ADR 0031 D9): no SAR integration, no Saudi payment.
+  it('charges the pound and the currencies an integration is listed for (006:T056)', () => {
+    const charged = (config: PaymentConfig) =>
+      ['EGP', 'SAR', 'KWD', 'constructor'].filter((currency) =>
+        createPaymentPort(config).canCharge(currency),
+      );
+    expect(charged(paymob)).toEqual(['EGP']);
+    const listed = { ...paymob, PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: { SAR: 1_000_005 } };
+    expect(charged(listed)).toEqual(['EGP', 'SAR']);
+  });
 
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -255,6 +273,32 @@ describe('the gateway (T056)', () => {
     expect(bodies).toMatchObject([{ payment_methods: [1_000_004] }]);
   });
 
+  // 006:T061 (the review at 18280864): each currency's own Moto and split integrations reach Paymob.
+  it('hands Paymob the currencies’ Moto and split integrations', async () => {
+    const bodies: unknown[] = [];
+    vi.stubGlobal('fetch', (_url: URL, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      return Promise.resolve(Response.json({ detail: 'refused' }, { status: 400 }));
+    });
+    await createPaymentPort({
+      ...paymob,
+      PAYMENT_GATEWAY_API_KEY: 'placeholder-api-key',
+      PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS: { SAR: 1_000_014 },
+      PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS: { SAR: 1_000_012 },
+    }).chargeSavedCard(
+      'pay-1',
+      money('SAR', 7_600).amount_minor,
+      'SAR',
+      new Date('2099-01-01T00:00:00Z'),
+      'token',
+      { recipientRef: '600001', share_minor: money('SAR', 5_236).amount_minor },
+      () => Promise.resolve(true),
+    );
+    expect(bodies).toMatchObject([
+      { payment_methods: [1_000_014], split_payment_methods: [1_000_012] },
+    ]);
+  });
+
   it.each([
     ['neither', {}],
     ['the Moto integration alone', { PAYMENT_GATEWAY_MOTO_INTEGRATION_ID: 1_000_004 }],
@@ -283,7 +327,7 @@ describe('the gateway (T056)', () => {
 
     await port.createCheckout('enr-1', piasters(100), 'EGP', PAY_BY_LATER, {
       recipientRef: '600001',
-      share_piasters: piasters(70),
+      share_minor: money('EGP', 70).amount_minor,
     });
     expect(warned).toEqual([{ enrollmentId: 'enr-1', reason: 'no_split_integration' }]);
   });

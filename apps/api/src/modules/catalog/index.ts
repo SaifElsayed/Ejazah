@@ -49,6 +49,7 @@ import {
   cardSubjects,
   profilePackages,
 } from './discovery.repository.js';
+import type { StudentPricingPorts } from './discovery.prices.js';
 import {
   type DiscoveryCatalog,
   DiscoveryService,
@@ -88,6 +89,11 @@ import {
   packagesOf,
   peerPackagesOf,
 } from './packages.repository.js';
+import type {
+  CountryDiscountsPort,
+  PricingCountryPort,
+  RatesInForcePort,
+} from '../pricing/index.js';
 import { PackagesService, type PackagesStore } from './packages.service.js';
 import { SubjectsRepository } from './subjects.repository.js';
 import { type SubjectsReader, SubjectsService } from './subjects.service.js';
@@ -189,7 +195,33 @@ export interface CatalogServiceDependencies {
   readonly settings: SettingsReader;
   /** 003:T129: sessions' answer to the make-ups booked on a time, bound by `main.ts`. */
   readonly makeupTimeBookings: MakeupTimeBookings;
+  /**
+   * 006:T058 (FR-804): the rates, the countries and the discounts the teacher's dollar prices are
+   * drawn with, bound by `main.ts` to pricing's services. Left out, no currency has a rate, so a
+   * dollar price is refused and never guessed.
+   */
+  readonly pricing?: PackagePricingPorts;
 }
+
+/** 006:T058: pricing's three answers, as the packages read them. */
+export interface PackagePricingPorts {
+  readonly rates: RatesInForcePort;
+  readonly countries: PricingCountryPort;
+  readonly discounts: Pick<CountryDiscountsPort, 'sharedDiscounts'>;
+}
+
+const UNPRICED: PackagePricingPorts = {
+  rates: { ratesInForce: async () => new Map() },
+  countries: {
+    countryOf: async () => ({
+      payable: false,
+      cause: 'country_unknown',
+      country: null,
+      currency: null,
+    }),
+  },
+  discounts: { sharedDiscounts: async () => [] },
+};
 
 /**
  * The slots' store: this module's rows and locks, and the account's lock and zone and whether the
@@ -250,6 +282,7 @@ export function createCatalogServices({
   idempotency,
   settings,
   makeupTimeBookings,
+  pricing = UNPRICED,
 }: CatalogServiceDependencies): Omit<CatalogServices, 'signature'> {
   return {
     packages: new PackagesService({
@@ -258,6 +291,7 @@ export function createCatalogServices({
       use,
       idempotency,
       settings,
+      ...pricing,
     }),
     slots: new SlotsService({ store: slotsStoreOver(database), use, idempotency, settings }),
     makeupTimes: new MakeupTimesService({
@@ -324,7 +358,7 @@ export type { MakeupTimeBookings, TeacherMakeupTimes };
  * teacher's slots at least the third argument long (the assessment's length, named only while the
  * programme is open); none named, a programme package offers nothing.
  */
-export { type OfferedSlot, offeredSlotsOf } from './slots.repository.js';
+export { type OfferedSlot, offeredSlotsOf, type ProgrammeFloors } from './slots.repository.js';
 /**
  * A slot by its id, active or not, on the caller's transaction: the weekday and local start the
  * confirm job generates an enrollment's sessions on, read under the slot's lock (T039, T034's note).
@@ -369,6 +403,9 @@ export {
   type ProgrammeBookablePackage,
   type ProgrammePriceRow,
   type ProgrammeTerms,
+  type ProgrammeUsdPriceRow,
+  /** 006:T060: a package's dollars for a length, which booking's quotes are priced from. */
+  usdPriceForLength,
 } from './packages.repository.js';
 /**
  * 006:T004 (R-503, R-515; Q-5 (a)): whether a programme package may be shown and booked now (the
@@ -393,9 +430,17 @@ export {
   packageOwnerOf,
   /** 003:T135: the riwaya of the approved ijazah each package names, in one read. */
   packageRiwayasOf,
-  packageOf as teacherPackageOf,
   type PackageRow,
 } from './packages.repository.js';
+/**
+ * 006:T058 (FR-804): that read in EGP, a package's dollar prices at what a Student in Egypt pays now,
+ * until 006:T059 to T061 read quotes; `main.ts` and `worker.ts` bind its rates once.
+ */
+export {
+  bindEgpView,
+  type EgpViewSources,
+  egpPackageOf as teacherPackageOf,
+} from './packages.egp-view.js';
 export type { TeacherSlots };
 
 /** The subjects list's router, mounted under `catalog.subjects` by `app.router.ts` (T038). */
@@ -482,10 +527,19 @@ export const discoveryStore: DiscoveryStore = {
 export function createDiscoveryCatalog(
   settings: SettingsReader,
   storage: Pick<StoragePort, 'temporaryLink'>,
+  // 006:T059 (FR-805): pricing's ports, by which a student reads every price in their own currency.
+  pricing?: StudentPricingPorts,
 ): DiscoveryCatalog {
-  return new DiscoveryService({ settings, storage, store: discoveryStore });
+  return new DiscoveryService({
+    settings,
+    storage,
+    store: discoveryStore,
+    ...(pricing === undefined ? {} : { pricing }),
+  });
 }
 export type { DiscoveryCatalog };
+/** 006:T059 (FR-805, FR-807): a student's price of an assessment now, for the checkout's summary. */
+export { assessmentPriceNow, type PricedReader, publishedWorth } from './discovery.prices.js';
 
 // ---------------------------------------------------------------------------------------------
 // T003 of specs/005-certification: the teacher's signature (FR-601, SRS FR-IJAZAH-12; research

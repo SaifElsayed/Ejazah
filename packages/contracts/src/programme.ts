@@ -13,11 +13,12 @@
 import { z } from 'zod';
 
 import { MAX_WEEKLY_TIMES } from './booking.js';
-import { checkoutQuotedSummary, checkoutUrl } from './checkout.js';
+import { checkoutPaid, checkoutQuotedSummary, checkoutUrl } from './checkout.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate } from './onboarding.js';
 import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.js';
 import { termsVersion } from './platform.js';
+import { moneyAmount } from './pricing.js';
 import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /**
@@ -57,7 +58,8 @@ const assessmentNotes = z.string().trim().min(1).max(PROGRAMME_NOTES_MAX_LENGTH)
 const deprecatedOfferText = assessmentNotes;
 
 /** A whole number of piasters above zero (ERD section 0). */
-const programmePiasters = z.int().positive();
+/** 006:T061 (FR-815): 0 is a programme wholly discounted in the student's country. */
+const programmePiasters = z.int().nonnegative();
 
 /** ERD `programme_state`: where a programme stands (data-model.md, «State transitions»). */
 export const programmeState = z.enum(['awaiting_offer', 'offered', 'active', 'paused', 'closed']);
@@ -168,6 +170,37 @@ export const programmeOffer = z.object({
   /** The count × the package's price for that length, read under the package's lock (R-506). */
   total_piasters: programmePiasters,
   sessionPrice_piasters: programmePiasters,
+  /**
+   * 006:T060 (FR-808): the offer in the student's currency, to the student alone: a session, the total,
+   * the assessment's fee as paid and the rest. The two fields above stay, its worth in pounds. Absent
+   * on an offer from before the country batch. Additive (R-API-9).
+   */
+  price: z
+    .object({
+      unit: moneyAmount,
+      total: moneyAmount,
+      assessmentPaid: moneyAmount,
+      rest: moneyAmount,
+      /**
+       * 006:T061 (FR-811): paid by months: how many, what each charges, the last, and what
+       * is left to pay by months, their sum, beside `rest` in full. Nothing of either is explained further. Absent
+       * where it is paid in full only, and on a renewal. Additive (R-API-9).
+       */
+      months: z
+        .object({
+          count: z.int().positive(),
+          month: moneyAmount,
+          last: moneyAmount,
+          total: moneyAmount,
+        })
+        .exactOptional(),
+    })
+    .exactOptional(),
+  /**
+   * 006:T060 (FR-808): the teacher's expected share of the rest, in pounds, to the teacher alone; the
+   * two `_piasters` fields above then carry it and a session's part, never the price. Additive.
+   */
+  expectedShare_piasters: z.int().nonnegative().exactOptional(),
   offeredAt: z.iso.datetime(),
   /**
    * 006:T040 (owner-decisions §H 45, the owner's «تمام موافق» of 2026-12-03): each time the offer
@@ -244,6 +277,19 @@ export const programmeOfferTerms = z.object({
    * habit. Additive (R-API-9).
    */
   lastNotes: assessmentNotes.nullable().optional(),
+  /**
+   * 006:T060 (FR-808): the teacher's expected share in pounds of one session of each length, and the
+   * part the assessment already paid: the form shows sessions × a session's less that part. Absent
+   * on a programme from before the country batch. Additive (R-API-9).
+   */
+  expectedShares: z
+    .object({
+      session30_piasters: z.int().nonnegative(),
+      session45_piasters: z.int().nonnegative(),
+      session60_piasters: z.int().nonnegative(),
+      assessmentPaid_piasters: z.int().nonnegative(),
+    })
+    .exactOptional(),
 });
 
 /**
@@ -485,6 +531,8 @@ export const programmeOfferOutput = z.object({
   total_piasters: programmePiasters,
   sessionPrice_piasters: programmePiasters,
   monthCount: z.int().positive(),
+  /** 006:T060: the teacher's expected share, which the two fields above then carry. Additive. */
+  expectedShare_piasters: z.int().nonnegative().exactOptional(),
 });
 
 /** `programme.offer`'s refusals (FR-705, R-506; app-surface.md). */
@@ -518,8 +566,10 @@ export const programmeOfferRefusal = z.enum([
  * 006:T051 (SRS DEC-145; FR-713 as amended): the version of the first tick's text, `programme.student.
  * autoRenewConsent` in the phone's catalogues, the Arabic and its English together. A changed text
  * takes a new version here, and the older ones stay in the list while a build that shows them is out.
+ * 006:T061 (FR-811): the amount in the student's own currency, the currency's name where «جنيه» was; the
+ * text of before named pounds alone, in no released build, so it is refused.
  */
-export const AUTO_RENEW_CONSENT_VERSION = '2026-12-13';
+export const AUTO_RENEW_CONSENT_VERSION = '2026-12-16';
 export const AUTO_RENEW_CONSENT_VERSIONS: readonly string[] = [AUTO_RENEW_CONSENT_VERSION];
 
 /**
@@ -533,13 +583,24 @@ export function laterMonthFollows(month: number, monthCount: number): boolean {
 
 /**
  * 006:T051 (SRS DEC-145): the automatic renewal's consent, two separate ticks, sent beside `saveCard:
- * true`. The first agrees to a charge of `amount_piasters` every 4 weeks, the amount the student read,
- * which must be what this order charges; the second to the Terms and the privacy policy, at the Terms'
+ * true`. The first agrees to a charge of `amount` every 4 weeks, the amount the student read, in their
+ * currency (006:T061; FR-811), which must be what this order charges; the second to the Terms and the privacy policy, at the Terms'
  * version in force. Each is optional here so that one tick alone reaches the server's own refusal
  * (`consent_required`). Never a card's number or token (SC-707).
  */
 export const programmeConsents = z.object({
-  autoRenew: z.object({ textVersion: termsVersion, amount_piasters: programmePiasters }).optional(),
+  autoRenew: z
+    .object({
+      textVersion: termsVersion,
+      /** 006:T061: additive (R-API-9); it stands before the pounds beside it. */
+      amount: moneyAmount.exactOptional(),
+      /** @deprecated 006:T061: the amount in pounds, from a text that named them. */
+      amount_piasters: z.int().positive().exactOptional(),
+    })
+    .refine(({ amount, amount_piasters }) => (amount ?? amount_piasters) !== undefined, {
+      message: 'The first tick names the amount the student read.',
+    })
+    .optional(),
   terms: z.object({ termsVersion }).optional(),
 });
 
@@ -549,6 +610,11 @@ export const programmePayInput = z.object({
   plan: programmePlan,
   /** The student's consent to save the card for the later months (FR-713, R-510). */
   saveCard: z.boolean(),
+  /**
+   * 006:T060 (FR-808): the offer's total as the student saw it (`offer.price.total`); another amount
+   * now refuses `SUMMARY_CHANGED`. Additive (R-API-9).
+   */
+  quotedTotal: moneyAmount.exactOptional(),
   /** 006:T051: both ticks with `saveCard: true`, none without it. Additive (R-API-9). */
   consents: programmeConsents.optional(),
   idempotencyKey,
@@ -564,7 +630,7 @@ export const programmeRenewInput = z.object({
 });
 
 /** `programme.pay`'s and `programme.renew`'s answer: the gateway's hosted checkout. */
-export const programmeCheckoutOutput = z.object({ checkoutUrl });
+export const programmeCheckoutOutput = z.object({ checkoutUrl, paid: checkoutPaid });
 
 /**
  * `programme.pay`'s refusals; `payee_unverified` before the gateway, in live mode only (FR-716),

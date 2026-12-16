@@ -43,6 +43,8 @@ export interface RenewalSource {
   readonly renewalEnabled: boolean;
   /** 006:T047: its weekly time given back after its month's end; absent (a spec's row) read as not. */
   readonly slotReleasedAt?: Date | null;
+  /** 006:T060: the programme's teacher rate, which its month's expected share is at. */
+  readonly teacherSharePercent?: number;
 }
 
 /**
@@ -62,6 +64,7 @@ export async function renewalSourceOf(
       assessmentKind: true,
       assessmentNotes: true,
       renewalEnabled: true,
+      teacherSharePercent: true,
       enrollment: {
         select: {
           status: true,
@@ -101,6 +104,7 @@ export async function renewalSourceOf(
     status: enrollment.status,
     renewalEnabled: row.renewalEnabled,
     slotReleasedAt: enrollment.slotReleasedAt,
+    teacherSharePercent: row.teacherSharePercent,
   };
 }
 

@@ -99,7 +99,14 @@ describe('env.schema (T015, FR-039)', () => {
   // asserts its key is among the offending ones; development and test accept every stand-in.
   // T001 (Phase 1) adds the sign-in and email selectors to the same rule (contracts/ports.md).
   // 002:T177: SMS_PROVIDER leaves it (the case below): no module calls the messaging port.
-  it.each(['VIDEO_PROVIDER', 'PUSH_PROVIDER', 'SIGN_IN_PROVIDER', 'EMAIL_PROVIDER'])(
+  // 006:T055: the exchange rates' selector joins it.
+  it.each([
+    'VIDEO_PROVIDER',
+    'PUSH_PROVIDER',
+    'SIGN_IN_PROVIDER',
+    'EMAIL_PROVIDER',
+    'EXCHANGE_RATE_PROVIDER',
+  ] as const)(
     'refuses %s=fake in every mode but development and test, naming the key (T153, T168, T001)',
     (key) => {
       for (const nodeEnv of modesOutsideDevelopmentAndTest) {
@@ -118,9 +125,7 @@ describe('env.schema (T015, FR-039)', () => {
 
       for (const nodeEnv of ['development', 'test']) {
         const config = loadConfig({ ...validEnv, NODE_ENV: nodeEnv, [key]: 'fake' });
-        expect(
-          config[key as 'VIDEO_PROVIDER' | 'PUSH_PROVIDER' | 'SIGN_IN_PROVIDER' | 'EMAIL_PROVIDER'],
-        ).toBe('fake');
+        expect(config[key]).toBe('fake');
       }
     },
   );
@@ -745,6 +750,8 @@ describe('the Phase 1 keys (T001)', () => {
       'SIGN_IN_PROVIDER',
       'EMAIL_PROVIDER',
       'EMAIL_FROM',
+      // 006:T055: which source of exchange rates serves is the platform's choice; it has no key.
+      'EXCHANGE_RATE_PROVIDER',
       'TRUSTED_PROXY',
       // T147: the proxy's address is the platform's own, as its header is.
       'TRUSTED_PROXY_ADDRESS',
@@ -829,6 +836,47 @@ describe('the gateway (T056)', () => {
       expect(
         refusal({ ...paymobTest, PAYMENT_GATEWAY_MOTO_INTEGRATION_ID: value }).offendingKeys,
       ).toEqual(['PAYMENT_GATEWAY_MOTO_INTEGRATION_ID']);
+    }
+  });
+
+  // 006:T056 (ADR 0031 D9): the other currencies' integrations.
+  const CURRENCY_LISTS = [
+    'PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS',
+    // 006:T061 (the review at 18280864): the split's and the saved card's, by currency too.
+    'PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS',
+    'PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS',
+  ] as const;
+
+  it.each(CURRENCY_LISTS)('reads %s, none by default (006:T056, T061)', (key) => {
+    const read = (value: string) => loadConfig({ ...paymobTest, [key]: value })[key];
+    expect(loadConfig(paymobTest)[key]).toBeUndefined();
+    expect(read('')).toBeUndefined();
+    expect(read('SAR=1000001, KWD=1000002')).toEqual({ SAR: 1_000_001, KWD: 1_000_002 });
+  });
+
+  // 006:T061: the pound's rule in live (003:T109), currency by currency.
+  it('refuses in live a currency charged with no split integration of its own, naming the key', () => {
+    const live = {
+      ...paymobLive,
+      PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS: 'SAR=1000001,KWD=1000002',
+    };
+    const split = 'PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS';
+    expect(refusal(live).offendingKeys).toEqual([split]);
+    expect(refusal({ ...live, [split]: 'SAR=1000003' }).offendingKeys).toEqual([split]);
+    expect(loadConfig({ ...live, [split]: 'SAR=1000003,KWD=1000004' }).PAYMENT_MODE).toBe('live');
+  });
+
+  it.each([
+    ['the pound, which has its own key', 'EGP=1000001'],
+    ['a currency not supported', 'EUR=1000001'],
+    ['a currency named twice', 'SAR=1000001,SAR=1000002'],
+    ['an id not whole', 'SAR=1.5'],
+    ['no id', 'SAR='],
+    ['a second sign', 'SAR=1000001=2'],
+    ['a hanging comma', 'SAR=1000001,'],
+  ])('refuses in a list of the currencies’ integrations %s', (_name, value) => {
+    for (const key of CURRENCY_LISTS) {
+      expect(refusal({ ...paymobTest, [key]: value }).offendingKeys).toEqual([key]);
     }
   });
 
@@ -958,6 +1006,7 @@ describe('the gateway (T056)', () => {
       APPLE_KEY_ID: 'KEYPLACEHOLDER',
       APPLE_PRIVATE_KEY: 'apple-key-placeholder',
       EMAIL_PROVIDER: 'resend',
+      EXCHANGE_RATE_PROVIDER: 'frankfurter',
       EMAIL_PROVIDER_KEY: 're_placeholder',
       EMAIL_FROM: 'no-reply@ijazah.app',
       EMAIL_FROM_NAME: 'إجازة',
@@ -999,6 +1048,7 @@ describe('the gateway (T056)', () => {
       'PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID',
       'PAYMENT_GATEWAY_SAVED_CARD_INTEGRATION_ID',
       'PAYMENT_GATEWAY_MOTO_INTEGRATION_ID',
+      ...CURRENCY_LISTS,
     ]) {
       expect(providerKeys).toContain(key);
       expect(platformKeys).not.toContain(key);
@@ -1441,7 +1491,10 @@ describe('the entrypoints refuse to start on an invalid configuration (T093, FR-
   it.each(['apps/api/src/main.ts', 'apps/api/src/worker.ts'])(
     '%s exits 1 naming the offending keys, before anything else',
     (entrypoint) => {
-      const result = spawnSync(process.execPath, ['--import', 'tsx', entrypoint], {
+      // The workspace packages from source, as `dev:worker` runs: this stage builds none of them, and the
+      // configuration reads the currencies from `packages/money` (006:T061).
+      const node = ['--conditions=@ijazah/source', '--import', 'tsx', entrypoint];
+      const result = spawnSync(process.execPath, node, {
         cwd: repositoryRoot,
         env: { ...system, ...invalidEnv },
         encoding: 'utf8',

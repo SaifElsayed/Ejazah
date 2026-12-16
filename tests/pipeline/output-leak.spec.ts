@@ -156,6 +156,25 @@ describe('the output leak test (T027)', () => {
     ]);
   });
 
+  // 006:T065 (FR-808, FR-817): a student's country is the administrators' to see only.
+  it('fails an answer to a user that names an enrollment’s country, and allows the discounts’ list', () => {
+    const fixture: Snapshot = {
+      procedures: {
+        admin: { 'sessions.monitor.list': { output: { '$.items[].pricing.country': {} } } },
+        app: {
+          'enrollments.get': { output: { '$.pricing.country': {}, '$.countryCode': {} } },
+          'teacher.packages.list': {
+            output: { '$.pricing.sharedDiscounts[].countryCode': {} },
+          },
+        },
+      },
+    };
+    expect(findLeaks(fixture).map((leak) => `${leak.procedure} ${leak.field}`)).toEqual([
+      'enrollments.get $.pricing.country',
+      'enrollments.get $.countryCode',
+    ]);
+  });
+
   it('fails a keyed procedure that answers a token', () => {
     const fixture: Snapshot = {
       procedures: { app: { 'account.delete': { output: { '$.accessToken': {} } } } },

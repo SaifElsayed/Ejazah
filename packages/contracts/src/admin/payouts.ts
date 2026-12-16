@@ -18,6 +18,7 @@ import { z } from 'zod';
 
 import { idempotencyKey } from '../idempotency-key.js';
 import { adminReason } from './admins.js';
+import { moneyAmount } from '../pricing.js';
 import { shareReleaseMilestone, shareReleaseState } from '../teacher-dues.js';
 
 /** A whole number of piasters (ERD §0). */
@@ -38,7 +39,15 @@ export const payoutFigures = z.object({
   paidThisMonth_piasters: amountPiasters,
   /** The teachers' share of the refunds recorded on their orders (Q-6 as revised). */
   takenOff_piasters: amountPiasters,
+  /**
+   * 006:T062 (SRS DEC-149; FR-813): the releases in none of these figures, resting on an order whose
+   * pounds are not recorded yet; absent when none. Additive (R-API-9).
+   */
+  awaitingEgp: z.int().positive().optional(),
 });
+
+/** 006:T062 (FR-814): the platform's addition in an amount; absent when none. Additive (R-API-9). */
+const addition = { addition_piasters: amountPiasters.optional() };
 
 /** A page starts after this teacher, in the list's order. */
 export const payoutsListCursor = z.uuid();
@@ -70,6 +79,12 @@ export const payoutsGetInput = z.strictObject({ teacherUserId: z.uuid() });
 export const payoutReleaseOrder = z.object({
   paymentId: z.uuid(),
   amount_piasters: amountPiasters,
+  ...addition,
+  /**
+   * 006:T065 (FR-817): what the student was charged for the order, in their currency, the
+   * administrator's alone. Additive (R-API-9).
+   */
+  charged: moneyAmount.optional(),
 });
 
 /** One release of the teacher («ليه»), with the order and the student behind it. */
@@ -78,6 +93,7 @@ export const payoutRelease = z.object({
   releaseId: z.uuid().optional(),
   part: shareReleaseMilestone,
   amount_piasters: amountPiasters,
+  ...addition,
   state: shareReleaseState,
   fallsDueAt: z.iso.datetime().optional(),
   waitsForCase: z.boolean(),
@@ -94,6 +110,14 @@ export const payoutRelease = z.object({
    */
   orders: z.array(payoutReleaseOrder),
 });
+
+/**
+ * 006:T062 (FR-813): a release with no amount yet, and the orders whose pounds an administrator has to
+ * record (`payouts.recordReceived`) before it has one. It never falls due until then.
+ */
+export const payoutUndetermined = payoutRelease
+  .pick({ part: true, fallsDueAt: true, waitsForCase: true, enrollmentId: true, student: true })
+  .extend({ ...addition, awaitedPaymentIds: z.array(z.uuid()) });
 
 /** One refund recorded on the teacher's orders («عليه»). */
 export const payoutDeduction = z.object({
@@ -120,10 +144,21 @@ export const payoutsGetOutput = z.object({
   payoutAccountMasked: z.string().max(16).optional(),
   figures: payoutFigures,
   releases: z.array(payoutRelease),
+  /** 006:T062: absent where every amount is known. Additive (R-API-9). */
+  undetermined: z.array(payoutUndetermined).optional(),
   deductions: z.array(payoutDeduction),
 });
 
-export const payoutsMarkInput = z.strictObject({ releaseId: z.uuid(), idempotencyKey });
+/**
+ * 006:T065 (FR-813): `amount_piasters` is the amount the administrator saw. A correction of an order's
+ * pounds changes a release not yet paid, so a mark of another amount is refused `CONFLICT`
+ * `amount_changed`. Optional (R-API-9); the panel always sends it.
+ */
+export const payoutsMarkInput = z.strictObject({
+  releaseId: z.uuid(),
+  amount_piasters: amountPiasters.optional(),
+  idempotencyKey,
+});
 
 /**
  * The undo of a mark made in error (the owner's «موافق على الاتنين», 2026-11-18; SRS DEC-89): the
@@ -147,7 +182,8 @@ const excusedReason = z.string().trim().min(1).max(500);
  * 006:T032 (the owner's «ب» on DEC-119's excuse, 2026-12-01): an administrator's excused release
  * («صرف بعذر») on a recitation teacher's dropout, keyed. The amount crosses as a number the service
  * judges: not whole piasters above zero is `CONFLICT` `amount_invalid`, as T032 words it; above the
- * cap `above_cap`. Refused too: `not_recitation`, `not_teacher_dropout`, `excused_live`.
+ * cap `above_cap`. Refused too: `not_recitation`, `not_teacher_dropout`, `excused_live`, and (006:T062)
+ * `egp_awaited` while what the sessions taken brought is not recorded.
  */
 export const payoutsAddExcusedInput = z.strictObject({
   enrollmentId: z.uuid(),
@@ -167,6 +203,34 @@ export const payoutsCancelExcusedInput = z.strictObject({
   idempotencyKey,
 });
 
+/** 006:T062: what the order brought, in whole piasters above zero. */
+const receivedPiasters = z.int().positive();
+
+/**
+ * 006:T062 (SRS DEC-149; FR-813): what a paid order in another currency brought, recorded where the
+ * gateway did not say it, keyed and with a reason; the teacher's share and its releases follow from it.
+ * Refused `NOT_FOUND` for an unknown order, `CONFLICT` `in_pounds`, `not_paid` or `already_recorded`.
+ */
+export const payoutsRecordReceivedInput = z.strictObject({
+  paymentId: z.uuid(),
+  received_piasters: receivedPiasters,
+  reason: excusedReason,
+  idempotencyKey,
+});
+
+/**
+ * 006:T062: the correction of that record, naming the figure it replaces. Refused as the record is, and
+ * `CONFLICT` `not_recorded`, `reported_by_gateway`, `changed_meanwhile` (another correction came first),
+ * `release_paid` (a release of the order is marked paid) or `release_fixed` (one is written on other
+ * facts than today's, such as before a refund).
+ */
+export const payoutsCorrectReceivedInput = payoutsRecordReceivedInput.extend({
+  current_piasters: receivedPiasters,
+});
+
+export type PayoutUndetermined = z.infer<typeof payoutUndetermined>;
+export type PayoutsRecordReceivedInput = z.infer<typeof payoutsRecordReceivedInput>;
+export type PayoutsCorrectReceivedInput = z.infer<typeof payoutsCorrectReceivedInput>;
 export type PayoutFigures = z.infer<typeof payoutFigures>;
 export type PayoutsListInput = z.infer<typeof payoutsListInput>;
 export type PayoutsListItem = z.infer<typeof payoutsListItem>;

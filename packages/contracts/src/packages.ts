@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import { subjectSummary } from './catalog.js';
 import { idempotencyKey } from './idempotency-key.js';
+import { moneyAmount, paymentCurrency } from './pricing.js';
 
 /** The lengths a session and a slot may have, in minutes (FR-PROFILE-2, FR-PROFILE-4 as amended). */
 export const SESSION_LENGTHS_MINUTES = [30, 45, 60] as const;
@@ -21,8 +22,11 @@ export const sessionLengthMinutes = z.literal(SESSION_LENGTHS_MINUTES);
 /** ERD `package_track` (ADR 0018 D1). */
 export const packageTrack = z.enum(['recitation', 'ijazah_track']);
 
-/** A package's total price, whole piasters, more than zero (FR-311). */
-export const packagePricePiasters = z.int().positive();
+/** A package's total price as its teacher set it, whole piasters, more than zero (FR-311). */
+const teacherPricePiasters = z.int().positive();
+
+/** A price as a student reads it: 0 where it is wholly discounted (006:T061; FR-815). */
+export const packagePricePiasters = z.int().nonnegative();
 
 /**
  * The most sessions a package may have (the owner's decision of 2026-11-02): the confirmation
@@ -65,7 +69,7 @@ export const teacherFixedPackage = z.object({
   isProgramme: z.literal(false).exactOptional(),
   sessionCount,
   sessionDurationMinutes: sessionLengthMinutes,
-  price_piasters: packagePricePiasters,
+  price_piasters: teacherPricePiasters,
   /** `packages/money`'s `perSession` of the price over the count (R-212); rounding may give zero. */
   perSession_piasters: z.int().nonnegative(),
   isActive: z.boolean(),
@@ -86,6 +90,30 @@ export const programmePrices = z.object({
   m60_piasters: packagePricePiasters,
 });
 
+/** The most a teacher may ask for a session, 100 dollars (the owner, 2026-12-16; PR #176 r1 Minor 6). */
+export const MAX_PACKAGE_PRICE_USD_CENTS = 10_000;
+
+/** 006:T058 (FR-804, SRS DEC-148): a price as its teacher types it, whole US cents above zero. */
+export const packagePriceUsdCents = z.int().positive().max(MAX_PACKAGE_PRICE_USD_CENTS);
+
+/**
+ * 006:T058 (FR-804): a programme package's three session prices in US cents (ERD section 15 rule
+ * 121). `programmePrices` stays for an app of before: read, it is these at the day's rate; sent, it is
+ * refused by name.
+ */
+export const programmeUsdPrices = z.object({
+  m30_usd_cents: packagePriceUsdCents,
+  m45_usd_cents: packagePriceUsdCents,
+  m60_usd_cents: packagePriceUsdCents,
+});
+
+/** 006:T058 (FR-804): the three in the currency of the teacher's own country, approximate. */
+export const programmeEquivalents = z.object({
+  m30: moneyAmount,
+  m45: moneyAmount,
+  m60: moneyAmount,
+});
+
 /**
  * 006:T003 (R-503, K-3): a programme package, an `ijazah_track` one created while
  * `programme_enabled` is on: its three prices, and no count, length or total. 006:T028 (B-FA; SRS
@@ -98,7 +126,12 @@ export const teacherProgrammePackage = z.object({
   subject: subjectSummary,
   track: packageTrack,
   isProgramme: z.literal(true),
+  /** EGP: 006:T058: the dollar prices at the day's rate; on a package of before, as it was typed. */
   prices: programmePrices,
+  /** 006:T058: absent on a package of before, inactive until its teacher types them. */
+  usdPrices: programmeUsdPrices.exactOptional(),
+  /** 006:T058: answered by `list` alone, beside `usdPrices`. */
+  equivalents: programmeEquivalents.exactOptional(),
   isActive: z.boolean(),
   activeEnrollmentCount: z.int().nonnegative(),
   frozen: z.boolean(),
@@ -115,10 +148,31 @@ export const teacherPackage = z.discriminatedUnion('isProgramme', [
   teacherProgrammePackage,
 ]);
 
+/** 006:T058: a currency's units for one dollar × 10^8, `packages/money`'s `RateE8`. */
+const rateE8 = z.int().positive();
+
+/**
+ * 006:T058 (FR-804): what the editor computes with, through `packages/money`, while a price is typed:
+ * the pound's rate for the share, the rate of the currency of the teacher's own country (the pound
+ * when it is unknown) for the equivalent, and each discount the teacher shares.
+ */
+export const packagePricing = z.object({
+  egp_rate_e8: rateE8,
+  own: z.object({ currency: paymentCurrency, rate_e8: rateE8 }),
+  sharedDiscounts: z.array(
+    z.object({
+      countryCode: z.string().length(2),
+      percent: z.int().min(1).max(100),
+    }),
+  ),
+});
+
 /** `teacher.packages.list`'s answer. */
 export const packagesListOutput = z.object({
   published: z.boolean(),
   packages: z.array(teacherPackage),
+  /** 006:T058: absent while the pound has no rate. */
+  pricing: packagePricing.exactOptional(),
 });
 
 const packageCreateTerms = z.object({
@@ -133,9 +187,11 @@ const packageCreateTerms = z.object({
   /** Set on today's package; absent on a programme package (006:T003). */
   sessionCount: sessionCount.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
-  price_piasters: packagePricePiasters.optional(),
-  /** 006:T003 (R-503): a programme package's three prices; 006:T028 (FR-752): on either track. */
+  price_piasters: teacherPricePiasters.optional(),
+  /** Deprecated (006:T058, FR-804): EGP prices, refused by name (`dollar_prices_required`). */
   prices: programmePrices.optional(),
+  /** 006:T058: a programme package's three prices in US cents, on either track. */
+  usdPrices: programmeUsdPrices.optional(),
   isActive: z.boolean(),
   idempotencyKey,
 });
@@ -144,11 +200,13 @@ const packageCreateTerms = z.object({
  * 006:T003 (R-503, FR-704): a package has its count, length and price, or a programme package's
  * three prices and none of the three; 006:T028 (FR-752): on either track. Which one the track's
  * switch allows is the service's (`programme_enabled`, `recitation_programme_enabled`); a mixed
- * shape is refused here.
+ * shape is refused here. 006:T058: the three prices are in dollars; EGP ones pass here, so that the
+ * service refuses them by name.
  */
 function hasOneShape(terms: z.infer<typeof packageCreateTerms>): boolean {
   const fixed = [terms.sessionCount, terms.sessionDurationMinutes, terms.price_piasters];
-  if (terms.prices === undefined) return fixed.every((value) => value !== undefined);
+  if (terms.prices === undefined && terms.usdPrices === undefined)
+    return fixed.every((value) => value !== undefined);
   return fixed.every((value) => value === undefined);
 }
 
@@ -164,16 +222,29 @@ export const packagesCreateInput = packageCreateTerms.refine(hasOneShape, {
  */
 // 003:T135 (ERD §4 row 106): `ijazah_not_approved` on `credentialId`, a credential that is not one of the
 // teacher's approved ijazahs. Additive.
-export const packageCreateRefusal = z.enum(['package_creation_off', 'ijazah_not_approved']);
+// 006:T058 (FR-804): `dollar_prices_required` on `prices` (`VALIDATION_FAILED`), prices typed in EGP;
+// `rate_missing` on `usdPrices` (`CONFLICT`), the pound has no exchange rate yet. Additive.
+export const packageCreateRefusal = z.enum([
+  'package_creation_off',
+  'ijazah_not_approved',
+  'dollar_prices_required',
+  'rate_missing',
+]);
 
 /**
  * 006:T003 (FR-701, SRS DEC-110, the owner's Q-3 (a)(a); lane b's T002): `teacher.packages.update`
  * refuses reactivating an old-style ijazah-track package while `programme_enabled` is on, a
  * `CONFLICT` with this code on `isActive`; turning the switch off reactivates none. 006:T034 (B-FA;
  * FR-764; the owner's «لا مينفعش يفتحها», 2026-12-01): and any inactive package's reactivation while
- * its track's creation switch is off, `package_creation_off` on `isActive`. Additive.
+ * its track's creation switch is off, `package_creation_off` on `isActive`. Additive. 006:T058
+ * (FR-804): and one whose three prices are still in EGP, `dollar_prices_required` on `isActive`, unless
+ * the same edit types them in dollars. Additive.
  */
-export const packageReactivationRefusal = z.enum(['programme_switch_on', 'package_creation_off']);
+export const packageReactivationRefusal = z.enum([
+  'programme_switch_on',
+  'package_creation_off',
+  'dollar_prices_required',
+]);
 
 /** The subject never changes; the service refuses track and length on a frozen package. */
 export const packagesUpdateInput = z.object({
@@ -181,9 +252,11 @@ export const packagesUpdateInput = z.object({
   sessionCount: sessionCount.optional(),
   track: packageTrack.optional(),
   sessionDurationMinutes: sessionLengthMinutes.optional(),
-  price_piasters: packagePricePiasters.optional(),
-  /** 006:T003 (R-503): a programme package's three prices; the service refuses them on any other. */
+  price_piasters: teacherPricePiasters.optional(),
+  /** Deprecated (006:T058, FR-804): EGP prices, refused by name (`dollar_prices_required`). */
   prices: programmePrices.optional(),
+  /** 006:T058: a programme package's three prices in US cents; the service refuses them on any other. */
+  usdPrices: programmeUsdPrices.optional(),
   isActive: z.boolean().optional(),
 });
 
@@ -193,6 +266,9 @@ export type TeacherPackage = z.infer<typeof teacherPackage>;
 export type TeacherFixedPackage = z.infer<typeof teacherFixedPackage>;
 export type TeacherProgrammePackage = z.infer<typeof teacherProgrammePackage>;
 export type ProgrammePrices = z.infer<typeof programmePrices>;
+export type ProgrammeUsdPrices = z.infer<typeof programmeUsdPrices>;
+export type ProgrammeEquivalents = z.infer<typeof programmeEquivalents>;
+export type PackagePricing = z.infer<typeof packagePricing>;
 export type PackageReactivationRefusal = z.infer<typeof packageReactivationRefusal>;
 export type PackagesListOutput = z.infer<typeof packagesListOutput>;
 export type PackagesCreateInput = z.infer<typeof packagesCreateInput>;
@@ -214,8 +290,12 @@ export const packagesAveragePriceInput = z
 /**
  * Its answer: the average price per session of the other teachers' published packages on that
  * track and length, absent when fewer than three such teachers have one. It names no teacher.
+ * 006:T058 (FR-804, DEC-88 as amended): in dollars, with its equivalent in the currency of the
+ * teacher's own country, absent while the pound has no rate, as the EGP amount is.
  */
 export const packagesAveragePriceOutput = z.object({
+  averagePerSession_usd_cents: z.int().positive().optional(),
+  averageEquivalent: moneyAmount.optional(),
   averagePerSession_piasters: z.int().nonnegative().optional(),
 });
 

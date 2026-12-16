@@ -8,7 +8,7 @@
 // database in `tests/db-integrity/discovery-teacher.spec.ts`. `discovery.browse`'s cards carried no
 // photo (the owner's decision of 2026-11-02) until 003:T135, which shows it as a signed link.
 import type { DiscoveryCard } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -17,6 +17,7 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import { SettingError } from '../../platform/settings/settings-reader.js';
 import type { VisibleTeacher } from '../identity/index.js';
 import { DiscoveryService, type DiscoveryStore } from './discovery.service.js';
+import { pricingStandIn } from './pricing.fixtures.js';
 
 const TX = {} as Transaction;
 const MALE = 'male' as RequesterGender;
@@ -46,7 +47,7 @@ interface Programme {
   readonly enabled: 0 | 1;
   readonly fee: number;
 }
-const OPEN: Programme = { enabled: 1, fee: 50_000 };
+const OPEN: Programme = { enabled: 1, fee: 1_000 };
 
 function world(
   teachers: VisibleTeacher[],
@@ -102,8 +103,10 @@ function world(
         calls.push(['settings', key]);
         if (key === 'discovery_page_size') return schema.parse(PAGE_SIZE);
         if (key === 'programme_enabled') return schema.parse(programme.enabled);
-        if (key === 'assessment_price_piasters') return schema.parse(programme.fee);
-        if (key === 'assessment_duration_minutes') return schema.parse(30);
+        // 006:T059 (rule d): each track's own fee; the cases here give both the same.
+        if (key === 'assessment_price_usd_cents') return schema.parse(programme.fee);
+        if (key === 'recitation_assessment_price_usd_cents') return schema.parse(programme.fee);
+        if (key === 'assessment_teacher_share_percent') return schema.parse(70);
         if (key !== 'document_link_ttl_seconds') throw new SettingError(key, 'missing');
         return schema.parse(TTL_SECONDS);
       },
@@ -115,6 +118,8 @@ function world(
       },
     },
     store,
+    // 006:T059 (rule d): dollars read at 50 pounds each, for a reader of no known country.
+    pricing: pricingStandIn(),
   });
   return { calls, service };
 }
@@ -289,10 +294,11 @@ describe('DiscoveryService.browse: the search (T070, FR-333; 003:T135)', () => {
 describe('discovery and the programme package (006:T004)', () => {
   const PROGRAMME_ONLY = '0199d0a0-0000-7000-8000-0000000000e7';
   const PROGRAMME_PACKAGE = '0199d0a0-0000-7000-8000-0000000000e8';
-  const PRICES = {
-    m30_piasters: piasters(28_000),
-    m45_piasters: piasters(20_000),
-    m60_piasters: piasters(35_000),
+  // 006:T059 (rule d): in dollars, worth 280, 200 and 350 pounds at 50.
+  const USD_PRICES = {
+    m30_usd_cents: usdCents(560),
+    m45_usd_cents: usdCents(400),
+    m60_usd_cents: usdCents(700),
   };
   const FIXED = {
     id: PACKAGE,
@@ -308,7 +314,7 @@ describe('discovery and the programme package (006:T004)', () => {
     subject: SUBJECT,
     track: 'ijazah_track' as const,
     isProgramme: true as const,
-    prices: PRICES,
+    usdPrices: USD_PRICES,
   };
 
   function profile(programme: Programme) {
@@ -336,6 +342,14 @@ describe('discovery and the programme package (006:T004)', () => {
         prices: { m30_piasters: 28_000, m45_piasters: 20_000, m60_piasters: 35_000 },
         priceRange: { lowest_piasters: 20_000, highest_piasters: 35_000 },
         assessmentPrice_piasters: 50_000,
+        // 006:T059 (rule d): the reader's own, dollars for one of no known country.
+        sessionPrices: {
+          m30: { price_usd_cents: 560 },
+          m45: { price_usd_cents: 400 },
+          m60: { price_usd_cents: 700 },
+        },
+        sessionPriceRange: { lowest: { price_usd_cents: 400 }, highest: { price_usd_cents: 700 } },
+        assessmentPrice: { price_usd_cents: 1_000 },
       },
     ]);
   });
@@ -343,7 +357,7 @@ describe('discovery and the programme package (006:T004)', () => {
   // 006:T034 (B-FA lane k, rule d; FR-764): the switch is «creating new packages» and closes nothing
   // here; only the fee unset closes the programme.
   it('shows the programme package on the profile while the creation switch is off (006:T034)', async () => {
-    const { service } = profile({ enabled: 0, fee: 50_000 });
+    const { service } = profile({ enabled: 0, fee: 1_000 });
     const { packages } = await service.teacher(TX, MALE, { teacherId: TEACHER });
     expect(packages).toHaveLength(2);
   });
@@ -439,7 +453,7 @@ describe('discovery and the programme package (006:T004)', () => {
 
   // 006:T034 (rule d; FR-764): the creation switch off lists them as open.
   it('lists a programme package’s teacher while the creation switch is off (006:T034)', async () => {
-    const { asked, service } = browsing({ enabled: 0, fee: 50_000 });
+    const { asked, service } = browsing({ enabled: 0, fee: 1_000 });
     await service.browse(TX, MALE, {});
     expect(asked[0]?.candidateIds).toHaveLength(2);
   });

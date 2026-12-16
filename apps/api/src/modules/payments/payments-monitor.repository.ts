@@ -15,6 +15,8 @@
 // NULL, so a page holding such an order is listed whole; only the contract's edge maps it to `''`
 // (`payments-monitor.service.ts`). Each read also selects the programme's terms of the order (its
 // kind, its month, whether it is automatic and why it failed), columns of the same row.
+import type { Prisma } from '@prisma/client';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { OrderEventType, OrderStatus } from './payments.repository.js';
 
@@ -28,7 +30,19 @@ export interface MonitorOrderRow {
   readonly gatewayOrderId: string | null;
   readonly gatewayTransactionId: string | null;
   readonly status: OrderStatus;
-  readonly grossPiasters: bigint;
+  /** 006:T061 (FR-811): what the student was charged, in `currency`, and the instalment fee in it. */
+  readonly chargedMinor: bigint;
+  readonly instalmentFeeMinor: bigint;
+  /** 006:T054: null while a foreign order's EGP is not known (ERD §15 rule 119). */
+  readonly grossPiasters: bigint | null;
+  /** 006:T062: the administrator's record of it, together or none (rule 119). */
+  readonly grossRecordedByAdminId: string | null;
+  readonly grossRecordedAt: Date | null;
+  readonly grossRecordedReason: string | null;
+  /** The gateway's later figure, where it is not the one recorded (rule 122). */
+  readonly gatewayGrossPiasters: bigint | null;
+  /** 006:T062 (FR-814): the platform's addition to the teacher's share. */
+  readonly teacherTopupPiasters: bigint;
   readonly gatewayFeePiasters: bigint | null;
   readonly netPiasters: bigint | null;
   /** 003:T104: the rate and the teacher's share kept on the order; null before the commission. */
@@ -36,6 +50,8 @@ export interface MonitorOrderRow {
   readonly teacherSharePiasters: bigint | null;
   /** 003:T102 (DEC-82): the refunded total, and when a refund was first flagged with no amount. */
   readonly refundedPiasters: bigint;
+  /** 006:T063 (DEC-151): that total in the order's own currency. */
+  readonly refundedMinor: bigint;
   readonly refundReportedAt: Date | null;
   readonly currency: string;
   readonly createdAt: Date;
@@ -60,6 +76,22 @@ export interface OrderPageQuery {
   readonly limit: number;
   /** One enrollment's orders alone (B42, T047; the note under T047, Q6 (a)). */
   readonly enrollmentId?: string | undefined;
+  /** 006:T062 (FR-813): the paid orders whose pounds are not recorded yet alone. */
+  readonly egpAwaited?: true | undefined;
+}
+
+/** 006:T062 (FR-813): a paid order whose pounds are not recorded yet. */
+const AWAITING_EGP = {
+  grossPiasters: null,
+  status: { in: ['paid', 'refunded'] },
+} satisfies Prisma.PaymentWhereInput;
+
+/**
+ * 006:T065 (FR-813): how many they are, for the administrators' home. No index serves it (R-DB-9): a
+ * scan of the orders on each read of the home.
+ */
+export function ordersAwaitingEgp(tx: Pick<Transaction, 'payment'>): Promise<number> {
+  return tx.payment.count({ where: AWAITING_EGP });
 }
 
 /**
@@ -68,11 +100,12 @@ export interface OrderPageQuery {
  */
 export async function orderPage(
   tx: Pick<Transaction, 'payment'>,
-  { status, after, limit, enrollmentId }: OrderPageQuery,
+  { status, after, limit, enrollmentId, egpAwaited }: OrderPageQuery,
 ): Promise<MonitorOrderRow[]> {
   return tx.payment.findMany({
     where: {
       ...(status === undefined ? {} : { status }),
+      ...(egpAwaited === undefined ? {} : { AND: [AWAITING_EGP] }),
       ...(enrollmentId === undefined ? {} : { enrollmentId }),
       ...(after === undefined ? {} : { id: { lt: after } }),
     },
@@ -84,12 +117,20 @@ export async function orderPage(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      gatewayGrossPiasters: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,
@@ -114,12 +155,20 @@ export async function monitoredOrderOf(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      gatewayGrossPiasters: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,
@@ -218,12 +267,20 @@ export async function paidOrdersOf(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      gatewayGrossPiasters: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,
@@ -253,12 +310,20 @@ export async function enrollmentOrdersOf(
       gatewayOrderId: true,
       gatewayTransactionId: true,
       status: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
       grossPiasters: true,
+      grossRecordedByAdminId: true,
+      grossRecordedAt: true,
+      grossRecordedReason: true,
+      gatewayGrossPiasters: true,
+      teacherTopupPiasters: true,
       gatewayFeePiasters: true,
       netPiasters: true,
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,

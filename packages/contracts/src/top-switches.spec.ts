@@ -133,7 +133,13 @@ describe('sessions.get’s notHeldClaimOpen (Q-p10 (a))', () => {
 describe('the per-track creation switches (006:T034, FR-764)', () => {
   it('names the create refusal package_creation_off', () => {
     // 003:T135 (R3, rule d): + `ijazah_not_approved`, additive.
-    expect(packageCreateRefusal.options).toEqual(['package_creation_off', 'ijazah_not_approved']);
+    expect(packageCreateRefusal.options).toEqual([
+      'package_creation_off',
+      'ijazah_not_approved',
+      // 006:T058 (rule d).
+      'dollar_prices_required',
+      'rate_missing',
+    ]);
   });
 
   it('answers packageCreation per track on the public config, and recitationProgrammeEnabled no more', () => {

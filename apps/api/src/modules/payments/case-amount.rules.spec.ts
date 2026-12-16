@@ -2,7 +2,7 @@
 // The worked example throughout: a 10,000 EGP package of 10 sessions (1,000,000 piasters, 1,000 EGP
 // a session), the teacher's share at 70% (7,000 EGP, 700 EGP a session), the ijazah half at 25%
 // (1,750 EGP).
-import { type Piasters, piasters } from '@ijazah/money';
+import { type Money, money, type Piasters, piasters } from '@ijazah/money';
 import { addDays } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -12,7 +12,32 @@ import {
   type CaseOrder,
   type CaseRelease,
 } from './case-amount.rules.js';
+import { orderInPounds } from './share-release.fixtures.js';
 import type { ReleaseSession } from './share-release.rules.js';
+
+/** Each figure in the orders' currency, and the pounds beside it. */
+const BESIDE = {
+  total: 'total_piasters',
+  refund: 'refund_piasters',
+  owed: 'owed_piasters',
+  decision: 'decision_piasters',
+  refunded: 'refunded_piasters',
+} as const;
+
+/** 006:T063: the amount in pounds, each figure in the orders' currency (pounds here) the same. */
+function inPounds(facts: CaseAmountFacts): Partial<Record<string, unknown>> | undefined {
+  const amount = caseAmountOf(facts);
+  if (amount === undefined) return undefined;
+  const { instalmentFee, ...rest } = { instalmentFee: undefined, ...amount };
+  if (instalmentFee !== undefined) expect(instalmentFee).toEqual(money('EGP', 0));
+  const pounds: Partial<Record<string, unknown>> = { ...rest };
+  for (const [name, beside] of Object.entries(BESIDE)) {
+    if (!(name in pounds)) continue;
+    expect((pounds[name] as Money).amount_minor, name).toBe(pounds[beside]);
+    delete pounds[name];
+  }
+  return pounds;
+}
 
 const EGP = (pounds: number): Piasters => piasters(pounds * 100);
 const ORDER = '0199d0a0-0000-7000-8000-000000000004';
@@ -34,6 +59,7 @@ const tenWith = (...outcomes: string[]): ReleaseSession[] =>
 const HALF_MARKED: CaseRelease = {
   milestone: 'ijazah_half',
   amount_piasters: EGP(1_750),
+  topup_piasters: piasters(0),
   marked: true,
 };
 
@@ -48,9 +74,7 @@ function facts(overrides: Partial<CaseAmountFacts> = {}): CaseAmountFacts {
         paymentId: ORDER,
         kind: 'package',
         instalmentMonth: null,
-        paid_piasters: EGP(10_000),
-        share_piasters: EGP(7_000),
-        refunded_piasters: EGP(0),
+        ...orderInPounds(EGP(10_000), EGP(7_000)),
       },
     ],
     sessions: tenWith(),
@@ -68,7 +92,7 @@ describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
   it('006:T027 red first (mutant M-m3): DEC-119 leaves the ijazah dropout whole: 5,250 + 3,000 + 1,750, on both closes', () => {
     for (const reason of ['teacher_ended', 'absence_termination']) {
       expect(
-        caseAmountOf(
+        inPounds(
           facts({
             track: 'ijazah_track',
             reason,
@@ -88,7 +112,7 @@ describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
 
   it('shows 10,000 paid as 5,250 held + 3,000 the platform’s part + 1,750 released', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         facts({
           track: 'ijazah_track',
           sessions: tenWith('done', 'done', 'done', 'done', 'done'),
@@ -106,7 +130,7 @@ describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
   });
 
   it('counts as released only the releases marked done, a due one still held', () => {
-    const amount = caseAmountOf(
+    const amount = inPounds(
       facts({
         track: 'ijazah_track',
         reason: 'absence_termination',
@@ -121,7 +145,7 @@ describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
   });
 
   it('takes every order of the enrollment', () => {
-    const amount = caseAmountOf(
+    const amount = inPounds(
       facts({
         track: 'ijazah_track',
         orders: [
@@ -130,9 +154,7 @@ describe('a teacher’s dropout on the ijazah track (DEC-85)', () => {
             paymentId: SECOND_ORDER,
             kind: 'package',
             instalmentMonth: null,
-            paid_piasters: EGP(2_000),
-            share_piasters: EGP(1_400),
-            refunded_piasters: EGP(0),
+            ...orderInPounds(EGP(2_000), EGP(1_400)),
           },
         ],
         releases: [HALF_MARKED],
@@ -154,7 +176,7 @@ describe('a teacher’s dropout on recitation (DEC-85; 006:T027, DEC-119)', () =
       ...tenWith('done', 'done', 'done', 'done', 'teacher_no_show'),
       at(11, 'done', 5),
     ];
-    expect(caseAmountOf(facts({ sessions }))).toEqual({
+    expect(inPounds(facts({ sessions }))).toEqual({
       cause: 'recitation_dropout',
       refund_piasters: EGP(5_000),
       release_piasters: EGP(0),
@@ -163,7 +185,7 @@ describe('a teacher’s dropout on recitation (DEC-85; 006:T027, DEC-119)', () =
   });
 
   it('006:T027 red first: never refunds a session the student missed (Q-C3 (b)), and releases nothing for it (DEC-119)', () => {
-    const amount = caseAmountOf(
+    const amount = inPounds(
       facts({ sessions: tenWith('done', 'done', 'done', 'done', 'student_no_show') }),
     );
     expect(amount).toMatchObject({ refund_piasters: EGP(5_000), release_piasters: EGP(0) });
@@ -175,7 +197,7 @@ describe('a teacher’s dropout on recitation (DEC-85; 006:T027, DEC-119)', () =
 describe('a close on a complaint against the student (DEC-86)', () => {
   it('refunds the sessions after the close and releases the delivered and the missed ones’ share', () => {
     const sessions = tenWith('done', 'done', 'done', 'student_no_show', 'student_no_show');
-    expect(caseAmountOf(facts({ reason: 'student_complaint_ended', sessions }))).toEqual({
+    expect(inPounds(facts({ reason: 'student_complaint_ended', sessions }))).toEqual({
       cause: 'student_complaint_close',
       refund_piasters: EGP(5_000),
       release_piasters: EGP(3_500),
@@ -185,14 +207,19 @@ describe('a close on a complaint against the student (DEC-86)', () => {
 
   it('takes an earlier release off the teacher’s, never its own (Q-B1-5 (a))', () => {
     const sessions = tenWith('done', 'done', 'done', 'done', 'done', 'student_no_show');
-    const amount = caseAmountOf(
+    const amount = inPounds(
       facts({
         reason: 'student_complaint_ended',
         track: 'ijazah_track',
         sessions,
         releases: [
           HALF_MARKED,
-          { milestone: 'student_complaint_close', amount_piasters: EGP(2_450), marked: false },
+          {
+            milestone: 'student_complaint_close',
+            amount_piasters: EGP(2_450),
+            topup_piasters: piasters(0),
+            marked: false,
+          },
         ],
       }),
     );
@@ -217,9 +244,7 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
         paymentId: ORDER,
         kind: 'package',
         instalmentMonth: null,
-        paid_piasters: EGP(1_000),
-        share_piasters: EGP(700),
-        refunded_piasters: EGP(0),
+        ...orderInPounds(EGP(1_000), EGP(700)),
       },
     ],
     sessions,
@@ -238,7 +263,7 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
         at(7, 'cancelled_by_admin'),
         at(8, 'cancelled_by_admin'),
       ];
-      expect(caseAmountOf(facts({ reason, ...eight(sessions) }))).toEqual({
+      expect(inPounds(facts({ reason, ...eight(sessions) }))).toEqual({
         cause: 'student_fault_close',
         owed_piasters: EGP(125),
         decision_piasters: EGP(375),
@@ -261,7 +286,7 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
       // Session 2's make-up, delivered: session 2 was taken.
       at(9, 'done', 2),
     ];
-    expect(caseAmountOf(facts({ reason: 'student_banned', ...eight(sessions) }))).toEqual({
+    expect(inPounds(facts({ reason: 'student_banned', ...eight(sessions) }))).toEqual({
       cause: 'student_fault_close',
       owed_piasters: EGP(375),
       decision_piasters: EGP(375),
@@ -285,7 +310,7 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
       // Session 5's make-up, withdrawn by the teacher's dispute before it started.
       at(9, 'makeup_withdrawn', 5),
     ];
-    expect(caseAmountOf(facts({ reason: 'student_banned', ...eight(sessions) }))).toEqual({
+    expect(inPounds(facts({ reason: 'student_banned', ...eight(sessions) }))).toEqual({
       cause: 'student_fault_close',
       owed_piasters: EGP(125),
       decision_piasters: EGP(375),
@@ -297,7 +322,7 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
   it('takes an earlier release off the teacher’s, as a complaint close does (Q-B1-5 (a))', () => {
     const sessions = tenWith('done', 'done', 'done', 'done', 'done', 'student_no_show');
     expect(
-      caseAmountOf(
+      inPounds(
         facts({
           reason: 'student_fault_confirmed',
           track: 'ijazah_track',
@@ -311,9 +336,9 @@ describe('a close on a student’s ban or confirmed fault (003:T124, DEC-91)', (
 
 describe('the refunds already recorded (Q-C1 (a))', () => {
   it('are shown beside the amount, nothing taken off it', () => {
-    const amount = caseAmountOf(
+    const amount = inPounds(
       facts({
-        orders: [{ ...facts().orders[0]!, refunded_piasters: EGP(1_000) }],
+        orders: [{ ...facts().orders[0]!, refunded: money('EGP', EGP(1_000)) }],
         sessions: tenWith('done', 'done', 'done', 'done'),
       }),
     );
@@ -327,17 +352,17 @@ describe('no amount', () => {
   it.each(['admin_cancellation', 'makeup_refused', 'refund_choice'])(
     'for a reason outside the map: %s',
     (reason) => {
-      expect(caseAmountOf(facts({ reason }))).toBeUndefined();
+      expect(inPounds(facts({ reason }))).toBeUndefined();
     },
   );
 
   it('for a complaint or a session dispute, whatever its text', () => {
-    expect(caseAmountOf(facts({ kind: 'absence_complaint' }))).toBeUndefined();
-    expect(caseAmountOf(facts({ kind: 'session_dispute' }))).toBeUndefined();
+    expect(inPounds(facts({ kind: 'absence_complaint' }))).toBeUndefined();
+    expect(inPounds(facts({ kind: 'session_dispute' }))).toBeUndefined();
   });
 
   it('for an enrollment with no paid order carrying a share', () => {
-    expect(caseAmountOf(facts({ orders: [] }))).toBeUndefined();
+    expect(inPounds(facts({ orders: [] }))).toBeUndefined();
   });
 });
 
@@ -358,9 +383,7 @@ const programmeOrder = (
   paymentId: `0199d0a0-0000-7000-8000-0000000006${String(n).padStart(2, '0')}`,
   kind,
   instalmentMonth,
-  paid_piasters: piasters(paid),
-  share_piasters: piasters(share),
-  refunded_piasters: piasters(0),
+  ...orderInPounds(piasters(paid), piasters(share)),
 });
 const ASSESSMENT = programmeOrder(0, 'assessment', 50_000, 35_000);
 const REST_IN_FULL = programmeOrder(1, 'rest_in_full', 950_000, 665_000);
@@ -390,7 +413,7 @@ const programme = (overrides: Partial<CaseAmountFacts>): CaseAmountFacts =>
 describe('006:T012 a programme’s close on a complaint against the student: each session by its own order', () => {
   it('006:T027 red first: a free assessment’s programme is told by its row, its session 1 worth nothing: refund 3 × 250, release 4 × 175 + 175 (FR-747, FR-750)', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_complaint_ended',
           orders: [monthOrder(1), monthOrder(2)],
@@ -407,7 +430,7 @@ describe('006:T012 a programme’s close on a complaint against the student: eac
 
   it('in full, the assessment and 5 sessions taken: refund 35 × 237.50 = 8,312.50 EGP; release 350 + 5 × 166.25 = 1,181.25 EGP', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_complaint_ended',
           orders: [ASSESSMENT, REST_IN_FULL],
@@ -424,7 +447,7 @@ describe('006:T012 a programme’s close on a complaint against the student: eac
 
   it('by months, months 1 and 2 paid, the assessment and 5 sessions taken: refund 3 × 250 EGP; release 350 + 5 × 175 EGP; an unpaid month refunds nothing', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_complaint_ended',
           orders: [ASSESSMENT, monthOrder(1), monthOrder(2)],
@@ -446,7 +469,7 @@ describe('006:T012 a programme’s close on a complaint against the student: eac
       { ...at(10, 'done'), madeUpSequence: 3 },
     ];
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_complaint_ended',
           orders: [ASSESSMENT, monthOrder(1), monthOrder(2)],
@@ -458,13 +481,18 @@ describe('006:T012 a programme’s close on a complaint against the student: eac
 
   it('takes the releases already written off the release, never below nothing', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_complaint_ended',
           orders: [ASSESSMENT, REST_IN_FULL],
           sessions: programmeSessions(41, ...done(6)),
           releases: [
-            { milestone: 'ijazah_half', amount_piasters: piasters(100_000), marked: true },
+            {
+              milestone: 'ijazah_half',
+              amount_piasters: piasters(100_000),
+              topup_piasters: piasters(0),
+              marked: true,
+            },
           ],
         }),
       ),
@@ -473,10 +501,10 @@ describe('006:T012 a programme’s close on a complaint against the student: eac
 
   it('shows the refunds already recorded on every one of the programme’s orders', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_complaint_ended',
-          orders: [ASSESSMENT, { ...monthOrder(1), refunded_piasters: piasters(25_000) }],
+          orders: [ASSESSMENT, { ...monthOrder(1), refunded: money('EGP', 25_000) }],
           sessions: programmeSessions(5, ...done(3)),
         }),
       ),
@@ -487,7 +515,7 @@ describe('006:T012 a programme’s close on a complaint against the student: eac
 describe('006:T012 a programme’s close on the student’s ban or confirmed fault (DEC-91): each session by its own order', () => {
   it('in full, a teacher’s no-show owed 237.50 EGP, the rest not taken the administrator’s decision', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_banned',
           orders: [ASSESSMENT, REST_IN_FULL],
@@ -505,7 +533,7 @@ describe('006:T012 a programme’s close on the student’s ban or confirmed fau
 
   it('by months, an assessment owed is the fee (500 EGP) and a month’s session 250 EGP', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         programme({
           reason: 'student_fault_confirmed',
           orders: [ASSESSMENT, monthOrder(1)],
@@ -524,7 +552,7 @@ describe('006:T012 a programme’s close on the student’s ban or confirmed fau
 
 describe('006:T012 the dropout set for a programme (FR-729; DEC-85: every order refunded)', () => {
   const ended = (reason: string, coversSuspension = false) =>
-    caseAmountOf(
+    inPounds(
       programme({
         reason,
         coversSuspension,
@@ -566,11 +594,11 @@ describe('006:T012 the dropout set for a programme (FR-729; DEC-85: every order 
 
   // 003:T125 (rule d): outside B-P2’s set, a package’s end covering a suspension is the student’s stop.
   it('a package’s administrator end covering a suspension stays outside B-P2’s set: the end by the administration (T125)', () => {
-    expect(caseAmountOf(facts({ reason: 'admin_ended', coversSuspension: true }))).toMatchObject({
+    expect(inPounds(facts({ reason: 'admin_ended', coversSuspension: true }))).toMatchObject({
       cause: 'direct_end',
     });
     expect(
-      caseAmountOf(facts({ track: 'ijazah_track', reason: 'admin_ended', coversSuspension: true })),
+      inPounds(facts({ track: 'ijazah_track', reason: 'admin_ended', coversSuspension: true })),
     ).toMatchObject({ cause: 'direct_end' });
   });
 });
@@ -586,7 +614,7 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
     'recitation, 10,000 EGP, 4 of 10 delivered, %s: the student 6,000 EGP, the teacher 2,800 EGP',
     (reason) => {
       expect(
-        caseAmountOf(facts({ reason, sessions: tenWith('done', 'done', 'done', 'done') })),
+        inPounds(facts({ reason, sessions: tenWith('done', 'done', 'done', 'done') })),
       ).toEqual({
         cause: 'direct_end',
         refund_piasters: EGP(6_000),
@@ -598,14 +626,19 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
 
   it('ijazah, 6 of 10 delivered, the half (1,750) released: the student 4,000 EGP, the teacher 2,450 EGP more', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         facts({
           reason: 'account_deleted',
           track: 'ijazah_track',
           sessions: tenWith(...Array.from({ length: 6 }, () => 'done')),
           releases: [
             HALF_MARKED,
-            { milestone: 'direct_end', amount_piasters: EGP(2_450), marked: false },
+            {
+              milestone: 'direct_end',
+              amount_piasters: EGP(2_450),
+              topup_piasters: piasters(0),
+              marked: false,
+            },
           ],
         }),
       ),
@@ -619,7 +652,7 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
 
   it('the teacher’s stop from the end (`teacher_ended`) on the ijazah track shows the whole amount paid (DEC-85)', () => {
     expect(
-      caseAmountOf(
+      inPounds(
         facts({
           reason: 'teacher_ended',
           track: 'ijazah_track',
@@ -646,7 +679,7 @@ describe('003:T125 an end by the administration (DEC-104)', () => {
 // platform's part 165. 006:T027 (SRS DEC-119, Q-m2 re-asked): the teacher 0, the platform 550.
 describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))', () => {
   it('006:T027 red first: refunds 250 and releases 0 to the teacher (DEC-119: 800 − 250 = 550 the platform’s), the fee not refunded', () => {
-    const amount = caseAmountOf(
+    const amount = inPounds(
       facts({
         track: 'recitation',
         sessionCount: 5,
@@ -666,6 +699,133 @@ describe('006:T027 a recitation programme’s teacher dropout (FR-753, Q-m2 (a))
       refund_piasters: EGP(250),
       release_piasters: piasters(0),
       refunded_piasters: EGP(0),
+    });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T063 (SRS DEC-151; FR-816; ADR 0031 D6). The worked programme in Egypt, under 50 %: the assessment
+// 75.00 EGP, each month 501.52, 9.00 of it the instalment fee, so the share of a month is 70 % of 492.52.
+
+describe('006:T063 the instalment fee is given back only where the ijazah teacher withdraws', () => {
+  const FEE_OF_9 = { instalmentFee: money('EGP', 900) };
+  const assessment = programmeOrder(0, 'assessment', 7_500, 5_250);
+  const month = (n: number): CaseOrder => ({
+    ...programmeOrder(n + 1, 'instalment', 50_152, 34_476, n),
+    ...FEE_OF_9,
+  });
+
+  it('his withdrawal after three months: 3 × 501.52 + 75 = 1,579.56, 27 of it the fee', () => {
+    const amount = caseAmountOf(
+      programme({
+        track: 'ijazah_track',
+        reason: 'teacher_ended',
+        orders: [assessment, month(1), month(2), month(3)],
+        sessions: programmeSessions(13, ...done(9)),
+      }),
+    );
+    expect(amount).toMatchObject({
+      cause: 'ijazah_dropout',
+      total: money('EGP', 157_956),
+      total_piasters: 157_956,
+      instalmentFee: money('EGP', 2_700),
+    });
+  });
+
+  it('any other whole refund of a month is 492.52, the 9 left out', () => {
+    const amount = caseAmountOf(
+      programme({
+        track: 'ijazah_track',
+        reason: 'student_complaint_ended',
+        orders: [assessment, month(1)],
+        sessions: programmeSessions(5, ...done(1)),
+      }),
+    );
+    expect(amount).toMatchObject({
+      refund: money('EGP', 49_252),
+      refund_piasters: 49_252,
+      release_piasters: 5_250,
+    });
+    expect(amount).not.toHaveProperty('instalmentFee');
+  });
+});
+
+describe('006:T063 an order in riyals: the student’s in riyals, the teacher’s in pounds', () => {
+  /** 76.00 SAR, 1.20 of it the fee; it brought 1,013.33 EGP, the share of the rest 698.14. */
+  const riyals = (overrides: Partial<CaseOrder> = {}): CaseOrder => ({
+    paymentId: ORDER,
+    kind: 'package',
+    instalmentMonth: null,
+    charged: money('SAR', 7_600),
+    instalmentFee: money('SAR', 120),
+    refunded: money('SAR', 0),
+    paid_piasters: piasters(101_333),
+    share_piasters: piasters(69_814),
+    topup_piasters: piasters(0),
+    ...overrides,
+  });
+  const half = (order: CaseOrder, overrides: Partial<CaseAmountFacts> = {}) =>
+    caseAmountOf(
+      facts({
+        reason: 'student_complaint_ended',
+        sessionCount: 4,
+        orders: [order],
+        sessions: tenWith('done', 'done').slice(0, 4),
+        ...overrides,
+      }),
+    );
+
+  it('two of four sessions back: 37.40 SAR, 498.67 EGP of what it brought; 349.06 released (each session rounded down, the last taking the rest)', () => {
+    expect(half(riyals({ refunded: money('SAR', 760) }))).toEqual({
+      cause: 'student_complaint_close',
+      refund: money('SAR', 3_740),
+      refund_piasters: 49_867,
+      release_piasters: 34_906,
+      refunded: money('SAR', 760),
+      refunded_piasters: 10_133,
+    });
+  });
+
+  it('the pounds not known: the riyals stand, every amount in pounds on them unknown, never 0', () => {
+    const order = riyals({ paid_piasters: null, share_piasters: null });
+    expect(half(order)).toMatchObject({
+      refund: money('SAR', 3_740),
+      refund_piasters: null,
+      release_piasters: null,
+      refunded_piasters: null,
+    });
+    expect(half(order, { track: 'ijazah_track', reason: 'teacher_ended' })).toMatchObject({
+      total: money('SAR', 7_600),
+      total_piasters: null,
+      held_piasters: null,
+      platformPart_piasters: null,
+      released_piasters: 0,
+    });
+  });
+
+  it('the addition: named in the release of the sessions taken, and stopped by the withdrawal', () => {
+    const order = riyals({ topup_piasters: piasters(10_000) });
+    expect(half(order)).toMatchObject({
+      release_piasters: 39_906,
+      releaseAddition_piasters: 5_000,
+    });
+    const withdrawn = half(order, {
+      track: 'ijazah_track',
+      reason: 'teacher_ended',
+      releases: [
+        {
+          milestone: 'ijazah_half',
+          amount_piasters: piasters(19_954),
+          topup_piasters: piasters(2_500),
+          marked: true,
+        },
+      ],
+    });
+    expect(withdrawn).toMatchObject({
+      released_piasters: 17_454,
+      held_piasters: 52_360,
+      additionReleased_piasters: 2_500,
+      additionStopped_piasters: 7_500,
     });
   });
 });

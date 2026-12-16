@@ -80,6 +80,8 @@ describe('the advance-programmes sweep, registered in the worker (006:T015, R-50
     expect(sweep?.get('monthOrders')).toBe('payments.programmeMonthOrdersOf');
     expect(sweep?.get('orders')).toBe('payments.checkoutOrdersAmong');
     expect(sweep?.get('deleteProgrammeCard')).toBe('payments.deleteProgrammeCard');
+    // 006:T057: an offer that lapses gives its discount's use back.
+    expect(sweep?.get('paidAdditions')).toBe('payments.paidAdditionsOf');
     expect(sweep?.get('payee')).toBe(
       'payments.createProgrammePayee({ paymentMode: config.PAYMENT_MODE, cipher })',
     );

@@ -7,9 +7,12 @@
 // THE LOCK (T005's rules 1 and 2). The caller holds the enrollments' rows; this finds their orders,
 // locks them in one `lockRows(tx, 'payments', ids)` call in id order, and reads their state again
 // under the lock. An order cannot be added meanwhile: its insert references a locked enrollment.
+import { piasters } from '@ijazah/money';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
 import type { OrderStanding } from '../booking/index.js';
+import type { PaidAddition } from '../pricing/index.js';
 
 /**
  * Of `enrollmentIds`, each one's order standing; an enrollment with no order is absent. Expects the
@@ -40,4 +43,34 @@ export async function orderStandingsOf(
     standings.set(enrollmentId, { paid, lastFailed: status === 'failed' });
   }
   return standings;
+}
+
+/**
+ * 006:T057 (SRS DEC-153; FR-814): what the platform added for each enrollment on the orders its
+ * student paid, the assessment's apart; one with no such order is absent. A refunded order counts too:
+ * its addition may have been paid to the teacher before the refund, and a use given back for it would
+ * let the platform add more than the limit it was shown. Read on the caller's transaction; the caller
+ * holds the enrollments, so no order is added meanwhile.
+ */
+export async function paidAdditionsOf(
+  tx: Transaction,
+  enrollmentIds: readonly string[],
+): Promise<ReadonlyMap<string, PaidAddition>> {
+  const additions = new Map<string, PaidAddition>();
+  if (enrollmentIds.length === 0) return additions;
+  const rows = await tx.payment.groupBy({
+    by: ['enrollmentId', 'kind'],
+    where: { enrollmentId: { in: [...enrollmentIds] }, status: { in: ['paid', 'refunded'] } },
+    _sum: { teacherTopupPiasters: true },
+  });
+  for (const { enrollmentId, kind, _sum } of rows) {
+    const before = additions.get(enrollmentId);
+    const sum_piasters = Number(_sum.teacherTopupPiasters ?? 0n);
+    const assessment = kind === 'assessment' ? sum_piasters : 0;
+    additions.set(enrollmentId, {
+      assessment_piasters: piasters((before?.assessment_piasters ?? 0) + assessment),
+      package_piasters: piasters((before?.package_piasters ?? 0) + sum_piasters - assessment),
+    });
+  }
+  return additions;
 }

@@ -36,7 +36,7 @@ export function ComingDues() {
       ) : (
         <>
           <OfflineNotice onRetry={() => void read.refetch()} />
-          <ComingRows releases={comingOf(dues.releases)} zone={me.data?.timezone ?? 'UTC'} />
+          <ComingRows releases={comingOf(dues)} zone={me.data?.timezone ?? 'UTC'} />
         </>
       )}
     </StackScreen>

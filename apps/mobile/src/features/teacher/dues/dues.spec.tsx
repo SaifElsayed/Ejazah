@@ -231,6 +231,46 @@ describe('TeacherDues («مستحقاتي»)', () => {
     );
   });
 
+  // 006:T062 (FR-813, FR-814): an amount not known yet is said in words, never as 0.
+  const WAITING = { part: 'recitation_end', fallsDueAt: DUE_AT, waitsForCase: false };
+
+  it('says the words in place of an amount not known, leaves it out of the total, and names an addition', async () => {
+    get.mockResolvedValue({
+      ...dues,
+      releases: [
+        { ...coming('ijazah_half', piasters(175_000), HELD_AT), addition_piasters: 87_500 },
+      ],
+      undetermined: [WAITING],
+    });
+    await inBothDirections(
+      withQueries(() => <TeacherDues />),
+      async (_rendered, direction) => {
+        await screen.findByTestId('dues-coming');
+        const words = said(direction, 'money.dues.undetermined');
+        expect(wordsIn('dues-amounts')).toEqual(
+          expect.arrayContaining([pounds(direction, piasters(175_000)), words]),
+        );
+        expect(wordsIn('dues-coming')).toEqual(
+          expect.arrayContaining([
+            words,
+            said(direction, 'money.dues.addition', {
+              amount: pounds(direction, piasters(87_500)),
+            }),
+          ]),
+        );
+        expect(screen.queryAllByText(pounds(direction, piasters(0)))).toEqual([]);
+      },
+    );
+  });
+
+  it('draws no total at all while nothing coming has an amount', async () => {
+    get.mockResolvedValue({ ...dues, releases: [], undetermined: [WAITING] });
+    await renderIn('rtl', withQueries(() => <TeacherDues />)());
+    await screen.findByTestId('dues-coming');
+    expect(wordsIn('dues-amounts')).toContain(said('rtl', 'money.dues.undetermined'));
+    expect(screen.queryAllByText(pounds('rtl', piasters(0)))).toEqual([]);
+  });
+
   it('says «عند منتصف الحلقات» beside the ijazah’s first part with no date yet', async () => {
     get.mockResolvedValue({
       ...dues,

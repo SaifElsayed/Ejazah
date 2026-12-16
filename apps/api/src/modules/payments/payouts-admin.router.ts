@@ -17,11 +17,13 @@
 import {
   payoutsAddExcusedInput,
   payoutsCancelExcusedInput,
+  payoutsCorrectReceivedInput,
   payoutsGetInput,
   payoutsGetOutput,
   payoutsListInput,
   payoutsListOutput,
   payoutsMarkInput,
+  payoutsRecordReceivedInput,
   payoutsUnmarkInput,
 } from '@ijazah/contracts/admin';
 import { z } from 'zod';
@@ -125,6 +127,55 @@ export const payoutsAdminRouter = createAdminRouter({
       targetId: teacherUserId,
       reason: input.reason,
       after: { ...release, ...(cap_piasters === undefined ? {} : { cap_piasters }) },
+    });
+  }),
+
+  // 006:T062 (SRS DEC-149; FR-813): the pounds an order in another currency brought, where the gateway
+  // did not say them: keyed, with a mandatory reason, under the mark's own limit. Audited on the order
+  // with the figure, and on a correction the one it replaced.
+  recordReceived: adminProcedure({
+    input: payoutsRecordReceivedInput,
+    output: z.void(),
+    rateLimit: { key: 'rate_limit_payout_mark', subject: 'caller' },
+  }).mutation(async ({ ctx, input }) => {
+    const { replayed, ...after } = await ctx.services.payouts.recordReceived(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return;
+    }
+    ctx.audit.record({
+      action: 'payment.received_recorded',
+      targetType: 'payment',
+      targetId: after.paymentId,
+      reason: input.reason,
+      after,
+    });
+  }),
+
+  correctReceived: adminProcedure({
+    input: payoutsCorrectReceivedInput,
+    output: z.void(),
+    rateLimit: { key: 'rate_limit_payout_mark', subject: 'caller' },
+  }).mutation(async ({ ctx, input }) => {
+    const { replayed, ...after } = await ctx.services.payouts.correctReceived(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return;
+    }
+    ctx.audit.record({
+      action: 'payment.received_corrected',
+      targetType: 'payment',
+      targetId: after.paymentId,
+      reason: input.reason,
+      after,
     });
   }),
 

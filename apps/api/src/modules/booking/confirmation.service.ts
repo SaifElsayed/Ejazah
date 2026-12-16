@@ -43,6 +43,7 @@
 // even with the reason `payment_expired` it keeps; its release, under `slot_unavailable`, pushes
 // nothing either.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { Quotes } from '../pricing/index.js';
 import {
   type EnrollmentParties,
   type EnrollmentState,
@@ -207,6 +208,7 @@ export async function confirmEnrollment(
   tx: Transaction,
   { enrollmentId, paymentId, at }: Confirmation,
   notices: PaymentOutcomeNotices,
+  quotes?: Pick<Quotes, 'retakeUse'>,
 ): Promise<'confirmed' | 'no_active_hold'> {
   if (!(await convertHoldOf(tx, enrollmentId, at))) return 'no_active_hold';
   if (!(await markConfirmed(tx, enrollmentId, at))) {
@@ -217,6 +219,9 @@ export async function confirmEnrollment(
     [{ kind: 'confirmed', enrollmentId, paymentId, occurredAt: at }],
     notices,
   );
+  // 006:T060 (FR-814): a release gave the discount's use back, and the late payment restored the
+  // enrollment at the discounted fee: taken again, past the discount's limit where none is left (006:T061). One still held stays.
+  await quotes?.retakeUse(tx, enrollmentId);
   return 'confirmed';
 }
 

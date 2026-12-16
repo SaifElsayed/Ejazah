@@ -48,6 +48,10 @@ import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js'
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
 import { piasters } from '../../packages/money/src/index.js';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const NO_PUSH = { record: async () => undefined };
 const CAIRO = 'Africa/Cairo';
@@ -158,9 +162,9 @@ async function world(): Promise<World> {
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 25_000n,
-      price45Piasters: 30_000n,
-      price60Piasters: 35_000n,
+      price30UsdCents: 500n,
+      price45UsdCents: 600n,
+      price60UsdCents: 700n,
       isActive: true,
     },
     select: { id: true },

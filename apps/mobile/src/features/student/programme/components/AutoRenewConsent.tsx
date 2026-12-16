@@ -6,13 +6,14 @@
 //
 // The Terms' version is the one `/terms` serves now (002:T205): the account's `termsToAccept`
 // while it has one, else the configuration's. While it or the amount is unknown no tick is drawn:
-// nobody agrees to what he cannot read. A changed amount or version unticks both.
+// nobody agrees to what he cannot read. A changed amount or version unticks both. 006:T061 (FR-811): the
+// amount is the payment's own charge, in the student's currency, and is sent as it was read.
 import {
   AUTO_RENEW_CONSENT_VERSION,
   type MeOutput,
+  type MoneyAmount,
   type ProgrammeConsents,
 } from '@ijazah/contracts';
-import { type Piasters, toPlainNumber } from '@ijazah/money';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -20,12 +21,12 @@ import { View } from 'react-native';
 import { CheckRow, Text, TextLink } from '../../../../design/primitives';
 import { isolate, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { formatPoundAmount } from '../../../../lib/formatters';
+import { formatMoney } from '../../../../lib/formatters';
 import { usePublicConfig } from '../../checkout/outcome-api';
 
 /** What the two ticks agree to. */
 interface Asked {
-  readonly amount_piasters: Piasters;
+  readonly amount: MoneyAmount;
   readonly termsVersion: string;
 }
 
@@ -52,17 +53,14 @@ function useTermsVersion(me: MeOutput | undefined): string | undefined {
   return me?.pending?.termsToAccept?.version ?? config?.termsVersion;
 }
 
-/** The two ticks of a payment of `amount_piasters`, unticked at first and whenever what they say changes. */
-export function useAutoRenewConsent(amount_piasters: Piasters | null): AutoRenewConsentState {
+/** The two ticks of a payment of `amount`, unticked at first and whenever what they say changes. */
+export function useAutoRenewConsent(amount: MoneyAmount | null): AutoRenewConsentState {
   const termsVersion = useTermsVersion(useMe().data);
   const [ticked, setTicked] = useState<{ readonly of: string; readonly ticks: Ticks }>({
     of: '',
     ticks: NO_TICKS,
   });
-  const asked =
-    amount_piasters === null || termsVersion === undefined
-      ? null
-      : { amount_piasters, termsVersion };
+  const asked = amount === null || termsVersion === undefined ? null : { amount, termsVersion };
   const of = JSON.stringify(asked);
   const ticks = ticked.of === of ? ticked.ticks : NO_TICKS;
   return {
@@ -72,10 +70,7 @@ export function useAutoRenewConsent(amount_piasters: Piasters | null): AutoRenew
     consents:
       asked !== null && ticks.autoRenew && ticks.terms
         ? {
-            autoRenew: {
-              textVersion: AUTO_RENEW_CONSENT_VERSION,
-              amount_piasters: toPlainNumber(asked.amount_piasters),
-            },
+            autoRenew: { textVersion: AUTO_RENEW_CONSENT_VERSION, amount: asked.amount },
             terms: { termsVersion: asked.termsVersion },
           }
         : null,
@@ -101,7 +96,7 @@ export function AutoRenewConsent({ consent }: { readonly consent: AutoRenewConse
     <View>
       <CheckRow
         label={t('programme.student.autoRenewConsent', {
-          amount: formatPoundAmount(asked.amount_piasters, locale),
+          amount: formatMoney(asked.amount, locale),
         })}
         checked={ticks.autoRenew}
         onChange={(autoRenew) => setTicks({ ...ticks, autoRenew })}

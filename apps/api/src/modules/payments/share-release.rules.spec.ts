@@ -2,10 +2,11 @@
 // The worked example throughout: a 10,000 EGP package of 10 sessions, the teacher's share at 70%
 // (7,000 EGP, 700,000 piasters, 700 EGP a session), the ijazah half at 25% (1,750 EGP), the dispute
 // window 72 hours.
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { money, type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 import { addDays, addHours, addMinutes } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
+import { refundInPounds } from './share-release.fixtures.js';
 import {
   complaintCloseAmount,
   excusedAddOf,
@@ -21,7 +22,6 @@ import {
   type ReleaseSession,
   refundPartsOf,
   refundShareOf,
-  takenOffAtEnd,
 } from './share-release.rules.js';
 
 const WINDOW = 72;
@@ -59,9 +59,10 @@ function facts(
     instalmentMonth: null,
     paid_piasters: piasters(1_000_000),
     share_piasters: piasters(700_000),
+    topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: track === 'ijazah_track' ? 25 : null,
-    refunded_piasters: piasters(0),
+    refund: null,
   };
   return {
     enrollment: {
@@ -88,7 +89,7 @@ function facts(
 const plain = (plan: readonly PlannedRelease[]) =>
   plan.map(({ milestone, amount_piasters, dueAt, due, waitsForCase }) => ({
     milestone,
-    amount: toPlainNumber(amount_piasters),
+    amount: amount_piasters === null ? null : toPlainNumber(amount_piasters),
     dueAt: dueAt?.toISOString(),
     due,
     waitsForCase,
@@ -176,7 +177,15 @@ describe('recitation_end (ADR 0025 D2: the whole share at the package’s end)',
   it('is owed once: a written release is not planned again', () => {
     expect(
       plan(
-        facts({ written: [{ milestone: 'recitation_end', amount_piasters: piasters(700_000) }] }),
+        facts({
+          written: [
+            {
+              milestone: 'recitation_end',
+              amount_piasters: piasters(700_000),
+              topup_piasters: piasters(0),
+            },
+          ],
+        }),
       ),
     ).toEqual([]);
   });
@@ -184,14 +193,26 @@ describe('recitation_end (ADR 0025 D2: the whole share at the package’s end)',
   it('takes off the teacher’s share of a refund recorded outside a case (Q-B1-1 (a)): 1,000 EGP refunded, 700 EGP off', () => {
     const refunded = facts();
     expect(
-      plan({ ...refunded, order: { ...refunded.order, refunded_piasters: piasters(100_000) } }),
+      plan({
+        ...refunded,
+        order: {
+          ...refunded.order,
+          refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
+        },
+      }),
     ).toMatchObject([{ milestone: 'recitation_end', amount: 630_000 }]);
   });
 
   it('owes nothing once the whole order was refunded (never below nothing)', () => {
     const refunded = facts();
     expect(
-      plan({ ...refunded, order: { ...refunded.order, refunded_piasters: piasters(1_000_000) } }),
+      plan({
+        ...refunded,
+        order: {
+          ...refunded.order,
+          refund: refundInPounds(piasters(1_000_000), piasters(1_000_000)),
+        },
+      }),
     ).toEqual([]);
   });
 });
@@ -267,10 +288,22 @@ describe('the ijazah track (ADR 0025 D2: 25% at half the sessions, the rest at t
   it('takes the refund’s share off the rest at the end (Q-B1-1 (a)): 5,250 − 700 EGP', () => {
     const base = facts({
       track: 'ijazah_track',
-      written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+      written: [
+        {
+          milestone: 'ijazah_half',
+          amount_piasters: piasters(175_000),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(
-      plan({ ...base, order: { ...base.order, refunded_piasters: piasters(100_000) } }),
+      plan({
+        ...base,
+        order: {
+          ...base.order,
+          refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
+        },
+      }),
     ).toMatchObject([{ milestone: 'ijazah_end', amount: 455_000 }]);
   });
 
@@ -312,7 +345,13 @@ describe('the ijazah track (ADR 0025 D2: 25% at half the sessions, the rest at t
       plan(
         facts({
           track: 'ijazah_track',
-          written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+          written: [
+            {
+              milestone: 'ijazah_half',
+              amount_piasters: piasters(175_000),
+              topup_piasters: piasters(0),
+            },
+          ],
         }),
       ),
     ).toEqual([
@@ -332,7 +371,13 @@ describe('the ijazah track (ADR 0025 D2: 25% at half the sessions, the rest at t
         facts({
           track: 'ijazah_track',
           sessions: madeUpMidPackage(),
-          written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+          written: [
+            {
+              milestone: 'ijazah_half',
+              amount_piasters: piasters(175_000),
+              topup_piasters: piasters(0),
+            },
+          ],
         }),
       ),
     ).toMatchObject([{ milestone: 'ijazah_end', dueAt: '2026-10-13T10:00:00.000Z' }]);
@@ -544,7 +589,13 @@ describe('the closes that release (Q-5 (a))', () => {
           status: 'cancelled',
           sessions: sessionsWith(6),
           caseReasons: ['student_banned'],
-          written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+          written: [
+            {
+              milestone: 'ijazah_half',
+              amount_piasters: piasters(175_000),
+              topup_piasters: piasters(0),
+            },
+          ],
         }),
       ),
     ).toMatchObject([{ milestone: 'student_complaint_close', amount: 245_000 }]);
@@ -569,9 +620,10 @@ const programmeOrder = (
   instalmentMonth: kind === 'instalment' ? n - 1 : null,
   paid_piasters: piasters(gross),
   share_piasters: piasters(share),
+  topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: 25,
-  refunded_piasters: piasters(0),
+  refund: null,
 });
 const ASSESSMENT = programmeOrder(0, 'assessment', 50_000, 35_000);
 const REST_IN_FULL = programmeOrder(1, 'rest_in_full', 950_000, 665_000);
@@ -844,7 +896,9 @@ describe('006:T011 the `assessment` release when the student does not continue (
       status: 'cancelled',
       cancellationReason: 'offer_declined',
       programme: { state: 'closed', closedAt: new Date('2026-10-03T18:00:00Z') },
-      written: [{ milestone: 'assessment', amount_piasters: piasters(35_000) }],
+      written: [
+        { milestone: 'assessment', amount_piasters: piasters(35_000), topup_piasters: piasters(0) },
+      ],
     });
     expect(plan(input)).toEqual([]);
   });
@@ -900,7 +954,13 @@ describe('006:T011 `ijazah_half` once the student continued (FR-728, DEC-94: 25 
     const input = programmeFacts({
       orders: [ASSESSMENT, ...months(2)],
       delivered: 21,
-      written: [{ milestone: 'programme_stopped', amount_piasters: piasters(105_000) }],
+      written: [
+        {
+          milestone: 'programme_stopped',
+          amount_piasters: piasters(105_000),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(plan(input)).toMatchObject([{ milestone: 'ijazah_half', amount: 70_000 }]);
   });
@@ -1021,7 +1081,7 @@ describe('006:T027 what the teacher gets, paid or free (FR-750, FR-751; Q-7 (a))
     sessions: offerSessions(41, 41, { assessment: true }),
   });
   const sumOfPlan = (input: ReleaseFacts): number =>
-    plan(input).reduce((sum, { amount }) => sum + amount, 0);
+    plan(input).reduce((sum, { amount }) => sum + (amount ?? 0), 0);
 
   // 006:T027 (FR-751; the owner's Q-m1 (a)): checkout creates the assessment's order at
   // `assessment_teacher_share_percent`; the release is that order's own share, as the gateway split it.
@@ -1167,6 +1227,7 @@ describe('006:T014 a duplicate paid programme order is left out of the shares (Q
     const processedFirst = {
       ...duplicateOf1,
       share_piasters: piasters(60_000),
+      topup_piasters: piasters(0),
       processedAt: at(2),
     };
     expect(plan(stopped([{ ...m1, processedAt: at(5) }, processedFirst]))).toMatchObject([
@@ -1179,7 +1240,11 @@ describe('006:T014 a duplicate paid programme order is left out of the shares (Q
       plan(
         stopped([
           { ...m1, processedAt: at(1) },
-          { ...duplicateOf1, processedAt: at(2), refunded_piasters: piasters(50_000) },
+          {
+            ...duplicateOf1,
+            processedAt: at(2),
+            refund: refundInPounds(piasters(50_000), piasters(50_000)),
+          },
         ]),
       ),
     ).toMatchObject([{ milestone: 'programme_stopped', amount: 105_000 }]);
@@ -1202,7 +1267,13 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
       orders: [ASSESSMENT, REST_IN_FULL],
       status: 'completed',
       delivered: 41,
-      written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+      written: [
+        {
+          milestone: 'ijazah_half',
+          amount_piasters: piasters(175_000),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(plan(input)).toEqual([
       {
@@ -1234,7 +1305,13 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
       orders: [ASSESSMENT, ...monthsAfterFee(10)],
       status: 'completed',
       delivered: 41,
-      written: [{ milestone: 'programme_stopped', amount_piasters: piasters(301_000) }],
+      written: [
+        {
+          milestone: 'programme_stopped',
+          amount_piasters: piasters(301_000),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(plan(input)).toMatchObject([
       { milestone: 'ijazah_half', amount: 175_000 },
@@ -1247,12 +1324,21 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
     const input = programmeFacts({
       orders: [
         ASSESSMENT,
-        { ...(first as ReleaseOrder), refunded_piasters: piasters(100_000) },
+        {
+          ...(first as ReleaseOrder),
+          refund: refundInPounds(piasters(100_000), piasters(100_000)),
+        },
         ...rest,
       ],
       status: 'completed',
       delivered: 41,
-      written: [{ milestone: 'ijazah_half', amount_piasters: piasters(183_750) }],
+      written: [
+        {
+          milestone: 'ijazah_half',
+          amount_piasters: piasters(183_750),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(plan(input)).toMatchObject([{ milestone: 'ijazah_end', amount: 551_250 - 70_000 }]);
   });
@@ -1283,7 +1369,13 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
       cancellationReason: 'programme_stopped',
       delivered: 23,
       programme: { state: 'closed', closedAt: new Date('2026-11-02T08:00:00Z') },
-      written: [{ milestone: 'ijazah_half', amount_piasters: piasters(183_750) }],
+      written: [
+        {
+          milestone: 'ijazah_half',
+          amount_piasters: piasters(183_750),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(plan(input)).toMatchObject([
       { milestone: 'programme_stopped', amount: 271_250, dueAt: windowAfter(23), due: true },
@@ -1484,18 +1576,23 @@ describe('006:T011 FU-E3 a programme enrollment with no programme row (should no
 
 describe('the open points, each behind one function (Q-B1-1 to Q-B1-5)', () => {
   const order = facts().order;
-  const refunded = { ...order, refunded_piasters: piasters(100_000) };
-
-  it('Q-B1-1 (a): takes the teacher’s share of the refund off an end', () => {
-    expect(toPlainNumber(takenOffAtEnd(refunded))).toBe(70_000);
-  });
+  const share_piasters = piasters(700_000);
+  const refunded = {
+    share_piasters,
+    refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
+  };
 
   it('«عليه»: the teacher’s share of a refund is the refund × the order’s rate, rounded up (Q-6)', () => {
     expect(toPlainNumber(refundShareOf(refunded))).toBe(70_000);
-    expect(toPlainNumber(refundShareOf({ ...order, refunded_piasters: piasters(1_001) }))).toBe(
-      701,
-    );
-    expect(toPlainNumber(refundShareOf(order))).toBe(0);
+    expect(
+      toPlainNumber(
+        refundShareOf({
+          share_piasters,
+          refund: refundInPounds(piasters(1_001), piasters(1_000_000)),
+        }),
+      ),
+    ).toBe(701);
+    expect(toPlainNumber(refundShareOf({ share_piasters, refund: null }))).toBe(0);
   });
 
   it('Q-B1-2 (a): the half is reached at 5 of 9 and 5 of 10, not at 4', () => {
@@ -1619,7 +1716,13 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
       plan({
         ...ended('admin_ended', 6),
         enrollment: { ...ended('admin_ended', 6).enrollment, track: 'ijazah_track' },
-        written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+        written: [
+          {
+            milestone: 'ijazah_half',
+            amount_piasters: piasters(175_000),
+            topup_piasters: piasters(0),
+          },
+        ],
       }),
     ).toEqual([
       {
@@ -1638,7 +1741,13 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
       plan({
         ...stopped,
         enrollment: { ...stopped.enrollment, track: 'ijazah_track' },
-        written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+        written: [
+          {
+            milestone: 'ijazah_half',
+            amount_piasters: piasters(175_000),
+            topup_piasters: piasters(0),
+          },
+        ],
       }),
     ).toEqual([]);
     expect(plan(ended('teacher_ended'))).toEqual([]);
@@ -1684,7 +1793,7 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
 // ---------------------------------------------------------------------------------------------
 // 003:T127 (SRS DEC-98; ERD §15 rule 83; Q-4 (a)): an end release (`recitation_end`, `ijazah_end`,
 // `programme_stopped`) carries the teacher's share of the refunds it took off when it was written,
-// `takenOffAtEnd` or the programme's refund; every other release carries nothing. Once written, that
+// `refundShareOf` or the programme's refund; every other release carries nothing. Once written, that
 // share alone is the teacher's «عليك»; a refund recorded afterwards is the platform's, given to the
 // enrollment's refunded orders in id order (`refundPartsOf`). Written before the field, run red first.
 describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
@@ -1697,8 +1806,8 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
     );
   const refundedOrder = (input: ReleaseFacts, refunded: number): ReleaseFacts => ({
     ...input,
-    order: { ...input.order, refunded_piasters: piasters(refunded) },
-    orders: [{ ...input.order, refunded_piasters: piasters(refunded) }],
+    order: { ...input.order, refund: refundInPounds(piasters(refunded), piasters(1_000_000)) },
+    orders: [{ ...input.order, refund: refundInPounds(piasters(refunded), piasters(1_000_000)) }],
   });
 
   it('recitation_end, 1,000 EGP refunded before it: takes 700 EGP off and keeps it', () => {
@@ -1708,21 +1817,36 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
   it('ijazah_end on a package keeps the 700 EGP it took off', () => {
     const base = facts({
       track: 'ijazah_track',
-      written: [{ milestone: 'ijazah_half', amount_piasters: piasters(175_000) }],
+      written: [
+        {
+          milestone: 'ijazah_half',
+          amount_piasters: piasters(175_000),
+          topup_piasters: piasters(0),
+        },
+      ],
     });
     expect(takenOff(refundedOrder(base, 100_000))).toEqual([['ijazah_end', 70_000]]);
   });
 
   it('a programme’s ijazah_end and programme_stopped keep the programme’s refund share', () => {
     const [first, ...rest] = months(10);
-    const refundedMonth = { ...(first as ReleaseOrder), refunded_piasters: piasters(100_000) };
+    const refundedMonth = {
+      ...(first as ReleaseOrder),
+      refund: refundInPounds(piasters(100_000), piasters(100_000)),
+    };
     expect(
       takenOff(
         programmeFacts({
           orders: [ASSESSMENT, refundedMonth, ...rest],
           status: 'completed',
           delivered: 41,
-          written: [{ milestone: 'ijazah_half', amount_piasters: piasters(183_750) }],
+          written: [
+            {
+              milestone: 'ijazah_half',
+              amount_piasters: piasters(183_750),
+              topup_piasters: piasters(0),
+            },
+          ],
         }),
       ),
     ).toEqual([['ijazah_end', 70_000]]);
@@ -1750,7 +1874,10 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
   });
 
   describe('refundPartsOf: each refunded order’s share, the teacher’s and the platform’s', () => {
-    const refunded = (refunded_piasters: Piasters) => ({ refunded_piasters, sharePercent: 70 });
+    const refunded = (refunded_piasters: Piasters) => ({
+      share_piasters: piasters(700_000),
+      refund: refundInPounds(refunded_piasters, piasters(1_000_000)),
+    });
     const parts = (orders: ReturnType<typeof refunded>[], end_piasters: Piasters | undefined) =>
       refundPartsOf(orders, end_piasters).map(({ teacher_piasters, platform_piasters }) => [
         toPlainNumber(teacher_piasters),
@@ -1888,5 +2015,173 @@ describe('B-FA lane x: the excused release’s admission (Q-a3)', () => {
       cause: 'capped',
       cap_piasters: piasters(0),
     });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 006:T062 (SRS DEC-149; FR-812 to FR-814; ADR 0031 D6, D7): an order in another currency counts for
+// nothing until its pounds are known, and the platform's addition goes with the share. The worked case:
+// the whole offer 10,000 EGP, the assessment's fee 150, a discount of 50 % the platform bears alone: the
+// student pays 75 and 4,925, the share of each 52.50 and 3,447.50, and the same is added.
+
+describe('006:T062 an order whose pounds are not known (FR-813)', () => {
+  const AWAITED: ReleaseOrder = { ...REST_IN_FULL, paid_piasters: null, share_piasters: null };
+
+  it('names its releases with no amount, and none of them ever falls due', () => {
+    const planned = plan(programmeFacts({ orders: [ASSESSMENT, AWAITED], delivered: 41 }));
+    expect(planned.map(({ milestone, amount, due }) => [milestone, amount, due])).toEqual([
+      ['ijazah_half', null, false],
+      ['ijazah_end', null, false],
+    ]);
+  });
+
+  it('lets what was due go once the pounds are known: 76.00 SAR that brought 1,013.33, 698.14', () => {
+    const order: ReleaseOrder = {
+      ...facts().order,
+      paid_piasters: piasters(101_333),
+      share_piasters: piasters(69_814),
+    };
+    const waiting = { ...order, paid_piasters: null, share_piasters: null };
+    expect(plan(facts({ order: waiting, orders: [waiting] }))).toMatchObject([
+      { milestone: 'recitation_end', amount: null, due: false },
+    ]);
+    expect(plan(facts({ order, orders: [order] }))).toMatchObject([
+      { milestone: 'recitation_end', amount: 69_814, due: true },
+    ]);
+  });
+
+  it('keeps the amount of a release that does not rest on it', () => {
+    const stopped = programmeFacts({
+      orders: [ASSESSMENT, { ...AWAITED, kind: 'package' }],
+      status: 'cancelled',
+      cancellationReason: 'offer_declined',
+      programme: { state: 'closed', closedAt: new Date('2026-10-03T18:00:00Z') },
+    });
+    expect(plan(stopped)).toMatchObject([{ milestone: 'assessment', amount: 35_000, due: true }]);
+  });
+});
+
+describe('006:T062 the platform’s addition goes with the share, at its milestones (FR-814)', () => {
+  const added = (order: ReleaseOrder, paid: number, share: number): ReleaseOrder => ({
+    ...order,
+    paid_piasters: piasters(paid),
+    share_piasters: piasters(share),
+    topup_piasters: piasters(share),
+  });
+  const FEE = added(ASSESSMENT, 7_500, 5_250);
+  const REST = added(REST_IN_FULL, 492_500, 344_750);
+  const base = programmeFacts({
+    orders: [FEE, REST],
+    delivered: 41,
+    programme: { total_piasters: piasters(500_000) },
+  });
+  const offered = { ...base, offerAddition_piasters: piasters(350_000) };
+  const parts = (input: ReleaseFacts) =>
+    plannedReleases(input, { windowHours: 72, now: LATER }).map(
+      ({ milestone, amount_piasters, topup_piasters }) => [
+        milestone,
+        amount_piasters,
+        topup_piasters,
+      ],
+    );
+
+  it('in full at 50 %: the releases add up to the share and the addition, 3,500 and 3,500', () => {
+    expect(parts(offered)).toEqual([
+      ['ijazah_half', 175_000, 87_500],
+      ['ijazah_end', 525_000, 262_500],
+    ]);
+  });
+
+  it('an order of 0 has the addition alone, released as a share is', () => {
+    const order: ReleaseOrder = {
+      ...facts().order,
+      paid_piasters: piasters(0),
+      share_piasters: piasters(0),
+      topup_piasters: piasters(700_000),
+    };
+    expect(parts(facts({ order, orders: [order] }))).toEqual([
+      ['recitation_end', 700_000, 700_000],
+    ]);
+  });
+
+  it('the addition is known while the order’s pounds are not', () => {
+    const waiting = { ...REST, paid_piasters: null, share_piasters: null };
+    expect(parts({ ...offered, orders: [FEE, waiting] })).toEqual([
+      ['ijazah_half', null, 87_500],
+      ['ijazah_end', null, 262_500],
+    ]);
+  });
+
+  it('the end takes the half’s own two parts off, each off its own', () => {
+    expect(
+      parts({
+        ...offered,
+        written: [
+          {
+            milestone: 'ijazah_half',
+            amount_piasters: piasters(175_000),
+            topup_piasters: piasters(87_500),
+          },
+        ],
+      }),
+    ).toEqual([['ijazah_end', 525_000, 262_500]]);
+  });
+
+  it('the teacher’s own withdrawal releases no addition', () => {
+    const left = { ...offered, enrollment: { ...base.enrollment, status: 'cancelled' as const } };
+    const releases = parts({
+      ...left,
+      sessions: sessionsWith(10, 41),
+      caseReasons: ['teacher_ended'],
+    });
+    expect(releases.every(([, , topup]) => topup === 0)).toBe(true);
+  });
+
+  it('an excused release has no cap while what the sessions taken brought is not known', () => {
+    const order = { ...facts().order, paid_piasters: null, share_piasters: null };
+    const ended = facts({
+      order,
+      orders: [order],
+      status: 'cancelled',
+      sessions: sessionsWith(5),
+      caseReasons: ['teacher_ended'],
+    });
+    expect(excusedCapOf(ended)).toEqual({ cause: 'egp_awaited' });
+  });
+});
+
+describe('006:T063 a refund in the order’s currency, its effect on the teacher in pounds (FR-816)', () => {
+  const price = money('SAR', 7_480);
+  const riyals = (refunded: number, overrides: Partial<ReleaseOrder> = {}): ReleaseOrder => ({
+    ...facts().order,
+    paid_piasters: piasters(101_333),
+    share_piasters: piasters(69_814),
+    refund: { refunded: money('SAR', refunded), price, refunded_piasters: piasters(49_867) },
+    ...overrides,
+  });
+  const planned = (order: ReleaseOrder) =>
+    plannedReleases(facts({ order, orders: [order] }), { windowHours: WINDOW, now: LATER }).map(
+      ({ amount_piasters, topup_piasters, refundTakenOff_piasters }) => [
+        amount_piasters,
+        topup_piasters,
+        refundTakenOff_piasters,
+      ],
+    );
+  const unknown = { paid_piasters: null, share_piasters: null };
+
+  it('37.40 of a 76.00 order (1.20 the fee) takes off half the share: 349.07 of 698.14', () => {
+    expect(planned(riyals(3_740))).toEqual([[34_907, 0, 34_907]]);
+  });
+
+  it('stops the same part of the addition not released, the share’s part alone kept as taken off', () => {
+    expect(planned(riyals(3_740, { topup_piasters: piasters(10_000) }))).toEqual([
+      [39_907, 5_000, 34_907],
+    ]);
+  });
+
+  it('an order refunded whole releases nothing, its pounds known or not; a part of it waits', () => {
+    expect(planned(riyals(7_480))).toEqual([]);
+    expect(planned(riyals(7_480, unknown))).toEqual([]);
+    expect(planned(riyals(3_740, unknown))).toEqual([[null, 0, expect.anything()]]);
   });
 });

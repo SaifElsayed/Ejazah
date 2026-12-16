@@ -88,6 +88,10 @@ const [
   { composeAccountDeletion },
   // R1 T205 as amended: the Terms notice sweep.
   { mailTermsNotice },
+  // 006:T055 to T058 (SRS §3.6.4; ADR 0031): the rates and the discounts, the fetch and its source.
+  pricing,
+  { fetchExchangeRates },
+  { createExchangeRatePort },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -149,6 +153,9 @@ const [
   import('./account-deletion.js'),
   // R1 T205 as amended.
   import('./jobs/mail-terms-notice.js'),
+  import('./modules/pricing/index.js'),
+  import('./jobs/fetch-exchange-rates.js'),
+  import('./platform/ports/exchange-rate/index.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -163,6 +170,13 @@ const database = openDatabase(config.DATABASE_URL, {
   poolMax: config.DATABASE_POOL_MAX,
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+});
+const countryDiscounts = pricing.createCountryDiscounts();
+// 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
+catalog.bindEgpView({
+  database,
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
 });
 
 // Every operational number a job reads comes through this reader (FR-034); the worker refuses to
@@ -279,9 +293,27 @@ const enrollmentSide = booking.createEnrollmentSide({
   settings,
   // 006:T028, PR #165 r1 Major 1: the close hook opens no renewal; the `advance-programmes` sweep
   // below does, in a transaction of its own (`programmeSweepOver`'s renewals).
-  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
+  programmes: {
+    deleteProgrammeCard: payments.deleteProgrammeCard,
+    paidAdditions: payments.paidAdditionsOf,
+    log,
+  },
 });
 const completion = sessions.createCompletion({ enrollments: enrollmentSide, settings });
+
+// 006:T060 (FR-808): the frozen quotes, built as main.ts builds them: a renewal the sweep opens, and the
+// discount's use a late payment takes again.
+const quotes = pricing.createQuotes({
+  countries: pricing.createPricingCountries({
+    gateway: ports.payment,
+    paymentMode: config.PAYMENT_MODE,
+  }),
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
+  settings,
+  paidAdditions: payments.paidAdditionsOf,
+  log,
+});
 
 // R1 T206 (SRS DEC-136; lane B6's Q3): identity's deletion, for the `erase-deleted-accounts` sweep,
 // built as main.ts builds it: over the one composition of its consequences, file erasures, file hold
@@ -349,7 +381,7 @@ const jobs: readonly Job[] = [
   // A paid order's confirmation (T039, R-215): the modules' entries on the job's transactions, the
   // hold's terms and the first session's lead read through the settings reader.
   // 005:T016: each attempt records `payment_confirmed` on its own transaction's list.
-  confirmEnrollment({ database, settings, notices: notificationWriter, log }),
+  confirmEnrollment({ database, settings, notices: notificationWriter, log, quotes }),
   // The expiry sweeps (T040, FR-364), every minute: the holds with no enrollment, booking's; the
   // orders past their expiry, the holds with an enrollment, and the hand-off of a paid order whose
   // confirmation was lost, payments', reading `checkout_confirmation_timeout_seconds`.
@@ -467,6 +499,9 @@ const jobs: readonly Job[] = [
     held: (userIds) => booking.heldFileOwnersAmong(database, userIds),
     log,
   }),
+  // 006:T055 (FR-809; ADR 0031 D8), every hour at :15 ⚠️ automatic: the day's exchange rates, asked
+  // once a day of the source, and the alert of a stale one.
+  fetchExchangeRates({ database, source: createExchangeRatePort(config), settings, log }),
   // 006:T015 (FR-714, FR-717, FR-721; R-508, R-509; SRS DEC-110, DEC-113; Q-1 (a), Q-3 (a), Q-8 (a);
   // the owner's Q-B3 (a), DEC-112), every minute ⚠️ automatic: the programmes' sweep. The windows'
   // step (T008: the `no_offer` and `pay_blocked` items, the lapse), with payments' «unverified in
@@ -481,6 +516,8 @@ const jobs: readonly Job[] = [
       log,
       payee: payments.createProgrammePayee({ paymentMode: config.PAYMENT_MODE, cipher }),
       deleteProgrammeCard: payments.deleteProgrammeCard,
+      paidAdditions: payments.paidAdditionsOf,
+      quotes,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
       charges: payments.createProgrammeCharges({

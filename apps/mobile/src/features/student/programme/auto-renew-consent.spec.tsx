@@ -94,12 +94,19 @@ const by = (direction: Direction, arabic: string, english: string) =>
   direction === 'rtl' ? arabic : english;
 const plain = (text: string) => unmarked(text).replace(/[⁦⁧]/g, '');
 
-/** The first tick's text as approved (the owner, 2026-12-13), with `amount` in pounds. */
-const autoRenewText = (direction: Direction, amount: string) =>
+/**
+ * The first tick's text as approved (the owner, 2026-12-13), with `amount` and its currency's name where
+ * «جنيه» was (006:T061, FR-713 as amended).
+ */
+const autoRenewText = (
+  direction: Direction,
+  amount: string,
+  currency = by(direction, ' ج.م', ' Egyptian pounds'),
+) =>
   by(
     direction,
-    `أوافق على خصم ${amount} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com`,
-    `I agree to ${amount} Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com`,
+    `أوافق على خصم ${amount}${currency} تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com`,
+    `I agree to ${amount}${currency} being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com`,
   );
 const termsText = (direction: Direction) =>
   by(
@@ -164,7 +171,10 @@ const panel = (state: EnrollmentProgramme['state'], weeklyTimes?: number) => ():
   </QueryClientProvider>
 );
 const consents = (amount: number, termsVersion = '2026-10') => ({
-  autoRenew: { textVersion: AUTO_RENEW_CONSENT_VERSION, amount_piasters: piasters(amount) },
+  autoRenew: {
+    textVersion: AUTO_RENEW_CONSENT_VERSION,
+    amount: { currency: 'EGP', amount_minor: amount },
+  },
   terms: { termsVersion },
 });
 
@@ -568,9 +578,13 @@ describe('the subscription’s card (006:T051: no charge line, «إيقاف» as
 
 // A stored version names one text: whoever changes these words gives them a new version.
 describe('the first tick’s text in the catalogues (AUTO_RENEW_CONSENT_VERSION)', () => {
-  it('is the text of version 2026-12-13, in Arabic and in English', () => {
-    expect(AUTO_RENEW_CONSENT_VERSION).toBe('2026-12-13');
-    expect(unmarked(ar.programme.student.autoRenewConsent)).toBe(autoRenewText('rtl', '{amount}'));
-    expect(unmarked(en.programme.student.autoRenewConsent)).toBe(autoRenewText('ltr', '{amount}'));
+  it('is the text of version 2026-12-16, in Arabic and in English', () => {
+    expect(AUTO_RENEW_CONSENT_VERSION).toBe('2026-12-16');
+    expect(unmarked(ar.programme.student.autoRenewConsent)).toBe(
+      autoRenewText('rtl', '{amount}', ''),
+    );
+    expect(unmarked(en.programme.student.autoRenewConsent)).toBe(
+      autoRenewText('ltr', '{amount}', ''),
+    );
   });
 });

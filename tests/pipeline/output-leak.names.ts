@@ -71,6 +71,16 @@ export const forbiddenOutputNames: readonly ForbiddenName[] = [
     match: 'prefix',
     reason: "the gateway's payout account reference (FR-138)",
   },
+  {
+    name: 'country',
+    match: 'exact',
+    reason: "a student's pricing country, an administrator's to see only (006 FR-808, FR-817)",
+  },
+  {
+    name: 'countrycode',
+    match: 'exact',
+    reason: "a student's pricing country, an administrator's to see only (006 FR-808, FR-817)",
+  },
 ];
 
 export interface AllowedOutputField {
@@ -88,6 +98,11 @@ export const allowedOutputFields: readonly AllowedOutputField[] = [
     procedure: 'account.me',
     field: '$.dateOfBirth',
     reason: "the person's own date of birth, on their own account screen",
+  },
+  {
+    procedure: 'teacher.packages.list',
+    field: '$.pricing.sharedDiscounts[].countryCode',
+    reason: 'every country with a discount the teacher shares, and no student (006 FR-810)',
   },
 ];
 

@@ -89,9 +89,10 @@ async function dropout() {
     instalmentMonth: null,
     paid_piasters: piasters(gross),
     share_piasters: piasters(share),
+    topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: null,
-    refunded_piasters: piasters(0),
+    refund: null,
   });
   /** Session 1 the assessment, then the 4 offer sessions, one month; the first 3 done. */
   const sessions = Array.from({ length: 5 }, (_, index) => ({
@@ -137,6 +138,7 @@ async function dropout() {
       ]),
     openMattersAmong: async () => new Set(),
     caseRecordOf: async () => null,
+    offerQuotesOf: async () => new Map(),
     makeupsAmong: async () => new Map(),
   };
   return { ...w, reads };

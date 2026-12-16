@@ -29,6 +29,9 @@
 // `lockKey('teacher-slots', …)`, in id order.
 // 006:T049 (SRS DEC-140; specs/004-sessions/contracts/kernel.md, the notes' row) adds
 // `assessment_notes` after `enrollments`: the pair's notes of a track, taken after both accounts.
+// 006:T057 (SRS DEC-153, ADR 0031 D4 and D7; the same file, the discount use's row) adds
+// `country_discounts` after the payments: a limited discount, locked to take one of its uses, two of
+// them in id order. Giving a use back locks no discount.
 //
 // THE TWO RULES OF PHASE 2 (the owner's decision of 2026-11-01, the note under T005). The lock stays
 // FOR UPDATE.
@@ -100,6 +103,9 @@ export type LockedTable =
   | 'cancellation_requests'
   | 'disputes'
   | 'payments'
+  // 006:T057 of specs/006-programme (the country batch; kernel.md, the discount use's row): a limited
+  // country discount, after the enrollment that takes a use of it and that enrollment's orders.
+  | 'country_discounts'
   // B46 lane A (specs/005-certification T006, the owner's Q-A1 (a)): the approved credential a request
   // freezes, locked by catalog's chain read, before the request.
   | 'teacher_credentials'
@@ -163,6 +169,9 @@ export async function lockRows(
     case 'payments':
       await tx.$queryRaw`SELECT 1 FROM payments WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
+    case 'country_discounts':
+      await tx.$queryRaw`SELECT 1 FROM country_discounts WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
+      return;
     case 'teacher_credentials':
       await tx.$queryRaw`SELECT 1 FROM teacher_credentials WHERE id = ANY(${ids}::uuid[]) ORDER BY id FOR UPDATE`;
       return;
@@ -211,8 +220,11 @@ export async function keyShareRows(
  * 002:T194 (R1; PR #172 r1, Saif's half A #2): `'otp-code'`, one address's one-time codes of one
  * purpose, keyed `destination:purpose`, taken first in the request's write; the latest code is read
  * again under it, so two requests at the same instant pass the resend wait once. No row lock follows.
+ * 006:T055 (PR #176 r1 Major 2; kernel.md's `exchange_rates` row): `'exchange-rates'`, the rates' turn,
+ * one for every currency, taken by each writer of `exchange_rates` before it reads what it decides on.
  */
-export type LockScope = 'teacher-slots' | 'programme-switch' | 'free-assessment' | 'otp-code';
+export type LockScope =
+  'teacher-slots' | 'programme-switch' | 'free-assessment' | 'otp-code' | 'exchange-rates';
 
 /**
  * Takes the advisory lock of `scope` and `id` until the transaction ends, at commit or rollback; a

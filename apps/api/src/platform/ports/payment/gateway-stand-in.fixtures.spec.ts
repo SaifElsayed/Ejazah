@@ -113,7 +113,7 @@ describe('the harness builds signed events the webhook accepts (T013, R-213)', (
         providerEventId: event.providerEventId,
         gatewayOrderId,
         gatewayTransactionId: expect.stringMatching(/^fake_txn_/),
-        gross_piasters: 25_000,
+        charged_minor: 25_000,
         gateway_fee_piasters: 750,
         net_piasters: 24_250,
         currency: 'EGP',
@@ -152,13 +152,15 @@ describe('the harness builds signed events the webhook accepts (T013, R-213)', (
         type: 'refunded',
         providerEventId: part.providerEventId,
         gatewayOrderId,
-        refunded_piasters: 7_500,
+        refunded_minor: 7_500,
+        currency: 'EGP',
       },
       {
         type: 'refunded',
         providerEventId: whole.providerEventId,
         gatewayOrderId,
-        refunded_piasters: 'whole_order',
+        refunded_minor: 'whole_order',
+        currency: 'EGP',
       },
     ]);
   });
@@ -265,6 +267,7 @@ describe('the harness builds signed events the webhook accepts (T013, R-213)', (
       config: CONFIG,
     });
     const anotherGateway: PaymentPort = {
+      canCharge: () => true,
       createCheckout: () => Promise.reject(new Error('unused')),
       cancelCheckout: () => Promise.reject(new Error('unused')),
       verifyAndParseEvent: () => Promise.reject(new Error('unused')),

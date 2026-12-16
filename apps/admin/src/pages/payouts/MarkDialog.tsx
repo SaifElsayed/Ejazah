@@ -4,27 +4,44 @@
 // (`idempotent-procedures.ts`), and it is sent once per press. A refusal is said in place by its
 // code (`markFailure`): `NOT_FOUND`, `CONFLICT` (already marked), `RATE_LIMITED` with when to try
 // again. After a mark the list and the teacher's detail are read again (`useMarkPaid`).
+// 006:T065 (FR-813, FR-814): it sends the amount it showed, refused once a correction changed it: the
+// refusal closes this confirmation to another press, and the page is read again beside it. An amount
+// holding the administration's addition says how much is paid outside Paymob.
+import { type Piasters, piasters, shareLeft } from '@ijazah/money';
 import { useState } from 'react';
 
 import { Banner, Dialog, Icon, IconTile } from '../../design/components';
-import { useT } from '../../i18n';
+import { useLocale, useT } from '../../i18n';
 import type { ErrorMessage } from '../../lib/error-message';
+import { formatPounds } from '../../lib/format';
 import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import { useMarkPaid } from './queries';
-import { markFailure } from './words';
+import { AMOUNT_CHANGED, markFailure } from './words';
 
 export interface MarkDialogProps {
   readonly releaseId: string;
+  /** The amount the page showed. */
+  readonly amount_piasters: Piasters;
+  /** The administration's addition in it. */
+  readonly addition_piasters?: Piasters;
   readonly teacher: string;
   /** The release's part and amount, in words. */
   readonly lead: string;
   readonly onClose: () => void;
 }
 
-export function MarkDialog({ releaseId, teacher, lead, onClose }: MarkDialogProps) {
+export function MarkDialog({
+  releaseId,
+  amount_piasters,
+  addition_piasters,
+  teacher,
+  lead,
+  onClose,
+}: MarkDialogProps) {
   const t = useT();
+  const locale = useLocale();
   const [idempotencyKey] = useState(mintIdempotencyKey);
-  const mark = useMarkPaid(releaseId, idempotencyKey);
+  const mark = useMarkPaid({ releaseId, amount_piasters }, idempotencyKey);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   return (
     <Dialog
@@ -43,7 +60,7 @@ export function MarkDialog({ releaseId, teacher, lead, onClose }: MarkDialogProp
         {
           label: t('admin.money.payouts.mark.confirm'),
           variant: 'primary',
-          disabled: mark.isPending,
+          disabled: mark.isPending || failure?.key === AMOUNT_CHANGED,
           loading: mark.isPending,
           onPress: () => {
             setFailure(null);
@@ -59,6 +76,17 @@ export function MarkDialog({ releaseId, teacher, lead, onClose }: MarkDialogProp
         <Icon name="info" size="sm" />
         <span>{t('admin.money.payouts.mark.effect')}</span>
       </p>
+      {addition_piasters === undefined ? null : (
+        <p className="text-callout text-medium">
+          {t('admin.money.payouts.mark.addition', {
+            share: formatPounds(
+              shareLeft(amount_piasters, [addition_piasters], piasters(0)),
+              locale,
+            ),
+            addition: formatPounds(addition_piasters, locale),
+          })}
+        </p>
+      )}
       {failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

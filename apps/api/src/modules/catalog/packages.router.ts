@@ -22,7 +22,10 @@ export const packagesRouter = createAppRouter({
     admits: 'approved',
     input: z.void(),
     output: packagesListOutput,
-  }).query(({ ctx }) => ctx.services.catalog.packages.list(ctx.caller.userId, ctx.caller.gender)),
+  }).query(({ ctx }) =>
+    // 006:T058: with the country the request claims, for the equivalents.
+    ctx.services.catalog.packages.list(ctx.caller.userId, ctx.caller.gender, ctx.countryClaim),
+  ),
 
   create: teacherProcedure({
     admits: 'approved',
@@ -43,6 +46,11 @@ export const packagesRouter = createAppRouter({
     input: packagesAveragePriceInput,
     output: packagesAveragePriceOutput,
   }).query(({ ctx, input }) =>
-    ctx.services.catalog.packages.averagePrice(ctx.caller.userId, ctx.caller.gender, input),
+    ctx.services.catalog.packages.averagePrice(
+      ctx.caller.userId,
+      ctx.caller.gender,
+      input,
+      ctx.countryClaim,
+    ),
   ),
 });

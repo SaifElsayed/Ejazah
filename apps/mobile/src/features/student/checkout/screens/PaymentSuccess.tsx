@@ -1,7 +1,7 @@
 // T046 (FR-380, FR-386, FR-PAYG-17; screens.md §5 `PaymentSuccess`): drawn only when the server
 // reports the enrollment confirmed (R-HONEST-1); any other status leaves for its own screen. The
 // receipt: the enrollment with its track, the order reference (the one id a student sees, written
-// left to right), the amount paid (the snapshot's price, `summary.price_piasters`). The sessions in
+// left to right), the amount paid (the snapshot's price). The sessions in
 // the student's own zone: the first two, then a line for the last. Where the confirmation came
 // late and the first session is not the one the student was shown, it says so with both dates
 // (the slot's local dates, FR-368). The board's date-time row and «view enrollment» wait: the
@@ -9,7 +9,6 @@
 // 005:T020 (FR-623): a confirmed booking is where a push first matters, so the push permission is
 // asked once the server reports it confirmed (`useAskForPush`, never at sign-in).
 import type { CheckoutStatusOutput, EnrollmentSession } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
@@ -26,7 +25,7 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { formatPounds, useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useAskForPush } from '../../../shared/push';
 import {
   EnrollmentValue,
@@ -38,6 +37,7 @@ import {
 } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
 import { useCheckoutStatus } from '../outcome-api';
+import { summaryPrice } from '../price';
 
 /** The sessions the board lists by name; a line names the last of the rest. */
 const LISTED_SESSIONS = 2;
@@ -124,7 +124,7 @@ function Receipt({
             },
             {
               label: t('student.checkout.amountPaid'),
-              value: formatPounds(piasters(status.summary.price_piasters), locale),
+              value: summaryPrice(status.summary, locale),
               kind: 'total',
             },
           ]}

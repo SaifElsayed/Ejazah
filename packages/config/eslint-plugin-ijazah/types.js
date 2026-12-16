@@ -57,6 +57,15 @@ const ts = require('typescript');
 const { segmentsOf } = require('./specifiers');
 
 const MONEY_BRAND_KEY = 'piastersBrand';
+// 006:T053 (ADR 0031 D1): the brands of money and the suffix each one's names end with: pounds, the
+// US dollars a price is typed in, and the smallest units of a student's own currency
+// (`packages/money/src/currency.ts`). `tests/lint-plugin/no-money-arithmetic.spec.ts` holds the keys
+// to that file's.
+const MONEY_BRANDS = Object.freeze({
+  [MONEY_BRAND_KEY]: '_piasters',
+  usdCentsBrand: '_usd_cents',
+  minorBrand: '_minor',
+});
 const REQUESTER_GENDER_FILE = ['apps', 'api', 'src', 'platform', 'guards', 'requester-gender.ts'];
 
 const NULLISH = ts.TypeFlags.Null | ts.TypeFlags.Undefined | ts.TypeFlags.Void;
@@ -109,13 +118,13 @@ function isComputedKey(declaration) {
   return declaration.name !== undefined && ts.isComputedPropertyName(declaration.name);
 }
 
-/** Whether a property is declared under the computed key `[piastersBrand]`, a private unique symbol. */
-function isMoneyBrand(symbol) {
+/** Whether a property is declared under the computed key of one of `keys`, a private unique symbol. */
+function isMoneyBrand(symbol, keys) {
   return (symbol.declarations ?? []).some(
     (declaration) =>
       isComputedKey(declaration) &&
       ts.isIdentifier(declaration.name.expression) &&
-      declaration.name.expression.text === MONEY_BRAND_KEY,
+      keys.includes(declaration.name.expression.text),
   );
 }
 
@@ -149,11 +158,17 @@ function isBrandedIntersection(type, isBrand, baseFlags) {
  * Whether a resolved type is a piaster amount, optionally nullable. A type parameter and an
  * indexed access are read through their constraint.
  */
-function isMoneyType(type, checker) {
+function isMoneyType(type, checker, keys = Object.keys(MONEY_BRANDS)) {
   const present = presentConstituents(checker.getBaseConstraintOfType(type) ?? type);
   return (
     present.length > 0 &&
-    present.every((member) => isBrandedIntersection(member, isMoneyBrand, ts.TypeFlags.NumberLike))
+    present.every((member) =>
+      isBrandedIntersection(
+        member,
+        (symbol) => isMoneyBrand(symbol, keys),
+        ts.TypeFlags.NumberLike,
+      ),
+    )
   );
 }
 
@@ -165,9 +180,23 @@ function isRequesterGenderType(type) {
   );
 }
 
+/**
+ * The suffixes the type's amounts are named with: one for an amount of one kind, all that apply for a
+ * union of kinds (one value that may be either), none for what is not money.
+ */
+function moneySuffixesOf(type, checker) {
+  if (!isMoneyType(type, checker)) return [];
+  const present = presentConstituents(checker.getBaseConstraintOfType(type) ?? type);
+  return Object.entries(MONEY_BRANDS)
+    .filter(([key]) => present.some((member) => isMoneyType(member, checker, [key])))
+    .map(([, suffix]) => suffix);
+}
+
 module.exports = {
+  MONEY_BRANDS,
   MONEY_BRAND_KEY,
   isMoneyType,
+  moneySuffixesOf,
   isNullish,
   isRequesterGenderType,
   presentConstituents,

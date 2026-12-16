@@ -55,6 +55,7 @@ import {
 import { chooseLanguage, type MessageKey, setLocale, translate } from '../i18n';
 import { ME_QUERY_KEY } from '../lib/account';
 import { formatFullDate } from '../lib/formatters';
+import { playCountry } from '../lib/play-country';
 import { setReportingRoute, setReportingUser } from '../lib/reporting';
 import { setSession } from '../lib/session';
 import RootLayout from '../app/_layout';
@@ -262,6 +263,20 @@ describe('the test-mode strip (003:T109; SRS DEC-87, Q-B3 (a))', () => {
       await mockPublicConfig.mock.results[0]?.value;
     });
     expect(screen.queryByText(ar('money.testMode.label'))).toBeNull();
+  });
+});
+
+describe('the country of the prices (006:T064)', () => {
+  it('reads every query again when it changes', async () => {
+    const again = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
+    setSession({ kind: 'signed-out' });
+    await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
+    expect(await screen.findByText('welcome')).toBeTruthy();
+    again.mockClear();
+    await act(async () => playCountry.chooseTrialCountry('KW'));
+    expect(again.mock.calls).toEqual([[]]);
+    await act(async () => playCountry.chooseTrialCountry(null));
+    again.mockRestore();
   });
 });
 

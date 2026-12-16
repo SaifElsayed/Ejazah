@@ -1,0 +1,21 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+group = 'com.ijazah'
+version = '1.0.0'
+
+android {
+  namespace "com.ijazah.playcountry"
+  defaultConfig {
+    versionCode 1
+    versionName "1.0.0"
+  }
+}
+
+// 006:T064: Google Play Billing, for the Play country alone; fetched by the build. It brings its own
+// permission, com.android.vending.BILLING.
+dependencies {
+  implementation "com.android.billingclient:billing:9.2.1"
+}

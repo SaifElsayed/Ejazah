@@ -33,13 +33,15 @@
 // (the callback carries none, as Paymob's signs none), `none` with no transaction, or what
 // `onInquiry` set for the order.
 import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { piasters, type Piasters } from '@ijazah/money';
+import { isCurrency, piasters, type Piasters } from '@ijazah/money';
 import { z } from 'zod';
 import { StandIn } from '../stand-in.js';
 import {
   EventSignatureError,
   MalformedEventError,
+  chargedMinorOf,
   type CancelOutcome,
+  type ChargedMinor,
   type Checkout,
   type CheckoutPayee,
   type DeclineKind,
@@ -87,7 +89,7 @@ const EVENT_OF: Readonly<Record<StandInAction, OrderEventType>> = {
 /** What the hosted page shows of an order it can still take payment for. */
 export interface PayableOrder {
   readonly gatewayOrderId: string;
-  readonly amount_piasters: Piasters;
+  readonly charged_minor: ChargedMinor;
   readonly currency: string;
   readonly expiresAt: Date;
 }
@@ -135,6 +137,8 @@ export interface PaidEventOptions extends EventOptions {
    */
   readonly gateway_fee_piasters?: Piasters | null;
   readonly net_piasters?: Piasters | null;
+  /** 006:T062: the pounds an order in another currency brought; not said by default. */
+  readonly received_piasters?: Piasters;
 }
 
 export interface OrderEventOptions extends PaidEventOptions {
@@ -142,7 +146,7 @@ export interface OrderEventOptions extends PaidEventOptions {
    * 003:T102 (DEC-82): a refunded event's amount, as a refund child reports it; `whole_order` as a
    * void reports it. The order's whole amount by default.
    */
-  readonly refunded_piasters?: Piasters | 'whole_order';
+  readonly refunded_minor?: ChargedMinor | 'whole_order';
 }
 
 /** 006:T013: the card a `card_saved` event reports; a placeholder card by default. */
@@ -155,7 +159,7 @@ export interface CardSavedEventOptions extends EventOptions {
 const PLACEHOLDER_CARD = { last4: '4242', brand: 'Visa' } as const;
 
 interface Order {
-  readonly gross_piasters: Piasters;
+  readonly charged_minor: ChargedMinor;
   readonly currency: string;
   readonly expiresAt: Date;
   status: 'created' | 'cancelled' | OrderEventType;
@@ -175,6 +179,21 @@ interface Order {
   inquiry?: 'none' | 'no_answer';
 }
 
+const POUNDS = 'EGP';
+
+/**
+ * The fee and the net a paid event reports by default, both in pounds: nothing taken from an order in
+ * pounds; 006:T061: none on an order in another currency, as a gateway that reports none.
+ */
+function settledInPounds(order: Order): {
+  readonly gateway_fee_piasters: Piasters | null;
+  readonly net_piasters: Piasters | null;
+} {
+  return order.currency === POUNDS
+    ? { gateway_fee_piasters: piasters(0), net_piasters: piasters(order.charged_minor) }
+    : { gateway_fee_piasters: null, net_piasters: null };
+}
+
 /** 006:T014: the provider event id of a charge's transaction, the inquiry's and the callback's. */
 function chargeEventId(transaction: string, type: 'paid' | 'failed'): string {
   return `fake_evt_${transaction}_${type}`;
@@ -189,9 +208,10 @@ const eventBody = z.discriminatedUnion('type', [
     type: z.literal('paid'),
     order: z.string().min(1),
     transaction: z.string().min(1),
-    gross_piasters: amount,
+    charged_minor: z.int().nonnegative(),
     gateway_fee_piasters: reportedAmount,
     net_piasters: reportedAmount,
+    received_piasters: z.int().positive().transform(piasters).optional(),
     currency: z.string().regex(/^[A-Z]{3}$/),
   }),
   z.object({
@@ -203,7 +223,8 @@ const eventBody = z.discriminatedUnion('type', [
     id: z.string().min(1),
     type: z.literal('refunded'),
     order: z.string().min(1),
-    refunded_piasters: z.union([amount, z.literal('whole_order')]),
+    refunded_minor: z.union([z.int().nonnegative(), z.literal('whole_order')]),
+    currency: z.string().regex(/^[A-Z]{3}$/),
   }),
   z.object({
     id: z.string().min(1),
@@ -257,9 +278,14 @@ export class FakePaymentAdapter
     this.#now = options.now ?? (() => new Date());
   }
 
+  /** 006:T056: every supported currency, so each country can be tried without a gateway. */
+  canCharge(currency: string): boolean {
+    return isCurrency(currency);
+  }
+
   createCheckout(
     enrollmentId: string,
-    gross_piasters: Piasters,
+    charged_minor: ChargedMinor,
     currency: string,
     latestExpiry: Date,
     payee?: CheckoutPayee,
@@ -272,17 +298,17 @@ export class FakePaymentAdapter
       saveCard === true
         ? this.attempt('createCheckout', [
             enrollmentId,
-            gross_piasters,
+            charged_minor,
             currency,
             latestExpiry,
             payee,
             saveCard,
           ])
         : payee === undefined
-          ? this.attempt('createCheckout', [enrollmentId, gross_piasters, currency, latestExpiry])
+          ? this.attempt('createCheckout', [enrollmentId, charged_minor, currency, latestExpiry])
           : this.attempt('createCheckout', [
               enrollmentId,
-              gross_piasters,
+              charged_minor,
               currency,
               latestExpiry,
               payee,
@@ -293,7 +319,7 @@ export class FakePaymentAdapter
     }
     const gatewayOrderId = `fake_ord_${randomUUID()}`;
     this.#orders.set(gatewayOrderId, {
-      gross_piasters,
+      charged_minor,
       currency,
       expiresAt: latestExpiry,
       status: 'created',
@@ -309,7 +335,7 @@ export class FakePaymentAdapter
   // 006:T014: this file's head. The token is recorded among the call's arguments, in memory only.
   async chargeSavedCard(
     paymentId: string,
-    gross_piasters: Piasters,
+    charged_minor: ChargedMinor,
     currency: string,
     latestExpiry: Date,
     cardToken: string,
@@ -318,7 +344,7 @@ export class FakePaymentAdapter
   ): Promise<SavedCardCharge> {
     const failure = this.attempt('chargeSavedCard', [
       paymentId,
-      gross_piasters,
+      charged_minor,
       currency,
       latestExpiry,
       cardToken,
@@ -330,7 +356,7 @@ export class FakePaymentAdapter
     if (answer === 'order_unanswered') return { step: 'order_unanswered' };
     const gatewayOrderId = `fake_ord_${randomUUID()}`;
     const order: Order = {
-      gross_piasters,
+      charged_minor,
       currency,
       expiresAt: latestExpiry,
       status: 'created',
@@ -368,9 +394,8 @@ export class FakePaymentAdapter
             providerEventId,
             gatewayOrderId,
             gatewayTransactionId: charge.transaction,
-            gross_piasters: order.gross_piasters,
-            gateway_fee_piasters: piasters(0),
-            net_piasters: order.gross_piasters,
+            charged_minor: order.charged_minor,
+            ...settledInPounds(order),
             currency: order.currency,
           }
         : {
@@ -425,7 +450,7 @@ export class FakePaymentAdapter
     }
     return {
       gatewayOrderId,
-      amount_piasters: order.gross_piasters,
+      charged_minor: order.charged_minor,
       currency: order.currency,
       expiresAt: order.expiresAt,
     };
@@ -486,9 +511,12 @@ export class FakePaymentAdapter
           providerEventId: body.id,
           gatewayOrderId: body.order,
           gatewayTransactionId: body.transaction,
-          gross_piasters: body.gross_piasters,
+          charged_minor: chargedMinorOf(body.currency, body.charged_minor),
           gateway_fee_piasters: body.gateway_fee_piasters,
           net_piasters: body.net_piasters,
+          ...(body.received_piasters === undefined
+            ? {}
+            : { received_piasters: body.received_piasters }),
           currency: body.currency,
         });
       case 'refunded':
@@ -496,7 +524,11 @@ export class FakePaymentAdapter
           type: body.type,
           providerEventId: body.id,
           gatewayOrderId: body.order,
-          refunded_piasters: body.refunded_piasters,
+          refunded_minor:
+            body.refunded_minor === 'whole_order'
+              ? body.refunded_minor
+              : chargedMinorOf(body.currency, body.refunded_minor),
+          currency: body.currency,
         });
       case 'failed':
       case 'expired':
@@ -570,13 +602,15 @@ export class FakePaymentAdapter
             type,
             order: gatewayOrderId,
             transaction: charged?.transaction ?? `fake_txn_${randomUUID()}`,
-            gross_piasters: order.gross_piasters,
-            gateway_fee_piasters:
-              options.gateway_fee_piasters === undefined
-                ? piasters(0)
-                : options.gateway_fee_piasters,
-            net_piasters:
-              options.net_piasters === undefined ? order.gross_piasters : options.net_piasters,
+            charged_minor: order.charged_minor,
+            ...settledInPounds(order),
+            ...(options.gateway_fee_piasters === undefined
+              ? {}
+              : { gateway_fee_piasters: options.gateway_fee_piasters }),
+            ...(options.net_piasters === undefined ? {} : { net_piasters: options.net_piasters }),
+            ...(options.received_piasters === undefined
+              ? {}
+              : { received_piasters: options.received_piasters }),
             currency: order.currency,
           }
         : type === 'refunded'
@@ -584,7 +618,8 @@ export class FakePaymentAdapter
               id,
               type,
               order: gatewayOrderId,
-              refunded_piasters: options.refunded_piasters ?? order.gross_piasters,
+              refunded_minor: options.refunded_minor ?? order.charged_minor,
+              currency: order.currency,
             }
           : { id, type, order: gatewayOrderId };
     // A reported refund moves nothing (003:T102): the order keeps its state.

@@ -442,6 +442,81 @@ refused), and restart; no code change. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 
+**Switch on prices in the student's currency** (the country batch, 006:T053 to
+T066; ADR 0031) — in this order, on each database:
+
+1. **Migrate, then seed.** The migration inserts the twenty countries, all on,
+   and Egypt's 50% discount; it makes every active package inactive, since a
+   price in pounds is no longer sold. The seed inserts the two assessment fees
+   at 0 and the exchange rates' settings.
+2. **The countries, off.** In the panel, turn every country off before anything
+   else: they start on, and the first rate, fee and gateway would open payment to
+   students whose app is still the old one. Turning one off refuses new holds and
+   renewals' payments there at once; what is already paid goes on.
+3. **The rates' source.** `EXCHANGE_RATE_PROVIDER=frankfurter` in the
+   environment of both processes. It asks for no key; a hosted server refuses
+   to start on `fake`.
+4. **The first fetch.** Restart both processes; the worker's
+   `fetch-exchange-rates` runs hourly at :15 and stores the day's rates. Look
+   at the panel's exchange rates before going on: each currency has a rate in
+   force, and the Lebanese, Syrian and Yemeni ones are near the market's. A
+   reference rate far from it is set by hand there, with a reason. A currency
+   with no rate cannot be paid in, and with none for the pound none can.
+5. **The fees.** In the settings, `assessment_price_usd_cents` and
+   `recitation_assessment_price_usd_cents`, in US cents. At 0 a track is not
+   offered. Teachers then type their packages' prices in dollars and make them
+   active again.
+6. **Egypt's discount.** Check that it reads 50%, borne by the teacher and the
+   platform, with no end, and enabled.
+7. **The gateway, currency by currency.** Each currency needs its card,
+   saved-card and split integrations. The pound's are the four keys of before;
+   the others' card integrations are `PAYMENT_GATEWAY_CURRENCY_INTEGRATIONS`
+   (`SAR=…,KWD=…`). In the same form, `PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS`
+   are their split ones: in `live` the server refuses to start while a currency
+   of the first has none there, and in `test` its orders go unsplit.
+   `PAYMENT_GATEWAY_CURRENCY_MOTO_INTEGRATIONS` are those their saved cards are
+   charged on: without one, the currency has no automatic charge and the student
+   pays each month by hand. A country whose currency has no card integration
+   cannot pay, and the panel says why.
+   Before the first order in a currency, settle with Paymob, in writing:
+   - the unit of `amount_cents` in a currency of three decimals (KWD, BHD, OMR,
+     JOD, TND, IQD, LYD): hundredths or thousandths, for a refund as for a
+     charge. Leave such a currency out until one real test charge and one real
+     refund of it have shown both;
+   - which field of the callback, or of the transaction's inquiry, says the
+     pounds a foreign order brought. None is read today, so an administrator
+     records them for every such order (below);
+   - whether the split and the saved card work in that currency, and on an
+     integration of their own.
+8. **The app's build.** The country comes from Google Play, read by a build that
+   has the billing library. A build without it sends none, so its student sees
+   dollars and cannot pay. Publish the new build to every Play track in use.
+9. **The floor.** Raise `min_app_build` to that build by its rule («Raising the
+   floor», above), so no student is left on a build that cannot pay.
+10. **The countries, on, last.** In the panel, turn on each country to be sold in.
+    This is what opens payment; the panel says why a country that is on still
+    cannot pay.
+
+**Record the pounds a foreign order brought** (FR-813) — while Paymob's callback
+does not say them, an administrator does this for every paid order in another
+currency; until then nothing of it falls due to the teacher, and the student's
+sessions go on.
+
+1. On the panel's home, open «مبالغ تنتظر التسجيل بالجنيه»: the paid orders that
+   wait.
+2. In Paymob's dashboard, find the transaction by the order's reference and read
+   the pounds it settled.
+3. On the order's panel, type that figure and the reason, check it beside the
+   student's charge, and confirm. No money moves.
+4. A wrong figure is corrected on the same panel while no release computed from
+   the order is marked paid. Once one is, undo that mark first if it was made in
+   error («التراجع عن الصرف»); if the teacher was really paid, the figure stays.
+
+**The store reviewer's account** — Google's reviewer opens the app from any
+country, perhaps one not supported. In the panel, set the review account's
+country to Egypt, with the reason, before each submission: an administrator's
+country is taken before the one Google Play gives, in the app's next request.
+
 **Open a webhook tunnel for a device run** — a cloudflared quick tunnel to a
 proxy, never to the API: the API runs with `SIGN_IN_PROVIDER=fake` in
 development, so anyone holding the tunnel's address could sign in as anyone.

@@ -12,13 +12,29 @@
 // committed. The table is append-only (`20261007000500_append_only_tables`), so nothing here updates
 // or deletes a row of it. Since T004 the module's `_encrypted` column is reached here too, for the
 // `reencrypt-columns` job.
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import {
+  type Currency,
+  isCurrency,
+  money,
+  type Money,
+  type Piasters,
+  piasters,
+  refundedPiasters,
+  shareOfReceived,
+  toPlainNumber,
+} from '@ijazah/money';
 
 import type { EncryptedColumn, EncryptedValue } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
-import type { DeclineKind } from '../../platform/ports/payment/payment.port.js';
+import {
+  type ChargedMinor,
+  chargedMinorOf,
+  type DeclineKind,
+} from '../../platform/ports/payment/payment.port.js';
+import { type OrderMoney, orderMoneyOf, poundsOf } from './order-refund.js';
+import type { OrderAmounts } from './programme-amounts.js';
 
 type Client = Pick<Transaction, 'paymentEvent' | 'payment'>;
 
@@ -38,8 +54,11 @@ export type OrderEventType =
 /** 003:T102 (DEC-82): what a refund is decided on, read under `lockOrder`. */
 export interface OrderRefunds {
   readonly status: OrderStatus;
-  readonly refunded_piasters: Piasters;
-  readonly gross_piasters: Piasters;
+  /** 006:T063 (FR-816): what was charged and the refunded total, in the order's currency. */
+  readonly charged: Money;
+  readonly refunded: Money;
+  /** The pounds the order brought; null while they are not known. */
+  readonly received_piasters: Piasters | null;
 }
 
 /** An order as the branch finds it by the gateway's order id: its row and its enrollment. */
@@ -50,7 +69,7 @@ export interface OrderRef {
 
 /** What an order was created for: its amount and currency (T056). */
 export interface OrderCharge {
-  readonly gross_piasters: Piasters;
+  readonly charged_minor: ChargedMinor;
   readonly currency: string;
 }
 
@@ -91,6 +110,18 @@ export async function orderNamed(
     select: { id: true, enrollmentId: true },
   });
   return order === null ? null : { paymentId: order.id, enrollmentId: order.enrollmentId };
+}
+
+/** 006:T062: the order of that id with its enrollment, which never changes; null for none. */
+export async function orderById(
+  tx: Pick<Transaction, 'payment'>,
+  paymentId: string,
+): Promise<OrderRef | null> {
+  const order = await tx.payment.findUnique({
+    where: { id: paymentId },
+    select: { enrollmentId: true },
+  });
+  return order === null ? null : { paymentId, enrollmentId: order.enrollmentId };
 }
 
 /**
@@ -183,18 +214,44 @@ export async function markOrderConfirmed(tx: Transaction, paymentId: string): Pr
 }
 
 /**
+ * 006:T061 (ERD §15 rule 119): an order's amounts as its columns, for the two writers of an order,
+ * each of which gives what it charges itself; the rest of what they are handed beside them.
+ */
+export function amountColumnsOf<T extends OrderAmounts>(order: T) {
+  const {
+    currency,
+    charged_minor,
+    instalmentFee_minor,
+    teacherShare_minor,
+    gross_piasters,
+    teacherShare_piasters,
+    teacherTopup_piasters,
+    ...rest
+  } = order;
+  return {
+    rest,
+    amounts: {
+      currency,
+      chargedMinor: BigInt(charged_minor),
+      instalmentFeeMinor: BigInt(instalmentFee_minor),
+      teacherShareMinor: BigInt(teacherShare_minor),
+      grossPiasters: gross_piasters === null ? null : BigInt(gross_piasters),
+      teacherSharePiasters: teacherShare_piasters === null ? null : BigInt(teacherShare_piasters),
+      teacherTopupPiasters: BigInt(teacherTopup_piasters),
+    },
+  };
+}
+
+/**
  * 006:T014 (R-509; SRS DEC-113): an automatic charge's order as it is recorded, before any gateway
  * call: `created` with no gateway id until the gateway's order answers, or `failed` with a `hard`
  * decline when it was refused before the gateway (`no_payee`; ERD §15 rule 72 admits both NULL).
  */
-export interface NewAutomaticOrder {
+export interface NewAutomaticOrder extends OrderAmounts {
   readonly enrollmentId: string;
   readonly gateway: 'fake' | 'paymob';
-  readonly gross_piasters: Piasters;
-  readonly currency: string;
   readonly expiresAt: Date;
   readonly teacherShareRatePercent: number;
-  readonly teacherShare_piasters: Piasters;
   readonly halfReleaseRatePercent: number | null;
   readonly instalmentMonth: number;
   readonly attempt: number;
@@ -206,12 +263,12 @@ export async function insertAutomaticOrder(
   tx: Pick<Transaction, 'payment'>,
   order: NewAutomaticOrder,
 ): Promise<string> {
-  const { gross_piasters, teacherShare_piasters, status, ...rest } = order;
+  const { amounts, rest: fields } = amountColumnsOf(order);
+  const { status, ...rest } = fields;
   const { id } = await tx.payment.create({
     data: {
       ...rest,
-      grossPiasters: BigInt(toPlainNumber(gross_piasters)),
-      teacherSharePiasters: BigInt(toPlainNumber(teacherShare_piasters)),
+      ...amounts,
       kind: 'instalment',
       automatic: true,
       status,
@@ -413,6 +470,85 @@ export interface RecipientEventRecord {
   readonly receivedAt: Date;
 }
 
+/** 006:T062 (FR-812, FR-813): what an order charged and the pounds it brought, null while not known. */
+export interface OrderReceived extends OrderMoney {
+  readonly status: OrderStatus;
+  /** The teacher's rate kept on the order; null before the commission. */
+  readonly sharePercent: number | null;
+  readonly received_piasters: Piasters | null;
+  /** Whether an administrator recorded it, rather than the gateway. */
+  readonly byAdmin: boolean;
+}
+
+/** 006:T062: an administrator's record of what an order brought (ERD §15 rule 119: all three or none). */
+export interface ReceivedRecord {
+  readonly adminId: string;
+  readonly at: Date;
+  readonly reason: string;
+}
+
+/** 006:T062: the order's amounts as `OrderReceived`; the caller holds its lock, or only shows it. */
+export async function orderReceivedOf(
+  tx: Pick<Transaction, 'payment'>,
+  paymentId: string,
+): Promise<OrderReceived> {
+  const row = await tx.payment.findUniqueOrThrow({
+    where: { id: paymentId },
+    select: {
+      status: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
+      teacherShareRatePercent: true,
+      grossPiasters: true,
+      grossRecordedAt: true,
+      refundedMinor: true,
+      refundedPiasters: true,
+    },
+  });
+  return {
+    status: row.status,
+    ...orderMoneyOf(row),
+    sharePercent: row.teacherShareRatePercent,
+    received_piasters: row.grossPiasters === null ? null : piasters(Number(row.grossPiasters)),
+    byAdmin: row.grossRecordedAt !== null,
+  };
+}
+
+/**
+ * 006:T062 (FR-812; ERD §15 rule 119): writes the pounds the order brought and the teacher's share of
+ * them, the instalment fee's part aside, with who recorded them where the gateway did not. The caller
+ * holds the order's lock.
+ */
+export async function writeOrderReceived(
+  tx: Pick<Transaction, 'payment'>,
+  paymentId: string,
+  { charged, instalmentFee, refunded, sharePercent }: OrderReceived,
+  received_piasters: Piasters,
+  record: ReceivedRecord | null,
+): Promise<void> {
+  await tx.payment.update({
+    where: { id: paymentId },
+    data: {
+      grossPiasters: BigInt(received_piasters),
+      // 006:T063: a refund recorded before the pounds were known has its part in them from here.
+      refundedPiasters: BigInt(refundedPiasters(received_piasters, refunded, charged)),
+      teacherSharePiasters:
+        sharePercent === null
+          ? null
+          : BigInt(shareOfReceived(received_piasters, charged, instalmentFee, sharePercent)),
+      ...(record === null
+        ? {}
+        : {
+            grossRecordedByAdminId: record.adminId,
+            grossRecordedAt: record.at,
+            grossRecordedReason: record.reason,
+          }),
+    },
+    select: { id: true },
+  });
+}
+
 export class PaymentsRepository {
   readonly #tx: Client;
 
@@ -441,13 +577,16 @@ export class PaymentsRepository {
     return count === 1;
   }
 
-  /** The amount and currency the order was created for (T056). */
+  /**
+   * The amount and currency the order was created for (T056): the order's own row (006:T061), never
+   * its quote, which a renewal may have had priced again for another country since.
+   */
   async chargeOf(paymentId: string): Promise<OrderCharge> {
-    const { grossPiasters, currency } = await this.#tx.payment.findUniqueOrThrow({
+    const { chargedMinor, currency } = await this.#tx.payment.findUniqueOrThrow({
       where: { id: paymentId },
-      select: { grossPiasters: true, currency: true },
+      select: { chargedMinor: true, currency: true },
     });
-    return { gross_piasters: piasters(Number(grossPiasters)), currency };
+    return { charged_minor: chargedMinorOf(currency, Number(chargedMinor)), currency };
   }
 
   /**
@@ -462,6 +601,28 @@ export class PaymentsRepository {
     return cardConsentAt;
   }
 
+  /** 006:T062: `orderReceivedOf` and `writeOrderReceived`, under `lockOrder`. */
+  receivedOf(paymentId: string): Promise<OrderReceived> {
+    return orderReceivedOf(this.#tx, paymentId);
+  }
+
+  writeReceived(
+    paymentId: string,
+    order: OrderReceived,
+    received_piasters: Piasters,
+  ): Promise<void> {
+    return writeOrderReceived(this.#tx, paymentId, order, received_piasters, null);
+  }
+
+  /** 006:T062 (FR-813): the gateway's later figure of the pounds, beside the one recorded. */
+  async keepGatewayFigure(paymentId: string, received_piasters: Piasters): Promise<void> {
+    await this.#tx.payment.update({
+      where: { id: paymentId },
+      data: { gatewayGrossPiasters: BigInt(received_piasters) },
+      select: { id: true },
+    });
+  }
+
   /** The order's status, read under `lockOrder`. */
   async statusOf(paymentId: string): Promise<OrderStatus> {
     const { status } = await this.#tx.payment.findUniqueOrThrow({
@@ -471,24 +632,28 @@ export class PaymentsRepository {
     return status;
   }
 
-  /** 003:T102: the order's status, refunded total and gross, read under `lockOrder`. */
+  /** 003:T102: the order's status, charge and refunded total, read under `lockOrder`. */
   async refundsOf(paymentId: string): Promise<OrderRefunds> {
-    const { status, refundedPiasters, grossPiasters } = await this.#tx.payment.findUniqueOrThrow({
-      where: { id: paymentId },
-      select: { status: true, refundedPiasters: true, grossPiasters: true },
-    });
-    return {
-      status,
-      refunded_piasters: piasters(Number(refundedPiasters)),
-      gross_piasters: piasters(Number(grossPiasters)),
-    };
+    return orderReceivedOf(this.#tx, paymentId);
   }
 
-  /** 003:T102: writes the order's refunded total `packages/money` computed, under `lockOrder`. */
-  async recordRefundedTotal(paymentId: string, refunded_piasters: Piasters): Promise<void> {
+  /**
+   * 003:T102: writes the order's refunded total `packages/money` computed, under `lockOrder`;
+   * 006:T063 (DEC-151): in the order's currency and in pounds together, the two equal on an order in
+   * pounds. While what the order brought is not known its pounds stay 0, until they are recorded.
+   */
+  async recordRefundedTotal(
+    paymentId: string,
+    { charged, received_piasters }: Pick<OrderRefunds, 'charged' | 'received_piasters'>,
+    total: Money,
+  ): Promise<void> {
+    const pounds_piasters = poundsOf(total, charged, received_piasters) ?? piasters(0);
     await this.#tx.payment.update({
       where: { id: paymentId },
-      data: { refundedPiasters: BigInt(toPlainNumber(refunded_piasters)) },
+      data: {
+        refundedMinor: BigInt(total.amount_minor),
+        refundedPiasters: BigInt(pounds_piasters),
+      },
       select: { id: true },
     });
   }

@@ -41,6 +41,7 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import type { NodeHandler } from '../../platform/web/route.js';
 import {
+  type CheckoutPrices,
   type PaymentOutcomeNotices,
   type ProgrammeLog,
   recordOrderFailed,
@@ -51,8 +52,14 @@ import {
   markPayoutVerified,
   payoutRefHash,
 } from '../identity/index.js';
+import { type PayableCountries, quoteOf, type Quotes, worthOf } from '../pricing/index.js';
 import { assessmentOrdersOf, type PaymentGateway } from './checkout.repository.js';
-import { type CheckoutStudent, CheckoutService, checkoutStepsOver } from './checkout.service.js';
+import {
+  type CheckoutStudent,
+  CheckoutService,
+  checkoutStepsOver,
+  type ZeroOrders,
+} from './checkout.service.js';
 import { type ConfirmationQueue, OrderEventsService } from './order-events.service.js';
 import { caseAmount } from './case-amount.service.js';
 import { checkoutAddresses } from './payments.repository.js';
@@ -122,7 +129,7 @@ export function createPaymentWebhookRoute({
 }
 
 /** The webhook's order branch, as the webhook and the automatic charge's inquiry (006:T014) use it. */
-function orderEventsOf({
+export function orderEventsOf({
   database,
   confirmations,
   notices,
@@ -213,7 +220,9 @@ export function createEncryptedColumns(
  * the `orders` a caller of booking's hold functions hands in, on the caller's transaction, after the
  * enrollments' locks (T005).
  */
-export { orderStandingsOf } from './order-standing.repository.js';
+// 006:T057 (FR-814): and the platform's additions on an enrollment's paid orders, which decide whether
+// its use of a limited discount is given back at its end.
+export { orderStandingsOf, paidAdditionsOf } from './order-standing.repository.js';
 
 /**
  * What the `confirm-enrollment` job reads of its paid order (T039, R-215): the order's enrollment,
@@ -295,6 +304,7 @@ export interface CheckoutServices {
 export { checkoutRouter } from './checkout.router.js';
 // 003:T104 (Q-A3 (a)): the teacher's share setting, which `platform.publicConfig` answers too.
 export { TEACHER_SHARE_SETTING } from './checkout.service.js';
+export type { ZeroOrders, ZeroOrderSettlement } from './checkout.service.js';
 export type { CheckoutStudent };
 
 /**
@@ -313,11 +323,16 @@ export function createCheckoutServices({
   paymentMode,
   now,
   log,
+  countries,
+  prices,
+  quotes,
+  zeroOrders,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'completed'>;
-  readonly payment: Pick<PaymentPort, 'createCheckout' | 'cancelCheckout'>;
+  readonly payment: Pick<PaymentPort, 'createCheckout' | 'cancelCheckout'> &
+    Partial<Pick<PaymentPort, 'canCharge'>>;
   readonly cipher: Pick<ColumnCipher, 'encrypt' | 'decrypt'>;
   readonly gateway: PaymentGateway;
   /** 005:T016: the payment pushes' port. */
@@ -330,6 +345,14 @@ export function createCheckoutServices({
   readonly now?: () => Date;
   /** 006:T039: where `checkout.hold` logs a refusal of the weekly times (ids and the cause). */
   readonly log?: Pick<Logger, 'info'>;
+  /** 006:T056 (FR-805): pricing's check of the country; none bound, none is refused for it. */
+  readonly countries?: PayableCountries;
+  /** 006:T059 (FR-807): the summary's price in the student's currency. */
+  readonly prices?: CheckoutPrices;
+  /** 006:T060 (FR-808): pricing's quotes; none bound, Pay freezes nothing and prices in pounds. */
+  readonly quotes?: Quotes;
+  /** 006:T061 (FR-815): the confirm step of an order of 0 (the job's `createZeroOrders`). */
+  readonly zeroOrders?: ZeroOrders;
 }): CheckoutServices {
   const service = new CheckoutService({
     settings,
@@ -337,9 +360,11 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now, log),
+    steps: checkoutStepsOver(database, cipher, notices, now, log, countries, prices, quotes),
     ...(now === undefined ? {} : { now }),
+    ...(log === undefined ? {} : { log }),
     payee: createProgrammePayee({ paymentMode, cipher }),
+    ...(zeroOrders === undefined ? {} : { zeroOrders }),
   });
   return {
     hold: (student, input) => service.hold(student, input),
@@ -360,6 +385,8 @@ export function createCheckoutServices({
  */
 export { paymentsAdminRouter } from './payments-admin.router.js';
 export { type PaymentsMonitorStore, paymentsMonitorStore } from './payments-monitor.service.js';
+// 006:T065 (FR-813): the home's count of the orders whose pounds wait, handed to it by `main.ts`.
+export { ordersAwaitingEgp } from './payments-monitor.repository.js';
 
 /**
  * The monitor over the module's queries and the owners' entries, its page size from settings; and
@@ -410,7 +437,15 @@ export { type ReleaseRow, releasesOf } from './share-release.repository.js';
  */
 export type AdminPayouts = Pick<
   Payouts,
-  'list' | 'get' | 'mark' | 'unmark' | 'addExcused' | 'cancelExcused'
+  | 'list'
+  | 'get'
+  | 'mark'
+  | 'unmark'
+  | 'addExcused'
+  | 'cancelExcused'
+  // 006:T062 (FR-813): what an order in another currency brought, recorded and corrected.
+  | 'recordReceived'
+  | 'correctReceived'
 >;
 
 // 006:T032 (B-FA; SRS DEC-120; rule d, exports only): the payouts' service and its store over the real
@@ -456,6 +491,8 @@ export function createPayoutServices({
       // 006:T032 (SRS DEC-120): an excused release on a recitation teacher's dropout, and its cancel.
       addExcused: (tx, adminId, input) => payouts.addExcused(tx, adminId, input),
       cancelExcused: (tx, adminId, input) => payouts.cancelExcused(tx, adminId, input),
+      recordReceived: (tx, adminId, input) => payouts.recordReceived(tx, adminId, input),
+      correctReceived: (tx, adminId, input) => payouts.correctReceived(tx, adminId, input),
     },
     teacher: {
       get: (teacherUserId) => transactions.run((tx) => payouts.teacherDues(tx, teacherUserId)),
@@ -538,7 +575,11 @@ export async function assessmentPaidOf(
 ): Promise<Piasters | { readonly unprocessed: readonly string[] }> {
   const orders = await assessmentOrdersOf(tx, enrollmentId);
   const processed = orders.find(({ processed: done }) => done);
-  return processed === undefined
-    ? { unprocessed: orders.map(({ id }) => id) }
-    : processed.gross_piasters;
+  if (processed === undefined) return { unprocessed: orders.map(({ id }) => id) };
+  if (processed.gross_piasters !== null) return processed.gross_piasters;
+  // 006:T061: paid in another currency: what it was worth in pounds at its frozen rates.
+  const quote = await quoteOf(tx, enrollmentId, 'assessment');
+  if (quote === null)
+    throw new Error(`Assessment order ${processed.id} has no pounds and no quote`);
+  return worthOf(quote);
 }

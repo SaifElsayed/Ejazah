@@ -5,12 +5,12 @@
 // teacher, with the slot's zone. Cairo's April gap shows the lead is elapsed time and the slot's
 // week is not: a Thursday 10:00 plus 24 hours is Friday 11:00 once the clocks move. Over the real
 // tables, `tests/db-integrity/discovery-slots.spec.ts`.
-import type { OfferedSlot } from '../catalog/index.js';
+import { bindEgpView, type OfferedSlot } from '../catalog/index.js';
 import { describe, expect, it } from 'vitest';
 
-import { piasters } from '@ijazah/money';
+import { piasters, rateOfText } from '@ijazah/money';
 
-import type { Database } from '../../platform/db/prisma.repository.js';
+import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
@@ -20,6 +20,13 @@ import {
   programmeFloorOf,
 } from './nearest-slot.service.js';
 import type { SlotOccupancy } from './slot-occupancy.service.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindEgpView({
+  database: {} as Transaction,
+  rates: { ratesInForce: async () => new Map([['EGP', rateOfText('50')]]) },
+  discounts: { discountOf: async () => null },
+});
 
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000c1';
 const OTHER = '0199d0a0-0000-7000-8000-0000000000c2';
@@ -163,12 +170,19 @@ describe('createNearestSlots and the programme (006:T004)', () => {
     $transaction: (work: (tx: unknown) => unknown) => work(TX),
   } as unknown as Database;
 
-  function floorsAsked(programme: { readonly enabled: 0 | 1; readonly fee: number }) {
+  function floorsAsked(programme: {
+    readonly enabled: 0 | 1;
+    readonly fee: number;
+    /** The recitation track's fee; its assessment is of 30 minutes. */
+    readonly recitation?: number;
+  }) {
     const stored: Record<string, unknown> = {
       first_session_lead_hours: LEAD,
       programme_enabled: programme.enabled,
-      assessment_price_piasters: programme.fee,
+      assessment_price_usd_cents: programme.fee,
       assessment_duration_minutes: 45,
+      recitation_assessment_price_usd_cents: programme.recitation ?? 0,
+      recitation_assessment_duration_minutes: 30,
     };
     const settings: SettingsReader = {
       read: async (key, schema) => {
@@ -190,9 +204,9 @@ describe('createNearestSlots and the programme (006:T004)', () => {
   }
 
   it('hands the page’s read the assessment’s length while the programme is open', async () => {
-    const { slots, asked } = floorsAsked({ enabled: 1, fee: 50_000 });
+    const { slots, asked } = floorsAsked({ enabled: 1, fee: 1_000 });
     await slots.of('female' as RequesterGender, [TEACHER]);
-    expect(asked).toEqual([[TX, [TEACHER], 45]]);
+    expect(asked).toEqual([[TX, [TEACHER], { ijazah_track: 45 }]]);
   });
 
   // 006:T034 (B-FA lane k, rule d; FR-764): only the fee unset closes the programme; the switch is
@@ -200,13 +214,21 @@ describe('createNearestSlots and the programme (006:T004)', () => {
   it('hands it none while the assessment’s price is 0', async () => {
     const { slots, asked } = floorsAsked({ enabled: 1, fee: 0 });
     await slots.of('female' as RequesterGender, [TEACHER]);
-    expect(asked).toEqual([[TX, [TEACHER], undefined]]);
+    expect(asked).toEqual([[TX, [TEACHER], {}]]);
+  });
+
+  it.each([
+    [1_000, { ijazah_track: 45, recitation: 30 }],
+    [0, { recitation: 30 }],
+  ])('hands it each open track’s own length, the ijazah fee at %i', async (fee, floors) => {
+    const { slots, asked } = floorsAsked({ enabled: 1, fee, recitation: 500 });
+    await slots.of('female' as RequesterGender, [TEACHER]);
+    expect(asked).toEqual([[TX, [TEACHER], floors]]);
   });
 
   it('hands it the floor while the creation switch is off (006:T034)', async () => {
-    const { slots, asked } = floorsAsked({ enabled: 0, fee: 50_000 });
+    const { slots, asked } = floorsAsked({ enabled: 0, fee: 1_000 });
     await slots.of('female' as RequesterGender, [TEACHER]);
-    expect(asked).toHaveLength(1);
-    expect(asked).not.toEqual([[TX, [TEACHER], undefined]]);
+    expect(asked).toEqual([[TX, [TEACHER], { ijazah_track: 45 }]]);
   });
 });

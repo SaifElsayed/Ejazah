@@ -72,6 +72,10 @@ import {
 import type { PackageTrack } from '../../packages/contracts/src/index.js';
 import { programmeMonthAmount, toPlainNumber } from '../../packages/money/src/index.js';
 import { addHours, addMinutes } from '../../packages/time/src/index.js';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const CAIRO = 'Africa/Cairo';
 /** 300 EGP. Both tracks' fee and length alike: the hold reads the ijazah track's (lane r's Q-r2). */
@@ -89,10 +93,10 @@ const SETTINGS: Record<string, unknown> = {
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
   programme_enabled: 1,
-  assessment_price_piasters: FEE,
+  assessment_price_usd_cents: FEE / 50,
   assessment_duration_minutes: 30,
   recitation_programme_enabled: 1,
-  recitation_assessment_price_piasters: FEE,
+  recitation_assessment_price_usd_cents: FEE / 50,
   recitation_assessment_duration_minutes: 30,
   programme_offer_hours: 24,
   programme_pay_rest_hours: 48,
@@ -258,9 +262,9 @@ async function teacher(track: PackageTrack = 'recitation'): Promise<Teacher> {
       subjectId,
       track,
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 25_000n,
-      price60Piasters: 30_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 500n,
+      price60UsdCents: 600n,
       isActive: true,
     },
     select: { id: true },
@@ -892,9 +896,9 @@ describe('booking.programme.bookAgain on the ijazah track (006:T046, FR-791)', (
         subjectId: on.subjectId,
         track,
         isProgramme: true,
-        price30Piasters: 20_000n,
-        price45Piasters: 25_000n,
-        price60Piasters: 30_000n,
+        price30UsdCents: 400n,
+        price45UsdCents: 500n,
+        price60UsdCents: 600n,
         isActive: true,
       },
       select: { id: true },

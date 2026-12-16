@@ -81,11 +81,11 @@ function insideMoneyPackage(filename) {
 
 module.exports = defineRule({
   constitutionId: 'R-MONEY-5',
-  description: 'Bans arithmetic on a piaster value outside packages/money',
+  description: 'Bans arithmetic on an amount of money outside packages/money',
   messages: {
     // Written without the identifier; `defineRule` appends it (FR-011).
     arithmetic:
-      "'{{operand}}' is a piaster amount used with '{{operator}}' outside packages/money. Money arithmetic lives only in that package; show an amount through toPlainNumber or a formatter.",
+      "'{{operand}}' is an amount of money used with '{{operator}}' outside packages/money. Money arithmetic lives only in that package; show an amount through toPlainNumber or a formatter.",
   },
   create(context) {
     const program = requireProgram(context, RULE_ID);

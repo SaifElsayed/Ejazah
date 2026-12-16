@@ -106,11 +106,11 @@ describe('programme.get’s teacher-only fields (B-P4 round 2, Q-B2 (a), Q-B3 (a
     expect(programmeGetOutput.safeParse({ ...OFFERED, stopRequestOpen: null }).success).toBe(false);
   });
 
-  it('refuses terms with a price missing, not whole or not above zero, or no slot length', () => {
+  it('refuses terms with a price missing, not whole or below zero, or no slot length', () => {
     for (const bad of [
       { ...terms, prices: { m30_piasters: 25_000, m45_piasters: 30_000 } },
       { ...terms, prices: { ...terms.prices, m45_piasters: 300.5 } },
-      { ...terms, prices: { ...terms.prices, m60_piasters: 0 } },
+      { ...terms, prices: { ...terms.prices, m60_piasters: -1 } },
       { prices: terms.prices },
       { ...terms, slotMinutes: 0 },
     ]) {

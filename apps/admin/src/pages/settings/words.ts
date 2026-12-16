@@ -11,20 +11,25 @@
 // generic words for any other failure. 006:T002 (B-P1 Q-6, Q-B1 (a); the owner's «تظهر جنيه فقط»):
 // an amount of the unit `piasters` is drawn, bounded, opened and typed in pounds only, at most two
 // decimals, through `formatPounds` and `packages/money`'s `poundsText` and `piastersOfPoundsText`,
-// and sent in whole piasters; no word names a piaster.
+// and sent in whole piasters; no word names a piaster. 006:T054 (DEC-148): an amount of the unit
+// `usd_cents` the same in dollars, through `usdText` and `usdCentsOfText`, sent in whole cents.
 import { type AdminSetting, settingGroup, settingUpdateRefusal } from '@ijazah/contracts/admin';
 import {
   isPiasters,
+  isUsdCents,
   piasters,
   piastersOfPoundsText,
   poundsText,
   toPlainNumber,
+  usdCents,
+  usdCentsOfText,
+  usdText,
 } from '@ijazah/money';
 
 import { formattingTag, type Locale, type MessageKey, type MessageValues } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
-import { formatPounds } from '../../lib/format';
+import { formatDollars, formatPounds } from '../../lib/format';
 
 type Group = AdminSetting['group'];
 type Unit = AdminSetting['unit'];
@@ -155,6 +160,7 @@ const UNIT: Readonly<Record<Exclude<Unit, 'rate_limit' | 'version'>, MessageKey>
   count: 'admin.settings.units.count',
   bytes: 'admin.settings.units.bytes',
   piasters: 'admin.settings.units.piasters',
+  usd_cents: 'admin.settings.units.usdCents',
 };
 
 interface RateLimit {
@@ -172,14 +178,23 @@ function isRateLimit(value: SettingValue): value is RateLimit & SettingValue {
   );
 }
 
-/** Whether `value` is an amount of piasters the page draws and takes in pounds (006:T002). */
-function isAmount(unit: Unit, value: unknown): value is number {
-  return unit === 'piasters' && typeof value === 'number' && isPiasters(value);
+/**
+ * An amount as the page draws it, or undefined where the value is none: piasters in pounds
+ * (006:T002), US cents in dollars with their unit (006:T054).
+ */
+function amountText(t: Translate, locale: Locale, unit: Unit, value: unknown): string | undefined {
+  if (typeof value !== 'number') return undefined;
+  if (unit === 'piasters' && isPiasters(value)) return formatPounds(piasters(value), locale);
+  if (unit === 'usd_cents' && isUsdCents(value)) {
+    return formatDollars(usdCents(value), locale);
+  }
+  return undefined;
 }
 
 function amount(t: Translate, locale: Locale, unit: Unit, value: SettingValue): string {
-  if (isAmount(unit, value)) {
-    return t(UNIT.piasters, { value: formatPounds(piasters(value), locale) });
+  const drawn = amountText(t, locale, unit, value);
+  if (drawn !== undefined) {
+    return unit === 'piasters' ? t(UNIT.piasters, { value: drawn }) : drawn;
   }
   if (typeof value === 'number' && unit !== 'rate_limit' && unit !== 'version') {
     return t(UNIT[unit], { value });
@@ -208,7 +223,7 @@ export function valueText(
   return amount(t, locale, unit, value);
 }
 
-/** A bound's number as the page writes it: an amount of piasters in pounds, any other as itself. */
+/** A bound's number as the page writes it: an amount in its currency, any other as itself. */
 type BoundNumber = (value: number) => string | number;
 
 function boundText(t: Translate, { min, minExclusive, max }: Bound, written: BoundNumber): string {
@@ -223,14 +238,13 @@ function boundText(t: Translate, { min, minExclusive, max }: Bound, written: Bou
   });
 }
 
-/** The bounds as the registry states them; an amount of piasters in pounds (006:T002). */
+/** The bounds as the registry states them; an amount in its currency (006:T002, 006:T054). */
 export function boundsText(
   t: Translate,
   locale: Locale,
   { bounds, unit }: Pick<AdminSetting, 'bounds' | 'unit'>,
 ): string {
-  const written: BoundNumber = (value) =>
-    isAmount(unit, value) ? formatPounds(piasters(value), locale) : value;
+  const written: BoundNumber = (value) => amountText(t, locale, unit, value) ?? value;
   switch (bounds.shape) {
     case 'number':
       return boundText(t, bounds.value, written);
@@ -252,10 +266,17 @@ export interface Draft {
   readonly second: string;
 }
 
-/** The fields opened on the value now; an amount of piasters in pounds (006:T002). */
+/** The fields opened on the value now; an amount in pounds (006:T002) or in dollars (006:T054). */
 export function draftOf({ value, unit }: Pick<AdminSetting, 'value' | 'unit'>): Draft {
   if (value === null) return { first: '', second: '' };
-  if (isAmount(unit, value)) return { first: poundsText(piasters(value)), second: '' };
+  if (typeof value === 'number') {
+    if (unit === 'piasters' && isPiasters(value)) {
+      return { first: poundsText(piasters(value)), second: '' };
+    }
+    if (unit === 'usd_cents' && isUsdCents(value)) {
+      return { first: usdText(usdCents(value)), second: '' };
+    }
+  }
   if (isRateLimit(value)) {
     return { first: String(value.limit), second: String(value.window_seconds) };
   }
@@ -276,10 +297,16 @@ function piastersTyped(text: string): number | undefined {
   return typed_piasters === null ? undefined : toPlainNumber(typed_piasters);
 }
 
+/** An amount typed in dollars, at most two decimals, as whole US cents; undefined otherwise. */
+function centsTyped(text: string): number | undefined {
+  const typed_usd_cents = usdCentsOfText(text);
+  return typed_usd_cents === null ? undefined : Number(typed_usd_cents);
+}
+
 /**
  * The value the fields say, in the setting's shape, or undefined while they say none. Whether it
  * is whole and inside its bounds is the server's to judge (`settingRefusal`); an amount of
- * piasters is typed in pounds and sent in piasters (006:T002).
+ * piasters is typed in pounds and sent in piasters (006:T002), one of US cents in dollars (006:T054).
  */
 export function parsedDraft(
   { bounds, unit }: Pick<AdminSetting, 'bounds' | 'unit'>,
@@ -287,7 +314,8 @@ export function parsedDraft(
 ): SettingValue | undefined {
   switch (bounds.shape) {
     case 'number':
-      return unit === 'piasters' ? piastersTyped(first) : numberOf(first);
+      if (unit === 'piasters') return piastersTyped(first);
+      return unit === 'usd_cents' ? centsTyped(first) : numberOf(first);
     case 'list': {
       const each = first.split(/[,،]/).map(numberOf);
       return each.some((part) => part === undefined) ? undefined : (each as number[]);

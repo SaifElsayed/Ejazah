@@ -114,6 +114,10 @@
 // `deleteProgrammeCard`, handed in by `main.ts` (T013: the card deleted), one line each. A
 // suspension keeps its enrollments `confirmed`, so it closes no programme.
 //
+// 006:T057 (SRS DEC-153; FR-814): the close gives back the enrollment's use of a limited country
+// discount where no paid order carries the platform's addition (`paidAdditions`, payments', handed in
+// beside the card's entry), and the release of a hold its unpaid enrollment's. No lock is added.
+//
 // A TEACHER'S SUSPENSION AND THE SAVED CARD (006:T012 of specs/006-programme; DEC-94, FR-729). The
 // programme's saved card is deleted at once at a teacher's suspension, ban or departure. A ban or a
 // departure closes the programme, so the close hook deletes it; a suspension closes nothing, so it
@@ -278,6 +282,8 @@ export interface TerminationDependencies {
    * (T013: deletes the card's row); none deleted where a caller binds none.
    */
   readonly deleteProgrammeCard?: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
 }
 
 /** The reason the holds on an ended teacher's slots are released with (FR-PAYG-6). */
@@ -303,8 +309,9 @@ export function terminationSubscriber({
   now = () => new Date(),
   store = terminationStore,
   deleteProgrammeCard = noProgrammeCardYet,
+  paidAdditions,
 }: TerminationDependencies): AccountConsequence {
-  const programmes: ProgrammeCloseDependencies = { deleteProgrammeCard, log };
+  const programmes: ProgrammeCloseDependencies = { deleteProgrammeCard, paidAdditions, log };
   return async (tx, userId, cause, actor) => {
     // Read with no lock: the account is held, and every path that confirms an enrollment of it
     // locks the account first, so the set cannot grow before the enrollments are locked below.

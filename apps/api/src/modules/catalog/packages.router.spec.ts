@@ -35,6 +35,9 @@ import {
 import type { CatalogServices } from './index.js';
 import { packagesRouter } from './packages.router.js';
 
+/** 006:T058: the country the request claims, handed to the two reads that show an equivalent. */
+const CLAIM = { code: 'SA', source: 'play' } as const;
+
 const CALLER = '0199d0a0-0000-7000-8000-0000000000e1';
 const PACKAGE = '0199d0a0-0000-7000-8000-0000000000e2';
 const SUBJECT = { id: '0199d0a0-0000-7000-8000-0000000000e3', nameAr: 'حفص', nameEn: 'Hafs' };
@@ -147,7 +150,14 @@ function callerAs(session: UserSession | null): Caller {
   const log = createLogger({ level: 'info', destination: { write: () => undefined } });
   const rateLimiter = { check: vi.fn(async () => undefined) } as unknown as RateLimiter;
   return callerFor(
-    createAppContext({ session, log, rateLimiter, clientAddress: '203.0.113.9', services }),
+    createAppContext({
+      session,
+      log,
+      rateLimiter,
+      clientAddress: '203.0.113.9',
+      services,
+      countryClaim: CLAIM,
+    }),
   );
 }
 
@@ -203,7 +213,7 @@ describe('the namespace', () => {
       caller.teacher.packages.update({ packageId: PACKAGE, price_piasters: 120_000 }),
     ).resolves.toEqual(ANSWER);
     expect(calls).toEqual([
-      ['list', CALLER, 'female'],
+      ['list', CALLER, 'female', CLAIM],
       ['create', CALLER, CREATE],
       ['update', CALLER, { packageId: PACKAGE, price_piasters: 120_000 }],
     ]);
@@ -214,15 +224,15 @@ describe('the namespace', () => {
     await expect(
       callerAs(sessionOf('approved')).teacher.packages.averagePrice(asked),
     ).resolves.toEqual({ averagePerSession_piasters: 20_000 });
-    expect(calls).toEqual([['averagePrice', CALLER, 'female', asked]]);
+    expect(calls).toEqual([['averagePrice', CALLER, 'female', asked, CLAIM]]);
   });
 
   it('lists with the session’s gender, never the payout state, whatever the payout account', async () => {
     await callerAs(sessionOf('publishable')).teacher.packages.list();
     await callerAs(sessionOf('approved')).teacher.packages.list();
     expect(calls).toEqual([
-      ['list', CALLER, 'female'],
-      ['list', CALLER, 'female'],
+      ['list', CALLER, 'female', CLAIM],
+      ['list', CALLER, 'female', CLAIM],
     ]);
   });
 

@@ -457,31 +457,30 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
   });
 });
 
-// 006:T002 (research R-515; the note under T002, Q-6, the owner's «تظهر جنيه فقط»): the assessment's
-// fee (`assessment_price_piasters`, B-P1 Q-B4 (a)) is stored in whole piasters and shown and typed in
+// 006:T002 (research R-515; the note under T002, Q-6, the owner's «تظهر جنيه فقط»): an amount in EGP
+// (the instalment fee's base since 006:T054, the assessment's fee before it) is stored in whole piasters and shown and typed in
 // pounds only, at most two decimals, through the panel's one amount format
 // (`formatPounds`), never as piasters and never with a «قرش» word.
-const assessmentFee = {
-  key: 'assessment_price_piasters',
+const instalmentBase = {
+  key: 'instalment_base_piasters',
   value: 15_000,
   default: 0,
   bounds: { shape: 'number', value: from(0) },
   unit: 'piasters',
   group: 'booking',
-  srsRow:
-    "Programme: the assessment's fee (EGP, one amount for every ijazah-track Teacher; an ijazah-track Package is not published while it is unset)",
+  srsRow: 'Instalment fee: the base amount (EGP, per month, before the factor; 0 = no fee)',
 } as const;
 
 function withFee() {
   const api = fakeApi();
-  api.settings.list.query.mockResolvedValue({ items: [...ITEMS, assessmentFee] });
+  api.settings.list.query.mockResolvedValue({ items: [...ITEMS, instalmentBase] });
   return open(api);
 }
 
-describe('the assessment’s fee in pounds (006:T002, Q-6)', () => {
+describe('an amount in EGP, in pounds (006:T002, Q-6)', () => {
   it('shows the fee and its default in pounds, in both languages', async () => {
     await inBothLocales(withFee, async (t, locale) => {
-      const label = t(labelOf(assessmentFee.key));
+      const label = t(labelOf(instalmentBase.key));
       await screen.findByText(label);
       const region = within(screen.getByRole('region', { name: t(groupOf('booking')) }));
       const cell = (header: MessageKey) => cellIn(region, label, t(header));
@@ -494,17 +493,17 @@ describe('the assessment’s fee in pounds (006:T002, Q-6)', () => {
 
   it('never names a piaster', async () => {
     withFee();
-    const label = ar(labelOf(assessmentFee.key));
+    const label = ar(labelOf(instalmentBase.key));
     await screen.findByText(label);
     const row = rowIn(screen, label);
     expect(row.queryByText(/15000|15,000|قرش|piaster/i)).toBeNull();
   });
 });
 
-describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () => {
+describe('an amount in EGP typed in pounds (006:T002, Q-6, Q-B1 (a))', () => {
   it('states its bound in pounds', async () => {
     withFee();
-    const label = ar(labelOf(assessmentFee.key));
+    const label = ar(labelOf(instalmentBase.key));
     await screen.findByText(label);
     const region = within(screen.getByRole('region', { name: ar(groupOf('booking')) }));
     expect(cellIn(region, label, ar('admin.settings.columns.bounds')).textContent).toBe(
@@ -514,7 +513,7 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
 
   it('opens the change on the fee in pounds', async () => {
     withFee();
-    const dialog = await changeDialog(assessmentFee);
+    const dialog = await changeDialog(instalmentBase);
     expect(
       (
         dialog.getByLabelText(
@@ -531,10 +530,74 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
     ['0', 0],
   ] as const)('stores «%s» typed as %i piasters', async (typed, stored) => {
     const { api } = withFee();
-    const dialog = await changeDialog(assessmentFee);
+    const dialog = await changeDialog(instalmentBase);
     write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', typed);
     throughWord(dialog);
     write(dialog, 'admin.settings.reasonLabel', 'تحديد رسوم الاختبار');
+    fireEvent.click(confirmOf(dialog));
+    await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
+    expect(api.settings.update.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ key: instalmentBase.key, value: stored }),
+    );
+  });
+
+  it('refuses «150.555»: no value, the next step stays off, nothing sent', async () => {
+    const { api } = withFee();
+    const dialog = await changeDialog(instalmentBase);
+    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '150.555');
+    expect(nextOf(dialog).hasAttribute('disabled')).toBe(true);
+    fireEvent.click(nextOf(dialog));
+    expect(dialog.queryByLabelText(ar('admin.settings.reasonLabel'))).toBeNull();
+    expect(api.settings.update.mutate).not.toHaveBeenCalled();
+  });
+});
+
+// 006:T054 (SRS DEC-148): the assessment's fee is stored in whole US cents and shown, bounded and
+// typed in dollars, at most two decimals, never as cents.
+const assessmentFee = {
+  key: 'assessment_price_usd_cents',
+  value: 500,
+  default: 0,
+  bounds: { shape: 'number', value: from(0) },
+  unit: 'usd_cents',
+  group: 'booking',
+  srsRow: "Programme: the assessment's fee, ijazah track (US cents; replaces the EGP row above)",
+} as const;
+
+function withDollarFee() {
+  const api = fakeApi();
+  api.settings.list.query.mockResolvedValue({ items: [...ITEMS, assessmentFee] });
+  return open(api);
+}
+
+describe('the assessment’s fee in dollars (006:T054, DEC-148)', () => {
+  it('shows the fee, its default and its bound in dollars, in both languages', async () => {
+    await inBothLocales(withDollarFee, async (t) => {
+      const label = t(labelOf(assessmentFee.key));
+      await screen.findByText(label);
+      const region = within(screen.getByRole('region', { name: t(groupOf('booking')) }));
+      const cell = (header: MessageKey) => cellIn(region, label, t(header));
+      const dollars = (value: string) => t('admin.settings.units.usdCents', { value });
+      expect(within(cell('admin.settings.columns.value')).getByText(dollars('5'))).toBeTruthy();
+      expect(cell('admin.settings.columns.default').textContent).toBe(dollars('0'));
+      expect(cell('admin.settings.columns.bounds').textContent).toBe(
+        t('admin.settings.bounds.atLeast', { min: dollars('0') }),
+      );
+    });
+  });
+
+  it.each([
+    ['7.5', 750],
+    ['٥', 500],
+    ['0', 0],
+  ] as const)('opens on 5 and stores «%s» typed as %i cents', async (typed, stored) => {
+    const { api } = withDollarFee();
+    const dialog = await changeDialog(assessmentFee);
+    const field = dialog.getByLabelText(ar('admin.dialogs.confirm.changeSetting.valueLabel'));
+    expect((field as HTMLInputElement).value).toBe('5');
+    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', typed);
+    throughWord(dialog);
+    write(dialog, 'admin.settings.reasonLabel', 'تحديد رسوم التقييم');
     fireEvent.click(confirmOf(dialog));
     await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
     expect(api.settings.update.mutate).toHaveBeenCalledWith(
@@ -542,14 +605,11 @@ describe('the assessment’s fee typed in pounds (006:T002, Q-6, Q-B1 (a))', () 
     );
   });
 
-  it('refuses «150.555»: no value, the next step stays off, nothing sent', async () => {
-    const { api } = withFee();
+  it('refuses «7.555»: the next step stays off', async () => {
+    withDollarFee();
     const dialog = await changeDialog(assessmentFee);
-    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '150.555');
+    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '7.555');
     expect(nextOf(dialog).hasAttribute('disabled')).toBe(true);
-    fireEvent.click(nextOf(dialog));
-    expect(dialog.queryByLabelText(ar('admin.settings.reasonLabel'))).toBeNull();
-    expect(api.settings.update.mutate).not.toHaveBeenCalled();
   });
 });
 

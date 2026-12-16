@@ -6,6 +6,7 @@
 // the ijazah track's fee 500 EGP, recitation's unset; count 1, every 1 day, daily cap 10 (ijazah)
 // and 20 (recitation). Each case red first, on its own assertion. The race of two turn-ons is
 // `tests/db-integrity/free-offers.spec.ts`'.
+import { rateOfText } from '@ijazah/money';
 import type { PackageTrack } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
@@ -19,6 +20,14 @@ import {
   createFreeOfferEnds,
   type FreeOfferStore,
 } from './free-offers.service.js';
+import { bindEgpView } from '../catalog/index.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindEgpView({
+  database: {} as Transaction,
+  rates: { ratesInForce: async () => new Map([['EGP', rateOfText('50')]]) },
+  discounts: { discountOf: async () => null },
+});
 
 const ADMIN = '0199d0a0-0000-7000-8000-00000000ad01';
 const OTHER_ADMIN = '0199d0a0-0000-7000-8000-00000000ad02';
@@ -28,8 +37,8 @@ const TX = {} as Transaction;
 const NOW = new Date('2026-12-01T08:00:00Z');
 
 const SETTINGS: Record<string, unknown> = {
-  assessment_price_piasters: 50_000,
-  recitation_assessment_price_piasters: 0,
+  assessment_price_usd_cents: 1_000,
+  recitation_assessment_price_usd_cents: 0,
   free_assessment_count_ijazah: 1,
   free_assessment_every_days_ijazah: 1,
   free_assessment_daily_cap_ijazah: 10,

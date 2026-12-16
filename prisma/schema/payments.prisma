@@ -21,8 +21,9 @@ model Payment {
   gatewayOrderId          String?        @unique @map("gateway_order_id")
   // Reported by the paid event. Unique where present: NULLs do not collide (ERD section 15.14).
   gatewayTransactionId    String?        @unique @map("gateway_transaction_id")
-  // The snapshot price charged.
-  grossPiasters           BigInt         @map("gross_piasters")
+  // What the order brought in EGP. 006:T054 (ADR 0031 D6; FR-812): NULL while a foreign order's EGP is
+  // not known; an EGP order's is always its `chargedMinor` (ERD section 15 rule 119).
+  grossPiasters           BigInt?        @map("gross_piasters")
   // Reported by the gateway on the paid event.
   gatewayFeePiasters      BigInt?        @map("gateway_fee_piasters")
   // Settled to the teacher, `gross - fee` as reported.
@@ -44,7 +45,25 @@ model Payment {
   // `ijazah_track` order is created and kept on it; NULL on any other order. NULL or 0 to 100 (ERD
   // section 15 rule 64).
   halfReleaseRatePercent  Int?           @map("half_release_rate_percent") @db.SmallInt
+  // 006:T054 (ADR 0031 D5 to D7; ERD changelog row 125): the currency `chargedMinor`,
+  // `instalmentFeeMinor`, `refundedMinor` and `teacherShareMinor` are in, each in its smallest units.
   currency                String         @db.Char(3)
+  // What the student was charged, the instalment fee in it. An EGP order inserted without it takes its
+  // gross, by the migration's trigger `payments_egp_charged`, so the schema can state no default.
+  chargedMinor            BigInt         @default(dbgenerated()) @map("charged_minor")
+  instalmentFeeMinor      BigInt         @default(0) @map("instalment_fee_minor")
+  refundedMinor           BigInt         @default(0) @map("refunded_minor")
+  // The split asked of the gateway; NULL where the order carries none.
+  teacherShareMinor       BigInt?        @map("teacher_share_minor")
+  // What the platform adds for the teacher on a discount it bears alone, paid outside the gateway.
+  teacherTopupPiasters    BigInt         @default(0) @map("teacher_topup_piasters")
+  // An administrator's record of the EGP received, where the gateway did not say it; together or none.
+  grossRecordedByAdminId  String?        @map("gross_recorded_by_admin_id") @db.Uuid
+  grossRecordedAt         DateTime?      @map("gross_recorded_at") @db.Timestamptz(6)
+  grossRecordedReason     String?        @map("gross_recorded_reason")
+  // The gateway's later figure where it is not the one recorded: shown beside it, never in its place
+  // (FR-813; ERD section 15 rule 122, in the migration).
+  gatewayGrossPiasters    BigInt?        @map("gateway_gross_piasters")
   // `refunded` is learned from the gateway's signed event; the platform never initiates one (FR-PAYG-10).
   status                  PaymentStatus
   // The order's expiry as created: no later than the hold's expiry minus the grace (T004,
@@ -80,12 +99,14 @@ model Payment {
   createdAt               DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime       @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  enrollment Enrollment @relation(fields: [enrollmentId], references: [id])
+  enrollment           Enrollment @relation(fields: [enrollmentId], references: [id])
+  grossRecordedByAdmin AdminUser? @relation("PaymentGrossRecordedBy", fields: [grossRecordedByAdminId], references: [id], onDelete: Restrict)
 
   events           PaymentEvent[]
   enrollmentEvents EnrollmentEvent[]
 
   @@index([enrollmentId])
+  @@index([grossRecordedByAdminId])
   // 006:T001 (R-502): an enrollment's orders by kind and month. Not unique: a second paid order for
   // a month is recorded and goes to the case (FR-718).
   @@index([enrollmentId, kind, instalmentMonth])
@@ -139,6 +160,9 @@ model TeacherShareRelease {
   // 003:T127 (ERD changelog row 76, section 15 rule 83): the teacher's share of the refunds the end
   // release took off when it was written; 0 on every other milestone.
   refundTakenOffPiasters BigInt         @default(0) @map("refund_taken_off_piasters")
+  // 006:T054 (DEC-153, FR-814; ERD section 15 rule 119): the part of `amountPiasters` the platform
+  // adds, sent outside the gateway; 0 to the amount.
+  topupPiasters   BigInt                @default(0) @map("topup_piasters")
   createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   // Both or neither (ERD section 15 rule 63).
   markedAt        DateTime?             @map("marked_at") @db.Timestamptz(6)

@@ -145,6 +145,30 @@ describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
     },
   );
 
+  it('the amounts in the student’s own currency where the server answers it (006:T060)', async () => {
+    const riyals = (halalas: number) => ({ currency: 'SAR' as const, amount_minor: halalas });
+    nextMonth.mockResolvedValue(
+      section({
+        current: { sessionCount: 8, total_piasters: 80_000, total: riyals(15_200) },
+        next: {
+          sessionCount: 12,
+          sessionPrice_piasters: 10_000,
+          total_piasters: 120_000,
+          unit: riyals(1_900),
+          total: riyals(22_800),
+        },
+      }),
+    );
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(await screen.findByText(by(direction, ...TITLE))).toBeTruthy();
+      const drawn = texts().join('\n');
+      for (const amount of ['152', '19', '228']) {
+        expect(drawn).toMatch(new RegExp(`(^|[^0-9])${amount}([^0-9]|$)`, 'm'));
+      }
+      expect(drawn).not.toMatch(/ج\.م|EGP/);
+    });
+  });
+
   it('no pay button, and the removal stays a quiet link (FR-779)', async () => {
     await inBothDirections(next, async (_rendered, direction) => {
       expect(await screen.findByText(by(direction, ...TITLE))).toBeTruthy();

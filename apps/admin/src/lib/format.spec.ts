@@ -2,10 +2,18 @@
 // the Gregorian calendar (`formattingTag`): a day with its month («14 أكتوبر»), the same with its
 // year in a detail («14 أكتوبر 2026»; the English boards print «14 Oct 2026», day first), and a zone as its city («القاهرة»), the raw zone when the
 // list holds no city for it.
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
-import { cityName, dayMonth, dayMonthYear, formatPounds, timeOfDay, weekdayDate } from './format';
+import {
+  cityName,
+  dayMonth,
+  dayMonthYear,
+  formatDollars,
+  formatPounds,
+  timeOfDay,
+  weekdayDate,
+} from './format';
 
 const at = '2026-10-14T09:00:00.000Z';
 
@@ -56,5 +64,13 @@ describe('formatPounds (T009, R-212)', () => {
   it('groups thousands with Latin digits', () => {
     expect(formatPounds(piasters(123_456_789), 'ar')).toBe('\u20681,234,567.89\u2069 ج.م');
     expect(formatPounds(piasters(123_456_700), 'en')).toBe('EGP \u20681,234,567.00\u2069');
+  });
+});
+
+describe('formatDollars (006:T065; DEC-148)', () => {
+  it('prints cents as dollars, two decimals only where there are cents', () => {
+    expect(formatDollars(usdCents(550), 'ar')).toBe('\u20685.50\u2069 دولار');
+    expect(formatDollars(usdCents(500), 'ar')).toBe('\u20685\u2069 دولار');
+    expect(formatDollars(usdCents(0), 'ar')).toBe('\u20680\u2069 دولار');
   });
 });

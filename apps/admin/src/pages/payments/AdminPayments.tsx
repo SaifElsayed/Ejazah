@@ -8,8 +8,12 @@
 // enrollment marked. Pages are keyset pages: the pager offers the pages already read and the next
 // one while the server writes a cursor. A row opens its order beside the table (`PaymentPanel`);
 // `?payment=` opens one at once (the audit log's link). B42, T047 (the note under T047, Q6 (a)):
-// `?enrollment=` lists that enrollment's orders alone, the filter shown as a removable chip. No control writes (FR-401); the page is a
+// `?enrollment=` lists that enrollment's orders alone, the filter shown as a removable chip. No control moves money (FR-401); the page is a
 // console page behind the second factor (FR-402).
+// 006:T065 (FR-813, FR-817): each order's charge in its own currency beside its pounds, the refund in
+// both, and the administration's addition under the teacher's share. A paid order whose pounds are not
+// recorded says so, never 0; `?awaiting=egp`, the home's link, and a tab list those alone. The only
+// write is the record of those pounds, on the order's panel. No column adds two currencies.
 // 006:T021 (B-P4; admin-surface.md `payments.monitor`): four more columns, as T018 answers them:
 // what the order pays for, its month (an instalment's), whether it is an automatic charge of a saved
 // card, and why an automatic one failed (`orderTerms`); a dash where the order has none.
@@ -37,15 +41,19 @@ import {
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
+import { dayMonth, formatMoney, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { useSettled } from '../applications/queries';
+import { countryName } from '../pricing/words';
 import { amountOrDash } from './history';
 import { OrderReference, orderTerms, PAYMENT_STATUS, PaymentPanel } from './PaymentPanel';
 import { type PaymentsFilter, type PaymentStatus, usePaymentsPage } from './queries';
+import { poundsText, refundedText } from './received';
 
 /** The tab with no status filter. */
 const ALL = 'all';
+/** The tab of the paid orders whose pounds are not recorded, and `?awaiting=`'s value. */
+const AWAITING = 'egp';
 const STATUSES: readonly PaymentStatus[] = ['created', 'paid', 'failed', 'expired', 'refunded'];
 
 export function AdminPayments() {
@@ -54,6 +62,8 @@ export function AdminPayments() {
   const zone = panelTimeZone();
   const [params] = useSearchParams();
   const [status, setStatus] = useState<PaymentStatus | undefined>(undefined);
+  // 006:T065 (FR-813): the home's item opens on the orders whose pounds an administrator has to record.
+  const [awaiting, setAwaiting] = useState(params.get('awaiting') === AWAITING);
   const [typed, setTyped] = useState('');
   const search = useSettled(typed);
   const [selected, setSelected] = useState<string | null>(params.get('payment'));
@@ -64,6 +74,7 @@ export function AdminPayments() {
   const [page, setPage] = useState(1);
   const filter: PaymentsFilter = {
     ...(status === undefined ? {} : { status }),
+    ...(awaiting ? { egpAwaited: true } : {}),
     ...(search === '' ? {} : { search }),
     ...(enrollmentId === null ? {} : { enrollmentId }),
   };
@@ -88,6 +99,7 @@ export function AdminPayments() {
   };
   const clearAll = () => {
     setStatus(undefined);
+    setAwaiting(false);
     setTyped('');
     setEnrollmentId(null);
   };
@@ -116,7 +128,7 @@ export function AdminPayments() {
         <Skeleton shape="block" />
       )
     ) : listed.items.length === 0 ? (
-      status === undefined && search === '' && enrollmentId === null && page === 1 ? (
+      Object.keys(filter).length === 0 && page === 1 ? (
         <EmptyState
           icon={{ name: 'credit-card' }}
           title={t('admin.payments.emptyAll.title')}
@@ -134,6 +146,7 @@ export function AdminPayments() {
         columns={[
           { key: 'order', header: t('admin.payments.columns.order') },
           { key: 'student', header: t('admin.payments.columns.student') },
+          { key: 'charged', header: t('admin.payments.columns.charged'), numeric: true },
           { key: 'gross', header: t('admin.payments.columns.gross'), numeric: true },
           { key: 'fee', header: t('admin.payments.columns.fee'), numeric: true },
           { key: 'net', header: t('admin.payments.columns.net'), numeric: true },
@@ -166,7 +179,19 @@ export function AdminPayments() {
               </span>
             ),
             student: <bdi>{row.student.displayName}</bdi>,
-            gross: formatPounds(piasters(row.gross_piasters), locale),
+            charged: (
+              <span className="stack">
+                <span>
+                  {row.charged === undefined
+                    ? t('admin.payments.dash')
+                    : formatMoney(row.charged, locale)}
+                </span>
+                {row.country === undefined ? null : (
+                  <span className="text-caption tone-muted">{countryName(row.country, t)}</span>
+                )}
+              </span>
+            ),
+            gross: poundsText(row, locale, t),
             fee: amountOrDash(
               row.gatewayFee_piasters === undefined ? undefined : piasters(row.gatewayFee_piasters),
               locale,
@@ -177,18 +202,27 @@ export function AdminPayments() {
               locale,
               t,
             ),
-            teacherShare:
-              row.teacherShare_piasters === undefined || row.teacherShareRatePercent === undefined
-                ? t('admin.payments.dash')
-                : t('admin.payments.teacherShare', {
-                    amount: formatPounds(piasters(row.teacherShare_piasters), locale),
-                    percent: row.teacherShareRatePercent,
-                  }),
-            refunded: amountOrDash(
-              row.refunded_piasters === 0 ? undefined : piasters(row.refunded_piasters),
-              locale,
-              t,
+            teacherShare: (
+              <span className="stack">
+                <span>
+                  {row.teacherShare_piasters === undefined ||
+                  row.teacherShareRatePercent === undefined
+                    ? t('admin.payments.dash')
+                    : t('admin.payments.teacherShare', {
+                        amount: formatPounds(piasters(row.teacherShare_piasters), locale),
+                        percent: row.teacherShareRatePercent,
+                      })}
+                </span>
+                {row.teacherAddition_piasters === undefined ? null : (
+                  <span className="text-caption tone-muted">
+                    {t('admin.payments.addition', {
+                      amount: formatPounds(piasters(row.teacherAddition_piasters), locale),
+                    })}
+                  </span>
+                )}
+              </span>
             ),
+            refunded: refundedText(row, locale, t),
             status: (
               <span className="row wrap gap-2">
                 <Badge
@@ -230,6 +264,15 @@ export function AdminPayments() {
             onRemove: () => setStatus(undefined),
           },
         ]),
+    ...(awaiting
+      ? [
+          {
+            key: 'awaiting',
+            content: t('admin.payments.awaited.filter'),
+            onRemove: () => setAwaiting(false),
+          },
+        ]
+      : []),
     ...(search === ''
       ? []
       : [{ key: 'search', content: <bdi>{search}</bdi>, onRemove: () => setTyped('') }]),
@@ -249,13 +292,15 @@ export function AdminPayments() {
       >
         <CategoryTabs
           accessibilityLabel={t('admin.common.a11y.status')}
-          value={status ?? ALL}
-          onChange={(value) =>
-            setStatus(value === ALL ? undefined : STATUSES.find((one) => one === value))
-          }
+          value={awaiting ? AWAITING : (status ?? ALL)}
+          onChange={(value) => {
+            setAwaiting(value === AWAITING);
+            setStatus(STATUSES.find((one) => one === value));
+          }}
           tabs={[
             { value: ALL, label: t('admin.common.action.all') },
             ...STATUSES.map((one) => ({ value: one, label: t(PAYMENT_STATUS[one].label) })),
+            { value: AWAITING, label: t('admin.payments.awaited.filter') },
           ]}
         />
       </Toolbar>

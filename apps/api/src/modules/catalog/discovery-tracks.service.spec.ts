@@ -177,7 +177,9 @@ function world() {
         const values: Record<string, unknown> = {
           discovery_page_size: 20,
           programme_enabled: 1,
-          assessment_price_piasters: 50_000,
+          assessment_price_usd_cents: 1_000,
+          // 006:T059 (rule d): each track's own fee.
+          recitation_assessment_price_usd_cents: 1_000,
           assessment_duration_minutes: 30,
           document_link_ttl_seconds: 300,
         };

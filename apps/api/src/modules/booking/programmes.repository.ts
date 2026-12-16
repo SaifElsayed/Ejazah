@@ -237,6 +237,36 @@ export interface OfferEnrollment {
   readonly track: 'recitation' | 'ijazah_track';
   readonly assessmentKind: AssessmentKind;
   readonly bookedAt: Date | null;
+  /** 006:T060: the programme's rates, which the teacher's expected share is at. */
+  readonly rates?: ProgrammeRates;
+}
+
+/**
+ * 006:T060 (FR-808): the pricing country of the hold an enrollment was booked on, its first one; null
+ * on one placed with none.
+ */
+export async function heldCountryOf(
+  tx: Pick<Transaction, 'slotHold'>,
+  enrollmentId: string,
+): Promise<string | null> {
+  const hold = await tx.slotHold.findFirst({
+    where: { enrollmentId },
+    orderBy: { id: 'asc' },
+    select: { countryCode: true },
+  });
+  return hold?.countryCode ?? null;
+}
+
+/** 006:T060: the offer's total written again, where a renewal was priced for another country. */
+export async function writeOfferTotal(
+  tx: Pick<Transaction, 'enrollment'>,
+  enrollmentId: string,
+  total_piasters: Piasters,
+): Promise<void> {
+  await tx.enrollment.updateMany({
+    where: { id: enrollmentId },
+    data: { snapshotPricePiasters: BigInt(toPlainNumber(total_piasters)) },
+  });
 }
 
 export async function offerEnrollmentOf(
@@ -250,6 +280,9 @@ export async function offerEnrollmentOf(
       // 006:T028: the track, the assessment's kind and the booking.
       track: true,
       assessmentKind: true,
+      teacherSharePercent: true,
+      assessmentTeacherPercent: true,
+      halfReleasePercent: true,
       enrollment: {
         select: {
           id: true,
@@ -271,6 +304,7 @@ export async function offerEnrollmentOf(
     track: row.track,
     assessmentKind: row.assessmentKind,
     bookedAt: confirmedAt,
+    rates: ratesOf(row),
   };
 }
 
@@ -504,6 +538,12 @@ export interface PayEnrollment {
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
   readonly assessmentKind: AssessmentKind;
   readonly rates: ProgrammeRates;
+  /**
+   * 006:T056 (FR-805, FR-806): whether it is a renewal, its payment priced in the student's country
+   * of then: offered with no assessment at the instant it was purchased (`insertRenewal`). A package
+   * booked again is offered later, by its teacher.
+   */
+  readonly isRenewal?: boolean;
 }
 
 /**
@@ -523,6 +563,7 @@ export async function payEnrollmentOf(
     select: {
       state: true,
       payByAt: true,
+      offeredAt: true,
       // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
       assessmentKind: true,
       teacherSharePercent: true,
@@ -537,6 +578,7 @@ export async function payEnrollmentOf(
           snapshotSessionCount: true,
           snapshotPricePiasters: true,
           snapshotTrack: true,
+          purchasedAt: true,
           // 006:T040 (owner-decisions §H 52 (1)): the current weekly times, a month 4 sessions of each.
           _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
@@ -558,7 +600,17 @@ export async function payEnrollmentOf(
     track: enrollment.snapshotTrack,
     assessmentKind: row.assessmentKind,
     rates: ratesOf(row),
+    isRenewal: isRenewalOf(row.assessmentKind, row.offeredAt, enrollment.purchasedAt),
   };
+}
+
+/** A renewal is offered with no assessment at the instant it is opened (`insertRenewal`). */
+function isRenewalOf(
+  kind: AssessmentKind,
+  offeredAt: Date | null,
+  purchasedAt: Date | null,
+): boolean {
+  return kind === 'none' && offeredAt !== null && offeredAt.getTime() === purchasedAt?.getTime();
 }
 
 /**
@@ -1148,6 +1200,11 @@ export interface ProgrammeView {
   readonly bookedAt: Date | null;
   /** B-FA lane x: the programme's track (rule 92's copy), which the renewal fields read. */
   readonly track: 'recitation' | 'ijazah_track';
+  /** 006:T060: the teacher's rate, and whether it is a renewal (`PayEnrollment.isRenewal`). */
+  readonly teacherSharePercent?: number;
+  readonly isRenewal?: boolean;
+  /** 006:T061: the current weekly times, its months four sessions of each (`PayEnrollment`'s). */
+  readonly weeklyTimes?: number;
 }
 
 export async function programmeViewOf(
@@ -1171,8 +1228,10 @@ export async function programmeViewOf(
       assessmentKind: true,
       // B-FA lane x: the programme's track.
       track: true,
+      teacherSharePercent: true,
       enrollment: {
         select: {
+          purchasedAt: true,
           studentUserId: true,
           teacherUserId: true,
           status: true,
@@ -1181,6 +1240,7 @@ export async function programmeViewOf(
           snapshotPricePiasters: true,
           // 006:T028 (FR-761): the booking a programme with no assessment counts its offer from.
           confirmedAt: true,
+          _count: { select: { weeklyTimes: { where: { replacedAt: null } } } },
         },
       },
     },
@@ -1214,6 +1274,9 @@ export async function programmeViewOf(
     assessmentKind: row.assessmentKind,
     bookedAt: enrollment.confirmedAt,
     track: row.track,
+    teacherSharePercent: row.teacherSharePercent,
+    isRenewal: isRenewalOf(row.assessmentKind, offeredAt, enrollment.purchasedAt),
+    weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
   };
 }
 

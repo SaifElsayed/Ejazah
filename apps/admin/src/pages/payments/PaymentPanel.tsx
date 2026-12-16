@@ -3,7 +3,11 @@
 // them (a dash for one not reported, a paid order included), the gateway's references, the
 // enrollment's package, status and progress, every paid order of the enrollment when it has more
 // than one (a compensation case covers each, the note under T052), and the order's history as a
-// timeline. The footer says no money moves here. There is no button: nothing on the monitor writes.
+// timeline. The footer says no money moves here.
+// 006:T065 (FR-813, FR-817): an order in another currency names its charge, the instalment fee in it,
+// the refund in both currencies and the administration's addition apart; its pounds, while they are not
+// recorded, are said to be awaited, and their record and its correction are the panel's one write
+// (`ReceivedSection`).
 // B42, T047 (R-323 GAP-8): the enrollment's holds, oldest first as the server answered them, each
 // placed and expiring, then released with its reason, a release with none read «not recorded», or
 // not released.
@@ -30,24 +34,27 @@ import {
 } from '../../design/components';
 import { type MessageKey, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonth, dayMonthYear, formatPounds, timeOfDay } from '../../lib/format';
+import { dayMonth, dayMonthYear, formatMoney, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { usePackageName } from '../_shared';
+import { countryName } from '../pricing/words';
 import { amountOrDash, HOLD_RELEASE_REASONS, orderHistory } from './history';
 import { type PaymentDetail, type PaymentStatus, usePayment } from './queries';
+import { chargeText, foreignCharge, poundsText, refundedText } from './received';
+import { ReceivedSection } from './ReceivedSection';
 
 /**
  * 006:T021 (the owner's review of B-P4 part (A), 2026-11-25, Reading 1 changed): an order's amount as
  * the gateway reported it, in pounds, for another page's sentence (the programme's assessment fee);
- * undefined while it is read or when the read fails. Read here, through the monitor's audited
+ * undefined while it is read or when the read fails; 006:T065: in the student's currency first, where
+ * that is another. Read here, through the monitor's audited
  * `payments.get`, because the gateway's amounts are named only in this folder (R-MONEY-6).
  */
 export function usePaidAmountText(paymentId: string): string | undefined {
   const locale = useLocale();
+  const t = useT();
   const read = usePayment(paymentId);
-  return read.data === undefined
-    ? undefined
-    : formatPounds(piasters(read.data.gross_piasters), locale);
+  return read.data === undefined ? undefined : chargeText(read.data, locale, t);
 }
 
 /** Each status's word and tone, as the table and the panel draw it. */
@@ -223,6 +230,8 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
   const packageName = enrollment === undefined ? '' : nameOf(enrollment.summary);
   const status = PAYMENT_STATUS[detail.status];
   const terms = orderTerms(detail, t);
+  const charged = foreignCharge(detail, locale);
+  const { instalmentFee } = detail;
   const at = (value: string) =>
     t('admin.common.dateTime', {
       date: dayMonth(value, locale, zone),
@@ -259,9 +268,28 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
         <KeyValue
           columns={3}
           items={[
+            ...(detail.country === undefined
+              ? []
+              : [
+                  {
+                    label: t('admin.payments.detail.country'),
+                    value: countryName(detail.country, t),
+                  },
+                ]),
+            ...(charged === undefined
+              ? []
+              : [{ label: t('admin.payments.detail.charged'), value: charged }]),
+            ...(instalmentFee === undefined || instalmentFee.amount_minor === 0
+              ? []
+              : [
+                  {
+                    label: t('admin.payments.detail.instalmentFee'),
+                    value: formatMoney(instalmentFee, locale),
+                  },
+                ]),
             {
               label: t('admin.payments.detail.gross'),
-              value: formatPounds(piasters(detail.gross_piasters), locale),
+              value: poundsText(detail, locale, t),
             },
             {
               label: t('admin.payments.detail.gatewayFee'),
@@ -295,14 +323,18 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
                     }),
                   },
                 ]),
+            ...(detail.teacherAddition_piasters === undefined
+              ? []
+              : [
+                  {
+                    label: t('admin.payments.detail.addition'),
+                    value: formatPounds(piasters(detail.teacherAddition_piasters), locale),
+                  },
+                ]),
             // 003:T102 (DEC-82): the refunded total; a dash while nothing is refunded.
             {
               label: t('admin.payments.detail.refundedTotal'),
-              value: amountOrDash(
-                detail.refunded_piasters === 0 ? undefined : piasters(detail.refunded_piasters),
-                locale,
-                t,
-              ),
+              value: refundedText(detail, locale, t),
             },
           ]}
         />
@@ -313,6 +345,7 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
           </Banner>
         )}
       </section>
+      <ReceivedSection detail={detail} />
       {detail.kind === undefined ? null : (
         <section className="section">
           <h2 className="group-label">{t('admin.payments.detail.termsTitle')}</h2>

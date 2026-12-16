@@ -4,9 +4,9 @@
 // `fetch`; the shapes are Paymob's pages as read for B-P3 (`track2\b-p3\paymob-docs.md`). No value
 // below is a real key or a real card token (R-SEC-1, SC-707).
 import { createHmac } from 'node:crypto';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { describe, expect, it, vi } from 'vitest';
-import { ChargeRefusedError } from './payment.port.js';
+import { ChargeRefusedError, MalformedEventError } from './payment.port.js';
 import { declineKindOf, PaymobPaymentAdapter, paymobHmacMessage } from './paymob.adapter.js';
 
 const SECRET_KEY = 'egy_sk_test_placeholder';
@@ -24,7 +24,10 @@ const NOW = new Date('2026-11-26T16:31:00.400Z');
 const EXPIRES = new Date('2026-11-26T16:41:00.900Z');
 const PAYMENT_ID = '019a0000-0000-7000-8000-00000000c0de';
 const ORDER_ID = 317_503_754;
-const PAYEE = { recipientRef: 'mid-placeholder', share_piasters: piasters(70_000) } as const;
+const PAYEE = {
+  recipientRef: 'mid-placeholder',
+  share_minor: money('EGP', 70_000).amount_minor,
+} as const;
 
 interface Recorded {
   readonly url: string;
@@ -75,6 +78,9 @@ function adapter(
     mode?: 'test' | 'live';
     splitIntegrationId?: number;
     motoIntegrationId?: number;
+    currencyMotoIntegrations?: Readonly<Record<string, number>>;
+    currencySplitIntegrations?: Readonly<Record<string, number>>;
+    log?: { warn(fields: object, message: string): void };
     apiKey?: string;
   } = {},
 ): PaymobPaymentAdapter {
@@ -94,6 +100,13 @@ function adapter(
     ...(options.motoIntegrationId === undefined
       ? {}
       : { motoIntegrationId: options.motoIntegrationId }),
+    ...(options.currencyMotoIntegrations === undefined
+      ? {}
+      : { currencyMotoIntegrations: options.currencyMotoIntegrations }),
+    ...(options.currencySplitIntegrations === undefined
+      ? {}
+      : { currencySplitIntegrations: options.currencySplitIntegrations }),
+    ...(options.log === undefined ? {} : { log: options.log }),
     ...(options.apiKey === undefined ? {} : { apiKey: options.apiKey }),
   });
 }
@@ -199,6 +212,89 @@ describe('the automatic charge: refused before the gateway', () => {
     expect((refusal as ChargeRefusedError).reason).toBe('no_payee');
     expect(recorder.requests).toHaveLength(0);
     expect(recordOrder).not.toHaveBeenCalled();
+  });
+});
+
+// 006:T061 (ADR 0031 D9; the review at 18280864): an intention's currency must be its integration's.
+describe('the automatic charge in another currency', () => {
+  const SAR_MOTO = 1_000_014;
+  const SAR_SPLIT = 1_000_012;
+  const pound = {
+    splitIntegrationId: SPLIT_INTEGRATION_ID,
+    motoIntegrationId: MOTO_INTEGRATION_ID,
+    apiKey: API_KEY,
+  };
+  const chargingSar = (paymob: PaymobPaymentAdapter) =>
+    paymob.chargeSavedCard(
+      PAYMENT_ID,
+      money('SAR', 7_600).amount_minor,
+      'SAR',
+      EXPIRES,
+      CARD_TOKEN,
+      { recipientRef: PAYEE.recipientRef, share_minor: money('SAR', 5_236).amount_minor },
+      () => Promise.resolve(true),
+    );
+
+  it('is charged and split on that currency’s integrations, the pound’s on the pound’s', async () => {
+    const set = {
+      ...pound,
+      mode: 'live' as const,
+      currencyMotoIntegrations: { SAR: SAR_MOTO },
+      currencySplitIntegrations: { SAR: SAR_SPLIT },
+    };
+    const sar = recordingFetch(motoIntention, payAnswer);
+    await chargingSar(adapter({ ...set, fetch: sar.fetch }));
+    expect(sar.requests[0]?.body).toMatchObject({
+      currency: 'SAR',
+      payment_methods: [SAR_MOTO],
+      split_amounts: [{ mid: PAYEE.recipientRef, amount_cents: 5_236, description: 'Package' }],
+      split_payment_methods: [SAR_SPLIT],
+    });
+
+    const egp = recordingFetch(motoIntention, payAnswer);
+    await charging(adapter({ ...set, fetch: egp.fetch }));
+    expect(egp.requests[0]?.body).toMatchObject({
+      currency: 'EGP',
+      payment_methods: [MOTO_INTEGRATION_ID],
+      split_payment_methods: [SPLIT_INTEGRATION_ID],
+    });
+  });
+
+  it('is charge_off before any request with no Moto integration of its own, one line naming it', async () => {
+    const recorder = recordingFetch(motoIntention, payAnswer);
+    const warn = vi.fn();
+
+    await expect(
+      chargingSar(
+        adapter({
+          ...pound,
+          fetch: recorder.fetch,
+          currencyMotoIntegrations: { KWD: 1_000_015 },
+          log: { warn },
+        }),
+      ),
+    ).rejects.toMatchObject({ name: 'ChargeRefusedError', reason: 'charge_off' });
+    expect(recorder.requests).toHaveLength(0);
+    expect(warn.mock.calls.map(([fields]: unknown[]) => fields)).toEqual([
+      { paymentId: PAYMENT_ID, reason: 'no_moto_integration' },
+    ]);
+  });
+
+  it('takes the events of the currencies’ Moto and split integrations, and of no other', async () => {
+    const paymob = adapter({
+      ...pound,
+      currencyMotoIntegrations: { SAR: SAR_MOTO },
+      currencySplitIntegrations: { SAR: SAR_SPLIT },
+    });
+    const read = (integration_id: number) => {
+      const obj = transaction({ amount_cents: 7_600, currency: 'SAR', integration_id });
+      const rawBody = Buffer.from(JSON.stringify({ type: 'TRANSACTION', obj }));
+      const hmac = createHmac('sha512', HMAC_SECRET).update(paymobHmacMessage(obj)).digest('hex');
+      return paymob.verifyAndParseEvent(rawBody, {}, { hmac });
+    };
+    await expect(read(SAR_MOTO)).resolves.toMatchObject({ type: 'paid', currency: 'SAR' });
+    await expect(read(SAR_SPLIT)).resolves.toMatchObject({ type: 'paid', currency: 'SAR' });
+    await expect(read(1_000_099)).rejects.toThrow(MalformedEventError);
   });
 });
 
@@ -459,7 +555,7 @@ describe('the inquiry (SRS DEC-110, DEC-113 (1); Q-11 (a))', () => {
         providerEventId: 'paymob:292036465:paid',
         gatewayOrderId: String(ORDER_ID),
         gatewayTransactionId: '292036465',
-        gross_piasters: 100_000,
+        charged_minor: 100_000,
         gateway_fee_piasters: null,
         net_piasters: null,
         currency: 'EGP',

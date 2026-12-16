@@ -11,14 +11,16 @@
 // open, in place of the badge.
 // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
 // is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
-import type { DiscoveryProgrammePackage } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
+// 006:T059 (FR-805, FR-807): each amount in the student's currency, in dollars where nothing is
+// payable, with the amount before the discount where the server explains one.
+import type { DiscoveryProgrammePackage, StudentPrice } from '@ijazah/contracts';
+import { type Piasters, piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
 import { Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import { formatPounds } from '../../../../lib/formatters';
+import { formatPounds, formatPriceBefore, formatStudentPrice } from '../../../../lib/formatters';
 import { usePackageName } from '../../../shared/packages';
 import { useFreeStatus } from '../../booking/api';
 import { TRACK_LABEL } from '../../discovery/tracks';
@@ -35,9 +37,16 @@ export function ProgrammePackage({
   const t = useT();
   const locale = useLocale();
   const packageName = usePackageName();
-  const pounds = (amount: number) => formatPounds(piasters(amount), locale);
+  const shown = (price: StudentPrice | undefined, amount_piasters: Piasters) =>
+    price === undefined ? formatPounds(amount_piasters, locale) : formatStudentPrice(price, locale);
+  const { lowest, highest } = item.sessionPriceRange ?? {};
+  const [lowestBefore, highestBefore, feeBefore] = [lowest, highest, item.assessmentPrice].map(
+    (price) => (price === undefined ? undefined : formatPriceBefore(price, locale)),
+  );
   const again = item.bookAgainOpen === true;
-  const free = useFreeStatus(item.track, !again).data?.state === 'available';
+  // Nothing is booked free from a country that cannot be paid from (006:T059, FR-805).
+  const payable = item.assessmentPrice === undefined || 'price' in item.assessmentPrice;
+  const free = useFreeStatus(item.track, !again && payable).data?.state === 'available';
   return (
     <Card variant={selected ? 'selected' : 'compact'} onPress={onPress}>
       <View
@@ -58,10 +67,20 @@ export function ProgrammePackage({
       </View>
       <Text variant="body" weight="bold">
         {t('programme.student.profile.range', {
-          lowest: pounds(item.priceRange.lowest_piasters),
-          highest: pounds(item.priceRange.highest_piasters),
+          lowest: shown(lowest, piasters(item.priceRange.lowest_piasters)),
+          highest: shown(highest, piasters(item.priceRange.highest_piasters)),
         })}
       </Text>
+      {lowestBefore === undefined || highestBefore === undefined ? null : (
+        <Text variant="caption" tone="muted">
+          {t('pricing.before', {
+            price: t('programme.student.profile.range', {
+              lowest: lowestBefore,
+              highest: highestBefore,
+            }),
+          })}
+        </Text>
+      )}
       {again ? null : (
         <View
           style={{
@@ -72,8 +91,15 @@ export function ProgrammePackage({
           }}
         >
           <Text variant="caption" tone="muted">
-            {t('programme.student.profile.fee', { fee: pounds(item.assessmentPrice_piasters) })}
+            {t('programme.student.profile.fee', {
+              fee: shown(item.assessmentPrice, piasters(item.assessmentPrice_piasters)),
+            })}
           </Text>
+          {feeBefore === undefined ? null : (
+            <Text variant="caption" tone="muted">
+              {t('pricing.before', { price: feeBefore })}
+            </Text>
+          )}
           {free ? (
             <Text variant="caption" weight="bold" tone="success">
               {t('programme.student.profile.free')}

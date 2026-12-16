@@ -58,9 +58,20 @@ describe('the two ticks on programme.pay and programme.renew (006:T051)', () => 
     ['a part of a piaster', { autoRenew: { textVersion: '2026-12-13', amount_piasters: 950.5 } }],
     ['an empty version', { terms: { termsVersion: '' } }],
     ['a version above 32 characters', { terms: { termsVersion: 'v'.repeat(33) } }],
+    [
+      'an amount in no currency sold',
+      { autoRenew: { textVersion: '1', amount: { currency: 'XXX', amount_minor: 1 } } },
+    ],
   ])('refuses a tick with %s', (_words, consents) => {
     expect(programmePayInput.safeParse({ ...PAY, consents }).success).toBe(false);
     expect(programmeRenewInput.safeParse({ ...RENEW, consents }).success).toBe(false);
+  });
+
+  it('006:T061: takes the amount in the student’s currency, with no pounds beside it', () => {
+    const amount = { currency: 'SAR' as const, amount_minor: 7_600 };
+    const consents = { autoRenew: { textVersion: '2026-12-16', amount } };
+    expect(programmePayInput.parse({ ...PAY, consents }).consents).toEqual(consents);
+    expect(programmeRenewInput.parse({ ...RENEW, consents }).consents).toEqual(consents);
   });
 
   it('drops a card’s number or token sent inside a consent: the consent holds neither', () => {
@@ -90,7 +101,8 @@ describe('the two ticks on programme.pay and programme.renew (006:T051)', () => 
   });
 
   it('the text in force is one of the published versions', () => {
-    expect(AUTO_RENEW_CONSENT_VERSION).toBe('2026-12-13');
-    expect(AUTO_RENEW_CONSENT_VERSIONS).toContain(AUTO_RENEW_CONSENT_VERSION);
+    // 006:T061 (FR-811): the currency's name; the text of before named pounds alone.
+    expect(AUTO_RENEW_CONSENT_VERSION).toBe('2026-12-16');
+    expect(AUTO_RENEW_CONSENT_VERSIONS).toEqual([AUTO_RENEW_CONSENT_VERSION]);
   });
 });

@@ -4,7 +4,7 @@
 // the field, run red first.
 import { describe, expect, it } from 'vitest';
 
-import { payoutDeduction, payoutRelease } from './payouts.js';
+import { payoutDeduction, payoutRelease, payoutsMarkInput } from './payouts.js';
 
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 
@@ -60,5 +60,37 @@ describe('payoutRelease: the orders a release draws from (006:T018, FU-E1)', () 
     expect(() =>
       payoutRelease.parse({ ...RELEASE, orders: [{ paymentId: id(4), amount_piasters: 1.5 }] }),
     ).toThrow();
+  });
+});
+
+// 006:T065 (FR-813, FR-817): the amount the administrator saw on the mark, and what each order behind a
+// release charged in its own currency, both optional (R-API-9).
+describe('006:T065: the amount seen, and the charge beside the pounds', () => {
+  const MARK = { releaseId: id(8), idempotencyKey: 'k'.repeat(16) };
+
+  it('a mark names the amount seen, in whole piasters, or none', () => {
+    expect(payoutsMarkInput.parse(MARK)).toEqual(MARK);
+    expect(payoutsMarkInput.parse({ ...MARK, amount_piasters: 69_814 })).toEqual({
+      ...MARK,
+      amount_piasters: 69_814,
+    });
+    expect(() => payoutsMarkInput.parse({ ...MARK, amount_piasters: 698.14 })).toThrow();
+  });
+
+  it('an order a release draws from carries its charge', () => {
+    const order = { paymentId: id(4), amount_piasters: 69_814 };
+    const charged = { currency: 'SAR', amount_minor: 7_600 };
+    const release = {
+      part: 'recitation_end',
+      amount_piasters: 69_814,
+      state: 'due',
+      waitsForCase: false,
+      enrollmentId: id(2),
+      paymentId: id(4),
+      student: { userId: id(3), displayName: 'آمال' },
+    };
+    expect(payoutRelease.parse({ ...release, orders: [{ ...order, charged }] }).orders).toEqual([
+      { ...order, charged },
+    ]);
   });
 });

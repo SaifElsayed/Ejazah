@@ -1,0 +1,6 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+  <!-- 006:T064: lets the module see whether Google Play is on the phone (Android 11's visibility). -->
+  <queries>
+    <package android:name="com.android.vending" />
+  </queries>
+</manifest>

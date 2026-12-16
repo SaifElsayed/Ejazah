@@ -53,6 +53,11 @@
 // another reason pushes nothing and needs none (`recordEnrollmentEvents` refuses a payment outcome
 // without it).
 //
+// 006:T057 (SRS DEC-153; FR-814). A release that cancels an enrollment with no paid order gives back
+// the use it holds of a limited country discount, through pricing's entry, after its orders: no lock
+// is added (kernel.md, the discount use's row). An enrollment cancelled under `slot_unavailable` with a
+// paid order keeps its use.
+//
 // 006:T039 (SRS DEC-121; FR-766 to FR-768, FR-770; ADR 0028 D2, D5, D6). A booking holds one to
 // seven weekly times, one `slot_holds` row per time: the first time asked is the group's lead
 // (`group_id` its own id, by the trigger), the others carry its id; the student's one active
@@ -86,6 +91,7 @@ import {
   programmeAvailabilityOf,
 } from '../catalog/index.js';
 import { readStanding, type VisibilityPurpose, visibleTeachers } from '../identity/index.js';
+import { type CountryClaim, giveBackDiscountUses, nothingPaid } from '../pricing/index.js';
 import { type SessionTime, windowDaysOf } from '../sessions/index.js';
 import {
   type EnrollmentCancellationReason,
@@ -124,6 +130,7 @@ import {
   type ProgrammeReader,
   refusedStart,
   withProgrammeTimes,
+  type ProgrammeLog,
 } from './programmes.service.js';
 import {
   freeOfPartiesSessions,
@@ -195,6 +202,13 @@ export interface HoldRows {
    * together; a store with no groups (a spec's) leaves the ids as they are.
    */
   groupMemberIds?(tx: Transaction, holdIds: readonly string[]): Promise<readonly string[]>;
+  /** 006:T057: the discount uses of unpaid, cancelled enrollments; a spec's store may have none. */
+  giveBackDiscountUses?(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+    cause: EnrollmentCancellationReason,
+    log: ProgrammeLog | undefined,
+  ): Promise<unknown>;
   /** The enrollment's package and snapshot count, read under its lock (the re-hold's). */
   enrollmentTerms(
     tx: Transaction,
@@ -250,6 +264,11 @@ export const holdRows: HoldRows = {
   insertHold,
   enrollmentTerms: enrollmentTermsOf,
   groupMemberIds,
+  giveBackDiscountUses: (tx, enrollmentIds, cause, log) =>
+    giveBackDiscountUses(tx, enrollmentIds, cause, {
+      paidAdditions: nothingPaid,
+      ...(log === undefined ? {} : { log }),
+    }),
 };
 
 /** The placement's store over booking's rows and catalog's, identity's and sessions' entries. */
@@ -351,6 +370,14 @@ export async function weeklyTimesRuleOf(
   return { enabled: enabled === 1, cap };
 }
 
+/**
+ * The programme's availability of a package's own track (006:T028, FR-752), for the hold, the checkout
+ * and the booking sheet alike.
+ */
+export function programmeReaderOf(settings: SettingsReader): ProgrammeReader {
+  return (track) => programmeAvailabilityOf(settings, track);
+}
+
 /** The hold's terms from settings, read before the caller's transaction (R-MONEY-12). */
 export async function readHoldTerms(settings: SettingsReader, now: Date): Promise<HoldTerms> {
   const [ttlMinutes, graceMinutes, leadHours] = await Promise.all([
@@ -366,8 +393,8 @@ export async function readHoldTerms(settings: SettingsReader, now: Date): Promis
     bufferWeeks: () => settings.read(SLOT_RELEASE_BUFFER_SETTING, slotReleaseBufferWeeks),
     // T070 of specs/004-sessions: a closing's hold reads its window.
     windowDays: windowDaysOf(settings),
-    // 006:T005: a programme package's assessment reads the switch, the fee and the length.
-    programme: () => programmeAvailabilityOf(settings),
+    // 006:T005: a programme package's assessment reads its fee and its length.
+    programme: programmeReaderOf(settings),
     // 006:T039: the switch and the cap, read only for a booking of several times.
     weeklyTimes: (track) => weeklyTimesRuleOf(settings, track),
   };
@@ -395,6 +422,8 @@ export interface ReleaseDependencies {
   readonly store?: HoldRows;
   /** 005:T016: the pushes, required of a release that can cancel for an expired payment. */
   readonly notices?: PaymentOutcomeNotices;
+  /** 006:T057: the line of each discount use given back, ids and the cause; none where not bound. */
+  readonly log?: ProgrammeLog;
 }
 
 /** What a release did: the holds it released, the enrollments it cancelled and those it kept. */
@@ -477,6 +506,8 @@ async function release(
   for (const why of new Set(cancelled.map((one) => one.reason))) {
     const ids = cancelled.filter((one) => one.reason === why).map((one) => one.enrollmentId);
     await store.cancelPending(tx, ids, why);
+    const unpaid = ids.filter((enrollmentId) => standings.get(enrollmentId)?.paid !== true);
+    await store.giveBackDiscountUses?.(tx, unpaid, why, dependencies.log);
   }
   await store.recordEvents(
     tx,
@@ -543,6 +574,8 @@ export async function releaseExpiredHoldsOn(
 export interface HoldStudent {
   readonly userId: string;
   readonly gender: RequesterGender;
+  /** 006:T056 (FR-805): the country the request claims; none claimed, none. */
+  readonly countryClaim?: CountryClaim | null;
 }
 
 /**
@@ -590,6 +623,8 @@ export interface PlacementDependencies {
   readonly notices: PaymentOutcomeNotices;
   /** 006:T039: where a refusal of the weekly times is logged; none bound, it is not logged here. */
   readonly log?: RefusalLog;
+  /** 006:T056 (FR-808): the pricing country the caller found payable, kept on every time's row. */
+  readonly countryCode?: string;
 }
 
 /**
@@ -763,6 +798,7 @@ export async function placeHold(
     studentUserId: student.userId,
     packageId: pkg.id,
     sessionCount: booking.sessionCount,
+    ...(dependencies.countryCode === undefined ? {} : { countryCode: dependencies.countryCode }),
   };
   const [lead, ...followers] = slots;
   if (lead === undefined) throw new DomainError('NOT_FOUND');

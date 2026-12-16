@@ -50,6 +50,8 @@ describe('the registry’s words', () => {
       'bytes',
       // 006:T002 (Q-6): the assessment's fee.
       'piasters',
+      // 006:T054: the assessment's fee in dollars.
+      'usd_cents',
       'rate_limit',
       'version',
     ]);

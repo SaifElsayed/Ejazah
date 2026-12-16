@@ -1,0 +1,170 @@
+// pricing domain (006:T054, ERD section 7.1, ADR 0031). Owned by apps/api/src/modules/pricing.
+// pricing_countries, pricing_country_overrides, exchange_rates, country_discounts, discount_uses,
+// price_quotes. `_usd_cents` is US cents, `_minor` the smallest units of the currency beside it,
+// `rate_e8` a currency's units for one dollar × 10^8, `_piasters` Egyptian pounds alone.
+// Every check is the migration's (`20261216100000_country_pricing`, ERD section 15 rules 113 to 121).
+
+// One row per supported country, inserted by the migration.
+model PricingCountry {
+  // ISO 3166-1 alpha-2.
+  code             String    @id @db.Char(2)
+  currency         String    @db.Char(3)
+  // The country's switch (FR-PRICE-2).
+  enabled          Boolean   @default(true)
+  updatedByAdminId String?   @map("updated_by_admin_id") @db.Uuid
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  updatedByAdmin AdminUser? @relation(fields: [updatedByAdminId], references: [id], onDelete: Restrict)
+
+  overrides PricingCountryOverride[]
+  discounts CountryDiscount[]
+  quotes    PriceQuote[]
+  slotHolds SlotHold[]
+
+  @@index([updatedByAdminId])
+  @@map("pricing_countries")
+}
+
+// A user's pricing country as an administrator set it. Never the Play country, which no row of a
+// user holds. One live row per user, a partial unique of the migration (rule 113).
+model PricingCountryOverride {
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId          String    @map("user_id") @db.Uuid
+  countryCode     String    @map("country_code") @db.Char(2)
+  reason          String
+  setByAdminId    String    @map("set_by_admin_id") @db.Uuid
+  setAt           DateTime  @map("set_at") @db.Timestamptz(6)
+  // The three together or none.
+  liftedAt        DateTime? @map("lifted_at") @db.Timestamptz(6)
+  liftedByAdminId String?   @map("lifted_by_admin_id") @db.Uuid
+  liftReason      String?   @map("lift_reason")
+
+  user          User           @relation(fields: [userId], references: [id])
+  country       PricingCountry @relation(fields: [countryCode], references: [code])
+  setByAdmin    AdminUser      @relation("PricingOverrideSetBy", fields: [setByAdminId], references: [id])
+  liftedByAdmin AdminUser?     @relation("PricingOverrideLiftedBy", fields: [liftedByAdminId], references: [id], onDelete: Restrict)
+
+  @@index([userId])
+  @@index([countryCode])
+  @@index([setByAdminId])
+  @@index([liftedByAdminId])
+  @@map("pricing_country_overrides")
+}
+
+// Append-only but for its decision: each rate fetched or typed. The rate in force is the currency's
+// latest `applied` row.
+model ExchangeRate {
+  id               String             @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  currency         String             @db.Char(3)
+  // Above zero: 50 to the dollar is 5,000,000,000.
+  rateE8           BigInt             @map("rate_e8")
+  source           ExchangeRateSource
+  state            ExchangeRateState
+  // The day the source gives it for.
+  sourceDate       DateTime?          @map("source_date") @db.Date
+  fetchedAt        DateTime           @map("fetched_at") @db.Timestamptz(6)
+  // Who typed, accepted, refused or returned it, when and why: the three together or none.
+  decidedByAdminId String?            @map("decided_by_admin_id") @db.Uuid
+  decidedAt        DateTime?          @map("decided_at") @db.Timestamptz(6)
+  reason           String?
+
+  decidedByAdmin AdminUser? @relation(fields: [decidedByAdminId], references: [id], onDelete: Restrict)
+
+  @@index([currency, state, fetchedAt])
+  @@index([decidedByAdminId])
+  @@map("exchange_rates")
+}
+
+// A country's discount. One current row per country, a partial unique of the migration (rule 116); a
+// closed one is kept for the quotes that name it.
+model CountryDiscount {
+  id                String         @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  countryCode       String         @map("country_code") @db.Char(2)
+  percent           Int            @db.SmallInt
+  bearer            DiscountBearer
+  startsAt          DateTime       @map("starts_at") @db.Timestamptz(6)
+  // NULL: permanent.
+  endsAt            DateTime?      @map("ends_at") @db.Timestamptz(6)
+  // The discount's switch.
+  enabled           Boolean
+  explained         Boolean        @default(false)
+  explanationAr     String?        @map("explanation_ar")
+  explanationEn     String?        @map("explanation_en")
+  // Both set exactly when the platform bears it alone: the most subscriptions, and the most it adds
+  // for one of them, its assessment included (FR-PRICE-9).
+  maxSubscriptions  Int?           @map("max_subscriptions")
+  maxTopupPiasters  BigInt?        @map("max_topup_piasters")
+  // NULL only on Egypt's row, which the migration inserts.
+  createdByAdminId  String?        @map("created_by_admin_id") @db.Uuid
+  createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+  closedByAdminId   String?        @map("closed_by_admin_id") @db.Uuid
+  closedAt          DateTime?      @map("closed_at") @db.Timestamptz(6)
+
+  country        PricingCountry @relation(fields: [countryCode], references: [code])
+  createdByAdmin AdminUser?     @relation("CountryDiscountCreatedBy", fields: [createdByAdminId], references: [id], onDelete: Restrict)
+  closedByAdmin  AdminUser?     @relation("CountryDiscountClosedBy", fields: [closedByAdminId], references: [id], onDelete: Restrict)
+
+  uses   DiscountUse[]
+  quotes PriceQuote[]
+
+  @@index([countryCode])
+  @@index([createdByAdminId])
+  @@index([closedByAdminId])
+  @@map("country_discounts")
+}
+
+// One subscription's use of a limited discount, taken with the discount's row locked. One live use per
+// enrollment, a partial unique of the migration (rule 117).
+model DiscountUse {
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  discountId   String    @map("discount_id") @db.Uuid
+  enrollmentId String    @map("enrollment_id") @db.Uuid
+  takenAt      DateTime  @map("taken_at") @db.Timestamptz(6)
+  givenBackAt  DateTime? @map("given_back_at") @db.Timestamptz(6)
+
+  discount   CountryDiscount @relation(fields: [discountId], references: [id])
+  enrollment Enrollment      @relation(fields: [enrollmentId], references: [id])
+
+  @@index([discountId])
+  @@index([enrollmentId])
+  @@map("discount_uses")
+}
+
+// What an enrollment was priced at. Written once; a renewal's unpaid row alone is rewritten, for
+// another country (ADR 0031 D4).
+model PriceQuote {
+  id                      String          @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  enrollmentId            String          @map("enrollment_id") @db.Uuid
+  stage                   PriceQuoteStage
+  countryCode             String          @map("country_code") @db.Char(2)
+  currency                String          @db.Char(3)
+  // The currency's rate and the pound's, as frozen.
+  rateE8                  BigInt          @map("rate_e8")
+  egpRateE8               BigInt          @map("egp_rate_e8")
+  // A session's price, or the fee.
+  unitUsdCents            BigInt          @map("unit_usd_cents")
+  // The sessions; 1 for an assessment.
+  unitCount               Int             @map("unit_count")
+  // Before and after the discount.
+  listUnitMinor           BigInt          @map("list_unit_minor")
+  unitMinor               BigInt          @map("unit_minor")
+  // The total may fall by less than the percent, under `max_topup_piasters`.
+  listTotalMinor          BigInt          @map("list_total_minor")
+  totalMinor              BigInt          @map("total_minor")
+  // The three together or none.
+  discountId              String?         @map("discount_id") @db.Uuid
+  discountPercent         Int?            @map("discount_percent") @db.SmallInt
+  discountBearer          DiscountBearer? @map("discount_bearer")
+  // One month's part; 0 on recitation, in full, or a total of 0.
+  instalmentFeeMonthMinor BigInt          @default(0) @map("instalment_fee_month_minor")
+  frozenAt                DateTime        @map("frozen_at") @db.Timestamptz(6)
+
+  enrollment Enrollment       @relation(fields: [enrollmentId], references: [id])
+  country    PricingCountry   @relation(fields: [countryCode], references: [code])
+  discount   CountryDiscount? @relation(fields: [discountId], references: [id], onDelete: Restrict)
+
+  @@unique([enrollmentId, stage])
+  @@index([countryCode])
+  @@index([discountId])
+  @@map("price_quotes")
+}

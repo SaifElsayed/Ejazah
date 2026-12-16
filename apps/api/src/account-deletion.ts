@@ -77,6 +77,8 @@ export function composeAccountDeletion({
       log,
       // 006:T008 (Q-2 (a)): the close hook's card entry, payments' (T013: the card row deleted).
       deleteProgrammeCard: payments.deleteProgrammeCard,
+      // 006:T057: a closed programme's use of a limited discount given back.
+      paidAdditions: payments.paidAdditionsOf,
     }),
   );
   // T174 of specs/002-identity (R1a; SRS DEC-97, FR-AUTH-14; the note under T174, (5)): catalog's

@@ -162,6 +162,10 @@ export const idempotentProcedures = [
   // teacher's dropout and its cancel, on the kind's transaction (runOn).
   'payouts.addExcused',
   'payouts.cancelExcused',
+  // 006:T062 (SRS DEC-149; FR-813): the pounds an order in another currency brought, recorded and
+  // corrected by an administrator, on the kind's transaction (runOn).
+  'payouts.recordReceived',
+  'payouts.correctReceived',
   // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): an administrator's «إلغاء الحذف» of a pending
   // deletion, on the kind's transaction (runOn), as `users.delete` is.
   'users.cancelDeletion',
@@ -172,6 +176,15 @@ export const idempotentProcedures = [
   // and its return to the weekly count, on the kind's transaction (runOn).
   'sessions.moveRequests.withdraw',
   'sessions.moveRequests.return',
+  // 006:T055 (SRS DEC-149): an administrator's acts on an exchange rate, on the kind's transaction (runOn).
+  'exchangeRates.accept',
+  'exchangeRates.refuse',
+  'exchangeRates.setByHand',
+  'exchangeRates.returnToSource',
+  // 006:T056 (SRS DEC-147): a country turned on or off, and a user's own country set or lifted (runOn).
+  'pricingCountries.setEnabled',
+  'pricingCountries.setForUser',
+  'pricingCountries.liftForUser',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

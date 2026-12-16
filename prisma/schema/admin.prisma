@@ -68,6 +68,14 @@ model AdminUser {
   cancelledShareReleases TeacherShareRelease[] @relation("ShareReleaseCancelledBy")
   // 006:T001: the programme items an administrator decided, a back-relation only.
   decidedProgrammeRequests ProgrammeRequest[]
+  // 006:T054 (ADR 0031): the pricing's acts.
+  recordedPaymentGrosses   Payment[]                @relation("PaymentGrossRecordedBy")
+  updatedPricingCountries  PricingCountry[]
+  pricingOverridesSet      PricingCountryOverride[] @relation("PricingOverrideSetBy")
+  pricingOverridesLifted   PricingCountryOverride[] @relation("PricingOverrideLiftedBy")
+  decidedExchangeRates     ExchangeRate[]
+  createdDiscounts         CountryDiscount[]        @relation("CountryDiscountCreatedBy")
+  closedDiscounts          CountryDiscount[]        @relation("CountryDiscountClosedBy")
   // 006:T024 (B-FA): the free assessment offers an administrator turned on and off, back-relations
   // only.
   startedFreeOffers    FreeAssessmentOffer[] @relation("FreeOfferStartedBy")

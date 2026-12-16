@@ -34,6 +34,8 @@ export const settingUnit = z.enum([
   'bytes',
   // 006:T002 (R-515, Q-6): an amount in whole piasters, shown and typed in pounds on the panel.
   'piasters',
+  // 006:T054 (DEC-148): an amount in whole US cents, shown and typed in dollars on the panel.
+  'usd_cents',
   'rate_limit',
   'version',
 ]);

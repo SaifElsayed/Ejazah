@@ -85,7 +85,7 @@ const programme: BookablePackage = {
   isProgramme: true,
   // 006:T028 (rule d): whose switch, fee and length the booking reads.
   track: 'ijazah_track',
-  prices: PRICES,
+  // 006:T058 (rule d): no price, which no booking reads from the package here.
 };
 const SUBJECT = { id: '0199d0a0-0000-7000-8000-000000000561', nameAr: 'القرآن', nameEn: "Qur'an" };
 const fixedRow: PackageRow = {
@@ -1548,6 +1548,8 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     const calls: string[] = [];
     const lines: [Readonly<Record<string, unknown>>, string][] = [];
     const store: ProgrammePayStore = {
+      writeOfferTotal: async () =>
+        Promise.reject(new Error('no quote is priced again in this spec')),
       payEnrollmentOf: async (_tx, id) => {
         calls.push(`read ${id}`);
         return world.enrollment;
@@ -1819,6 +1821,8 @@ const hookTx = {
     updateMany: async () => ({ count: 1 }),
   },
   programmeRequest: { updateMany: async () => ({ count: 0 }) },
+  // 006:T057: the hook reads the programme's discount uses, none here.
+  discountUse: { findMany: async () => [] },
 } as unknown as Transaction;
 
 describe('a claim holds the offer’s 24 h for at most the answer hours, per reader (006:T029, Q-s10 (a))', () => {

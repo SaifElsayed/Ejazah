@@ -7,7 +7,7 @@
 // and last session the student would get if confirmed at the read's instant (FR-386, FR-368), as the
 // booking sheet computes them for the held slot and the package's count. Over the real tables:
 // `tests/db-integrity/checkout.spec.ts`.
-import { piasters } from '@ijazah/money';
+import { money, piasters, rateOfText } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -16,7 +16,9 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { BookablePackage, PackageRow, SlotRow } from '../catalog/index.js';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import { type BookingSlotsStore, bookingSlotsOf } from './booking-slots.service.js';
+import type { PricingCountryAnswer } from '../pricing/index.js';
 import type { CheckoutEnrollmentRow } from './checkout-holds.repository.js';
+import { checkoutPricesStandIn } from './checkout-prices.fixtures.js';
 import {
   type CheckoutReadsStore,
   currentHoldOf,
@@ -104,6 +106,7 @@ interface World {
     slotId: string;
     enrollmentId: string | null;
     expiresAt: Date;
+    countryCode?: string | null;
   } | null;
   readonly visible?: boolean;
   readonly enrollment?: CheckoutEnrollmentRow | null;
@@ -303,6 +306,63 @@ describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', ()
     });
   });
 
+  // 006:T059 (FR-805, FR-807, FR-808).
+  describe('priced in the hold’s country (006:T059)', () => {
+    const FEES = { ijazah_track: 500, recitation: 400 };
+    const held = (countryCode: string | null) => ({
+      id: HOLD,
+      packageId: PACKAGE,
+      slotId: SLOT,
+      enrollmentId: null,
+      expiresAt: LATER,
+      countryCode,
+    });
+    const summaryAt = async (countryCode: string | null, country: PricingCountryAnswer) => {
+      const prices = checkoutPricesStandIn(FEES, country);
+      const current = await currentHoldOf(
+        tx,
+        student,
+        { ...RULE, programme },
+        storeOf({ pkg: programmePackage, hold: held(countryCode) }),
+        prices,
+      );
+      return { summary: current?.summary, asked: prices.asked };
+    };
+
+    it('reads the fee in its currency, and its worth in the published pounds', async () => {
+      const { summary, asked } = await summaryAt('KW', {
+        payable: true,
+        country: 'KW',
+        currency: 'KWD',
+      });
+      expect(summary?.price).toEqual({ currency: 'KWD', amount_minor: 1_600 });
+      // 1.600 at 0.307 a dollar and 50 pounds: 260.59.
+      expect(summary?.price_piasters).toBe(26_059);
+      expect(asked).toEqual([{ userId: null, claim: { code: 'KW', source: 'play' } }]);
+    });
+
+    it('reads dollars and the cause where that country can no longer be paid from', async () => {
+      const { summary } = await summaryAt('KW', {
+        payable: false,
+        cause: 'country_off',
+        country: 'KW',
+        currency: 'KWD',
+      });
+      expect(summary?.notPayable).toEqual({ cause: 'country_off', price_usd_cents: 500 });
+      expect(summary).not.toHaveProperty('price');
+    });
+
+    it('stays in pounds for a hold with no country, and asks none', async () => {
+      const { summary, asked } = await summaryAt(null, {
+        payable: true,
+        country: 'KW',
+        currency: 'KWD',
+      });
+      expect(summary?.price_piasters).toBe(20_000);
+      expect(asked).toEqual([]);
+    });
+  });
+
   it('answers a one-session enrollment’s status from its snapshot: the assessment at its length and fee', async () => {
     const assessment = {
       ...enrollment,
@@ -346,6 +406,35 @@ describe('enrollmentStatusOf: the enrollment as the server holds it (FR-380 to F
         price_piasters: 100_000,
       },
     });
+  });
+
+  // 006:T061 (FR-807): the quote whose worth the snapshot is, the offer's before the assessment's.
+  it('answers the price as it was frozen, in the student’s currency', async () => {
+    const quoteOf = (totals: Partial<Record<'assessment' | 'offer', number>>) =>
+      (async (_tx: Transaction, _enrollment: string, stage: 'assessment' | 'offer') =>
+        totals[stage] === undefined
+          ? null
+          : {
+              total: money('SAR', totals[stage]),
+              rate: rateOfText('3.75'),
+              egpRate: rateOfText('50'),
+            }) as unknown as NonNullable<CheckoutReadsStore['quoteOf']>;
+    const priceOf = async (totals: Parameters<typeof quoteOf>[0]) =>
+      (
+        await enrollmentStatusOf(tx, STUDENT, ENROLLMENT, {
+          ...storeOf({}),
+          quoteOf: quoteOf(totals),
+        })
+      ).summary.price;
+    // 75 SAR at 3.75 and 50 is the snapshot's 1,000 EGP.
+    expect(await priceOf({ offer: 7_500, assessment: 1_200 })).toEqual({
+      currency: 'SAR',
+      amount_minor: 7_500,
+    });
+    expect(await priceOf({ assessment: 7_500 })).toEqual({ currency: 'SAR', amount_minor: 7_500 });
+    // An offer from before the quotes, in pounds: the assessment's is not its price.
+    expect(await priceOf({ assessment: 1_200 })).toBeUndefined();
+    expect(await priceOf({})).toBeUndefined();
   });
 
   it('answers a cancellation with its reason', async () => {

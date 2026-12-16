@@ -53,13 +53,17 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { type WeeklyTimesRule, weeklyTimesCapOf, weeklyTimesRuleOf } from './holds.service.js';
+import {
+  programmeReaderOf,
+  type WeeklyTimesRule,
+  weeklyTimesCapOf,
+  weeklyTimesRuleOf,
+} from './holds.service.js';
 import {
   type BookablePackage,
   bookablePackageOf,
   type OfferedSlot,
   offeredSlotsOf,
-  programmeAvailabilityOf,
 } from '../catalog/index.js';
 import { accountTimezone, visibleTeachers } from '../identity/index.js';
 import { windowDaysOf } from '../sessions/index.js';
@@ -307,6 +311,8 @@ export function createBookingServices({
   log,
   programmeAmounts,
   deleteProgrammeCard,
+  paidAdditions,
+  quotes,
   programmeOrders,
   programmeReads,
   now = () => new Date(),
@@ -332,6 +338,10 @@ export function createBookingServices({
    * `programme.cancel`, which `main.ts` hands in; none deleted where a caller binds none.
    */
   readonly deleteProgrammeCard?: ProgrammeServiceDependencies['deleteProgrammeCard'];
+  /** 006:T057: payments' `paidAdditionsOf`, for the same close; unbound, a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeServiceDependencies['paidAdditions'];
+  /** 006:T060 (FR-808): pricing's quotes, for the offer, its reads and the next month. */
+  readonly quotes?: ProgrammeServiceDependencies['quotes'];
   /**
    * 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): payments' `checkoutOrdersAmong`, which
    * `programme.cancel` reads to refuse `payment_processing`; `main.ts` hands it in.
@@ -370,20 +380,28 @@ export function createBookingServices({
           student,
           input,
           clock,
-          () => programmeAvailabilityOf(settings),
+          programmeReaderOf(settings),
           // 006:T039: the switch and the track's cap of weekly times, as the hold reads them.
           (track) => weeklyTimesRuleOf(settings, track),
         ),
       );
     },
     // 006:T041: the time requests, keyed through the same idempotency, on the same client and log.
-    timeRequests: createTimeRequests({ idempotency, transactions, settings, log }),
+    timeRequests: createTimeRequests({
+      idempotency,
+      transactions,
+      settings,
+      log,
+      ...(quotes === undefined ? {} : { quotes }),
+    }),
     programme: createProgrammeServices({
       idempotency,
       settings,
       amounts: programmeAmounts,
       log,
       ...(deleteProgrammeCard === undefined ? {} : { deleteProgrammeCard }),
+      paidAdditions,
+      ...(quotes === undefined ? {} : { quotes }),
       ...(programmeOrders === undefined ? {} : { orders: programmeOrders }),
       ...(programmeReads === undefined
         ? {}

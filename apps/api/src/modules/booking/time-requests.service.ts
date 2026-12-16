@@ -80,13 +80,17 @@ import type {
   TimeRequestTime,
   TimeRequestView,
 } from '@ijazah/contracts';
-import { sessionLengthMinutes } from '@ijazah/contracts';
+import {
+  type SessionLengthMinutes,
+  sessionLengthMinutes,
+  teacherSharePercent,
+} from '@ijazah/contracts';
 import type {
   EnrollmentsCancelTimeRequestInput,
   EnrollmentsReturnTimeRequestInput,
   EnrollmentsTimeRequestActionOutput,
 } from '@ijazah/contracts/admin';
-import { programmeOfferAmounts } from '@ijazah/money';
+import { perSession, programmeOfferAmounts } from '@ijazah/money';
 import {
   addHours,
   addMinutes,
@@ -122,11 +126,13 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   priceForLength,
+  type ProgrammeUsdPriceRow,
   type SlotRow,
   teacherPackageOf,
   teacherSlotsOf,
 } from '../catalog/index.js';
 import { openCaseOf, openComplaintOf } from '../moderation/index.js';
+import { type CountryClaim, worthOf } from '../pricing/index.js';
 import {
   lockSwapSessions,
   moveSwapSessions,
@@ -154,6 +160,11 @@ import {
   teacherWeekOf,
 } from './offer-stretch.service.js';
 import { moveFirstTime, offerSessionCountOf } from './programmes.repository.js';
+import {
+  nextMonthOf,
+  type NextMonthSide,
+  type ProgrammeQuotes,
+} from './programme-quotes.service.js';
 import { offerBusyTimesOf, type ProgrammeOfferStore } from './programmes.service.js';
 import { type RenewalSource, renewalSourceOf } from './renewals.repository.js';
 import { overlapsAny, windowOfRuns } from './session-overlap.service.js';
@@ -412,9 +423,20 @@ export interface TimeRequestDependencies {
   /** The database's clock on the transaction (`clock_timestamp()`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: TimeRequestStore;
+  /** 006:T060: pricing's quotes; none bound, the next month is shown in pounds as before. */
+  readonly quotes?: ProgrammeQuotes;
 }
 
 type Live = Pick<LivePublisher, 'afterCommit'>;
+
+/** SRS §3.14 (DEC-80): the teacher's share, payments' key (booking imports nothing of payments). */
+const TEACHER_SHARE_SETTING = 'teacher_share_percent';
+
+/** 006:T060: who reads the next month, and the country their request claims. */
+interface SectionReader {
+  readonly userId: string;
+  readonly claim: CountryClaim | null;
+}
 
 /** `programme.timeRequests.*` on the user surface. */
 export interface TimeRequestServices {
@@ -433,11 +455,17 @@ export interface TimeRequestServices {
     input: TimeRequestNextOptionsInput,
   ): Promise<TimeRequestOptionsOutput>;
   /** 006:T042: the «الشهر القادم» section. */
-  nextMonth(userId: string, input: TimeRequestNextMonthInput): Promise<TimeRequestNextMonthOutput>;
+  /** 006:T060 (FR-805): with the country the request claims, for the student's own amounts. */
+  nextMonth(
+    userId: string,
+    input: TimeRequestNextMonthInput,
+    countryClaim?: CountryClaim | null,
+  ): Promise<TimeRequestNextMonthOutput>;
   /** 006:T042 (§C2 16, §H 59 (1)): the student's next-month removal, no request. */
   nextLeaving(
     userId: string,
     input: TimeRequestNextLeavingInput,
+    countryClaim?: CountryClaim | null,
   ): Promise<TimeRequestNextMonthOutput>;
 }
 
@@ -1120,19 +1148,21 @@ class TimeRequests
   async nextMonth(
     userId: string,
     { enrollmentId }: TimeRequestNextMonthInput,
+    claim: CountryClaim | null = null,
   ): Promise<TimeRequestNextMonthOutput> {
     const terms = await this.#nextTerms();
     return this.#dependencies.transactions.run(async (tx) => {
       const ids: Ids = { userId, enrollmentId };
       const enrollment = await this.#store.enrollmentOf(tx, enrollmentId);
       if (enrollment === null || partyOf(enrollment, userId) === null) throw this.#notFound(ids);
-      return this.#sectionOf(tx, enrollment, terms);
+      return this.#sectionOf(tx, enrollment, terms, { userId, claim });
     });
   }
 
   async nextLeaving(
     userId: string,
     { idempotencyKey, ...input }: TimeRequestNextLeavingInput,
+    claim: CountryClaim | null = null,
   ): Promise<TimeRequestNextMonthOutput> {
     const terms = await this.#nextTerms();
     return this.#run(
@@ -1215,7 +1245,7 @@ class TimeRequests
           { ...ids, leavingSlotIds: currentLeaving, reason: 'next_leaving_set' },
           'The student set the times leaving at the next month',
         );
-        return this.#sectionOf(tx, enrollment, terms);
+        return this.#sectionOf(tx, enrollment, terms, { userId, claim });
       },
     );
   }
@@ -1225,6 +1255,7 @@ class TimeRequests
     tx: Transaction,
     enrollment: RequestEnrollment,
     terms: NextTerms,
+    reader: SectionReader,
   ): Promise<TimeRequestNextMonthOutput> {
     const hidden: TimeRequestNextMonthOutput = {
       shown: false,
@@ -1288,7 +1319,7 @@ class TimeRequests
             ]
           : [],
       ),
-      ...(await this.#nextPrices(tx, section.source, kept.length)),
+      ...(await this.#nextPrices(tx, section.source, kept.length, reader)),
     };
   }
 
@@ -2419,17 +2450,23 @@ class TimeRequests
     tx: Transaction,
     source: RenewalSource,
     nextTimes: number,
+    reader: SectionReader,
   ): Promise<Pick<TimeRequestNextMonthOutput, 'current' | 'next'>> {
     const pkg = await this.#store.packageOf(tx, source.teacherUserId, source.packageId);
     if (pkg === null || !pkg.isProgramme || pkg.track !== 'recitation' || nextTimes === 0) {
       return { current: null, next: null };
     }
-    const price_piasters = priceForLength(
-      pkg.prices,
-      sessionLengthMinutes.parse(source.durationMinutes),
-    );
+    const minutes = sessionLengthMinutes.parse(source.durationMinutes);
+    const price_piasters = priceForLength(pkg.prices, minutes);
     const endedCount = offerSessionCountOf(source.snapshotSessionCount, source.assessmentKind);
     const nextCount = nextSessionCountOf(nextTimes);
+    const quoted = await this.#quotedMonths(tx, source, pkg.usdPrices, {
+      minutes,
+      endedCount,
+      nextCount,
+      reader,
+    });
+    if (quoted !== null) return quoted;
     return {
       current: {
         sessionCount: endedCount,
@@ -2439,6 +2476,58 @@ class TimeRequests
         sessionCount: nextCount,
         sessionPrice_piasters: price_piasters,
         total_piasters: programmeOfferAmounts(price_piasters, nextCount).total_piasters,
+      },
+    };
+  }
+
+  /**
+   * 006:T060 (FR-808): the two months from the enrollment's quote, each side reading its own: the
+   * student their amounts, the teacher their expected share in pounds. Null with no quote.
+   */
+  async #quotedMonths(
+    tx: Transaction,
+    source: RenewalSource,
+    usdPrices: ProgrammeUsdPriceRow | null | undefined,
+    of: {
+      readonly minutes: SessionLengthMinutes;
+      readonly endedCount: number;
+      readonly nextCount: number;
+      readonly reader: SectionReader;
+    },
+  ): Promise<Pick<TimeRequestNextMonthOutput, 'current' | 'next'> | null> {
+    const { settings, quotes } = this.#dependencies;
+    if (quotes === undefined) return null;
+    const { minutes, endedCount, nextCount, reader } = of;
+    const isStudent = reader.userId === source.studentUserId;
+    // The rate a renewal opened now would take (`createRenewals`).
+    const nextRatePercent = await settings.read(TEACHER_SHARE_SETTING, teacherSharePercent);
+    const months = await nextMonthOf(tx, quotes, {
+      enrollmentId: source.enrollmentId,
+      studentUserId: source.studentUserId,
+      claim: isStudent ? reader.claim : null,
+      usdPrices,
+      minutes,
+      nextCount,
+      currentRatePercent: source.teacherSharePercent ?? nextRatePercent,
+      nextRatePercent,
+    });
+    if (months === null) return null;
+    const shown = ({ priced, expectedShare_piasters }: NextMonthSide) =>
+      isStudent
+        ? {
+            total_piasters: worthOf(priced),
+            total: { currency: priced.currency, amount_minor: priced.total.amount_minor },
+          }
+        : { total_piasters: expectedShare_piasters, expectedShare_piasters };
+    const next = shown(months.next);
+    const { currency, unit } = months.next.priced;
+    return {
+      current: { sessionCount: endedCount, ...shown(months.current) },
+      next: {
+        ...next,
+        sessionCount: nextCount,
+        sessionPrice_piasters: perSession(next.total_piasters, nextCount),
+        ...(isStudent ? { unit: { currency, amount_minor: unit.amount_minor } } : {}),
       },
     };
   }
@@ -2633,8 +2722,8 @@ export function createTimeRequests(
     options: (userId, input) => requests.options(userId, input),
     sendNext: (userId, input, live) => requests.sendNext(userId, input, live),
     nextOptions: (userId, input) => requests.nextOptions(userId, input),
-    nextMonth: (userId, input) => requests.nextMonth(userId, input),
-    nextLeaving: (userId, input) => requests.nextLeaving(userId, input),
+    nextMonth: (userId, input, claim) => requests.nextMonth(userId, input, claim),
+    nextLeaving: (userId, input, claim) => requests.nextLeaving(userId, input, claim),
     sweep: (pageSize) => requests.sweep(pageSize),
     step: (requestId) => requests.step(requestId),
   };

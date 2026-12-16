@@ -19,6 +19,7 @@ import { z } from 'zod';
 import { enrollmentCancellationReason, enrollmentStatus, paymentStatus } from '../checkout.js';
 import { enrollmentTerms } from '../enrollments.js';
 import { teacherSharePercent } from '../platform.js';
+import { moneyAmount, pricingCountryCode } from '../pricing.js';
 import { adminSearch } from './admins.js';
 
 /** An amount the gateway reported, in whole piasters (ERD `payments`). */
@@ -37,6 +38,11 @@ export const paymentsListInput = z.strictObject({
    * `/sessions` and `/cases`, no payment id crossing to them (FR-497). Additive (R-API-9).
    */
   enrollmentId: z.uuid().optional(),
+  /**
+   * 006:T062 (SRS DEC-149; FR-813): only the paid orders whose pounds an administrator has to record.
+   * Additive (R-API-9).
+   */
+  egpAwaited: z.literal(true).optional(),
 });
 
 /** A person the monitor names: their display name alone. */
@@ -69,6 +75,32 @@ const programmeOrderTerms = {
   declineKind: declineKind.optional(),
 };
 
+/**
+ * 006:T061 (SRS DEC-149; FR-811): what the student was charged, in their currency, and the instalment fee
+ * inside it, 0 where the order has none; the panel alone names the fee. Additive (R-API-9).
+ */
+const orderCharge = {
+  /**
+   * 006:T065 (FR-PAYG-11 as amended, FR-817): the country the order's enrollment was priced in, the
+   * administrators' alone; absent for one with no quote.
+   */
+  country: pricingCountryCode.exactOptional(),
+  charged: moneyAmount.exactOptional(),
+  instalmentFee: moneyAmount.exactOptional(),
+  /**
+   * 006:T063 (DEC-151): the refunded total in the order's currency, absent for none; its part in
+   * pounds is `refunded_piasters`, 0 while `egpAwaited`.
+   */
+  refunded: moneyAmount.exactOptional(),
+  /**
+   * 006:T062 (FR-813): what the order brought in pounds is not known: `gross_piasters`, required as
+   * published, carries 0 and is never to be shown or summed.
+   */
+  egpAwaited: z.literal(true).optional(),
+  /** 006:T062 (FR-814): what the platform adds to the teacher's share of its own; absent when none. */
+  teacherAddition_piasters: reportedPiasters.optional(),
+};
+
 /** One gateway order as the list shows it (FR-400). */
 export const paymentsListItem = z.object({
   paymentId: z.uuid(),
@@ -76,6 +108,7 @@ export const paymentsListItem = z.object({
   gatewayOrderId: z.string(),
   createdAt: z.iso.datetime(),
   student: namedPerson,
+  ...orderCharge,
   gross_piasters: reportedPiasters,
   /** Absent until the gateway reports it, a paid order included (FR-PAYG-7). */
   gatewayFee_piasters: reportedPiasters.optional(),
@@ -192,6 +225,7 @@ export const paymentsGetOutput = z.object({
   gatewayTransactionId: z.string().optional(),
   status: paymentStatus,
   createdAt: z.iso.datetime(),
+  ...orderCharge,
   gross_piasters: reportedPiasters,
   gatewayFee_piasters: reportedPiasters.optional(),
   net_piasters: reportedPiasters.optional(),
@@ -205,6 +239,18 @@ export const paymentsGetOutput = z.object({
    * payment, which reports no amount; absent while it has not. Additive (R-API-9).
    */
   refundReportedAt: z.iso.datetime().optional(),
+  /**
+   * 006:T062 (FR-813): who recorded what the order brought, when and why; absent where the gateway said
+   * it or nobody has. Additive (R-API-9).
+   */
+  receivedRecord: z
+    .object({ adminId: z.uuid(), at: z.iso.datetime(), reason: z.string() })
+    .optional(),
+  /**
+   * 006:T062 (FR-813): the pounds a later payment notice said, where they are not `gross_piasters`, which
+   * stands; absent where the two agree or none came. Additive (R-API-9).
+   */
+  gatewayGross_piasters: z.int().positive().optional(),
   currency: z.string().length(3),
   /**
    * 006:T051 (SRS DEC-145; FR-713 as amended): the automatic renewal's consent, its two ticks, and the
@@ -267,8 +313,29 @@ export const paymentsCaseAmountInput = z.strictObject({ caseId: z.uuid() });
 /** An amount the case shows, in whole piasters. */
 const casePiasters = z.int().nonnegative();
 
+/**
+ * 006:T063 (SRS DEC-151; FR-816): the case in two currencies: what the student is owed in the order's
+ * own, beside the pounds of every field above it. Additive (R-API-9).
+ */
+const caseCurrencies = {
+  /** The refunds already recorded, in the orders' currency. */
+  refunded: moneyAmount.optional(),
+  /**
+   * The pounds of one of the orders are not recorded yet: the amounts in pounds that rest on it carry
+   * 0 and are never to be shown or summed.
+   */
+  egpAwaited: z.literal(true).optional(),
+};
+
+/** 006:T063 (FR-814): the platform's addition in `release_piasters`; absent when none. */
+const releaseAddition = { releaseAddition_piasters: casePiasters.optional() };
+
 /** A close that refunds sessions: the refund to the student and the release to the teacher. */
 const sessionsRefund = {
+  ...caseCurrencies,
+  ...releaseAddition,
+  /** 006:T063: `refund_piasters` in the orders' currency, the instalment fee never in it. */
+  refund: moneyAmount.optional(),
   /** Refunded to the student: the sessions not taken. */
   refund_piasters: casePiasters,
   /** Released to the teacher (T105): the share of the sessions taken. */
@@ -310,6 +377,16 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
     platformPart_piasters: casePiasters,
     released_piasters: casePiasters,
     refunded_piasters: casePiasters,
+    ...caseCurrencies,
+    /** 006:T063: the whole in the orders' currency, and the instalment fee in it. */
+    total: moneyAmount.optional(),
+    instalmentFee: moneyAmount.optional(),
+    /**
+     * 006:T063 (FR-814, FR-816): the platform's addition, in none of the parts above: what was
+     * released of it, and what stops with the withdrawal. Absent when the orders have none.
+     */
+    additionReleased_piasters: casePiasters.optional(),
+    additionStopped_piasters: casePiasters.optional(),
   }),
   /** A teacher's dropout on recitation. */
   z.object({ cause: z.literal('recitation_dropout'), ...sessionsRefund, ...excusableCap }),
@@ -335,6 +412,11 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
     /** Released to the teacher (T105), as a complaint close: the share of the sessions taken. */
     release_piasters: casePiasters,
     refunded_piasters: casePiasters,
+    ...caseCurrencies,
+    ...releaseAddition,
+    /** 006:T063: the two above in the orders' currency, the instalment fee in neither. */
+    owed: moneyAmount.optional(),
+    decision: moneyAmount.optional(),
   }),
   /**
    * 003:T125 (SRS DEC-104, DEC-96; Q-3 (a)): an end by the administration, the student's stop

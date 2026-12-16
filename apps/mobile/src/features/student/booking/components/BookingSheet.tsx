@@ -44,6 +44,9 @@
 // التقييم السبت 12 ديسمبر · 10:00 ص»; on «احجز مجددًا» «حلقة واحدة أسبوعيًا · بلا دفع الآن», with
 // its one line in the scroll. A paid assessment opens the checkout with `assessment`, which draws
 // the line on its fee and its times there (the notes item 25); no other path passes it.
+// 006:T059 (FR-805): where nothing can be paid from the student's country the reason stands in place
+// of every button, the free assessment's with them, as the hold would be refused. An unknown country
+// keeps them, and a hold refused for the country says its line.
 import {
   type BookAgainRefusal,
   type BookFreeRefusal,
@@ -53,6 +56,7 @@ import {
   type FreeStatusOutput,
   SESSION_LENGTHS_MINUTES,
   type SessionLengthMinutes,
+  type StudentPricing,
   type WeeklyTimesRefusal,
 } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
@@ -77,9 +81,10 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
+import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { playCountry, pricingRefusalKey } from '../../../../lib/play-country';
 import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { usePackageName } from '../../../shared/packages';
 import { NotLoaded } from '../../../shared/states';
@@ -105,7 +110,9 @@ const TIMES_REFUSAL: Readonly<Record<WeeklyTimesRefusal, MessageKey>> = {
 
 function timesRefusalOf(caught: unknown): WeeklyTimesRefusal | undefined {
   const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
-  return errorCodeOf(caught) === 'CONFLICT' && cause !== undefined && Object.hasOwn(TIMES_REFUSAL, cause)
+  return errorCodeOf(caught) === 'CONFLICT' &&
+    cause !== undefined &&
+    Object.hasOwn(TIMES_REFUSAL, cause)
     ? (cause as WeeklyTimesRefusal)
     : undefined;
 }
@@ -114,7 +121,9 @@ function timesRefusalOf(caught: unknown): WeeklyTimesRefusal | undefined {
 function earliestOf(chosen: readonly BookingSlot[]): BookingSlot | undefined {
   return chosen.reduce<BookingSlot | undefined>(
     (first, slot) =>
-      first === undefined || slot.firstSession.startsAt < first.firstSession.startsAt ? slot : first,
+      first === undefined || slot.firstSession.startsAt < first.firstSession.startsAt
+        ? slot
+        : first,
     undefined,
   );
 }
@@ -188,10 +197,13 @@ const ASSESSMENT_CHECKOUT = {
 
 export function BookingSheet({
   item,
+  pricing,
   onClose,
 }: {
   /** The package chosen on the teacher's page. */
   readonly item: DiscoveryTeacherPackage;
+  /** 006:T059: whether the student can pay now, as the teacher's page answered it. */
+  readonly pricing?: StudentPricing | undefined;
   readonly onClose: () => void;
 }) {
   const t = useT();
@@ -213,6 +225,7 @@ export function BookingSheet({
   return (
     <Booking
       item={item}
+      pricing={pricing}
       teacherZone={answer.teacherTimezone}
       slots={answer.slots}
       maxTimes={multiple ? Math.max(1, answer.maxWeeklyTimes ?? 1) : 1}
@@ -223,12 +236,14 @@ export function BookingSheet({
 
 function Booking({
   item,
+  pricing,
   teacherZone,
   slots,
   maxTimes,
   onClose,
 }: {
   readonly item: DiscoveryTeacherPackage;
+  readonly pricing: StudentPricing | undefined;
   readonly teacherZone: string;
   readonly slots: readonly BookingSlot[];
   /** 006:T043: the most weekly times the student may pick (`maxWeeklyTimes`), one at least. */
@@ -240,7 +255,11 @@ function Booking({
   const hold = useHold();
   const programme = item.isProgramme === true;
   const again = item.isProgramme === true && item.bookAgainOpen === true;
-  const allowance = useFreeStatus(item.track, programme && !again).data;
+  // An unknown country keeps the buttons (the owner's decision, T064): the tap is what asks again, and
+  // a hold still refused says its line.
+  const refusal =
+    pricing?.payable === false && pricing.cause !== 'country_unknown' ? pricing.cause : undefined;
+  const allowance = useFreeStatus(item.track, programme && !again && refusal === undefined).data;
   const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
   const me = useMe().data;
@@ -316,6 +335,8 @@ function Booking({
   /** The chosen times held with the choice's key; undefined, said in place, when refused. */
   async function held(of: Choice): Promise<CheckoutHoldOutput | undefined> {
     try {
+      // 006:T064: with no country yet Play is asked once more; the hold is sent either way.
+      await playCountry.askBeforeBooking();
       return await hold.place({
         packageId: item.packageId,
         slotIds: picked,
@@ -345,7 +366,12 @@ function Booking({
         if (refusal === 'weekly_times_disabled') keepFirst();
         setFailure({ key: TIMES_REFUSAL[refusal] });
       } else {
-        setFailure(genericErrorKey(caught, 'common.state.actionError'));
+        const country = pricingRefusalOf(caught);
+        setFailure(
+          country === undefined
+            ? genericErrorKey(caught, 'common.state.actionError')
+            : { key: pricingRefusalKey(country) },
+        );
       }
       return undefined;
     }
@@ -422,38 +448,43 @@ function Booking({
     );
   }
 
-  const actions = (
-    <View style={{ gap: tokens.space['2'] }}>
-      {again ? (
-        <Button
-          label={t('student.bookAgain.action')}
-          layout="block"
-          loading={busy === 'again'}
-          disabled={busy !== null || !complete}
-          onPress={() => void proceedAgain()}
-        />
-      ) : null}
-      {freeOpen ? (
-        <Button
-          label={t('student.freeAssessment.bookFree')}
-          layout="block"
-          loading={busy === 'free'}
-          disabled={busy !== null || !complete}
-          onPress={() => void proceedFree()}
-        />
-      ) : null}
-      {again ? null : (
-        <Button
-          label={t('student.booking.continueToPayment')}
-          variant={freeOpen ? 'secondary' : 'primary'}
-          layout="block"
-          loading={busy === 'pay'}
-          disabled={busy !== null || !complete}
-          onPress={() => void proceed()}
-        />
-      )}
-    </View>
-  );
+  const actions =
+    refusal !== undefined ? (
+      <Text variant="callout" align="center">
+        {t(pricingRefusalKey(refusal))}
+      </Text>
+    ) : (
+      <View style={{ gap: tokens.space['2'] }}>
+        {again ? (
+          <Button
+            label={t('student.bookAgain.action')}
+            layout="block"
+            loading={busy === 'again'}
+            disabled={busy !== null || !complete}
+            onPress={() => void proceedAgain()}
+          />
+        ) : null}
+        {freeOpen ? (
+          <Button
+            label={t('student.freeAssessment.bookFree')}
+            layout="block"
+            loading={busy === 'free'}
+            disabled={busy !== null || !complete}
+            onPress={() => void proceedFree()}
+          />
+        ) : null}
+        {again ? null : (
+          <Button
+            label={t('student.booking.continueToPayment')}
+            variant={freeOpen ? 'secondary' : 'primary'}
+            layout="block"
+            loading={busy === 'pay'}
+            disabled={busy !== null || !complete}
+            onPress={() => void proceed()}
+          />
+        )}
+      </View>
+    );
   /**
    * The fixed summary (50ب9): how many times a week, then the assessment's day and time (the
    * earliest chosen, FR-770, in the teacher's zone), or on «احجز مجددًا» that nothing is paid now;

@@ -30,6 +30,8 @@
 // - 006:T031 (B-FA; SRS DEC-118; Q-10 (a), Q-a1): an assessment both parties agreed did not happen
 //   (`notHeldAgreed`, a `cancelled_by_agreement` session) reads «لم تتم (باتفاق الطرفين)» in place of
 //   its status, with who asked, the reason and when the other party agreed.
+// - 006:T065 (FR-817): the country it was priced in and its discount, with who bears it, or that none
+//   is recorded; and that the teacher does not see it.
 // - 004:T090 (R3; SRS DEC-132; the task's «The administrator», as FR-785 for time requests): every
 //   move request of its sessions, «طلبات النقل», newest first as the server answered it: its
 //   session's number and sender, its old time (its session's) and its new time in the time's own
@@ -56,6 +58,8 @@ import { panelTimeZone } from '../../lib/zone';
 import { CorrectionDialog, ManualCaseDialog, NoShowMark, partyLabel, PartyName } from '../_shared';
 // 006:T045 (B-MW lane g; FR-785; the owner's §H 59 group 4): the weekly times and time requests.
 import { TimesSection } from '../enrollments/TimesSection';
+// 006:T065 (FR-817): the country it was priced in and its discount.
+import { BEARER, countryName } from '../pricing/words';
 // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended; the owner's Q-E8): the enrollment's chat blocks.
 import { ChatBlocksSection } from '../chat-blocks/ChatBlocksSection';
 import {
@@ -132,7 +136,7 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
   const status = ENROLLMENT_STATUS[enrollment.status];
   const paymentsHref = `/payments?enrollment=${enrollment.enrollmentId}`;
   const link = (href: string) => () => void navigate(href);
-  const { restorableUntil, slotHeldUntil } = enrollment;
+  const { restorableUntil, slotHeldUntil, pricing = null } = enrollment;
   // T075 (N11): the hold's words; the restore's button reads `restorableUntil` alone.
   const hold = slotHoldOf(enrollment);
 
@@ -212,8 +216,30 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
                   remaining: enrollment.remaining,
                 }),
               },
+              {
+                label: t('admin.sessions.detail.country'),
+                value:
+                  pricing === null
+                    ? t('admin.sessions.detail.noCountry')
+                    : countryName(pricing.country, t),
+              },
+              ...(pricing === null
+                ? []
+                : [
+                    {
+                      label: t('admin.sessions.detail.discount'),
+                      value:
+                        pricing.discount === null
+                          ? t('admin.sessions.detail.noDiscount')
+                          : t('admin.sessions.detail.discountLine', {
+                              percent: pricing.discount.percent,
+                              bearer: t(BEARER[pricing.discount.bearer]),
+                            }),
+                    },
+                  ]),
             ]}
           />
+          <p className="text-caption tone-muted">{t('admin.sessions.detail.countryPrivate')}</p>
           {restorableUntil === undefined || hold === undefined ? null : (
             <p className="text-callout">
               {hold.state === 'held'

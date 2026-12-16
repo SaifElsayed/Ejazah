@@ -5,11 +5,13 @@
 //
 // ORDER BEFORE CALL (`record`, on the sweep's transaction, the programme's and the enrollment's rows
 // held by the caller). The month's order is written `created`, `automatic`, its attempt, with no
-// gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (10); its gross is the
-// month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
+// gateway id and `expires_at` = the database's clock + `slot_hold_ttl_minutes` (10); its charge is the
+// frozen quotes' month in the student's currency, the instalment fee in it (006:T061; FR-811), or, with no
+// quote, the month's sessions at the offer's per-session price after the assessment's fee (006:T027, SRS
 // DEC-117: (total − fee) ÷ N, the last month the remainder; the fee only where the assessment was
 // paid), and its rates are the programme's (R-511; 006:T027, FR-746: booking's request carries
-// them, never the assessment order's), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`). In
+// them, never the assessment order's), all `packages/money`'s arithmetic. With no saved card nothing is written (`no_card`), nor
+// in a currency the gateway no longer charges (`not_chargeable`; PR #176 r1 Minor 1). In
 // live mode with the teacher's payout account unverified (no payee), the order is written `failed`
 // with a `hard` decline and no gateway id instead (ERD §15 rule 72): no gateway call, no expiry, no
 // retry, and no `payment_failed` push (the push is the webhook's, through booking's
@@ -38,19 +40,14 @@
 // carries none) is asked for its kind; every other settled order answers what it holds, unasked.
 //
 // Every outcome writes one info line of ids and a reason, never an amount, a token or a name.
-import {
-  type Piasters,
-  piasters,
-  programmeMonthAmount,
-  shareLeft,
-  teacherShare,
-} from '@ijazah/money';
+import { type Piasters, piasters, programmeMonthAmount, shareLeft } from '@ijazah/money';
 import { addMinutes } from '@ijazah/time';
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import {
+  type ChargeRefusal,
   ChargeRefusedError,
   type CheckoutPayee,
   type PaymentPort,
@@ -58,8 +55,8 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readHoldTerms } from '../booking/index.js';
 import { payoutRecipientOf } from '../identity/index.js';
+import { quoteOf } from '../pricing/index.js';
 import { assessmentOrderOf } from './checkout.repository.js';
-import { ORDER_CURRENCY } from './checkout.service.js';
 import type { OrderEventsService } from './order-events.service.js';
 import {
   automaticOrderOf,
@@ -70,6 +67,14 @@ import {
   programmeCardTokenOf,
   recordGatewayOrderId,
 } from './payments.repository.js';
+import { isChargeable } from './chargeable-currency.js';
+import {
+  type OrderAmount,
+  orderAmountsOf,
+  type OrderAmounts,
+  poundsOrder,
+  quotedMonth,
+} from './programme-amounts.js';
 import type { PaymentMode } from './programme-payee.js';
 import { PROGRAMME_CARD_TOKEN_COLUMN } from './programme-cards.repository.js';
 
@@ -104,6 +109,7 @@ export type ChargeResult = 'sent' | 'not_sent' | 'soft_declined' | 'refused';
 /** What `record` wrote. `charge` is called once, after the caller's commit. */
 export type RecordedCharge =
   | { readonly outcome: 'no_card' }
+  | { readonly outcome: 'not_chargeable' }
   | { readonly outcome: 'refused'; readonly paymentId: string }
   | {
       readonly outcome: 'recorded';
@@ -122,7 +128,8 @@ export interface AutomaticCharges {
 
 export interface AutomaticChargeDependencies {
   readonly database: Pick<Database, '$transaction' | 'payment'>;
-  readonly payment: Pick<PaymentPort, 'chargeSavedCard' | 'inquireOrder'>;
+  readonly payment: Pick<PaymentPort, 'chargeSavedCard' | 'inquireOrder'> &
+    Partial<Pick<PaymentPort, 'canCharge'>>;
   readonly cipher: Pick<ColumnCipher, 'decrypt'>;
   readonly gateway: 'fake' | 'paymob';
   readonly paymentMode: PaymentMode;
@@ -157,7 +164,7 @@ export function createAutomaticCharges(
     order: {
       readonly paymentId: string;
       readonly enrollmentId: string;
-      readonly gross_piasters: Piasters;
+      readonly amounts: OrderAmounts;
       readonly expiresAt: Date;
       readonly payee: CheckoutPayee | undefined;
     },
@@ -165,11 +172,12 @@ export function createAutomaticCharges(
   ): Promise<ChargeResult> {
     const { paymentId, enrollmentId } = order;
     let result: ChargeResult;
+    let cause: ChargeRefusal | undefined;
     try {
       const charged = await payment.chargeSavedCard(
         paymentId,
-        order.gross_piasters,
-        ORDER_CURRENCY,
+        order.amounts.charged_minor,
+        order.amounts.currency,
         order.expiresAt,
         token,
         order.payee,
@@ -189,8 +197,13 @@ export function createAutomaticCharges(
       if (!(error instanceof ChargeRefusedError)) throw error;
       await closeUnsent(enrollmentId, paymentId, 'failed');
       result = 'refused';
+      cause = error.reason;
     }
-    log.info({ enrollmentId, paymentId, reason: result }, LOG_CHARGED);
+    // A refusal before the gateway names its cause (no `charge_off` is the card's decline).
+    log.info(
+      { enrollmentId, paymentId, reason: result, ...(cause === undefined ? {} : { cause }) },
+      LOG_CHARGED,
+    );
     return result;
   }
 
@@ -202,25 +215,25 @@ export function createAutomaticCharges(
         log.info({ enrollmentId, instalmentMonth, attempt, reason: 'no_card' }, LOG_RECORDED);
         return { outcome: 'no_card' };
       }
-      const [fee_piasters, at, recipientRef] = await Promise.all([
-        feeOf(tx, request),
+      const [amount, at, recipientRef] = await Promise.all([
+        monthAmountOf(tx, request),
         clockTimestamp(tx),
         payoutRecipientOf(tx, dependencies.cipher, request.teacherUserId),
       ]);
       const { ttlMinutes } = await readHoldTerms(dependencies.settings, now());
-      const gross_piasters = monthGrossOf(request, fee_piasters);
       const { teacherSharePercent, halfReleasePercent } = request.rates;
-      const teacherShare_piasters = teacherShare(gross_piasters, teacherSharePercent);
+      const amounts = orderAmountsOf(amount, teacherSharePercent);
+      if (!isChargeable(dependencies.payment, amounts.currency, enrollmentId, log)) {
+        return { outcome: 'not_chargeable' };
+      }
       const refused = dependencies.paymentMode === 'live' && recipientRef === null;
       const expiresAt = new Date(addMinutes(at, ttlMinutes));
       const paymentId = await insertAutomaticOrder(tx, {
         enrollmentId,
         gateway: dependencies.gateway,
-        gross_piasters,
-        currency: ORDER_CURRENCY,
+        ...amounts,
         expiresAt,
         teacherShareRatePercent: teacherSharePercent,
-        teacherShare_piasters,
         halfReleaseRatePercent: halfReleasePercent,
         instalmentMonth,
         attempt,
@@ -243,7 +256,9 @@ export function createAutomaticCharges(
         enrollmentId,
       );
       const payee =
-        recipientRef === null ? undefined : { recipientRef, share_piasters: teacherShare_piasters };
+        recipientRef === null
+          ? undefined
+          : { recipientRef, share_minor: amounts.teacherShare_minor };
       let called = false;
       return {
         outcome: 'recorded',
@@ -251,7 +266,7 @@ export function createAutomaticCharges(
         charge: () => {
           if (called) return Promise.resolve('not_sent');
           called = true;
-          return chargeOnce({ paymentId, enrollmentId, gross_piasters, expiresAt, payee }, token);
+          return chargeOnce({ paymentId, enrollmentId, amounts, expiresAt, payee }, token);
         },
       };
     },
@@ -326,6 +341,24 @@ async function feeOf(
 ): Promise<Piasters> {
   if (request.assessmentKind !== 'paid') return piasters(0);
   return (await assessmentOrderOf(tx, request.enrollmentId)).gross_piasters;
+}
+
+/**
+ * 006:T061 (FR-807, FR-811): the month's charge of the frozen quotes, in the student's currency, the
+ * instalment fee in it, as `programme.renew` takes it by hand; with no quote, in pounds as before.
+ */
+async function monthAmountOf(
+  tx: Transaction,
+  request: AutomaticChargeRequest,
+): Promise<OrderAmount> {
+  const { enrollmentId, instalmentMonth, weeklyTimes } = request;
+  const offer = await quoteOf(tx, enrollmentId, 'offer');
+  if (offer === null) return poundsOrder(monthGrossOf(request, await feeOf(tx, request)));
+  const paid =
+    request.assessmentKind === 'paid' ? await quoteOf(tx, enrollmentId, 'assessment') : null;
+  const amount = quotedMonth({ offer, paid }, instalmentMonth, weeklyTimes);
+  if (amount === null) throw new Error(`Enrollment ${enrollmentId} does not split by months`);
+  return amount;
 }
 
 /**

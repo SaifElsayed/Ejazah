@@ -148,20 +148,27 @@ const expectedDelegates: Readonly<Record<string, string>> = {
   // R4 006:T049 (ERD changelog row 118).
   assessment_notes: 'assessmentNote',
   assessment_note_edits: 'assessmentNoteEdit',
+  // 006:T054 (ERD changelog rows 120 to 123).
+  pricing_countries: 'pricingCountry',
+  pricing_country_overrides: 'pricingCountryOverride',
+  exchange_rates: 'exchangeRate',
+  country_discounts: 'countryDiscount',
+  discount_uses: 'discountUse',
+  price_quotes: 'priceQuote',
 };
 
 describe('module-tables.json maps onto Prisma delegates (T047)', () => {
-  it('holds the ERD’s 61 tables, each under one owner (33 of Phase 0, the six of T003, the one of T094, the one of T097, the one of Phase 2’s T004, the two of Phase 3’s T001, the two of Phase 4’s T001, the one of 003:T105, the one of 003:T112, the two of 002:T174, the three of 006:T001, the one of 003:T129, the one of 006:T024, the two of 006:T036, the one of 002:T209, the one of R3 004:T094, the two of R4 006:T049)', () => {
+  it('holds the ERD’s 67 tables, each under one owner (33 of Phase 0, the six of T003, the one of T094, the one of T097, the one of Phase 2’s T004, the two of Phase 3’s T001, the two of Phase 4’s T001, the one of 003:T105, the one of 003:T112, the two of 002:T174, the three of 006:T001, the one of 003:T129, the one of 006:T024, the two of 006:T036, the one of 002:T209, the one of R3 004:T094, the two of R4 006:T049, the six of 006:T054)', () => {
     const tables = ownedTables.map(({ table }) => table);
-    expect(tables).toHaveLength(61);
-    expect(new Set(tables).size).toBe(61);
+    expect(tables).toHaveLength(67);
+    expect(new Set(tables).size).toBe(67);
   });
 
-  it('gives 61 distinct delegates, one per table', () => {
+  it('gives 67 distinct delegates, one per table', () => {
     expect(Object.keys(expectedDelegates).sort()).toEqual(
       ownedTables.map(({ table }) => table).sort(),
     );
-    expect(new Set(Object.values(expectedDelegates)).size).toBe(61);
+    expect(new Set(Object.values(expectedDelegates)).size).toBe(67);
   });
 });
 

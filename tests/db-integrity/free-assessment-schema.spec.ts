@@ -123,7 +123,11 @@ describe('rule 88: an offer’s end, end date and period', () => {
       expect(await ended({ end_reason: 'end_date' })).toBe(SQLSTATE.checkViolation);
       expect(await ended(ENDED_BY_ADMIN)).toBe(SQLSTATE.checkViolation);
       expect(
-        await ended({ ended_at: '2026-12-02T08:00:00Z', end_reason: 'end_date', ended_by: adminId }),
+        await ended({
+          ended_at: '2026-12-02T08:00:00Z',
+          end_reason: 'end_date',
+          ended_by: adminId,
+        }),
       ).toBe(SQLSTATE.checkViolation);
       expect(await ended({ ended_by: adminId })).toBe(SQLSTATE.checkViolation);
     });
@@ -306,7 +310,9 @@ describe('rule 89: a free assessment names its offer, and a return its reason', 
         [enrollmentId],
       );
       expect(rows).toEqual([{ assessment_kind: 'paid' }]);
-      expect(await tryProgramme(probe, { assessment_kind: 'free', free_offer_id: offerId })).toBeNull();
+      expect(
+        await tryProgramme(probe, { assessment_kind: 'free', free_offer_id: offerId }),
+      ).toBeNull();
       expect(await tryProgramme(probe, { assessment_kind: 'none' })).toBeNull();
       expect(await tryProgramme(probe, { assessment_kind: 'free' })).toBe(SQLSTATE.checkViolation);
       expect(await tryProgramme(probe, { assessment_kind: 'paid', free_offer_id: offerId })).toBe(
@@ -412,7 +418,9 @@ describe('rule 91: the «did not happen» claim is whole, once', () => {
       expect(await answered({ ...claim, not_held_answer: 'maybe', not_held_answered_at: at })).toBe(
         '22P02',
       );
-      expect(await answered({ ...claim, not_held_answer: 'refused', not_held_answered_at: at })).toBeNull();
+      expect(
+        await answered({ ...claim, not_held_answer: 'refused', not_held_answered_at: at }),
+      ).toBeNull();
     });
   });
 
@@ -467,11 +475,14 @@ const MIGRATION = readFileSync(
 
 function statementOf(pattern: RegExp): string {
   const found = MIGRATION.match(pattern);
-  if (found === null) throw new Error(`The migration holds no statement matching ${String(pattern)}`);
+  if (found === null)
+    throw new Error(`The migration holds no statement matching ${String(pattern)}`);
   return found[0];
 }
 
-const RATES_BACKFILL = statementOf(/UPDATE "programmes" AS "p"\s+SET "teacher_share_percent"[\s\S]*?;/);
+const RATES_BACKFILL = statementOf(
+  /UPDATE "programmes" AS "p"\s+SET "teacher_share_percent"[\s\S]*?;/,
+);
 const RATES_GUARD = statementOf(/DO \$\$[\s\S]*?END \$\$;/);
 
 /**
@@ -515,10 +526,22 @@ describe('rule 90: the rates’ back-fill and its guard, as the migration writes
       const first = randomUUID();
       await plant(probe, 'programmes', { enrollment_id: first, track: 'ijazah_track' });
       // An earlier order not processed, the first processed one, a later processed one, a package's.
-      await plant(probe, 'payments', order(1, first, { confirmed_at: null, teacher_share_rate_percent: 50 }));
+      await plant(
+        probe,
+        'payments',
+        order(1, first, { confirmed_at: null, teacher_share_rate_percent: 50 }),
+      );
       await plant(probe, 'payments', order(2, first, {}));
-      await plant(probe, 'payments', order(3, first, { teacher_share_rate_percent: 60, half_release_rate_percent: 20 }));
-      await plant(probe, 'payments', order(4, first, { kind: 'package', teacher_share_rate_percent: 40 }));
+      await plant(
+        probe,
+        'payments',
+        order(3, first, { teacher_share_rate_percent: 60, half_release_rate_percent: 20 }),
+      );
+      await plant(
+        probe,
+        'payments',
+        order(4, first, { kind: 'package', teacher_share_rate_percent: 40 }),
+      );
       await probe.query(RATES_GUARD);
       await probe.query(RATES_BACKFILL);
       const { rows } = await probe.query(
@@ -545,23 +568,31 @@ describe('rule 90: the rates’ back-fill and its guard, as the migration writes
     ['only an order the confirm step has not processed', [{ confirmed_at: null }], 'recitation'],
     ['only a package’s order', [{ kind: 'package' }], 'recitation'],
     ['a processed order with no share rate', [{ teacher_share_rate_percent: null }], 'recitation'],
-    ['an ijazah-track programme whose order has no half', [{ half_release_rate_percent: null }], 'ijazah_track'],
-  ] as const)('stops the migration on a programme with %s, naming the count', async (_case, orders, track) => {
-    await inRollback(db, async (probe) => {
-      await shadowTables(probe);
-      const id = randomUUID();
-      await plant(probe, 'programmes', { enrollment_id: id, track });
-      for (const [index, values] of orders.entries()) await plant(probe, 'payments', order(10 + index, id, values));
-      await probe.query('SAVEPOINT guard');
-      const refused = await probe.query(RATES_GUARD).then(
-        () => null,
-        (error: { code?: string; message?: string }) => error,
-      );
-      await probe.query('ROLLBACK TO SAVEPOINT guard');
-      expect(refused?.code).toBe('P0001');
-      expect(refused?.message).toContain('1 programme(s) have no processed assessment order');
-    });
-  });
+    [
+      'an ijazah-track programme whose order has no half',
+      [{ half_release_rate_percent: null }],
+      'ijazah_track',
+    ],
+  ] as const)(
+    'stops the migration on a programme with %s, naming the count',
+    async (_case, orders, track) => {
+      await inRollback(db, async (probe) => {
+        await shadowTables(probe);
+        const id = randomUUID();
+        await plant(probe, 'programmes', { enrollment_id: id, track });
+        for (const [index, values] of orders.entries())
+          await plant(probe, 'payments', order(10 + index, id, values));
+        await probe.query('SAVEPOINT guard');
+        const refused = await probe.query(RATES_GUARD).then(
+          () => null,
+          (error: { code?: string; message?: string }) => error,
+        );
+        await probe.query('ROLLBACK TO SAVEPOINT guard');
+        expect(refused?.code).toBe('P0001');
+        expect(refused?.message).toContain('1 programme(s) have no processed assessment order');
+      });
+    },
+  );
 });
 
 describe('rule 92: a programme’s track is its enrollment’s, and a recitation one is paid in full (Q-d2 (b))', () => {
@@ -599,19 +630,25 @@ describe('rule 92: a programme’s track is its enrollment’s, and a recitation
       expect(await tryProgramme(probe, { ...offered, payment_plan: 'monthly' })).toBe(
         SQLSTATE.checkViolation,
       );
-      expect(await tryProgramme(probe, { ...offered, payment_plan: 'in_full', month_count: 1 })).toBe(
-        SQLSTATE.checkViolation,
-      );
-      expect(await tryProgramme(probe, { state: 'offered', offered_at: '2026-11-22T09:00:00Z', month_count: 3 })).toBe(
-        SQLSTATE.checkViolation,
-      );
+      expect(
+        await tryProgramme(probe, { ...offered, payment_plan: 'in_full', month_count: 1 }),
+      ).toBe(SQLSTATE.checkViolation);
+      expect(
+        await tryProgramme(probe, {
+          state: 'offered',
+          offered_at: '2026-11-22T09:00:00Z',
+          month_count: 3,
+        }),
+      ).toBe(SQLSTATE.checkViolation);
     });
   });
 
   it('takes a recitation programme paid in full, and its renewal’s shape: offered, then active in full', async () => {
     await inRollback(db, async (probe) => {
       const at = '2026-11-22T09:00:00Z';
-      expect(await tryProgramme(probe, { state: 'offered', offered_at: at, pay_by_at: at })).toBeNull();
+      expect(
+        await tryProgramme(probe, { state: 'offered', offered_at: at, pay_by_at: at }),
+      ).toBeNull();
       expect(
         await tryProgramme(probe, {
           state: 'active',
@@ -647,7 +684,8 @@ describe('rule 92: a programme’s track is its enrollment’s, and a recitation
 });
 
 describe('rules 92 and 93: a programme package on either track, and its renewal switch', () => {
-  const PRICES = { price_30_piasters: 15_000, price_45_piasters: 20_000, price_60_piasters: 25_000 };
+  // 006:T054 (rule 121): an active programme package is priced in US cents.
+  const PRICES = { price_30_usd_cents: 500, price_45_usd_cents: 750, price_60_usd_cents: 1000 };
   const NO_OLD = { session_count: null, session_duration_minutes: null, price_piasters: null };
 
   async function tryPackage(probe: Db, values: Readonly<Record<string, unknown>>) {
@@ -669,7 +707,7 @@ describe('rules 92 and 93: a programme package on either track, and its renewal 
       expect(await tryPackage(probe, { ...recitation, session_count: 12 })).toBe(
         SQLSTATE.checkViolation,
       );
-      expect(await tryPackage(probe, { ...recitation, price_30_piasters: null })).toBe(
+      expect(await tryPackage(probe, { ...recitation, price_30_usd_cents: null })).toBe(
         SQLSTATE.checkViolation,
       );
     });

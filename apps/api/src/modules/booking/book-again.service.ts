@@ -39,7 +39,6 @@ import type {
   PackageTrack,
 } from '@ijazah/contracts';
 import { teacherSharePercent } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
@@ -58,6 +57,7 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { discoveryStore, programmeAvailabilityOf } from '../catalog/index.js';
 import { visibleTeachers } from '../identity/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import {
   type AssessmentOutcome,
   assessmentOutcome,
@@ -70,7 +70,7 @@ import { pairProgrammesAmong, pairProgrammesOf } from './book-again.repository.j
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
-import { enrollOnHold, payStoreOver, payTargetOf, type QuotedSummary } from './pay.service.js';
+import { enrollOnHold, type PayStore, payStoreOver, payTargetOf, quotedOf } from './pay.service.js';
 import { type ProgrammeRates, startProgramme } from './programmes.service.js';
 
 /** §3.14's rates a programme starts with (FR-746), payments' keys read by name here. */
@@ -134,6 +134,10 @@ export interface BookAgainDependencies {
   readonly log: Pick<Logger, 'info'>;
   /** Payments' read of a payable programme order (Pay's check, 006:T009), bound by `main.ts`. */
   readonly programmeOrders: PayableProgrammeOrderOf;
+  /** 006:T056 (FR-805): the check of the hold's country, pricing's; none bound, no refusal. */
+  readonly countries?: PayableCountries;
+  /** 006:T060 (FR-808): pricing's quotes; none bound, nothing is priced in the hold's country. */
+  readonly quotes?: PayStore['quotes'];
   /** Sessions' session-1 chain of an enrollment; sessions' own unless a spec sets one. */
   readonly heldAssessment?: (tx: Transaction, enrollmentId: string) => Promise<AssessmentOutcome>;
   /** The clock before the transaction; the system's unless a spec sets one. */
@@ -346,10 +350,12 @@ export function createBookAgainServices({
   settings,
   log,
   programmeOrders,
+  countries,
+  quotes,
   heldAssessment = assessmentOutcome,
   now = () => new Date(),
 }: BookAgainDependencies): BookAgainServices {
-  const payStore = payStoreOver(programmeOrders);
+  const payStore = payStoreOver(programmeOrders, quotes);
   // The track's own fee and length (lane r's Q-r2: bound here per track; 006:T034: no switch).
   const programme = (track?: PackageTrack) => programmeAvailabilityOf(settings, track);
 
@@ -375,16 +381,14 @@ export function createBookAgainServices({
       readonly enrollmentId: string;
     },
   ): Promise<BookAgainOutput> => {
-    const quoted: QuotedSummary = {
-      ...input.quoted,
-      price_piasters: piasters(input.quoted.price_piasters),
-    };
+    const quoted = quotedOf(input.quoted);
     const before = await clockTimestamp(tx);
     const target = await payTargetOf(
       tx,
       { studentUserId: student.userId, holdId: input.holdId, at: before },
       quoted,
       payStore,
+      countries,
     );
     // 006:T046 (FR-791): both tracks; the hold's own track, compared under the locks by Pay's check.
     const { track } = quoted;
@@ -416,7 +420,15 @@ export function createBookAgainServices({
     await enrollOnHold(
       tx,
       target,
-      { student, enrollmentId, at, leadHours: read.terms.leadHours, quoted, programme },
+      {
+        student,
+        enrollmentId,
+        at,
+        leadHours: read.terms.leadHours,
+        quoted,
+        programme,
+        noAssessment: true,
+      },
       payStore,
     );
     if ((await confirmFreeEnrollment(tx, { enrollmentId, at })) !== 'confirmed') {

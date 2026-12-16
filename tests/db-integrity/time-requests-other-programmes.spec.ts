@@ -70,6 +70,10 @@ import {
   NOW as CONFIRMED_AT,
   settings as confirmSettings,
 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const [SUNDAY, TUESDAY, FRIDAY] = [0, 2, 5] as const;
 /** Monday 8 February 2027, 10:00 in Cairo. */
@@ -293,9 +297,9 @@ async function packageOf(on: Teacher, track: 'recitation' | 'ijazah_track'): Pro
       subjectId: on.subjectId,
       track,
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 25_000n,
-      price60Piasters: 30_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 500n,
+      price60UsdCents: 600n,
       isActive: true,
     },
     select: { id: true },

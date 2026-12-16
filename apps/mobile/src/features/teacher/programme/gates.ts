@@ -80,6 +80,25 @@ const PRICE_OF_LENGTH = {
   60: 'm60_piasters',
 } as const satisfies Readonly<Record<SessionLengthMinutes, keyof ProgrammePrices>>;
 
+const SHARE_OF_LENGTH = {
+  30: 'session30_piasters',
+  45: 'session45_piasters',
+  60: 'session60_piasters',
+} as const;
+
+/**
+ * 006:T060 (FR-808): what the teacher would expect of an offer of `sessionCount` sessions of
+ * `minutes`: a session's share times the count, less the part the assessment already paid.
+ */
+export function expectedShareOf(
+  shares: NonNullable<ProgrammeOfferTerms['expectedShares']>,
+  minutes: SessionLengthMinutes,
+  sessionCount: number,
+): Piasters {
+  const all_piasters = shares[SHARE_OF_LENGTH[minutes]] * sessionCount;
+  return piasters(Math.max(0, all_piasters - shares.assessmentPaid_piasters));
+}
+
 /** B-P4 round 2 (Q-B2 (a)): the lengths the offer may take, those that fit the reserved weekly time. */
 export function offerLengthsOf(terms: ProgrammeOfferTerms): readonly SessionLengthMinutes[] {
   return SESSION_LENGTHS_MINUTES.filter((minutes) => minutes <= terms.slotMinutes);

@@ -12,7 +12,18 @@
 // A recipient event carries the gateway's recipient reference as the gateway sent it. Which teacher
 // it concerns is a database question, decided before the first consumer of recipient events (note
 // under T117).
-import type { Piasters } from '@ijazah/money';
+import { isCurrency, type MinorUnits, money, piasters, type Piasters } from '@ijazah/money';
+
+/**
+ * 006:T061 (ADR 0031 D1, D9): an amount in the smallest units of the currency beside it, as the gateway
+ * takes and reports it: piasters on an order in pounds.
+ */
+export type ChargedMinor = MinorUnits | Piasters;
+
+/** A reported amount in its currency's units; one that is no whole amount throws `MoneyError`. */
+export function chargedMinorOf(currency: string, amount: number): ChargedMinor {
+  return isCurrency(currency) ? money(currency, amount).amount_minor : piasters(amount);
+}
 
 /** The order a checkout created, and where the student pays it (the gateway's hosted page). */
 export interface Checkout {
@@ -25,12 +36,12 @@ export interface Checkout {
 /**
  * Whom the order's teacher share settles to, where the gateway splits at checkout (T056, OPEN-11):
  * the teacher's recipient reference as `registerPayoutRecipient` answered it, and the share the
- * split sends (T104, ADR 0025 D1): the gross at the rate kept on the order, rounded up, computed
- * by `packages/money`'s `teacherShare` before it reaches the port, never here.
+ * split sends (T104, ADR 0025 D1): the price at the rate kept on the order, rounded up, computed by
+ * `packages/money` before it reaches the port, never here; 006:T061: in the order's own currency.
  */
 export interface CheckoutPayee {
   readonly recipientRef: string;
-  readonly share_piasters: Piasters;
+  readonly share_minor: ChargedMinor;
 }
 
 /**
@@ -58,10 +69,16 @@ export type GatewayEvent =
       readonly providerEventId: string;
       readonly gatewayOrderId: string;
       readonly gatewayTransactionId: string;
-      readonly gross_piasters: Piasters;
-      /** As the gateway reported them; null when its event reports none (T056), never computed. */
+      /** 006:T061: what was charged, in `currency`. */
+      readonly charged_minor: ChargedMinor;
+      /** In pounds, as the gateway reported them; null when its event reports none (T056), never computed. */
       readonly gateway_fee_piasters: Piasters | null;
       readonly net_piasters: Piasters | null;
+      /**
+       * 006:T062 (FR-813): the pounds an order in another currency brought, where the gateway says it;
+       * absent where it does not, and an administrator records it. Never computed.
+       */
+      readonly received_piasters?: Piasters;
       readonly currency: string;
     }
   | {
@@ -96,8 +113,10 @@ export type GatewayEvent =
       /**
        * 003:T102 (DEC-82, ADR 0025 D3): the refund's signed amount as the gateway reported it, a
        * part of the order or all of it; `whole_order` for a void, which ends the whole order.
+       * 006:T063 (FR-816): in `currency`, the one the order was charged in.
        */
-      readonly refunded_piasters: Piasters | 'whole_order';
+      readonly refunded_minor: ChargedMinor | 'whole_order';
+      readonly currency: string;
     }
   | {
       /**
@@ -186,14 +205,19 @@ export type OrderInquiry =
 
 export interface PaymentPort {
   /**
-   * An order for `gross_piasters` that expires no later than `latestExpiry`, where the gateway lets it
+   * 006:T056 (ADR 0031 D9): whether an order can be created in this currency: the gateway holds an
+   * integration for it. Read from the configuration, never asked of the gateway.
+   */
+  canCharge(currency: string): boolean;
+  /**
+   * An order for `charged_minor` of `currency`, on that currency's integration (006:T061), that expires no later than `latestExpiry`, where the gateway lets it
    * be set (ADR 0010 D4); with `payee`, split to the teacher at checkout where the gateway does (T056).
    * 006:T013 (R-510, FR-713): `saveCard` true asks the gateway to save the card for the automatic
    * charge, where the gateway takes the ask; a saved card arrives as a signed `card_saved` event.
    */
   createCheckout(
     enrollmentId: string,
-    gross_piasters: Piasters,
+    charged_minor: ChargedMinor,
     currency: string,
     latestExpiry: Date,
     payee?: CheckoutPayee,
@@ -201,7 +225,7 @@ export interface PaymentPort {
   ): Promise<Checkout>;
   /**
    * 006:T014 (R-509, FR-714; SRS DEC-113 (2)): an automatic charge of a saved card, in two steps.
-   * The gateway's order is created for `gross_piasters`, expiring no later than `latestExpiry`, with
+   * The gateway's order is created for `charged_minor`, expiring no later than `latestExpiry`, with
    * the payee's split; its id is handed to `recordOrder`, which records it on the platform's order
    * (`paymentId`) and answers whether it did; only then is the payment sent with `cardToken`, once,
    * never again. Rejects with `ChargeRefusedError` before any request when refused; never called
@@ -209,7 +233,7 @@ export interface PaymentPort {
    */
   chargeSavedCard(
     paymentId: string,
-    gross_piasters: Piasters,
+    charged_minor: ChargedMinor,
     currency: string,
     latestExpiry: Date,
     cardToken: string,

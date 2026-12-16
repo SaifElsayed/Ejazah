@@ -3,7 +3,7 @@
 // sessions' (a disputed one by its frozen outcome, a make-up by its original), the orders and the
 // releases from payments' own; an unknown case refused. The amounts are `case-amount.rules.spec.ts`'s.
 // The example: a 10,000 EGP recitation package of 10 sessions, the teacher's share at 70%.
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { addDays } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -13,6 +13,7 @@ import type { CaseRecord, EnrollmentCase } from '../moderation/index.js';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import type { CaseOrder } from './case-amount.rules.js';
 import { caseAmount, type CaseAmountReads } from './case-amount.service.js';
+import { orderInPounds } from './share-release.fixtures.js';
 import type { ReleaseRow } from './share-release.repository.js';
 import type { ReleaseEnrollment } from './share-release.rules.js';
 
@@ -95,9 +96,7 @@ function fake({
       paymentId: ORDER,
       kind: 'package',
       instalmentMonth: null,
-      paid_piasters: EGP(10_000),
-      share_piasters: EGP(7_000),
-      refunded_piasters: EGP(0),
+      ...orderInPounds(EGP(10_000), EGP(7_000)),
     },
   ],
   cases = [],
@@ -164,8 +163,10 @@ describe('payments.caseAmount’s service', () => {
       amount: {
         cause: 'recitation_dropout',
         refund_piasters: EGP(7_000),
+        refund: money('EGP', EGP(7_000)),
         release_piasters: EGP(0),
         refunded_piasters: EGP(0),
+        refunded: money('EGP', EGP(0)),
       },
     });
     expect(asked).toEqual(
@@ -191,6 +192,7 @@ describe('payments.caseAmount’s service', () => {
       markedAt,
       // 003:T127 (rule d): a release row carries the refund share an end release took off.
       refundTakenOff_piasters: EGP(0),
+      topup_piasters: EGP(0),
     });
     const { reads } = fake({
       track: 'ijazah_track',
@@ -200,10 +202,13 @@ describe('payments.caseAmount’s service', () => {
       amount: {
         cause: 'ijazah_dropout',
         total_piasters: EGP(10_000),
+        total: money('EGP', EGP(10_000)),
+        instalmentFee: money('EGP', 0),
         held_piasters: EGP(5_250),
         platformPart_piasters: EGP(3_000),
         released_piasters: EGP(1_750),
         refunded_piasters: EGP(0),
+        refunded: money('EGP', EGP(0)),
       },
     });
     const due = fake({ track: 'ijazah_track', releases: [release('ijazah_half', null)] });
@@ -238,8 +243,10 @@ describe('payments.caseAmount’s service', () => {
       amount: {
         cause: 'direct_end',
         refund_piasters: EGP(7_000),
+        refund: money('EGP', EGP(7_000)),
         release_piasters: EGP(2_100),
         refunded_piasters: EGP(0),
+        refunded: money('EGP', EGP(0)),
       },
     });
   });
@@ -263,9 +270,7 @@ const programmeOrder = (
   paymentId: id(600 + n),
   kind,
   instalmentMonth,
-  paid_piasters: piasters(paid),
-  share_piasters: piasters(share),
-  refunded_piasters: piasters(0),
+  ...orderInPounds(piasters(paid), piasters(share)),
 });
 const ASSESSMENT = programmeOrder(0, 'assessment', 50_000, 35_000);
 const REST_IN_FULL = programmeOrder(1, 'rest_in_full', 950_000, 665_000);
@@ -297,8 +302,10 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
       amount: {
         cause: 'student_complaint_close',
         refund_piasters: piasters(75_000),
+        refund: money('EGP', piasters(75_000)),
         release_piasters: piasters(122_500),
         refunded_piasters: piasters(0),
+        refunded: money('EGP', piasters(0)),
       },
     });
   });
@@ -320,8 +327,10 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
       amount: {
         cause: 'student_complaint_close',
         refund_piasters: piasters(75_000),
+        refund: money('EGP', piasters(75_000)),
         release_piasters: piasters(87_500),
         refunded_piasters: piasters(0),
+        refunded: money('EGP', piasters(0)),
       },
     });
   });
@@ -358,10 +367,13 @@ describe('payments.caseAmount’s service on a programme (006:T012)', () => {
       amount: {
         cause: 'ijazah_dropout',
         total_piasters: piasters(1_000_000),
+        total: money('EGP', piasters(1_000_000)),
+        instalmentFee: money('EGP', 0),
         held_piasters: piasters(700_000),
         platformPart_piasters: piasters(300_000),
         released_piasters: piasters(0),
         refunded_piasters: piasters(0),
+        refunded: money('EGP', piasters(0)),
       },
     });
     expect(asked).toEqual(
@@ -482,5 +494,30 @@ describe('payments.caseAmount’s excusable cap (B-FA lane x, Q-a3)', () => {
       );
       expect(asked, reason).toEqual([]);
     }
+  });
+});
+
+describe('006:T063 payments.caseAmount where an order’s pounds are not known (FR-813)', () => {
+  const waiting: CaseOrder = {
+    ...orderInPounds(piasters(0), piasters(0)),
+    paymentId: ORDER,
+    kind: 'package',
+    instalmentMonth: null,
+    charged: money('SAR', 7_600),
+    instalmentFee: money('SAR', 120),
+    refunded: money('SAR', 0),
+    paid_piasters: null,
+    share_piasters: null,
+  };
+
+  it('answers what the student is owed in riyals, and marks the pounds as awaited', async () => {
+    const { reads } = fake({ orders: [waiting] });
+    const { amount } = await caseAmount(TX, CASE, reads);
+    expect(amount).toMatchObject({
+      refund: money('SAR', 5_236),
+      refund_piasters: 0,
+      egpAwaited: true,
+    });
+    expect((await caseAmount(TX, CASE, fake().reads)).amount).not.toHaveProperty('egpAwaited');
   });
 });

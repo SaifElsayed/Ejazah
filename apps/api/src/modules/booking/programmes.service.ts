@@ -119,13 +119,18 @@ import type {
   ProgrammesQueueInput,
   ProgrammesQueueOutput,
 } from '@ijazah/contracts/admin';
-import { MAX_PROGRAMME_SESSION_COUNT, sessionLengthMinutes } from '@ijazah/contracts';
+import {
+  MAX_PROGRAMME_SESSION_COUNT,
+  type MoneyAmount,
+  sessionLengthMinutes,
+} from '@ijazah/contracts';
 import {
   type Piasters,
   perSession,
   piasters,
   programmeMonthCount,
   type ProgrammeOfferAmounts,
+  type UsdCents,
 } from '@ijazah/money';
 import {
   addDays,
@@ -158,6 +163,7 @@ import {
   type PackageRow,
   priceForLength,
   type ProgrammeAvailability,
+  type ProgrammeUsdPriceRow,
   readSlot,
   type SlotRow,
   teacherPackageOf,
@@ -165,6 +171,12 @@ import {
 } from '../catalog/index.js';
 import { displayNamesOf, readStanding } from '../identity/index.js';
 import { openCaseOf } from '../moderation/index.js';
+import {
+  type CountryClaim,
+  type PayableCountries,
+  type PricedAmounts,
+  worthOf,
+} from '../pricing/index.js';
 import {
   type AssessmentOutcome,
   type HeldTime,
@@ -185,6 +197,7 @@ import {
   type DeleteProgrammeCard,
   endProgramme,
   noProgrammeCardYet,
+  type ProgrammeCloseDependencies,
   type ProgrammeEndStore,
   refundRequestOpenOf,
 } from './programme-close.service.js';
@@ -252,6 +265,7 @@ import {
   writeNextDue,
   writeOffer,
   writeOfferDue,
+  writeOfferTotal,
   writePaused,
   withdrawOpenStop,
   writeProgrammePaid,
@@ -308,6 +322,17 @@ import {
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
 import { createRenewalSwitch } from './renewal-switch.service.js';
 import { type MonthTrace, monthTraceOf, notRenewedAmong } from './renewals.repository.js';
+import {
+  freezeOffer,
+  offerSharesOf,
+  type ProgrammeQuotes,
+  type RenewalAsked,
+  renewalToPay,
+  requireSeenTotal,
+  studentOfferOf,
+  teacherOfferOf,
+  type WriteTotal,
+} from './programme-quotes.service.js';
 import { createRenewals, monthEndsAmong, type RenewalSwitchView } from './renewals.service.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
@@ -336,6 +361,10 @@ export interface BookingTerms {
 /** The terms and the price the order is created at. */
 export interface PurchaseTerms extends BookingTerms {
   readonly price_piasters: Piasters;
+  /** 006:T060: the assessment's fee as it is set, which its quote is priced from. */
+  readonly price_usd_cents?: UsdCents;
+  /** 006:T060 (FR-808): the fee in the hold's country now, where one priced it. */
+  readonly priced?: PricedAmounts;
 }
 
 /** Terms, or the closed programme's refusal. */
@@ -353,6 +382,9 @@ async function assessmentOf(
     sessionCount: 1,
     sessionDurationMinutes: availability.assessmentDurationMinutes,
     price_piasters: availability.assessmentPrice_piasters,
+    ...(availability.assessmentPrice_usd_cents === undefined
+      ? {}
+      : { price_usd_cents: availability.assessmentPrice_usd_cents }),
   };
 }
 
@@ -879,6 +911,10 @@ export interface ProgrammeServiceDependencies {
    * deleted), bound by `main.ts` through `createBookingServices`; none where a caller binds none.
    */
   readonly deleteProgrammeCard?: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
+  /** 006:T060: pricing's quotes; none bound, an offer is priced in pounds as before. */
+  readonly quotes?: ProgrammeQuotes;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
   readonly cancelStore?: ProgrammeCancelStore;
   readonly end?: ProgrammeEndStore;
@@ -939,6 +975,8 @@ export interface ProgrammeServices {
     userId: string,
     input: ProgrammeGetInput,
     gender?: RequesterGender,
+    /** 006:T060 (FR-805): the country the request claims, for an open renewal read by its student. */
+    countryClaim?: CountryClaim | null,
   ): Promise<ProgrammeGetOutput>;
   /** 006:T016 (FR-713a, DEC-95): `programme.autoRenewOff`, the student's. */
   autoRenewOff(
@@ -975,6 +1013,7 @@ export function createProgrammeServices(
     settings: dependencies.settings,
     log: dependencies.log,
     deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
+    paidAdditions: dependencies.paidAdditions,
     ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
   });
   // 006:T028 amended (B-FA lane r2): the renewals over the same settings, for the switch and the
@@ -983,6 +1022,7 @@ export function createProgrammeServices(
   const renewals = createRenewals({
     settings: dependencies.settings,
     ...(dependencies.reads === undefined ? {} : { payee: dependencies.reads.payments.payee }),
+    ...(dependencies.quotes === undefined ? {} : { quotes: dependencies.quotes }),
   });
   const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
@@ -1002,7 +1042,7 @@ export function createProgrammeServices(
       ),
     autoRenewOff: (studentUserId, input, live) =>
       turnAutoRenewOff(studentUserId, input, live, dependencies),
-    get: async (userId, { enrollmentId }, gender) => {
+    get: async (userId, { enrollmentId }, gender, countryClaim) => {
       const { reads } = dependencies;
       if (reads === undefined) throw new Error('programme.get: its reads are not bound');
       const { settings } = dependencies;
@@ -1020,6 +1060,8 @@ export function createProgrammeServices(
         readProgramme(tx, userId, enrollmentId, {
           payments: reads.payments,
           log: dependencies.log,
+          ...(dependencies.quotes === undefined ? {} : { quotes: dependencies.quotes }),
+          countryClaim: countryClaim ?? null,
           earlyDays,
           stopDays,
           reminderHours,
@@ -1247,16 +1289,32 @@ class ProgrammeOffers {
       const run = { ...input, from: [now, payByAt] as const };
       await this.#holdTheLessons(tx, enrollment, { placed, fresh, short }, run, ids);
     }
-    const priced = this.#dependencies.amounts(
-      await this.#priceFor(tx, enrollment, input.durationMinutes),
-      input.sessionCount,
+    const { price_piasters, usdPrices } = await this.#priceFor(
+      tx,
+      enrollment,
+      input.durationMinutes,
     );
+    const priced = this.#dependencies.amounts(price_piasters, input.sessionCount);
     // 006:T040 (SRS DEC-122; FR-772): the months ⌈count ÷ 4N⌉ over the kept times, `packages/money`'s
     // rule; the total and the session's price stay payments' (K-5).
     const amounts: ProgrammeOfferAmounts = {
       ...priced,
       monthCount: programmeMonthCount(input.sessionCount, times.kept.length),
     };
+    // 006:T060 (`programme-quotes.service.ts`): frozen in the assessment's country; null as before.
+    const frozen =
+      enrollment.rates === undefined
+        ? null
+        : await freezeOffer(tx, this.#dependencies.quotes, {
+            enrollmentId: enrollment.id,
+            assessmentKind: enrollment.assessmentKind,
+            rates: enrollment.rates,
+            usdPrices,
+            minutes: input.durationMinutes,
+            sessionCount: input.sessionCount,
+            months: enrollment.track === 'recitation' ? null : amounts.monthCount,
+            at: now,
+          });
     // 006:T008 (Q-3 (a) amended): the column holds the last derived deadline.
     await store.writeOfferDue(tx, enrollment.id, window.offerDueAt);
     const moved = await store.writeOffer(tx, enrollment.id, {
@@ -1273,7 +1331,7 @@ class ProgrammeOffers {
         // programme with no assessment has no session 1, its snapshot the offer's N alone.
         sessionCount: input.sessionCount + (enrollment.assessmentKind === 'none' ? 0 : 1),
         durationMinutes: input.durationMinutes,
-        price_piasters: amounts.total_piasters,
+        price_piasters: frozen?.total_piasters ?? amounts.total_piasters,
       },
     });
     if (!moved) throw this.#refused(ids, 'not_awaiting_offer');
@@ -1293,8 +1351,17 @@ class ProgrammeOffers {
     this.#dependencies.log.info({ ...ids, reason: 'offered' }, 'A programme offer was sent');
     return {
       answer: {
-        total_piasters: amounts.total_piasters,
-        sessionPrice_piasters: amounts.sessionPrice_piasters,
+        ...(frozen === null
+          ? {
+              total_piasters: amounts.total_piasters,
+              sessionPrice_piasters: amounts.sessionPrice_piasters,
+            }
+          : {
+              // The teacher's expected share, never the price (FR-808).
+              total_piasters: frozen.expectedShare_piasters,
+              sessionPrice_piasters: perSession(frozen.expectedShare_piasters, input.sessionCount),
+              expectedShare_piasters: frozen.expectedShare_piasters,
+            }),
         monthCount: amounts.monthCount,
       },
       studentUserId: enrollment.studentUserId,
@@ -1306,13 +1373,17 @@ class ProgrammeOffers {
     tx: Transaction,
     enrollment: OfferEnrollment,
     minutes: ProgrammeOfferInput['durationMinutes'],
-  ): Promise<Piasters> {
+  ): Promise<{
+    readonly price_piasters: Piasters;
+    /** 006:T060: the package's dollars, none on one from before them. */
+    readonly usdPrices: ProgrammeUsdPriceRow | null | undefined;
+  }> {
     const pkg = await this.#store.packageOf(tx, enrollment.teacherUserId, enrollment.packageId);
     // A programme's enrollment was booked on a programme package (R-504), never edited back (R-503).
     if (pkg === null || !pkg.isProgramme) {
       throw new Error('programme.offer: a programme whose package has no programme prices');
     }
-    return priceForLength(pkg.prices, minutes);
+    return { price_piasters: priceForLength(pkg.prices, minutes), usdPrices: pkg.usdPrices };
   }
 
   /**
@@ -1769,6 +1840,7 @@ export function cancelProgramme(
       }
       const ended = await endProgramme(tx, facts.enrollmentId, 'offer_declined', {
         deleteProgrammeCard: dependencies.deleteProgrammeCard ?? noProgrammeCardYet,
+        paidAdditions: dependencies.paidAdditions,
         log: dependencies.log,
         ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
         ...(dependencies.end === undefined ? {} : { end: dependencies.end }),
@@ -1846,6 +1918,8 @@ export interface ProgrammeWindowDependencies {
     unverifiedInLiveMode(tx: Transaction, teacherUserId: string): Promise<boolean>;
   };
   readonly deleteProgrammeCard: DeleteProgrammeCard;
+  /** 006:T057: payments' additions on paid orders; where none is bound a discount's use is kept. */
+  readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
   /**
    * 006:T015 («pending», A-1; Q-8 (a)): payments' `checkoutOrdersAmong`, read past `pay_by_at`
    * under the enrollment's lock: a payable or paid, unconfirmed programme order holds the lapse.
@@ -1934,6 +2008,7 @@ export function createProgrammeWindows(
     if (step === 'none') return 'none';
     const lapsed = await endProgramme(tx, facts.enrollmentId, 'offer_lapsed', {
       deleteProgrammeCard: dependencies.deleteProgrammeCard,
+      paidAdditions: dependencies.paidAdditions,
       log: dependencies.log,
       clock,
       ...(dependencies.end === undefined ? {} : { end: dependencies.end }),
@@ -2024,10 +2099,13 @@ export interface ProgrammePayStore {
   openCaseOf(tx: Transaction, enrollmentId: string, reason: string): Promise<string | null>;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   clock(tx: Transaction): Promise<Date>;
+  /** 006:T060: a renewal's total written again, priced for another country. */
+  writeOfferTotal: WriteTotal;
 }
 
 export const programmePayStore: ProgrammePayStore = {
   payEnrollmentOf,
+  writeOfferTotal,
   lockRows,
   ownActiveHold,
   activeHoldsByIds,
@@ -2058,16 +2136,26 @@ export async function checkedProgrammePay(
     studentUserId,
     enrollmentId,
     plan,
+    countryClaim,
+    quotedTotal,
   }: {
     readonly studentUserId: string;
     readonly enrollmentId: string;
     /** 006:T028 (FR-753): the plan asked; a recitation offer is paid in full only. */
     readonly plan?: 'in_full' | 'monthly';
+    /** 006:T056 (FR-805): the country the request claims, read for a renewal alone. */
+    readonly countryClaim?: CountryClaim | null;
+    /** 006:T060: the total the student saw, from an app that sends it. */
+    readonly quotedTotal?: MoneyAmount;
   },
   dependencies: {
     readonly orders: CheckoutOrdersAmong;
     readonly log: ProgrammeLog;
     readonly store?: ProgrammePayStore;
+    /** 006:T056: the country's check, pricing's; none bound, no refusal. */
+    readonly countries?: Pick<PayableCountries, 'ofRequest'>;
+    /** 006:T060: pricing's quotes; none bound, every offer is in pounds as before. */
+    readonly quotes?: ProgrammeQuotes;
   },
 ): Promise<ProgrammePayTarget> {
   const store = dependencies.store ?? programmePayStore;
@@ -2128,6 +2216,29 @@ export async function checkedProgrammePay(
   if (own?.programmeProcessing === true) {
     throw refused('previous_checkout', previousCheckout(enrollmentId, 'processing'));
   }
+  // 006:T056 (FR-805, FR-806): a renewal's payment alone; an offer after a held assessment is paid
+  // whatever the country has become since, as a running programme's months are.
+  // 006:T060: priced for the request's country, else its quote's, under the enrollment's lock; one with
+  // no quote as before.
+  const payer = { userId: studentUserId, claim: countryClaim ?? null };
+  const renewal =
+    programme.isRenewal === true
+      ? await renewalToPay(
+          tx,
+          dependencies.quotes,
+          payer,
+          { enrollmentId, ratePercent: programme.rates.teacherSharePercent },
+          store.writeOfferTotal,
+        )
+      : null;
+  if (programme.isRenewal === true && renewal === null) {
+    await dependencies.countries?.ofRequest(tx, payer);
+  }
+  // 006:T061 (the owner's decision 3): an app that sends no total has not shown the new price.
+  if (quotedTotal !== undefined || renewal?.repriced === true) {
+    const quote = renewal?.quote ?? (await dependencies.quotes?.quoteOf(tx, enrollmentId, 'offer'));
+    if (quote != null) requireSeenTotal(quote, quotedTotal);
+  }
   return {
     enrollmentId,
     studentUserId,
@@ -2136,7 +2247,7 @@ export async function checkedProgrammePay(
     payByAt: programme.payByAt,
     offerSessionCount: programme.offerSessionCount,
     weeklyTimes: programme.weeklyTimes,
-    total_piasters: programme.total_piasters,
+    total_piasters: renewal === null ? programme.total_piasters : worthOf(renewal.quote),
     assessmentKind: programme.assessmentKind,
     rates: programme.rates,
   };
@@ -2230,6 +2341,7 @@ export interface ProgrammeChargeRequest {
 /** What payments' `record` wrote; `charge` is run once, after the step's commit. */
 export type RecordedProgrammeCharge =
   | { readonly outcome: 'no_card' }
+  | { readonly outcome: 'not_chargeable' }
   | { readonly outcome: 'refused'; readonly paymentId: string }
   | {
       readonly outcome: 'recorded';
@@ -2424,7 +2536,7 @@ export function createProgrammeMonths(dependencies: ProgrammeMonthDependencies):
       assessmentKind: row.assessmentKind,
       rates: row.rates,
     });
-    if (recorded.outcome === 'no_card') return undefined;
+    if (recorded.outcome === 'no_card' || recorded.outcome === 'not_chargeable') return undefined;
     await store.writeAttempt(tx, row.enrollmentId, attempt);
     return recorded.outcome === 'recorded' ? recorded.charge : undefined;
   };
@@ -2859,7 +2971,11 @@ export interface ProgrammeReadStore {
   /** B-P4 round 2 (Q-B2 (a)): the latest `no_offer` extension's instant, as the offer reads it. */
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   /** B-P4 round 2 (Q-B2 (a)): the reserved weekly time's length and the package's three prices. */
-  offerTermsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeOfferTerms>;
+  offerTermsOf(
+    tx: Transaction,
+    enrollmentId: string,
+    quotes?: ProgrammeQuotes,
+  ): Promise<ProgrammeOfferTerms>;
   /** B-P4 round 2 (Q-B3 (a)): whether a `stop` request is open (rule 79: at most one). */
   stopRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** B-FA lane x (Q-p3): `programme.requestRefund`'s own read (`refundRequestOpenOf`). */
@@ -2963,7 +3079,11 @@ async function freeTimesOf(
  * row), in the student's order, `slotMinutes` the shortest (the length fits inside every kept time),
  * and the student's preferences, information only.
  */
-async function offerTermsOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeOfferTerms> {
+async function offerTermsOf(
+  tx: Transaction,
+  enrollmentId: string,
+  quotes?: ProgrammeQuotes,
+): Promise<ProgrammeOfferTerms> {
   const enrollment = await offerEnrollmentOf(tx, enrollmentId);
   if (enrollment === null) throw new Error('programme.get: a programme without its enrollment');
   const times = await weeklyTimesOf(tx, enrollmentId);
@@ -2975,11 +3095,23 @@ async function offerTermsOf(tx: Transaction, enrollmentId: string): Promise<Prog
   if (pkg === null || !pkg.isProgramme) {
     throw new Error('programme.get: a programme whose package has no programme prices');
   }
+  const { assessmentKind, rates } = enrollment;
+  // 006:T060 (FR-808): the form shows the teacher's expected share, never the price.
+  const expectedShares =
+    rates === undefined
+      ? null
+      : await offerSharesOf(tx, quotes, {
+          enrollmentId,
+          assessmentKind,
+          rates,
+          usdPrices: pkg.usdPrices,
+        });
   return {
     slotMinutes: Math.min(...times.map(({ durationMinutes }) => durationMinutes)),
     prices: pkg.prices,
     times,
     preferences,
+    ...(expectedShares === null ? {} : { expectedShares }),
   };
 }
 
@@ -3150,6 +3282,59 @@ function offerOf(view: ProgrammeView): ProgrammeGetOutput['offer'] {
   };
 }
 
+/**
+ * 006:T060 (FR-808): the offer with the student's amounts in their currency, or with the teacher's
+ * expected share in the two `_piasters` fields' place; unchanged on one from before the country batch.
+ */
+async function pricedOfferOf(
+  tx: Transaction,
+  view: ProgrammeView,
+  {
+    offer,
+    quotes,
+    reader,
+  }: {
+    readonly offer: ProgrammeGetOutput['offer'];
+    readonly quotes: ProgrammeQuotes | undefined;
+    readonly reader: 'teacher' | RenewalAsked;
+  },
+): Promise<{ readonly offer: ProgrammeGetOutput['offer']; readonly quoted: boolean }> {
+  if (offer === null || view.teacherSharePercent === undefined) return { offer, quoted: false };
+  const programme = {
+    enrollmentId: view.enrollmentId,
+    assessmentKind: view.assessmentKind,
+    teacherSharePercent: view.teacherSharePercent,
+    sessionCount: offer.sessionCount,
+    openRenewal: view.isRenewal === true && view.state === 'offered',
+    // ERD §15 rule 92: recitation is paid in full only.
+    monthlyTimes: view.track === 'recitation' ? null : (view.weeklyTimes ?? null),
+  };
+  if (reader === 'teacher') {
+    const share = await teacherOfferOf(tx, quotes, programme);
+    if (share === null) return { offer, quoted: false };
+    return {
+      offer: {
+        ...offer,
+        total_piasters: share.expectedShare_piasters,
+        sessionPrice_piasters: share.sessionShare_piasters,
+        expectedShare_piasters: share.expectedShare_piasters,
+      },
+      quoted: true,
+    };
+  }
+  const amounts = await studentOfferOf(tx, quotes, programme, reader);
+  if (amounts === null) return { offer, quoted: false };
+  return {
+    offer: {
+      ...offer,
+      total_piasters: amounts.total_piasters,
+      sessionPrice_piasters: perSession(amounts.total_piasters, offer.sessionCount),
+      price: amounts.price,
+    },
+    quoted: true,
+  };
+}
+
 /** No order read: a programme with no month to pay (`renewalRefusalOf` answers before it). */
 const NO_MONTH_ORDERS: MonthOrders = {
   cardSaved: false,
@@ -3309,6 +3494,9 @@ export async function readProgramme(
     readonly payments: ProgrammeReadPayments;
     /** B-MW lane h, round 7: the read's one line, a paid assessment not processed yet. */
     readonly log: ProgrammeLog;
+    /** 006:T060: pricing's quotes, and the country the request claims (`programme.get`'s). */
+    readonly quotes?: ProgrammeQuotes;
+    readonly countryClaim?: CountryClaim | null;
     /** `programme_renew_early_days`, read before the transaction. */
     readonly earlyDays: number;
     /** 006:T020: `programme_stop_request_days` (7), read before the transaction. */
@@ -3369,7 +3557,10 @@ export async function readProgramme(
             tx,
             await withFreeTimes(
               tx,
-              withOfferCap(await store.offerTermsOf(tx, enrollmentId), view.track),
+              withOfferCap(
+                await store.offerTermsOf(tx, enrollmentId, dependencies.quotes),
+                view.track,
+              ),
               { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
             ),
             {
@@ -3385,9 +3576,13 @@ export async function readProgramme(
         }
       : null;
   // 006:T040 (§H 45): the offer's swaps, to both parties.
-  const offer = isTeacher
-    ? offerOf(view)
-    : await offerShownToStudent(tx, offerOf(view), notes, store);
+  const { offer, quoted } = await pricedOfferOf(tx, view, {
+    offer: isTeacher ? offerOf(view) : await offerShownToStudent(tx, offerOf(view), notes, store),
+    quotes: dependencies.quotes,
+    reader: isTeacher
+      ? 'teacher'
+      : { userId: view.studentUserId, claim: dependencies.countryClaim ?? null },
+  });
   const swaps =
     offer === null || view.offer === null
       ? []
@@ -3448,8 +3643,11 @@ export async function readProgramme(
     assessmentKind: view.assessmentKind,
     // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing;
     // round 7: null, unknown, while the paid order is not processed yet.
+    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price,
+    // on the offer as sent and on the form before it (PR #176 r1 Minor 7).
     assessmentPaid_piasters:
-      view.assessmentKind === 'paid'
+      view.assessmentKind === 'paid' &&
+      !(isTeacher && (quoted || offerTerms?.expectedShares !== undefined))
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,

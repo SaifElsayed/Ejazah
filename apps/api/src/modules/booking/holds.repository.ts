@@ -56,6 +56,8 @@ export interface NewHold {
    * programme package's lead hold only; the programme copies them when it starts.
    */
   readonly preferredDurationMinutes?: number;
+  /** 006:T056 (FR-808; ERD `slot_holds.country_code`): the pricing country, on every time's row. */
+  readonly countryCode?: string;
 }
 
 /** The active holds on the scope's slot or of its student (either, when both are given). */

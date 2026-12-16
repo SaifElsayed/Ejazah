@@ -88,7 +88,7 @@ export function createCatalogUse({
  * the caller's transaction, exported for the probe of its queries
  * (`tests/db-integrity/discovery-slots.spec.ts`).
  */
-export { type NearestSlot, nearestFreeSlots } from './nearest-slot.service.js';
+export { createNearestSlots, type NearestSlot, nearestFreeSlots } from './nearest-slot.service.js';
 
 /** The `booking` namespace, mounted by `app.router.ts` (T032). */
 export { bookingRouter } from './booking.router.js';
@@ -280,6 +280,7 @@ export {
   type CheckoutHoldDependencies,
   type CheckoutHoldStore,
   checkoutHoldStore,
+  type CheckoutPrices,
   checkoutTeacherName,
   type HeldOrders,
   type HeldOrdersOf,
@@ -328,6 +329,8 @@ export {
   type PayTarget,
   payTargetOf,
   payTermsOf,
+  feeInCountry,
+  quotedOf,
   type QuotedSummary,
   summaryChanges,
 } from './pay.service.js';
@@ -655,6 +658,7 @@ export { offerSessionCountOf } from './programmes.repository.js';
 // B-FA lane r2 (006:T028 amended): and the renewal's days to pay, read by `platform.publicConfig`.
 export {
   createRenewals,
+  type RenewalDependencies,
   RENEWAL_PAY_DAYS_SETTING,
   type Renewals,
   type RenewalSwitchView,

@@ -71,6 +71,7 @@ A port with exactly one implementation, forever, is an extra file, an extra indi
 | Email                                               | ✓     | One-time codes for email verification and password reset (ADR 0012). Providers change on price; a stand-in in development. Built in Phase 1. |
 | Sign-in (Google, Apple)                             | ✓     | Identity tokens verified on the server against the providers' published keys (ADR 0012 D2); the device holds no provider secret. The live adapter and the stand-in share one interface (`specs/002-identity/contracts/ports.md`); the stand-in is what development and tests run. Built in Phase 1. |
 | SMS / OTP                                           | ✓     | Providers change on price. Trivial interface. Unused in MVP: phone sign-up is deferred (ADR 0012); the port and its stand-in stay.                                                                                                         |
+| Exchange rates                                      | ✓     | One published source a day, asked by `fetch-exchange-rates` alone (ADR 0031 D8); a source changes on terms and reach, and the stand-in is what development and tests run. Built in the country batch (amended 2026-12-16). |
 | Chat                                                | ✗     | Built in-house on Postgres + Server-Sent Events (tRPC subscriptions on the user surface, `live.events`; amended 2026-11-05, R-324 of `specs/004-sessions/research.md`). A port would abstract your own code from itself. Add one if Stream or Sendbird ever becomes real. |
 | Search                                              | ✗     | A filtered Postgres query. The repository already is the port. Moving to Meilisearch means swapping the repository implementation — that seam exists. |
 | Profiles, booking, sessions, certification, reviews | ✗     | Core domain. There is nothing to swap them for. Abstracting your own domain behind an adapter is the classic over-abstraction mistake.                |
@@ -156,7 +157,7 @@ The enforcement rule: money-carrying records (gateway order, gross, fee, net) ex
 
 ## 4. Backend modules
 
-Each module has a service (all rules), a repository (all queries), a router (thin tRPC procedures), an `index.ts` (public entry), and a README. Twelve modules, one per data-model domain; the machine-readable form is `packages/config/module-tables.json`, which the table-ownership lint rule reads (R-API-6, ADR 0005 D2).
+Each module has a service (all rules), a repository (all queries), a router (thin tRPC procedures), an `index.ts` (public entry), and a README. Thirteen modules, one per data-model domain (`pricing` the thirteenth, amended 2026-12-16 by the country batch, ADR 0031); the machine-readable form is `packages/config/module-tables.json`, which the table-ownership lint rule reads (R-API-6, ADR 0005 D2).
 
 | Module        | Owns                                                                                                                                                                     | Tables                                                                                             |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------- |
@@ -165,6 +166,7 @@ Each module has a service (all rules), a repository (all queries), a router (thi
 | catalog       | subjects, packages, availability, teacher credentials and the isnad chain under them (ADR 0017), signatures; the discovery cards (search and browse over its own tables, filtered by identity's visible ids; amended 2026-11-01) | `subjects` `teacher_subjects` `packages` `availability_slots` `isnad_entries` `teacher_signatures` `teacher_credentials` |
 | booking       | slot holds, enrollments, enrollment confirmation (called by `payments` on a paid event), the outcomes kept for notifications, the discovery router (a card's nearest slot needs holds and enrollments; amended 2026-11-01) | `slot_holds` `enrollments` `enrollment_events` |
 | payments      | gateway orders, signed-webhook ingestion (raw-body HTTP endpoint outside tRPC), payout recipient onboarding, the `confirm-enrollment` and `expire-pending-payments` jobs | `payments` `payment_events`                                                                        |
+| pricing       | the countries a student may pay from, the exchange rates and their daily fetch, the country discounts and their uses, the quotes a price is frozen in (ADR 0031)                 | `pricing_countries` `pricing_country_overrides` `exchange_rates` `country_discounts` `discount_uses` `price_quotes` |
 | sessions      | session generation, live lifecycle, attendance evidence, mutual cancellation, completion, remedies for a session not consumed (ADR 0018), the outage windows and the durable session events (Phase 3, amended 2026-11-05) | `sessions` `session_participant_events` `cancellation_requests` `session_remedies` `session_events` `provider_outages` |
 | chat          | in-session messaging, retention, moderation access                                                                                                                       | `chat_messages`                                                                                    |
 | certification | the teacher's ijazah requests and their review, ijazah granting, PDF, public verification, bars (amended 2026-11-19, Phase 4's close, 005:T026)                          | `ijazahs` `ijazah_bars` `ijazah_requests`                                                          |
@@ -230,6 +232,8 @@ The two notice ports take the place of plan.md:108's imports. Each producer decl
 
 The other direction is payments calling booking's entry with a function of its own, as before the programme: payments' checkout hands booking's hold placement `payableProgrammeOrderAmong` as its `PayableProgrammeOrderOf` (`modules/booking/checkout-holds.service.ts:111`; `modules/payments/checkout.service.ts:567`). The webhook's order branch writes a saved card through payments' own writer (`createProgrammeCardWriter`, `modules/payments/index.ts:104`), its token encrypted with the column cipher `main.ts:569` hands in (R-DB-8). The programmes' sweep is a job, not a module: `advance-programmes` reaches booking, moderation (`compensationCasesAmong`) and payments through their entries, as every job does. The administrator's programme procedures are booking's (`createProgrammeDecisions`, `createProgrammeAdminReads`), mounted on the admin surface by `main.ts:664-690`. At this commit payments also imports moderation and sessions, for the share releases and the case amounts of track 2's earlier batches, which the table above does not show; the programme adds neither edge. No new edge closes a cycle.
 
+**The graph the country batch builds** (amended 2026-12-16, T066 of `specs/006-programme/tasks.md`; ADR 0031). `pricing` imports identity alone. Catalog, booking, payments, sessions and admin import it: catalog for a teacher's dollar prices in the student's currency, booking and payments for the frozen quotes and the discounts' uses, sessions for a subscription's country on the panel. `main.ts` and `worker.ts` bind its ports, and `apps/api/src/pricing-binds.spec.ts` fails where one is left out. The rates come through the `exchange-rate` port (§3), asked by the job `fetch-exchange-rates` alone. No edge closes a cycle.
+
 **The live channel** (amended 2026-11-05, the owner's decision; `specs/004-sessions/research.md` R-324). One tRPC subscription on the user surface, `live.events`, served as Server-Sent Events by the existing `/trpc` mount: no WebSocket server, no second auth path. The registry of open streams, the bus and the after-commit publisher live in the kernel (`platform/live/`), and each module that produces an event — `sessions`, `chat`, `identity` (standing, deletion, sign-out) — calls the publisher its context carries, so the channel adds no edge to the graph above. Every producer runs in the API process and the bus is in-process: correct while the API is one process. A bus between processes (Redis pub/sub) comes before a second API process, before any event of the worker is made live, and before the payment confirmation is made live; until then the worker publishes nothing. On shutdown the API ends every live stream before it closes the server, which would otherwise wait on them.
 
 **Configuration the clients read (ADR 0021 D4).** `SUPPORT_EMAIL` is a required key of `env.schema.ts` with no default, a valid address, validated at startup like every other key. It is not a row of `settings` (§3.14 of the SRS) and not a string in either catalogue: no admin edits it from the panel, so a taken-over admin account cannot point users at another mailbox; a change of address is a configuration change, not a release. The kernel serves it through `platform.publicConfig`, a `publicProcedure` with a declared rate limit (T170) and an `.output(schema)`, returning `{ supportEmail }`; the phone app and the public pages read it at start-up, cache the last value and never block start-up on it. The admin panel has no support link. The key enters `.env.example` with the Phase 2 task that declares it in `env.schema.ts`, since `config.spec.ts` keeps the two equal.
@@ -258,7 +262,7 @@ ijazah/
 │   │   ├── platform/
 │   │   │   ├── ports/               §3.4
 │   │   │   └── config/ logging/ errors/ guards/ crypto/ db/ idempotency/ health/
-│   │   ├── modules/                 twelve, one per domain (§4)
+│   │   ├── modules/                 thirteen, one per domain (§4)
 │   │   │   └── booking/
 │   │   │       ├── booking.service.ts       ALL rules
 │   │   │       ├── booking.repository.ts    ALL queries
@@ -278,7 +282,7 @@ ijazah/
 ├── packages/
 │   ├── tokens/     — tokens.json + icons.json: THE design source (ADR 0020); nothing reads them at runtime
 │   ├── contracts/  — tRPC types, Zod schemas, shared enums
-│   ├── money/      — the branded Piasters type for package prices. NOTHING else touches money
+│   ├── money/      — the branded Piasters type, dollars and the 20 currencies, every price rule (ADR 0031). NOTHING else touches money
 │   ├── time/       — slot → UTC, DST-safe. NOTHING else does timezone maths
 │   └── config/     eslint (incl. boundary rules and the internal plugin) · tsconfig · prettier · module-tables.json
 │
@@ -287,6 +291,7 @@ ijazah/
 │   │   ├── base.prisma            datasource, generator, every enum
 │   │   ├── identity.prisma        verification.prisma   catalog.prisma
 │   │   ├── booking.prisma         payments.prisma       sessions.prisma       chat.prisma
+│   │   ├── pricing.prisma
 │   │   ├── platform.prisma        (idempotency_keys — the kernel's one table)
 │   │   ├── certification.prisma   reviews.prisma        moderation.prisma
 │   │   └── notifications.prisma   admin.prisma

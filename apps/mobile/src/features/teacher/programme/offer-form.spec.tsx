@@ -52,6 +52,54 @@ const form = (
   />
 );
 
+describe('the teacher’s expected share (006:T060, FR-808)', () => {
+  const expectedShares = {
+    session30_piasters: 7_000,
+    session45_piasters: 8_750,
+    session60_piasters: 10_500,
+    assessmentPaid_piasters: 5_250,
+  };
+
+  it('shows the share of the count and that it may differ, and no amount of the student’s', async () => {
+    await inBothDirections(
+      () => form({ terms: { expectedShares }, assessmentPaid: 7_500 }),
+      async (_rendered, direction) => {
+        await fireEvent.changeText(
+          screen.getByLabelText(said(direction, 'programme.teacher.offer.sessionCount')),
+          '40',
+        );
+        // 40 × 70.00 less 52.50.
+        expect(
+          screen.getByText(
+            said(direction, 'programme.teacher.offer.expectedShare', { amount: '2,747.50' }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'programme.teacher.offer.expectedShareNote')),
+        ).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'programme.teacher.offer.total'))).toBeNull();
+        expect(screen.queryByText(/ج\.م/)).toBeNull();
+      },
+    );
+    expect(
+      unmarked(translate('ar', 'programme.teacher.offer.expectedShare', { amount: '700' })),
+    ).toBe('نصيبك المتوقع: 700 جنيه');
+    expect(unmarked(translate('ar', 'programme.teacher.offer.expectedShareNote'))).toBe(
+      'قد يختلف قليلًا حسب المبلغ الذي يصل',
+    );
+  });
+
+  it('shows the total as before where the server answers no share', async () => {
+    await renderIn('rtl', form({}));
+    await fireEvent.changeText(
+      screen.getByLabelText(said('rtl', 'programme.teacher.offer.sessionCount')),
+      '40',
+    );
+    expect(screen.getByText(said('rtl', 'programme.teacher.offer.total'))).toBeTruthy();
+    expect(screen.queryByText(said('rtl', 'programme.teacher.offer.expectedShareNote'))).toBeNull();
+  });
+});
+
 describe('the offer’s notes field (006:T049)', () => {
   it.each([
     [

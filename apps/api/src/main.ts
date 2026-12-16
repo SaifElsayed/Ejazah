@@ -30,6 +30,7 @@ const [
     createAdminServices,
     createAuditWriter,
     createSettingsReader,
+    pricingReasons,
     // 002:T180: the start-up report of missing settings.
     reportMissingSettings,
     resolveAdminSession,
@@ -52,7 +53,7 @@ const [
   { filesRoutes },
   payments,
   { standInCheckoutRoutes },
-  { CONFIRM_ENROLLMENT },
+  { CONFIRM_ENROLLMENT, createZeroOrders },
   sessionsModule,
   chat,
   // T003 of specs/005-certification, the owner's Q16 (b): the image line's numbers (T073).
@@ -71,6 +72,8 @@ const [
   { DELIVER_NOTIFICATION },
   // R1 T206: the deletion's composition, shared with worker.ts.
   { composeAccountDeletion },
+  // 006:T055 to T058 (SRS §3.6.4; ADR 0031): the rates, the countries and the discounts.
+  pricing,
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -113,6 +116,7 @@ const [
   import('./modules/notifications/index.js'),
   import('./jobs/deliver-notification.js'),
   import('./account-deletion.js'),
+  import('./modules/pricing/index.js'),
 ]);
 
 // R3 T183: the crash reports' environment and release (`SENTRY_ENVIRONMENT`, `SENTRY_RELEASE`).
@@ -127,6 +131,14 @@ const database = openDatabase(config.DATABASE_URL, {
   poolMax: config.DATABASE_POOL_MAX,
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+});
+// 006:T057 (FR-810): the country's discount in force.
+const countryDiscounts = pricing.createCountryDiscounts();
+// 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
+catalog.bindEgpView({
+  database,
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
 });
 
 // Every operational number is read through this reader (FR-034); the process refuses to start
@@ -176,6 +188,22 @@ const administration = {
 // (R-API-15).
 // 003:T101 (track 2, B-M1): the payment gateway writes its warn line to the process's logger.
 const ports = selectPorts(config, log);
+// 006:T056 (FR-805): the country of a request or a hold, and the one check of the paying entries.
+const pricingCountries = pricing.createPricingCountries({
+  gateway: ports.payment,
+  paymentMode: config.PAYMENT_MODE,
+});
+const payableCountries = pricing.payableCountriesOver(pricingCountries, log);
+// 006:T060 (FR-808): the frozen quotes. Every service that prices takes them; unbound, it prices in
+// pounds with no quote.
+const quotes = pricing.createQuotes({
+  countries: pricingCountries,
+  rates: pricing.ratesInForce,
+  discounts: countryDiscounts,
+  settings,
+  paidAdditions: payments.paidAdditionsOf,
+  log,
+});
 
 // What the identity module's services are built over (T048): the database, the settings, the key
 // its tokens are signed under, and the single-use marks of nonces and onboarding tokens in Redis,
@@ -286,7 +314,11 @@ const enrollmentSide = booking.createEnrollmentSide({
   settings,
   // 006:T028, PR #165 r1 Major 1: the close hook opens no renewal; the `advance-programmes` sweep does
   // (`worker.ts`, its own transaction).
-  programmes: { deleteProgrammeCard: payments.deleteProgrammeCard, log },
+  programmes: {
+    deleteProgrammeCard: payments.deleteProgrammeCard,
+    paidAdditions: payments.paidAdditionsOf,
+    log,
+  },
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).
@@ -382,6 +414,12 @@ const services = {
       use: booking.createCatalogUse({ settings }),
       // 003:T129 (SRS DEC-111): sessions' answer to the make-ups booked on a make-up time.
       makeupTimeBookings: { nextBookedOf: sessionsModule.makeupTimeBookingsOf },
+      // 006:T058 (FR-804): the rates, the teacher's own country and the discounts they share.
+      pricing: {
+        rates: pricing.ratesInForce,
+        countries: pricingCountries,
+        discounts: countryDiscounts,
+      },
     }),
     // T003 of specs/005-certification: `teacher.signature.get`.
     signature: teacherSignatures,
@@ -401,12 +439,19 @@ const services = {
     // T025's catalog discovery through catalog's entry, each call in a transaction of its own (B27
     // integration): the seam takes none, and catalog's reads run on the one they are given.
     catalog: (() => {
-      const discovery = catalog.createDiscoveryCatalog(settings, ports.storage);
+      const discovery = catalog.createDiscoveryCatalog(settings, ports.storage, {
+        // 006:T059 (FR-805): each student's prices, by their country.
+        rates: pricing.ratesInForce,
+        countries: pricingCountries,
+        discounts: countryDiscounts,
+      });
       const reads = transactionsOver(database);
       return {
-        browse: (requester, input) => reads.run((tx) => discovery.browse(tx, requester, input)),
+        browse: (requester, input, reader) =>
+          reads.run((tx) => discovery.browse(tx, requester, input, reader)),
         filters: (requester, input) => reads.run((tx) => discovery.filters(tx, requester, input)),
-        teacher: (requester, input) => reads.run((tx) => discovery.teacher(tx, requester, input)),
+        teacher: (requester, input, reader) =>
+          reads.run((tx) => discovery.teacher(tx, requester, input, reader)),
       };
     })(),
     database,
@@ -425,6 +470,9 @@ const services = {
     programmeAmounts: payments.programmeOfferAmountsOf,
     // 006:T013 (DEC-112 Q-B2 (a)): `programme.cancel`'s close hook deletes the saved card.
     deleteProgrammeCard: payments.deleteProgrammeCard,
+    // 006:T057 (FR-814): and gives back the enrollment's use of a limited discount.
+    paidAdditions: payments.paidAdditionsOf,
+    quotes,
     // 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): `programme.cancel` refuses `payment_processing`
     // while a programme order is payable or paid and not yet processed.
     programmeOrders: payments.checkoutOrdersAmong,
@@ -456,6 +504,25 @@ const services = {
     // 006:T039 of specs/006-programme (B-MW integration; FR-766, FR-767): the process's logger, to
     // which `checkout.hold` writes a refusal of the weekly times (ids and the cause).
     log,
+    // 006:T056 (FR-805): the hold, Pay and a renewal's payment refused where nothing is payable.
+    countries: payableCountries,
+    // 006:T059 (FR-807): the summary's price in the hold's country.
+    prices: {
+      settings,
+      countries: pricingCountries,
+      terms: pricing.createPriceTerms({ rates: pricing.ratesInForce, discounts: countryDiscounts }),
+    },
+    quotes,
+    // 006:T061 (FR-815): an order of 0 is settled by the confirm job's own step. An app from before
+    // `paid` opens the address, a page of the platform's where nothing is paid.
+    zeroOrders: createZeroOrders({
+      settings,
+      notices: notificationWriter,
+      quotes,
+      log,
+      address: new URL(TERMS_PATH, config.API_PUBLIC_ORIGIN ?? `http://localhost:${config.PORT}`)
+        .href,
+    }),
   }),
   // `sessions.get` and `sessions.join` (T011 of specs/004-sessions): the session read under both
   // accounts' locks, the room and the token through the video port after the commit. The kernel's
@@ -532,6 +599,8 @@ const services = {
         firstSequenceNumber: 1,
       }),
     programmeOrders: payments.payableProgrammeOrderAmong,
+    countries: payableCountries,
+    quotes,
   }),
   // 006:T028 of specs/006-programme (B-FA; SRS DEC-116; FR-761; kernel.md's `bookAgain` row): a
   // later recitation package with the same teacher, keyed through the kernel's idempotency, Pay's
@@ -543,6 +612,8 @@ const services = {
     settings,
     log,
     programmeOrders: payments.payableProgrammeOrderAmong,
+    countries: payableCountries,
+    quotes,
   }),
 };
 
@@ -650,6 +721,8 @@ const routes = {
 
 // The admin module's services behind the administrator surface (T067), bound to the surface's port.
 // `admins.add` queues `deliver-admin-invite` with the id alone (R-110), on the queue above.
+// 006:T055 (SRS DEC-149): the rates' acts, and their two counts on the admin home.
+const exchangeRatesAdmin = pricing.createExchangeRatesAdmin({ idempotency, settings, log });
 const adminModuleServices = createAdminServices({
   database,
   settings,
@@ -665,6 +738,7 @@ const adminModuleServices = createAdminServices({
   // T081 of specs/004-sessions (FR-512): `users.delete`, identity's deletion without the
   // re-authentication and without T080's check, on the administrator's transaction.
   userDeletion: services.identity.deletion,
+  exchangeRates: (tx) => exchangeRatesAdmin.home(tx),
   // T004 of specs/005-certification (FR-602): `users.setCertificateName`, identity's certificate-name
   // service on the administrator's transaction.
   certificateNames: services.identity.certificateName,
@@ -731,6 +805,7 @@ const adminServices = {
       idempotency,
       settings,
       deleteProgrammeCard: payments.deleteProgrammeCard,
+      paidAdditions: payments.paidAdditionsOf,
       log,
       // 006:T021 (SRS DEC-113; B-P4, Q-1 (a) amended; kernel.md 006:T021): a `charge_unknown`
       // decision's payments entries: the month's orders, the order's lock and status, the expiry.
@@ -768,6 +843,21 @@ const adminServices = {
   // R3 004:T094 (SRS DEC-137, FR-ADMIN-4 as amended): `chatBlocks.*`, a user's or an enrollment's
   // chat blocks, read audited, and the administrator's lift with its reason.
   chatBlocks: chat.createChatBlockAdministration({ settings }),
+  // 006:T055 to T057 (FR-817): `exchangeRates.*`, `pricingCountries.*` and `discounts.*`, each act
+  // with its reason.
+  exchangeRates: exchangeRatesAdmin,
+  pricingCountries: pricing.createPricingCountriesAdmin({
+    idempotency,
+    gateway: ports.payment,
+    log,
+    reasons: pricingReasons,
+  }),
+  countryDiscounts: pricing.createDiscountAdministration({
+    settings,
+    paidAdditions: payments.paidAdditionsOf,
+    log,
+    reasons: pricingReasons,
+  }),
   // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
   // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.
   enrollmentTimeRequests: booking.createTimeRequestAdmin({

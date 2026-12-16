@@ -50,6 +50,10 @@ import type { PaymentPort } from '../../apps/api/src/platform/ports/payment/paym
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
 import { addHours, addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, SETTINGS, THURSDAY_0900 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const cipher = new ColumnCipher(KEY);
@@ -109,7 +113,7 @@ function justBefore(id: string): string {
  * its page is booking's own, started just before this world's enrollment and narrowed to it, so the
  * suite's other programmes on the shared database are left alone.
  */
-function sweepOf(enrollmentId: string) {
+function sweepOf(enrollmentId: string, payment: PaymentPort = fake) {
   const real = programmeSweepOver({
     database,
     settings,
@@ -120,7 +124,7 @@ function sweepOf(enrollmentId: string) {
     monthOrders: programmeMonthOrdersOf,
     charges: createProgrammeCharges({
       database,
-      payment: fake,
+      payment,
       cipher,
       gateway: 'fake',
       paymentMode: 'test',
@@ -179,9 +183,9 @@ async function dueWorld() {
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 25_000n,
-      price45Piasters: 30_000n,
-      price60Piasters: 35_000n,
+      price30UsdCents: 500n,
+      price45UsdCents: 600n,
+      price60UsdCents: 700n,
       isActive: true,
     },
     select: { id: true },
@@ -375,6 +379,28 @@ describe('the double run over the real tables (006:T015; R-API-14)', () => {
     expect(items).toEqual([{ status: 'open' }]);
     expect(await automaticOrdersOf(enrollmentId)).toHaveLength(1);
     expect(errors).toEqual([]);
+  });
+});
+
+// PR #176 r1 Minor 1: the currency's integration taken away while the programme runs in it.
+describe('a month due in a currency the gateway no longer charges (006:T061)', () => {
+  it('records no order, calls nothing, reports nothing, and pauses the unpaid programme', async () => {
+    const { enrollmentId } = await dueWorld();
+    // Its last session more than a week ago: the weekly time has come round with the month unpaid.
+    const endsAt = new Date(addHours(await dbNow(), -24 * 9));
+    await database.session.updateMany({
+      where: { enrollmentId },
+      data: { scheduledStartAt: new Date(addMinutes(endsAt, -60)), scheduledEndAt: endsAt },
+    });
+    const calls = fake.calls.length;
+    const closed = { ...fake, canCharge: () => false } as unknown as PaymentPort;
+    await sweepOf(enrollmentId, closed).run();
+    expect(errors).toEqual([]);
+    expect(await automaticOrdersOf(enrollmentId)).toEqual([]);
+    expect(fake.calls.length).toBe(calls);
+    await expect(
+      database.programme.findUniqueOrThrow({ where: { enrollmentId }, select: { state: true } }),
+    ).resolves.toEqual({ state: 'paused' });
   });
 });
 

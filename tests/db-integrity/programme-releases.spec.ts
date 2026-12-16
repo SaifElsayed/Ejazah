@@ -31,6 +31,10 @@ import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fi
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository';
 import { piasters } from '../../packages/money/src/index';
 import { CAIRO, confirmationWorld, NOW, THURSDAY_0900 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 let database: Database;
 
@@ -129,9 +133,9 @@ async function programmeWorld(asked: ProgrammeWorld) {
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 22_500n,
-      price60Piasters: 25_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 450n,
+      price60UsdCents: 500n,
       isActive: true,
     },
     select: { id: true },
@@ -255,9 +259,10 @@ async function sweep(enrollmentId: string, paymentId: string) {
               instalmentMonth: null,
               paid_piasters: piasters(50_000),
               share_piasters: piasters(35_000),
+              topup_piasters: piasters(0),
               sharePercent: 70,
               halfPercent: 25,
-              refunded_piasters: piasters(0),
+              refund: null,
             },
           ]
         : [],

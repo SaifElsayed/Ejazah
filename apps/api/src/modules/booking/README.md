@@ -16,7 +16,7 @@ Every function of the entry that writes takes the caller's transaction and says 
 
 ## Shape
 
-The rules live in the services (`*.service.ts`), the queries in the repositories (`*.repository.ts`), and each router is thin: validate, call one service method, return (`booking.router.ts` under `booking`, `discovery.router.ts` under `discovery`, `enrollments.router.ts` under `enrollments`, `teacher-students.router.ts` under `teacher.students` and `teacher.today`). Booking imports identity, catalog and sessions (ARCHITECTURE §4, the module graph); payments, the jobs and `main.ts` import it. `index.ts` is the only import path.
+The rules live in the services (`*.service.ts`), the queries in the repositories (`*.repository.ts`), and each router is thin: validate, call one service method, return (`booking.router.ts` under `booking`, `discovery.router.ts` under `discovery`, `enrollments.router.ts` under `enrollments`, `teacher-students.router.ts` under `teacher.students` and `teacher.today`). Booking imports identity, catalog and sessions (ARCHITECTURE §4, the module graph) and, since 006:T056, pricing (ADR 0031); payments, the jobs and `main.ts` import it. `index.ts` is the only import path.
 
 `catalog-use.repository.ts` (T020) answers catalog's `CatalogUse` port, bound in `main.ts` through `createCatalogUse`: whether a package has an enrollment, and the enrollment count of each package; whether a slot is in use is `slot-occupancy.service.ts`'s since T026. Queries only, on the caller's transaction and with no lock: the caller holds its locks before it asks (T005's rule 1).
 
@@ -38,6 +38,8 @@ The rules live in the services (`*.service.ts`), the queries in the repositories
 
 `order-failed.repository.ts` (T038) is the `order_failed` outcome payments' order branch appends through `recordOrderFailed`, written by `enrollment-events.repository.ts`. `session-lengths.repository.ts` (T048) is each enrollment's session length for the time zone re-resolution job. `order-enrollments.service.ts` and `order-enrollments.repository.ts` (T052) are what the admin's payments monitor reads of an order's enrollment: its student and status for a page of orders, and one enrollment's package, status, progress and outcomes; payments reads them here and never reads `enrollments` itself.
 
+006:T056, T059, T060 (the country batch): a hold keeps the pricing country it was placed in (`slot_holds.country_code`), and Pay reads the hold's, never the request's. `pay.service.ts` freezes the assessment's quote where the enrollment is inserted; `programme-quotes.service.ts` freezes the offer's under the enrollment's lock, in the assessment's country, and a renewal's where it is opened, in the country of the one it renews, priced again when its student pays from another. Both are written through pricing's `Quotes`, which `main.ts` and `worker.ts` bind. A limited discount's use is given back by a hold's release and by the programme's close. The student reads the amounts in their currency; the teacher reads an expected share in pounds and never the price, its currency or the country.
+
 ## Requirement ids
 
 - FR-312, FR-318 (a package with an enrollment and a slot in use keep their terms; R-207): `catalog-use.repository.ts`, `slot-occupancy.service.ts`.
@@ -52,5 +54,6 @@ The rules live in the services (`*.service.ts`), the queries in the repositories
 - FR-390 to FR-393, FR-395, FR-BOOK-7 (the student's enrollments, the teacher's students and day, derived progress, both zones, the fields each side sees): `enrollment-lists.service.ts`, `enrollment-lists.repository.ts`, `enrollments.router.ts`, `teacher-students.router.ts`.
 - FR-BOOK-12, FR-354, FR-356, FR-358 (booking's part of `checkout.hold`, `checkout.pay` and `checkout.retry`; R-208): `checkout-holds.service.ts`, `checkout-holds.repository.ts`, `pay.service.ts`, `pay.repository.ts`.
 - FR-380 to FR-386 (`checkout.current`'s and `checkout.status`'s reads; T037): `checkout-reads.service.ts`.
+- FR-805, FR-807, FR-808, FR-814 (the hold's country, the frozen quotes of an assessment, an offer and a renewal): `pay.service.ts`, `programme-quotes.service.ts`, `renewals.service.ts`.
 - FR-370 (each enrollment's session length for the time zone re-resolution; R-210, T048): `session-lengths.repository.ts`.
 - FR-400, R-220 (what the admin's payments monitor reads of an order's enrollment: its student and status for a page of orders, and one enrollment's package, status, progress and outcomes; read-only, no lock): `order-enrollments.service.ts`, `order-enrollments.repository.ts`.

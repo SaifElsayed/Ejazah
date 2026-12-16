@@ -3,8 +3,17 @@
 // An instant is printed as its day in the zone given; a calendar day (`YYYY-MM-DD`) as itself.
 // The English boards print the day first with a short month («14 Oct 2026»), as British English
 // does, so English dates are formatted in `en-GB` (AdminApplicationsEn). T009: an amount of
-// piasters, in pounds.
-import { type Piasters, toPlainNumber } from '@ijazah/money';
+// piasters, in pounds. 006:T065: one of US cents, in dollars.
+import type { MoneyAmount } from '@ijazah/contracts';
+import {
+  money,
+  moneyText,
+  type Piasters,
+  piasters,
+  toPlainNumber,
+  type UsdCents,
+  usdText,
+} from '@ijazah/money';
 import { cityOf } from '@ijazah/time/cities';
 
 import { formattingTag, type Locale, translate } from '../i18n';
@@ -80,4 +89,44 @@ export function formatPounds(amount_piasters: Piasters, locale: Locale): string 
     maximumFractionDigits: 2,
   }).format(toPlainNumber(amount_piasters) / PIASTERS_PER_POUND);
   return translate(locale, 'admin.common.amount', { amount });
+}
+
+/**
+ * «76.00 ريال سعودي», "76.00 Saudi riyals": an amount in its own currency, always to that currency's
+ * decimals; pounds as every page writes them (006:T065; FR-817).
+ */
+export function formatMoney({ currency, amount_minor }: MoneyAmount, locale: Locale): string {
+  if (currency === 'EGP') return formatPounds(piasters(amount_minor), locale);
+  const text = moneyText(money(currency, amount_minor));
+  const decimals = text.split('.')[1]?.length ?? 0;
+  return translate(locale, 'admin.common.money', {
+    amount: new Intl.NumberFormat(formattingTag(locale), {
+      minimumFractionDigits: decimals,
+      maximumFractionDigits: decimals,
+    }).format(Number(text)),
+    currency: translate(locale, `admin.pricing.currencyNames.${currency}`),
+  });
+}
+
+/**
+ * An amount in the student's currency beside its pounds: «76.00 ريال سعودي · 1,013.33 ج.م»; the pounds
+ * alone where they are the currency. `pounds` is a formatted amount, or the words of one not known
+ * (FR-813), never a 0.
+ */
+export function formatMoneyAndPounds(
+  amount: MoneyAmount | undefined,
+  pounds: string,
+  locale: Locale,
+): string {
+  return amount === undefined || amount.currency === 'EGP'
+    ? pounds
+    : translate(locale, 'admin.common.moneyAndPounds', {
+        money: formatMoney(amount, locale),
+        pounds,
+      });
+}
+
+/** «5.50 دولار», "$5.50": a price or a fee as it is typed, in US dollars (006:T065; DEC-148). */
+export function formatDollars(amount_usd_cents: UsdCents, locale: Locale): string {
+  return translate(locale, 'admin.settings.units.usdCents', { value: usdText(amount_usd_cents) });
 }

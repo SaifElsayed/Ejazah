@@ -9,7 +9,6 @@
 // read made on opening fails the screen shows its retry state (T086). A later failed read of the
 // configuration changes nothing: its numbers are already known (PR #169's review, round 1, Minor 1).
 import type { CheckoutSummary } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -24,7 +23,6 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import { formatPounds } from '../../../../lib/formatters';
 import { OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import {
@@ -35,6 +33,7 @@ import {
   usePackageLine,
 } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
+import { summaryPrice } from '../price';
 import {
   checkoutStatusQueryKey,
   isEnrollmentId,
@@ -111,7 +110,7 @@ function Waiting({ summary }: { readonly summary: CheckoutSummary | undefined })
         <Text variant="callout" tone="muted" align="center">
           {t('student.checkoutProcessing.summary', {
             package: packageLine(summary),
-            amount: formatPounds(piasters(summary.price_piasters), locale),
+            amount: summaryPrice(summary, locale),
           })}
         </Text>
       )}

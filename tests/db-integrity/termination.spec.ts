@@ -731,7 +731,7 @@ async function enrolledInTen(taken: number) {
   const studentId = await person(await hashPassword(PASSWORD));
   const enrollmentId = await confirmed(on, on.slotIds[0] ?? '', studentId);
   await database.$executeRaw`
-    UPDATE payments SET gross_piasters = 1000000, teacher_share_rate_percent = 70,
+    UPDATE payments SET gross_piasters = 1000000, charged_minor = 1000000, teacher_share_rate_percent = 70,
                         teacher_share_piasters = 700000
     WHERE enrollment_id = ${enrollmentId}::uuid`;
   const states = await sessionStates(enrollmentId);
@@ -772,6 +772,8 @@ describe("a student's deletion's case (003:T125, DEC-96)", () => {
         refund_piasters: 600_000,
         release_piasters: 280_000,
         refunded_piasters: 0,
+        refund: { currency: 'EGP', amount_minor: 600_000 },
+        refunded: { currency: 'EGP', amount_minor: 0 },
       },
     });
     const { scheduledEndAt } = await database.session.findFirstOrThrow({
@@ -805,9 +807,10 @@ describe("a student's deletion's case (003:T125, DEC-96)", () => {
       instalmentMonth: null,
       paid_piasters: piasters(1_000_000),
       share_piasters: piasters(700_000),
+      topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
-      refunded_piasters: piasters(0),
+      refund: null,
     };
     // The sweep's page narrowed to this enrollment's order, so it judges no other row.
     const sweep = () =>

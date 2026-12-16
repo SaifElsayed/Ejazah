@@ -65,6 +65,6 @@ export function useRetryCheckout(enrollmentId: string): () => Promise<void> {
       idempotencyKey: key.current,
     });
     key.current = null;
-    await openHostedCheckout(handover.checkoutUrl, enrollmentId);
+    await openHostedCheckout(handover, enrollmentId);
   }, [client, enrollmentId]);
 }

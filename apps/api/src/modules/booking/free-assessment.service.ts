@@ -51,7 +51,6 @@ import type {
   PackageTrack,
 } from '@ijazah/contracts';
 import { teacherSharePercent } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 import {
   addDays,
   endOfLocalDay,
@@ -79,13 +78,14 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { assessmentFeeOf, readSlot } from '../catalog/index.js';
 import { accountCreatedAt } from '../identity/index.js';
+import type { PayableCountries } from '../pricing/index.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { bookedOnTrackBetween, countedOf } from './free-assessment.repository.js';
 import { type FreeOfferRow, openOfferOf } from './free-offers.repository.js';
 import { FREE_ASSESSMENT_ZONE, freeNumbersOf } from './free-offers.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
-import { enrollOnHold, payStoreOver, payTargetOf, type QuotedSummary } from './pay.service.js';
+import { enrollOnHold, type PayStore, payStoreOver, payTargetOf, quotedOf } from './pay.service.js';
 import { type ProgrammeRates, startProgramme } from './programmes.service.js';
 
 /** §3.14's rates a free programme starts with (FR-746), payments' keys read by name here. */
@@ -246,6 +246,10 @@ export interface FreeAssessmentDependencies {
   readonly generate: GenerateAssessment;
   /** Payments' read of a payable programme order (Pay's check, 006:T009), bound by `main.ts`. */
   readonly programmeOrders: PayableProgrammeOrderOf;
+  /** 006:T056 (FR-805): the check of the hold's country, pricing's; none bound, no refusal. */
+  readonly countries?: PayableCountries;
+  /** 006:T060 (FR-808): pricing's quotes; none bound, nothing is priced in the hold's country. */
+  readonly quotes?: PayStore['quotes'];
   /** The clock before the transaction; the system's unless a spec sets one. */
   readonly now?: () => Date;
 }
@@ -327,10 +331,12 @@ export function createFreeAssessmentServices({
   log,
   generate,
   programmeOrders,
+  countries,
+  quotes,
   now = () => new Date(),
 }: FreeAssessmentDependencies): FreeAssessmentServices {
   const transactions = transactionsOver(database);
-  const payStore = payStoreOver(programmeOrders);
+  const payStore = payStoreOver(programmeOrders, quotes);
 
   const bookFreeOn = async (
     tx: Transaction,
@@ -344,10 +350,7 @@ export function createFreeAssessmentServices({
       readonly enrollmentId: string;
     },
   ): Promise<BookFreeOutput> => {
-    const quoted: QuotedSummary = {
-      ...input.quoted,
-      price_piasters: piasters(input.quoted.price_piasters),
-    };
+    const quoted = quotedOf(input.quoted);
     const { track } = quoted;
     const before = await clockTimestamp(tx);
     const target = await payTargetOf(
@@ -355,6 +358,7 @@ export function createFreeAssessmentServices({
       { studentUserId: student.userId, holdId: input.holdId, at: before },
       quoted,
       payStore,
+      countries,
     );
     if (target.kind !== 'assessment') throw new DomainError('NOT_FOUND');
     if (payByOf(target.hold.expiresAt, read.terms).getTime() <= before.getTime()) {

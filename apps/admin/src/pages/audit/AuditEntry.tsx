@@ -15,6 +15,8 @@
 // started with one line each. A field of the same name on any other action is shown as stored.
 // 002:T149: the sign-in's entries say why a sign-in was refused, until when an account is locked and
 // the recovery codes left.
+// 006:T065 (FR-817): the pricing entries (`pricing_country.*`, `exchange_rate.*`, `discount.*`) name
+// their fields and say them in words (`pricing-entries.ts`).
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
 import type { FreeOfferPeriodMode } from '@ijazah/contracts/admin';
 import { AUDIT_REASON_NOTE_GIVEN } from '@ijazah/contracts/admin';
@@ -40,6 +42,7 @@ import { limitText, PERIOD_LABEL, TRACK_LABEL } from '../programmes/free-offer-w
 import type { FreeOfferTrack } from '../programmes/queries';
 import { FREE_RETURN_REASON } from '../programmes/words';
 import { actionText, targetHref, targetText } from './actions';
+import { isPricingEntry, PRICING_FIELD_TEXT, pricingText } from './pricing-entries';
 import { type AuditEntry as Entry, useAuditEntry } from './queries';
 
 const FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
@@ -68,7 +71,19 @@ const FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
   historyId: 'admin.audit.fields.historyId',
   // 006:T032: the cap an excused release was added under.
   cap_piasters: 'admin.audit.fields.cap',
+  // 006:T065 (FR-813): the order, what it brought, and the figure a correction replaced.
+  paymentId: 'admin.audit.fields.paymentId',
+  received_piasters: 'admin.audit.fields.received',
+  previous_piasters: 'admin.audit.fields.previousReceived',
 };
+
+/** The fields that hold pounds on any entry. */
+const IN_POUNDS: ReadonlySet<string> = new Set([
+  'amount_piasters',
+  'cap_piasters',
+  'received_piasters',
+  'previous_piasters',
+]);
 
 /** 006:T031: a free offer's entries' fields (`free_offer.*`), named only on those entries. */
 const FREE_OFFER_FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
@@ -129,6 +144,7 @@ const isFreeOfferEntry = (action: string) => action.startsWith('free_offer.');
 function fieldLabel(action: string, field: string): MessageKey | undefined {
   return (
     (isFreeOfferEntry(action) ? FREE_OFFER_FIELD_TEXT[field] : undefined) ??
+    (isPricingEntry(action) ? PRICING_FIELD_TEXT[field] : undefined) ??
     SIGN_IN_FIELD_TEXT[action]?.[field] ??
     FIELD_TEXT[field]
   );
@@ -293,6 +309,10 @@ function Detail({ entry }: { readonly entry: Entry }) {
       ? freeOfferText(field, value, t, locale, zone)
       : undefined;
     if (typeof freeOffer === 'string') return <span>{freeOffer}</span>;
+    const pricing = isPricingEntry(entry.action)
+      ? pricingText(field, value, t, locale, zone)
+      : undefined;
+    if (pricing !== undefined) return <span>{pricing}</span>;
     if (freeOffer !== undefined) {
       return (
         <span className="stack">
@@ -487,11 +507,7 @@ function plainText(
       time: timeOfDay(value, locale, zone),
     });
   }
-  if (
-    (field === 'amount_piasters' || field === 'cap_piasters') &&
-    typeof value === 'number' &&
-    isPiasters(value)
-  ) {
+  if (IN_POUNDS.has(field) && typeof value === 'number' && isPiasters(value)) {
     return formatPounds(value, locale);
   }
   if (Array.isArray(value)) {

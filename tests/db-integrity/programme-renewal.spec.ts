@@ -55,6 +55,10 @@ import type { PaymentPort } from '../../apps/api/src/platform/ports/payment/paym
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader';
 import { addHours, addMinutes } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, SETTINGS, THURSDAY_0900 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const cipher = new ColumnCipher(KEY);
@@ -162,9 +166,9 @@ async function monthlyWorld({
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 25_000n,
-      price45Piasters: 30_000n,
-      price60Piasters: 35_000n,
+      price30UsdCents: 500n,
+      price45UsdCents: 600n,
+      price60UsdCents: 700n,
       isActive: true,
     },
     select: { id: true },
@@ -564,6 +568,7 @@ describe('programme.renew against the automatic charge of the same month (006:T0
     // While the renewal's order is at the gateway (no lock held), the sweep's retry step runs whole.
     const payment: PaymentPort = {
       ...fake,
+      canCharge: () => true,
       createCheckout: async (...args) => {
         const checkout = await fake.createCheckout(...args);
         retried = await monthsOf().step('retry', enrollmentId, { askedNoAnswer: false });
@@ -616,6 +621,7 @@ describe('programme.renew and programme.pay in live mode through the composed ch
     const created: unknown[] = [];
     const payment: PaymentPort = {
       ...fake,
+      canCharge: () => true,
       createCheckout: async (...args) => {
         created.push(args);
         return fake.createCheckout(...args);
@@ -652,7 +658,7 @@ describe('programme.renew and programme.pay in live mode through the composed ch
 // tables: month 2 of 9,750 over forty sessions once a week is 975.
 describe('the automatic renewal’s consent on the order that was paid (006:T051)', () => {
   const consentsOf = (termsVersion: string) => ({
-    autoRenew: { textVersion: '2026-12-13', amount_piasters: 97_500 },
+    autoRenew: { textVersion: '2026-12-16', amount_piasters: 97_500 },
     terms: { termsVersion },
   });
   /** Month 2's orders: whose charge each is, its amount in piasters, and the consent it keeps. */
@@ -687,7 +693,7 @@ describe('the automatic renewal’s consent on the order that was paid (006:T051
       automatic: false,
       charged: 97_500,
       card_consent_at: expect.any(Date),
-      card_consent_version: '2026-12-13',
+      card_consent_version: '2026-12-16',
       terms_consent_at: order?.card_consent_at,
       terms_consent_version: '2026-12',
     });

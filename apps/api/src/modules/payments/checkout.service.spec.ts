@@ -5,7 +5,8 @@
 // previous order is cancelled before the hold is placed again, and that an order the transaction
 // refused or a duplicate made unnecessary is cancelled at the gateway. Over the real tables and the
 // stand-in gateway: `tests/db-integrity/checkout.spec.ts`.
-import { piasters } from '@ijazah/money';
+import type { MoneyAmount } from '@ijazah/contracts';
+import { money, type Money, piasters, rateOfText, usdCents } from '@ijazah/money';
 import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -26,9 +27,23 @@ import {
   PayableCheckout,
 } from '../booking/index.js';
 import type { ProgrammePayTarget, ProgrammeRenewTarget } from '../booking/index.js';
-import type { AssessmentOrder } from './checkout.repository.js';
-import { CHECKOUT_URL_COLUMN, CheckoutService, type CheckoutSteps } from './checkout.service.js';
+import type { Quote } from '../pricing/index.js';
+import type { AssessmentOrder, ZeroOrder } from './checkout.repository.js';
+import {
+  CHECKOUT_URL_COLUMN,
+  CheckoutService,
+  type CheckoutSteps,
+  type ZeroOrders,
+} from './checkout.service.js';
 import { createProgrammePayee, type PaymentMode } from './programme-payee.js';
+import { bindEgpView } from '../catalog/index.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindEgpView({
+  database: {} as Transaction,
+  rates: { ratesInForce: async () => new Map([['EGP', rateOfText('50')]]) },
+  discounts: { discountOf: async () => null },
+});
 
 const id = (n: number) => `0199d0a0-0000-7000-8000-${String(n).padStart(12, '0')}`;
 const STUDENT = id(10);
@@ -98,7 +113,7 @@ const settings: SettingsReader = {
         ijazah_half_release_percent: 25,
         // 006:T005: the programme on, its assessment 30 minutes at 200 EGP.
         programme_enabled: 1,
-        assessment_price_piasters: 20_000,
+        assessment_price_usd_cents: 400,
         assessment_duration_minutes: 30,
         // 006:T016: the early-renewal days, the seed's.
         programme_renew_early_days: 3,
@@ -115,7 +130,9 @@ function fakeIdempotency(log: unknown[][]) {
   /** 006:T039: the input each key was read with. */
   const keyed: unknown[] = [];
   let competitor: JsonValue | undefined;
+  let runs = 0;
   return {
+    runs: () => runs,
     stored,
     keyed,
     /** The next `run` meets a duplicate that committed this outcome first. */
@@ -136,6 +153,7 @@ function fakeIdempotency(log: unknown[][]) {
         request: { key: string; scope: string },
         effect: (tx: Transaction) => Promise<T>,
       ) => {
+        runs += 1;
         const name = `${request.scope}:${request.key}`;
         if (competitor !== undefined) {
           stored.set(name, competitor);
@@ -204,9 +222,35 @@ const holdRow: HeldRow = {
 
 /** 006:T051 (SRS DEC-145): both ticks, the first with the amount read: month 1's 950 EGP. */
 const consentsOf = (amount_piasters = 95_000, termsVersion = '2026-12') => ({
-  autoRenew: { textVersion: '2026-12-13', amount_piasters },
+  autoRenew: { textVersion: '2026-12-16', amount_piasters },
   terms: { termsVersion },
 });
+
+/** 006:T061: a frozen quote of `total`; an offer's over 40 sessions, with a month's instalment fee. */
+function quoteOfTotal(stage: Quote['stage'], total: Money, instalmentFee_minor = 0): Quote {
+  return {
+    country: 'SA',
+    currency: total.currency,
+    rate: rateOfText('3.75'),
+    egpRate: rateOfText('50'),
+    discount: null,
+    listUnit: total,
+    unit: total,
+    listTotal: total,
+    total,
+    enrollmentId: ENROLLMENT,
+    stage,
+    unit_usd_cents: usdCents(500),
+    unitCount: stage === 'offer' ? 40 : 1,
+    instalmentFeeMonth: money(total.currency, instalmentFee_minor),
+    frozenAt: NOW,
+  };
+}
+/** ADR 0031's Saudi numbers: $5 a session and a $3 assessment, 1.20 SAR the month's fee. */
+const SAUDI = {
+  offer: quoteOfTotal('offer', money('SAR', 75_000), 120),
+  assessment: quoteOfTotal('assessment', money('SAR', 1_125)),
+};
 
 interface World {
   /** What each placement attempt does, in turn; the last repeats. */
@@ -270,6 +314,14 @@ interface World {
   termsVersion?: string;
   /** 006:T051: when `terms_version` last changed (002:T205's day is this plus the notice days). */
   readonly termsChangedAt?: Date;
+  /** 006:T061: the quotes each transaction finds, in turn; the last repeats. */
+  readonly quotes?: readonly { readonly offer?: Quote; readonly assessment?: Quote }[];
+  /** 006:T061: the currencies the gateway holds no integration for. */
+  readonly unchargeable?: readonly string[];
+  /** 006:T061 (FR-815): the confirm step's refusal of an order of 0; `unbound` for no step at all. */
+  readonly zero?: Error | 'unbound';
+  /** 006:T060: the fee's total in the hold's country; none by default. */
+  readonly feeIn?: Money;
 }
 
 function setUp(world: World = {}) {
@@ -287,14 +339,21 @@ function setUp(world: World = {}) {
   let orders = 0;
   let checks = 0;
   let renewChecks = 0;
+  let transactions = 0;
+  const zeroOrders: ZeroOrder[] = [];
   /** 006:T009: what each placement was handed as payments' read of the programme orders. */
   const handed: string[] = [];
+  /** 006:T056: the country each programme check was handed. */
+  const claims: unknown[] = [];
   /** 006:T039: the weekly times each placement was asked. */
   const asked: (readonly string[])[] = [];
   // 006:T040 (§H 52 (3)): the preferences handed to the placement.
   const preferred: unknown[] = [];
   const steps: CheckoutSteps = {
-    transaction: async (work) => work({} as Transaction),
+    transaction: async (work) => {
+      transactions += 1;
+      return work({} as Transaction);
+    },
     // T175: booking's read through the visibility predicate, as `checkoutHoldStore` reads it.
     teacherName: async (_tx, requester, teacherUserId) => {
       log.push(['teacher name', requester, teacherUserId]);
@@ -331,6 +390,34 @@ function setUp(world: World = {}) {
     lockOrderTarget: async (_tx, target, stillPayable) => {
       log.push(['lock target', target.holdId, stillPayable(HOLD_EXPIRES)]);
       if (world.lockError !== undefined) throw world.lockError;
+    },
+    quoteOf: async (_tx, _enrollmentId, stage) => {
+      // The first transaction reads before the gateway, the next under the record's locks.
+      const found = world.quotes ?? [];
+      const [last] = found.slice(-1);
+      const quotes = found[transactions <= 1 && idempotency.runs() === 0 ? 0 : 1] ?? last;
+      const fee = world.feeIn;
+      if (stage === 'assessment' && fee !== undefined) return quoteOfTotal(stage, fee);
+      return quotes?.[stage] ?? null;
+    },
+    feeInCountry: async () => {
+      if (world.feeIn === undefined) return undefined;
+      const total = world.feeIn;
+      return {
+        country: 'SA',
+        currency: total.currency,
+        rate: rateOfText(total.currency === 'EGP' ? '50' : '3.75'),
+        egpRate: rateOfText('50'),
+        discount: null,
+        listUnit: total,
+        unit: total,
+        listTotal: total,
+        total,
+      };
+    },
+    insertZeroOrder: async (_tx, order) => {
+      zeroOrders.push(order);
+      log.push(['insert zero order', order.id]);
     },
     insertOrder: async (_tx, order) => {
       inserted.push(order);
@@ -428,6 +515,7 @@ function setUp(world: World = {}) {
       checks += 1;
       log.push(['programme check', request.studentUserId, request.enrollmentId, checks]);
       expect(typeof dependencies.orders).toBe('function');
+      claims.push(request.countryClaim);
       const refused = world.programmeRefusal;
       if (refused !== undefined && (refused.at === 'first') === (checks === 1)) {
         throw refused.error;
@@ -490,6 +578,17 @@ function setUp(world: World = {}) {
       if (world.cancelFails === true) throw new Error('the gateway is down');
       return world.cancel ?? 'cancelled';
     },
+    canCharge: (currency: string) => !(world.unchargeable ?? []).includes(currency),
+  };
+  const zeroStep: ZeroOrders = {
+    address: 'https://api.example',
+    prepare: async () => ({
+      lock: async (_tx, enrollmentId) => void log.push(['zero lock', enrollmentId]),
+      settle: async (_tx, paymentId) => {
+        log.push(['zero settle', paymentId]);
+        if (world.zero instanceof Error) throw world.zero;
+      },
+    }),
   };
   const cipher = {
     encrypt: (plaintext: string, column: string, rowId: string) =>
@@ -512,7 +611,7 @@ function setUp(world: World = {}) {
         if (key === 'assessment_teacher_share_percent' && world.assessmentPercent !== undefined) {
           return Promise.resolve(schema.parse(world.assessmentPercent));
         }
-        if (key === 'assessment_price_piasters' && world.assessmentFee !== undefined) {
+        if (key === 'assessment_price_usd_cents' && world.assessmentFee !== undefined) {
           return Promise.resolve(schema.parse(world.assessmentFee));
         }
         if (key === 'programme_enabled' && world.programmeEnabled !== undefined) {
@@ -533,6 +632,7 @@ function setUp(world: World = {}) {
     now: () => world.now ?? NOW,
     report: (error) => void reported.push(error),
     steps,
+    ...(world.zero === 'unbound' ? {} : { zeroOrders: zeroStep }),
     ...(world.paymentMode === undefined
       ? {}
       : {
@@ -552,11 +652,13 @@ function setUp(world: World = {}) {
     idempotency,
     reported,
     inserted,
+    zeroOrders,
     payees,
     saveCards,
     recipientsAsked,
     readers,
     handed,
+    claims,
     asked,
     preferred,
   };
@@ -676,7 +778,7 @@ describe("the teacher's share split to the payee (T101; ADR 0025 D2, SRS DEC-80,
     await service.retry(student, retryInput);
 
     expect(recipientsAsked).toEqual([TEACHER]);
-    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_piasters: 70_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_minor: 70_000 }]);
   });
 
   it("asks a payment's order to split the share at the setting's rate", async () => {
@@ -687,7 +789,7 @@ describe("the teacher's share split to the payee (T101; ADR 0025 D2, SRS DEC-80,
     await service.pay(student, payInput);
 
     expect(recipientsAsked).toEqual([TEACHER]);
-    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_piasters: 33_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_minor: 33_000 }]);
   });
 
   it('asks for no split when the teacher has no verified recipient (live mode refuses it at the gateway)', async () => {
@@ -1174,8 +1276,243 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       ORDER_EXPIRES.toISOString(),
     ]);
     expect(readers).toEqual([
-      { open: true, assessmentPrice_piasters: 20_000, assessmentDurationMinutes: 30 },
+      {
+        open: true,
+        assessmentPrice_piasters: 20_000,
+        assessmentPrice_usd_cents: 400,
+        assessmentDurationMinutes: 30,
+      },
     ]);
+  });
+
+  it('006:T060: an assessment held in Egypt is charged the fee as it is priced there', async () => {
+    const { service, inserted } = setUp({
+      kind: 'assessment',
+      feeIn: money('EGP', 10_000),
+    });
+    const price = { currency: 'EGP' as const, amount_minor: 10_000 };
+    const quoted = { ...assessmentQuote.quoted, price_piasters: 10_000, price };
+    await service.pay(student, { ...assessmentQuote, quoted });
+    expect(inserted.map((order) => order.gross_piasters)).toEqual([10_000]);
+  });
+
+  it('006:T061: an assessment is charged in the student’s currency, on Pay and on Retry, its split in it too', async () => {
+    const price = { currency: 'SAR' as const, amount_minor: 1_125 };
+    const recipient = 'rcp_teacher_verified';
+    const pays = setUp({ kind: 'assessment', feeIn: money('SAR', 1_125), recipient });
+    const quoted = { ...assessmentQuote.quoted, price_piasters: 15_000, price };
+    await pays.service.pay(student, { ...assessmentQuote, quoted });
+    const retries = setUp({ kind: 'assessment', quotes: [SAUDI], recipient });
+    await retries.service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY });
+    for (const { log, inserted, payees } of [pays, retries]) {
+      const [created] = log.filter(([kind]) => kind === 'gateway create');
+      expect(created?.slice(2, 4)).toEqual([1_125, 'SAR']);
+      expect(payees).toEqual([{ recipientRef: recipient, share_minor: 788 }]);
+      expect(inserted).toEqual([
+        expect.objectContaining({
+          kind: 'assessment',
+          currency: 'SAR',
+          charged_minor: 1_125,
+          instalmentFee_minor: 0,
+          teacherShare_minor: 788,
+          gross_piasters: null,
+          teacherShare_piasters: null,
+        }),
+      ]);
+    }
+  });
+
+  it('006:T061: a currency the gateway holds no integration for is refused before it', async () => {
+    const asked = { enrollmentId: ENROLLMENT, saveCard: false, idempotencyKey: KEY };
+    const quiet = { info: () => undefined };
+    const world = { quotes: [SAUDI], unchargeable: ['SAR'] } as const;
+    const retry = setUp({ ...world, kind: 'assessment' });
+    const first = setUp(world);
+    const month = setUp(world);
+    for (const [{ log, inserted }, call] of [
+      [retry, retry.service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY })],
+      [first, first.service.programmePay(student, { ...asked, plan: 'in_full' }, quiet)],
+      [month, month.service.programmeRenew(student, asked, quiet)],
+    ] as const) {
+      const refused = await refusal(call);
+      expect([refused.code, refused.details]).toEqual([
+        'CONFLICT',
+        [{ path: 'cause', code: 'currency_not_chargeable' }],
+      ]);
+      expect(log.some(([kind]) => kind === 'gateway create')).toBe(false);
+      expect(inserted).toEqual([]);
+    }
+  });
+
+  it('006:T061: a quote written anew before the order’s record is refused with the new amount, the order cancelled', async () => {
+    const repriced = { assessment: quoteOfTotal('assessment', money('EGP', 7_500)) };
+    const { service, inserted, log } = setUp({ kind: 'assessment', quotes: [SAUDI, repriced] });
+    const refused = await refusal(
+      service.retry(student, { enrollmentId: ENROLLMENT, idempotencyKey: KEY }),
+    );
+    expect([refused.code, refused.details]).toEqual([
+      'SUMMARY_CHANGED',
+      [{ path: 'summary.price', code: 'EGP 7500' }],
+    ]);
+    expect(inserted).toEqual([]);
+    expect(log.some(([kind]) => kind === 'gateway cancel')).toBe(true);
+  });
+
+  describe('006:T061 (FR-807, FR-811): a programme off its frozen quotes', () => {
+    const quiet = { info: () => undefined };
+    const asked = { enrollmentId: ENROLLMENT, saveCard: false, idempotencyKey: KEY };
+    // 750.00 SAR less 2.00 as paid: 748.00 in full, ten months of 74.80 with 1.20 the fee in each.
+    const quotes = [
+      { offer: SAUDI.offer, assessment: quoteOfTotal('assessment', money('SAR', 200)) },
+    ];
+
+    it('in full the rest with no fee; by month the fee in it, the first payment and a later one alike', async () => {
+      const full = setUp({ quotes });
+      await full.service.programmePay(student, { ...asked, plan: 'in_full' }, quiet);
+      expect(full.inserted[0]).toMatchObject({
+        kind: 'rest_in_full',
+        currency: 'SAR',
+        charged_minor: 74_800,
+        instalmentFee_minor: 0,
+        teacherShare_minor: 52_360,
+      });
+      const first = setUp({ quotes });
+      await first.service.programmePay(student, { ...asked, plan: 'monthly' }, quiet);
+      const later = setUp({ quotes });
+      await later.service.programmeRenew(student, asked, quiet);
+      for (const { inserted } of [first, later]) {
+        expect(inserted[0]).toMatchObject({
+          kind: 'instalment',
+          currency: 'SAR',
+          charged_minor: 7_600,
+          instalmentFee_minor: 120,
+          teacherShare_minor: 5_236,
+        });
+      }
+    });
+
+    it('takes the assessment off only where it was paid', async () => {
+      const { service, inserted } = setUp({ quotes, programme: { assessmentKind: 'free' } });
+      await service.programmePay(student, { ...asked, plan: 'in_full' }, quiet);
+      expect(inserted[0]).toMatchObject({ charged_minor: 75_000 });
+    });
+
+    it('the consent’s amount is the first charge, in its currency; the pounds of old are not it', async () => {
+      const consents = (amount: MoneyAmount) => ({
+        autoRenew: { textVersion: '2026-12-16', amount },
+        terms: { termsVersion: '2026-12' },
+      });
+      const send = (sent: object) =>
+        setUp({ quotes }).service.programmePay(
+          student,
+          { ...asked, plan: 'monthly', saveCard: true, consents: sent },
+          quiet,
+        );
+      await send(consents({ currency: 'SAR', amount_minor: 7_600 }));
+      for (const [sent, code] of [
+        [consents({ currency: 'SAR', amount_minor: 7_480 }), 'consent_outdated'],
+        [consents({ currency: 'EGP', amount_minor: 7_600 }), 'consent_outdated'],
+        [consentsOf(7_600), 'consent_outdated'],
+        [
+          { autoRenew: { textVersion: '2026-12-16' }, terms: { termsVersion: '2026-12' } },
+          'consent_required',
+        ],
+        [
+          {
+            autoRenew: {
+              textVersion: '2026-12-13',
+              amount: { currency: 'SAR', amount_minor: 7_600 },
+            },
+            terms: { termsVersion: '2026-12' },
+          },
+          'consent_outdated',
+        ],
+      ] as const) {
+        expect((await refusal(send(sent))).details).toEqual([{ path: 'cause', code }]);
+      }
+    });
+
+    it('a rest that does not split is refused by month', async () => {
+      const small = [{ offer: quoteOfTotal('offer', money('SAR', 0)) }];
+      const pay = setUp({ quotes: small }).service.programmePay(
+        student,
+        { ...asked, plan: 'monthly' },
+        quiet,
+      );
+      expect((await refusal(pay)).details).toEqual([{ path: 'cause', code: 'in_full_only' }]);
+      const renew = setUp({ quotes: small }).service.programmeRenew(student, asked, quiet);
+      expect((await refusal(renew)).details).toEqual([{ path: 'cause', code: 'nothing_due' }]);
+    });
+  });
+
+  describe('006:T061 (FR-815; ADR 0031 D7): an order of 0', () => {
+    const quiet = { info: () => undefined };
+    const quotes = [{ offer: quoteOfTotal('offer', money('SAR', 0)) }];
+    const rest = {
+      enrollmentId: ENROLLMENT,
+      plan: 'in_full' as const,
+      saveCard: false,
+      idempotencyKey: KEY,
+    };
+
+    it('the rest: no gateway, one paid order settled after the confirm step’s locks, and one answer to two taps', async () => {
+      const { service, zeroOrders, inserted, log } = setUp({ quotes });
+      const answer = { checkoutUrl: 'https://api.example', paid: true };
+      await expect(service.programmePay(student, rest, quiet)).resolves.toEqual(answer);
+      await expect(service.programmePay(student, rest, quiet)).resolves.toEqual(answer);
+      expect(zeroOrders).toEqual([
+        expect.objectContaining({
+          kind: 'rest_in_full',
+          currency: 'SAR',
+          halfReleaseRatePercent: 25,
+        }),
+      ]);
+      expect(inserted).toEqual([]);
+      const steps = log.map(([kind]) => kind);
+      expect(steps.filter((kind) => String(kind).startsWith('gateway'))).toEqual([]);
+      const recorded = steps.slice(steps.indexOf('transaction'));
+      expect(
+        recorded.filter((kind) => kind !== 'key read' && kind !== 'terms read').slice(0, 6),
+      ).toEqual([
+        'transaction',
+        'zero lock',
+        'programme check',
+        'insert zero order',
+        'zero settle',
+        'commit',
+      ]);
+    });
+
+    it('the assessment on Pay: the same, and its enrollment named', async () => {
+      const { service, zeroOrders, log } = setUp({ kind: 'assessment', feeIn: money('SAR', 0) });
+      const price = { currency: 'SAR' as const, amount_minor: 0 };
+      const quoted = { ...assessmentQuote.quoted, price_piasters: 0, price };
+      await expect(service.pay(student, { ...assessmentQuote, quoted })).resolves.toMatchObject({
+        paid: true,
+        enrollmentId: ENROLLMENT_DRAWN,
+      });
+      expect(zeroOrders).toHaveLength(1);
+      expect(log.some(([kind]) => kind === 'gateway create' || kind === 'zero lock')).toBe(false);
+    });
+
+    it('where the confirm step refuses, nothing is stored', async () => {
+      const refused = new DomainError('SLOT_TAKEN');
+      const { service, idempotency, log } = setUp({ quotes, zero: refused });
+      await expect(service.programmePay(student, rest, quiet)).rejects.toBe(refused);
+      expect(idempotency.stored.size).toBe(0);
+      expect(log.some(([kind]) => kind === 'commit')).toBe(false);
+    });
+
+    it('no amount a client sends makes an order 0, and a step left unbound is loud', async () => {
+      const paid = setUp({ kind: 'assessment' });
+      const quoted = { ...assessmentQuote.quoted, price_piasters: 0 };
+      await paid.service.pay(student, { ...assessmentQuote, quoted }).catch(() => undefined);
+      expect(paid.zeroOrders).toEqual([]);
+      const unbound = setUp({ quotes, zero: 'unbound' });
+      await expect(unbound.service.programmePay(student, rest, quiet)).rejects.toThrow(
+        'no confirm step',
+      );
+    });
   });
 
   it('006:T027 red first: creates the assessment’s order at assessment_teacher_share_percent (60), the share staying 70: 500 EGP splits 300 (Q-m1 (a), FR-751)', async () => {
@@ -1183,7 +1520,7 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       kind: 'assessment',
       sharePercent: 70,
       assessmentPercent: 60,
-      assessmentFee: 50_000,
+      assessmentFee: 1_000,
       recipient: 'rcp_teacher_verified',
     });
     await service.pay(student, {
@@ -1199,7 +1536,7 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
         halfReleaseRatePercent: 25,
       }),
     ]);
-    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_piasters: 30_000 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_teacher_verified', share_minor: 30_000 }]);
   });
 
   it('006:T027 red first: an assessment’s Retry takes the assessment’s percent too; a package’s order keeps the share', async () => {
@@ -1294,6 +1631,13 @@ describe('programme.pay: the first payment of the rest, in full or a month (006:
       'EGP',
       ORDER_EXPIRES.toISOString(),
     ]);
+  });
+
+  it('checks the programme with the country the request claims, before the gateway and on the record (006:T056)', async () => {
+    const { service, claims } = setUp();
+    const countryClaim = { code: 'SA', source: 'play' } as const;
+    await service.programmePay({ ...student, countryClaim }, payRest('in_full'), log);
+    expect(claims).toEqual([countryClaim, countryClaim]);
   });
 
   it('006:T027 red first: pays month 1 after the fee (DEC-117): (10,000 − 500) ÷ 40 × 4 = 950 EGP, an instalment of month 1', async () => {
@@ -1597,7 +1941,7 @@ describe('programme.pay refuses payee_unverified before the gateway (006:T016; F
   it('live mode with the account verified: the order is created with its payee', async () => {
     const { service, payees } = setUp({ paymentMode: 'live', recipient: 'rcp_verified' });
     await service.programmePay(student, payRest('monthly'), log);
-    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 66_500 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_minor: 66_500 }]);
   });
 
   it('test mode refuses nothing: the stand-in charges with no payee', async () => {
@@ -1785,7 +2129,7 @@ describe('programme.renew: the next month by hand (006:T016; FR-713a, FR-715, FR
   it('after a no_payee refusal, once the payout account is verified, takes the month by hand with its payee (PR #153 r4 Minor 1)', async () => {
     const { service, payees } = setUp({ paymentMode: 'live', recipient: 'rcp_verified' });
     await service.programmeRenew(student, renew(), log);
-    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_piasters: 66_500 }]);
+    expect(payees).toEqual([{ recipientRef: 'rcp_verified', share_minor: 66_500 }]);
   });
 
   it('test mode refuses nothing: the stand-in charges with no payee', async () => {
@@ -1889,7 +2233,7 @@ describe('the automatic renewal’s consent in two ticks (006:T051; SRS DEC-145,
           kind: 'instalment',
           gross_piasters: 95_000,
           cardConsentAt: NOW,
-          cardConsentVersion: '2026-12-13',
+          cardConsentVersion: '2026-12-16',
           termsConsentAt: NOW,
           termsConsentVersion: '2026-12',
         }),
@@ -1995,7 +2339,7 @@ describe('the automatic renewal’s consent in two ticks (006:T051; SRS DEC-145,
       await send(ticked.service, { consents: both });
       expect(ticked.idempotency.keyed[0]).toMatchObject({
         saveCard: 1,
-        consentText: '2026-12-13',
+        consentText: '2026-12-16',
         consentAmount_piasters: 95_000,
         consentTerms: '2026-12',
       });

@@ -11,8 +11,9 @@
 // the predicate has already answered.
 //
 // 006:T004 (R-503, R-516; Q-5 (a)): every package read here says whether it is a programme package
-// and reads its terms by shape (`packageTermsOf`); whether a programme package is shown is the
-// service's to decide (the switch and the assessment's price), so nothing here reads a setting.
+// and reads its terms by shape; whether a programme package is shown is the service's to decide (its
+// track's assessment fee), so nothing here reads a setting. 006:T059: a programme package's prices are
+// its dollars (an active one has them, ERD section 15 rule 121); the service prices them.
 import type { PackageTrack, SubjectSummary } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -20,8 +21,26 @@ import {
   type FixedTerms,
   type PackageIjazahRow,
   packageTermsOf,
-  type ProgrammeTerms,
+  type ProgrammeUsdPriceRow,
+  usdPricesOf,
 } from './packages.repository.js';
+
+/** 006:T059: a programme package's terms as discovery reads them, its three dollar prices. */
+export interface DollarProgrammeTerms {
+  readonly track: PackageTrack;
+  readonly isProgramme: true;
+  readonly usdPrices: ProgrammeUsdPriceRow;
+}
+
+type TermsColumns = Parameters<typeof packageTermsOf>[0] & Parameters<typeof usdPricesOf>[0];
+
+function termsOf(columns: TermsColumns): FixedTerms | DollarProgrammeTerms {
+  const usdPrices = columns.isProgramme ? usdPricesOf(columns) : null;
+  if (usdPrices !== null) return { track: columns.track, isProgramme: true, usdPrices };
+  const terms = packageTermsOf(columns);
+  if (terms.isProgramme) throw new Error('packages: an active programme package with no dollars');
+  return terms;
+}
 
 /**
  * One teacher's active packages on one subject and track, once however many there are; 006:T004:
@@ -51,7 +70,7 @@ export interface CardSubject {
  * One of a card's active packages, what its track badge and its price per session need; 006:T004:
  * by shape, a programme package's three prices.
  */
-export type CardPackage = { readonly teacherUserId: string } & (FixedTerms | ProgrammeTerms);
+export type CardPackage = { readonly teacherUserId: string } & (FixedTerms | DollarProgrammeTerms);
 
 /** Each teacher, subject and track of an active package, of `subjectId` only when named. */
 export async function activeOfferings(
@@ -107,7 +126,7 @@ export async function cardSubjects(
 
 /** The active packages of each of `teacherIds`: track and terms, by shape (006:T004). */
 export async function cardPackages(
-  tx: Pick<Transaction, 'package'>,
+  tx: Transaction,
   teacherIds: readonly string[],
 ): Promise<CardPackage[]> {
   if (teacherIds.length === 0) return [];
@@ -123,11 +142,14 @@ export async function cardPackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
+      price30UsdCents: true,
+      price45UsdCents: true,
+      price60UsdCents: true,
     },
   });
   return rows.map(({ teacherUserId, ...columns }) => ({
     teacherUserId,
-    ...packageTermsOf(columns),
+    ...termsOf(columns),
   }));
 }
 
@@ -143,11 +165,11 @@ export type ProfilePackage = {
    * for the rows other specs build by hand; the read here sets it.
    */
   readonly ijazah?: PackageIjazahRow | null;
-} & (FixedTerms | ProgrammeTerms);
+} & (FixedTerms | DollarProgrammeTerms);
 
 /** The teacher's active packages, oldest first (the id is a UUID v7), as the teacher's own list. */
 export async function profilePackages(
-  tx: Pick<Transaction, 'package'>,
+  tx: Transaction,
   teacherId: string,
 ): Promise<ProfilePackage[]> {
   const rows = await tx.package.findMany({
@@ -173,6 +195,9 @@ export async function profilePackages(
       price30Piasters: true,
       price45Piasters: true,
       price60Piasters: true,
+      price30UsdCents: true,
+      price45UsdCents: true,
+      price60UsdCents: true,
     },
   });
   return rows.map(({ id, subject, credential, ...columns }) => ({
@@ -182,7 +207,7 @@ export async function profilePackages(
       credential?.status === 'approved'
         ? { credentialId: credential.id, riwaya: credential.listedRiwaya }
         : null,
-    ...packageTermsOf(columns),
+    ...termsOf(columns),
   }));
 }
 

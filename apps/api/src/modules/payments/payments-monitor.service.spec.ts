@@ -49,12 +49,20 @@ function order(n: number, overrides: Partial<MonitorOrderRow> = {}): MonitorOrde
     gatewayOrderId: `fake_order_${n}`,
     gatewayTransactionId: null,
     status: 'created',
+    chargedMinor: 120_000n,
+    instalmentFeeMinor: 0n,
     grossPiasters: 120_000n,
+    grossRecordedByAdminId: null,
+    grossRecordedAt: null,
+    grossRecordedReason: null,
+    gatewayGrossPiasters: null,
+    teacherTopupPiasters: 0n,
     gatewayFeePiasters: null,
     netPiasters: null,
     teacherShareRatePercent: null,
     teacherSharePiasters: null,
     refundedPiasters: 0n,
+    refundedMinor: 0n,
     refundReportedAt: null,
     currency: 'EGP',
     createdAt: new Date(CREATED[n - 1] ?? '2026-11-09T10:00:00Z'),
@@ -174,6 +182,9 @@ function storeOf(orders: readonly MonitorOrderRow[]): Recorded {
       );
     },
     enrollmentOf: async (_tx, enrollmentId) => (enrollmentId === E_AMAL ? monitored : null),
+    // 006:T065 (FR-PAYG-11 as amended): Amal's enrollment was priced in Saudi Arabia, the rest have no quote.
+    pricingOf: async (_tx, ids) =>
+      new Map(ids.includes(E_AMAL) ? [[E_AMAL, { country: 'SA', discount: null }]] : []),
     namesOf: async (_tx, ids) => {
       asked.push(['namesOf', [...ids].sort()]);
       return new Map(ids.flatMap((id) => (names.has(id) ? [[id, names.get(id)!]] : [])));
@@ -224,6 +235,17 @@ describe('payments.list', () => {
     expect(answer).not.toHaveProperty('nextCursor');
   });
 
+  it('names the country each order was priced in, and none for an enrollment with no quote (006:T065)', async () => {
+    const service = serviceOver(storeOf([order(1), order(2)]));
+    const { items } = await service.list(tx, {});
+    expect(items.map(({ paymentId, country }) => [paymentId, country])).toEqual([
+      [orderId(2), undefined],
+      [orderId(1), 'SA'],
+    ]);
+    expect(items[0]).not.toHaveProperty('country');
+    expect((await service.get(tx, orderId(1))).country).toBe('SA');
+  });
+
   it('hands the status filter to the store', async () => {
     const store = storeOf([order(1), order(2, { status: 'paid' }), order(3)]);
     const answer = await serviceOver(store).list(tx, { status: 'paid' });
@@ -239,6 +261,26 @@ describe('payments.list', () => {
     expect(answer.items.map(({ paymentId }) => paymentId)).toEqual([orderId(4), orderId(2)]);
     expect(answer).not.toHaveProperty('nextCursor');
     expect(store.asked).toContainEqual(['orderPage.enrollmentId', E_HUDA]);
+  });
+
+  // 006:T061 (FR-811): the panel alone names the instalment fee.
+  it('answers what the student was charged in their currency, with the fee inside it', async () => {
+    const month = order(1, {
+      kind: 'instalment',
+      instalmentMonth: 2,
+      currency: 'SAR',
+      chargedMinor: 7_600n,
+      instalmentFeeMinor: 120n,
+      grossPiasters: null,
+    });
+    const { items } = await serviceOver(storeOf([month])).list(tx, {});
+    const read = await serviceOver(storeOf([month])).get(tx, orderId(1));
+    for (const answer of [items[0], read]) {
+      expect(answer).toMatchObject({
+        charged: { currency: 'SAR', amount_minor: 7_600 },
+        instalmentFee: { currency: 'SAR', amount_minor: 120 },
+      });
+    }
   });
 
   it('answers the amounts as reported, fee and net absent until paid, and names the student', async () => {
@@ -257,6 +299,8 @@ describe('payments.list', () => {
         gatewayOrderId: 'fake_order_2',
         createdAt: '2026-11-02T10:00:00.000Z',
         student: { displayName: 'هدى سمير' },
+        charged: { currency: 'EGP', amount_minor: 120_000 },
+        instalmentFee: { currency: 'EGP', amount_minor: 0 },
         gross_piasters: piasters(120_000),
         gatewayFee_piasters: piasters(3_480),
         net_piasters: piasters(116_520),
@@ -271,6 +315,9 @@ describe('payments.list', () => {
         gatewayOrderId: 'fake_order_1',
         createdAt: '2026-11-01T10:00:00.000Z',
         student: { displayName: 'آمال علي' },
+        country: 'SA',
+        charged: { currency: 'EGP', amount_minor: 120_000 },
+        instalmentFee: { currency: 'EGP', amount_minor: 0 },
         gross_piasters: piasters(120_000),
         refunded_piasters: piasters(0),
         status: 'created',
@@ -288,6 +335,32 @@ describe('payments.list', () => {
     });
     expect(answer.items[1]).not.toHaveProperty('teacherShareRatePercent');
     expect(answer.items[1]).not.toHaveProperty('teacherShare_piasters');
+  });
+
+  // 006:T062 (FR-813, FR-814).
+  it('marks an order whose pounds are not known, and names its platform’s addition', async () => {
+    const waiting = order(2, {
+      status: 'paid',
+      currency: 'SAR',
+      grossPiasters: null,
+      teacherShareRatePercent: 70,
+      teacherTopupPiasters: 5_250n,
+    });
+    const asked: unknown[] = [];
+    const base = storeOf([order(1), waiting]);
+    const store = {
+      ...base,
+      orderPage: async (...args: Parameters<typeof base.orderPage>) => {
+        asked.push(args[1]);
+        return base.orderPage(...args);
+      },
+    };
+    const [item, known] = (await serviceOver(store).list(tx, { egpAwaited: true })).items;
+    expect(item).toMatchObject({ egpAwaited: true, teacherAddition_piasters: 5_250 });
+    expect(item).not.toHaveProperty('teacherShare_piasters');
+    expect(known).not.toHaveProperty('egpAwaited');
+    expect(known).not.toHaveProperty('teacherAddition_piasters');
+    expect(asked[0]).toMatchObject({ egpAwaited: true });
   });
 
   it('answers each order’s refunded total, a partly refunded order still paid (003:T102, DEC-82)', async () => {
@@ -384,6 +457,9 @@ describe('payments.get', () => {
       gatewayTransactionId: 'txn_3',
       status: 'paid',
       createdAt: '2026-11-03T10:00:00.000Z',
+      country: 'SA',
+      charged: { currency: 'EGP', amount_minor: 120_000 },
+      instalmentFee: { currency: 'EGP', amount_minor: 0 },
       gross_piasters: piasters(120_000),
       gatewayFee_piasters: piasters(3_480),
       net_piasters: piasters(116_520),
@@ -465,16 +541,20 @@ describe('payments.get', () => {
     const flagged = order(3, {
       status: 'paid',
       refundedPiasters: 30_000n,
+      refundedMinor: 30_000n,
       refundReportedAt: new Date('2026-11-18T09:00:00Z'),
     });
     const answer = await serviceOver(storeOf([orders[0]!, flagged, refunded])).get(tx, orderId(3));
     expect(answer).toMatchObject({
       status: 'paid',
       refunded_piasters: piasters(30_000),
+      // 006:T063: the total in the order's currency beside it.
+      refunded: { currency: 'EGP', amount_minor: 30_000 },
       refundReportedAt: '2026-11-18T09:00:00.000Z',
     });
     const unflagged = await serviceOver(storeOf(orders)).get(tx, orderId(3));
     expect(unflagged).not.toHaveProperty('refundReportedAt');
+    expect(unflagged).not.toHaveProperty('refunded');
   });
 
   it('answers an unpaid order with no fee, no net and no transaction', async () => {
@@ -589,6 +669,8 @@ describe("the programme's orders on the monitor (006:T018)", () => {
   const unanswered = order(4, {
     gatewayOrderId: null,
     status: 'expired',
+    chargedMinor: 100_000n,
+    instalmentFeeMinor: 0n,
     grossPiasters: 100_000n,
     kind: 'instalment',
     instalmentMonth: 2,
@@ -597,6 +679,8 @@ describe("the programme's orders on the monitor (006:T018)", () => {
   const refused = order(5, {
     gatewayOrderId: null,
     status: 'failed',
+    chargedMinor: 100_000n,
+    instalmentFeeMinor: 0n,
     grossPiasters: 100_000n,
     kind: 'instalment',
     instalmentMonth: 3,
@@ -622,6 +706,8 @@ describe("the programme's orders on the monitor (006:T018)", () => {
       instalmentMonth: 3,
       automatic: true,
       declineKind: 'hard',
+      charged: { currency: 'EGP', amount_minor: 100_000 },
+      instalmentFee: { currency: 'EGP', amount_minor: 0 },
       gross_piasters: piasters(100_000),
     });
     expect(answer.items[1]).toMatchObject({ kind: 'package', automatic: false });

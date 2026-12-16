@@ -13,22 +13,31 @@
 // automatic order, which T014 writes. The reads that hand the reference on as a string refuse a NULL
 // as a broken invariant (`withGatewayOrderId`), never answer it as a reference or as no order.
 import type { Piasters } from '@ijazah/money';
-import { piasters, toPlainNumber } from '@ijazah/money';
+import { piasters } from '@ijazah/money';
 import type { $Enums } from '@prisma/client';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
 import type { HeldOrders, ProgrammePayOrders } from '../booking/index.js';
-import type { OrderStatus } from './payments.repository.js';
+import { amountColumnsOf, type OrderStatus } from './payments.repository.js';
+import type { OrderAmounts } from './programme-amounts.js';
 
 type Client = Pick<Transaction, 'payment'>;
 
-/** The order with its gateway reference; one without is a broken invariant on the checkout's path. */
-function withGatewayOrderId<T extends { readonly gatewayOrderId: string | null }>(
-  row: T,
-): T & { readonly gatewayOrderId: string } {
-  const { gatewayOrderId } = row;
+/**
+ * The order with its gateway reference; one without is a broken invariant on the checkout's path,
+ * save an order of 0, which no gateway took: its own id is its reference (006:T061).
+ */
+function withGatewayOrderId<
+  T extends {
+    readonly id?: string;
+    readonly gatewayOrderId: string | null;
+    readonly chargedMinor?: bigint;
+  },
+>(row: T): T & { readonly gatewayOrderId: string } {
+  const { id, gatewayOrderId, chargedMinor } = row;
   if (gatewayOrderId === null) {
+    if (chargedMinor === 0n && id !== undefined) return { ...row, gatewayOrderId: id };
     throw new Error('checkout: an order with no gateway id on a manual path');
   }
   return { ...row, gatewayOrderId };
@@ -91,18 +100,15 @@ export interface OrderConsents {
 }
 
 /** An order to record as the gateway created it (FR-354, FR-367): `created`, its address encrypted. */
-export interface NewOrder extends Partial<OrderConsents> {
+export interface NewOrder extends Partial<OrderConsents>, OrderAmounts {
   readonly id: string;
   readonly enrollmentId: string;
   readonly gateway: PaymentGateway;
   readonly gatewayOrderId: string;
-  readonly gross_piasters: Piasters;
-  readonly currency: string;
   readonly expiresAt: Date;
   readonly checkoutUrlEncrypted: Uint8Array;
-  /** T104: the rate read when the order was created, and the share it gave (ADR 0025 D1). */
+  /** T104: the rate read when the order was created, which gave its share (ADR 0025 D1). */
   readonly teacherShareRatePercent: number;
-  readonly teacherShare_piasters: Piasters;
   /**
    * 003:T105 (ADR 0025 D2, D6): the ijazah half's percent read when an `ijazah_track` order was
    * created; null on every other order (ERD §15 rule 64).
@@ -120,14 +126,52 @@ export interface NewOrder extends Partial<OrderConsents> {
 
 /** Writes the order. The caller holds its enrollment's lock. */
 export async function insertOrder(tx: Client, order: NewOrder): Promise<void> {
-  const { gross_piasters, checkoutUrlEncrypted, teacherShare_piasters, ...rest } = order;
+  const { amounts, rest: fields } = amountColumnsOf(order);
+  const { checkoutUrlEncrypted, ...rest } = fields;
   await tx.payment.create({
     data: {
       ...rest,
-      grossPiasters: BigInt(toPlainNumber(gross_piasters)),
-      teacherSharePiasters: BigInt(toPlainNumber(teacherShare_piasters)),
+      ...amounts,
       checkoutUrlEncrypted: Uint8Array.from(checkoutUrlEncrypted),
       status: 'created',
+    },
+    select: { id: true },
+  });
+}
+
+/**
+ * 006:T061 (FR-815; ADR 0031 D7): an order the server computed as 0. Its amounts are written here and
+ * taken from nobody, so no other order can be written `paid`; it names no gateway order.
+ */
+export type ZeroOrder = Pick<
+  NewOrder,
+  | 'id'
+  | 'enrollmentId'
+  | 'gateway'
+  | 'currency'
+  | 'expiresAt'
+  | 'teacherShareRatePercent'
+  | 'halfReleaseRatePercent'
+  // 006:T062: under a whole discount the platform bears, the teacher has its addition alone.
+  | 'teacherTopup_piasters'
+> & { readonly kind: 'assessment' | 'rest_in_full' };
+
+/** Writes it `paid`; the caller settles it in the same transaction, under its enrollment's lock. */
+export async function insertZeroOrder(
+  tx: Client,
+  { teacherTopup_piasters, ...order }: ZeroOrder,
+): Promise<void> {
+  await tx.payment.create({
+    data: {
+      ...order,
+      teacherTopupPiasters: BigInt(teacherTopup_piasters),
+      chargedMinor: 0n,
+      instalmentFeeMinor: 0n,
+      teacherShareMinor: 0n,
+      // It brought nothing, in pounds too.
+      grossPiasters: 0n,
+      teacherSharePiasters: 0n,
+      status: 'paid',
     },
     select: { id: true },
   });
@@ -152,6 +196,7 @@ export async function orderById(tx: Client, paymentId: string): Promise<Addresse
       id: true,
       enrollmentId: true,
       gatewayOrderId: true,
+      chargedMinor: true,
       status: true,
       expiresAt: true,
       checkoutUrlEncrypted: true,
@@ -175,6 +220,7 @@ export async function lastOrderOf(
       id: true,
       enrollmentId: true,
       gatewayOrderId: true,
+      chargedMinor: true,
       status: true,
       expiresAt: true,
       checkoutUrlEncrypted: true,
@@ -187,7 +233,7 @@ export async function lastOrderOf(
 export async function orderReferenceOf(tx: Client, paymentId: string): Promise<string | null> {
   const row = await tx.payment.findUnique({
     where: { id: paymentId },
-    select: { gatewayOrderId: true },
+    select: { id: true, gatewayOrderId: true, chargedMinor: true },
   });
   return row === null ? null : withGatewayOrderId(row).gatewayOrderId;
 }
@@ -218,6 +264,10 @@ export async function assessmentOrderOf(
   if (row === null || row.teacherShareRatePercent === null) {
     throw new Error(`Enrollment ${enrollmentId} has no processed assessment order with its rate`);
   }
+  // 006:T061: read for an offer priced in pounds alone; one in another currency reads its quotes.
+  if (row.grossPiasters === null) {
+    throw new Error(`Enrollment ${enrollmentId} paid its assessment in another currency`);
+  }
   return {
     gross_piasters: piasters(Number(row.grossPiasters)),
     teacherShareRatePercent: row.teacherShareRatePercent,
@@ -228,7 +278,8 @@ export async function assessmentOrderOf(
 /** An assessment order as `assessmentPaidOf` reads it: processed when its confirm step ran. */
 export interface AssessmentOrderRow {
   readonly id: string;
-  readonly gross_piasters: Piasters;
+  /** 006:T061: null while the pounds an order in another currency brought are not known. */
+  readonly gross_piasters: Piasters | null;
   readonly processed: boolean;
 }
 
@@ -248,7 +299,7 @@ export async function assessmentOrdersOf(
   });
   return rows.map((row) => ({
     id: row.id,
-    gross_piasters: piasters(Number(row.grossPiasters)),
+    gross_piasters: row.grossPiasters === null ? null : piasters(Number(row.grossPiasters)),
     processed: row.confirmedAt !== null,
   }));
 }

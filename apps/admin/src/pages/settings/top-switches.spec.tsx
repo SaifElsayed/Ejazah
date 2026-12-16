@@ -60,8 +60,8 @@ const ITEMS = [
   numberOf('attendance_threshold_pct', 80, 'percent'),
   switchOf(IJAZAH, 1),
   switchOf(RECITATION, 0),
-  numberOf('assessment_price_piasters', 50_000, 'piasters'),
-  numberOf('recitation_assessment_price_piasters', 30_000, 'piasters'),
+  numberOf('assessment_price_usd_cents', 1000, 'usd_cents'),
+  numberOf('recitation_assessment_price_usd_cents', 600, 'usd_cents'),
   numberOf('assessment_duration_minutes', 30, 'minutes'),
   numberOf('recitation_assessment_duration_minutes', 45, 'minutes'),
   switchOf(BOOK_AGAIN, 1),
@@ -177,7 +177,7 @@ describe('the top switches above the divider (006:T033, FR-763)', () => {
         for (const key of TOP) {
           expect(within(below).queryByText(labelOf(t, key))).toBeNull();
         }
-        expect(within(below).getByText(labelOf(t, 'assessment_price_piasters'))).toBeTruthy();
+        expect(within(below).getByText(labelOf(t, 'assessment_price_usd_cents'))).toBeTruthy();
       },
     );
   });

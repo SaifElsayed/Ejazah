@@ -39,11 +39,13 @@ import type {
   PaymentsListItem,
   PaymentsListOutput,
 } from '@ijazah/contracts/admin';
+import { paymentCurrency } from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
 import { z } from 'zod';
 
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { orderMoneyOf } from './order-refund.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
@@ -53,6 +55,7 @@ import {
   orderEnrollmentPartiesAmong,
 } from '../booking/index.js';
 import { displayNamesOf } from '../identity/index.js';
+import { type EnrollmentPricing, enrollmentPricingOf } from '../pricing/index.js';
 import {
   consentOrderOf,
   type MonitorConsentRow,
@@ -94,6 +97,11 @@ export interface PaymentsMonitorStore {
     enrollmentId: string,
     now: Date,
   ): Promise<MonitoredEnrollment | null>;
+  /** Pricing's: the country each enrollment that has a quote was priced in (006:T065). */
+  pricingOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<ReadonlyMap<string, EnrollmentPricing>>;
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   /** The kernel's: of `candidateIds`, those whose name, folded, begins with `typed`, folded. */
@@ -113,6 +121,7 @@ export const paymentsMonitorStore: PaymentsMonitorStore = {
   consentOrderOf,
   enrollmentPartiesAmong: (tx, enrollmentIds) => orderEnrollmentPartiesAmong(tx, enrollmentIds),
   enrollmentOf: (tx, enrollmentId, now) => monitoredEnrollmentOf(tx, enrollmentId, now),
+  pricingOf: enrollmentPricingOf,
   namesOf: displayNamesOf,
   namePrefixMatches: idsWithFoldedNamePrefix,
 };
@@ -169,6 +178,59 @@ function consentOf(row: MonitorConsentRow | null): Pick<PaymentsGetOutput, 'cons
   };
 }
 
+/** 006:T065 (FR-PAYG-11 as amended): the country the order's enrollment was priced in. */
+function countryIn(
+  pricing: ReadonlyMap<string, EnrollmentPricing>,
+  { enrollmentId }: MonitorOrderRow,
+): Pick<PaymentsListItem, 'country'> {
+  const priced = pricing.get(enrollmentId);
+  return priced === undefined ? {} : { country: priced.country };
+}
+
+/** 006:T061 (FR-811): what the student was charged, and the instalment fee inside it. */
+function chargeOf(row: MonitorOrderRow) {
+  const { currency, chargedMinor, instalmentFeeMinor, teacherTopupPiasters } = row;
+  const order = paymentCurrency.parse(currency);
+  const { refunded } = orderMoneyOf(row);
+  return {
+    // 006:T063 (DEC-151): the refunded total in the order's currency, where there is one.
+    ...(refunded.amount_minor === 0 ? {} : { refunded }),
+    ...grossOf(row),
+    ...(teacherTopupPiasters === 0n
+      ? {}
+      : { teacherAddition_piasters: piasters(Number(teacherTopupPiasters)) }),
+    charged: { currency: order, amount_minor: Number(chargedMinor) },
+    instalmentFee: { currency: order, amount_minor: Number(instalmentFeeMinor) },
+  };
+}
+
+/**
+ * 006:T062 (FR-813): the pounds the order brought, or that they are not known: the published field is
+ * required, so it carries 0 beside the mark that says never to show it.
+ */
+function grossOf({ grossPiasters }: MonitorOrderRow) {
+  return grossPiasters === null
+    ? { gross_piasters: piasters(0), egpAwaited: true as const }
+    : { gross_piasters: piasters(Number(grossPiasters)) };
+}
+
+/** 006:T062: the administrator's record of those pounds, its three columns together. */
+function receivedRecordOf(row: MonitorOrderRow): Pick<PaymentsGetOutput, 'receivedRecord'> {
+  const { grossRecordedByAdminId: adminId, grossRecordedAt: at, grossRecordedReason: reason } = row;
+  if (adminId === null || at === null || reason === null) return {};
+  return { receivedRecord: { adminId, at: at.toISOString(), reason } };
+}
+
+/** 006:T062 (FR-813): the gateway's own figure, only while it is not the one that stands. */
+function gatewayFigureOf({
+  gatewayGrossPiasters,
+  grossPiasters,
+}: MonitorOrderRow): Pick<PaymentsGetOutput, 'gatewayGross_piasters'> {
+  return gatewayGrossPiasters === null || gatewayGrossPiasters === grossPiasters
+    ? {}
+    : { gatewayGross_piasters: piasters(Number(gatewayGrossPiasters)) };
+}
+
 /** The fee and net as reported, each present only once reported (FR-PAYG-7). */
 function settlementOf(row: MonitorOrderRow) {
   const fee_piasters = reported(row.gatewayFeePiasters);
@@ -217,6 +279,7 @@ export class PaymentsMonitorService {
       const rows = await this.#store.orderPage(tx, {
         status: query.status,
         enrollmentId: query.enrollmentId,
+        egpAwaited: query.egpAwaited,
         after,
         limit: window,
       });
@@ -232,10 +295,16 @@ export class PaymentsMonitorService {
       window += window;
     }
     const page = kept.slice(0, pageSize);
-    const names = await this.#store.namesOf(tx, [
-      ...new Set(page.flatMap(({ party }) => (party === undefined ? [] : [party.studentUserId]))),
+    const [names, pricing] = await Promise.all([
+      this.#store.namesOf(tx, [
+        ...new Set(page.flatMap(({ party }) => (party === undefined ? [] : [party.studentUserId]))),
+      ]),
+      this.#store.pricingOf(tx, [...new Set(page.map(({ row }) => row.enrollmentId))]),
     ]);
-    const items = page.map(({ row, party }) => itemOf(row, party, names));
+    const items = page.map(({ row, party }) => ({
+      ...itemOf(row, party, names),
+      ...countryIn(pricing, row),
+    }));
     const lastShown = page.at(-1);
     return kept.length > pageSize && lastShown !== undefined
       ? { items, nextCursor: lastShown.row.id }
@@ -271,11 +340,12 @@ export class PaymentsMonitorService {
   async get(tx: Transaction, paymentId: string): Promise<PaymentsGetOutput> {
     const order = await this.#store.orderOf(tx, paymentId);
     if (order === null) throw new DomainError('NOT_FOUND');
-    const [events, enrollment, paid, consent] = await Promise.all([
+    const [events, enrollment, paid, consent, pricing] = await Promise.all([
       this.#store.eventsOf(tx, order.id),
       this.#store.enrollmentOf(tx, order.enrollmentId, this.#now()),
       this.#store.paidOrdersOf(tx, order.enrollmentId),
       this.#store.consentOrderOf(tx, order),
+      this.#store.pricingOf(tx, [order.enrollmentId]),
     ]);
     const names =
       enrollment === null
@@ -292,7 +362,10 @@ export class PaymentsMonitorService {
         : { gatewayTransactionId: order.gatewayTransactionId }),
       status: order.status,
       createdAt: order.createdAt.toISOString(),
-      gross_piasters: piasters(Number(order.grossPiasters)),
+      ...countryIn(pricing, order),
+      ...chargeOf(order),
+      ...receivedRecordOf(order),
+      ...gatewayFigureOf(order),
       ...settlementOf(order),
       ...teacherShareOf(order),
       refunded_piasters: piasters(Number(order.refundedPiasters)),
@@ -375,7 +448,7 @@ function itemOf(
     student: {
       displayName: party === undefined ? '' : (names.get(party.studentUserId) ?? ''),
     },
-    gross_piasters: piasters(Number(row.grossPiasters)),
+    ...chargeOf(row),
     ...settlementOf(row),
     ...teacherShareOf(row),
     // 003:T102 (DEC-82): the refunded total, 0 until a refund is recorded.

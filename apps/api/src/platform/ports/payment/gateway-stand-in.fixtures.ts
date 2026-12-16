@@ -27,7 +27,7 @@
 //
 // Nothing here logs: the secret, the signatures and the bodies stay in the caller's hands (R-SEC-2).
 import { createHmac, randomBytes, randomUUID } from 'node:crypto';
-import type { Piasters } from '@ijazah/money';
+
 import {
   type CardSavedEventOptions,
   FakePaymentAdapter,
@@ -35,7 +35,7 @@ import {
   type SignedEvent,
 } from './fake.adapter.js';
 import { type PaymentConfig, standInWebhookSecret } from './index.js';
-import type { CancelOutcome, PaymentPort } from './payment.port.js';
+import type { CancelOutcome, ChargedMinor, PaymentPort } from './payment.port.js';
 
 /** The stand-in's signature header (note under T117). */
 const SIGNATURE_HEADER = 'x-fake-signature';
@@ -78,7 +78,7 @@ export interface GatewayStandIn {
   failed(gatewayOrderId: string): StandInEvent;
   expired(gatewayOrderId: string): StandInEvent;
   /** 003:T102 (DEC-82): a refund child's event, a part of the order or `whole_order` (a void). */
-  refunded(gatewayOrderId: string, refunded_piasters: Piasters | 'whole_order'): StandInEvent;
+  refunded(gatewayOrderId: string, refunded_minor: ChargedMinor | 'whole_order'): StandInEvent;
   /** 003:T102 (Q-2 (a)): a refund flagged on the original payment, with no amount. */
   refundReported(gatewayOrderId: string): StandInEvent;
   /** 006:T013 (R-510): the card saved on an order whose checkout asked `saveCard`. */
@@ -154,8 +154,8 @@ export function createGatewayStandIn({
     paid: (gatewayOrderId, reported) => orderEvent(gatewayOrderId, 'paid', reported),
     failed: (gatewayOrderId) => orderEvent(gatewayOrderId, 'failed'),
     expired: (gatewayOrderId) => orderEvent(gatewayOrderId, 'expired'),
-    refunded: (gatewayOrderId, refunded_piasters) =>
-      withId(standIn().orderEvent(gatewayOrderId, 'refunded', { refunded_piasters })),
+    refunded: (gatewayOrderId, refunded_minor) =>
+      withId(standIn().orderEvent(gatewayOrderId, 'refunded', { refunded_minor })),
     refundReported: (gatewayOrderId) =>
       withId(standIn().orderEvent(gatewayOrderId, 'refund_reported')),
     cardSaved: (gatewayOrderId, card = {}) =>

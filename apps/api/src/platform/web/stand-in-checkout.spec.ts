@@ -10,7 +10,7 @@
 // route because a kernel spec does not import a module; T013's harness drives the real one.
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { INestApplication } from '@nestjs/common';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { createApplication } from '../../app.module.js';
 import { RateLimiter } from '../guards/rate-limit.guard.js';
@@ -202,6 +202,21 @@ describe("the stand-in's hosted page: what it shows (T012, R-213)", () => {
     expect(page.match(/<form method="post">/g)).toHaveLength(3);
   });
 
+  it('shows an order in another currency as its amount reads (006:T061)', async () => {
+    const { checkoutUrl } = await payment.createCheckout(
+      'enr-1',
+      money('SAR', 7_600).amount_minor,
+      'SAR',
+      PAYABLE_UNTIL,
+    );
+
+    const page = await (await fetch(checkoutUrl)).text();
+
+    expect(page).toContain('76.00');
+    expect(page).toContain('SAR');
+    expect(page).not.toContain('قرش');
+  });
+
   it('shows the English words on ?lang=en', async () => {
     const { checkoutUrl } = await order();
 
@@ -349,6 +364,7 @@ describe("the stand-in's hosted page: what it sends (T012, FR-372, FR-374)", () 
 
 describe("the stand-in's hosted page exists only with the stand-in (T012, R-213)", () => {
   const anotherGateway: PaymentPort = {
+    canCharge: () => true,
     createCheckout: unused,
     cancelCheckout: unused,
     verifyAndParseEvent: unused,

@@ -22,11 +22,13 @@ import type { LockedEnrollment } from '../modules/booking/index.js';
 import type { CaseInstants } from '../modules/moderation/index.js';
 import type { Transaction } from '../platform/db/prisma.repository.js';
 import { publisherOn } from '../platform/live/live-publisher.js';
+import { DomainError } from '../platform/errors/domain-error.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import {
   CONFIRM_ENROLLMENT,
   type ConfirmationSteps,
   confirmEnrollment,
+  createZeroOrders,
 } from './confirm-enrollment.js';
 import { runOnceAndTwice } from './double-run.js';
 
@@ -298,7 +300,7 @@ function harness(world: World) {
       );
     },
   };
-  const job = confirmEnrollment({
+  const options: Parameters<typeof confirmEnrollment>[0] = {
     database: {
       $transaction: (async (work: (tx: Transaction) => Promise<unknown>) => {
         transactions += 1;
@@ -325,9 +327,16 @@ function harness(world: World) {
       // Two arguments only, as the job writes them: its fields and its message.
       info: ((fields: object, message: string) => void logged.push([fields, message])) as never,
     },
-  });
+  };
+  const job = confirmEnrollment(options);
   return {
     job,
+    /** 006:T061: the checkout's own transaction over the job's step, for an order of 0. */
+    settleZero: async () => {
+      const step = await createZeroOrders({ ...options, address: 'https://api.example' }).prepare();
+      await step.lock(tx, ENROLLMENT);
+      await step.settle(tx, PAYMENT);
+    },
     recorded: (): Recorded => ({
       calls: [...calls],
       programmePaid: [...programmePaid],
@@ -1468,5 +1477,65 @@ describe('confirm-enrollment: a month of 4 × N sessions (006:T040; DEC-122)', (
       }),
     );
     expect(recorded.calls).toEqual([...PREAMBLE, 'case duplicate_payment', 'mark confirmed']);
+  });
+});
+
+// 006:T061 (FR-815; ADR 0031 D7): the same step inside the checkout's transaction, for an order of 0.
+describe('createZeroOrders', () => {
+  const assessment = { snapshotSessionCount: 1, snapshotDurationMinutes: 30 };
+
+  it('settles an assessment as the job does, opening no transaction of its own', async () => {
+    const { settleZero, recorded } = harness(paid({ kind: 'assessment', enrollment: assessment }));
+    await settleZero();
+    const { calls, transactions } = recorded();
+    expect(transactions).toBe(0);
+    expect(calls.filter((call) => call !== 'lock' && call !== 'order this')).toEqual([
+      'confirm',
+      'generate 1 from 1 after 2026-11-03T08:00:00.000Z lead 24',
+      'programme awaiting_offer',
+      'mark confirmed',
+    ]);
+  });
+
+  it.each([
+    ['23P01', 'sessions_teacher_no_overlap'],
+    ['23P01', 'sessions_student_no_overlap'],
+  ] as const)(
+    'a time the database refuses (%s %s) is SLOT_TAKEN, one line, no case',
+    async (code, constraint) => {
+      const world = harness(
+        paid({
+          kind: 'assessment',
+          enrollment: assessment,
+          failAt: { step: 'generate', error: refusedBy(code, constraint) },
+        }),
+      );
+      const refused = await world.settleZero().catch((error: unknown) => error);
+      expect(refused).toBeInstanceOf(DomainError);
+      expect((refused as DomainError).code).toBe('SLOT_TAKEN');
+      expect(world.logged).toEqual([
+        [{ paymentId: PAYMENT, reason: 'slot_taken' }, 'An order of 0 was refused'],
+      ]);
+      expect(world.recorded().calls.some((call) => /case|refuse/.test(call))).toBe(false);
+    },
+  );
+
+  it('what the job would refuse or open a case for throws, so nothing of the order stays', async () => {
+    const terminated = {
+      ...assessment,
+      cancelledByTermination: true,
+      status: 'cancelled' as const,
+    };
+    const { settleZero, recorded } = harness(paid({ kind: 'assessment', enrollment: terminated }));
+    await expect(settleZero()).rejects.toMatchObject({ code: 'ORDER_NOT_PAYABLE' });
+    expect(recorded().calls.some((call) => /case|refuse|confirm$/.test(call))).toBe(false);
+  });
+
+  it('another error is thrown as it is', async () => {
+    const error = new Error('the database is away');
+    const { settleZero } = harness(
+      paid({ kind: 'assessment', enrollment: assessment, failAt: { step: 'confirm', error } }),
+    );
+    await expect(settleZero()).rejects.toBe(error);
   });
 });

@@ -34,12 +34,15 @@ jest.mock('expo-router', () => ({
 jest.mock('expo-crypto', () => ({ randomUUID: () => 'package-key-t034' }));
 
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
+// 006:T058 (rule d): priced in dollars, so «إظهار» is not held back by a package of before.
+const usdPrices = { m30_usd_cents: 300, m45_usd_cents: 400, m60_usd_cents: 500 };
 const prices = { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 };
 const pausedRecitation: TeacherPackage = {
   id: '0193a6f0-0000-7000-8000-0000000000c1',
   subject: QURAN,
   track: 'recitation',
   isProgramme: true,
+  usdPrices,
   prices,
   isActive: false,
   activeEnrollmentCount: 0,
@@ -231,7 +234,7 @@ describe('«باقة جديدة» (FR-764)', () => {
         await screen.findByLabelText(
           translate('ar', 'programme.teacher.package.price', { minutes }),
         ),
-        '200',
+        '20',
       );
     }
     await fireEvent.press(screen.getByRole('button', { name: ar('teacher.packages.editor.save') }));

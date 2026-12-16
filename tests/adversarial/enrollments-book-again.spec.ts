@@ -40,6 +40,10 @@ import { toErrorShape } from '../../apps/api/src/surfaces/procedures.js';
 import { enrollmentsListOutput } from '../../packages/contracts/src/index.js';
 import { discoverySurface } from './discovery-world.js';
 import { addDays, addMinutes, dateColumnOf, localDateIn } from '../../packages/time/src/index.js';
+import { bindStandInEgpView } from '../db-integrity/pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const database = whenDatabaseSpecs(() =>
   openDatabase(specDatabaseUrl('DATABASE_URL'), {
@@ -76,8 +80,8 @@ const FIRST_SESSION = new Date('2026-10-05T15:00:00Z');
 const SETTINGS: Readonly<Record<string, unknown>> = {
   book_again_enabled: 1,
   ijazah_book_again_enabled: 1,
-  recitation_assessment_price_piasters: 20_000,
-  assessment_price_piasters: 30_000,
+  recitation_assessment_price_usd_cents: 400,
+  assessment_price_usd_cents: 600,
   recitation_assessment_duration_minutes: 30,
   assessment_duration_minutes: 30,
 };
@@ -155,7 +159,7 @@ async function ended(
       isActive: packageActive,
       isProgramme: programmePackage,
       ...(programmePackage
-        ? { price30Piasters: 10_000n, price45Piasters: 15_000n, price60Piasters: 20_000n }
+        ? { price30UsdCents: 200n, price45UsdCents: 300n, price60UsdCents: 400n }
         : { sessionCount: 4, sessionDurationMinutes: 30, pricePiasters: 40_000n }),
     },
     select: { id: true },

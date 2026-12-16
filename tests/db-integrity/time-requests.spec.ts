@@ -70,6 +70,10 @@ import {
   timeColumnOf,
 } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 let database: Database;
 let requests: TimeRequestServices;
@@ -232,9 +236,9 @@ async function subscription() {
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 25_000n,
-      price60Piasters: 30_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 500n,
+      price60UsdCents: 600n,
       isActive: true,
     },
     select: { id: true },

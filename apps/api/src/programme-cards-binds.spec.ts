@@ -6,7 +6,8 @@
 // WHAT IS READ. `main.ts` and `worker.ts` are entrypoints that start a process when imported, so
 // their composition is read as source, parsed with TypeScript: every call of
 // `booking.createEnrollmentSide(...)` must carry `programmes: { deleteProgrammeCard:
-// payments.deleteProgrammeCard, log }`; `payments.createPaymentWebhookRoute(...)` must carry
+// payments.deleteProgrammeCard, paidAdditions: payments.paidAdditionsOf, log }` (006:T057: the close
+// gives a discount's use back); `payments.createPaymentWebhookRoute(...)` must carry
 // `cipher`, and `booking.createBookingServices(...)` must carry `deleteProgrammeCard:
 // payments.deleteProgrammeCard`. A call bound some other way (a stub, no log) is red.
 //
@@ -77,7 +78,7 @@ describe('the close hook’s card entry and log, bound in both processes (006:T0
         expect(properties.get('programmes')).toBe(
           // PR #165 r1 Major 1: the close hook opens no renewal again (lane r's `renewal:` binding of
           // 80402128 removed); the `advance-programmes` sweep opens it.
-          '{ deleteProgrammeCard: payments.deleteProgrammeCard, log }',
+          '{ deleteProgrammeCard: payments.deleteProgrammeCard, paidAdditions: payments.paidAdditionsOf, log, }',
         );
       }
     },
@@ -97,5 +98,16 @@ describe('the API’s programme.cancel deletes the card through payments’ entr
     const calls = callsOf('main.ts', 'booking', 'createBookingServices');
     expect(calls).toHaveLength(1);
     expect(calls[0]?.get('deleteProgrammeCard')).toBe('payments.deleteProgrammeCard');
+  });
+});
+
+describe('every close gives back a discount’s use through payments’ entry (006:T057; FR-814)', () => {
+  it.each([
+    ['createBookingServices', 'programme.cancel'],
+    ['createProgrammeDecisions', 'an administrator’s decision'],
+  ])('main.ts hands booking.%s payments’ paidAdditionsOf (%s)', (method) => {
+    const calls = callsOf('main.ts', 'booking', method);
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.get('paidAdditions')).toBe('payments.paidAdditionsOf');
   });
 });

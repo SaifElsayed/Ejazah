@@ -16,7 +16,7 @@
 // form, its three prices (`ProgrammePackageForm`). B-P4 round 2 (Q-B1 (a); R-503): while the
 // programme's switch is on (`platform.publicConfig.programmeEnabled`), a new package on the ijazah track
 // is a programme package: its three prices (`ProgrammePriceFields`) in place of the count, the length
-// and the total, sent as `prices`; `assessment_fee_unset` said in its words. Off, or on the recitation
+// and the total, sent as `usdPrices` (006:T058: typed in dollars); `assessment_fee_unset` said in its words. Off, or on the recitation
 // track, today's fields. Reading 1 (the owner, «د», 2026-11-25): while it is on, an existing unfrozen
 // recitation package's track is shown fixed, as a frozen package's is, with no ijazah-track option; a
 // programme is made as a new package. Off, today's choice stays.
@@ -78,6 +78,7 @@ import {
   ProgrammePriceFields,
   programmePricesOf,
 } from '../components/ProgrammePackageForm';
+import { AverageLine } from '../components/PriceGuide';
 import { piastersOfPounds, poundsOf, sessionCountOf } from '../price';
 
 const NEW = 'new';
@@ -192,7 +193,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
       await actions.create({
         track,
         ...ijazahTerms,
-        prices,
+        usdPrices: prices,
         isActive: true,
         idempotencyKey,
       });
@@ -395,13 +396,7 @@ function PackageForm({ item }: { readonly item?: TeacherFixedPackage }) {
                   })}
                 </Text>
               ) : null}
-              {average.state === 'read' ? (
-                <Text tone="muted">
-                  {t('money.packageEditor.averagePrice', {
-                    amount: formatPoundAmount(average.average_piasters, locale),
-                  })}
-                </Text>
-              ) : null}
+              <AverageLine average={average} />
             </View>
           ) : null}
         </>

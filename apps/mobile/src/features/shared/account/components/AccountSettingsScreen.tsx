@@ -3,7 +3,8 @@
 // account signs in (the owner's Q1 (أ): `signInMethods`, or `signInMethod` from an older server);
 // the date of birth and the gender, moved from the profile, are read only, with the note that
 // support changes them (FR-GENDER-5); «حذف الحساب» stands apart, away from sign-out, and opens the
-// role's deletion, whose re-check still reads `signInMethod`.
+// role's deletion, whose re-check still reads `signInMethod`. 006:T064: «بلد التجربة» stands between
+// them, in the test payment mode alone.
 import { View } from 'react-native';
 
 import { Icon, List, ListRow, NavHeader, Text } from '../../../../design/primitives';
@@ -15,6 +16,7 @@ import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
 import { signInMethodsOf } from '../sign-in-methods';
 import { AccountLoading, PROVIDER } from './AccountSettings';
+import { TrialCountry } from './TrialCountry';
 
 export function AccountSettingsScreen({
   onLeave,
@@ -68,6 +70,7 @@ export function AccountSettingsScreen({
               {t('account.settings.lockedNote')}
             </Text>
           </View>
+          <TrialCountry />
           <List>
             <ListRow
               label={t('account.deleteAccount')}

@@ -381,7 +381,8 @@ describe('006:T042 programme.timeRequests, the next month (FR-778 to FR-781)', (
     await expect(caller.programme.timeRequests.nextLeaving(LEAVING)).resolves.toStrictEqual(
       SECTION,
     );
-    expect(calls[0]).toEqual(['nextLeaving', CALLER, LEAVING]);
+    // 006:T060 (rule d): and the request's country, none here.
+    expect(calls[0]).toEqual(['nextLeaving', CALLER, LEAVING, null]);
   });
 
   it("hands nextOptions the kind and the replaced time: 'programme.timeRequests.nextOptions'", async () => {

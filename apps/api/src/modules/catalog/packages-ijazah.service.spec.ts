@@ -26,6 +26,7 @@ import {
   TX,
 } from './packages.fixtures.js';
 import { PackagesService } from './packages.service.js';
+import { pricingStandIn } from './pricing.fixtures.js';
 
 const KEY = 'spec-packages-ijazah-key-0001';
 const IJAZAH = {
@@ -37,16 +38,16 @@ const IJAZAH = {
   },
 };
 const OTHER_IJAZAH = { credentialId: '0199d0a0-0000-7000-8000-0000000000c2', riwaya: null };
-const PRICES = { m30_piasters: 20_000, m45_piasters: 28_000, m60_piasters: 35_000 };
+const PRICES = { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 };
 
 /** Both tracks' creation switches as given (on by default) and their fees set. */
 function settingsOf(recitationOn: 0 | 1 = 1): SettingsReader {
   const stored: Record<string, unknown> = {
     programme_enabled: 1,
-    assessment_price_piasters: 50_000,
+    assessment_price_usd_cents: 1_000,
     assessment_duration_minutes: 30,
     recitation_programme_enabled: recitationOn,
-    recitation_assessment_price_piasters: 30_000,
+    recitation_assessment_price_usd_cents: 600,
     price_average_min_teachers: 3,
   };
   return {
@@ -63,6 +64,7 @@ function serviceOver(memory: MemoryPackages, settings = settingsOf()): PackagesS
     transactions: { run: (work) => work(TX) },
     store: memory,
     use: memory,
+    ...pricingStandIn(),
     idempotency: { run: async (_request, effect) => effect(TX) },
   });
 }
@@ -78,7 +80,7 @@ function memoryWithIjazah(): MemoryPackages {
 
 const IJAZAH_TRACK = {
   track: 'ijazah_track',
-  prices: PRICES,
+  usdPrices: PRICES,
   isActive: true,
   idempotencyKey: KEY,
 } as const;
@@ -228,7 +230,7 @@ describe('an edit of a package that names an ijazah (003:T135)', () => {
     const memory = memoryWithIjazah();
     const id = memory.plant(TEACHER, { ...oldStyle(null), track: 'recitation' });
     const service = serviceOver(memory, settingsOf(0));
-    for (const edit of [{}, { prices: PRICES }]) {
+    for (const edit of [{}, { usdPrices: PRICES }]) {
       expect(
         await refusalOf(service.update(TEACHER, { packageId: id, track: 'ijazah_track', ...edit })),
       ).toEqual({ code: 'VALIDATION_FAILED', details: [{ path: 'track', code: 'custom' }] });

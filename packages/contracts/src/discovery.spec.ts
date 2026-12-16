@@ -23,6 +23,7 @@ import {
   discoveryTeacherOutput,
   RIWAYA_FILTER_MAX_LENGTH,
 } from './discovery.js';
+import { studentPrice, studentPricing } from './pricing.js';
 
 const ids = {
   subject: '0199d0a0-0000-7000-8000-000000000051',
@@ -274,7 +275,7 @@ describe('discovery.teacher (FR-331, FR-336)', () => {
     const [item] = profile.packages;
     for (const change of [
       { sessionDurationMinutes: 31 },
-      { price_piasters: 0 },
+      { price_piasters: -1 },
       { price_piasters: 1200.5 },
       { perSession_piasters: 1.5 },
       { sessionCount: 0 },
@@ -309,5 +310,39 @@ describe('discovery.teacher (FR-331, FR-336)', () => {
     for (const key of ['riwaya', 'tariq', 'chain']) {
       expect(discoveryTeacherOutput.shape).not.toHaveProperty(key);
     }
+  });
+});
+
+// 006:T059 (FR-805, FR-807): what the student reads, beside the published pounds.
+describe('the student’s own prices (006:T059)', () => {
+  const sar = (halalas: number) => ({ currency: 'SAR', amount_minor: halalas }) as const;
+
+  it('carries an amount with the price before its discount, or dollars, and never both', () => {
+    expect(studentPrice.parse({ price: sar(1_900) })).toEqual({ price: sar(1_900) });
+    expect(studentPrice.parse({ price: sar(950), before: sar(1_900) })).toEqual({
+      price: sar(950),
+      before: sar(1_900),
+    });
+    expect(studentPrice.parse({ price_usd_cents: 500 })).toEqual({ price_usd_cents: 500 });
+    expect(studentPrice.safeParse({ price: sar(1_900), price_usd_cents: 500 }).success).toBe(false);
+    expect(studentPrice.safeParse({ price_usd_cents: 500, before: sar(1_900) }).success).toBe(
+      false,
+    );
+  });
+
+  it('keeps the card’s, the page’s and the profile’s new fields, and an answer without them', () => {
+    const priced = { ...card, lowestPerSession: { price: sar(1_900) } };
+    const page = { cards: [priced], pricing: { payable: true } };
+    expect(discoveryBrowseOutput.parse(page)).toEqual(page);
+    expect(discoveryBrowseOutput.parse({ cards: [card] })).toEqual({ cards: [card] });
+    const refused = { ...profile, pricing: { payable: false, cause: 'country_off' } };
+    expect(discoveryTeacherOutput.parse(refused)).toEqual(refused);
+  });
+
+  it('says a cause only where nothing can be paid', () => {
+    expect(studentPricing.safeParse({ payable: false }).success).toBe(false);
+    expect(studentPricing.parse({ payable: true, cause: 'country_off' })).toEqual({
+      payable: true,
+    });
   });
 });

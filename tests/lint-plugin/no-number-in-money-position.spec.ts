@@ -15,6 +15,11 @@ typescriptRuleTester().run(
   {
     valid: [
       {
+        name: 'the new suffixes branded, and their words where they are no suffix (006:T053)',
+        code: 'export interface Row { price_usd_cents: UsdCents; charged_minor: MinorUnits; isMinor: boolean; minor: number; amount_cents: number; minorVersion: number }',
+        filename: file,
+      },
+      {
         name: 'the brand at every position',
         code: [
           "import type { Piasters } from '@ijazah/money';",
@@ -78,6 +83,16 @@ typescriptRuleTester().run(
       },
     ],
     invalid: [
+      {
+        name: 'dollars and another currency’s amount (006:T053)',
+        code: 'export interface Row { price_usd_cents: number; charged_minor: number | null }\nexport const priceUsdCents = (n: string): number => Number(n);',
+        filename: file,
+        errors: [
+          { messageId: 'plainNumber', data: { name: 'price_usd_cents' } },
+          { messageId: 'plainNumber', data: { name: 'charged_minor' } },
+          { messageId: 'plainNumberReturned', data: { name: 'priceUsdCents' } },
+        ],
+      },
       {
         name: 'the fixture: an interface member and a parameter',
         code: 'export interface PackagePrice {\n  readonly price_piasters: number;\n}\nexport function packagePrice(price_piasters: number): PackagePrice {\n  return { price_piasters };\n}',

@@ -62,6 +62,10 @@
       "male": "ذكر"
     },
     "language": "اللغة",
+    "trialCountry": {
+      "title": "بلد التجربة",
+      "none": "بلا"
+    },
     "languages": {
       "ar": "العربية",
       "en": "\u200FEnglish"
@@ -511,7 +515,62 @@
       "averageNote": "المتوسط من أسعار الشيوخ الآخرين في المسار نفسه وبالمدة نفسها. للعلم فقط، والسعر سعرك.",
       "averageNone": "لا يظهر متوسط الأسعار هنا حتى يكون في المسار نفسه وبالمدة نفسها 3 شيوخ آخرون على الأقل.",
       "teacherShare": "نصيبك من هذا السعر {amount} ج.م",
-      "averagePrice": "متوسط الشيوخ {amount} ج.م"
+      "averagePrice": "متوسط الشيوخ {amount} ج.م",
+      "heading": "السعر بالدولار",
+      "unit": "دولار",
+      "price": "{amount} دولار",
+      "priceTooHigh": "أقصى سعر للحلقة {amount} دولار.",
+      "priceWrong": "اكتب سعرًا بالدولار أكبر من صفر، وبرقمين على الأكثر بعد العلامة العشرية.",
+      "equivalent": "≈ {amount} {currency} بسعر اليوم",
+      "dollarsRequired": "اكتب أسعار الباقة بالدولار لتظهر للطلاب من جديد",
+      "sessionShare": "نصيبك من الحلقة: نحو {amount} جنيه",
+      "sessionShareIn": "من طالب في {country}: نحو {amount} جنيه",
+      "averageDollars": "متوسط الشيوخ {amount} دولار",
+      "averageDollarsAbout": "متوسط الشيوخ {amount} دولار، أي نحو {equivalent} {currency}"
+    },
+    "currency": {
+      "EGP": "ج.م",
+      "SAR": "ر.س",
+      "AED": "د.إ",
+      "QAR": "ر.ق",
+      "KWD": "د.ك",
+      "BHD": "د.ب",
+      "OMR": "ر.ع",
+      "JOD": "د.أ",
+      "ILS": "شيكل",
+      "IQD": "د.ع",
+      "LBP": "ل.ل",
+      "SYP": "ل.س",
+      "YER": "ر.ي",
+      "LYD": "د.ل",
+      "TND": "د.ت",
+      "DZD": "د.ج",
+      "MAD": "د.م",
+      "SDG": "ج.س",
+      "TRY": "ل.ت",
+      "IRR": "ريال إيراني"
+    },
+    "country": {
+      "EG": "مصر",
+      "SA": "السعودية",
+      "AE": "الإمارات",
+      "QA": "قطر",
+      "KW": "الكويت",
+      "BH": "البحرين",
+      "OM": "عُمان",
+      "JO": "الأردن",
+      "PS": "فلسطين",
+      "IQ": "العراق",
+      "LB": "لبنان",
+      "SY": "سوريا",
+      "YE": "اليمن",
+      "LY": "ليبيا",
+      "TN": "تونس",
+      "DZ": "الجزائر",
+      "MA": "المغرب",
+      "SD": "السودان",
+      "TR": "تركيا",
+      "IR": "إيران"
     },
     "dues": {
       "row": "مستحقاتي",
@@ -529,6 +588,8 @@
         "atHalf": "عند منتصف الحلقات",
         "atEnd": "بعد انتهاء الحلقات"
       },
+      "undetermined": "يُحدَّد المبلغ بعد وصول الدفعة",
+      "addition": "إضافة من الإدارة: {amount}",
       "paid": {
         "title": "وصلك",
         "total": "وصلك {amount}",
@@ -819,6 +880,14 @@
       "byTeacher": "أجّلها المعلم · السبب: {reason}"
     }
   },
+  "pricing": {
+    "unavailable": "الدفع غير متاح في بلدك حاليًا. يمكنك تصفّح المعلمين.",
+    "installFromPlay": "لإتمام الدفع، ثبّت التطبيق من Google Play وسجّل الدخول إلى المتجر.",
+    "tryAgain": "تعذّر التحقق من بلدك. حاول مرة أخرى.",
+    "signInToPlay": "سجّل الدخول إلى متجر Google Play، ثم حاول مرة أخرى.",
+    "amount": "{amount} {currency}",
+    "before": "قبل الخصم: {price}"
+  },
   "programme": {
     "student": {
       "autoRenew": {
@@ -852,7 +921,7 @@
         "paymentProcessing": "دفعتك قيد التأكيد، لا يمكن رفض العرض الآن."
       },
       "chargePending": "خصم هذا الشهر جارٍ بالفعل.",
-      "autoRenewConsent": "أوافق على خصم {amount} جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com",
+      "autoRenewConsent": "أوافق على خصم {amount} تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com",
       "termsConsent": "أوافق على {terms} و{privacy}.",
       "monthly": {
         "card": "البطاقة المحفوظة",
@@ -886,7 +955,10 @@
         "oneConsent": "اختر الموافقتين معًا لحفظ البطاقة، أو اتركهما لدفع هذا الشهر فقط.",
         "planInFull": "كامل المبلغ",
         "planMonthly": "شهريًا",
-        "monthlyHint": "الإجمالي بالأقساط {total} على {months, plural, one {شهر واحد} two {شهرين} few {# أشهر} many {# شهرًا} other {# شهر}}."
+        "inFullTotal": "الإجمالي كاملًا: {total}",
+        "monthlyTotal": "الإجمالي بالأقساط: {total}",
+        "monthlySplit": "({count} × {month})",
+        "monthlySplitLast": "({count} × {month}، والأخير {last})"
       },
       "payBlocked": "الدفع موقوف حتى تقرر الإدارة.",
       "payReminder": "ادفع قبل {date} {time}",
@@ -946,6 +1018,8 @@
         "sessionCount": "عدد الحلقات",
         "countError": "اكتب عدد حلقات من {min} إلى {max}.",
         "total": "الإجمالي",
+        "expectedShare": "نصيبك المتوقع: {amount} جنيه",
+        "expectedShareNote": "قد يختلف قليلًا حسب المبلغ الذي يصل",
         "months": "الأشهر",
         "send": "إرسال العرض",
         "refusal": {
@@ -1702,46 +1776,46 @@
     },
     "home": {
       "available": {
-          "all": "عرض الكل",
-          "title": "{gender, select, female {معلمات متاحات هذا الأسبوع} other {معلمون متاحون هذا الأسبوع}}"
+        "all": "عرض الكل",
+        "title": "{gender, select, female {معلمات متاحات هذا الأسبوع} other {معلمون متاحون هذا الأسبوع}}"
+      },
+      "greetingName": "السلام عليكم يا {name}",
+      "hero": {
+        "today": "حلقتك اليوم",
+        "with": "{teacher} · {track}"
+      },
+      "required": {
+        "all": "عرض الكل ({count})",
+        "due": {
+          "answer": "رُدّ قبل {when}",
+          "pay": "ادفع قبل {when}",
+          "pick": "اختر قبل {when}"
         },
-        "greetingName": "السلام عليكم يا {name}",
-        "hero": {
-          "today": "حلقتك اليوم",
-          "with": "{teacher} · {track}"
+        "kind": {
+          "answer_move": "الرد على طلب نقل حلقة",
+          "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
+          "pay_month": "ادفع قسط الشهر",
+          "pay_offer": "ادفع ثمن الباقة بعد التقييم",
+          "pay_renewal": "ادفع تجديد الباقة",
+          "pick_makeup": "اختر موعد التعويض"
         },
-        "required": {
-          "all": "عرض الكل ({count})",
-          "due": {
-            "answer": "رُدّ قبل {when}",
-            "pay": "ادفع قبل {when}",
-            "pick": "اختر قبل {when}"
-          },
-          "kind": {
-            "answer_move": "الرد على طلب نقل حلقة",
-            "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
-            "pay_month": "ادفع قسط الشهر",
-            "pay_offer": "ادفع ثمن الباقة بعد التقييم",
-            "pay_renewal": "ادفع تجديد الباقة",
-            "pick_makeup": "اختر موعد التعويض"
-          },
-          "missed": "حلقة {date} لم تتم · {teacher}",
-          "package": "{track} · {teacher}",
-          "session": "حلقة {date} · {teacher}",
-          "title": "مطلوب منك"
-        },
-        "start": {
-          "step1": "اختر المسار واطّلع على سند {gender, select, female {المعلمة} other {الشيخ}}",
-          "step2": "اختر مواعيدك وادفع حلقة التقييم",
-          "step3": "{gender, select, female {ترسل لك المعلمة عرضها، فتدفع وتبدأ} other {يرسل لك الشيخ عرضه، فتدفع وتبدأ}}",
-          "title": "كيف تبدأ"
-        },
-        "tracks": {
-          "title": "ابدأ باختيار مسارك"
-        },
-        "upcoming": {
-          "title": "مواعيدك القادمة"
-        },
+        "missed": "حلقة {date} لم تتم · {teacher}",
+        "package": "{track} · {teacher}",
+        "session": "حلقة {date} · {teacher}",
+        "title": "مطلوب منك"
+      },
+      "start": {
+        "step1": "اختر المسار واطّلع على سند {gender, select, female {المعلمة} other {الشيخ}}",
+        "step2": "اختر مواعيدك وادفع حلقة التقييم",
+        "step3": "{gender, select, female {ترسل لك المعلمة عرضها، فتدفع وتبدأ} other {يرسل لك الشيخ عرضه، فتدفع وتبدأ}}",
+        "title": "كيف تبدأ"
+      },
+      "tracks": {
+        "title": "ابدأ باختيار مسارك"
+      },
+      "upcoming": {
+        "title": "مواعيدك القادمة"
+      },
       "empty": {
         "browseBySubject": "تصفّح بالمادة",
         "findTeacher": "ابحث عن معلم",
@@ -2654,32 +2728,32 @@
     },
     "today": {
       "dateEmpty": "{date} · لا حلقات اليوم",
-        "done": {
-          "entry": "{name} · {time}",
-          "line": "تمت اليوم: {sessions}",
-          "separator": "، "
+      "done": {
+        "entry": "{name} · {time}",
+        "line": "تمت اليوم: {sessions}",
+        "separator": "، "
+      },
+      "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
+      "heroLine": "{student} · {track}",
+      "next": "حلقتك القادمة",
+      "required": {
+        "all": "عرض الكل ({count})",
+        "due": {
+          "answer": "رُدّ قبل {when}",
+          "write": "اكتب قبل {when}"
         },
-        "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
-        "heroLine": "{student} · {track}",
-        "next": "حلقتك القادمة",
-        "required": {
-          "all": "عرض الكل ({count})",
-          "due": {
-            "answer": "رُدّ قبل {when}",
-            "write": "اكتب قبل {when}"
-          },
-          "kind": {
-            "answer_move": "الرد على طلب نقل حلقة",
-            "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
-            "write_offer": "اكتب العرض بعد التقييم"
-          },
-          "package": "{student} · {track}",
-          "session": "{student} · حلقة {date}",
-          "title": "مطلوب منك"
+        "kind": {
+          "answer_move": "الرد على طلب نقل حلقة",
+          "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
+          "write_offer": "اكتب العرض بعد التقييم"
         },
-        "rest": "بقية اليوم",
-        "rowLine": "{track} · {minutes} د",
-        "upcoming": "مواعيدك القادمة",
+        "package": "{student} · {track}",
+        "session": "{student} · حلقة {date}",
+        "title": "مطلوب منك"
+      },
+      "rest": "بقية اليوم",
+      "rowLine": "{track} · {minutes} د",
+      "upcoming": "مواعيدك القادمة",
       "a11y": {
         "agenda": "حلقات اليوم",
         "nextDay": "اليوم التالي",

@@ -356,6 +356,10 @@ import {
   resolveOccurrences,
 } from '../../packages/time/src/index.js';
 import { gatewayStandIn, type GatewayStandIn } from '../support/gateway-stand-in';
+import { bindStandInEgpView, PRICING_STAND_IN } from '../db-integrity/pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
@@ -543,7 +547,7 @@ const SETTINGS: Record<string, unknown> = {
   terms_version: '2026-10',
   // 006:T004: the programme open (seeded off and 0), so programme packages are shown and attacked.
   programme_enabled: 1,
-  assessment_price_piasters: WORLD_ASSESSMENT_PRICE,
+  assessment_price_usd_cents: WORLD_ASSESSMENT_PRICE / 50,
   assessment_duration_minutes: 30,
   document_link_ttl_seconds: 300,
   rate_limit_search: { limit: 60, window_seconds: 60 },
@@ -573,7 +577,7 @@ const SETTINGS: Record<string, unknown> = {
   // a programme with (the seed's), read before its transaction.
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
-  recitation_assessment_price_piasters: 0,
+  recitation_assessment_price_usd_cents: 0,
   // 006:T028 (B-FA; SRS §3.14 :791, DEC-116): `bookAgain` reads the recitation switch (the seed's).
   recitation_programme_enabled: 0,
   free_assessment_count_ijazah: 1,
@@ -1355,7 +1359,7 @@ async function build(): Promise<Built> {
 
   // As `main.ts` binds them (T025, T026, T027): catalog's discovery through catalog's entry, each
   // call in a read transaction of its own, composed by booking with the nearest free slots.
-  const catalog = createDiscoveryCatalog(settings, storage);
+  const catalog = createDiscoveryCatalog(settings, storage, PRICING_STAND_IN);
   const reads = transactionsOver(database);
   const video = recordedVideo(encryptionKey);
   // T038: the chat's documents and their links, in memory.
@@ -1400,9 +1404,12 @@ async function build(): Promise<Built> {
     teacherProfile: unusedTeacherProfileServices,
     discovery: createDiscoveryServices({
       catalog: {
-        browse: (requester, input) => reads.run((tx) => catalog.browse(tx, requester, input)),
+        // 006:T059 (rule d): priced for the reader, as `main.ts` passes it.
+        browse: (requester, input, reader) =>
+          reads.run((tx) => catalog.browse(tx, requester, input, reader)),
         filters: (requester, input) => reads.run((tx) => catalog.filters(tx, requester, input)),
-        teacher: (requester, input) => reads.run((tx) => catalog.teacher(tx, requester, input)),
+        teacher: (requester, input, reader) =>
+          reads.run((tx) => catalog.teacher(tx, requester, input, reader)),
       },
       database,
       settings,
@@ -2272,7 +2279,9 @@ async function build(): Promise<Built> {
       }
     },
     async allTabIds(gender) {
-      // SRS §3.7.1's five conjuncts as written, and FR-332's "with an active package".
+      // SRS §3.7.1's five conjuncts as written, and FR-332's "with an active package"; 006:T059
+      // (FR-805, rule d): a programme package counts by its own track's fee, and this world's
+      // recitation fee is 0, so only its packages of the old fixed shape count on that track.
       const rows = await database.$queryRaw<{ id: string }[]>`
         SELECT u.id::text AS id FROM users u JOIN teacher_profiles t ON t.user_id = u.id
          WHERE u.gender::text = ${gender}
@@ -2280,7 +2289,8 @@ async function build(): Promise<Built> {
            AND u.deleted_at IS NULL
            AND t.payout_verified_at IS NOT NULL
            AND u.account_status::text NOT IN ('suspended', 'banned')
-           AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active)
+           AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
+                        AND (NOT p.is_programme OR p.track = 'ijazah_track'))
          ORDER BY u.id`;
       return rows.map(({ id }) => id);
     },
@@ -2295,7 +2305,7 @@ async function build(): Promise<Built> {
            AND (((${track}::text IS NULL OR ${track}::text = 'recitation')
                  AND 'recitation' = ANY (t.chosen_tracks)
                  AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
-                              AND p.track = 'recitation'))
+                              AND p.track = 'recitation' AND NOT p.is_programme))
              OR ((${track}::text IS NULL OR ${track}::text = 'ijazah_track')
                  AND EXISTS (SELECT 1 FROM teacher_credentials c WHERE c.teacher_user_id = u.id
                               AND c.status = 'approved')
@@ -2511,9 +2521,9 @@ class Seeder {
         subjectId: shared.id,
         track: 'ijazah_track',
         isProgramme: true,
-        price30Piasters: BigInt(WORLD_PROGRAMME_PRICES.m30_piasters),
-        price45Piasters: BigInt(WORLD_PROGRAMME_PRICES.m45_piasters),
-        price60Piasters: BigInt(WORLD_PROGRAMME_PRICES.m60_piasters),
+        price30UsdCents: BigInt(WORLD_PROGRAMME_PRICES.m30_piasters / 50),
+        price45UsdCents: BigInt(WORLD_PROGRAMME_PRICES.m45_piasters / 50),
+        price60UsdCents: BigInt(WORLD_PROGRAMME_PRICES.m60_piasters / 50),
         isActive: true,
       },
       select: { id: true },

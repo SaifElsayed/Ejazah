@@ -55,6 +55,7 @@ vi.mock('./modules/booking/index.js', () => ({
 vi.mock('./modules/payments/index.js', () => ({
   orderStandingsOf: 'payments.orderStandingsOf',
   deleteProgrammeCard: 'payments.deleteProgrammeCard',
+  paidAdditionsOf: 'payments.paidAdditionsOf',
 }));
 
 vi.mock('./modules/catalog/index.js', () => ({
@@ -113,6 +114,7 @@ describe('composeAccountDeletion (R1 T206, the API’s composition unchanged)', 
       orders: 'payments.orderStandingsOf',
       log: dependencies.log,
       deleteProgrammeCard: 'payments.deleteProgrammeCard',
+      paidAdditions: 'payments.paidAdditionsOf',
     });
   });
 

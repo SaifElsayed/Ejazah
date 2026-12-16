@@ -17,7 +17,10 @@
 //                track's own batch: a programme package's three prices (`price30Piasters`,
 //                `price45Piasters`, `price60Piasters`, the package's file, 006:T004) and the offer's
 //                frozen total (`snapshotPricePiasters`, `booking/programmes.repository.ts`, 006:T007),
-//                both named by PR #156 r2 Minor 2.
+//                both named by PR #156 r2 Minor 2. 006:T058 (DEC-148): a `…UsdCents` field as well,
+//                the package's three dollar prices in the package's file. 006:T060 (DEC-149): a frozen
+//                quote's dollars (`unitUsdCents`, `pricing/quotes.repository.ts`), and the offer's total
+//                written again for a renewal's other country (`writeOfferTotal`, that function alone).
 //
 // THE DATABASE PROOFS (this spec proves the code's shape, not a run): an administrator's
 // `sessions.cancel` over the real tables, its compensation case opened with no amount
@@ -35,7 +38,7 @@
 //       `updateManyAndReturn`, the same writes answering rows). On `payment` or `paymentEvent` the
 //       call itself is a `Payment` write, whatever it carries. Its `data` (an upsert's `create` and
 //       `update`) is read key by key: `confirmedAt` or `confirmed_at` is a confirmation write; a key
-//       whose last word is `piasters` an amount write. Read through a spread, a conditional, an
+//       whose last word is `piasters`, or that ends in `UsdCents`, an amount write. Read through a spread, a conditional, an
 //       array of rows (`createMany`), an object built aside in the same file (`{ data }`), and a
 //       nested write through a relation (`payments: { create: … }` is a `Payment` write), and (PR
 //       #156 r2 Minor 2) a call of a function of the same file, read as the objects it returns. A
@@ -43,7 +46,7 @@
 //       `where`, `select`, `include` and `orderBy` are reads and never judged.
 //   (2) Raw SQL in a string or template (`$executeRaw`, `$executeRawUnsafe`, `Prisma.sql`): an
 //       `INSERT INTO` or `UPDATE` of `payments` or `payment_events`; of `enrollments` naming
-//       `confirmed_at`; of any table naming a `…_piasters` column. A `SELECT` is a read. Comments are
+//       `confirmed_at`; of any table naming a `…_piasters` or `…_usd_cents` column. A `SELECT` is a read. Comments are
 //       never read.
 //
 // ALLOWED, by name, with its reason and its recorded decision: `allowedBecause` below. The real
@@ -96,6 +99,8 @@ const PACKAGES = 'apps/api/src/modules/catalog/packages.repository.ts';
 const PAYMENTS_REPOSITORY = `${PAYMENTS}payments.repository.ts`;
 /** 006:T007: booking's programmes repository, where the offer freezes the enrollment's snapshot. */
 const PROGRAMMES_REPOSITORY = 'apps/api/src/modules/booking/programmes.repository.ts';
+/** 006:T060: pricing's quotes, where a price is frozen. */
+const QUOTES_REPOSITORY = 'apps/api/src/modules/pricing/quotes.repository.ts';
 // 006:T028 (B-FA; rule d): the recitation renewal's writer, a no-order confirm path (Q-r5 (i)).
 const RENEWALS_REPOSITORY = 'apps/api/src/modules/booking/renewals.repository.ts';
 /** 006:T004: a programme package's three prices, one per session length (data-model.md). */
@@ -103,11 +108,19 @@ const PROGRAMME_PRICE_KEYS: ReadonlySet<string> = new Set([
   'price30Piasters',
   'price45Piasters',
   'price60Piasters',
+  // 006:T058 (FR-804): in US cents; a price of before, in EGP, is only ever set to NULL.
+  'price30UsdCents',
+  'price45UsdCents',
+  'price60UsdCents',
 ]);
 
 /** The writes SC-413 allows, each by name, with its reason; every other write is refused. */
 export function allowedBecause(write: Write): string | null {
-  if (write.path.startsWith(PAYMENTS) && write.kind !== 'confirmedAt') {
+  if (
+    write.path.startsWith(PAYMENTS) &&
+    write.kind !== 'confirmedAt' &&
+    write.model !== 'priceQuote'
+  ) {
     return 'ADR 0007, ERD §7: the payments module owns the gateway orders, their signed events and the amounts the gateway reports (the note under T053, Q4 (a))';
   }
   if (
@@ -133,10 +146,26 @@ export function allowedBecause(write: Write): string | null {
   }
   if (
     write.path === PROGRAMMES_REPOSITORY &&
+    write.within === 'writeOffer' &&
     write.kind === 'amount' &&
     write.name === 'snapshotPricePiasters'
   ) {
     return "006:T007 (FR-705, R-506): the offer's total frozen on the enrollment's snapshot, enrollments.snapshot_price_piasters, written once with the offer by booking's programmes repository from payments' amounts (K-5; PR #156 r2 Minor 2)";
+  }
+  if (
+    write.path === PROGRAMMES_REPOSITORY &&
+    write.within === 'writeOfferTotal' &&
+    write.model === 'enrollment' &&
+    write.name === 'snapshotPricePiasters'
+  ) {
+    return "006:T060 (FR-805, FR-808; ADR 0031 D4): an unpaid renewal's total written again in pounds where its student pays from another country, from its quote, inside the student's own programme.pay; no administrator action reaches it";
+  }
+  if (
+    write.path === QUOTES_REPOSITORY &&
+    write.model === 'priceQuote' &&
+    write.name === 'unitUsdCents'
+  ) {
+    return "006:T060 (FR-808; ADR 0031 D4): the dollars a quote was frozen at, price_quotes.unit_usd_cents, copied from the teacher's package or the fee when the student books, the teacher offers or a renewal opens, and rewritten for an unpaid renewal alone; no administrator action reaches it";
   }
   if (
     write.path === RENEWALS_REPOSITORY &&
@@ -179,7 +208,7 @@ const CONFIRMED_AT_KEYS = new Set(['confirmedAt', 'confirmed_at']);
 
 /** An `INSERT INTO` or `UPDATE` of a table, then the statement up to its end. */
 const SQL_WRITE = /\b(insert\s+into|update)\s+(?:"?public"?\s*\.\s*)?"?(\w+)"?(?![\w"])([^;]*)/gi;
-const PIASTERS_COLUMN = /\b\w+_piasters\b/gi;
+const PIASTERS_COLUMN = /\b\w+_(?:piasters|usd_cents)\b/gi;
 
 /** A name's words, lowercase, split on camelCase and on any non-alphanumeric run. */
 function wordsOf(name: string): string[] {
@@ -191,8 +220,9 @@ function wordsOf(name: string): string[] {
     .map((word) => word.toLowerCase());
 }
 
-/** Whether a key is an amount: its last word is `piasters`. */
-const isAmountKey = (key: string): boolean => wordsOf(key).at(-1) === 'piasters';
+/** Whether a key is an amount: its last word is `piasters`, or its last two `usd cents` (006:T058). */
+const isAmountKey = (key: string): boolean =>
+  /(?:^| )(?:piasters|usd cents)$/.test(wordsOf(key).join(' '));
 
 /** A property's name when it can be read: plain, quoted or a computed string. */
 function keyOf(name: ts.PropertyName): string | null {
@@ -583,6 +613,54 @@ export async function writeOffer(tx, id, offer) {
 `,
 });
 
+/** 006:T060: a quote's dollars, inserted and rewritten. */
+const QUOTE_DOLLARS = (where: string): PathFile => ({
+  path: where,
+  text: `
+const columnsOf = (quote) => ({ unitUsdCents: quote.dollars });
+export async function insertQuote(tx, quote) {
+  await tx.priceQuote.create({ data: { stage: quote.stage, ...columnsOf(quote) } });
+}
+export async function rewriteQuote(tx, id, quote) {
+  await tx.priceQuote.update({ where: { id }, data: columnsOf(quote) });
+}
+`,
+});
+
+describe('SC-413 binds a frozen price to its writers (006:T060, the country batch)', () => {
+  const SNAPSHOT = { kind: 'amount', name: 'snapshotPricePiasters' } as const;
+
+  it('allows a quote’s dollars from pricing’s quotes file', () => {
+    const writes = findWrites([QUOTE_DOLLARS(QUOTES_REPOSITORY)]);
+    expect(writes.map(({ within }) => within)).toEqual(['insertQuote', 'rewriteQuote']);
+    for (const write of writes) expect(allowedBecause(write)).toContain('006:T060');
+  });
+
+  it.each([
+    'apps/api/src/modules/pricing/quotes.service.ts',
+    'apps/api/src/modules/pricing/rates-admin.router.ts',
+    'apps/api/src/modules/admin/settings.service.ts',
+    `${PAYMENTS}checkout.repository.ts`,
+    PROGRAMMES_REPOSITORY,
+  ])('refuses them from %s', (where) => {
+    expect(findViolations([QUOTE_DOLLARS(where)]).map(({ name }) => name)).toEqual([
+      'unitUsdCents',
+      'unitUsdCents',
+    ]);
+  });
+
+  it('allows the total written again in writeOfferTotal, and in no other function or file', () => {
+    const [own] = findWrites([OFFER_SNAPSHOT(PROGRAMMES_REPOSITORY)]);
+    const within = (name: string, where = PROGRAMMES_REPOSITORY) =>
+      allowedBecause({ ...own!, ...SNAPSHOT, within: name, path: where });
+    expect(within('writeOfferTotal')).toContain('006:T060');
+    expect(within('setTotal')).toBeNull();
+    expect(
+      within('writeOfferTotal', 'apps/api/src/modules/booking/programmes.service.ts'),
+    ).toBeNull();
+  });
+});
+
 describe('SC-413 reads a write through a same-file helper (PR #156 r2 Minor 2, 006:T007)', () => {
   it('refuses a price written from an administrator’s file through a helper’s return (M-G7)', () => {
     expect(
@@ -600,6 +678,19 @@ describe('SC-413 reads a write through a same-file helper (PR #156 r2 Minor 2, 0
       'changePackage price60Piasters',
     ]);
     for (const write of writes) expect(allowedBecause(write)).toContain('006:T004');
+  });
+
+  it('refuses a dollar price from an administrator’s file, by the client or in SQL (006:T058)', () => {
+    const sneaks: PathFile = {
+      path: 'apps/api/src/modules/admin/settings.service.ts',
+      text: `
+export async function sneak(tx, id, price) {
+  await tx.package.update({ where: { id }, data: { price30UsdCents: price } });
+  await tx.$executeRaw\`UPDATE packages SET price_45_usd_cents = \${price} WHERE id = \${id}\`;
+}
+`,
+    };
+    expect(findViolations([sneaks]).map(({ kind }) => kind)).toEqual(['amount', 'amount']);
   });
 
   it('refuses the three prices from any other file of catalog', () => {
@@ -735,13 +826,24 @@ describe('the repository’s writes of payments, amounts and the confirmation (S
         `amount ${PACKAGES} insertPackage price30Piasters`,
         `amount ${PACKAGES} insertPackage price45Piasters`,
         `amount ${PACKAGES} insertPackage price60Piasters`,
+        `amount ${PACKAGES} insertPackage price30UsdCents`,
+        `amount ${PACKAGES} insertPackage price45UsdCents`,
+        `amount ${PACKAGES} insertPackage price60UsdCents`,
         `amount ${PACKAGES} changePackage pricePiasters`,
         `amount ${PACKAGES} changePackage pricePiasters`,
         `amount ${PACKAGES} changePackage price30Piasters`,
         `amount ${PACKAGES} changePackage price45Piasters`,
         `amount ${PACKAGES} changePackage price60Piasters`,
+        `amount ${PACKAGES} changePackage price30UsdCents`,
+        `amount ${PACKAGES} changePackage price45UsdCents`,
+        `amount ${PACKAGES} changePackage price60UsdCents`,
         // 006:T007: the offer's frozen total.
         `amount ${PROGRAMMES_REPOSITORY} writeOffer snapshotPricePiasters`,
+        // 006:T060: an unpaid renewal's total, for another country, in the student's own payment.
+        `amount ${PROGRAMMES_REPOSITORY} writeOfferTotal snapshotPricePiasters`,
+        // 006:T060: the dollars a quote is frozen at, and an unpaid renewal's frozen again.
+        `amount ${QUOTES_REPOSITORY} insertQuote unitUsdCents`,
+        `amount ${QUOTES_REPOSITORY} rewriteQuote unitUsdCents`,
         // 006:T028 (Q-r5 (i)): the renewal writer's total and its confirmation instant.
         `amount ${RENEWALS_REPOSITORY} insertRenewal snapshotPricePiasters`,
         `confirmedAt ${RENEWALS_REPOSITORY} insertRenewal confirmedAt`,

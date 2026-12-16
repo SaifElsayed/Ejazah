@@ -1,12 +1,16 @@
 // 006:T050's rest, three frames of the approved mock-up on the enrollment's programme, in Arabic and
 // English, from served data only. «عرض الشيخ · الدفع شهريًا» (`soffer`, monthly): the title by the
-// student's gender, «الإجمالي بالأقساط» with the number of months under «طريقة الدفع», each month's
-// sessions and amount; the months' sum is the rest the checkout charges (no surcharge: DEC-117,
-// DEC-122). «برنامج الإجازة: تغيير البطاقة» (`ccard`): a sheet that says what the new card pays and which
+// student's gender, the whole total each way under «طريقة الدفع» (006:T061, FR-811), each month's
+// sessions and amount; on an offer from before the quotes the months' sum is the rest the checkout charges. «برنامج الإجازة: تغيير البطاقة» (`ccard`): a sheet that says what the new card pays and which
 // card it replaces, the consent, then «المتابعة إلى الدفع». «انتهت مهلة دفع العرض» (`soexp`): a programme
 // closed because the offer was not paid in time (`programme.get`'s `offerLapsed`), after any
 // assessment, and «احجز من جديد» where the server says it is open.
-import type { EnrollmentProgramme, MeOutput, ProgrammeGetOutput } from '@ijazah/contracts';
+import type {
+  EnrollmentProgramme,
+  MeOutput,
+  MoneyAmount,
+  ProgrammeGetOutput,
+} from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters, programmeMonthAmount, shareLeft } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -16,7 +20,7 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime } from '../../../lib/formatters';
+import { formatDate, formatMoney, formatTime } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { ProgrammePanel } from './index';
 
@@ -124,7 +128,7 @@ afterEach(async () => {
 describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', () => {
   const monthly = pressed('شهريًا', 'Monthly');
 
-  it('10,000 less the 500 paid, over ten months: 9,500 by instalments, 950 each, 950 on the button', async () => {
+  it('10,000 less the 500 paid, over ten months: 9,500 left in all, 950 each, 950 on the button', async () => {
     serve();
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
@@ -134,11 +138,7 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
         by(direction, 'الإجمالي', 'Total'),
         by(direction, '9,500 ج.م', 'EGP 9,500'),
         by(direction, 'طريقة الدفع', 'How to pay'),
-        by(
-          direction,
-          'الإجمالي بالأقساط 9,500 ج.م على 10 أشهر.',
-          'The total by instalments is EGP 9,500 over 10 months.',
-        ),
+        by(direction, 'الإجمالي بالأقساط: 9,500 ج.م', 'Total by instalments: EGP 9,500'),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
         by(direction, '950 ج.م', 'EGP 950'),
         by(direction, 'ادفع 950 ج.م', 'Pay EGP 950'),
@@ -162,18 +162,14 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
       inOrder([
-        by(
-          direction,
-          'الإجمالي بالأقساط 10,000 ج.م على 11 شهرًا.',
-          'The total by instalments is EGP 10,000 over 11 months.',
-        ),
+        by(direction, 'الإجمالي بالأقساط: 10,000 ج.م', 'Total by instalments: EGP 10,000'),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
         by(direction, 'ثم شهر أخير فيه حلقتان', 'then a last month of 2 sessions'),
       ]);
     });
   });
 
-  it('no instalments total while the assessment’s fee is unknown, nor on «كامل المبلغ»', async () => {
+  it('no instalments total while the assessment’s fee is unknown; both totals on either plan', async () => {
     serve({ assessmentPaid_piasters: null });
     await renderIn('rtl', panel('offered', 1)());
     await monthly('rtl');
@@ -185,7 +181,95 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     serve();
     await renderIn('rtl', panel('offered', 1)());
     expect(await screen.findByText('تُحجز حلقاتك كلها بعد الدفع.')).toBeTruthy();
-    expect(texts().some((text) => text.includes('بالأقساط'))).toBe(false);
+    // 006:T061 (FR-811): the two totals side by side.
+    inOrder(['الإجمالي كاملًا: 9,500 ج.م', 'الإجمالي بالأقساط: 9,500 ج.م', '(10 × 950 ج.م)']);
+  });
+
+  // 006:T061 (FR-811): the server’s months, in the student’s currency; nothing drawn names the fee.
+  const quoted = (currency: MoneyAmount['currency'], total: number, months?: object, paid = 0) => {
+    const of = (minor: number) => ({ currency, amount_minor: minor });
+    serve({
+      offer: {
+        ...OFFER,
+        price: {
+          unit: of(total / 40),
+          total: of(total),
+          assessmentPaid: of(paid),
+          rest: of(total - paid),
+          ...(months === undefined ? {} : { months }),
+        },
+      },
+    } as Partial<ProgrammeGetOutput>);
+  };
+  const FEE_WORDS = /رسوم|المنصة|بوابة/;
+  const monthsOf = (currency: string, month: number, last: number, total: number) => ({
+    count: 10,
+    month: { currency, amount_minor: month },
+    last: { currency, amount_minor: last },
+    total: { currency, amount_minor: total },
+  });
+
+  it('4,925 left in Egypt: 5,015 by instalments, what the months beside it add up to, nine of 501.52 and a last of 501.32', async () => {
+    quoted('EGP', 500_000, monthsOf('EGP', 50_152, 50_132, 501_500), 7_500);
+    await renderIn('rtl', panel('offered', 1)());
+    await monthly('rtl');
+    const egp = (minor: number) =>
+      plain(formatMoney({ currency: 'EGP', amount_minor: minor }, 'ar'));
+    inOrder([
+      `الإجمالي كاملًا: ${egp(492_500)}`,
+      `الإجمالي بالأقساط: ${egp(501_500)}`,
+      `(9 × ${egp(50_152)}، والأخير ${egp(50_132)})`,
+      egp(50_152),
+      `ادفع ${egp(50_152)}`,
+    ]);
+    expect(egp(50_152)).toContain('501.52');
+    expect(9 * 50_152 + 50_132).toBe(501_500);
+    expect(texts().filter((text) => FEE_WORDS.test(text))).toEqual([]);
+  });
+
+  it('748 riyals left: 760 by instalments, ten of 76, and the first tick names that month in riyals', async () => {
+    quoted('SAR', 76_000, monthsOf('SAR', 7_600, 7_600, 76_000), 1_200);
+    await renderIn('rtl', panel('offered', 1)());
+    await monthly('rtl');
+    const sar = (minor: number) =>
+      plain(formatMoney({ currency: 'SAR', amount_minor: minor }, 'ar'));
+    inOrder([
+      `الإجمالي كاملًا: ${sar(74_800)}`,
+      `الإجمالي بالأقساط: ${sar(76_000)}`,
+      `(10 × ${sar(7_600)})`,
+      `ادفع ${sar(7_600)}`,
+    ]);
+    await waitFor(() =>
+      expect(texts().some((text) => text.startsWith(`أوافق على خصم ${sar(7_600)} تلقائيًا`))).toBe(
+        true,
+      ),
+    );
+    expect(texts().filter((text) => FEE_WORDS.test(text))).toEqual([]);
+  });
+
+  it('a quoted offer the server does not split is paid in full only', async () => {
+    quoted('SAR', 0);
+    await renderIn('rtl', panel('offered', 1)());
+    const none = plain(formatMoney({ currency: 'SAR', amount_minor: 0 }, 'ar'));
+    await waitFor(() => expect(texts()).toContain(`ادفع ${none}`));
+    expect(screen.queryByText('شهريًا')).toBeNull();
+  });
+
+  it('006:T061 (FR-815): an order of 0 is settled at once: no page opens, and the offer is read again', async () => {
+    mockApi.api.programme.pay.mutate.mockResolvedValue({
+      checkoutUrl: 'https://api.test',
+      paid: true,
+    });
+    serve();
+    await renderIn('rtl', panel('offered', 1)());
+    await waitFor(() => expect(texts()).toContain('ادفع 9,500 ج.م'));
+    const reads = mockApi.api.programme.get.query.mock.calls.length;
+    await fireEvent.press(screen.getByRole('button', { name: /ادفع/ }));
+    await waitFor(() =>
+      expect(mockApi.api.programme.get.query.mock.calls.length).toBeGreaterThan(reads),
+    );
+    expect(mockApi.api.programme.pay.mutate).toHaveBeenCalledTimes(1);
+    expect(mockOpenAuth).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -241,7 +325,7 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
         ),
         by(
           direction,
-          'أوافق على خصم 950 جنيه تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
+          'أوافق على خصم 950 ج.م تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في كارت الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
           'I agree to 950 Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com',
         ),
         by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),
@@ -267,7 +351,10 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
       enrollmentId: ENROLLMENT_ID,
       saveCard: true,
       consents: {
-        autoRenew: { textVersion: '2026-12-13', amount_piasters: 95_000 },
+        autoRenew: {
+          textVersion: '2026-12-16',
+          amount: { currency: 'EGP', amount_minor: 95_000 },
+        },
         terms: { termsVersion: '2026-10' },
       },
       idempotencyKey: 'frames-rest-key',
@@ -300,6 +387,26 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
   };
   const again = (direction: Direction) =>
     screen.queryByRole('button', { name: by(direction, 'احجز من جديد', 'Book again') });
+
+  it('names the fee in the currency the student paid in (PR #176 r1 Major 4)', async () => {
+    const riyals = (halalas: number) => ({ currency: 'SAR' as const, amount_minor: halalas });
+    closed({
+      assessmentPaid_piasters: 16_000,
+      offer: {
+        ...OFFER,
+        price: {
+          unit: riyals(1_900),
+          total: riyals(76_000),
+          assessmentPaid: riyals(1_200),
+          rest: riyals(74_800),
+        },
+      },
+    });
+    await renderIn('rtl', panel('closed')());
+    expect(await screen.findByText('رسوم حلقة التقييم')).toBeTruthy();
+    inOrder(['رسوم حلقة التقييم', '12 ر.س، لا تُسترد']);
+    expect(screen.queryByText(/ج\.م/)).toBeNull();
+  });
 
   it.each([
     ['male', 'عرض الشيخ'],

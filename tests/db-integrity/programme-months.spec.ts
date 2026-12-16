@@ -73,6 +73,10 @@ import {
   settings,
   THURSDAY_0900,
 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 let database: Database;
 let writer: ReturnType<typeof createNotificationWriter>;
@@ -157,9 +161,9 @@ async function activeProgramme(offered?: {
       subjectId,
       track: 'ijazah_track',
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 28_000n,
-      price60Piasters: 35_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 560n,
+      price60UsdCents: 700n,
       isActive: true,
     },
     select: { id: true },

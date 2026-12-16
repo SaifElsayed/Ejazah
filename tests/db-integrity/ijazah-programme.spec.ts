@@ -84,7 +84,8 @@ async function tryPackage(
 }
 
 const RECITATION = { session_count: 4, session_duration_minutes: 60, price_piasters: 100_000 };
-const PRICES = { price_30_piasters: 15_000, price_45_piasters: 20_000, price_60_piasters: 25_000 };
+// 006:T054 (rule 121): an active programme package is priced in US cents.
+const PRICES = { price_30_usd_cents: 500, price_45_usd_cents: 750, price_60_usd_cents: 1000 };
 const NO_OLD = { session_count: null, session_duration_minutes: null, price_piasters: null };
 const PROGRAMME_PACKAGE = { track: 'ijazah_track', is_programme: true, ...NO_OLD, ...PRICES };
 
@@ -486,7 +487,7 @@ describe('ERD §15 rule 73: a package is a programme one, its prices set, or els
       expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, session_count: 4 })).toBe(
         SQLSTATE.checkViolation,
       );
-      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_45_piasters: null })).toBe(
+      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_45_usd_cents: null })).toBe(
         SQLSTATE.checkViolation,
       );
     });
@@ -494,7 +495,7 @@ describe('ERD §15 rule 73: a package is a programme one, its prices set, or els
 
   it('refuses another package with a price or with an old column missing', async () => {
     await inRollback(db, async (probe) => {
-      expect(await tryPackage(probe, { ...RECITATION, price_30_piasters: 15_000 })).toBe(
+      expect(await tryPackage(probe, { ...RECITATION, price_30_usd_cents: 500 })).toBe(
         SQLSTATE.checkViolation,
       );
       expect(await tryPackage(probe, { ...RECITATION, session_count: null })).toBe(
@@ -507,10 +508,10 @@ describe('ERD §15 rule 73: a package is a programme one, its prices set, or els
 describe('ERD §15 rule 74: the three prices above zero', () => {
   it('refuses a price of 0 or below on a programme package', async () => {
     await inRollback(db, async (probe) => {
-      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_30_piasters: 0 })).toBe(
+      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_30_usd_cents: 0 })).toBe(
         SQLSTATE.checkViolation,
       );
-      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_60_piasters: -1 })).toBe(
+      expect(await tryPackage(probe, { ...PROGRAMME_PACKAGE, price_60_usd_cents: -1 })).toBe(
         SQLSTATE.checkViolation,
       );
     });

@@ -53,10 +53,16 @@
 // (`notesWithheld`); the mark the server sends in their place is never drawn.
 // 006:T051 (Batch R4; SRS DEC-145): the consent, on «شهريًا» and in `ccard`, is two ticks
 // (`AutoRenewConsent.tsx`); the renewal's state, «إيقاف» and its dialog stay as they are.
+// 006:T061 (FR-811; ADR 0031 D5): under «طريقة الدفع», what is left to pay each way, and beside the one
+// by instalments its months in small type. On a quoted offer the months are the server's
+// (`offer.price.months`), each amount the one its order charges, in the student's currency; nothing here
+// says why the two totals differ. An offer from before the quotes computes them as before.
 import {
   type EnrollmentProgramme,
   laterMonthFollows,
+  type MoneyAmount,
   type ProgrammeCard,
+  type ProgrammeCheckoutOutput,
   type ProgrammeConsents,
   type ProgrammeGetOutput,
   type ProgrammeOffer,
@@ -64,14 +70,13 @@ import {
   type ProgrammeState,
 } from '@ijazah/contracts';
 import {
-  type Piasters,
+  money as moneyOf,
   piasters,
   programmeMonthAmount,
   programmeMonthCount,
   programmeMonthSessions,
   programmeSplitsByMonth,
   shareLeft,
-  toPlainNumber,
 } from '@ijazah/money';
 import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
@@ -97,9 +102,10 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
+import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { formatPounds, useFormatters } from '../../../../lib/formatters';
+import { formatMoney, formatNumber, formatPounds, useFormatters } from '../../../../lib/formatters';
+import { pricingRefusalKey } from '../../../../lib/play-country';
 import { LoadError } from '../../../shared/states';
 import { openProgrammeCheckout } from '../../checkout/hosted';
 import { useProgramme, useProgrammeActions } from '../api';
@@ -211,10 +217,9 @@ function Programme({
    * A payment: the hosted page of the order the server made; once it closes the student stays here
    * and the panel is read again, the server alone saying the month is paid (Q-A1 (a), R-HONEST-1).
    */
-  const checkout = (what: Exclude<Busy, null>, order: () => Promise<{ checkoutUrl: string }>) =>
+  const checkout = (what: Exclude<Busy, null>, order: () => Promise<ProgrammeCheckoutOutput>) =>
     act(what, async () => {
-      const { checkoutUrl } = await order();
-      await openProgrammeCheckout(checkoutUrl);
+      await openProgrammeCheckout(await order());
       await actions.readAgain();
     });
 
@@ -252,6 +257,7 @@ function Programme({
         <OfferLapsed
           payBy={when(programme.payBy)}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
+          charged={programme.offer?.price?.assessmentPaid}
           gender={gender}
           onBookAgain={programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
         />
@@ -269,7 +275,9 @@ function Programme({
           zone={zone}
           busy={busy}
           onPay={(plan, consents) =>
-            void checkout('pay', () => actions.pay(payInputOf(plan, consents)))
+            void checkout('pay', () =>
+              actions.pay(payInputOf(plan, consents, programme.offer?.price?.total)),
+            )
           }
           onCancel={() => void act('cancel', actions.cancel)}
         />
@@ -302,13 +310,20 @@ function Programme({
 
 /**
  * The words for a refused action (the owner, 2026-11-25): the declining refused `payment_processing`
- * says the payment is being confirmed; every other refusal is the generic error.
+ * says the payment is being confirmed; a payment or a renewal refused for the country says why (FR-805);
+ * every other refusal is the generic error.
  */
 function refusalOf(what: Exclude<Busy, null>, caught: unknown): ErrorMessage {
   const cause = errorDetailsOf(caught).find(({ path }) => path === 'cause')?.code;
   if (what === 'cancel' && errorCodeOf(caught) === 'CONFLICT' && cause === 'payment_processing') {
     return { key: 'programme.student.cancel.paymentProcessing' };
   }
+  // 006:T060 (FR-808): the price moved since it was shown; the panel has read the new one.
+  if (what === 'pay' && errorCodeOf(caught) === 'SUMMARY_CHANGED') {
+    return { key: 'student.checkout.summaryChanged' };
+  }
+  const country = pricingRefusalOf(caught);
+  if (country !== undefined) return { key: pricingRefusalKey(country) };
   return genericErrorKey(caught, 'common.state.actionError');
 }
 
@@ -337,13 +352,16 @@ function useWhen(zone: string): (instant: string) => string {
 function OfferLapsed({
   payBy,
   assessmentPaid,
+  charged,
   gender,
   onBookAgain,
 }: {
   /** The pay-by instant as shown. */
   readonly payBy: string;
-  /** The assessment's fee as paid; null while unknown. */
+  /** The assessment's fee as paid, in pounds; null while unknown. */
   readonly assessmentPaid: number | null;
+  /** The same in the currency the student paid in, where the offer was quoted in one. */
+  readonly charged: MoneyAmount | undefined;
   readonly gender: 'female' | 'male';
   /** Absent while the teacher cannot be booked again. */
   readonly onBookAgain: (() => void) | undefined;
@@ -360,7 +378,10 @@ function OfferLapsed({
           <ListRow
             label={t('programme.student.lapsed.fee')}
             value={t('programme.student.lapsed.feeValue', {
-              amount: formatPounds(piasters(assessmentPaid), locale),
+              amount:
+                charged === undefined
+                  ? formatPounds(piasters(assessmentPaid), locale)
+                  : formatMoney(charged, locale),
             })}
           />
         </List>
@@ -411,18 +432,32 @@ function OfferPart({
   const when = useWhen(zone);
   const [cancelling, setCancelling] = useState(false);
   const total_piasters = piasters(offer.total_piasters);
+  // 006:T060 (FR-808): the student's own currency, where the offer is quoted in one.
+  const { price } = offer;
+  const money = (amount: MoneyAmount) => formatMoney(amount, locale);
   // The assessment's fee as paid, only when there is one to take off.
   const paid_piasters =
     assessmentPaid === null || assessmentPaid <= 0 ? null : piasters(assessmentPaid);
   // What the checkout charges for the whole: the total less the fee as paid; unknown while it is.
   const rest_piasters =
     assessmentPaid === null ? null : shareLeft(total_piasters, [], piasters(assessmentPaid));
+  // Each amount as the checkout charges it; pounds as before on an offer with no quote.
+  const shown = (amount: MoneyAmount) =>
+    price === undefined ? formatPounds(piasters(amount.amount_minor), locale) : money(amount);
+  const months = monthsOfOffer(offer, assessmentPaid, weeklyTimes);
+  const paid =
+    price === undefined
+      ? paid_piasters === null
+        ? null
+        : formatPounds(paid_piasters, locale)
+      : price.assessmentPaid.amount_minor === 0
+        ? null
+        : money(price.assessmentPaid);
   // 006:T051: a rest too small to split by months is paid in full only, as the server refuses it.
   const byMonths =
     monthCount !== null &&
-    (rest_piasters === null ||
-      weeklyTimes === undefined ||
-      programmeSplitsByMonth(rest_piasters, offer.sessionCount, weeklyTimes));
+    (months !== null ||
+      (price === undefined && (rest_piasters === null || weeklyTimes === undefined)));
   const timeLabel = useTimeLabel();
   const rows: { readonly label: string; readonly value: string; readonly kind?: 'total' }[] = [
     {
@@ -435,21 +470,27 @@ function OfferPart({
     },
     {
       label: t('programme.student.offer.sessionPrice'),
-      value: formatPounds(piasters(offer.sessionPrice_piasters), locale),
+      value:
+        price === undefined
+          ? formatPounds(piasters(offer.sessionPrice_piasters), locale)
+          : money(price.unit),
     },
-    ...(paid_piasters === null
+    ...(paid === null
       ? []
       : [
           {
             label: t('programme.student.offer.assessmentPaid'),
             value: t('programme.student.offer.assessmentPaidValue', {
-              amount: formatPounds(paid_piasters, locale),
+              amount: paid,
             }),
           },
         ]),
     {
       label: t('programme.student.offer.total'),
-      value: formatPounds(rest_piasters ?? total_piasters, locale),
+      value:
+        price === undefined
+          ? formatPounds(rest_piasters ?? total_piasters, locale)
+          : money(price.rest),
       kind: 'total',
     },
   ];
@@ -507,26 +548,28 @@ function OfferPart({
           inFullOnly={!byMonths}
           asksConsent={monthCount !== null && laterMonthFollows(1, monthCount)}
           deadline={payBy === null ? null : when(payBy)}
-          inFull_piasters={rest_piasters}
-          firstMonth_piasters={
-            rest_piasters === null || !byMonths || weeklyTimes === undefined
-              ? null
-              : programmeMonthAmount(rest_piasters, offer.sessionCount, 1, weeklyTimes)
+          inFullAmount={
+            price !== undefined
+              ? money(price.rest)
+              : rest_piasters === null
+                ? null
+                : formatPounds(rest_piasters, locale)
           }
-          monthlyHint={
-            rest_piasters === null || monthCount === null || weeklyTimes === undefined
-              ? null
-              : t('programme.student.pay.monthlyHint', {
-                  total: formatPounds(rest_piasters, locale),
-                  months: programmeMonthCount(offer.sessionCount, weeklyTimes),
-                })
+          inFullTotal={
+            price === undefined
+              ? formatPounds(rest_piasters ?? total_piasters, locale)
+              : money(price.rest)
           }
+          split={months}
+          shown={shown}
           months={
             !byMonths || weeklyTimes === undefined ? null : (
               <MonthsSplit
                 sessionCount={offer.sessionCount}
                 weeklyTimes={weeklyTimes}
-                rest_piasters={rest_piasters}
+                amounts={
+                  months === null ? null : { month: shown(months.month), last: shown(months.last) }
+                }
               />
             )
           }
@@ -621,35 +664,30 @@ function useTimeLabel(): (
 function MonthsSplit({
   sessionCount,
   weeklyTimes,
-  rest_piasters,
+  amounts,
 }: {
   readonly sessionCount: number;
   readonly weeklyTimes: number;
-  /** The offer's total less the assessment as paid; null while the fee is unknown. */
-  readonly rest_piasters: Piasters | null;
+  /** What a month and the last charge, as shown; null while unknown, or with nothing to charge. */
+  readonly amounts: { readonly month: string; readonly last: string } | null;
 }) {
   const t = useT();
-  const locale = useLocale();
   const perMonth = programmeMonthSessions(weeklyTimes);
   const months = programmeMonthCount(sessionCount, weeklyTimes);
   const last = sessionCount - perMonth * (months - 1);
   const full = last === perMonth ? months : months - 1;
-  const amountOf = (month: number) =>
-    rest_piasters === null || toPlainNumber(rest_piasters) === 0
-      ? null
-      : formatPounds(programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes), locale);
   return (
     <View style={{ gap: tokens.space['1'] }}>
       {full === 0 ? null : (
         <MonthLine
           line={t('weeklyTimes.offer.monthsFull', { months: full, sessions: perMonth })}
-          amount={amountOf(1)}
+          amount={amounts?.month ?? null}
         />
       )}
       {last === perMonth ? null : (
         <MonthLine
           line={t('weeklyTimes.offer.monthsLast', { sessions: last })}
-          amount={amountOf(months)}
+          amount={amounts?.last ?? null}
         />
       )}
     </View>
@@ -683,9 +721,10 @@ function PayChoice({
   inFullOnly,
   asksConsent,
   deadline,
-  inFull_piasters,
-  firstMonth_piasters,
-  monthlyHint,
+  inFullAmount,
+  inFullTotal,
+  split,
+  shown,
   months,
   onPay,
 }: {
@@ -695,25 +734,30 @@ function PayChoice({
   readonly asksConsent: boolean;
   /** The pay-by instant as shown; null when none is served. */
   readonly deadline: string | null;
-  readonly inFull_piasters: Piasters | null;
-  readonly firstMonth_piasters: Piasters | null;
-  /** «الإجمالي بالأقساط …» on «شهريًا»; null while the rest or the months are unknown. */
-  readonly monthlyHint: string | null;
+  /** The whole rest as it is shown; null while unknown. */
+  readonly inFullAmount: string | null;
+  /** The programme's whole total, the assessment in it, as it is shown. */
+  readonly inFullTotal: string;
+  /** Its months; null while they are unknown. */
+  readonly split: OfferMonths | null;
+  readonly shown: (amount: MoneyAmount) => string;
   readonly months: ReactNode;
   readonly onPay: (plan: ProgrammePlan, consents: ProgrammeConsents | null) => void;
 }) {
   const t = useT();
-  const locale = useLocale();
   const [chosen, setPlan] = useState<ProgrammePlan>('in_full');
   const plan = inFullOnly ? 'in_full' : chosen;
-  const consent = useAutoRenewConsent(asksConsent ? firstMonth_piasters : null);
+  const consent = useAutoRenewConsent(asksConsent ? (split?.month ?? null) : null);
   const oneTick = plan === 'monthly' && consent.incomplete;
-  const amount_piasters = plan === 'monthly' ? firstMonth_piasters : inFull_piasters;
-  const hint = plan === 'monthly' ? monthlyHint : t('programme.student.pay.inFullHint');
+  const firstMonthAmount = split === null ? null : shown(split.month);
+  const amount = plan === 'monthly' ? firstMonthAmount : inFullAmount;
   return (
     <View style={{ gap: tokens.space['4'] }}>
       {inFullOnly ? null : (
-        <Field label={t('programme.student.pay.plan')} {...(hint === null ? {} : { hint })}>
+        <Field
+          label={t('programme.student.pay.plan')}
+          {...(plan === 'monthly' ? {} : { hint: t('programme.student.pay.inFullHint') })}
+        >
           <Segmented
             accessibilityLabel={t('programme.student.pay.plan')}
             options={[
@@ -724,6 +768,14 @@ function PayChoice({
             onChange={(value) => setPlan(value === 'monthly' ? 'monthly' : 'in_full')}
           />
         </Field>
+      )}
+      {inFullOnly ? null : (
+        <View style={{ gap: tokens.space['1'] }}>
+          <Text variant="callout">
+            {t('programme.student.pay.inFullTotal', { total: inFullTotal })}
+          </Text>
+          {split === null ? null : <MonthlyTotal split={split} shown={shown} />}
+        </View>
       )}
       {plan === 'monthly' ? (
         <View style={{ gap: tokens.space['3'] }}>
@@ -743,19 +795,58 @@ function PayChoice({
       ) : null}
       <Button
         label={
-          amount_piasters === null
+          amount === null
             ? t(
                 plan === 'monthly'
                   ? 'programme.student.pay.monthly'
                   : 'programme.student.pay.inFull',
               )
-            : t('programme.student.pay.amount', { amount: formatPounds(amount_piasters, locale) })
+            : t('programme.student.pay.amount', { amount })
         }
         layout="block"
         loading={busy}
         disabled={oneTick}
         onPress={() => onPay(plan, consent.consents)}
       />
+    </View>
+  );
+}
+
+/** «الإجمالي بالأقساط: …», and in small type beside it «(9 × …، والأخير …)», or «(10 × …)» while all are alike. */
+function MonthlyTotal({
+  split: { count, month, last, total },
+  shown,
+}: {
+  readonly split: OfferMonths;
+  readonly shown: (amount: MoneyAmount) => string;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const alike = last.amount_minor === month.amount_minor;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: tokens.space['2'],
+      }}
+    >
+      <Text variant="callout">
+        {t('programme.student.pay.monthlyTotal', { total: shown(total) })}
+      </Text>
+      <Text variant="caption" tone="muted">
+        {alike
+          ? t('programme.student.pay.monthlySplit', {
+              count: formatNumber(count, locale),
+              month: shown(month),
+            })
+          : t('programme.student.pay.monthlySplitLast', {
+              count: formatNumber(count - 1, locale),
+              month: shown(month),
+              last: shown(last),
+            })}
+      </Text>
     </View>
   );
 }
@@ -854,7 +945,7 @@ function RenewalPart({
       {changing && card !== null ? (
         <ChangeCardSheet
           card={card}
-          month_piasters={nextMonthAmountOf(programme, weeklyTimes)}
+          month={nextMonthAmountOf(programme, weeklyTimes)}
           onClose={() => setChanging(false)}
           onContinue={(consents) => {
             setChanging(false);
@@ -866,24 +957,42 @@ function RenewalPart({
   );
 }
 
+type OfferMonths = NonNullable<NonNullable<ProgrammeOffer['price']>['months']>;
+
 /**
- * 006:T051: what `programme.renew` charges for the next unpaid month (`monthPaymentOf`,
- * `checkout.service.ts`), the last month its remainder; null while anything it needs is unknown.
+ * The offer by months: the server's on a quoted one; in pounds on one from before the quotes, as the
+ * checkout charges them. Null where it is not split, or while anything it needs is unknown.
  */
+function monthsOfOffer(
+  { price, total_piasters, sessionCount }: ProgrammeOffer,
+  paid: number | null,
+  weeklyTimes: number | undefined,
+): OfferMonths | null {
+  if (price !== undefined) return price.months ?? null;
+  if (paid === null || weeklyTimes === undefined) return null;
+  const rest_piasters = shareLeft(piasters(total_piasters), [], piasters(paid));
+  if (!programmeSplitsByMonth(rest_piasters, sessionCount, weeklyTimes)) return null;
+  const count = programmeMonthCount(sessionCount, weeklyTimes);
+  const amountOf = (month: number) =>
+    moneyOf('EGP', programmeMonthAmount(rest_piasters, sessionCount, month, weeklyTimes));
+  return {
+    count,
+    month: amountOf(1),
+    last: amountOf(count),
+    total: moneyOf('EGP', rest_piasters),
+  };
+}
+
+/** 006:T051: what `programme.renew` charges for the next unpaid month; null while it is unknown. */
 function nextMonthAmountOf(
   { offer, assessmentPaid_piasters, monthsPaid, monthCount }: ProgrammeGetOutput,
   weeklyTimes: number | undefined,
-): Piasters | null {
-  const paid = assessmentPaid_piasters ?? null;
-  if (offer === null || paid === null || monthCount === null || weeklyTimes === undefined) {
-    return null;
-  }
+): MoneyAmount | null {
+  if (offer === null || monthCount === null) return null;
+  const months = monthsOfOffer(offer, assessmentPaid_piasters ?? null, weeklyTimes);
   const month = monthsPaid + 1;
-  if (month > programmeMonthCount(offer.sessionCount, weeklyTimes)) return null;
-  const rest_piasters = shareLeft(piasters(offer.total_piasters), [], piasters(paid));
-  return programmeSplitsByMonth(rest_piasters, offer.sessionCount, weeklyTimes)
-    ? programmeMonthAmount(rest_piasters, offer.sessionCount, month, weeklyTimes)
-    : null;
+  if (months === null || month > months.count) return null;
+  return month === months.count ? months.last : months.month;
 }
 
 /**
@@ -893,18 +1002,18 @@ function nextMonthAmountOf(
  */
 function ChangeCardSheet({
   card,
-  month_piasters,
+  month,
   onClose,
   onContinue,
 }: {
   readonly card: ProgrammeCard;
   /** What the next month charges; null while unknown. */
-  readonly month_piasters: Piasters | null;
+  readonly month: MoneyAmount | null;
   readonly onClose: () => void;
   readonly onContinue: (consents: ProgrammeConsents) => void;
 }) {
   const t = useT();
-  const consent = useAutoRenewConsent(month_piasters);
+  const consent = useAutoRenewConsent(month);
   const { consents } = consent;
   return (
     <Sheet open onClose={onClose} title={t('programme.student.renew.changeCard')}>

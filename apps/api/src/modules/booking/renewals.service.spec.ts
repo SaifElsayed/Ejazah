@@ -153,6 +153,7 @@ function worldOf({
   const locked = () => calls.includes('lock:enrollments:' + ENDED);
   const read = (what: string) => calls.push(locked() ? what : `${what} BEFORE THE LOCKS`);
   const store: RenewalStore = {
+    writeOfferTotal: async () => Promise.reject(new Error('no quote is priced again in this spec')),
     sourceOf: async () => {
       calls.push(locked() ? 'source' : 'source (no lock)');
       if (!locked()) return SOURCE;

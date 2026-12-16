@@ -1113,3 +1113,28 @@ describe('R3 004:T094 the record’s chat blocks (Q-E8)', () => {
     );
   });
 });
+
+describe('006:T065: the country a user is priced in, on the record', () => {
+  it('is on a student’s and a teacher’s record, and not on a deleted account’s', async () => {
+    const api = { ...fakeApi(), pricingCountries: { ofUser: query() } };
+    api.pricingCountries.ofUser.query.mockResolvedValue({ userId: U1, country: null });
+    open(api);
+    fireEvent.click(await rowOf(ar('admin.shared.party.deletedStudent')));
+    const gone = await record(ar);
+    expect(await gone.findByText(ar('admin.users.record.deleted'))).toBeTruthy();
+    expect(screen.queryByText(ar('admin.users.pricingCountry.title'))).toBeNull();
+    expect(api.pricingCountries.ofUser.query).not.toHaveBeenCalled();
+    for (const [name, userId] of [
+      [student.displayName, U1],
+      [teacher.displayName, U2],
+    ] as const) {
+      fireEvent.click(await rowOf(name));
+      await waitFor(() =>
+        expect(api.pricingCountries.ofUser.query).toHaveBeenLastCalledWith({
+          targetUserId: userId,
+        }),
+      );
+      expect(await screen.findByText(ar('admin.users.pricingCountry.none'))).toBeTruthy();
+    }
+  });
+});

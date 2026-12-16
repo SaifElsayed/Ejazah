@@ -43,6 +43,10 @@ import type { SettingsReader } from '../../apps/api/src/platform/settings/settin
 import { piasters } from '../../packages/money/src/index.js';
 import { addHours } from '../../packages/time/src/index.js';
 import { CAIRO, confirmationWorld, THURSDAY_0900 } from './confirmation-world';
+import { bindStandInEgpView } from './pricing.fixtures.js';
+
+// 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
+bindStandInEgpView();
 
 const SETTINGS: Record<string, number> = {
   programme_offer_hours: 24,
@@ -204,9 +208,9 @@ async function awaiting({ teacherId, studentId }: Pair, track: Track = 'recitati
       subjectId,
       track,
       isProgramme: true,
-      price30Piasters: 20_000n,
-      price45Piasters: 25_000n,
-      price60Piasters: 30_000n,
+      price30UsdCents: 400n,
+      price45UsdCents: 500n,
+      price60UsdCents: 600n,
       isActive: true,
     },
     select: { id: true },

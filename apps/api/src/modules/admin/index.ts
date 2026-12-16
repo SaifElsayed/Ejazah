@@ -126,7 +126,7 @@ import { AdminUsersRepository, readAdministratorNames } from './admin-users.repo
 import { type AdminInviteQueue, AdminsService } from './admins.service.js';
 import { AuditQueryService } from './audit-query.service.js';
 import { AuditRepository, latestStandingReasonOf } from './audit.repository.js';
-import { HomeService } from './home.service.js';
+import { type HomeDependencies, HomeService } from './home.service.js';
 // 002:T180 (R2): the start-up report of the registry's keys missing from the database.
 import { reportMissingKeys } from './settings-report.js';
 import { SettingsRepository } from './settings.repository.js';
@@ -139,6 +139,8 @@ import { createSettingsAdministration, type SettingsAdministration } from './set
 /** The four namespaces of the administrator surface, mounted by `admin.router.ts` (T067). */
 export { adminsRouter } from './admins.router.js';
 export { auditRouter } from './audit.router.js';
+// 006:T065 (FR-817): the reasons of the pricing acts, handed to pricing's two services by `main.ts`.
+export { pricingReasons } from './audit.repository.js';
 export { authRouter } from './auth.router.js';
 export { homeRouter } from './home.router.js';
 // 005:T013 (B47; Q-G1 (a)): the administrators' `genderFlags.*`, served by this module's router.
@@ -320,6 +322,10 @@ export interface AdminServices {
 }
 
 export interface AdminServiceDependencies extends AdminSessionDependencies {
+  /** 006:T055 (SRS DEC-149): pricing's counts for the home, filled by `main.ts`. */
+  readonly exchangeRates?: HomeDependencies['exchangeRates'];
+  /** 006:T065 (FR-813): payments' count for the home, filled by `main.ts`. */
+  readonly paymentsAwaitingEgp?: HomeDependencies['paymentsAwaitingEgp'];
   readonly encryptionKey: string;
   readonly inviteQueue: AdminInviteQueue;
   /** For the document viewer's signed links (T068). */

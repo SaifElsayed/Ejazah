@@ -4,7 +4,11 @@
 // lost answer is the same request (FR-106).
 // 006:T034 (B-FA; FR-764; the owner's «يبان مقفول من الأول», 2026-12-01): whether a track's creation is
 // off (`platform.publicConfig.packageCreation`), its line, and a race's `package_creation_off` refusal.
+// 006:T058 (FR-804): the average is in dollars, with its equivalent, and the list carries the rates and
+// shared discounts the editor computes with (`usePackagePricing`).
 import type {
+  PackagePricing,
+  PackagesAveragePriceOutput,
   PackagesCreateInput,
   PublicConfig,
   PackagesListOutput,
@@ -12,7 +16,7 @@ import type {
   PackageTrack,
   SessionLengthMinutes,
 } from '@ijazah/contracts';
-import { type Piasters, piasters } from '@ijazah/money';
+import { type Money, money, type UsdCents, usdCents } from '@ijazah/money';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 
@@ -42,13 +46,30 @@ export function useTeacherShareRate(): number | undefined {
 /**
  * 003:T113 (SRS DEC-88): the other teachers' average price per session on the editor's track and
  * length. 003:T143 (the owner's C5 (أ), 2026-12-13): `unread` while the answer is awaited (or failed),
- * `none` when it came with none (fewer than three other teachers), else `read` with the amount in
- * piasters.
+ * `none` when it came with none (fewer than three other teachers), else `read` with the amount in US
+ * cents and, while its currency has a rate, its equivalent (006:T058, FR-704a).
  */
 export type AveragePrice =
   | { readonly state: 'unread' }
   | { readonly state: 'none' }
-  | { readonly state: 'read'; readonly average_piasters: Piasters };
+  | {
+      readonly state: 'read';
+      readonly average_usd_cents: UsdCents;
+      readonly equivalent: Money | undefined;
+    };
+
+function averageOf(answer: PackagesAveragePriceOutput): AveragePrice {
+  const { averagePerSession_usd_cents, averageEquivalent } = answer;
+  if (averagePerSession_usd_cents === undefined) return { state: 'none' };
+  return {
+    state: 'read',
+    average_usd_cents: usdCents(averagePerSession_usd_cents),
+    equivalent:
+      averageEquivalent === undefined
+        ? undefined
+        : money(averageEquivalent.currency, averageEquivalent.amount_minor),
+  };
+}
 
 export function useAveragePrice(
   track: PackageTrack,
@@ -59,12 +80,9 @@ export function useAveragePrice(
     queryKey: [...PACKAGES_QUERY_KEY, 'averagePrice', track, sessionDurationMinutes],
     queryFn: () =>
       client.api.teacher.packages.averagePrice.query({ track, sessionDurationMinutes }),
-    select: (answer) => answer.averagePerSession_piasters,
+    select: averageOf,
   });
-  if (!read.isSuccess) return { state: 'unread' };
-  return read.data === undefined
-    ? { state: 'none' }
-    : { state: 'read', average_piasters: piasters(read.data) };
+  return read.isSuccess ? read.data : { state: 'unread' };
 }
 
 export function usePackages() {
@@ -73,6 +91,14 @@ export function usePackages() {
     queryKey: PACKAGES_QUERY_KEY,
     queryFn: () => client.api.teacher.packages.list.query(),
   });
+}
+
+/**
+ * 006:T058 (FR-804): the pound's rate, the own currency's and the discounts the teacher shares, from
+ * the list's one read. Undefined until it is read, and while the pound has no rate.
+ */
+export function usePackagePricing(): PackagePricing | undefined {
+  return usePackages().data?.pricing;
 }
 
 export function usePackageActions() {

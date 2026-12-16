@@ -3,7 +3,7 @@
 // documentation gives ("HMAC Transaction Callback"), signed here under a placeholder secret. No value
 // below is a real key (R-SEC-1).
 import { createHmac } from 'node:crypto';
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 import { EventSignatureError, MalformedEventError, NonFinalEventError } from './payment.port.js';
 import { GatewayRequestError, PaymobPaymentAdapter, paymobHmacMessage } from './paymob.adapter.js';
@@ -66,6 +66,9 @@ function adapter(
     log?: { warn(fields: object, message: string): void };
     /** 006:T013: the saved-card integration; none (the token callback off) unless a case sets it. */
     savedCardIntegrationId?: number;
+    /** 006:T061: the other currencies' card integrations; none unless a case sets them. */
+    currencyIntegrations?: Readonly<Record<string, number>>;
+    currencySplitIntegrations?: Readonly<Record<string, number>>;
   } = {},
 ): PaymobPaymentAdapter {
   return new PaymobPaymentAdapter({
@@ -77,6 +80,12 @@ function adapter(
     billingEmail: BILLING_EMAIL,
     mode: options.mode ?? 'test',
     ...(options.log === undefined ? {} : { log: options.log }),
+    ...(options.currencyIntegrations === undefined
+      ? {}
+      : { currencyIntegrations: options.currencyIntegrations }),
+    ...(options.currencySplitIntegrations === undefined
+      ? {}
+      : { currencySplitIntegrations: options.currencySplitIntegrations }),
     now: () => NOW,
     ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
     ...(options.timeoutMs === undefined ? {} : { timeoutMs: options.timeoutMs }),
@@ -172,7 +181,7 @@ describe('verifying a callback (FR-372, R-MONEY-9)', () => {
       providerEventId: 'paymob:192036465:paid',
       gatewayOrderId: '217503754',
       gatewayTransactionId: '192036465',
-      gross_piasters: piasters(100_000),
+      charged_minor: money('EGP', 100_000).amount_minor,
       gateway_fee_piasters: null,
       net_piasters: null,
       currency: 'EGP',
@@ -307,7 +316,8 @@ describe("mapping Paymob's transaction states to the port's events", () => {
       type: 'refunded',
       providerEventId: 'paymob:9:refunded',
       gatewayOrderId: '217503754',
-      refunded_piasters: piasters(30_000),
+      refunded_minor: 30_000,
+      currency: 'EGP',
     });
     await expect(
       eventOf(
@@ -323,7 +333,8 @@ describe("mapping Paymob's transaction states to the port's events", () => {
       type: 'refunded',
       providerEventId: 'paymob:11:refunded',
       gatewayOrderId: '217503754',
-      refunded_piasters: 'whole_order',
+      refunded_minor: 'whole_order',
+      currency: 'EGP',
     });
     await expect(
       eventOf(
@@ -658,6 +669,85 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
     expect(checkout.expiresAt.getTime()).toBeLessThanOrEqual(PAY_BY.getTime());
   });
 
+  // 006:T061 (ADR 0031 D6, D9).
+  it('charges another currency on its own integration, the amount and the split in its units', async () => {
+    const recorder = recordingFetch(intentionAnswer);
+
+    await adapter({
+      fetch: recorder.fetch,
+      splitIntegrationId: SPLIT_INTEGRATION_ID,
+      currencyIntegrations: { SAR: 1_000_009, KWD: 1_000_010 },
+      currencySplitIntegrations: { SAR: 1_000_012 },
+    }).createCheckout('enr-1', money('SAR', 7_600).amount_minor, 'SAR', PAY_BY, {
+      recipientRef: '600001',
+      share_minor: money('SAR', 5_236).amount_minor,
+    });
+
+    expect(recorder.requests[0]?.body).toMatchObject({
+      amount: 7_600,
+      currency: 'SAR',
+      payment_methods: [1_000_009],
+      items: [{ name: 'Package', amount: 7_600, quantity: 1 }],
+      split_amounts: [{ mid: '600001', amount_cents: 5_236, description: 'Package' }],
+      split_payment_methods: [1_000_012],
+    });
+  });
+
+  // 006:T061 (the review at 18280864): the pound's rule (003:T101), and never the pound's integration.
+  it('with no split integration of the currency, goes unsplit in test and is refused in live, unsent', async () => {
+    const checkout = async (mode: 'test' | 'live') => {
+      const recorder = recordingFetch(intentionAnswer);
+      const warned: unknown[] = [];
+      const answer = await adapter({
+        fetch: recorder.fetch,
+        mode,
+        log: { warn: (fields) => void warned.push(fields) },
+        splitIntegrationId: SPLIT_INTEGRATION_ID,
+        currencyIntegrations: { SAR: 1_000_009 },
+        currencySplitIntegrations: { KWD: 1_000_013 },
+      })
+        .createCheckout('enr-1', money('SAR', 7_600).amount_minor, 'SAR', PAY_BY, {
+          recipientRef: '600001',
+          share_minor: money('SAR', 5_236).amount_minor,
+        })
+        .catch((error: unknown) => error);
+      return { answer, warned, requests: recorder.requests };
+    };
+    const test = await checkout('test');
+    expect(test.requests).toHaveLength(1);
+    expect(test.requests[0]?.body).not.toHaveProperty('split_payment_methods');
+    expect(test.requests[0]?.body).not.toHaveProperty('split_amounts');
+    expect(test.warned).toMatchObject([{ reason: 'no_split_integration' }]);
+    const live = await checkout('live');
+    expect(live.requests).toEqual([]);
+    expect(String(live.answer)).toContain('PAYMENT_GATEWAY_CURRENCY_SPLIT_INTEGRATIONS');
+  });
+
+  it('refuses a currency with no integration, sending nothing (006:T061)', async () => {
+    const recorder = recordingFetch(intentionAnswer);
+
+    await expect(
+      adapter({
+        fetch: recorder.fetch,
+        currencyIntegrations: { KWD: 1_000_010 },
+      }).createCheckout('enr-1', money('SAR', 7_600).amount_minor, 'SAR', PAY_BY),
+    ).rejects.toThrow(/integration/);
+    expect(recorder.requests).toEqual([]);
+  });
+
+  it('reads a paid callback of a currency’s integration, in its own units (006:T061)', async () => {
+    const { rawBody, query } = callback(
+      transaction({ amount_cents: 7_600, currency: 'SAR', integration_id: 1_000_009 }),
+    );
+
+    await expect(
+      adapter({ currencyIntegrations: { SAR: 1_000_009 } }).verifyAndParseEvent(rawBody, {}, query),
+    ).resolves.toMatchObject({ type: 'paid', charged_minor: 7_600, currency: 'SAR' });
+    await expect(adapter().verifyAndParseEvent(rawBody, {}, query)).rejects.toThrow(
+      MalformedEventError,
+    );
+  });
+
   it("splits the teacher's share, not the gross, to the teacher's recipient, on the auth integration (T104)", async () => {
     const recorder = recordingFetch(intentionAnswer);
 
@@ -666,7 +756,7 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
       splitIntegrationId: SPLIT_INTEGRATION_ID,
     }).createCheckout('enr-1', piasters(25_000), 'EGP', PAY_BY, {
       recipientRef: '600001',
-      share_piasters: piasters(17_500),
+      share_minor: money('EGP', 17_500).amount_minor,
     });
 
     expect(recorder.requests[0]?.body).toMatchObject({
@@ -686,7 +776,7 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
         piasters(25_000),
         'EGP',
         PAY_BY,
-        { recipientRef: '600001', share_piasters: piasters(17_500) },
+        { recipientRef: '600001', share_minor: money('EGP', 17_500).amount_minor },
       ),
     ).rejects.toThrow(/PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID/);
     expect(recorder.requests).toEqual([]);
@@ -701,7 +791,7 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
       log: { warn: (fields, message) => void warned.push([fields, message]) },
     }).createCheckout('enr-1', piasters(25_000), 'EGP', PAY_BY, {
       recipientRef: '600001',
-      share_piasters: piasters(17_500),
+      share_minor: money('EGP', 17_500).amount_minor,
     });
 
     expect(recorder.requests).toHaveLength(1);
@@ -729,7 +819,12 @@ describe('creating a checkout (the Intention API, Unified Checkout)', () => {
   it('in test mode, sends a checkout that names no payee with no split, as before (003:T101)', async () => {
     const recorder = recordingFetch(intentionAnswer);
 
-    await adapter({ fetch: recorder.fetch }).createCheckout('enr-1', piasters(25_000), 'EGP', PAY_BY);
+    await adapter({ fetch: recorder.fetch }).createCheckout(
+      'enr-1',
+      piasters(25_000),
+      'EGP',
+      PAY_BY,
+    );
 
     expect(recorder.requests).toHaveLength(1);
     expect(recorder.requests[0]?.body).not.toHaveProperty('split_amounts');

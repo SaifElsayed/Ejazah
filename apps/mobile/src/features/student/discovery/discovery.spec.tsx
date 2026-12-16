@@ -11,7 +11,7 @@
 // itself, never for a header the loading state also draws (PR #117's review).
 import type { DiscoveryBrowseInput, DiscoveryCard, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters } from '@ijazah/money';
+import { piasters, usdCents } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -28,7 +28,13 @@ import {
 } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
-import { formatPounds, formatTime, formatWeekdayDate } from '../../../lib/formatters';
+import {
+  formatDollars,
+  formatMoney,
+  formatPounds,
+  formatTime,
+  formatWeekdayDate,
+} from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { browseQueryKey } from './api';
 import { Discovery } from './index';
@@ -214,6 +220,41 @@ beforeEach(() => {
   queries.setQueryData(ME_QUERY_KEY, me);
 });
 afterEach(() => onlineManager.setOnline(true));
+
+// 006:T059 (FR-805, FR-807).
+describe('the card’s price in the student’s currency (006:T059)', () => {
+  const sar = (halalas: number) => ({ currency: 'SAR', amount_minor: halalas }) as const;
+  const cardWith = (lowestPerSession: DiscoveryCard['lowestPerSession']) =>
+    browse().mockResolvedValue({ cards: [{ ...ahmed, lowestPerSession }] });
+  const from = (direction: 'rtl' | 'ltr', price: string) =>
+    said(direction, 'student.discovery.card.from', { price });
+
+  it('draws the amount served, and no pound of the published field', async () => {
+    cardWith({ price: sar(1_900) });
+    await inBothDirections(discovery, async (_rendered, direction) => {
+      const amount = formatMoney(sar(1_900), localeOf(direction));
+      expect(await screen.findByText(from(direction, amount))).toBeTruthy();
+      expect(screen.queryByText(priceLine(direction, 15_000))).toBeNull();
+      expect(screen.queryByText(/قبل الخصم|Before the discount/)).toBeNull();
+    });
+  });
+
+  it('draws the price before an explained discount, and dollars where nothing is payable', async () => {
+    cardWith({ price: sar(950), before: sar(1_900) });
+    const first = await renderIn('rtl', discovery());
+    expect(
+      await screen.findByText(
+        said('rtl', 'pricing.before', { price: formatMoney(sar(1_900), 'ar') }),
+      ),
+    ).toBeTruthy();
+    await first.unmount();
+    queries.clear();
+    queries.setQueryData(ME_QUERY_KEY, me);
+    cardWith({ price_usd_cents: 500 });
+    await renderIn('rtl', discovery());
+    expect(await screen.findByText(from('rtl', formatDollars(usdCents(500), 'ar')))).toBeTruthy();
+  });
+});
 
 describe('Discovery by track (003:T135, FR-332, FR-335)', () => {
   it('draws the track tabs with their counts and each card: photo, riwayat, tracks, no subject, no rating', async () => {
