@@ -19,6 +19,7 @@ import {
   type Money,
   type Piasters,
   piasters,
+  refundedPiasters,
   shareOfReceived,
   toPlainNumber,
 } from '@ijazah/money';
@@ -32,6 +33,7 @@ import {
   chargedMinorOf,
   type DeclineKind,
 } from '../../platform/ports/payment/payment.port.js';
+import { type OrderMoney, orderMoneyOf, poundsOf } from './order-refund.js';
 import type { OrderAmounts } from './programme-amounts.js';
 
 type Client = Pick<Transaction, 'paymentEvent' | 'payment'>;
@@ -52,8 +54,11 @@ export type OrderEventType =
 /** 003:T102 (DEC-82): what a refund is decided on, read under `lockOrder`. */
 export interface OrderRefunds {
   readonly status: OrderStatus;
-  readonly refunded_piasters: Piasters;
-  readonly gross_piasters: Piasters;
+  /** 006:T063 (FR-816): what was charged and the refunded total, in the order's currency. */
+  readonly charged: Money;
+  readonly refunded: Money;
+  /** The pounds the order brought; null while they are not known. */
+  readonly received_piasters: Piasters | null;
 }
 
 /** An order as the branch finds it by the gateway's order id: its row and its enrollment. */
@@ -465,17 +470,9 @@ export interface RecipientEventRecord {
   readonly receivedAt: Date;
 }
 
-/** An order's currency as `packages/money` knows it. */
-export function orderCurrencyOf(value: string): Currency {
-  if (!isCurrency(value)) throw new Error(`An order holds an unsupported currency: ${value}`);
-  return value;
-}
-
 /** 006:T062 (FR-812, FR-813): what an order charged and the pounds it brought, null while not known. */
-export interface OrderReceived {
+export interface OrderReceived extends OrderMoney {
   readonly status: OrderStatus;
-  readonly charged: Money;
-  readonly instalmentFee: Money;
   /** The teacher's rate kept on the order; null before the commission. */
   readonly sharePercent: number | null;
   readonly received_piasters: Piasters | null;
@@ -505,13 +502,13 @@ export async function orderReceivedOf(
       teacherShareRatePercent: true,
       grossPiasters: true,
       grossRecordedAt: true,
+      refundedMinor: true,
+      refundedPiasters: true,
     },
   });
-  const currency = orderCurrencyOf(row.currency);
   return {
     status: row.status,
-    charged: money(currency, Number(row.chargedMinor)),
-    instalmentFee: money(currency, Number(row.instalmentFeeMinor)),
+    ...orderMoneyOf(row),
     sharePercent: row.teacherShareRatePercent,
     received_piasters: row.grossPiasters === null ? null : piasters(Number(row.grossPiasters)),
     byAdmin: row.grossRecordedAt !== null,
@@ -526,7 +523,7 @@ export async function orderReceivedOf(
 export async function writeOrderReceived(
   tx: Pick<Transaction, 'payment'>,
   paymentId: string,
-  { charged, instalmentFee, sharePercent }: OrderReceived,
+  { charged, instalmentFee, refunded, sharePercent }: OrderReceived,
   received_piasters: Piasters,
   record: ReceivedRecord | null,
 ): Promise<void> {
@@ -534,6 +531,8 @@ export async function writeOrderReceived(
     where: { id: paymentId },
     data: {
       grossPiasters: BigInt(received_piasters),
+      // 006:T063: a refund recorded before the pounds were known has its part in them from here.
+      refundedPiasters: BigInt(refundedPiasters(received_piasters, refunded, charged)),
       teacherSharePiasters:
         sharePercent === null
           ? null
@@ -624,24 +623,28 @@ export class PaymentsRepository {
     return status;
   }
 
-  /** 003:T102: the order's status, refunded total and gross, read under `lockOrder`. */
+  /** 003:T102: the order's status, charge and refunded total, read under `lockOrder`. */
   async refundsOf(paymentId: string): Promise<OrderRefunds> {
-    const { status, refundedPiasters, grossPiasters } = await this.#tx.payment.findUniqueOrThrow({
-      where: { id: paymentId },
-      select: { status: true, refundedPiasters: true, grossPiasters: true },
-    });
-    return {
-      status,
-      refunded_piasters: piasters(Number(refundedPiasters)),
-      gross_piasters: piasters(Number(grossPiasters)),
-    };
+    return orderReceivedOf(this.#tx, paymentId);
   }
 
-  /** 003:T102: writes the order's refunded total `packages/money` computed, under `lockOrder`. */
-  async recordRefundedTotal(paymentId: string, refunded_piasters: Piasters): Promise<void> {
+  /**
+   * 003:T102: writes the order's refunded total `packages/money` computed, under `lockOrder`;
+   * 006:T063 (DEC-151): in the order's currency and in pounds together, the two equal on an order in
+   * pounds. While what the order brought is not known its pounds stay 0, until they are recorded.
+   */
+  async recordRefundedTotal(
+    paymentId: string,
+    { charged, received_piasters }: Pick<OrderRefunds, 'charged' | 'received_piasters'>,
+    total: Money,
+  ): Promise<void> {
+    const pounds_piasters = poundsOf(total, charged, received_piasters) ?? piasters(0);
     await this.#tx.payment.update({
       where: { id: paymentId },
-      data: { refundedPiasters: BigInt(toPlainNumber(refunded_piasters)) },
+      data: {
+        refundedMinor: BigInt(total.amount_minor),
+        refundedPiasters: BigInt(pounds_piasters),
+      },
       select: { id: true },
     });
   }

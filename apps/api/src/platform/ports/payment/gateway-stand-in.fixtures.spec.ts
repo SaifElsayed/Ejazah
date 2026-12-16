@@ -152,13 +152,15 @@ describe('the harness builds signed events the webhook accepts (T013, R-213)', (
         type: 'refunded',
         providerEventId: part.providerEventId,
         gatewayOrderId,
-        refunded_piasters: 7_500,
+        refunded_minor: 7_500,
+        currency: 'EGP',
       },
       {
         type: 'refunded',
         providerEventId: whole.providerEventId,
         gatewayOrderId,
-        refunded_piasters: 'whole_order',
+        refunded_minor: 'whole_order',
+        currency: 'EGP',
       },
     ]);
   });

@@ -30,6 +30,10 @@ const row = (
   teacherShareRatePercent: share === null ? null : 70,
   halfReleaseRatePercent: 25,
   refundedPiasters: 0n,
+  refundedMinor: 0n,
+  currency: 'EGP',
+  chargedMinor: gross,
+  instalmentFeeMinor: 0n,
 });
 
 function clientOf(rows: readonly unknown[]) {

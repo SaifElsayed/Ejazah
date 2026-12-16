@@ -80,7 +80,7 @@ describe('two release sweeps at once (003:T105, rule 62)', () => {
       topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
-      refunded_piasters: piasters(0),
+      refund: null,
     };
     const reads: ReleaseReads = {
       shareOrdersOf: async () => new Map([[w.enrollmentId, [order]]]),

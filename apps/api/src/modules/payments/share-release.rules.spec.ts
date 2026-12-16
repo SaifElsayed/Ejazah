@@ -2,10 +2,11 @@
 // The worked example throughout: a 10,000 EGP package of 10 sessions, the teacher's share at 70%
 // (7,000 EGP, 700,000 piasters, 700 EGP a session), the ijazah half at 25% (1,750 EGP), the dispute
 // window 72 hours.
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { money, type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 import { addDays, addHours, addMinutes } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
+import { refundInPounds } from './share-release.fixtures.js';
 import {
   complaintCloseAmount,
   excusedAddOf,
@@ -21,7 +22,6 @@ import {
   type ReleaseSession,
   refundPartsOf,
   refundShareOf,
-  takenOffAtEnd,
 } from './share-release.rules.js';
 
 const WINDOW = 72;
@@ -62,7 +62,7 @@ function facts(
     topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: track === 'ijazah_track' ? 25 : null,
-    refunded_piasters: piasters(0),
+    refund: null,
   };
   return {
     enrollment: {
@@ -193,14 +193,26 @@ describe('recitation_end (ADR 0025 D2: the whole share at the package’s end)',
   it('takes off the teacher’s share of a refund recorded outside a case (Q-B1-1 (a)): 1,000 EGP refunded, 700 EGP off', () => {
     const refunded = facts();
     expect(
-      plan({ ...refunded, order: { ...refunded.order, refunded_piasters: piasters(100_000) } }),
+      plan({
+        ...refunded,
+        order: {
+          ...refunded.order,
+          refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
+        },
+      }),
     ).toMatchObject([{ milestone: 'recitation_end', amount: 630_000 }]);
   });
 
   it('owes nothing once the whole order was refunded (never below nothing)', () => {
     const refunded = facts();
     expect(
-      plan({ ...refunded, order: { ...refunded.order, refunded_piasters: piasters(1_000_000) } }),
+      plan({
+        ...refunded,
+        order: {
+          ...refunded.order,
+          refund: refundInPounds(piasters(1_000_000), piasters(1_000_000)),
+        },
+      }),
     ).toEqual([]);
   });
 });
@@ -285,7 +297,13 @@ describe('the ijazah track (ADR 0025 D2: 25% at half the sessions, the rest at t
       ],
     });
     expect(
-      plan({ ...base, order: { ...base.order, refunded_piasters: piasters(100_000) } }),
+      plan({
+        ...base,
+        order: {
+          ...base.order,
+          refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
+        },
+      }),
     ).toMatchObject([{ milestone: 'ijazah_end', amount: 455_000 }]);
   });
 
@@ -605,7 +623,7 @@ const programmeOrder = (
   topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: 25,
-  refunded_piasters: piasters(0),
+  refund: null,
 });
 const ASSESSMENT = programmeOrder(0, 'assessment', 50_000, 35_000);
 const REST_IN_FULL = programmeOrder(1, 'rest_in_full', 950_000, 665_000);
@@ -1222,7 +1240,11 @@ describe('006:T014 a duplicate paid programme order is left out of the shares (Q
       plan(
         stopped([
           { ...m1, processedAt: at(1) },
-          { ...duplicateOf1, processedAt: at(2), refunded_piasters: piasters(50_000) },
+          {
+            ...duplicateOf1,
+            processedAt: at(2),
+            refund: refundInPounds(piasters(50_000), piasters(50_000)),
+          },
         ]),
       ),
     ).toMatchObject([{ milestone: 'programme_stopped', amount: 105_000 }]);
@@ -1302,7 +1324,10 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
     const input = programmeFacts({
       orders: [
         ASSESSMENT,
-        { ...(first as ReleaseOrder), refunded_piasters: piasters(100_000) },
+        {
+          ...(first as ReleaseOrder),
+          refund: refundInPounds(piasters(100_000), piasters(100_000)),
+        },
         ...rest,
       ],
       status: 'completed',
@@ -1551,18 +1576,23 @@ describe('006:T011 FU-E3 a programme enrollment with no programme row (should no
 
 describe('the open points, each behind one function (Q-B1-1 to Q-B1-5)', () => {
   const order = facts().order;
-  const refunded = { ...order, refunded_piasters: piasters(100_000) };
-
-  it('Q-B1-1 (a): takes the teacher’s share of the refund off an end', () => {
-    expect(toPlainNumber(takenOffAtEnd(refunded))).toBe(70_000);
-  });
+  const share_piasters = piasters(700_000);
+  const refunded = {
+    share_piasters,
+    refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
+  };
 
   it('«عليه»: the teacher’s share of a refund is the refund × the order’s rate, rounded up (Q-6)', () => {
     expect(toPlainNumber(refundShareOf(refunded))).toBe(70_000);
-    expect(toPlainNumber(refundShareOf({ ...order, refunded_piasters: piasters(1_001) }))).toBe(
-      701,
-    );
-    expect(toPlainNumber(refundShareOf(order))).toBe(0);
+    expect(
+      toPlainNumber(
+        refundShareOf({
+          share_piasters,
+          refund: refundInPounds(piasters(1_001), piasters(1_000_000)),
+        }),
+      ),
+    ).toBe(701);
+    expect(toPlainNumber(refundShareOf({ share_piasters, refund: null }))).toBe(0);
   });
 
   it('Q-B1-2 (a): the half is reached at 5 of 9 and 5 of 10, not at 4', () => {
@@ -1763,7 +1793,7 @@ describe('003:T125 an end by the administration releases `direct_end` (DEC-104)'
 // ---------------------------------------------------------------------------------------------
 // 003:T127 (SRS DEC-98; ERD §15 rule 83; Q-4 (a)): an end release (`recitation_end`, `ijazah_end`,
 // `programme_stopped`) carries the teacher's share of the refunds it took off when it was written,
-// `takenOffAtEnd` or the programme's refund; every other release carries nothing. Once written, that
+// `refundShareOf` or the programme's refund; every other release carries nothing. Once written, that
 // share alone is the teacher's «عليك»; a refund recorded afterwards is the platform's, given to the
 // enrollment's refunded orders in id order (`refundPartsOf`). Written before the field, run red first.
 describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
@@ -1776,8 +1806,8 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
     );
   const refundedOrder = (input: ReleaseFacts, refunded: number): ReleaseFacts => ({
     ...input,
-    order: { ...input.order, refunded_piasters: piasters(refunded) },
-    orders: [{ ...input.order, refunded_piasters: piasters(refunded) }],
+    order: { ...input.order, refund: refundInPounds(piasters(refunded), piasters(1_000_000)) },
+    orders: [{ ...input.order, refund: refundInPounds(piasters(refunded), piasters(1_000_000)) }],
   });
 
   it('recitation_end, 1,000 EGP refunded before it: takes 700 EGP off and keeps it', () => {
@@ -1800,7 +1830,10 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
 
   it('a programme’s ijazah_end and programme_stopped keep the programme’s refund share', () => {
     const [first, ...rest] = months(10);
-    const refundedMonth = { ...(first as ReleaseOrder), refunded_piasters: piasters(100_000) };
+    const refundedMonth = {
+      ...(first as ReleaseOrder),
+      refund: refundInPounds(piasters(100_000), piasters(100_000)),
+    };
     expect(
       takenOff(
         programmeFacts({
@@ -1841,7 +1874,10 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
   });
 
   describe('refundPartsOf: each refunded order’s share, the teacher’s and the platform’s', () => {
-    const refunded = (refunded_piasters: Piasters) => ({ refunded_piasters, sharePercent: 70 });
+    const refunded = (refunded_piasters: Piasters) => ({
+      share_piasters: piasters(700_000),
+      refund: refundInPounds(refunded_piasters, piasters(1_000_000)),
+    });
     const parts = (orders: ReturnType<typeof refunded>[], end_piasters: Piasters | undefined) =>
       refundPartsOf(orders, end_piasters).map(({ teacher_piasters, platform_piasters }) => [
         toPlainNumber(teacher_piasters),
@@ -2111,5 +2147,41 @@ describe('006:T062 the platform’s addition goes with the share, at its milesto
       caseReasons: ['teacher_ended'],
     });
     expect(excusedCapOf(ended)).toEqual({ cause: 'egp_awaited' });
+  });
+});
+
+describe('006:T063 a refund in the order’s currency, its effect on the teacher in pounds (FR-816)', () => {
+  const price = money('SAR', 7_480);
+  const riyals = (refunded: number, overrides: Partial<ReleaseOrder> = {}): ReleaseOrder => ({
+    ...facts().order,
+    paid_piasters: piasters(101_333),
+    share_piasters: piasters(69_814),
+    refund: { refunded: money('SAR', refunded), price, refunded_piasters: piasters(49_867) },
+    ...overrides,
+  });
+  const planned = (order: ReleaseOrder) =>
+    plannedReleases(facts({ order, orders: [order] }), { windowHours: WINDOW, now: LATER }).map(
+      ({ amount_piasters, topup_piasters, refundTakenOff_piasters }) => [
+        amount_piasters,
+        topup_piasters,
+        refundTakenOff_piasters,
+      ],
+    );
+  const unknown = { paid_piasters: null, share_piasters: null };
+
+  it('37.40 of a 76.00 order (1.20 the fee) takes off half the share: 349.07 of 698.14', () => {
+    expect(planned(riyals(3_740))).toEqual([[34_907, 0, 34_907]]);
+  });
+
+  it('stops the same part of the addition not released, the share’s part alone kept as taken off', () => {
+    expect(planned(riyals(3_740, { topup_piasters: piasters(10_000) }))).toEqual([
+      [39_907, 5_000, 34_907],
+    ]);
+  });
+
+  it('an order refunded whole releases nothing, its pounds known or not; a part of it waits', () => {
+    expect(planned(riyals(7_480))).toEqual([]);
+    expect(planned(riyals(7_480, unknown))).toEqual([]);
+    expect(planned(riyals(3_740, unknown))).toEqual([[null, 0, expect.anything()]]);
   });
 });

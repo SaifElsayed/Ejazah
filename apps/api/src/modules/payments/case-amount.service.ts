@@ -16,7 +16,7 @@
 // enrollment, then each `teacher_suspended` one's record (bounded by the enrollment's cases).
 import type { PackageTrack } from '@ijazah/contracts';
 import type { PaymentsCaseAmountOutput } from '@ijazah/contracts/admin';
-import { type Piasters, toPlainNumber } from '@ijazah/money';
+import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -28,7 +28,7 @@ import {
 } from '../moderation/index.js';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import { caseOrdersOf } from './case-amount.repository.js';
-import { caseAmountOf, type CaseOrder } from './case-amount.rules.js';
+import { type CaseAmount, caseAmountOf, type CaseOrder } from './case-amount.rules.js';
 import { type ReleaseRow, releasesOf } from './share-release.repository.js';
 import {
   closingCauseOf,
@@ -151,15 +151,33 @@ export async function caseAmount(
     coversSuspension: covers,
     // 006:T027 (FR-747; the owner's W-1 (b), hunk 4): a programme is told by its row.
     programme: enrollment.programme !== null,
-    releases: releases.map(({ milestone, amount_piasters, markedAt }) => ({
+    releases: releases.map(({ milestone, amount_piasters, topup_piasters, markedAt }) => ({
       milestone,
       amount_piasters,
+      topup_piasters,
       marked: markedAt !== null,
     })),
   });
   if (amount === undefined) return {};
   const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
-  return { amount: { ...amount, ...cap } };
+  return { amount: { ...shownAmount(amount), ...cap } };
+}
+
+/** An amount as the contract carries it: every figure in pounds a number. */
+type Shown<T> = T extends unknown
+  ? { [K in keyof T]: null extends T[K] ? Exclude<T[K], null> : T[K] }
+  : never;
+
+/**
+ * 006:T063 (FR-813): the contract's pounds are required, as published, so one not known carries 0 beside
+ * `egpAwaited`, which says never to show it.
+ */
+function shownAmount(amount: CaseAmount): Shown<CaseAmount> & { readonly egpAwaited?: true } {
+  const awaited = Object.values(amount).includes(null);
+  const shown = Object.fromEntries(
+    Object.entries(amount).map(([key, value]) => [key, value ?? piasters(0)]),
+  ) as Shown<CaseAmount>;
+  return awaited ? { ...shown, egpAwaited: true } : shown;
 }
 
 /** The causes an excused release may follow: a recitation dropout, or an end that covered one. */

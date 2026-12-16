@@ -764,7 +764,8 @@ function eventOf(transaction: SignedTransaction): GatewayEvent {
       type: 'refunded',
       providerEventId: providerEventId('refunded'),
       gatewayOrderId,
-      refunded_piasters: transaction.is_voided ? 'whole_order' : signedPiasters(transaction),
+      refunded_minor: transaction.is_voided ? 'whole_order' : signedAmount(transaction),
+      currency: transaction.currency,
     };
   }
   if (!transaction.has_parent_transaction && (transaction.is_refunded || transaction.is_voided)) {
@@ -841,15 +842,6 @@ function inquiredEventOf(
 function signedAmount(transaction: SignedTransaction): ChargedMinor {
   try {
     return chargedMinorOf(transaction.currency, transaction.amount_cents);
-  } catch {
-    throw new MalformedEventError();
-  }
-}
-
-/** A refund's signed amount, recorded in pounds until a refund in another currency is (006:T063). */
-function signedPiasters(transaction: SignedTransaction): Piasters {
-  try {
-    return piasters(transaction.amount_cents);
   } catch {
     throw new MalformedEventError();
   }

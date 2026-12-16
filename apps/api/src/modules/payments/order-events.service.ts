@@ -62,12 +62,12 @@
 // failure first (the replay) and once only.
 import { createHash } from 'node:crypto';
 
-import { type Piasters, RefundPastGrossError, refundedTotal, toPlainNumber } from '@ijazah/money';
+import { type Money, money, refundedMoney, RefundPastChargeError } from '@ijazah/money';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
-import type { GatewayEvent } from '../../platform/ports/payment/payment.port.js';
+import type { ChargedMinor, GatewayEvent } from '../../platform/ports/payment/payment.port.js';
 import {
   lockOrder,
   type OrderEventType,
@@ -365,6 +365,14 @@ interface EventContext {
   readonly now: () => Date;
 }
 
+/** 006:T063: a refund event of another currency than its order's; ids only. */
+export class RefundCurrencyError extends Error {
+  constructor(gatewayOrderId: string, providerEventId: string) {
+    super(`The refund event ${providerEventId} is not in the currency of order ${gatewayOrderId}.`);
+    this.name = 'RefundCurrencyError';
+  }
+}
+
 /** 003:T102: a refund that would take its order's refunded total past the gross; ids and amounts. */
 export interface RefundPastOrder {
   readonly gatewayOrderId: string;
@@ -401,28 +409,43 @@ async function applyRefund(
   if (event.type === 'refund_reported') return reportRefund(payments, order, event, context);
   const refunds = await payments.refundsOf(order.paymentId);
   if (refunds.status !== 'paid') return 'unchanged';
-  const total_piasters =
-    event.refunded_piasters === 'whole_order'
-      ? refunds.gross_piasters
-      : totalAfter(refunds, order, event, event.refunded_piasters, context);
-  await payments.recordRefundedTotal(order.paymentId, total_piasters);
-  if (total_piasters !== refunds.gross_piasters) return 'unchanged';
+  const { charged } = refunds;
+  const total =
+    event.refunded_minor === 'whole_order'
+      ? charged
+      : totalAfter(refunds, order, event, event.refunded_minor, context);
+  await payments.recordRefundedTotal(order.paymentId, refunds, total);
+  // 006:T063 (FR-816): by the order's own currency, whether or not its pounds are known.
+  if (total.amount_minor !== charged.amount_minor) return 'unchanged';
   await payments.moveOrder(order.paymentId, 'refunded', undefined);
   return 'moved';
 }
 
-/** The refunded total after `refund_piasters`; refused, logged and reported past the gross. */
+/** The refunded total after a refund; refused, logged and reported past what was charged. */
 function totalAfter(
   refunds: OrderRefunds,
   order: OrderRef,
-  event: OrderEvent,
-  refund_piasters: Piasters,
+  event: Extract<OrderEvent, { readonly type: 'refunded' }>,
+  refund_minor: ChargedMinor,
   { log, report }: EventContext,
-): Piasters {
+): Money {
+  const { charged, refunded } = refunds;
+  if (event.currency !== charged.currency) {
+    log.warn(
+      {
+        paymentId: order.paymentId,
+        providerEventId: event.providerEventId,
+        reason: 'refund_of_another_currency',
+      },
+      'A refund event is in another currency than its order; nothing was recorded',
+    );
+    report(new RefundCurrencyError(event.gatewayOrderId, event.providerEventId));
+    throw new DomainError('VALIDATION_FAILED', 'The refund event is in another currency.');
+  }
   try {
-    return refundedTotal(refunds.refunded_piasters, refund_piasters, refunds.gross_piasters);
+    return refundedMoney(refunded, money(charged.currency, refund_minor), charged);
   } catch (error: unknown) {
-    if (!(error instanceof RefundPastGrossError)) throw error;
+    if (!(error instanceof RefundPastChargeError)) throw error;
     log.warn(
       {
         paymentId: order.paymentId,
@@ -435,9 +458,9 @@ function totalAfter(
       new RefundPastOrderError({
         gatewayOrderId: event.gatewayOrderId,
         providerEventId: event.providerEventId,
-        refund: toPlainNumber(refund_piasters),
-        refunded: toPlainNumber(refunds.refunded_piasters),
-        order: toPlainNumber(refunds.gross_piasters),
+        refund: Number(refund_minor),
+        refunded: Number(refunded.amount_minor),
+        order: Number(charged.amount_minor),
       }),
     );
     throw new DomainError('VALIDATION_FAILED', 'The refund event passes its order’s amount.');

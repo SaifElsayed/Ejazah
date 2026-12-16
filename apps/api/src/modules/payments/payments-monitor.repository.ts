@@ -46,6 +46,8 @@ export interface MonitorOrderRow {
   readonly teacherSharePiasters: bigint | null;
   /** 003:T102 (DEC-82): the refunded total, and when a refund was first flagged with no amount. */
   readonly refundedPiasters: bigint;
+  /** 006:T063 (DEC-151): that total in the order's own currency. */
+  readonly refundedMinor: bigint;
   readonly refundReportedAt: Date | null;
   readonly currency: string;
   readonly createdAt: Date;
@@ -111,6 +113,7 @@ export async function orderPage(
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,
@@ -147,6 +150,7 @@ export async function monitoredOrderOf(
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,
@@ -257,6 +261,7 @@ export async function paidOrdersOf(
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,
@@ -298,6 +303,7 @@ export async function enrollmentOrdersOf(
       teacherShareRatePercent: true,
       teacherSharePiasters: true,
       refundedPiasters: true,
+      refundedMinor: true,
       refundReportedAt: true,
       currency: true,
       createdAt: true,

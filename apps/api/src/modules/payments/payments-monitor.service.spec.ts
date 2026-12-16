@@ -61,6 +61,7 @@ function order(n: number, overrides: Partial<MonitorOrderRow> = {}): MonitorOrde
     teacherShareRatePercent: null,
     teacherSharePiasters: null,
     refundedPiasters: 0n,
+    refundedMinor: 0n,
     refundReportedAt: null,
     currency: 'EGP',
     createdAt: new Date(CREATED[n - 1] ?? '2026-11-09T10:00:00Z'),
@@ -523,16 +524,20 @@ describe('payments.get', () => {
     const flagged = order(3, {
       status: 'paid',
       refundedPiasters: 30_000n,
+      refundedMinor: 30_000n,
       refundReportedAt: new Date('2026-11-18T09:00:00Z'),
     });
     const answer = await serviceOver(storeOf([orders[0]!, flagged, refunded])).get(tx, orderId(3));
     expect(answer).toMatchObject({
       status: 'paid',
       refunded_piasters: piasters(30_000),
+      // 006:T063: the total in the order's currency beside it.
+      refunded: { currency: 'EGP', amount_minor: 30_000 },
       refundReportedAt: '2026-11-18T09:00:00.000Z',
     });
     const unflagged = await serviceOver(storeOf(orders)).get(tx, orderId(3));
     expect(unflagged).not.toHaveProperty('refundReportedAt');
+    expect(unflagged).not.toHaveProperty('refunded');
   });
 
   it('answers an unpaid order with no fee, no net and no transaction', async () => {

@@ -113,8 +113,10 @@ export type GatewayEvent =
       /**
        * 003:T102 (DEC-82, ADR 0025 D3): the refund's signed amount as the gateway reported it, a
        * part of the order or all of it; `whole_order` for a void, which ends the whole order.
+       * 006:T063 (FR-816): in `currency`, the one the order was charged in.
        */
-      readonly refunded_piasters: Piasters | 'whole_order';
+      readonly refunded_minor: ChargedMinor | 'whole_order';
+      readonly currency: string;
     }
   | {
       /**

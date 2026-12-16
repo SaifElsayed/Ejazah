@@ -45,6 +45,7 @@ import { z } from 'zod';
 
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { orderMoneyOf } from './order-refund.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
@@ -174,7 +175,10 @@ function consentOf(row: MonitorConsentRow | null): Pick<PaymentsGetOutput, 'cons
 function chargeOf(row: MonitorOrderRow) {
   const { currency, chargedMinor, instalmentFeeMinor, teacherTopupPiasters } = row;
   const order = paymentCurrency.parse(currency);
+  const { refunded } = orderMoneyOf(row);
   return {
+    // 006:T063 (DEC-151): the refunded total in the order's currency, where there is one.
+    ...(refunded.amount_minor === 0 ? {} : { refunded }),
     ...grossOf(row),
     ...(teacherTopupPiasters === 0n
       ? {}

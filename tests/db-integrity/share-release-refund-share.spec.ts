@@ -25,7 +25,7 @@ import {
 } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
-import { piasters } from '../../packages/money/src/index.js';
+import { money, piasters } from '../../packages/money/src/index.js';
 import { addDays } from '../../packages/time/src/index.js';
 import { confirmationWorld } from './confirmation-world.js';
 import {
@@ -86,7 +86,11 @@ async function sweepOne({
     topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: null,
-    refunded_piasters: piasters(10_000),
+    refund: {
+      refunded: money('EGP', 10_000),
+      price: money('EGP', 100_000),
+      refunded_piasters: piasters(10_000),
+    },
   };
   const reads: ReleaseReads = {
     shareOrdersOf: async () => new Map([[w.enrollmentId, [order]]]),

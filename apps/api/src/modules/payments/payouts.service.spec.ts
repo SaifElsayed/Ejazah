@@ -3,7 +3,7 @@
 // refund of 1,000 EGP (100,000 piasters) takes 700 EGP of the teacher's share off (Q-6 as revised);
 // the dispute window 72 hours (and 48, to show the teacher's read answers the setting). The mark's race on the real table is
 // `tests/db-integrity/payout-mark-race.spec.ts`.
-import { piasters } from '@ijazah/money';
+import { money, piasters } from '@ijazah/money';
 import { addDays } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -18,6 +18,7 @@ import {
   monthStartOf,
   type PayoutsStore,
 } from './payouts.service.js';
+import { refundInPounds } from './share-release.fixtures.js';
 import type {
   CheckedRelease,
   PaidReleaseRow,
@@ -112,7 +113,7 @@ const order = (f: Fixture): ShareOrderRow => ({
   topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: null,
-  refunded_piasters: piasters(f.refunded ?? 0),
+  refund: refundInPounds(piasters(f.refunded ?? 0), piasters(1_000_000)),
 });
 
 const written: ReleaseRow[] = [
@@ -510,6 +511,24 @@ describe('payouts.get: a teacher’s detail', () => {
     });
   });
 
+  it('006:T063 leaves out a refunded order whose pounds are not known: none of it drawn or summed', async () => {
+    const refund = { refunded: money('SAR', 3_740), price: money('SAR', 7_480) };
+    const awaited: ShareOrderRow = {
+      ...order(fixtures[3] as Fixture),
+      paid_piasters: null,
+      share_piasters: null,
+      refund: { ...refund, refunded_piasters: null },
+    };
+    const { service } = payouts({
+      refundedOrdersOf: async () => [awaited],
+      refundedOrdersAfter: async (_tx, from) => (from === undefined ? [awaited] : []),
+    });
+    const { deductions, figures } = await service.get(tx, ADMIN, T1);
+    expect(deductions).toEqual([]);
+    expect(figures.takenOff_piasters).toBe(0);
+    expect((await service.teacherDues(tx, T1)).deductions).toEqual([]);
+  });
+
   it('shows no account while the gateway has not verified one', async () => {
     expect((await payouts().service.get(tx, ADMIN, T2)).payoutAccountMasked).toBeUndefined();
   });
@@ -682,7 +701,10 @@ describe('003:T127 a refund after the end release (DEC-98)', () => {
         ? { ...row, milestone, refundTakenOff_piasters: piasters(takenOff) }
         : row,
     );
-    const refundedOrder = { ...order(e2), refunded_piasters: piasters(refunded) };
+    const refundedOrder = {
+      ...order(e2),
+      refund: refundInPounds(piasters(refunded), piasters(1_000_000)),
+    };
     const base = store().store;
     return payouts({
       reads: {
@@ -756,11 +778,11 @@ describe('003:T127 a refund after the end release (DEC-98)', () => {
           }
         : row,
     );
-    const first = { ...order(e2), refunded_piasters: piasters(50_000) };
+    const first = { ...order(e2), refund: refundInPounds(piasters(50_000), piasters(1_000_000)) };
     const second = {
       ...order(e2),
       paymentId: `${first.paymentId.slice(0, -1)}x`,
-      refunded_piasters: piasters(50_000),
+      refund: refundInPounds(piasters(50_000), piasters(1_000_000)),
     };
     const refunded = [first, second];
     const base = store().store;

@@ -39,44 +39,62 @@
 // `admin_ended` that covered its open `teacher_suspended` case (`coversSuspension`), each the whole of
 // every order (DEC-85); a direct end of an unsuspended programme is the student's stop (T125), and
 // an open suspension case is a pause and shows none. A package keeps the rules above on its first order.
+//
+// 006:T063 (SRS DEC-151; FR-816; ADR 0031 D6). TWO CURRENCIES. What a student is owed is computed in the
+// orders' own currency (an enrollment's orders are all of one), and beside it in pounds as the same part
+// of what each order brought; on an order in pounds the two are one figure. The instalment fee is given
+// back only where the ijazah-track teacher withdraws (the whole of every order); anywhere else the
+// sessions are valued at the price without it. What a release gives the teacher is in pounds, the
+// platform's addition in it named apart; a part not released stops with its release. An amount in
+// pounds that rests on an order whose pounds are not known is null, never 0.
 import {
+  type Currency,
   dropoutParts,
+  type Money,
+  money,
   type Piasters,
   piasters,
+  shareLeft,
   shareOfSessions,
+  subtractMoney,
   sumOf,
+  toPlainNumber,
   untakenValue,
 } from '@ijazah/money';
 
+import { type OrderMoney, poundsOf, sumOfMoney } from './order-refund.js';
 import {
   closingCauseOf,
   complaintCloseAmount,
   CONSUMED,
+  eachByOrder,
   programmePlaces,
   SUSPENSION_COVERING_END,
   type ReleaseSession,
   type SessionPlace,
-  sumByOrder,
   valuedSequence,
 } from './share-release.rules.js';
 
 /** One paid order of the enrollment with a teacher's share, in id order (ERD §7). */
-export interface CaseOrder {
+export interface CaseOrder extends OrderMoney {
   readonly paymentId: string;
   /** 006:T012 (R-502): what the order pays for; `package` on every order before the programme. */
   readonly kind: 'package' | 'assessment' | 'rest_in_full' | 'instalment';
   /** 006:T012: an `instalment` order's month; null on any other. */
   readonly instalmentMonth: number | null;
-  readonly paid_piasters: Piasters;
-  readonly share_piasters: Piasters;
-  /** The order's refunded total (T102). */
-  readonly refunded_piasters: Piasters;
+  /** The pounds it brought and the teacher's share of them; 006:T063: null while they are not known. */
+  readonly paid_piasters: Piasters | null;
+  readonly share_piasters: Piasters | null;
+  /** The platform's addition on it (FR-814). */
+  readonly topup_piasters: Piasters;
 }
 
 /** A release of the enrollment's teacher's share as written, and whether it was marked done. */
 export interface CaseRelease {
   readonly milestone: string;
   readonly amount_piasters: Piasters;
+  /** 006:T063: the platform's addition in the amount. */
+  readonly topup_piasters: Piasters;
   readonly marked: boolean;
 }
 
@@ -104,31 +122,49 @@ export interface CaseAmountFacts {
 }
 
 export type CaseAmount =
-  | {
+  | (Refunds & {
       readonly cause: 'ijazah_dropout';
-      readonly total_piasters: Piasters;
-      readonly held_piasters: Piasters;
-      readonly platformPart_piasters: Piasters;
+      readonly total_piasters: Piasters | null;
+      readonly held_piasters: Piasters | null;
+      readonly platformPart_piasters: Piasters | null;
       readonly released_piasters: Piasters;
-      readonly refunded_piasters: Piasters;
-    }
-  | {
-      // 003:T125: `direct_end`, an end by the administration.
-      readonly cause: 'recitation_dropout' | 'student_complaint_close' | 'direct_end';
-      readonly refund_piasters: Piasters;
-      readonly release_piasters: Piasters;
-      readonly refunded_piasters: Piasters;
-    }
-  | {
-      // 003:T124: a close on the student's ban or confirmed fault.
-      readonly cause: 'student_fault_close';
-      /** A refund due: the sessions owed before the close, not taken through a make-up. */
-      readonly owed_piasters: Piasters;
-      /** The rest not taken: the administrator's decision, no refund shown for it. */
-      readonly decision_piasters: Piasters;
-      readonly release_piasters: Piasters;
-      readonly refunded_piasters: Piasters;
-    };
+      /** 006:T063: the whole in the orders' currency, and the instalment fee in it. */
+      readonly total: Money;
+      readonly instalmentFee: Money;
+      /** 006:T063 (FR-814): the platform's addition, in none of the parts above. */
+      readonly additionReleased_piasters?: Piasters;
+      readonly additionStopped_piasters?: Piasters;
+    })
+  | (Refunds &
+      TeacherRelease & {
+        // 003:T125: `direct_end`, an end by the administration.
+        readonly cause: 'recitation_dropout' | 'student_complaint_close' | 'direct_end';
+        readonly refund_piasters: Piasters | null;
+        readonly refund: Money;
+      })
+  | (Refunds &
+      TeacherRelease & {
+        // 003:T124: a close on the student's ban or confirmed fault.
+        readonly cause: 'student_fault_close';
+        /** A refund due: the sessions owed before the close, not taken through a make-up. */
+        readonly owed_piasters: Piasters | null;
+        readonly owed: Money;
+        /** The rest not taken: the administrator's decision, no refund shown for it. */
+        readonly decision_piasters: Piasters | null;
+        readonly decision: Money;
+      });
+
+/** The refunds already recorded on the orders valued (Q-C1 (a)), in their currency and in pounds. */
+interface Refunds {
+  readonly refunded: Money;
+  readonly refunded_piasters: Piasters | null;
+}
+
+/** What the close releases to the teacher, the platform's addition in it named where there is one. */
+interface TeacherRelease {
+  readonly release_piasters: Piasters | null;
+  readonly releaseAddition_piasters?: Piasters;
+}
 
 /** 003:T124: the closes on the student's ban or confirmed fault (DEC-91). */
 const FAULT_CLOSES: ReadonlySet<string> = new Set(['student_banned', 'student_fault_confirmed']);
@@ -151,52 +187,170 @@ function sequencesIn(
     .map(valuedSequence);
 }
 
-function refundedOf(orders: readonly CaseOrder[]): Piasters {
-  return sumOf(orders.map(({ refunded_piasters }) => refunded_piasters));
+/** An amount of the student's: in the orders' currency, and in pounds where every order's are known. */
+interface Owed {
+  readonly amount: Money;
+  readonly amount_piasters: Piasters | null;
+}
+
+/** A sum of pounds, null where one of them is not known. */
+function knownSum(amounts: readonly (Piasters | null)[]): Piasters | null {
+  const known = amounts.filter((one_piasters) => one_piasters !== null);
+  return known.length === amounts.length ? sumOf(known) : null;
+}
+
+/** `part` of what `order` charged, in both. */
+const owedOn = ({ charged, paid_piasters }: CaseOrder, part: Money): Owed => ({
+  amount: part,
+  amount_piasters: poundsOf(part, charged, paid_piasters),
+});
+
+const sumOfOwed = (parts: readonly Owed[], currency: Currency): Owed => ({
+  amount: sumOfMoney(
+    parts.map(({ amount }) => amount),
+    currency,
+  ),
+  amount_piasters: knownSum(parts.map(({ amount_piasters }) => amount_piasters)),
+});
+
+function refundsOf(orders: readonly CaseOrder[], currency: Currency): Refunds {
+  const { amount, amount_piasters } = sumOfOwed(
+    orders.map((order) => owedOn(order, order.refunded)),
+    currency,
+  );
+  return { refunded: amount, refunded_piasters: amount_piasters };
+}
+
+/**
+ * A value `packages/money` computes on whole piasters, over the order's price without the instalment
+ * fee in its own smallest units: the sessions' split is the same on either.
+ */
+function ofPrice(
+  { charged, instalmentFee }: CaseOrder,
+  value: (price_piasters: Piasters) => Piasters,
+): Money {
+  const { currency, amount_minor } = subtractMoney(charged, instalmentFee);
+  return money(currency, toPlainNumber(value(piasters(amount_minor))));
 }
 
 /** How a case values sessions named by their valued sequence numbers. */
 interface SessionValues {
   /** What was paid for the sessions not named: the refund of what was not taken. */
-  untaken(named: readonly number[]): Piasters;
+  untaken(named: readonly number[]): Owed;
   /** What was paid for the named sessions (FR-337's split). */
-  paid(named: readonly number[]): Piasters;
-  /** The teacher's share of the named sessions. */
-  share(named: readonly number[]): Piasters;
+  paid(named: readonly number[]): Owed;
+  /** The teacher's share of the named sessions; null where one of their orders' is not known. */
+  share(named: readonly number[]): Piasters | null;
+  /** 006:T063 (FR-814): the platform's addition for the named sessions. */
+  addition(named: readonly number[]): Piasters;
   /** The refunds already recorded on the orders valued (Q-C1 (a)). */
-  readonly refunded_piasters: Piasters;
+  readonly refunds: Refunds;
+}
+
+/** The share of the sessions at `positions`: nothing where none is there, whatever the order brought. */
+function shareAt(
+  { share_piasters }: CaseOrder,
+  count: number,
+  positions: readonly number[],
+): Piasters | null {
+  if (positions.length === 0) return piasters(0);
+  return share_piasters === null ? null : shareOfSessions(share_piasters, count, positions);
 }
 
 /** A package: every session valued by its first order ÷ the count (T110). */
 function packageValues(order: CaseOrder, sessionCount: number): SessionValues {
   return {
-    untaken: (named) => untakenValue(order.paid_piasters, sessionCount, named),
-    paid: (named) => shareOfSessions(order.paid_piasters, sessionCount, named),
-    share: (named) => shareOfSessions(order.share_piasters, sessionCount, named),
-    refunded_piasters: refundedOf([order]),
+    untaken: (named) =>
+      owedOn(
+        order,
+        ofPrice(order, (price_piasters) => untakenValue(price_piasters, sessionCount, named)),
+      ),
+    paid: (named) =>
+      owedOn(
+        order,
+        ofPrice(order, (price_piasters) => shareOfSessions(price_piasters, sessionCount, named)),
+      ),
+    share: (named) => shareAt(order, sessionCount, named),
+    addition: (named) => shareOfSessions(order.topup_piasters, sessionCount, named),
+    refunds: refundsOf([order], order.charged.currency),
   };
 }
 
 /** 006:T012 (R-512, G-3): a programme: each session valued by its own order (`programmePlaces`). */
 function programmeValues(
   orders: readonly CaseOrder[],
+  currency: Currency,
   places: ReadonlyMap<number, SessionPlace<CaseOrder>>,
 ): SessionValues {
-  const summed =
-    (each: (order: CaseOrder, count: number, positions: readonly number[]) => Piasters) =>
-    (named: readonly number[]): Piasters =>
-      sumByOrder(places, named, each);
+  const owed =
+    (value: typeof untakenValue) =>
+    (named: readonly number[]): Owed =>
+      sumOfOwed(
+        eachByOrder(places, named, (order, count, positions) =>
+          owedOn(
+            order,
+            ofPrice(order, (price_piasters) => value(price_piasters, count, positions)),
+          ),
+        ),
+        currency,
+      );
   return {
-    untaken: summed((order, count, positions) =>
-      untakenValue(order.paid_piasters, count, positions),
+    untaken: owed(untakenValue),
+    paid: owed(shareOfSessions),
+    share: (named) => knownSum(eachByOrder(places, named, shareAt)),
+    addition: (named) =>
+      sumOf(
+        eachByOrder(places, named, ({ topup_piasters }, count, positions) =>
+          shareOfSessions(topup_piasters, count, positions),
+        ),
+      ),
+    refunds: refundsOf(orders, currency),
+  };
+}
+
+/** The share in a release's amount, the platform's addition aside. */
+const shareIn = ({ amount_piasters, topup_piasters }: CaseRelease): Piasters =>
+  shareLeft(amount_piasters, [topup_piasters], piasters(0));
+
+/** An ijazah dropout (DEC-85): the whole of every order, the instalment fee in it. */
+function ijazahDropout(
+  orders: readonly CaseOrder[],
+  currency: Currency,
+  marked: readonly CaseRelease[],
+): CaseAmount {
+  const released = marked.map(shareIn);
+  const known = orders.flatMap(({ paid_piasters, share_piasters }) =>
+    paid_piasters === null || share_piasters === null ? [] : [{ paid_piasters, share_piasters }],
+  );
+  const parts =
+    known.length === orders.length
+      ? dropoutParts(known, released)
+      : {
+          total_piasters: null,
+          held_piasters: null,
+          platformPart_piasters: null,
+          released_piasters: sumOf(released),
+        };
+  const addition_piasters = sumOf(orders.map(({ topup_piasters }) => topup_piasters));
+  const additions = marked.map(({ topup_piasters }) => topup_piasters);
+  return {
+    cause: 'ijazah_dropout',
+    ...parts,
+    total: sumOfMoney(
+      orders.map(({ charged }) => charged),
+      currency,
     ),
-    paid: summed((order, count, positions) =>
-      shareOfSessions(order.paid_piasters, count, positions),
+    instalmentFee: sumOfMoney(
+      orders.map(({ instalmentFee }) => instalmentFee),
+      currency,
     ),
-    share: summed((order, count, positions) =>
-      shareOfSessions(order.share_piasters, count, positions),
-    ),
-    refunded_piasters: refundedOf(orders),
+    ...(addition_piasters === 0
+      ? {}
+      : {
+          additionReleased_piasters: sumOf(additions),
+          additionStopped_piasters: shareLeft(addition_piasters, additions, piasters(0)),
+        }),
+    ...refundsOf(orders, currency),
   };
 }
 
@@ -208,53 +362,71 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
   if (order === undefined) return undefined;
   const { sessionCount, sessions, releases } = facts;
   const { programme } = facts;
+  const { currency } = order.charged;
   // 006:T012 (FR-729): an administrator's end of a suspended programme is a dropout (DEC-85).
   const coveredSuspension =
     programme && facts.reason === SUSPENSION_COVERING_END && facts.coversSuspension;
 
   if ((cause === 'teacher_dropout' || coveredSuspension) && facts.track === 'ijazah_track') {
-    const parts = dropoutParts(
+    return ijazahDropout(
       facts.orders,
-      releases.filter(({ marked }) => marked).map(({ amount_piasters }) => amount_piasters),
+      currency,
+      releases.filter(({ marked }) => marked),
     );
-    return { cause: 'ijazah_dropout', ...parts, refunded_piasters: refundedOf(facts.orders) };
   }
   if (cause === undefined) return undefined;
 
   const values = programme
-    ? programmeValues(facts.orders, programmePlaces(facts.orders, sessions))
+    ? programmeValues(facts.orders, currency, programmePlaces(facts.orders, sessions))
     : packageValues(order, sessionCount);
   const consumed = sequencesIn(sessions, CONSUMED);
+  const untaken = values.untaken(consumed);
   if (cause === 'teacher_dropout') {
     return {
       cause: 'recitation_dropout',
-      refund_piasters: values.untaken(consumed),
+      refund: untaken.amount,
+      refund_piasters: untaken.amount_piasters,
       // 006:T027 (SRS DEC-119): nothing is released to a teacher who drops out on recitation.
       release_piasters: piasters(0),
-      refunded_piasters: values.refunded_piasters,
+      ...values.refunds,
     };
   }
 
   // 003:T125: a close takes off every release but its own (`student_complaint_close` or `direct_end`).
   const own = cause === 'direct_end' ? 'direct_end' : 'student_complaint_close';
-  const release_piasters = complaintCloseAmount(
-    values.share(consumed),
-    releases
-      .filter(({ milestone }) => milestone !== own)
-      .map(({ amount_piasters }) => amount_piasters),
+  const others = releases.filter(({ milestone }) => milestone !== own);
+  const share_piasters = values.share(consumed);
+  // 006:T063 (FR-814): the addition of the sessions taken goes with their share, each less its own.
+  const releaseAddition_piasters = complaintCloseAmount(
+    values.addition(consumed),
+    others.map(({ topup_piasters }) => topup_piasters),
   );
+  const release: TeacherRelease = {
+    release_piasters:
+      share_piasters === null
+        ? null
+        : sumOf([
+            complaintCloseAmount(share_piasters, others.map(shareIn)),
+            releaseAddition_piasters,
+          ]),
+    ...(releaseAddition_piasters === 0 ? {} : { releaseAddition_piasters }),
+  };
 
   if (FAULT_CLOSES.has(facts.reason)) {
     // 003:T124: a session is owed once by its valued sequence, unless that sequence was taken.
     const taken = new Set(consumed);
     const owed = sequencesIn(sessions, OWED_BEFORE_CLOSE).filter((one) => !taken.has(one));
+    // The value of the named sessions, as a share of sessions is valued (FR-337's split).
+    const due = values.paid(owed);
+    const decided = values.untaken([...consumed, ...owed]);
     return {
       cause: 'student_fault_close',
-      // The value of the named sessions, as a share of sessions is valued (FR-337's split).
-      owed_piasters: values.paid(owed),
-      decision_piasters: values.untaken([...consumed, ...owed]),
-      release_piasters,
-      refunded_piasters: values.refunded_piasters,
+      owed: due.amount,
+      owed_piasters: due.amount_piasters,
+      decision: decided.amount,
+      decision_piasters: decided.amount_piasters,
+      ...release,
+      ...values.refunds,
     };
   }
 
@@ -262,8 +434,9 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
     // 003:T125 (DEC-104): an end by the administration shows the complaint close's figures under
     // its own name.
     cause: own,
-    refund_piasters: values.untaken(consumed),
-    release_piasters,
-    refunded_piasters: values.refunded_piasters,
+    refund: untaken.amount,
+    refund_piasters: untaken.amount_piasters,
+    ...release,
+    ...values.refunds,
   };
 }

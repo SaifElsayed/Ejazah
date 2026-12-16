@@ -11,6 +11,7 @@ import { runOnceAndTwice } from '../../jobs/double-run.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
+import { refundInPounds } from './share-release.fixtures.js';
 import type { DueRelease, ReleaseRow, ShareOrderRow } from './share-release.repository.js';
 import type { ReleaseEnrollment } from './share-release.rules.js';
 import {
@@ -68,7 +69,7 @@ function world(count: number, failOn?: number): World {
       topup_piasters: piasters(0),
       sharePercent: 70,
       halfPercent: null,
-      refunded_piasters: piasters(0),
+      refund: null,
     });
     enrollments.set(enrollmentId, {
       enrollmentId,
@@ -280,7 +281,7 @@ const assessmentOf = (enrollmentId: string, paymentId: string): ShareOrderRow =>
   topup_piasters: piasters(0),
   sharePercent: 70,
   halfPercent: 25,
-  refunded_piasters: piasters(0),
+  refund: null,
 });
 
 const programmeWorld = (): World => {
@@ -568,7 +569,7 @@ describe('003:T127 the refund share written with an end release', () => {
     const w = world(1);
     w.orders.splice(0, 1, {
       ...(w.orders[0] as ShareOrderRow),
-      refunded_piasters: piasters(100_000),
+      refund: refundInPounds(piasters(100_000), piasters(1_000_000)),
     });
     await sweepOver(w).run();
 

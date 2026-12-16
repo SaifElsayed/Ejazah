@@ -2140,7 +2140,7 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
     - Files past the list: `payments/received-amount.service.ts` (new), `payments/{programme-amounts,payments-monitor.service,payments-monitor.repository,checkout.service,checkout.repository,payouts-admin.router,index}.ts`; `pricing/quotes.{rules,service,repository}.ts` and `pricing/index.ts`; `booking/programme-quotes.service.ts` (the ceiling over both); `platform/ports/payment/{payment.port,fake.adapter}.ts`; `contracts/src/idempotent-procedures.ts`; and the specs the change broke (rule d).
     - (country batch lane C, 2026-12-16)
   - Batch: country.
-- [ ] T063 Cases, refunds and a teacher's withdrawal in two currencies (FR-816; DEC-85, DEC-151; ADR 0031 D6).
+- [x] T063 Cases, refunds and a teacher's withdrawal in two currencies (FR-816; DEC-85, DEC-151; ADR 0031 D6).
   - **What is built.** What a student is owed is in the order's currency, and what it takes off the teacher in EGP; the instalment fee enters the ijazah-track withdrawal's amount alone; the refunded total is kept in the order's currency, with its EGP part.
   - **Files.** `apps/api/src/modules/payments/{case-amount.rules,case-amount.service,order-events.service,share-release.rules}.ts`, `apps/api/src/modules/booking/programme-close.service.ts`, the cases' contracts in `packages/contracts/src/admin/**`.
   - **Acceptance (red first).** An ijazah withdrawal after three months in Egypt: 3 × 501.52 + 75 = 1,579.56 EGP, 27 of it the fee; any other whole refund of a month: 492.52, the 9 left out; a refund of 37.40 SAR of a 76.00 order takes off half the share (349.07 EGP of 698.14); a full refund is «refunded» by the order's currency even while the EGP is unknown; an addition not yet released stops.
@@ -2149,6 +2149,15 @@ The worked numbers are ADR 0031's: $5 a session, a $3 fee, 40 sessions, 4 a mont
   - **The administrator.** The case shows both amounts, each with its currency.
   - **Strings (MSA).** None.
   - **Also accepted only if** (the reviewer, 2026-12-15): a refund moves `refunded_minor` and `refunded_piasters` together, the two equal on every EGP order. Until here it moves `refunded_piasters` alone; an order refunded in between is brought level.
+  - **Done** (2026-12-16).
+    - An order's refund is read in its own currency (`payments/order-refund.ts`, new). A refund writes `refunded_minor` and `refunded_piasters` together: equal on an order in pounds; on another, the pounds are the same part of what it brought, and stay 0 until that is recorded, when they are written with it.
+    - An order in pounds whose refunded total is in `refunded_piasters` alone is read at that total at once, and its columns are brought level by its next refund; no migration and no write outside that path.
+    - An order is `refunded` when the whole of what was charged is, in its own currency, its pounds known or not. A refund event of another currency than the order's, or past the charge, is refused and reported.
+    - A refund takes off the teacher's share, and off the addition not yet released, the proportion it bears to the price without the fee. The share's part alone is drawn as taken off him; an order whose pounds are not known is left out of it until they are.
+    - `payments.caseAmount` answers what the student is owed in the orders' currency (`total`, `refund`, `owed`, `decision`, `refunded`) beside the pounds; `instalmentFee` on the ijazah withdrawal alone; `releaseAddition_piasters`, `additionReleased_piasters` and `additionStopped_piasters` for the addition. Where an order's pounds are not known it says `egpAwaited`, and the amounts in pounds beside it are never to be shown. `payments.list` and `payments.get` answer `refunded` in the order's currency.
+    - `programme-close.service.ts` holds no amount and was not changed.
+    - Files past the list: `payments/{case-amount,payments,share-release,enrollment-refund,payments-monitor}.repository.ts`, `payments/{payouts,payments-monitor}.service.ts`; `platform/ports/payment/{payment.port,paymob.adapter,fake.adapter}.ts` (a refund event carries its currency); and the specs the change broke (rule d).
+    - (country batch lane C, 2026-12-16)
   - Batch: country.
 - [x] T064 The Play country on the phone (FR-805; DEC-147; ADR 0031 D3).
   - **What is built.** A local native module, as `google-id` is, that reads the Play country through `getBillingConfigAsync` and sells nothing; read when the app comes to the front and before a price, kept in memory only, sent as the request's header. While the server's payment mode is `test`, a row in the account chooses a country by hand. A passing failure is asked again by the module, and once more when the student taps to book; the app knows a phone without Google Play from one whose Google Play did not answer (the owner, 2026-12-15).

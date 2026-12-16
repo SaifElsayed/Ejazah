@@ -316,7 +316,8 @@ describe("mapping Paymob's transaction states to the port's events", () => {
       type: 'refunded',
       providerEventId: 'paymob:9:refunded',
       gatewayOrderId: '217503754',
-      refunded_piasters: piasters(30_000),
+      refunded_minor: 30_000,
+      currency: 'EGP',
     });
     await expect(
       eventOf(
@@ -332,7 +333,8 @@ describe("mapping Paymob's transaction states to the port's events", () => {
       type: 'refunded',
       providerEventId: 'paymob:11:refunded',
       gatewayOrderId: '217503754',
-      refunded_piasters: 'whole_order',
+      refunded_minor: 'whole_order',
+      currency: 'EGP',
     });
     await expect(
       eventOf(

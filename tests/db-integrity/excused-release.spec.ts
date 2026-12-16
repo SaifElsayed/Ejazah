@@ -92,7 +92,7 @@ async function dropout() {
     topup_piasters: piasters(0),
     sharePercent: 70,
     halfPercent: null,
-    refunded_piasters: piasters(0),
+    refund: null,
   });
   /** Session 1 the assessment, then the 4 offer sessions, one month; the first 3 done. */
   const sessions = Array.from({ length: 5 }, (_, index) => ({

@@ -9,7 +9,7 @@
 // all (a), «موافق على كله»; each answer behind one function below):
 // - `recitation_end`: recitation; the enrollment `completed`; its last session's dispute window
 //   passed; no case open. The whole share less the teacher's share of any refund
-//   (`takenOffAtEnd`, Q-B1-1 (a)), never below nothing.
+//   (`refundShareOf`, Q-B1-1 (a)), never below nothing.
 // - `ijazah_half`: `ijazah_track`; delivered (`done`) sessions reaching half the package's count
 //   (`halfReached`, Q-B1-2 (a)); no case open; after the dispute window of the session that reached
 //   it (`halfWindowHours`, Q-B1-3 (a)). The order's kept percent
@@ -74,6 +74,8 @@ import {
 } from '@ijazah/money';
 import { addHours } from '@ijazah/time';
 
+import { type OrderRefund, takenOffBy } from './order-refund.js';
+
 /** A session as the rules read it: its number, its end, and its outcome (a disputed one's frozen). */
 export interface ReleaseSession {
   readonly sequenceNumber: number;
@@ -106,8 +108,8 @@ export interface ReleaseOrder {
   readonly sharePercent: number;
   /** The ijazah half's percent kept on an `ijazah_track` order; null on any other. */
   readonly halfPercent: number | null;
-  /** The order's refunded total (T102). */
-  readonly refunded_piasters: Piasters;
+  /** The order's refunded total (T102), against its price (006:T063); null for none. */
+  readonly refund: OrderRefund | null;
   /**
    * 006:T014 (Q-5 (a)): when the confirm step processed the order (`confirmed_at`); null or absent
    * while it has not.
@@ -262,14 +264,6 @@ const DELIVERED: ReadonlySet<string> = new Set(['done']);
 /** The sessions consumed, a Student-No-Show counted too; T110's refund is every other session. */
 export const CONSUMED: ReadonlySet<string> = new Set(['done', 'student_no_show']);
 
-/**
- * Q-B1-1 (a): an end takes off the teacher's share of the order's refunded total, the figure «عليه»
- * shows (Q-6 as revised), so no release pays back money already returned to the student.
- */
-export function takenOffAtEnd(order: Pick<ReleaseOrder, RefundTerms>): Piasters {
-  return refundShareOf(order);
-}
-
 /** Q-B1-2 (a), the literal «≥ half»: 5 of 9, 5 of 10. */
 export function halfReached(delivered: number, sessionCount: number): boolean {
   return delivered >= sessionCount - delivered;
@@ -362,35 +356,46 @@ export function programmePlaces<O extends PlacedOrder>(
 
 /**
  * 006:T012: over each order a programme's sessions are placed in, `each` of the order, its sessions'
- * count and the places among them of the sessions `named` by valued sequence, summed (an order none
- * of them names still counts, as a refund of what was not taken needs).
+ * count and the places among them of the sessions `named` by valued sequence (an order none of them
+ * names still counts, as a refund of what was not taken needs).
  */
+export function eachByOrder<O extends PlacedOrder, T>(
+  places: ReadonlyMap<number, SessionPlace<O>>,
+  named: readonly number[],
+  each: (order: O, count: number, positions: readonly number[]) => T,
+): T[] {
+  const counts = new Map([...places.values()].map(({ order, count }) => [order, count] as const));
+  return [...counts].map(([order, count]) =>
+    each(
+      order,
+      count,
+      named.flatMap((sequence) => {
+        const place = places.get(sequence);
+        return place?.order === order ? [place.position] : [];
+      }),
+    ),
+  );
+}
+
+/** `eachByOrder`'s amounts, summed. */
 export function sumByOrder<O extends PlacedOrder>(
   places: ReadonlyMap<number, SessionPlace<O>>,
   named: readonly number[],
   each: (order: O, count: number, positions: readonly number[]) => Piasters,
 ): Piasters {
-  const counts = new Map([...places.values()].map(({ order, count }) => [order, count] as const));
-  return sumOf(
-    [...counts].map(([order, count]) =>
-      each(
-        order,
-        count,
-        named.flatMap((sequence) => {
-          const place = places.get(sequence);
-          return place?.order === order ? [place.position] : [];
-        }),
-      ),
-    ),
-  );
+  return sumOf(eachByOrder(places, named, each));
 }
 
-/** What a refund's part of the share is read from. */
-type RefundTerms = 'refunded_piasters' | 'sharePercent';
+/** What a refund's part of the share is read from: an order whose share is known. */
+type RefundTerms = Pick<ReleaseOrder, 'refund'> & { readonly share_piasters: Piasters };
 
-/** The teacher's share of the order's refunded total, «عليه» (Q-6 as revised: T104's rounding up). */
-export function refundShareOf(order: Pick<ReleaseOrder, RefundTerms>): Piasters {
-  return teacherShare(order.refunded_piasters, order.sharePercent);
+/**
+ * What the order's refunded total takes off the teacher's share, «عليه» (Q-6 as revised); 006:T063
+ * (FR-816): in the proportion it bears to the price without the instalment fee. Q-B1-1 (a): an end
+ * takes it off, so no release pays back money already returned to the student.
+ */
+export function refundShareOf({ refund, share_piasters }: RefundTerms): Piasters {
+  return takenOffBy(refund, share_piasters);
 }
 
 /** The newest case reason that releases, with its release, or none. */
@@ -612,11 +617,11 @@ const moreThanAny_piasters = piasters(1e12);
 
 /** The teacher's share of what the orders brought, one not known yet counted as `unknown_piasters`. */
 function shareFacts(facts: ReleaseFacts, unknown_piasters: Piasters): PartFacts {
-  const partOf = (order: ReleaseOrder): PartOrder => ({
-    ...order,
-    share_piasters: order.share_piasters ?? unknown_piasters,
-    refundShare_piasters: refundShareOf(order),
-  });
+  const partOf = (order: ReleaseOrder): PartOrder => {
+    const share_piasters = order.share_piasters ?? unknown_piasters;
+    const refundShare_piasters = refundShareOf({ refund: order.refund, share_piasters });
+    return { ...order, share_piasters, refundShare_piasters };
+  };
   return {
     ...facts,
     order: partOf(facts.order),
@@ -630,12 +635,18 @@ function shareFacts(facts: ReleaseFacts, unknown_piasters: Piasters): PartFacts 
   };
 }
 
-/** 006:T062 (FR-814): the platform's addition on the orders, released at the share's milestones. */
+/**
+ * 006:T062 (FR-814): the platform's addition on the orders, released at the share's milestones;
+ * 006:T063 (FR-816): a refund stops the same part of what is not released yet.
+ */
 function additionFacts(facts: ReleaseFacts): PartFacts {
   const partOf = (order: ReleaseOrder): PartOrder => ({
     ...order,
     share_piasters: order.topup_piasters,
-    refundShare_piasters: piasters(0),
+    refundShare_piasters: refundShareOf({
+      refund: order.refund,
+      share_piasters: order.topup_piasters,
+    }),
   });
   return {
     ...facts,
@@ -672,6 +683,8 @@ export function plannedReleases(facts: ReleaseFacts, at: PlanAt): readonly Plann
   return least.flatMap((part) => {
     const top = other(most, part);
     const topup_piasters = other(added, part).amount_piasters;
+    // Nothing of either, whatever an order brought: an order refunded whole among them.
+    if (top.amount_piasters === 0 && topup_piasters === 0) return [];
     const known =
       top.amount_piasters === part.amount_piasters &&
       top.refundTakenOff_piasters === part.refundTakenOff_piasters;
@@ -860,12 +873,12 @@ export interface RefundPart {
  * orders in id order, and the rest the platform's. «Due 7,000», then 1,000 EGP refunded: 0 and 700.
  */
 export function refundPartsOf(
-  orders: readonly Pick<ReleaseOrder, 'refunded_piasters' | 'sharePercent'>[],
+  orders: readonly RefundTerms[],
   takenOff_piasters: Piasters | undefined,
 ): readonly RefundPart[] {
   let left_piasters = takenOff_piasters;
   return orders.map((order) => {
-    const share_piasters = teacherShare(order.refunded_piasters, order.sharePercent);
+    const share_piasters = refundShareOf(order);
     if (left_piasters === undefined) {
       return { teacher_piasters: share_piasters, platform_piasters: piasters(0) };
     }

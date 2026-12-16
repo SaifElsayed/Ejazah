@@ -262,7 +262,7 @@ async function sweep(enrollmentId: string, paymentId: string) {
               topup_piasters: piasters(0),
               sharePercent: 70,
               halfPercent: 25,
-              refunded_piasters: piasters(0),
+              refund: null,
             },
           ]
         : [],

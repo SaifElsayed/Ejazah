@@ -21,11 +21,17 @@ import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { keyShareRows, lockRows } from '../../platform/db/row-lock.js';
+import { orderMoneyOf, type OrderRefund, refundOf } from './order-refund.js';
 
 type Client = Pick<Transaction, 'payment' | 'teacherShareRelease'>;
 
 /** The statuses of an order the gateway was paid on (a refunded one included, T102). */
 const PAID_STATUSES = ['paid', 'refunded'] as const;
+
+/** 006:T063: a refund recorded on an order; in its currency alone while its pounds are not known. */
+const REFUNDED = {
+  OR: [{ refundedPiasters: { gt: 0n } }, { refundedMinor: { gt: 0n } }],
+};
 
 /** An order that carries a teacher's share. */
 export interface ShareOrderRow {
@@ -42,7 +48,8 @@ export interface ShareOrderRow {
   readonly topup_piasters: Piasters;
   readonly sharePercent: number;
   readonly halfPercent: number | null;
-  readonly refunded_piasters: Piasters;
+  /** The order's refunded total (T102), against its price (006:T063); null for none. */
+  readonly refund: OrderRefund | null;
   /** 006:T014 (Q-5 (a)): when the confirm step processed the order; null while it has not. */
   readonly processedAt?: Date | null;
 }
@@ -85,6 +92,10 @@ interface SelectedOrder {
   readonly teacherShareRatePercent: number | null;
   readonly halfReleaseRatePercent: number | null;
   readonly refundedPiasters: bigint;
+  readonly refundedMinor: bigint;
+  readonly currency: string;
+  readonly chargedMinor: bigint;
+  readonly instalmentFeeMinor: bigint;
   readonly confirmedAt: Date | null;
 }
 
@@ -109,7 +120,7 @@ function shareOrderOf(row: SelectedOrder): ShareOrderRow | null {
     topup_piasters: piasters(Number(row.teacherTopupPiasters)),
     sharePercent: row.teacherShareRatePercent,
     halfPercent: row.halfReleaseRatePercent,
-    refunded_piasters: piasters(Number(row.refundedPiasters)),
+    refund: refundOf(orderMoneyOf(row), knownAmount(row.grossPiasters)),
     processedAt: row.confirmedAt,
   };
 }
@@ -175,6 +186,10 @@ export async function shareOrdersAfter(
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   return rows.flatMap((row) => shareOrderOf(row) ?? []);
@@ -211,6 +226,10 @@ export async function shareOrdersOf(
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   for (const row of rows) {
@@ -231,7 +250,7 @@ export async function refundedShareOrdersAfter(
 ): Promise<readonly ShareOrderRow[]> {
   const rows = await tx.payment.findMany({
     where: {
-      refundedPiasters: { gt: 0n },
+      ...REFUNDED,
       teacherShareRatePercent: { not: null },
       ...(after === undefined ? {} : { id: { gt: after } }),
     },
@@ -249,6 +268,10 @@ export async function refundedShareOrdersAfter(
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   return rows.flatMap((row) => shareOrderOf(row) ?? []);
@@ -263,7 +286,7 @@ export async function refundedShareOrdersOf(
   const rows = await tx.payment.findMany({
     where: {
       enrollmentId: { in: [...enrollmentIds] },
-      refundedPiasters: { gt: 0n },
+      ...REFUNDED,
       teacherShareRatePercent: { not: null },
     },
     orderBy: { id: 'asc' },
@@ -279,6 +302,10 @@ export async function refundedShareOrdersOf(
       teacherShareRatePercent: true,
       halfReleaseRatePercent: true,
       refundedPiasters: true,
+      refundedMinor: true,
+      currency: true,
+      chargedMinor: true,
+      instalmentFeeMinor: true,
     },
   });
   return rows.flatMap((row) => shareOrderOf(row) ?? []);

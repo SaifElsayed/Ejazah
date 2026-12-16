@@ -63,6 +63,7 @@ import { z } from 'zod';
 import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { OrderRefund } from './order-refund.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
@@ -311,7 +312,7 @@ function endTakenOffOf(written: readonly ReleaseRow[]): Piasters | undefined {
  * it once. By payment id.
  */
 function splitRefunds(
-  orders: readonly ShareOrderRow[],
+  orders: readonly RefundedOrder[],
   left: Map<string, Piasters | undefined>,
 ): ReadonlyMap<string, RefundPart> {
   const parts = new Map<string, RefundPart>();
@@ -331,8 +332,19 @@ function splitRefunds(
   return parts;
 }
 
+/**
+ * 006:T063 (FR-813): a refunded order whose pounds are known: until they are, what its refund takes off
+ * the teacher is not, and nothing of it is drawn or summed.
+ */
+type RefundedOrder = ShareOrderRow & {
+  readonly refund: OrderRefund & { readonly refunded_piasters: Piasters };
+  readonly share_piasters: Piasters;
+};
+const isRefundKnown = (order: ShareOrderRow): order is RefundedOrder =>
+  order.share_piasters !== null && (order.refund?.refunded_piasters ?? null) !== null;
+
 /** 003:T127: the teacher's part of an order's refund share, the whole share where none is split. */
-const teacherPartOf = (parts: ReadonlyMap<string, RefundPart>, order: ShareOrderRow): Piasters =>
+const teacherPartOf = (parts: ReadonlyMap<string, RefundPart>, order: RefundedOrder): Piasters =>
   parts.get(order.paymentId)?.teacher_piasters ?? refundShareOf(order);
 
 /** The first instant of `now`'s calendar month in the payouts' zone. */
@@ -586,7 +598,9 @@ export function createPayouts({
     const lines = own.flatMap((one) => releaseLinesOf(one, { windowHours, now }));
     const byEnrollment = new Map(own.map((one) => [one.facts.enrollment.enrollmentId, one]));
     // His own refunded orders only, as his own releases.
-    const ownRefunded = refunded.filter(({ enrollmentId }) => byEnrollment.has(enrollmentId));
+    const ownRefunded = refunded
+      .filter(({ enrollmentId }) => byEnrollment.has(enrollmentId))
+      .filter(isRefundKnown);
     // 003:T127: each refund's share split by the end release's taken-off share (DEC-98).
     const parts = splitRefunds(
       ownRefunded,
@@ -747,7 +761,8 @@ export function createPayouts({
       let refundsFrom: string | undefined;
       const left = new Map<string, Piasters | undefined>();
       for (;;) {
-        const orders = await store.refundedOrdersAfter(tx, refundsFrom, pageSize);
+        const page = await store.refundedOrdersAfter(tx, refundsFrom, pageSize);
+        const orders = page.filter(isRefundKnown);
         const ids = [...new Set(orders.map(({ enrollmentId }) => enrollmentId))];
         const fresh = ids.filter((enrollmentId) => !left.has(enrollmentId));
         const [enrollments, written] = await Promise.all([
@@ -769,8 +784,8 @@ export function createPayouts({
             teacherPartOf(parts, order),
           ]);
         }
-        const next = orders.at(-1)?.paymentId;
-        if (orders.length < pageSize || next === undefined || next === refundsFrom) break;
+        const next = page.at(-1)?.paymentId;
+        if (page.length < pageSize || next === undefined || next === refundsFrom) break;
         refundsFrom = next;
       }
 
@@ -870,7 +885,7 @@ export function createPayouts({
             paymentId: order.paymentId,
             enrollmentId: order.enrollmentId,
             student: named(one.facts.enrollment.studentUserId),
-            refunded_piasters: toPlainNumber(order.refunded_piasters),
+            refunded_piasters: toPlainNumber(order.refund.refunded_piasters),
             share_piasters: toPlainNumber(refundShareOf(order)),
             ...(platform === 0 ? {} : { platformShare_piasters: platform }),
             ...(closing === undefined

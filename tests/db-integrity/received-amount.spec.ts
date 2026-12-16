@@ -27,6 +27,7 @@ import { transactionsOver } from '../../apps/api/src/platform/db/transaction.rep
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
 import { createPaymentPort } from '../../apps/api/src/platform/ports/payment/index.js';
 import {
+  type ChargedMinor,
   chargedMinorOf,
   type PaymentPort,
 } from '../../apps/api/src/platform/ports/payment/payment.port.js';
@@ -360,5 +361,107 @@ describe('the pounds the paid event says (FR-812)', () => {
     const told = await sold({ status: 'created' });
     await paidWith(told, 90_000);
     expect(await correct(told, adminId, 90_000, 101_333)).toBe('CONFLICT reported_by_gateway');
+  });
+});
+
+describe('006:T063 a refund moves both totals, in the order’s currency and in pounds (DEC-151)', () => {
+  const gateway = createPaymentPort({
+    PAYMENT_GATEWAY: 'fake',
+    PAYMENT_MODE: 'test',
+    ENCRYPTION_KEY: randomBytes(32).toString('base64'),
+  } as Parameters<typeof createPaymentPort>[0]) as PaymentPort & {
+    orderEvent(
+      gatewayOrderId: string,
+      type: 'refunded',
+      options: { readonly refunded_minor?: ChargedMinor },
+    ): { rawBody: Buffer; headers: Record<string, string> };
+  };
+
+  /** The stand-in's signed refund of `minor` (the whole order for none), told of the one sold. */
+  const refund = async (one: Sold, minor?: number, currency: 'SAR' | 'EGP' = 'SAR') => {
+    const events = orderEventsOf({
+      database,
+      confirmations: { enqueue: async () => undefined },
+      notices: {} as never,
+      log: { warn: () => undefined } as never,
+      report: () => undefined,
+    });
+    const made = await gateway.createCheckout(
+      one.enrollmentId,
+      chargedMinorOf(currency, 7_600),
+      currency,
+      addDays(new Date(), 1),
+    );
+    const { rawBody, headers } = gateway.orderEvent(
+      made.gatewayOrderId,
+      'refunded',
+      minor === undefined ? {} : { refunded_minor: chargedMinorOf(currency, minor) },
+    );
+    const event = await gateway.verifyAndParseEvent(rawBody, headers);
+    if (event?.type !== 'refunded') throw new Error('not a refund');
+    return events
+      .record(
+        { ...event, gatewayOrderId: one.gatewayOrderId },
+        { rawBody, signatureVerifiedAt: NOW, receivedAt: NOW },
+      )
+      .then(
+        () => 'done',
+        (error: unknown) => (error instanceof DomainError ? error.code : String(error)),
+      );
+  };
+  const totalsOf = async ({ paymentId }: Sold) => {
+    const row = await database.payment.findUniqueOrThrow({
+      where: { id: paymentId },
+      select: { status: true, refundedMinor: true, refundedPiasters: true },
+    });
+    return [row.status, row.refundedMinor, row.refundedPiasters];
+  };
+  const endOf = ({ enrollmentId }: Sold) =>
+    database.teacherShareRelease.findMany({
+      where: { enrollmentId },
+      select: { amountPiasters: true, refundTakenOffPiasters: true },
+    });
+
+  it('37.40 of 76.00 SAR: 498.67 of the 1,013.33 EGP, and the end releases 349.07 of 698.14', async () => {
+    const one = await sold();
+    await record(one, await admin(), 101_333);
+
+    expect(await refund(one, 3_740)).toBe('done');
+    expect(await totalsOf(one)).toEqual(['paid', 3_740n, 49_867n]);
+    await sweep(one);
+    expect(await endOf(one)).toEqual([
+      { amountPiasters: 34_907n, refundTakenOffPiasters: 34_907n },
+    ]);
+
+    expect(await refund(one, 3_860)).toBe('done');
+    expect(await totalsOf(one)).toEqual(['refunded', 7_600n, 101_333n]);
+  });
+
+  it('the whole order while its pounds are unknown: refunded, and level once they are recorded', async () => {
+    const one = await sold();
+    expect(await refund(one)).toBe('done');
+    expect(await totalsOf(one)).toEqual(['refunded', 7_600n, 0n]);
+
+    expect(await record(one, await admin(), 101_333)).toBe('done');
+    expect(await totalsOf(one)).toEqual(['refunded', 7_600n, 101_333n]);
+    expect((await sweep(one)).written).toEqual([]);
+  });
+
+  it('an order in pounds refunded before, its total in the pounds’ column alone, is brought level', async () => {
+    const one = await sold({ currency: 'EGP' });
+    await database.payment.update({
+      where: { id: one.paymentId },
+      data: { refundedPiasters: 2_000n },
+    });
+    expect(await refund(one, 1_000, 'EGP')).toBe('done');
+    expect(await totalsOf(one)).toEqual(['paid', 3_000n, 3_000n]);
+  });
+
+  it('refuses a refund of another currency, and one past what was charged, writing nothing', async () => {
+    const one = await sold();
+    expect(await refund(one, 1_000, 'EGP')).toBe('VALIDATION_FAILED');
+    expect(await refund(one, 3_740)).toBe('done');
+    expect(await refund(one, 3_861)).toBe('VALIDATION_FAILED');
+    expect(await totalsOf(one)).toEqual(['paid', 3_740n, 0n]);
   });
 });
