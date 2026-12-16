@@ -1,6 +1,6 @@
 // 006:T065 (FR-805, FR-806, FR-817): the supported countries, as `pricingCountries.list` answers them:
 // each with its currency, on or off, whether it can be paid in now and if not why, and who changed its
-// switch last (why is the audit entry's). The one act is the switch, with a reason: off stops what is
+// switch last and why. The one act is the switch, with a reason: off stops what is
 // new there and leaves what runs.
 import type { PricingCountryItem } from '@ijazah/contracts/admin';
 import { useState } from 'react';
@@ -13,7 +13,7 @@ import { panelTimeZone } from '../../lib/zone';
 import { ActDialog } from './ActDialog';
 import { PartSection } from './PartSection';
 import { usePricingActions, usePricingCountries } from './queries';
-import { COUNTRY_REFUSAL, countryFailure, countryName, currencyName } from './words';
+import { COUNTRY_REFUSAL, countryFailure, countryName, currencyName, doneBy } from './words';
 
 export function CountriesPart() {
   const t = useT();
@@ -44,10 +44,14 @@ export function CountriesPart() {
             <span className="tone-muted">{t('admin.pricing.countries.neverChanged')}</span>
           ) : (
             <UserText>
-              {t('admin.pricing.by', {
-                admin: item.lastChange.adminName,
-                date: dayMonthYear(item.lastChange.changedAt, locale, panelTimeZone()),
-              })}
+              {doneBy(
+                {
+                  admin: item.lastChange.adminName,
+                  date: dayMonthYear(item.lastChange.changedAt, locale, panelTimeZone()),
+                  reason: item.lastChange.reason,
+                },
+                t,
+              )}
             </UserText>
           ),
         action: (
@@ -77,7 +81,6 @@ export function CountriesPart() {
             ]}
             rows={items.map(row)}
           />
-          <p className="text-caption tone-muted">{t('admin.pricing.countries.reasonInAudit')}</p>
           {switching === null ? null : (
             <SwitchCountryDialog country={switching} onClose={() => setSwitching(null)} />
           )}

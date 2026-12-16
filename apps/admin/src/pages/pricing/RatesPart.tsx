@@ -109,7 +109,7 @@ function RateCell({
       {rate.decision === null ? null : (
         <span className="text-caption tone-muted">
           <UserText>
-            {t('admin.pricing.rates.decided', {
+            {t('admin.pricing.byWhy', {
               admin: rate.decision.adminName,
               date: dayMonthYear(rate.decision.decidedAt, locale, zone),
               reason: rate.decision.reason,

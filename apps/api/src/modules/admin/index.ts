@@ -139,6 +139,8 @@ import { createSettingsAdministration, type SettingsAdministration } from './set
 /** The four namespaces of the administrator surface, mounted by `admin.router.ts` (T067). */
 export { adminsRouter } from './admins.router.js';
 export { auditRouter } from './audit.router.js';
+// 006:T065 (FR-817): the reasons of the pricing acts, handed to pricing's two services by `main.ts`.
+export { pricingReasons } from './audit.repository.js';
 export { authRouter } from './auth.router.js';
 export { homeRouter } from './home.router.js';
 // 005:T013 (B47; Q-G1 (a)): the administrators' `genderFlags.*`, served by this module's router.

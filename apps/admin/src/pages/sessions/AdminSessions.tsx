@@ -6,6 +6,8 @@
 // teacher (a deleted one's stand-in, FR-426), the status, the sessions consumed and remaining, the
 // Teacher-No-Show count and its mark (FR-451), and the next session in its own zone. A row opens the
 // enrollment beside the list at `?enrollment=` (`EnrollmentPanel`), the link the other pages use.
+// 006:T065 (FR-817): each row says the country it was priced in and its discount, or that none is
+// recorded; a country is chosen in a dialog and shown as a chip that removes it.
 // A failed read shows the page's generic words, or when to try again on `RATE_LIMITED` (T058's
 // `errorMessageKey`).
 import { useState } from 'react';
@@ -16,7 +18,9 @@ import {
   Banner,
   Button,
   CategoryTabs,
+  Chip,
   DataTable,
+  Dialog,
   EmptyState,
   Field,
   Input,
@@ -30,8 +34,15 @@ import { errorMessageKey } from '../../lib/error-message';
 import { calendarDateOfDayField, dayFieldText } from '../../lib/day-field';
 import { useSettled } from '../applications/queries';
 import { NoShowMark, PartyName } from '../_shared';
+import { CountryChoice } from '../pricing/CountryChoice';
+import { countryName } from '../pricing/words';
 import { EnrollmentPanel } from './EnrollmentPanel';
-import { type EnrollmentStatus, type MonitorFilter, useMonitorPage } from './queries';
+import {
+  type EnrollmentStatus,
+  type MonitorFilter,
+  type MonitorRow,
+  useMonitorPage,
+} from './queries';
 import { ENROLLMENT_STATUS, ENROLLMENT_STATUSES, ownTime } from './words';
 
 /** The tab with no status filter. */
@@ -73,6 +84,77 @@ function DayField({
   );
 }
 
+/** One country to filter by: a choice applies at once. */
+function CountryFilter({
+  country,
+  onChange,
+}: {
+  readonly country: string | undefined;
+  readonly onChange: (country: string | undefined) => void;
+}) {
+  const t = useT();
+  const [choosing, setChoosing] = useState(false);
+  const close = () => setChoosing(false);
+  return (
+    <div className="row wrap gap-2">
+      <Button
+        label={t('admin.sessions.filters.country')}
+        icon={{ name: 'globe' }}
+        variant="secondary"
+        onPress={() => setChoosing(true)}
+      />
+      {country === undefined ? null : (
+        <Chip
+          label={t('admin.sessions.filters.countryChip', { country: countryName(country, t) })}
+          accessibilityLabel={t('admin.sessions.filters.countryRemove')}
+          selected
+          removable
+          onPress={() => onChange(undefined)}
+        />
+      )}
+      {choosing ? (
+        <Dialog
+          open
+          title={t('admin.sessions.filters.countryTitle')}
+          actions={[
+            { label: t('admin.common.action.cancel'), variant: 'secondary', onPress: close },
+          ]}
+          onDismiss={close}
+        >
+          <p className="text-callout">{t('admin.sessions.filters.countryExplain')}</p>
+          <CountryChoice
+            legend={t('admin.sessions.filters.countryLegend')}
+            value={country}
+            onChange={(code) => {
+              onChange(code);
+              close();
+            }}
+          />
+        </Dialog>
+      ) : null}
+    </div>
+  );
+}
+
+/** The country a subscription was priced in, with its discount. */
+function CountryCell({ pricing }: { readonly pricing: MonitorRow['pricing'] }) {
+  const t = useT();
+  if (pricing === undefined || pricing === null) {
+    return <span className="tone-muted">{t('admin.sessions.pricing.noCountry')}</span>;
+  }
+  const { country, discount } = pricing;
+  return (
+    <span className="stack">
+      <span>{countryName(country, t)}</span>
+      {discount === null ? null : (
+        <span className="text-caption tone-muted">
+          {t('admin.sessions.pricing.discount', { percent: discount.percent })}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export function AdminSessions() {
   const t = useT();
   const locale = useLocale();
@@ -83,6 +165,7 @@ export function AdminSessions() {
   const [teacherTyped, setTeacherTyped] = useState('');
   const [fromTyped, setFromTyped] = useState('');
   const [toTyped, setToTyped] = useState('');
+  const [country, setCountry] = useState<string | undefined>(undefined);
   const student = useSettled(studentTyped);
   const teacher = useSettled(teacherTyped);
   const from = dayOf(fromTyped);
@@ -96,6 +179,7 @@ export function AdminSessions() {
     ...(teacher === '' ? {} : { teacher }),
     ...(from.date === undefined ? {} : { from: from.date }),
     ...(to.date === undefined ? {} : { to: to.date }),
+    ...(country === undefined ? {} : { country }),
   };
   const list = useMonitorPage(filter, cursors[page - 1]);
 
@@ -161,6 +245,7 @@ export function AdminSessions() {
           { key: 'student', header: t('admin.sessions.columns.student') },
           { key: 'teacher', header: t('admin.sessions.columns.teacher') },
           { key: 'status', header: t('admin.sessions.columns.status') },
+          { key: 'country', header: t('admin.sessions.columns.country') },
           { key: 'progress', header: t('admin.sessions.columns.progress') },
           { key: 'noShows', header: t('admin.sessions.columns.noShows') },
           { key: 'next', header: t('admin.sessions.columns.next'), end: true },
@@ -176,6 +261,7 @@ export function AdminSessions() {
                 tone={ENROLLMENT_STATUS[row.status].tone}
               />
             ),
+            country: <CountryCell pricing={row.pricing} />,
             progress: t('admin.sessions.progress', {
               done: row.completed,
               total: row.sessionCount,
@@ -251,6 +337,7 @@ export function AdminSessions() {
         />
       </div>
       <p className="text-caption tone-muted">{t('admin.sessions.filters.datesHint')}</p>
+      <CountryFilter country={country} onChange={setCountry} />
       <Split
         detailLabel={t('admin.sessions.detail.a11y')}
         list={table}

@@ -30,6 +30,7 @@ const [
     createAdminServices,
     createAuditWriter,
     createSettingsReader,
+    pricingReasons,
     // 002:T180: the start-up report of missing settings.
     reportMissingSettings,
     resolveAdminSession,
@@ -839,11 +840,13 @@ const adminServices = {
     idempotency,
     gateway: ports.payment,
     log,
+    reasons: pricingReasons,
   }),
   countryDiscounts: pricing.createDiscountAdministration({
     settings,
     paidAdditions: payments.paidAdditionsOf,
     log,
+    reasons: pricingReasons,
   }),
   // 006:T041 of specs/006-programme (B-MW lane e1; SRS DEC-125; owner-decisions §C3 23):
   // `enrollments.cancelTimeRequest` and `.returnTimeRequest`, keyed on the kind's transaction.

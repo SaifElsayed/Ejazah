@@ -11,9 +11,15 @@
 // administrator caller kind rolls the action back with it. The column is NOT NULL and checked to
 // 200 characters (ERD §15 rule 29), so a row without a sound label cannot exist either way.
 import type { Prisma } from '@prisma/client';
+import { z } from 'zod';
 
 import type { AuditRecord, AuditWriter } from '../../platform/audit/audit-writer.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type {
+  CountrySwitchReason,
+  DiscountActReason,
+  PricingReasonsPort,
+} from '../pricing/index.js';
 import { targetLabel } from './labels/target-label.js';
 import { likeLiteral } from '../../platform/db/like-literal.js';
 
@@ -167,3 +173,106 @@ export async function latestStandingReasonOf(
     select: { action: true, reason: true },
   });
 }
+
+/** The pricing acts that carry a reason (`countries-admin.router.ts`, `discounts-admin.router.ts`). */
+const COUNTRY_SWITCHES = ['pricing_country.turned_on', 'pricing_country.turned_off'];
+const DISCOUNT_ACTS: Readonly<Record<string, DiscountActReason['act']>> = {
+  'discount.created': 'made',
+  'discount.replaced': 'made',
+  'discount.ended': 'closed',
+  'discount.turned_on': 'turned_on',
+  'discount.turned_off': 'turned_off',
+};
+
+const snapshotSchema = z.object({
+  country: z.string().optional(),
+  discountId: z.string().optional(),
+});
+
+/** What an entry's snapshot names, the discount or the country; nothing for an entry with none. */
+function namedIn(snapshot: Prisma.JsonValue): z.infer<typeof snapshotSchema> {
+  return snapshotSchema.safeParse(snapshot).data ?? {};
+}
+
+const newestFirst = [{ occurredAt: 'desc' as const }, { id: 'desc' as const }];
+
+/**
+ * 006:T065 (FR-817): why the pricing acts were done, pricing's port, handed in by `main.ts`. The acts
+ * target the administrator, so a country and a discount are found by the code and the id in the entry's
+ * own snapshot. One query a page, its rows the administrators' own acts on that page; no index is added
+ * for it (R-DB-9: none without a measured slow query).
+ */
+export const pricingReasons: PricingReasonsPort = {
+  ofCountries: async (tx, codes) => {
+    if (codes.length === 0) return [];
+    const rows = await tx.auditLog.findMany({
+      where: {
+        action: { in: COUNTRY_SWITCHES },
+        OR: codes.map((code) => ({ after: { path: ['country'], equals: code } })),
+      },
+      orderBy: newestFirst,
+      select: { action: true, reason: true, after: true },
+    });
+    const last = new Map<string, CountrySwitchReason>();
+    for (const { action, reason, after } of rows) {
+      const code = namedIn(after).country;
+      if (code === undefined || reason === null || last.has(`${code} ${action}`)) continue;
+      last.set(`${code} ${action}`, {
+        code,
+        enabled: action === 'pricing_country.turned_on',
+        reason,
+      });
+    }
+    return [...last.values()];
+  },
+
+  ofDiscounts: async (tx, discountIds) => {
+    if (discountIds.length === 0) return [];
+    const rows = await tx.auditLog.findMany({
+      where: {
+        action: { in: Object.keys(DISCOUNT_ACTS) },
+        OR: discountIds.flatMap((id) => [
+          { after: { path: ['discountId'], equals: id } },
+          { before: { path: ['discountId'], equals: id } },
+        ]),
+      },
+      orderBy: newestFirst,
+      select: {
+        action: true,
+        reason: true,
+        before: true,
+        after: true,
+        occurredAt: true,
+        adminId: true,
+        admin: { select: { displayName: true } },
+      },
+    });
+    const last = new Map<string, DiscountActReason>();
+    for (const { action, reason, before, after, occurredAt, adminId, admin } of rows) {
+      const act = DISCOUNT_ACTS[action];
+      if (act === undefined || reason === null) continue;
+      // A replacement is two acts: it makes the discount of its `after` and closes that of its `before`.
+      const done = [
+        { discountId: namedIn(after).discountId, act },
+        ...(action === 'discount.replaced'
+          ? [{ discountId: namedIn(before).discountId, act: 'closed' as const }]
+          : []),
+      ];
+      for (const one of done) {
+        const { discountId } = one;
+        if (discountId === undefined || !discountIds.includes(discountId)) continue;
+        const key = `${discountId} ${one.act}`;
+        if (last.has(key)) continue;
+        last.set(key, {
+          discountId,
+          act: one.act,
+          adminId,
+          adminName: admin.displayName,
+          at: occurredAt,
+          reason,
+        });
+      }
+    }
+    return [...last.values()];
+  },
+};

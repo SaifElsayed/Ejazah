@@ -4226,12 +4226,19 @@
         "to": "To day",
         "datePlaceholder": "Day / month / year",
         "dateInvalid": "This date does not exist. Type the day, then the month, then the year.",
-        "datesHint": "Enrollments with a session on, after or before these days, in the session's time zone."
+        "datesHint": "Enrollments with a session on, after or before these days, in the session's time zone.",
+        "country": "Filter by country",
+        "countryTitle": "One country’s subscriptions",
+        "countryExplain": "Shows the subscriptions priced in the country you choose. A subscription with no recorded country does not appear under this filter.",
+        "countryLegend": "Country",
+        "countryChip": "Country: {country}",
+        "countryRemove": "Remove the country filter"
       },
       "columns": {
         "student": "Student",
         "teacher": "Teacher",
         "status": "Status",
+        "country": "Country",
         "progress": "Sessions",
         "noShows": "Teacher absences",
         "next": "Next session"
@@ -4324,7 +4331,13 @@
             "excluded": "This request was already excluded from the count.",
             "notFound": "This request no longer exists."
           }
-        }
+        },
+        "country": "Pricing country",
+        "noCountry": "Not recorded: the subscription is from before students paid in their own currency, or is not priced yet.",
+        "discount": "The country’s discount",
+        "discountLine": "{percent}% · {bearer}",
+        "noDiscount": "No discount",
+        "countryPrivate": "Administrators alone see the country; the teacher does not."
       },
       "remedy": {
         "title": "Remedy · {kind}",
@@ -4514,6 +4527,10 @@
           "complaintOpen": "A complaint of the teacher's absence is open on this enrollment, so it is not ended directly: decide the complaint on its page. Nothing changed.",
           "openComplaint": "Open the complaint"
         }
+      },
+      "pricing": {
+        "noCountry": "Not recorded",
+        "discount": "{percent}% off"
       }
     },
     "freeOffers": {
@@ -4649,6 +4666,7 @@
       "rateLine": "1 dollar = {rate} {currency}",
       "reasonTooLong": "The reason is longer than {max} characters.",
       "by": "{admin} · {date}",
+      "byWhy": "{admin} · {date}: {reason}",
       "countries": {
         "list": {
           "country": "Country",
@@ -4669,7 +4687,6 @@
           "country_unknown": "Not available: the country is not known."
         },
         "neverChanged": "Never changed",
-        "reasonInAudit": "The reason of each change is kept in the audit log.",
         "reasonLabel": "Reason",
         "turnOn": {
           "action": "Turn on",
@@ -4700,7 +4717,6 @@
         "noneFromSource": "The source has sent no rate for this currency.",
         "fromProvider": "From the source, the rate of {date}",
         "byHand": "Set by hand",
-        "decided": "{admin} · {date}: {reason}",
         "waiting": "A rate waits for your approval: it moved by {percent}",
         "staleHours": "No new rate for {hours, plural, one {# hour} other {# hours}}",
         "staleDays": "No new rate for {days, plural, one {# day} other {# days}}",
@@ -4767,6 +4783,8 @@
           "priced": "Priced with it",
           "cost": "What it has cost the administration so far",
           "made": "Made by",
+          "turnedOn": "Turned on by",
+          "turnedOff": "Turned off by",
           "closed": "Ended by"
         },
         "permanent": "Permanent, from {start}",
@@ -4777,7 +4795,6 @@
         "full": "The number is used up: the next student is priced without the discount.",
         "priced": "Assessments: {assessments} · packages: {packages}",
         "bySystem": "The system, from the start · {date}",
-        "reasonInAudit": "The reason of each action on the discounts is kept in the audit log.",
         "most": "The most the administration will pay: {amount}",
         "mostHow": "The most subscriptions × the most for one subscription. It is paid to the teachers from the administration’s own money.",
         "mostSeen": "I have seen this amount and agree that the administration pays it",

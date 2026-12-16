@@ -1,7 +1,7 @@
 // 006:T065 (FR-810, FR-814, FR-817): the countries' discounts, the current and the past, newest first, as
 // `discounts.list` answers them: each with its state, who bears it, its dates, its explanation, its
 // limits with how many subscriptions were counted, what was priced with it and what it has cost the
-// administration. Those still current are acted on, each act with a reason: turned on (a platform-borne
+// administration, and who made it, turned it on or off last and ended it, each with the reason. Those still current are acted on, each act with a reason: turned on (a platform-borne
 // one only once «أقصى ما ستدفعه الإدارة» was shown and checked), turned off, replaced, ended. Nothing is
 // deleted and nothing is edited in place.
 import type { DiscountItem } from '@ijazah/contracts/admin';
@@ -18,7 +18,7 @@ import { DiscountDialog } from './DiscountDialog';
 import { MostToPay } from './MostToPay';
 import { PartSection } from './PartSection';
 import { useDiscountsPage, usePricingActions } from './queries';
-import { BEARER, discountFailure, discountName, discountState } from './words';
+import { BEARER, discountFailure, discountName, discountState, doneBy } from './words';
 
 type Opened =
   | { readonly act: 'create' }
@@ -61,7 +61,6 @@ export function DiscountsPart() {
               />
             ))
           )}
-          <p className="text-caption tone-muted">{t('admin.pricing.discounts.reasonInAudit')}</p>
           <Pager
             page={page}
             pageCount={
@@ -106,13 +105,13 @@ function DiscountCard({
       date: dayMonthYear(instant, locale, zone),
       time: timeOfDay(instant, locale, zone),
     });
-  const by = (who: DiscountItem['createdBy'], when: string) =>
+  const by = (who: DiscountItem['createdBy'], when: string, reason: string | undefined) =>
     who === null ? (
       t('admin.pricing.discounts.bySystem', { date: at(when) })
     ) : (
-      <UserText>{t('admin.pricing.by', { admin: who.displayName, date: at(when) })}</UserText>
+      <UserText>{doneBy({ admin: who.displayName, date: at(when), reason }, t)}</UserText>
     );
-  const { limits, explanation, closedBy, closedAt } = item;
+  const { limits, explanation, lastSwitch, closedBy, closedAt } = item;
   const full = limits !== null && limits.usesTaken >= limits.maxSubscriptions;
   const toggled = item.enabled ? 'turnOff' : 'turnOn';
 
@@ -177,14 +176,24 @@ function DiscountCard({
               : []),
             {
               label: t('admin.pricing.discounts.fields.made'),
-              value: by(item.createdBy, item.createdAt),
+              value: by(item.createdBy, item.createdAt, item.createdReason),
             },
+            ...(lastSwitch === undefined
+              ? []
+              : [
+                  {
+                    label: t(
+                      `admin.pricing.discounts.fields.${lastSwitch.enabled ? 'turnedOn' : 'turnedOff'}`,
+                    ),
+                    value: by(lastSwitch, lastSwitch.switchedAt, lastSwitch.reason),
+                  },
+                ]),
             ...(closedAt === null
               ? []
               : [
                   {
                     label: t('admin.pricing.discounts.fields.closed'),
-                    value: by(closedBy, closedAt),
+                    value: by(closedBy, closedAt, item.closedReason),
                   },
                 ]),
           ]}

@@ -78,6 +78,20 @@ export const BEARER: Readonly<Record<DiscountBearer, MessageKey>> = {
   platform: 'admin.pricing.discounts.bearer.platform',
 };
 
+/** Who did it, when, and why where the reason is known (FR-817). */
+export function doneBy(
+  {
+    admin,
+    date,
+    reason,
+  }: { readonly admin: string; readonly date: string; readonly reason?: string | undefined },
+  t: Translate,
+): string {
+  return reason === undefined
+    ? t('admin.pricing.by', { admin, date })
+    : t('admin.pricing.byWhy', { admin, date, reason });
+}
+
 const HOURS_A_DAY = 24;
 /** From two days on, an age is said in days. */
 const SAID_IN_DAYS = 2 * HOURS_A_DAY;

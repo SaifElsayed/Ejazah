@@ -54,6 +54,7 @@ import {
   switchDiscount,
 } from './discounts.repository.js';
 import { isInForce, type PaidAdditions } from './discounts.service.js';
+import type { DiscountActReason, PricingReasonsPort } from './reasons.port.js';
 
 const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 const positiveWhole = z.int().positive();
@@ -109,6 +110,8 @@ export interface DiscountAdministrationDependencies {
   readonly settings: SettingsReader;
   readonly paidAdditions: PaidAdditions;
   readonly log: Pick<Logger, 'info'>;
+  /** The audit's reasons, admin's, handed in by `main.ts`; without them the list answers none. */
+  readonly reasons?: PricingReasonsPort;
   readonly store?: DiscountAdminStore;
 }
 
@@ -129,6 +132,32 @@ function limitsOf(row: DiscountRow) {
   };
 }
 
+/** The discount with why it was made, last turned on or off, and closed (FR-817). */
+function withReasons(item: DiscountItem, acts: readonly DiscountActReason[]): DiscountItem {
+  const last = (act: DiscountActReason['act']) =>
+    acts.find((one) => one.discountId === item.discountId && one.act === act);
+  const made = last('made');
+  const closed = last('closed');
+  // The switch it stands on: the last of that way.
+  const switched = last(item.enabled ? 'turned_on' : 'turned_off');
+  return {
+    ...item,
+    ...(made === undefined ? {} : { createdReason: made.reason }),
+    ...(switched === undefined
+      ? {}
+      : {
+          lastSwitch: {
+            adminId: switched.adminId,
+            displayName: switched.adminName,
+            enabled: item.enabled,
+            switchedAt: switched.at.toISOString(),
+            reason: switched.reason,
+          },
+        }),
+    ...(closed === undefined ? {} : { closedReason: closed.reason }),
+  };
+}
+
 function invalid(path: string, code: string): DomainError {
   return new DomainError('VALIDATION_FAILED', undefined, { details: [{ path, code }] });
 }
@@ -137,6 +166,7 @@ export function createDiscountAdministration({
   settings,
   paidAdditions,
   log,
+  reasons,
   store = discountAdminStore,
 }: DiscountAdministrationDependencies): DiscountAdministration {
   const refused = (ids: Readonly<Record<string, string>>, cause: DiscountRefusal): DomainError => {
@@ -312,8 +342,14 @@ export function createDiscountAdministration({
       );
       const page = rows.slice(0, size);
       const last = page.at(-1);
+      const items = await itemsOf(tx, page);
+      const acts =
+        (await reasons?.ofDiscounts(
+          tx,
+          page.map(({ id }) => id),
+        )) ?? [];
       return {
-        items: await itemsOf(tx, page),
+        items: items.map((item) => withReasons(item, acts)),
         ...(rows.length > size && last !== undefined ? { nextCursor: last.id } : {}),
       };
     },

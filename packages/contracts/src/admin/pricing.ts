@@ -8,6 +8,7 @@ import { idempotencyKey } from '../idempotency-key.js';
 import { timeZone } from '../onboarding.js';
 import { paymentCurrency, pricingCountryCode, pricingCountryRefusal } from '../pricing.js';
 import { adminReason } from './admins.js';
+import { discountBearer } from './discount-bearer.js';
 import { outageWallClock } from './sessions.js';
 
 /** The longest reason of a pricing act (ERD §15 rules 113 and 114). */
@@ -125,9 +126,17 @@ export const pricingCountryItem = z.object({
   enabled: z.boolean(),
   /** Why nothing can be paid there now; null where it can. */
   refusal: pricingCountryRefusal.nullable(),
-  /** The last administrator who turned it on or off; null while none has. The audit entry has why. */
+  /**
+   * The last administrator who turned it on or off; null while none has. `reason` (006:T065, FR-817)
+   * is the list's alone: an act's own answer has none.
+   */
   lastChange: z
-    .object({ adminId: z.uuid(), adminName: z.string(), changedAt: z.iso.datetime() })
+    .object({
+      adminId: z.uuid(),
+      adminName: z.string(),
+      changedAt: z.iso.datetime(),
+      reason: z.string().optional(),
+    })
     .nullable(),
 });
 
@@ -201,8 +210,7 @@ export type PricingCountriesRefusal = z.infer<typeof pricingCountriesRefusal>;
 /** A supported country, ISO 3166-1 alpha-2. */
 export const discountCountryCode = z.string().regex(/^[A-Z]{2}$/);
 
-/** ERD `discount_bearer`. */
-export const discountBearer = z.enum(['teacher_and_platform', 'platform']);
+export { discountBearer };
 
 /** The most subscriptions a limit may name: with the next, their product stays a whole exact amount. */
 export const DISCOUNT_SUBSCRIPTIONS_MAX = 100_000;
@@ -308,6 +316,15 @@ export const discountItem = z.object({
   /** Set once it was replaced or ended. */
   closedBy: namedAdmin.nullable(),
   closedAt: z.iso.datetime().nullable(),
+  // 006:T065 (FR-817): why, from the audit entry of each act. The list's alone: an act's own answer
+  // has none of the three.
+  createdReason: z.string().optional(),
+  /** The last turning on or off; absent while nobody has. */
+  lastSwitch: namedAdmin
+    .extend({ enabled: z.boolean(), switchedAt: z.iso.datetime(), reason: z.string() })
+    .optional(),
+  /** Of its end, or of the replacement that closed it. */
+  closedReason: z.string().optional(),
 });
 
 export const discountsListInput = z.strictObject({

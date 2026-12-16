@@ -43,14 +43,20 @@ const countries: PricingCountryItem[] = [
     currency: 'SAR',
     enabled: false,
     refusal: 'country_off',
-    lastChange: { adminId: ADMIN, adminName: 'سارة عادل', changedAt: '2026-12-10T09:00:00.000Z' },
+    lastChange: {
+      adminId: ADMIN,
+      adminName: 'سارة عادل',
+      changedAt: '2026-12-10T09:00:00.000Z',
+      reason: 'توقفت خدمة الدفع',
+    },
   },
   {
     code: 'TR',
     currency: 'TRY',
     enabled: true,
     refusal: 'currency_not_chargeable',
-    lastChange: null,
+    // Its entry was not found: who and when stand alone.
+    lastChange: { adminId: ADMIN, adminName: 'منى', changedAt: '2026-12-10T09:00:00.000Z' },
   },
   { code: 'SY', currency: 'SYP', enabled: true, refusal: 'rate_missing', lastChange: null },
 ];
@@ -141,6 +147,14 @@ const platform: DiscountItem = {
   },
   cost_piasters: 350_000,
   createdBy: { adminId: ADMIN, displayName: 'سارة عادل' },
+  createdReason: 'موسم رمضان',
+  lastSwitch: {
+    adminId: ADMIN,
+    displayName: 'منى',
+    enabled: false,
+    switchedAt: '2026-12-04T08:00:00.000Z',
+    reason: 'اكتمل العدد',
+  },
 };
 const ended: DiscountItem = {
   ...shared,
@@ -149,6 +163,7 @@ const ended: DiscountItem = {
   percent: 10,
   closedAt: '2026-12-05T08:00:00.000Z',
   closedBy: { adminId: ADMIN, displayName: 'سارة عادل' },
+  closedReason: 'خصم أكبر مكانه',
 };
 
 function fakeApi() {
@@ -225,6 +240,9 @@ const fill = (box: Box, label: string, value: string) =>
 const closed = (title: string) =>
   waitFor(() => expect(screen.queryByRole('heading', { level: 2, name: title })).toBeNull());
 
+/** A drawn line without the isolates the catalogue sets around each value. */
+const plainText = (text: string | null | undefined) => text?.replace(/[\u2066-\u2069]/g, '');
+
 const country = (code: 'EG' | 'SA' | 'TR' | 'SY', t = ar) =>
   t(`admin.pricing.countryNames.${code}`);
 const currency = (code: ExchangeRateItem['currency'], t = ar) =>
@@ -289,8 +307,12 @@ describe('/pricing: the countries (FR-805, FR-806)', () => {
         const saudi = await rowOf(country('SA', t));
         expect(saudi.getByText(t('admin.pricing.countries.off'))).toBeTruthy();
         expect(saudi.getByText(t('admin.pricing.countries.refusal.country_off'))).toBeTruthy();
-        expect(saudi.getByText(/سارة عادل/)).toBeTruthy();
+        // FR-817: who, when and why, in one line.
+        expect(plainText(saudi.getByText(/سارة عادل/).textContent)).toMatch(
+          /^سارة عادل · .+: توقفت خدمة الدفع$/,
+        );
         const turkey = await rowOf(country('TR', t));
+        expect(plainText(turkey.getByText(/منى/).textContent)).toMatch(/^منى · [^:]+$/);
         expect(
           turkey.getByText(t('admin.pricing.countries.refusal.currency_not_chargeable')),
         ).toBeTruthy();
@@ -496,6 +518,32 @@ describe('/pricing: the discounts (FR-810, FR-814)', () => {
         ).toBeTruthy();
         expect(two.getByText(t('admin.pricing.discounts.full'))).toBeTruthy();
         expect(two.getByText(pounds('3,500.00', t))).toBeTruthy();
+      },
+    );
+  });
+
+  // 006:T065 (FR-817).
+  it('says who made it, who turned it on or off last and who ended it, each with the reason', async () => {
+    await inBothLocales(
+      () => open('discounts'),
+      async (t) => {
+        const told = (box: Box, field: 'made' | 'turnedOn' | 'turnedOff' | 'closed') =>
+          plainText(
+            box.queryByText(t(`admin.pricing.discounts.fields.${field}`))?.parentElement
+              ?.textContent,
+          );
+        const one = await card(shared, t);
+        expect(told(one, 'made')).toContain(
+          plainText(t('admin.pricing.discounts.bySystem', { date: '' }))?.trim(),
+        );
+        expect([told(one, 'turnedOn'), told(one, 'turnedOff')]).toEqual([undefined, undefined]);
+        const two = await card(platform, t);
+        expect(told(two, 'made')).toMatch(/سارة عادل · .+: موسم رمضان$/);
+        expect(told(two, 'turnedOff')).toMatch(/منى · .+: اكتمل العدد$/);
+        expect(told(two, 'turnedOn')).toBeUndefined();
+        const pages = screen.getByRole('navigation', { name: t('admin.common.a11y.pages') });
+        fireEvent.click(within(pages).getByRole('button', { name: '2' }));
+        expect(told(await card(ended, t), 'closed')).toMatch(/سارة عادل · .+: خصم أكبر مكانه$/);
       },
     );
   });

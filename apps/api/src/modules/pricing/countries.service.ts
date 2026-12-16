@@ -52,6 +52,7 @@ import type {
   RatesInForcePort,
 } from './pricing.ports.js';
 import { ratesInForce } from './rates.service.js';
+import type { PricingReasonsPort } from './reasons.port.js';
 
 /** What says whether a currency can be charged: the payment port. */
 type Gateway = Pick<PaymentPort, 'canCharge'>;
@@ -179,6 +180,8 @@ export interface PricingCountriesAdminDependencies {
   readonly gateway: Gateway;
   readonly log: Pick<Logger, 'info'>;
   readonly rates?: RatesInForcePort;
+  /** The audit's reasons, admin's, handed in by `main.ts`; without them the list answers none. */
+  readonly reasons?: PricingReasonsPort;
   /** The database's clock unless a spec sets one. */
   readonly clock?: (tx: Transaction) => Promise<Date>;
 }
@@ -188,6 +191,7 @@ export function createPricingCountriesAdmin({
   gateway,
   log,
   rates = ratesInForce,
+  reasons,
   clock = clockTimestamp,
 }: PricingCountriesAdminDependencies): PricingCountriesAdmin {
   const itemOf = async (tx: Transaction, row: CountryRow): Promise<PricingCountryItem> => ({
@@ -269,8 +273,23 @@ export function createPricingCountriesAdmin({
   return {
     list: async (tx) => {
       const items: PricingCountryItem[] = [];
+      const rows = await countriesOf(tx);
+      const switches = await reasons?.ofCountries(
+        tx,
+        rows.map(({ code }) => code),
+      );
       // One query at a time on the one transaction; twenty countries.
-      for (const row of await countriesOf(tx)) items.push(await itemOf(tx, row));
+      for (const row of rows) {
+        const item = await itemOf(tx, row);
+        const why = switches?.find(
+          ({ code, enabled }) => code === row.code && enabled === row.enabled,
+        );
+        items.push(
+          item.lastChange === null || why === undefined
+            ? item
+            : { ...item, lastChange: { ...item.lastChange, reason: why.reason } },
+        );
+      }
       return { items };
     },
 

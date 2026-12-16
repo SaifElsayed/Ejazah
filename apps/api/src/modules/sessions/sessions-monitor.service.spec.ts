@@ -39,6 +39,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import type { EnrollmentPricing } from '../pricing/index.js';
 import type {
   EnrollmentEventEntry,
   EnrollmentPage,
@@ -129,6 +130,8 @@ interface WorldOptions {
   readonly requests?: readonly CancellationRequestRow[];
   readonly cases?: Awaited<ReturnType<SessionsMonitorStore['casesOf']>>;
   readonly disputed?: readonly string[];
+  // 006:T065: the country and the discount of the enrollments that have a quote.
+  readonly pricing?: ReadonlyMap<string, EnrollmentPricing>;
   // B-FA lane x (Q-a1): the programme's assessment, none unless a case sets it.
   readonly assessment?: Awaited<ReturnType<EnrollmentSide['assessmentOf']>>;
 }
@@ -215,6 +218,10 @@ function world(options: WorldOptions = {}) {
     casesOf: async () => [...(options.cases ?? [])],
     sessionsEverDisputedAmong: async (_tx, ids) =>
       new Set(ids.filter((one) => (options.disputed ?? []).includes(one))),
+    pricingOf: async (_tx, ids) => {
+      asked.push(`pricing of ${ids.join(',')}`);
+      return new Map([...(options.pricing ?? [])].filter(([one]) => ids.includes(one)));
+    },
     slotOf: async (_tx, slotId) => {
       asked.push(`slot ${slotId}`);
       // 006:T039: the enrollment's Sunday 14:00, and a second weekly time, Tuesday 19:00.
@@ -280,6 +287,7 @@ describe('sessions.monitor.list (T024, FR-479, FR-451)', () => {
         remaining: 7,
         teacherNoShows: 5,
         repeatedAbsence: true,
+        pricing: null,
         nextSession: {
           sessionId: id(3),
           localDate: '2026-11-17',
@@ -299,6 +307,7 @@ describe('sessions.monitor.list (T024, FR-479, FR-451)', () => {
         remaining: 8,
         teacherNoShows: 4,
         repeatedAbsence: false,
+        pricing: null,
       },
     ]);
   });
@@ -604,6 +613,7 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
       remaining: 4,
       teacherNoShows: 2,
       repeatedAbsence: false,
+      pricing: null,
       // T082 (Q-O1 (a)): `enrollment_restore_window_days`, for the panel's `{days}`.
       enrollmentRestoreWindowDays: 7,
     });
@@ -1224,5 +1234,57 @@ describe('sessions.monitor.get: N weekly times (006:T039 of specs/006-programme;
       timezone: CAIRO,
       startsAt: '2026-11-30T16:00:00.000Z',
     });
+  });
+});
+
+describe('an enrollment’s country and discount (006:T065; FR-817)', () => {
+  const HALF = { percent: 50, bearer: 'platform' } as const;
+  const pricing = new Map<string, EnrollmentPricing>([
+    [id(1), { country: 'SA', discount: null }],
+    [id(3), { country: 'EG', discount: HALF }],
+    [id(5), { country: 'EG', discount: null }],
+    [id(6), { country: 'EG', discount: HALF }],
+  ]);
+  const shown = (items: readonly { readonly enrollmentId: string }[]) =>
+    items.map(({ enrollmentId }) => enrollmentId);
+
+  it('stand on each row, read once for the page; null for one with no quote', async () => {
+    const { monitor, asked } = world({ pages: [item(1), item(2)], pricing });
+    const { items } = await monitor.list(tx, ADMIN, {});
+    expect(items.map((one) => one.pricing)).toEqual([{ country: 'SA', discount: null }, null]);
+    expect(asked.filter((one) => one.startsWith('pricing'))).toEqual([
+      `pricing of ${id(1)},${id(2)}`,
+    ]);
+  });
+
+  it('stand on the enrollment opened, through the output’s schema', async () => {
+    const { monitor } = world({ pages: [item(3)], pricing });
+    const answer = await monitor.get(tx, ADMIN, { enrollmentId: id(3) });
+    expect(sessionsMonitorGetOutput.parse(answer).enrollment.pricing).toEqual({
+      country: 'EG',
+      discount: HALF,
+    });
+  });
+
+  it('a country keeps its own enrollments, in full pages, none without a quote among them', async () => {
+    const all = [1, 2, 3, 4, 5, 6, 7].map((n) => item(n));
+    const first = await world({ pages: all, pricing }).monitor.list(tx, ADMIN, { country: 'EG' });
+    expect([shown(first.items), first.nextCursor]).toEqual([[id(3), id(5)], id(5)]);
+    const rest = await world({ pages: all, pricing }).monitor.list(tx, ADMIN, {
+      country: 'EG',
+      cursor: id(5),
+    });
+    expect([shown(rest.items), rest.nextCursor]).toEqual([[id(6)], undefined]);
+  });
+
+  it('a country and a name must both match', async () => {
+    const huda = id(800);
+    const { monitor } = world({
+      pages: [item(3), item(5, { studentUserId: huda }), item(1, { studentUserId: huda })],
+      matches: { ه: [huda] },
+      pricing,
+    });
+    const { items } = await monitor.list(tx, ADMIN, { student: 'ه', country: 'EG' });
+    expect(shown(items)).toEqual([id(5)]);
   });
 });
