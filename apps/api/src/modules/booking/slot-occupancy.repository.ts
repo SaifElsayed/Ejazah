@@ -263,7 +263,8 @@ async function paidRenewalTimes(
  * carried, so the reads are bounded by the slots asked about.
  * `exceptEnrollmentId`, when given, leaves that enrollment's own use out: a make-up or a restore
  * asks whether another enrollment uses its slot (T008 of specs/004-sessions, `slotWeekTaken`; the
- * owner's decision of 2026-11-07 on lane C's questions).
+ * owner's decision of 2026-11-07 on lane C's questions). A renewal leaves several out (006:T047's
+ * follow-up (8)).
  *
  * T070: a slot no hold or enrollment above takes is taken, on every date, while a closed enrollment
  * on it (`cancelled` with `confirmed_at` set, or `terminated_no_show`; `exceptEnrollmentId`'s own
@@ -280,7 +281,7 @@ export async function slotUses(
   tx: Transaction,
   slotIds: readonly string[],
   windowDays: WindowDays,
-  exceptEnrollmentId?: string,
+  exceptEnrollmentId?: ExceptEnrollments,
 ): Promise<ReadonlyMap<string, SlotUse>> {
   if (slotIds.length === 0) return new Map();
   // 006:T048: one read for all the slots asked, never one per slot.
@@ -300,12 +301,19 @@ export async function reachedUses(
   return reaches.length === 0 ? new Map() : usesOf(tx, { slotIds: [], reaches }, windowDays);
 }
 
+/** The enrollments whose own use is left out: one, several (006:T047's follow-up (8)) or none. */
+export type ExceptEnrollments = string | readonly string[];
+
+function otherThan(except: ExceptEnrollments) {
+  return typeof except === 'string' ? { not: except } : { notIn: [...except] };
+}
+
 /** `slotUses` over `asked`: the slots, and the lessons on other times that reach them. */
 async function usesOf(
   tx: Transaction,
   asked: Asked,
   windowDays: WindowDays,
-  exceptEnrollmentId?: string,
+  exceptEnrollmentId?: ExceptEnrollments,
 ): Promise<ReadonlyMap<string, SlotUse>> {
   const uses = new Map<string, Gathered>();
   const { slotIds, reaches } = asked;
@@ -316,7 +324,8 @@ async function usesOf(
     uses.set(slotId, held);
     return held;
   };
-  const except = exceptEnrollmentId === undefined ? {} : { id: { not: exceptEnrollmentId } };
+  const others = exceptEnrollmentId === undefined ? undefined : otherThan(exceptEnrollmentId);
+  const except = others === undefined ? {} : { id: others };
   const holds = await tx.slotHold.findMany({
     where: { slotId: { in: [...slotIds] }, releasedAt: null },
     select: { slotId: true },
@@ -374,7 +383,7 @@ async function usesOf(
       state: 'open',
       // 006:T047: nor does the request of a released month (this file's head).
       enrollment: { slotReleasedAt: null, deletedAt: null },
-      ...(exceptEnrollmentId === undefined ? {} : { enrollmentId: { not: exceptEnrollmentId } }),
+      ...(others === undefined ? {} : { enrollmentId: others }),
     },
     select: { proposedSlotId: true, enrollmentId: true },
   });

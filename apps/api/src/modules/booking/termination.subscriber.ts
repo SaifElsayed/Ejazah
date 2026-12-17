@@ -124,6 +124,10 @@
 // calls payments' `deleteProgrammeCard` itself, after the remedies are frozen, for each enrollment it
 // paused that carries a programme (booking's `programmeStateOf`, on the programme's row already held
 // above), one info line each, ids and the reason only. A student's suspension deletes none.
+//
+// THE TEACHERS' NOTES (005:T045; decision 22) ⚠️ final. At a deletion the holds are locked, then every
+// programme of the account as a student, whose notes are blanked with the pair's and their edits
+// (`notes-erasure.repository.ts`), before the confirmed enrollments end: one info line of counts.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LockedTable } from '../../platform/db/row-lock.js';
 import { publisherOn } from '../../platform/live/live-publisher.js';
@@ -148,12 +152,14 @@ import {
   recordEnrollmentEvents,
 } from './enrollment-events.repository.js';
 import { type ActiveHoldScope, activeHoldIds } from './holds.repository.js';
+import { eraseNotesAbout, type NotesErased } from './notes-erasure.repository.js';
 import {
   closeProgrammes,
   type DeleteProgrammeCard,
   noProgrammeCardYet,
   type ProgrammeCloseCause,
   type ProgrammeCloseDependencies,
+  returnUnheldFreeAssessment,
 } from './programme-close.service.js';
 import { type ProgrammeState, programmeStateOf } from './programmes.repository.js';
 import {
@@ -241,6 +247,14 @@ export interface TerminationStore extends PausedCaseStore {
   ): Promise<readonly string[]>;
   /** 006:T012: the enrollment's programme's state, null for an enrollment that is no programme. */
   programmeStateOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeState | null>;
+  /** 005:T045: the notes about the account as a student, blanked. */
+  eraseNotesAbout(tx: Transaction, studentUserId: string): Promise<NotesErased>;
+  /** 006:T069 (N3): a free assessment not held, given back; whether it was. */
+  returnFreeAssessment(
+    tx: Transaction,
+    enrollmentId: string,
+    programmes: ProgrammeCloseDependencies,
+  ): Promise<boolean>;
 }
 
 /** The store over catalog's entry and booking's holds. */
@@ -262,6 +276,9 @@ export const terminationStore: TerminationStore = {
   recordEvents: recordEnrollmentEvents,
   closeProgrammes,
   programmeStateOf,
+  eraseNotesAbout,
+  returnFreeAssessment: (tx, enrollmentId, programmes) =>
+    returnUnheldFreeAssessment(tx, enrollmentId, 'admin_cancelled', { log: programmes.log }),
   // T071: through sessions' entry, over moderation's.
   ...pausedCaseStore,
 };
@@ -327,6 +344,7 @@ export function terminationSubscriber({
     const onSlots = await store.activeHoldIds(tx, { slotIds });
     const own = await store.activeHoldIds(tx, { studentUserId: userId });
     const at = now();
+    if (cause === 'account_deleted') await eraseNotes(tx, userId, [...onSlots, ...own], store, log);
     const decided =
       ending.length > 0
         ? await endConfirmed(tx, userId, cause, {
@@ -345,6 +363,23 @@ export function terminationSubscriber({
     // The account's id, the cause and counts only (the note under T005).
     log.info({ userId, cause, ...decided }, 'Account end decided');
   };
+}
+
+/** 005:T045 (this file's head, THE TEACHERS' NOTES). */
+async function eraseNotes(
+  tx: Transaction,
+  userId: string,
+  holdIds: readonly string[],
+  store: TerminationStore,
+  log: Pick<Logger, 'info'>,
+): Promise<void> {
+  if (holdIds.length > 0) await store.lockRows(tx, 'slot_holds', sortedUnique(holdIds));
+  const erased = await store.eraseNotesAbout(tx, userId);
+  if (erased.notes + erased.offers === 0) return;
+  log.info(
+    { userId, reason: 'account_deleted', ...erased },
+    'The notes about a student were erased',
+  );
 }
 
 const sortedUnique = (ids: readonly string[]): string[] => [...new Set(ids)].sort();
@@ -530,6 +565,11 @@ async function endConfirmed(
         occurredAt: at,
       })),
     );
+    // 006:T069 (N3; FR-744): the teacher's ban or revocation, never the student's end: the student
+    // gets the free assessment back, on the programmes' rows held above.
+    if (cancellationReason === 'teacher_suspended') {
+      for (const id of ids) await store.returnFreeAssessment(tx, id, programmes);
+    }
     // 006:T008 (Q-2 (a)): the close hook, on the programmes' rows held above.
     await store.closeProgrammes(tx, ids, cancellationReason, programmes);
     await closePausedCases(tx, { userId, cause, ids, ended, adminId, store, log });

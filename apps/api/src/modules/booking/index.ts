@@ -33,7 +33,7 @@ import { openRequestHoldsOn } from './time-requests.repository.js';
 // B-FA lane x (Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check and reads.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
-import { pairProgrammesOf } from './book-again.repository.js';
+import { pairProgrammesOf, wishedClosesAmong } from './book-again.repository.js';
 import { bookAgainSwitchOn, heldAnAssessment, heldOnTrackOf } from './book-again.service.js';
 
 /**
@@ -183,7 +183,11 @@ export function createDiscoveryServices({
           heldAnAssessment(
             tx,
             { studentUserId, teacherUserId, track: heldOnTrackOf(track) },
-            { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
+            {
+              programmesOf: pairProgrammesOf,
+              outcome: assessmentOutcome,
+              wishedCloses: wishedClosesAmong,
+            },
           ),
         ),
       // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.
@@ -580,6 +584,10 @@ export {
 } from './programme-requests.service.js';
 export { type DeleteProgrammeCard } from './programme-close.service.js';
 export { programmesAdminRouter } from './programmes-admin.router.js';
+// 005:T043, 004:T099 (batch A1): chat's blocks as booking reads them, which chat implements.
+export type { ChatBlocks } from './chat-blocks.port.js';
+// 003:T144 (batch A1): the pair's two declared genders compared, for the confirm job too.
+export { type GenderPair, gendersDiffer } from './pair-gender.js';
 
 // 006:T009 of specs/006-programme (FR-710 to FR-713; R-507, R-509; FR-BOOK-12): `programme.pay`'s
 // check, run by payments' checkout before the gateway and again under the record's locks, with

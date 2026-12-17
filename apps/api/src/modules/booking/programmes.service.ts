@@ -149,7 +149,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { type LivePublisher, publisherOn } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, onList, publisherOn } from '../../platform/live/live-publisher.js';
 import {
   positiveWhole,
   programmeChargeRetryDays,
@@ -323,6 +323,7 @@ import {
 import { createRenewalSwitch } from './renewal-switch.service.js';
 import { type MonthTrace, monthTraceOf, notRenewedAmong } from './renewals.repository.js';
 import {
+  assessmentQuoted,
   freezeOffer,
   offerSharesOf,
   type ProgrammeQuotes,
@@ -333,7 +334,15 @@ import {
   teacherOfferOf,
   type WriteTotal,
 } from './programme-quotes.service.js';
-import { createRenewals, monthEndsAmong, type RenewalSwitchView } from './renewals.service.js';
+import {
+  createRenewals,
+  monthEndsAmong,
+  type Renewals,
+  type RenewalSwitchView,
+} from './renewals.service.js';
+import { gendersDiffer } from './pair-gender.js';
+import type { ChatBlocks } from './chat-blocks.port.js';
+import { type NotesClosed, notesClosedOver } from './pair-notes-closed.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
 /**
@@ -893,6 +902,21 @@ export interface ProgrammeLog {
   warn?(fields: Readonly<Record<string, unknown>>, message: string): void;
 }
 
+/**
+ * 005:T047 (decision 29): where a sent offer records the student's push, on the offer's transaction
+ * (R-HONEST-5: the enrollment's id alone).
+ */
+export interface OfferNotices {
+  record(
+    tx: Transaction,
+    notice: {
+      readonly userId: string;
+      readonly type: 'programme_offer_received';
+      readonly payload: { readonly enrollmentId: string };
+    },
+  ): Promise<unknown>;
+}
+
 /** What the programme's services are built over; `main.ts` binds them. */
 export interface ProgrammeServiceDependencies {
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
@@ -915,6 +939,12 @@ export interface ProgrammeServiceDependencies {
   readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
   /** 006:T060: pricing's quotes; none bound, an offer is priced in pounds as before. */
   readonly quotes?: ProgrammeQuotes;
+  /** 005:T043, 004:T099: chat's blocks, handed in by `main.ts`; none bound, none read. */
+  readonly chatBlocks?: ChatBlocks;
+  /** 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told. */
+  readonly offerNotices?: OfferNotices;
+  /** 005:T043: whether the pair's notes may still be edited, stood in by a spec. */
+  readonly notesClosed?: NotesClosed;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
   readonly cancelStore?: ProgrammeCancelStore;
   readonly end?: ProgrammeEndStore;
@@ -945,7 +975,7 @@ export interface ProgrammeServices {
   offer(
     teacherUserId: string,
     input: ProgrammeOfferInput,
-    live: Pick<LivePublisher, 'afterCommit'>,
+    live: LivePublisher,
   ): Promise<ProgrammeOfferOutput>;
   cancel(
     studentUserId: string,
@@ -1023,6 +1053,8 @@ export function createProgrammeServices(
     settings: dependencies.settings,
     ...(dependencies.reads === undefined ? {} : { payee: dependencies.reads.payments.payee }),
     ...(dependencies.quotes === undefined ? {} : { quotes: dependencies.quotes }),
+    // 004:T099: the late turn-on carries the chat's blocks, as the sweep does.
+    ...(dependencies.chatBlocks === undefined ? {} : { chatBlocks: dependencies.chatBlocks }),
   });
   const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
@@ -1080,6 +1112,7 @@ export function createProgrammeServices(
                 }
               : null,
           renewalSwitch: renewals.switchOf,
+          notesClosed: dependencies.notesClosed ?? notesClosedOver(dependencies.chatBlocks),
           // 006:T050: the ended tab's own rule (006:T052), asked for this one pair.
           ...(gender === undefined
             ? {}
@@ -1114,10 +1147,12 @@ class ProgrammeOffers {
   readonly #dependencies: ProgrammeServiceDependencies;
   readonly #store: ProgrammeOfferStore;
   readonly #clock: (tx: Transaction) => Promise<Date>;
+  readonly #notesClosed: NotesClosed;
 
   constructor(dependencies: ProgrammeServiceDependencies) {
     this.#dependencies = dependencies;
     this.#store = dependencies.store ?? programmeOfferStore;
+    this.#notesClosed = dependencies.notesClosed ?? notesClosedOver(dependencies.chatBlocks);
     this.#clock = dependencies.clock ?? clockTimestamp;
   }
 
@@ -1125,14 +1160,14 @@ class ProgrammeOffers {
   async offer(
     teacherUserId: string,
     { idempotencyKey, ...sent }: ProgrammeOfferInput,
-    live: Pick<LivePublisher, 'afterCommit'>,
+    live: LivePublisher,
   ): Promise<ProgrammeOfferOutput> {
     // 006:T046 (FR-794): the contract's refinement requires the notes; a caller that bypassed the
     // parse is refused the same way, before anything is read.
     const { assessmentNotes } = sent;
     if (assessmentNotes === undefined) throw new DomainError('VALIDATION_FAILED');
     const input: OfferSent = { ...sent, assessmentNotes };
-    const { idempotency, settings } = this.#dependencies;
+    const { idempotency, settings, offerNotices } = this.#dependencies;
     const [offerHours, payRestHours] = await Promise.all([
       settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
       settings.read(PROGRAMME_PAY_REST_HOURS_SETTING, positiveWhole),
@@ -1142,6 +1177,14 @@ class ProgrammeOffers {
       { scope: 'programme.offer', key: idempotencyKey, actorId: teacherUserId, input },
       async (tx) => {
         const { answer, studentUserId } = await this.#offerLocked(tx, teacherUserId, input, hours);
+        // 005:T047: the student's account is held by the offer's own locks.
+        await onList(tx, live, async () =>
+          offerNotices?.record(tx, {
+            userId: studentUserId,
+            type: 'programme_offer_received',
+            payload: { enrollmentId: input.enrollmentId },
+          }),
+        );
         live.afterCommit([teacherUserId, studentUserId], {
           type: 'enrollment',
           enrollmentId: input.enrollmentId,
@@ -1169,18 +1212,20 @@ class ProgrammeOffers {
           throw new DomainError('NOT_FOUND');
         }
         await store.lockAccounts(tx, [teacherUserId, seen.studentUserId].sort());
-        const standing = await lockedPairNotes(tx, store, seen);
-        if (standing === null) {
+        const refused = (reason: ProgrammeNotesUpdateRefusal): DomainError => {
           this.#dependencies.log.info(
-            { ...ids, reason: 'notes_not_written' satisfies ProgrammeNotesUpdateRefusal },
+            { ...ids, reason },
             'An edit of the assessment notes was refused',
           );
-          throw markRefusalLogged(
-            new DomainError('CONFLICT', undefined, {
-              details: [{ path: 'cause', code: 'notes_not_written' }],
-            }),
+          return markRefusalLogged(
+            new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: reason }] }),
           );
-        }
+        };
+        // 005:T043: the pair may not meet, or the student blocks him, read under both accounts.
+        const closed = await this.#notesClosed(tx, seen);
+        if (closed !== null) throw refused(closed);
+        const standing = await lockedPairNotes(tx, store, seen);
+        if (standing === null) throw refused('notes_not_written');
         const answer = (editedAt: Date, hidden: boolean): ProgrammeNotesUpdateOutput => ({
           text,
           track: seen.track,
@@ -1368,7 +1413,11 @@ class ProgrammeOffers {
     };
   }
 
-  /** The programme package's price for the length, read under the teacher's lock. */
+  /**
+   * The programme's prices, read under the teacher's lock: the booking's dollars (006:T068), the
+   * package's on an older enrollment. `price_piasters` stays the package's: it is written only where
+   * nothing was frozen in dollars, a programme of before the country batch, which has no booked price.
+   */
   async #priceFor(
     tx: Transaction,
     enrollment: OfferEnrollment,
@@ -1383,7 +1432,10 @@ class ProgrammeOffers {
     if (pkg === null || !pkg.isProgramme) {
       throw new Error('programme.offer: a programme whose package has no programme prices');
     }
-    return { price_piasters: priceForLength(pkg.prices, minutes), usdPrices: pkg.usdPrices };
+    return {
+      price_piasters: priceForLength(pkg.prices, minutes),
+      usdPrices: offerDollarsOf(enrollment, pkg),
+    };
   }
 
   /**
@@ -2097,6 +2149,8 @@ export interface ProgrammePayStore {
   ownActiveHold(tx: Transaction, studentUserId: string): Promise<HeldRow | null>;
   activeHoldsByIds(tx: Transaction, ids: readonly string[]): Promise<readonly HeldRow[]>;
   openCaseOf(tx: Transaction, enrollmentId: string, reason: string): Promise<string | null>;
+  /** 003:T144: whether the pair's two declared genders differ. */
+  gendersDiffer: typeof gendersDiffer;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   clock(tx: Transaction): Promise<Date>;
   /** 006:T060: a renewal's total written again, priced for another country. */
@@ -2110,6 +2164,7 @@ export const programmePayStore: ProgrammePayStore = {
   ownActiveHold,
   activeHoldsByIds,
   openCaseOf,
+  gendersDiffer,
   clock: clockTimestamp,
 };
 
@@ -2119,7 +2174,7 @@ const PAY_SUSPENSIONS = SWEEP_SUSPENSIONS;
 /** `programme.pay`'s own refusals (contracts' `programmePayRefusal`), the check's part. */
 type PayRefusal = Extract<
   ProgrammePayRefusal,
-  'not_offered' | 'pay_by_passed' | 'party_suspended' | 'in_full_only'
+  'not_offered' | 'pay_by_passed' | 'party_suspended' | 'in_full_only' | 'gender_mismatch'
 >;
 
 /**
@@ -2174,6 +2229,8 @@ export async function checkedProgrammePay(
   const seen = await store.payEnrollmentOf(tx, enrollmentId);
   if (seen === null || seen.studentUserId !== studentUserId) throw new DomainError('NOT_FOUND');
   await store.lockRows(tx, 'users', [...new Set([studentUserId, seen.teacherUserId])].sort());
+  // 003:T144: a gender corrected since the offer or the renewal opened, read under both accounts.
+  if (await store.gendersDiffer(tx, seen)) throw cause('gender_mismatch');
   const at = await store.clock(tx);
   const heldEnrollment = await ownHeldEnrollment(tx, store, studentUserId, at);
   const enrollmentIds = [...new Set([enrollmentId, ...heldEnrollment])].sort();
@@ -3072,6 +3129,18 @@ async function freeTimesOf(
 }
 
 /**
+ * 006:T068 (SRS DEC-157; FR-705, FR-PROFILE-3): the dollars an offer is priced at, the one rule of the
+ * offer and of the form its teacher fills: the booking's, or the package's as it is now on an
+ * enrollment booked before they were kept.
+ */
+function offerDollarsOf(
+  { bookedPrices }: Pick<OfferEnrollment, 'bookedPrices'>,
+  { usdPrices }: { readonly usdPrices?: ProgrammeUsdPriceRow | null },
+): ProgrammeUsdPriceRow | null | undefined {
+  return bookedPrices ?? usdPrices;
+}
+
+/**
  * B-P4 round 2 (Q-B2 (a)): the offer form's terms over the owners' entries, no lock: the enrollment's
  * weekly time (catalog's `readSlot`) and its programme package's prices (catalog's
  * `teacherPackageOf`), the reads `programme.offer` decides on under its locks. 006:T040 (SRS
@@ -3104,7 +3173,7 @@ async function offerTermsOf(
           enrollmentId,
           assessmentKind,
           rates,
-          usdPrices: pkg.usdPrices,
+          usdPrices: offerDollarsOf(enrollment, pkg),
         });
   return {
     slotMinutes: Math.min(...times.map(({ durationMinutes }) => durationMinutes)),
@@ -3298,8 +3367,8 @@ async function pricedOfferOf(
     readonly quotes: ProgrammeQuotes | undefined;
     readonly reader: 'teacher' | RenewalAsked;
   },
-): Promise<{ readonly offer: ProgrammeGetOutput['offer']; readonly quoted: boolean }> {
-  if (offer === null || view.teacherSharePercent === undefined) return { offer, quoted: false };
+): Promise<ProgrammeGetOutput['offer']> {
+  if (offer === null || view.teacherSharePercent === undefined) return offer;
   const programme = {
     enrollmentId: view.enrollmentId,
     assessmentKind: view.assessmentKind,
@@ -3311,27 +3380,21 @@ async function pricedOfferOf(
   };
   if (reader === 'teacher') {
     const share = await teacherOfferOf(tx, quotes, programme);
-    if (share === null) return { offer, quoted: false };
+    if (share === null) return offer;
     return {
-      offer: {
-        ...offer,
-        total_piasters: share.expectedShare_piasters,
-        sessionPrice_piasters: share.sessionShare_piasters,
-        expectedShare_piasters: share.expectedShare_piasters,
-      },
-      quoted: true,
+      ...offer,
+      total_piasters: share.expectedShare_piasters,
+      sessionPrice_piasters: share.sessionShare_piasters,
+      expectedShare_piasters: share.expectedShare_piasters,
     };
   }
   const amounts = await studentOfferOf(tx, quotes, programme, reader);
-  if (amounts === null) return { offer, quoted: false };
+  if (amounts === null) return offer;
   return {
-    offer: {
-      ...offer,
-      total_piasters: amounts.total_piasters,
-      sessionPrice_piasters: perSession(amounts.total_piasters, offer.sessionCount),
-      price: amounts.price,
-    },
-    quoted: true,
+    ...offer,
+    total_piasters: amounts.total_piasters,
+    sessionPrice_piasters: perSession(amounts.total_piasters, offer.sessionCount),
+    price: amounts.price,
   };
 }
 
@@ -3512,6 +3575,8 @@ export async function readProgramme(
     /** 006:T048: the first session's lead while the stretch is on, null while it is off; none unbound. */
     readonly stretch?: () => Promise<{ readonly leadHours: number } | null>;
     readonly store?: ProgrammeReadStore;
+    /** 005:T043: whether the pair's notes may still be edited (`pair-notes-closed.ts`). */
+    readonly notesClosed?: NotesClosed;
     /**
      * 006:T028 amended (B-FA lane r2): a recitation enrollment's renewal switch, its lock and the late
      * turn-on's outcome (`renewals.switchOf`), read for its teacher alone; none read where unbound.
@@ -3525,6 +3590,7 @@ export async function readProgramme(
   },
 ): Promise<ProgrammeGetOutput> {
   const store = dependencies.store ?? programmeReadStore;
+  const notesClosed = dependencies.notesClosed ?? notesClosedOver(undefined);
   const { payments } = dependencies;
   const view = await store.viewOf(tx, enrollmentId);
   if (view === null || (userId !== view.studentUserId && userId !== view.teacherUserId)) {
@@ -3576,7 +3642,7 @@ export async function readProgramme(
         }
       : null;
   // 006:T040 (§H 45): the offer's swaps, to both parties.
-  const { offer, quoted } = await pricedOfferOf(tx, view, {
+  const offer = await pricedOfferOf(tx, view, {
     offer: isTeacher ? offerOf(view) : await offerShownToStudent(tx, offerOf(view), notes, store),
     quotes: dependencies.quotes,
     reader: isTeacher
@@ -3643,11 +3709,11 @@ export async function readProgramme(
     assessmentKind: view.assessmentKind,
     // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing;
     // round 7: null, unknown, while the paid order is not processed yet.
-    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price,
-    // on the offer as sent and on the form before it (PR #176 r1 Minor 7).
+    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price;
+    // 006:T073: so a quoted assessment's fee is 0 to him in every state.
     assessmentPaid_piasters:
       view.assessmentKind === 'paid' &&
-      !(isTeacher && (quoted || offerTerms?.expectedShares !== undefined))
+      !(isTeacher && (await assessmentQuoted(tx, dependencies.quotes, view)))
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
@@ -3659,7 +3725,8 @@ export async function readProgramme(
             text: notes.text,
             track: view.track,
             editedAt: notes.editedAt.toISOString(),
-            canEdit: isTeacher,
+            // 005:T043: as `programme.notes.update` decides it.
+            canEdit: isTeacher && (await notesClosed(tx, notesPairOf(view))) === null,
             hidden: notes.hidden !== null,
           },
     ...(renewal === null ? {} : renewalFieldsOf(renewal)),
@@ -3879,9 +3946,14 @@ export function createProgrammeAdminReads(dependencies: {
   readonly settings: SettingsReader;
   readonly payments: ProgrammeAdminReadPayments;
   readonly store?: ProgrammeAdminReadStore;
+  /** 003:T145: the renewals' own rule, over the same settings and payee unless a spec binds one. */
+  readonly renewals?: Pick<Renewals, 'notOpenedOf'>;
 }): ProgrammeAdminReads {
   const store = dependencies.store ?? programmeAdminReadStore;
   const { payments } = dependencies;
+  const renewals =
+    dependencies.renewals ??
+    createRenewals({ settings: dependencies.settings, payee: payments.payee });
   const held = async (tx: Transaction, enrollmentId: string): Promise<boolean> =>
     (await store.assessmentOutcome(tx, enrollmentId, await answerHoursOf(dependencies.settings)))
       .kind === 'delivered';
@@ -4006,6 +4078,9 @@ export function createProgrammeAdminReads(dependencies: {
         pausedAt: isoOrNull(view.pausedAt),
         closedAt: isoOrNull(view.closedAt),
         renewalOpenedAt: isoOrNull(trace.renewalOpenedAt),
+        // 003:T145 (L6-10 (a)): why it has not opened, worked out at this read.
+        renewalNotOpened:
+          trace.renewalOpenedAt === null ? await renewals.notOpenedOf(tx, enrollmentId) : null,
         weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
         requests: requests.map((item) => requestItemOf(item, assessmentHeld)),

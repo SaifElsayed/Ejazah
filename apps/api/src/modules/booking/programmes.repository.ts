@@ -9,9 +9,10 @@ import {
   type SessionLengthMinutes,
   sessionLengthMinutes,
 } from '@ijazah/contracts';
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { type Piasters, piasters, toPlainNumber, usdCents } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { ProgrammeUsdPriceRow } from '../catalog/index.js';
 
 type Client = Pick<Transaction, 'programme'>;
 
@@ -239,6 +240,27 @@ export interface OfferEnrollment {
   readonly bookedAt: Date | null;
   /** 006:T060: the programme's rates, which the teacher's expected share is at. */
   readonly rates?: ProgrammeRates;
+  /** 006:T068 (SRS DEC-157): the package's dollars at the booking; null on an older enrollment. */
+  readonly bookedPrices?: ProgrammeUsdPriceRow | null;
+}
+
+/** 006:T068 (ERD §15 rule 123): an enrollment's booked dollars, all three or none. */
+function bookedPricesOf(row: {
+  readonly bookedPrice30UsdCents: bigint | null;
+  readonly bookedPrice45UsdCents: bigint | null;
+  readonly bookedPrice60UsdCents: bigint | null;
+}): ProgrammeUsdPriceRow | null {
+  const {
+    bookedPrice30UsdCents: m30,
+    bookedPrice45UsdCents: m45,
+    bookedPrice60UsdCents: m60,
+  } = row;
+  if (m30 === null || m45 === null || m60 === null) return null;
+  return {
+    m30_usd_cents: usdCents(Number(m30)),
+    m45_usd_cents: usdCents(Number(m45)),
+    m60_usd_cents: usdCents(Number(m60)),
+  };
 }
 
 /**
@@ -292,19 +314,24 @@ export async function offerEnrollmentOf(
           slotId: true,
           status: true,
           confirmedAt: true,
+          // 006:T068: the dollars of the booking.
+          bookedPrice30UsdCents: true,
+          bookedPrice45UsdCents: true,
+          bookedPrice60UsdCents: true,
         },
       },
     },
   });
   if (row === null) return null;
-  const { confirmedAt, ...enrollment } = row.enrollment;
+  const { id, studentUserId, teacherUserId, packageId, slotId, status } = row.enrollment;
   return {
-    ...enrollment,
+    ...{ id, studentUserId, teacherUserId, packageId, slotId, status },
     state: row.state,
     track: row.track,
     assessmentKind: row.assessmentKind,
-    bookedAt: confirmedAt,
+    bookedAt: row.enrollment.confirmedAt,
     rates: ratesOf(row),
+    bookedPrices: bookedPricesOf(row.enrollment),
   };
 }
 
@@ -396,14 +423,38 @@ export async function pairNotesOf(
 ): Promise<PairNotes | null> {
   const row = await tx.assessmentNote.findUnique({
     where: { studentUserId_teacherUserId_track: { studentUserId, teacherUserId, track } },
-    select: { id: true, notes: true, editedAt: true, hiddenAt: true, hideReason: true },
+    select: {
+      id: true,
+      notes: true,
+      editedAt: true,
+      hiddenAt: true,
+      hideReason: true,
+      erasedAt: true,
+    },
   });
-  if (row === null) return null;
+  // 005:T045: erased with the student's account, they are read nowhere again.
+  if (row === null || row.erasedAt !== null) return null;
   const { id, notes, editedAt, hiddenAt, hideReason } = row;
   // Rule 111: set together.
   const hidden =
     hiddenAt === null || hideReason === null ? null : { at: hiddenAt, reason: hideReason };
   return { id, text: notes, editedAt, hidden };
+}
+
+/**
+ * 005:T043: the pair's newest bought enrollment on the track, whose chat is the one they write in
+ * now; null for none. One waiting for its first payment is not bought yet.
+ */
+export async function newestEnrollmentOf(
+  tx: Pick<Transaction, 'enrollment'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+): Promise<string | null> {
+  const row = await tx.enrollment.findFirst({
+    where: { studentUserId, teacherUserId, snapshotTrack: track, confirmedAt: { not: null } },
+    orderBy: [{ confirmedAt: 'desc' }, { id: 'desc' }],
+    select: { id: true },
+  });
+  return row?.id ?? null;
 }
 
 /** The pair's first notes on the track; the row's id. */
@@ -1180,6 +1231,9 @@ export interface ProgrammeOfferView {
   readonly total_piasters: Piasters;
 }
 
+/** 005:T045: an erased offer's notes on the reads, whose field is required. */
+const ERASED_NOTES = '—';
+
 /** A programme as its reads show it; null for none or a soft-deleted enrollment. */
 export interface ProgrammeView {
   readonly enrollmentId: string;
@@ -1257,10 +1311,11 @@ export async function programmeViewOf(
     payByAt: row.payByAt,
     // Set together at the offer (R-506), and the snapshot with them: N + 1, the length, the total.
     offer:
-      offeredAt === null || assessmentNotes === null
+      offeredAt === null
         ? null
         : {
-            assessmentNotes,
+            // 005:T045: none once erased with the student's account; the amounts stay.
+            assessmentNotes: assessmentNotes ?? ERASED_NOTES,
             offeredAt,
             durationMinutes: enrollment.snapshotDurationMinutes,
             sessionCount: offerSessionCountOf(enrollment.snapshotSessionCount, row.assessmentKind),

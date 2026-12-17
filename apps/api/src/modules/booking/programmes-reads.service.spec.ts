@@ -34,6 +34,7 @@ import type {
   ProgrammeRequestView,
   ProgrammeView,
 } from './programmes.repository.js';
+import type { NotesClosed } from './pair-notes-closed.js';
 import {
   type AutomaticOrderFacts,
   type MonthOrders,
@@ -214,11 +215,14 @@ const read = (
     payments = paymentsOf(),
     enrollmentId = ENROLLMENT,
     log = QUIET,
+    notesClosed = async () => null,
   }: {
     store?: ProgrammeReadStore;
     payments?: ProgrammeReadPayments;
     enrollmentId?: string;
     log?: ProgrammeLog;
+    /** 005:T043: the notes' edit open unless a case says so. */
+    notesClosed?: NotesClosed;
   } = {},
 ) =>
   readProgramme(tx, userId, enrollmentId, {
@@ -231,6 +235,7 @@ const read = (
     // 006:T029 (rule d; Q-s10 (a)).
     answerHours: 48,
     store,
+    notesClosed,
   });
 
 describe('programme.get (006:T018, FR-726)', () => {
@@ -743,7 +748,14 @@ function adminPaymentsOf(overrides: Partial<ProgrammeAdminReadPayments> = {}) {
 const adminReads = (
   store: ProgrammeAdminReadStore,
   payments: ProgrammeAdminReadPayments = adminPaymentsOf(),
-) => createProgrammeAdminReads({ settings, payments, store });
+) =>
+  createProgrammeAdminReads({
+    settings,
+    payments,
+    store,
+    // 003:T145 (rule d): the renewals' rule is `renewals.service.spec.ts`'s.
+    renewals: { notOpenedOf: async () => 'time_taken' },
+  });
 
 describe('programmes.queue (006:T018, FR-727)', () => {
   it('lists the paused programmes longest paused first, with since when, one more read than the page', async () => {
@@ -858,6 +870,8 @@ describe('programmes.get (006:T018, FR-727)', () => {
       closedAt: null,
       // 006:T047 (FR-754, FR-802): no renewal opened, its weekly time not given back.
       renewalOpenedAt: null,
+      // 003:T145 (L6-10).
+      renewalNotOpened: 'time_taken',
       weeklyTimeReleasedAt: null,
       orders: [
         {
@@ -1460,6 +1474,21 @@ describe('the pair’s notes (006:T049, FR-796, FR-801)', () => {
       expect(asked).toEqual([pair, pair]);
     },
   );
+
+  it('takes the pen from the teacher while the edit is closed, the text still read; the student is never asked about (005:T043)', async () => {
+    const { store } = notesStore(VIEW);
+    const asked: unknown[] = [];
+    const notesClosed: NotesClosed = async (_tx, { studentUserId, teacherUserId, track }) => {
+      asked.push([studentUserId, teacherUserId, track]);
+      return 'chat_blocked';
+    };
+    expect((await read(TEACHER, { store, notesClosed })).notes).toMatchObject({
+      text: STANDS.text,
+      canEdit: false,
+    });
+    expect((await read(STUDENT, { store, notesClosed })).notes?.text).toBe(STANDS.text);
+    expect(asked).toEqual([[STUDENT, TEACHER, VIEW.track]]);
+  });
 
   it('answers them on a closed programme too, beside the offer’s own copy as sent', async () => {
     const { store } = notesStore({ ...VIEW, state: 'closed', status: 'completed', closedAt: NOW });

@@ -155,6 +155,20 @@ export function bindToTransaction(tx: unknown, publisher: LivePublisher): () => 
   };
 }
 
+/** 005:T047: runs `work` with `publisher` bound to `tx`, for a user kind's service and its writer. */
+export async function onList<Result>(
+  tx: unknown,
+  publisher: LivePublisher,
+  work: () => Promise<Result>,
+): Promise<Result> {
+  const unbind = bindToTransaction(tx, publisher);
+  try {
+    return await work();
+  } finally {
+    unbind();
+  }
+}
+
 /** The request's list bound to `tx`, or undefined for a transaction no caller kind bound. */
 export function publisherOn(tx: unknown): LivePublisher | undefined {
   return isBindable(tx) ? bound.get(tx) : undefined;

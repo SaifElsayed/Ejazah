@@ -9,8 +9,8 @@
 //   never reads one (Q-1 (a)): it lives in its own table, which no reader of `availability_slots`
 //   reaches.
 // - `create` (keyed) is refused `SLOT_OVERLAP` when the time shares a minute of the week with an
-//   active weekly slot of the teacher or another kept make-up time (`overlapsWeekly`, the slots'
-//   rule; `teacher.slots.create` refuses the other way round). The first time needs no minimum.
+//   active weekly slot of the teacher, a deactivated one a student still holds (T048's follow-up
+//   (3)) or another kept make-up time (`overlapsWeekly`, the slots' rule; `teacher.slots.create` refuses the other way round). The first time needs no minimum.
 // - `delete` soft-deletes at the database's clock. It is refused `CONFLICT` `makeup_time_booked`
 //   while a `scheduled` make-up names the time (sessions' answer through the `MakeupTimeBookings`
 //   port), and `CONFLICT` `makeup_times_minimum` when fewer than `makeup_times_minimum` would stay.
@@ -49,7 +49,14 @@ import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse } from './catalog-use.port.js';
 import type { MakeupTimeBookings } from './makeup-times.port.js';
-import { overlapsWeekly, reachesOf, type SlotRow, type WeeklyTime } from './slots.service.js';
+import {
+  closedTimeInUse,
+  OVERLAPS_TIME_IN_USE,
+  overlapsWeekly,
+  reachesOf,
+  type SlotRow,
+  type WeeklyTime,
+} from './slots.service.js';
 
 /** A make-up time as the service reads it: its start `HH:MM:SS`, as the column holds it. */
 export interface MakeupTimeRow {
@@ -116,8 +123,8 @@ export interface MakeupTimesServiceDependencies {
   readonly store: MakeupTimesStore;
   /** Sessions' answer: the make-ups booked on a time (`main.ts` binds it). */
   readonly bookings: MakeupTimeBookings;
-  /** 006:T048: booking's answer, whether a stretched weekly time holds the minutes. */
-  readonly use: Pick<CatalogUse, 'stretchHeld'>;
+  /** 006:T048: booking's answers, whether a stretched or a closed weekly time holds the minutes. */
+  readonly use: Pick<CatalogUse, 'stretchHeld' | 'slotInUse'>;
   /** `makeup_times_minimum`. */
   readonly settings: SettingsReader;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
@@ -128,6 +135,7 @@ type RefusalReason =
   | MakeupTimesDeleteRefusalCause
   | 'overlaps_weekly_slot'
   | 'overlaps_stretched_time'
+  | typeof OVERLAPS_TIME_IN_USE
   | 'overlaps_makeup_time'
   | 'not_found';
 
@@ -150,7 +158,9 @@ function refusal(
     new DomainError(
       errorCode,
       undefined,
-      errorCode === 'CONFLICT' ? { details: [{ path: 'cause', code: reason }] } : {},
+      errorCode === 'CONFLICT' || reason === OVERLAPS_TIME_IN_USE
+        ? { details: [{ path: 'cause', code: reason }] }
+        : {},
     ),
   );
 }
@@ -244,9 +254,19 @@ export class MakeupTimesService implements TeacherMakeupTimes {
           );
         }
         // 006:T048 (SRS DEC-139; FR-799): the minutes a stretched weekly time holds.
-        const reaches = reachesOf(await this.#store.slotsOf(tx, teacherUserId), candidate, at);
+        const every = await this.#store.slotsOf(tx, teacherUserId);
+        const reaches = reachesOf(every, candidate, at);
         if (reaches.length > 0 && (await this.#use.stretchHeld(tx, reaches))) {
           throw refusal(log, { teacherUserId }, 'SLOT_OVERLAP', 'overlaps_stretched_time');
+        }
+        const closed = await closedTimeInUse(tx, every, candidate, at, this.#use);
+        if (closed !== null) {
+          throw refusal(
+            log,
+            { teacherUserId, slotId: closed.id },
+            'SLOT_OVERLAP',
+            OVERLAPS_TIME_IN_USE,
+          );
         }
         const other = overlapsWeekly(candidate, kept, at);
         if (other !== null) {

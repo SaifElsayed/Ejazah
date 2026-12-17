@@ -90,6 +90,7 @@ describe('programme.pay on recitation (FR-753)', () => {
       ownActiveHold: async () => null,
       activeHoldsByIds: async () => [],
       openCaseOf: async () => null,
+      gendersDiffer: async () => false,
       clock: async () => hoursAfter(1),
     };
     const pay = (plan: 'in_full' | 'monthly') =>

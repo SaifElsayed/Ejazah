@@ -42,6 +42,7 @@ import {
 import { displayNamesOf } from '../identity/index.js';
 import { studentsOnTimes } from './programmes.repository.js';
 import { overlapsAny, type SessionsBetween, windowOfRuns } from './session-overlap.service.js';
+import type { ExceptEnrollments } from './slot-occupancy.repository.js';
 import {
   occupancyOf,
   type OccupancyReads,
@@ -77,7 +78,7 @@ export interface TeacherWeek {
 export async function teacherWeekOf(
   tx: Transaction,
   teacherUserId: string,
-  enrollmentId: string,
+  enrollmentId: ExceptEnrollments,
   reads: OccupancyReads,
   store: StretchStore = stretchStore,
 ): Promise<TeacherWeek> {

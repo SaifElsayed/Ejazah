@@ -6,8 +6,9 @@
 // enqueued once that transaction has committed, never inside it (R-API-15): a provider outage, or a
 // queue that is down, fails no producer's work, and a rollback queues nothing.
 //
-// THE SEVEN KINDS (DEC-70 as amended by DEC-71). `type` takes the v1.0 kinds and nothing else, by
-// type: every other member of `notification_type` waits for v1.1's notification centre.
+// THE NINE KINDS (DEC-70 as amended by DEC-71; 005:T047's two, the owner's decisions 11 and 29 of
+// 2026-12-17). `type` takes these kinds and nothing else, by type: every other member of
+// `notification_type` waits for a later release.
 //
 // THE PAYLOAD (R-HONEST-5). Identifiers for deep-linking only, each a UUID: the type has no field for
 // anything else, and a value that is not a UUID is refused before the row is written, echoing nothing
@@ -35,6 +36,9 @@ export const NOTIFICATION_KINDS = [
   'payment_confirmed',
   'payment_failed',
   'payment_expired',
+  // 005:T047: an ijazah waits for the student's name; the teacher's offer arrived.
+  'certificate_name_requested',
+  'programme_offer_received',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

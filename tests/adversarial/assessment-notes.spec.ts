@@ -29,6 +29,7 @@ import {
   programmesAdminRouter,
   programmesRouter,
 } from '../../apps/api/src/modules/booking/index.js';
+import { enrollmentChatBlocks } from '../../apps/api/src/modules/chat/index.js';
 import {
   closeDatabase,
   openDatabase,
@@ -138,6 +139,8 @@ function programmeOn(tx: Transaction) {
     settings,
     amounts: programmeOfferAmounts,
     log: quiet,
+    // 005:T043: as `main.ts` hands it in.
+    chatBlocks: enrollmentChatBlocks,
     reads: {
       transactions: { run: (work) => work(tx) },
       payments: {
@@ -489,6 +492,91 @@ describe.each(directions)(
         expect(await rowsOf(tx, owner.teacherId)).toMatchObject([
           { track: 'recitation', notes: TEXT, _count: { edits: 1 } },
         ]);
+      });
+    });
+
+    // 005:T043 (batch A1; decisions 2 and 27).
+    describe('the edit stops, and what is written stays read by both', () => {
+      /** Neither party loses the text; the teacher has no pen and his edit is refused for `cause`. */
+      const closed = async (
+        tx: Transaction,
+        { owner, enrollmentId, teacher, student }: Awaited<ReturnType<typeof worldOf>>,
+        cause: 'gender_mismatch' | 'chat_blocked',
+      ) => {
+        const before = await rowsOf(tx, owner.teacherId);
+        const refusal: unknown = await edit(teacher, enrollmentId, 'نص بعد الإغلاق').catch(
+          (error: unknown) => error,
+        );
+        const { body } = toErrorShape(refusal as Parameters<typeof toErrorShape>[0]);
+        expect(body.code).toBe('CONFLICT');
+        expect(body.details).toEqual([{ path: 'cause', code: cause }]);
+        expect((await teacher.programme.get({ enrollmentId })).notes).toMatchObject({
+          text: TEXT,
+          canEdit: false,
+        });
+        expect((await student.programme.get({ enrollmentId })).notes?.text).toBe(TEXT);
+        expect(await rowsOf(tx, owner.teacherId)).toEqual(before);
+      };
+      const block = (tx: Transaction, enrollmentId: string, by: string, on: string) =>
+        tx.chatBlock.create({
+          data: {
+            enrollmentId,
+            blockerUserId: by,
+            blockedUserId: on,
+            blockedAt: new Date('2026-12-01T08:00:00Z'),
+          },
+          select: { id: true },
+        });
+
+      it('one gender corrected since: gender_mismatch', async () => {
+        await inRollback(async (tx) => {
+          const world = await worldOf(tx, requester, other);
+          await tx.user.update({ where: { id: world.studentId }, data: { gender: other } });
+          await closed(tx, world, 'gender_mismatch');
+        });
+      });
+
+      it('the student blocks him: chat_blocked, until the block is lifted', async () => {
+        await inRollback(async (tx) => {
+          const world = await worldOf(tx, requester, other);
+          const { id } = await block(
+            tx,
+            world.enrollmentId,
+            world.studentId,
+            world.owner.teacherId,
+          );
+          await closed(tx, world, 'chat_blocked');
+          await tx.chatBlock.update({ where: { id }, data: { liftedAt: new Date() } });
+          await expect(
+            edit(world.teacher, world.enrollmentId, 'بعد رفع الحظر'),
+          ).resolves.toMatchObject({ canEdit: true });
+        });
+      });
+
+      it('the student blocks him on the pair’s newest month: an older month’s page is no way round it', async () => {
+        await inRollback(async (tx) => {
+          const world = await worldOf(tx, requester, other);
+          await tx.enrollment.update({
+            where: { id: world.enrollmentId },
+            data: { purchasedAt: new Date('2026-11-01T08:00:00Z') },
+          });
+          const newest = await awaitingOffer(tx, world.owner, world.studentId);
+          await block(tx, newest, world.studentId, world.owner.teacherId);
+          await closed(tx, world, 'chat_blocked');
+        });
+      });
+
+      it('the teacher’s own block stops nothing', async () => {
+        await inRollback(async (tx) => {
+          const world = await worldOf(tx, requester, other);
+          const { teacher, enrollmentId, owner, studentId } = world;
+          await block(tx, enrollmentId, owner.teacherId, studentId);
+          expect((await teacher.programme.get({ enrollmentId })).notes?.canEdit).toBe(true);
+          await expect(edit(teacher, enrollmentId, 'أتم جزء تبارك')).resolves.toMatchObject({
+            text: 'أتم جزء تبارك',
+            canEdit: true,
+          });
+        });
       });
     });
 

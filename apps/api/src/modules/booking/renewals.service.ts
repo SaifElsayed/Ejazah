@@ -96,10 +96,12 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import { priceForLength, readSlot, teacherPackageOf } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
 import { makeupOriginsAmong, sessionsOfEnrollments, windowDaysOf } from '../sessions/index.js';
+import type { ChatBlocks } from './chat-blocks.port.js';
 import { type EnrollmentTime, enrollmentTimes } from './enrollment-slots.repository.js';
 import { WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
 import { blockOf, lessonsFrom, type TeacherWeek, teacherWeekOf } from './offer-stretch.service.js';
+import { gendersDiffer } from './pair-gender.js';
 import { freezeRenewal, type ProgrammeQuotes } from './programme-quotes.service.js';
 import { type ProgrammeRates, writeOfferTotal } from './programmes.repository.js';
 import { lockedRenewalSource, type RenewalLockStore, renewalLockStore } from './renewal-locks.js';
@@ -117,6 +119,7 @@ import {
   openRenewalOf,
   openRenewalOnSlot,
   notRenewedAmong,
+  pairMonthsTo,
   recitationMonthsAfter,
   type RenewalsDuePage,
   type RenewalSource,
@@ -166,7 +169,11 @@ export type RenewalAtEndRefusal =
   | 'package_inactive'
   | 'payee_unverified'
   | 'party_suspended'
+  | 'gender_mismatch'
   | 'time_taken';
+
+/** 003:T145 (L6-10): why an ended month's renewal has not opened, as the panel reads it. */
+export type RenewalNotOpened = Exclude<RenewalAtEndRefusal, 'month_not_ended' | 'already_renewed'>;
 
 /** 006:T047: the statuses whose month may have ended: running with make-ups to come, or completed. */
 const MONTH_MAY_END: ReadonlySet<RenewalSource['status']> = new Set(['confirmed', 'completed']);
@@ -198,6 +205,11 @@ export interface Renewals {
   lockedUntil(tx: Transaction, source: RenewalSource, at: Date): Promise<Date | null>;
   /** `programme.get`'s teacher fields, read with no lock; null for no recitation programme. */
   switchOf(tx: Transaction, enrollmentId: string): Promise<RenewalSwitchView | null>;
+  /**
+   * 003:T145 (L6-10 (a)): why the ended month's renewal has not opened, worked out now with no lock
+   * and stored nowhere; null before the month's end, once one opened, and while it may open.
+   */
+  notOpenedOf(tx: Transaction, enrollmentId: string): Promise<RenewalNotOpened | null>;
   /** The open renewal holding the slot now, or null (addition 2, `renewal_open`). */
   openOnSlot(tx: Transaction, slotId: string): Promise<OpenRenewal | null>;
 }
@@ -212,17 +224,19 @@ export interface RenewalStore extends RenewalLockStore {
     packageId: string,
     after: Date,
   ): Promise<boolean>;
+  /** T047's follow-up (8): the ended month and the student's earlier ones on its package. */
+  pairMonthsTo(tx: Transaction, source: RenewalSource): Promise<readonly string[]>;
   slotTakenExcept(
     tx: Transaction,
     slotId: string,
-    exceptEnrollmentId: string,
+    exceptEnrollmentIds: readonly string[],
     at: Date,
   ): Promise<boolean>;
-  /** 006:T047: the teacher's week, the ended enrollment's own uses left out. */
+  /** 006:T047: the teacher's week, the uses of the enrollments named left out. */
   teacherWeekOf(
     tx: Transaction,
     teacherUserId: string,
-    exceptEnrollmentId: string,
+    exceptEnrollmentIds: readonly string[],
     reads: OccupancyReads,
   ): Promise<TeacherWeek>;
   packageOf(
@@ -232,6 +246,8 @@ export interface RenewalStore extends RenewalLockStore {
   ): ReturnType<typeof teacherPackageOf>;
   slotOf(tx: Transaction, slotId: string): ReturnType<typeof readSlot>;
   standingOf(tx: Transaction, userId: string): ReturnType<typeof readStanding>;
+  /** 003:T144: whether the pair's two declared genders differ. */
+  gendersDiffer: typeof gendersDiffer;
   insertRenewal(tx: Transaction, renewal: NewRenewal): Promise<string>;
   /** 006:T060: its total's worth written again where its quote differs from the pounds view's. */
   writeOfferTotal: typeof writeOfferTotal;
@@ -275,12 +291,14 @@ const renewalReads: Omit<RenewalStore, 'insertRenewal'> = {
   monthEndOf: async (tx, enrollmentId) =>
     (await monthEndsAmong(tx, [enrollmentId])).get(enrollmentId) ?? null,
   renewedAfter,
+  pairMonthsTo,
   slotTakenExcept,
-  teacherWeekOf: (tx, teacherUserId, exceptEnrollmentId, reads) =>
-    teacherWeekOf(tx, teacherUserId, exceptEnrollmentId, reads),
+  teacherWeekOf: (tx, teacherUserId, exceptEnrollmentIds, reads) =>
+    teacherWeekOf(tx, teacherUserId, exceptEnrollmentIds, reads),
   packageOf: teacherPackageOf,
   slotOf: readSlot,
   standingOf: readStanding,
+  gendersDiffer,
   currentTimes: async (tx, enrollmentId) => (await enrollmentTimes(tx, enrollmentId)).current,
   acceptedNextChanges: acceptedNextChangesOf,
   closeRequest: closeTimeRequest,
@@ -310,6 +328,8 @@ export interface RenewalDependencies {
   readonly store?: RenewalStore;
   /** 006:T060: pricing's quotes; none bound, a renewal is priced as before. */
   readonly quotes?: ProgrammeQuotes;
+  /** 004:T099: the chat's blocks, carried to the renewed month; none bound, none carried. */
+  readonly chatBlocks?: Pick<ChatBlocks, 'carry'>;
 }
 
 /** The renewals' info lines: ids and a reason only. */
@@ -326,6 +346,7 @@ export function createRenewals({
   payee,
   store = { ...renewalReads, insertRenewal },
   quotes,
+  chatBlocks,
 }: RenewalDependencies): Renewals {
   const ratesInForce = async (): Promise<ProgrammeRates> => {
     const [share, assessment] = await Promise.all([
@@ -392,7 +413,8 @@ export function createRenewals({
 
   /**
    * 006:T042: whether another enrollment, hold or request takes a kept time at `at`; 006:T047 (PR
-   * #175 r1 A1): or any minute of the renewal's lessons on it, from the first (this file's head).
+   * #175 r1 A1): or any minute of the renewal's lessons on it, from the first (this file's head). The
+   * student's own earlier months on the package are no other's (T047's follow-up (8)).
    */
   const anyTimeTaken = async (
     tx: Transaction,
@@ -401,11 +423,12 @@ export function createRenewals({
     at: Date,
   ): Promise<boolean> => {
     // One query at a time on the one transaction.
+    const months = await store.pairMonthsTo(tx, source);
     for (const { slotId } of times.kept) {
-      if (await store.slotTakenExcept(tx, slotId, source.enrollmentId, at)) return true;
+      if (await store.slotTakenExcept(tx, slotId, months, at)) return true;
     }
-    const { teacherUserId, enrollmentId, durationMinutes } = source;
-    const week = await store.teacherWeekOf(tx, teacherUserId, enrollmentId, occupancyReads);
+    const { teacherUserId, durationMinutes } = source;
+    const week = await store.teacherWeekOf(tx, teacherUserId, months, occupancyReads);
     const leadHours = await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours);
     const own = times.kept.map(({ slotId }) => times.slots.get(slotId) as RenewalSlot);
     return own.some((slot) => {
@@ -477,6 +500,19 @@ export function createRenewals({
       rates,
       renewalEnabled: source.renewalEnabled,
     });
+    // 004:T099 (decision 21): the chat's standing blocks, under both accounts' locks.
+    const blocks = await chatBlocks?.carry(tx, { from: source.enrollmentId, to: enrollmentId });
+    if (blocks !== undefined && blocks > 0) {
+      log.info(
+        {
+          endedEnrollmentId: source.enrollmentId,
+          enrollmentId,
+          blocks,
+          reason: 'chat_blocks_carried',
+        },
+        'A renewal kept the chat’s standing blocks',
+      );
+    }
     // 006:T060 (FR-808): frozen in the renewed quote's country, its worth in pounds the snapshot's.
     const worth_piasters = await freezeRenewal(tx, quotes, {
       renewedEnrollmentId: source.enrollmentId,
@@ -530,14 +566,16 @@ export function createRenewals({
    * Follow-up 1 (the owner's «س٢ أ», 2026-12-02), the one function the step at the end and the late
    * turn-on both take (his «موافق ب», 2026-12-02): the package and both parties, read under the
    * `users` locks each caller holds, which each of their writers takes first (the package's edit, the
-   * payout verdict, a standing move). `programme.get` reads it with no lock. Null when they pass.
+   * payout verdict, a standing move, 003:T144: a gender's correction). `programme.get` reads it with
+   * no lock. Null when they pass. 003:T145 (SRS DEC-156): a hidden package renews for its students, a
+   * deleted one does not.
    */
   const partiesRefusal = async (
     tx: Transaction,
     source: RenewalSource,
   ): Promise<RenewalPartiesRefusal | null> => {
     const pkg = await store.packageOf(tx, source.teacherUserId, source.packageId);
-    if (pkg === null || !pkg.isActive) return 'package_inactive';
+    if (pkg === null) return 'package_inactive';
     if (payee === undefined) throw new Error('renewal: the renewals are bound without the payee');
     if (await payee.unverifiedInLiveMode(tx, source.teacherUserId)) return 'payee_unverified';
     // One query at a time on the one transaction.
@@ -546,6 +584,7 @@ export function createRenewals({
         return 'party_suspended';
       }
     }
+    if (await store.gendersDiffer(tx, source)) return 'gender_mismatch';
     return null;
   };
 
@@ -707,6 +746,20 @@ export function createRenewals({
         lockedUntil: lockedUntil?.payByAt ?? null,
         lateOpen,
       };
+    },
+
+    notOpenedOf: async (tx, enrollmentId) => {
+      const source = await store.sourceOf(tx, enrollmentId);
+      const at = await store.clock(tx);
+      const refusal = await refusalAtEnd(tx, source, at, async () =>
+        timesOf(tx, source as RenewalSource),
+      );
+      if (source === null || refusal === 'month_not_ended' || refusal === 'already_renewed') {
+        return null;
+      }
+      // Its days over, what stands between the two parties says more than the days do.
+      if (refusal === 'late_open_passed') return (await partiesRefusal(tx, source)) ?? refusal;
+      return refusal;
     },
 
     openOnSlot: async (tx, slotId) => openRenewalOnSlot(tx, slotId, await clockTimestamp(tx)),

@@ -176,6 +176,13 @@ function world(
       journal.push(`programme-of:${enrollmentId}`);
       return programmes.includes(enrollmentId) ? 'active' : null;
     },
+    // 005:T045: its locks and rows are the database's (`account-deletion.spec.ts`).
+    eraseNotesAbout: async () => ({ offers: 0, notes: 0, edits: 0 }),
+    // 006:T069: journaled on a programme only, so the specs before it hold as written.
+    returnFreeAssessment: async (_tx, enrollmentId) => {
+      if (programmes.includes(enrollmentId)) journal.push(`return-free:${enrollmentId}`);
+      return programmes.includes(enrollmentId);
+    },
     // 006:T008 (Q-2 (a)): booking's close hook, journaled with the card entry it was handed.
     closeProgrammes: async (_tx, enrollmentIds, cause, dependencies) => {
       journal.push(`close-programmes:${enrollmentIds.join(',')}:${cause}`);
@@ -291,6 +298,8 @@ describe("a deletion ends the account's confirmed enrollments (T004, FR-AUTH-14,
       `slots:${TEACHER}`,
       `holds-on:${SLOT_A},${SLOT_B}`,
       `holds-of:${TEACHER}`,
+      // 005:T045: held before the notes' programmes, then again by the end itself.
+      `lock slot_holds:${HOLD_ON_A},${HOLD_ON_B}`,
       `lock slot_holds:${HOLD_ON_A},${HOLD_ON_B}`,
       `hold-enrollments:${HOLD_ON_A},${HOLD_ON_B}`,
       // 006:T008 (rule d): the programmes before the enrollments.

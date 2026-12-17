@@ -105,6 +105,10 @@ interface World {
   readonly underLocks?: Partial<RenewalSource> | null;
   readonly renewedSince?: boolean;
   readonly packageActive?: boolean;
+  /** 003:T145: the package deleted since (catalog's read finds none). */
+  readonly packageGone?: boolean;
+  /** 003:T144: one gender corrected since. */
+  readonly gendersDiffer?: boolean;
   readonly payeeUnverified?: boolean;
   readonly student?: 'active' | 'suspended';
   readonly teacher?: 'active' | 'banned';
@@ -129,6 +133,8 @@ function worldOf({
   underLocks = {},
   renewedSince = false,
   packageActive = true,
+  packageGone = false,
+  gendersDiffer = false,
   payeeUnverified = false,
   student = 'active',
   teacher = 'active',
@@ -202,6 +208,8 @@ function worldOf({
       read('renewedAfter');
       return renewedSince;
     },
+    // T047's follow-up (8): the reads without them are `recitation-renewal.spec.ts`'s.
+    pairMonthsTo: async (_tx, { enrollmentId }) => [enrollmentId],
     slotTakenExcept: async (_tx, slotId) => {
       read('slotTaken');
       return timeTaken || takenSlots.includes(slotId);
@@ -213,6 +221,7 @@ function worldOf({
     },
     packageOf: async () => {
       read('package');
+      if (packageGone) return null;
       return {
         id: PACKAGE,
         subject: { id: SOURCE.subjectId, nameAr: 'تسميع', nameEn: 'Recitation' },
@@ -236,6 +245,11 @@ function worldOf({
         accountStatus: userId === STUDENT ? student : teacher,
         teacher: null,
       };
+    },
+    gendersDiffer: async (_tx, { studentUserId, teacherUserId }) => {
+      expect([studentUserId, teacherUserId]).toEqual([STUDENT, TEACHER]);
+      read('genders');
+      return gendersDiffer;
     },
     insertRenewal: async (_tx, renewal) => {
       inserted.push(renewal);
@@ -331,10 +345,11 @@ describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md�
       { renewedSince: true },
       'already_renewed',
     ],
-    ['package_inactive (Follow-up 1)', { packageActive: false }, 'package_inactive'],
+    ['package_inactive: deleted (003:T145)', { packageGone: true }, 'package_inactive'],
     ['payee_unverified (Follow-up 1)', { payeeUnverified: true }, 'payee_unverified'],
     ['party_suspended: the student (Follow-up 1)', { student: 'suspended' }, 'party_suspended'],
     ['party_suspended: the teacher (Follow-up 1)', { teacher: 'banned' }, 'party_suspended'],
+    ['gender_mismatch (003:T144)', { gendersDiffer: true }, 'gender_mismatch'],
     [
       'time_taken: another enrollment of the weekly time (the one-minute gap)',
       { timeTaken: true },
@@ -345,6 +360,17 @@ describe('renewals.openAtEnd, the sweep’s step (PR #165 r1 Major 1; kernel.md�
     await expect(openAtEnd()).resolves.toBe(reason);
     expect(inserted).toEqual([]);
     expect(lines).toEqual([]);
+  });
+
+  it('003:T145: a hidden package renews, at the end and at the late turn-on', async () => {
+    const hidden = worldOf({ packageActive: false });
+    await expect(hidden.openAtEnd()).resolves.toBe('renewal_opened');
+    expect(hidden.inserted).toHaveLength(1);
+    const late = await worldOf({ packageActive: false }).lateOpenOf({
+      ...SOURCE,
+      renewalEnabled: false,
+    });
+    expect(late?.state).toBe('can_open');
   });
 });
 
@@ -375,10 +401,11 @@ describe('renewals.lateOpenOf: Follow-up 1’s states (the owner’s «مواف�
   const ENDED_OFF: RenewalSource = { ...SOURCE, renewalEnabled: false };
 
   it.each([
-    ['package_inactive', { packageActive: false }],
+    ['package_inactive', { packageGone: true }],
     ['payee_unverified', { payeeUnverified: true }],
     ['renewal_unavailable', { student: 'suspended' }],
     ['renewal_unavailable', { teacher: 'banned' }],
+    ['renewal_unavailable', { gendersDiffer: true }],
   ] as const)('answers %s, the weekly time never read', async (state, world) => {
     const { calls, lateOpenOf } = worldOf(world as World);
     expect(await lateOpenOf(ENDED_OFF)).toMatchObject({ state, endedAt: ENDED_AT });
@@ -390,15 +417,15 @@ describe('renewals.lateOpenOf: Follow-up 1’s states (the owner’s «مواف�
     expect((await worldOf({ timeTaken: true }).lateOpenOf(ENDED_OFF))?.state).toBe('time_taken');
   });
 
-  it('the same checks as the step: each read once, the package, the payee, then both parties', async () => {
+  it('the same checks as the step: each read once, the package, the payee, both parties, then their genders', async () => {
     const { calls, lateOpenOf } = worldOf();
     await lateOpenOf(ENDED_OFF);
     const checks = calls
       .map((call) => call.replace(' BEFORE THE LOCKS', ''))
       .filter((call) =>
-        ['package', 'payee', 'standing student', 'standing teacher'].includes(call),
+        ['package', 'payee', 'standing student', 'standing teacher', 'genders'].includes(call),
       );
-    expect(checks).toEqual(['package', 'payee', 'standing student', 'standing teacher']);
+    expect(checks).toEqual(['package', 'payee', 'standing student', 'standing teacher', 'genders']);
   });
 });
 

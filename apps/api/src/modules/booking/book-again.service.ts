@@ -66,7 +66,11 @@ import {
   makeupOriginsAmong,
   sessionsOfEnrollments,
 } from '../sessions/index.js';
-import { pairProgrammesAmong, pairProgrammesOf } from './book-again.repository.js';
+import {
+  pairProgrammesAmong,
+  pairProgrammesOf,
+  wishedClosesAmong,
+} from './book-again.repository.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
@@ -145,9 +149,19 @@ export interface BookAgainDependencies {
 }
 
 /**
+ * 006:T070 (SRS DEC-161; FR-761 as amended): an assessment opens a booking with none only when it was
+ * held after the last programme of the pair an administrator closed at the teacher's wish.
+ */
+function heldSince(heldAt: Date | undefined, wishedCloseAt: Date | undefined): boolean {
+  if (heldAt === undefined) return false;
+  return wishedCloseAt === undefined || heldAt.getTime() > wishedCloseAt.getTime();
+}
+
+/**
  * Whether the teacher already held an assessment with the student: a programme of the pair whose
  * session 1, or its make-up, was delivered (this file's head). Read under both accounts' locks.
- * 006:T046 (FR-791): on `pair.track`'s programmes only when one is named (`heldOnTrackOf`).
+ * 006:T046 (FR-791): on `pair.track`'s programmes only when one is named (`heldOnTrackOf`). 006:T070: a
+ * newer one than the last close at the teacher's wish (`heldSince`).
  */
 export async function heldAnAssessment(
   tx: Transaction,
@@ -159,6 +173,7 @@ export async function heldAnAssessment(
   reads: {
     readonly programmesOf: typeof pairProgrammesOf;
     readonly outcome: (tx: Transaction, enrollmentId: string) => Promise<AssessmentOutcome>;
+    readonly wishedCloses: typeof wishedClosesAmong;
   },
 ): Promise<boolean> {
   // One query at a time on the one transaction (PR #156 r1 nit), the pair's programmes being few.
@@ -168,8 +183,12 @@ export async function heldAnAssessment(
     pair.teacherUserId,
     pair.track,
   );
+  if (enrollmentIds.length === 0) return false;
+  const closes = await reads.wishedCloses(tx, pair.studentUserId, [pair.teacherUserId]);
   for (const enrollmentId of enrollmentIds) {
-    if ((await reads.outcome(tx, enrollmentId)).kind === 'delivered') return true;
+    const outcome = await reads.outcome(tx, enrollmentId);
+    if (outcome.kind !== 'delivered') continue;
+    if (heldSince(outcome.endsAt, closes.get(pair.teacherUserId))) return true;
   }
   return false;
 }
@@ -210,8 +229,14 @@ export interface BookAgainOpenReads {
     studentUserId: string,
     teacherIds: readonly string[],
   ): Promise<readonly (BookAgainPair & { readonly enrollmentId: string })[]>;
-  /** Of the enrollments, those whose assessment was held (sessions' `delivered`). */
-  heldAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlySet<string>>;
+  /** Of the enrollments, those whose assessment was held (sessions' `delivered`), and when. */
+  heldAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlyMap<string, Date>>;
+  /** 006:T070: each teacher's last programme with the student closed at his wish. */
+  wishedClosesAmong(
+    tx: Transaction,
+    studentUserId: string,
+    teacherIds: readonly string[],
+  ): Promise<ReadonlyMap<string, Date>>;
 }
 
 /** A pair as a key: ids and a track's word hold no space. */
@@ -227,7 +252,7 @@ const keyOf = ({ teacherUserId, track }: BookAgainPair): string => `${teacherUse
  *   approval, the payout account, a live and active account);
  * - the teacher has an active programme package on the track;
  * - the teacher already held an assessment with the student (`heldAnAssessment`'s rule and
- *   `heldOnTrackOf`'s track: FR-761, FR-791).
+ *   `heldOnTrackOf`'s track: FR-761, FR-791), after the last close at the teacher's wish (006:T070).
  * One statement of each kind for all the pairs, and none for what the step before closed. No lock:
  * `bookAgain` decides again under its own.
  */
@@ -267,13 +292,14 @@ export async function bookAgainOpenAmong(
     tx,
     programmes.map(({ enrollmentId }) => enrollmentId),
   );
+  const closes = await reads.wishedClosesAmong(tx, student.userId, teacherIds);
   for (const pair of offering) {
     const track = heldOnTrackOf(pair.track);
     const assessed = programmes.some(
       (one) =>
         one.teacherUserId === pair.teacherUserId &&
         (track === undefined || one.track === track) &&
-        held.has(one.enrollmentId),
+        heldSince(held.get(one.enrollmentId), closes.get(pair.teacherUserId)),
     );
     if (assessed) open.add(keyOf(pair));
   }
@@ -281,17 +307,17 @@ export async function bookAgainOpenAmong(
 }
 
 /**
- * Of `enrollmentIds`, those whose assessment was held: sessions' own walk (`assessmentOutcomeOf`)
+ * Of `enrollmentIds`, those whose assessment was held, each with when: sessions' own walk (`assessmentOutcomeOf`)
  * over the sessions and the make-ups' originals, each read for them all at once. No remedy is read:
  * it tells a chain still waiting from one ended with none, never one delivered.
  */
 export async function assessmentsHeldAmong(
   tx: Transaction,
   enrollmentIds: readonly string[],
-): Promise<ReadonlySet<string>> {
+): Promise<ReadonlyMap<string, Date>> {
   const sessions = await sessionsOfEnrollments(tx, enrollmentIds);
   const origins = await makeupOriginsAmong(tx, enrollmentIds);
-  const delivered = (rows: readonly EnrollmentSessionRow[]): boolean =>
+  const outcomeOf = (rows: readonly EnrollmentSessionRow[]): AssessmentOutcome =>
     assessmentOutcomeOf(
       rows.map(({ id, sequenceNumber, status, endsAt }) => ({
         id,
@@ -301,8 +327,13 @@ export async function assessmentsHeldAmong(
         makeupForSessionId: origins.get(id) ?? null,
         remedyStatus: null,
       })),
-    ).kind === 'delivered';
-  return new Set(enrollmentIds.filter((id) => delivered(sessions.get(id) ?? [])));
+    );
+  const held = new Map<string, Date>();
+  for (const id of enrollmentIds) {
+    const outcome = outcomeOf(sessions.get(id) ?? []);
+    if (outcome.kind === 'delivered') held.set(id, outcome.endsAt);
+  }
+  return held;
 }
 
 /** The reads over the owners' entries (R-API-6) and booking's own programmes. */
@@ -311,6 +342,7 @@ const bookAgainOpenReads: BookAgainOpenReads = {
   packagesOf: discoveryStore.packagesOf,
   programmesAmong: pairProgrammesAmong,
   heldAmong: assessmentsHeldAmong,
+  wishedClosesAmong,
 };
 
 /**
@@ -412,7 +444,11 @@ export function createBookAgainServices({
         teacherUserId: target.teacherUserId,
         track: heldOnTrackOf(track),
       },
-      { programmesOf: pairProgrammesOf, outcome: heldAssessment },
+      {
+        programmesOf: pairProgrammesOf,
+        outcome: heldAssessment,
+        wishedCloses: wishedClosesAmong,
+      },
     );
     if (!held) throw refused(student, target.teacherUserId, 'assessment_needed');
     const at = await clockTimestamp(tx);

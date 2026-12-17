@@ -45,6 +45,11 @@
 // deleted one, answered `displayNameOrNull: null`, `deleted: true` and the deprecated `displayName`
 // `''` (the note under T007), so the phone draws its stand-in.
 //
+// A PARTY OF THE OTHER GENDER (005:T044; N5; R-GENDER-1). After an administrator's correction of one
+// gender (005:T014) neither side reads the other's name: `displayNameOrNull: null` and `''` with
+// `deleted: false`, the stand-in again; the id, the dates and the amounts kept. The teacher's search
+// by name never finds that student.
+//
 // PAUSED (004:T074; FR-506; DEC-69, Q11 (a); the note under T074, Q-O1 (a), Q-R7 (a), N3, N4). An
 // item answers `paused: true` when its enrollment is paused by a teacher's suspension (`confirmed`,
 // its `teacher_suspended` case open, T071) or closed by a ban or a revocation while its slot is held:
@@ -139,7 +144,7 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import { programmePayReminderHours } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
-import { accountTimezone, displayNamesOf } from '../identity/index.js';
+import { accountTimezone, displayNamesOf, sessionPartiesOf } from '../identity/index.js';
 import {
   compensationCasesAmong,
   type EnrollmentCase,
@@ -285,6 +290,12 @@ export interface EnrollmentListsStore {
     window: { readonly from: Date; readonly to: Date },
   ): Promise<readonly DaySession[]>;
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /** 005:T044: of `otherIds`, the live ones whose declared gender is not `userId`'s. */
+  otherGenderAmong(
+    tx: Transaction,
+    userId: string,
+    otherIds: readonly string[],
+  ): Promise<ReadonlySet<string>>;
   subjectsOf(tx: Transaction, ids: readonly string[]): Promise<ReadonlyMap<string, SubjectSummary>>;
   /** Of `candidateIds`, those whose name, folded, begins with `typed`, folded (R-203). */
   namePrefixMatches(
@@ -397,6 +408,13 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
   sessionsOf: sessionsOfEnrollments,
   teacherDay: teacherSessionsBetween,
   namesOf: displayNamesOf,
+  otherGenderAmong: async (tx, userId, otherIds) => {
+    const parties = await sessionPartiesOf(tx, [userId, ...otherIds]);
+    const own = parties.get(userId)?.gender;
+    return new Set(
+      otherIds.filter((id) => own !== undefined && (parties.get(id)?.gender ?? own) !== own),
+    );
+  },
   subjectsOf: subjectSummariesOf,
   packageRiwayasOf,
   namePrefixMatches: idsWithFoldedNamePrefix,
@@ -574,9 +592,13 @@ function termsOf(
   };
 }
 
+/** The parties' names; null for one of the other gender (005:T044), absent for a deleted one. */
+type PartyNames = ReadonlyMap<string, string | null>;
+
 /** A party as the lists name them: one absent from identity's names was deleted (this file's head). */
-function partyNameOf(names: ReadonlyMap<string, string>, userId: string): ListedPartyName {
+function partyNameOf(names: PartyNames, userId: string): ListedPartyName {
   const name = names.get(userId);
+  if (name === null) return { displayName: '', displayNameOrNull: null, deleted: false };
   return name === undefined
     ? { displayName: '', displayNameOrNull: null, deleted: true }
     : { displayName: name, displayNameOrNull: name, deleted: false };
@@ -601,7 +623,7 @@ type ItemCore = Pick<
 /** What every item of some rows needs: their sessions, the other party's names, their subjects. */
 interface ItemContext {
   readonly sessions: ReadonlyMap<string, readonly EnrollmentSessionRow[]>;
-  readonly names: ReadonlyMap<string, string>;
+  readonly names: PartyNames;
   readonly subjects: ReadonlyMap<string, SubjectSummary>;
   /** 004:T021: the sessions with a cancellation request pending at `now`. */
   readonly pending: ReadonlySet<string>;
@@ -620,6 +642,25 @@ interface ItemContext {
   readonly riwayas: ReadonlyMap<string, RiwayaSummary>;
 }
 
+/**
+ * 005:T044: the other parties' names over `rows`, one account's own: null for each of the other
+ * gender. A deleted one stays absent.
+ */
+async function partyNamesOf(
+  tx: Transaction,
+  store: Pick<EnrollmentListsStore, 'namesOf' | 'otherGenderAmong'>,
+  rows: readonly ListedEnrollmentRow[],
+  otherParty: (row: ListedEnrollmentRow) => string,
+): Promise<PartyNames> {
+  const [first] = rows;
+  if (first === undefined) return new Map();
+  const others = [...new Set(rows.map(otherParty))];
+  const reader = otherParty === ofTeacher ? first.studentUserId : first.teacherUserId;
+  const names = await store.namesOf(tx, others);
+  const unnamed = await store.otherGenderAmong(tx, reader, others);
+  return new Map([...names].map(([id, name]) => [id, unnamed.has(id) ? null : name]));
+}
+
 async function contextOf(
   tx: Transaction,
   store: EnrollmentListsStore,
@@ -631,7 +672,7 @@ async function contextOf(
   const enrollmentIds = rows.map(({ id }) => id);
   const [sessions, names, subjects, paused, programmes, agreed, riwayas] = await Promise.all([
     store.sessionsOf(tx, enrollmentIds),
-    store.namesOf(tx, [...new Set(rows.map(otherParty))]),
+    partyNamesOf(tx, store, rows, otherParty),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
     pausedAmong(tx, store, rows, now, windowDays),
     // 006:T019, T020 (Q-3 (a)): one read for every enrollment answered.
@@ -730,10 +771,7 @@ function teacherItemOf(row: ListedEnrollmentRow, context: ItemContext): TeacherS
 }
 
 /** The teacher's student: the name, and the user id the report sheet names (005:T021, Q-T4 (a)). */
-function studentOf(
-  names: ReadonlyMap<string, string>,
-  studentUserId: string,
-): TeacherStudentItem['student'] {
+function studentOf(names: PartyNames, studentUserId: string): TeacherStudentItem['student'] {
   return { studentId: studentUserId, ...partyNameOf(names, studentUserId) };
 }
 
@@ -839,11 +877,16 @@ export async function studentEnrollmentOf(
 async function matchingStudents(
   tx: Transaction,
   store: EnrollmentListsStore,
+  teacherUserId: string,
   candidates: readonly string[],
   query: string | undefined,
 ): Promise<ReadonlySet<string> | null> {
   if (query === undefined) return null;
-  return new Set(await store.namePrefixMatches(tx, candidates, query));
+  const matches = await store.namePrefixMatches(tx, candidates, query);
+  if (matches.length === 0) return new Set();
+  // 005:T044: a search by name answers nobody whose name is not given.
+  const unnamed = await store.otherGenderAmong(tx, teacherUserId, matches);
+  return new Set(matches.filter((id) => !unnamed.has(id)));
 }
 
 /** `teacher.students.list`: the teacher's own students' enrollments in the tab (FR-391). */
@@ -869,7 +912,13 @@ async function teacherActiveTab(
   windowDays: WindowDays,
 ): Promise<TeacherStudentsListOutput> {
   const active = await store.activeOfTeacher(tx, teacherUserId);
-  const matched = await matchingStudents(tx, store, [...new Set(active.map(ofStudent))], query);
+  const matched = await matchingStudents(
+    tx,
+    store,
+    teacherUserId,
+    [...new Set(active.map(ofStudent))],
+    query,
+  );
   const rows = matched === null ? active : active.filter((row) => matched.has(row.studentUserId));
   const context = await contextOf(tx, store, rows, ofStudent, clock.now, windowDays);
   return { items: rows.map((row) => teacherItemOf(row, context)).sort(byNextSession) };
@@ -889,6 +938,7 @@ async function teacherEndedTab(
       : await matchingStudents(
           tx,
           store,
+          teacherUserId,
           await store.endedStudentIdsOf(tx, teacherUserId),
           input.query,
         );

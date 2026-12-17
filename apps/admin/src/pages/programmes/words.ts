@@ -10,6 +10,7 @@
 // keeps the generic words for any other failure.
 import type {
   FreeOffersAllowanceRefusal,
+  ProgrammeRenewalNotOpened,
   ProgrammeRequestItem,
   ProgrammesDecideRefusal,
   ProgrammesDecision,
@@ -329,6 +330,17 @@ export const FREE_RETURN_REASON: Readonly<Record<FreeReturnReason, MessageKey>> 
   teacher_absent: 'admin.programme.assessment.returnReason.teacherAbsent',
   teacher_postponed_no_time: 'admin.programme.assessment.returnReason.teacherPostponedNoTime',
   admin_returned: 'admin.programme.assessment.returnReason.adminReturned',
+};
+
+/** 003:T145 (L6-10): why an ended month's renewal has not opened. */
+export const RENEWAL_NOT_OPENED: Readonly<Record<ProgrammeRenewalNotOpened, MessageKey>> = {
+  switch_off: 'admin.programme.detail.renewalNotOpened.switchOff',
+  late_open_passed: 'admin.programme.detail.renewalNotOpened.lateOpenPassed',
+  package_inactive: 'admin.programme.detail.renewalNotOpened.packageInactive',
+  payee_unverified: 'admin.programme.detail.renewalNotOpened.payeeUnverified',
+  party_suspended: 'admin.programme.detail.renewalNotOpened.partySuspended',
+  gender_mismatch: 'admin.programme.detail.renewalNotOpened.genderMismatch',
+  time_taken: 'admin.programme.detail.renewalNotOpened.timeTaken',
 };
 
 const ALLOWANCE_REFUSED: Readonly<Record<FreeOffersAllowanceRefusal, MessageKey>> = {

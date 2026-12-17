@@ -251,6 +251,10 @@ describe('the programme as the offer reads it (006:T007)', () => {
           slotId: SLOT,
           status: 'confirmed',
           confirmedAt: null,
+          // 006:T068 (rule d): the booking's dollars, in cents.
+          bookedPrice30UsdCents: 400n,
+          bookedPrice45UsdCents: 500n,
+          bookedPrice60UsdCents: 600n,
         },
       },
       null,
@@ -275,6 +279,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
       assessmentKind: 'paid',
       bookedAt: null,
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
+      bookedPrices: { m30_usd_cents: 400, m45_usd_cents: 500, m60_usd_cents: 600 },
     });
     await expect(offerEnrollmentOf(client, ENROLLMENT)).resolves.toBeNull();
     expect(calls[0]).toEqual({
@@ -295,6 +300,9 @@ describe('the programme as the offer reads it (006:T007)', () => {
             slotId: true,
             status: true,
             confirmedAt: true,
+            bookedPrice30UsdCents: true,
+            bookedPrice45UsdCents: true,
+            bookedPrice60UsdCents: true,
           },
         },
       },

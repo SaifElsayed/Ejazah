@@ -33,6 +33,44 @@ export async function pairProgrammesOf(
   return rows.map(({ enrollmentId }) => enrollmentId);
 }
 
+/** 006:T070: the reasons the approval of a teacher's wish cancels an enrollment with. */
+const WISHED_REASONS = ['assessment_refused', 'programme_stopped'] as const;
+/** 006:T070: the teacher's wishes; `pay_blocked` and `charge_unknown` are none of his. */
+const WISHES = ['stop', 'refusal', 'no_offer'] as const;
+
+/**
+ * 006:T070 (SRS DEC-161; N4): when an administrator last closed, on his approval of the teacher's
+ * wish, a programme of `studentUserId` with each of `teacherIds`, on any track; a teacher with none is
+ * left out. One statement, over `pairProgrammesOf`'s indexes, read with no lock.
+ */
+export async function wishedClosesAmong(
+  tx: Pick<Transaction, 'programme'>,
+  studentUserId: string,
+  teacherIds: readonly string[],
+): Promise<ReadonlyMap<string, Date>> {
+  if (teacherIds.length === 0) return new Map();
+  const rows = await tx.programme.findMany({
+    where: {
+      closedAt: { not: null },
+      enrollment: {
+        studentUserId,
+        teacherUserId: { in: [...teacherIds] },
+        deletedAt: null,
+        cancellationReason: { in: [...WISHED_REASONS] },
+        programmeRequests: { some: { status: 'approved', kind: { in: [...WISHES] } } },
+      },
+    },
+    orderBy: { closedAt: 'asc' },
+    select: { closedAt: true, enrollment: { select: { teacherUserId: true } } },
+  });
+  // Ascending, so the latest stands.
+  return new Map(
+    rows.flatMap(({ closedAt, enrollment }) =>
+      closedAt === null ? [] : [[enrollment.teacherUserId, closedAt] as const],
+    ),
+  );
+}
+
 /** 006:T052: one of the student's programmes with a teacher of the page. */
 export interface PairProgramme {
   readonly enrollmentId: string;
