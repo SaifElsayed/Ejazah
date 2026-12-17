@@ -31,7 +31,9 @@
 // with `clearedSuspension` (recitation `awaiting_choice`, ijazah track `proposed`), then each case
 // closed `resolved`, `compensation_ordered`, the note `reinstated`. The frozen remedies are not
 // offered here: T028's sweep offers them on its next run, its standing read finding neither party
-// suspended (N2). When an offer finds no free week, the whole reinstatement is refused `CONFLICT`
+// suspended (N2). A session no make-up time is long enough or free for is handed to its enrollment's
+// `no_free_makeup_time` case in the same transaction, and the reinstatement goes on (T097; the
+// owner's decision 9). When an offer finds no free week, the whole reinstatement is refused `CONFLICT`
 // `no_free_week` and nothing is written (T036's precedent, Q5 (a)), the offer's own warn line
 // written. A paused enrollment whose student identity did not lock (a suspension committed between
 // the read and the lock, which a reinstatement on a stale screen alone could race) throws before any
@@ -46,7 +48,7 @@
 // rows are held. The offers' inserts reference the sessions and the enrollments held, no account.
 //
 // THE LOG (the owner's rule). A refusal: one info line of ids and its reason, marked «logged». Each
-// offer: its `offeredLine`, on the transaction once the cases are closed (T036's precedent, F8).
+// offer: its `clearedLine`, on the transaction once the cases are closed (T036's precedent, F8).
 // The reinstatement: one info line of ids and counts. No note, name or free text.
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
@@ -65,7 +67,12 @@ import type {
   EnrollmentStatus,
 } from './enrollment-side.port.js';
 import { lockSessions, lockTeacherSlots } from './remedy-case.repository.js';
-import { type Offered, offeredLine, type RemedyOffer } from './remedy-offer.service.js';
+import {
+  clearedLine,
+  type HandedToCase,
+  type Offered,
+  type RemedyOffer,
+} from './remedy-offer.service.js';
 import { lockRemediesOfSessions, sessionsToOfferOf } from './suspension-case.repository.js';
 
 /** The case a teacher's suspension opens on each enrollment it pauses (R-313's table). */
@@ -211,7 +218,10 @@ export function createTeacherReinstatement({
   log,
   store = teacherReinstatementStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'enrollmentPage' | 'lockEnrollments' | 'enrollmentFor'>;
+  readonly enrollments: Pick<
+    EnrollmentSide,
+    'enrollmentPage' | 'lockEnrollments' | 'enrollmentFor'
+  >;
   /** T028's offer, built with the process's logger, which writes its no-free-week warn line. */
   readonly offers: Pick<RemedyOffer, 'offerLocked'>;
   readonly log: Pick<Logger, 'info' | 'warn'>;
@@ -249,7 +259,7 @@ export function createTeacherReinstatement({
     resume: async (tx, adminId, teacherUserId, lockedUserIds) => {
       const seen = await pausedOf(tx, teacherUserId);
       const closedCaseIds: string[] = [];
-      const offered: Offered[] = [];
+      const offered: (Offered | HandedToCase)[] = [];
       if (seen.length > 0) {
         await store.lockTeacherSlots(tx, teacherUserId);
         await enrollments.lockEnrollments(
@@ -259,7 +269,8 @@ export function createTeacherReinstatement({
         // Read again under the enrollments' locks, which every end and every case closing takes.
         const paused: PausedEnrollment[] = [];
         for (const one of seen) {
-          if ((await enrollments.enrollmentFor(tx, one.enrollmentId))?.status !== CONFIRMED) continue;
+          if ((await enrollments.enrollmentFor(tx, one.enrollmentId))?.status !== CONFIRMED)
+            continue;
           const caseId = await store.pausedCaseOf(tx, one.enrollmentId);
           if (caseId === null) continue;
           paused.push({ ...one, caseId });
@@ -336,13 +347,13 @@ export function createTeacherReinstatement({
           closedCaseIds.push(caseId);
         }
       }
-      for (const offer of offered) offeredLine(log, offer);
+      for (const offer of offered) clearedLine(log, offer);
       log.info(
         {
           adminId,
           teacherUserId,
           enrollments: closedCaseIds.length,
-          offeredSessions: offered.length,
+          offeredSessions: offered.filter((done) => !('caseId' in done)).length,
           closedCaseIds,
         },
         'A teacher’s reinstatement resumed the paused enrollments',

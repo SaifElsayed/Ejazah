@@ -44,6 +44,13 @@
 // run tries again (the decision under T028, a guard against bugs only, amended 2026-11-11: weeks
 // other sessions, reservations or holds block are finite and stepped over without counting).
 //
+// A CLEARED SUSPENSION WITH NO MAKE-UP TIME (T097 of specs/004-sessions; the owner's decision 9 of
+// 2026-12-16). Where no make-up time is long enough or free and the weekly time is not used, the
+// session's remedy is written and handed to the enrollment's `no_free_makeup_time` case (one open
+// case per enrollment, every such session's remedy on it), so a reinstatement is never refused for
+// it. The search of the weekly time that finds no free week (a guard against bugs only) still
+// answers null.
+//
 // THE LOCKS (contracts/kernel.md, the offer row; `003:T005`'s rules). `offer` takes `users` (both,
 // one call), the teacher's `lockKey('teacher-slots')`, `enrollments`, `sessions`, then the session's
 // `session_remedies`, and reads the session, its remedy, the enrollment and the student's standing
@@ -120,7 +127,12 @@ import {
   remedyOfSession,
   switchToProposal,
 } from './remedy-offer.repository.js';
-import { createRemedyCase, type RemedyCase } from './remedy-case.service.js';
+import {
+  createRemedyCase,
+  logRemedyHandedOff,
+  type RemedyCase,
+  type RemedyHandedOff,
+} from './remedy-case.service.js';
 import {
   type ReservationReads,
   type ReservedTime,
@@ -233,6 +245,21 @@ export interface OfferOptions {
   readonly restoredCase?: string;
 }
 
+/**
+ * T097 (decision 9): a cleared suspension's session no make-up time was long enough for, or free,
+ * handed to its enrollment's `no_free_makeup_time` case instead of refusing the reinstatement.
+ */
+export type HandedToCase = RemedyHandedOff & { readonly reason: 'no_free_makeup_time' };
+
+/** What an offer of a cleared suspension's session did: its line after the commit (Q11, T097). */
+export function clearedLine(
+  log: Pick<Logger, 'info'> & Partial<Pick<Logger, 'warn'>>,
+  done: Offered | HandedToCase,
+): void {
+  if ('caseId' in done) logRemedyHandedOff(log, done);
+  else offeredLine(log, done);
+}
+
 /** 003:T130: what the sweep's check did to one `makeup_times` remedy. */
 export type Rechecked =
   | { readonly outcome: 'kept' | 'not_open' }
@@ -241,7 +268,15 @@ export type Rechecked =
 export interface RemedyOffer {
   /** Takes the offer row's locks, then offers; null when nothing is owed now. */
   offer(tx: Transaction, sessionId: string, options?: OfferOptions): Promise<Offered | null>;
-  /** Offers on the caller's transaction, the caller holding the offer row's locks. */
+  /**
+   * Offers on the caller's transaction, the caller holding the offer row's locks. T097: a cleared
+   * suspension's answers the hand-off to a case where no make-up time is long enough or free.
+   */
+  offerLocked(
+    tx: Transaction,
+    sessionId: string,
+    options: OfferOptions & { readonly clearedSuspension: true },
+  ): Promise<Offered | HandedToCase | null>;
   offerLocked(tx: Transaction, sessionId: string, options?: OfferOptions): Promise<Offered | null>;
   /**
    * 003:T130: takes the offer row's locks, then switches a `makeup_times` remedy whose occurrences
@@ -526,11 +561,21 @@ export function createRemedyOffer({
     return { session, terms };
   }
 
+  function offerLocked(
+    tx: Transaction,
+    sessionId: string,
+    options: OfferOptions & { readonly clearedSuspension: true },
+  ): Promise<Offered | HandedToCase | null>;
+  function offerLocked(
+    tx: Transaction,
+    sessionId: string,
+    options?: OfferOptions,
+  ): Promise<Offered | null>;
   async function offerLocked(
     tx: Transaction,
     sessionId: string,
     options: OfferOptions = {},
-  ): Promise<Offered | null> {
+  ): Promise<Offered | HandedToCase | null> {
     const existing = await store.remedyOfSession(tx, sessionId);
     if (!offerable(existing, options)) return null;
     const decided = await decidable(tx, sessionId);
@@ -550,6 +595,14 @@ export function createRemedyOffer({
     // 003:T130 (decision 5): on the make-up times when the teacher keeps enough and one is free.
     const reading = await readingFor(tx, session, terms, now);
     const placement = placementOf(reading);
+    // T097 (decision 9): a cleared suspension's session no make-up time is long enough or free for,
+    // a postponed assessment's included (never on the weekly time), goes to a case, and the
+    // reinstatement goes on.
+    const cleared = options.clearedSuspension === true;
+    const noMakeupTime =
+      placement.placement === 'none' ||
+      (placement.placement === 'proposal' && reading.postponedAssessment);
+    const toCase = noMakeupTime && cleared;
     let written: { readonly row: OfferedRow; readonly proposedDate: LocalDate | null } | null;
     if (placement.placement === 'makeup_times') {
       const windows = await windowsAt(now);
@@ -566,9 +619,10 @@ export function createRemedyOffer({
           fallbackReason: null,
         },
       };
-    } else if (placement.placement === 'none' && session.status === 'teacher_no_show') {
+    } else if (toCase || (placement.placement === 'none' && session.status === 'teacher_no_show')) {
       // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show, recorded
-      // against the teacher and handed at once to a case for the administrator (below).
+      // against the teacher and handed at once to a case for the administrator (below). T097: a
+      // cleared suspension's is handed the same way, recorded against nobody.
       const windows = await windowsAt(now);
       written = {
         proposedDate: null,
@@ -580,7 +634,7 @@ export function createRemedyOffer({
           snapshotAnswerWindowHours: windows.answerHours,
           snapshotFirstSessionLeadHours: windows.leadHours,
           placement: 'makeup_times',
-          fallbackReason: 'teacher_absent_none_free',
+          fallbackReason: toCase ? null : 'teacher_absent_none_free',
         },
       };
     } else if (placement.placement === 'none') {
@@ -618,6 +672,11 @@ export function createRemedyOffer({
         occurredAt: now,
       },
     ]);
+    if (toCase) {
+      // T097: on this transaction and under the offer's locks, as below; the line is the caller's.
+      const handed = await cases.handOff(tx, { remedyId, reason: 'no_free_makeup_time' });
+      return { ...handed, reason: 'no_free_makeup_time' };
+    }
     if (row.fallbackReason === 'teacher_absent_none_free') {
       // 004:T091 (B2 (a)): the case, on this transaction and under the offer's locks; nothing is
       // offered to the student, so no offer line, and nothing left for the sweep to retry.
