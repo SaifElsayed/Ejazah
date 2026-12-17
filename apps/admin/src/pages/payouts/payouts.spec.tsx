@@ -846,17 +846,81 @@ describe('«إلغاء الصرف بعذر» (006:T032, FR-762)', () => {
     expect(api.payouts.cancelExcused.mutate).toHaveBeenCalledTimes(1);
   });
 
-  it('«تم الصرف» refused as cancelled is said in words', async () => {
+  it.each([
+    ['cancelled', 'admin.money.payouts.mark.refused.cancelled'],
+    // 003:T120: a matter opened since, or the teacher left the ijazah programme.
+    ['waits_for_case', 'admin.money.payouts.mark.refused.waitsForCase'],
+    ['withdrawn', 'admin.money.payouts.mark.refused.withdrawn'],
+  ] as const)('«تم الصرف» refused %s is said in words', async (code, key) => {
     const api = excusedApi();
-    api.payouts.mark.mutate.mockRejectedValue(
-      refusal('CONFLICT', [{ path: 'releaseId', code: 'cancelled' }]),
-    );
+    api.payouts.mark.mutate.mockRejectedValue(refusal('CONFLICT', [{ path: 'releaseId', code }]));
     open(api, `/payouts?teacher=${T1}`);
     const panel = await detailPanel();
     const row = within(releaseRow(panel, ar('admin.money.payouts.part.dropoutExcused')));
     fireEvent.click(row.getByRole('button', { name: ar('admin.money.payouts.mark.action') }));
     const dialog = within(await screen.findByRole('dialog'));
     fireEvent.click(dialog.getByRole('button', { name: ar('admin.money.payouts.mark.confirm') }));
-    expect(await dialog.findByText(ar('admin.money.payouts.mark.refused.cancelled'))).toBeTruthy();
+    expect(await dialog.findByText(ar(key))).toBeTruthy();
+  });
+});
+
+// 003:T149 (SRS DEC-162), 003:T120 (DEC-85), 006:T071 (FR-703): an end's two parts, a written release
+// that is not to be paid, and a programme's releases with no date yet.
+describe('the ends of a package and of a programme (batch A1)', () => {
+  const [written, half, end] = detail.releases;
+  function withReleases(...releases: readonly unknown[]) {
+    const api = fakeApi();
+    api.payouts.get.query.mockResolvedValue({ ...detail, releases });
+    return api;
+  }
+
+  it('says what the end left with the platform for the absences, beside the amount', async () => {
+    await inBothLocales(
+      () =>
+        open(
+          withReleases({ ...written, amount_piasters: 70_000, absences_piasters: 42_000 }),
+          `/payouts?teacher=${T1}`,
+        ),
+      async (t) => {
+        const panel = await detailPanel(t);
+        const row = within(releaseRow(panel, t('admin.money.payouts.part.recitationEnd')));
+        expect(
+          row.getByText(t('admin.money.payouts.ending.absences', { amount: amount(t, '420.00') })),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('a written release waiting for its case, or withdrawn, says why and offers no «تم الصرف»', async () => {
+    await inBothLocales(
+      () =>
+        open(
+          withReleases(
+            { ...written, state: 'held', waitsForCase: true },
+            { ...half, releaseId: R2, state: 'held', waitsForCase: true, withdrawn: true },
+          ),
+          `/payouts?teacher=${T1}`,
+        ),
+      async (t) => {
+        const panel = await detailPanel(t);
+        expect(panel.getByText(t('admin.money.payouts.detail.heldWaitsForCase'))).toBeTruthy();
+        expect(panel.getByText(t('admin.money.payouts.ending.withdrawn'))).toBeTruthy();
+        expect(
+          panel.queryByRole('button', { name: t('admin.money.payouts.mark.action') }),
+        ).toBeNull();
+      },
+    );
+  });
+
+  it('a programme’s two releases with no date say when they fall due', async () => {
+    const { fallsDueAt: _at, ...undated } = half;
+    await inBothLocales(
+      () => open(withReleases(undated, { ...end, waitsForCase: false }), `/payouts?teacher=${T1}`),
+      async (t) => {
+        const panel = await detailPanel(t);
+        expect(panel.getByText(t('admin.money.payouts.ending.atHalf'))).toBeTruthy();
+        expect(panel.getByText(t('admin.money.payouts.ending.atProgrammeEnd'))).toBeTruthy();
+      },
+    );
   });
 });

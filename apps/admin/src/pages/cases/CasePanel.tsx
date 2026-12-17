@@ -56,7 +56,7 @@ import {
 } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { HeldFilesSection, ManualCaseDialog, NoShowMark, PartyName, partyLabel } from '../_shared';
-import { AddExcusedDialog } from '../payouts/ExcusedDialogs';
+import { AddExcusedDialog, type ExcusableFigures, ExcusableLines } from '../payouts/ExcusedDialogs';
 import { type Closing, CloseCaseDialog, DecideComplaintDialog } from './CaseDialogs';
 import { type CaseView, useCase, useCasesRefresh } from './queries';
 import { CASE_STATUS, caseTitle, DECISION, REMEDY_KIND, REMEDY_STATUS, RESOLUTION } from './words';
@@ -118,7 +118,7 @@ type Opened =
   | { readonly kind: Closing }
   | { readonly kind: 'decide' }
   | { readonly kind: 'manual' }
-  | { readonly kind: 'excuse'; readonly cap_piasters: Piasters };
+  | { readonly kind: 'excuse'; readonly figures: ExcusableFigures };
 
 function CaseDetailPanel({ view }: { readonly view: CaseView }) {
   const t = useT();
@@ -299,7 +299,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
             caseId={detail.caseId}
             paymentsHref={paymentsHref}
             teacherUserId={enrollment.teacher.userId}
-            onExcuse={(cap_piasters) => setOpened({ kind: 'excuse', cap_piasters })}
+            onExcuse={(figures) => setOpened({ kind: 'excuse', figures })}
           />
         ) : null}
         <section className="section">
@@ -342,7 +342,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         <AddExcusedDialog
           enrollmentId={enrollment.enrollmentId}
           teacher={partyLabel(enrollment.teacher, 'teacher', t)}
-          cap_piasters={opened.cap_piasters}
+          figures={opened.figures}
           onClose={() => setOpened(null)}
         />
       ) : opened.kind === 'decide' ? (
@@ -458,6 +458,21 @@ function partsOf(amount: CaseAmount, { pounds, both, money }: Writers): readonly
   }
 }
 
+/** 003:T147: the excused release's figures, where one may be added. */
+function excusableOf(amount: CaseAmount): ExcusableFigures | undefined {
+  if (!('excusableCap_piasters' in amount) || amount.excusableCap_piasters === undefined) {
+    return undefined;
+  }
+  const { excusableCap_piasters, excusableAddition_piasters, excusableSessions } = amount;
+  return {
+    cap_piasters: piasters(excusableCap_piasters),
+    sessions: excusableSessions,
+    ...(excusableAddition_piasters === undefined
+      ? {}
+      : { addition_piasters: piasters(excusableAddition_piasters) }),
+  };
+}
+
 function useCaseAmount(caseId: string) {
   const { client } = useAdmin();
   return useQuery({
@@ -481,7 +496,7 @@ function CaseAmountSection({
   /** The enrollment's orders on the payments monitor. */
   readonly paymentsHref: string;
   readonly teacherUserId: string;
-  readonly onExcuse: (cap_piasters: Piasters) => void;
+  readonly onExcuse: (figures: ExcusableFigures) => void;
 }) {
   const t = useT();
   const navigate = useNavigate();
@@ -496,7 +511,7 @@ function CaseAmountSection({
       : formatPounds(piasters(value), locale);
   const both = (own: MoneyAmount | undefined, value: number) =>
     formatMoneyAndPounds(own, pounds(value), locale);
-  const cap = 'excusableCap_piasters' in amount ? amount.excusableCap_piasters : undefined;
+  const excusable = excusableOf(amount);
   const excusedLive = 'excusedLive' in amount && amount.excusedLive === true;
   const payoutsHref = `/payouts?teacher=${teacherUserId}`;
   const parts = partsOf(amount, {
@@ -536,13 +551,16 @@ function CaseAmountSection({
         <p className="text-caption tone-muted">{t('admin.money.caseAmount.decisionNote')}</p>
       ) : null}
       <p className="text-caption tone-muted">{t('admin.money.caseAmount.note')}</p>
-      {cap === undefined ? null : (
-        <span className="row">
-          <Button
-            label={t('admin.money.payouts.excuse.action')}
-            variant="secondary"
-            onPress={() => onExcuse(piasters(cap))}
-          />
+      {excusable === undefined ? null : (
+        <span className="stack gap-2">
+          <ExcusableLines figures={excusable} />
+          <span className="row">
+            <Button
+              label={t('admin.money.payouts.excuse.action')}
+              variant="secondary"
+              onPress={() => onExcuse(excusable)}
+            />
+          </span>
         </span>
       )}
       {excusedLive ? (

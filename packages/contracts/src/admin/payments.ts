@@ -360,6 +360,12 @@ const sessionsRefund = {
 const excusableCap = {
   excusableCap_piasters: casePiasters.optional(),
   /**
+   * 003:T147 (SRS DEC-160): beside the cap: the part of it the platform pays, the discount it bears
+   * (absent where there is none), and the sessions the cap counts. Additive (R-API-9).
+   */
+  excusableAddition_piasters: casePiasters.exactOptional(),
+  excusableSessions: z.int().nonnegative().exactOptional(),
+  /**
    * B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): an
    * excused release is already live on the enrollment (`excusedAddOf`'s `excused_live`), so none may
    * be added and no cap is shown; absent otherwise. Admin-only, additive (R-API-9).

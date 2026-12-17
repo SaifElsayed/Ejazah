@@ -2305,7 +2305,9 @@
             "alreadyMarked": "This release was already marked paid. Nothing changed.",
             "notFound": "This release was not found. Nothing changed.",
             "cancelled": "This excused release was cancelled, so it cannot be marked paid. Nothing changed.",
-            "amountChanged": "This release’s amount changed after you opened the page. Close this window and check the new amount before paying. Nothing was recorded."
+            "amountChanged": "This release’s amount changed after you opened the page. Close this window and check the new amount before paying. Nothing was recorded.",
+            "waitsForCase": "A case or a complaint was opened on this enrollment, so this release is not paid until it closes. Nothing was recorded.",
+            "withdrawn": "The teacher left the ijazah programme before this release was paid, so it is not paid. Nothing was recorded."
           },
           "title": "Mark {teacher}'s release paid",
           "addition": "Of this amount, {share} is transferred from Paymob’s dashboard, and {addition} is the administration’s addition, paid outside Paymob. Mark it once both are paid."
@@ -2357,7 +2359,6 @@
           "action": "Excused release",
           "title": "Excused release for {teacher}",
           "effect": "On the recitation track a teacher who withdraws is paid nothing. You may make one excused release per package, of at most the cap: his share of the sessions taken, each valued by its own order.",
-          "example": "Example: a package of 4 sessions × 200 EGP with a 300 EGP assessment fee, 2 sessions taken: the cap is 385.00 EGP.",
           "paymob": "Nothing is paid until it is executed by hand in Paymob's dashboard, then marked paid here.",
           "amountLabel": "Amount (EGP)",
           "amountHint": "Above zero and not above the cap, with at most two decimals.",
@@ -2376,7 +2377,9 @@
             "egpAwaited": "What one of this package’s orders brought in pounds is not recorded yet, so the cap is not known. Record it on the payments page first. Nothing changed."
           },
           "cap": "This package's cap now: {cap}",
-          "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page."
+          "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page.",
+          "basis": "{count, plural, =0 {No session was taken} one {The teacher’s share of # session taken, at the package’s price before the discount} other {The teacher’s share of # sessions taken, at the package’s price before the discount}}",
+          "difference": "Of it, {share} is the teacher’s share of what the student paid, and {addition} is the discount’s difference, paid by the platform outside Paymob."
         },
         "cancelExcuse": {
           "action": "Cancel the excused release",
@@ -2396,6 +2399,12 @@
           "note": "{count, plural, one {These figures leave out # release with no amount yet: what its order brought in pounds is not recorded.} other {These figures leave out # releases with no amount yet: what their orders brought in pounds is not recorded.}}",
           "open": "Open the orders to record",
           "row": "{count, plural, one {and # release with no amount yet} other {and # releases with no amount yet}}"
+        },
+        "ending": {
+          "atHalf": "At half the sessions",
+          "atProgrammeEnd": "When the programme is complete",
+          "withdrawn": "Not paid: the teacher left the ijazah programme before it was paid",
+          "absences": "The student’s absences after the last session: {amount} for the platform, not in the amount"
         }
       },
       "caseAmount": {

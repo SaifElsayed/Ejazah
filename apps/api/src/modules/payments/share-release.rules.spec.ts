@@ -22,6 +22,7 @@ import {
   type ReleaseSession,
   refundPartsOf,
   refundShareOf,
+  withheldBy,
 } from './share-release.rules.js';
 
 const WINDOW = 72;
@@ -390,14 +391,14 @@ describe('the ijazah track (ADR 0025 D2: 25% at half the sessions, the rest at t
     ]);
   });
 
-  it('owes no half when the package completed short of it: the end releases the whole share', () => {
+  it('owes no half when the package completed short of it: the end alone, the 3 delivered (003:T149)', () => {
     const sessions = sessionsWith(10).map((one) =>
       one.sequenceNumber > 3 ? { ...one, outcome: 'student_no_show' } : one,
     );
     expect(plan(facts({ track: 'ijazah_track', sessions }))).toEqual([
       {
         milestone: 'ijazah_end',
-        amount: 700_000,
+        amount: 210_000,
         dueAt: windowAfter(10),
         due: true,
         waitsForCase: false,
@@ -692,6 +693,14 @@ function programmeFacts({
     written,
   };
 }
+
+/** 003:T149: the sessions after the assessment in their months, 4 each, as the job writes them. */
+const inMonths = (sessions: readonly ReleaseSession[]): ReleaseSession[] =>
+  sessions.map((one) =>
+    one.sequenceNumber === 1
+      ? one
+      : { ...one, programmeMonth: Math.ceil((one.sequenceNumber - 1) / 4) },
+  );
 
 const milestonesOf = (input: ReleaseFacts, now: Date = LATER) =>
   plan(input, now).map(({ milestone }) => milestone);
@@ -1407,14 +1416,15 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
     // Session 13, the student's no-show, ends after session 12, the last done.
     const input = {
       ...stopped,
-      sessions: stopped.sessions.map((one) =>
+      sessions: inMonths(stopped.sessions).map((one) =>
         one.sequenceNumber === 13 ? { ...one, outcome: 'student_no_show' } : one,
       ),
     };
+    // 003:T149: session 13, month 3's, stays with the platform: 315,000 − 17,500.
     expect(plan(input)).toEqual([
       {
         milestone: 'programme_stopped',
-        amount: 315_000,
+        amount: 297_500,
         dueAt: windowAfter(13),
         due: true,
         waitsForCase: false,
@@ -1912,6 +1922,9 @@ describe('003:T127 the refund share an end release takes off (DEC-98)', () => {
 // administrator's excused release on a recitation teacher's dropout, the share the teacher would
 // have had before DEC-119 (003:T110's computation), each session by its own order; a computation,
 // never a planned release.
+/** 003:T147: the sessions a cap counts, and nothing of it the platform's: no discount. */
+const OWN = (sessions: number) => ({ addition_piasters: piasters(0), sessions });
+
 describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
   const dropout = (overrides: Parameters<typeof recitationFacts>[0]) => recitationFacts(overrides);
 
@@ -1928,7 +1941,7 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
             caseReasons: [reason],
           }),
         ),
-      ).toEqual({ cause: 'capped', cap_piasters: piasters(38_500) });
+      ).toEqual({ cause: 'capped', cap_piasters: piasters(38_500), ...OWN(3) });
     }
   });
 
@@ -1942,7 +1955,7 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
     );
     expect(
       excusedCapOf(facts({ status: 'cancelled', sessions, caseReasons: ['teacher_ended'] })),
-    ).toEqual({ cause: 'capped', cap_piasters: piasters(280_000) });
+    ).toEqual({ cause: 'capped', cap_piasters: piasters(280_000), ...OWN(4) });
   });
 
   it('red first: an administrator’s end that covered the programme’s suspension is a dropout too', () => {
@@ -1956,7 +1969,11 @@ describe('006:T032 the excused release’s cap (DEC-120, FR-762)', () => {
       }),
       coversSuspension: true,
     };
-    expect(excusedCapOf(covered)).toEqual({ cause: 'capped', cap_piasters: piasters(38_500) });
+    expect(excusedCapOf(covered)).toEqual({
+      cause: 'capped',
+      cap_piasters: piasters(38_500),
+      ...OWN(3),
+    });
     expect(excusedCapOf({ ...covered, coversSuspension: false })).toEqual({
       cause: 'not_teacher_dropout',
     });
@@ -1995,6 +2012,7 @@ describe('B-FA lane x: the excused release’s admission (Q-a3)', () => {
     expect(excusedAddOf('recitation', { facts: closed(), written: [] })).toEqual({
       cause: 'capped',
       cap_piasters: piasters(38_500),
+      ...OWN(3),
     });
   });
 
@@ -2014,6 +2032,7 @@ describe('B-FA lane x: the excused release’s admission (Q-a3)', () => {
     expect(excusedAddOf('recitation', undefined)).toEqual({
       cause: 'capped',
       cap_piasters: piasters(0),
+      ...OWN(0),
     });
   });
 });
@@ -2183,5 +2202,271 @@ describe('006:T063 a refund in the order’s currency, its effect on the teacher
     expect(planned(riyals(7_480))).toEqual([]);
     expect(planned(riyals(7_480, unknown))).toEqual([]);
     expect(planned(riyals(3_740, unknown))).toEqual([[null, 0, expect.anything()]]);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 003:T149 (SRS DEC-162; the owner, 2026-11-30 and 2026-12-17): the student who stopped attending. The
+// owner's example: 8 lessons of 200 EGP at 70 %, 140 a lesson.
+describe('003:T149 the absences after the last lesson delivered stay with the platform', () => {
+  const EIGHT: ReleaseOrder = {
+    ...facts().order,
+    paid_piasters: piasters(160_000),
+    share_piasters: piasters(112_000),
+  };
+  /** Eight sessions, `missed` by the student, the rest delivered. */
+  const held = (missed: readonly number[]): ReleaseSession[] =>
+    Array.from({ length: 8 }, (_, index) =>
+      at(index + 1, missed.includes(index + 1) ? 'student_no_show' : 'done'),
+    );
+  const ended = (missed: readonly number[], order: ReleaseOrder = EIGHT) =>
+    facts({ count: 8, order, orders: [order], sessions: held(missed) });
+  const amounts = (input: ReleaseFacts) =>
+    plannedReleases(input, { windowHours: WINDOW, now: LATER }).map(
+      ({ milestone, amount_piasters, absences_piasters }) => [
+        milestone,
+        amount_piasters,
+        absences_piasters,
+      ],
+    );
+
+  it('held to the fifth, absent for 6 to 8: 700 to the teacher, not 1,120, at today’s date', () => {
+    const input = ended([6, 7, 8]);
+    expect(amounts(input)).toEqual([['recitation_end', 70_000, 42_000]]);
+    expect(plan(input)).toMatchObject([{ dueAt: windowAfter(8), due: true }]);
+  });
+
+  it('absent for 3 and 4, held to 8: the whole 1,120', () => {
+    expect(amounts(ended([3, 4]))).toEqual([['recitation_end', 112_000, 0]]);
+  });
+
+  it('absent for 3 and for 7 and 8: the third is paid, the last two are not', () => {
+    expect(amounts(ended([3, 7, 8]))).toEqual([['recitation_end', 84_000, 28_000]]);
+  });
+
+  it('absent for every lesson: nothing is owed', () => {
+    expect(amounts(ended([1, 2, 3, 4, 5, 6, 7, 8]))).toEqual([]);
+  });
+
+  it('a make-up delivered after the absences, whatever its number, brings them back in', () => {
+    const sessions: ReleaseSession[] = [
+      ...held([7, 8]).map((one) =>
+        one.sequenceNumber === 2 ? { ...one, outcome: 'teacher_no_show' } : one,
+      ),
+      { sequenceNumber: 9, endsAt: endOf(9), outcome: 'done', madeUpSequence: 2 },
+    ];
+    expect(amounts({ ...ended([]), sessions })).toEqual([['recitation_end', 112_000, 0]]);
+  });
+
+  it('an absence corrected to a lesson delivered before the release is written counts again', () => {
+    expect(amounts(ended([6, 7]))).toEqual([['recitation_end', 112_000, 0]]);
+  });
+
+  it('says nothing of them while the package runs', () => {
+    const running = { ...ended([6, 7, 8]) };
+    expect(
+      amounts({ ...running, enrollment: { ...running.enrollment, status: 'confirmed' } }),
+    ).toEqual([['recitation_end', 112_000, 0]]);
+  });
+
+  it('takes the platform’s addition by the same rule: the discount of 50 % changes nothing', () => {
+    const half = {
+      ...EIGHT,
+      paid_piasters: piasters(80_000),
+      share_piasters: piasters(56_000),
+      topup_piasters: piasters(56_000),
+    };
+    const [release] = plannedReleases(ended([6, 7, 8], half), { windowHours: WINDOW, now: LATER });
+    expect(release).toMatchObject({
+      amount_piasters: 70_000,
+      topup_piasters: 35_000,
+      absences_piasters: 42_000,
+    });
+  });
+
+  it('a refund and the absences both come off, never below nothing', () => {
+    const refunded = (amount: number) => ({
+      ...EIGHT,
+      refund: refundInPounds(piasters(amount), piasters(160_000)),
+    });
+    // 20,000 refunded: 14,000 of his share.
+    expect(amounts(ended([6, 7, 8], refunded(20_000)))).toEqual([
+      ['recitation_end', 56_000, 42_000],
+    ]);
+    expect(amounts(ended([6, 7, 8], refunded(120_000)))).toEqual([]);
+  });
+
+  describe('on the ijazah track', () => {
+    const HALF = {
+      milestone: 'ijazah_half' as const,
+      amount_piasters: piasters(175_000),
+      topup_piasters: piasters(0),
+    };
+    const tenHeld = (done: number, written: ReleaseFacts['written'] = []) =>
+      facts({
+        track: 'ijazah_track',
+        sessions: sessionsWith(10).map((one) =>
+          one.sequenceNumber > done ? { ...one, outcome: 'student_no_show' } : one,
+        ),
+        written,
+      });
+
+    it('the half is not touched, the end is: held to the sixth of 10, 1,750 then 4,200 − 1,750', () => {
+      expect(amounts(tenHeld(6))).toEqual([
+        ['ijazah_half', 175_000, 0],
+        ['ijazah_end', 245_000, 280_000],
+      ]);
+      expect(amounts(tenHeld(6, [HALF]))).toEqual([['ijazah_end', 245_000, 280_000]]);
+    });
+
+    it('a half paid is not asked back: lessons worth less than it end at nothing', () => {
+      expect(amounts(tenHeld(2, [HALF]))).toEqual([]);
+    });
+
+    it('each month’s absences by its own order: 40 sessions, the last 4 missed, 4 × 166.25', () => {
+      const input = programmeFacts({
+        orders: [ASSESSMENT, ...monthsAfterFee(10)],
+        status: 'completed',
+        delivered: 41,
+      });
+      const sessions = inMonths(input.sessions).map((one) =>
+        one.sequenceNumber > 37 ? { ...one, outcome: 'student_no_show' } : one,
+      );
+      expect(amounts({ ...input, sessions })).toEqual([
+        ['ijazah_half', 175_000, 0],
+        ['ijazah_end', 525_000 - 66_500, 66_500],
+      ]);
+    });
+  });
+});
+
+describe('006:T071 a programme’s last release has no date before its last month exists (FR-703)', () => {
+  /** `exist` sessions of the offer's 40, its assessment before them, `delivered` of them all. */
+  const programme = (orders: readonly ReleaseOrder[], exist: number, delivered = 5) => {
+    const input = programmeFacts({ orders, delivered, count: 41 });
+    return {
+      ...input,
+      sessions: inMonths(input.sessions).slice(0, exist + 1),
+    };
+  };
+  const end = (input: ReleaseFacts) =>
+    plan(input).find(({ milestone }) => milestone === 'ijazah_end');
+
+  it('10 months, 3 paid: no date, and not due', () => {
+    expect(end(programme([ASSESSMENT, ...monthsAfterFee(3)], 12))).toMatchObject({
+      dueAt: undefined,
+      due: false,
+    });
+  });
+
+  it('the tenth month paid: its last session’s window, not due before the end', () => {
+    expect(end(programme([ASSESSMENT, ...monthsAfterFee(10)], 40))).toMatchObject({
+      dueAt: windowAfter(41),
+      due: false,
+    });
+  });
+
+  it('paid in full: the date as today', () => {
+    expect(end(programme([ASSESSMENT, REST_IN_FULL], 40))).toMatchObject({
+      dueAt: windowAfter(41),
+      due: false,
+    });
+  });
+
+  it('a make-up is not one of the offer’s: 39 and a make-up give no date', () => {
+    const input = programme([ASSESSMENT, REST_IN_FULL], 39);
+    const makeup = {
+      sequenceNumber: 42,
+      endsAt: endOf(42),
+      outcome: 'scheduled',
+      madeUpSequence: 3,
+      programmeMonth: 1,
+    };
+    expect(end({ ...input, sessions: [...input.sessions, makeup] })?.dueAt).toBeUndefined();
+  });
+
+  it('a completed programme keeps its date', () => {
+    const input = programme([ASSESSMENT, ...monthsAfterFee(10)], 40, 41);
+    expect(
+      end({ ...input, enrollment: { ...input.enrollment, status: 'completed' } }),
+    ).toMatchObject({ dueAt: windowAfter(41), due: true });
+  });
+});
+
+describe('003:T147 the excused release’s cap is of the price before the discount (DEC-160)', () => {
+  // The worked example: 4 × 200 with the fee 300 in it, the assessment and 2 lessons taken, 385.00.
+  const discounted = (paidPercent: number) => {
+    const cut = (order: ReleaseOrder): ReleaseOrder => {
+      const of = (amount: Piasters | null) => piasters(((amount ?? 0) * paidPercent) / 100);
+      const share_piasters = of(order.share_piasters);
+      return {
+        ...order,
+        paid_piasters: of(order.paid_piasters),
+        share_piasters,
+        topup_piasters: piasters((order.share_piasters ?? 0) - share_piasters),
+      };
+    };
+    return recitationFacts({
+      orders: [cut(RECITATION_ASSESSMENT), cut(RECITATION_REST)],
+      status: 'cancelled',
+      cancellationReason: 'admin',
+      delivered: 3,
+      caseReasons: ['teacher_ended'],
+    });
+  };
+
+  it.each([
+    ['no discount', 100, 0],
+    ['a discount of 50 %', 50, 19_250],
+    ['a discount of 100 %', 0, 38_500],
+  ])('385.00 at %s', (_, paid, addition) => {
+    expect(excusedCapOf(discounted(paid))).toEqual({
+      cause: 'capped',
+      cap_piasters: 38_500,
+      addition_piasters: addition,
+      sessions: 3,
+    });
+  });
+});
+
+describe('003:T120 a written release that is not to be paid now (DEC-85)', () => {
+  const left = facts({
+    track: 'ijazah_track',
+    status: 'cancelled',
+    sessions: sessionsWith(6),
+    caseReasons: ['teacher_ended'],
+  });
+
+  it('the teacher left the ijazah programme: withdrawn, whether or not its case is open', () => {
+    expect(withheldBy(left, 'ijazah_half')).toBe('withdrawn');
+    expect(withheldBy({ ...left, caseOpen: true }, 'ijazah_half')).toBe('withdrawn');
+  });
+
+  it('a matter open on the enrollment: it waits for the case', () => {
+    const running = facts({ track: 'ijazah_track', status: 'confirmed', caseOpen: true });
+    expect(withheldBy(running, 'ijazah_half')).toBe('waits_for_case');
+    expect(withheldBy({ ...running, caseOpen: false }, 'ijazah_half')).toBeUndefined();
+  });
+
+  it('an end that covered the programme’s suspension is a dropout too, another end is not', () => {
+    const input = programmeFacts({
+      orders: [ASSESSMENT, REST_IN_FULL],
+      status: 'cancelled',
+      cancellationReason: 'admin',
+    });
+    const covered = { ...input, caseReasons: ['admin_ended'], coversSuspension: true };
+    expect(withheldBy(covered, 'ijazah_half')).toBe('withdrawn');
+    expect(withheldBy({ ...covered, coversSuspension: false }, 'ijazah_half')).toBeUndefined();
+  });
+
+  it('a close on the student’s fault withholds nothing once its case is settled', () => {
+    expect(
+      withheldBy({ ...left, caseReasons: ['student_complaint_ended'] }, 'ijazah_half'),
+    ).toBeUndefined();
+  });
+
+  it('never the excused release, the administrator’s own decision on an open case (FR-762)', () => {
+    const excused = facts({ status: 'cancelled', caseReasons: ['teacher_ended'], caseOpen: true });
+    expect(withheldBy(excused, 'dropout_excused')).toBeUndefined();
   });
 });

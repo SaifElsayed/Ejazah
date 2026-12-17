@@ -64,6 +64,9 @@ const MARK_REFUSED: Readonly<Record<string, MessageKey>> = {
   amount_changed: AMOUNT_CHANGED,
   already_marked: 'admin.money.payouts.mark.refused.alreadyMarked',
   cancelled: 'admin.money.payouts.mark.refused.cancelled',
+  // 003:T120: a matter opened on its enrollment, or the teacher left the ijazah programme.
+  waits_for_case: 'admin.money.payouts.mark.refused.waitsForCase',
+  withdrawn: 'admin.money.payouts.mark.refused.withdrawn',
 };
 
 /** A `CONFLICT`'s words by its cause; another key's conflict, the panel's reused-key words. */

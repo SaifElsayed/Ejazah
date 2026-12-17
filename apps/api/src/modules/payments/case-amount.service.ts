@@ -195,12 +195,22 @@ async function excusableCapOf(
   enrollmentId: string,
   track: PackageTrack,
   reads: CaseAmountReads,
-): Promise<{ readonly excusableCap_piasters?: Piasters; readonly excusedLive?: true }> {
+): Promise<{
+  readonly excusableCap_piasters?: Piasters;
+  readonly excusableAddition_piasters?: Piasters;
+  readonly excusableSessions?: number;
+  readonly excusedLive?: true;
+}> {
   if (track !== 'recitation' || !EXCUSABLE.has(amount.cause)) return {};
   const admission = await reads.excusedAddOf(tx, enrollmentId, track);
   // B-FA lane r2 (Q-a6 (a)): the same answer says one is live already.
   if (admission.cause === 'excused_live') return { excusedLive: true };
-  return admission.cause === 'capped' && toPlainNumber(admission.cap_piasters) > 0
-    ? { excusableCap_piasters: admission.cap_piasters }
-    : {};
+  if (admission.cause !== 'capped' || admission.cap_piasters === 0) return {};
+  // 003:T147 (DEC-160): this package's own figures, and what of the cap the platform pays.
+  const { cap_piasters, addition_piasters, sessions } = admission;
+  return {
+    excusableCap_piasters: cap_piasters,
+    ...(addition_piasters === 0 ? {} : { excusableAddition_piasters: addition_piasters }),
+    excusableSessions: sessions,
+  };
 }
