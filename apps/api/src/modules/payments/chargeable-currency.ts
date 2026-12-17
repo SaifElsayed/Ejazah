@@ -22,21 +22,51 @@ export function canChargeOf(
     : (currency) => payment.canCharge?.(currency) ?? true;
 }
 
-/** Whether the gateway can charge; where it cannot, one line with the cause, which names no currency. */
+type Gateway = Partial<Pick<PaymentPort, 'canCharge'>>;
+
+/** Each gateway's programmes already said; the process has one gateway. */
+const said = new WeakMap<Gateway, Set<string>>();
+
+/**
+ * Whether the gateway can charge an automatic month; where it cannot, one line with the cause, which
+ * names no currency: 006:T073, once for a programme and a process, the sweep asking every minute.
+ */
 export function isChargeable(
-  payment: Partial<Pick<PaymentPort, 'canCharge'>>,
+  payment: Gateway,
   currency: Currency,
   enrollmentId: string,
   log: Pick<Logger, 'info'> | undefined,
 ): boolean {
   if (payment.canCharge === undefined || payment.canCharge(currency)) return true;
-  log?.info({ enrollmentId, cause: CAUSE }, 'A payment was refused for its currency');
+  const enrollments = said.get(payment) ?? new Set<string>();
+  said.set(payment, enrollments);
+  if (!enrollments.has(enrollmentId)) sayRefused(enrollmentId, log);
+  enrollments.add(enrollmentId);
   return false;
 }
 
-/** Refuses `CONFLICT` with its cause where the gateway cannot charge. */
-export function requireChargeable(...asked: Parameters<typeof isChargeable>): void {
-  if (isChargeable(...asked)) return;
+function sayRefused(enrollmentId: string, log: Pick<Logger, 'info'> | undefined): void {
+  log?.info({ enrollmentId, cause: CAUSE }, 'A payment was refused for its currency');
+}
+
+/**
+ * 006:T073: whether an order shown in a currency can be charged at all, in it or in pounds (ADR 0032),
+ * for the read that tells a paused student why. `main.ts` hands it to booking.
+ */
+export function chargeableCurrencyOf(payment: Gateway): (currency: Currency) => boolean {
+  const canCharge = canChargeOf(payment);
+  return (currency) => canCharge === undefined || canCharge(currency) || canCharge('EGP');
+}
+
+/** Refuses `CONFLICT` with its cause where the gateway cannot charge, each refusal its own line. */
+export function requireChargeable(
+  payment: Gateway,
+  currency: Currency,
+  enrollmentId: string,
+  log: Pick<Logger, 'info'> | undefined,
+): void {
+  if (payment.canCharge === undefined || payment.canCharge(currency)) return;
+  sayRefused(enrollmentId, log);
   throw markRefusalLogged(
     new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: CAUSE }] }),
   );

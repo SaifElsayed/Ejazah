@@ -2,7 +2,7 @@
 // The worked example throughout: a 10,000 EGP package of 10 sessions, the teacher's share at 70%
 // (7,000 EGP, 700,000 piasters, 700 EGP a session), the ijazah half at 25% (1,750 EGP), the dispute
 // window 72 hours.
-import { money, type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { money, type Piasters, piasters, shareLeft, toPlainNumber } from '@ijazah/money';
 import { addDays, addHours, addMinutes } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
@@ -2397,13 +2397,18 @@ describe('003:T147 the excused release’s cap is of the price before the discou
   // The worked example: 4 × 200 with the fee 300 in it, the assessment and 2 lessons taken, 385.00.
   const discounted = (paidPercent: number) => {
     const cut = (order: ReleaseOrder): ReleaseOrder => {
-      const of = (amount: Piasters | null) => piasters(((amount ?? 0) * paidPercent) / 100);
+      const of = (full_piasters: Piasters | null) =>
+        piasters(((full_piasters ?? 0) * paidPercent) / 100);
       const share_piasters = of(order.share_piasters);
       return {
         ...order,
         paid_piasters: of(order.paid_piasters),
         share_piasters,
-        topup_piasters: piasters((order.share_piasters ?? 0) - share_piasters),
+        topup_piasters: shareLeft(
+          order.share_piasters ?? piasters(0),
+          [share_piasters],
+          piasters(0),
+        ),
       };
     };
     return recitationFacts({

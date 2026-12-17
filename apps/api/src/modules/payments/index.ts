@@ -535,6 +535,8 @@ export type {
   RecordedCharge,
 } from './automatic-charge.js';
 export { deleteProgrammeCard } from './programme-cards.js';
+// 006:T073: whether a currency can be charged, in it or in pounds, for `programme.get`'s paused student.
+export { chargeableCurrencyOf } from './chargeable-currency.js';
 // 006:T018 (FR-726, FR-727; the owner's approval of lane f's stop, 2026-11-24): the student's saved
 // card for `programme.get` (its last four digits and brand, never its token, SC-707), and every
 // order of an enrollment for the administrator's programme page.
