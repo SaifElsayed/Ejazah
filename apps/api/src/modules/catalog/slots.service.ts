@@ -229,9 +229,34 @@ export function reachesOf(
   return reachesInto(slots, [{ ...candidate, id: candidate.id ?? NEW_TIME }], weekOf);
 }
 
+/**
+ * 006:T048's follow-up (3) (batch A1, as the owner widened it on 2026-12-17): the first deactivated
+ * one of `slots` whose own minutes `candidate` shares while a student still holds it (booking's
+ * `slotInUse`); null for none. A slot's save and a make-up time's read it alike, under the same locks.
+ */
+export async function closedTimeInUse(
+  tx: Transaction,
+  slots: readonly SlotRow[],
+  candidate: WeeklyTime,
+  weekOf: Date,
+  use: Pick<CatalogUse, 'slotInUse'>,
+): Promise<SlotRow | null> {
+  for (const slot of slots) {
+    if (slot.isActive || overlapsWeekly(candidate, [slot], weekOf) === null) continue;
+    if (await use.slotInUse(tx, slot.id)) return slot;
+  }
+  return null;
+}
+
+/** `SLOT_OVERLAP`'s cause for a closed time still held, the one such cause the error carries. */
+export const OVERLAPS_TIME_IN_USE = 'overlaps_time_in_use';
+
 /** Why a weekly slot was refused, as its one log line names it (003:T129; 006:T048). */
 type SlotRefusalReason =
-  SlotsCreateRefusalCause | 'overlaps_makeup_time' | 'overlaps_stretched_time';
+  | SlotsCreateRefusalCause
+  | 'overlaps_makeup_time'
+  | 'overlaps_stretched_time'
+  | typeof OVERLAPS_TIME_IN_USE;
 
 /**
  * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
@@ -239,7 +264,11 @@ type SlotRefusalReason =
  */
 function refusal(
   log: Logger,
-  ids: { readonly teacherUserId: string; readonly makeupTimeId?: string },
+  ids: {
+    readonly teacherUserId: string;
+    readonly makeupTimeId?: string;
+    readonly slotId?: string;
+  },
   errorCode: ErrorCode,
   reason: SlotRefusalReason,
 ): DomainError {
@@ -248,7 +277,9 @@ function refusal(
     new DomainError(
       errorCode,
       undefined,
-      errorCode === 'CONFLICT' ? { details: [{ path: 'cause', code: reason }] } : {},
+      errorCode === 'CONFLICT' || reason === OVERLAPS_TIME_IN_USE
+        ? { details: [{ path: 'cause', code: reason }] }
+        : {},
     ),
   );
 }
@@ -449,7 +480,7 @@ export class SlotsService implements TeacherSlots {
   /**
    * Refuses `candidate` sharing a minute of the week with another active slot (R-206, FR-317), or
    * with a kept make-up time (003:T129), the latter read here unless the caller read them under the
-   * same locks already.
+   * same locks already. T048's follow-up (3): a deactivated slot a student still holds counts too.
    */
   async #refuseOverlap(
     tx: Transaction,
@@ -463,9 +494,19 @@ export class SlotsService implements TeacherSlots {
       throw new DomainError('SLOT_OVERLAP');
     }
     // 006:T048: the minutes a stretched weekly time holds, a deactivated one's included.
-    const reaches = reachesOf(await this.#store.slotsOf(tx, teacherUserId), candidate, weekOf);
+    const slots = await this.#store.slotsOf(tx, teacherUserId);
+    const reaches = reachesOf(slots, candidate, weekOf);
     if (reaches.length > 0 && (await this.#use.stretchHeld(tx, reaches))) {
       throw refusal(log, { teacherUserId }, 'SLOT_OVERLAP', 'overlaps_stretched_time');
+    }
+    const closed = await closedTimeInUse(tx, slots, candidate, weekOf, this.#use);
+    if (closed !== null) {
+      throw refusal(
+        log,
+        { teacherUserId, slotId: closed.id },
+        'SLOT_OVERLAP',
+        OVERLAPS_TIME_IN_USE,
+      );
     }
     const kept = makeupTimes ?? (await this.#store.keptMakeupTimesOf(tx, teacherUserId));
     const met = overlapsWeekly({ ...candidate, id: null }, kept, weekOf);

@@ -131,7 +131,28 @@ export async function renewedAfter(
 }
 
 /**
- * Whether the weekly slot is taken at `at` by anyone but `exceptEnrollmentId`: an enrollment awaiting
+ * 006:T047's follow-up (8): the ended enrollment with the student's own earlier months on its
+ * package, whose late make-ups keep them `confirmed` on the weekly time the pair goes on with. The
+ * ids are UUID v7, in time order. Over `enrollments.student_user_id`'s index, a student's few.
+ */
+export async function pairMonthsTo(
+  tx: Pick<Transaction, 'enrollment'>,
+  ended: Pick<RenewalSource, 'enrollmentId' | 'studentUserId' | 'packageId'>,
+): Promise<string[]> {
+  const rows = await tx.enrollment.findMany({
+    where: {
+      studentUserId: ended.studentUserId,
+      packageId: ended.packageId,
+      id: { lte: ended.enrollmentId },
+    },
+    orderBy: { id: 'asc' },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
+/**
+ * Whether the weekly slot is taken at `at` by anyone but `exceptEnrollmentIds`: an enrollment awaiting
  * payment or confirmed, or an unexpired, unreleased hold. The caller holds the slot's row.
  *
  * 006:T042: and, as booking's occupancy reads them (T039, T041), such an enrollment's weekly time
@@ -144,11 +165,11 @@ export async function renewedAfter(
 export async function slotTakenExcept(
   tx: Pick<Transaction, 'enrollment' | 'slotHold' | 'enrollmentSlot' | 'enrollmentTimeRequest'>,
   slotId: string,
-  exceptEnrollmentId: string,
+  exceptEnrollmentIds: readonly string[],
   at: Date,
 ): Promise<boolean> {
   const other = {
-    id: { not: exceptEnrollmentId },
+    id: { notIn: [...exceptEnrollmentIds] },
     status: { in: [...TAKING] },
     deletedAt: null,
     slotReleasedAt: null,
@@ -170,7 +191,7 @@ export async function slotTakenExcept(
     tx.enrollmentTimeRequest.findFirst({
       where: {
         proposedSlotId: slotId,
-        enrollmentId: { not: exceptEnrollmentId },
+        enrollmentId: { notIn: [...exceptEnrollmentIds] },
         OR: [
           { state: 'open' },
           {

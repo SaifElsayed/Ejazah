@@ -208,6 +208,8 @@ function worldOf({
       read('renewedAfter');
       return renewedSince;
     },
+    // T047's follow-up (8): the reads without them are `recitation-renewal.spec.ts`'s.
+    pairMonthsTo: async (_tx, { enrollmentId }) => [enrollmentId],
     slotTakenExcept: async (_tx, slotId) => {
       read('slotTaken');
       return timeTaken || takenSlots.includes(slotId);

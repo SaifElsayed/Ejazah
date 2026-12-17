@@ -750,6 +750,34 @@ describe('a stretched weekly time’s minutes (006:T048)', () => {
     ]);
   });
 
+  // T048's follow-up (3), as the owner widened it on 2026-12-17.
+  it('refuses the own minutes of a deactivated time a student holds, and takes them once free', async () => {
+    const off = { ...sunday, isActive: false };
+    const own = { ...at1730, startTimeLocal: '17:00' } as const;
+    const { log, lines } = recordingLog();
+    const { service, events } = world({ slots: [off], inUse: [off.id] });
+    await expect(service.create(TEACHER, own, log)).rejects.toMatchObject({
+      code: 'SLOT_OVERLAP',
+      details: [{ path: 'cause', code: 'overlaps_time_in_use' }],
+    });
+    expect(events).not.toContain('insert');
+    expect(lines).toEqual([
+      {
+        at: 'info',
+        fields: {
+          teacherUserId: TEACHER,
+          slotId: off.id,
+          errorCode: 'SLOT_OVERLAP',
+          reason: 'overlaps_time_in_use',
+        },
+        message: 'A weekly slot was refused',
+      },
+    ]);
+    const free = world({ slots: [off] });
+    await free.service.create(TEACHER, own, LOG);
+    expect(free.events).toContain('insert');
+  });
+
   it('refuses moving or reactivating a slot onto them, a deactivated time’s lesson counted', async () => {
     const off = { ...sunday, isActive: false };
     const monday = stored({ dayOfWeek: 1, startTimeLocal: '17:30:00', durationMinutes: 30 });

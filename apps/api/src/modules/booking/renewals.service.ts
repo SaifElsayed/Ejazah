@@ -119,6 +119,7 @@ import {
   openRenewalOf,
   openRenewalOnSlot,
   notRenewedAmong,
+  pairMonthsTo,
   recitationMonthsAfter,
   type RenewalsDuePage,
   type RenewalSource,
@@ -223,17 +224,19 @@ export interface RenewalStore extends RenewalLockStore {
     packageId: string,
     after: Date,
   ): Promise<boolean>;
+  /** T047's follow-up (8): the ended month and the student's earlier ones on its package. */
+  pairMonthsTo(tx: Transaction, source: RenewalSource): Promise<readonly string[]>;
   slotTakenExcept(
     tx: Transaction,
     slotId: string,
-    exceptEnrollmentId: string,
+    exceptEnrollmentIds: readonly string[],
     at: Date,
   ): Promise<boolean>;
-  /** 006:T047: the teacher's week, the ended enrollment's own uses left out. */
+  /** 006:T047: the teacher's week, the uses of the enrollments named left out. */
   teacherWeekOf(
     tx: Transaction,
     teacherUserId: string,
-    exceptEnrollmentId: string,
+    exceptEnrollmentIds: readonly string[],
     reads: OccupancyReads,
   ): Promise<TeacherWeek>;
   packageOf(
@@ -288,9 +291,10 @@ const renewalReads: Omit<RenewalStore, 'insertRenewal'> = {
   monthEndOf: async (tx, enrollmentId) =>
     (await monthEndsAmong(tx, [enrollmentId])).get(enrollmentId) ?? null,
   renewedAfter,
+  pairMonthsTo,
   slotTakenExcept,
-  teacherWeekOf: (tx, teacherUserId, exceptEnrollmentId, reads) =>
-    teacherWeekOf(tx, teacherUserId, exceptEnrollmentId, reads),
+  teacherWeekOf: (tx, teacherUserId, exceptEnrollmentIds, reads) =>
+    teacherWeekOf(tx, teacherUserId, exceptEnrollmentIds, reads),
   packageOf: teacherPackageOf,
   slotOf: readSlot,
   standingOf: readStanding,
@@ -409,7 +413,8 @@ export function createRenewals({
 
   /**
    * 006:T042: whether another enrollment, hold or request takes a kept time at `at`; 006:T047 (PR
-   * #175 r1 A1): or any minute of the renewal's lessons on it, from the first (this file's head).
+   * #175 r1 A1): or any minute of the renewal's lessons on it, from the first (this file's head). The
+   * student's own earlier months on the package are no other's (T047's follow-up (8)).
    */
   const anyTimeTaken = async (
     tx: Transaction,
@@ -418,11 +423,12 @@ export function createRenewals({
     at: Date,
   ): Promise<boolean> => {
     // One query at a time on the one transaction.
+    const months = await store.pairMonthsTo(tx, source);
     for (const { slotId } of times.kept) {
-      if (await store.slotTakenExcept(tx, slotId, source.enrollmentId, at)) return true;
+      if (await store.slotTakenExcept(tx, slotId, months, at)) return true;
     }
-    const { teacherUserId, enrollmentId, durationMinutes } = source;
-    const week = await store.teacherWeekOf(tx, teacherUserId, enrollmentId, occupancyReads);
+    const { teacherUserId, durationMinutes } = source;
+    const week = await store.teacherWeekOf(tx, teacherUserId, months, occupancyReads);
     const leadHours = await settings.read(FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours);
     const own = times.kept.map(({ slotId }) => times.slots.get(slotId) as RenewalSlot);
     return own.some((slot) => {
