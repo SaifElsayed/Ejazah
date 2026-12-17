@@ -1015,6 +1015,22 @@
         "title": "Add admin",
         "workEmail": "Work email"
       },
+      "certificateName": {
+        "button": "Correct the name on the ijazah",
+        "confirm": "Save the name",
+        "current": "The name now: {name}",
+        "currentNone": "The student has not written a name yet.",
+        "effects": {
+          "next": "This name is printed on every ijazah issued to the student from now on.",
+          "signed": "An ijazah already signed off does not change.",
+          "unsigned": "Every ijazah not yet signed off is printed again with it."
+        },
+        "invalid": "This name cannot be printed. Write it as on the student’s card, on one line.",
+        "nameHint": "{min} to {max} characters, on one line.",
+        "nameLabel": "The name as printed",
+        "reasonLabel": "Reason for the correction (required)",
+        "title": "Correct {name}’s name on the ijazah"
+      },
       "confirm": {
         "acceptDocument": {
           "confirm": "Accept the document",
@@ -4213,6 +4229,7 @@
           "notPending": "No deletion is pending on this account now.",
           "close": "Close"
         },
+        "certificateName": "Name on the ijazah",
         "deleted": "Deleted",
         "deletionErasesAt": "Erased for good on",
         "deletionRequestedAt": "Deletion asked on",

@@ -67,6 +67,9 @@
 // 004:T100: `runningEnrollments`, how many confirmed enrollments the person has now, as student or
 // teacher (booking's `confirmedEnrollmentsOf`, verification → booking), for the dialogs that end them.
 //
+// 005:T042 (V8; FR-602): a student's record answers `certificateName`, the name on the ijazah, null
+// while none is held; nobody else's has the field.
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
@@ -418,6 +421,8 @@ export function createUserDirectoryService({
           recent: cancellationRequests.recent,
         },
         runningEnrollments: running.length,
+        // 005:T042.
+        ...(record.role === 'student' ? { certificateName: record.certificateName } : {}),
         ...(repeatedAbsences === undefined ? {} : { repeatedAbsences }),
         // T072 (Q9 (a)).
         enrollmentsSlotHeldUntil: heldUntil === null ? null : heldUntil.toISOString(),

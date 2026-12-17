@@ -189,6 +189,11 @@ export const usersGetOutput = z.object({
    * it did. Additive (R-API-9).
    */
   runningEnrollments: z.int().nonnegative().optional(),
+  /**
+   * 005:T042 (V8): a student's name on the ijazah (`users.certificate_name`), null while none is
+   * held; absent for anyone else. Additive (R-API-9).
+   */
+  certificateName: z.string().nullable().optional(),
   /** A teacher's only (FR-451, SRS FR-ADMIN-4 as amended on 2026-11-05). */
   repeatedAbsences: z.array(userRepeatedAbsence).optional(),
   /**
