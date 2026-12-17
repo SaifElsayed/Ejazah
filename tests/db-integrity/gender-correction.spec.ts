@@ -571,7 +571,7 @@ describe('the gender the administrator saw (005:T041)', () => {
   it('the flagged person: the name, the role and the declared gender; a deleted one without the name', async () => {
     const made = await confirmedWorld('female');
     await database.user.update({ where: { id: made.teacherId }, data: { displayName: 'المعلمة' } });
-    const read = () => database.$transaction((tx) => flaggedPersonOf(tx, made.teacherId), OPTIONS);
+    const read = () => flaggedPersonOf(database.includeDeleted, made.teacherId);
     expect(await read()).toEqual({
       displayName: 'المعلمة',
       role: 'teacher',
@@ -580,8 +580,9 @@ describe('the gender the administrator saw (005:T041)', () => {
     await database.user.update({ where: { id: made.teacherId }, data: { deletedAt: NOW } });
     expect(await read()).toEqual({ displayName: null, role: 'teacher', declaredGender: 'female' });
     expect(
-      await database.$transaction((tx) => flaggedPersonOf(tx, randomUUID()), OPTIONS),
+      await database.$transaction((tx) => flaggedPersonOf(tx, made.teacherId), OPTIONS),
     ).toBeNull();
+    expect(await flaggedPersonOf(database.includeDeleted, randomUUID())).toBeNull();
   });
 });
 

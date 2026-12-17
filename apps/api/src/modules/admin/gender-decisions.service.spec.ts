@@ -202,7 +202,7 @@ const flags: AdminGenderFlags = {
 const unreached = (): never => {
   throw new Error('the correction is not this case');
 };
-const decisions = createGenderDecisions({
+const dependencies = {
   flags,
   log,
   reads,
@@ -211,7 +211,8 @@ const decisions = createGenderDecisions({
   orders: unreached,
   rerenderOfParty: unreached,
   standing: { ban: unreached, banStudent: unreached },
-});
+};
+const decisions = createGenderDecisions(dependencies);
 
 function worldOf(person: Gender) {
   const other = otherGender(person);
@@ -284,6 +285,25 @@ describe('genderFlags.get', () => {
       role: 'student',
       declaredGender: 'male',
     });
+  });
+
+  it('reads the person through `includeDeleted` when the database is handed in', async () => {
+    worldOf('male');
+    const includeDeleted = { user: {} } as never;
+    const clients: unknown[] = [];
+    const bound = createGenderDecisions({
+      ...dependencies,
+      database: { includeDeleted },
+      reads: {
+        ...reads,
+        flaggedPersonOf: async (client) => {
+          clients.push(client);
+          return null;
+        },
+      },
+    });
+    expect(await bound.get(TX, ADMIN, { flagId: FLAG })).not.toHaveProperty('flagged');
+    expect(clients).toEqual([includeDeleted]);
   });
 
   // 005:T023 (Q-G1 (b)): the lines.

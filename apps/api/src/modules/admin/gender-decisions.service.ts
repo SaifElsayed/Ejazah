@@ -85,7 +85,7 @@ import type {
 } from '@ijazah/contracts/admin';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
-import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import {
   DomainError,
   type ErrorCode,
@@ -138,7 +138,10 @@ export interface GenderDecisionReads {
   /** The live accounts' declared genders (identity's); a deleted account is absent. */
   gendersOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, Gender>>;
   /** 005:T041: the flagged person, deleted or not (identity's); null for no such account. */
-  flaggedPersonOf(tx: Transaction, userId: string): Promise<FlaggedPerson | null>;
+  flaggedPersonOf(
+    client: Parameters<typeof flaggedPersonOf>[0],
+    userId: string,
+  ): Promise<FlaggedPerson | null>;
   /**
    * 005:T023 (Q-G1 (b)): what the preview's lines are drawn from: the enrollments (booking's
    * `enrollmentsAmong`; a soft-deleted one absent), their subjects (catalog's `subjectSummariesOf`)
@@ -348,6 +351,11 @@ export interface GenderDecisionsDependencies {
   readonly flags: AdminGenderFlags;
   readonly log: Pick<Logger, 'info' | 'warn'>;
   readonly reads?: GenderDecisionReads;
+  /**
+   * 005:T041: what `get` reads the flagged person through, deleted ones included (R-DB-3), as the
+   * user directory's; without it a deleted person is not named and the page keeps the id.
+   */
+  readonly database?: Pick<Database, 'includeDeleted'>;
   /** 005:T014: sessions' `EnrollmentSide`, bound by `main.ts` to booking's. */
   readonly enrollments: Pick<EnrollmentSide, 'enrollmentFor' | 'lockEnrollments' | 'cancel'>;
   /** 005:T014: the kernel's idempotency, keyed on the call's transaction (`runOn`). */
@@ -478,6 +486,7 @@ export function createGenderDecisions({
   flags,
   log,
   reads = genderDecisionReads,
+  database,
   enrollments,
   idempotency,
   orders,
@@ -672,7 +681,7 @@ export function createGenderDecisions({
     get: async (tx, adminId, input) => {
       const detail = await flags.detail(tx, adminId, input, log);
       const person = detail.flaggedUserId;
-      const flagged = await reads.flaggedPersonOf(tx, person);
+      const flagged = await reads.flaggedPersonOf(database?.includeDeleted ?? tx, person);
       const enrollmentIds = await wouldEnd(tx, person);
       const lines =
         enrollmentIds.length === 0

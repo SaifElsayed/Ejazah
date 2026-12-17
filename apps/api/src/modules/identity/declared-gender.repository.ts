@@ -4,7 +4,7 @@
 // (T014) and fraud ban (T015) call it, under the person's `users` lock they take first; no user
 // procedure reaches it (R-GENDER-6, the surfaces' CI test). The write is one conditional update from
 // the gender read under that lock, so it never writes over a value it did not read.
-import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 
 type Client = Pick<Transaction, 'user'>;
 
@@ -30,21 +30,25 @@ export interface FlaggedPerson {
 }
 
 /**
- * 005:T041: the person a gender flag names, deleted or not, on the caller's transaction: a deleted
- * one's name is left out (FR-426). Raw, since the client hides a deleted user from a transaction
- * (`soft-delete.repository.ts`); null for no such account. One read by the primary key, no lock.
+ * 005:T041: the person a gender flag names. On `database.includeDeleted`, deleted or not, a deleted
+ * one's name left out (FR-426); on a transaction, a live one only (`soft-delete.repository.ts`).
+ * Null for no such account. One read by the primary key, no lock.
  */
 export async function flaggedPersonOf(
-  tx: Pick<Transaction, '$queryRaw'>,
+  client: Pick<Database['includeDeleted'], 'user'> | Client,
   userId: string,
 ): Promise<FlaggedPerson | null> {
-  const [row] = await tx.$queryRaw<FlaggedPerson[]>`
-    SELECT CASE WHEN u.deleted_at IS NULL THEN u.display_name END AS "displayName",
-           (SELECT r.role::text FROM user_roles r WHERE r.user_id = u.id LIMIT 1) AS "role",
-           u.gender::text AS "declaredGender"
-      FROM users u
-     WHERE u.id = ${userId}::uuid`;
-  return row ?? null;
+  // One call for the two clients, which answer the same row; their generic types do not unite.
+  const user = await (client as Client).user.findUnique({
+    where: { id: userId },
+    select: { displayName: true, gender: true, deletedAt: true, roles: { select: { role: true } } },
+  });
+  if (user === null) return null;
+  return {
+    displayName: user.deletedAt === null ? user.displayName : null,
+    role: user.roles[0]?.role ?? null,
+    declaredGender: user.gender,
+  };
 }
 
 /**
