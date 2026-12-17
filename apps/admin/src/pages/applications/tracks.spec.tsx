@@ -211,3 +211,53 @@ describe('the queue’s tracks and the credentials’ heading (R3, item 5)', () 
     expect(await detail.findByText(ar('admin.applications.detail.credentials'))).toBeTruthy();
   });
 });
+
+// 002:T215 (V1, DEC-131): a teacher of the recitation track needs no ijazah, as the server rules
+// (`application-review.service.ts`, `approve`); an undecided one still blocks him.
+describe('«اعتماد» and the tracks (002:T215)', () => {
+  const call = { completedOn: '2026-10-15', outcome: 'suitable', notes: 'حوار جيد' };
+  const ijazah = (status: 'pending' | 'rejected') => ({
+    credentialId: '0193a6f0-0000-7000-8000-0000000000c0',
+    subject: QURAN,
+    status,
+    documentId: '0193a6f0-0000-7000-8000-0000000000e0',
+  });
+  const REASONS = [
+    'admin.applications.blocked.callNotRecorded',
+    'admin.applications.blocked.credentialUndecided',
+    'admin.applications.blocked.noneApproved',
+  ] as const;
+
+  it.each([
+    ['recitation alone, no ijazah', ['recitation'], [], null],
+    ['both tracks, the ijazah rejected', ['ijazah_track', 'recitation'], [ijazah('rejected')], null],
+    [
+      'both tracks, the ijazah undecided',
+      ['ijazah_track', 'recitation'],
+      [ijazah('pending')],
+      'admin.applications.blocked.credentialUndecided',
+    ],
+    [
+      'the ijazah track alone, the ijazah rejected',
+      ['ijazah_track'],
+      [ijazah('rejected')],
+      'admin.applications.blocked.noneApproved',
+    ],
+    [
+      'an older answer with no tracks, no ijazah',
+      undefined,
+      [],
+      'admin.applications.blocked.noneApproved',
+    ],
+  ] as const)('%s', async (_name, tracks, credentials, blocked) => {
+    open(detailOf({ ...(tracks === undefined ? {} : { tracks }), credentials, call }));
+    const detail = await aside();
+    const approve = (await detail.findByRole('button', {
+      name: ar('admin.applications.detail.approve'),
+    })) as HTMLButtonElement;
+    expect(approve.disabled).toBe(blocked !== null);
+    for (const reason of REASONS) {
+      expect(detail.queryAllByText(ar(reason)).length > 0).toBe(reason === blocked);
+    }
+  });
+});

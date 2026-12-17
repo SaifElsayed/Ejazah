@@ -935,8 +935,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 
 The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\owner-decisions.md`, its numbers as in «Batch A1»), SRS DEC-159, ADR 0019 D3 as amended. The design of each task: `ejazah-tools\release-plan\batch-a\plan-a2.md`.
 
-- [ ] T215 The panel approves a teacher of the recitation track alone (V1; DEC-131). `blockedReasons` asks for an approved ijazah only when the tracks do not include `recitation`, as the server does. Acceptance: recitation alone approved; both tracks with a rejected ijazah approved; ijazah alone still blocked.
+- [x] T215 The panel approves a teacher of the recitation track alone (V1; DEC-131). `blockedReasons` asks for an approved ijazah only when the tracks do not include `recitation`, as the server does. Acceptance: recitation alone approved; both tracks with a rejected ijazah approved; ijazah alone still blocked.
   - Batch: A2, lane E.
+  > **Done (batch A2, lane E, 2026-12-17).** The panel asks for an approved ijazah only when the tracks do not include `recitation`; an answer with no tracks is judged as before. An undecided ijazah still blocks, on both tracks too. `tracks.spec.tsx`.
 - [ ] T216 A photo is scaled to 512 pixels before it is stored, and its file removed when its row fails (decision 16, N7; M16; closes 003:T072). A one-time command scales the stored ones, run on his word. Acceptance: 4,000 by 3,000 in, at most 512 on the long edge out; `night-a2-photo.spec.ts`.
   - Batch: A2, lane D.
 - [ ] T217 The settings reader has its own small pool (decision 15; M14). **First the failing test:** `poolMax: 2`, two homes at once. Then the home and explore read their settings before their transaction.

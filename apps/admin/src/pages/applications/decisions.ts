@@ -18,14 +18,18 @@ export function isBlockedReason(code: string): code is BlockedReason {
   return code in BLOCKED_TEXT;
 }
 
-/** Why `approve` would be refused now: `application-review.service.ts`'s three reasons. */
+/**
+ * Why `approve` would be refused now: `application-review.service.ts`'s three reasons. 002:T215: a
+ * teacher of the recitation track needs no ijazah (DEC-131); an answer with no tracks chose none.
+ */
 export function blockedReasons(detail: ApplicationDetail): readonly BlockedReason[] {
   return [
     ...(detail.call.completedOn === undefined ? (['call_not_recorded'] as const) : []),
     ...(detail.credentials.some(({ status }) => status === 'pending' || status === 'needs_document')
       ? (['credential_undecided'] as const)
       : []),
-    ...(detail.credentials.some(({ status }) => status === 'approved')
+    ...(detail.credentials.some(({ status }) => status === 'approved') ||
+    detail.tracks?.includes('recitation') === true
       ? []
       : (['none_approved'] as const)),
   ];
