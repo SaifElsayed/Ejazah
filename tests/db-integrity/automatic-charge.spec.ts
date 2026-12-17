@@ -466,7 +466,7 @@ describe('order before call (006:T014, R-509)', () => {
     expect(await automaticOrdersOf(world.enrollmentId)).toEqual([]);
   });
 
-  it('records nothing in a currency the gateway no longer charges, with one line of its cause (PR #176 r1 Minor 1)', async () => {
+  it('records nothing in a currency the gateway no longer charges, with one line of its cause, once (PR #176 r1 Minor 1; 006:T073)', async () => {
     const world = await programmeWorld();
     const calls = fake.calls.length;
     const said: unknown[][] = [];
@@ -474,9 +474,12 @@ describe('order before call (006:T014, R-509)', () => {
       payment: { ...fake, canCharge: () => false } as unknown as PaymentPort,
       log: { ...log, info: (...line: unknown[]) => void said.push(line) } as unknown as typeof log,
     });
-    await expect(
-      database.$transaction((tx) => closed.record(tx as Transaction, month2(world))),
-    ).resolves.toEqual({ outcome: 'not_chargeable' });
+    // 006:T073: the sweep asks again every minute, and the line is written once.
+    for (let run = 0; run < 3; run += 1) {
+      await expect(
+        database.$transaction((tx) => closed.record(tx as Transaction, month2(world))),
+      ).resolves.toEqual({ outcome: 'not_chargeable' });
+    }
     expect(await automaticOrdersOf(world.enrollmentId)).toEqual([]);
     expect(fake.calls.length).toBe(calls);
     expect(said).toEqual([

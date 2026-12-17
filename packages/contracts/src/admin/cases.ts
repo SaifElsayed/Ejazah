@@ -64,9 +64,7 @@ export const caseDetail = casesListItem
   .omit({ teacherNoShows: true, repeatedAbsence: true })
   .extend({
     /** The closing's resolution (`disputes.resolution`); absent while open or with none. */
-    resolution: z
-      .enum(['compensation_ordered', 'enrollment_ended', 'party_suspended'])
-      .optional(),
+    resolution: z.enum(['compensation_ordered', 'enrollment_ended', 'party_suspended']).optional(),
     /** The administrator's note at the closing; absent while open. */
     note: z.string().optional(),
   });
@@ -114,13 +112,41 @@ export const casesGetOutput = z.object({
   covers: z.array(caseCoveredSession),
   /** The enrollment's orders on `/payments`; never an amount here. */
   paymentsLink: z.object({ enrollmentId: z.uuid() }),
+  /**
+   * 006:T048's follow-up (2): the programme's paid months that hold no session, whose generation was
+   * refused; `cases.resolve` with `generateMonths` writes them. On an open case of that refusal
+   * alone, and absent with none. Additive (R-API-9).
+   */
+  monthsToGenerate: z.array(z.int().positive()).min(1).exactOptional(),
 });
 
 /** A compensation case closed with the administrator's mandatory note. */
 export const casesCloseInput = z.strictObject({ caseId: z.uuid(), note: adminReason });
 
-export const casesResolveInput = casesCloseInput;
-export const casesResolveOutput = z.object({ caseId: z.uuid(), status: z.literal('resolved') });
+/**
+ * 006:T048's follow-up (2): with `generateMonths`, the paid months with no session
+ * (`cases.get`'s `monthsToGenerate`) are generated and the case resolved, both or neither.
+ * Additive (R-API-9).
+ */
+export const casesResolveInput = casesCloseInput.extend({
+  generateMonths: z.literal(true).exactOptional(),
+});
+export const casesResolveOutput = z.object({
+  caseId: z.uuid(),
+  status: z.literal('resolved'),
+  /** The months generated; absent without `generateMonths`. */
+  generatedMonths: z.array(z.int().positive()).exactOptional(),
+});
+
+/**
+ * `cases.resolve`'s refusals with `generateMonths` (`CONFLICT`, `details.cause`): no paid month is
+ * without sessions, or the programme is over; a party is suspended; a weekly time is still taken.
+ */
+export const casesGenerateRefusal = z.enum([
+  'no_month_to_generate',
+  'party_suspended',
+  'time_still_taken',
+]);
 
 export const casesDismissInput = casesCloseInput;
 export const casesDismissOutput = z.object({ caseId: z.uuid(), status: z.literal('dismissed') });
@@ -168,6 +194,8 @@ export type CaseDetail = z.infer<typeof caseDetail>;
 export type CaseCoveredSession = z.infer<typeof caseCoveredSession>;
 export type ComplaintDecision = z.infer<typeof complaintDecision>;
 export type CasesCloseInput = z.infer<typeof casesCloseInput>;
+export type CasesResolveInput = z.infer<typeof casesResolveInput>;
+export type CasesGenerateRefusal = z.infer<typeof casesGenerateRefusal>;
 export type CasesResolveOutput = z.infer<typeof casesResolveOutput>;
 export type CasesDismissOutput = z.infer<typeof casesDismissOutput>;
 export type CasesOpenManualInput = z.infer<typeof casesOpenManualInput>;

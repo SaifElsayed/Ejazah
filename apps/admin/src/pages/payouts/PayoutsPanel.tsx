@@ -26,7 +26,7 @@ import {
   Skeleton,
   TextLink,
 } from '../../design/components';
-import { useLocale, useT } from '../../i18n';
+import { type MessageKey, useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth, formatMoney, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
@@ -57,6 +57,12 @@ export function PayoutsPanel({ teacherUserId }: { readonly teacherUserId: string
   }
   return <Skeleton shape="block" />;
 }
+
+/** 006:T071: when a release with no date yet falls due, in words. */
+const UNDATED: Partial<Record<PayoutReleaseRow['part'], MessageKey>> = {
+  ijazah_half: 'admin.money.payouts.ending.atHalf',
+  ijazah_end: 'admin.money.payouts.ending.atProgrammeEnd',
+};
 
 /** The release open in «تم الصرف»'s or «التراجع عن الصرف»'s dialog, with its words. */
 interface Marking {
@@ -97,9 +103,11 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
   const stateLine = (release: PayoutReleaseRow): string => {
     switch (release.state) {
       case 'held':
+        if (release.withdrawn === true) return t('admin.money.payouts.ending.withdrawn');
         if (release.waitsForCase) return t('admin.money.payouts.detail.heldWaitsForCase');
         return release.fallsDueAt === undefined
-          ? t('admin.money.payouts.detail.heldAfterLast')
+          ? // 006:T071: no session tells the date yet.
+            t(UNDATED[release.part] ?? 'admin.money.payouts.detail.heldAfterLast')
           : t('admin.money.payouts.detail.heldUntil', { when: when(release.fallsDueAt) });
       case 'due':
         return release.fallsDueAt === undefined
@@ -184,6 +192,14 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
                 amount: pounds(parts.addition_piasters),
               })}
             </span>
+          </span>
+        )}
+        {/* 003:T149 (DEC-162): beside the amount, not in it. */}
+        {release.absences_piasters === undefined ? null : (
+          <span>
+            {t('admin.money.payouts.ending.absences', {
+              amount: pounds(piasters(release.absences_piasters)),
+            })}
           </span>
         )}
         {release.orders.length > 1 || only?.charged === undefined ? null : (

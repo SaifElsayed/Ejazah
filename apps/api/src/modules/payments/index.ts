@@ -249,8 +249,8 @@ export {
  * What `expire-pending-payments` reads and writes of the orders (T040, FR-364; PR #109's review, M2
  * and round 2 N1), on the caller's transaction: a page of the `created` orders past their expiry,
  * their move to `expired` under the orders' locks, and a page of the `paid` orders whose paid event
- * was recorded before an instant and whose enrollment is in one of the statuses handed in (T083),
- * each with its enrollment, for the hand-off to `confirm-enrollment` through the
+ * was recorded before an instant and that the confirm job has not confirmed (T083, T146), each with
+ * its enrollment, for the hand-off to `confirm-enrollment` through the
  * `ConfirmationQueue` above.
  */
 export {
@@ -535,6 +535,8 @@ export type {
   RecordedCharge,
 } from './automatic-charge.js';
 export { deleteProgrammeCard } from './programme-cards.js';
+// 006:T073: whether a currency can be charged, in it or in pounds, for `programme.get`'s paused student.
+export { chargeableCurrencyOf } from './chargeable-currency.js';
 // 006:T018 (FR-726, FR-727; the owner's approval of lane f's stop, 2026-11-24): the student's saved
 // card for `programme.get` (its last four digits and brand, never its token, SC-707), and every
 // order of an enrollment for the administrator's programme page.

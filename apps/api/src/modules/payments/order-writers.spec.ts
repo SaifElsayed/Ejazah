@@ -43,6 +43,15 @@ const SAUDI_MONTH = orderAmountsOf(
   70,
 );
 const POUNDS = orderAmountsOf(poundsOrder(piasters(95_000)), 70);
+/** 006:T067: the same month charged in pounds, the amount shown kept. */
+const SHOWN = orderAmountsOf(
+  {
+    charged: money('EGP', 101_333),
+    instalmentFee: money('EGP', 1_600),
+    shown: money('SAR', 7_600),
+  },
+  70,
+);
 
 const inserts = {
   checkout: (amounts: typeof POUNDS) => (tx: Transaction) =>
@@ -86,6 +95,14 @@ describe('the writers of an order (006:T061)', () => {
         teacherShareMinor: 5_236n,
         grossPiasters: null,
         teacherSharePiasters: null,
+        shownCurrency: null,
+        shownMinor: null,
+      });
+      expect(await written(insert(SHOWN))).toMatchObject({
+        currency: 'EGP',
+        grossPiasters: 101_333n,
+        shownCurrency: 'SAR',
+        shownMinor: 7_600n,
       });
     },
   );
@@ -96,6 +113,7 @@ describe('the writers of an order (006:T061)', () => {
         ...COMMON,
         id: 'p',
         currency: 'SAR',
+        shown: null,
         halfReleaseRatePercent: 25,
         teacherTopup_piasters: piasters(700_000),
         kind: 'rest_in_full',

@@ -64,7 +64,10 @@ import {
   type PaymentPort,
 } from '../../apps/api/src/platform/ports/payment/payment.port.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
-import type { MoneyAmount } from '../../packages/contracts/src/index.js';
+import {
+  type MoneyAmount,
+  timeRequestNextMonthOutput,
+} from '../../packages/contracts/src/index.js';
 import { piasters, sumOf, usdCents } from '../../packages/money/src/index.js';
 import {
   addDays,
@@ -905,6 +908,54 @@ describe('the next month beside the times (FR-808)', () => {
     });
     expect(share.current).toMatchObject({ total_piasters: 70_000, expectedShare_piasters: 70_000 });
   });
+
+  // PR #176 r2's follow-up 1 (batch A1): the contract's own parser admits the 0.
+  it.each([
+    // 152 SAR at 100 EGP for 7.50 SAR is 2,026.67 EGP, 70 % of it.
+    ['the platform alone', 'platform', 141_867],
+    ['both by the rate', 'teacher_and_platform', 0],
+  ] as const)(
+    'reads 0 to the student at a discount of 100 % borne by %s, and the teacher their share',
+    async (_name, bearer, share) => {
+      const month = await endedMonth('SA', 2);
+      await session(month, month, new Date(addDays(await databaseNow(), 4)), 9, 1);
+      await database.countryDiscount.create({
+        data: {
+          countryCode: 'SA',
+          percent: 100,
+          bearer,
+          startsAt: new Date('2026-12-01T00:00:00Z'),
+          enabled: true,
+          ...(bearer === 'platform' ? { maxSubscriptions: 5, maxTopupPiasters: 70_000_000n } : {}),
+          createdByAdminId: adminId,
+        },
+      });
+      const requests = createTimeRequests({
+        idempotency,
+        transactions: transactionsOver(database),
+        settings,
+        log,
+        quotes,
+      });
+      const input = { enrollmentId: month.enrollmentId };
+      const nextOf = async (userId: string) =>
+        timeRequestNextMonthOutput.parse(await requests.nextMonth(userId, input, claimOf('SA')))
+          .next;
+      expect(await nextOf(month.studentId)).toEqual({
+        sessionCount: 8,
+        sessionPrice_piasters: 0,
+        total_piasters: 0,
+        unit: { currency: 'SAR', amount_minor: 0 },
+        total: { currency: 'SAR', amount_minor: 0 },
+      });
+      expect(await nextOf(month.teacherId)).toEqual({
+        sessionCount: 8,
+        sessionPrice_piasters: Math.floor(share / 8),
+        total_piasters: share,
+        expectedShare_piasters: share,
+      });
+    },
+  );
 
   it('reads as before on an enrollment with no quote', async () => {
     const month = await endedMonth(null, 2);

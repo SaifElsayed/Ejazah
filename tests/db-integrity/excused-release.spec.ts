@@ -80,16 +80,17 @@ async function admin(): Promise<string> {
 }
 
 /** A recitation enrollment closed on the teacher's stop: its real row, its handed-in facts. */
-async function dropout() {
+async function dropout({ paidPercent = 100 }: { readonly paidPercent?: number } = {}) {
   const w = await world({ enrollment: { status: 'cancelled', reason: 'teacher_suspended' } });
   const order = (n: number, kind: 'assessment' | 'rest_in_full', gross: number, share: number) => ({
     paymentId: `0199d0a0-0000-7000-8000-${String(900 + n).padStart(12, '0')}`,
     enrollmentId: w.enrollmentId,
     kind,
     instalmentMonth: null,
-    paid_piasters: piasters(gross),
-    share_piasters: piasters(share),
-    topup_piasters: piasters(0),
+    // 003:T147: what a discount the platform bears leaves of it, and the rest the platform's.
+    paid_piasters: piasters((gross * paidPercent) / 100),
+    share_piasters: piasters((share * paidPercent) / 100),
+    topup_piasters: piasters((share * (100 - paidPercent)) / 100),
     sharePercent: 70,
     halfPercent: null,
     refund: null,
@@ -428,5 +429,94 @@ describe('a cancelled excused release is invisible (the review session’s amend
       if (cursor === undefined) break;
     }
     expect(own?.dueNow_piasters).toBe(30_000);
+  });
+});
+
+// 003:T147 (SRS DEC-160): the cap is of the price before the discount, and the part of an excused
+// release above his share of what was paid is recorded as the platform's, beside the amount.
+describe('003:T147 the excused release of a discounted package', () => {
+  it.each([
+    [100, 38_500, 0n],
+    [50, 38_500, 19_250n],
+    [50, 20_000, 750n],
+    [50, 10_000, 0n],
+    [0, 38_500, 38_500n],
+  ])('%s percent paid, %s added: %s of it the platform’s', async (paidPercent, amount, topup) => {
+    const one = await dropout({ paidPercent });
+    const payouts = payoutsOver(one.reads);
+    const adminId = await admin();
+    const add = (asked: number) =>
+      settled((tx) =>
+        payouts.addExcused(tx, adminId, {
+          enrollmentId: one.enrollmentId,
+          amount_piasters: asked,
+          reason: REASON,
+          idempotencyKey: KEY,
+        }),
+      );
+    expect(await add(38_501)).toBe('CONFLICT above_cap');
+    expect(await add(amount)).toBe('done');
+    expect(
+      await database.teacherShareRelease.findMany({
+        where: { enrollmentId: one.enrollmentId },
+        select: { amountPiasters: true, topupPiasters: true },
+      }),
+    ).toEqual([{ amountPiasters: BigInt(amount), topupPiasters: topup }]);
+  });
+});
+
+// 003:T120 (DEC-85; kernel.md, `payouts.mark`'s row): the mark judges under the enrollment's lock, which
+// a raised complaint takes too, so one that commits first is read by the mark that waited on it.
+describe('003:T120 a mark while a complaint is raised', () => {
+  it('waits on the enrollment’s lock, reads the matter and is refused waits_for_case; once it closes, marks', async () => {
+    const one = await dropout();
+    const { id: releaseId } = await database.teacherShareRelease.create({
+      data: {
+        enrollmentId: one.enrollmentId,
+        teacherUserId: one.teacherId,
+        milestone: 'student_complaint_close',
+        amountPiasters: 70_000n,
+        dueAt: new Date('2026-10-07T10:00:00Z'),
+      },
+      select: { id: true },
+    });
+    let matters: readonly string[] = [];
+    const payouts = payoutsOver({ ...one.reads, openMattersAmong: async () => new Set(matters) });
+    const adminId = await admin();
+    const mark = () =>
+      settled((tx) => payouts.mark(tx, adminId, { releaseId, idempotencyKey: KEY }));
+    let holding = (): void => undefined;
+    const held = new Promise<void>((resolve) => {
+      holding = resolve;
+    });
+    let raise = (): void => undefined;
+    const raised = new Promise<void>((resolve) => {
+      raise = resolve;
+    });
+    const complaint = database.$transaction(
+      async (tx: Transaction) => {
+        await tx.$queryRaw`SELECT id FROM enrollments WHERE id = ${one.enrollmentId}::uuid FOR UPDATE`;
+        holding();
+        await raised;
+      },
+      { timeout: 30_000 },
+    );
+    await held;
+    const marked = mark();
+    // Read by the mark only once it passes the lock.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    matters = [one.enrollmentId];
+    raise();
+    await complaint;
+    expect(await marked).toBe('CONFLICT waits_for_case');
+    const row = () =>
+      database.teacherShareRelease.findUniqueOrThrow({
+        where: { id: releaseId },
+        select: { markedAt: true },
+      });
+    expect(await row()).toEqual({ markedAt: null });
+    matters = [];
+    expect(await mark()).toBe('done');
+    expect((await row()).markedAt).not.toBeNull();
   });
 });

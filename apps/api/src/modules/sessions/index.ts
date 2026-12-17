@@ -512,7 +512,11 @@ export {
  * on the administrator call's transaction; the `cases` namespace of the administrator surface.
  */
 export { type CaseQueue, createCaseQueue } from './case-queue.service.js';
-export { type CaseClosingService, createCaseClosing } from './case-closing.service.js';
+export {
+  type CaseClosingService,
+  createCaseClosing,
+  type UngeneratedMonths,
+} from './case-closing.service.js';
 export { casesAdminRouter } from './cases-admin.router.js';
 /**
  * T036 (FR-486; research R-313): a suspended student's case closed, cleared (its sessions offered)

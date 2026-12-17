@@ -175,7 +175,7 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
     ).toBeNull();
   });
 
-  it('states this package’s cap, the rule, the worked example and that nothing is paid until Paymob, in both languages', async () => {
+  it('states this package’s cap, the rule and that nothing is paid until Paymob, in both languages', async () => {
     await inBothLocales(
       () => open(),
       async (t, locale) => {
@@ -187,13 +187,11 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
         ).toBeTruthy();
         for (const key of [
           'admin.money.payouts.excuse.effect',
-          'admin.money.payouts.excuse.example',
           'admin.money.payouts.excuse.paymob',
           'admin.money.payouts.excuse.footer',
         ] as const) {
           expect(dialog.getByText(t(key))).toBeTruthy();
         }
-        expect(t('admin.money.payouts.excuse.example')).toContain('385.00');
         expect(
           dialog.getByText(
             t('admin.money.payouts.excuse.cap', {
@@ -207,6 +205,47 @@ describe('«صرف بعذر» on the case page (006:T032, FR-762)', () => {
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       },
     );
+  });
+
+  // 003:T147 (SRS DEC-160): this package's own figures, beside the button and in the dialog.
+  it('writes the lessons counted, the cap and what of it the platform pays, in both languages', async () => {
+    const discounted = {
+      ...RECITATION,
+      excusableAddition_piasters: 19_250,
+      excusableSessions: 3,
+    };
+    await inBothLocales(
+      () => open(fakeApi(discounted)),
+      async (t, locale) => {
+        const pounds = (amount: number) => formatPounds(piasters(amount), locale);
+        const lines = [
+          t('admin.money.payouts.excuse.cap', { cap: pounds(CAP_PIASTERS) }),
+          t('admin.money.payouts.excuse.basis', { count: 3 }),
+          t('admin.money.payouts.excuse.difference', {
+            share: pounds(19_250),
+            addition: pounds(19_250),
+          }),
+        ];
+        const amount = within(
+          await screen.findByRole('region', { name: t('admin.money.caseAmount.title') }),
+        );
+        for (const line of lines) expect(await amount.findByText(line)).toBeTruthy();
+        const dialog = await openedDialog(t);
+        for (const line of lines) expect(dialog.getByText(line)).toBeTruthy();
+        fireEvent.click(
+          dialog.getByRole('button', { name: t('admin.dialogs.confirm.common.cancel') }),
+        );
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      },
+    );
+  });
+
+  it('says nothing of the platform’s part where the package had no discount', async () => {
+    open(fakeApi({ ...RECITATION, excusableSessions: 3 }));
+    expect(
+      await screen.findByText(ar('admin.money.payouts.excuse.basis', { count: 3 })),
+    ).toBeTruthy();
+    expect(screen.queryByText(/فرق الخصم/)).toBeNull();
   });
 
   it('holds the add until an amount above zero and a reason are written', async () => {

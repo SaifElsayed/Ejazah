@@ -41,14 +41,14 @@ import {
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
-import { dayMonth, formatMoney, formatPounds, timeOfDay } from '../../lib/format';
+import { dayMonth, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { useSettled } from '../applications/queries';
 import { countryName } from '../pricing/words';
 import { amountOrDash } from './history';
 import { OrderReference, orderTerms, PAYMENT_STATUS, PaymentPanel } from './PaymentPanel';
 import { type PaymentsFilter, type PaymentStatus, usePaymentsPage } from './queries';
-import { poundsText, refundedText } from './received';
+import { chargeRead, moneyOrDash, poundsText, refundedText } from './received';
 
 /** The tab with no status filter. */
 const ALL = 'all';
@@ -181,11 +181,8 @@ export function AdminPayments() {
             student: <bdi>{row.student.displayName}</bdi>,
             charged: (
               <span className="stack">
-                <span>
-                  {row.charged === undefined
-                    ? t('admin.payments.dash')
-                    : formatMoney(row.charged, locale)}
-                </span>
+                {/* 006:T067: the amount the student reads, its pounds in the next column. */}
+                <span>{moneyOrDash(chargeRead(row), locale, t)}</span>
                 {row.country === undefined ? null : (
                   <span className="text-caption tone-muted">{countryName(row.country, t)}</span>
                 )}

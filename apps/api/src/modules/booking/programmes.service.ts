@@ -125,6 +125,7 @@ import {
   sessionLengthMinutes,
 } from '@ijazah/contracts';
 import {
+  type Currency,
   type Piasters,
   perSession,
   piasters,
@@ -3007,6 +3008,11 @@ export interface ProgrammeReadPayments {
     tx: Transaction,
     enrollmentId: string,
   ) => Promise<Piasters | { readonly unprocessed: readonly string[] }>;
+  /**
+   * 006:T073: whether an order in the currency can be charged, in it or in pounds (ADR 0032). Every
+   * one where the composition root hands none in.
+   */
+  readonly chargeable?: (currency: Currency) => boolean;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -3417,6 +3423,20 @@ function monthDue(view: ProgrammeView): boolean {
   );
 }
 
+/**
+ * 006:T073: the month to pay is in a currency the gateway takes neither as it is nor in pounds. A month
+ * of nothing needs no gateway; an offer with no price in a currency is in pounds.
+ */
+function monthNotChargeable(
+  view: ProgrammeView,
+  offer: ProgrammeGetOutput['offer'],
+  { chargeable }: ProgrammeReadPayments,
+): boolean {
+  if (chargeable === undefined || !monthDue(view)) return false;
+  const month = offer?.price?.months?.month ?? offer?.price?.total;
+  return month?.amount_minor !== 0 && !chargeable(month?.currency ?? 'EGP');
+}
+
 const isoOrNull = (at: Date | null): string | null => (at === null ? null : at.toISOString());
 
 /** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (12). */
@@ -3667,6 +3687,7 @@ export async function readProgramme(
     !isTeacher &&
     view.state === 'closed' &&
     (await store.offerLapsed(tx, enrollmentId, view.studentUserId));
+  const withoutSessions = isTeacher ? [] : await paidMonthsWithoutSessionsOf(tx, view, store);
   const { teacherUserId, track } = view;
   return {
     state: view.state,
@@ -3689,7 +3710,15 @@ export async function readProgramme(
     monthsPaid: view.monthsPaid,
     monthCount: view.monthCount,
     nextDueAt: isoOrNull(due),
-    paused: pausedAt === null ? null : { since: pausedAt.toISOString() },
+    paused:
+      pausedAt === null
+        ? null
+        : {
+            since: pausedAt.toISOString(),
+            ...(!isTeacher && monthNotChargeable(view, offer, payments)
+              ? { cause: 'currency_not_chargeable' as const }
+              : {}),
+          },
     renewOpen,
     chargePending,
     payeePending,
@@ -3717,6 +3746,7 @@ export async function readProgramme(
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
+    ...(withoutSessions.length === 0 ? {} : { paidMonthsWithoutSessions: withoutSessions }),
     // A hidden text is the teacher's alone to read, with no reason of the administration's.
     notes:
       notes === null || (notes.hidden !== null && !isTeacher)
@@ -3739,6 +3769,32 @@ export async function readProgramme(
         }
       : {}),
   };
+}
+
+/** The cases the confirm step opens on a paid month it could not generate (its `#ungenerated`). */
+const UNGENERATED_CASES = ['slot_unavailable', 'party_restricted'] as const;
+
+/**
+ * 006:T048's follow-up (1): a running programme's paid months that hold no session, while the case of
+ * their refused generation is open; once the administration settles it, generated or by hand, none.
+ */
+async function paidMonthsWithoutSessionsOf(
+  tx: Transaction,
+  { enrollmentId, state, monthsPaid }: ProgrammeView,
+  store: ProgrammeReadStore,
+): Promise<number[]> {
+  if (monthsPaid === 0 || (state !== 'active' && state !== 'paused')) return [];
+  let open = false;
+  for (const reason of UNGENERATED_CASES) {
+    open ||= (await store.openCaseOf(tx, enrollmentId, reason)) !== null;
+  }
+  if (!open) return [];
+  const held = new Set(
+    (await store.sessionsOf(tx, enrollmentId)).map(({ programmeMonth }) => programmeMonth),
+  );
+  return Array.from({ length: monthsPaid }, (_, index) => index + 1).filter(
+    (month) => !held.has(month),
+  );
 }
 
 /**

@@ -261,16 +261,9 @@ export {
 /**
  * The expiry sweeps' reads (T040, FR-364), on the caller's transaction and with no lock, the release
  * locking what it decides on: a page of the expired active holds with no enrollment (`expire-holds`)
- * and with one (`expire-pending-payments`); and, of some enrollments, those `confirm-enrollment` may
- * still take (awaiting payment or cancelled), for the sweep's hand-off of a paid order; T083: those
- * statuses themselves, which bound the paid orders it reads.
+ * and with one (`expire-pending-payments`).
  */
-export {
-  AWAITING_CONFIRMATION_STATUSES,
-  awaitingConfirmationAmong,
-  expiredCheckoutHoldIds,
-  expiredEnrollmentHoldIds,
-} from './hold-expiry.repository.js';
+export { expiredCheckoutHoldIds, expiredEnrollmentHoldIds } from './hold-expiry.repository.js';
 /**
  * What `payments`' checkout asks of booking (T036, FR-BOOK-12, FR-356, R-208), each on the caller's
  * transaction: a new checkout's hold with FR-BOOK-12's release of the student's own (its payable

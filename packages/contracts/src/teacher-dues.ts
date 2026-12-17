@@ -42,6 +42,17 @@ export const shareReleaseState = z.enum(['held', 'due', 'paid']);
  */
 const addition = { addition_piasters: amountPiasters.optional() };
 
+/**
+ * 003:T149 (SRS DEC-162) and 003:T120 (DEC-85), additive (R-API-9), each absent where it is not so.
+ * `absences_piasters`: what an end leaves out for the student's absences after the last lesson
+ * delivered, beside the amount and not in it. `withdrawn`: a release `held` that will not be paid, the
+ * teacher having left the ijazah programme; in no total.
+ */
+export const releaseEnding = {
+  absences_piasters: amountPiasters.exactOptional(),
+  withdrawn: z.literal(true).exactOptional(),
+};
+
 /** One of the teacher's releases, as «مستحقاتي» shows it. */
 export const teacherDuesRelease = z.object({
   part: shareReleaseMilestone,
@@ -57,6 +68,7 @@ export const teacherDuesRelease = z.object({
   /** When the administrator marked it paid; `paid` only. */
   paidAt: z.iso.datetime().optional(),
   ...addition,
+  ...releaseEnding,
 });
 
 /**

@@ -1322,10 +1322,10 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
     }
   });
 
-  it('006:T061: a currency the gateway holds no integration for is refused before it', async () => {
+  it('006:T067: a currency the gateway holds no integration for, nor one for the pound, is refused before it', async () => {
     const asked = { enrollmentId: ENROLLMENT, saveCard: false, idempotencyKey: KEY };
     const quiet = { info: () => undefined };
-    const world = { quotes: [SAUDI], unchargeable: ['SAR'] } as const;
+    const world = { quotes: [SAUDI], unchargeable: ['SAR', 'EGP'] } as const;
     const retry = setUp({ ...world, kind: 'assessment' });
     const first = setUp(world);
     const month = setUp(world);
@@ -1432,6 +1432,68 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       }
     });
 
+    // 006:T067 (SRS DEC-154, FR-PRICE-13; ADR 0032 D4): 76.00 SAR asked for as its 1,013.33 EGP.
+    it('with the pound’s integration alone: the consent is to the amount shown, the gateway asked in pounds', async () => {
+      const consents = (amount: MoneyAmount) => ({
+        autoRenew: { textVersion: '2026-12-16', amount },
+        terms: { termsVersion: '2026-12' },
+      });
+      const monthly = (sent: object) => {
+        const made = setUp({ quotes, unchargeable: ['SAR'], recipient: 'rcp' });
+        return {
+          ...made,
+          call: made.service.programmePay(
+            student,
+            { ...asked, plan: 'monthly', saveCard: true, consents: sent },
+            quiet,
+          ),
+        };
+      };
+      const { call, log, inserted, payees } = monthly(
+        consents({ currency: 'SAR', amount_minor: 7_600 }),
+      );
+      await call;
+      const [created] = log.filter(([kind]) => kind === 'gateway create');
+      expect(created?.slice(2, 4)).toEqual([101_333, 'EGP']);
+      expect(payees).toEqual([{ recipientRef: 'rcp', share_minor: 69_814 }]);
+      expect(inserted).toEqual([
+        expect.objectContaining({
+          currency: 'EGP',
+          charged_minor: 101_333,
+          instalmentFee_minor: 1_600,
+          gross_piasters: 101_333,
+          teacherShare_piasters: 69_814,
+          shown: money('SAR', 7_600),
+        }),
+      ]);
+      const inPounds = monthly(consents({ currency: 'EGP', amount_minor: 101_333 }));
+      expect((await refusal(inPounds.call)).details).toEqual([
+        { path: 'cause', code: 'consent_outdated' },
+      ]);
+    });
+
+    it('the pound’s rate moved before the order’s record, the amount shown the same: refused, the order cancelled', async () => {
+      const [price] = quotes;
+      const moved = { ...price, offer: { ...SAUDI.offer, egpRate: rateOfText('51') } };
+      const pay = (unchargeable: readonly string[]) => {
+        const made = setUp({ quotes: [price!, moved], unchargeable });
+        const call = made.service.programmePay(student, { ...asked, plan: 'in_full' }, quiet);
+        return { ...made, call };
+      };
+      const { call, inserted, log } = pay(['SAR']);
+      const refused = await refusal(call);
+      expect([refused.code, refused.details]).toEqual([
+        'SUMMARY_CHANGED',
+        [{ path: 'summary.price', code: 'SAR 74800' }],
+      ]);
+      expect(inserted).toEqual([]);
+      expect(log.some(([kind]) => kind === 'gateway cancel')).toBe(true);
+      // Charged in its own currency, the pounds are the gateway's to say: as before.
+      const own = pay([]);
+      await own.call;
+      expect(own.inserted).toHaveLength(1);
+    });
+
     it('a rest that does not split is refused by month', async () => {
       const small = [{ offer: quoteOfTotal('offer', money('SAR', 0)) }];
       const pay = setUp({ quotes: small }).service.programmePay(
@@ -1493,6 +1555,14 @@ describe('the order’s kind (006:T005; FR-701, FR-702, R-504, R-511)', () => {
       });
       expect(zeroOrders).toHaveLength(1);
       expect(log.some(([kind]) => kind === 'gateway create' || kind === 'zero lock')).toBe(false);
+    });
+
+    it('006:T067: with the pound’s integration alone it is of 0 in pounds, shown in the student’s currency', async () => {
+      const { service, zeroOrders } = setUp({ quotes, unchargeable: ['SAR'] });
+      await service.programmePay(student, rest, quiet);
+      expect(zeroOrders).toEqual([
+        expect.objectContaining({ currency: 'EGP', shown: money('SAR', 0) }),
+      ]);
     });
 
     it('where the confirm step refuses, nothing is stored', async () => {

@@ -101,6 +101,7 @@
 import { z } from 'zod';
 
 import { teacherSharePercent } from '@ijazah/contracts';
+import type { CasesGenerateRefusal } from '@ijazah/contracts/admin';
 import { programmeMonthSessions } from '@ijazah/money';
 import { addHours } from '@ijazah/time';
 
@@ -153,6 +154,8 @@ import {
   type ReservedTime,
   reservedTimesOf,
   sessionsFor,
+  sessionsOfEnrollments,
+  type UngeneratedMonths,
 } from '../modules/sessions/index.js';
 import { covers } from './case-cover.js';
 import { defineJob, type Job } from './job.js';
@@ -578,6 +581,48 @@ class Confirmer {
       await done();
       return;
     }
+    await this.#generateMonths(tx, enrollment, months);
+    await done();
+  }
+
+  /**
+   * 006:T048's follow-up (2): the sessions of the paid `months` that hold none, in their order, under
+   * the job's own locks, the first this transaction takes; the months the caller reads under them.
+   */
+  async regenerate(
+    tx: Transaction,
+    enrollmentId: string,
+    missing: (tx: Transaction) => Promise<readonly number[]>,
+  ): Promise<readonly number[] | 'party_suspended'> {
+    const steps = this.#steps;
+    const parties = await steps.partiesOf(tx, enrollmentId);
+    if (parties === null) return [];
+    const enrollment = await steps.lock(tx, parties);
+    const months = await missing(tx);
+    if (months.length === 0) return months;
+    for (const reason of SUSPENSION_REASONS) {
+      if ((await steps.openCaseOf(tx, enrollmentId, reason)) !== null) return 'party_suspended';
+    }
+    const weeklyTimes = Math.max(1, (await steps.timesOf(tx, enrollmentId)).length);
+    const offerSessions = booking.offerSessionCountOf(
+      enrollment.snapshotSessionCount,
+      enrollment.programmeAssessmentKind ?? 'paid',
+    );
+    const owed = Array.from({ length: offerSessions }, (_, index) =>
+      monthOfOfferSession(index + 1, weeklyTimes),
+    ).filter((month) => months.includes(month));
+    if (owed.length === 0) return owed;
+    await this.#generateMonths(tx, enrollment, owed);
+    return months;
+  }
+
+  /** A month's sessions (`months`, one entry a session), numbered after the enrollment's last. */
+  async #generateMonths(
+    tx: Transaction,
+    enrollment: LockedEnrollment,
+    months: readonly number[],
+  ): Promise<void> {
+    const steps = this.#steps;
     const { schedule } = await this.#scheduleOf(tx, enrollment);
     const sessions = await steps.sessionsOf(tx, enrollment.id);
     const highest = Math.max(0, ...sessions.map(({ sequenceNumber }) => sequenceNumber));
@@ -593,7 +638,6 @@ class Confirmer {
       firstSequenceNumber: highest + 1,
       months,
     });
-    await done();
   }
 
   /** A paid programme order that generated nothing: its case and one log line (ids and a reason). */
@@ -802,6 +846,90 @@ export function createZeroOrders({
           }
         },
       };
+    },
+  };
+}
+
+/** What `createUngeneratedMonths` reads, each through its module's entry; faked in a spec. */
+export interface UngeneratedMonthsReads {
+  programmeOf(
+    tx: Transaction,
+    enrollmentId: string,
+  ): Promise<Pick<booking.ProgrammeMonthRow, 'status' | 'state' | 'monthsPaid'> | null>;
+  ordersOf(tx: Transaction, enrollmentId: string): Promise<readonly ProcessedProgrammeOrder[]>;
+  /** The months the enrollment holds a session of, whatever became of it. */
+  generatedOf(tx: Transaction, enrollmentId: string): Promise<ReadonlySet<number>>;
+}
+
+const ungeneratedMonthsReads: UngeneratedMonthsReads = {
+  programmeOf: booking.programmeMonthOf,
+  ordersOf: processedProgrammeOrdersOf,
+  generatedOf: async (tx, enrollmentId) =>
+    new Set(
+      ((await sessionsOfEnrollments(tx, [enrollmentId])).get(enrollmentId) ?? []).flatMap(
+        ({ programmeMonth }) => (programmeMonth === undefined ? [] : [programmeMonth]),
+      ),
+    ),
+};
+
+/**
+ * 006:T048's follow-up (2): the paid months of a programme whose generation was refused, for the
+ * administrator to generate from their case (sessions' `case-closing.service.ts`). Paid: up to
+ * `months_paid`, which the job writes whatever follows, less a month whose every order was refunded.
+ * With no session: the job writes a month whole or not at all, so it is generated once; until then the
+ * month after it has no due point (`nextDueOf`), so none falls due. Where they start is the job's own
+ * rule (`programmeMonthStartOf`), from the database's clock now.
+ */
+export function createUngeneratedMonths({
+  settings,
+  notices,
+  steps = confirmationStepsOf(notices),
+  reads = ungeneratedMonthsReads,
+  clock = () => new Date(),
+  enrollments = booking.createEnrollmentSide({ settings }),
+  log,
+}: Omit<ConfirmEnrollmentOptions, 'database' | 'quotes'> & {
+  readonly reads?: UngeneratedMonthsReads;
+}): UngeneratedMonths {
+  const missingOf = async (tx: Transaction, enrollmentId: string): Promise<readonly number[]> => {
+    const programme = await reads.programmeOf(tx, enrollmentId);
+    if (programme?.status !== 'confirmed' || !PAYABLE_STATES.has(programme.state)) return [];
+    const kept = (await reads.ordersOf(tx, enrollmentId)).filter(({ refunded }) => !refunded);
+    const generated = await reads.generatedOf(tx, enrollmentId);
+    return Array.from({ length: programme.monthsPaid }, (_, index) => index + 1).filter(
+      (month) =>
+        !generated.has(month) &&
+        kept.some(
+          ({ kind, instalmentMonth }) => kind === 'rest_in_full' || instalmentMonth === month,
+        ),
+    );
+  };
+  const refusal = (enrollmentId: string, cause: CasesGenerateRefusal) => {
+    log?.info({ enrollmentId, cause }, 'A paid month was not generated from its case');
+    return markRefusalLogged(
+      new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: cause }] }),
+    );
+  };
+  return {
+    of: missingOf,
+    generate: async (tx, enrollmentId) => {
+      const terms = await booking.readHoldTerms(settings, clock());
+      const confirmer = new Confirmer(steps, terms, enrollments, log, () =>
+        Promise.reject(new Error('A month starts no programme')),
+      );
+      let months: Awaited<ReturnType<typeof confirmer.regenerate>>;
+      try {
+        months = await confirmer.regenerate(tx, enrollmentId, (held) =>
+          missingOf(held, enrollmentId),
+        );
+      } catch (error) {
+        // The database refused a session over another of either party's: the call rolls back.
+        if (!refusedByDatabase(error)) throw error;
+        throw refusal(enrollmentId, 'time_still_taken');
+      }
+      if (months === 'party_suspended') throw refusal(enrollmentId, months);
+      if (months.length === 0) throw refusal(enrollmentId, 'no_month_to_generate');
+      return months;
     },
   };
 }

@@ -246,8 +246,8 @@ function store(overrides: Partial<PayoutsStore> = {}): {
         ? { ...row, markedAt: mark.at }
         : null;
     },
-    // 006:T032 (rule d): none of the reads above writes an excused release.
-    lockForExcuse: () => Promise.reject(new Error('no excused release in this fixture')),
+    // 006:T032 (rule d): none of the reads above writes an excused release. 003:T120: the mark locks.
+    lockForExcuse: async () => undefined,
     insertExcused: () => Promise.reject(new Error('no excused release in this fixture')),
     cancelExcused: () => Promise.reject(new Error('no excused release in this fixture')),
   };
@@ -1133,7 +1133,14 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
     });
     expect(locks).toEqual([{ teacherUserId: T1, enrollmentId: E6 }]);
     expect(added).toEqual([
-      { enrollmentId: E6, teacherUserId: T1, amount_piasters: 350_000, dueAt: NOW },
+      // 003:T147: no discount, so nothing of it is the platform's.
+      {
+        enrollmentId: E6,
+        teacherUserId: T1,
+        amount_piasters: 350_000,
+        topup_piasters: 0,
+        dueAt: NOW,
+      },
     ]);
     expect(lines).toEqual([
       [
@@ -1394,5 +1401,151 @@ describe('teacher.dues.paid: «وصلك», 20 a load (003:T142)', () => {
         expect.any(String),
       ],
     ]);
+  });
+});
+
+// 003:T149 (DEC-162), 003:T120 (DEC-85): E2's written, unmarked 7,000 read on each surface while a case
+// is open on its enrollment or after the teacher left its ijazah programme, and its mark.
+describe('003:T120 a written release that is not to be paid now, on each surface', () => {
+  const over = (
+    change: {
+      readonly open?: true;
+      readonly left?: true;
+      readonly missed?: number;
+    },
+    extra: Partial<PayoutsStore> = {},
+  ): Partial<PayoutsStore> => {
+    const { reads } = store().store;
+    return {
+      reads: {
+        ...reads,
+        openMattersAmong: async () => new Set(change.open ? [id(102)] : []),
+        enrollmentsAmong: async (on, ids) =>
+          new Map(
+            [...(await reads.enrollmentsAmong(on, ids))].map(([enrollmentId, one]) => [
+              enrollmentId,
+              enrollmentId === id(102) && change.left
+                ? { ...one, track: 'ijazah_track' as const, status: 'cancelled' as const }
+                : one,
+            ]),
+          ),
+        casesAmong: async (_tx, ids) =>
+          new Map(
+            change.left && ids.includes(id(102))
+              ? [
+                  [
+                    id(102),
+                    [
+                      {
+                        caseId: id(402),
+                        reason: 'teacher_ended' as const,
+                        status: 'resolved' as const,
+                        createdAt: NOW,
+                      },
+                    ],
+                  ],
+                ]
+              : [],
+          ),
+        sessionsAmong: async (on, ids) =>
+          new Map(
+            [...(await reads.sessionsAmong(on, ids))].map(([enrollmentId, among]) => [
+              enrollmentId,
+              enrollmentId === id(102)
+                ? among.map((one) =>
+                    one.sequenceNumber > 10 - (change.missed ?? 0)
+                      ? { ...one, status: 'student_no_show' as const }
+                      : one,
+                  )
+                : among,
+            ]),
+          ),
+      },
+      ...extra,
+    };
+  };
+  const ofE2 = <T extends { readonly releaseId?: string | undefined }>(rows: readonly T[]) =>
+    rows.find(({ releaseId }) => releaseId === id(502));
+
+  it('a case open: held and waiting in his dues and in the panel, and out of «due now»', async () => {
+    const { service } = payouts(over({ open: true }));
+    const dues = await service.teacherDues(tx, T1);
+    expect(dues.held_piasters).toBe(1_400_000);
+    expect(dues.releases.map(({ state, waitsForCase }) => [state, waitsForCase])).toEqual([
+      ['paid', false],
+      ['held', true],
+      ['held', false],
+    ]);
+    const detail = await service.get(tx, ADMIN, T1);
+    expect(ofE2(detail.releases)).toMatchObject({ state: 'held', waitsForCase: true });
+    expect(ofE2(detail.releases)).not.toHaveProperty('withdrawn');
+    const { items } = await service.list(tx, ADMIN, { dueOnly: true });
+    expect(items.map(({ teacher }) => teacher.userId)).toEqual([T2]);
+  });
+
+  it('the teacher left the ijazah programme: withdrawn, in none of the totals', async () => {
+    const { service } = payouts(over({ left: true }));
+    const dues = await service.teacherDues(tx, T1);
+    expect(dues).toMatchObject({ held_piasters: 700_000, paid_piasters: 700_000 });
+    const withdrawn = { state: 'held', waitsForCase: true, withdrawn: true };
+    expect(dues.releases).toContainEqual(expect.objectContaining(withdrawn));
+    expect(ofE2((await service.get(tx, ADMIN, T1)).releases)).toMatchObject(withdrawn);
+  });
+
+  it.each([
+    ['waits_for_case', { open: true }],
+    ['withdrawn', { left: true }],
+  ] as const)(
+    'its mark is refused %s under the enrollment’s lock, writing nothing',
+    async (reason, change) => {
+      const locks: unknown[] = [];
+      const { service, marks, lines } = payouts(
+        over(change, { lockForExcuse: async (_tx, ids) => void locks.push(ids) }),
+      );
+      const refused = await service
+        .mark(tx, ADMIN, { releaseId: id(502), idempotencyKey: 'k'.repeat(16) })
+        .catch((error: unknown) => error);
+      expect(refused).toMatchObject({
+        code: 'CONFLICT',
+        details: [{ path: 'releaseId', code: reason }],
+      });
+      expect(locks).toEqual([{ teacherUserId: T1, enrollmentId: id(102) }]);
+      expect(marks).toEqual([]);
+      expect(lines).toEqual([
+        [
+          { adminId: ADMIN, releaseId: id(502), errorCode: 'CONFLICT', reason },
+          "A payout release's mark was refused",
+        ],
+      ]);
+    },
+  );
+
+  it('the absences a written end left out show where the rules still give its amount (003:T149)', async () => {
+    // Held to the seventh of ten: 4,900 written, 2,100 the platform's.
+    const amounted = (amount: number, change: Parameters<typeof over>[0]) => {
+      const base = over(change);
+      return {
+        ...base,
+        reads: {
+          ...(base.reads as PayoutsStore['reads']),
+          releasesOf: async (_tx: Transaction, ids: readonly string[]) =>
+            written
+              .filter(({ enrollmentId }) => ids.includes(enrollmentId))
+              .map((row) =>
+                row.id === id(502) ? { ...row, amount_piasters: piasters(amount) } : row,
+              ),
+        },
+      };
+    };
+    const read = async (amount: number) => {
+      const { service } = payouts(amounted(amount, { missed: 3 }));
+      const row = ofE2((await service.get(tx, ADMIN, T1)).releases);
+      const dues = (await service.teacherDues(tx, T1)).releases[1];
+      expect(dues?.absences_piasters).toBe(row?.absences_piasters);
+      return row?.absences_piasters;
+    };
+    expect(await read(490_000)).toBe(210_000);
+    // Written whole, before the rule: its amount is not explained by the absences.
+    expect(await read(700_000)).toBeUndefined();
   });
 });

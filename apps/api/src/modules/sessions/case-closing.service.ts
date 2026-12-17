@@ -23,6 +23,14 @@
 // hold with nothing offered: `cases.resolve` and `cases.dismiss` refuse it `CONFLICT` with
 // `details.cause` `closed_by_reinstatement`, writing nothing, with one info line of ids.
 //
+// A PAID MONTH WITH NO SESSION (006:T048's follow-up (2)). `cases.resolve` with `generateMonths`
+// writes the months whose generation was refused, then closes the case, on the one transaction: both
+// or neither, so a month is generated once and its case never closes with the month still owed. On a
+// case of that refusal alone (`slot_unavailable`, `party_restricted`); any other, and an application
+// that composes none, is refused `no_month_to_generate`. The generation is the confirm job's own
+// (`jobs/confirm-enrollment.ts`, handed in as `months`), which takes every lock first: the users, the
+// weekly times, the holds, the programme, the enrollment and its orders, then the case here.
+//
 // NO COMPLETION CHECK (the note under T035, F9). Closing a case that holds an enrollment's
 // completion (`student_suspended`, `admin_cancellation`) releases the hold, and `advance-remedies`'
 // completion step completes the enrollment on its next run, within a minute.
@@ -30,7 +38,11 @@
 // THE LOG (the owner's rule). A refusal writes one info line of ids and a reason code, through this
 // file's one `refusal`, marked «logged»; the closing itself is the audit entry's.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { DomainError, type ErrorCode, type FieldIssue } from '../../platform/errors/domain-error.js';
+import {
+  DomainError,
+  type ErrorCode,
+  type FieldIssue,
+} from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { type CaseClosing, closeCase, type CaseRecord, caseRecordOf } from '../moderation/index.js';
@@ -52,13 +64,37 @@ export interface CaseClosingInput {
   readonly note: string;
 }
 
+/**
+ * 006:T048's follow-up (2): a programme's paid months that hold no session, through the confirm
+ * job's own step (`createUngeneratedMonths`, which `main.ts` hands in).
+ */
+export interface UngeneratedMonths {
+  /** Those of the enrollment, in order, read with no lock. */
+  of(tx: Transaction, enrollmentId: string): Promise<readonly number[]>;
+  /**
+   * Generates them under its own locks, or throws `CONFLICT` with its cause
+   * (`casesGenerateRefusal`), logged there. The caller holds no lock.
+   */
+  generate(tx: Transaction, enrollmentId: string): Promise<readonly number[]>;
+}
+
+/** The reasons the confirm job opens a paid month's case by (`#ungenerated`). */
+export const UNGENERATED_REASONS: ReadonlySet<string> = new Set([
+  'slot_unavailable',
+  'party_restricted',
+]);
+
 export interface CaseClosingService {
   /** `cases.resolve` (this file's head). */
   resolve(
     tx: Transaction,
     adminId: string,
-    input: CaseClosingInput,
-  ): Promise<{ readonly caseId: string; readonly status: 'resolved' }>;
+    input: CaseClosingInput & { readonly generateMonths?: true },
+  ): Promise<{
+    readonly caseId: string;
+    readonly status: 'resolved';
+    readonly generatedMonths?: number[];
+  }>;
   /** `cases.dismiss` (this file's head). */
   dismiss(
     tx: Transaction,
@@ -68,7 +104,8 @@ export interface CaseClosingService {
 }
 
 /** Why a closing was refused, as its one log line names it. */
-type RefusalReason = 'not_found' | 'complaint' | 'not_open' | 'closed_by_reinstatement';
+type RefusalReason =
+  'not_found' | 'complaint' | 'not_open' | 'closed_by_reinstatement' | 'no_month_to_generate';
 
 /** The ids a refusal's line names. */
 interface RefusalIds {
@@ -97,11 +134,14 @@ function refusal(
 export function createCaseClosing({
   log,
   suspension,
+  months,
   store = caseClosingStore,
 }: {
   readonly log: Pick<Logger, 'info'>;
   /** T036: a `student_suspended` case's two closings, with their effect. */
   readonly suspension: Pick<SuspensionCase, 'clear' | 'confirmFault'>;
+  /** 006:T048's follow-up (2): undefined where the composition hands none in. */
+  readonly months?: Pick<UngeneratedMonths, 'generate'> | undefined;
   readonly store?: CaseClosingStore;
 }): CaseClosingService {
   /** The compensation case, or the refusal of anything else (this file's head). */
@@ -144,25 +184,44 @@ export function createCaseClosing({
   };
 
   return {
-    resolve: async (tx, adminId, { caseId, note }) => {
+    resolve: async (tx, adminId, { caseId, note, generateMonths }) => {
       const found = await compensationCase(tx, adminId, caseId);
+      if (generateMonths && (months === undefined || !UNGENERATED_REASONS.has(found.reason))) {
+        throw refusal(
+          log,
+          { adminId, caseId, enrollmentId: found.enrollmentId },
+          'CONFLICT',
+          'no_month_to_generate',
+          [{ path: 'cause', code: 'no_month_to_generate' }],
+        );
+      }
       if (found.reason === 'student_suspended') {
         await suspension.clear(tx, adminId, { caseId, enrollmentId: found.enrollmentId }, note);
         return { caseId, status: 'resolved' };
       }
+      const generated = generateMonths ? await months?.generate(tx, found.enrollmentId) : undefined;
       await close(tx, found, {
         status: 'resolved',
         resolution: 'compensation_ordered',
         note,
         adminId,
       });
-      return { caseId, status: 'resolved' };
+      return {
+        caseId,
+        status: 'resolved',
+        ...(generated === undefined ? {} : { generatedMonths: [...generated] }),
+      };
     },
 
     dismiss: async (tx, adminId, { caseId, note }) => {
       const found = await compensationCase(tx, adminId, caseId);
       if (found.reason === 'student_suspended') {
-        await suspension.confirmFault(tx, adminId, { caseId, enrollmentId: found.enrollmentId }, note);
+        await suspension.confirmFault(
+          tx,
+          adminId,
+          { caseId, enrollmentId: found.enrollmentId },
+          note,
+        );
         return { caseId, status: 'dismissed' };
       }
       await close(tx, found, { status: 'dismissed', resolution: null, note, adminId });

@@ -6,6 +6,8 @@
 // - `CloseCaseDialog`: resolve or dismiss a compensation case. A `student_suspended` case says its
 //   own two outcomes: resolved, the student cleared and each cancelled session offered its remedy;
 //   dismissed, the fault confirmed and the enrollment ended (R-313). Refusals by code and cause.
+//   006:T048's follow-up (2): `generate` resolves the case and writes the sessions of its paid months
+//   that have none (`generateMonths`), both or neither.
 // - `DecideComplaintDialog`: a complaint of a teacher's absence decided three ways, each with what
 //   it does; the answer said in place, with the new case's link when the answer names one.
 // Neither says a closing is final (Q1 (a)); neither names an amount (R-MONEY-6).
@@ -38,7 +40,7 @@ import { closingFailure, DECISION, decisionFailure } from './words';
 /** The note's bound, the contract's. */
 const NOTE_MAX = adminReason.maxLength ?? Number.POSITIVE_INFINITY;
 
-export type Closing = 'resolve' | 'dismiss';
+export type Closing = 'resolve' | 'dismiss' | 'generate';
 
 const CLOSING: Readonly<
   Record<
@@ -48,6 +50,7 @@ const CLOSING: Readonly<
       readonly confirm: MessageKey;
       readonly effects: readonly MessageKey[];
       readonly suspended: readonly MessageKey[];
+      readonly note: MessageKey;
     }
   >
 > = {
@@ -60,6 +63,7 @@ const CLOSING: Readonly<
       'admin.cases.close.suspended.resolve.ended',
       'admin.cases.close.suspended.resolve.reinstate',
     ],
+    note: 'admin.cases.close.noteLabel',
   },
   dismiss: {
     title: 'admin.cases.close.dismiss.title',
@@ -69,6 +73,18 @@ const CLOSING: Readonly<
       'admin.cases.close.suspended.dismiss.effect',
       'admin.cases.close.suspended.dismiss.ended',
     ],
+    note: 'admin.cases.close.noteLabel',
+  },
+  generate: {
+    title: 'admin.cases.generate.title',
+    confirm: 'admin.cases.generate.confirm',
+    effects: [
+      'admin.cases.generate.effect',
+      'admin.cases.generate.times',
+      'admin.cases.generate.taken',
+    ],
+    suspended: [],
+    note: 'admin.cases.detail.note',
   },
 };
 
@@ -136,7 +152,13 @@ export function CloseCaseDialog({ kind, detail, onClose, onDone }: CloseCaseDial
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
   const close = useMutation({
     mutationFn: async (sent: string): Promise<void> => {
-      await client.api.cases[kind].mutate({ caseId: detail.caseId, note: sent });
+      const input = { caseId: detail.caseId, note: sent };
+      if (kind === 'dismiss') await client.api.cases.dismiss.mutate(input);
+      else {
+        await client.api.cases.resolve.mutate(
+          kind === 'generate' ? { ...input, generateMonths: true } : input,
+        );
+      }
     },
   });
   const drawn = CLOSING[kind];
@@ -147,8 +169,8 @@ export function CloseCaseDialog({ kind, detail, onClose, onDone }: CloseCaseDial
       title={t(drawn.title)}
       leading={
         <IconTile
-          icon={{ name: kind === 'resolve' ? 'circle-check' : 'circle-x' }}
-          tone={kind === 'resolve' ? 'primary' : 'danger'}
+          icon={{ name: kind === 'dismiss' ? 'circle-x' : 'circle-check' }}
+          tone={kind === 'dismiss' ? 'danger' : 'primary'}
         />
       }
       note={t('admin.dialogs.confirm.common.footer')}
@@ -161,7 +183,7 @@ export function CloseCaseDialog({ kind, detail, onClose, onDone }: CloseCaseDial
         },
         {
           label: t(drawn.confirm),
-          variant: kind === 'resolve' ? 'primary' : 'danger',
+          variant: kind === 'dismiss' ? 'danger' : 'primary',
           disabled: !ready,
           loading: close.isPending,
           onPress: () => {
@@ -176,7 +198,7 @@ export function CloseCaseDialog({ kind, detail, onClose, onDone }: CloseCaseDial
       ]}
     >
       <Effects effects={detail.reason === 'student_suspended' ? drawn.suspended : drawn.effects} />
-      <NoteField label="admin.cases.close.noteLabel" note={note} onChange={setNote} />
+      <NoteField label={drawn.note} note={note} onChange={setNote} />
       {failure === undefined ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

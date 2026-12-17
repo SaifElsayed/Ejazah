@@ -19,7 +19,7 @@ import type { $Enums } from '@prisma/client';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
 import type { HeldOrders, ProgrammePayOrders } from '../booking/index.js';
-import { amountColumnsOf, type OrderStatus } from './payments.repository.js';
+import { amountColumnsOf, type OrderStatus, shownColumnsOf } from './payments.repository.js';
 import type { OrderAmounts } from './programme-amounts.js';
 
 type Client = Pick<Transaction, 'payment'>;
@@ -149,6 +149,8 @@ export type ZeroOrder = Pick<
   | 'enrollmentId'
   | 'gateway'
   | 'currency'
+  // 006:T067: of 0 too, so a programme's orders are all in one currency.
+  | 'shown'
   | 'expiresAt'
   | 'teacherShareRatePercent'
   | 'halfReleaseRatePercent'
@@ -159,11 +161,12 @@ export type ZeroOrder = Pick<
 /** Writes it `paid`; the caller settles it in the same transaction, under its enrollment's lock. */
 export async function insertZeroOrder(
   tx: Client,
-  { teacherTopup_piasters, ...order }: ZeroOrder,
+  { teacherTopup_piasters, shown, ...order }: ZeroOrder,
 ): Promise<void> {
   await tx.payment.create({
     data: {
       ...order,
+      ...shownColumnsOf(shown),
       teacherTopupPiasters: BigInt(teacherTopup_piasters),
       chargedMinor: 0n,
       instalmentFeeMinor: 0n,
