@@ -631,7 +631,22 @@
         "open": "Open",
         "resolved": "Resolved"
       },
-      "title": "Cases and complaints"
+      "title": "Cases and complaints",
+      "generate": {
+        "action": "Create the paid month’s sessions",
+        "banner": "Paid by the student, with no sessions created: {months}. Once the time is free, create them here; the next month’s payment falls due only after that.",
+        "month": "month {number}",
+        "title": "Create the paid month’s sessions",
+        "confirm": "Create the sessions and resolve the case",
+        "effect": "The sessions of every month the student paid and that has none are created, then the case closes as resolved, with your note.",
+        "times": "The sessions take the enrollment’s weekly times, from the nearest one still ahead.",
+        "taken": "If the time is still taken, nothing changes and the case stays open.",
+        "refused": {
+          "noMonth": "This enrollment has no paid month without sessions now, or the programme is over. Read the page again. Nothing changed.",
+          "partySuspended": "One of the two accounts is suspended, so no sessions are created. Reinstate the account first. Nothing changed.",
+          "timeTaken": "The time is still taken by another session of one of the two, so the sessions were not created and the case stays open. Nothing changed."
+        }
+      }
     },
     "chatLog": {
       "a11y": {

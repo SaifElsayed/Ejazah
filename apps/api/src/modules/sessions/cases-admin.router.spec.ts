@@ -76,7 +76,11 @@ function surface(refuse?: DomainError) {
     },
     resolve: async (_tx, adminId, input) => {
       reached.push(['resolve', adminId, input]);
-      return answer({ caseId: input.caseId, status: 'resolved' as const });
+      return answer({
+        caseId: input.caseId,
+        status: 'resolved' as const,
+        ...(input.generateMonths ? { generatedMonths: [2] } : {}),
+      });
     },
     dismiss: async (_tx, adminId, input) => {
       reached.push(['dismiss', adminId, input]);
@@ -146,9 +150,9 @@ describe('cases.list (FR-478)', () => {
     ['an unknown status', { status: 'closed' }],
   ])('refuses %s VALIDATION_FAILED, reaching and writing nothing', async (_name, input) => {
     const { as, written, reached } = surface();
-    expect(
-      await codeOf(as(VERIFIED).cases.list(input as unknown as { cursor?: string })),
-    ).toBe('VALIDATION_FAILED');
+    expect(await codeOf(as(VERIFIED).cases.list(input as unknown as { cursor?: string }))).toBe(
+      'VALIDATION_FAILED',
+    );
     expect(written).toEqual([]);
     expect(reached).toEqual([]);
   });
@@ -165,24 +169,50 @@ describe('cases.get (FR-478; R-MONEY-6)', () => {
 });
 
 describe('cases.resolve and cases.dismiss (FR-422)', () => {
+  // 006:T048's follow-up (2).
+  it('resolve with a paid month’s sessions answers the months and audits them', async () => {
+    const { as, written } = surface();
+    const note = 'خلا الموعد';
+    expect(await as(VERIFIED).cases.resolve({ caseId: CASE, note, generateMonths: true })).toEqual({
+      caseId: CASE,
+      status: 'resolved',
+      generatedMonths: [2],
+    });
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'case.resolved',
+        targetType: 'dispute',
+        targetId: CASE,
+        reason: note,
+        after: { generatedMonths: [2] },
+      },
+    ]);
+  });
+
   it.each([
     ['resolve', 'case.resolved', 'resolved', 'أُعيد المبلغ'],
     ['dismiss', 'case.dismissed', 'dismissed', 'لا شيء مستحق'],
-  ] as const)('%s closes the case and audits %s on it with the note', async (name, action, status, note) => {
-    const { as, written, reached } = surface();
-    expect(await CALLS[name](as(VERIFIED))).toEqual({ caseId: CASE, status });
-    expect(reached).toEqual([[name, SPEC_ADMIN, { caseId: CASE, note }]]);
-    expect(written).toEqual([
-      { adminId: SPEC_ADMIN, action, targetType: 'dispute', targetId: CASE, reason: note },
-    ]);
-  });
+  ] as const)(
+    '%s closes the case and audits %s on it with the note',
+    async (name, action, status, note) => {
+      const { as, written, reached } = surface();
+      expect(await CALLS[name](as(VERIFIED))).toEqual({ caseId: CASE, status });
+      expect(reached).toEqual([[name, SPEC_ADMIN, { caseId: CASE, note }]]);
+      expect(written).toEqual([
+        { adminId: SPEC_ADMIN, action, targetType: 'dispute', targetId: CASE, reason: note },
+      ]);
+    },
+  );
 
   it.each(['resolve', 'dismiss'] as const)(
     '%s refuses a blank note and a case id that is not one VALIDATION_FAILED, reaching nothing',
     async (name) => {
       const { as, written, reached } = surface();
       const caller = as(VERIFIED);
-      expect(await codeOf(caller.cases[name]({ caseId: CASE, note: ' ' }))).toBe('VALIDATION_FAILED');
+      expect(await codeOf(caller.cases[name]({ caseId: CASE, note: ' ' }))).toBe(
+        'VALIDATION_FAILED',
+      );
       expect(await codeOf(caller.cases[name]({ caseId: 'case-1', note: 'n' }))).toBe(
         'VALIDATION_FAILED',
       );
@@ -196,7 +226,10 @@ describe('a refusal per procedure writes no audit entry', () => {
   it.each([
     ['list', new DomainError('RATE_LIMITED')],
     ['get', new DomainError('NOT_FOUND')],
-    ['resolve', new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: 'not_open' }] })],
+    [
+      'resolve',
+      new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: 'not_open' }] }),
+    ],
     ['dismiss', new DomainError('NOT_FOUND')],
   ] as const)('cases.%s answers the service’s %s and keeps no entry', async (name, error) => {
     const { as, written } = surface(error);

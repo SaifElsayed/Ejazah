@@ -140,6 +140,8 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
   const enrollmentStatus = ENROLLMENT_STATUS[enrollment.status];
   const sessionsHref = `/sessions?enrollment=${enrollment.enrollmentId}`;
   const paymentsHref = `/payments?enrollment=${view.paymentsLink.enrollmentId}`;
+  // 006:T048's follow-up (2): the paid months whose sessions could not be written.
+  const months = view.monthsToGenerate;
   const closed = () => {
     setOpened(null);
     refresh();
@@ -168,8 +170,15 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
           <>
             {isOpen && !isComplaint ? (
               <>
+                {months === undefined ? null : (
+                  <Button
+                    label={t('admin.cases.generate.action')}
+                    onPress={() => setOpened({ kind: 'generate' })}
+                  />
+                )}
                 <Button
                   label={t('admin.cases.action.resolve')}
+                  {...(months === undefined ? {} : { variant: 'secondary' as const })}
                   onPress={() => setOpened({ kind: 'resolve' })}
                 />
                 <Button
@@ -193,6 +202,15 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
           </>
         }
       >
+        {months === undefined ? null : (
+          <Banner icon={{ name: 'calendar' }} tone="warning">
+            {t('admin.cases.generate.banner', {
+              months: new Intl.ListFormat(locale, { type: 'conjunction' }).format(
+                months.map((month) => t('admin.cases.generate.month', { number: month })),
+              ),
+            })}
+          </Banner>
+        )}
         {complaint === undefined ? null : (
           <section className="section">
             <h2 className="group-label">{t('admin.cases.detail.complaintTitle')}</h2>

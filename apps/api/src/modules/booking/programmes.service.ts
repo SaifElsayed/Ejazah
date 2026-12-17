@@ -3601,6 +3601,7 @@ export async function readProgramme(
     !isTeacher &&
     view.state === 'closed' &&
     (await store.offerLapsed(tx, enrollmentId, view.studentUserId));
+  const withoutSessions = isTeacher ? [] : await paidMonthsWithoutSessionsOf(tx, view, store);
   const { teacherUserId, track } = view;
   return {
     state: view.state,
@@ -3651,6 +3652,7 @@ export async function readProgramme(
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
+    ...(withoutSessions.length === 0 ? {} : { paidMonthsWithoutSessions: withoutSessions }),
     // A hidden text is the teacher's alone to read, with no reason of the administration's.
     notes:
       notes === null || (notes.hidden !== null && !isTeacher)
@@ -3672,6 +3674,32 @@ export async function readProgramme(
         }
       : {}),
   };
+}
+
+/** The cases the confirm step opens on a paid month it could not generate (its `#ungenerated`). */
+const UNGENERATED_CASES = ['slot_unavailable', 'party_restricted'] as const;
+
+/**
+ * 006:T048's follow-up (1): a running programme's paid months that hold no session, while the case of
+ * their refused generation is open; once the administration settles it, generated or by hand, none.
+ */
+async function paidMonthsWithoutSessionsOf(
+  tx: Transaction,
+  { enrollmentId, state, monthsPaid }: ProgrammeView,
+  store: ProgrammeReadStore,
+): Promise<number[]> {
+  if (monthsPaid === 0 || (state !== 'active' && state !== 'paused')) return [];
+  let open = false;
+  for (const reason of UNGENERATED_CASES) {
+    open ||= (await store.openCaseOf(tx, enrollmentId, reason)) !== null;
+  }
+  if (!open) return [];
+  const held = new Set(
+    (await store.sessionsOf(tx, enrollmentId)).map(({ programmeMonth }) => programmeMonth),
+  );
+  return Array.from({ length: monthsPaid }, (_, index) => index + 1).filter(
+    (month) => !held.has(month),
+  );
 }
 
 /**

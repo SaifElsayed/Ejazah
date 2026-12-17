@@ -174,6 +174,8 @@ export function orderTermsOf(
 export interface ProcessedProgrammeOrder {
   readonly kind: 'rest_in_full' | 'instalment';
   readonly instalmentMonth: number | null;
+  /** 006:T048's follow-up (2): present when the gateway returned the whole of it since. */
+  readonly refunded?: true;
 }
 
 /**
@@ -192,10 +194,12 @@ export async function processedProgrammeOrdersOf(
       confirmedAt: { not: null },
     },
     orderBy: [{ confirmedAt: 'asc' }, { id: 'asc' }],
-    select: { kind: true, instalmentMonth: true },
+    select: { kind: true, instalmentMonth: true, status: true },
   });
-  return rows.flatMap(({ kind, instalmentMonth }) =>
-    kind === 'rest_in_full' || kind === 'instalment' ? [{ kind, instalmentMonth }] : [],
+  return rows.flatMap(({ kind, instalmentMonth, status }) =>
+    kind === 'rest_in_full' || kind === 'instalment'
+      ? [{ kind, instalmentMonth, ...(status === 'refunded' ? { refunded: true as const } : {}) }]
+      : [],
   );
 }
 

@@ -422,6 +422,12 @@ export const programmeGetOutput = z.object({
    */
   refundRequestOpen: z.boolean().optional(),
   /**
+   * 006:T048's follow-up (1): the paid months that hold no session yet, whose generation was refused
+   * and whose case is open, to the student alone; absent with none. The words are the app's. Additive
+   * (R-API-9).
+   */
+  paidMonthsWithoutSessions: z.array(z.int().positive()).min(1).exactOptional(),
+  /**
    * 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
    * التجديد يكون لكل اشتراك»): the enrollment's renewal switch (`programmes.renewal_enabled`), the
    * teacher's, on a recitation programme only; absent otherwise and to the student. Additive (R-API-9).

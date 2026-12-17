@@ -108,6 +108,7 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   time_request_wait_days: 7,
   time_request_grace_minutes: 10,
   makeup_times_minimum: 0,
+  repeated_absence_flag_count: 3,
 };
 const settings: SettingsReader = {
   read: async (key, schema) => {
@@ -529,6 +530,7 @@ export async function pricingWorld({ charges }: { readonly charges?: readonly st
 
   return {
     database,
+    settings,
     gateway: payment,
     orders,
     as,
