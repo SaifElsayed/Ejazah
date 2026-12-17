@@ -133,7 +133,7 @@ describe("an undisputed outcome's correction (FR-439)", () => {
 
   it.each([
     ['RULING_FINAL', [{ path: 'cause', code: 'window_closed' }], 'windowClosed'],
-    ['RULING_FINAL', [{ path: 'cause', code: 'remedy_offered' }], 'remedyOffered'],
+    ['RULING_FINAL', [{ path: 'cause', code: 'makeup_started' }], 'makeupStarted'],
     ['RULING_FINAL', [], 'final'],
     ['DISPUTE_OPEN', [], 'disputeOpen'],
     ['CONFLICT', [{ path: 'cause', code: 'not_settled' }], 'notSettled'],

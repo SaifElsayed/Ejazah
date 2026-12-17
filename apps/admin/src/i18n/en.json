@@ -93,7 +93,7 @@
         "credentialFile": "{subject} (PDF)",
         "credentialFileRiwaya": "Ijazah in the riwaya of {riwaya} (PDF)",
         "credentials": "Ijazahs · one PDF per ijazah",
-        "footer": "Approve unlocks once the verification call record is saved: date, outcome and notes. The applicant receives the decision with your note, and it is recorded in the audit log.",
+        "footer": "Approve unlocks once the verification call record is saved: date, outcome and notes. The applicant receives the approval without your note, and it is recorded in the audit log.",
         "identity": "Identity · view only",
         "identityRequest": {
           "requested": "Requested {date}",
@@ -1076,7 +1076,7 @@
           "confirm": "Accept the document",
           "effects": {
             "active": "The account becomes active again and can book again.",
-            "kept": "The document stays view-only in the account’s record.",
+            "kept": "The document no longer shows on the account's page after it is accepted. Its file is erased after the days set in the settings, except for an approved teacher.",
             "notified": "{name} is notified."
           },
           "title": "Accept {name}’s document"
@@ -1092,7 +1092,7 @@
         "approveApplication": {
           "confirm": "Approve",
           "effects": {
-            "approved": "They become an approved teacher, and their verified credentials become their subjects.",
+            "approved": "They become an approved teacher in the tracks they chose.",
             "notified": "{name} is notified.",
             "payout": "Payout setup starts in the app; they are not shown to students until it is verified."
           },
@@ -1155,6 +1155,7 @@
           "effectsTitle": "What happens on confirmation",
           "footer": "Confirmation is available once the reason is written. The action and its reason are recorded under your name in the audit log.",
           "footerNote": "The action, and your note if you write one, are recorded under your name in the audit log.",
+          "footerNoteHistory": "The action is recorded under your name in the audit log; your note, if you write one, is kept in the decision history.",
           "noteHint": "Not sent to the user.",
           "noteLabel": "Note for the record (optional)",
           "reasonPlaceholder": "Write a clear reason"
@@ -1301,7 +1302,7 @@
           "effects": {
             "reapply": "They can upload another credential for the same subject.",
             "reasonShown": "{teacher} sees the reason as you write it, in the app.",
-            "rejected": "The credential becomes “rejected”, and the subject is not shown to students."
+            "rejected": "This credential becomes “rejected” and is not shown to students. The teacher's other credentials do not change."
           },
           "reasonLabel": "Reason for rejection (required)",
           "title": "Reject {teacher}’s credential in {subject}"
@@ -1364,7 +1365,7 @@
           "effects": {
             "applied": "The corrected chain applies from now on the teacher’s profile and on every ijazah issued after the correction.",
             "issuedKept": "Ijazahs issued before it do not change.",
-            "logged": "The previous chain is kept with the correction in the audit log."
+            "logged": "The previous chain is kept with the correction in this credential's decision history."
           },
           "reasonLabel": "Reason for the correction (required)",
           "title": "Save the correction to {teacher}’s chain"
@@ -1431,7 +1432,7 @@
             "other": "Another reason"
           }
         },
-        "subtitle": "{subjects} · applied {date}",
+        "subtitle": "{tracks} · applied {date}",
         "title": "Decision on the application of {name}"
       },
       "deleteUser": {
@@ -1540,6 +1541,7 @@
           "hidden": "Disappears from the student's publicly shown ijazahs.",
           "kept": "Not deleted: its number and chain stay as issued, with the reason for revocation and the admin's name.",
           "noBar": "Does not bar the student from receiving later ijazahs; barring is a separate action.",
+          "final": "A revocation cannot be undone. Neither the student nor the teacher can open the ijazah's file after it; another can be issued only by a new request, with a new number.",
           "verifyAfter": ".",
           "verifyBefore": "Shows on the public verification page as ",
           "verifyEmphasis": "not valid"
@@ -1808,7 +1810,7 @@
           "keyReused": "This request was already sent with different input, or is still being processed. Close the dialog and read the page again before you retry.",
           "notFound": "This dispute was not found. Nothing changed.",
           "notNow": "This ruling cannot be revised now. Nothing changed.",
-          "remedyOffered": "This ruling cannot be revised: the student has been offered a remedy for the session. Nothing changed.",
+          "makeupStarted": "This ruling can no longer be revised: the session's make-up has started. Nothing changed.",
           "superseded": "A later dispute over this session was resolved; revise that one's ruling instead. Nothing changed.",
           "underReview": "The session was reclassified after the ruling because of a service outage, and it is in the review queue; its outcome is settled on the session review page. Nothing changed.",
           "windowClosed": "This ruling cannot be revised: the session's dispute window has passed. Nothing changed."
@@ -3583,7 +3585,7 @@
         "programme_enabled": "Lets ijazah-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new ijazah-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
         "programme_offer_hours": "The hours the teacher has after the assessment to send the offer. If none is sent an administration item opens and the programme does not end by itself. Also the length of an administrator’s extension of this time.",
         "programme_pay_reminder_hours": "The hours before the deadline to pay the rest from which the student sees the «pay before…» line on the enrollment’s card and page. 1 to 71.",
-        "programme_pay_rest_hours": "The hours the student has, from the offer, to pay the rest. After them the offer lapses and the assessment fee is kept. But if the teacher’s payout account is not verified when they end, the offer does not lapse: it becomes an item for the administration to decide. Also the length of an administrator’s extension of this time.",
+        "programme_pay_rest_hours": "The hours the student has, from the offer, to pay the rest. After them the offer lapses and the assessment fee is kept. But in live mode, if the teacher’s payout account is not verified when they end, the offer does not lapse: it becomes an item for the administration to decide. Also the length of an administrator’s extension of this time.",
         "programme_renew_early_days": "The days before a paid month ends during which a student with no saved card may renew the next month by hand.",
         "programme_stop_request_days": "The days a programme must stay paused for non-payment before the teacher may ask the administration to stop it.",
         "provider_nonce_ttl_minutes": "The minutes the one-time value for signing in with Google or Apple works.",
@@ -4037,7 +4039,7 @@
     "shared": {
       "correction": {
         "confirm": "Correct the outcome",
-        "effect": "The session's outcome becomes the one chosen. If the new outcome owes the student a remedy, it is offered by the next remedies run, not now.",
+        "effect": "The session's outcome becomes the one chosen. If the new outcome owes the student a remedy, it is offered by the next remedies run, not now. If it owes none, the remedy offered or booked for this session is withdrawn, unless it has started.",
         "outcomeLegend": "The correct outcome",
         "reasonLabel": "Reason for the correction",
         "refused": {
@@ -4046,7 +4048,7 @@
           "notFound": "This session was not found. Nothing changed.",
           "notSettled": "This session has not been settled yet, or it was cancelled, so there is no outcome to correct. Nothing changed.",
           "openDispute": "Open the dispute",
-          "remedyOffered": "This outcome cannot be corrected: the student has been offered a remedy for it. Nothing changed.",
+          "makeupStarted": "This outcome can no longer be corrected: its make-up session has started. Nothing changed.",
           "ruled": "A dispute over this session was resolved; its outcome is corrected by revising that dispute's ruling. Nothing changed.",
           "underReview": "This session is in the review queue; its outcome is settled on the session review page. Nothing changed.",
           "windowClosed": "This outcome cannot be corrected: the session's dispute window has passed. Nothing changed."
@@ -4483,7 +4485,7 @@
           "title": "Set the pricing country",
           "confirm": "Confirm the country",
           "legend": "Country",
-          "effect": "Every new price for this user takes this country until you clear it. Running enrollments and what was priced before do not change."
+          "effect": "Every new price for this user takes this country until you clear it. That includes a renewal that is open and not yet paid. Running enrollments and offers already sent do not change."
         },
         "lift": {
           "action": "Clear the country set",
@@ -4597,7 +4599,7 @@
           "withdraw": {
             "action": "Withdraw the request",
             "title": "Withdraw the session move request",
-            "effect": "The request closes with no answer, the session stays at its time, and the time held for the request is free again. Both parties are told. The request still counts toward its sender's weekly limit unless it is excluded.",
+            "effect": "The request closes with no answer, the session stays at its time, and the time held for the request is free again. Both parties see it in the app, with no notification. The request still counts toward its sender's weekly limit unless it is excluded.",
             "reasonLabel": "Reason for the withdrawal (required)",
             "confirm": "Withdraw the request"
           },
@@ -5003,7 +5005,7 @@
           "action": "Accept the new rate",
           "title": "Accept the new rate: {currency}",
           "confirm": "Accept the rate",
-          "effect": "The new rate applies to every booking and offer from now on. What was priced before does not change."
+          "effect": "The new rate applies to every booking and offer from now on. That includes the offers of students who paid the assessment and have not received one yet, and renewals not yet opened. What was priced before does not change."
         },
         "refuse": {
           "action": "Refuse the new rate",
@@ -5015,7 +5017,7 @@
           "action": "Set a rate by hand",
           "title": "Set a rate by hand: {currency}",
           "confirm": "Set the rate",
-          "effect": "This rate applies to every booking and offer from now on, and the source does not change it until you return the currency to it.",
+          "effect": "This rate applies to every booking and offer from now on, and the source does not change it until you return the currency to it. That includes the offers of students who paid the assessment and have not received one yet, and renewals not yet opened.",
           "rateLabel": "How much is one dollar in this currency?",
           "rateHint": "A number above zero, with at most eight digits after the point. Example: 3.75",
           "confirmFar": "The rate is right, confirm",
@@ -5091,13 +5093,13 @@
           "action": "Turn off",
           "title": "Turn off {discount}",
           "confirm": "Turn the discount off",
-          "effect": "Every new price in this country has no discount. What was priced before keeps its discount. It can be turned on again."
+          "effect": "Every new price in this country has no discount. That includes the offers of students who paid the assessment and have not received one yet, and renewals not yet opened. What was priced before keeps its discount. It can be turned on again."
         },
         "end": {
           "action": "End",
           "title": "End {discount}",
           "confirm": "End the discount",
-          "effect": "The country is left with no current discount. What was priced before keeps its discount.",
+          "effect": "The country is left with no current discount. That includes the offers of students who paid the assessment and have not received one yet, and renewals not yet opened. What was priced before keeps its discount.",
           "final": "An ended discount does not come back; a new one like it can be made."
         },
         "replace": {

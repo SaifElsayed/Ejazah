@@ -962,7 +962,7 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 - [x] T223 «حذف الحساب» on a person's page (decision 31; 004:T079's part). `users.delete` exists and no page calls it: a dialog with the running subscriptions it ends (a student's; a teacher who has any is refused, as the server does), that it happens at once with no grace, a reason and the typed word. Irreversible. An administrator's deletion has no grace: the dialog says so.
   - Batch: A2, lane E.
   > **Done (batch A2, lane E, 2026-12-17).** `DeleteUserDialog` at the end of a live student's or teacher's record, in the panel's three steps. It says the deletion is immediate and for good, at the first step and beside the last button, and how many running subscriptions end (004:T100's count). A teacher who has any reads the refusal's words and goes no further; the server's other refusals are said by their cause. The typed word is the panel's guard, not sent. The server is unchanged. `apps/admin/src/pages/users/delete-user.spec.tsx`.
-- [ ] T225 One pass over the panel's texts (V15): the list in `panel-review\report.md`, and «in live mode» in the explanation of `programme_pay_rest_hours` (PR #161). Last in A2, on the merged tree.
+- [x] T225 One pass over the panel's texts (V15): the list in `panel-review\report.md`, and «in live mode» in the explanation of `programme_pay_rest_hours` (PR #161). Last in A2, on the merged tree.
   - Batch: A2, the integration, after the three lanes.
 
 ## Dependencies & Execution Order

@@ -223,8 +223,9 @@ describe('the words of the new look (T200)', () => {
       .filter(([, message]) => word.test(message))
       .map(([key]) => key);
 
+  // «جلسة دخول» is a sign-in session, not a lesson (002:T225, P3-10): the one form allowed.
   it('says «حلقة», never «جلسة» in any form (جلسة، الجلسات، جلستين، جلساته…)', () => {
-    expect(holding(/جلس[ةتا]/u)).toEqual([]);
+    expect(holding(/جلس[ةتا](?! (?:ال)?دخول)/u)).toEqual([]);
   });
 
   it('names the recitation track «مسار الحفظ», never «مسار التسميع»', () => {

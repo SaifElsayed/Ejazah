@@ -737,7 +737,7 @@ describe('B42a Q-B2 (a): a teacher’s suspension and a teacher’s end, in word
   });
 
   it('names a `teacher_ended` case as a revocation, a ban or a deletion, never a suspension', () => {
-    // 003:T125 (rule d): the direct end's «المعلم وقف» opens this case too.
+    // 003:T125 (rule d): the direct end's «المعلم توقف» opens this case too.
     expect(words(REASON.teacher_ended)).toEqual({
       ar: 'سُحب اعتماد المعلم أو حُظر أو حُذف حسابه أو توقف عن التدريس',
       en: 'The teacher’s approval was revoked, or they were banned, their account deleted or they stopped teaching',

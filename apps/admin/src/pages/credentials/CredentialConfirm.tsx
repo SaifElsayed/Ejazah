@@ -224,7 +224,7 @@ export function CredentialConfirm({
       leading={
         <IconTile icon={{ name: drawn.icon }} tone={drawn.danger === true ? 'danger' : 'primary'} />
       }
-      note={t('admin.dialogs.confirm.common.footerNote')}
+      note={t('admin.dialogs.confirm.common.footerNoteHistory')}
       actions={[
         {
           label: t('admin.dialogs.confirm.common.cancel'),

@@ -299,6 +299,15 @@ describe("an ijazah's detail (R-412, FR-629)", () => {
     },
   );
 
+  // 002:T225 (P2-7): the revocation says it is final before it is confirmed.
+  it('says in the revocation dialog that it cannot be undone', async () => {
+    open(fakeApi(), `/ijazahs?ijazah=${I1}`);
+    const panel = await detailPanel();
+    fireEvent.click(await panel.findByRole('button', { name: ar('admin.ijazahs.detail.revoke') }));
+    const dialog = within(await screen.findByRole('dialog'));
+    expect(dialog.getByText(ar('admin.dialogs.revoke.effects.final'))).toBeTruthy();
+  });
+
   it.each([
     ['signOff', 'not_rendered', 'admin.ijazahs.refused.notRendered'],
     ['signOff', 'student_barred', 'admin.ijazahs.refused.studentBarred'],

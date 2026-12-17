@@ -1,6 +1,6 @@
 // 003:T105 (SRS DEC-89; the note under T105, Q-6 as revised): one teacher's payouts beside the table,
 // as `payouts.get` answers them. The header names the teacher and his payout account masked (or
-// says none is verified); his five figures; «ليه», one row per release with its part, amount and
+// says none is verified); his five figures; «له», one row per release with its part, amount and
 // state (held with when it falls due, or waiting for an open case; due since when; paid with its
 // date), and the order and the student behind it (the order opens on the payments monitor); «عليه»,
 // one row per refund on his orders with the refund as recorded, his share of it, and the closing

@@ -2,7 +2,7 @@
 // languages. The list: the page explains itself in one line, the totals for all teachers (held, due
 // now, paid all time and this month, taken off), one row per teacher with the same figures in the
 // server's order, the «due now only» filter sending `dueOnly`, pages by `nextCursor`. A teacher's
-// detail at `?teacher=`: «ليه» with each release's part, amount and state (held with when, due, paid
+// detail at `?teacher=`: «له» with each release's part, amount and state (held with when, due, paid
 // with its date) and the order and student behind it; «عليه» with each refund's reason, its case's
 // link, the refund as recorded and the teacher's share; the payout account masked. «تم الصرف» on a
 // written due row only: its confirmation says the transfer is made by hand in Paymob's dashboard,
@@ -347,7 +347,7 @@ describe('«تحويلات المعلمين»: the list (DEC-89)', () => {
 });
 
 describe('«تحويلات المعلمين»: a teacher’s detail (DEC-89)', () => {
-  it('draws «ليه» with each part, amount and state, and the order and student behind it, in both languages', async () => {
+  it('draws «له» with each part, amount and state, and the order and student behind it, in both languages', async () => {
     await inBothLocales(
       () => open(fakeApi(), `/payouts?teacher=${T1}`),
       async (t, locale) => {

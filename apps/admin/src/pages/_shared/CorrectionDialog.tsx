@@ -54,8 +54,8 @@ export function correctionFailure(error: unknown): Failure {
     case 'RULING_FINAL':
       if (cause === 'window_closed')
         return { words: 'admin.shared.correction.refused.windowClosed' };
-      if (cause === 'remedy_offered') {
-        return { words: 'admin.shared.correction.refused.remedyOffered' };
+      if (cause === 'makeup_started') {
+        return { words: 'admin.shared.correction.refused.makeupStarted' };
       }
       return { words: 'admin.shared.correction.refused.final' };
     case 'DISPUTE_OPEN':

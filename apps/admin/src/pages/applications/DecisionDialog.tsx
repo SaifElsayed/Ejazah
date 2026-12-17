@@ -21,7 +21,7 @@ import { type MessageKey, useLocale, useT } from '../../i18n';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
-import type { Allowed } from './decisions';
+import { type Allowed, TRACK_TEXT } from './decisions';
 import { initialsOf } from './initials';
 import { type ApplicationDetail, useApplicationActions } from './queries';
 
@@ -122,7 +122,10 @@ export function DecisionDialog({
     if (reason === null) return;
     setFailed(null);
     const teacherUserId = detail.teacherUserId;
-    const settled = { onSuccess: onClose, onError: (error: unknown) => setFailed(errorMessageKey(error, 'admin.dialogs.submitError')) };
+    const settled = {
+      onSuccess: onClose,
+      onError: (error: unknown) => setFailed(errorMessageKey(error, 'admin.dialogs.submitError')),
+    };
     const written = note.trim();
     switch (kind) {
       case 'reject':
@@ -145,16 +148,18 @@ export function DecisionDialog({
     }
   };
 
-  const subjects = detail.subjects
-    .map((subject) => (locale === 'ar' ? subject.nameAr : subject.nameEn))
-    .join(locale === 'ar' ? '، ' : ', ');
+  // 002:T225 (P2-8): the tracks the applicant chose; an older answer with none shows the subjects.
+  const tracks = (
+    detail.tracks?.map((track) => t(TRACK_TEXT[track])) ??
+    detail.subjects.map((subject) => (locale === 'ar' ? subject.nameAr : subject.nameEn))
+  ).join(locale === 'ar' ? '، ' : ', ');
 
   return (
     <Dialog
       open
       title={t('admin.dialogs.decision.title', { name: detail.displayName })}
       subtitle={t('admin.dialogs.decision.subtitle', {
-        subjects,
+        tracks,
         date: dayMonthYear(detail.submittedAt, locale, panelTimeZone()),
       })}
       leading={<Avatar initials={initialsOf(detail.displayName)} />}

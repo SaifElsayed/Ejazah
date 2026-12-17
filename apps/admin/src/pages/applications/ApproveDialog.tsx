@@ -58,7 +58,7 @@ export function ApproveDialog({
       open
       title={t('admin.dialogs.confirm.approveApplication.title', { name: detail.displayName })}
       leading={<IconTile icon={{ name: 'user-check' }} tone="primary" />}
-      note={t('admin.dialogs.confirm.common.footerNote')}
+      note={t('admin.dialogs.confirm.common.footerNoteHistory')}
       actions={[
         {
           label: t('admin.dialogs.confirm.common.cancel'),

@@ -46,7 +46,7 @@ import { AdminRequireIdDialog } from '../documents/AdminRequireIdDialog';
 import { initialsOf } from './initials';
 import { ApproveDialog } from './ApproveDialog';
 import { DecisionDialog, type DecisionKind } from './DecisionDialog';
-import { allowedFor, BLOCKED_TEXT, blockedReasons, STATUS_TEXT } from './decisions';
+import { allowedFor, BLOCKED_TEXT, blockedReasons, STATUS_TEXT, TRACK_TEXT } from './decisions';
 import { type ApplicationDetail, useApplication, useApplicationActions } from './queries';
 import { LiftBanDialog, ReinstateDialog, StandingDialog, SUSPENDED_KINDS } from './StandingDialogs';
 
@@ -57,12 +57,6 @@ const CREDENTIAL_TEXT: Readonly<
   needs_document: 'admin.status.credential.anotherFileNeeded',
   approved: 'admin.status.credential.verified',
   rejected: 'admin.status.credential.rejected',
-};
-
-/** 002:T209: each track the applicant chose, by its name. */
-const TRACK_TEXT: Readonly<Record<NonNullable<ApplicationDetail['tracks']>[number], MessageKey>> = {
-  ijazah_track: 'admin.applications.detail.track.ijazahTrack',
-  recitation: 'admin.applications.detail.track.recitation',
 };
 
 const CREDENTIAL_TONE = {

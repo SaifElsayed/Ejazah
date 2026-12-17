@@ -203,14 +203,14 @@ describe('the end’s cause (003:T112, FR-POSTPONE-6, Q-4 (a))', () => {
   });
 });
 
-// 003:T125 (SRS DEC-104; Q-1 (a)): the end names who stopped. The dialog asks «الطالب قرر يوقف» (the
-// default, sent as before, with no cause), «المعلم وقف» (sent as `cause: 'teacher_ended'`, released as every
+// 003:T125 (SRS DEC-104; Q-1 (a)): the end names who stopped. The dialog asks «الطالب قرر التوقف» (the
+// default, sent as before, with no cause), «المعلم توقف» (sent as `cause: 'teacher_ended'`, released as every
 // end is, 004:T098) or the complaint against the student, each saying what it does; a student's deletion's
 // case (`account_deleted`) is named on the monitor. Written before the words, run red first.
 describe('who stopped (003:T125, DEC-104)', () => {
-  it('asks «الطالب قرر يوقف», chosen, «المعلم وقف» and the complaint, in both languages', async () => {
-    expect(ar('admin.sessions.endCause.adminEnded')).toBe('الطالب قرر يوقف');
-    expect(ar('admin.sessions.endCause.teacherEnded')).toBe('المعلم وقف');
+  it('asks «الطالب قرر التوقف», chosen, «المعلم توقف» and the complaint, in both languages', async () => {
+    expect(ar('admin.sessions.endCause.adminEnded')).toBe('الطالب قرر التوقف');
+    expect(ar('admin.sessions.endCause.teacherEnded')).toBe('المعلم توقف');
     await inBothLocales(
       () => open(),
       async (t) => {

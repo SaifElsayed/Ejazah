@@ -247,6 +247,7 @@ function IjazahRecord({ ijazah }: { readonly ijazah: IjazahDetail }) {
             t('admin.dialogs.revoke.effects.kept'),
             t('admin.dialogs.revoke.effects.hidden'),
             t('admin.dialogs.revoke.effects.noBar'),
+            t('admin.dialogs.revoke.effects.final'),
           ]}
           reason={{
             label: t('admin.dialogs.revoke.reasonLabel'),

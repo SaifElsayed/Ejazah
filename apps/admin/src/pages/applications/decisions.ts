@@ -58,6 +58,14 @@ export function allowedFor(status: ApplicationDetail['status']): Allowed {
   };
 }
 
+/** 002:T209: each track the applicant chose, by its name. */
+export const TRACK_TEXT: Readonly<
+  Record<NonNullable<ApplicationDetail['tracks']>[number], MessageKey>
+> = {
+  ijazah_track: 'admin.applications.detail.track.ijazahTrack',
+  recitation: 'admin.applications.detail.track.recitation',
+};
+
 /** The status badge of an application. */
 export const STATUS_TEXT: Readonly<Record<ApplicationDetail['status'], MessageKey>> = {
   in_review: 'admin.status.application.inReview',

@@ -1051,8 +1051,8 @@ describe('a ruling’s revision (FR-472; SRS FR-DISPUTE-7)', () => {
     ],
     [
       'RULING_FINAL',
-      [{ path: 'cause', code: 'remedy_offered' }],
-      'admin.disputes.revise.refused.remedyOffered',
+      [{ path: 'cause', code: 'makeup_started' }],
+      'admin.disputes.revise.refused.makeupStarted',
     ],
     ['RULING_FINAL', [], 'admin.disputes.revise.refused.notNow'],
     ['RULING_SUPERSEDED', [], 'admin.disputes.revise.refused.superseded'],

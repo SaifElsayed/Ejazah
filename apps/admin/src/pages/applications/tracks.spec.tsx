@@ -1,7 +1,7 @@
 // 002:T209 (Q-A2 (a)): the application's detail shows the tracks the applicant chose, as
 // `applications.get` answers them, in both languages, with the line saying what they decide; an
 // older answer with no tracks still shows the subjects as before.
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLocale, translate, type MessageKey } from '../../i18n';
@@ -119,6 +119,32 @@ describe('the application’s tracks (002:T209)', () => {
   });
 });
 
+// 002:T225 (P2-8): the decision dialog names what the applicant chose, as the page behind it does.
+describe('the decision dialog’s subtitle (002:T225)', () => {
+  const subtitleNaming = async (named: string) => {
+    const detail = await aside();
+    fireEvent.click(
+      await detail.findByRole('button', { name: ar('admin.applications.detail.reject') }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    return dialog.getByText((text) => text.includes(named) && text.includes(' · '));
+  };
+
+  it('names the tracks', async () => {
+    open(detailOf({ tracks: ['ijazah_track', 'recitation'] }));
+    const both = [
+      ar('admin.applications.detail.track.ijazahTrack'),
+      ar('admin.applications.detail.track.recitation'),
+    ].join('، ');
+    expect(await subtitleNaming(both)).toBeTruthy();
+  });
+
+  it('names the subjects when the answer carries no tracks', async () => {
+    open(detailOf({}));
+    expect(await subtitleNaming(QURAN.nameAr)).toBeTruthy();
+  });
+});
+
 // 002:T209 (Q-A2-3): each ijazah named by its riwaya of the list, the subject only on an old row.
 describe('each ijazah’s riwaya (002:T209, Q-A2-3)', () => {
   const WARSH = {
@@ -230,7 +256,12 @@ describe('«اعتماد» and the tracks (002:T215)', () => {
 
   it.each([
     ['recitation alone, no ijazah', ['recitation'], [], null],
-    ['both tracks, the ijazah rejected', ['ijazah_track', 'recitation'], [ijazah('rejected')], null],
+    [
+      'both tracks, the ijazah rejected',
+      ['ijazah_track', 'recitation'],
+      [ijazah('rejected')],
+      null,
+    ],
     [
       'both tracks, the ijazah undecided',
       ['ijazah_track', 'recitation'],
