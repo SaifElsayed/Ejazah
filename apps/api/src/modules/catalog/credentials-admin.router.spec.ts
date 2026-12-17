@@ -18,6 +18,7 @@ import {
   RIWAYAT_LIST,
   TEACHER,
   UNLISTED_RIWAYA,
+  WARSH_RIWAYA,
 } from './credential-review.fixtures.js';
 
 async function codeOf(call: Promise<unknown>): Promise<string> {
@@ -207,7 +208,7 @@ describe('credentials.correct', () => {
     const surface = surfaceOver(store);
     await surface.verified().credentials.correct({
       credentialId,
-      riwaya: 'حفص عن عاصم من طريق الشاطبية',
+      riwayaId: WARSH_RIWAYA.id,
       reason: 'الرواية كما في الملف',
     });
     const [entry] = surface.written;
@@ -224,7 +225,7 @@ describe('credentials.correct', () => {
         holderNameChanged: false,
       },
       after: {
-        riwaya: 'حفص عن عاصم من طريق الشاطبية',
+        riwaya: WARSH_RIWAYA.nameAr,
         tariq: 'الشاطبية',
         chainLength: 2,
         holderNameChanged: false,

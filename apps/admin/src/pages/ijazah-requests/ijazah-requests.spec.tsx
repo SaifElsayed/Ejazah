@@ -412,3 +412,74 @@ describe('the sidebar (Q-X2 (a))', () => {
     );
   });
 });
+
+// 005:T042 (V8; FR-602): the student's name on the ijazah, corrected here while it can still change.
+describe('the student’s name on the ijazah, on a request (005:T042)', () => {
+  function withRename(given: Record<string, unknown> = {}) {
+    const base = fakeApi();
+    const api = { ...base, users: { setCertificateName: mutation() } };
+    api.ijazahRequests.get.query.mockResolvedValue({ ...detail, ...given });
+    api.users.setCertificateName.mutate.mockResolvedValue(undefined);
+    return api;
+  }
+  const button = () => ({ name: ar('admin.dialogs.certificateName.button') });
+
+  it.each([
+    ['pending', true],
+    ['awaiting_student_name', true],
+    ['approved', false],
+    ['rejected', false],
+  ] as const)('a request %s: offered %s', async (status, offered) => {
+    const api = withRename({ status });
+    open(api as unknown as ReturnType<typeof fakeApi>, `/ijazah-requests?request=${R1}`);
+    const panel = await detailPanel();
+    expect(panel.queryAllByRole('button', button())).toHaveLength(offered ? 1 : 0);
+  });
+
+  it('a request still waiting for the name says none was written', async () => {
+    const api = withRename({ status: 'awaiting_student_name', studentName: null });
+    open(api as unknown as ReturnType<typeof fakeApi>, `/ijazah-requests?request=${R1}`);
+    const panel = await detailPanel();
+    fireEvent.click(panel.getByRole('button', button()));
+    expect(
+      (await dialog()).getByText(ar('admin.dialogs.certificateName.currentNone')),
+    ).toBeTruthy();
+  });
+
+  it('sends the student, the name, the reason and a key, and reads both again', async () => {
+    const api = withRename();
+    open(api as unknown as ReturnType<typeof fakeApi>, `/ijazah-requests?request=${R1}`);
+    const panel = await detailPanel();
+    fireEvent.click(panel.getByRole('button', button()));
+    const box = await dialog();
+    expect(
+      box.getByText(ar('admin.dialogs.certificateName.title', { name: 'مريم أحمد' })),
+    ).toBeTruthy();
+    expect(
+      box.getByText(ar('admin.dialogs.certificateName.current', { name: 'مريم بنت أحمد' })),
+    ).toBeTruthy();
+    fireEvent.change(box.getByLabelText(ar('admin.dialogs.certificateName.nameLabel')), {
+      target: { value: 'مريم أحمد علي' },
+    });
+    fireEvent.change(box.getByLabelText(ar('admin.dialogs.certificateName.reasonLabel')), {
+      target: { value: 'خطأ في الكتابة' },
+    });
+    const reads = api.ijazahRequests.get.query.mock.calls.length;
+    fireEvent.click(box.getByRole('button', { name: ar('admin.dialogs.certificateName.confirm') }));
+    await waitFor(() =>
+      expect(api.users.setCertificateName.mutate.mock.calls).toEqual([
+        [
+          {
+            targetUserId: S1,
+            name: 'مريم أحمد علي',
+            reason: 'خطأ في الكتابة',
+            idempotencyKey: expect.any(String),
+          },
+        ],
+      ]),
+    );
+    await waitFor(() =>
+      expect(api.ijazahRequests.get.query.mock.calls.length).toBeGreaterThan(reads),
+    );
+  });
+});

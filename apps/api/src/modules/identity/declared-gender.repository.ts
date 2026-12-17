@@ -4,7 +4,7 @@
 // (T014) and fraud ban (T015) call it, under the person's `users` lock they take first; no user
 // procedure reaches it (R-GENDER-6, the surfaces' CI test). The write is one conditional update from
 // the gender read under that lock, so it never writes over a value it did not read.
-import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 
 type Client = Pick<Transaction, 'user'>;
 
@@ -18,6 +18,37 @@ export async function declaredGenderOf(tx: Client, userId: string): Promise<Decl
     select: { gender: true },
   });
   return row?.gender ?? null;
+}
+
+/** 005:T041: a gender flag's person as the administrator reads them. */
+export interface FlaggedPerson {
+  /** Null once the account is deleted. */
+  readonly displayName: string | null;
+  /** Null for an account without its role row. */
+  readonly role: 'student' | 'teacher' | null;
+  readonly declaredGender: DeclaredGender;
+}
+
+/**
+ * 005:T041: the person a gender flag names. On `database.includeDeleted`, deleted or not, a deleted
+ * one's name left out (FR-426); on a transaction, a live one only (`soft-delete.repository.ts`).
+ * Null for no such account. One read by the primary key, no lock.
+ */
+export async function flaggedPersonOf(
+  client: Pick<Database['includeDeleted'], 'user'> | Client,
+  userId: string,
+): Promise<FlaggedPerson | null> {
+  // One call for the two clients, which answer the same row; their generic types do not unite.
+  const user = await (client as Client).user.findUnique({
+    where: { id: userId },
+    select: { displayName: true, gender: true, deletedAt: true, roles: { select: { role: true } } },
+  });
+  if (user === null) return null;
+  return {
+    displayName: user.deletedAt === null ? user.displayName : null,
+    role: user.roles[0]?.role ?? null,
+    declaredGender: user.gender,
+  };
 }
 
 /**

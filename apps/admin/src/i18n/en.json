@@ -129,7 +129,8 @@
             "revoke": "Approval revoked",
             "callReplaced": "Earlier call notes"
           }
-        }
+        },
+        "withdrawOrBan": "Withdraw approval or ban"
       },
       "empty": {
         "decided": {
@@ -979,6 +980,8 @@
         "requestPlaceholder": "For example: the second page is unreadable",
         "reviewReason": "What the teacher was told",
         "riwaya": "Riwaya",
+        "riwayaFromList": "The riwaya's name comes from the list. Anything more on the paper goes under “Tariq”.",
+        "riwayaMismatch": "The written riwaya “{typed}” is not the one chosen in the list, “{listed}”, so nothing was saved. Choose it in the list again.",
         "saveCorrection": "Save correction",
         "subjectApproved": "The teacher already has a verified ijazah in this subject.",
         "tariq": "Tariq (optional)",
@@ -1013,6 +1016,22 @@
         "send": "Send invitation",
         "title": "Add admin",
         "workEmail": "Work email"
+      },
+      "certificateName": {
+        "button": "Correct the name on the ijazah",
+        "confirm": "Save the name",
+        "current": "The name now: {name}",
+        "currentNone": "The student has not written a name yet.",
+        "effects": {
+          "next": "This name is printed on every ijazah issued to the student from now on.",
+          "signed": "An ijazah already signed off does not change.",
+          "unsigned": "Every ijazah not yet signed off is printed again with it."
+        },
+        "invalid": "This name cannot be printed. Write it as on the student’s card, on one line.",
+        "nameHint": "{min} to {max} characters, on one line.",
+        "nameLabel": "The name as printed",
+        "reasonLabel": "Reason for the correction (required)",
+        "title": "Correct {name}’s name on the ijazah"
       },
       "confirm": {
         "acceptDocument": {
@@ -1160,9 +1179,9 @@
           "confirm": "Correct",
           "effects": {
             "cases": "A compensation case opens for every affected enrollment.",
+            "direction": "The declared gender changes from “{from}” to “{to}”, in search and lessons from now on.",
             "enrollments": "Upcoming sessions in every enrollment that is no longer compliant are cancelled as “cancelled by the administration”.",
-            "notified": "Both parties of every affected enrollment are notified.",
-            "record": "The declared gender is corrected from now on in search and sessions."
+            "notified": "Both parties of every affected enrollment are notified."
           },
           "heading": "Correct the declared gender",
           "reasonLabel": "Reason for the correction (required)",
@@ -1377,6 +1396,27 @@
         "subtitle": "{subjects} · applied {date}",
         "title": "Decision on the application of {name}"
       },
+      "deleteUser": {
+        "button": "Delete the account",
+        "confirm": "Delete for good",
+        "effects": {
+          "enrollments": "Their running subscriptions ({count}) end, and a case opens for each.",
+          "kept": "Payment records and issued ijazah certificates are kept.",
+          "none": "They have no running subscription.",
+          "now": "The account is deleted now and for good, without the waiting days that apply when its owner asks in the app.",
+          "pending": "The owner has already asked for deletion; it happens now, without waiting for its date."
+        },
+        "reasonHint": "Write how and when the owner asked for it.",
+        "reasonLabel": "Reason for the deletion (required)",
+        "refused": {
+          "activeEnrollments": "A teacher with running subscriptions cannot be deleted. End them first.",
+          "notFound": "This account is already deleted.",
+          "openCases": "The teacher has open cases. Settle them first.",
+          "pendingIjazahRequests": "The teacher has an ijazah request not yet decided. Approve or reject it first."
+        },
+        "title": "Delete {name}’s account",
+        "word": "delete"
+      },
       "documentViewer": {
         "a11y": {
           "about": "About the document",
@@ -1564,6 +1604,8 @@
         "honest": {
           "ban": "The account becomes banned and is signed out on every device, and their running enrollments end. A programme the ban ends is not restored. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases.",
           "revoke": "The approval is revoked and the subjects removed, the application is rejected with the reason you write, and the account is signed out on every device.",
+          "revokeEnds": "{count, plural, =0 {He has no running subscription now.} one {His one running subscription ends, its coming lessons are cancelled and a case opens for it.} other {His # running subscriptions end, their coming lessons are cancelled and a case opens for each.}}",
+          "revokeLift": "The withdrawal can be undone at any time: the teacher is approved again, and the programmes it ended stay ended with their cases. An old enrollment that is no programme comes back if its slot is still held for it or free.",
           "suspend": "The account becomes suspended and is signed out on every device; it sees only the suspension page until reinstated. Their enrollments are paused: their upcoming sessions are cancelled, and each enrollment keeps its slot and an open case. On reinstatement each student is offered, for every cancelled session, on recitation a make-up session or a refund as the student chooses, and on the ijazah track a make-up session."
         },
         "kinds": {
@@ -2003,6 +2045,7 @@
       "refused": {
         "alreadyResolved": "This flag was already decided, so nothing changed. Open it again to see its decision.",
         "applicantNoteRequired": "This person is an applicant, so the ban needs the note they see. Write it, then try again. Nothing changed.",
+        "genderChanged": "This person’s declared gender changed after you opened the page, so nothing was saved. Open the flag again and check the gender it shows.",
         "notFound": "This flag or this account was not found.",
         "openExists": "This person already has an open gender flag, so no other was raised. Open the open flag.",
         "reportTargetMismatch": "This report is about another person, so no gender flag was raised."
@@ -4264,6 +4307,7 @@
           "notPending": "No deletion is pending on this account now.",
           "close": "Close"
         },
+        "certificateName": "Name on the ijazah",
         "deleted": "Deleted",
         "deletionErasesAt": "Erased for good on",
         "deletionRequestedAt": "Deletion asked on",

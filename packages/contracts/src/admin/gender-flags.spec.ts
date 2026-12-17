@@ -5,7 +5,8 @@
 // `list` takes an optional status (the queue's `open` unless said) and a flag id as its cursor;
 // `get` adds the raiser's reason, the resolution and the preview of what a correction would end;
 // `raise` names the person as `targetUserId` (never `userId`), an optional report, a reason and a
-// key; `dismiss` a flag, a reason and a key. No declared gender crosses either way.
+// key; `dismiss` a flag, a reason and a key. 005:T041: `get` answers the flagged person with their
+// gender, and `correct` and `fraudBan` may carry the gender seen.
 import { describe, expect, it } from 'vitest';
 
 import { isIdempotentProcedure } from '../idempotent-procedures.js';
@@ -53,7 +54,45 @@ describe('the statuses', () => {
       'report_target_mismatch',
       // 005:T015 (Q-G5 (b)): an applicant's fraud ban without the note the applicant sees.
       'applicant_note_required',
+      // 005:T041 (V2): the declared gender is no longer the one the administrator saw.
+      'gender_changed',
     ]);
+  });
+});
+
+// 005:T041 (V2): the person named on `get` alone, and the gender seen, compared and never written.
+describe('the flagged person and the gender seen (005:T041)', () => {
+  const FLAGGED_PERSON = { displayName: 'مريم علي', role: 'student', declaredGender: 'female' };
+  const DETAIL = {
+    ...ITEM,
+    reason: REASON,
+    resolution: null,
+    correctionWouldEnd: { count: 0, enrollmentIds: [], lines: [] },
+  };
+
+  it('get answers the name, the role and the declared gender; an older answer without them still reads', () => {
+    expect(adminGenderFlagsGetOutput.parse({ ...DETAIL, flagged: FLAGGED_PERSON })).toEqual({
+      ...DETAIL,
+      flagged: FLAGGED_PERSON,
+    });
+    expect(adminGenderFlagsGetOutput.parse(DETAIL)).toEqual(DETAIL);
+    const deleted = { displayName: null, role: null, declaredGender: 'male' };
+    expect(adminGenderFlagsGetOutput.parse({ ...DETAIL, flagged: deleted }).flagged).toEqual(
+      deleted,
+    );
+  });
+
+  it.each([
+    ['correct', adminGenderFlagsCorrectInput],
+    ['fraudBan', adminGenderFlagsFraudBanInput],
+  ] as const)('%s takes the gender seen, or none, and no other word', (_name, input) => {
+    const call = { flagId: FLAG, reason: REASON, idempotencyKey: KEY };
+    expect(input.parse({ ...call, seenDeclared: 'female' })).toEqual({
+      ...call,
+      seenDeclared: 'female',
+    });
+    expect(input.parse(call)).toEqual(call);
+    expect(input.safeParse({ ...call, seenDeclared: 'other' }).success).toBe(false);
   });
 });
 
@@ -111,7 +150,7 @@ const detailWith = (correctionWouldEnd: unknown) => ({
 });
 
 describe('genderFlags.get', () => {
-  it('adds the reason, the resolution and the preview of a correction, and no gender', () => {
+  it('adds the reason, the resolution and the preview of a correction', () => {
     const open = detailWith(previewOf([LINE]));
     expect(adminGenderFlagsGetInput.parse({ flagId: FLAG })).toEqual({ flagId: FLAG });
     expect(adminGenderFlagsGetOutput.parse({ ...open, gender: 'female' })).toEqual(open);

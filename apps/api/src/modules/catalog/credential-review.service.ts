@@ -385,7 +385,12 @@ export class CredentialReviewService {
     if (record.status !== 'pending') throw conflict(record.status);
     const riwayaId = input.riwayaId ?? record.listedRiwaya?.id;
     if (riwayaId === undefined) throw invalidRiwaya('required');
-    if (input.riwayaId !== undefined) await this.#listedOrRefused(tx, input.riwayaId);
+    const listed =
+      input.riwayaId === undefined
+        ? record.listedRiwaya
+        : await this.#listedOrRefused(tx, input.riwayaId);
+    // 005:T046: the certificate prints the text, so it names the listed riwaya, before any write.
+    this.#oneRiwaya(listed, input.riwaya);
     const chain = input.chain.map(({ names }) => names);
     const at = this.#now();
     const outcome = await this.#store.approve(tx, {
@@ -492,12 +497,9 @@ export class CredentialReviewService {
     const listed =
       input.riwayaId === undefined ? undefined : await this.#listedOrRefused(tx, input.riwayaId);
     // PR #174 r1 A3: a typed riwaya beside a listed one must name it, or the link would change with
-    // the history and the audit holding the text alone; refused before any write.
-    if (listed !== undefined && input.riwaya !== undefined && input.riwaya !== listed.nameAr) {
-      throw new DomainError('VALIDATION_FAILED', undefined, {
-        details: [{ path: 'riwaya', code: 'mismatch' }],
-      });
-    }
+    // the history and the audit holding the text alone; refused before any write. 005:T046: a text
+    // sent alone is compared with the riwaya the row already names; an old row with none is free.
+    this.#oneRiwaya(listed ?? record.listedRiwaya, input.riwaya);
     const chain = input.chain?.map(({ names }) => names);
     const after: HistoryTranscription = {
       holderName: input.holderName ?? before.holderName,
@@ -569,6 +571,14 @@ export class CredentialReviewService {
     const listed = await this.#store.listedRiwaya(tx, riwayaId);
     if (listed === null) throw invalidRiwaya('unknown');
     return listed;
+  }
+
+  /** 005:T046 (V7): the text typed is the listed riwaya's Arabic name, when there are both. */
+  #oneRiwaya(listed: Subject | null, typed: string | undefined): void {
+    if (listed === null || typed === undefined || typed === listed.nameAr) return;
+    throw new DomainError('VALIDATION_FAILED', undefined, {
+      details: [{ path: 'riwaya', code: 'mismatch' }],
+    });
   }
 
   async #readOrRefuse(tx: Transaction, credentialId: string): Promise<ReviewRecord> {

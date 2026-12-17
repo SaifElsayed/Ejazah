@@ -232,6 +232,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         // R1 T205 as amended: the Terms notice mailed, its version and its instant.
         termsNoticeVersion: true,
         termsNoticeMailedAt: true,
+        // 005:T042 (rule d): the name on the ijazah.
+        certificateName: true,
         // R1 T207: each linked sign-in, oldest first.
         authIdentities: {
           select: { id: true, provider: true, createdAt: true },

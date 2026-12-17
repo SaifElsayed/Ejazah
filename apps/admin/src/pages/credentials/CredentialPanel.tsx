@@ -215,7 +215,7 @@ function RiwayaChoice({
   readonly detail: CredentialDetail;
   /** The id chosen; empty while none is. */
   readonly chosen: string;
-  readonly onChoose: (riwayaId: string) => void;
+  readonly onChoose: (riwaya: { readonly id: string; readonly nameAr: string }) => void;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -243,7 +243,7 @@ function RiwayaChoice({
               key={item.id}
               label={locale === 'ar' ? item.nameAr : item.nameEn}
               selected={item.id === chosen}
-              onPress={() => onChoose(item.id)}
+              onPress={() => onChoose(item)}
             />
           ))}
         </div>
@@ -293,6 +293,8 @@ function Transcription({
   const listedId = detail.listedRiwaya?.id ?? '';
   const [riwayaId, setRiwayaId] = useState(listedId);
   const riwayaChanged = riwayaId !== '' && riwayaId !== listedId;
+  // 005:T046: the chosen riwaya's Arabic name, which the text repeats while one is chosen.
+  const [listedName, setListedName] = useState(detail.listedRiwaya?.nameAr ?? '');
   const [chain, setChain] = useState<Chain>(original);
   const [unfolded, setUnfolded] = useState(false);
   const [request, setRequest] = useState('');
@@ -470,7 +472,15 @@ function Transcription({
             : {})}
       >
         {editing ? (
-          <RiwayaChoice detail={detail} chosen={riwayaId} onChoose={setRiwayaId} />
+          <RiwayaChoice
+            detail={detail}
+            chosen={riwayaId}
+            onChoose={({ id, nameAr }) => {
+              setRiwayaId(id);
+              setListedName(nameAr);
+              setRiwaya(nameAr);
+            }}
+          />
         ) : (
           <ListedRiwaya detail={detail} />
         )}
@@ -483,8 +493,11 @@ function Transcription({
               <Input value={holderName} onChangeText={setHolderName} />
             </Field>
             <div className="grid-2 gap-4">
-              <Field label={t('admin.credentials.panel.riwaya')}>
-                <Input value={riwaya} onChangeText={setRiwaya} />
+              <Field
+                label={t('admin.credentials.panel.riwaya')}
+                hint={t('admin.credentials.panel.riwayaFromList')}
+              >
+                <Input value={riwaya} onChangeText={setRiwaya} disabled={riwayaId !== ''} />
               </Field>
               <Field label={t('admin.credentials.panel.tariq')}>
                 <Input value={tariq} onChangeText={setTariq} />
@@ -558,6 +571,7 @@ function Transcription({
         <CredentialConfirm
           decision={deciding}
           detail={detail}
+          listedRiwaya={listedName}
           onClose={() => setDeciding(null)}
           // A saved correction leaves no reason for the next one (B14c review, round 1).
           onDone={() => setReason('')}

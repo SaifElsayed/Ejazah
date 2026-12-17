@@ -527,6 +527,136 @@ describe('AdminUsers: the record’s pending deletion (R1 T206)', () => {
 // mandatory reason and the key minted when it opens; once the server cancelled it says so and the
 // record and the list are read again. A refusal is said in place: none pending (`CONFLICT`), in its
 // own words.
+// 005:T042 (V8; FR-602): the student's name on the ijazah, shown and corrected on the record.
+describe('AdminUsers: the name on the ijazah (005:T042)', () => {
+  const NAME = 'عبد الله حسن';
+  const PRINTED = 'عبد الله بن حسن';
+
+  function withName(certificateName: string | null = PRINTED, more: Record<string, unknown> = {}) {
+    const base = fakeApi();
+    const api = { ...base, users: { ...base.users, setCertificateName: mutation() } };
+    api.users.get.query.mockResolvedValue({ ...studentRecord(), certificateName, ...more });
+    api.users.setCertificateName.mutate.mockResolvedValue(undefined);
+    const { view } = open(api as unknown as ReturnType<typeof fakeApi>, `/users?user=${U1}`);
+    return { view, api };
+  }
+
+  async function dialogOf(t: Translate) {
+    const panel = await record(t);
+    fireEvent.click(
+      await panel.findByRole('button', { name: t('admin.dialogs.certificateName.button') }),
+    );
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: t('admin.dialogs.certificateName.title', { name: NAME }),
+    });
+    return within(heading.closest('section.dialog') as HTMLElement);
+  }
+
+  const fill = (dialog: ReturnType<typeof within>, t: Translate, name: string, reason: string) => {
+    fireEvent.change(dialog.getByLabelText(t('admin.dialogs.certificateName.nameLabel')), {
+      target: { value: name },
+    });
+    fireEvent.change(dialog.getByLabelText(t('admin.dialogs.certificateName.reasonLabel')), {
+      target: { value: reason },
+    });
+  };
+  const save = (dialog: ReturnType<typeof within>, t: Translate) =>
+    dialog.getByRole('button', {
+      name: t('admin.dialogs.certificateName.confirm'),
+    }) as HTMLButtonElement;
+
+  it('shows the name held, and the dialog says it, its length and what the change prints, in both languages', async () => {
+    await inBothLocales(
+      () => withName(),
+      async (t) => {
+        const panel = await record(t);
+        expect(await panel.findByText(PRINTED)).toBeTruthy();
+        expect(panel.getByText(t('admin.users.record.certificateName'))).toBeTruthy();
+        const dialog = await dialogOf(t);
+        for (const words of [
+          t('admin.dialogs.certificateName.current', { name: PRINTED }),
+          t('admin.dialogs.certificateName.nameHint', { min: 2, max: 80 }),
+          t('admin.dialogs.certificateName.effects.next'),
+          t('admin.dialogs.certificateName.effects.unsigned'),
+          t('admin.dialogs.certificateName.effects.signed'),
+        ]) {
+          expect(dialog.getByText(words)).toBeTruthy();
+        }
+        expect(save(dialog, t).disabled).toBe(true);
+        fill(dialog, t, 'عبد الله بن حسن السيد', '  ');
+        expect(save(dialog, t).disabled).toBe(true);
+      },
+    );
+  });
+
+  it('a student with no name yet: said so, and the first one is written here', async () => {
+    withName(null);
+    const dialog = await dialogOf(ar);
+    expect(dialog.getByText(ar('admin.dialogs.certificateName.currentNone'))).toBeTruthy();
+  });
+
+  it('sends the person, the trimmed name and reason and a key, once; closes and reads the record and the list again', async () => {
+    const { api } = withName();
+    const dialog = await dialogOf(ar);
+    const reads = api.users.get.query.mock.calls.length;
+    const lists = api.users.list.query.mock.calls.length;
+    fill(dialog, ar, ' عبد الله بن حسن السيد ', ' طلبه عبر الدعم ');
+    fireEvent.click(save(dialog, ar));
+    await waitFor(() =>
+      expect(api.users.setCertificateName.mutate.mock.calls).toEqual([
+        [
+          {
+            targetUserId: U1,
+            name: 'عبد الله بن حسن السيد',
+            reason: 'طلبه عبر الدعم',
+            idempotencyKey: expect.any(String),
+          },
+        ],
+      ]),
+    );
+    await waitFor(() => {
+      expect(screen.queryByText(ar('admin.dialogs.certificateName.effects.next'))).toBeNull();
+      expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads);
+      expect(api.users.list.query.mock.calls.length).toBeGreaterThan(lists);
+    });
+  });
+
+  it('a name that cannot be printed is said so and not sent', async () => {
+    const { api } = withName();
+    const dialog = await dialogOf(ar);
+    fill(dialog, ar, 'ع', 'سبب');
+    fireEvent.click(save(dialog, ar));
+    expect(await dialog.findByText(ar('admin.dialogs.certificateName.invalid'))).toBeTruthy();
+    expect(api.users.setCertificateName.mutate).not.toHaveBeenCalled();
+  });
+
+  it('says a refusal in place, and resends with the same key', async () => {
+    const { api } = withName();
+    api.users.setCertificateName.mutate.mockRejectedValueOnce(refusal('NOT_FOUND'));
+    const dialog = await dialogOf(ar);
+    fill(dialog, ar, 'عبد الله السيد', 'سبب');
+    fireEvent.click(save(dialog, ar));
+    expect(await dialog.findByText(ar('admin.users.lift.refused.notFound'))).toBeTruthy();
+    fireEvent.click(save(dialog, ar));
+    await waitFor(() => expect(api.users.setCertificateName.mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = api.users.setCertificateName.mutate.mock.calls.map(
+      ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
+    );
+    expect(second).toBe(first);
+  });
+
+  it.each([U2, U3])('is on no teacher’s and no deleted record: %s', async (userId) => {
+    open(fakeApi(), `/users?user=${userId}`);
+    const panel = await record(ar);
+    expect(await panel.findByText(ar('admin.users.record.deleted'))).toBeTruthy();
+    expect(
+      panel.queryByRole('button', { name: ar('admin.dialogs.certificateName.button') }),
+    ).toBeNull();
+    expect(panel.queryByText(ar('admin.users.record.certificateName'))).toBeNull();
+  });
+});
+
 describe('AdminUsers: the administrator cancels a pending deletion (R1 T206)', () => {
   const PENDING = {
     requestedAt: '2026-12-13T10:00:00.000Z',
@@ -971,7 +1101,8 @@ describe('AdminUsers: a student’s standing (FR-486; T051’s dialogs)', () => 
   it.each([
     ['active', ['suspend', 'ban']],
     ['verification_required', ['suspend', 'ban']],
-    ['suspended', ['reinstate']],
+    // 004:T100: a suspended student is banned in one step.
+    ['suspended', ['reinstate', 'ban']],
     ['banned', []],
   ] as const)('a %s student shows %j and no other', async (status, shown) => {
     open(fakeApi(status), `/users?user=${U1}`);
@@ -997,6 +1128,7 @@ describe('AdminUsers: a student’s standing (FR-486; T051’s dialogs)', () => 
     ['suspend', 'active'],
     ['ban', 'active'],
     ['reinstate', 'suspended'],
+    ['ban', 'suspended'],
   ] as const)(
     '%s opens T051’s dialog; once done it closes and the record and the list are read again',
     async (kind, status) => {

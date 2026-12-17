@@ -547,6 +547,15 @@ describe('an end of a paused enrollment closes its teacher_suspended case (T071,
         id: paused.id,
         ...ENDED_MEANWHILE(end.id),
       });
+      // 004:T100: in one step from the suspension, no session resumes and no remedy is offered.
+      expect(
+        (await sessionsOf(on.enrollmentId)).filter(({ status }) => status === 'scheduled'),
+      ).toEqual([]);
+      expect(
+        await database.sessionRemedy.findMany({
+          where: { session: { enrollmentId: on.enrollmentId } },
+        }),
+      ).toEqual([]);
       // A ban during the suspension: the end case owes the paused sessions once (U2); the lift that
       // restores them is T072's.
       expect(await coversOf(end.id)).toEqual(cancelled);

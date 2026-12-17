@@ -20,6 +20,9 @@
 // approved ijazah (`none_approved` blocks مسار الإجازة alone), and every approval grants the
 // launch subject «القرآن الكريم» besides the approved credentials' subjects, so a recitation
 // teacher can publish a package; the detail answers the tracks chosen.
+//
+// 004:T100: the detail answers `runningEnrollments`, booking's confirmed enrollments of the applicant,
+// which a revocation or a ban ends; read when the page opens, a count and never a condition.
 import type {
   applicationsApproveInput,
   applicationsBanInput,
@@ -129,6 +132,8 @@ export interface ApplicationReviewStore {
     tx: Transaction,
     userIds: readonly string[],
   ): Promise<ReadonlyMap<string, readonly TeacherTrack[]>>;
+  /** 004:T100: the applicant's confirmed enrollments, as student or teacher, booking's entry. */
+  confirmedEnrollmentsOf(tx: Transaction, userId: string): Promise<readonly unknown[]>;
   /** Rejects those still `pending` or `needs_document` (catalog's entry, T122); how many it moved. */
   closeCredentials(tx: Transaction, closure: CredentialClosure): Promise<number>;
   /**
@@ -240,6 +245,7 @@ export class ApplicationReviewService {
     const banRestoreWindowDays = await windowDaysOf(this.#settings)(BAN_RESTORE_WINDOW_SETTING);
     const history = await this.#store.historyOf(tx, userId);
     const tracks = (await this.#store.chosenTracksOf(tx, [userId])).get(userId);
+    const running = await this.#store.confirmedEnrollmentsOf(tx, userId);
     return {
       ...this.#rowOf(applicant, credentials),
       qualificationSummary: applicant.qualificationSummary,
@@ -271,6 +277,7 @@ export class ApplicationReviewService {
       ...(applicant.note === null ? {} : { note: applicant.note }),
       ...(request === null ? {} : { identityRequest: request }),
       banRestoreWindowDays,
+      runningEnrollments: running.length,
       ...(tracks === undefined ? {} : { tracks: [...tracks] }),
       history: history.map(({ action, note, adminName, at }) => ({
         action,

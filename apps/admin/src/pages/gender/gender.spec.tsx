@@ -60,6 +60,12 @@ const openFlag = {
   status: 'open',
   createdAt: '2026-11-18T09:00:00.000Z',
 } as const;
+/** 005:T041: who is flagged, as `genderFlags.get` answers it. */
+const FLAGGED_PERSON = {
+  displayName: 'مريم علي',
+  role: 'student',
+  declaredGender: 'female',
+} as const;
 const fraudFlag = {
   ...openFlag,
   flagId: F2,
@@ -110,6 +116,7 @@ function fakeApi() {
     (input as { flagId: string }).flagId === F1
       ? {
           ...openFlag,
+          flagged: FLAGGED_PERSON,
           reason: REASON,
           resolution: null,
           correctionWouldEnd: {
@@ -120,6 +127,7 @@ function fakeApi() {
         }
       : {
           ...fraudFlag,
+          flagged: { displayName: null, role: 'student', declaredGender: 'male' },
           reason: REASON,
           resolution: {
             outcome: 'fraud_ban',
@@ -271,8 +279,115 @@ describe('the correction dialog (FR-616, DEC-69; Q-G1 (b))', () => {
     expect(api.genderFlags.correct.mutate).toHaveBeenCalledWith({
       flagId: F1,
       reason: 'الوثائق تثبت الخطأ',
+      // 005:T041: the gender the administrator saw.
+      seenDeclared: 'female',
       idempotencyKey: expect.any(String),
     });
+  });
+});
+
+// 005:T041 (V2): the person and the direction, in the panel and in the two dialogs.
+describe('the flagged person and the direction (005:T041)', () => {
+  const ban = 'admin.gender.detail.ban';
+  const correct = 'admin.gender.detail.correct';
+
+  it('names the person with their role, links the name, and shows the declared gender, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(), `/gender?flag=${F1}`),
+      async (t) => {
+        const panel = await detailPanel(t);
+        expect(
+          panel.getByText(
+            t('admin.gender.detail.raisedByValue', {
+              name: 'مريم علي',
+              role: t('admin.common.role.student'),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(panel.getByRole('link', { name: 'مريم علي' }).getAttribute('href')).toBe(
+          `/users?user=${FLAGGED}`,
+        );
+        expect(panel.queryByText(FLAGGED)).toBeNull();
+        expect(panel.getByText(t('admin.gender.detail.declaredGender'))).toBeTruthy();
+        expect(panel.getByText(t('admin.common.gender.female'))).toBeTruthy();
+      },
+    );
+  });
+
+  it.each([
+    ['female', 'male'],
+    ['male', 'female'],
+  ] as const)('a %s declaration: the two dialogs say it becomes %s', async (from, to) => {
+    const api = fakeApi();
+    const answer = await api.genderFlags.get.query({ flagId: F1 });
+    api.genderFlags.get.query.mockResolvedValue({
+      ...(answer as object),
+      flagged: { ...FLAGGED_PERSON, declaredGender: from },
+    });
+    open(api, `/gender?flag=${F1}`);
+    const panel = await detailPanel();
+    const direction = ar('admin.dialogs.confirm.genderCorrect.effects.direction', {
+      from: ar(`admin.common.gender.${from}`),
+      to: ar(`admin.common.gender.${to}`),
+    });
+    for (const [button, title] of [
+      [
+        correct,
+        ar('admin.dialogs.confirm.genderCorrect.title', {
+          name: 'مريم علي',
+          gender: ar(`admin.common.gender.${to}`),
+        }),
+      ],
+      [ban, ar('admin.dialogs.confirm.genderBan.title', { name: 'مريم علي' })],
+    ] as const) {
+      fireEvent.click(panel.getByRole('button', { name: ar(button) }));
+      const dialog = within(await screen.findByRole('dialog'));
+      expect(dialog.getByRole('heading', { level: 2, name: title })).toBeTruthy();
+      expect(dialog.getByText(direction)).toBeTruthy();
+      fireEvent.click(
+        dialog.getByRole('button', { name: ar('admin.dialogs.confirm.common.cancel') }),
+      );
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
+  });
+
+  it('keeps the two headings without a name for a deleted person', async () => {
+    const api = fakeApi();
+    const answer = await api.genderFlags.get.query({ flagId: F1 });
+    api.genderFlags.get.query.mockResolvedValue({
+      ...(answer as object),
+      flagged: { displayName: null, role: 'student', declaredGender: 'male' },
+    });
+    open(api, `/gender?flag=${F1}`);
+    const panel = await detailPanel();
+    expect(
+      panel.getByRole('link', { name: ar('admin.users.directory.deletedAccount') }),
+    ).toBeTruthy();
+    fireEvent.click(panel.getByRole('button', { name: ar(correct) }));
+    expect(
+      await screen.findByRole('heading', {
+        level: 2,
+        name: ar('admin.dialogs.confirm.genderCorrect.heading'),
+      }),
+    ).toBeTruthy();
+  });
+
+  it('shows the gender turned over once the flag is read again after a correction', async () => {
+    const api = fakeApi();
+    open(api, `/gender?flag=${F1}`);
+    const panel = await detailPanel();
+    expect(panel.getByText(ar('admin.common.gender.female'))).toBeTruthy();
+    const answer = await api.genderFlags.get.query({ flagId: F1 });
+    api.genderFlags.get.query.mockResolvedValue({
+      ...(answer as object),
+      flagged: { ...FLAGGED_PERSON, declaredGender: 'male' },
+    });
+    await decide(
+      correct,
+      'admin.dialogs.confirm.genderCorrect.reasonLabel',
+      'admin.dialogs.confirm.genderCorrect.confirm',
+    );
+    expect(await panel.findByText(ar('admin.common.gender.male'))).toBeTruthy();
   });
 });
 
@@ -306,6 +421,7 @@ describe('the other decisions (FR-615, FR-617; Q-G5 (b))', () => {
       flagId: F1,
       reason: 'الوثائق تثبت الخطأ',
       applicantNote: 'رُفض طلبك',
+      seenDeclared: 'female',
       idempotencyKey: expect.any(String),
     });
     await decide(
@@ -317,6 +433,7 @@ describe('the other decisions (FR-615, FR-617; Q-G5 (b))', () => {
     expect(api.genderFlags.fraudBan.mutate).toHaveBeenLastCalledWith({
       flagId: F1,
       reason: 'الوثائق تثبت الخطأ',
+      seenDeclared: 'female',
       idempotencyKey: expect.any(String),
     });
   });
@@ -334,6 +451,8 @@ describe('the other decisions (FR-615, FR-617; Q-G5 (b))', () => {
 
   it.each([
     ['correct', 'already_resolved', 'admin.gender.refused.alreadyResolved'],
+    ['correct', 'gender_changed', 'admin.gender.refused.genderChanged'],
+    ['fraudBan', 'gender_changed', 'admin.gender.refused.genderChanged'],
     ['fraudBan', 'applicant_note_required', 'admin.gender.refused.applicantNoteRequired'],
     ['dismiss', 'already_resolved', 'admin.gender.refused.alreadyResolved'],
   ] as const)('says a refused %s `%s` in its own words', async (procedure, code, words) => {

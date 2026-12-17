@@ -5,7 +5,8 @@
 // `signatureLink`; nothing is rendered before approval (the PDF is the ijazah's, after it). The
 // teacher's standing now, with its reason (FR-628). While the request is in review: approve (one
 // ijazah, keyed) and reject with a reason the teacher sees. Once issued, the way to its ijazah; once
-// rejected, the reason. The bar and its lift on the request's student (FR-610).
+// rejected, the reason. Until it is decided, the student's name on the ijazah is corrected under the
+// printed name (005:T042). The bar and its lift on the request's student (FR-610).
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
@@ -24,6 +25,7 @@ import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { ActionDialog } from '../ijazahs/ActionDialog';
 import { StudentBar, useStudentName } from '../ijazahs/StudentBar';
+import { CertificateNameDialog } from '../users/CertificateNameDialog';
 import { type RequestDetail, useDecisions, useRequest } from './queries';
 import { decisionFailure, REQUEST_STATUS, STANDING } from './words';
 
@@ -49,7 +51,7 @@ function RequestRecord({ request }: { readonly request: RequestDetail }) {
   const navigate = useNavigate();
   const nameOf = useStudentName();
   const decisions = useDecisions();
-  const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null);
+  const [deciding, setDeciding] = useState<'approve' | 'reject' | 'name' | null>(null);
   const status = REQUEST_STATUS[request.status];
   const standing = STANDING[request.teacherStanding.status];
   const subject = locale === 'ar' ? request.subject.nameAr : request.subject.nameEn;
@@ -168,6 +170,15 @@ function RequestRecord({ request }: { readonly request: RequestDetail }) {
               { label: t('admin.ijazahRequests.detail.subject'), value: subjectLine },
             ]}
           />
+          {request.status === 'pending' || request.status === 'awaiting_student_name' ? (
+            <span className="self-start">
+              <Button
+                label={t('admin.dialogs.certificateName.button')}
+                variant="secondary"
+                onPress={() => setDeciding('name')}
+              />
+            </span>
+          ) : null}
           <h3 className="group-label">{t('admin.ijazahRequests.detail.chainTitle')}</h3>
           <ol className="stack gap-1 text-callout">
             {request.chain.map((names, index) => (
@@ -215,6 +226,13 @@ function RequestRecord({ request }: { readonly request: RequestDetail }) {
           <StudentBar student={request.student} />
         </section>
       </Panel>
+      {deciding === 'name' ? (
+        <CertificateNameDialog
+          student={{ userId: request.student.userId, displayName: student }}
+          current={request.studentName}
+          onClose={close}
+        />
+      ) : null}
       {deciding === 'approve' ? (
         <ActionDialog
           title={t('admin.dialogs.confirm.issueIjazah.title')}

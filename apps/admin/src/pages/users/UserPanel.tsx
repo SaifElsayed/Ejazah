@@ -35,6 +35,10 @@
 // blocks the user placed or received, with the lift of a standing one (`ChatBlocksSection`).
 // 006:T065 (FR-804, FR-817): the country an administrator set for the user, set, changed and cleared
 // here (`PricingCountrySection`); not on a deleted account, which is priced for no more.
+// 005:T042 (V8; FR-602): a student's record shows the name on the ijazah and corrects it
+// (`CertificateNameDialog`); not a deleted one.
+// 002:T223 (decision 31): «حذف الحساب» alone at the end of a student's or a teacher's record, not a
+// deleted one's, whatever the account's status (`DeleteUserDialog`) ⚠️ irreversible.
 // R3 integration, the owner's «Approve all six» item 4 (002:T209, 003:T135; FR-ADMIN-19 as amended):
 // a teacher's record shows the tracks the teacher is shown on and each ijazah by its riwaya of the
 // list («إجازة برواية …», or that none is set yet) with its status (`TeachingSection`); a student's
@@ -69,6 +73,8 @@ import { mintIdempotencyKey } from '../_shared/idempotency-key';
 import { ChatBlocksSection } from '../chat-blocks/ChatBlocksSection';
 import { ENROLLMENT_STATUS, REMEDY_FALLBACK } from '../sessions/words';
 import { type UserRecord, useRereadUsers, useUserRecord } from './queries';
+import { CertificateNameDialog } from './CertificateNameDialog';
+import { DeleteUserDialog } from './DeleteUserDialog';
 import { PricingCountrySection } from './PricingCountrySection';
 import { UserLiftDialog, type UserLiftKind } from './LiftDialogs';
 import { StudentStandingDialog, type StudentStandingKind } from './StudentStandingDialogs';
@@ -102,7 +108,8 @@ function standingActions(record: UserRecord): readonly StudentStandingKind[] {
   if (record.role !== 'student' || record.profile.deleted) return [];
   switch (record.accountStatus) {
     case 'suspended':
-      return ['reinstate'];
+      // 004:T100: banned in one step, as the server takes it.
+      return ['reinstate', 'ban'];
     case 'banned':
       return [];
     default:
@@ -133,6 +140,10 @@ function liftActions(record: UserRecord): readonly UserLiftKind[] {
 type Opened =
   | { readonly action: 'standing'; readonly kind: StudentStandingKind }
   | { readonly action: 'lift'; readonly kind: UserLiftKind }
+  // 005:T042: «تصحيح الاسم على الإجازة».
+  | { readonly action: 'certificateName' }
+  // 002:T223: «حذف الحساب».
+  | { readonly action: 'deleteUser' }
   // R1 T206: «إلغاء الحذف».
   | { readonly action: 'cancelDeletion' }
   // R1 T207: «إزالة» on a linked sign-in.
@@ -150,6 +161,8 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
   const yesNo = (value: boolean) => t(value ? 'admin.common.yes' : 'admin.common.no');
   const actions = standingActions(record);
   const lifts = liftActions(record);
+  // 005:T042: a live student's name on the ijazah, held or not.
+  const named = record.role === 'student' && !profile.deleted;
   const payoutsHref = `/payouts?teacher=${record.userId}`;
 
   return (
@@ -220,6 +233,19 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
                 value: dayMonthYear(profile.joinedAt, locale, panelTimeZone()),
               },
               { label: t('admin.users.record.deleted'), value: yesNo(profile.deleted) },
+              ...(named && record.certificateName !== undefined
+                ? [
+                    {
+                      label: t('admin.users.record.certificateName'),
+                      value:
+                        record.certificateName === null ? (
+                          t('admin.dialogs.certificateName.currentNone')
+                        ) : (
+                          <UserText>{record.certificateName}</UserText>
+                        ),
+                    },
+                  ]
+                : []),
               ...(profile.teacher === undefined
                 ? []
                 : [
@@ -234,6 +260,15 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
                   ]),
             ]}
           />
+          {named ? (
+            <span className="self-start">
+              <Button
+                label={t('admin.dialogs.certificateName.button')}
+                variant="secondary"
+                onPress={() => setOpened({ action: 'certificateName' })}
+              />
+            </span>
+          ) : null}
         </section>
         <section className="section">
           <h2 className="group-label">{t('admin.users.detail.account')}</h2>
@@ -333,6 +368,18 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         {record.makeupTimes === undefined ? null : (
           <MakeupTimesSection makeupTimes={record.makeupTimes} />
         )}
+        {record.role === null || profile.deleted ? null : (
+          <section className="section">
+            <span className="self-start">
+              <Button
+                label={t('admin.dialogs.deleteUser.button')}
+                variant="danger"
+                icon={{ name: 'trash' }}
+                onPress={() => setOpened({ action: 'deleteUser' })}
+              />
+            </span>
+          </section>
+        )}
       </Panel>
       {profile.deleted ? null : <PricingCountrySection userId={record.userId} />}
       <ChatBlocksSection kind="user" userId={record.userId} />
@@ -351,6 +398,16 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           person={{ userId: record.userId, displayName: name }}
           identity={opened.identity}
           onRemoved={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {opened?.action === 'deleteUser' ? (
+        <DeleteUserDialog record={record} name={name} onClose={() => setOpened(null)} />
+      ) : null}
+      {opened?.action === 'certificateName' ? (
+        <CertificateNameDialog
+          student={{ userId: record.userId, displayName: name }}
+          current={record.certificateName ?? null}
           onClose={() => setOpened(null)}
         />
       ) : null}

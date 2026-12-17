@@ -197,6 +197,11 @@ describe('get', () => {
     expect((await service.get(TX, userId)).accountStatus).toBe('verification_required');
   });
 
+  it('answers runningEnrollments, how many a ban or a revocation would end (004:T100)', async () => {
+    const userId = store.plant({ status: 'approved', accountStatus: 'suspended' });
+    expect((await service.get(TX, userId)).runningEnrollments).toBe(2);
+  });
+
   it('answers NOT_FOUND for no application', async () => {
     expect((await refusal(service.get(TX, ADMIN))).code).toBe('NOT_FOUND');
   });

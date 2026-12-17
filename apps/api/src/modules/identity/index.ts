@@ -732,6 +732,9 @@ export { signatureErasableOwnersAmong } from './identity.repository.js';
 export {
   type DeclaredGender,
   declaredGenderOf,
+  // 005:T041: the person a flag names, for `genderFlags.get`.
+  type FlaggedPerson,
+  flaggedPersonOf,
   setDeclaredGender,
 } from './declared-gender.repository.js';
 

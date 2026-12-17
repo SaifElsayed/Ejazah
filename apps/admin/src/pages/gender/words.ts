@@ -11,6 +11,7 @@ import type { StatusTone } from '../../design/components';
 import type { MessageKey } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
+import type { DeclaredGender } from './queries';
 
 export const GENDER_FLAG_STATUS: Readonly<
   Record<GenderFlagStatus, { readonly label: MessageKey; readonly tone: StatusTone }>
@@ -21,12 +22,23 @@ export const GENDER_FLAG_STATUS: Readonly<
   dismissed: { label: 'admin.status.genderFlag.dismissed', tone: 'neutral' },
 };
 
+/** 005:T041: a declared gender in words. */
+export const DECLARED_GENDER: Readonly<Record<DeclaredGender, MessageKey>> = {
+  male: 'admin.common.gender.male',
+  female: 'admin.common.gender.female',
+};
+
+/** The other declared gender: what a correction or a fraud ban writes (the server's own rule). */
+export const otherGender = (gender: DeclaredGender): DeclaredGender =>
+  gender === 'male' ? 'female' : 'male';
+
 /** Each refusal of the `genderFlags` writes (`genderFlagDecisionRefusal`), in its own words. */
 const REFUSED: Readonly<Record<GenderFlagDecisionRefusal, MessageKey>> = {
   already_resolved: 'admin.gender.refused.alreadyResolved',
   open_exists: 'admin.gender.refused.openExists',
   report_target_mismatch: 'admin.gender.refused.reportTargetMismatch',
   applicant_note_required: 'admin.gender.refused.applicantNoteRequired',
+  gender_changed: 'admin.gender.refused.genderChanged',
 };
 
 /** The words of a refused raise, dismissal, correction or fraud ban. */
