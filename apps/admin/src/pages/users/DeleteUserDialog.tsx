@@ -8,11 +8,14 @@
 // - The typed word is the panel's own guard: the published input has no field for it.
 // - The last step takes the reason, which records the owner's request. Only it sends, with the key
 //   minted when the dialog opened; a refusal is said in place by its cause.
+// - 002:T230: and a current code of one's own second factor, as the admins page's dialogs ask it
+//   (T149, `settings/admins/AdminDialogs.tsx`), in their words; a wrong or spent one said in place,
+//   cleared by the next.
 import { adminReason } from '@ijazah/contracts/admin';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
-import { Banner, Dialog, Field, IconTile, Input, Steps } from '../../design/components';
+import { Banner, Dialog, Field, IconTile, Input, Otp, Steps } from '../../design/components';
 import { type MessageKey, useT } from '../../i18n';
 import { useAdmin } from '../../lib/admin-context';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
@@ -29,6 +32,8 @@ import {
 import { type UserRecord, useRereadUsers } from './queries';
 
 const REASON_MAX = adminReason.maxLength ?? Number.POSITIVE_INFINITY;
+/** 002:T230: a code of one's own second factor, as the admins page's dialogs count it. */
+const CODE_LENGTH = 6;
 
 /** Why a teacher's account is not deleted yet (the server's `cause`). */
 const REFUSED: Readonly<Record<string, MessageKey>> = {
@@ -38,6 +43,7 @@ const REFUSED: Readonly<Record<string, MessageKey>> = {
 };
 
 function failureOf(error: unknown): ErrorMessage {
+  if (errorCodeOf(error) === 'CODE_INVALID') return { key: 'admin.admins.recovery.codeInvalid' };
   if (errorCodeOf(error) === 'NOT_FOUND') {
     return { key: 'admin.dialogs.deleteUser.refused.notFound' };
   }
@@ -65,13 +71,15 @@ export function DeleteUserDialog({
   const [idempotencyKey] = useState(mintIdempotencyKey);
   const [typed, setTyped] = useState('');
   const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const send = useMutation({
-    mutationFn: (asked: string) =>
+    mutationFn: ({ asked, typedCode }: { readonly asked: string; readonly typedCode: string }) =>
       client.api.users.delete.mutate({
         targetUserId: record.userId,
         reason: asked,
         idempotencyKey,
+        code: typedCode,
       }),
   });
 
@@ -79,7 +87,7 @@ export function DeleteUserDialog({
   const running = record.runningEnrollments;
   const refusedNow = record.role === 'teacher' && running !== undefined && running > 0;
   const trimmed = reason.trim();
-  const sendable = trimmed !== '' && trimmed.length <= REASON_MAX;
+  const sendable = trimmed !== '' && trimmed.length <= REASON_MAX && code.length === CODE_LENGTH;
   const now = <Line icon="triangle-alert" text={t('admin.dialogs.deleteUser.effects.now')} />;
 
   const [first, last] = actionsOf(t, stepped, {
@@ -92,7 +100,7 @@ export function DeleteUserDialog({
       onPress: () => {
         if (!sendable) return;
         setFailure(null);
-        send.mutate(trimmed, {
+        send.mutate({ asked: trimmed, typedCode: code }, {
           onSuccess: () => {
             onClose();
             void reread();
@@ -152,6 +160,17 @@ export function DeleteUserDialog({
           >
             <Input value={reason} onChangeText={setReason} multiline />
           </Field>
+          <div className="field">
+            <span className="field__label">{t('admin.admins.recovery.codeLabel')}</span>
+            <Otp
+              value={code}
+              onChange={(value) => {
+                setCode(value);
+                setFailure(null);
+              }}
+              error={failure?.key === 'admin.admins.recovery.codeInvalid'}
+            />
+          </div>
           <Refused failure={failure} />
         </>
       ) : null}

@@ -52,8 +52,9 @@ export const adminsListOutput = z.object({
 /**
  * A current code of the caller's own second factor (T149). Optional, since a published input gains no
  * required field (R-API-9): the server refuses the action without it, as it refuses a wrong one.
+ * 002:T230: `users.delete` asks it too.
  */
-const freshCode = totpCode.optional();
+export const freshCode = totpCode.optional();
 
 export const adminsAddInput = z.strictObject({ displayName, email: emailAddress, code: freshCode });
 

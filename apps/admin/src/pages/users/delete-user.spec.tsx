@@ -3,6 +3,8 @@
 // running subscriptions a student's deletion ends; the typed word; the reason and the final button.
 // Nothing is sent before the last; a teacher with running subscriptions is told to end them and goes
 // no further; each refusal in its own words; nothing is offered on a deleted record.
+// 002:T230: the last step asks a current code of one's own second factor, as `admins.disable`'s dialog
+// does (T149); the button waits for it, and a wrong or spent code is said in place.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -122,6 +124,13 @@ function writeReason(dialog: Dialog, t: Translate, reason: string) {
   });
 }
 
+/** 002:T230: the current code of one's own second factor, typed in the last step. */
+function typeCode(dialog: Dialog, t: Translate, code: string) {
+  fireEvent.change(dialog.getByLabelText(t('admin.common.a11y.digit1')), {
+    target: { value: code },
+  });
+}
+
 describe('002:T223 «حذف الحساب»', () => {
   it('a student: what ends now and what is kept, then the word, then the reason; nothing sent before the last button, in both languages', async () => {
     await inBothLocales(
@@ -150,6 +159,14 @@ describe('002:T223 «حذف الحساب»', () => {
         expect(dialog.getByText(t('admin.dialogs.deleteUser.reasonHint'))).toBeTruthy();
         writeReason(dialog, t, '   ');
         expect(confirm.disabled).toBe(true);
+        // 002:T230: a reason without the code is not enough, nor a code cut short.
+        expect(dialog.getByText(t('admin.admins.recovery.codeLabel'))).toBeTruthy();
+        writeReason(dialog, t, 'سبب');
+        expect(confirm.disabled).toBe(true);
+        typeCode(dialog, t, '12345');
+        expect(confirm.disabled).toBe(true);
+        typeCode(dialog, t, '123456');
+        expect(confirm.disabled).toBe(false);
         // Said again beside the final button: at once, and for good.
         expect(dialog.getByText(t('admin.dialogs.deleteUser.effects.now')).textContent).toMatch(
           /نهائيًا|for good/u,
@@ -164,6 +181,7 @@ describe('002:T223 «حذف الحساب»', () => {
     toTheReason(dialog, ar);
     expect(api.users.delete.mutate).not.toHaveBeenCalled();
     writeReason(dialog, ar, ' طلبه بالبريد في ١٦ ديسمبر ');
+    typeCode(dialog, ar, '123456');
     api.users.get.query.mockResolvedValue({
       ...student,
       profile: { ...student.profile, displayName: null, email: null, deleted: true },
@@ -177,6 +195,7 @@ describe('002:T223 «حذف الحساب»', () => {
             targetUserId: U1,
             reason: 'طلبه بالبريد في ١٦ ديسمبر',
             idempotencyKey: expect.any(String),
+            code: '123456',
           },
         ],
       ]),
@@ -231,6 +250,8 @@ describe('002:T223 «حذف الحساب»', () => {
     ['CONFLICT', 'open_cases', 'admin.dialogs.deleteUser.refused.openCases'],
     ['NOT_FOUND', undefined, 'admin.dialogs.deleteUser.refused.notFound'],
     ['INTERNAL', undefined, 'admin.dialogs.submitError'],
+    // 002:T230: a wrong or spent code in the words of the admins page's dialogs.
+    ['CODE_INVALID', undefined, 'admin.admins.recovery.codeInvalid'],
   ] as const)(
     'says a refused %s %s in its own words, and resends with the same key',
     async (code, cause, words) => {
@@ -241,6 +262,7 @@ describe('002:T223 «حذف الحساب»', () => {
       const dialog = await dialogOf(ar);
       toTheReason(dialog, ar);
       writeReason(dialog, ar, 'سبب');
+      typeCode(dialog, ar, '123456');
       const confirm = buttonOf(dialog, ar('admin.dialogs.deleteUser.confirm'));
       fireEvent.click(confirm);
       expect(await dialog.findByText(ar(words))).toBeTruthy();
@@ -252,6 +274,19 @@ describe('002:T223 «حذف الحساب»', () => {
       expect(second).toBe(first);
     },
   );
+
+  it('a wrong code is said in place, and the next code clears it (002:T230)', async () => {
+    const { api } = open();
+    api.users.delete.mutate.mockRejectedValueOnce(refusal('CODE_INVALID'));
+    const dialog = await dialogOf(ar);
+    toTheReason(dialog, ar);
+    writeReason(dialog, ar, 'سبب');
+    typeCode(dialog, ar, '000000');
+    fireEvent.click(buttonOf(dialog, ar('admin.dialogs.deleteUser.confirm')));
+    expect(await dialog.findByText(ar('admin.admins.recovery.codeInvalid'))).toBeTruthy();
+    typeCode(dialog, ar, '111111');
+    expect(dialog.queryByText(ar('admin.admins.recovery.codeInvalid'))).toBeNull();
+  });
 
   it.each([
     ['an active student', student, true],
