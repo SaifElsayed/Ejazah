@@ -6,12 +6,16 @@ import { z } from 'zod';
 import { displayName } from '../onboarding.js';
 import { emailAddress } from '../platform.js';
 import { totpCode } from './auth.js';
+import { typedLine, typedText } from '../text.js';
 
 /** Why an administrator acted, typed in the dialog; it reaches the audit log as written. */
-export const adminReason = z.string().trim().min(1).max(1000);
+export const adminReason = typedText({ min: 1, max: 1000 });
+
+/** 002:T218: a reason as an answer carries it, whatever was stored. */
+export const storedReason = z.string().trim().min(1).max(1000);
 
 /** A list's search, matched as typed text, never a pattern (`%` and `_` are plain characters). */
-export const adminSearch = z.string().trim().min(1).max(100);
+export const adminSearch = typedLine({ min: 1, max: 100 });
 
 /** A list's page, the first being 1. */
 export const adminPage = z.int().min(1);

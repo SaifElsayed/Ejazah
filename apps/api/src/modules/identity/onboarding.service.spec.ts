@@ -324,6 +324,28 @@ describe('complete', () => {
 // R3 T189 (SRS FR-AUTH-4 as amended by DEC-109; ERD changelog row 81): a minor signs up with a
 // parent's or guardian's agreement. The spec's clock is 2026-10-20 08:00 UTC, 11:00 in Cairo, so a
 // person born on 2008-10-21 is 17 there and one born on 2008-10-20 is 18 that day.
+describe('one provider identity, two onboardings (002:T218)', () => {
+  it('refuses the second as a token no longer good, once logged, and writes nothing of it', async () => {
+    const first = await providerToken('google');
+    const second = await providerToken('google', { subject: first.subject });
+    await identity.onboarding.complete({ ...answers, onboardingToken: first.onboardingToken });
+
+    const lines: object[] = [];
+    const refusal = await identity.onboarding
+      .complete({ ...answers, role: 'teacher', onboardingToken: second.onboardingToken }, 'ar', {
+        info: (line: object) => void lines.push(line),
+      } as never)
+      .then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+    expect(refusal).toMatchObject({ code: 'ONBOARDING_TOKEN_INVALID' });
+    expect(isRefusalLogged(refusal)).toBe(true);
+    expect(lines).toEqual([{ reason: 'identity_in_use' }]);
+    await expect(rowsOf(database).userByEmail(second.email ?? '')).resolves.toBeNull();
+  });
+});
+
 describe('a minor’s guardian agreement (T189)', () => {
   const MINOR = '2008-10-21';
   const EIGHTEEN_TODAY = '2008-10-20';

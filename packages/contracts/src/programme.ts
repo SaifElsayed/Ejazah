@@ -20,6 +20,7 @@ import { packageTrack, programmePrices, sessionLengthMinutes } from './packages.
 import { termsVersion } from './platform.js';
 import { moneyAmount } from './pricing.js';
 import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
+import { typedText } from './text.js';
 
 /**
  * The most offer sessions a programme may have (R-506, analyze U-6): a definition of the contract,
@@ -39,15 +40,19 @@ export const RECITATION_SESSIONS_PER_WEEKLY_TIME = 4;
 /** The longest text of the offer and of a request, in characters (ERD section 15 rules 78 and 80). */
 export const PROGRAMME_TEXT_MAX_LENGTH = 500;
 
-const programmeText = z.string().trim().min(1).max(PROGRAMME_TEXT_MAX_LENGTH);
+const programmeText = typedText({ min: 1, max: PROGRAMME_TEXT_MAX_LENGTH });
 
 /**
  * 006:T046 (SRS DEC-128; FR-794; ERD §15 rule 101): the longest «ملاحظات التقييم», in characters.
  */
 export const PROGRAMME_NOTES_MAX_LENGTH = 1000;
 
-/** 006:T046 (FR-794): the notes, trimmed, 1 to 1,000 characters, not blank. */
+/**
+ * 006:T046 (FR-794): the notes, trimmed, 1 to 1,000 characters, not blank, as the answers carry
+ * them; 002:T218: what a teacher sends is `typedNotes`, so a text already stored is always read.
+ */
 const assessmentNotes = z.string().trim().min(1).max(PROGRAMME_NOTES_MAX_LENGTH);
+const typedNotes = typedText({ min: 1, max: PROGRAMME_NOTES_MAX_LENGTH });
 
 /**
  * 006:T046 (FR-797; the reviewer's ruling of 2026-12-03): the old `level`, `readiness` and
@@ -314,7 +319,7 @@ export const programmeNotes = z.object({
  * Strict: the teacher, the student and the track are the server's, never the input's (R-GENDER-4).
  */
 export const programmeNotesUpdateInput = z
-  .object({ enrollmentId: z.uuid(), text: assessmentNotes, idempotencyKey })
+  .object({ enrollmentId: z.uuid(), text: typedNotes, idempotencyKey })
   .strict();
 
 /** Its answer: the notes as `programme.get` then answers them. */
@@ -491,7 +496,7 @@ export const programmeOfferInput = z
      * below refuses its absence (VALIDATION_FAILED), since `contract:snapshot --check` refuses a new
      * required field on a published input. Additive (R-API-9).
      */
-    assessmentNotes: assessmentNotes.optional(),
+    assessmentNotes: typedNotes.optional(),
     /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */
     level: programmeText.optional(),
     /** @deprecated 006:T046 (FR-797): accepted and ignored; send `assessmentNotes`. */

@@ -11,6 +11,7 @@ import { z } from 'zod';
 import { emailAddress, termsVersion } from './platform.js';
 import { oneTimeCode, oneTimeCodeRequestOutput, platformToken, sessionOutput } from './auth.js';
 import { password } from './password.js';
+import { typedName } from './text.js';
 
 /** The signed, stateless token a proven identity rides in until `complete` (research R-102). */
 export const onboardingToken = platformToken;
@@ -19,7 +20,10 @@ export const role = z.enum(['student', 'teacher']);
 
 export const gender = z.enum(['male', 'female']);
 
-export const displayName = z.string().trim().min(2).max(80);
+export const displayName = typedName({ min: 2, max: 80 });
+
+/** 002:T218: the earliest birth date taken; the latest is the server's (`under_minimum_age`). */
+const EARLIEST_BIRTH_DATE = '1900-01-01';
 
 /** A calendar date, `YYYY-MM-DD`. */
 export const calendarDate = z.iso.date();
@@ -37,7 +41,7 @@ export const onboardingCompleteInput = z.object({
   role,
   displayName,
   gender,
-  dateOfBirth: calendarDate,
+  dateOfBirth: calendarDate.refine((date) => date >= EARLIEST_BIRTH_DATE),
   timezone: timeZone,
   termsVersion,
   /** Required exactly when the token's identity is an email; refused otherwise. */

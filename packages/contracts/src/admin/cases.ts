@@ -14,6 +14,7 @@ import { idempotencyKey } from '../idempotency-key.js';
 import { packageTrack } from '../packages.js';
 import { adminReason } from './admins.js';
 import { compensationCaseReason, monitorParty, remedyMonitor } from './sessions.js';
+import { typedText } from '../text.js';
 
 /** A case's state (`disputes.status`). */
 export const caseStatus = z.enum(['open', 'resolved', 'dismissed']);
@@ -165,7 +166,7 @@ export const casesOpenManualInput = z
     enrollmentId: z.uuid(),
     party: z.enum(['student', 'teacher']),
     /** The administrator's reason, the audit entry's (R-326): 1 to 500 characters, not blank. */
-    reason: z.string().trim().min(1).max(500),
+    reason: typedText({ min: 1, max: 500 }),
     idempotencyKey,
     remedyId: z.uuid().optional(),
   })

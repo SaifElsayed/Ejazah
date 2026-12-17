@@ -28,8 +28,9 @@ import {
   programmeRequestStatus,
   programmeState,
 } from '../programme.js';
-import { adminReason } from './admins.js';
+import { adminReason, storedReason } from './admins.js';
 import { declineKind, orderKind } from './payments.js';
+import { typedText } from '../text.js';
 
 /** A page of the queue starts after this item; items are listed by their time-ordered id. */
 export const programmesQueueCursor = z.uuid();
@@ -220,7 +221,7 @@ export const programmesGetOutput = z.object({
       text: programmeNotes.shape.text,
       editedAt: z.iso.datetime(),
       /** Since when an administrator hides the text from the student, and why; null while it shows. */
-      hidden: z.object({ hiddenAt: z.iso.datetime(), reason: adminReason }).nullable(),
+      hidden: z.object({ hiddenAt: z.iso.datetime(), reason: storedReason }).nullable(),
       edits: z.array(programmeNoteEdit),
     })
     .nullable()
@@ -244,7 +245,7 @@ export const programmesDecideInput = z.strictObject({
    * 006:T008 (SRS DEC-112): on a `no_offer` item, required on approve and extend: the
    * administrator's record of what the teacher sent support, kept on the item (1–500).
    */
-  reason: z.string().trim().min(1).max(PROGRAMME_TEXT_MAX_LENGTH).optional(),
+  reason: typedText({ min: 1, max: PROGRAMME_TEXT_MAX_LENGTH }).optional(),
   idempotencyKey,
 });
 

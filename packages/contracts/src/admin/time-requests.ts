@@ -14,11 +14,12 @@ import {
   timeRequestTime,
   timeRequestUndoCause,
 } from '../time-requests.js';
+import { typedText } from '../text.js';
 
 /** The reason's bounds, `enrollment_time_requests.return_reason`'s (ERD §15 rule 98). */
 export const TIME_REQUEST_REASON_MAX_LENGTH = 500;
 
-const timeRequestReason = z.string().trim().min(1).max(TIME_REQUEST_REASON_MAX_LENGTH);
+const timeRequestReason = typedText({ min: 1, max: TIME_REQUEST_REASON_MAX_LENGTH });
 
 export const enrollmentsCancelTimeRequestInput = z
   .strictObject({ requestId: z.uuid(), reason: timeRequestReason, idempotencyKey })

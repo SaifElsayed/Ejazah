@@ -46,6 +46,8 @@ export * from './teacher-profile.js';
 // T003 of specs/005-certification: the teacher's signature.
 export * from './teacher-signature.js';
 export * from './teacher-students.js';
+// 002:T218: the one rule of what people type.
+export * from './text.js';
 // 003:T105: the teacher's «مستحقاتي», `teacher.dues.get`.
 export * from './teacher-dues.js';
 // 006: specs/006-programme (ADR 0024).

@@ -26,6 +26,7 @@ import { calendarDate, timeZone } from './onboarding.js';
 import { sessionPostponement, sessionStatus } from './enrollments.js';
 import { sessionLengthMinutes } from './packages.js';
 import { slotStartTimeLocal } from './slots.js';
+import { typedText } from './text.js';
 
 /** A session, as the caller names it. */
 export const sessionsGetInput = z.object({ sessionId: z.uuid() });
@@ -331,7 +332,7 @@ export const PARTICIPANT_REASON_MAX_LENGTH = 500;
 export const sessionsCancellationRequestInput = z.object({
   sessionId: z.uuid(),
   /** 004:T090: optional, kept when sent. */
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH).optional(),
+  reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }).optional(),
   /** 004:T090: the new time, the student's request only: a make-up-only time and its local date. */
   makeupTimeId: z.uuid().optional(),
   localDate: calendarDate.optional(),
@@ -386,7 +387,7 @@ export type SessionsMoveRefusalCause = z.infer<typeof sessionsMoveRefusalCause>;
 /** The session disputed, the participant's reason and the client's idempotency key. */
 export const sessionsDisputeRaiseInput = z.object({
   sessionId: z.uuid(),
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
   idempotencyKey,
 });
 
@@ -524,7 +525,7 @@ export type SessionsRemedyBookOutput = z.infer<typeof sessionsRemedyBookOutput>;
 /** The enrollment complained of and the student's reason. */
 export const sessionsComplaintRaiseInput = z.object({
   enrollmentId: z.uuid(),
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
 });
 
 /** The complaint opened: `open` until an administrator decides it (`cases.decideComplaint`). */
@@ -552,7 +553,7 @@ export type SessionsComplaintRaiseOutput = z.infer<typeof sessionsComplaintRaise
 /** The enrollment, the party's reason and the client's idempotency key. */
 export const sessionsPostponeInput = z.object({
   enrollmentId: z.uuid(),
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
   idempotencyKey,
 });
 
@@ -600,7 +601,7 @@ export type SessionsPostponeRefusalCause = z.infer<typeof sessionsPostponeRefusa
 /** The session said not to have happened, the party's reason and the client's idempotency key. */
 export const sessionsAssessmentNotHeldClaimInput = z.object({
   sessionId: z.uuid(),
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
   idempotencyKey,
 });
 
