@@ -190,7 +190,7 @@ describe('sessions.review.resolve (R-SESS-6, FR-450)', () => {
     await rolledBack(async (tx) => {
       expect(
         await review.resolve(tx, adminId, { sessionId, outcome: 'done', reason: 'r' }),
-      ).toEqual({ sessionId, status: 'done' });
+      ).toEqual({ answer: { sessionId, status: 'done' }, previousStatus: 'under_threshold' });
       const session = await tx.session.findUniqueOrThrow({ where: { id: sessionId } });
       expect(session).toMatchObject({
         status: 'done',

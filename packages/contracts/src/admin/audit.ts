@@ -10,6 +10,7 @@ import { paymentMode } from '../platform.js';
 import { adminPage, adminSearch } from './admins.js';
 import { homeExchangeRates } from './pricing.js';
 import { programmesQueueFilter } from './programme.js';
+import { settingUnit } from './settings.js';
 
 /**
  * R1a (002:T174, SRS DEC-97, R-API-12, NFR-SEC-6, FR-ADMIN-17 as amended; the owner's Q-1 (a) of
@@ -52,7 +53,7 @@ export const auditTargetType = z.enum([
  */
 export const auditListInput = z
   .strictObject({
-    /** Matched in the stored label and the reason, as the page's field says («الهدف أو السبب»). */
+    /** Matched in the stored label and the reason, as the page's field says («رقم الهدف أو السبب»). */
     search: adminSearch.optional(),
     targetType: auditTargetType.optional(),
     targetId: z.string().min(1).max(200).optional(),
@@ -91,6 +92,10 @@ export const auditGetInput = z.strictObject({ entryId: z.uuid() });
 export const auditGetOutput = auditRow.extend({
   before: z.json().optional(),
   after: z.json().optional(),
+  /** 002:T219: the Arabic name of each subject an approval's `subjectIds` holds, by its id. */
+  subjectNames: z.record(z.string(), z.string()).optional(),
+  /** 002:T219: the unit of a changed setting; absent for a key the registry no longer holds. */
+  settingUnit: settingUnit.optional(),
 });
 
 /** 004:T102: one queue that waits for an administrator, and its oldest item's age; none when empty. */

@@ -38,6 +38,7 @@
 // «logged»; a resolution one of ids and the outcome, never the reason. A completion the check made
 // writes `{ enrollmentId }` once the call's transaction has committed, as the outage record does
 // (T085, `completed-line.ts`).
+import type { SessionStatus } from '@ijazah/contracts';
 import type {
   MonitorParty,
   SessionsReviewListInput,
@@ -124,12 +125,18 @@ export interface SessionReview {
   ): Promise<SessionsReviewListOutput>;
   /** `sessions.review.get`: the session's telemetry. */
   get(tx: Transaction, adminId: string, input: { readonly sessionId: string }): Promise<Telemetry>;
-  /** `sessions.review.resolve`: the outcome written under the locks (this file's head). */
+  /**
+   * `sessions.review.resolve`: the outcome written under the locks (this file's head), and the status
+   * it found, for the audit entry (002:T219).
+   */
   resolve(
     tx: Transaction,
     adminId: string,
     input: SessionsReviewResolveInput,
-  ): Promise<SessionsReviewResolveOutput>;
+  ): Promise<{
+    readonly answer: SessionsReviewResolveOutput;
+    readonly previousStatus: SessionStatus;
+  }>;
 }
 
 /** Why a review call was refused, as its one log line names it. */
@@ -256,7 +263,7 @@ export function createSessionReview({
         'A session under review was resolved',
       );
       if (await completion.completeIfDue(tx, enrollmentId)) completedLine(enrollmentId);
-      return { sessionId, status: outcome };
+      return { answer: { sessionId, status: outcome }, previousStatus: session.status };
     },
   };
 }

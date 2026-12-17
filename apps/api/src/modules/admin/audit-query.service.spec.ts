@@ -41,8 +41,17 @@ beforeEach(async () => {
 
 /** The people the stand-in reader knows, by id; a spec renames or deletes one between reads. */
 let people: Map<string, TargetPerson>;
+/** 002:T219: whose a credential, a document or an identity request is, by its id. */
+let owners: Map<string, string>;
+/** 002:T219: the subjects the stand-in reader names; the real one is catalog's. */
+let subjects: Map<
+  string,
+  { readonly id: string; readonly nameAr: string; readonly nameEn: string }
+>;
 beforeEach(() => {
   people = new Map();
+  owners = new Map();
+  subjects = new Map();
 });
 
 function query(overrides: Partial<{ readonly pageSize: number }> = {}): AuditQueryService {
@@ -54,7 +63,9 @@ function query(overrides: Partial<{ readonly pageSize: number }> = {}): AuditQue
     names: {
       people: async () => people,
       administrators: readAdministratorNames,
+      owners: async () => owners,
     },
+    subjects: async () => subjects,
   });
 }
 
@@ -340,6 +351,59 @@ describe('audit.get', () => {
       before: { riwaya: 'حفص' },
       after: { riwaya: 'ورش' },
     });
+  });
+
+  // 002:T219 (T117): an approval's subjects by name, and a changed setting's unit, on the one entry.
+  it('names an approval’s subjects, and its credential’s teacher', async () => {
+    const [userId, credentialId] = [randomUUID(), randomUUID()];
+    const [subjectId, unknown] = [randomUUID(), randomUUID()];
+    subjects.set(subjectId, { id: subjectId, nameAr: 'حفظ القرآن', nameEn: 'Memorization' });
+    people.set(userId, { displayName: 'سارة أحمد', role: 'teacher', deleted: false });
+    owners.set(credentialId, userId);
+    const [approved, credential] = await rolledBack(database, async (tx) => {
+      const entryId = await world.rows.auditEntry(tx, {
+        adminId: actorId,
+        action: 'application.approve',
+        targetType: 'teacher_application',
+        targetId: userId,
+        occurredAt: at(1),
+        after: { status: 'approved', subjectIds: [subjectId, unknown] },
+      });
+      await entry(tx, {
+        action: 'credential.approve',
+        targetType: 'credential',
+        targetId: credentialId,
+        minute: 2,
+      });
+      return [
+        await query().get(tx, entryId),
+        await query().list(tx, { targetId: credentialId, page: 1 }),
+      ] as const;
+    });
+    expect(approved.subjectNames).toEqual({ [subjectId]: 'حفظ القرآن' });
+    expect(credential.rows[0]).toMatchObject({ targetName: 'سارة أحمد' });
+  });
+
+  it('answers the unit of a changed setting, and none for a key the registry no longer holds', async () => {
+    const [known, retired] = await rolledBack(database, async (tx) => {
+      const changed = (targetId: string) =>
+        world.rows.auditEntry(tx, {
+          adminId: actorId,
+          action: 'setting.changed',
+          targetType: 'setting',
+          targetId,
+          occurredAt: at(1),
+          before: { value: 10 },
+          after: { value: 15 },
+        });
+      return [
+        await query().get(tx, await changed('admin_lockout_minutes')),
+        await query().get(tx, await changed('a_key_long_gone')),
+      ] as const;
+    });
+    expect(known).toMatchObject({ settingUnit: 'minutes' });
+    expect(known).not.toHaveProperty('subjectNames');
+    expect(retired).not.toHaveProperty('settingUnit');
   });
 
   it('answers NOT_FOUND for an entry that does not exist', async () => {

@@ -103,6 +103,7 @@ describe('the read-time name and the fused forms (T021, FR-181)', () => {
     const readers = {
       people: async () => people,
       administrators: async () => new Map([['admin-1', 'عمر']]),
+      owners: async () => new Map<string, string>(),
     };
     expect(await resolveTargetName(tx, 'user', USER_ID, readers)).toBe('سارة');
     expect(await resolveTargetName(tx, 'teacher_application', USER_ID, readers)).toBe('سارة');
@@ -132,6 +133,7 @@ describe('the read-time name and the fused forms (T021, FR-181)', () => {
           ['admin-gone', ''],
         ]);
       },
+      owners: () => Promise.reject(new Error('no owner is read')),
     };
     expect(
       await resolveTargetNames(
@@ -151,6 +153,57 @@ describe('the read-time name and the fused forms (T021, FR-181)', () => {
     expect(asked).toEqual([
       [USER_ID, other, 'unknown'],
       ['admin-1', 'admin-gone'],
+    ]);
+  });
+
+  // 002:T219 (T117): a credential, a document and an identity request read under their person.
+  it('names a credential, a document and an identity request by their person, one read for each kind and the people once', async () => {
+    const tx = {} as Transaction;
+    const other = '0199d0a0-0000-7000-8000-000000000002';
+    const asked: (readonly [string, readonly string[]])[] = [];
+    const owned: Readonly<Record<string, ReadonlyMap<string, string>>> = {
+      credential: new Map([
+        ['credential-1', USER_ID],
+        ['credential-2', other],
+      ]),
+      document: new Map([['document-1', USER_ID]]),
+      verification_request: new Map([['request-1', other]]),
+    };
+    const readers: TargetNameReaders = {
+      owners: async (on, type, ids) => {
+        expect(on).toBe(tx);
+        asked.push([type, ids]);
+        return owned[type] ?? new Map();
+      },
+      people: async (_tx, userIds) => {
+        asked.push(['people', userIds]);
+        return new Map([
+          [USER_ID, { displayName: 'سارة', role: 'teacher', deleted: false }],
+          [other, { displayName: null, role: 'student', deleted: true }],
+        ]);
+      },
+      administrators: () => Promise.reject(new Error('no administrator is read')),
+    };
+    expect(
+      await resolveTargetNames(
+        tx,
+        [
+          { type: 'credential', id: 'credential-1' },
+          { type: 'document', id: 'document-1' },
+          { type: 'credential', id: 'credential-2' },
+          { type: 'user', id: USER_ID },
+          { type: 'verification_request', id: 'request-1' },
+          { type: 'document', id: 'document-gone' },
+          { type: 'credential', id: 'credential-1' },
+        ],
+        readers,
+      ),
+    ).toEqual(['سارة', 'سارة', 'طالب', 'سارة', 'طالب', null, 'سارة']);
+    expect(asked).toEqual([
+      ['credential', ['credential-1', 'credential-2']],
+      ['document', ['document-1', 'document-gone']],
+      ['verification_request', ['request-1']],
+      ['people', [USER_ID, other]],
     ]);
   });
 });
@@ -216,6 +269,7 @@ describe('the Phase 3 audit targets (T002 of specs/004-sessions, G3)', () => {
     const readers = {
       people: () => Promise.reject(new Error('no person is read')),
       administrators: () => Promise.reject(new Error('no administrator is read')),
+      owners: () => Promise.reject(new Error('no owner is read')),
     };
     for (const type of ['enrollment', 'dispute', 'session', 'provider_outage'] as const) {
       expect(await resolveTargetName(tx, type, USER_ID, readers)).toBeNull();
@@ -262,6 +316,7 @@ describe('the ijazah review audit targets (005:T007)', () => {
     const readers = {
       people: () => Promise.reject(new Error('no person is read')),
       administrators: () => Promise.reject(new Error('no administrator is read')),
+      owners: () => Promise.reject(new Error('no owner is read')),
     };
     expect(await resolveTargetName(tx, 'ijazah_request' as never, USER_ID, readers)).toBeNull();
     expect(await resolveTargetName(tx, 'ijazah' as never, NUMBER, readers)).toBeNull();
@@ -285,6 +340,9 @@ describe('the reports queue’s audit target (005:T011)', () => {
       },
       administrators: async (): Promise<ReadonlyMap<string, string>> => {
         throw new Error('a report names no administrator');
+      },
+      owners: async (): Promise<ReadonlyMap<string, string>> => {
+        throw new Error('a report has no owner');
       },
     };
     expect(await resolveTargetName(tx, 'user_report' as never, USER_ID, readers)).toBeNull();

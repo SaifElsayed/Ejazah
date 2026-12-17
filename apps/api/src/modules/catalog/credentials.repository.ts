@@ -287,3 +287,15 @@ export async function revokeSubjects(
 ): Promise<void> {
   await tx.teacherSubject.deleteMany({ where: { teacherUserId } });
 }
+
+/** 002:T219 (T117): whose each credential is, by its id, for a page of the audit log; one read. */
+export async function readCredentialOwners(
+  tx: Pick<Transaction, 'teacherCredential'>,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const rows = await tx.teacherCredential.findMany({
+    where: { id: { in: [...ids] } },
+    select: { id: true, teacherUserId: true },
+  });
+  return new Map(rows.map(({ id, teacherUserId }) => [id, teacherUserId]));
+}

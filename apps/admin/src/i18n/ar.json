@@ -328,7 +328,9 @@
           "discountTurnedOff": "إيقاف خصم دولة"
         },
         "paymentReceivedRecorded": "تسجيل ما وصل بالجنيه لطلب",
-        "paymentReceivedCorrected": "تصحيح ما وصل بالجنيه لطلب"
+        "paymentReceivedCorrected": "تصحيح ما وصل بالجنيه لطلب",
+        "certificateNameSet": "تصحيح الاسم على الإجازة",
+        "adminReinvite": "إرسال دعوة جديدة"
       },
       "clearAll": "مسح الكل",
       "columns": {
@@ -416,14 +418,46 @@
         },
         "paymentId": "طلب الدفع",
         "received": "ما وصل بالجنيه",
-        "previousReceived": "المسجَّل قبله"
+        "previousReceived": "المسجَّل قبله",
+        "value": "القيمة",
+        "outageStart": "بداية الانقطاع",
+        "outageEnd": "نهاية الانقطاع",
+        "reclassified": "حلقات انتقلت إلى المراجعة",
+        "sessionStatus": "نتيجة الحلقة",
+        "resolution": "الحكم",
+        "party": "الطرف",
+        "decision": "القرار",
+        "joined": "أُضيف إلى قضية مفتوحة",
+        "handedRemedy": "تعويض سُلِّم إلى القضية",
+        "generatedMonths": "شهور أُنشئت حلقاتها",
+        "slot": "الموعد الأسبوعي",
+        "endCause": "سبب الإنهاء",
+        "internalNote": "ملاحظة داخلية",
+        "enrollmentStatus": "حالة الاشتراك",
+        "gender": "الجنس المصرَّح به",
+        "flagId": "البلاغ",
+        "eraseAt": "موعد المحو",
+        "documents": "الوثائق الممحوّة",
+        "payout": "بيانات التحويل الممحوّة",
+        "enrollments": "الاشتراكات",
+        "blockId": "الحجب",
+        "liftedAt": "رُفع في",
+        "messageId": "الرسالة",
+        "fileRef": "الملف",
+        "teacherUserId": "المعلم",
+        "identityId": "طريقة الدخول المحذوفة",
+        "provider": "الخدمة",
+        "linkedAt": "رُبطت في",
+        "chainLength": "عدد أجيال السند",
+        "holderNameChanged": "تغيّر اسم صاحب الإجازة",
+        "passwordSet": "كلمة المرور معيَّنة"
       },
       "lede": "كل قرار ملزم يتخذه مشرف، بسببه وبما كان قبله وبعده. السجل يُضاف إليه فقط.",
       "pagerSummary": "{shown} من {total} · آخر {days} يومًا · بتوقيت {city}",
       "pagerSummaryAll": "{shown} من {total} · بتوقيت {city}",
       "search": {
         "label": "بحث",
-        "placeholder": "الهدف أو السبب"
+        "placeholder": "رقم الهدف أو السبب"
       },
       "targetNamed": "{type} · {name}",
       "targets": {
@@ -477,6 +511,10 @@
         "rateSource": {
           "provider": "المصدر",
           "admin": "محدَّد يدويًا"
+        },
+        "slot": {
+          "hold": "محجوز",
+          "release": "متاح لغيره"
         }
       }
     },

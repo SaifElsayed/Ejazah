@@ -14,11 +14,14 @@
 // live here now, as functions over the names, so one place owns the Arabic and the parity check
 // of `apps/admin/src/i18n/` no longer sees them (ADR 0021 D2, research R-108).
 //
-// Types this phase stores but whose owner is another module's row (a credential, a document, a
-// verification request) or no person at all (a setting) resolve to no name here; the audit query
-// that lists them (T066) adds the owner's name when it joins the owning module's entry.
+// 002:T219 (T117): a credential, a document and a verification request read under the person they are
+// of, whose id the module owning the row answers through its entry, one read for each kind a page
+// holds; the people stay one read. A type that names no person (a setting, a session) resolves to no
+// name.
 import type { Transaction } from '../../../platform/db/prisma.repository.js';
+import { readCredentialOwners } from '../../catalog/index.js';
 import { readTargetPeople, type TargetPerson } from '../../identity/index.js';
+import { readDocumentOwners, readRequestOwners } from '../../verification/index.js';
 import { readAdministratorNames } from '../admin-users.repository.js';
 import type { AuditTargetType } from './target-label.js';
 
@@ -60,6 +63,9 @@ export function personName(person: TargetPerson): string {
   return person.displayName;
 }
 
+/** 002:T219: the kinds whose row is a person's, its id not the person's. */
+type OwnedTargetType = 'credential' | 'document' | 'verification_request';
+
 /** Where the names are read from; the real readers unless a spec hands in its own. */
 export interface TargetNameReaders {
   /** The people of `userIds` by id, an unknown one absent. */
@@ -72,11 +78,29 @@ export interface TargetNameReaders {
     tx: Transaction,
     adminIds: readonly string[],
   ) => Promise<ReadonlyMap<string, string>>;
+  /** 002:T219: the person each row of `type` is of, by the row's id, an unknown one absent. */
+  readonly owners: (
+    tx: Transaction,
+    type: OwnedTargetType,
+    ids: readonly string[],
+  ) => Promise<ReadonlyMap<string, string>>;
 }
+
+const OWNERS: Readonly<
+  Record<
+    OwnedTargetType,
+    (tx: Transaction, ids: readonly string[]) => Promise<ReadonlyMap<string, string>>
+  >
+> = {
+  credential: readCredentialOwners,
+  document: readDocumentOwners,
+  verification_request: readRequestOwners,
+};
 
 const readers: TargetNameReaders = {
   people: readTargetPeople,
   administrators: readAdministratorNames,
+  owners: (tx, type, ids) => OWNERS[type](tx, ids),
 };
 
 /** What an audit entry names: its type and its id. */
@@ -86,7 +110,7 @@ export interface NamedTarget {
 }
 
 /** Whose row the target's name is, or null for a type that names no person this module can read. */
-function holderOf(type: AuditTargetType): 'person' | 'administrator' | null {
+function holderOf(type: AuditTargetType): 'person' | 'administrator' | OwnedTargetType | null {
   switch (type) {
     case 'user':
     case 'teacher_application':
@@ -96,6 +120,7 @@ function holderOf(type: AuditTargetType): 'person' | 'administrator' | null {
     case 'credential':
     case 'document':
     case 'verification_request':
+      return type;
     case 'setting':
     case 'payment':
     case 'enrollment':
@@ -114,28 +139,34 @@ function holderOf(type: AuditTargetType): 'person' | 'administrator' | null {
 /**
  * Each target's current name, in the targets' order, or null when its type names no person this
  * module can read. Runs on the reading transaction, at read time, never at write time, with at most
- * one read of the people and one of the administrators (T152).
+ * one read for each owned kind, one of the people and one of the administrators (T152, T219).
  */
 export async function resolveTargetNames(
   tx: Transaction,
   targets: readonly NamedTarget[],
   from: TargetNameReaders = readers,
 ): Promise<readonly (string | null)[]> {
-  const idsOf = (holder: 'person' | 'administrator') => [
+  const idsOf = (holder: ReturnType<typeof holderOf>) => [
     ...new Set(targets.filter(({ type }) => holderOf(type) === holder).map(({ id }) => id)),
   ];
-  const userIds = idsOf('person');
   const adminIds = idsOf('administrator');
   // One after another, on the one transaction.
+  const owners = new Map<AuditTargetType, ReadonlyMap<string, string>>();
+  for (const type of ['credential', 'document', 'verification_request'] as const) {
+    const ids = idsOf(type);
+    if (ids.length > 0) owners.set(type, await from.owners(tx, type, ids));
+  }
+  const personOf = ({ type, id }: NamedTarget): string | undefined =>
+    holderOf(type) === 'person' ? id : owners.get(type)?.get(id);
+  const userIds = [...new Set(targets.flatMap((target) => personOf(target) ?? []))];
   const people =
     userIds.length === 0 ? new Map<string, TargetPerson>() : await from.people(tx, userIds);
   const administrators =
     adminIds.length === 0 ? new Map<string, string>() : await from.administrators(tx, adminIds);
-  return targets.map(({ type, id }) => {
-    const holder = holderOf(type);
-    if (holder === null) return null;
-    if (holder === 'administrator') return administrators.get(id) || null;
-    const person = people.get(id);
+  return targets.map((target) => {
+    if (holderOf(target.type) === 'administrator') return administrators.get(target.id) || null;
+    const userId = personOf(target);
+    const person = userId === undefined ? undefined : people.get(userId);
     return person === undefined ? null : personName(person);
   });
 }

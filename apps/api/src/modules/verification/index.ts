@@ -342,3 +342,7 @@ export {
   type KeptSignatureErasure,
   type KeptSignatureErasureDependencies,
 } from './kept-data.signatures.js';
+
+// 002:T219 (T117): whose a document and an identity request are, for the audit log's names.
+export { readDocumentOwners } from './verification.repository.js';
+export { readRequestOwners } from './verification-requests.repository.js';

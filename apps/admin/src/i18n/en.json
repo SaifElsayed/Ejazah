@@ -328,7 +328,9 @@
           "discountTurnedOff": "Turn a country’s discount off"
         },
         "paymentReceivedRecorded": "Record the pounds an order brought",
-        "paymentReceivedCorrected": "Correct the pounds an order brought"
+        "paymentReceivedCorrected": "Correct the pounds an order brought",
+        "certificateNameSet": "Corrected the name on the ijazah",
+        "adminReinvite": "Sent a new invitation"
       },
       "clearAll": "Clear all",
       "columns": {
@@ -416,14 +418,46 @@
         },
         "paymentId": "Payment order",
         "received": "Pounds received",
-        "previousReceived": "Recorded before"
+        "previousReceived": "Recorded before",
+        "value": "Value",
+        "outageStart": "Outage start",
+        "outageEnd": "Outage end",
+        "reclassified": "Lessons moved to review",
+        "sessionStatus": "Lesson outcome",
+        "resolution": "Ruling",
+        "party": "Party",
+        "decision": "Decision",
+        "joined": "Added to an open case",
+        "handedRemedy": "Remedy handed to the case",
+        "generatedMonths": "Months whose lessons were created",
+        "slot": "Weekly time",
+        "endCause": "Why it ended",
+        "internalNote": "Internal note",
+        "enrollmentStatus": "Enrollment status",
+        "gender": "Declared gender",
+        "flagId": "Flag",
+        "eraseAt": "Erase date",
+        "documents": "Documents erased",
+        "payout": "Payout details erased",
+        "enrollments": "Enrollments",
+        "blockId": "Block",
+        "liftedAt": "Lifted at",
+        "messageId": "Message",
+        "fileRef": "File",
+        "teacherUserId": "Teacher",
+        "identityId": "Removed sign-in",
+        "provider": "Service",
+        "linkedAt": "Linked at",
+        "chainLength": "Generations in the chain",
+        "holderNameChanged": "Holder’s name changed",
+        "passwordSet": "Password set"
       },
       "lede": "Every binding decision an admin takes, with its reason and what was before and after. The log is append-only.",
       "pagerSummary": "{shown} of {total} · last {days} days · {city} time",
       "pagerSummaryAll": "{shown} of {total} · {city} time",
       "search": {
         "label": "Search",
-        "placeholder": "Target or reason"
+        "placeholder": "Target number or reason"
       },
       "targetNamed": "{type} · {name}",
       "targets": {
@@ -477,6 +511,10 @@
         "rateSource": {
           "provider": "The source",
           "admin": "Set by hand"
+        },
+        "slot": {
+          "hold": "Held",
+          "release": "Freed"
         }
       }
     },

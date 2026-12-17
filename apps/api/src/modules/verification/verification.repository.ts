@@ -546,3 +546,15 @@ export class VerificationRepository {
     };
   }
 }
+
+/** 002:T219 (T117): whose each document is, by its id, for a page of the audit log; one read. */
+export async function readDocumentOwners(
+  tx: Pick<Transaction, 'verificationDocument'>,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const rows = await tx.verificationDocument.findMany({
+    where: { id: { in: [...ids] } },
+    select: { id: true, userId: true },
+  });
+  return new Map(rows.map(({ id, userId }) => [id, userId]));
+}

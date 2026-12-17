@@ -54,7 +54,11 @@ function home(
     settings,
     audit: new AuditQueryService({
       settings,
-      names: { people: async () => new Map(), administrators: readAdministratorNames },
+      names: {
+        people: async () => new Map(),
+        administrators: readAdministratorNames,
+        owners: async () => new Map<string, string>(),
+      },
     }),
     queues,
     // 003:T109.

@@ -7,9 +7,9 @@
 // board's filter panel (the range, the administrator, the action) is not drawn and is not built.
 // T111: the target wraps, as drawn, and the reason ends in an ellipsis after two lines, in full on
 // hover. R1a (002:T174, Q-1 (a)): a reason kept in a history (`note_given`) is said in words, linked
-// to the entry's target (`AuditReason`).
+// to the entry's target (`AuditReason`). 002:T219: the target's stored label under its type and name
+// (`AuditTarget`).
 import { useState } from 'react';
-import { useNavigate } from 'react-router';
 
 import {
   Banner,
@@ -20,7 +20,6 @@ import {
   Page,
   Skeleton,
   Split,
-  TextLink,
   Toolbar,
 } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
@@ -29,8 +28,8 @@ import { cityName, dayMonth, timeOfDay } from '../../lib/format';
 import { keepPageWithin } from '../../lib/page-within';
 import { daysBefore, panelTimeZone, todayIn } from '../../lib/zone';
 import { useSettled } from '../applications/queries';
-import { actionText, targetHref, targetText } from './actions';
-import { AuditEntry, AuditReason, reasonTitle } from './AuditEntry';
+import { actionText, targetHref } from './actions';
+import { AuditEntry, AuditReason, AuditTarget, reasonTitle } from './AuditEntry';
 import { type AuditFilter, useAuditPage } from './queries';
 
 /** The chip's period: the board's «آخر … يومًا», today included. */
@@ -39,7 +38,6 @@ export const DEFAULT_DAYS = 30;
 export function AdminAudit() {
   const t = useT();
   const locale = useLocale();
-  const navigate = useNavigate();
   const zone = panelTimeZone();
   const [dated, setDated] = useState(true);
   const [typed, setTyped] = useState('');
@@ -111,7 +109,6 @@ export function AdminAudit() {
         ]}
         rows={listed.rows.map((row) => {
           const href = targetHref(row);
-          const target = targetText(row, t);
           return {
             key: row.entryId,
             cells: {
@@ -125,12 +122,7 @@ export function AdminAudit() {
               ),
               admin: <bdi>{row.adminName}</bdi>,
               action: <span className="text-medium">{actionText(row.action, t)}</span>,
-              target:
-                href === undefined ? (
-                  target
-                ) : (
-                  <TextLink label={target} href={href} onPress={() => void navigate(href)} />
-                ),
+              target: <AuditTarget row={row} />,
               reason:
                 row.reason === undefined ? null : (
                   <AuditReason
