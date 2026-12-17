@@ -29,7 +29,7 @@ export function acts(world: ProgrammeWorld, adminId: () => string) {
   async function slot(
     on: ProgrammeTeacher,
     dayOfWeek: number,
-    at: LocalTime = '09:00',
+    at: LocalTime = '09:00:00',
     minutes = 60,
   ) {
     const { id } = await world.database.availabilitySlot.create({

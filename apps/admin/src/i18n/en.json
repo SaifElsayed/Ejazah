@@ -2806,6 +2806,16 @@
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "planNone": "Not paid yet",
+        "renewalNotOpened": {
+          "genderMismatch": "The student and the teacher are now registered with different genders",
+          "label": "Why the renewal did not open",
+          "lateOpenPassed": "The days to open the renewal after the last session ended, and it did not open in them",
+          "packageInactive": "The teacher no longer has the package",
+          "partySuspended": "The student's or the teacher's account is not active now",
+          "payeeUnverified": "The teacher's payout account is not verified",
+          "switchOff": "The teacher turned off this subscription's renewal",
+          "timeTaken": "The weekly time is taken by something else"
+        },
         "renewalOpenedAt": "Renewal opened after the last regular session",
         "requestsEmpty": "No item on this programme.",
         "requestsTitle": "Items and requests",

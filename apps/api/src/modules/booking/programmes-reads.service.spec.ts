@@ -743,7 +743,14 @@ function adminPaymentsOf(overrides: Partial<ProgrammeAdminReadPayments> = {}) {
 const adminReads = (
   store: ProgrammeAdminReadStore,
   payments: ProgrammeAdminReadPayments = adminPaymentsOf(),
-) => createProgrammeAdminReads({ settings, payments, store });
+) =>
+  createProgrammeAdminReads({
+    settings,
+    payments,
+    store,
+    // 003:T145 (rule d): the renewals' rule is `renewals.service.spec.ts`'s.
+    renewals: { notOpenedOf: async () => 'time_taken' },
+  });
 
 describe('programmes.queue (006:T018, FR-727)', () => {
   it('lists the paused programmes longest paused first, with since when, one more read than the page', async () => {
@@ -858,6 +865,8 @@ describe('programmes.get (006:T018, FR-727)', () => {
       closedAt: null,
       // 006:T047 (FR-754, FR-802): no renewal opened, its weekly time not given back.
       renewalOpenedAt: null,
+      // 003:T145 (L6-10).
+      renewalNotOpened: 'time_taken',
       weeklyTimeReleasedAt: null,
       orders: [
         {

@@ -103,6 +103,8 @@ describe('renewalLateOpenOf: Follow-up 1’s three states (the owner’s «مو�
     ['package_inactive', 'package_inactive'],
     ['payee_unverified', 'payee_unverified'],
     ['party_suspended', 'renewal_unavailable'],
+    // 003:T144: no party's gender is told.
+    ['gender_mismatch', 'renewal_unavailable'],
   ] as const) {
     it(`is ${state} within the days (the check's ${refusal}), before the weekly time is read`, async () => {
       let timeRead = 0;

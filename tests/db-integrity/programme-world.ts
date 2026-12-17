@@ -22,6 +22,7 @@ import {
   createBookingServices,
   createCatalogUse,
   createEnrollmentSide,
+  createProgrammeAdminReads,
   createProgrammeDecisions,
   createTimeRequests,
   terminationSubscriber,
@@ -48,6 +49,7 @@ import {
   checkoutOrdersAmong,
   createProgrammeCharges,
   deleteProgrammeCard,
+  enrollmentOrdersOf,
   expireAutomaticOrder,
   lockedAutomaticOrderStatus,
   orderStandingsOf,
@@ -60,6 +62,7 @@ import {
   programmeCardOf,
   programmeMonthOrdersOf,
   programmeOfferAmountsOf,
+  releasesOf,
 } from '../../apps/api/src/modules/payments/index.js';
 import {
   createCountryDiscounts,
@@ -411,6 +414,16 @@ export async function programmeWorld() {
     monthOrders: programmeMonthOrdersOf,
     charges,
   });
+  const adminReads = createProgrammeAdminReads({
+    settings,
+    payments: {
+      payee,
+      monthOrders: programmeMonthOrdersOf,
+      ordersOf: enrollmentOrdersOf,
+      assessmentReleased: async (tx, enrollmentId) =>
+        (await releasesOf(tx, [enrollmentId])).some(({ milestone }) => milestone === 'assessment'),
+    },
+  });
   const timeRequests = createTimeRequests({
     idempotency,
     transactions: transactionsOver(database),
@@ -710,6 +723,7 @@ export async function programmeWorld() {
     decisions,
     sweep,
     saveCard,
+    adminReads,
     timeRequests,
     settings,
     close,

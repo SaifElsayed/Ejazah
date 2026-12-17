@@ -333,7 +333,13 @@ import {
   teacherOfferOf,
   type WriteTotal,
 } from './programme-quotes.service.js';
-import { createRenewals, monthEndsAmong, type RenewalSwitchView } from './renewals.service.js';
+import {
+  createRenewals,
+  monthEndsAmong,
+  type Renewals,
+  type RenewalSwitchView,
+} from './renewals.service.js';
+import { gendersDiffer } from './pair-gender.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
 /**
@@ -2104,6 +2110,8 @@ export interface ProgrammePayStore {
   ownActiveHold(tx: Transaction, studentUserId: string): Promise<HeldRow | null>;
   activeHoldsByIds(tx: Transaction, ids: readonly string[]): Promise<readonly HeldRow[]>;
   openCaseOf(tx: Transaction, enrollmentId: string, reason: string): Promise<string | null>;
+  /** 003:T144: whether the pair's two declared genders differ. */
+  gendersDiffer: typeof gendersDiffer;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   clock(tx: Transaction): Promise<Date>;
   /** 006:T060: a renewal's total written again, priced for another country. */
@@ -2117,6 +2125,7 @@ export const programmePayStore: ProgrammePayStore = {
   ownActiveHold,
   activeHoldsByIds,
   openCaseOf,
+  gendersDiffer,
   clock: clockTimestamp,
 };
 
@@ -2126,7 +2135,7 @@ const PAY_SUSPENSIONS = SWEEP_SUSPENSIONS;
 /** `programme.pay`'s own refusals (contracts' `programmePayRefusal`), the check's part. */
 type PayRefusal = Extract<
   ProgrammePayRefusal,
-  'not_offered' | 'pay_by_passed' | 'party_suspended' | 'in_full_only'
+  'not_offered' | 'pay_by_passed' | 'party_suspended' | 'in_full_only' | 'gender_mismatch'
 >;
 
 /**
@@ -2181,6 +2190,8 @@ export async function checkedProgrammePay(
   const seen = await store.payEnrollmentOf(tx, enrollmentId);
   if (seen === null || seen.studentUserId !== studentUserId) throw new DomainError('NOT_FOUND');
   await store.lockRows(tx, 'users', [...new Set([studentUserId, seen.teacherUserId])].sort());
+  // 003:T144: a gender corrected since the offer or the renewal opened, read under both accounts.
+  if (await store.gendersDiffer(tx, seen)) throw cause('gender_mismatch');
   const at = await store.clock(tx);
   const heldEnrollment = await ownHeldEnrollment(tx, store, studentUserId, at);
   const enrollmentIds = [...new Set([enrollmentId, ...heldEnrollment])].sort();
@@ -3898,9 +3909,14 @@ export function createProgrammeAdminReads(dependencies: {
   readonly settings: SettingsReader;
   readonly payments: ProgrammeAdminReadPayments;
   readonly store?: ProgrammeAdminReadStore;
+  /** 003:T145: the renewals' own rule, over the same settings and payee unless a spec binds one. */
+  readonly renewals?: Pick<Renewals, 'notOpenedOf'>;
 }): ProgrammeAdminReads {
   const store = dependencies.store ?? programmeAdminReadStore;
   const { payments } = dependencies;
+  const renewals =
+    dependencies.renewals ??
+    createRenewals({ settings: dependencies.settings, payee: payments.payee });
   const held = async (tx: Transaction, enrollmentId: string): Promise<boolean> =>
     (await store.assessmentOutcome(tx, enrollmentId, await answerHoursOf(dependencies.settings)))
       .kind === 'delivered';
@@ -4025,6 +4041,9 @@ export function createProgrammeAdminReads(dependencies: {
         pausedAt: isoOrNull(view.pausedAt),
         closedAt: isoOrNull(view.closedAt),
         renewalOpenedAt: isoOrNull(trace.renewalOpenedAt),
+        // 003:T145 (L6-10 (a)): why it has not opened, worked out at this read.
+        renewalNotOpened:
+          trace.renewalOpenedAt === null ? await renewals.notOpenedOf(tx, enrollmentId) : null,
         weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
         requests: requests.map((item) => requestItemOf(item, assessmentHeld)),

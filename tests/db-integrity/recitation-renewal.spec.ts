@@ -536,15 +536,16 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
 // checks on the late path too. Each state is read before a press and refused under the locks, nothing
 // written. The teacher's read never names which party is suspended.
 describe('the late turn-on: Follow-up 1’s checks, read and refused alike (the owner’s «موافق ب»)', () => {
-  it('the package inactive: package_inactive on the read and the turn-on, nothing written', async () => {
+  // 003:T145 (batch A1; SRS DEC-156, changing «س٢ أ»): a package the teacher hid since renews.
+  it('the package hidden: can_open on the read, and the turn-on opens it', async () => {
     const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 2);
     await database.package.update({ where: { id: on.packageId }, data: { isActive: false } });
-    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('package_inactive');
-    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:package_inactive');
-    expect(await switchOf(ended)).toBe(false);
-    expect(await renewalOf(on, student)).toBeNull();
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('can_open');
+    await setRenewal(on, ended, true);
+    expect(await switchOf(ended)).toBe(true);
+    expect((await renewalOf(on, student))?.programme).toMatchObject({ state: 'offered' });
   });
 
   it('the payee unverified in live mode: payee_unverified on the read and the turn-on, nothing written', async () => {

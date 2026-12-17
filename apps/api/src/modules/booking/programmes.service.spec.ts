@@ -1518,6 +1518,8 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     hold: HeldRow | null;
     suspension: string | null;
     orders: ReadonlyMap<string, ProgrammePayOrders>;
+    /** 003:T144. */
+    gendersDiffer?: boolean;
   }
 
   const offered: PayEnrollment = {
@@ -1568,6 +1570,10 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
         calls.push(`case ${reason}`);
         return world.suspension === reason ? 'case' : null;
       },
+      gendersDiffer: async () => {
+        calls.push('genders');
+        return world.gendersDiffer ?? false;
+      },
       clock: async () => world.now,
     };
     const check = () =>
@@ -1613,6 +1619,7 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,
       `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      'genders',
       `lock programmes ${ENROLLMENT}`,
       `lock enrollments ${ENROLLMENT}`,
       `read ${ENROLLMENT}`,
@@ -1658,6 +1665,16 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     ]) {
       expect(await causeOf(payWorld({ enrollment }).check())).toBe('not_offered');
     }
+  });
+
+  it('refuses gender_mismatch under both accounts’ locks, before any other row is locked (003:T144)', async () => {
+    const { check, calls } = payWorld({ gendersDiffer: true });
+    expect(await causeOf(check())).toBe('gender_mismatch');
+    expect(calls).toEqual([
+      `read ${ENROLLMENT}`,
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      'genders',
+    ]);
   });
 
   it('refuses pay_by_passed after pay_by_at, read on the database’s clock under the locks', async () => {
