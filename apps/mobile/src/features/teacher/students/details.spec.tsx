@@ -15,10 +15,14 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, unmarked } from '../../../design/primitives/__tests__/harness';
+import {
+  inBothDirections,
+  renderIn,
+  unmarked,
+} from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -28,13 +32,20 @@ import * as feature from './index';
 
 const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
 const mockPush = jest.fn();
+/** 004:T105: the page left for the session's own once it settled as anything but «تمت». */
+const mockReplace = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockApi = fakeApi();
 /** `sessions.get`, which the double does not carry: a past session's dispute window. */
 const mockSessionGet = jest.fn<(input?: unknown) => Promise<unknown>>();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-router', () => ({
-  router: { push: (route: unknown) => mockPush(route), back: jest.fn(), navigate: jest.fn() },
+  router: {
+    push: (route: unknown) => mockPush(route),
+    replace: (route: unknown) => mockReplace(route),
+    back: jest.fn(),
+    navigate: jest.fn(),
+  },
   useLocalSearchParams: () => mockParams,
 }));
 
@@ -134,6 +145,7 @@ beforeEach(() => {
   mockSessionGet.mockResolvedValue({ canRaiseDispute: false });
   Object.assign(mockApi.api, { sessions: { get: { query: mockSessionGet } } });
   mockPush.mockReset();
+  mockReplace.mockReset();
   mockParams = { enrollmentId: ENROLLMENT_ID };
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me);
@@ -431,5 +443,82 @@ describe('the «كل الحلقات» route (B2)', () => {
     expect(route).toContain("from '../../../../features/teacher/students';");
     expect(route).not.toContain('/screens/');
     expect(feature.TeacherEnrollmentSessions).toBe(TeacherEnrollmentSessions);
+  });
+});
+
+// 004:T105 (decision 6; M6): the room ended and the past page opened before the session settled.
+describe('TeacherEnrollmentSessions: a session not yet settled after its room ended (004:T105)', () => {
+  const ending = wednesday(4, 'scheduled');
+  const settled = (status: SessionStatus) => wednesday(4, status);
+  const line = (direction: Direction) => said(direction, 'session.room.endedSettling');
+  /** Runs the pending effects and the timers of `ms` milliseconds. */
+  const advance = async (ms: number) => {
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(ms);
+    });
+  };
+  beforeEach(() => {
+    mockParams = { enrollmentId: ENROLLMENT_ID, session: ending.sessionId };
+    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([wednesday(1, 'done'), ending]));
+    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'scheduled' });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it('says its result appears within minutes, with no error', async () => {
+    await inBothDirections(
+      within(() => <TeacherEnrollmentSessions />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(line(direction))).toBeTruthy();
+        expect(screen.queryByText(said(direction, 'common.action.retry'))).toBeNull();
+      },
+    );
+  });
+
+  it('reads sessions.get again every 15 s, and shows the past page once it settled as «تمت»', async () => {
+    jest.useFakeTimers();
+    await renderIn('rtl', within(() => <TeacherEnrollmentSessions />)());
+    expect(await screen.findByText(line('rtl'))).toBeTruthy();
+    expect(mockSessionGet).toHaveBeenCalledTimes(1);
+    await advance(15_000);
+    expect(mockSessionGet).toHaveBeenCalledTimes(2);
+    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'done' });
+    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([wednesday(1, 'done'), settled('done')]));
+    await advance(15_000);
+    expect(await screen.findByText(said('rtl', 'status.session.done'))).toBeTruthy();
+    expect(screen.queryByText(line('rtl'))).toBeNull();
+    expect(mockReplace).not.toHaveBeenCalled();
+  });
+
+  it('opens the session’s own page once it settled as anything else', async () => {
+    jest.useFakeTimers();
+    await renderIn('rtl', within(() => <TeacherEnrollmentSessions />)());
+    expect(await screen.findByText(line('rtl'))).toBeTruthy();
+    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'student_no_show' });
+    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([wednesday(1, 'done'), settled('student_no_show')]));
+    await advance(15_000);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalled());
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/(teacher)/sessions/[id]',
+      params: { id: ending.sessionId },
+    });
+  });
+
+  it('after 10 minutes unsettled, opens the session’s own page and reads it no more', async () => {
+    jest.useFakeTimers();
+    await renderIn('rtl', within(() => <TeacherEnrollmentSessions />)());
+    expect(await screen.findByText(line('rtl'))).toBeTruthy();
+    await advance(10 * 60_000 - 1_000);
+    expect(mockReplace).not.toHaveBeenCalled();
+    await advance(1_000);
+    expect(mockReplace).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/(teacher)/sessions/[id]',
+      params: { id: ending.sessionId },
+    });
+    const reads = mockSessionGet.mock.calls.length;
+    await advance(60_000);
+    expect(mockSessionGet.mock.calls.length).toBe(reads);
   });
 });
