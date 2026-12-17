@@ -99,6 +99,7 @@ import { type AppServices, createAppContext } from '../../apps/api/src/surfaces/
 import { createAppCallerFactory } from '../../apps/api/src/surfaces/procedures.js';
 import { PRICING_COUNTRY_HEADER } from '../../packages/contracts/src/index.js';
 import { addMinutes, dateColumnOf, localDateIn } from '../../packages/time/src/index.js';
+import { seededSettings } from '../seed/seeded-settings.js';
 import { CAIRO, confirmationWorld, type Gender, THURSDAY_0900 } from './confirmation-world.js';
 
 export const SETTINGS: Record<string, unknown> = {
@@ -178,12 +179,10 @@ export async function programmeWorld() {
     statementTimeoutMs: 30_000,
     idleInTransactionTimeoutMs: 60_000,
   });
+  // A key this world does not name reads the seed's default, never the table: CI's is not seeded.
+  const seeded = await seededSettings();
   const settings: SettingsReader = {
-    read: async (key, schema) => {
-      if (key in SETTINGS) return schema.parse(SETTINGS[key]);
-      const row = await database.setting.findUniqueOrThrow({ where: { key } });
-      return schema.parse(row.value);
-    },
+    read: async (key, schema) => schema.parse(key in SETTINGS ? SETTINGS[key] : seeded.get(key)),
   };
   for (const currency of ['EGP', 'SAR', 'KWD'] as const) {
     const [clock] = await database.$queryRaw<{ now: Date }[]>`SELECT clock_timestamp() AS now`;
