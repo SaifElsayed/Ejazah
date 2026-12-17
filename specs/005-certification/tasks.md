@@ -485,8 +485,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   - Batch: A2, lane E.
 - [ ] T042 A student's name on the certificate is corrected from the panel (V8; FR-602). `users.setCertificateName`'s dialog on the ijazah request, on an unsigned ijazah and on the student's page, with a reason; the log names `user.certificate_name_set`. Acceptance: an unsigned certificate is drawn again; a signed one offers nothing.
   - Batch: A2, lane E.
-- [ ] T046 The riwaya of an ijazah is one (V7). Choosing in the list writes the name into the text; `credentials.approve` refuses a text that does not match the listed riwaya, `mismatch`, as the correction does, with words that name both. The text's fuller wording goes in `tariq`. Before the first real certificate, one read of the rows approved already.
+- [x] T046 The riwaya of an ijazah is one (V7). Choosing in the list writes the name into the text; `credentials.approve` refuses a text that does not match the listed riwaya, `mismatch`, as the correction does, with words that name both. The text's fuller wording goes in `tariq`. Before the first real certificate, one read of the rows approved already.
   - Batch: A2, lane E.
+  > **Done (batch A2, lane E, 2026-12-17).** Choosing in the list writes its Arabic name into the text, which is closed while a riwaya is chosen. `credentials.approve` compares the text with the chosen riwaya, or the uploaded one, and `correct` compares a text sent alone too: `mismatch`, with words that name both. An old row with no listed riwaya stays free. The read of the rows approved already is owed before the first real certificate (`riwaya <> riwayat.name_ar`).
 
 ## Dependencies and Execution Order
 

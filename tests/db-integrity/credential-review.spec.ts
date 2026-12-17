@@ -79,6 +79,8 @@ const CHAIN = [['رسول الله ﷺ'], ['جبريل', 'أبي بن كعب'], 
 
 /** 002:T209 (rule d): حفص عن عاصم of the seeded list (`20261214100000_riwayat`). */
 const HAFS_RIWAYA = '01a1231c-0000-7000-8000-000000000210';
+/** ورش عن نافع of the same list. */
+const WARSH_RIWAYA = '01a1231c-0000-7000-8000-000000000202';
 
 function approval(credentialId: string, adminId: string) {
   return {
@@ -429,7 +431,13 @@ describe('the history: one row per decision, raced (T174)', () => {
       (tx) =>
         review.correct(tx, adminId, { credentialId, holderName: 'عمر الأنصاري', reason: 'الاسم' }),
       (tx) =>
-        review.correct(tx, adminId, { credentialId, riwaya: 'ورش عن نافع', reason: 'الرواية' }),
+        review.correct(tx, adminId, {
+          credentialId,
+          riwaya: 'ورش عن نافع',
+          // 005:T046: the text goes with its riwaya of the list.
+          riwayaId: WARSH_RIWAYA,
+          reason: 'الرواية',
+        }),
     ]);
     expect(codesOf(outcomes)).toEqual(['ok', 'ok']);
     const corrections = (await historyOf(credentialId)).filter(

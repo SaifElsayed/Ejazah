@@ -977,6 +977,8 @@
         "requestPlaceholder": "For example: the second page is unreadable",
         "reviewReason": "What the teacher was told",
         "riwaya": "Riwaya",
+        "riwayaFromList": "The riwaya's name comes from the list. Anything more on the paper goes under “Tariq”.",
+        "riwayaMismatch": "The written riwaya “{typed}” is not the one chosen in the list, “{listed}”, so nothing was saved. Choose it in the list again.",
         "saveCorrection": "Save correction",
         "subjectApproved": "The teacher already has a verified ijazah in this subject.",
         "tariq": "Tariq (optional)",
