@@ -20,9 +20,9 @@
 //   say the slot is held until `slotHeldUntil` or was released at `slotReleasedAt`; «تحرير الموعد»
 //   on a held slot, while the server answers `slotHeldUntil`.
 // - B42c, T083 (FR-513, FR-514; SRS FR-CANCEL-10; N9): «إنهاء الاشتراك» beside restore and cancel on
-//   a `confirmed` enrollment only (a paused one is `confirmed`), its dialog's `{days}` the monitor's
-//   `enrollmentRestoreWindowDays`. An end's closing is restorable at any time: the restore's button
-//   reads `restorableUntil`, which the monitor answers for an `admin_ended` closing too.
+//   a `confirmed` enrollment only (a paused one is `confirmed`), final since 004:T098
+//   (SRS DEC-155): the monitor answers no `restorableUntil` for an ended programme. An old enrollment
+//   that is no programme stays restorable, its button reading `restorableUntil`.
 // - 003:T134 (SRS DEC-111, Q-9 (a), Q-8a): a remedy names its placement when the server answers
 //   one, a proposal's fallback reason, a held remedy's ruling, and each make-up of its session
 //   withdrawn before it started; and a lapse a ruling wrote (`remedy_lapsed_by_ruling`) in its
@@ -372,11 +372,7 @@ function EnrollmentDetail({ detail }: { readonly detail: MonitorDetail }) {
         <MoveRequestDialog action={opened.action} requestId={opened.requestId} onClose={close} />
       ) : null}
       {opened?.action === 'end' ? (
-        <EndEnrollmentDialog
-          enrollmentId={enrollment.enrollmentId}
-          days={enrollment.enrollmentRestoreWindowDays}
-          onClose={close}
-        />
+        <EndEnrollmentDialog enrollmentId={enrollment.enrollmentId} onClose={close} />
       ) : null}
     </>
   );

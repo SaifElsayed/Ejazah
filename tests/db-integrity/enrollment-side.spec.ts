@@ -356,6 +356,7 @@ describe('EnrollmentSide.enrollmentPage (T008, U3, R-API-6)', () => {
             // T074 FU4 (rule d): the page's two new columns.
             cancellationReason: null,
             slotReleasedAt: null,
+            programme: false,
           },
         ],
       });

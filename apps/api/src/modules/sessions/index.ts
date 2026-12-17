@@ -216,6 +216,7 @@ export {
   type ClosingFacts,
   type ClosingKind,
   closingOf,
+  endingOf,
   latestEndCaseOf,
   type RestoreWindowSetting,
   restoreWindowDays,

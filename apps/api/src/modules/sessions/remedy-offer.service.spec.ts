@@ -1252,6 +1252,37 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
     ]);
   });
 
+  // T097 (the owner's decision 9 of 2026-12-16): a cleared suspension's session goes to a case where no
+  // make-up time is long enough or free, so the reinstatement is never refused for it.
+  it.each([
+    ['with none free at all', { endPlacementOff: true as const, postponedAssessment: false }],
+    ['a postponed assessment’s, the end placement on', { postponedAssessment: true }],
+  ])(
+    'a cleared suspension’s session %s: its remedy written and handed to a case, answered',
+    async (_name, read) => {
+      session = { ...session, status: 'cancelled_by_admin' };
+      reading = { kept: 3, minimum: 2, occurrences: [occurrence('busy')], ...read };
+      expect(await offerOf().offerLocked(tx, SESSION, { clearedSuspension: true })).toMatchObject({
+        remedyId: REMEDY,
+        sessionId: SESSION,
+        enrollmentId: ENROLLMENT,
+        reason: 'no_free_makeup_time',
+      });
+      // Recorded against nobody: the suspension cancelled it.
+      expect(
+        inserted.map(({ row }) => [
+          row.status,
+          row.placement,
+          row.fallbackReason,
+          row.proposedDate,
+        ]),
+      ).toEqual([['proposed', 'makeup_times', null, null]]);
+      expect(handOffs).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+      expect(trace.slice(-2)).toEqual(['record remedy_offered', 'hand off']);
+      expect(warnings).toEqual([]);
+    },
+  );
+
   it('never switches a make-up times remedy to the proposal: kept, nothing written', async () => {
     existing = {
       id: REMEDY,

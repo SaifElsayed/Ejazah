@@ -16,6 +16,11 @@
 // cases read in one call of moderation's `compensationCasesAmong`, the last cancellation's reason
 // and the release from the enrollment's columns, as `slotUses` reads them; no event is read.
 //
+// A PROGRAMME (T098; SRS DEC-155; the owner's decision 10). One a ban or a revocation ended never comes
+// back: the lift still finds it (`endingOf`, how it ended), answers it `programme_enrollment` with one
+// info line of ids, writes nothing for it, locks nothing for it and goes on; its case stays open for
+// the administrator. It holds no slot, so `slotHeldUntilOf` leaves it out.
+//
 // `counterpartiesOf`: those enrollments' other parties, read with no lock, for identity's one
 // `users` call. `restoreClosed`, once identity holds `users` (the person and those counterparties,
 // in id order) and a teacher's profile, and has moved the person: the teachers' `lockKey`s in
@@ -40,7 +45,7 @@
 //
 // THE HOLD (`slotHeldUntilOf`, Q9 (a)): the latest hold end among the account's closings a ban or a
 // revocation made (the student's `student_banned`, the teacher's `teacher_ended`), each still held
-// (its case open, `slot_released_at` NULL: a release writes it with its `slot_released` row and a
+// (no programme (T098), its case open, `slot_released_at` NULL: a release writes it with its `slot_released` row and a
 // restore clears it, so it says what the monitor's `slotHeldUntil` reads from the row; T074 FU4),
 // each through T070's `restorableUntil` (the closing case's opening plus
 // `ban_restore_window_days`), never `banned_at` plus the setting; null for none. It may have passed.
@@ -72,7 +77,7 @@ import { isRefusedAfterWrite, type Restore } from './restore.service.js';
 import {
   type Closing,
   type ClosingKind,
-  closingOf,
+  endingOf,
   latestEndCaseOf,
   restorableUntil,
   windowDaysOf,
@@ -157,6 +162,8 @@ interface ClosedEnrollment {
   readonly closing: Closing;
   /** `slot_released_at` (T070), read from the page (T074 FU4). */
   readonly slotReleasedAt: Date | null;
+  /** T098 (DEC-155): a programme, which the lift names and never restores. */
+  readonly programme: boolean;
 }
 
 /** The enrollments a ban or a revocation closes are `cancelled`: a read filter, never a write. */
@@ -198,7 +205,8 @@ export function createBanLift({
       items.map(({ enrollmentId }) => enrollmentId),
     );
     return items.flatMap((item) => {
-      const closing = closingOf({
+      // T098: how it ended, a programme too, which the lift names.
+      const closing = endingOf({
         status: item.status,
         lastCancellationReason: item.cancellationReason,
         endCase: latestEndCaseOf(cases.get(item.enrollmentId) ?? []),
@@ -211,6 +219,7 @@ export function createBanLift({
           teacherUserId: item.teacherUserId,
           closing,
           slotReleasedAt: item.slotReleasedAt,
+          programme: item.programme,
         },
       ];
     });
@@ -289,13 +298,30 @@ export function createBanLift({
 
   return {
     counterpartiesOf: async (tx, userId, side) =>
-      sortedUnique((await closedOf(tx, userId, side)).map((one) => otherParty(one, side))),
+      sortedUnique(
+        (await closedOf(tx, userId, side))
+          .filter(({ programme }) => !programme)
+          .map((one) => otherParty(one, side)),
+      ),
 
     restoreClosed: async (tx, adminId, userId, side, lockedUserIds) => {
-      const seen = await closedOf(tx, userId, side);
+      const found = await closedOf(tx, userId, side);
+      // T098 (DEC-155): a programme is named and left as it is, before any lock.
+      const results: BanLiftResult[] = [];
+      for (const { enrollmentId } of found.filter(({ programme }) => programme)) {
+        log.info(
+          { adminId, userId, enrollmentId, reason: 'programme_enrollment' },
+          'A lift left an enrollment ended',
+        );
+        results.push({ enrollmentId, restored: false, cause: 'programme_enrollment' });
+      }
+      const seen = found.filter(({ programme }) => !programme);
       if (seen.length === 0) {
-        log.info({ adminId, userId, side, restored: 0, refused: 0 }, 'A lift restored enrollments');
-        return [];
+        log.info(
+          { adminId, userId, side, restored: 0, refused: results.length },
+          'A lift restored enrollments',
+        );
+        return results;
       }
       const terms = await Promise.all(
         seen.map(async ({ enrollmentId }) => enrollments.enrollmentFor(tx, enrollmentId)),
@@ -346,7 +372,6 @@ export function createBanLift({
         .flatMap(({ remedy }) => (remedy === null ? [] : [remedy.id]));
       if (remedies.length > 0) await store.lockRemedies(tx, sortedUnique(remedies));
       const now = await clock(tx);
-      const results: BanLiftResult[] = [];
       for (const one of closed) results.push(await restoreOne(tx, adminId, userId, one, now));
       log.info(
         {
@@ -358,15 +383,15 @@ export function createBanLift({
         },
         'A lift restored enrollments',
       );
-      return results;
+      return results.sort(byId);
     },
 
     slotHeldUntilOf: async (tx, userId) => {
       const windowDays = windowDaysOf(settings);
       let latest: Date | null = null;
       for (const side of ['student', 'teacher'] as const) {
-        for (const { closing, slotReleasedAt } of await closedOf(tx, userId, side)) {
-          if (slotReleasedAt !== null) continue;
+        for (const { closing, slotReleasedAt, programme } of await closedOf(tx, userId, side)) {
+          if (programme || slotReleasedAt !== null) continue;
           const until = await restorableUntil(
             closing.closingCase.createdAt,
             closing.kind,

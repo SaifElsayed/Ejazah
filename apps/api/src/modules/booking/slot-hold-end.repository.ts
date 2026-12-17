@@ -14,6 +14,8 @@ export interface HeldClosingRow {
   readonly cancellationReason: EnrollmentCancellationReason | null;
   /** `slot_released_at` (T070): the slot released by an administrator. */
   readonly slotReleasedAt: Date | null;
+  /** T098 (DEC-155): its `programmes` row, null for none; a programme's end holds nothing. */
+  readonly programme: { readonly enrollmentId: string } | null;
 }
 
 /**
@@ -40,7 +42,13 @@ export function heldClosingsAfter(
     },
     orderBy: { id: 'asc' },
     take: limit,
-    select: { id: true, status: true, cancellationReason: true, slotReleasedAt: true },
+    select: {
+      id: true,
+      status: true,
+      cancellationReason: true,
+      slotReleasedAt: true,
+      programme: { select: { enrollmentId: true } },
+    },
   });
 }
 
@@ -48,7 +56,13 @@ export function heldClosingsAfter(
 export function heldClosingOf(tx: Transaction, id: string): Promise<HeldClosingRow | null> {
   return tx.enrollment.findUnique({
     where: { id },
-    select: { id: true, status: true, cancellationReason: true, slotReleasedAt: true },
+    select: {
+      id: true,
+      status: true,
+      cancellationReason: true,
+      slotReleasedAt: true,
+      programme: { select: { enrollmentId: true } },
+    },
   });
 }
 

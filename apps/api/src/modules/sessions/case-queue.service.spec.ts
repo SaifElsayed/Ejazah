@@ -164,6 +164,7 @@ function queueOver(world: World) {
           sessionCount: 8,
           cancellationReason: null,
           slotReleasedAt: null,
+          programme: false,
         }
       : world.enrollment;
   const enrollments: Pick<EnrollmentSide, 'enrollmentPage'> = {

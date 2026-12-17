@@ -563,6 +563,8 @@ export function createRestore({
       status: terms.status,
       lastCancellationReason: lastCancellationReasonOf(events),
       endCase: latestEndCaseOf(cases),
+      // T098: a programme was refused above.
+      programme: false,
     });
     if (closing === undefined) throw refused(log, ids, 'not_restorable');
     if (!closing.restorable) throw refused(log, ids, 'case_closed');

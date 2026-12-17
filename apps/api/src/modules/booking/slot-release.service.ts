@@ -39,6 +39,11 @@
 // port (`releaseHeldSlot`), on its own transaction, every lock already held. `releaseSlot` wraps the
 // same core unchanged: keyed through `runOn`, a refusal thrown with its one line.
 //
+// A PROGRAMME (004:T098; SRS DEC-155, FR-513 as amended). Its end holds nothing, so
+// `enrollments.releaseSlot` refuses it `not_restorable`; the direct end still records its release
+// (`slot_released_at` and the `slot_released` row), so its core reads how the enrollment ended
+// (sessions' `endingOf`, `ofDirectEnd`) and not whether it can come back.
+//
 // AN ENDED MONTH'S RELEASE (006:T047 (14) of specs/006-programme, R4 lane B; SRS DEC-133, FR-BOOK-10
 // as amended 2026-12-12; FR-802; kernel.md's row): `releaseEndedMonth`, the `advance-programmes`
 // sweep's step for a recitation month that ended and was not renewed. A make-up never holds the
@@ -71,6 +76,7 @@ import { compensationCasesOf, type EnrollmentCase } from '../moderation/index.js
 import {
   type ClosingKind,
   closingOf,
+  endingOf,
   latestEndCaseOf,
   restorableUntil,
   type SwapSession,
@@ -193,6 +199,8 @@ export type HeldRelease =
 export interface HeldReleaseReads {
   /** The two window settings, read when the closing needs one (sessions' `windowDaysOf`). */
   readonly windowDays: WindowDays;
+  /** 004:T098: a direct end's own release, which records a programme's too; false when absent. */
+  readonly ofDirectEnd?: boolean;
   /** The database's clock on the call's transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: SlotReleaseStore;
@@ -207,7 +215,12 @@ export interface HeldReleaseReads {
 export async function releaseHeldSlot(
   tx: Transaction,
   enrollmentId: string,
-  { windowDays, clock = clockTimestamp, store = slotReleaseStore }: HeldReleaseReads,
+  {
+    windowDays,
+    ofDirectEnd = false,
+    clock = clockTimestamp,
+    store = slotReleaseStore,
+  }: HeldReleaseReads,
 ): Promise<HeldRelease> {
   const seen = await store.enrollmentOf(tx, enrollmentId);
   if (seen === null) return { released: false, reason: 'not_found' };
@@ -217,11 +230,14 @@ export async function releaseHeldSlot(
   const enrollment = await store.enrollmentOf(tx, enrollmentId);
   if (enrollment === null) return { released: false, reason: 'not_found' };
   if (!isClosed(enrollment)) return { released: false, reason: 'not_closed' };
-  const closing = closingOf({
+  const ending = {
     status: enrollment.status,
     lastCancellationReason: enrollment.cancellationReason,
     endCase: latestEndCaseOf(await store.casesOf(tx, enrollmentId)),
-  });
+  };
+  const closing = ofDirectEnd
+    ? endingOf(ending)
+    : closingOf({ ...ending, programme: enrollment.programme });
   if (closing === undefined || !closing.restorable) {
     return { released: false, reason: 'not_restorable' };
   }

@@ -5,9 +5,8 @@
 // not said (R-HONEST, the rule T072 set). A suspended teacher is reinstated with a reason
 // (`reactivateAccount`). A refusal is said in place; a decision reads the detail and the queue again.
 // B42b, T075 of specs/004-sessions (FR-502, FR-504; SRS FR-ADMIN-5 and FR-SESS-16 as amended,
-// DEC-66, DEC-69; the note under T075, Q-O2 (a) and Q-R6 (a); FU5): the ban says each enrollment's
-// slot is held for `{days}`, `applications.get`'s `banRestoreWindowDays`, and that the ban can be
-// lifted at any time; the suspension that the enrollments pause and what the reinstatement offers;
+// DEC-66, DEC-69; the note under T075, Q-O2 (a) and Q-R6 (a); FU5): the ban says a programme it ends
+// is not restored (004:T098, SRS DEC-155) and that the ban can be lifted at any time; the suspension that the enrollments pause and what the reinstatement offers;
 // the reinstatement that the paused enrollments resume, and `STUDENT_SUSPENDED` what unblocks it.
 // `LiftBanDialog`, «رفع الحظر» on a banned account (`teachers.liftBan`, an applicant's or a teacher's
 // ban), promises nothing about enrollments and draws each result the answer returns, with a link to
@@ -109,7 +108,11 @@ export function StandingDialog({
             setFailed(null);
             act.mutate(
               { kind, input: { teacherUserId: detail.teacherUserId, reason: reason.trim() } },
-              { onSuccess: onClose, onError: (error: unknown) => setFailed(errorMessageKey(error, 'admin.dialogs.submitError')) },
+              {
+                onSuccess: onClose,
+                onError: (error: unknown) =>
+                  setFailed(errorMessageKey(error, 'admin.dialogs.submitError')),
+              },
             );
           },
         },
@@ -131,7 +134,7 @@ export function StandingDialog({
         <h3 className="group-label">{t('admin.dialogs.suspendTeacher.effectsTitle')}</h3>
         <p className="row row--top gap-2 text-callout">
           <Icon name="info" size="sm" />
-          <span>{t(drawn.effect, { days: detail.banRestoreWindowDays })}</span>
+          <span>{t(drawn.effect)}</span>
         </p>
       </section>
       <Field label={t(drawn.reason)} hint={t('admin.dialogs.suspendTeacher.reasonHint')}>

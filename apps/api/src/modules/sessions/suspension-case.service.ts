@@ -7,7 +7,8 @@
 // cancelled (its `cancelled_by_admin` event naming this case, C4) is offered, in the same
 // transaction, through T028's `offerLocked` with `clearedSuspension`, what a Teacher-No-Show owes:
 // a make-up, `proposed` on either track (T111 of specs/003-booking, DEC-84), placed under H1 to H5
-// with the lead. Refused `STUDENT_SUSPENDED` only
+// with the lead; one no make-up time is long enough or free for is handed to the enrollment's
+// `no_free_makeup_time` case in the same transaction, and the resolve goes on (T097). Refused `STUDENT_SUSPENDED` only
 // while the account is `suspended`, read under its lock (the note under T036, Q4 (b)):
 // `verification_required` and `banned` pass. When an offer finds no free week (`offerLocked`
 // answering null, the guard of `remedy-offer.service.ts`), the whole resolve is refused `CONFLICT`
@@ -56,7 +57,7 @@
 // case closed meanwhile is refused `CONFLICT` `not_open` before anything is written.
 //
 // THE LOG (the owner's rule; the note under T036, F8). A refusal writes one info line of ids and a
-// reason code through this file's one `refusal`, marked «logged». Each offer's `offeredLine` is
+// reason code through this file's one `refusal`, marked «logged». Each offer's `clearedLine` is
 // written on the transaction once the case is closed (the Not-scheduled row's item (13): the
 // administrator kind has no after-commit point for a log line). The fault confirmed writes one line
 // of ids and counts; a closing on an enrollment that ended another way one line of ids and its
@@ -69,7 +70,11 @@
 // 7), and a closing on an enrollment that ended another way changes none: neither adds an event.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { DomainError, type ErrorCode, type FieldIssue } from '../../platform/errors/domain-error.js';
+import {
+  DomainError,
+  type ErrorCode,
+  type FieldIssue,
+} from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
@@ -86,7 +91,12 @@ import {
 import { END_REASONS } from './case-queue.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { lockAccounts, lockSessions, lockTeacherSlots } from './remedy-case.repository.js';
-import { type Offered, offeredLine, type RemedyOffer } from './remedy-offer.service.js';
+import {
+  clearedLine,
+  type HandedToCase,
+  type Offered,
+  type RemedyOffer,
+} from './remedy-offer.service.js';
 import {
   type CaseOf,
   cancelRemainingSessions,
@@ -166,7 +176,12 @@ export interface SuspensionCaseTarget {
 
 export interface SuspensionCase {
   /** `cases.resolve` on a `student_suspended` case: the student cleared (this file's head). */
-  clear(tx: Transaction, adminId: string, target: SuspensionCaseTarget, note: string): Promise<void>;
+  clear(
+    tx: Transaction,
+    adminId: string,
+    target: SuspensionCaseTarget,
+    note: string,
+  ): Promise<void>;
   /** `cases.dismiss` on a `student_suspended` case: the fault confirmed (this file's head). */
   confirmFault(
     tx: Transaction,
@@ -284,7 +299,7 @@ export function createSuspensionCase({
         await store.lockSessions(tx, sessionIds);
         await store.lockRemediesOfSessions(tx, sessionIds);
       }
-      const offered: Offered[] = [];
+      const offered: (Offered | HandedToCase)[] = [];
       for (const sessionId of sessionIds) {
         const offer = await offers.offerLocked(tx, sessionId, { clearedSuspension: true });
         if (offer === null) {
@@ -295,7 +310,7 @@ export function createSuspensionCase({
         offered.push(offer);
       }
       await close(tx, ids, closing);
-      for (const offer of offered) offeredLine(log, offer);
+      for (const offer of offered) clearedLine(log, offer);
     },
 
     confirmFault: async (tx, adminId, { caseId, enrollmentId }, note) => {

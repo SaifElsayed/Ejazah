@@ -15,7 +15,8 @@
 // start of the time its `proposed_date` falls on, read by its weekday (`weeklyTimeOn`; ERD §15 rule 95).
 // The proposal is booked from `awaiting_choice`, `proposed` or `counter_proposed`, the counter from
 // `counter_proposed` only; any other state (`frozen` included) is refused `REMEDY_NOT_OPEN`, and so
-// (PR #164 r1 Minor 2 (a)) is every booking while the session made up is `disputed`. The
+// (PR #164 r1 Minor 2 (a)) is every booking while the session made up is `disputed` or (T096 of
+// specs/004-sessions, V4) `provider_outage`, until the ruling or the review's settlement. The
 // caller decides what precedes the booking (a choice, a withdrawn counter's row, a decline) on the
 // same transaction and the same locks, which it may take first.
 //
@@ -321,7 +322,21 @@ type RefusalReason =
   // 003:T130: the occurrence asked for is not a free one under the locks.
   | 'not_offered'
   // 003:T130 (the owner's «موافق» on Q-s2-1 (a)): the session made up is disputed, until the ruling.
-  | 'session_disputed';
+  | 'session_disputed'
+  // T096 of specs/004-sessions (V4): the session made up waits for the review after an outage.
+  | 'session_provider_outage';
+
+/**
+ * A session whose outcome is still to be decided, so nothing is booked or picked for it: `disputed`
+ * until the ruling, `provider_outage` until the review settles it (T096). The reason its one line
+ * names; null for a session that waits for nothing.
+ */
+export function waitsForOutcome(
+  status: string,
+): 'session_disputed' | 'session_provider_outage' | null {
+  if (status === 'disputed') return 'session_disputed';
+  return status === 'provider_outage' ? 'session_provider_outage' : null;
+}
 
 interface RefusalIds {
   readonly remedyId: string;
@@ -460,9 +475,8 @@ export function createMakeupBooking({
     if (remedy === null || time === null) throw refusal(ids, 'REMEDY_NOT_OPEN', 'not_open');
     // PR #164 r1 Minor 2 (a): a disputed session's proposal or counter waits for the ruling, as its
     // make-up time does (Q-s2-1 (a)), read under the session's lock; nothing written.
-    if (remedy.sessionStatus === 'disputed') {
-      throw refusal(ids, 'REMEDY_NOT_OPEN', 'session_disputed');
-    }
+    const waits = waitsForOutcome(remedy.sessionStatus);
+    if (waits !== null) throw refusal(ids, 'REMEDY_NOT_OPEN', waits);
     if (booking === 'counter' && remedy.counter?.slotId !== counterSeen?.slotId) {
       // Every writer of a counter takes the accounts and the key first, held since `counterSeen`.
       throw new Error("sessions: a counter-proposal changed under the teacher's slots key");
@@ -588,9 +602,10 @@ export function createMakeupBooking({
       throw refusal(ids, 'REMEDY_NOT_OPEN', 'not_open');
     }
     // Q-s2-1 (a): a disputed session's remedy waits for the ruling, read under the session's lock.
-    if (remedy.sessionStatus === 'disputed') {
+    const waits = waitsForOutcome(remedy.sessionStatus);
+    if (waits !== null) {
       if (atDeadline) return { outcome: 'not_due' };
-      throw refusal(ids, 'REMEDY_NOT_OPEN', 'session_disputed');
+      throw refusal(ids, 'REMEDY_NOT_OPEN', waits);
     }
     const at = await clock(tx);
     const reading = await occurrences.readingOf(

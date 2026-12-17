@@ -178,6 +178,8 @@ export interface EnrollmentPageItem {
   readonly cancellationReason: EnrollmentCancellationReason | null;
   /** `slot_released_at` (T070): an administrator released the held slot; a restore clears it. */
   readonly slotReleasedAt: Date | null;
+  /** T098 (DEC-155): whether it is a programme, whose end is final. */
+  readonly programme: boolean;
 }
 
 /** A page of `admin_list_page_size` enrollments, newest first; `nextCursor` while more follow. */
@@ -236,7 +238,7 @@ export interface EnrollmentSide extends AssessmentSide {
    * T082 (the note under T082, Q-R15 (a)): booking's release core (`slot-release.service.ts`'
    * `releaseHeldSlot`), with no key, audit, limit or log: T070's locks (`lockKey('teacher-slots')`,
    * the slot, the enrollment; a direct end holds them all already), the enrollment read again, and
-   * for a closing the one closing rule holds `slot_released_at` and one `slot_released` row at the
+   * for a closing the one closing rule holds (a programme's end too, T098) `slot_released_at` and one `slot_released` row at the
    * database's instant, which it answers; null when the slot is not held, nothing written.
    */
   releaseHeldSlot(tx: Transaction, id: string): Promise<Date | null>;

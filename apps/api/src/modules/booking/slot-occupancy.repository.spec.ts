@@ -19,6 +19,8 @@ interface Closed {
   readonly slotId: string;
   readonly status: 'cancelled' | 'terminated_no_show';
   readonly cancellationReason: string | null;
+  /** 004:T098: its `programmes` row; null for an enrollment that is no programme. */
+  readonly programme: { readonly enrollmentId: string } | null;
   /** 006:T039: its weekly times on the slots asked; none by default. */
   readonly weeklyTimes?: readonly {
     readonly slotId: string;
@@ -120,6 +122,7 @@ describe("slotUses reading the held closings' cases (T070 A1)", () => {
       slotId,
       status: 'terminated_no_show',
       cancellationReason: null,
+      programme: null,
     }));
     const cases = Object.fromEntries(
       closed.map(({ id: enrollmentId }, n) => [
@@ -141,19 +144,63 @@ describe("slotUses reading the held closings' cases (T070 A1)", () => {
   });
 
   it('holds exactly the slots whose closing is restorable and whose hold still runs', async () => {
-    const slots = [id(1), id(2), id(3), id(4), id(5)];
+    const slots = [id(1), id(2), id(3), id(4), id(5), id(6)];
     const closed: Closed[] = [
       // A ban's closing inside its 3 days: held.
-      { id: id(11), slotId: id(1), status: 'cancelled', cancellationReason: 'admin' },
+      {
+        id: id(11),
+        slotId: id(1),
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        programme: null,
+      },
       // A complaint's closing after its 14 days: free.
-      { id: id(12), slotId: id(2), status: 'terminated_no_show', cancellationReason: null },
+      {
+        id: id(12),
+        slotId: id(2),
+        status: 'terminated_no_show',
+        cancellationReason: null,
+        programme: null,
+      },
       // A fault's closing whose case is closed: free.
-      { id: id(13), slotId: id(3), status: 'cancelled', cancellationReason: 'admin' },
+      {
+        id: id(13),
+        slotId: id(3),
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        programme: null,
+      },
       // A slot with a closing over and a teacher's end inside its 3 days: held.
-      { id: id(14), slotId: id(4), status: 'terminated_no_show', cancellationReason: null },
-      { id: id(15), slotId: id(4), status: 'cancelled', cancellationReason: 'teacher_suspended' },
+      {
+        id: id(14),
+        slotId: id(4),
+        status: 'terminated_no_show',
+        cancellationReason: null,
+        programme: null,
+      },
+      {
+        id: id(15),
+        slotId: id(4),
+        status: 'cancelled',
+        cancellationReason: 'teacher_suspended',
+        programme: null,
+      },
+      // A programme's ban inside its 3 days: free, its end final (004:T098, DEC-155).
+      {
+        id: id(17),
+        slotId: id(6),
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        programme: { enrollmentId: id(17) },
+      },
       // A fault's closing whose newest case is not an end's: its latest end case read, held.
-      { id: id(16), slotId: id(5), status: 'cancelled', cancellationReason: 'admin' },
+      {
+        id: id(16),
+        slotId: id(5),
+        status: 'cancelled',
+        cancellationReason: 'admin',
+        programme: null,
+      },
     ];
     const { tx, caseReads } = world(closed, {
       [id(11)]: [{ id: id(31), reason: 'student_banned', status: 'open', createdAt: daysAgo(1) }],
@@ -172,6 +219,7 @@ describe("slotUses reading the held closings' cases (T070 A1)", () => {
         { id: id(34), reason: 'absence_termination', status: 'open', createdAt: daysAgo(30) },
       ],
       [id(15)]: [{ id: id(35), reason: 'teacher_ended', status: 'open', createdAt: daysAgo(1) }],
+      [id(17)]: [{ id: id(38), reason: 'student_banned', status: 'open', createdAt: daysAgo(1) }],
       [id(16)]: [
         { id: id(37), reason: 'student_suspended', status: 'open', createdAt: daysAgo(1) },
         { id: id(36), reason: 'student_fault_confirmed', status: 'open', createdAt: daysAgo(2) },
@@ -179,7 +227,9 @@ describe("slotUses reading the held closings' cases (T070 A1)", () => {
     });
     const uses = await slotUses(tx, slots, windowDays);
     expect(taken(uses, slots)).toEqual([id(1), id(4), id(5)]);
-    expect(caseReads.flat().sort()).toEqual(closed.map(({ id: enrollmentId }) => enrollmentId));
+    expect(caseReads.flat().sort()).toEqual(
+      closed.map(({ id: enrollmentId }) => enrollmentId).sort(),
+    );
   });
 });
 
@@ -194,6 +244,7 @@ describe('slotUses: a held closing holds every weekly time (006:T039)', () => {
         slotId: id(1),
         status: 'cancelled',
         cancellationReason: 'admin',
+        programme: null,
         weeklyTimes: [
           { slotId: id(1), replacedAt: null, heldUntilAt: null },
           { slotId: id(2), replacedAt: null, heldUntilAt: null },

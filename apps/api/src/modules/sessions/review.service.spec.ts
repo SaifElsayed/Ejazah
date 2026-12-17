@@ -3,11 +3,12 @@
 // `createSessionReview` over a recorded store. The queue: pages of `admin_list_page_size`, oldest
 // first, each session's parties named (a deleted one unnamed), a cursor while more follow. The
 // telemetry: a `scheduled` session refused `CONFLICT` `not_settled`, none `NOT_FOUND`, any other
-// read. The resolution: the session read with no lock, the enrollment then the session locked and
-// the session read again; one of the two review statuses written through the one writer of an
+// read. The resolution: the session read with no lock, the enrollment, then (T096) the session with its
+// scheduled make-ups, then its remedy locked, and the session read again; one of the two review statuses written through the one writer of an
 // administrator's outcome (`review_resolved`, the database's clock), then T015's check and its line
 // on the transaction; any other status refused `CONFLICT` `not_under_review` (Q2), none `NOT_FOUND`,
-// each with one log line of ids and the cause and nothing written. Over the real tables:
+// each with one log line of ids and the cause and nothing written. A make-up booked before the review is
+// settled with the outcome (T096). Over the real tables:
 // `tests/db-integrity/session-review.spec.ts`.
 import type { SessionStatus } from '@ijazah/contracts';
 import type { Telemetry } from '@ijazah/contracts/admin';
@@ -16,7 +17,12 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
-import { bindToTransaction, RequestLive, unboundBus } from '../../platform/live/live-publisher.js';
+import {
+  bindToTransaction,
+  type LivePublisher,
+  RequestLive,
+  unboundBus,
+} from '../../platform/live/live-publisher.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { AdminOutcomeWrite } from './admin-outcome.service.js';
 import { administratorCall } from './administrator-call.fixtures.js';
@@ -29,6 +35,8 @@ bindToTransaction(tx, new RequestLive(unboundBus, { warn: () => undefined }));
 const ADMIN = '0199d0a0-0000-7000-8000-0000000000a1';
 const SESSION = '0199d0a0-0000-7000-8000-000000000051';
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000e1';
+const MAKEUP = '0199d0a0-0000-7000-8000-000000000041';
+const REMEDY = '0199d0a0-0000-7000-8000-0000000000c1';
 const STUDENT = '0199d0a0-0000-7000-8000-0000000000b1';
 const TEACHER = '0199d0a0-0000-7000-8000-0000000000b2';
 const AT = new Date('2026-11-10T09:00:00Z');
@@ -75,6 +83,8 @@ interface World {
   readonly queue?: readonly QueuedSession[];
   readonly pageSize?: number;
   readonly completes?: boolean;
+  /** T096: the make-up booked before the review, and its start; its remedy is `booked`. */
+  readonly makeupStartsAt?: Date;
 }
 
 function world({
@@ -83,10 +93,15 @@ function world({
   queue = [],
   pageSize = 2,
   completes = false,
+  makeupStartsAt,
 }: World = {}) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
   const written: AdminOutcomeWrite[] = [];
+  const makeups =
+    makeupStartsAt === undefined
+      ? []
+      : [{ id: MAKEUP, status: 'scheduled', scheduledStartAt: makeupStartsAt }];
   let reads = 0;
   const row = (status: SessionStatus | null) =>
     status === null
@@ -122,6 +137,33 @@ function world({
       journal.push(`write ${write.from}->${write.outcome} ${write.event.kind}`);
       written.push(write);
     },
+    makeupsOf: async () => makeups,
+    lockRemedyOfSession: async (_tx, sessionId) => {
+      journal.push(`lock remedy of ${sessionId}`);
+    },
+    withdrawal: {
+      makeupsOf: async () => makeups,
+      remedyStateOf: async () =>
+        makeupStartsAt === undefined ? null : { id: REMEDY, status: 'booked' },
+      withdrawMakeup: async (_tx, id) => {
+        journal.push(`withdraw ${id}`);
+        return true;
+      },
+      holdRemedy: async () => {
+        throw new Error('a settlement holds no remedy');
+      },
+      lapseRemedy: async (_tx, id) => {
+        journal.push(`lapse ${id}`);
+        return true;
+      },
+      latestLapseKindOf: async () => null,
+      reviveLapsedRemedy: async () => {
+        throw new Error('no remedy lapsed');
+      },
+      recordEvents: async (_tx, events) => {
+        journal.push(...events.map(({ kind, sessionId }) => `event ${kind} ${sessionId ?? ''}`));
+      },
+    },
   };
   const service = createSessionReview({
     enrollments: {
@@ -144,6 +186,9 @@ function world({
     settings: settings(pageSize),
     log: {
       info: (...args: unknown[]) => {
+        logged.push({ fields: args[0] as Record<string, unknown>, message: args[1] as string });
+      },
+      warn: (...args: unknown[]) => {
         logged.push({ fields: args[0] as Record<string, unknown>, message: args[1] as string });
       },
     } as unknown as Parameters<typeof createSessionReview>[0]['log'],
@@ -256,6 +301,7 @@ describe('sessions.review.resolve (R-SESS-6, FR-450)', () => {
         'read',
         `lock enrollments ${ENROLLMENT}`,
         `lock sessions ${SESSION}`,
+        `lock remedy of ${SESSION}`,
         'read again',
         `write ${status}->done review_resolved`,
         `completion ${ENROLLMENT}`,
@@ -280,6 +326,69 @@ describe('sessions.review.resolve (R-SESS-6, FR-450)', () => {
       ]);
     },
   );
+
+  // T096 (V4; FR-MAKEUP-1): a lesson that reached the review with its make-up booked.
+  describe('with a make-up booked before the review (T096)', () => {
+    const LATER = new Date('2026-11-12T09:00:00Z');
+    /** A call's transaction, what its after-commit list was told recorded. */
+    const told = () => {
+      const signals: unknown[] = [];
+      const called = {} as Transaction;
+      bindToTransaction(called, {
+        afterCommit: (userIds: readonly string[], event: unknown) =>
+          void signals.push([[...userIds], event]),
+        afterCommitDo: () => undefined,
+      } as unknown as LivePublisher);
+      return { called, signals };
+    };
+
+    it.each(['done', 'student_no_show'] as const)(
+      'settled %s: the make-up locked with the session, withdrawn and the remedy lapsed, both parties told',
+      async (outcome) => {
+        const { service, journal, logged } = world({
+          first: 'provider_outage',
+          makeupStartsAt: LATER,
+        });
+        const { called, signals } = told();
+        await service.resolve(called, ADMIN, { ...RESOLVE, outcome });
+        expect(journal).toEqual([
+          'read',
+          `lock enrollments ${ENROLLMENT}`,
+          `lock sessions ${MAKEUP},${SESSION}`,
+          `lock remedy of ${SESSION}`,
+          'read again',
+          `write provider_outage->${outcome} review_resolved`,
+          `withdraw ${MAKEUP}`,
+          `event makeup_withdrawn ${MAKEUP}`,
+          `lapse ${REMEDY}`,
+          `event remedy_lapsed_by_ruling ${SESSION}`,
+          `completion ${ENROLLMENT}`,
+        ]);
+        expect(logged[0]).toEqual({
+          fields: { sessionId: SESSION, makeupSessionId: MAKEUP, action: 'makeup_withdrawn' },
+          message: 'A ruling withdrew the make-up',
+        });
+        const both = [STUDENT, TEACHER];
+        expect(signals).toEqual([
+          [both, { type: 'session', sessionId: SESSION, enrollmentId: ENROLLMENT }],
+          [both, { type: 'session', sessionId: MAKEUP, enrollmentId: ENROLLMENT }],
+          [both, { type: 'enrollment', enrollmentId: ENROLLMENT }],
+        ]);
+      },
+    );
+
+    it.each([
+      ['an absence of the teacher’s', 'teacher_no_show', LATER],
+      ['an absence of both', 'both_no_show', LATER],
+      ['«تمت» after the make-up started', 'done', AT],
+    ] as const)('settled %s: the make-up stays, nobody told', async (_name, outcome, startsAt) => {
+      const { service, journal } = world({ first: 'provider_outage', makeupStartsAt: startsAt });
+      const { called, signals } = told();
+      await service.resolve(called, ADMIN, { ...RESOLVE, outcome });
+      expect(journal.filter((line) => /^(withdraw|lapse|event)/.test(line))).toEqual([]);
+      expect(signals).toEqual([]);
+    });
+  });
 
   // T085: the line is written once the call's transaction has committed, and never after a rollback.
   describe('the check completes the enrollment (T085)', () => {
@@ -347,6 +456,7 @@ describe('sessions.review.resolve (R-SESS-6, FR-450)', () => {
         'read',
         `lock enrollments ${ENROLLMENT}`,
         `lock sessions ${SESSION}`,
+        `lock remedy of ${SESSION}`,
         'read again',
       ]);
       expect(written).toEqual([]);

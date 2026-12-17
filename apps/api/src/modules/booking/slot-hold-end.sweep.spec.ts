@@ -43,6 +43,7 @@ const closingRow = (id: string, values: Partial<HeldClosingRow> = {}): HeldClosi
   status: 'cancelled',
   cancellationReason: 'admin',
   slotReleasedAt: null,
+  programme: null,
   ...values,
 });
 

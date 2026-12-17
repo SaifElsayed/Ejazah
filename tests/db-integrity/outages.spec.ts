@@ -5,8 +5,8 @@
 // The window, entered as local wall clocks in a zone, is resolved by `packages/time` and inserted
 // once. Each session it overlaps that is settled (`done`, `*_no_show`, `under_threshold`), inside
 // its dispute window and not disputed moves to `provider_outage` with one `session_events` row
-// `outage_reclassified`, an administrator's resolved session included, and no remedy exists or is
-// written; a session outside its dispute window, a disputed one, a scheduled one and one the
+// `outage_reclassified`, an administrator's resolved session included, and no remedy is written or
+// touched, a make-up's included (T096); a session outside its dispute window, a disputed one, a scheduled one and one the
 // window does not overlap are left as they are. The locks are the enrollments', then the
 // sessions'. A window whose end is not after its start is refused with nothing written.
 //
@@ -81,7 +81,9 @@ const settings: SettingsReader = {
     return schema.parse(SETTINGS[key]);
   },
 };
-const log = { info: () => undefined } as unknown as Parameters<typeof createOutageServices>[0]['log'];
+const log = { info: () => undefined } as unknown as Parameters<
+  typeof createOutageServices
+>[0]['log'];
 const enrollments = createEnrollmentSide({ settings, now: () => AT });
 // Completion reads the database's own clock (Q3); the record's dispute window reads AT.
 const completion = createCompletion({ enrollments, settings });
@@ -175,7 +177,7 @@ async function sessionRows(tx: Transaction, ids: readonly string[]) {
   return tx.session.findMany({
     where: { id: { in: [...ids] } },
     orderBy: { id: 'asc' },
-    select: { id: true, status: true, remedy: { select: { id: true } } },
+    select: { id: true, status: true, remedy: { select: { id: true, status: true } } },
   });
 }
 
@@ -186,11 +188,21 @@ describe(`sessions.outages.record over the real tables (T016, FR-445, R-307), RU
     const other = await confirmed();
     // Inside the window and inside its dispute window.
     const done = await sessionOf(enrollment, utc(D, '10:30'), utc(D, '11:30'), { status: 'done' });
-    // An administrator's resolution inside the window: settled, with no remedy yet (G1).
+    // An administrator's resolution inside the window: settled, its remedy offered at once (T096).
     const resolved = await sessionOf(other, utc(D, '10:00'), utc(D, '11:00'), {
       status: 'teacher_no_show',
       settled_by_admin_id: admin,
       admin_settled_at: utc(dayOf(1), '08:00'),
+    });
+    const remedyId = await insertRow(db, 'session_remedies', {
+      session_id: resolved,
+      kind: 'makeup',
+      status: 'proposed',
+      offered_at: utc(dayOf(1), '08:00'),
+      choice_closes_at: utc(dayOf(8), '08:00'),
+      snapshot_answer_window_hours: 72,
+      snapshot_first_session_lead_hours: 24,
+      placement: 'makeup_times',
     });
     // Disputed: left as it is.
     const disputed = await sessionOf(await confirmed(), utc(D, '11:00'), utc(D, '12:00'), {
@@ -225,7 +237,13 @@ describe(`sessions.outages.record over the real tables (T016, FR-445, R-307), RU
       expect(byId.get(resolved)?.status).toBe('provider_outage');
       expect(byId.get(disputed)?.status).toBe('disputed');
       expect(byId.get(after)?.status).toBe('done');
-      expect([...byId.values()].map(({ remedy }) => remedy)).toEqual([null, null, null, null]);
+      // The record offers none and touches none (T096).
+      expect([done, resolved, disputed, after].map((id) => byId.get(id)?.remedy ?? null)).toEqual([
+        null,
+        { id: remedyId, status: 'proposed' },
+        null,
+        null,
+      ]);
       const events = await tx.sessionEvent.findMany({
         where: { sessionId: { in: [done, resolved, disputed, after] } },
         orderBy: { sessionId: 'asc' },
@@ -233,7 +251,12 @@ describe(`sessions.outages.record over the real tables (T016, FR-445, R-307), RU
       });
       expect(events).toEqual(
         [
-          { sessionId: done, enrollmentId: enrollment, kind: 'outage_reclassified', occurredAt: AT },
+          {
+            sessionId: done,
+            enrollmentId: enrollment,
+            kind: 'outage_reclassified',
+            occurredAt: AT,
+          },
           { sessionId: resolved, enrollmentId: other, kind: 'outage_reclassified', occurredAt: AT },
         ].sort((one, two) => (one.sessionId < two.sessionId ? -1 : 1)),
       );
@@ -279,9 +302,9 @@ describe(`sessions.outages.record over the real tables (T016, FR-445, R-307), RU
     const admin = await makeAdmin(db);
     await rolledBack(async (tx) => {
       const before = await tx.providerOutage.count();
-      await expect(outages.record(tx, admin, { ...WINDOW, end: WINDOW.start })).rejects.toMatchObject(
-        { code: 'VALIDATION_FAILED' },
-      );
+      await expect(
+        outages.record(tx, admin, { ...WINDOW, end: WINDOW.start }),
+      ).rejects.toMatchObject({ code: 'VALIDATION_FAILED' });
       expect(await tx.providerOutage.count()).toBe(before);
     });
   });

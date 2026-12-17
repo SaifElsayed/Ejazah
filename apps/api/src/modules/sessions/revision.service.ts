@@ -81,11 +81,10 @@ import type { EnrollmentSide } from './enrollment-side.port.js';
 import { correctionRefusal } from './outcome-correction.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
 import {
+  lockSessionAndMakeup,
   type MakeupWithdrawalStore,
   makeupWithdrawalStore,
-  scheduledMakeupIds,
-  settleAfterRuling,
-  withdrawalSignals,
+  settleAndTell,
 } from './makeup-withdrawal.service.js';
 import { lockRows } from './remaining-sessions.repository.js';
 import { lockRemedyOfSession } from './remedy-offer.repository.js';
@@ -239,53 +238,6 @@ export function createRevisions({
     disputeWindowHours: await settings.read(DISPUTE_WINDOW_SETTING, disputeWindowHours),
   });
 
-  /**
-   * 003:T131: the session and its scheduled make-ups in one call, id order, then its remedy, after
-   * the enrollment's lock the caller holds (this file's head).
-   */
-  const lockSessionAndMakeup = async (tx: Transaction, sessionId: string): Promise<void> => {
-    const makeups = await store.makeupsOf(tx, sessionId);
-    await store.lockSessions(tx, [sessionId, ...scheduledMakeupIds(makeups)].sort());
-    await store.lockRemedyOfSession(tx, sessionId);
-  };
-
-  /** 003:T131: what the new outcome leaves owed, and its one line when it withdrew a make-up. */
-  const settle = async (
-    tx: Transaction,
-    write: { sessionId: string; enrollmentId: string; outcome: string; at: Date },
-    session: SessionToRevise,
-    live: LivePublisher | undefined,
-  ): Promise<void> => {
-    const settled = await settleAfterRuling(tx, store.withdrawal, write);
-    if (settled.withdrawnMakeupId !== null) {
-      // Q-s2-3 (a): inside the keyed effect, so a replay tells nothing.
-      withdrawalSignals(live, session, {
-        enrollmentId: write.enrollmentId,
-        sessionId: write.sessionId,
-        makeupSessionId: settled.withdrawnMakeupId,
-      });
-      log.warn(
-        {
-          sessionId: write.sessionId,
-          makeupSessionId: settled.withdrawnMakeupId,
-          action: 'makeup_withdrawn',
-        },
-        'A ruling withdrew the make-up',
-      );
-    }
-    if (settled.revivedRemedyId !== null) {
-      // PR #164 r1 Major 1: an automatic move, one line of ids and its action.
-      log.info(
-        {
-          remedyId: settled.revivedRemedyId,
-          sessionId: write.sessionId,
-          action: 'revived_by_ruling',
-        },
-        'A ruling revived the remedy',
-      );
-    }
-  };
-
   /** The revision under its locks, the key already claimed. */
   const revise = async (
     tx: Transaction,
@@ -301,7 +253,7 @@ export function createRevisions({
     const { sessionId, enrollmentId } = seen;
     const ids = { adminId, disputeId, sessionId, enrollmentId };
     await enrollments.lockEnrollments(tx, [enrollmentId]);
-    await lockSessionAndMakeup(tx, sessionId);
+    await lockSessionAndMakeup(tx, store, sessionId);
     await store.lockDispute(tx, disputeId);
     const dispute = await store.disputeOf(tx, disputeId);
     const session = await store.sessionToRevise(tx, sessionId);
@@ -339,11 +291,12 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'dispute_revised', disputeId, outcomeBefore: previousStatus },
     });
-    await settle(
+    await settleAndTell(
       tx,
+      store.withdrawal,
       { sessionId, enrollmentId, outcome: input.outcome, at: window.now },
       session,
-      live,
+      { live, log },
     );
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     const notUndone: DisputesReviseOutput['notUndone'] = [
@@ -374,7 +327,7 @@ export function createRevisions({
     const { enrollmentId } = seen;
     const ids = { adminId, sessionId, enrollmentId };
     await enrollments.lockEnrollments(tx, [enrollmentId]);
-    await lockSessionAndMakeup(tx, sessionId);
+    await lockSessionAndMakeup(tx, store, sessionId);
     const session = await store.sessionToRevise(tx, sessionId);
     if (session === null) throw refusal(log, CORRECTION_REFUSED, ids, 'NOT_FOUND', 'not_found');
     const disputes = await store.disputesOfSession(tx, sessionId);
@@ -405,11 +358,12 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'outcome_corrected', outcomeBefore: previousStatus },
     });
-    await settle(
+    await settleAndTell(
       tx,
+      store.withdrawal,
       { sessionId, enrollmentId, outcome: input.outcome, at: window.now },
       session,
-      live,
+      { live, log },
     );
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },

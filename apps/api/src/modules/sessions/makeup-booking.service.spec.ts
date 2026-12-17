@@ -900,44 +900,55 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
 
   // The owner's «موافق» on Q-s2-1 (a), 2026-11-29: a disputed session's remedy books nothing until
   // the ruling, the student's pick refused, the deadline left for a later run.
-  it('refuses a pick while the session is disputed REMEDY_NOT_OPEN, read under the locks, one line', async () => {
-    const { booking, journal, logged } = world({
-      first: onTimes(),
-      decided: onTimes({ sessionStatus: 'disputed' }),
-      lockedFromRead: 2,
-      reading: {
-        kept: 2,
-        minimum: 2,
-        postponedAssessment: false,
-        occurrences: [free(TIME_A, '2026-11-18')],
-      },
-    });
-    expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
-    expect(journal).not.toContain('insert');
-    expect(logged.map(({ fields }) => fields['reason'])).toEqual(['session_disputed']);
-  });
+  // T096 of specs/004-sessions (V4): nor while it waits for the review after an outage.
+  const WAITING = [
+    ['disputed', 'session_disputed'],
+    ['provider_outage', 'session_provider_outage'],
+  ] as const;
+  it.each(WAITING)(
+    'refuses a pick while the session is %s REMEDY_NOT_OPEN, read under the locks, one line',
+    async (sessionStatus, reason) => {
+      const { booking, journal, logged } = world({
+        first: onTimes(),
+        decided: onTimes({ sessionStatus }),
+        lockedFromRead: 2,
+        reading: {
+          kept: 2,
+          minimum: 2,
+          postponedAssessment: false,
+          occurrences: [free(TIME_A, '2026-11-18')],
+        },
+      });
+      expect((await refusalOf(booking.bookOnTime(tx, PICK))).code).toBe('REMEDY_NOT_OPEN');
+      expect(journal).not.toContain('insert');
+      expect(logged.map(({ fields }) => fields['reason'])).toEqual([reason]);
+    },
+  );
 
-  it('answers not_due at the deadline while the session is disputed, nothing written', async () => {
-    const { booking, journal } = world({
-      first: onTimes(),
-      decided: onTimes({ sessionStatus: 'disputed' }),
-      lockedFromRead: 2,
-      reading: {
-        kept: 2,
-        minimum: 2,
-        postponedAssessment: false,
-        occurrences: [free(TIME_A, '2026-11-18')],
-      },
-    });
-    expect(
-      await booking.bookOnTime(tx, {
-        remedyId: REMEDY,
-        occurrence: 'nearest_at_deadline',
-        operation: 'advance-remedies',
-      }),
-    ).toEqual({ outcome: 'not_due' });
-    expect(journal).not.toContain('insert');
-  });
+  it.each(WAITING)(
+    'answers not_due at the deadline while the session is %s, nothing written',
+    async (sessionStatus) => {
+      const { booking, journal } = world({
+        first: onTimes(),
+        decided: onTimes({ sessionStatus }),
+        lockedFromRead: 2,
+        reading: {
+          kept: 2,
+          minimum: 2,
+          postponedAssessment: false,
+          occurrences: [free(TIME_A, '2026-11-18')],
+        },
+      });
+      expect(
+        await booking.bookOnTime(tx, {
+          remedyId: REMEDY,
+          occurrence: 'nearest_at_deadline',
+          operation: 'advance-remedies',
+        }),
+      ).toEqual({ outcome: 'not_due' });
+      expect(journal).not.toContain('insert');
+    },
+  );
 
   it("answers the database's exclusion MAKEUP_REFUSED, its cause the constraint", async () => {
     const { booking } = world({
@@ -1072,7 +1083,11 @@ describe('a make-up booked at once on a make-up time (003:T130)', () => {
 // PR #164 r1 Minor 2 (a) (the owner's «تمام موافق», 2026-11-29; FR-MAKEUP-1 as amended): a disputed
 // session's proposal, or its pending counter, books nothing until the ruling, as its make-up time
 // does (Q-s2-1 (a)): `accept`, `answerCounter` and the sweep's two bookings all reach `bookOn`.
-describe('a booking while the session made up is disputed (PR #164 r1 Minor 2)', () => {
+describe.each([
+  ['disputed', 'session_disputed'],
+  // T096 of specs/004-sessions (V4).
+  ['provider_outage', 'session_provider_outage'],
+])('a booking while the session made up is %s (PR #164 r1 Minor 2)', (sessionStatus, reason) => {
   it.each<[string, MakeupBookingInput, RemedyToBook, string]>([
     ['the proposal', PROPOSAL, remedyIn('proposed'), ENROLLMENT_SLOT],
     [
@@ -1086,7 +1101,7 @@ describe('a booking while the session made up is disputed (PR #164 r1 Minor 2)',
     async (_name, input, first, slots) => {
       const { booking, journal, logged } = world({
         first,
-        decided: { ...first, sessionStatus: 'disputed' },
+        decided: { ...first, sessionStatus },
       });
       expect((await refusalOf(booking.bookOn(tx, input))).code).toBe('REMEDY_NOT_OPEN');
       expect(journal).toEqual(locksWith(slots));
@@ -1098,7 +1113,7 @@ describe('a booking while the session made up is disputed (PR #164 r1 Minor 2)',
             enrollmentId: ENROLLMENT,
             operation: input.operation,
             errorCode: 'REMEDY_NOT_OPEN',
-            reason: 'session_disputed',
+            reason,
           },
           message: 'A make-up booking was refused',
         },
@@ -1145,7 +1160,10 @@ describe("a make-up's booking over N weekly times (006:T039)", () => {
     const MONDAY_SLOT = '0199d0a0-0000-7000-8000-0000000000d9';
     const { booking } = world({
       terms: { ...twoTimes.terms, heldSlotIds: [MONDAY_SLOT] },
-      slots: new Map([...twoTimes.slots, [MONDAY_SLOT, { dayOfWeek: 1, startTimeLocal: '18:00:00' }]]),
+      slots: new Map([
+        ...twoTimes.slots,
+        [MONDAY_SLOT, { dayOfWeek: 1, startTimeLocal: '18:00:00' }],
+      ]),
       // Monday 2026-12-07, Cairo at +02:00: 18:00 local is 16:00Z.
       first: remedyIn('proposed', false, { proposedDate: new Date('2026-12-07T00:00:00Z') }),
     });

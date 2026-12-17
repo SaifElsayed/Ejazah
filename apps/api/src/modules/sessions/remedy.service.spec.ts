@@ -1733,29 +1733,36 @@ describe('sessions.remedy.makeupOptions (003:T130; Q-2, Q-3, Q-6 (a))', () => {
 
   // The owner's «موافق» on Q-s2-1 (a), 2026-11-29: while the session is disputed the remedy waits for
   // the ruling, so no option is read and none is booked.
-  it('answers REMEDY_NOT_OPEN while the session is disputed, one info line, reading nothing', async () => {
-    session = { ...SESSION_ROW, status: 'disputed' };
-    reading = {
-      kept: 2,
-      minimum: 2,
-      postponedAssessment: false,
-      occurrences: [occurrenceOf(TIME_A, '2026-11-11', 'free')],
-    };
-    const refused = await refusalOf(
-      services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
-    );
-    expect(refused.code).toBe('REMEDY_NOT_OPEN');
-    expect(refusalLines()).toEqual([
-      {
-        sessionId: SESSION,
-        userId: STUDENT,
-        remedyId: REMEDY,
-        errorCode: 'REMEDY_NOT_OPEN',
-        reason: 'session_disputed',
-      },
-    ]);
-    expect(calls.some(([name]) => name === 'readingOf')).toBe(false);
-  });
+  // T096 of specs/004-sessions (V4): nor while it waits for the review after an outage.
+  it.each([
+    ['disputed', 'session_disputed'],
+    ['provider_outage', 'session_provider_outage'],
+  ] as const)(
+    'answers REMEDY_NOT_OPEN while the session is %s, one info line, reading nothing',
+    async (status, reason) => {
+      session = { ...SESSION_ROW, status };
+      reading = {
+        kept: 2,
+        minimum: 2,
+        postponedAssessment: false,
+        occurrences: [occurrenceOf(TIME_A, '2026-11-11', 'free')],
+      };
+      const refused = await refusalOf(
+        services().makeupOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
+      );
+      expect(refused.code).toBe('REMEDY_NOT_OPEN');
+      expect(refusalLines()).toEqual([
+        {
+          sessionId: SESSION,
+          userId: STUDENT,
+          remedyId: REMEDY,
+          errorCode: 'REMEDY_NOT_OPEN',
+          reason,
+        },
+      ]);
+      expect(calls.some(([name]) => name === 'readingOf')).toBe(false);
+    },
+  );
 });
 
 describe('sessions.remedy.book (003:T130; keyed; Q-10 (a))', () => {
@@ -2060,29 +2067,33 @@ describe('advance-remedies: a make-up times remedy at its deadline (003:T130; Q-
 // takes no counter while its session is disputed, as a make-up time's does (Q-s2-1 (a)). `counter`
 // and `counterOptions` refuse at entry; `accept` and `answerCounter` reach T029's `bookOn`, which
 // refuses under its locks (makeup-booking.service.spec.ts); the sweep's choice end waits.
-describe('a proposal remedy while its session is disputed (PR #164 r1 Minor 2)', () => {
-  const DISPUTED_LINE = {
+describe.each([
+  ['disputed', 'session_disputed'],
+  // T096 of specs/004-sessions (V4).
+  ['provider_outage', 'session_provider_outage'],
+] as const)('a proposal remedy while its session is %s (PR #164 r1 Minor 2)', (status, reason) => {
+  const WAITING_LINE = {
     sessionId: SESSION,
     userId: STUDENT,
     remedyId: REMEDY,
     errorCode: 'REMEDY_NOT_OPEN',
-    reason: 'session_disputed',
+    reason,
   };
 
   beforeEach(() => {
-    session = { ...SESSION_ROW, status: 'disputed' };
+    session = { ...SESSION_ROW, status };
   });
 
-  it('counterOptions answers REMEDY_NOT_OPEN session_disputed, one info line, no option read', async () => {
+  it('counterOptions answers REMEDY_NOT_OPEN, one info line, no option read', async () => {
     const refused = await refusalOf(
       services().counterOptions({ userId: STUDENT }, { sessionId: SESSION }, log),
     );
     expect(refused).toMatchObject({ code: 'REMEDY_NOT_OPEN', logged: true });
-    expect(refusalLines()).toEqual([DISPUTED_LINE]);
+    expect(refusalLines()).toEqual([WAITING_LINE]);
     expect(calls.some(([name]) => name === 'teacherSlotsOf')).toBe(false);
   });
 
-  it('counter answers REMEDY_NOT_OPEN session_disputed under the locks, writing no counter', async () => {
+  it('counter answers REMEDY_NOT_OPEN under the locks, writing no counter', async () => {
     const refused = await refusalOf(
       services().counter(
         { userId: STUDENT },
@@ -2091,7 +2102,7 @@ describe('a proposal remedy while its session is disputed (PR #164 r1 Minor 2)',
       ),
     );
     expect(refused).toMatchObject({ code: 'REMEDY_NOT_OPEN', logged: true });
-    expect(refusalLines()).toEqual([DISPUTED_LINE]);
+    expect(refusalLines()).toEqual([WAITING_LINE]);
     expect(writes()).toEqual([]);
   });
 

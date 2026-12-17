@@ -69,6 +69,7 @@ const banClosing = (n: number, teacher: string, extra: Partial<Row> = {}): Row =
     // T074 FU4: the last cancellation's reason and the release, read from the columns.
     cancellationReason: 'admin',
     slotReleasedAt: null,
+    programme: false,
   },
   slotId: slotOf(n),
   events: [{ kind: 'cancelled', cancellationReason: 'admin', occurredAt: OPENED }],
@@ -325,6 +326,31 @@ describe('restoreClosed: the locks, then each enrollment in id order', () => {
     expect(journal).toEqual([]);
   });
 
+  // T098 (SRS DEC-155; decision 10): named, never restored, nothing locked for it, and the lift goes on.
+  it('names a programme programme_enrollment, locks and restores the others, in id order', async () => {
+    const programme = (n: number, teacher: string) => ({
+      item: { ...banClosing(n, teacher).item, programme: true },
+    });
+    plant(
+      banClosing(1, TEACHER_B, programme(1, TEACHER_B)),
+      banClosing(2, TEACHER_A),
+      banClosing(3, TEACHER_B, programme(3, TEACHER_B)),
+    );
+    expect(await lift().counterpartiesOf(tx, STUDENT, 'student')).toEqual([TEACHER_A]);
+    expect(await restoredOf(STUDENT, 'student', [STUDENT, TEACHER_A].sort())).toEqual([
+      { enrollmentId: eid(1), restored: false, cause: 'programme_enrollment' },
+      { enrollmentId: eid(2), restored: true },
+      { enrollmentId: eid(3), restored: false, cause: 'programme_enrollment' },
+    ]);
+    expect(journal).toContain(`enrollments:${eid(2)}`);
+    expect(journal.filter((entry) => entry.startsWith('key:'))).toEqual([`key:${TEACHER_A}`]);
+    expect(lines.map(({ fields }) => fields['reason'] ?? fields['refused'])).toEqual([
+      'programme_enrollment',
+      'programme_enrollment',
+      2,
+    ]);
+  });
+
   it('leaves out a closing that moved under the lock (its case closed meanwhile)', async () => {
     plant(banClosing(1, TEACHER_A), banClosing(2, TEACHER_A));
     closesUnderLock = eid(1);
@@ -441,6 +467,13 @@ describe('slotHeldUntilOf: users.get’s enrollmentsSlotHeldUntil (Q9 (a))', () 
       cases: [{ caseId: 'case-2', reason: 'student_banned', status: 'open', createdAt: later }],
     });
     expect(await lift().slotHeldUntilOf(tx, STUDENT)).toEqual(new Date('2026-11-19T08:00:00Z'));
+  });
+
+  it('null for a programme, whose end holds nothing (T098)', async () => {
+    plant(
+      banClosing(1, TEACHER_A, { item: { ...banClosing(1, TEACHER_A).item, programme: true } }),
+    );
+    expect(await lift().slotHeldUntilOf(tx, STUDENT)).toBeNull();
   });
 
   it('a teacher’s: its teacher_ended closings', async () => {

@@ -345,13 +345,13 @@ describe('T058: RATE_LIMITED on a teacher’s standing', () => {
 
 // B42b, T075 of specs/004-sessions (FR-502, FR-504; SRS FR-ADMIN-5 as amended, FR-SESS-16 as
 // amended, DEC-66, DEC-69; the note under T075, Q-O2 (a) and Q-R6 (a); FU5): an approved teacher's
-// ban holds each enrollment's slot for `{days}` and can be lifted at any time; a suspension pauses
+// ban says a programme it ends is not restored (004:T098) and can be lifted at any time; a suspension pauses
 // the enrollments and the reinstatement offers what the cancelled sessions owe, refused
 // `STUDENT_SUSPENDED` while a paused enrollment's student is suspended; «رفع الحظر» on a banned
 // account promises nothing about enrollments and draws each result the answer returns, with a link
 // to the person's `/users` record.
 describe('T075: an approved teacher’s ban, suspension and reinstatement, in words', () => {
-  it('the ban says each slot is held for the setting’s days and the ban can be lifted at any time, in both languages', async () => {
+  it('the ban says a programme it ends is not restored (004:T098) and the ban can be lifted at any time, in both languages', async () => {
     await inBothLocales(
       () => open(),
       async (t, locale) => {
@@ -366,10 +366,8 @@ describe('T075: an approved teacher’s ban, suspension and reinstatement, in wo
         fireEvent.click(
           kinds.getByRole('button', { name: t('admin.dialogs.suspendTeacher.kinds.ban') }),
         );
-        const words = await screen.findByText(
-          t('admin.dialogs.suspendTeacher.honest.ban', { days: DAYS }),
-        );
-        expect(words.textContent).toContain('21');
+        const words = await screen.findByText(t('admin.dialogs.suspendTeacher.honest.ban'));
+        expect(words.textContent).toMatch(locale === 'ar' ? /لا يُستعاد/u : /not restored/u);
         expect(words.textContent).toMatch(locale === 'ar' ? /في أي وقت/u : /at any time/u);
         expect(words.textContent).not.toMatch(/نهائي|لا يُرفع|for good|not lifted|permanent/u);
       },

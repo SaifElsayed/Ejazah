@@ -288,7 +288,7 @@ describe('T075: the lift buttons on /users (FR-502)', () => {
 
 describe('T075: the lift dialogs (FR-502, DEC-69)', () => {
   it.each(KINDS)(
-    '%s says the enrollments come back, held until {when} for {days}, after that only where free, in both languages',
+    '%s says the programmes stay ended and the other enrollments come back, held until {when} for {days}, after that only where free, in both languages',
     async (kind) => {
       await inBothLocales(
         () => open(OF_KIND[kind]),
@@ -599,12 +599,14 @@ describe('T075: no word says a ban or a revocation is final, in either catalogue
     'admin.dialogs.suspendTeacher.ban.effects.banned',
     'admin.dialogs.suspendTeacher.honest.ban',
   ] as const)(
-    '%s says the enrollments come back, surely within {days} days, after that where free',
+    '%s says a programme the ban ended stays ended, and promises no return (004:T098)',
     (key) => {
       for (const locale of ['ar', 'en'] as const) {
         const words = translate(locale, key, { days: 9, role: 'x' });
-        expect(words).toContain('9');
-        expect(words).toMatch(locale === 'ar' ? /خاليًا/u : /still free/u);
+        expect(words).toMatch(
+          locale === 'ar' ? /تبقى تلك البرامج منتهية/u : /programmes stay ended/u,
+        );
+        expect(words).not.toMatch(locale === 'ar' ? /تعود/u : /come back/u);
       }
     },
   );
