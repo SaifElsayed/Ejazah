@@ -27,6 +27,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { confirmEnrollment } from '../../apps/api/src/jobs/confirm-enrollment';
 import { runOnceAndTwice } from '../../apps/api/src/jobs/double-run';
+import { expirePendingPayments } from '../../apps/api/src/jobs/expire-pending-payments';
 import {
   checkedProgrammePay,
   enrollOnHold,
@@ -73,6 +74,7 @@ import {
   settings,
   THURSDAY_0900,
 } from './confirmation-world';
+import { expirySettings, sweepInstant } from './expiry-world';
 import { bindStandInEgpView } from './pricing.fixtures.js';
 
 // 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
@@ -391,6 +393,114 @@ function expectMonthBetween(
 ): void {
   expect([expected(before), expected(after)]).toContainEqual(actual);
 }
+
+/**
+ * 003:T146: the programme orders one run of `expire-pending-payments` hands on, a page of two at a
+ * time so every page is walked.
+ */
+async function handedOn(pageSize = 100): Promise<readonly string[]> {
+  const ids: string[] = [];
+  await expirePendingPayments({
+    database,
+    settings: expirySettings,
+    notices: writer,
+    confirmations: { enqueue: async (id) => void ids.push(id) },
+    clock: sweepInstant,
+    pageSize,
+  }).handle({});
+  return ids;
+}
+
+// 003:T146 (night review M3, C5; FR-PAYG-19): the paid event is committed, its enqueue lost.
+describe('a paid programme order is handed on until it is confirmed (003:T146)', () => {
+  it.each([
+    ['instalment', 2],
+    ['rest_in_full', null],
+    ['assessment', null],
+  ] as const)('a paid %s order on a confirmed enrollment', async (kind, month) => {
+    const { enrollmentId } = await activeProgramme();
+    const paymentId = await order(enrollmentId, kind, month, false);
+    expect(await handedOn()).toContain(paymentId);
+    await confirm(paymentId);
+    expect(await markerOf(paymentId)).not.toBeNull();
+    expect(await handedOn()).not.toContain(paymentId);
+  });
+
+  it('month 2, its confirmation lost three times, is generated once by the fourth run', async () => {
+    const { enrollmentId } = await activeProgramme();
+    const paymentId = await order(enrollmentId, 'instalment', 2, false);
+    for (let lost = 0; lost < 3; lost += 1) {
+      expect((await handedOn()).filter((id) => id === paymentId)).toEqual([paymentId]);
+    }
+    await confirm(paymentId);
+    expect((await sessionsOf(enrollmentId)).filter(([, , month]) => month === 2)).toHaveLength(4);
+    expect(await casesOf(enrollmentId)).toEqual([]);
+  });
+
+  it.each(['completed', 'terminated_no_show'] as const)(
+    'a month paid on an enrollment %s since: one duplicate_payment case',
+    async (status) => {
+      const { enrollmentId } = await activeProgramme();
+      const paymentId = await order(enrollmentId, 'instalment', 2, false);
+      await database.enrollment.update({ where: { id: enrollmentId }, data: { status } });
+      expect(await handedOn()).toContain(paymentId);
+      await confirm(paymentId);
+      expect((await casesOf(enrollmentId)).map(({ reason }) => reason)).toEqual([
+        'duplicate_payment',
+      ]);
+      expect(await handedOn()).not.toContain(paymentId);
+    },
+  );
+
+  it('left to its enrollment’s case while one is open, and handed on once that is closed', async () => {
+    const { enrollmentId } = await activeProgramme();
+    const paymentId = await order(enrollmentId, 'instalment', 2, false);
+    const { caseId } = await database.$transaction((tx) =>
+      openCompensationCase(tx, enrollmentId, 'slot_unavailable'),
+    );
+    expect(await handedOn()).not.toContain(paymentId);
+    await database.dispute.update({
+      where: { id: caseId },
+      data: {
+        status: 'dismissed',
+        resolvedAt: await databaseNow(),
+        resolutionNotes: 'Probe decision',
+        resolvedByAdmin: {
+          create: {
+            email: `probe-${randomUUID()}@example.invalid`,
+            passwordHash: 'probe-hash',
+            mfaSecretEncrypted: Buffer.from('probe'),
+            displayName: 'Probe administrator',
+            isActive: true,
+          },
+        },
+      },
+    });
+    expect(await handedOn()).toContain(paymentId);
+  });
+
+  it('a paid month the step could not generate has its open case and is not handed on again', async () => {
+    const { enrollmentId } = await activeProgramme();
+    await database.$transaction((tx) =>
+      openCompensationCase(tx, enrollmentId, 'teacher_suspended'),
+    );
+    const paymentId = await order(enrollmentId, 'instalment', 2, false);
+    await confirm(paymentId);
+    expect((await sessionsOf(enrollmentId)).filter(([, , month]) => month === 2)).toEqual([]);
+    expect((await casesOf(enrollmentId)).map(({ reason }) => reason)).toContain('party_restricted');
+    expect(await handedOn()).not.toContain(paymentId);
+  });
+
+  it('every such order across the pages, each once', async () => {
+    const due: string[] = [];
+    for (let i = 0; i < 3; i += 1) {
+      const { enrollmentId } = await activeProgramme();
+      due.push(await order(enrollmentId, 'instalment', 2, false));
+    }
+    const ids = await handedOn(2);
+    expect(ids.filter((id) => due.includes(id))).toEqual([...due].sort());
+  });
+});
 
 describe('a month paid, the path with no hold (006:T006; FR-718, R-502, R-507)', () => {
   it('generates month 2 from the last number + 1 with its month and writes the order’s marker; twice as once', async () => {
