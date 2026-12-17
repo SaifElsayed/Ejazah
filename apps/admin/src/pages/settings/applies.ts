@@ -18,7 +18,6 @@ export type AppliesNote =
   | 'nextRun'
   | 'terms'
   | 'invites'
-  | 'average'
   | 'minAppBuild';
 
 export interface Applies {
@@ -218,8 +217,8 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
   // Every open link's term is read at its press.
   admin_invite_ttl_hours: { when: 'now', note: 'invites' },
   min_app_build: { when: 'now', note: 'minAppBuild' },
-  // Until the app's batch B reads `minTeachers` from the answer.
-  price_average_min_teachers: { when: 'newBuild', note: 'average' },
+  // 006:T074: the app writes the answer's `minTeachers`, no number of its own.
+  price_average_min_teachers: { when: 'now' },
   chat_retention_days: { when: 'textFirst', note: 'running' },
   account_deletion_grace_days: { when: 'textFirst', note: 'running' },
   terms_version: { when: 'textFirst', note: 'terms' },

@@ -355,6 +355,27 @@ describe('the settings page (FR-624)', () => {
     );
   });
 
+  // 006:T074: the app writes the server's `minTeachers`, so the fewest teachers for the average apply
+  // at once, with no note.
+  it('says the fewest teachers for the average apply «فورًا», with no note (006:T074)', async () => {
+    const averageMin = {
+      key: 'price_average_min_teachers',
+      value: null,
+      default: 3,
+      bounds: { shape: 'number', value: from(2, 100) },
+      unit: 'count',
+      group: 'booking',
+      srsRow: 'Average price minimum teachers',
+    } as const;
+    const api = fakeApi();
+    api.settings.list.query.mockResolvedValue({ items: [...ITEMS, averageMin] });
+    open(api);
+    await screen.findByText(ar(labelOf(averageMin.key)));
+    const region = within(screen.getByRole('region', { name: ar(groupOf(averageMin.group)) }));
+    const cell = cellIn(region, ar(labelOf(averageMin.key)), ar('admin.settings.columns.applies'));
+    expect(cell.textContent).toBe(ar('admin.settings.applies.now'));
+  });
+
   it("leads to the administrators' page", async () => {
     open();
     const link = await screen.findByRole('link', { name: ar('admin.admins.title') });
