@@ -454,3 +454,18 @@ export async function openCompensationCasesAmong(
     },
   });
 }
+
+/**
+ * 004:T102: the admin home's card of the case queue, the open cases and complaints `cases.list` shows,
+ * and the opening of the oldest; no lock.
+ */
+export async function readCaseQueue(
+  tx: Client,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  const { _count, _min } = await tx.dispute.aggregate({
+    where: { kind: { in: ['compensation_case', 'absence_complaint'] }, status: 'open' },
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
+  return { open: _count._all, oldestAt: _min.createdAt };
+}

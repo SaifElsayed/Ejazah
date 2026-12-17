@@ -6,7 +6,8 @@
 //
 // The signed-in administrator's name (`auth.me`) and the two queues' open counts (`home.summary`,
 // the cache key the pages share) are read here (T073): the applications in review, the credentials
-// waiting.
+// waiting. 004:T102: and the eight other queues' (`waiting`), each entry naming its queue.
+import type { HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { useLocation, useNavigate } from 'react-router';
 
 import { Sidebar } from '../../design/components';
@@ -15,12 +16,15 @@ import { type MessageKey, useT } from '../../i18n';
 import { useAdmin } from '../../lib/admin-context';
 import { useHomeSummary, useMe } from '../home/queries';
 
+/** 004:T102: a queue of `home.summary`'s `waiting`. */
+export type WaitingQueueName = keyof NonNullable<HomeSummaryOutput['waiting']>;
+
 interface NavEntry {
   readonly path: string;
   readonly label: MessageKey;
   readonly icon: IconName;
   /** The queue whose open count the entry shows. */
-  readonly queue?: 'applications' | 'credentials';
+  readonly queue?: 'applications' | 'credentials' | WaitingQueueName;
 }
 
 /** The entries of this phase, in the board's groups and order. */
@@ -45,16 +49,46 @@ export const NAV_GROUPS: readonly {
         queue: 'credentials',
       },
       // 005:T022 (B49, Q-X2 (a)): the ijazah requests, a queue.
-      { path: '/ijazah-requests', label: 'admin.nav.items.ijazahRequests', icon: 'book' },
+      {
+        path: '/ijazah-requests',
+        label: 'admin.nav.items.ijazahRequests',
+        icon: 'book',
+        queue: 'ijazahRequests',
+      },
       // 006:T021 (B-P4): the ijazah programmes' queue, beside the ijazah requests.
-      { path: '/programmes', label: 'admin.programme.nav', icon: 'layers' },
+      {
+        path: '/programmes',
+        label: 'admin.programme.nav',
+        icon: 'layers',
+        queue: 'programmes',
+      },
       // B42 (the notes under T048, T049 and T050, Q4): Phase 3's three queues.
-      { path: '/review', label: 'admin.nav.items.sessionReview', icon: 'activity' },
-      { path: '/disputes', label: 'admin.nav.items.disputes', icon: 'flag' },
-      { path: '/cases', label: 'admin.nav.items.cases', icon: 'scale' },
+      {
+        path: '/review',
+        label: 'admin.nav.items.sessionReview',
+        icon: 'activity',
+        queue: 'reviews',
+      },
+      {
+        path: '/disputes',
+        label: 'admin.nav.items.disputes',
+        icon: 'flag',
+        queue: 'disputes',
+      },
+      { path: '/cases', label: 'admin.nav.items.cases', icon: 'scale', queue: 'cases' },
       // 005:T023 (B49): the reports and the gender flags, two queues.
-      { path: '/reports', label: 'admin.nav.items.reports', icon: 'triangle-alert' },
-      { path: '/gender', label: 'admin.nav.items.gender', icon: 'user-x' },
+      {
+        path: '/reports',
+        label: 'admin.nav.items.reports',
+        icon: 'triangle-alert',
+        queue: 'reports',
+      },
+      {
+        path: '/gender',
+        label: 'admin.nav.items.gender',
+        icon: 'user-x',
+        queue: 'genderFlags',
+      },
     ],
   },
   {
@@ -69,7 +103,12 @@ export const NAV_GROUPS: readonly {
       // T053: the payments monitor, before the settings as the board orders the group.
       { path: '/payments', label: 'admin.nav.items.payments', icon: 'credit-card' },
       // 003:T105 (DEC-89): «تحويلات المعلمين», beside the payments monitor.
-      { path: '/payouts', label: 'admin.money.payouts.nav', icon: 'landmark' },
+      {
+        path: '/payouts',
+        label: 'admin.money.payouts.nav',
+        icon: 'landmark',
+        queue: 'payouts',
+      },
       // 006:T065: «الأسعار والدول», the countries, the exchange rates and the discounts.
       { path: '/pricing', label: 'admin.pricing.title', icon: 'globe' },
       // B42 (the note under T048, Q4): the video outages.
@@ -80,6 +119,14 @@ export const NAV_GROUPS: readonly {
     ],
   },
 ];
+
+/** An entry's open count; 0 while the summary is unread, or does not carry its queue. */
+function openOf(summary: HomeSummaryOutput | undefined, queue: NavEntry['queue']): number {
+  if (summary === undefined || queue === undefined) return 0;
+  return queue === 'applications' || queue === 'credentials'
+    ? summary.queues[queue].open
+    : (summary.waiting?.[queue].open ?? 0);
+}
 
 /** True when `pathname` is `path`'s page or one below it; home only on its own path. */
 function isCurrent(path: string, pathname: string): boolean {
@@ -93,7 +140,7 @@ export function AdminNav() {
   const navigate = useNavigate();
   const { client } = useAdmin();
   const me = useMe().data;
-  const queues = useHomeSummary().data?.queues;
+  const summary = useHomeSummary().data;
   return (
     <Sidebar
       {...(me === undefined
@@ -107,9 +154,7 @@ export function AdminNav() {
           icon: entry.icon,
           active: isCurrent(entry.path, pathname),
           // An empty queue shows no count, as the board draws it (B14d-1 review).
-          ...(entry.queue === undefined || queues === undefined || queues[entry.queue].open === 0
-            ? {}
-            : { count: queues[entry.queue].open }),
+          ...(openOf(summary, entry.queue) === 0 ? {} : { count: openOf(summary, entry.queue) }),
         })),
       }))}
       onNavigate={(href) => {

@@ -1,7 +1,7 @@
 // T065 (FR-176): the admin home's two queue cards and its latest actions. The cards are the
 // applications waiting for a decision (with the age of the oldest in whole hours, and how many wait
 // on the applicant) and the credentials waiting for review (with how many are for a subject added
-// after approval); the other six cards are absent until their phases. The latest actions are the
+// after approval); 004:T102: the eight other queues, each with its count and its oldest's age. The latest actions are the
 // newest `admin_home_latest_actions` entries, leaving out the reads (owner's decision 2026-10-21).
 //
 // The queues' numbers are read through the identity and catalog modules' entries, whose own probes
@@ -11,6 +11,7 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
+import { homeSummaryOutput } from '@ijazah/contracts/admin';
 import { addMinutes } from '@ijazah/time';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
@@ -131,6 +132,73 @@ describe('home.summary', () => {
       expect(summary.paymentsAwaitingEgp).toBe(0);
       expect(asked).toEqual([tx]);
       expect(await home(quietQueues).summary(tx)).not.toHaveProperty('paymentsAwaitingEgp');
+    });
+  });
+
+  // 004:T102 (decision 14; M15).
+  describe('every queue that waits', () => {
+    const at = (iso: string) => ({ open: 2, oldestAt: new Date(iso) });
+    const none = { open: 0, oldestAt: null } as const;
+    type Waiting = NonNullable<HomeDependencies['waiting']>;
+    const waitingOf = (read: (queue: keyof Waiting, tx: unknown) => void, empty = false) => {
+      const queue = (name: keyof Waiting, iso: string) => async (tx: unknown) => {
+        read(name, tx);
+        return empty ? none : at(iso);
+      };
+      return {
+        cases: queue('cases', '2026-10-21T11:00:00Z'),
+        disputes: queue('disputes', '2026-10-21T10:00:00Z'),
+        reviews: queue('reviews', '2026-10-21T09:00:00Z'),
+        reports: queue('reports', '2026-10-21T08:00:00Z'),
+        genderFlags: queue('genderFlags', '2026-10-21T07:00:00Z'),
+        ijazahRequests: queue('ijazahRequests', '2026-10-21T06:00:00Z'),
+        payouts: queue('payouts', '2026-10-21T05:00:00Z'),
+        programmes: async (tx: unknown) => {
+          read('programmes', tx);
+          return empty ? none : { ...at('2026-10-21T04:00:00Z'), oldestKind: 'no_offer' as const };
+        },
+      } satisfies Waiting;
+    };
+    const homeOver = (waiting?: Waiting) =>
+      new HomeService({
+        settings: settingsOf(SEEDED_ADMIN_SETTINGS),
+        audit: { latest: async () => [] },
+        queues: quietQueues,
+        paymentMode: 'test',
+        ...(waiting === undefined ? {} : { waiting }),
+        now: () => NOW,
+      });
+
+    it('answers each queue’s count and its oldest’s age in whole hours, one read after another on the call’s transaction', async () => {
+      await rolledBack(database, async (tx) => {
+        const read: string[] = [];
+        const summary = await homeOver(
+          waitingOf((queue, on) => {
+            expect(on).toBe(tx);
+            read.push(queue);
+          }),
+        ).summary(tx);
+        expect(summary.waiting).toEqual({
+          cases: { open: 2, oldestAgeHours: 1 },
+          disputes: { open: 2, oldestAgeHours: 2 },
+          reviews: { open: 2, oldestAgeHours: 3 },
+          reports: { open: 2, oldestAgeHours: 4 },
+          genderFlags: { open: 2, oldestAgeHours: 5 },
+          ijazahRequests: { open: 2, oldestAgeHours: 6 },
+          payouts: { open: 2, oldestAgeHours: 7 },
+          programmes: { open: 2, oldestAgeHours: 8, oldestKind: 'no_offer' },
+        });
+        expect(read).toHaveLength(8);
+        expect(homeSummaryOutput.shape.waiting.parse(summary.waiting)).toEqual(summary.waiting);
+      });
+    });
+
+    it('answers an empty queue as 0 alone, and none of them when unwired', async () => {
+      await rolledBack(database, async (tx) => {
+        const summary = await homeOver(waitingOf(() => {}, true)).summary(tx);
+        expect(Object.values(summary.waiting ?? {})).toEqual(Array(8).fill({ open: 0 }));
+        expect(await homeOver().summary(tx)).not.toHaveProperty('waiting');
+      });
     });
   });
 

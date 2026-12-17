@@ -11,12 +11,25 @@
 // Not probed: `waitingOnApplicant`, the applications needing a document. No entry moves an
 // application to `needs_document` before the admin's request for one (T068), and a row committed
 // for it would be counted by both reads; its filter is the one beside `in_review`.
+//
+// 004:T102: the eight other cards (`admin/home-waiting.ts`) by the same method: each probe writes the
+// rows its queue's page lists as open and, beside them, the rows it must not count.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { addCredential, readCredentialQueue } from '../../apps/api/src/modules/catalog/index.js';
+import { readProgrammeItemQueue } from '../../apps/api/src/modules/booking/index.js';
+import { readIjazahRequestQueue } from '../../apps/api/src/modules/certification/index.js';
+import {
+  readCaseQueue,
+  readGenderFlagQueue,
+  readSessionDisputeQueue,
+  readUserReportQueue,
+} from '../../apps/api/src/modules/moderation/index.js';
+import { readUnmarkedReleaseQueue } from '../../apps/api/src/modules/payments/index.js';
+import { readReviewQueue } from '../../apps/api/src/modules/sessions/index.js';
 import { readApplicationQueue, setApplication } from '../../apps/api/src/modules/identity/index.js';
 import {
   closeDatabase,
@@ -24,7 +37,16 @@ import {
   openDatabase,
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository.js';
-import { connectAsApplication, type Db, insertRow, makeSubject, makeUser } from './harness';
+import {
+  connectAsApplication,
+  type Db,
+  insertRow,
+  makeAdmin,
+  makeEnrollment,
+  makeSession,
+  makeSubject,
+  makeUser,
+} from './harness';
 
 let db: Db;
 let database: Database;
@@ -200,5 +222,299 @@ describe('the credentials card', () => {
       return [counted, await readCredentialQueue(tx)] as const;
     });
     expect(after).toEqual(before);
+  });
+});
+
+describe('004:T102: the eight other queues', () => {
+  /** The reads `admin/home-waiting.ts` hands the home, through their modules' entries (R-API-3). */
+  const homeWaiting = {
+    cases: readCaseQueue,
+    disputes: readSessionDisputeQueue,
+    reviews: readReviewQueue,
+    reports: readUserReportQueue,
+    genderFlags: readGenderFlagQueue,
+    ijazahRequests: readIjazahRequestQueue,
+    programmes: readProgrammeItemQueue,
+    payouts: readUnmarkedReleaseQueue,
+  };
+
+  // Older than any row another probe writes, so it is the oldest on the snapshot; the rows that must
+  // not be counted are older still, so one taken in would move the oldest too.
+  const OLDEST = new Date('1971-01-01T00:00:00Z');
+  const LATER = new Date('1971-02-01T00:00:00Z');
+  const LEFT_OUT = new Date('1970-01-01T00:00:00Z');
+  const DECIDED_AT = new Date('2026-12-01T08:00:00Z');
+
+  /** The queue counted, then `write`'s rows, then the queue again, on one rolled-back snapshot. */
+  async function around<Queue extends keyof typeof homeWaiting>(
+    queue: Queue,
+    write: (tx: Transaction) => Promise<void>,
+  ) {
+    return onOneSnapshot(async (tx) => {
+      const before = await homeWaiting[queue](tx);
+      await write(tx);
+      return { before, after: await homeWaiting[queue](tx) };
+    });
+  }
+
+  it('cases: the open cases and complaints, not a closed one, nor a session dispute', async () => {
+    const admin = await makeAdmin(db);
+    const { enrollmentId, sessionId, studentId } = await makeSession(db);
+    const closed = { resolvedAt: DECIDED_AT, resolutionNotes: 'Probe', resolvedByAdminId: admin };
+    const { before, after } = await around('cases', async (tx) => {
+      const complaint = { kind: 'absence_complaint', raisedByUserId: studentId } as const;
+      const compensation = { kind: 'compensation_case' } as const;
+      await tx.dispute.createMany({
+        data: [
+          { ...compensation, status: 'open' as const, createdAt: LATER },
+          { ...complaint, status: 'open' as const, createdAt: OLDEST },
+          { ...compensation, ...closed, status: 'dismissed' as const, createdAt: LEFT_OUT },
+          {
+            kind: 'session_dispute' as const,
+            sessionId,
+            raisedByUserId: studentId,
+            status: 'open' as const,
+            createdAt: LEFT_OUT,
+          },
+        ].map((row) => ({ enrollmentId, reason: 'teacher_dropout', ...row })),
+      });
+    });
+    expect(after).toEqual({ open: before.open + 2, oldestAt: OLDEST });
+  });
+
+  it('disputes: the open session disputes, not a closed one, nor a complaint', async () => {
+    const admin = await makeAdmin(db);
+    const open = await makeSession(db);
+    const closed = await makeSession(db);
+    const { before, after } = await around('disputes', async (tx) => {
+      const of = ({ enrollmentId, sessionId, studentId }: typeof open) => ({
+        kind: 'session_dispute' as const,
+        enrollmentId,
+        sessionId,
+        raisedByUserId: studentId,
+        reason: 'Probe',
+      });
+      await tx.dispute.createMany({
+        data: [
+          { ...of(open), status: 'open', createdAt: OLDEST },
+          {
+            ...of(closed),
+            status: 'dismissed',
+            createdAt: LEFT_OUT,
+            resolvedAt: DECIDED_AT,
+            resolutionNotes: 'Probe',
+            resolvedByAdminId: admin,
+          },
+          {
+            ...of(open),
+            sessionId: null,
+            kind: 'absence_complaint',
+            status: 'open',
+            createdAt: LEFT_OUT,
+          },
+        ],
+      });
+    });
+    expect(after).toEqual({ open: before.open + 1, oldestAt: OLDEST });
+  });
+
+  it('reviews: the sessions under the threshold or in an outage, not a settled nor a deleted one', async () => {
+    const ids = [
+      await makeSession(db),
+      await makeSession(db),
+      await makeSession(db),
+      await makeSession(db),
+    ];
+    const { before, after } = await around('reviews', async (tx) => {
+      const rows = [
+        { status: 'under_threshold', scheduledEndAt: OLDEST },
+        { status: 'provider_outage', scheduledEndAt: LATER },
+        { status: 'done', scheduledEndAt: LEFT_OUT },
+        { status: 'under_threshold', scheduledEndAt: LEFT_OUT, deletedAt: DECIDED_AT },
+      ] as const;
+      for (const [index, row] of rows.entries()) {
+        await tx.session.update({
+          where: { id: ids[index]?.sessionId ?? '' },
+          data: { ...row, scheduledStartAt: new Date('1969-12-31T00:00:00Z') },
+        });
+      }
+    });
+    expect(after).toEqual({ open: before.open + 2, oldestAt: OLDEST });
+  });
+
+  it('reports: the open ones, not a dismissed one', async () => {
+    const admin = await makeAdmin(db);
+    const [reporterUserId, reportedUserId] = [await makeUser(db), await makeUser(db)];
+    const { before, after } = await around('reports', async (tx) => {
+      const report = {
+        reporterUserId,
+        reportedUserId,
+        context: 'profile',
+        reason: 'Probe',
+      } as const;
+      await tx.userReport.createMany({
+        data: [
+          { ...report, status: 'open', createdAt: OLDEST },
+          {
+            ...report,
+            status: 'dismissed',
+            createdAt: LEFT_OUT,
+            resolvedAt: DECIDED_AT,
+            resolvedByAdminId: admin,
+            resolutionNotes: 'Probe',
+          },
+        ],
+      });
+    });
+    expect(after).toEqual({ open: before.open + 1, oldestAt: OLDEST });
+  });
+
+  it('genderFlags: the open ones, not a dismissed one', async () => {
+    const admin = await makeAdmin(db);
+    const flaggedUserId = await makeUser(db);
+    const { before, after } = await around('genderFlags', async (tx) => {
+      await tx.genderFlag.createMany({
+        data: [
+          { flaggedUserId, reason: 'Probe', status: 'open', createdAt: OLDEST },
+          {
+            flaggedUserId,
+            reason: 'Probe',
+            status: 'dismissed',
+            createdAt: LEFT_OUT,
+            resolvedAt: DECIDED_AT,
+            resolvedByAdminId: admin,
+            resolutionNotes: 'Probe',
+          },
+        ],
+      });
+    });
+    expect(after).toEqual({ open: before.open + 1, oldestAt: OLDEST });
+  });
+
+  it('ijazahRequests: those waiting for a decision, not one waiting for its student’s name, nor a rejected one', async () => {
+    const admin = await makeAdmin(db);
+    const subjectId = await makeSubject(db);
+    const enrollments = [
+      await makeEnrollment(db),
+      await makeEnrollment(db),
+      await makeEnrollment(db),
+    ];
+    const { before, after } = await around('ijazahRequests', async (tx) => {
+      const states = [
+        { status: 'pending', createdAt: OLDEST },
+        { status: 'awaiting_student_name', createdAt: LEFT_OUT },
+        {
+          status: 'rejected',
+          createdAt: LEFT_OUT,
+          reason: 'Probe',
+          decidedAt: DECIDED_AT,
+          decidedByAdminId: admin,
+        },
+      ] as const;
+      await tx.ijazahRequest.createMany({
+        data: enrollments.map(({ enrollmentId, teacherId, studentId }, index) => ({
+          enrollmentId,
+          teacherUserId: teacherId,
+          studentUserId: studentId,
+          subjectId,
+          completionDate: new Date('2026-11-01T00:00:00Z'),
+          chainSnapshot: [['Probe'], ['Probe']],
+          teacherNamePrinted: 'Probe',
+          riwayaPrinted: 'Probe',
+          ...(states[index] ?? states[0]),
+        })),
+      });
+    });
+    expect(after).toEqual({ open: before.open + 1, oldestAt: OLDEST });
+  });
+
+  it('programmes: the open items of the four kinds and the oldest’s, not a decided one, a paused programme, nor a deleted enrollment’s', async () => {
+    const admin = await makeAdmin(db);
+    const kept = await makeEnrollment(db);
+    const deleted = await makeEnrollment(db);
+    const { before, after } = await around('programmes', async (tx) => {
+      const item = { enrollmentId: kept.enrollmentId, teacherUserId: kept.teacherId } as const;
+      await tx.programmeRequest.createMany({
+        data: [
+          { ...item, kind: 'stop', reason: 'Probe', status: 'open', createdAt: LATER },
+          { ...item, kind: 'no_offer', status: 'open', createdAt: LATER },
+          { ...item, kind: 'pay_blocked', status: 'open', createdAt: OLDEST },
+          { ...item, kind: 'charge_unknown', status: 'open', createdAt: LATER },
+          {
+            ...item,
+            kind: 'stop',
+            reason: 'Probe',
+            status: 'declined',
+            createdAt: LEFT_OUT,
+            decidedAt: DECIDED_AT,
+            decidedByAdminId: admin,
+          },
+          {
+            enrollmentId: deleted.enrollmentId,
+            teacherUserId: deleted.teacherId,
+            kind: 'no_offer',
+            status: 'open',
+            createdAt: LEFT_OUT,
+          },
+        ],
+      });
+      await tx.enrollment.update({
+        where: { id: kept.enrollmentId },
+        data: { snapshotTrack: 'ijazah_track' },
+      });
+      await tx.programme.create({
+        data: {
+          enrollmentId: kept.enrollmentId,
+          state: 'paused',
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
+          assessmentNotes: 'Probe',
+          offeredAt: LEFT_OUT,
+          monthCount: 10,
+          pausedAt: LEFT_OUT,
+          createdAt: LEFT_OUT,
+        },
+      });
+      await tx.enrollment.update({
+        where: { id: deleted.enrollmentId },
+        data: { deletedAt: DECIDED_AT },
+      });
+    });
+    expect(after).toEqual({
+      open: before.open + 4,
+      oldestAt: OLDEST,
+      oldestKind: 'pay_blocked',
+    });
+  });
+
+  it('payouts: the releases written, not a marked one, nor a cancelled one', async () => {
+    const admin = await makeAdmin(db);
+    const { enrollmentId, teacherId } = await makeEnrollment(db);
+    const { before, after } = await around('payouts', async (tx) => {
+      const release = { enrollmentId, teacherUserId: teacherId, amountPiasters: 38_500n } as const;
+      await tx.teacherShareRelease.createMany({
+        data: [
+          { ...release, milestone: 'recitation_end', dueAt: OLDEST },
+          {
+            ...release,
+            milestone: 'teacher_dropout',
+            dueAt: LEFT_OUT,
+            markedAt: DECIDED_AT,
+            markedByAdminId: admin,
+          },
+          {
+            ...release,
+            milestone: 'dropout_excused',
+            dueAt: LEFT_OUT,
+            cancelledAt: DECIDED_AT,
+            cancelledByAdminId: admin,
+            cancelReason: 'Probe',
+          },
+        ],
+      });
+    });
+    expect(after).toEqual({ open: before.open + 1, oldestAt: OLDEST });
   });
 });

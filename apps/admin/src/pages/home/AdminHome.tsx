@@ -7,7 +7,9 @@
 // target wraps rather than being cut at the table's edge. 006:T065 (FR-809, FR-817): the exchange
 // rates that wait for a decision and the currencies with no new rate, on their page's card; (FR-813)
 // and the paid orders whose pounds an administrator has to record, leading to those orders alone.
-import type { HomeExchangeRates } from '@ijazah/contracts/admin';
+// 004:T102 (decision 14): and every other queue that waits, in the side list's order and by its words,
+// 0 shown; the programmes' card opens the tab of its oldest item.
+import type { HomeExchangeRates, HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { useNavigate } from 'react-router';
 
 import {
@@ -24,11 +26,31 @@ import { useLocale, useT } from '../../i18n';
 import { errorMessageKey } from '../../lib/error-message';
 import { cityName, dayMonth, timeOfDay, weekdayDate } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
+import { NAV_GROUPS, type WaitingQueueName } from '../_layout/AdminNav';
 import { actionText, targetHref, targetText } from '../audit/actions';
 import { staleText } from '../pricing/words';
 import { useHomeSummary } from './queries';
 
 const HOURS_A_DAY = 24;
+
+type Waiting = NonNullable<HomeSummaryOutput['waiting']>;
+
+/** The side list's entries whose queue `waiting` carries, in its order. */
+function waitingEntries(waiting: Waiting) {
+  const isWaiting = (queue: string): queue is WaitingQueueName => Object.hasOwn(waiting, queue);
+  return NAV_GROUPS.flatMap(({ entries }) =>
+    entries.flatMap(({ queue, ...entry }) =>
+      queue !== undefined && isWaiting(queue) ? [{ ...entry, queue }] : [],
+    ),
+  );
+}
+
+/** Where a card leads: its page, the programmes' on its oldest item's tab. */
+function waitingHref(path: string, queue: WaitingQueueName, { programmes }: Waiting): string {
+  return queue === 'programmes' && programmes.oldestKind !== undefined
+    ? `${path}?filter=${programmes.oldestKind}`
+    : path;
+}
 
 export function AdminHome() {
   const t = useT();
@@ -38,6 +60,7 @@ export function AdminHome() {
   const summary = useHomeSummary();
   const answer = summary.data;
   const rates = answer?.exchangeRates;
+  const waiting = answer?.waiting;
   const awaitingEgp = answer?.paymentsAwaitingEgp;
   const loadFailure = errorMessageKey(summary.error, 'admin.common.loadError.text');
 
@@ -128,6 +151,19 @@ export function AdminHome() {
                 )}
                 onNavigate={(href) => void navigate(href)}
               />
+              {waiting === undefined
+                ? null
+                : waitingEntries(waiting).map(({ path, label, icon, queue }) => (
+                    <QueueCard
+                      key={queue}
+                      href={waitingHref(path, queue, waiting)}
+                      icon={icon}
+                      title={t(label)}
+                      count={waiting[queue].open}
+                      {...hintOf(oldest(waiting[queue].oldestAgeHours), locale)}
+                      onNavigate={(href) => void navigate(href)}
+                    />
+                  ))}
               {rates === undefined ? null : (
                 <QueueCard
                   href="/pricing?part=rates"

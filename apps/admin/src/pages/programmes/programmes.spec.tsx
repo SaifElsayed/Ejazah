@@ -214,6 +214,18 @@ describe('the programmes queue (FR-727)', () => {
     ).toBeTruthy();
   });
 
+  // 004:T102: the home's card opens the tab its oldest item is in.
+  it('opens on the tab its address names, and on the first one for a name it does not know', async () => {
+    const { api, view } = openPage(fakeApi(), '/programmes?filter=pay_blocked');
+    const tab = async (name: MessageKey) =>
+      (await screen.findByRole('tab', { name: ar(name) })).getAttribute('aria-selected');
+    expect(await tab('admin.programme.tabs.payBlocked')).toBe('true');
+    expect(api.programmes.queue.query.mock.calls[0]?.[0]).toMatchObject({ filter: 'pay_blocked' });
+    view.unmount();
+    openPage(fakeApi(), '/programmes?filter=refusal');
+    expect(await tab('admin.programme.tabs.paused')).toBe('true');
+  });
+
   it('pages by the cursor the server wrote, and a new tab starts at the first page', async () => {
     const api = fakeApi();
     api.programmes.queue.query.mockImplementation(async (input) => {

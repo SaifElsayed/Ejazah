@@ -135,3 +135,18 @@ export async function resolveGenderFlag(
   });
   return count === 1;
 }
+
+/**
+ * 004:T102: the admin home's card of the gender flags, the open ones and when the oldest was raised;
+ * no lock.
+ */
+export async function readGenderFlagQueue(
+  tx: Client,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  const { _count, _min } = await tx.genderFlag.aggregate({
+    where: { status: 'open' },
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
+  return { open: _count._all, oldestAt: _min.createdAt };
+}
