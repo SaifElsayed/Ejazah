@@ -9,9 +9,10 @@ import {
   type SessionLengthMinutes,
   sessionLengthMinutes,
 } from '@ijazah/contracts';
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { type Piasters, piasters, toPlainNumber, usdCents } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { ProgrammeUsdPriceRow } from '../catalog/index.js';
 
 type Client = Pick<Transaction, 'programme'>;
 
@@ -239,6 +240,27 @@ export interface OfferEnrollment {
   readonly bookedAt: Date | null;
   /** 006:T060: the programme's rates, which the teacher's expected share is at. */
   readonly rates?: ProgrammeRates;
+  /** 006:T068 (SRS DEC-157): the package's dollars at the booking; null on an older enrollment. */
+  readonly bookedPrices?: ProgrammeUsdPriceRow | null;
+}
+
+/** 006:T068 (ERD §15 rule 123): an enrollment's booked dollars, all three or none. */
+function bookedPricesOf(row: {
+  readonly bookedPrice30UsdCents: bigint | null;
+  readonly bookedPrice45UsdCents: bigint | null;
+  readonly bookedPrice60UsdCents: bigint | null;
+}): ProgrammeUsdPriceRow | null {
+  const {
+    bookedPrice30UsdCents: m30,
+    bookedPrice45UsdCents: m45,
+    bookedPrice60UsdCents: m60,
+  } = row;
+  if (m30 === null || m45 === null || m60 === null) return null;
+  return {
+    m30_usd_cents: usdCents(Number(m30)),
+    m45_usd_cents: usdCents(Number(m45)),
+    m60_usd_cents: usdCents(Number(m60)),
+  };
 }
 
 /**
@@ -292,19 +314,24 @@ export async function offerEnrollmentOf(
           slotId: true,
           status: true,
           confirmedAt: true,
+          // 006:T068: the dollars of the booking.
+          bookedPrice30UsdCents: true,
+          bookedPrice45UsdCents: true,
+          bookedPrice60UsdCents: true,
         },
       },
     },
   });
   if (row === null) return null;
-  const { confirmedAt, ...enrollment } = row.enrollment;
+  const { id, studentUserId, teacherUserId, packageId, slotId, status } = row.enrollment;
   return {
-    ...enrollment,
+    ...{ id, studentUserId, teacherUserId, packageId, slotId, status },
     state: row.state,
     track: row.track,
     assessmentKind: row.assessmentKind,
-    bookedAt: confirmedAt,
+    bookedAt: row.enrollment.confirmedAt,
     rates: ratesOf(row),
+    bookedPrices: bookedPricesOf(row.enrollment),
   };
 }
 

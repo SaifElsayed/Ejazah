@@ -1368,7 +1368,11 @@ class ProgrammeOffers {
     };
   }
 
-  /** The programme package's price for the length, read under the teacher's lock. */
+  /**
+   * The programme's prices, read under the teacher's lock: the booking's dollars (006:T068), the
+   * package's on an older enrollment. `price_piasters` stays the package's: it is written only where
+   * nothing was frozen in dollars, a programme of before the country batch, which has no booked price.
+   */
   async #priceFor(
     tx: Transaction,
     enrollment: OfferEnrollment,
@@ -1383,7 +1387,10 @@ class ProgrammeOffers {
     if (pkg === null || !pkg.isProgramme) {
       throw new Error('programme.offer: a programme whose package has no programme prices');
     }
-    return { price_piasters: priceForLength(pkg.prices, minutes), usdPrices: pkg.usdPrices };
+    return {
+      price_piasters: priceForLength(pkg.prices, minutes),
+      usdPrices: offerDollarsOf(enrollment, pkg),
+    };
   }
 
   /**
@@ -3072,6 +3079,18 @@ async function freeTimesOf(
 }
 
 /**
+ * 006:T068 (SRS DEC-157; FR-705, FR-PROFILE-3): the dollars an offer is priced at, the one rule of the
+ * offer and of the form its teacher fills: the booking's, or the package's as it is now on an
+ * enrollment booked before they were kept.
+ */
+function offerDollarsOf(
+  { bookedPrices }: Pick<OfferEnrollment, 'bookedPrices'>,
+  { usdPrices }: { readonly usdPrices?: ProgrammeUsdPriceRow | null },
+): ProgrammeUsdPriceRow | null | undefined {
+  return bookedPrices ?? usdPrices;
+}
+
+/**
  * B-P4 round 2 (Q-B2 (a)): the offer form's terms over the owners' entries, no lock: the enrollment's
  * weekly time (catalog's `readSlot`) and its programme package's prices (catalog's
  * `teacherPackageOf`), the reads `programme.offer` decides on under its locks. 006:T040 (SRS
@@ -3104,7 +3123,7 @@ async function offerTermsOf(
           enrollmentId,
           assessmentKind,
           rates,
-          usdPrices: pkg.usdPrices,
+          usdPrices: offerDollarsOf(enrollment, pkg),
         });
   return {
     slotMinutes: Math.min(...times.map(({ durationMinutes }) => durationMinutes)),
