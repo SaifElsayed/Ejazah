@@ -814,8 +814,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 
 - [ ] T100 The standing dialogs say what they do, and reach a suspended person (V5, V6). «سحب الاعتماد» names the running subscriptions it ends with their number (a new field of `applications.get`). Beside «إعادة تفعيل», a suspended student can be banned, and a suspended teacher banned or his approval revoked. Acceptance: banned from suspended in one step: no resume, no offer, the pause's case joined as the server does today.
   - Batch: A2, lane E.
-- [ ] T101 An outage is confirmed with its length (V12). The dialog writes «من … إلى … · {المدة}» and «لا يمكن التراجع عن تسجيل الانقطاع»; a second confirmation past 6 hours, or when the end is after now.
+- [x] T101 An outage is confirmed with its length (V12). The dialog writes «من … إلى … · {المدة}» and «لا يمكن التراجع عن تسجيل الانقطاع»; a second confirmation past 6 hours, or when the end is after now.
   - Batch: A2, lane F.
+  > **Done.** The panel alone (`pages/outages/length.ts`, `RecordOutageDialog.tsx`); the server still takes a window of any length (ERD rule 44). Six hours exactly are not long. The six hours are a constant of the panel: they guard typing and change no one's time. Any change to a field takes the second confirmation back.
 - [ ] T102 The home shows every queue that waits (decision 14; M15). A count and the oldest age for cases and complaints, disputes, session reviews, abuse reports, gender flags, ijazah requests, programme items and payouts due, each a link, and the counts in the side list. Acceptance: one database case for each count; an empty queue reads 0; the home's read stays one transaction.
   - Batch: A2, lane F.
 - [ ] T103 The lesson's sweep before real numbers («Not scheduled» (7), (9), (10), `:845`, «before launch»). The read of held files goes a page at a time; a lesson that fails its evaluation is reported once, not every minute; the sweep's two reads are measured on the specs' database, and an index is added only if the measure asks for it (R-DB-9; then one migration).

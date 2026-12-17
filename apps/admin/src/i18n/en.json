@@ -2550,7 +2550,17 @@
         "timePlaceholder": "14:30",
         "title": "Record a video service outage",
         "zone": "Time zone",
-        "zoneHint": "Its city: {city}"
+        "zoneHint": "Its city: {city}",
+        "final": "A recorded outage cannot be undone, and its times cannot be changed later.",
+        "window": "From {start} to {end} · {length}",
+        "length": {
+          "days": "{count, plural, one {# day} other {# days}}",
+          "hours": "{count, plural, one {# hour} other {# hours}}",
+          "and": "{first} and {second}"
+        },
+        "long": "This is a long outage: {length}. Every lesson whose time meets it is settled as “service outage”, whether it took place or not. Check the day and the hour.",
+        "future": "The outage ends after the present time. Lessons that have not come yet will be settled as “service outage”. Check the day and the hour.",
+        "confirmAgain": "The times are right, record the outage"
       },
       "empty": {
         "text": "Each video service outage an administrator records appears here.",
