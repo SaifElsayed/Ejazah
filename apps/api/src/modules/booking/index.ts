@@ -33,7 +33,7 @@ import { openRequestHoldsOn } from './time-requests.repository.js';
 // B-FA lane x (Q-p4): the profile's `bookAgainOpen`, `bookAgain`'s own pair check and reads.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
-import { pairProgrammesOf } from './book-again.repository.js';
+import { pairProgrammesOf, wishedClosesAmong } from './book-again.repository.js';
 import { bookAgainSwitchOn, heldAnAssessment, heldOnTrackOf } from './book-again.service.js';
 
 /**
@@ -183,7 +183,11 @@ export function createDiscoveryServices({
           heldAnAssessment(
             tx,
             { studentUserId, teacherUserId, track: heldOnTrackOf(track) },
-            { programmesOf: pairProgrammesOf, outcome: assessmentOutcome },
+            {
+              programmesOf: pairProgrammesOf,
+              outcome: assessmentOutcome,
+              wishedCloses: wishedClosesAmong,
+            },
           ),
         ),
       // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.

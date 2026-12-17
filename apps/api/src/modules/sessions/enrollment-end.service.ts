@@ -52,6 +52,10 @@
 // `teacher_ended` the teacher's, its case opened under that reason, which T105's release and T110's
 // amounts read as a teacher's stop (DEC-85); the slot as asked.
 //
+// THE FREE ASSESSMENT (006:T069; N3; FR-744). Ended for the teacher's stop (`teacher_ended`), a free
+// assessment not held yet is given back to the student, before the close, on the programme's row held.
+// Not for `admin_ended`, the student's own stop, nor a complaint against the student.
+//
 // THE LIVE EVENT (T066; FR-427). `enrollment` to both parties, read under the enrollment's lock, added
 // to the administrator kind's after-commit list bound to this transaction (`publisherOn`): sent once
 // it commits, nothing on a replay, a refusal or a rollback.
@@ -131,7 +135,8 @@ export interface EnrollmentEndDependencies {
   readonly enrollments: Pick<
     EnrollmentSide,
     'enrollmentFor' | 'lockEnrollments' | 'cancel' | 'releaseHeldSlot'
-  >;
+  > &
+    Partial<Pick<EnrollmentSide, 'returnFreeAssessment'>>;
   /** The kernel's idempotency, keyed on the call's transaction (`runOn`). */
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'runOn'>;
   readonly log: Pick<Logger, 'info'>;
@@ -218,6 +223,9 @@ export function createEnrollmentEnd({
     const complaint = await store.openComplaintOf(tx, enrollmentId);
     if (complaint !== null) throw complaintOpen(log, ids, complaint);
 
+    if (cause === 'teacher_ended') {
+      await enrollments.returnFreeAssessment?.(tx, enrollmentId, 'admin_cancelled');
+    }
     if (!(await enrollments.cancel(tx, enrollmentId, 'admin', partyReason))) {
       throw notConfirmed(log, ids);
     }

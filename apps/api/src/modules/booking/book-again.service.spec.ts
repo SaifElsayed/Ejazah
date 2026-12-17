@@ -11,6 +11,7 @@
 //     recitation.
 // The booking itself, its locks and its refusals over the real tables: tests/db-integrity/
 // book-again.spec.ts.
+import { addMinutes } from '@ijazah/time';
 import { rateOfText } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
@@ -106,6 +107,7 @@ describe('the pair check’s track (006:T046, FR-791, A1)', () => {
         ...(programmes[track ?? 'any'] ?? []),
       ],
       outcome: async () => DELIVERED,
+      wishedCloses: async () => new Map(),
     };
     const held = (track: 'recitation' | 'ijazah_track') =>
       heldAnAssessment(tx, { ...PAIR, track: heldOnTrackOf(track) }, reads as never);
@@ -146,6 +148,7 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
   const tx = {} as Transaction;
   const A = 'teacher-a';
   const B = 'teacher-b';
+  const HELD_AT = new Date('2026-12-01T18:00:00Z');
   const STUDENT = { userId: 'student', gender: 'female' as RequesterGender };
   const ON = {
     book_again_enabled: 1,
@@ -183,7 +186,11 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
       },
       heldAmong: async (_tx, enrollmentIds) => {
         asked.push(`held ${enrollmentIds.join(',')}`);
-        return new Set(enrollmentIds);
+        return new Map(enrollmentIds.map((id) => [id, HELD_AT] as const));
+      },
+      wishedClosesAmong: async (_tx, studentUserId, teacherIds) => {
+        asked.push(`closes ${studentUserId} ${teacherIds.join(',')}`);
+        return new Map();
       },
     };
     const open = async (
@@ -222,6 +229,7 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
       `packages ${A},${B}`,
       `programmes student ${A},${B}`,
       `held ${A}-recitation,${A}-ijazah_track,${B}-recitation,${B}-ijazah_track`,
+      `closes student ${A},${B}`,
     ]);
   });
 
@@ -278,7 +286,9 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
   });
 
   it('needs an assessment held: any track’s for recitation, its own for the ijazah track (FR-761, FR-791)', async () => {
-    const onlyHeld = (enrollmentId: string) => ({ heldAmong: async () => new Set([enrollmentId]) });
+    const onlyHeld = (enrollmentId: string) => ({
+      heldAmong: async () => new Map([[enrollmentId, HELD_AT]]),
+    });
     const pairs = [
       [A, 'recitation'],
       [A, 'ijazah_track'],
@@ -286,11 +296,25 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
     ] as const;
     expect(await worldOf().open(pairs, onlyHeld(`${A}-ijazah_track`))).toEqual([true, true, false]);
     expect(await worldOf().open(pairs, onlyHeld(`${A}-recitation`))).toEqual([true, false, false]);
-    expect(await worldOf().open(pairs, { heldAmong: async () => new Set() })).toEqual([
+    expect(await worldOf().open(pairs, { heldAmong: async () => new Map() })).toEqual([
       false,
       false,
       false,
     ]);
+  });
+
+  // 006:T070 (SRS DEC-161): the close counts on both tracks, and only until a newer assessment.
+  it('is closed with the teacher whose wish closed a programme, until an assessment held after it', async () => {
+    const pairs = [
+      [A, 'recitation'],
+      [A, 'ijazah_track'],
+      [B, 'recitation'],
+    ] as const;
+    const closedAt = (at: Date) => ({ wishedClosesAmong: async () => new Map([[A, at]]) });
+    const later = new Date(addMinutes(HELD_AT, 1));
+    const before = new Date(addMinutes(HELD_AT, -1));
+    expect(await worldOf().open(pairs, closedAt(later))).toEqual([false, false, true]);
+    expect(await worldOf().open(pairs, closedAt(before))).toEqual([true, true, true]);
   });
 
   it('reads nothing for no pair', async () => {

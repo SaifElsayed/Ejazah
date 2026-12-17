@@ -176,6 +176,11 @@ function world(
       journal.push(`programme-of:${enrollmentId}`);
       return programmes.includes(enrollmentId) ? 'active' : null;
     },
+    // 006:T069: journaled on a programme only, so the specs before it hold as written.
+    returnFreeAssessment: async (_tx, enrollmentId) => {
+      if (programmes.includes(enrollmentId)) journal.push(`return-free:${enrollmentId}`);
+      return programmes.includes(enrollmentId);
+    },
     // 006:T008 (Q-2 (a)): booking's close hook, journaled with the card entry it was handed.
     closeProgrammes: async (_tx, enrollmentIds, cause, dependencies) => {
       journal.push(`close-programmes:${enrollmentIds.join(',')}:${cause}`);

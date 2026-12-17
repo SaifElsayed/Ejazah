@@ -262,6 +262,24 @@ export async function returnFreeAssessment(
   return true;
 }
 
+/**
+ * 006:T069 (batch A1, N3; FR-744): `returnFreeAssessment` for an assessment not held yet, as others
+ * end its programme. `delivered` counts the student's own absence, so that one stays counted. The
+ * caller holds the programme's row; the writer is conditional, so a second end returns nothing.
+ */
+export async function returnUnheldFreeAssessment(
+  tx: Transaction,
+  enrollmentId: string,
+  reason: Exclude<FreeReturnReason, 'admin_returned'>,
+  dependencies: Pick<AssessmentRefundDependencies, 'log' | 'clock' | 'refund'> & {
+    readonly outcome?: (tx: Transaction, enrollmentId: string) => Promise<AssessmentOutcome>;
+  },
+): Promise<boolean> {
+  const { kind } = await (dependencies.outcome ?? assessmentOutcome)(tx, enrollmentId);
+  if (kind === 'delivered') return false;
+  return returnFreeAssessment(tx, enrollmentId, reason, dependencies);
+}
+
 /** What the refund close did. */
 export interface AssessmentRefundClose {
   readonly closed: boolean;

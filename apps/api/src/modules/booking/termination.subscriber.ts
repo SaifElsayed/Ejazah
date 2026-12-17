@@ -154,6 +154,7 @@ import {
   noProgrammeCardYet,
   type ProgrammeCloseCause,
   type ProgrammeCloseDependencies,
+  returnUnheldFreeAssessment,
 } from './programme-close.service.js';
 import { type ProgrammeState, programmeStateOf } from './programmes.repository.js';
 import {
@@ -241,6 +242,12 @@ export interface TerminationStore extends PausedCaseStore {
   ): Promise<readonly string[]>;
   /** 006:T012: the enrollment's programme's state, null for an enrollment that is no programme. */
   programmeStateOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeState | null>;
+  /** 006:T069 (N3): a free assessment not held, given back; whether it was. */
+  returnFreeAssessment(
+    tx: Transaction,
+    enrollmentId: string,
+    programmes: ProgrammeCloseDependencies,
+  ): Promise<boolean>;
 }
 
 /** The store over catalog's entry and booking's holds. */
@@ -262,6 +269,8 @@ export const terminationStore: TerminationStore = {
   recordEvents: recordEnrollmentEvents,
   closeProgrammes,
   programmeStateOf,
+  returnFreeAssessment: (tx, enrollmentId, programmes) =>
+    returnUnheldFreeAssessment(tx, enrollmentId, 'admin_cancelled', { log: programmes.log }),
   // T071: through sessions' entry, over moderation's.
   ...pausedCaseStore,
 };
@@ -530,6 +539,11 @@ async function endConfirmed(
         occurredAt: at,
       })),
     );
+    // 006:T069 (N3; FR-744): the teacher's ban or revocation, never the student's end: the student
+    // gets the free assessment back, on the programmes' rows held above.
+    if (cancellationReason === 'teacher_suspended') {
+      for (const id of ids) await store.returnFreeAssessment(tx, id, programmes);
+    }
     // 006:T008 (Q-2 (a)): the close hook, on the programmes' rows held above.
     await store.closeProgrammes(tx, ids, cancellationReason, programmes);
     await closePausedCases(tx, { userId, cause, ids, ended, adminId, store, log });

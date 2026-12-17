@@ -3,6 +3,7 @@
 //   T068 (SRS DEC-157): the offer is priced at the prices of the booking.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
+import { addMinutes } from '../../packages/time/src/index.js';
 import { acts, key, type One } from './programme-acts.js';
 import { seedWorld } from './programme-seams-world.js';
 
@@ -114,5 +115,133 @@ describe.skipIf(!requested)('006:T068: the offer is priced at the booking’s pr
     });
     // 4 × 250 EGP.
     expect(Number(renewal.snapshotPricePiasters)).toBe(100_000);
+  });
+});
+
+describe.skipIf(!requested)('006:T069: a free assessment others ended before it was held', () => {
+  const revoke = (one: One) =>
+    act.inAdmin((tx) =>
+      world.admin.standing.revokeApproval(tx, admin, one.on.who.userId, 'a spec'),
+    )();
+  const free = async (): Promise<One> => {
+    await world.freeOffer('ijazah_track', admin);
+    const on = await world.teacher('male', 'ijazah_track');
+    const s = await world.student();
+    return { s, on, id: await world.bookFree(s, on) };
+  };
+  const returnOf = (one: One) =>
+    world.database.programme.findUniqueOrThrow({
+      where: { enrollmentId: one.id },
+      select: { state: true, freeReturnedAt: true, freeReturnReason: true },
+    });
+  /** The student's free assessment, with another teacher. */
+  const bookedAgain = async (s: One['s']) => {
+    const on = await world.teacher('male', 'ijazah_track');
+    return world.bookFree(s, { ...on, slotId: await act.slot(on, 1, '15:00:00') }).then(
+      () => 'booked',
+      () => 'refused',
+    );
+  };
+  const session = (one: One, data: { status: 'done' | 'student_no_show' }) =>
+    world.database.session.updateMany({ where: { enrollmentId: one.id }, data });
+
+  const others: Record<string, (one: One) => Promise<unknown>> = {
+    'the teacher banned': (one) => act.banTeacher(one.on)(),
+    'the approval revoked': revoke,
+    'the administrator’s direct end for the teacher’s stop': (one) =>
+      act.end(one.id, 'release', 'teacher_ended')(),
+  };
+  it.each(Object.keys(others))('%s: given back, and booked with another teacher', async (name) => {
+    const one = await free();
+    await others[name]!(one);
+    expect(await returnOf(one)).toEqual({
+      state: 'closed',
+      freeReturnedAt: expect.any(Date),
+      freeReturnReason: 'admin_cancelled',
+    });
+    expect(await bookedAgain(one.s)).toBe('booked');
+  });
+
+  it.each(['done', 'student_no_show'] as const)(
+    'not given back once its session is %s, the teacher banned',
+    async (status) => {
+      const one = await free();
+      await session(one, { status });
+      await act.banTeacher(one.on)();
+      expect(await returnOf(one)).toMatchObject({ state: 'closed', freeReturnedAt: null });
+      expect(await bookedAgain(one.s)).toBe('refused');
+    },
+  );
+
+  const own: Record<string, (one: One) => Promise<unknown>> = {
+    'the student banned': (one) => act.banStudent(one.s)(),
+    'the direct end for the student’s stop': (one) => act.end(one.id, 'release', 'admin_ended')(),
+    'the close on a complaint against the student': (one) =>
+      act.end(one.id, 'release', 'student_complaint_ended')(),
+  };
+  it.each(Object.keys(own))('%s: not given back', async (name) => {
+    const one = await free();
+    await own[name]!(one);
+    expect(await returnOf(one)).toMatchObject({ state: 'closed', freeReturnedAt: null });
+  });
+});
+
+describe.skipIf(!requested)('006:T070: «book again» after a close at the teacher’s wish', () => {
+  /** A programme whose 24 hours passed with no offer, its item decided. */
+  const closedAtHisWish = async () => {
+    const on = await world.teacher('male', 'ijazah_track');
+    const s = await world.student();
+    const id = await world.assessed(s, on, 'EG');
+    await act.shiftLessons(id, -2);
+    await world.sweep.windows.step(id);
+    const item = await world.database.programmeRequest.findFirstOrThrow({
+      where: { enrollmentId: id, kind: 'no_offer' },
+      select: { id: true },
+    });
+    await act.inAdmin((tx) =>
+      world.decisions.decide(tx, admin, {
+        requestId: item.id,
+        decision: 'approve',
+        reason: 'the teacher will not go on with this student',
+        idempotencyKey: key(),
+      } as never),
+    )();
+    return { s, on, id };
+  };
+  const again = ({ s, on }: Pick<One, 's' | 'on'>) =>
+    world.bookAgain(s, on).then(
+      () => 'booked',
+      (error: unknown) => JSON.stringify(error),
+    );
+
+  it('refuses it assessment_needed on either track; an assessment held since opens it', async () => {
+    const one = await closedAtHisWish();
+    expect(await again(one)).toContain('assessment_needed');
+    // The paid assessment stays open to him.
+    const next = await world.assessed(
+      one.s,
+      { ...one.on, slotId: await act.slot(one.on, 1, '15:00:00') },
+      'EG',
+    );
+    const closed = await world.database.programme.findUniqueOrThrow({
+      where: { enrollmentId: one.id },
+      select: { closedAt: true },
+    });
+    // Held since the close, whatever the world's own clock left it at.
+    const endsAt = new Date(addMinutes(closed.closedAt!, 1));
+    await world.database.session.updateMany({
+      where: { enrollmentId: next, sequenceNumber: 1 },
+      data: { scheduledStartAt: new Date(addMinutes(endsAt, -30)), scheduledEndAt: endsAt },
+    });
+    const other = { ...one.on, slotId: await act.slot(one.on, 2, '15:00:00') };
+    expect(await again({ s: one.s, on: other })).toBe('booked');
+  });
+
+  it('leaves it open after any other close', async () => {
+    const on = await world.teacher('male', 'ijazah_track');
+    const s = await world.student();
+    const id = await world.assessed(s, on, 'EG');
+    await act.end(id, 'release', 'admin_ended')();
+    expect(await again({ s, on })).toBe('booked');
   });
 });

@@ -149,13 +149,17 @@ export function acts(world: ProgrammeWorld, adminId: () => string) {
     }
   }
 
-  const end = (id: string, at: 'hold' | 'release' = 'hold') =>
+  const end = (
+    id: string,
+    at: 'hold' | 'release' = 'hold',
+    cause: 'admin_ended' | 'teacher_ended' | 'student_complaint_ended' = 'admin_ended',
+  ) =>
     inAdmin((tx) =>
       world.admin.enrollmentEnd.endEnrollment(tx, adminId(), {
         enrollmentId: id,
         partyReason: 'probe',
         slot: at,
-        cause: 'admin_ended',
+        cause,
         idempotencyKey: key(),
       }),
     );
