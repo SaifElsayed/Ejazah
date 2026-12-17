@@ -15,7 +15,8 @@
 // (the database's clock, `clockTimestamp`) at or after `restorableUntil` (the window of its kind,
 // `windowDaysOf(settings)`), and no `slot_hold_ended` row follows its latest closing row (Q-R4 (a)).
 // A case closed or a slot released before the date ends the hold another way, its evidence that case
-// or that `slot_released` row: nothing is written for it.
+// or that `slot_released` row: nothing is written for it. Nor for a programme (T098, DEC-155), whose
+// end held nothing.
 //
 // THE LOCK (N2; `003:T005`'s rules, the head of `platform/db/row-lock.ts`). Each due candidate on its
 // own transaction: `lockRows('enrollments', [id])`, then the enrollment, its cases and its rows read
@@ -126,6 +127,7 @@ async function endedHoldOf(
     status: row.status,
     lastCancellationReason: row.cancellationReason,
     endCase: latestEndCaseOf(cases),
+    programme: row.programme !== null,
   });
   if (closing === undefined || !closing.restorable) return null;
   const until = await restorableUntil(closing.closingCase.createdAt, closing.kind, windowDays);

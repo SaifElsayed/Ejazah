@@ -67,8 +67,9 @@ import {
   programmeCardTokenOf,
   recordGatewayOrderId,
 } from './payments.repository.js';
-import { isChargeable } from './chargeable-currency.js';
+import { canChargeOf, isChargeable } from './chargeable-currency.js';
 import {
+  chargeOf,
   type OrderAmount,
   orderAmountsOf,
   type OrderAmounts,
@@ -222,7 +223,11 @@ export function createAutomaticCharges(
       ]);
       const { ttlMinutes } = await readHoldTerms(dependencies.settings, now());
       const { teacherSharePercent, halfReleasePercent } = request.rates;
-      const amounts = orderAmountsOf(amount, teacherSharePercent);
+      // 006:T067 (ADR 0032): the same pounds each month, the quote's rates being frozen.
+      const amounts = orderAmountsOf(
+        chargeOf(amount, canChargeOf(dependencies.payment)),
+        teacherSharePercent,
+      );
       if (!isChargeable(dependencies.payment, amounts.currency, enrollmentId, log)) {
         return { outcome: 'not_chargeable' };
       }

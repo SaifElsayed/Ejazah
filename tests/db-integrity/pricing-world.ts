@@ -108,6 +108,7 @@ const SETTINGS: Readonly<Record<string, unknown>> = {
   time_request_wait_days: 7,
   time_request_grace_minutes: 10,
   makeup_times_minimum: 0,
+  repeated_absence_flag_count: 3,
 };
 const settings: SettingsReader = {
   read: async (key, schema) => {
@@ -140,8 +141,11 @@ export interface Person {
 /** The user surface's caller, named so the world's type names it and never writes it out. */
 export type AppCaller = ReturnType<(typeof appRouter)['createCaller']>;
 
-/** The world over a connection of its own; `close` deletes its rates. */
-export async function pricingWorld() {
+/**
+ * The world over a connection of its own; `close` deletes its rates. 006:T067: `charges` names the
+ * currencies the gateway holds an integration for, every one unless given.
+ */
+export async function pricingWorld({ charges }: { readonly charges?: readonly string[] } = {}) {
   const database: Database = openDatabase(specDatabaseUrl('DATABASE_URL'), {
     poolMax: 6,
     statementTimeoutMs: 30_000,
@@ -179,6 +183,9 @@ export async function pricingWorld() {
     get(target, name) {
       const value: unknown = Reflect.get(target, name);
       if (typeof value !== 'function') return value;
+      if (name === 'canCharge' && charges !== undefined) {
+        return (currency: string): boolean => charges.includes(currency);
+      }
       return (...asked: unknown[]): unknown => {
         if (name === 'createCheckout') orders.push([asked[1] as number, asked[2] as string]);
         return Reflect.apply(value, target, asked);
@@ -205,7 +212,7 @@ export async function pricingWorld() {
     const booking = createBookingServices({
       database,
       settings,
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       idempotency,
       log,
       programmeAmounts: programmeOfferAmountsOf,
@@ -523,6 +530,8 @@ export async function pricingWorld() {
 
   return {
     database,
+    settings,
+    gateway: payment,
     orders,
     as,
     student,

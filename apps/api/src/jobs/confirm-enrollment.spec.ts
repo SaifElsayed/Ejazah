@@ -81,6 +81,8 @@ interface World {
   processed?: readonly { kind: 'rest_in_full' | 'instalment'; instalmentMonth: number | null }[];
   /** 006:T006: an open suspension case of the enrollment. */
   suspension?: 'teacher_suspended' | 'student_suspended';
+  /** 003:T144: the two parties' declared genders differ. */
+  gendersDiffer?: boolean;
   /** 006:T006: the enrollment's sessions, by number and end. */
   sessions?: readonly { sequenceNumber: number; endsAt: Date }[];
   /** 006:T024: the order's two rates; 70 and 25 when not named. */
@@ -201,6 +203,10 @@ function harness(world: World) {
     openCaseOf: async (_tx, enrollmentId, reason) => {
       expect(enrollmentId).toBe(ENROLLMENT);
       return world.suspension === reason ? 'open-case' : null;
+    },
+    gendersDiffer: async (_tx, { studentUserId, teacherUserId }) => {
+      expect([studentUserId, teacherUserId]).toEqual([STUDENT, TEACHER]);
+      return world.gendersDiffer ?? false;
     },
     sessionsOf: async (_tx, enrollmentId) => {
       expect(enrollmentId).toBe(ENROLLMENT);
@@ -1162,6 +1168,27 @@ describe('confirm-enrollment: a month paid, the path with no hold (006:T006; FR-
         ],
       ]);
     }
+  });
+
+  // 003:T144: a gender corrected while a month's payment was under way.
+  it('opens a case instead of generating for a pair whose genders differ, one log line', async () => {
+    const { job, recorded, logged } = harness(
+      paid({
+        kind: 'instalment',
+        instalmentMonth: 1,
+        enrollment: offered('offered'),
+        gendersDiffer: true,
+      }),
+    );
+    await job.handle({ paymentId: PAYMENT });
+    expect(recorded().calls).toEqual([...PREAMBLE, 'case party_restricted', 'mark confirmed']);
+    expect(recorded().programmePaid).toHaveLength(1);
+    expect(logged).toEqual([
+      [
+        { enrollmentId: ENROLLMENT, paymentId: PAYMENT, reason: 'gender_mismatch' },
+        'A paid programme order was not generated',
+      ],
+    ]);
   });
 
   it('never cancels a programme on a refused generation: the order stays paid, a case, one log line', async () => {

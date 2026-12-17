@@ -9,7 +9,7 @@
 //   - `programmes.get`: the orders by kind, the items with their reasons, `cardSaved` a boolean, and
 //     whether the assessment was held on a closed programme with no `assessment` release.
 // The rows against Postgres are `tests/db-integrity/programme-reads.spec.ts`'.
-import { MAX_PROGRAMME_SESSION_COUNT } from '@ijazah/contracts';
+import { MAX_PROGRAMME_SESSION_COUNT, programmeGetOutput } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
 import { describe, expect, it } from 'vitest';
 
@@ -34,6 +34,7 @@ import type {
   ProgrammeRequestView,
   ProgrammeView,
 } from './programmes.repository.js';
+import type { NotesClosed } from './pair-notes-closed.js';
 import {
   type AutomaticOrderFacts,
   type MonthOrders,
@@ -214,11 +215,14 @@ const read = (
     payments = paymentsOf(),
     enrollmentId = ENROLLMENT,
     log = QUIET,
+    notesClosed = async () => null,
   }: {
     store?: ProgrammeReadStore;
     payments?: ProgrammeReadPayments;
     enrollmentId?: string;
     log?: ProgrammeLog;
+    /** 005:T043: the notes' edit open unless a case says so. */
+    notesClosed?: NotesClosed;
   } = {},
 ) =>
   readProgramme(tx, userId, enrollmentId, {
@@ -231,6 +235,7 @@ const read = (
     // 006:T029 (rule d; Q-s10 (a)).
     answerHours: 48,
     store,
+    notesClosed,
   });
 
 describe('programme.get (006:T018, FR-726)', () => {
@@ -363,6 +368,46 @@ describe('programme.get (006:T018, FR-726)', () => {
     it('answers the teacher false with none open', async () => {
       const none = readStoreOf({ viewOf: async () => paused });
       expect((await read(TEACHER, { store: none })).stopRequestOpen).toBe(false);
+    });
+  });
+
+  // 006:T073 (PR #176 r2): why a paused month could not be charged, where no card can change it: the
+  // gateway takes neither the student's currency nor the pound (ADR 0032).
+  describe('paused.cause (006:T073)', () => {
+    const since = '2026-11-23T16:00:00.000Z';
+    const paused: ProgrammeView = { ...VIEW, state: 'paused', pausedAt: new Date(since) };
+    const storeOf = (view: ProgrammeView) => readStoreOf({ viewOf: async () => view });
+    const asked: string[] = [];
+    const refusing = paymentsOf({
+      chargeable: (currency) => {
+        asked.push(currency);
+        return false;
+      },
+    });
+
+    it('is said to the student while the month cannot be charged', async () => {
+      const answer = await read(STUDENT, { store: storeOf(paused), payments: refusing });
+      expect(answer.paused).toEqual({ since, cause: 'currency_not_chargeable' });
+      expect(programmeGetOutput.parse(answer).paused).toEqual(answer.paused);
+      // An offer with no price in a currency is in pounds.
+      expect(asked).toEqual(['EGP']);
+    });
+
+    it('is said neither to the teacher, nor where the gateway charges, nor where nothing says', async () => {
+      const store = storeOf(paused);
+      for (const [userId, payments] of [
+        [TEACHER, refusing],
+        [STUDENT, paymentsOf({ chargeable: () => true })],
+        [STUDENT, paymentsOf()],
+      ] as const) {
+        expect((await read(userId, { store, payments })).paused).toEqual({ since });
+      }
+    });
+
+    it('is not said where no month is left to pay, nor on a programme that runs', async () => {
+      const paid = storeOf({ ...paused, monthsPaid: 10 });
+      expect((await read(STUDENT, { store: paid, payments: refusing })).paused).toEqual({ since });
+      expect((await read(STUDENT, { payments: refusing })).paused).toBeNull();
     });
   });
 
@@ -743,7 +788,14 @@ function adminPaymentsOf(overrides: Partial<ProgrammeAdminReadPayments> = {}) {
 const adminReads = (
   store: ProgrammeAdminReadStore,
   payments: ProgrammeAdminReadPayments = adminPaymentsOf(),
-) => createProgrammeAdminReads({ settings, payments, store });
+) =>
+  createProgrammeAdminReads({
+    settings,
+    payments,
+    store,
+    // 003:T145 (rule d): the renewals' rule is `renewals.service.spec.ts`'s.
+    renewals: { notOpenedOf: async () => 'time_taken' },
+  });
 
 describe('programmes.queue (006:T018, FR-727)', () => {
   it('lists the paused programmes longest paused first, with since when, one more read than the page', async () => {
@@ -858,6 +910,8 @@ describe('programmes.get (006:T018, FR-727)', () => {
       closedAt: null,
       // 006:T047 (FR-754, FR-802): no renewal opened, its weekly time not given back.
       renewalOpenedAt: null,
+      // 003:T145 (L6-10).
+      renewalNotOpened: 'time_taken',
       weeklyTimeReleasedAt: null,
       orders: [
         {
@@ -1460,6 +1514,21 @@ describe('the pair’s notes (006:T049, FR-796, FR-801)', () => {
       expect(asked).toEqual([pair, pair]);
     },
   );
+
+  it('takes the pen from the teacher while the edit is closed, the text still read; the student is never asked about (005:T043)', async () => {
+    const { store } = notesStore(VIEW);
+    const asked: unknown[] = [];
+    const notesClosed: NotesClosed = async (_tx, { studentUserId, teacherUserId, track }) => {
+      asked.push([studentUserId, teacherUserId, track]);
+      return 'chat_blocked';
+    };
+    expect((await read(TEACHER, { store, notesClosed })).notes).toMatchObject({
+      text: STANDS.text,
+      canEdit: false,
+    });
+    expect((await read(STUDENT, { store, notesClosed })).notes?.text).toBe(STANDS.text);
+    expect(asked).toEqual([[STUDENT, TEACHER, VIEW.track]]);
+  });
 
   it('answers them on a closed programme too, beside the offer’s own copy as sent', async () => {
     const { store } = notesStore({ ...VIEW, state: 'closed', status: 'completed', closedAt: NOW });

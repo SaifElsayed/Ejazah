@@ -46,6 +46,10 @@
 // retired (DEC-69): `restorableUntil` stays, `@deprecated`, answered with the hold's end; it may
 // have passed while the restore is still admitted, and a release leaves it.
 //
+// T098 (SRS DEC-155): a programme that ended answers none of `restorableUntil`, `slotHeldUntil` and
+// `slotReleasedAt` (`closingOf` answers none), so no page offers its restore or its release; its
+// timeline still shows the `slot_released` row of a direct end.
+//
 // T082 (FR-513; the note under T082, Q-O1 (a), N8): `enrollmentRestoreWindowDays`, the
 // `enrollment_restore_window_days` setting read through `windowDaysOf(settings)`, the days a direct
 // end's closing holds its slot, for the panel's `{days}`; and `closingCaseReason` admits a direct
@@ -268,12 +272,14 @@ function closingCaseReason(
   status: EnrollmentPageItem['status'],
   enrollmentEvents: readonly EnrollmentEventEntry[],
   cases: readonly EnrollmentCase[],
+  programme: boolean,
 ): Closing | undefined {
   const lastCancellation = enrollmentEvents.filter(({ kind }) => kind === 'cancelled').at(-1);
   return closingOf({
     status,
     lastCancellationReason: lastCancellation?.cancellationReason ?? null,
     endCase: latestEndCaseOf(cases),
+    programme,
   });
 }
 
@@ -286,8 +292,9 @@ function slotHoldOf(
   status: EnrollmentPageItem['status'],
   enrollmentEvents: readonly EnrollmentEventEntry[],
   cases: readonly EnrollmentCase[],
+  programme: boolean,
 ): { readonly closing?: Closing; readonly releasedAt?: Date } {
-  const closing = closingCaseReason(status, enrollmentEvents, cases);
+  const closing = closingCaseReason(status, enrollmentEvents, cases, programme);
   if (closing === undefined) return {};
   const closedAt = enrollmentEvents.findLastIndex(
     ({ kind }) => kind === 'cancelled' || kind === 'terminated_no_show',
@@ -601,7 +608,7 @@ export function createSessionsMonitor({
       // when a closing needs it, through the one function with the closing's kind: the hold's end,
       // `restorableUntil` (`@deprecated`, step 2 retired) for every closing step 1 admits with its
       // case open, a release leaving it; `slotHeldUntil` while the slot was not released (T070).
-      const hold = slotHoldOf(item.status, enrollmentEvents, cases);
+      const hold = slotHoldOf(item.status, enrollmentEvents, cases, item.programme);
       const until =
         hold.closing === undefined || !hold.closing.restorable
           ? undefined

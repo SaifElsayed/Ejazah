@@ -21,6 +21,8 @@
 //                the package's three dollar prices in the package's file. 006:T060 (DEC-149): a frozen
 //                quote's dollars (`unitUsdCents`, `pricing/quotes.repository.ts`), and the offer's total
 //                written again for a renewal's other country (`writeOfferTotal`, that function alone).
+//                006:T068 (DEC-157): the package's dollars of the booking, frozen on the enrollment
+//                as it is inserted (`bookedPrice30/45/60UsdCents`, `insertEnrollment` alone).
 //
 // THE DATABASE PROOFS (this spec proves the code's shape, not a run): an administrator's
 // `sessions.cancel` over the real tables, its compensation case opened with no amount
@@ -114,6 +116,13 @@ const PROGRAMME_PRICE_KEYS: ReadonlySet<string> = new Set([
   'price60UsdCents',
 ]);
 
+/** 006:T068 (DEC-157): the package's dollars of the booking, one per session length. */
+const BOOKED_PRICE_KEYS: ReadonlySet<string> = new Set([
+  'bookedPrice30UsdCents',
+  'bookedPrice45UsdCents',
+  'bookedPrice60UsdCents',
+]);
+
 /** The writes SC-413 allows, each by name, with its reason; every other write is refused. */
 export function allowedBecause(write: Write): string | null {
   if (
@@ -137,6 +146,15 @@ export function allowedBecause(write: Write): string | null {
   }
   if (write.path === PAY && write.kind === 'amount' && write.name === 'snapshotPricePiasters') {
     return "the enrollment's price snapshot at pay, enrollments.snapshot_price_piasters (prisma/schema/booking.prisma:59), copied from the package (the note under T053, Q4 (a) with C1)";
+  }
+  if (
+    write.path === PAY &&
+    write.kind === 'amount' &&
+    write.within === 'insertEnrollment' &&
+    write.model === 'enrollment' &&
+    BOOKED_PRICE_KEYS.has(write.name)
+  ) {
+    return "006:T068 (N1, SRS DEC-157): the package's dollars at the booking, enrollments.booked_price_30/45/60_usd_cents, copied from the package once, as the enrollment is inserted";
   }
   if (write.path === PACKAGES && write.kind === 'amount' && write.name === 'pricePiasters') {
     return "a teacher's package price, packages.price_piasters (prisma/schema/catalog.prisma:50), written by the package's own repository (the note under T053, Q4 (a) with C1)";
@@ -628,6 +646,21 @@ export async function rewriteQuote(tx, id, quote) {
 });
 
 describe('SC-413 binds a frozen price to its writers (006:T060, the country batch)', () => {
+  it('allows the dollars of the booking as the enrollment is inserted, and nowhere else (006:T068)', () => {
+    const write = {
+      kind: 'amount',
+      path: PAY,
+      line: 1,
+      within: 'insertEnrollment',
+      name: 'bookedPrice30UsdCents',
+      model: 'enrollment',
+    } as const;
+    expect(allowedBecause(write)).toContain('006:T068');
+    expect(allowedBecause({ ...write, within: 'changePrices' })).toBeNull();
+    expect(allowedBecause({ ...write, path: PROGRAMMES_REPOSITORY })).toBeNull();
+    expect(allowedBecause({ ...write, name: 'bookedPrice90UsdCents' })).toBeNull();
+  });
+
   const SNAPSHOT = { kind: 'amount', name: 'snapshotPricePiasters' } as const;
 
   it('allows a quote’s dollars from pricing’s quotes file', () => {
@@ -818,6 +851,10 @@ describe('the repository’s writes of payments, amounts and the confirmation (S
       [
         `confirmedAt ${CONFIRMATION} markConfirmed confirmedAt`,
         `amount ${PAY} insertEnrollment snapshotPricePiasters`,
+        // 006:T068: the dollars the offer is priced at.
+        `amount ${PAY} insertEnrollment bookedPrice30UsdCents`,
+        `amount ${PAY} insertEnrollment bookedPrice45UsdCents`,
+        `amount ${PAY} insertEnrollment bookedPrice60UsdCents`,
         // 006:T004, pinned again by PR #156 r2 Minor 2 (006:T007): the insert's and the change's
         // terms reached through the file's helpers, each named at the write. `pricePiasters` twice
         // in each: today's price, and the programme's NULL terms (`NO_FIXED_TERMS`).

@@ -69,6 +69,7 @@ import {
   sessionsCancelledByCases,
   sessionsOfCaseRemedies,
 } from './case-covers.repository.js';
+import { UNGENERATED_REASONS, type UngeneratedMonths } from './case-closing.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
 import { teacherNoShowCountsOf } from './repeated-absence.repository.js';
 import {
@@ -240,11 +241,14 @@ export function createCaseQueue({
   enrollments,
   settings,
   log,
+  months,
   store = caseQueueStore,
 }: {
   readonly enrollments: Pick<EnrollmentSide, 'enrollmentPage'>;
   readonly settings: SettingsReader;
   readonly log: Pick<Logger, 'info'>;
+  /** 006:T048's follow-up (2): the paid months with no session; undefined where none is handed in. */
+  readonly months?: Pick<UngeneratedMonths, 'of'> | undefined;
   readonly store?: CaseQueueStore;
 }): CaseQueue {
   /** Each enrollment's count and its mark. */
@@ -334,6 +338,14 @@ export function createCaseQueue({
       );
       // `disputes.enrollment_id` is a foreign key to the enrollment (ERD §10).
       if (item === undefined) throw new Error('case queue: a case without its enrollment');
+      // 006:T048's follow-up (2): only where `cases.resolve` would generate them now.
+      const ungenerated =
+        record.kind === 'compensation_case' &&
+        record.status === 'open' &&
+        item.status === 'confirmed' &&
+        UNGENERATED_REASONS.has(record.reason)
+          ? ((await months?.of(tx, item.enrollmentId)) ?? [])
+          : [];
       const [names, countOf, covers] = await Promise.all([
         store.namesOf(tx, [item.studentUserId, item.teacherUserId]),
         countsOf(tx, [item.enrollmentId]),
@@ -361,6 +373,7 @@ export function createCaseQueue({
         },
         covers,
         paymentsLink: { enrollmentId: item.enrollmentId },
+        ...(ungenerated.length === 0 ? {} : { monthsToGenerate: [...ungenerated] }),
       };
     },
   };

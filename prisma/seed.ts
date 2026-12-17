@@ -30,16 +30,6 @@ import pg from 'pg';
 import { ColumnCipher } from '../apps/api/src/platform/crypto/encryption.js';
 import { hashPassword } from '../apps/api/src/platform/crypto/hashing.js';
 
-// Only the two values the seed needs are taken from `.env`, into a scratch object, and only when the
-// environment does not carry them: a spec imports this file, and loading the whole file would bring
-// back a provider key the test setup removed (T114).
-const fromDotenv: Record<string, string> = {};
-readDotenv({ processEnv: fromDotenv, quiet: true });
-for (const key of ['DATABASE_URL', 'ENCRYPTION_KEY'] as const) {
-  const value = fromDotenv[key];
-  if (process.env[key] === undefined && value !== undefined) process.env[key] = value;
-}
-
 export interface Queryable {
   query<Row extends pg.QueryResultRow>(
     text: string,
@@ -456,7 +446,22 @@ function encryptionKeyFromEnvironment(): string | undefined {
   return Buffer.from(key, 'base64').byteLength === 32 ? key : undefined;
 }
 
+/**
+ * Only the two values the seed needs are taken from `.env`, into a scratch object, and only when the
+ * environment does not carry them (T114). Read by the command alone: an import that set `DATABASE_URL`
+ * would open a spec to the database `.env` names (T124).
+ */
+function readEnvironment(): void {
+  const fromDotenv: Record<string, string> = {};
+  readDotenv({ processEnv: fromDotenv, quiet: true });
+  for (const key of ['DATABASE_URL', 'ENCRYPTION_KEY'] as const) {
+    const value = fromDotenv[key];
+    if (process.env[key] === undefined && value !== undefined) process.env[key] = value;
+  }
+}
+
 async function main(): Promise<number> {
+  readEnvironment();
   const url = process.env['DATABASE_URL'];
   if (url === undefined || url === '' || !URL.canParse(url)) {
     process.stderr.write('seed: DATABASE_URL is not set to a connection string\n');

@@ -319,6 +319,77 @@ describe('resolving and dismissing a case (T050, FR-478, FR-486)', () => {
   );
 });
 
+// 006:T048's follow-up (2): a programme's paid month whose sessions could not be written.
+describe('creating a paid month’s sessions from its case', () => {
+  const withMonths = (monthsToGenerate?: readonly number[]) => {
+    const api = fakeApi('slot_unavailable');
+    api.cases.get.query.mockResolvedValue({
+      ...caseDetail('slot_unavailable'),
+      ...(monthsToGenerate === undefined ? {} : { monthsToGenerate }),
+    });
+    return api;
+  };
+  const GENERATE = ['admin.cases.generate.action', 'admin.cases.generate.title'] as const;
+
+  it('names the month and sends the resolution with it, the note trimmed, in both languages', async () => {
+    await inBothLocales(
+      () => open(withMonths([2])),
+      async (t) => {
+        const { api } = current;
+        api.cases.resolve.mutate.mockResolvedValue({
+          caseId: CASE,
+          status: 'resolved',
+          generatedMonths: [2],
+        });
+        const dialog = await press(t, ...GENERATE);
+        const month = t('admin.cases.generate.month', { number: 2 });
+        expect(screen.getByText(t('admin.cases.generate.banner', { months: month }))).toBeTruthy();
+        for (const key of ['effect', 'times', 'taken'] as const) {
+          expect(dialog.getByText(t(`admin.cases.generate.${key}`))).toBeTruthy();
+        }
+        const confirm = dialog.getByRole('button', { name: t('admin.cases.generate.confirm') });
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+        type(dialog.getByLabelText(t('admin.cases.detail.note')), '  خلا الموعد ');
+        fireEvent.click(confirm);
+        await waitFor(() =>
+          expect(api.cases.resolve.mutate).toHaveBeenCalledWith({
+            caseId: CASE,
+            note: 'خلا الموعد',
+            generateMonths: true,
+          }),
+        );
+        expect(api.cases.dismiss.mutate).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it('is not offered on a case with no such month', async () => {
+    open(withMonths());
+    const aside = await screen.findByRole('complementary', { name: ar('admin.cases.detail.a11y') });
+    expect(
+      await within(aside).findByRole('button', { name: ar('admin.cases.action.resolve') }),
+    ).toBeTruthy();
+    expect(
+      within(aside).queryByRole('button', { name: ar('admin.cases.generate.action') }),
+    ).toBeNull();
+  });
+
+  it.each([
+    ['time_still_taken', 'admin.cases.generate.refused.timeTaken'],
+    ['party_suspended', 'admin.cases.generate.refused.partySuspended'],
+    ['gender_mismatch', 'admin.cases.generate.refused.genderMismatch'],
+    ['no_month_to_generate', 'admin.cases.generate.refused.noMonth'],
+  ] as const)('refused %s, says why and keeps the dialog', async (code, words) => {
+    const api = withMonths([2]);
+    api.cases.resolve.mutate.mockRejectedValue(refusal('CONFLICT', [{ path: 'cause', code }]));
+    open(api);
+    const dialog = await press(ar, ...GENERATE);
+    type(dialog.getByLabelText(ar('admin.cases.detail.note')), 'ملاحظة');
+    fireEvent.click(dialog.getByRole('button', { name: ar('admin.cases.generate.confirm') }));
+    expect(await dialog.findByText(ar(words))).toBeTruthy();
+  });
+});
+
 type Decision = 'end_enrollment' | 'suspend_teacher' | 'close';
 
 const DECISION: Readonly<

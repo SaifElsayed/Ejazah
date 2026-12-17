@@ -71,6 +71,8 @@ const [
   { renderCertificatePreview },
   { createRedisCertificatePreviews },
   { createCertificatePreviewSource },
+  // 004:T099: the standing blocks a renewal carries (`programmeSweepOver`).
+  chat,
   // 003:T105 (track 2, B-M2): the due sweep of the releases of the teachers' shares.
   { releaseTeacherShares },
   // 005:T017 (B48): the reminder sweep and the re-send of a lost enqueue.
@@ -137,6 +139,7 @@ const [
   import('./jobs/render-certificate-preview.js'),
   import('./platform/redis/certificate-previews.js'),
   import('./modules/certification/index.js'),
+  import('./modules/chat/index.js'),
   // 003:T105 (track 2, B-M2).
   import('./jobs/release-teacher-shares.js'),
   import('./jobs/send-reminder.js'),
@@ -342,6 +345,7 @@ const accountDeletion = composeAccountDeletion({
   idempotency,
   log,
   renders: certificateRenders,
+  nameNotices: notificationWriter,
 });
 const identityServices = identity.createIdentityServices({
   database,
@@ -518,6 +522,8 @@ const jobs: readonly Job[] = [
       deleteProgrammeCard: payments.deleteProgrammeCard,
       paidAdditions: payments.paidAdditionsOf,
       quotes,
+      // 004:T099: a renewal carries the student's and the teacher's standing chat blocks (R-208).
+      chatBlocks: chat.enrollmentChatBlocks,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
       charges: payments.createProgrammeCharges({

@@ -21,6 +21,7 @@ import {
   BAN_RESTORE_WINDOW_SETTING,
   type ClosingFacts,
   closingOf,
+  endingOf,
   ENROLLMENT_RESTORE_WINDOW_SETTING,
   latestEndCaseOf,
   restorableUntil,
@@ -54,7 +55,7 @@ const facts = (
   status: ClosingFacts['status'],
   lastCancellationReason: string | null,
   latest: EnrollmentCase | null,
-): ClosingFacts => ({ status, lastCancellationReason, endCase: latest });
+): ClosingFacts => ({ status, lastCancellationReason, endCase: latest, programme: false });
 
 describe('restorableUntil (FR-454, R-322)', () => {
   it("is the case's opening plus the window's days of 24 hours", async () => {
@@ -154,6 +155,9 @@ describe('closingOf, the one closing rule (Q4 (a), N4)', () => {
     ],
   ])('admits %s while its case is open', (_name, closing, kind) => {
     expect(closingOf(closing)).toEqual({ kind, closingCase: closing.endCase, restorable: true });
+    // T098 (SRS DEC-155): the same end on a programme never comes back, and still says how it ended.
+    expect(closingOf({ ...closing, programme: true })).toBeUndefined();
+    expect(endingOf(closing)?.kind).toBe(kind);
   });
 
   it.each(['resolved', 'dismissed'] as const)(

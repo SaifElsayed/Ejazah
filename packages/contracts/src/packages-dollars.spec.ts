@@ -50,6 +50,11 @@ describe('a package’s dollar prices (006:T058, FR-804)', () => {
     expect(packagesUpdateInput.safeParse({ ...UPDATE, usdPrices }).success).toBe(true);
   });
 
+  it('answers a stored price above the cap: the cap is on what is typed alone (006:T073)', () => {
+    const usdPrices = { ...USD, m60_usd_cents: 10_001 };
+    expect(teacherPackage.parse({ ...PACKAGE, usdPrices })).toMatchObject({ usdPrices });
+  });
+
   it('refuses one beside a count, a length or a total', () => {
     const named = packagesCreateInput.safeParse({ ...CREATE, usdPrices: USD, sessionCount: 4 });
     expect(named.success).toBe(false);

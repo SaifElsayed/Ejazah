@@ -581,6 +581,8 @@ export interface NewExcusedRelease {
   readonly enrollmentId: string;
   readonly teacherUserId: string;
   readonly amount_piasters: Piasters;
+  /** 003:T147 (DEC-160): the part of the amount the platform adds, the discount it bears. */
+  readonly topup_piasters: Piasters;
   /** The add's instant, the database's clock: due at once. */
   readonly dueAt: Date;
 }
@@ -608,7 +610,7 @@ export async function lockForExcuse(
  */
 export async function insertExcusedRelease(
   tx: Client,
-  { enrollmentId, teacherUserId, amount_piasters, dueAt }: NewExcusedRelease,
+  { enrollmentId, teacherUserId, amount_piasters, topup_piasters, dueAt }: NewExcusedRelease,
 ): Promise<ReleaseRow> {
   const row = await tx.teacherShareRelease.create({
     data: {
@@ -616,6 +618,7 @@ export async function insertExcusedRelease(
       teacherUserId,
       milestone: 'dropout_excused',
       amountPiasters: BigInt(toPlainNumber(amount_piasters)),
+      topupPiasters: BigInt(toPlainNumber(topup_piasters)),
       dueAt,
     },
     select: {

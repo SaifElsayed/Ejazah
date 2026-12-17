@@ -3,9 +3,10 @@
 //
 // `AddExcusedDialog`, opened from a case whose amount answers this package's cap: before anything is
 // sent it says that a teacher who withdraws is paid nothing, that one excused release per package may
-// be added up to the cap (his share of the sessions taken, each valued by its own order), the worked
-// example (4 × 200, fee 300, 2 taken: 385.00), this package's cap now as the case's amount answered
-// it (`excusableCap_piasters`, lane x's Q-a3; the add computes it again under the enrollment's lock
+// be added up to the cap (his share of the sessions taken, each valued by its own order), and this
+// package's own figures (003:T147, DEC-160: the sessions counted, the cap of the price before the
+// discount, and what of it the platform pays; no general example) as the case's amount answered
+// them (`excusableCap_piasters`, lane x's Q-a3; the add computes it again under the enrollment's lock
 // and refuses `above_cap`), and that nothing is paid until it is executed in Paymob. The amount is
 // typed in pounds, at most two decimals, and sent in whole piasters (`piastersOfPoundsText`); the
 // reason is mandatory, trimmed, 1 to 500 characters (`payoutsAddExcusedInput`). The confirm stays
@@ -18,7 +19,13 @@
 // Each key is minted when its dialog opens, so a retry after a lost answer is the same act, sent once
 // per press. A refusal is said in place by its cause (`addExcusedFailure`, `cancelExcusedFailure`).
 import { payoutsAddExcusedInput, payoutsCancelExcusedInput } from '@ijazah/contracts/admin';
-import { type Piasters, piastersOfPoundsText, toPlainNumber } from '@ijazah/money';
+import {
+  type Piasters,
+  piasters,
+  piastersOfPoundsText,
+  shareLeft,
+  toPlainNumber,
+} from '@ijazah/money';
 import { useState } from 'react';
 
 import { Banner, Dialog, Field, Icon, IconTile, Input } from '../../design/components';
@@ -90,23 +97,58 @@ function ReasonField({
   );
 }
 
+/** 003:T147 (DEC-160): this package's cap now, as the case's amount answers it. */
+export interface ExcusableFigures {
+  readonly cap_piasters: Piasters;
+  /** The part of it the platform pays, the discount it bears; undefined for none. */
+  readonly addition_piasters?: Piasters | undefined;
+  /** The sessions it counts; undefined from a server before T147. */
+  readonly sessions?: number | undefined;
+}
+
+/** 003:T147: the figures in words, beside the button and in its dialog. */
+export function ExcusableLines({ figures }: { readonly figures: ExcusableFigures }) {
+  const t = useT();
+  const locale = useLocale();
+  const { cap_piasters, addition_piasters, sessions } = figures;
+  const pounds = (amount_piasters: Piasters) => formatPounds(amount_piasters, locale);
+  return (
+    <span className="stack gap-1">
+      <span className="text-callout text-medium">
+        {t('admin.money.payouts.excuse.cap', { cap: pounds(cap_piasters) })}
+      </span>
+      {sessions === undefined ? null : (
+        <span className="text-caption tone-muted">
+          {t('admin.money.payouts.excuse.basis', { count: sessions })}
+        </span>
+      )}
+      {addition_piasters === undefined ? null : (
+        <span className="text-callout">
+          {t('admin.money.payouts.excuse.difference', {
+            share: pounds(shareLeft(cap_piasters, [addition_piasters], piasters(0))),
+            addition: pounds(addition_piasters),
+          })}
+        </span>
+      )}
+    </span>
+  );
+}
+
 export interface AddExcusedDialogProps {
   readonly enrollmentId: string;
   /** The teacher's name, or its stand-in for a deleted account. */
   readonly teacher: string;
-  /** This package's cap now, as the case's amount answered it. */
-  readonly cap_piasters: Piasters;
+  readonly figures: ExcusableFigures;
   readonly onClose: () => void;
 }
 
 export function AddExcusedDialog({
   enrollmentId,
   teacher,
-  cap_piasters,
+  figures,
   onClose,
 }: AddExcusedDialogProps) {
   const t = useT();
-  const locale = useLocale();
   const [idempotencyKey] = useState(mintIdempotencyKey);
   const add = useAddExcused(enrollmentId, idempotencyKey);
   const [amountText, setAmountText] = useState('');
@@ -148,10 +190,7 @@ export function AddExcusedDialog({
       <section className="section">
         <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
         <Line text={t('admin.money.payouts.excuse.effect')} />
-        <Line text={t('admin.money.payouts.excuse.example')} />
-        <p className="text-callout text-medium">
-          {t('admin.money.payouts.excuse.cap', { cap: formatPounds(cap_piasters, locale) })}
-        </p>
+        <ExcusableLines figures={figures} />
       </section>
       <Banner icon={{ name: 'info' }} tone="info">
         {t('admin.money.payouts.excuse.paymob')}

@@ -22,6 +22,7 @@
 // with a free one's return and re-count (`AssessmentSection`).
 // 006:T047 (R4; FR-754, FR-802): when the month's renewal opened and when its weekly time was given
 // back, both automatic; each undone where it is today (the renewal's cancel, the time offered again).
+// 003:T145 (batch A1, L6-10): and, where it did not open, why, as the server works it out at the read.
 // 006:T048 (R4; SRS DEC-139; FR-799, FR-800): the offer's weekly times under its terms, the minutes a
 // time was stretched by and the time it was swapped from.
 import { piasters } from '@ijazah/money';
@@ -62,6 +63,7 @@ import {
   KIND_DECISIONS,
   type KindDecision,
   PROGRAMME_STATE,
+  RENEWAL_NOT_OPENED,
   REQUEST_KIND,
   REQUEST_STATUS,
   offerTimeText,
@@ -182,6 +184,14 @@ function ProgrammeRecord({
               ...dated('admin.programme.detail.pausedAt', programme.pausedAt),
               ...dated('admin.programme.detail.closedAt', programme.closedAt),
               ...dated('admin.programme.detail.renewalOpenedAt', programme.renewalOpenedAt ?? null),
+              ...(programme.renewalNotOpened == null
+                ? []
+                : [
+                    {
+                      label: t('admin.programme.detail.renewalNotOpened.label'),
+                      value: t(RENEWAL_NOT_OPENED[programme.renewalNotOpened]),
+                    },
+                  ]),
               ...dated(
                 'admin.programme.detail.weeklyTimeReleasedAt',
                 programme.weeklyTimeReleasedAt ?? null,

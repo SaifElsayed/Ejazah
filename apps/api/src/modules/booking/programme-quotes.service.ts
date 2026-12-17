@@ -85,6 +85,15 @@ async function paidAssessmentOf(
   return assessmentKind === 'paid' ? quotes.quoteOf(tx, enrollmentId, 'assessment') : null;
 }
 
+/** 006:T073: the paid assessment has a quote: the teacher reads no fee of it, in any state. */
+export async function assessmentQuoted(
+  tx: Transaction,
+  quotes: Pick<ProgrammeQuotes, 'quoteOf'> | undefined,
+  programme: PricedProgramme,
+): Promise<boolean> {
+  return quotes !== undefined && (await paidAssessmentOf(tx, quotes, programme)) !== null;
+}
+
 /** An enrollment's programme as its prices read it. */
 export interface PricedProgramme {
   readonly enrollmentId: string;

@@ -27,8 +27,8 @@
 // those with an open suspension case left out as above; then each row's `renewals.openAtEnd` in a
 // transaction of its own, under `programme.setRenewal`'s locks, its failure caught, logged by its id
 // and reported. The completion's transaction writes no renewal. A refusal is logged here, not by the
-// step: `time_taken`, `package_inactive`, `payee_unverified` and `party_suspended` bring the row back
-// every minute, so each is logged once per row and reason by this process (the review session's
+// step: `time_taken`, `package_inactive`, `payee_unverified`, `party_suspended` and `gender_mismatch`
+// (003:T144) bring the row back every minute, so each is logged once per row and reason by this process (the review session's
 // decision 3 (b), `loggedRefusals`), the others each time.
 //
 // THEN THE WEEKLY TIMES GIVEN BACK (006:T047 (14); SRS FR-BOOK-10 as amended 2026-12-12), after the
@@ -137,6 +137,7 @@ const RETRIED_REFUSALS: ReadonlySet<string> = new Set([
   'package_inactive',
   'payee_unverified',
   'party_suspended',
+  'gender_mismatch',
 ]);
 
 export function advanceProgrammes({
@@ -284,6 +285,8 @@ export interface ProgrammeSweepDependencies {
   readonly paidAdditions?: booking.ProgrammeWindowDependencies['paidAdditions'];
   /** 006:T060 (FR-808): pricing's quotes, which a renewal is frozen by at its opening. */
   readonly quotes?: booking.RenewalDependencies['quotes'];
+  /** 004:T099: chat's `enrollmentChatBlocks`, whose standing blocks a renewal carries. */
+  readonly chatBlocks?: booking.RenewalDependencies['chatBlocks'];
   /** Payments' `checkoutOrdersAmong`: the windows' «pending». */
   readonly orders: booking.ProgrammeWindowDependencies['orders'];
   /** Payments' `programmeMonthOrdersOf`: a month's orders and whether a card is saved. */
@@ -304,6 +307,7 @@ export function programmeSweepOver({
   deleteProgrammeCard,
   paidAdditions,
   quotes,
+  chatBlocks,
   orders,
   monthOrders,
   charges,
@@ -316,6 +320,7 @@ export function programmeSweepOver({
     log,
     payee,
     ...(quotes === undefined ? {} : { quotes }),
+    ...(chatBlocks === undefined ? {} : { chatBlocks }),
   });
   return {
     page: (after, take) =>

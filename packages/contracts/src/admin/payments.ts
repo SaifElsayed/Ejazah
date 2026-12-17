@@ -93,6 +93,13 @@ const orderCharge = {
    */
   refunded: moneyAmount.exactOptional(),
   /**
+   * 006:T067 (FR-PRICE-13; ADR 0032): on an order charged in pounds because the gateway charges nothing
+   * else, what the student was shown and reads, and the same part of it as was refunded. Absent on every
+   * other order. Additive (R-API-9).
+   */
+  shown: moneyAmount.exactOptional(),
+  shownRefunded: moneyAmount.exactOptional(),
+  /**
    * 006:T062 (FR-813): what the order brought in pounds is not known: `gross_piasters`, required as
    * published, carries 0 and is never to be shown or summed.
    */
@@ -352,6 +359,12 @@ const sessionsRefund = {
  */
 const excusableCap = {
   excusableCap_piasters: casePiasters.optional(),
+  /**
+   * 003:T147 (SRS DEC-160): beside the cap: the part of it the platform pays, the discount it bears
+   * (absent where there is none), and the sessions the cap counts. Additive (R-API-9).
+   */
+  excusableAddition_piasters: casePiasters.exactOptional(),
+  excusableSessions: z.int().nonnegative().exactOptional(),
   /**
    * B-FA lane r2 (the review session's Q-a6 (a), under the owner's Q-a3 approval, 2026-12-01): an
    * excused release is already live on the enrollment (`excusedAddOf`'s `excused_live`), so none may

@@ -210,9 +210,13 @@ describe('programme.notes.update (006:T049, FR-801)', () => {
     }
   });
 
-  it('answers the notes as `programme.get` does, and names its one cause', () => {
+  it('answers the notes as `programme.get` does, and names its causes', () => {
     expect(programmeNotesUpdateOutput.parse(PAIR_NOTES)).toEqual(PAIR_NOTES);
-    expect(programmeNotesUpdateRefusal.options).toEqual(['notes_not_written']);
+    expect(programmeNotesUpdateRefusal.options).toEqual([
+      'notes_not_written',
+      'gender_mismatch',
+      'chat_blocked',
+    ]);
   });
 });
 

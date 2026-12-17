@@ -178,6 +178,7 @@ function item(n: number): EnrollmentPageItem {
     sessionCount: 8,
     cancellationReason: null,
     slotReleasedAt: null,
+    programme: false,
   };
 }
 

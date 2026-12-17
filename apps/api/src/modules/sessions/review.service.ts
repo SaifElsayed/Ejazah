@@ -15,17 +15,24 @@
 // with the mandatory reason the audit entry keeps, written through the one writer of an
 // administrator's outcome (`admin-outcome.service.ts`: `status`, `settled_by_admin_id`,
 // `admin_settled_at` by the database's clock, one `review_resolved` row), then T015's completion
-// check. No remedy is offered here: `advance-remedies` offers what the outcome owes once the
-// dispute window has closed and no dispute is open (the third analysis, A2). No outcome is set
+// check. No remedy is offered here: `advance-remedies` offers what the outcome owes, an absence of the
+// teacher's on its next run (003:T130). No outcome is set
 // automatically. A session neither `under_threshold` nor `provider_outage` is refused `CONFLICT`,
 // `details.cause` `not_under_review`, writing nothing (the owner's decision of 2026-11-11 on B39's
 // conflict check, Q2); none, `NOT_FOUND`.
 //
 // THE LOCKS (contracts/kernel.md, «evaluation, a review or dispute resolution»; T005's rules). The
 // session is read with no lock only to learn its enrollment; then the enrollment
-// (`EnrollmentSide.lockEnrollments`), then the session, each `FOR UPDATE`, and the session read again
-// under them (rule 1). The event references the enrollment and the session, both held, and no
-// account; no count is checked (R-322).
+// (`EnrollmentSide.lockEnrollments`), then (T096) the session and its scheduled make-ups in one call,
+// id order, then the session's remedy (`lockSessionAndMakeup`, the revision's), and the session read
+// again under them (rule 1). The events reference the enrollment, the session and its make-up, all
+// held, and no account; no count is checked (R-322).
+//
+// THE MAKE-UP (T096, V4; FR-MAKEUP-1). A lesson may reach the review with its make-up booked: the
+// teacher's absence, the booking at once, then the outage recorded. The outcome written settles it as
+// a ruling does (`settleAfterRuling`): one that owes nothing withdraws a make-up not started and
+// lapses the remedy, the two parties told after the commit; one still owing, or a make-up started,
+// leaves both as they are.
 //
 // THE LOG (the owner's rule). Each refusal writes one info line of ids and its cause, marked
 // «logged»; a resolution one of ids and the outcome, never the reason. A completion the check made
@@ -45,6 +52,7 @@ import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { displayNamesOf } from '../identity/index.js';
@@ -52,7 +60,16 @@ import { type AdminOutcomeWrite, writeAdminOutcome } from './admin-outcome.servi
 import { completedLineOn } from './completed-line.js';
 import type { Completion } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
+import { makeupsOf } from './makeup-withdrawal.repository.js';
+import {
+  lockSessionAndMakeup,
+  type MakeupWithdrawalStore,
+  makeupWithdrawalStore,
+  type SessionAndMakeupLocks,
+  settleAndTell,
+} from './makeup-withdrawal.service.js';
 import { lockRows } from './remaining-sessions.repository.js';
+import { lockRemedyOfSession } from './remedy-offer.repository.js';
 import {
   type QueuedSession,
   queuedSessions,
@@ -70,7 +87,7 @@ const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 const positiveWhole = z.int().positive();
 
 /** What the queue reads and writes, each on the caller's transaction. */
-export interface SessionReviewStore {
+export interface SessionReviewStore extends SessionAndMakeupLocks {
   queuedSessions(
     tx: Transaction,
     after: string | undefined,
@@ -80,9 +97,10 @@ export interface SessionReviewStore {
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   telemetrySession(tx: Transaction, sessionId: string): Promise<TelemetrySession | null>;
   sessionToResolve(tx: Transaction, sessionId: string): Promise<SessionToResolve | null>;
-  lockSessions(tx: Transaction, ids: readonly string[]): Promise<void>;
   /** The one writer of an administrator's outcome. */
   writeOutcome(tx: Transaction, write: AdminOutcomeWrite): Promise<void>;
+  /** T096: what the outcome leaves owed (`settleAfterRuling`). */
+  readonly withdrawal: MakeupWithdrawalStore;
 }
 
 export const sessionReviewStore: SessionReviewStore = {
@@ -92,6 +110,9 @@ export const sessionReviewStore: SessionReviewStore = {
   sessionToResolve,
   lockSessions: (tx, ids) => lockRows(tx, 'sessions', ids),
   writeOutcome: (tx, write) => writeAdminOutcome(tx, write),
+  makeupsOf,
+  lockRemedyOfSession,
+  withdrawal: makeupWithdrawalStore,
 };
 
 export interface SessionReview {
@@ -155,7 +176,8 @@ export function createSessionReview({
   readonly completion: Completion;
   readonly telemetry: TelemetryReader;
   readonly settings: SettingsReader;
-  readonly log: Pick<Logger, 'info'>;
+  /** T096: a make-up withdrawn writes one warn line. */
+  readonly log: Pick<Logger, 'info' | 'warn'>;
   /** The database's clock on the call's transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: SessionReviewStore;
@@ -208,7 +230,7 @@ export function createSessionReview({
       if (seen === null) throw refusal(log, { adminId, sessionId }, 'NOT_FOUND', 'not_found');
       const { enrollmentId } = seen;
       await enrollments.lockEnrollments(tx, [enrollmentId]);
-      await store.lockSessions(tx, [sessionId]);
+      await lockSessionAndMakeup(tx, store, sessionId);
       const session = await store.sessionToResolve(tx, sessionId);
       if (session === null) throw refusal(log, { adminId, sessionId }, 'NOT_FOUND', 'not_found');
       if (!UNDER_REVIEW.has(session.status)) {
@@ -223,6 +245,11 @@ export function createSessionReview({
         adminId,
         at,
         event: { kind: 'review_resolved' },
+      });
+      await settleAndTell(tx, store.withdrawal, { sessionId, enrollmentId, outcome, at }, session, {
+        // The after-commit list the caller bound to the transaction, as the completion line's.
+        live: publisherOn(tx),
+        log,
       });
       log.info(
         { adminId, sessionId, enrollmentId, outcome },

@@ -174,6 +174,8 @@ export function orderTermsOf(
 export interface ProcessedProgrammeOrder {
   readonly kind: 'rest_in_full' | 'instalment';
   readonly instalmentMonth: number | null;
+  /** 006:T048's follow-up (2): present when the gateway returned the whole of it since. */
+  readonly refunded?: true;
 }
 
 /**
@@ -192,10 +194,12 @@ export async function processedProgrammeOrdersOf(
       confirmedAt: { not: null },
     },
     orderBy: [{ confirmedAt: 'asc' }, { id: 'asc' }],
-    select: { kind: true, instalmentMonth: true },
+    select: { kind: true, instalmentMonth: true, status: true },
   });
-  return rows.flatMap(({ kind, instalmentMonth }) =>
-    kind === 'rest_in_full' || kind === 'instalment' ? [{ kind, instalmentMonth }] : [],
+  return rows.flatMap(({ kind, instalmentMonth, status }) =>
+    kind === 'rest_in_full' || kind === 'instalment'
+      ? [{ kind, instalmentMonth, ...(status === 'refunded' ? { refunded: true as const } : {}) }]
+      : [],
   );
 }
 
@@ -213,6 +217,14 @@ export async function markOrderConfirmed(tx: Transaction, paymentId: string): Pr
   });
 }
 
+/** 006:T067 (ERD §15 rule 124): an order's amount shown as its two columns keep it, both or none. */
+export function shownColumnsOf(shown: OrderAmounts['shown']) {
+  return {
+    shownCurrency: shown?.currency ?? null,
+    shownMinor: shown === null ? null : BigInt(shown.amount_minor),
+  };
+}
+
 /**
  * 006:T061 (ERD §15 rule 119): an order's amounts as its columns, for the two writers of an order,
  * each of which gives what it charges itself; the rest of what they are handed beside them.
@@ -226,6 +238,7 @@ export function amountColumnsOf<T extends OrderAmounts>(order: T) {
     gross_piasters,
     teacherShare_piasters,
     teacherTopup_piasters,
+    shown,
     ...rest
   } = order;
   return {
@@ -238,6 +251,7 @@ export function amountColumnsOf<T extends OrderAmounts>(order: T) {
       grossPiasters: gross_piasters === null ? null : BigInt(gross_piasters),
       teacherSharePiasters: teacherShare_piasters === null ? null : BigInt(teacherShare_piasters),
       teacherTopupPiasters: BigInt(teacherTopup_piasters),
+      ...shownColumnsOf(shown),
     },
   };
 }

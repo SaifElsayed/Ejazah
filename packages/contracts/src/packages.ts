@@ -96,6 +96,9 @@ export const MAX_PACKAGE_PRICE_USD_CENTS = 10_000;
 /** 006:T058 (FR-804, SRS DEC-148): a price as its teacher types it, whole US cents above zero. */
 export const packagePriceUsdCents = z.int().positive().max(MAX_PACKAGE_PRICE_USD_CENTS);
 
+/** 006:T073: a price as it is stored and answered; the cap is on what is typed, never on an answer. */
+const storedPriceUsdCents = z.int().positive();
+
 /**
  * 006:T058 (FR-804): a programme package's three session prices in US cents (ERD section 15 rule
  * 121). `programmePrices` stays for an app of before: read, it is these at the day's rate; sent, it is
@@ -105,6 +108,13 @@ export const programmeUsdPrices = z.object({
   m30_usd_cents: packagePriceUsdCents,
   m45_usd_cents: packagePriceUsdCents,
   m60_usd_cents: packagePriceUsdCents,
+});
+
+/** 006:T073: the same three as an answer carries them, with no cap. */
+export const programmeUsdPricesAnswer = z.object({
+  m30_usd_cents: storedPriceUsdCents,
+  m45_usd_cents: storedPriceUsdCents,
+  m60_usd_cents: storedPriceUsdCents,
 });
 
 /** 006:T058 (FR-804): the three in the currency of the teacher's own country, approximate. */
@@ -129,7 +139,7 @@ export const teacherProgrammePackage = z.object({
   /** EGP: 006:T058: the dollar prices at the day's rate; on a package of before, as it was typed. */
   prices: programmePrices,
   /** 006:T058: absent on a package of before, inactive until its teacher types them. */
-  usdPrices: programmeUsdPrices.exactOptional(),
+  usdPrices: programmeUsdPricesAnswer.exactOptional(),
   /** 006:T058: answered by `list` alone, beside `usdPrices`. */
   equivalents: programmeEquivalents.exactOptional(),
   isActive: z.boolean(),

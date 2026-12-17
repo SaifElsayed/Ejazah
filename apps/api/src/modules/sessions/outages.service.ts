@@ -14,8 +14,10 @@
 // than `dispute_window_hours` ago by the database's clock, `clockTimestamp`, which completion reads
 // too: the owner's decision of 2026-11-08 on lane D's questions, Q3) and not disputed moves to `provider_outage`, the review queue's,
 // with one `session_events` row `outage_reclassified` each; a session an administrator resolved or
-// revised inside its window is settled so, and is included. No remedy exists before a session's
-// dispute window closes (FR-462; the third analysis, G1), so none is withdrawn. Then T015's
+// revised inside its window is settled so, and is included. An absence of the teacher's may have its
+// make-up offered or booked already (003:T130 offers it at once): the record touches neither, and
+// while the session is `provider_outage` its make-up is neither picked nor booked; the review's
+// settlement decides both (004:T096, `review.service.ts`). Then T015's
 // completion check for each enrollment touched (`completion.service.ts`); no count is read (FR-448).
 //
 // THE LOCKS (kernel.md's "outage record" row, the owner's decision of 2026-11-05 on the analysis,
@@ -266,7 +268,10 @@ export function createOutageServices({
       const size = await settings.read(LIST_PAGE_SIZE_SETTING, positiveWhole);
       const rows = await store.outagesPage(tx, cursor, size + 1);
       const page = rows.slice(0, size);
-      const names = await adminNames(tx, sortedUnique(page.map(({ recordedByAdminId }) => recordedByAdminId)));
+      const names = await adminNames(
+        tx,
+        sortedUnique(page.map(({ recordedByAdminId }) => recordedByAdminId)),
+      );
       const items = page.map(({ outageId, startsAt, endsAt, reason, recordedByAdminId }) => ({
         outageId,
         startsAt: startsAt.toISOString(),

@@ -139,6 +139,8 @@
 // refuse `REMEDY_NOT_OPEN`, reason `session_disputed`; `accept`, `answerCounter` and the sweep's two
 // bookings are refused so by T029's `bookOn` under its locks, and the sweep's two answer `not_due`
 // (no retry, no case). A counter already pending stays pending; its window's end waits the same way.
+// T096 of specs/004-sessions (V4): the same while the session is `provider_outage`, until the review
+// settles it, reason `session_provider_outage`.
 import {
   type CounterOption,
   type RemedyView,
@@ -201,6 +203,7 @@ import {
   type MakeupOperation,
   type MakeupRefusal,
   makeupRefusalOf,
+  waitsForOutcome,
 } from './makeup-booking.service.js';
 import {
   createMakeupOccurrences,
@@ -430,7 +433,9 @@ type RefusalReason =
   // 003:T130: a remedy on the make-up times takes no counter-proposal.
   | 'placed_on_makeup_times'
   // 003:T130 (Q-s2-1 (a)): the session is disputed, its remedy waiting for the ruling.
-  | 'session_disputed';
+  | 'session_disputed'
+  // T096 of specs/004-sessions (V4): the session waits for the review after an outage.
+  | 'session_provider_outage';
 
 interface RefusalIds {
   readonly sessionId: string;
@@ -721,16 +726,17 @@ export function createRemedyServices({
 
   /**
    * PR #164 r1 Minor 2 (a): no counter is read or written while the session is disputed, until the
-   * ruling, as no make-up time is (Q-s2-1 (a)).
+   * ruling, as no make-up time is (Q-s2-1 (a)); nor (T096) while it is `provider_outage`.
    */
-  function refuseWhileDisputed(
+  function refuseWhileWaiting(
     session: PartySessionRow,
     remedy: RemedyRow,
     ids: RefusalIds,
     log: Logger,
   ): void {
-    if (session.status === 'disputed') {
-      throw refusal(log, { ...ids, remedyId: remedy.id }, 'REMEDY_NOT_OPEN', 'session_disputed');
+    const waits = waitsForOutcome(session.status);
+    if (waits !== null) {
+      throw refusal(log, { ...ids, remedyId: remedy.id }, 'REMEDY_NOT_OPEN', waits);
     }
   }
 
@@ -1048,7 +1054,7 @@ export function createRemedyServices({
         const remedy = await store.remedyOf(tx, session.id);
         const now = await clock(tx);
         const active = counterable(remedy, now, { sessionId, userId }, log);
-        refuseWhileDisputed(session, active, { sessionId, userId }, log);
+        refuseWhileWaiting(session, active, { sessionId, userId }, log);
         const options = await optionsOf(tx, session, terms, active, now);
         return { options: options.map(optionOf) };
       }),
@@ -1070,7 +1076,7 @@ export function createRemedyServices({
             );
             const ids = { sessionId: asked.sessionId, userId };
             const active = counterable(remedy, now, ids, log);
-            refuseWhileDisputed(session, active, ids, log);
+            refuseWhileWaiting(session, active, ids, log);
             const options = await optionsOf(tx, session, terms, active, now);
             const chosen = options.find(
               ({ slot, occurrence }) =>
@@ -1120,15 +1126,9 @@ export function createRemedyServices({
         const terms = await termsOf(tx, session);
         const remedy = await store.remedyOf(tx, session.id);
         const active = activeRemedy(remedy, { sessionId, userId }, log);
-        // Q-s2-1 (a): no option while the session is disputed, until the ruling.
-        if (session.status === 'disputed') {
-          throw refusal(
-            log,
-            { sessionId, userId, remedyId: active.id },
-            'REMEDY_NOT_OPEN',
-            'session_disputed',
-          );
-        }
+        // Q-s2-1 (a): no option while the session is disputed, until the ruling; nor (T096) while it
+        // waits for the review after an outage.
+        refuseWhileWaiting(session, active, { sessionId, userId }, log);
         if (active.placement !== 'makeup_times') return { options: [] };
         const reading = await occurrences.readingOf(
           tx,

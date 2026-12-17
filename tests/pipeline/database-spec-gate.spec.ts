@@ -2,10 +2,10 @@
 // enough, since the integrity harness and the API's fixtures read the two database URLs from `.env`
 // by themselves; and the database's name decides nothing, since CI's is also named `ijazah`.
 //
-// HOW IT IS PROVEN. Two real database specs, one through the integrity harness and one through the
-// admin fixtures, are run by the repository's own configuration from a folder whose `.env` names a
+// HOW IT IS PROVEN. Three real database specs, one through the integrity harness, one through the
+// admin fixtures and one through the programme world, which imports the seed, are run by the repository's own configuration from a folder whose `.env` names a
 // database on a local port this spec listens on. The listener counts every connection and closes it
-// at once, so nothing is ever written. Without the variable, both files report skipped and the count
+// at once, so nothing is ever written. Without the variable, the files report skipped and the count
 // stays at 0: no hook ran and nothing connected. With it, the URLs come from the environment only
 // (the owner's decision of 2026-11-01): `.env`'s are never read, so a run whose environment lacks
 // one refuses, naming it, and connects to nothing; given the listener's URLs in the environment, the
@@ -23,6 +23,7 @@ const root = join(__dirname, '..', '..');
 const SPECS = [
   'tests/db-integrity/audit.spec.ts',
   'apps/api/src/modules/admin/admin-invite.spec.ts',
+  'tests/db-integrity/closed-time-in-use.spec.ts',
 ];
 
 let server: Server;
@@ -54,7 +55,7 @@ afterAll(async () => {
 });
 
 /**
- * The two specs, run by the repository's configuration from the folder holding the `.env`, with no
+ * The specs, run by the repository's configuration from the folder holding the `.env`, with no
  * database URL in the environment but those given.
  */
 function run(
@@ -96,7 +97,7 @@ describe('the database specs (T124)', () => {
     const { code, output } = await run(undefined);
     expect(connections, output).toBe(0);
     expect(code, output).toBe(0);
-    expect(output).toMatch(/Test Files\s+2 skipped \(2\)/);
+    expect(output).toMatch(/Test Files\s+3 skipped \(3\)/);
     expect(output).toMatch(/Tests\s+\d+ skipped \(\d+\)/);
   }, 150_000);
 
@@ -105,7 +106,7 @@ describe('the database specs (T124)', () => {
     const { code, output } = await run('true');
     expect(connections, output).toBe(0);
     expect(code, output).toBe(0);
-    expect(output).toMatch(/Test Files\s+2 skipped \(2\)/);
+    expect(output).toMatch(/Test Files\s+3 skipped \(3\)/);
   }, 150_000);
 
   it('refuse with IJAZAH_DB_SPECS=1 when the environment lacks the URL, never reading .env', async () => {
@@ -124,7 +125,7 @@ describe('the database specs (T124)', () => {
       DATABASE_URL: urlAs('ijazah_app'),
       DATABASE_URL_OWNER: urlAs('ijazah_owner'),
     });
-    expect(output).not.toMatch(/Test Files\s+2 skipped \(2\)/);
+    expect(output).not.toMatch(/Test Files\s+3 skipped \(3\)/);
     expect(connections, output).toBeGreaterThan(0);
   }, 150_000);
 });

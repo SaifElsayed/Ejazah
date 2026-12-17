@@ -52,6 +52,14 @@
 // `teacher_ended` the teacher's, its case opened under that reason, which T105's release and T110's
 // amounts read as a teacher's stop (DEC-85); the slot as asked.
 //
+// A PROGRAMME (T098; SRS DEC-155, FR-513 as amended): its end is final, so it releases the slot
+// whatever is sent, as the complaint close does; `slot` stays an accepted input, and an enrollment
+// that is no programme keeps it. Whether it is a programme never changes, so it is read with no lock.
+//
+// THE FREE ASSESSMENT (006:T069; N3; FR-744). Ended for the teacher's stop (`teacher_ended`), a free
+// assessment not held yet is given back to the student, before the close, on the programme's row held.
+// Not for `admin_ended`, the student's own stop, nor a complaint against the student.
+//
 // THE LIVE EVENT (T066; FR-427). `enrollment` to both parties, read under the enrollment's lock, added
 // to the administrator kind's after-commit list bound to this transaction (`publisherOn`): sent once
 // it commits, nothing on a replay, a refusal or a rollback.
@@ -131,7 +139,8 @@ export interface EnrollmentEndDependencies {
   readonly enrollments: Pick<
     EnrollmentSide,
     'enrollmentFor' | 'lockEnrollments' | 'cancel' | 'releaseHeldSlot'
-  >;
+  > &
+    Partial<Pick<EnrollmentSide, 'returnFreeAssessment'>>;
   /** The kernel's idempotency, keyed on the call's transaction (`runOn`). */
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'runOn'>;
   readonly log: Pick<Logger, 'info'>;
@@ -200,9 +209,11 @@ export function createEnrollmentEnd({
     const ids = { adminId, enrollmentId };
     // 003:T112 (Q-4 (a); PR #151's review, round 1, Major 2): a close on a complaint against the
     // student frees the slot, the input's choice ignored (this file's head, THE CAUSE).
-    const slot = cause === 'student_complaint_ended' ? 'release' : asked;
     const seen = await enrollments.enrollmentFor(tx, enrollmentId);
     if (seen === null) throw notFound(log, ids);
+    // T098 (DEC-155): and so does a programme's end, which is final (A PROGRAMME).
+    const slot =
+      cause === 'student_complaint_ended' || seen.programme !== undefined ? 'release' : asked;
     if (slot === 'release') {
       // Q-E1 (a): the release writes the enrollment a second time, which checks both accounts' keys
       // again; their key-share is taken first, in the accounts' place of the one order.
@@ -218,6 +229,9 @@ export function createEnrollmentEnd({
     const complaint = await store.openComplaintOf(tx, enrollmentId);
     if (complaint !== null) throw complaintOpen(log, ids, complaint);
 
+    if (cause === 'teacher_ended') {
+      await enrollments.returnFreeAssessment?.(tx, enrollmentId, 'admin_cancelled');
+    }
     if (!(await enrollments.cancel(tx, enrollmentId, 'admin', partyReason))) {
       throw notConfirmed(log, ids);
     }

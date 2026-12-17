@@ -62,6 +62,13 @@
 // free assessment holds and releases nothing, its session 1 valued by no order; a recitation
 // programme's end releases its paid shares and its teacher's dropout the sessions taken, each by its
 // own order.
+// 003:T149 (SRS DEC-162; the owner, 2026-11-30 and 2026-12-17): the student who stopped attending. The
+// releases at an end (`recitation_end`, `ijazah_end`, `programme_stopped`) leave with the platform the
+// student's absences after the last session delivered (`trailingAbsences`), each valued as a close
+// values a session; the absences before it stay the teacher's. 8 × 200 EGP at 70 %, held to the fifth:
+// 700, not 1,120. Never off the half, which counts sessions delivered, nor below nothing, so a half paid
+// is not asked back; the due dates do not move. The platform's addition goes by the same rule.
+// 006:T071 (FR-703): `ijazah_end` of a programme paid by months has no date until its last month exists.
 import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
 import {
   lowest,
@@ -221,6 +228,11 @@ export interface PlannedRelease {
    * its row; nothing on every other release.
    */
   readonly refundTakenOff_piasters: Piasters;
+  /**
+   * 003:T149 (DEC-162): what an end leaves with the platform for the student's absences after the last
+   * session delivered, the addition's part in it; nothing on every other release.
+   */
+  readonly absences_piasters: Piasters;
 }
 
 /** One part of a planned release. */
@@ -607,6 +619,68 @@ export function assessmentHeld(sessions: readonly ReleaseSession[]): boolean {
   );
 }
 
+/**
+ * 003:T149 (DEC-162): the sessions the student missed (`student_no_show`) that end after the last one
+ * delivered; every one missed where none was delivered. The end is read, never the number, as
+ * `lastToEnd` does.
+ */
+export function trailingAbsences(sessions: readonly ReleaseSession[]): ReleaseSession[] {
+  const held = lastToEnd(
+    sessions.filter(({ outcome }) => outcome !== undefined && DELIVERED.has(outcome)),
+  );
+  return sessions.filter(
+    ({ outcome, endsAt }) =>
+      outcome === 'student_no_show' && (held === undefined || endsAt > held.endsAt),
+  );
+}
+
+/**
+ * The share of the sessions `taken`, each once: a programme's by its own order (`programmePlaces`,
+ * R-512, G-3), a package's by its first order ÷ the count.
+ */
+function shareOfTaken(facts: PartFacts, taken: readonly ReleaseSession[]): Piasters {
+  const { enrollment, order, orders, sessions } = facts;
+  const named = taken.map(valuedSequence);
+  return isProgramme(facts)
+    ? sumByOrder(programmePlaces(orders, sessions), named, (paid, count, positions) =>
+        shareOfSessions(paid.share_piasters, count, positions),
+      )
+    : shareOfSessions(order.share_piasters, enrollment.sessionCount, named);
+}
+
+/** What closed the enrollment, as its release reads it; undefined while it runs or on another close. */
+function closingCauseIn(
+  facts: Pick<ReleaseFacts, 'enrollment' | 'caseReasons' | 'coversSuspension'> & {
+    readonly orders: readonly Pick<ReleaseOrder, 'kind'>[];
+  },
+): ClosingCause | undefined {
+  const { status } = facts.enrollment;
+  if (status !== 'cancelled' && status !== 'terminated_no_show') return undefined;
+  const closing = closingRelease(facts.caseReasons);
+  // 003:T125 (006:T012 as amended): a programme's end that covered its suspension stays a
+  // dropout, as its case reads it: nothing more (DEC-85).
+  const coveredDropout =
+    isProgramme(facts) && closing?.reason === SUSPENSION_COVERING_END && facts.coversSuspension;
+  return coveredDropout ? 'teacher_dropout' : closing?.release;
+}
+
+/**
+ * 003:T120 (the owner's decision 16, 2026-12-17; DEC-85): why a written release not marked paid is not
+ * to be paid now: its ijazah enrollment was closed by the teacher's dropout, which releases nothing
+ * more, or a matter is open on it. Never the excused one, the administrator's own decision on such a
+ * case, due at once (FR-762).
+ */
+export function withheldBy(
+  facts: ReleaseFacts,
+  milestone: ShareReleaseMilestone,
+): 'withdrawn' | 'waits_for_case' | undefined {
+  if (milestone === 'dropout_excused') return undefined;
+  if (facts.enrollment.track === 'ijazah_track' && closingCauseIn(facts) === 'teacher_dropout') {
+    return 'withdrawn';
+  }
+  return facts.caseOpen ? 'waits_for_case' : undefined;
+}
+
 /** When the releases are planned, and the dispute window then. */
 export interface PlanAt {
   readonly windowHours: number;
@@ -694,13 +768,18 @@ export function plannedReleases(facts: ReleaseFacts, at: PlanAt): readonly Plann
       top.refundTakenOff_piasters === part.refundTakenOff_piasters;
     const amount_piasters = known ? sumOf([part.amount_piasters, topup_piasters]) : null;
     if (amount_piasters === 0) return [];
-    return [{ ...part, amount_piasters, topup_piasters, due: part.due && known }];
+    const absences_piasters = known
+      ? sumOf([part.absences_piasters, other(added, part).absences_piasters])
+      : piasters(0);
+    return [
+      { ...part, amount_piasters, topup_piasters, absences_piasters, due: part.due && known },
+    ];
   });
 }
 
 /** One part of every release owed and not written, one of nothing included. */
 function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly PlannedPart[] {
-  const { enrollment, order, sessions, caseReasons, caseOpen } = facts;
+  const { enrollment, order, sessions, caseOpen } = facts;
   const written = new Map(facts.written.map((one) => [one.milestone, one.amount_piasters]));
   const after = (session: ReleaseSession | undefined, hours: number): Date | undefined =>
     session === undefined ? undefined : new Date(addHours(session.endsAt, hours));
@@ -711,6 +790,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     dueAt: Date | undefined,
     ready: boolean,
     refundTakenOff_piasters: Piasters = piasters(0),
+    absences_piasters: Piasters = piasters(0),
   ): void => {
     if (written.has(milestone)) return;
     const due = ready && !caseOpen && dueAt !== undefined && dueAt.getTime() <= now.getTime();
@@ -721,7 +801,23 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
       due,
       waitsForCase: caseOpen,
       refundTakenOff_piasters,
+      absences_piasters,
     });
+  };
+  // 003:T149: an end's release, `left_piasters` less the absences after the last session delivered, which
+  // are known only once the enrollment ended.
+  const oweEnd = (
+    milestone: ShareReleaseMilestone,
+    left_piasters: Piasters,
+    dueAt: Date | undefined,
+    ended: boolean,
+    refundTakenOff_piasters: Piasters,
+  ): void => {
+    const absences_piasters = ended
+      ? lowest([shareOfTaken(facts, trailingAbsences(sessions)), left_piasters])
+      : piasters(0);
+    const amount_piasters = shareLeft(left_piasters, [absences_piasters], piasters(0));
+    owe(milestone, amount_piasters, dueAt, ended, refundTakenOff_piasters, absences_piasters);
   };
   const sequencesOf = (kept: ReadonlySet<string>): ReleaseSession[] =>
     sessions.filter(({ outcome }) => outcome !== undefined && kept.has(outcome));
@@ -737,7 +833,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     // assessment's and the rest's, less the refunds' share.
     const takenOff_piasters =
       programme === undefined ? order.refundShare_piasters : programme.refund_piasters;
-    owe(
+    oweEnd(
       'recitation_end',
       shareLeft(
         programme === undefined ? order.share_piasters : programme.paidShares_piasters,
@@ -780,12 +876,17 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     ];
     const endTakenOff_piasters =
       programme === undefined ? order.refundShare_piasters : programme.refund_piasters;
-    owe(
+    // 006:T071: every session of the offer exists once all its months are paid; a make-up is none of
+    // the snapshot's count.
+    const whole =
+      programme === undefined ||
+      sessions.filter((one) => one.madeUpSequence === undefined).length >= enrollment.sessionCount;
+    oweEnd(
       'ijazah_end',
       programme === undefined
         ? shareLeft(order.share_piasters, before, endTakenOff_piasters)
         : shareLeft(programme.paidShares_piasters, before, endTakenOff_piasters),
-      after(last, windowHours),
+      completed || whole ? after(last, windowHours) : undefined,
       completed,
       endTakenOff_piasters,
     );
@@ -808,7 +909,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     if (programme.continued && reason === 'programme_stopped') {
       // FR-725, Q-5 (a): the shares paid less every release written and the refund's share, after
       // the last consumed session's window (done or a student's no-show; FU-E2 (a), the owner).
-      owe(
+      oweEnd(
         'programme_stopped',
         shareLeft(programme.paidShares_piasters, [...written.values()], programme.refund_piasters),
         after(lastToEnd(sequencesOf(CONSUMED)), windowHours),
@@ -819,14 +920,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
   }
 
   if (closed) {
-    const closing = closingRelease(caseReasons);
-    // 003:T125 (006:T012 as amended): a programme's end that covered its suspension stays a
-    // dropout, as its case reads it: nothing more (DEC-85).
-    const coveredDropout =
-      programme !== undefined &&
-      closing?.reason === SUSPENSION_COVERING_END &&
-      facts.coversSuspension;
-    const release = coveredDropout ? 'teacher_dropout' : closing?.release;
+    const release = closingCauseIn(facts);
     // 006:T027 (SRS DEC-119; the owner's Q-m2 re-asked, 2026-12-01): a teacher's dropout, on either
     // track, plans no release: nothing more on the ijazah track (DEC-85), nothing at all on recitation,
     // the assessment and the sessions delivered or missed included (replacing 003:T110's Q-C3 (b)).
@@ -835,18 +929,9 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     // its own name, `direct_end`.
     if (release === 'student_complaint_close' || release === 'direct_end') {
       const counted = sequencesOf(CONSUMED);
-      const taken = counted.map(valuedSequence);
-      // 006:T012 (R-512, G-3): a programme's sessions each by their own order; a package's by its
-      // first order ÷ the count.
-      const share_piasters =
-        programme === undefined
-          ? shareOfSessions(order.share_piasters, enrollment.sessionCount, taken)
-          : sumByOrder(programmePlaces(facts.orders, sessions), taken, (paid, count, positions) =>
-              shareOfSessions(paid.share_piasters, count, positions),
-            );
       owe(
         release,
-        complaintCloseAmount(share_piasters, [...written.values()]),
+        complaintCloseAmount(shareOfTaken(facts, counted), [...written.values()]),
         after(lastToEnd(counted), windowHours),
         true,
       );
@@ -901,7 +986,14 @@ export type ExcusedCap =
   // 006:T062: what the sessions taken brought is not known yet, so no cap is.
   | { readonly cause: 'egp_awaited' }
   | { readonly cause: 'not_teacher_dropout' }
-  | { readonly cause: 'capped'; readonly cap_piasters: Piasters };
+  | {
+      readonly cause: 'capped';
+      readonly cap_piasters: Piasters;
+      /** 003:T147 (DEC-160): the part of the cap the platform pays, the discount it bears. */
+      readonly addition_piasters: Piasters;
+      /** 003:T147: the sessions it counts. */
+      readonly sessions: number;
+    };
 
 /**
  * 006:T032 (B-FA; SRS DEC-120, FR-762; the owner's «ب» on DEC-119's excuse, 2026-12-01): the cap of
@@ -911,39 +1003,26 @@ export type ExcusedCap =
  * sessions consumed (delivered, or missed by the student) each by its own order (`programmePlaces`;
  * a package's by its first order ÷ the count). 4 × 200 EGP, the fee 300, 2 taken: 210 + 2 × 87.50
  * = 385.00 (006:T035, FR-765: a month at most). A computation read when the release is added, never a planned release (DEC-119).
+ * 003:T147 (SRS DEC-160): of the price before the discount the platform bears, so its addition is in it:
+ * 385.00 too at 50 % and at 100 %.
  */
 export function excusedCapOf(facts: ReleaseFacts): ExcusedCap {
-  const least = excusedCapOn(shareFacts(facts, piasters(0)));
-  if (least.cause !== 'capped' || !awaitsPounds(facts)) return least;
-  const most = excusedCapOn(shareFacts(facts, moreThanAny_piasters));
-  return most.cause === 'capped' && most.cap_piasters === least.cap_piasters
-    ? least
-    : { cause: 'egp_awaited' };
-}
-
-function excusedCapOn(facts: PartFacts): ExcusedCap {
-  const { enrollment, order, sessions } = facts;
-  if (enrollment.track !== 'recitation') return { cause: 'not_recitation' };
-  const closed = enrollment.status === 'cancelled' || enrollment.status === 'terminated_no_show';
-  const closing = closingRelease(facts.caseReasons);
-  const programme = programmeSharesOf(facts);
-  const coveredDropout =
-    programme !== undefined &&
-    closing?.reason === SUSPENSION_COVERING_END &&
-    facts.coversSuspension;
-  const release = coveredDropout ? 'teacher_dropout' : closing?.release;
-  if (!closed || release !== 'teacher_dropout') return { cause: 'not_teacher_dropout' };
-  const taken = sessions
-    .filter(({ outcome }) => outcome !== undefined && CONSUMED.has(outcome))
-    .map(valuedSequence);
+  if (facts.enrollment.track !== 'recitation') return { cause: 'not_recitation' };
+  if (closingCauseIn(facts) !== 'teacher_dropout') return { cause: 'not_teacher_dropout' };
+  const taken = facts.sessions.filter(
+    ({ outcome }) => outcome !== undefined && CONSUMED.has(outcome),
+  );
+  const share_piasters = shareOfTaken(shareFacts(facts, piasters(0)), taken);
+  const most_piasters = awaitsPounds(facts)
+    ? shareOfTaken(shareFacts(facts, moreThanAny_piasters), taken)
+    : share_piasters;
+  if (most_piasters !== share_piasters) return { cause: 'egp_awaited' };
+  const addition_piasters = shareOfTaken(additionFacts(facts), taken);
   return {
     cause: 'capped',
-    cap_piasters:
-      programme === undefined
-        ? shareOfSessions(order.share_piasters, enrollment.sessionCount, taken)
-        : sumByOrder(programmePlaces(facts.orders, sessions), taken, (paid, count, positions) =>
-            shareOfSessions(paid.share_piasters, count, positions),
-          ),
+    cap_piasters: sumOf([share_piasters, addition_piasters]),
+    addition_piasters,
+    sessions: new Set(taken.map(valuedSequence)).size,
   };
 }
 
@@ -967,7 +1046,14 @@ export function excusedAddOf(
 ): ExcusedAdd {
   if (track !== 'recitation') return { cause: 'not_recitation' };
   const cap: ExcusedCap =
-    one === undefined ? { cause: 'capped', cap_piasters: piasters(0) } : excusedCapOf(one.facts);
+    one === undefined
+      ? {
+          cause: 'capped',
+          cap_piasters: piasters(0),
+          addition_piasters: piasters(0),
+          sessions: 0,
+        }
+      : excusedCapOf(one.facts);
   if (cap.cause !== 'capped') return cap;
   if (one?.written.some(({ milestone }) => milestone === 'dropout_excused') === true) {
     return { cause: 'excused_live' };

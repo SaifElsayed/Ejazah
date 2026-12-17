@@ -30,7 +30,7 @@ import { z } from 'zod';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lastSessionDateOf, type WindowDays } from '../sessions/index.js';
 import type { SlotReach } from '../catalog/index.js';
-import { reachedUses, slotUses } from './slot-occupancy.repository.js';
+import { type ExceptEnrollments, reachedUses, slotUses } from './slot-occupancy.repository.js';
 
 /** The weeks a slot stays held after the week following its final session (FR-BOOK-10). */
 export const SLOT_RELEASE_BUFFER_SETTING = 'slot_release_buffer_weeks';
@@ -104,7 +104,7 @@ export async function occupancyOf(
   tx: Transaction,
   slotIds: readonly string[],
   reads: OccupancyReads,
-  exceptEnrollmentId?: string,
+  exceptEnrollmentId?: ExceptEnrollments,
 ): Promise<ReadonlyMap<string, SlotOccupancy>> {
   return occupancyOver(
     tx,

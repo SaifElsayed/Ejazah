@@ -5,11 +5,13 @@
 // generic words (`admin.dialogs.submitError`) through T058's `errorMessageKey`, which says when
 // to try again on `RATE_LIMITED`. No amount is said here: since 003:T110 (DEC-85, ADR 0025 D4) a
 // case that closes an enrollment shows its amount, in `CasePanel.tsx` with `admin.money`'s words.
-import type {
-  CaseCoveredSession,
-  CaseDetail,
-  CasesListItem,
-  ComplaintDecision,
+import {
+  type CaseCoveredSession,
+  type CaseDetail,
+  casesGenerateRefusal,
+  type CasesGenerateRefusal,
+  type CasesListItem,
+  type ComplaintDecision,
 } from '@ijazah/contracts/admin';
 
 import type { MessageKey } from '../../i18n';
@@ -111,6 +113,13 @@ function causeOf(error: unknown): string | undefined {
   return errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
 }
 
+const GENERATE_REFUSED: Readonly<Record<CasesGenerateRefusal, MessageKey>> = {
+  no_month_to_generate: 'admin.cases.generate.refused.noMonth',
+  party_suspended: 'admin.cases.generate.refused.partySuspended',
+  time_still_taken: 'admin.cases.generate.refused.timeTaken',
+  gender_mismatch: 'admin.cases.generate.refused.genderMismatch',
+};
+
 /** The words of a refused resolve or dismiss (T035, T036, T071): by its code and cause. */
 export function closingFailure(error: unknown): ErrorMessage {
   switch (errorCodeOf(error)) {
@@ -129,6 +138,9 @@ export function closingFailure(error: unknown): ErrorMessage {
       if (cause === 'closed_by_reinstatement') {
         return { key: 'admin.cases.close.refused.closedByReinstatement' };
       }
+      // 006:T048's follow-up (2): the paid month not generated, the case left open.
+      const generate = casesGenerateRefusal.safeParse(cause);
+      if (generate.success) return { key: GENERATE_REFUSED[generate.data] };
       return { key: 'admin.dialogs.submitError' };
     }
     default:

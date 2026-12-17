@@ -13,7 +13,14 @@ import type { PaymentDetail, PaymentRow } from './queries';
 type Translate = ReturnType<typeof useT>;
 type Order = Pick<
   PaymentRow & PaymentDetail,
-  'status' | 'charged' | 'gross_piasters' | 'egpAwaited' | 'refunded' | 'refunded_piasters'
+  | 'status'
+  | 'charged'
+  | 'shown'
+  | 'shownRefunded'
+  | 'gross_piasters'
+  | 'egpAwaited'
+  | 'refunded'
+  | 'refunded_piasters'
 >;
 
 /** Whether an administrator has to record what the order brought. */
@@ -32,12 +39,25 @@ export function poundsText(order: Order, locale: Locale, t: Translate): string {
     : formatPounds(piasters(order.gross_piasters), locale);
 }
 
-/** What was refunded, in the order's currency beside its pounds; a dash for nothing. */
+/**
+ * 006:T067 (FR-PRICE-13): what the student was shown beside the pounds charged instead of it, said as
+ * collected only once paid; undefined on an order charged in the amount shown.
+ */
+export function shownText(order: Order, locale: Locale, t: Translate): string | undefined {
+  if (order.shown === undefined) return undefined;
+  const collected = order.status === 'paid' || order.status === 'refunded';
+  return t(collected ? 'admin.payments.shown.collected' : 'admin.payments.shown.toCollect', {
+    shown: formatMoney(order.shown, locale),
+    amount: formatPounds(piasters(order.gross_piasters), locale),
+  });
+}
+
+/** What was refunded, in the currency the student reads beside its pounds; a dash for nothing. */
 export function refundedText(order: Order, locale: Locale, t: Translate): string {
   if (order.refunded === undefined && order.refunded_piasters === 0)
     return t('admin.payments.dash');
   return formatMoneyAndPounds(
-    order.refunded,
+    order.shownRefunded ?? order.refunded,
     order.egpAwaited === true
       ? t('admin.payments.awaited.value')
       : formatPounds(piasters(order.refunded_piasters), locale),
@@ -47,7 +67,17 @@ export function refundedText(order: Order, locale: Locale, t: Translate): string
 
 /** What was charged beside its pounds, for another page's sentence. */
 export function chargeText(order: Order, locale: Locale, t: Translate): string {
-  return formatMoneyAndPounds(order.charged, poundsText(order, locale, t), locale);
+  return formatMoneyAndPounds(chargeRead(order), poundsText(order, locale, t), locale);
+}
+
+/** 006:T067: the amount the student reads: the one shown, else the one charged. */
+export function chargeRead(order: Pick<Order, 'charged' | 'shown'>): Order['charged'] {
+  return order.shown ?? order.charged;
+}
+
+/** An amount, or a dash for none. */
+export function moneyOrDash(amount: Order['charged'], locale: Locale, t: Translate): string {
+  return amount === undefined ? t('admin.payments.dash') : formatMoney(amount, locale);
 }
 
 /** The charge in its own currency; undefined where the order is in pounds. */

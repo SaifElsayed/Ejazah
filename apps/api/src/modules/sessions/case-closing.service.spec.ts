@@ -11,6 +11,8 @@
 //     `not_open` when the case is no longer open (`closeCase` answering null; the note under T035,
 //     Q2); each refusal logged once with ids and its reason, marked «logged»;
 //   - no completion check (the note under T035, F9);
+//   - 006:T048's follow-up (2): `cases.resolve` with `generateMonths` generates, then closes; on a case
+//     of another reason, or where none is composed, it is refused and writes nothing;
 //   - T036: a `student_suspended` case is handed to the suspension service, `cases.resolve` as the
 //     student cleared and `cases.dismiss` as the fault confirmed, which close it themselves
 //     (`suspension-case.service.spec.ts`); no other reason reaches it.
@@ -73,6 +75,49 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
   return thrown;
 }
 
+describe('cases.resolve with the paid month’s sessions (006:T048, follow-up 2)', () => {
+  const order = (found: CaseRecord, composed = true) => {
+    const steps: string[] = [];
+    const lines: unknown[] = [];
+    const closing = createCaseClosing({
+      log: { info: (fields: unknown) => lines.push(fields) },
+      suspension: { clear: async () => undefined, confirmFault: async () => undefined },
+      ...(composed
+        ? { months: { generate: async (_tx, id) => (steps.push(`generate ${id}`), [2]) } }
+        : {}),
+      store: {
+        caseRecordOf: async () => found,
+        closeCase: async () => (steps.push('close'), CLOSED_AT),
+      },
+    });
+    const call = () =>
+      closing.resolve(tx, ADMIN, { caseId: CASE, note: 'خلا الموعد', generateMonths: true });
+    return { call, steps, lines };
+  };
+
+  it.each(['slot_unavailable', 'party_restricted'])(
+    'generates the months, then closes the %s case',
+    async (reason) => {
+      const { call, steps } = order(record({ reason }));
+      expect(await call()).toEqual({ caseId: CASE, status: 'resolved', generatedMonths: [2] });
+      expect(steps).toEqual([`generate ${ENROLLMENT}`, 'close']);
+    },
+  );
+
+  it.each([
+    ['a case of another reason', 'duplicate_payment', true],
+    ['an application that composes none', 'slot_unavailable', false],
+  ] as const)('refuses %s: nothing generated, nothing closed', async (_name, reason, composed) => {
+    const { call, steps, lines } = order(record({ reason }), composed);
+    const refused = await refusalOf(call());
+    expect(refused.code).toBe('CONFLICT');
+    expect(refused.details).toEqual([{ path: 'cause', code: 'no_month_to_generate' }]);
+    expect(isRefusalLogged(refused)).toBe(true);
+    expect(lines).toHaveLength(1);
+    expect(steps).toEqual([]);
+  });
+});
+
 describe('cases.resolve and cases.dismiss close a compensation case (FR-422)', () => {
   it('resolves it with compensation_ordered, the note and the administrator', async () => {
     const { closing, closings, lines } = closingOver(record());
@@ -83,7 +128,12 @@ describe('cases.resolve and cases.dismiss close a compensation case (FR-422)', (
     expect(closings).toEqual([
       [
         CASE,
-        { status: 'resolved', resolution: 'compensation_ordered', note: 'أُعيد المبلغ', adminId: ADMIN },
+        {
+          status: 'resolved',
+          resolution: 'compensation_ordered',
+          note: 'أُعيد المبلغ',
+          adminId: ADMIN,
+        },
       ],
     ]);
     expect(lines).toEqual([]);
@@ -127,7 +177,11 @@ describe('the refusals, each writing nothing and logged once', () => {
   it.each([
     ['no such case', null, 'not_found'],
     ['a session dispute', record({ kind: 'session_dispute' }), 'not_found'],
-    ['a complaint (T060 decides it)', record({ kind: 'absence_complaint', reason: 'نص' }), 'complaint'],
+    [
+      'a complaint (T060 decides it)',
+      record({ kind: 'absence_complaint', reason: 'نص' }),
+      'complaint',
+    ],
   ] as const)('refuses %s NOT_FOUND on both', async (_name, found, reason) => {
     for (const close of ['resolve', 'dismiss'] as const) {
       const { closing, closings, lines } = closingOver(found);

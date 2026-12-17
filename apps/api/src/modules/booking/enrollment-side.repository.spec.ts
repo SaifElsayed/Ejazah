@@ -360,6 +360,8 @@ describe('enrollmentsPage (T008, U3)', () => {
     snapshotSessionCount: 4,
     cancellationReason: null,
     slotReleasedAt: null,
+    // 004:T098: no `programmes` row.
+    programme: null,
   };
 
   it('with no filter and no cursor: every enrollment, newest first, up to take', async () => {
@@ -374,6 +376,7 @@ describe('enrollmentsPage (T008, U3)', () => {
         sessionCount: 4,
         cancellationReason: null,
         slotReleasedAt: null,
+        programme: false,
       },
     ]);
     expect(calls[0]?.args).toMatchObject({ where: { AND: [] }, orderBy: { id: 'desc' }, take: 3 });

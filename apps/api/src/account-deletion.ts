@@ -34,6 +34,8 @@ export interface AccountDeletionDependencies {
   readonly log: Logger;
   /** 005:T032: `render-certificate` enqueued after the caller's commit, on the process's queue. */
   readonly renders: certification.IjazahRequestServiceDependencies['renders'];
+  /** 005:T047: the notifications module's writer, for the student asked for their name. */
+  readonly nameNotices: NonNullable<certification.IjazahRequestServiceDependencies['nameNotices']>;
 }
 
 /** The composition: the registry, certification's request service, and identity's bindings. */
@@ -62,6 +64,7 @@ export function composeAccountDeletion({
   idempotency,
   log,
   renders,
+  nameNotices,
 }: AccountDeletionDependencies): AccountDeletion {
   // The one registry of an account's end (FR-142): the admin module's standing actions and the
   // identity module's deletion call it, and the modules that keep what an account had subscribe to it
@@ -98,6 +101,7 @@ export function composeAccountDeletion({
     log,
     // 005:T032: the ports' re-freeze of an ijazah before its sign-off re-renders it after the commit.
     renders,
+    nameNotices,
   });
   consequences.subscribe(ijazahRequests.deletionConsequence());
 

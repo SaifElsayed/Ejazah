@@ -324,7 +324,13 @@ export const programmeNotesUpdateOutput = programmeNotes;
  * `programme.notes.update`'s `CONFLICT` cause: the pair has no notes on the track yet; the offer
  * writes the first ones.
  */
-export const programmeNotesUpdateRefusal = z.enum(['notes_not_written']);
+export const programmeNotesUpdateRefusal = z.enum([
+  'notes_not_written',
+  // 005:T043 (batch A1): the pair may not meet since a gender correction; a block by the student
+  // stands. Additive.
+  'gender_mismatch',
+  'chat_blocked',
+]);
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
 export const assessmentKind = z.enum(['paid', 'free', 'none']);
@@ -346,7 +352,17 @@ export const programmeGetOutput = z.object({
   monthCount: z.int().positive().nullable(),
   /** The paid month's last session's end (`lastToEnd`, R-507). */
   nextDueAt: z.iso.datetime().nullable(),
-  paused: z.object({ since: z.iso.datetime() }).nullable(),
+  /**
+   * 006:T073 (PR #176 r2): `cause`, to the student alone: the month could not be charged because the
+   * payment gateway takes neither his currency nor the pound now, which no other card changes. Absent
+   * otherwise. Additive (R-API-9).
+   */
+  paused: z
+    .object({
+      since: z.iso.datetime(),
+      cause: z.enum(['currency_not_chargeable']).exactOptional(),
+    })
+    .nullable(),
   /**
    * 006:T018 (Q-f3 (a), the owner, 2026-11-24): `programme.renew` would be accepted now. With a card
    * saved, true only after the month's automatic charge failed or expired («pay now», «change
@@ -415,6 +431,12 @@ export const programmeGetOutput = z.object({
    * `closed` and `not_absent_twice` rules); the student's, false to the teacher. Additive (R-API-9).
    */
   refundRequestOpen: z.boolean().optional(),
+  /**
+   * 006:T048's follow-up (1): the paid months that hold no session yet, whose generation was refused
+   * and whose case is open, to the student alone; absent with none. The words are the app's. Additive
+   * (R-API-9).
+   */
+  paidMonthsWithoutSessions: z.array(z.int().positive()).min(1).exactOptional(),
   /**
    * 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
    * التجديد يكون لكل اشتراك»): the enrollment's renewal switch (`programmes.renewal_enabled`), the
@@ -653,6 +675,8 @@ export const programmePayRefusal = z.enum([
   'consent_required',
   'consent_not_asked',
   'consent_outdated',
+  // 003:T144 (batch A1; FR-GENDER-2): a gender corrected since, so the pair may not meet. Additive.
+  'gender_mismatch',
 ]);
 
 /**

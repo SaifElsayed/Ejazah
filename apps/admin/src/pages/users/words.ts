@@ -64,6 +64,7 @@ const LIFT_CAUSE: Readonly<Record<LiftCause, MessageKey>> = {
   time_taken: 'admin.users.lift.result.timeTaken',
   refunded: 'admin.users.lift.result.refunded',
   gender_mismatch: 'admin.users.lift.result.genderMismatch',
+  programme_enrollment: 'admin.users.lift.result.programmeEnrollment',
 };
 
 /** An enrollment's result: restored, or the cause that left it ended. */

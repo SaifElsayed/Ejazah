@@ -47,6 +47,7 @@ function world(marked: readonly { enrollmentId: string; teacherNoShows: number }
           sessionCount: 4,
           cancellationReason: null,
           slotReleasedAt: null,
+          programme: false,
         },
         {
           enrollmentId: FIRST,
@@ -57,6 +58,7 @@ function world(marked: readonly { enrollmentId: string; teacherNoShows: number }
           sessionCount: 4,
           cancellationReason: null,
           slotReleasedAt: null,
+          programme: false,
         },
       ];
       return {

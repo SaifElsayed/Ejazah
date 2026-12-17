@@ -65,6 +65,8 @@ function order(n: number, overrides: Partial<MonitorOrderRow> = {}): MonitorOrde
     refundedMinor: 0n,
     refundReportedAt: null,
     currency: 'EGP',
+    shownCurrency: null,
+    shownMinor: null,
     createdAt: new Date(CREATED[n - 1] ?? '2026-11-09T10:00:00Z'),
     kind: 'package',
     instalmentMonth: null,
@@ -535,6 +537,27 @@ describe('payments.get', () => {
     const before = await serviceOver(storeOf(orders)).get(tx, orderId(1));
     expect(before).not.toHaveProperty('teacherShareRatePercent');
     expect(before).not.toHaveProperty('teacherShare_piasters');
+  });
+
+  it('006:T067: an order charged in pounds answers the amount shown, and the same part of it refunded', async () => {
+    const pounds = order(3, {
+      status: 'paid',
+      chargedMinor: 1_013_333n,
+      grossPiasters: 1_013_333n,
+      shownCurrency: 'SAR',
+      shownMinor: 76_000n,
+    });
+    const half = { ...pounds, refundedMinor: 506_667n, refundedPiasters: 506_667n };
+    const read = (row: MonitorOrderRow) => serviceOver(storeOf([row])).get(tx, orderId(3));
+    const shown = { currency: 'SAR', amount_minor: 76_000 };
+    expect(await read(pounds)).toMatchObject({ shown, gross_piasters: 1_013_333 });
+    expect(await read(pounds)).not.toHaveProperty('shownRefunded');
+    expect(await read(half)).toMatchObject({
+      shown,
+      shownRefunded: { currency: 'SAR', amount_minor: 38_000 },
+      refunded_piasters: 506_667,
+    });
+    expect(await read(order(3))).not.toHaveProperty('shown');
   });
 
   it('answers the refunded total and, once set, when the gateway flagged a refund with no amount (003:T102, Q-2 (a))', async () => {

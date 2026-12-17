@@ -11,17 +11,21 @@
 //      `enrollment_events` row; one with a `paid` order is never cancelled, and stays awaiting
 //      payment for `confirm-enrollment` (FR-363 as amended 2026-11-03).
 //   3. THE HAND-OFF. Every `paid` order whose paid event was recorded at least
-//      `checkout_confirmation_timeout_seconds` before the run, whose enrollment is `pending_payment`
-//      or `cancelled`, and that no compensation case of its enrollment covers (`case-cover.ts`, the
-//      confirm job's rule, T082: paid before a case was opened, while one is open, or before one was
-//      closed), is handed to `confirm-enrollment` (job id `paymentId`, through payments'
+//      `checkout_confirmation_timeout_seconds` before the run, that the job has not confirmed, whatever
+//      its enrollment's status (T146), and that no compensation case of its enrollment covers
+//      (`case-cover.ts`, the confirm job's rule, T082: paid before a case was opened, while one is
+//      open, or before one was closed; for a programme's order, which the job marks itself, only
+//      while one is open), is handed to `confirm-enrollment` (job id `paymentId`, through payments'
 //      `ConfirmationQueue`), so a paid event whose enqueue was lost after its commit is confirmed all
 //      the same, and a paid enrollment a new checkout or another student's hold cancelled meanwhile
 //      is confirmed by the late branch or gets one compensation case, never left cancelled without
 //      one. An order an open case covers is not handed on: the job would only leave it to that case.
-//      T083 (the owner's decision of 2026-12-08, (a)): only the orders of those two statuses are read,
-//      so a run's work does not grow with every order the platform takes; no unconfirmed one of
-//      theirs is left out, however old.
+//      T146 (SRS FR-PAYG-19): so a programme's assessment, month or rest paid on a `confirmed`
+//      enrollment is generated, and a second paid `package` order on a `confirmed`, `completed` or
+//      `terminated_no_show` one gets its `duplicate_payment` case (FR-375), though the enqueue was
+//      lost. T083 (the owner's decision of 2026-12-08, (a)): an order confirmed is not read, so a
+//      run's work does not grow with every order the platform takes; no unconfirmed one is left out,
+//      however old.
 //      The job decides under its own locks; the sweep only reads, with no lock, and enqueues after
 //      the page's transaction. A failed enqueue fails the run, and the queue runs it again.
 //
@@ -46,8 +50,6 @@ import { z } from 'zod';
 import type { Database, Transaction } from '../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import {
-  AWAITING_CONFIRMATION_STATUSES,
-  awaitingConfirmationAmong,
   expiredEnrollmentHoldIds,
   keyShareStudentsOfHolds,
   type PaymentOutcomeNotices,
@@ -96,10 +98,6 @@ export interface PendingPaymentSteps {
     after: string | undefined,
     limit: number,
   ): Promise<readonly PaidOrderRef[]>;
-  awaitingConfirmation(
-    tx: Transaction,
-    enrollmentIds: readonly string[],
-  ): Promise<readonly string[]>;
   cases(
     tx: Transaction,
     enrollmentIds: readonly string[],
@@ -117,10 +115,7 @@ export function pendingPaymentStepsOf(notices: PaymentOutcomeNotices): PendingPa
       await keyShareStudentsOfHolds(tx, holdIds);
       return releaseHolds(tx, holdIds, 'expired', { at, orders: orderStandingsOf, notices });
     },
-    // T083: only the orders whose enrollment booking says may still be confirmed are read.
-    paidOrders: (tx, recordedBefore, after, limit) =>
-      paidOrdersRecordedBefore(tx, recordedBefore, AWAITING_CONFIRMATION_STATUSES, after, limit),
-    awaitingConfirmation: awaitingConfirmationAmong,
+    paidOrders: paidOrdersRecordedBefore,
     cases: caseInstantsAmong,
   };
 }
@@ -148,18 +143,16 @@ export function expirePendingPayments({
   clock = () => new Date(),
   pageSize = EXPIRY_PAGE_SIZE,
 }: ExpirePendingPaymentsOptions): Job {
-  /** The page's paid orders whose enrollment awaits confirmation and that no case covers. */
+  /** The page's paid orders that no case of their enrollment covers (this file's head, 3). */
   const due = async (tx: Transaction, orders: readonly PaidOrderRef[]): Promise<string[]> => {
-    const awaiting = new Set(
-      await steps.awaitingConfirmation(tx, [...new Set(orders.map((o) => o.enrollmentId))]),
-    );
-    if (awaiting.size === 0) return [];
-    const cases = await steps.cases(tx, [...awaiting]);
+    if (orders.length === 0) return [];
+    const cases = await steps.cases(tx, [...new Set(orders.map((o) => o.enrollmentId))]);
     return orders
-      .filter(
-        ({ enrollmentId, paidRecordedAt }) =>
-          awaiting.has(enrollmentId) && !covers(cases.get(enrollmentId) ?? null, paidRecordedAt),
-      )
+      .filter(({ enrollmentId, paidRecordedAt, marked }) => {
+        const own = cases.get(enrollmentId) ?? null;
+        // T146: an order the job marks and has not marked was settled by no case closed since.
+        return marked ? own?.open !== true : !covers(own, paidRecordedAt);
+      })
       .map(({ paymentId }) => paymentId);
   };
 

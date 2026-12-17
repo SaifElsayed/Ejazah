@@ -570,6 +570,7 @@ export async function enrollOnHold(
     slotTimezone: slot.timezone,
     purchasedAt: at,
     quotedFirstSessionLocalDate: first.requestedLocalDate,
+    ...(pkg.isProgramme ? { bookedPrices: pkg.usdPrices } : {}),
   });
   if (!(await store.linkActiveGroup(tx, hold, enrolment.enrollmentId, at, group.length))) {
     throw new DomainError('HOLD_EXPIRED');

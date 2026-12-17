@@ -1418,7 +1418,10 @@ async function build(): Promise<Built> {
     booking: createBookingServices({
       database,
       settings,
-      ijazahRequests: { of: (tx, enrollmentIds) => certification.of(tx, enrollmentIds) },
+      ijazahRequests: {
+        of: (tx, enrollmentIds) => certification.of(tx, enrollmentIds),
+        awaitingName: (tx, studentUserId) => certification.awaitingName(tx, studentUserId),
+      },
       // 006:T007: `programme.offer`, keyed, its amounts payments', as `main.ts` binds it.
       idempotency,
       log,
@@ -2287,6 +2290,7 @@ async function build(): Promise<Built> {
          WHERE u.gender::text = ${gender}
            AND t.verification_status::text = 'approved'
            AND u.deleted_at IS NULL
+           AND u.deletion_requested_at IS NULL
            AND t.payout_verified_at IS NOT NULL
            AND u.account_status::text NOT IN ('suspended', 'banned')
            AND EXISTS (SELECT 1 FROM packages p WHERE p.teacher_user_id = u.id AND p.is_active
@@ -2300,6 +2304,7 @@ async function build(): Promise<Built> {
          WHERE u.gender::text = ${gender}
            AND t.verification_status::text = 'approved'
            AND u.deleted_at IS NULL
+           AND u.deletion_requested_at IS NULL
            AND t.payout_verified_at IS NOT NULL
            AND u.account_status::text NOT IN ('suspended', 'banned')
            AND (((${track}::text IS NULL OR ${track}::text = 'recitation')

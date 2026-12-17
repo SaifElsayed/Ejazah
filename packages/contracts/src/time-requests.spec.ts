@@ -209,6 +209,22 @@ describe('006:T042 programme.timeRequests, the next month', () => {
     ).toBe(false);
   });
 
+  it('answers a next month of 0, under a discount of 100 % (PR #176 r2, follow-up 1)', () => {
+    const section = {
+      shown: true,
+      sendable: true,
+      opensAt: '2026-12-20T16:45:00.000Z',
+      cutoffAt: '2026-12-25T16:00:00.000Z',
+      times: [{ slotId: OLD, dayOfWeek: 2, startTimeLocal: '18:00' }],
+      cap: 3,
+      cut: [],
+      leaving: [],
+      current: { sessionCount: 8, total_piasters: 0 },
+      next: { sessionCount: 8, sessionPrice_piasters: 0, total_piasters: 0 },
+    };
+    expect(timeRequestNextMonthOutput.parse(section)).toEqual(section);
+  });
+
   it('answers the section: the window, the times that renew, the cap’s cut and the price in numbers', () => {
     const section = {
       shown: true,

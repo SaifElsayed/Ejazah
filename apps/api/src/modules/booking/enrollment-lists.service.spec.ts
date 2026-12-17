@@ -96,6 +96,8 @@ function row(id: string, overrides: Partial<ListedEnrollmentRow> = {}): ListedEn
     slotReleasedAt: null,
     // 004:T082: a direct end's reason, answered as `endedByAdmin`.
     adminEndReason: null,
+    // 004:T098: no programme, so a ban's closing is paused while held.
+    programme: null,
     ...overrides,
   };
 }
@@ -198,6 +200,8 @@ function storeOf(
     cases?: Record<string, readonly EnrollmentCase[]>;
     /** 005:T006: each enrollment's latest ijazah request (certification's, through the port). */
     ijazahRequests?: Record<string, EnrollmentIjazahRequest>;
+    /** 005:T047: the student's oldest request waiting for their name (certification's). */
+    awaitingName?: { readonly enrollmentId: string; readonly teacherUserId: string };
     /** 006:T019, T020: each programme's marker, as booking's composed entry answers it. */
     programmes?: Record<string, EnrollmentProgramme>;
     /** 006:T029 (Q-p9 (a)): the sessions whose «did not happen» claim was agreed. */
@@ -262,6 +266,8 @@ function storeOf(
     },
     namesOf: async (_tx, ids) =>
       new Map(ids.flatMap((id) => (data.names?.[id] ? [[id, data.names[id]]] : []))),
+    // 005:T044: one gender; the other is the database's (`programme-pair.spec.ts`).
+    otherGenderAmong: async () => new Set(),
     subjectsOf: async (_tx, ids) => new Map(ids.map((id) => [id, { ...subject, id }])),
     namePrefixMatches: async (_tx, candidates, typed) => {
       asked.prefix.push({ candidates, typed });
@@ -303,6 +309,11 @@ function storeOf(
           return request === undefined ? [] : [[id, request] as const];
         }),
       );
+    },
+    // 005:T047.
+    awaitingNameOf: async (_tx, studentUserId) => {
+      expect(studentUserId).toBe(STUDENT);
+      return data.awaitingName ?? null;
     },
     // 006:T029 (Q-p9 (a)).
     notHeldAgreedAmong: async (_tx, enrollmentIds) => {
@@ -1041,7 +1052,7 @@ describe('the lists’ instant is the database’s clock on the read’s transac
       database: { $transaction: async (work: (tx: Transaction) => unknown) => work(tx) } as never,
       settings: { read: async (_key, schema) => schema.parse(2) },
       // 005:T006: the port, which these cases never reach (no detail is asked).
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       clock: async (on: Transaction) => {
         clocked.push(on);
         return AT_END;
@@ -1087,7 +1098,7 @@ describe('the lists’ instant is the database’s clock on the read’s transac
           return schema.parse(key === 'early_join_lead_minutes' ? 10 : 2);
         },
       },
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       clock: async () => new Date('2099-01-01T10:30:00Z'),
       store,
     });
@@ -1967,6 +1978,29 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
       enrolled: false,
       required: [],
       upcoming: [],
+    });
+  });
+
+  // 005:T047: a request comes once the enrollment is over, so the home has often no enrollment.
+  it('names the ijazah waiting for the student’s name, with an enrollment running or none', async () => {
+    const awaitingName = { enrollmentId: E2, teacherUserId: TEACHER };
+    const wanted = {
+      enrollmentId: E2,
+      teacher: { teacherId: TEACHER, ...named('أحمد سالم') },
+    };
+    const names = { [TEACHER]: 'أحمد سالم' };
+    const ended = storeOf({ awaitingName, names });
+    expect(await studentHomeOf(tx, ended.store, STUDENT, HOME_CLOCK, WINDOWS)).toEqual({
+      enrolled: false,
+      certificateNameWanted: wanted,
+      required: [],
+      upcoming: [],
+    });
+    const running = storeOf({ active: [row(E1)], awaitingName, names });
+    expect(await studentHomeOf(tx, running.store, STUDENT, HOME_CLOCK, WINDOWS)).toMatchObject({
+      enrolled: true,
+      certificateNameWanted: wanted,
+      required: [],
     });
   });
 

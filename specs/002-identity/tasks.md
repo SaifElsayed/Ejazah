@@ -922,6 +922,14 @@ The map of every decision of the design days to its task and batch: `C:\Users\am
   - Batch R4 (the redesign, R0's split in four).
   - Done: `useStackTransitions` (`apps/mobile/src/lib/stack-transitions.ts`) gives the options of each presentation, and the five Stacks take them: the pushed screens of all five, the root's time-zone modal and the transparent modal of `terms` and `privacy`, whose `'none'` stays, as the email sign-in's `'fade'` does. No route is a form sheet today; its entry names the animation unset, so the Stack's own move would not reach the native sheet. A change of reduce motion heard before the first answer wins over that answer. `stack-transitions.spec.tsx`: every Stack × direction × reduce motion × Android and iOS, the setting changed while open, the listener gone on unmount, the presentations and the two exceptions; 70 of its 78 cases red on the code before, the 8 of the exceptions red under named mutants. `auth-layout.spec.tsx` expects the stack's move beside `headerShown`. Left for the phone trial: the moves themselves (R4 lane G, 2026-12-15).
 
+### Batch A1, the deep review's fixes: money, booking and lessons (added 2026-12-17)
+
+The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\owner-decisions.md`: its numbers 1 to 31, N1 to N7, V1 to V15 and 16 to 18, and the two last sections), SRS DEC-154 to DEC-158 and DEC-160 to DEC-162, ADR 0032. Batch A2 (the panel and the platform) is recorded by its own first commit; the numbers missing here are its.
+
+- [x] T224 The tests the night review missed (N2): the two `held` lines of `worker.ts`, the release sweep's lock and second judgement, the push tokens at an administrator's deletion, the harness's count of teachers; and one structural spec that every path giving a weekly time locks the teacher's `users` row first (PR #167).
+  - Batch: A1, lane B.
+  > **Done (batch A1, lane B, 2026-12-17), tests only.** `held-files-binds.spec.ts` (the worker's two `held` lines); the release sweep's lock and its second judgement (`share-release.service.spec.ts`); the push tokens gone at an administrator's deletion (`teacher-deletion.spec.ts`); the harness leaves out a teacher whose deletion is pending (`discovery-world.ts`); and `weekly-time-locks.spec.ts`, which finds every write of a weekly time, walks up to the function that locks for it, and is red for a new one, or for one whose first lock is not the accounts'.
+
 ## Dependencies & Execution Order
 
 ### Phase Dependencies

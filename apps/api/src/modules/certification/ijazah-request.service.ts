@@ -68,7 +68,7 @@ import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { type LivePublisher, publisherOn } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, onList, publisherOn } from '../../platform/live/live-publisher.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import type { CredentialChain, NamingPackage } from '../catalog/index.js';
 import type { AccountConsequence } from '../identity/index.js';
@@ -136,6 +136,21 @@ export interface OpenRequest {
   readonly teacherUserId: string;
   readonly status: IjazahRequestStatus;
   readonly signatureStorageKey: string | null;
+}
+
+/**
+ * 005:T047 (decision 11): where a request that waits for the student's name records their push, on
+ * the send's transaction (R-HONEST-5: the enrollment's id alone); `main.ts` binds the one writer.
+ */
+export interface CertificateNameNotices {
+  record(
+    tx: Transaction,
+    notice: {
+      readonly userId: string;
+      readonly type: 'certificate_name_requested';
+      readonly payload: { readonly enrollmentId: string };
+    },
+  ): Promise<unknown>;
 }
 
 /** What the request reads, locks and writes, each on the call's transaction. */
@@ -214,6 +229,8 @@ export interface IjazahRequestDependencies {
   readonly log: IjazahRequestLog;
   /** 005:T032: `render-certificate`, enqueued after the caller's commit for a re-frozen ijazah. */
   readonly renders: RenderQueue;
+  /** 005:T047: none bound, none told. */
+  readonly nameNotices?: CertificateNameNotices;
 }
 
 /** 005:T032: the caller's after-commit list, its `afterCommitDo` present. */
@@ -334,9 +351,9 @@ export class IjazahRequestService {
   async send(
     teacherUserId: string,
     { idempotencyKey, ...input }: IjazahRequestsSendInput,
-    live: Pick<LivePublisher, 'afterCommit'>,
+    live: LivePublisher,
   ): Promise<IjazahRequestsSendOutput> {
-    const { idempotency, drawId } = this.#dependencies;
+    const { idempotency, drawId, nameNotices } = this.#dependencies;
     const request = { scope: SEND_SCOPE, key: idempotencyKey, actorId: teacherUserId, input };
     const replayed = await idempotency.completed<IjazahRequestsSendOutput>(request);
     if (replayed !== undefined) return replayed;
@@ -346,6 +363,16 @@ export class IjazahRequestService {
     try {
       outcome = await idempotency.run(request, async (tx) => {
         const sent = await this.#sendLocked(tx, teacherUserId, input, requestId, copy);
+        if (sent.status === 'awaiting_student_name') {
+          // 005:T047: the student's account is held by the send's own locks.
+          await onList(tx, live, async () =>
+            nameNotices?.record(tx, {
+              userId: sent.studentUserId,
+              type: 'certificate_name_requested',
+              payload: { enrollmentId: input.enrollmentId },
+            }),
+          );
+        }
         live.afterCommit([teacherUserId, sent.studentUserId], {
           type: 'ijazahRequest',
           enrollmentId: input.enrollmentId,
@@ -385,6 +412,18 @@ export class IjazahRequestService {
     if (enrollmentIds.length === 0) return new Map();
     const latest = await this.#dependencies.store.latestAmong(tx, enrollmentIds);
     return new Map([...latest].map(([enrollmentId, read]) => [enrollmentId, readOf(read)]));
+  }
+
+  /** 005:T047: `EnrollmentIjazahRequests.awaitingName` (booking's port): the student's oldest. */
+  async awaitingName(
+    tx: Transaction,
+    studentUserId: string,
+  ): Promise<{ readonly enrollmentId: string; readonly teacherUserId: string } | null> {
+    const open = await this.#dependencies.store.openOfStudent(tx, studentUserId);
+    const waiting = open.find(({ status }) => status === 'awaiting_student_name');
+    return waiting === undefined
+      ? null
+      : { enrollmentId: waiting.enrollmentId, teacherUserId: waiting.teacherUserId };
   }
 
   /** `AwaitingNameRelease.release` (identity's port): the student's account is already locked. */

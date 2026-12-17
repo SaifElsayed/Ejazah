@@ -19,6 +19,7 @@
 //   same way: what is owed follows the final outcome (FR-462).
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import {
   holdRemedy,
   type LapseKind,
@@ -92,6 +93,28 @@ export function unstartedMakeupOf(
 /** The ids of the session's make-ups still `scheduled`: the rows its caller locks with it. */
 export function scheduledMakeupIds(makeups: readonly MakeupOfSession[]): string[] {
   return makeups.filter(({ status }) => status === 'scheduled').map(({ id }) => id);
+}
+
+/** What `lockSessionAndMakeup` reads and locks, each on the caller's transaction. */
+export interface SessionAndMakeupLocks {
+  makeupsOf(tx: Transaction, sessionId: string): Promise<readonly MakeupOfSession[]>;
+  lockSessions(tx: Transaction, ids: readonly string[]): Promise<void>;
+  lockRemedyOfSession(tx: Transaction, sessionId: string): Promise<void>;
+}
+
+/**
+ * kernel.md, «evaluation, a review or dispute resolution» and the revision's row: the session and its
+ * scheduled make-ups in one call, id order, then its remedy, after the enrollment's lock the caller
+ * holds. The revision's, the correction's and (004:T096) the review's.
+ */
+export async function lockSessionAndMakeup(
+  tx: Transaction,
+  store: SessionAndMakeupLocks,
+  sessionId: string,
+): Promise<void> {
+  const makeups = await store.makeupsOf(tx, sessionId);
+  await store.lockSessions(tx, [sessionId, ...scheduledMakeupIds(makeups)].sort());
+  await store.lockRemedyOfSession(tx, sessionId);
 }
 
 /** One make-up withdrawn: its status, its row; whether it moved (else the caller's invariant broke). */
@@ -226,4 +249,35 @@ export async function settleAfterRuling(
     { enrollmentId, sessionId, kind: 'remedy_lapsed_by_ruling', occurredAt: at },
   ]);
   return { withdrawnMakeupId, lapsedRemedyId: remedy.id, revivedRemedyId: null };
+}
+
+/**
+ * 003:T131, 004:T096: `settleAfterRuling` with its signals (after the commit) and its line for a
+ * make-up withdrawn or a remedy revived: the revision's, the correction's and the review's.
+ */
+export async function settleAndTell(
+  tx: Transaction,
+  store: MakeupWithdrawalStore,
+  write: { sessionId: string; enrollmentId: string; outcome: string; at: Date },
+  parties: { readonly studentUserId: string; readonly teacherUserId: string },
+  { live, log }: { live: LivePublisher | undefined; log: Pick<Logger, 'info' | 'warn'> },
+): Promise<void> {
+  const { sessionId, enrollmentId } = write;
+  const settled = await settleAfterRuling(tx, store, write);
+  if (settled.withdrawnMakeupId !== null) {
+    const makeupSessionId = settled.withdrawnMakeupId;
+    // Q-s2-3 (a): inside a keyed call's effect, so a replay tells nothing.
+    withdrawalSignals(live, parties, { enrollmentId, sessionId, makeupSessionId });
+    log.warn(
+      { sessionId, makeupSessionId, action: 'makeup_withdrawn' },
+      'A ruling withdrew the make-up',
+    );
+  }
+  if (settled.revivedRemedyId !== null) {
+    // PR #164 r1 Major 1: an automatic move, one line of ids and its action.
+    log.info(
+      { remedyId: settled.revivedRemedyId, sessionId, action: 'revived_by_ruling' },
+      'A ruling revived the remedy',
+    );
+  }
 }

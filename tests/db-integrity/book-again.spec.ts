@@ -920,7 +920,7 @@ describe('booking.programme.bookAgain on the ijazah track (006:T046, FR-791)', (
     return createBookingServices({
       database,
       settings,
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       idempotency,
       log: { info: () => undefined },
       programmeAmounts: programmeOfferAmountsOf,

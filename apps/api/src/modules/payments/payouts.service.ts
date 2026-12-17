@@ -104,6 +104,7 @@ import {
   refundPartsOf,
   refundShareOf,
   type ReleaseOrder,
+  withheldBy,
 } from './share-release.rules.js';
 import {
   type EnrollmentReleases,
@@ -143,6 +144,9 @@ type ExcusedRefusal =
   | 'not_excused'
   // 006:T065 (FR-813): the release holds another amount than the one the administrator saw.
   | 'amount_changed'
+  // 003:T120: a matter is open on its enrollment, or the teacher left the ijazah programme.
+  | 'waits_for_case'
+  | 'withdrawn'
   | 'cancelled';
 
 /** 006:T018 (FU-E1): a paid order a release draws from, and the amount from it. */
@@ -168,7 +172,11 @@ export interface ReleaseLine {
   readonly state: ShareReleaseState;
   readonly fallsDueAt?: Date;
   readonly waitsForCase: boolean;
+  /** 003:T120 (DEC-85): never to be paid: the teacher left the ijazah programme before it was. */
+  readonly withdrawn?: true;
   readonly paidAt?: Date;
+  /** 003:T149 (DEC-162): what an end left with the platform for the absences after the last lesson. */
+  readonly absences_piasters: Piasters;
   /** 006:T018 (FU-E1): the paid orders it draws from, in the order drawn, with the amount from each. */
   readonly orders: readonly ReleaseDraw[];
 }
@@ -237,7 +245,31 @@ function drawnInOrder(
   });
 }
 
-/** Every release of `one`: the written ones, then the owed ones the rules plan. */
+/**
+ * 003:T149 (DEC-162): the absences a written end left out, where the rules still give the amount
+ * written; nothing on one written otherwise (before this rule, or a refund or an outcome since), whose
+ * amount this would not explain.
+ */
+function absencesOf(
+  facts: EnrollmentReleases['facts'],
+  row: ReleaseRow,
+  at: { readonly windowHours: number; readonly now: Date },
+): Piasters {
+  if (!END_RELEASES.has(row.milestone)) return piasters(0);
+  const written = facts.written.filter(({ milestone }) => milestone !== row.milestone);
+  const again = plannedReleases({ ...facts, written }, at).find(
+    ({ milestone }) => milestone === row.milestone,
+  );
+  return again?.amount_piasters === row.amount_piasters &&
+    again.topup_piasters === row.topup_piasters
+    ? again.absences_piasters
+    : piasters(0);
+}
+
+/**
+ * Every release of `one`: the written ones, then the owed ones the rules plan. 003:T120: a written one
+ * not paid reads `held` while `payouts.mark` would refuse it (`withheldBy`); a paid one never changes.
+ */
 export function releaseLinesOf(
   one: EnrollmentReleases,
   { windowHours, now }: { readonly windowHours: number; readonly now: Date },
@@ -252,23 +284,29 @@ export function releaseLinesOf(
   const planned = plannedReleases(one.facts, { windowHours, now });
   const draws = drawsOf(one.facts, [...one.written, ...planned]);
   const drawnBy = (index: number): readonly ReleaseDraw[] => draws[index] ?? [];
-  const written = one.written.map((row, index): ReleaseLine => ({
-    ...base,
-    releaseId: row.id,
-    part: row.milestone,
-    amount_piasters: row.amount_piasters,
-    topup_piasters: row.topup_piasters,
-    state: row.markedAt === null ? 'due' : 'paid',
-    fallsDueAt: row.dueAt,
-    waitsForCase: false,
-    ...(row.markedAt === null ? {} : { paidAt: row.markedAt }),
-    orders: drawnBy(index),
-  }));
+  const written = one.written.map((row, index): ReleaseLine => {
+    const withheld = row.markedAt === null ? withheldBy(one.facts, row.milestone) : undefined;
+    return {
+      ...base,
+      releaseId: row.id,
+      part: row.milestone,
+      amount_piasters: row.amount_piasters,
+      topup_piasters: row.topup_piasters,
+      absences_piasters: absencesOf(one.facts, row, { windowHours, now }),
+      state: row.markedAt !== null ? 'paid' : withheld === undefined ? 'due' : 'held',
+      fallsDueAt: row.dueAt,
+      waitsForCase: withheld !== undefined,
+      ...(withheld === 'withdrawn' ? { withdrawn: true as const } : {}),
+      ...(row.markedAt === null ? {} : { paidAt: row.markedAt }),
+      orders: drawnBy(index),
+    };
+  });
   const owed = planned.map((release, index): ReleaseLine => ({
     ...base,
     part: release.milestone,
     amount_piasters: release.amount_piasters,
     topup_piasters: release.topup_piasters,
+    absences_piasters: release.absences_piasters,
     state: release.due ? 'due' : 'held',
     ...(release.dueAt === undefined ? {} : { fallsDueAt: release.dueAt }),
     waitsForCase: release.waitsForCase,
@@ -288,17 +326,27 @@ function closingCaseOf(one: EnrollmentReleases | undefined): EnrollmentCase | un
 type KnownLine = ReleaseLine & { readonly amount_piasters: Piasters };
 const isKnown = (line: ReleaseLine): line is KnownLine => line.amount_piasters !== null;
 
+/** 003:T120: one withdrawn is in no figure, the teacher is never paid it. */
 const amountsIn = (lines: readonly ReleaseLine[], state: ShareReleaseState): Piasters =>
   sumOf(
     lines
       .filter(isKnown)
-      .filter((line) => line.state === state)
+      .filter((line) => line.state === state && line.withdrawn !== true)
       .map(({ amount_piasters }) => amount_piasters),
   );
 
 /** 006:T062: the platform's addition, named only where there is one. */
 const additionIn = ({ topup_piasters }: { readonly topup_piasters: Piasters }) =>
   topup_piasters === 0 ? {} : { addition_piasters: toPlainNumber(topup_piasters) };
+
+/** 003:T149, 003:T120: the absences an end left out and a release withdrawn, each only where it is so. */
+const endingIn = ({
+  absences_piasters,
+  withdrawn,
+}: Pick<ReleaseLine, 'absences_piasters' | 'withdrawn'>) => ({
+  ...(absences_piasters === 0 ? {} : { absences_piasters: toPlainNumber(absences_piasters) }),
+  ...(withdrawn === undefined ? {} : { withdrawn }),
+});
 
 /** 003:T127: the share an enrollment's end releases took off, or undefined while none is written. */
 function endTakenOffOf(written: readonly ReleaseRow[]): Piasters | undefined {
@@ -447,7 +495,7 @@ export interface PayoutsStore {
   unmarkRelease(tx: Transaction, releaseId: string): Promise<boolean>;
   /**
    * 006:T032 (kernel.md, `payouts.addExcused`'s row): the teacher's account key-shared, then the
-   * enrollment's row locked `FOR UPDATE`, in the one order (T005's rule 2).
+   * enrollment's row locked `FOR UPDATE`, in the one order (T005's rule 2). 003:T120: the mark's too.
    */
   lockForExcuse(
     tx: Transaction,
@@ -665,6 +713,7 @@ export function createPayouts({
           part: line.part,
           amount_piasters: toPlainNumber(line.amount_piasters),
           ...additionIn(line),
+          ...endingIn(line),
           state: line.state,
           ...(line.fallsDueAt === undefined ? {} : { fallsDueAt: line.fallsDueAt.toISOString() }),
           waitsForCase: line.waitsForCase,
@@ -760,6 +809,7 @@ export function createPayouts({
             part: row.milestone,
             amount_piasters: row.amount_piasters,
             topup_piasters: row.topup_piasters,
+            absences_piasters: piasters(0),
             state: row.markedAt === null ? 'due' : 'paid',
             fallsDueAt: row.dueAt,
             waitsForCase: false,
@@ -875,6 +925,7 @@ export function createPayouts({
         part: line.part,
         amount_piasters: toPlainNumber(line.amount_piasters),
         ...additionIn(line),
+        ...endingIn(line),
         state: line.state,
         ...(line.fallsDueAt === undefined ? {} : { fallsDueAt: line.fallsDueAt.toISOString() }),
         waitsForCase: line.waitsForCase,
@@ -944,6 +995,17 @@ export function createPayouts({
         { scope: MARK_SCOPE, key: idempotencyKey, actorId: adminId, input },
         async (on) => {
           const ids = { adminId, releaseId };
+          // 003:T120 (kernel.md, `payouts.mark`'s row): judged under the enrollment's lock, which an
+          // opened case and an end take too, so none passes between the judgement and the mark.
+          const found = await store.releaseById(on, releaseId);
+          if (found === null) throw refusal(ids, 'NOT_FOUND', 'no_release');
+          if (found.markedAt === null && found.cancelledAt === null) {
+            const { enrollmentId, teacherUserId, milestone } = found;
+            await store.lockForExcuse(on, { teacherUserId, enrollmentId });
+            const [one] = await releasesAmong(on, [enrollmentId], store.reads);
+            const withheld = one === undefined ? undefined : withheldBy(one.facts, milestone);
+            if (withheld !== undefined) throw refusal(ids, 'CONFLICT', withheld);
+          }
           const at = await clock(on);
           const release = await store.markRelease(on, { releaseId, adminId, at, ...seen });
           if (release === null) {
@@ -1041,10 +1103,13 @@ export function createPayouts({
           if (cap.cause !== 'capped') throw refuse(cap.cause);
           if (amount_piasters > cap.cap_piasters) throw refuse('above_cap');
           const at = await clock(on);
+          // 003:T147 (DEC-160): above his share of what was paid, the platform's, outside the gateway.
+          const share_piasters = shareLeft(cap.cap_piasters, [cap.addition_piasters], piasters(0));
           const row = await store.insertExcused(on, {
             enrollmentId,
             teacherUserId: enrollment.teacherUserId,
             amount_piasters,
+            topup_piasters: shareLeft(amount_piasters, [share_piasters], piasters(0)),
             dueAt: at,
           });
           // Ids only: the reason and the amounts are the audit entry's, never a log line's.

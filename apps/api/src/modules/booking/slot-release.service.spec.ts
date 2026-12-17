@@ -51,6 +51,7 @@ const enrollment = (overrides: Partial<HeldEnrollment> = {}): HeldEnrollment => 
   confirmedAt: new Date('2026-10-01T09:00:00Z'),
   cancellationReason: 'admin',
   slotReleasedAt: null,
+  programme: false,
   ...overrides,
 });
 
@@ -266,6 +267,12 @@ describe('each refusal writes nothing (CONFLICT slot_not_held, NOT_FOUND)', () =
       { cases: [endCase('student_fault_confirmed', daysBefore(1), 'dismissed')] },
     ],
     ['a closing with no end case', 'not_restorable', { cases: [] }],
+    // 004:T098 (SRS DEC-155): a programme's end holds nothing, so there is nothing to release.
+    [
+      'a programme a ban ended',
+      'not_restorable',
+      { seen: enrollment({ programme: true }), cases: [endCase('student_banned', daysBefore(1))] },
+    ],
     [
       'a fault’s closing past its window',
       'hold_over',
@@ -381,6 +388,29 @@ describe('releaseHeldSlot, the release’s core (T082, Q-R15 (a))', () => {
     ).toEqual({ released: false, reason });
     expect(one.writes).toEqual([]);
     expect(one.lines).toEqual([]);
+  });
+});
+
+// 004:T098 (SRS DEC-155, FR-513 as amended): a direct end records a programme's release, though its end
+// holds nothing for anyone else to release.
+describe('releaseHeldSlot of a direct end on a programme (004:T098)', () => {
+  it.each([
+    [true, { released: true, at: NOW, caseId: CASE, kind: 'admin_ended' }],
+    [false, { released: false, reason: 'not_restorable' }],
+  ])('ofDirectEnd %s', async (ofDirectEnd, outcome) => {
+    const one = world({
+      seen: enrollment({ programme: true }),
+      cases: [endCase('admin_ended', NOW)],
+    });
+    expect(
+      await releaseHeldSlot(tx, ENROLLMENT, {
+        windowDays: async (setting) => SETTINGS[setting] ?? 0,
+        ofDirectEnd,
+        clock: async () => NOW,
+        store: one.store,
+      }),
+    ).toEqual(outcome);
+    expect(one.writes.length > 0).toBe(ofDirectEnd);
   });
 });
 

@@ -11,7 +11,7 @@
 // brand and the two error lines the pages share with the phone are repeated inside the group (the
 // owner's answer to B16's review, 2026-10-26). `web.verify` is Phase 4's.
 //
-// T005 of specs/005-certification (Q5 (a)): `notifications.push` too, the seven kinds' fixed push
+// T005 of specs/005-certification (Q5 (a)): `notifications.push` too, the nine kinds' fixed push
 // titles and bodies, which the worker's `deliver-notification` renders in the user's language at send
 // time (`pushCopyRenderer`).
 //

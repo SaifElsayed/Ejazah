@@ -268,7 +268,8 @@ export const timeRequestNextLeavingInput = z
 /** `programme.timeRequests.nextMonth`: the «الشهر القادم» section of an enrollment. */
 export const timeRequestNextMonthInput = z.object({ enrollmentId: z.uuid() }).strict();
 
-const nextMonthPiasters = z.int().positive();
+/** PR #176 r2, follow-up 1 (batch A1): 0 under a discount of 100 %. */
+const nextMonthPiasters = z.int().nonnegative();
 
 /**
  * Finding 3 (a1) (B-MW lane h; owner-decisions §H 63 (1); ERD changelog row 100, §15 rule 105): why

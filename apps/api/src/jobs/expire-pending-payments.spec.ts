@@ -8,9 +8,10 @@
 //      release under `'expired'` (which cancels with `payment_failed` or `payment_expired` and
 //      leaves an enrollment with a `paid` order awaiting payment), a page per transaction;
 //   3. every `paid` order whose paid event was recorded at least `checkout_confirmation_timeout_seconds`
-//      before the run, whose enrollment is `pending_payment` or `cancelled`, and that none of its
-//      enrollment's compensation cases covers (`case-cover.ts`, T082), is handed to
-//      `confirm-enrollment` by its id (M2, round 2 N1), after the page's reads.
+//      before the run, that the confirm job has not confirmed, whatever its enrollment's status
+//      (T146), and that none of its enrollment's compensation cases covers (`case-cover.ts`, T082; an
+//      order the job marks itself: while one is open), is handed to `confirm-enrollment` by its id
+//      (M2, round 2 N1), after the page's reads.
 //
 // A failed hand-off fails the run, for the queue's retry. Two runs leave what one leaves. The same
 // over the real tables, behind the webhook, is `tests/db-integrity/expire-pending-payments.spec.ts`.
@@ -37,6 +38,10 @@ interface Order {
   status: 'created' | 'paid' | 'failed' | 'expired';
   readonly expiresAt: Date;
   readonly paidRecordedAt: Date | null;
+  /** T146: a programme's order, which the confirm job marks itself. */
+  readonly marked?: boolean;
+  /** T146: the confirm job confirmed it. */
+  readonly confirmed?: boolean;
 }
 
 interface Hold {
@@ -157,22 +162,17 @@ function paymentsWorld({ orders = [], holds = [], enrollments = [] }: WorldRows)
         orders,
         (order) =>
           order.status === 'paid' &&
+          order.confirmed !== true &&
           order.paidRecordedAt !== null &&
           order.paidRecordedAt <= recordedBefore,
         after,
         limit,
-      ).map(({ id, enrollmentId, paidRecordedAt }) => ({
+      ).map(({ id, enrollmentId, paidRecordedAt, marked = false }) => ({
         paymentId: id,
         enrollmentId,
         paidRecordedAt,
+        marked,
       }));
-    },
-    awaitingConfirmation: async (client, ids) => {
-      expect(client).toBe(tx);
-      current?.push(`awaiting ${ids.join(',')}`);
-      return enrollments
-        .filter(({ id, status }) => ids.includes(id) && status !== 'confirmed')
-        .map(({ id }) => id);
     },
     cases: async (client, ids) => {
       expect(client).toBe(tx);
@@ -302,13 +302,22 @@ describe('expire-pending-payments (T040, FR-364)', () => {
     ]);
   });
 
-  it('hands to confirm-enrollment every paid order recorded before the timeout whose enrollment awaits it and that no case covers', async () => {
+  it('hands to confirm-enrollment every paid order recorded before the timeout that it has not confirmed and that no case covers', async () => {
     const recorded = at('2026-11-03T07:59:45Z');
     const world = paymentsWorld({
       orders: [
         { id: 'o1', enrollmentId: 'e1', status: 'paid', expiresAt: NOW, paidRecordedAt: recorded },
         { id: 'o2', enrollmentId: 'e2', status: 'paid', expiresAt: NOW, paidRecordedAt: recorded },
-        { id: 'o3', enrollmentId: 'e3', status: 'paid', expiresAt: NOW, paidRecordedAt: recorded },
+        {
+          id: 'o3',
+          enrollmentId: 'e3',
+          status: 'paid',
+          expiresAt: NOW,
+          paidRecordedAt: recorded,
+          confirmed: true,
+        },
+        // T146: a second order paid on the enrollment o3 confirmed.
+        { id: 'o3b', enrollmentId: 'e3', status: 'paid', expiresAt: NOW, paidRecordedAt: recorded },
         { id: 'o4', enrollmentId: 'e4', status: 'paid', expiresAt: NOW, paidRecordedAt: recorded },
         {
           id: 'o5',
@@ -364,12 +373,47 @@ describe('expire-pending-payments (T040, FR-364)', () => {
     const job = expirePendingPayments({ ...world, settings, clock: () => NOW, pageSize: 3 });
     await job.handle({});
     expect(settings.keys).toEqual([CONFIRMATION_TIMEOUT_SETTING]);
-    expect([...world.queued.keys()]).toEqual(['o1', 'o2', 'o7']);
+    expect([...world.queued.keys()]).toEqual(['o1', 'o2', 'o3b', 'o7']);
     expect(world.transactions.filter((calls) => calls[0]?.startsWith('paid'))).toEqual([
-      ['paid after -', 'awaiting e1,e2,e3', 'cases e1,e2'],
-      ['paid after o3', 'awaiting e4,e7,e8', 'cases e4,e7,e8'],
-      ['paid after o8', 'awaiting e9', 'cases e9'],
+      ['paid after -', 'cases e1,e2,e3'],
+      ['paid after o3b', 'cases e4,e7,e8'],
+      ['paid after o8', 'cases e9'],
     ]);
+  });
+
+  it('an order the job marks itself is covered by an open case alone, whatever a closed one’s instants (T146)', async () => {
+    const recorded = at('2026-11-03T07:59:45Z');
+    const later = at('2026-11-03T07:59:50Z');
+    const programme = (id: string, enrollmentId: string): Order => ({
+      id,
+      enrollmentId,
+      status: 'paid',
+      expiresAt: NOW,
+      paidRecordedAt: recorded,
+      marked: true,
+    });
+    const world = paymentsWorld({
+      orders: [programme('o1', 'e1'), programme('o2', 'e2'), programme('o3', 'e3')],
+      enrollments: [
+        { id: 'e1', status: 'confirmed' },
+        {
+          id: 'e2',
+          status: 'confirmed',
+          cases: { open: true, lastOpenedAt: later, lastClosedAt: null },
+        },
+        {
+          id: 'e3',
+          status: 'confirmed',
+          cases: { open: false, lastOpenedAt: later, lastClosedAt: later },
+        },
+      ],
+    });
+    await expirePendingPayments({
+      ...world,
+      settings: settingsOf(TIMEOUT_SECONDS),
+      clock: () => NOW,
+    }).handle({});
+    expect([...world.queued.keys()]).toEqual(['o1', 'o3']);
   });
 
   it('reads the timeout before any work, and refuses to run without it', async () => {

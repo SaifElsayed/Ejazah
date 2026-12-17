@@ -83,6 +83,7 @@ import {
   type DisputeHeldFiles,
   type DisputeMatterReads,
 } from '../sessions/index.js';
+import type { UngeneratedMonths } from '../sessions/index.js';
 // T071 of specs/004-sessions: a teacher's reinstatement resumes the paused enrollments (Q6 (a)).
 import { createTeacherReinstatement } from '../sessions/index.js';
 // T072 of specs/004-sessions: a ban's or a revocation's lift restores the enrollments it closed.
@@ -326,6 +327,8 @@ export interface AdminServiceDependencies extends AdminSessionDependencies {
   readonly exchangeRates?: HomeDependencies['exchangeRates'];
   /** 006:T065 (FR-813): payments' count for the home, filled by `main.ts`. */
   readonly paymentsAwaitingEgp?: HomeDependencies['paymentsAwaitingEgp'];
+  /** 006:T048's follow-up (2): the confirm job's step for a paid month with no session (`main.ts`). */
+  readonly ungeneratedMonths?: UngeneratedMonths;
   readonly encryptionKey: string;
   readonly inviteQueue: AdminInviteQueue;
   /** For the document viewer's signed links (T068). */
@@ -531,9 +534,11 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
         enrollments: dependencies.enrollmentSide,
         settings: dependencies.settings,
         log: dependencies.log,
+        months: dependencies.ungeneratedMonths,
       }),
       ...createCaseClosing({
         log: dependencies.log,
+        months: dependencies.ungeneratedMonths,
         // T036: a suspended student's case closed; T028's offer writes its no-free-week warn line.
         suspension: createSuspensionCase({
           enrollments: dependencies.enrollmentSide,

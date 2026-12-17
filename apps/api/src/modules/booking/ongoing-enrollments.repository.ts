@@ -14,7 +14,8 @@
 // end, through the one closing rule (sessions' `closingOf`, `latestEndCaseOf` and `restorableUntil`,
 // the cases read through moderation's `compensationCasesAmong`, as `slotUses` reads them). Every
 // other closing is not counted (a complaint's, a fault's, a deletion's, an administrator's direct
-// end), nor the counterparty of a ban's closing, whose enrollment the other party's end closed.
+// end), nor the counterparty of a ban's closing, whose enrollment the other party's end closed, nor
+// (T098, DEC-155) a programme a ban or a revocation ended: its slot is held no more.
 //
 // THE READS. One count over the two parties' indexes of the live enrollments; then the person's own
 // held closings, over the same indexes (a student's `cancelled` `admin`, a teacher's `cancelled`
@@ -58,7 +59,13 @@ export async function countOngoingEnrollments(
       ],
     },
     orderBy: { id: 'asc' },
-    select: { id: true, studentUserId: true, status: true, cancellationReason: true },
+    select: {
+      id: true,
+      studentUserId: true,
+      status: true,
+      cancellationReason: true,
+      programme: { select: { enrollmentId: true } },
+    },
   });
   if (closed.length === 0) return live;
   const now = await clockTimestamp(tx);
@@ -67,11 +74,12 @@ export async function countOngoingEnrollments(
     closed.map(({ id }) => id),
   );
   let held = 0;
-  for (const { id, studentUserId, status, cancellationReason } of closed) {
+  for (const { id, studentUserId, status, cancellationReason, programme } of closed) {
     const closing = closingOf({
       status,
       lastCancellationReason: cancellationReason,
       endCase: latestEndCaseOf(casesOf.get(id) ?? []),
+      programme: programme !== null,
     });
     const own = OWN_CLOSING[studentUserId === userId ? 'student' : 'teacher'];
     if (closing === undefined || !closing.restorable || closing.kind !== own) continue;

@@ -172,6 +172,24 @@ async function confirmedWorld(track: 'recitation' | 'ijazah_track' = 'recitation
   return made;
 }
 
+/** T098: the enrollment becomes a running programme, as an ijazah's or a recitation's booking writes it. */
+async function makeProgramme({ enrollmentId }: World): Promise<void> {
+  await database.programme.create({
+    data: {
+      enrollmentId,
+      state: 'active',
+      track: 'recitation',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: null,
+      assessmentNotes: 'يحفظ جزء عم',
+      offeredAt: new Date('2026-08-02T07:00:00Z'),
+      payByAt: new Date('2026-08-05T07:00:00Z'),
+      paymentPlan: 'in_full',
+    },
+  });
+}
+
 interface EndAsked {
   readonly slot?: 'hold' | 'release';
   readonly key?: string;
@@ -487,6 +505,23 @@ describe('the slot: held through the window, or released at once (FR-503, FR-513
     expect(await weekTaken(made)).toBe(false);
   });
 
+  // T098 (SRS DEC-155, FR-513 as amended): a programme's end is final, so its slot is released whatever
+  // is sent; `slot` stays an accepted input.
+  it('a programme ended, a hold asked: released at once, and never restored', async () => {
+    const made = await confirmedWorld();
+    await makeProgramme(made);
+    const { answer } = await end(made.enrollmentId, { slot: 'hold' });
+    expect(answer.slot).toBe('release');
+    const state = await stateOf(made.enrollmentId);
+    expect(state.enrollment?.slotReleasedAt).not.toBeNull();
+    expect(state.events.map(({ kind }) => kind).slice(-2)).toEqual(['cancelled', 'slot_released']);
+    expect(state.cases.map(({ reason, status }) => [reason, status])).toEqual([
+      ['admin_ended', 'open'],
+    ]);
+    expect(await offered(made)).toEqual([made.slotId]);
+    expect(await weekTaken(made)).toBe(false);
+  });
+
   // 003:T112 (Q-4 (a); FR-POSTPONE-6; PR #151's review, round 1, Major 2 (a)): a close on a complaint
   // against the student frees the slot through the same release, whatever `slot` was asked.
   it('an end on a complaint against the student, a hold asked: released at once, its case student_complaint_ended', async () => {
@@ -513,7 +548,7 @@ describe('both parties’ reads (FR-513)', () => {
       database,
       settings,
       // 005:T006 (rule d): the enrollment reads' ijazah request, none held.
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       // 006:T007 (rule d): the programme's offer, which no case here reaches.
       idempotency: { run: () => Promise.reject(new Error('programme.offer is not reached here')) },
       log: { info: () => undefined },

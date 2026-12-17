@@ -76,15 +76,16 @@ describe('the programme orders the confirm step processed, and its marker (006:T
         findMany: async (query: unknown) => {
           calls.push(query);
           return [
-            { kind: 'instalment', instalmentMonth: 1 },
-            { kind: 'rest_in_full', instalmentMonth: null },
+            { kind: 'instalment', instalmentMonth: 1, status: 'paid' },
+            // 006:T048's follow-up (2): the whole of it returned since.
+            { kind: 'rest_in_full', instalmentMonth: null, status: 'refunded' },
           ];
         },
       },
     } as unknown as Pick<Transaction, 'payment'>;
     await expect(processedProgrammeOrdersOf(client, ENROLLMENT)).resolves.toStrictEqual([
       { kind: 'instalment', instalmentMonth: 1 },
-      { kind: 'rest_in_full', instalmentMonth: null },
+      { kind: 'rest_in_full', instalmentMonth: null, refunded: true },
     ]);
     expect(calls).toEqual([
       {
@@ -94,7 +95,7 @@ describe('the programme orders the confirm step processed, and its marker (006:T
           confirmedAt: { not: null },
         },
         orderBy: [{ confirmedAt: 'asc' }, { id: 'asc' }],
-        select: { kind: true, instalmentMonth: true },
+        select: { kind: true, instalmentMonth: true, status: true },
       },
     ]);
   });

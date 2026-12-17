@@ -86,6 +86,13 @@ const SETTINGS: Record<string, number> = {
   repeated_absence_flag_count: 5,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
+/** T097: the shipped defaults, where the weekly time is never used for a make-up. */
+const SHIPPED: SettingsReader = {
+  read: async (key, schema) =>
+    schema.parse(
+      { ...SETTINGS, makeup_end_placement_enabled: 0, makeup_past_horizon_days: 14 }[key],
+    ),
+};
 /** The reinstatement's and the closings' clock: after the suspension, before the sessions' weeks. */
 const AT = new Date('2026-11-04T08:00:00Z');
 const NOTE = 'ملاحظة الإدارة';
@@ -159,7 +166,12 @@ async function confirmedWorld(track: 'recitation' | 'ijazah_track' = 'recitation
       data: { snapshotTrack: track },
     });
   }
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;
@@ -195,7 +207,9 @@ async function secondInItsJoinPeriod(enrollmentId: string): Promise<string> {
  * The first session a past Teacher-No-Show (Thursday 2026-10-29, its dispute window closed by AT)
  * with an open remedy awaiting the student's choice; the remedy's id.
  */
-async function firstOwedAnOpenRemedy(enrollmentId: string): Promise<{ sessionId: string; remedyId: string }> {
+async function firstOwedAnOpenRemedy(
+  enrollmentId: string,
+): Promise<{ sessionId: string; remedyId: string }> {
   const { id: sessionId } = await database.session.findFirstOrThrow({
     where: { enrollmentId, sequenceNumber: 1 },
     select: { id: true },
@@ -263,12 +277,48 @@ function reinstateTeacher(on: World, over: StandingService = standing) {
   return database.$transaction((tx) => over.reinstate(tx, admin, on.teacherId));
 }
 
+/** T097: two kept make-up times of 30 minutes, too short for the world's 60-minute lessons. */
+async function shortMakeupTimes(teacherUserId: string): Promise<void> {
+  await database.makeupTime.createMany({
+    data: [1, 3].map((dayOfWeek) => ({
+      teacherUserId,
+      dayOfWeek,
+      startTimeLocal: new Date('1970-01-01T20:00:00Z'),
+      durationMinutes: 30,
+      timezone: 'Africa/Cairo',
+    })),
+  });
+}
+
+/** T097: the one open `no_free_makeup_time` case, the sessions it names and their remedies. */
+async function expectHandedToOneCase(
+  enrollmentId: string,
+  cancelled: readonly string[],
+): Promise<void> {
+  const cases = await database.dispute.findMany({
+    where: { enrollmentId, reason: 'no_free_makeup_time' },
+    select: { id: true, status: true },
+  });
+  expect(cases.map(({ status }) => status)).toEqual(['open']);
+  const caseId = cases[0]?.id ?? '';
+  const remedies = await database.sessionRemedy.findMany({
+    where: { session: { enrollmentId } },
+    select: { status: true, caseId: true, fallbackReason: true },
+  });
+  expect(remedies).toEqual(
+    cancelled.map(() => ({ status: 'refund_case', caseId, fallbackReason: null })),
+  );
+  const detail = await database.$transaction((tx) => queue.get(tx, admin, { caseId }));
+  expect(detail.covers.map(({ sessionId }) => sessionId)).toEqual(cancelled);
+}
+
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
   const thrown: unknown = await call.then(
     () => undefined,
     (error: unknown) => error,
   );
-  if (!(thrown instanceof DomainError)) throw new Error(`expected a DomainError, got ${String(thrown)}`);
+  if (!(thrown instanceof DomainError))
+    throw new Error(`expected a DomainError, got ${String(thrown)}`);
   return thrown;
 }
 
@@ -417,6 +467,32 @@ describe('the reinstatement (T071, FR-504; Q6 (a))', () => {
     },
   );
 
+  it('on the shipped defaults, make-up times of 30 and lessons of 60: reinstated, one case for the enrollment naming its sessions (T097)', async () => {
+    const on = await confirmedWorld();
+    await shortMakeupTimes(on.teacherId);
+    await suspendTeacher(on);
+    const cancelled = (await sessionsOf(on.enrollmentId)).map(({ id }) => id);
+    const shipped = standingWith(
+      createTeacherReinstatement({
+        enrollments,
+        offers: createRemedyOffer({
+          enrollments,
+          settings: SHIPPED,
+          clock: async () => AT,
+          log,
+        }),
+        log,
+      }),
+    );
+    expect(await reinstateTeacher(on, shipped)).toEqual({
+      before: { accountStatus: 'suspended' },
+      after: { accountStatus: 'active' },
+    });
+    expect((await caseOf(on.enrollmentId, 'teacher_suspended')).status).toBe('resolved');
+    expect(await enrollmentStatusOf(on.enrollmentId)).toBe('confirmed');
+    await expectHandedToOneCase(on.enrollmentId, cancelled);
+  });
+
   it('with no free week refuses CONFLICT no_free_week and writes nothing, the teacher still suspended', async () => {
     const on = await confirmedWorld();
     await suspendTeacher(on);
@@ -456,23 +532,26 @@ describe('an end of a paused enrollment closes its teacher_suspended case (T071,
   it.each([
     ['P1 a teacher’s ban', 'ban'],
     ['P2 a revocation', 'revokeApproval'],
-  ] as const)('%s: covered by the teacher_ended case, whose covers hold the paused sessions', async (_, action) => {
-    const { on, paused, cancelled } = await pausedWorld();
-    await database.$transaction(async (tx) => {
-      if (action === 'ban') await standing.ban(tx, admin, on.teacherId);
-      else await standing.revokeApproval(tx, admin, on.teacherId, 'Probe revocation');
-    });
-    expect(await enrollmentStatusOf(on.enrollmentId)).toBe('cancelled');
-    const end = await caseOf(on.enrollmentId, 'teacher_ended');
-    expect(end.status).toBe('open');
-    expect(await caseOf(on.enrollmentId, 'teacher_suspended')).toEqual({
-      id: paused.id,
-      ...ENDED_MEANWHILE(end.id),
-    });
-    // A ban during the suspension: the end case owes the paused sessions once (U2); the lift that
-    // restores them is T072's.
-    expect(await coversOf(end.id)).toEqual(cancelled);
-  });
+  ] as const)(
+    '%s: covered by the teacher_ended case, whose covers hold the paused sessions',
+    async (_, action) => {
+      const { on, paused, cancelled } = await pausedWorld();
+      await database.$transaction(async (tx) => {
+        if (action === 'ban') await standing.ban(tx, admin, on.teacherId);
+        else await standing.revokeApproval(tx, admin, on.teacherId, 'Probe revocation');
+      });
+      expect(await enrollmentStatusOf(on.enrollmentId)).toBe('cancelled');
+      const end = await caseOf(on.enrollmentId, 'teacher_ended');
+      expect(end.status).toBe('open');
+      expect(await caseOf(on.enrollmentId, 'teacher_suspended')).toEqual({
+        id: paused.id,
+        ...ENDED_MEANWHILE(end.id),
+      });
+      // A ban during the suspension: the end case owes the paused sessions once (U2); the lift that
+      // restores them is T072's.
+      expect(await coversOf(end.id)).toEqual(cancelled);
+    },
+  );
 
   it('P3 the student’s ban: covered by the student_banned case', async () => {
     const { on, paused, cancelled } = await pausedWorld();
@@ -507,7 +586,11 @@ describe('an end of a paused enrollment closes its teacher_suspended case (T071,
         lockActiveHolds: lockActiveHoldsOf,
         log,
         clock: async () => AT,
-      }).decideComplaint(tx, admin, { caseId: complaintId, decision: 'end_enrollment', note: NOTE }),
+      }).decideComplaint(tx, admin, {
+        caseId: complaintId,
+        decision: 'end_enrollment',
+        note: NOTE,
+      }),
     );
     expect(decided).toMatchObject({ enrollmentStatus: 'terminated_no_show' });
     expect(await caseOf(on.enrollmentId, 'teacher_suspended')).toEqual({
@@ -559,7 +642,8 @@ describe('an end of a paused enrollment closes its teacher_suspended case (T071,
           caseId: paused.id,
           coveredByCaseId: deleted.id,
         },
-        message: 'A paused enrollment ended with no administrator: its teacher_suspended case is left open',
+        message:
+          'A paused enrollment ended with no administrator: its teacher_suspended case is left open',
       },
     ]);
   });

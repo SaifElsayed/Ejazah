@@ -34,6 +34,8 @@ export const banLiftEnrollmentCause = z.enum([
   'time_taken',
   'refunded',
   'gender_mismatch',
+  // 004:T098 (batch A1; SRS DEC-155): a programme stays ended with its case. Additive.
+  'programme_enrollment',
 ]);
 
 /** One enrollment the ban or the revocation closed, as the lift left it. */

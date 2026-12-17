@@ -45,6 +45,8 @@ export interface ListedEnrollmentRow {
    * direct end, answered as `endedByAdmin`; null otherwise (rule 51).
    */
   readonly adminEndReason: string | null;
+  /** 004:T098 (DEC-155): its `programmes` row, null for an enrollment that is no programme. */
+  readonly programme: { readonly enrollmentId: string } | null;
 }
 
 /** Whose lists: the student's own or the teacher's own. */
@@ -83,6 +85,7 @@ export function activeEnrollmentsOfStudent(
       cancellationReason: true,
       slotReleasedAt: true,
       adminEndReason: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
 }
@@ -113,6 +116,7 @@ export function activeEnrollmentsOfTeacher(
       cancellationReason: true,
       slotReleasedAt: true,
       adminEndReason: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
 }
@@ -162,6 +166,7 @@ export function endedEnrollmentPage(
       cancellationReason: true,
       slotReleasedAt: true,
       adminEndReason: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
 }
@@ -222,6 +227,7 @@ export function listedEnrollmentOf(
         cancellationReason: true,
         slotReleasedAt: true,
         adminEndReason: true,
+        programme: { select: { enrollmentId: true } },
       },
     });
   }
@@ -247,6 +253,7 @@ export function listedEnrollmentOf(
       cancellationReason: true,
       slotReleasedAt: true,
       adminEndReason: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
 }
@@ -272,7 +279,9 @@ export async function programmesAmong(
     where: { enrollmentId: { in: [...enrollmentIds] } },
     select: { enrollmentId: true, state: true, payByAt: true },
   });
-  return new Map(rows.map(({ enrollmentId, state, payByAt }) => [enrollmentId, { state, payByAt }]));
+  return new Map(
+    rows.map(({ enrollmentId, state, payByAt }) => [enrollmentId, { state, payByAt }]),
+  );
 }
 
 /** Of `enrollmentIds`, the teacher's own, for the sessions of the teacher's day. */
@@ -297,6 +306,7 @@ export function teacherEnrollmentsAmong(
       cancellationReason: true,
       slotReleasedAt: true,
       adminEndReason: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
 }

@@ -465,6 +465,8 @@ interface OfferWorld {
   notes: PairNotes | null;
   /** 006:T048: `offer_stretch_enabled`, on unless a case says so. */
   stretch: 0 | 1;
+  /** 005:T043: why the notes' edit is closed, none unless a case says so. */
+  notesClosed?: 'gender_mismatch' | 'chat_blocked';
   /** 006:T048: the teacher's week, the enrollment's own uses left out; empty unless a case says so. */
   week: TeacherWeek;
 }
@@ -675,6 +677,10 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     log: { info: (fields, message) => lines.push([fields, message]) },
     clock: async () => world.now,
     store,
+    notesClosed: async (_tx, { studentUserId, teacherUserId, track }) => {
+      calls.push(`closed ${studentUserId} ${teacherUserId} ${track}`);
+      return world.notesClosed ?? null;
+    },
   });
   const live = {
     afterCommit: (to: readonly string[], event: unknown) => signals.push([to, event]),
@@ -1518,6 +1524,8 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     hold: HeldRow | null;
     suspension: string | null;
     orders: ReadonlyMap<string, ProgrammePayOrders>;
+    /** 003:T144. */
+    gendersDiffer?: boolean;
   }
 
   const offered: PayEnrollment = {
@@ -1568,6 +1576,10 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
         calls.push(`case ${reason}`);
         return world.suspension === reason ? 'case' : null;
       },
+      gendersDiffer: async () => {
+        calls.push('genders');
+        return world.gendersDiffer ?? false;
+      },
       clock: async () => world.now,
     };
     const check = () =>
@@ -1613,6 +1625,7 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,
       `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      'genders',
       `lock programmes ${ENROLLMENT}`,
       `lock enrollments ${ENROLLMENT}`,
       `read ${ENROLLMENT}`,
@@ -1658,6 +1671,16 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
     ]) {
       expect(await causeOf(payWorld({ enrollment }).check())).toBe('not_offered');
     }
+  });
+
+  it('refuses gender_mismatch under both accounts’ locks, before any other row is locked (003:T144)', async () => {
+    const { check, calls } = payWorld({ gendersDiffer: true });
+    expect(await causeOf(check())).toBe('gender_mismatch');
+    expect(calls).toEqual([
+      `read ${ENROLLMENT}`,
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      'genders',
+    ]);
   });
 
   it('refuses pay_by_passed after pay_by_at, read on the database’s clock under the locks', async () => {
@@ -2083,6 +2106,8 @@ describe('programme.notes.update (006:T049, FR-801)', () => {
     expect(calls).toEqual([
       `read ${ENROLLMENT}`,
       `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      // 005:T043: the pair's genders and the student's block, under both accounts.
+      `closed ${STUDENT} ${TEACHER} ijazah_track`,
       `notes ${STUDENT} ${TEACHER} ijazah_track`,
       `lock assessment_notes ${NOTES_ROW}`,
       `notes ${STUDENT} ${TEACHER} ijazah_track`,
@@ -2155,6 +2180,27 @@ describe('programme.notes.update (006:T049, FR-801)', () => {
     expect(world.notes).toEqual(hidden);
     expect(edits).toEqual([]);
   });
+
+  it.each(['gender_mismatch', 'chat_blocked'] as const)(
+    'refuses %s before the notes are read: nothing written, one line of ids (005:T043)',
+    async (reason) => {
+      const { updateNotes, edits, signals, calls, lines } = offerWorld({
+        notes: standing,
+        notesClosed: reason,
+      });
+      expect(await causeOf(updateNotes())).toBe(reason);
+      expect([edits, signals]).toEqual([[], []]);
+      expect(calls.some((call) => /^(notes|lock assessment_notes|update|edit)/.test(call))).toBe(
+        false,
+      );
+      expect(lines).toEqual([
+        [
+          { teacherUserId: TEACHER, enrollmentId: ENROLLMENT, reason },
+          'An edit of the assessment notes was refused',
+        ],
+      ]);
+    },
+  );
 
   it('refuses notes_not_written while the pair has none on the track: nothing written, one line of ids', async () => {
     const { updateNotes, edits, signals, calls, lines } = offerWorld();

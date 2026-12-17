@@ -6,6 +6,7 @@ import { type Piasters, toPlainNumber } from '@ijazah/money';
 import { dateColumnOf, type LocalDate } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { ProgrammeUsdPriceRow } from '../catalog/index.js';
 
 type Client = Pick<Transaction, 'slotHold' | 'enrollment'>;
 
@@ -65,10 +66,13 @@ export interface NewEnrollment {
   readonly purchasedAt: Date;
   /** The first session's local date the checkout showed, `YYYY-MM-DD` in the slot's zone. */
   readonly quotedFirstSessionLocalDate: LocalDate;
+  /** 006:T068 (SRS DEC-157): a programme package's dollars now, which its offer is priced from. */
+  readonly bookedPrices?: ProgrammeUsdPriceRow | null | undefined;
 }
 
 /** Writes the enrollment with the id the caller drew. */
 export async function insertEnrollment(tx: Client, enrollment: NewEnrollment): Promise<void> {
+  const { bookedPrices } = enrollment;
   await tx.enrollment.create({
     data: {
       id: enrollment.id,
@@ -85,6 +89,13 @@ export async function insertEnrollment(tx: Client, enrollment: NewEnrollment): P
       status: 'pending_payment',
       purchasedAt: enrollment.purchasedAt,
       quotedFirstSessionLocalDate: dateColumnOf(enrollment.quotedFirstSessionLocalDate),
+      ...(bookedPrices == null
+        ? {}
+        : {
+            bookedPrice30UsdCents: BigInt(bookedPrices.m30_usd_cents),
+            bookedPrice45UsdCents: BigInt(bookedPrices.m45_usd_cents),
+            bookedPrice60UsdCents: BigInt(bookedPrices.m60_usd_cents),
+          }),
     },
     select: { id: true },
   });

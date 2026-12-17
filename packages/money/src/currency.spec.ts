@@ -28,6 +28,7 @@ import {
   RefundPastChargeError,
   shareOfReceived,
   shareOffRefund,
+  shownPart,
   splitOf,
   subtractMoney,
   usdCents,
@@ -421,6 +422,17 @@ describe('a refund (FR-816)', () => {
     expect(refundedPiasters(piasters(101_333), sar(7_600), sar(7_600))).toBe(101_333);
     expect(refundedPiasters(piasters(101_333), sar(3_800), sar(7_600))).toBe(50_667);
     expect(refundedPiasters(piasters(0), egp(0), egp(0))).toBe(0);
+  });
+
+  // 006:T067 (FR-PRICE-13): 760.00 SAR charged as 10,133.33 EGP.
+  it('is the same part of the amount shown, on an order charged in pounds', () => {
+    const [shown, charged] = [sar(76_000), egp(1_013_333)];
+    expect(shownPart(shown, charged, charged)).toEqual(shown);
+    expect(shownPart(shown, egp(506_667), charged)).toEqual(sar(38_000));
+    expect(shownPart(shown, egp(0), charged)).toEqual(sar(0));
+    expect(shownPart(money('KWD', 64_000), egp(506_667), charged)).toEqual(money('KWD', 32_000));
+    expect(shownPart(sar(0), egp(0), egp(0))).toEqual(sar(0));
+    expect(() => shownPart(shown, egp(1_013_334), charged)).toThrow(RefundPastChargeError);
   });
 
   it('takes off the share the proportion it bears to the price', () => {

@@ -578,6 +578,7 @@ the refusal while the recitation path stays open.
   > *(Amended 2026-12-01, DEC-117.)* The share is `assessment_teacher_share_percent` of the fee, copied to the programme
   > at its start; a free assessment holds and releases nothing; continued, the assessment is money within the package's
   > price, never one of its sessions (FR-749 to FR-751).
+  *(Amended 2026-12-17, the owner's V9; `006:` T071: while a programme paid by months has months still unpaid, its last release has no date: «عند اكتمال البرنامج».)*
 - **FR-704**: The assessment's fee MUST be one platform-wide amount and its session length one length, both §3.14
   settings an Administrator sets (the length 30 minutes by default; the fee with no default). An ijazah-track package
   MUST NOT be published while the fee is unset. The teacher's ijazah-track package MUST set a price per session for
@@ -596,8 +597,8 @@ the refusal while the recitation path stays open.
   student's level, readiness, the programme's expected length, the session length and the number of sessions; the
   total MUST be the count × the teacher's price for that length at the offer, so it lies inside the range. The length
   MUST fit inside the reserved weekly time (60 → 30, 45 or 60; 45 → 30 or 45; 30 → 30), each session starting at the
-  time's start. The count, the length and the total are frozen from then on; a later change of the teacher's prices
-  reaches later offers only (FR-BOOK-14, `003` FR-312 as amended, DEC-93).
+  time's start. The count, the length and the total are frozen from then on (FR-BOOK-14, `003` FR-312 as amended, DEC-93).
+  *(Amended 2026-12-17, SRS DEC-157; `006:` T068: the price is the one the package had at the booking, kept on the enrollment; a later change reaches later bookings. Was: «a later change of the teacher's prices reaches later offers only».)*
   > *(Note 2026-12-03, SRS DEC-128; FR-794 to FR-797.)* The level, the readiness and the expected length are replaced
   > by one required field, «ملاحظات التقييم», at most 1,000 characters, kept with the student–teacher pair.
   *(Amended 2026-12-12, SRS DEC-139, the owner's decisions of 2026-12-11 (notes items 50س and 50ع, «نسمح»): a length longer than a reserved weekly time is allowed where the time stretches (FR-799), and a time that cannot stretch may be swapped (FR-800) (`006:` T048). Was: the length fits inside the reserved weekly time.)*
@@ -805,6 +806,7 @@ the refusal while the recitation path stays open.
 - **FR-744**: A free assessment MUST stay counted when the student cancels or is absent; it MUST be returned
   (`free_returned_at` and the reason) on a teacher's or an administrator's cancellation, the teacher absent twice, or a
   teacher's postponement with no suitable time. A returned one is not counted for the N days or the daily cap.
+  *(Amended 2026-12-17, the owner's N3; `006:` T069: also returned, when it was not held, as the programme is ended by the teacher's ban, the revocation or an administrator's direct end; never when the end is the student's own doing.)*
 - **FR-745**: Only while the track's offer is open, the student MUST see «عندك X تقييم مجاني … لحد [يوم]», or the next
   allowed day, or «الفرص المجانية خلصت النهارده، حاول بكرة بدري», with the pay option beside it.
 
@@ -936,6 +938,7 @@ the refusal while the recitation path stays open.
   > an ijazah-track assessment of the pair and behind its own switch, `ijazah_book_again_enabled`;
   > `book_again_enabled` governs this recitation path only.
   *(Amended 2026-12-12, SRS DEC-146, the owner's decision of 2026-12-11 (notes item 50أ3, «في المكانين»): «احجز مجددًا مع الشيخ» also stands under each ended card of «اشتراكاتي ← المنتهية», opening the teacher's page, while this rule and its switch still admit the booking (FR-803; `006:` T052).)*
+  *(Amended 2026-12-17, SRS DEC-161; `006:` T070: after an administrator closed a programme at the teacher's wish, refused `assessment_needed` until a newer assessment is held.)*
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 
@@ -1133,6 +1136,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   المخارج والصفات، وضبط أحكام التجويد، وطلاقة القراءة.», recitation «مثال: قوة الحفظ وثباته، ونوع الأخطاء الغالبة
   (نسيان أو تشابه أو تجويد)، وسرعة الاستيعاب.», and under the field on both «تظهر هذه الملاحظات للطالب.» (DEC-128).
   *(Amended 2026-12-12, SRS DEC-140 and DEC-130, the owner's decisions of 2026-12-11 and 2026-12-12 (notes items 50ف, 50ق, 50ب5, «يفضل وضبط أحكام التجويد»): the hints read, ijazah «مثال: مستوى الإتقان، وسلامة المخارج والصفات، وضبط أحكام التجويد، وطلاقة التسميع، ومقدار التسميع في الحلقة الواحدة.», recitation «مثال: قوة الحفظ وثباته، ونوع الأخطاء الغالبة (نسيان أو تشابه أو تجويد)، وسرعة الاستيعاب، ومقدار التسميع في الحلقة الواحدة.», then «تظهر هذه الملاحظات للطالب.» (`006:` T049). Was: the ijazah hint ending «وطلاقة القراءة.» and the recitation hint without the amount.)*
+  *(Amended 2026-12-17, the owner's decisions 2, 22 and 27; `005:` T043, T045: the teacher's edit is refused `gender_mismatch` for a pair that may not meet and `chat_blocked` while a block by the student stands, the text staying readable; the student's erasure blanks it.)*
 - **FR-795**: The notes MUST be shown to the teacher, to the student in the offer and to an administrator on the
   programme's panel, and to no one else: every read that returns them stays behind today's ownership and visibility
   guards, attacked in both gender directions (DEC-128).
@@ -1281,6 +1285,10 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
 - **FR-817**: The panel MUST list countries, rates and discounts with who changed each and why, every subscription's
   country, and each order's charge in its currency beside its EGP. An administrator MUST be able to set or lift a
   user's country, with a reason, for what is priced afterwards (`006:` T056, T065).
+- **FR-818** *(2026-12-17, SRS DEC-154, FR-PRICE-13; ADR 0032; T067)*: Where the gateway holds no integration for the
+  quote's currency and holds the pound's, the order MUST be in EGP at the quote's frozen rates and MUST keep
+  `shown_currency` and `shown_minor`. The consent MUST be compared on the amount shown. A student MUST read every
+  amount of the order in the currency shown, a refund being the same part of it, whole when all is refunded.
 
 ### Key Entities _(include if feature involves data)_
 

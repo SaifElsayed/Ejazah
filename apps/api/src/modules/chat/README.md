@@ -14,7 +14,7 @@ Sit behind a port; it is built in-house (ARCHITECTURE section 3.2). Accept an at
 
 ## Shape
 
-`chat.service.ts` holds every rule. `chat.repository.ts` holds every query. `chat.router.ts` is thin: validate, call one service method, return. `index.ts` is the only import path. Arrives with the phase that first needs it (see PLAN.md).
+`chat.service.ts` holds every rule. `chat.repository.ts` holds every query. `chat.router.ts` is thin: validate, call one service method, return. `index.ts` is the only import path; it also gives `enrollmentChatBlocks`, booking's `ChatBlocks` port (005:T043, 004:T099: the block the notes' edit reads, and the standing blocks a renewal carries), which `main.ts` and `worker.ts` hand booking, so booking imports no chat. Arrives with the phase that first needs it (see PLAN.md).
 
 ## Requirement ids
 

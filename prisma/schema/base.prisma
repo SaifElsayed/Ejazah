@@ -845,6 +845,9 @@ enum NotificationType {
   ijazah_granted
   ijazah_revoked
   new_review
+  // 005:T047: an ijazah waits for the student's name; the teacher's offer arrived.
+  certificate_name_requested
+  programme_offer_received
 
   @@map("notification_type")
 }

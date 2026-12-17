@@ -53,7 +53,7 @@ const [
   { filesRoutes },
   payments,
   { standInCheckoutRoutes },
-  { CONFIRM_ENROLLMENT, createZeroOrders },
+  { CONFIRM_ENROLLMENT, createUngeneratedMonths, createZeroOrders },
   sessionsModule,
   chat,
   // T003 of specs/005-certification, the owner's Q16 (b): the image line's numbers (T073).
@@ -303,6 +303,8 @@ const accountDeletion = composeAccountDeletion({
   idempotency,
   log,
   renders: certificateRenders,
+  // 005:T047: the push asking the student for their name, recorded by `ijazahRequests.send`.
+  nameNotices: notificationWriter,
 });
 const { consequences, ijazahRequests } = accountDeletion;
 // Sessions' `EnrollmentSide` port bound to booking's side (T008, bound by T015 of specs/004-sessions,
@@ -463,7 +465,15 @@ const services = {
   booking: booking.createBookingServices({
     database,
     settings,
-    ijazahRequests: { of: (tx, enrollmentIds) => ijazahRequests.of(tx, enrollmentIds) },
+    ijazahRequests: {
+      of: (tx, enrollmentIds) => ijazahRequests.of(tx, enrollmentIds),
+      // 005:T047: the home's line for the name a request waits for.
+      awaitingName: (tx, studentUserId) => ijazahRequests.awaitingName(tx, studentUserId),
+    },
+    // 005:T043, 004:T099: chat's blocks, read by the notes' edit and carried by a renewal (R-208).
+    chatBlocks: chat.enrollmentChatBlocks,
+    // 005:T047: the push telling the student the offer arrived.
+    offerNotices: notificationWriter,
     // 006:T007 (FR-705, K-5; Q-A1 (a)): `programme.offer`, keyed, its amounts payments'.
     idempotency,
     log,
@@ -484,6 +494,8 @@ const services = {
       cardOf: payments.programmeCardOf,
       // B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid.
       assessmentPaidOf: payments.assessmentPaidOf,
+      // 006:T067, T073: whether the gateway charges the student's currency, itself or in pounds.
+      chargeable: payments.chargeableCurrencyOf(ports.payment),
     },
   }),
   // `checkout` (T036): the payments module's, the gateway's orders created outside any transaction
@@ -735,6 +747,8 @@ const adminModuleServices = createAdminServices({
   enrollmentSide,
   // T073 of specs/004-sessions: the restore's ninth cause `refunded`, payments' read handed in.
   enrollmentPayments: { refundedOf: payments.refundedOf },
+  // 006:T048's follow-up (2): a paid month refused its sessions, generated from its case.
+  ungeneratedMonths: createUngeneratedMonths({ settings, notices: notificationWriter, log }),
   // T081 of specs/004-sessions (FR-512): `users.delete`, identity's deletion without the
   // re-authentication and without T080's check, on the administrator's transaction.
   userDeletion: services.identity.deletion,

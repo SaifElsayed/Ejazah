@@ -323,7 +323,7 @@ function copyOf(text: (language: PushLanguage, kind: string, part: string) => st
 describe('pushCopyRenderer: fixed text only (T005, Q5 (a))', () => {
   const copy = copyOf((language, kind, part) => `${language} ${kind} ${part}`);
 
-  it("renders the seven kinds' titles and bodies in both languages, none holding an ICU argument", () => {
+  it("renders the nine kinds' titles and bodies in both languages, none holding an ICU argument", () => {
     const renderer = pushCopyRenderer(copy);
 
     for (const language of ['ar', 'en'] as const) {

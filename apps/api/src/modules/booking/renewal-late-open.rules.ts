@@ -11,7 +11,10 @@
 // The review session (2026-12-02): the answer is the wire's, so `party_suspended` is answered
 // `renewal_unavailable`, which names no party (the owner's intent: the teacher never learns the
 // student is suspended). This rule is the one place the internal cause becomes the wire's; the
-// internal one rides beside it in `cause`, for the log line only.
+// internal one rides beside it in `cause`, for the log line only. 003:T144 (batch A1): the two
+// declared genders differing (`gender_mismatch`) is answered `renewal_unavailable` too: the teacher
+// never learns the student's. 003:T145 (SRS DEC-156): a hidden package renews, so `package_inactive`
+// is a deleted one alone.
 //
 // THE MONTH'S END (006:T047 of specs/006-programme, R4 lane B; SRS DEC-133; FR-754 as amended,
 // FR-802). The one instant the renewal opens at, the late turn-on and the weekly time's release count
@@ -34,14 +37,16 @@ import { addDays, type LocalDate } from '@ijazah/time';
 /** §3.14 (2026-12-01): the days after the month's end its renewal may still open (7). */
 export const RENEWAL_LATE_OPEN_DAYS_SETTING = 'renewal_late_open_days';
 
-/** Follow-up 1's three causes, read by the step at the end and by the late turn-on alike. */
-export type RenewalPartiesRefusal = 'package_inactive' | 'payee_unverified' | 'party_suspended';
+/** Follow-up 1's causes and 003:T144's, read by the step at the end and by the late turn-on alike. */
+export type RenewalPartiesRefusal =
+  'package_inactive' | 'payee_unverified' | 'party_suspended' | 'gender_mismatch';
 
 /** Each internal cause as the teacher reads it (`programme.get`, the `CONFLICT` cause). */
 const WIRE_STATE = {
   package_inactive: 'package_inactive',
   payee_unverified: 'payee_unverified',
   party_suspended: 'renewal_unavailable',
+  gender_mismatch: 'renewal_unavailable',
 } as const satisfies Record<RenewalPartiesRefusal, string>;
 
 export type RenewalLateOpenState =
@@ -52,7 +57,7 @@ export interface RenewalLateOpen {
   readonly state: RenewalLateOpenState;
   readonly endedAt: Date;
   readonly until: Date;
-  /** For one of Follow-up 1's three: the internal cause, for the log line only, never the wire. */
+  /** For one of `RenewalPartiesRefusal`: the internal cause, for the log line only, never the wire. */
   readonly cause?: RenewalPartiesRefusal;
 }
 

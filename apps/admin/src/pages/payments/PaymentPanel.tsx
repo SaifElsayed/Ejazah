@@ -40,7 +40,7 @@ import { usePackageName } from '../_shared';
 import { countryName } from '../pricing/words';
 import { amountOrDash, HOLD_RELEASE_REASONS, orderHistory } from './history';
 import { type PaymentDetail, type PaymentStatus, usePayment } from './queries';
-import { chargeText, foreignCharge, poundsText, refundedText } from './received';
+import { chargeText, foreignCharge, poundsText, refundedText, shownText } from './received';
 import { ReceivedSection } from './ReceivedSection';
 
 /**
@@ -230,7 +230,7 @@ function PaymentDetailPanel({ detail }: { readonly detail: PaymentDetail }) {
   const packageName = enrollment === undefined ? '' : nameOf(enrollment.summary);
   const status = PAYMENT_STATUS[detail.status];
   const terms = orderTerms(detail, t);
-  const charged = foreignCharge(detail, locale);
+  const charged = shownText(detail, locale, t) ?? foreignCharge(detail, locale);
   const { instalmentFee } = detail;
   const at = (value: string) =>
     t('admin.common.dateTime', {

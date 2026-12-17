@@ -97,7 +97,7 @@ import {
   noTimeCancelOpensAtFor,
   offerStageOverAt,
   type ProgrammeCloseDependencies,
-  returnFreeAssessment,
+  returnUnheldFreeAssessment,
 } from './programme-close.service.js';
 import {
   assessmentRowOf,
@@ -176,7 +176,9 @@ export const enrollmentSideStore: EnrollmentSideStore = {
   activeHoldsAmong,
   teacherSlotsOf,
   readSlot,
-  releaseHeld: (tx, enrollmentId, windowDays) => releaseHeldSlot(tx, enrollmentId, { windowDays }),
+  releaseHeld: (tx, enrollmentId, windowDays) =>
+    // 004:T098: a direct end's, the one caller of the side's release.
+    releaseHeldSlot(tx, enrollmentId, { windowDays, ofDirectEnd: true }),
   programmeTimesOf: (tx, studentUserIds, window, exceptEnrollmentId) =>
     programmeTimesOf(tx, studentUserIds, window, { exceptEnrollmentId }),
 };
@@ -275,10 +277,11 @@ export function createEnrollmentSide({
         offerHours: await settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
         answerHours: await answerHoursOf(settings),
       }),
-    // FR-744: only a programme awaiting its offer, so the session in hand is its assessment.
+    // FR-744: only a programme awaiting its offer, so the session in hand is its assessment; 006:T069:
+    // and only one not held.
     returnFreeAssessment: async (tx, id, reason) =>
       (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
-      returnFreeAssessment(tx, id, reason, programmes),
+      returnUnheldFreeAssessment(tx, id, reason, programmes),
     // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
     noTimeCancelOpensAt: async (tx, id) =>
       noTimeCancelOpensAtFor(

@@ -631,7 +631,23 @@
         "open": "Open",
         "resolved": "Resolved"
       },
-      "title": "Cases and complaints"
+      "title": "Cases and complaints",
+      "generate": {
+        "action": "Create the paid month’s sessions",
+        "banner": "Paid by the student, with no sessions created: {months}. Once the time is free, create them here; the next month’s payment falls due only after that.",
+        "month": "month {number}",
+        "title": "Create the paid month’s sessions",
+        "confirm": "Create the sessions and resolve the case",
+        "effect": "The sessions of every month the student paid and that has none are created, then the case closes as resolved, with your note.",
+        "times": "The sessions take the enrollment’s weekly times, from the nearest one still ahead.",
+        "taken": "If the time is still taken, nothing changes and the case stays open.",
+        "refused": {
+          "noMonth": "This enrollment has no paid month without sessions now, or the programme is over. Read the page again. Nothing changed.",
+          "partySuspended": "One of the two accounts is suspended, so no sessions are created. Reinstate the account first. Nothing changed.",
+          "timeTaken": "The time is still taken by another session of one of the two, so the sessions were not created and the case stays open. Nothing changed.",
+          "genderMismatch": "The student and the teacher are now registered with different genders, so no sessions are created between them. Nothing changed."
+        }
+      }
     },
     "chatLog": {
       "a11y": {
@@ -1035,7 +1051,7 @@
         "banDisputeParty": {
           "confirm": "Ban the account",
           "effects": {
-            "banned": "Their account is banned with everything a {role} ban entails: all upcoming sessions cancelled, and each enrollment the ban ends keeps its slot held for {days, plural, one {# day} other {# days}}. The ban can be lifted at any time and their enrollments come back: surely within that time, and after it where their slot is still free.",
+            "banned": "Their account is banned with everything a {role} ban entails: all upcoming sessions are cancelled and their enrollments end. A programme the ban ends is not restored. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases.",
             "decision": "The ban is recorded as part of the dispute decision."
           },
           "reasonLabel": "Reason for the ban (required)",
@@ -1131,10 +1147,10 @@
         "genderBan": {
           "confirm": "Ban",
           "effects": {
-            "banned": "The account is banned. The ban can be lifted at any time and its enrollments come back once each pairing is checked: surely within {days, plural, one {# day} other {# days}}, and after that where their slot is still free.",
+            "banned": "The account is banned. A programme the ban ends is not restored. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases.",
             "cases": "A compensation case opens for every counterparty in their enrollments.",
             "enrollments": "All their enrollments and upcoming sessions are cancelled as “cancelled by the administration”.",
-            "liftable": "The ban can be lifted at any time; each pairing is checked against the corrected genders before it returns.",
+            "liftable": "The ban can be lifted at any time: the account comes back, and the programmes the ban ended stay ended with their cases. Each other pairing is checked against the corrected genders before it returns.",
             "notified": "Every affected party is notified."
           },
           "heading": "Ban for falsifying gender",
@@ -1488,7 +1504,7 @@
           "ban": {
             "account": "The account becomes banned and is signed out on every device.",
             "cases": "A case is opened on each cancelled enrollment and their open remedies are handed to it; nothing is owed unless the administration decides otherwise in the case.",
-            "sessions": "Every upcoming session of theirs is cancelled now, their confirmed enrollments are cancelled with them for the reason “admin”, and each one’s slot stays held for it for {days, plural, one {# day} other {# days}}. The ban can be lifted at any time and these enrollments come back: surely within that time, and after it where their slot is still free."
+            "sessions": "Every upcoming session of theirs is cancelled now, and their confirmed enrollments end with them for the reason “admin”. A programme the ban ends is not restored, and the teacher’s slot is available again at once. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases."
           },
           "reinstate": {
             "account": "Only the account is restored, and its owner can sign in again.",
@@ -1516,7 +1532,7 @@
         "ban": {
           "confirm": "Ban and cancel {count, plural, one {# session} other {# sessions}}",
           "effects": {
-            "banned": "The account is banned: no sign-in and no new application with the same email while the ban stands. The ban can be lifted at any time and their enrollments come back: surely within {days, plural, one {# day} other {# days}}, and after that where their slot is still free.",
+            "banned": "The account is banned: no sign-in and no new application with the same email while the ban stands. A programme the ban ends is not restored. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases.",
             "ijazahsKept": "Their students’ issued ijazahs stay valid; revoking a specific one is a separate action."
           },
           "reasonLabel": "Reason for the ban (required)",
@@ -1535,7 +1551,7 @@
         },
         "effectsTitle": "What happens on confirmation",
         "honest": {
-          "ban": "The account becomes banned and is signed out on every device; their running enrollments end, and each one’s slot stays held for it for {days, plural, one {# day} other {# days}}. The ban can be lifted at any time and these enrollments come back: surely within that time, and after it where their slot is still free.",
+          "ban": "The account becomes banned and is signed out on every device, and their running enrollments end. A programme the ban ends is not restored. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases.",
           "revoke": "The approval is revoked and the subjects removed, the application is rejected with the reason you write, and the account is signed out on every device.",
           "suspend": "The account becomes suspended and is signed out on every device; it sees only the suspension page until reinstated. Their enrollments are paused: their upcoming sessions are cancelled, and each enrollment keeps its slot and an open case. On reinstatement each student is offered, for every cancelled session, on recitation a make-up session or a refund as the student chooses, and on the ijazah track a make-up session."
         },
@@ -2290,7 +2306,9 @@
             "alreadyMarked": "This release was already marked paid. Nothing changed.",
             "notFound": "This release was not found. Nothing changed.",
             "cancelled": "This excused release was cancelled, so it cannot be marked paid. Nothing changed.",
-            "amountChanged": "This release’s amount changed after you opened the page. Close this window and check the new amount before paying. Nothing was recorded."
+            "amountChanged": "This release’s amount changed after you opened the page. Close this window and check the new amount before paying. Nothing was recorded.",
+            "waitsForCase": "A case or a complaint was opened on this enrollment, so this release is not paid until it closes. Nothing was recorded.",
+            "withdrawn": "The teacher left the ijazah programme before this release was paid, so it is not paid. Nothing was recorded."
           },
           "title": "Mark {teacher}'s release paid",
           "addition": "Of this amount, {share} is transferred from Paymob’s dashboard, and {addition} is the administration’s addition, paid outside Paymob. Mark it once both are paid."
@@ -2342,7 +2360,6 @@
           "action": "Excused release",
           "title": "Excused release for {teacher}",
           "effect": "On the recitation track a teacher who withdraws is paid nothing. You may make one excused release per package, of at most the cap: his share of the sessions taken, each valued by its own order.",
-          "example": "Example: a package of 4 sessions × 200 EGP with a 300 EGP assessment fee, 2 sessions taken: the cap is 385.00 EGP.",
           "paymob": "Nothing is paid until it is executed by hand in Paymob's dashboard, then marked paid here.",
           "amountLabel": "Amount (EGP)",
           "amountHint": "Above zero and not above the cap, with at most two decimals.",
@@ -2361,7 +2378,9 @@
             "egpAwaited": "What one of this package’s orders brought in pounds is not recorded yet, so the cap is not known. Record it on the payments page first. Nothing changed."
           },
           "cap": "This package's cap now: {cap}",
-          "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page."
+          "liveHere": "This package has an excused release. To cancel it and add another amount, open the teacher's payouts page.",
+          "basis": "{count, plural, =0 {No session was taken} one {The teacher’s share of # session taken, at the package’s price before the discount} other {The teacher’s share of # sessions taken, at the package’s price before the discount}}",
+          "difference": "Of it, {share} is the teacher’s share of what the student paid, and {addition} is the discount’s difference, paid by the platform outside Paymob."
         },
         "cancelExcuse": {
           "action": "Cancel the excused release",
@@ -2381,6 +2400,12 @@
           "note": "{count, plural, one {These figures leave out # release with no amount yet: what its order brought in pounds is not recorded.} other {These figures leave out # releases with no amount yet: what their orders brought in pounds is not recorded.}}",
           "open": "Open the orders to record",
           "row": "{count, plural, one {and # release with no amount yet} other {and # releases with no amount yet}}"
+        },
+        "ending": {
+          "atHalf": "At half the sessions",
+          "atProgrammeEnd": "When the programme is complete",
+          "withdrawn": "Not paid: the teacher left the ijazah programme before it was paid",
+          "absences": "The student’s absences after the last session: {amount} for the platform, not in the amount"
         }
       },
       "caseAmount": {
@@ -2682,6 +2707,10 @@
       },
       "teacherShare": "{amount} at {percent}%",
       "addition": "Added by the administration: {amount}",
+      "shown": {
+        "collected": "{shown} (collected in pounds: {amount})",
+        "toCollect": "{shown} (to be collected in pounds: {amount})"
+      },
       "awaited": {
         "value": "Awaiting the record",
         "filter": "Pounds to record"
@@ -2806,6 +2835,16 @@
         "planInFull": "In full",
         "planMonthly": "Monthly",
         "planNone": "Not paid yet",
+        "renewalNotOpened": {
+          "genderMismatch": "The student and the teacher are now registered with different genders",
+          "label": "Why the renewal did not open",
+          "lateOpenPassed": "The days to open the renewal after the last session ended, and it did not open in them",
+          "packageInactive": "The teacher no longer has the package",
+          "partySuspended": "The student's or the teacher's account is not active now",
+          "payeeUnverified": "The teacher's payout account is not verified",
+          "switchOff": "The teacher turned off this subscription's renewal",
+          "timeTaken": "The weekly time is taken by something else"
+        },
         "renewalOpenedAt": "Renewal opened after the last regular session",
         "requestsEmpty": "No item on this programme.",
         "requestsTitle": "Items and requests",
@@ -3129,7 +3168,7 @@
       "lede": "Sessions the automatic evaluation could not settle: a simultaneous connection below the attendance threshold, or a recorded outage of the video service. Choose each session’s outcome with a mandatory reason recorded in the audit log, after reading its connection record.",
       "pagerPage": "Page {page} · oldest first",
       "resolve": {
-        "effect": "The session’s outcome becomes the one chosen and it leaves the review queue. If the outcome owes the student a remedy, it is offered once the session’s dispute window has closed, not now.",
+        "effect": "The session’s outcome becomes the one chosen and it leaves the review queue. If the outcome owes the student a remedy, it is offered at once, and a make-up already booked stays as it is. If it owes none, a booked make-up is withdrawn unless it has already started.",
         "refused": {
           "notFound": "This session was not found. Nothing changed.",
           "notUnderReview": "This session is no longer in the review queue; its outcome may have been settled already. Nothing changed."
@@ -4244,8 +4283,8 @@
         "studentBan": "The account returns to active, or to awaiting proof of identity if an identity request is open, and its owner can sign in again.",
         "teacherBan": "The account returns to active, or to awaiting proof of identity if an identity request is open, and the teacher’s approval and application return to what they were before the ban.",
         "revocation": "The teacher is approved again and the application approved, and the subjects their approved credentials name are granted again. The account stays as it is.",
-        "enrollmentsHeld": "The enrollments the {kind, select, ban {ban} other {revocation}} ended come back: each one’s slot is held for it for {days, plural, one {# day} other {# days}} from its end, until {when}, and after that only those whose slot is still free come back.",
-        "enrollmentsNotHeld": "No slot is held now for an enrollment the {kind, select, ban {ban} other {revocation}} ended (a slot is held for {days, plural, one {# day} other {# days}} from the end), so only those whose slot is still free come back.",
+        "enrollmentsHeld": "The programmes the {kind, select, ban {ban} other {revocation}} ended do not come back: they stay ended with their cases. The other enrollments it ended come back: each one’s slot is held for it for {days, plural, one {# day} other {# days}} from its end, until {when}, and after that only those whose slot is still free come back.",
+        "enrollmentsNotHeld": "The programmes the {kind, select, ban {ban} other {revocation}} ended do not come back: they stay ended with their cases. No slot is held now for another enrollment it ended (a slot is held for {days, plural, one {# day} other {# days}} from the end), so only those whose slot is still free come back.",
         "banReasonLabel": "Reason for lifting the ban (required)",
         "revocationReasonLabel": "Reason for lifting the revocation (required)",
         "doneBan": "The ban was lifted.",
@@ -4263,7 +4302,8 @@
           "slotTaken": "Left ended: another student took its weekly slot, so the student is settled through its case.",
           "timeTaken": "Left ended: one of its sessions overlaps another time of either party.",
           "refunded": "Left ended: its payment was refunded through the payment gateway.",
-          "genderMismatch": "Left ended: its student and teacher are not of the same gender."
+          "genderMismatch": "Left ended: its student and teacher are not of the same gender.",
+          "programmeEnrollment": "Left ended: an ended programme is not restored; its case stays to be decided."
         },
         "refused": {
           "notBanned": "This account is no longer banned; its ban was lifted meanwhile. Read the page again. Nothing changed.",
@@ -4592,23 +4632,16 @@
         "teacherEndedEffect": "Once the administration resolves the case: on the recitation track the student is owed what was not taken and nothing is paid to the teacher; on the ijazah track the teacher is released nothing more and the student is owed everything paid.",
         "studentComplaintEnded": "A complaint against the student",
         "studentComplaintEffect": "On the teacher’s report: the sessions the student missed up to the end stay the student’s absences, the teacher is released their share and that of the sessions attended, and the sessions after the end are refunded to the student.",
-        "caseReason": "The administration ended the enrollment on a complaint against the student",
-        "slotReleased": "An end on a complaint against the student releases the weekly slot now, so it cannot be held."
+        "caseReason": "The administration ended the enrollment on a complaint against the student"
       },
       "postponement": {
         "event": "The session was postponed"
       },
       "end": {
         "title": "End the enrollment",
-        "effect": "The remaining sessions are cancelled, a compensation case opens for what the student is owed, and the enrollment stays restorable at any time while the case is open; with «Release the slot now», or after the hold, the restore succeeds only while the slot is still free.",
-        "releaseFinal": "A release of the slot cannot be undone: another student may take it, and the restore is refused once someone else has it.",
+        "effect": "The end cannot be undone: the remaining sessions are cancelled, a compensation case opens for what the student is owed, and the teacher’s slot is available again at once.",
         "reasonLabel": "Reason (shown to the student and the teacher)",
         "noteLabel": "Internal note (administration only)",
-        "slotLegend": "The enrollment's weekly slot",
-        "slot": {
-          "hold": "Hold the slot for {days, plural, one {# day} other {# days}}",
-          "release": "Release the slot now"
-        },
         "confirm": "End the enrollment",
         "refused": {
           "complaintOpen": "A complaint of the teacher's absence is open on this enrollment, so it is not ended directly: decide the complaint on its page. Nothing changed.",

@@ -3,8 +3,8 @@
 //
 // THE COUNTRY (`createPricingCountries`): the administrator's own country for the user, else the one
 // the request claims, else none; a `test` claim is none in `live` payment mode. Then payable, or the
-// first cause that it is not: none, not a supported one, turned off, no rate in force, a currency the
-// gateway cannot charge. Nothing is stored here.
+// first cause that it is not: none, not a supported one, turned off, no rate in force, a gateway that can
+// charge neither its currency nor the pound (006:T067). Nothing is stored here.
 //
 // THE CHECK (`payableCountriesOver`), FR-805's refusal, `CONFLICT` with the cause: `ofRequest` for what
 // is priced now (a hold, a renewal's payment); `ofHold` for what was held before (the paid and the free
@@ -69,7 +69,8 @@ async function refusalIn(
   const needed = [...new Set<Currency>([currency, 'EGP'])];
   const inForce = await rates.ratesInForce(tx, needed);
   if (needed.some((one) => !inForce.has(one))) return 'rate_missing';
-  return gateway.canCharge(currency) ? null : 'currency_not_chargeable';
+  // 006:T067 (SRS DEC-154; ADR 0032): or the pound, in which the order then is.
+  return gateway.canCharge(currency) || gateway.canCharge('EGP') ? null : 'currency_not_chargeable';
 }
 
 export interface PricingCountriesDependencies {

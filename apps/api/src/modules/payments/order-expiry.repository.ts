@@ -13,20 +13,19 @@
 //
 // A PAID ORDER TO HAND ON. A page, in id order, of the `paid` orders whose first `paid` event was
 // recorded (`payment_events.created_at`, the database's clock, as the confirm job reads it) at or
-// before the caller's instant and whose enrollment is in one of the statuses the caller hands in,
-// with each one's enrollment; read with no lock, the confirm job deciding under its own. T083 (the
-// owner's decision of 2026-12-08, (a)): the statuses bound the read, so a run's work no longer grows
-// with every order the platform takes; which they are is booking's rule, handed in by the sweep
-// (R-API-6), and which of the orders read still await confirmation stays booking's and moderation's
-// answer, asked through their entries.
+// before the caller's instant and that the confirm job has not confirmed, whatever the enrollment's
+// status (T146; SRS FR-PAYG-19), with each one's enrollment; read with no lock, the job deciding
+// under its own. Confirmed: a programme's order by its own marker (`confirmed_at`, which the job
+// writes whatever it settles); a `package` order by the `confirmed` event that names it, the one the
+// job reads, the marker being never written for it. T083's promise stands: an order confirmed is not
+// read, so a run's work does not grow with every order the platform takes. Which of the orders read a
+// case covers is moderation's answer, asked through its entry by the sweep.
 //
 // 006:T014 (SRS DEC-110, DEC-113; Q-1 (a)): an automatic charge's order is never expired here; the
 // automatic charge's inquiry (`automatic-charge.ts`) asks the gateway first and ends it.
 //
 // Every page is at most `limit` rows after the caller's cursor; no new index (R-DB-9): a page scans
 // the orders by their primary key.
-import type { EnrollmentStatus } from '@ijazah/contracts';
-
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { lockRows } from '../../platform/db/row-lock.js';
 
@@ -73,29 +72,37 @@ export async function markOrdersExpired(
   });
 }
 
-/** A paid order, its enrollment, and when its first paid event was recorded (as `paidOrderOf`). */
+/**
+ * A paid order not confirmed yet, its enrollment, and when its first paid event was recorded (as
+ * `paidOrderOf`). T146: `marked` when the job marks the order itself once it settles it (every kind
+ * but `package`), so no closed case has to say that it did.
+ */
 export interface PaidOrderRef {
   readonly paymentId: string;
   readonly enrollmentId: string;
   readonly paidRecordedAt: Date | null;
+  readonly marked: boolean;
 }
 
 /**
- * A page of the `paid` orders whose paid event was recorded at or before `recordedBefore` and whose
- * enrollment is in one of `enrollmentStatuses` (T083), in id order after `after`, at most `limit`,
- * each with its enrollment and its first paid event's record.
+ * A page of the `paid` orders whose paid event was recorded at or before `recordedBefore` and that the
+ * confirm job has not confirmed (T083, T146; this file's head), in id order after `after`, at most
+ * `limit`, each with its enrollment and its first paid event's record.
  */
 export async function paidOrdersRecordedBefore(
   tx: Client,
   recordedBefore: Date,
-  enrollmentStatuses: readonly EnrollmentStatus[],
   after: string | undefined,
   limit: number,
 ): Promise<readonly PaidOrderRef[]> {
   const rows = await tx.payment.findMany({
     where: {
       status: 'paid',
-      enrollment: { status: { in: [...enrollmentStatuses] } },
+      enrollment: { deletedAt: null },
+      OR: [
+        { kind: { not: 'package' }, confirmedAt: null },
+        { kind: 'package', enrollmentEvents: { none: { kind: 'confirmed' } } },
+      ],
       events: { some: { eventType: 'paid', createdAt: { lte: recordedBefore } } },
       ...(after === undefined ? {} : { id: { gt: after } }),
     },
@@ -104,6 +111,7 @@ export async function paidOrdersRecordedBefore(
     select: {
       id: true,
       enrollmentId: true,
+      kind: true,
       events: {
         where: { eventType: 'paid' },
         orderBy: { createdAt: 'asc' },
@@ -112,9 +120,10 @@ export async function paidOrdersRecordedBefore(
       },
     },
   });
-  return rows.map(({ id, enrollmentId, events }) => ({
+  return rows.map(({ id, enrollmentId, kind, events }) => ({
     paymentId: id,
     enrollmentId,
     paidRecordedAt: events[0]?.createdAt ?? null,
+    marked: kind !== 'package',
   }));
 }

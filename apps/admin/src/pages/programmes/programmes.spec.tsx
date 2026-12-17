@@ -14,6 +14,7 @@ import { type MessageKey, setLocale, translate } from '../../i18n';
 import { dayMonth, dayMonthYear, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { currentPath, inBothLocales, refusal, renderApp } from '../../test/app-harness';
+import { programmeRenewalNotOpened } from '@ijazah/contracts/admin';
 import { piasters } from '@ijazah/money';
 import {
   daysAgo,
@@ -29,6 +30,7 @@ import {
   requestOf,
   rowOf,
 } from './programmes-fixtures';
+import { RENEWAL_NOT_OPENED } from './words';
 
 afterEach(() => setLocale('ar'));
 
@@ -335,6 +337,23 @@ describe('a programme’s page (FR-726, FR-727)', () => {
         expect(box.queryByText(t('admin.programme.detail.weeklyTimeReleasedAt'))).toBeNull();
       },
     );
+  });
+
+  it('says why the month’s renewal did not open, each reason in its words (003:T145)', async () => {
+    for (const reason of programmeRenewalNotOpened.options) {
+      const api = fakeApi();
+      api.programmes.get.query.mockResolvedValue(detailOf({ renewalNotOpened: reason }));
+      await inBothLocales(
+        () => openPage(api, `/programmes?programme=${E1}`),
+        async (t) => {
+          const box = within(
+            await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
+          );
+          const name = await box.findByText(t('admin.programme.detail.renewalNotOpened.label'));
+          expect(name.parentElement?.textContent).toContain(t(RENEWAL_NOT_OPENED[reason]));
+        },
+      );
+    }
   });
 
   // 006:T048 (R4; SRS DEC-139; FR-799, FR-800): the offer's weekly times, the minutes one was

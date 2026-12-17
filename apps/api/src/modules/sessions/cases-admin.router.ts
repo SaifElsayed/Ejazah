@@ -51,6 +51,10 @@ export const casesAdminRouter = createAdminRouter({
         targetType: 'dispute',
         targetId: input.caseId,
         reason: input.note,
+        // 006:T048's follow-up (2): the months its resolution generated.
+        ...(resolved.generatedMonths === undefined
+          ? {}
+          : { after: { generatedMonths: resolved.generatedMonths } }),
       });
       return resolved;
     },

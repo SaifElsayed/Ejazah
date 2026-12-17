@@ -90,6 +90,8 @@ function world(
     readonly published?: boolean;
     /** 006:T048: the weekly times whose lesson an offer stretched, each with the lesson's length. */
     readonly lessons?: Readonly<Record<string, number>>;
+    /** T048's follow-up (3): the weekly times a student holds. */
+    readonly inUse?: readonly string[];
   } = {},
 ) {
   const events: string[] = [];
@@ -169,6 +171,7 @@ function world(
     store,
     bookings,
     use: {
+      slotInUse: async (_tx, slotId) => (options.inUse ?? []).includes(slotId),
       stretchHeld: async (_tx, reaches) =>
         reaches.some(({ slotId, fromMinutes }) => (options.lessons?.[slotId] ?? 0) >= fromMinutes),
     },
@@ -242,6 +245,37 @@ describe('teacher.makeupTimes.create (Q-1 (a), FR-PROFILE-4 as amended)', () => 
       'read slots',
       'insert',
     ]);
+  });
+
+  it('refuses a deactivated weekly time’s minutes while a student holds it, and takes them once free (T048’s follow-up (3))', async () => {
+    const closed = slot({
+      dayOfWeek: 3,
+      startTimeLocal: '20:30:00',
+      durationMinutes: 30,
+      isActive: false,
+    });
+    const { log, lines } = recordingLog();
+    const held = world({ slots: [closed], inUse: [closed.id] });
+    await expect(held.service.create(TEACHER, input, log)).rejects.toMatchObject({
+      code: 'SLOT_OVERLAP',
+      details: [{ path: 'cause', code: 'overlaps_time_in_use' }],
+    });
+    expect(held.times.size).toBe(0);
+    expect(lines).toEqual([
+      {
+        at: 'info',
+        fields: {
+          teacherUserId: TEACHER,
+          slotId: closed.id,
+          errorCode: 'SLOT_OVERLAP',
+          reason: 'overlaps_time_in_use',
+        },
+        message: 'A make-up time was refused',
+      },
+    ]);
+    const free = world({ slots: [closed] });
+    await free.service.create(TEACHER, input, LOG);
+    expect(free.times.size).toBe(1);
   });
 
   it('refuses SLOT_OVERLAP over an active weekly slot, writes nothing and logs one line', async () => {

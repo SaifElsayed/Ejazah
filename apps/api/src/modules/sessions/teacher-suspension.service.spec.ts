@@ -62,7 +62,9 @@ describe('closePausedCaseOnEnd: an end of a paused enrollment closes its teacher
         return closes ? CLOSED_AT : null;
       },
     };
-    const log = { info: (fields: unknown, message?: string) => void lines.push([message ?? '', fields]) };
+    const log = {
+      info: (fields: unknown, message?: string) => void lines.push([message ?? '', fields]),
+    };
     return { store, log, calls, lines };
   }
 
@@ -93,7 +95,13 @@ describe('closePausedCaseOnEnd: an end of a paused enrollment closes its teacher
     expect(lines).toEqual([
       [
         'A paused enrollment’s teacher_suspended case closed by its end',
-        { adminId: ADMIN, enrollmentId: E1, caseId: CASE_1, coveredByCaseId: END_CASE, end: 'banned' },
+        {
+          adminId: ADMIN,
+          enrollmentId: E1,
+          caseId: CASE_1,
+          coveredByCaseId: END_CASE,
+          end: 'banned',
+        },
       ],
     ]);
   });
@@ -109,7 +117,12 @@ describe('closePausedCaseOnEnd: an end of a paused enrollment closes its teacher
     expect(calls.at(-1)).toEqual([
       'closeCase',
       CASE_1,
-      { status: 'resolved', resolution: 'compensation_ordered', note: 'ended_meanwhile', adminId: ADMIN },
+      {
+        status: 'resolved',
+        resolution: 'compensation_ordered',
+        note: 'ended_meanwhile',
+        adminId: ADMIN,
+      },
     ]);
   });
 
@@ -155,6 +168,8 @@ function reinstatementOver(
   noFreeWeek: readonly string[] = [],
   /** T071, Q-B1 (a): the students whose accounts are suspended. */
   suspendedStudents: readonly string[] = [],
+  /** T097: the sessions no make-up time is long enough for. */
+  noMakeupTime: readonly string[] = [],
 ) {
   const calls: unknown[][] = [];
   const lines: [string, string, unknown][] = [];
@@ -169,6 +184,7 @@ function reinstatementOver(
     // T074 FU4 (rule d): the page's two new columns.
     cancellationReason: null,
     slotReleasedAt: null,
+    programme: false,
   }));
   const store: TeacherReinstatementStore = {
     pausedCaseOf: async (_tx, enrollmentId) => {
@@ -236,6 +252,18 @@ function reinstatementOver(
     ): Promise<Offered | null> => {
       calls.push(['offerLocked', sessionId, options]);
       if (noFreeWeek.includes(sessionId)) return null;
+      // T097: handed to the enrollment's case, no make-up time being long enough.
+      if (noMakeupTime.includes(sessionId)) {
+        return {
+          remedyId: `remedy-of-${sessionId}`,
+          sessionId,
+          enrollmentId: E1,
+          caseId: CASE_2,
+          caseOpened: true,
+          reason: 'no_free_makeup_time',
+          kind: 'makeup',
+        } as never;
+      }
       return {
         remedyId: `remedy-of-${sessionId}`,
         sessionId,
@@ -255,8 +283,7 @@ function reinstatementOver(
     warn: (fields: unknown, message?: string) => void lines.push(['warn', message ?? '', fields]),
   };
   const reinstatement = createTeacherReinstatement({ enrollments, offers, log, store });
-  const writes = () =>
-    calls.filter(([name]) => name === 'offerLocked' || name === 'closeCase');
+  const writes = () => calls.filter(([name]) => name === 'offerLocked' || name === 'closeCase');
   return { reinstatement, calls, lines, writes };
 }
 
@@ -274,7 +301,8 @@ async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
     () => undefined,
     (error: unknown) => error,
   );
-  if (!(thrown instanceof DomainError)) throw new Error(`expected a DomainError, got ${String(thrown)}`);
+  if (!(thrown instanceof DomainError))
+    throw new Error(`expected a DomainError, got ${String(thrown)}`);
   return thrown;
 }
 
@@ -302,7 +330,12 @@ describe('the reinstatement resumes the paused enrollments (FR-504; kernel.md, t
   it('takes the key, the enrollments in one call, reads each again, the sessions and their remedies in one call each, offers each in id order with clearedSuspension, then closes each case reinstated', async () => {
     const { reinstatement, calls } = reinstatementOver(TWO_PAUSED);
     await reinstatement.resume(tx, ADMIN, TEACHER, [STUDENT_A, STUDENT_B, TEACHER].sort());
-    const closing = { status: 'resolved', resolution: 'compensation_ordered', note: 'reinstated', adminId: ADMIN };
+    const closing = {
+      status: 'resolved',
+      resolution: 'compensation_ordered',
+      note: 'reinstated',
+      adminId: ADMIN,
+    };
     expect(calls.filter(([name]) => name !== 'enrollmentPage')).toEqual([
       // T074 FU4: each page's cases in one read.
       ['pausedCasesAmong', [E2]],
@@ -356,6 +389,24 @@ describe('the reinstatement resumes the paused enrollments (FR-504; kernel.md, t
     ]);
   });
 
+  it('hands a session no make-up time is long enough for to a case and goes on (T097)', async () => {
+    const { reinstatement, calls, lines } = reinstatementOver(TWO_PAUSED, [], [], [S12]);
+    await reinstatement.resume(tx, ADMIN, TEACHER, [STUDENT_A, STUDENT_B, TEACHER].sort());
+    expect(calls.filter(([name]) => name === 'closeCase')).toHaveLength(2);
+    expect(lines[1]).toEqual([
+      'info',
+      'A remedy was handed to a case',
+      {
+        remedyId: `remedy-of-${S12}`,
+        sessionId: S12,
+        enrollmentId: E1,
+        action: 'no_free_makeup_time',
+      },
+    ]);
+    // Two offered to their students, the third the case's.
+    expect(lines.at(-1)?.[2]).toMatchObject({ enrollments: 2, offeredSessions: 2 });
+  });
+
   it('refuses the whole reinstatement CONFLICT no_free_week when an offer finds no free week, closing nothing, one line of ids', async () => {
     const { reinstatement, calls, lines } = reinstatementOver(TWO_PAUSED, [S12]);
     const refused = await refusalOf(
@@ -365,10 +416,9 @@ describe('the reinstatement resumes the paused enrollments (FR-504; kernel.md, t
     expect(refused.details).toEqual([{ path: 'cause', code: 'no_free_week' }]);
     expect(isRefusalLogged(refused)).toBe(true);
     expect(calls.some(([name]) => name === 'closeCase')).toBe(false);
-    expect(calls.filter(([name]) => name === 'offerLocked').map(([, sessionId]) => sessionId)).toEqual([
-      S11,
-      S12,
-    ]);
+    expect(
+      calls.filter(([name]) => name === 'offerLocked').map(([, sessionId]) => sessionId),
+    ).toEqual([S11, S12]);
     expect(lines).toEqual([
       [
         'info',
@@ -387,7 +437,13 @@ describe('the reinstatement resumes the paused enrollments (FR-504; kernel.md, t
 
   it('leaves out an enrollment no longer confirmed, or whose case closed, once its lock is held', async () => {
     const { reinstatement, calls } = reinstatementOver([
-      { id: E1, studentUserId: STUDENT_A, cases: [CASE_1, CASE_1, CASE_1], sessions: [S11], statusUnderLock: 'terminated_no_show' },
+      {
+        id: E1,
+        studentUserId: STUDENT_A,
+        cases: [CASE_1, CASE_1, CASE_1],
+        sessions: [S11],
+        statusUnderLock: 'terminated_no_show',
+      },
       // Read open with no lock, closed meanwhile once the enrollment's lock is held.
       { id: E2, studentUserId: STUDENT_B, cases: [CASE_2, null], sessions: [S21] },
     ]);
@@ -419,7 +475,13 @@ describe('the reinstatement resumes the paused enrollments (FR-504; kernel.md, t
       [
         'info',
         'A teacher’s reinstatement resumed the paused enrollments',
-        { adminId: ADMIN, teacherUserId: TEACHER, enrollments: 0, offeredSessions: 0, closedCaseIds: [] },
+        {
+          adminId: ADMIN,
+          teacherUserId: TEACHER,
+          enrollments: 0,
+          offeredSessions: 0,
+          closedCaseIds: [],
+        },
       ],
     ]);
   });

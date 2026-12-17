@@ -91,6 +91,13 @@ const SETTINGS: Record<string, number> = {
   repeated_absence_flag_count: 5,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SETTINGS[key]) };
+/** T097: the shipped defaults, where the weekly time is never used for a make-up. */
+const SHIPPED: SettingsReader = {
+  read: async (key, schema) =>
+    schema.parse(
+      { ...SETTINGS, makeup_end_placement_enabled: 0, makeup_past_horizon_days: 14 }[key],
+    ),
+};
 /** The resolve's clock: after the reinstatement, before the sessions' Thursdays. */
 const AT = new Date('2026-11-04T08:00:00Z');
 const SILENT = { info: () => undefined, warn: () => undefined };
@@ -152,7 +159,12 @@ async function confirmedWorld(track: 'recitation' | 'ijazah_track' = 'recitation
       data: { snapshotTrack: track },
     });
   }
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;
@@ -272,6 +284,41 @@ function dismiss(caseId: string) {
   );
 }
 
+/** T097: two kept make-up times of 30 minutes, too short for the world's 60-minute lessons. */
+async function shortMakeupTimes(teacherUserId: string): Promise<void> {
+  await database.makeupTime.createMany({
+    data: [1, 3].map((dayOfWeek) => ({
+      teacherUserId,
+      dayOfWeek,
+      startTimeLocal: new Date('1970-01-01T20:00:00Z'),
+      durationMinutes: 30,
+      timezone: 'Africa/Cairo',
+    })),
+  });
+}
+
+/** T097: the one open `no_free_makeup_time` case, the sessions it names and their remedies. */
+async function expectHandedToOneCase(
+  enrollmentId: string,
+  cancelled: readonly string[],
+): Promise<void> {
+  const cases = await database.dispute.findMany({
+    where: { enrollmentId, reason: 'no_free_makeup_time' },
+    select: { id: true, status: true },
+  });
+  expect(cases.map(({ status }) => status)).toEqual(['open']);
+  const caseId = cases[0]?.id ?? '';
+  const remedies = await database.sessionRemedy.findMany({
+    where: { session: { enrollmentId } },
+    select: { status: true, caseId: true, fallbackReason: true },
+  });
+  expect(remedies).toEqual(
+    cancelled.map(() => ({ status: 'refund_case', caseId, fallbackReason: null })),
+  );
+  const detail = await database.$transaction((tx) => queue.get(tx, admin, { caseId }));
+  expect(detail.covers.map(({ sessionId }) => sessionId)).toEqual(cancelled);
+}
+
 async function codeOf(call: Promise<unknown>): Promise<string> {
   const thrown: unknown = await call.then(
     () => undefined,
@@ -300,9 +347,9 @@ describe('cleared: suspend, reinstate and resolve (quickstart.md §6; FR-486; R-
       await reinstate(on.studentId);
 
       // T015: no completion while the case is open; with it closed nothing else would hold it.
-      expect(await database.$transaction((tx) => completion.completeIfDue(tx, on.enrollmentId))).toBe(
-        false,
-      );
+      expect(
+        await database.$transaction((tx) => completion.completeIfDue(tx, on.enrollmentId)),
+      ).toBe(false);
       expect(await completesOnceClosed(caseId, on.enrollmentId)).toBe(true);
 
       expect(await resolve(caseId)).toEqual({ caseId, status: 'resolved' });
@@ -333,6 +380,36 @@ describe('cleared: suspend, reinstate and resolve (quickstart.md §6; FR-486; R-
     },
   );
 
+  it('on the shipped defaults, make-up times of 30 and lessons of 60: resolved, one case for the enrollment naming its sessions (T097)', async () => {
+    const on = await confirmedWorld();
+    await shortMakeupTimes(on.teacherId);
+    await suspend(on.studentId);
+    const caseId = await suspensionCaseOf(on.enrollmentId);
+    const cancelled = (await sessionsOf(on.enrollmentId)).map(({ id }) => id);
+    await reinstate(on.studentId);
+    const shipped = createCaseClosing({
+      log: SILENT,
+      suspension: createSuspensionCase({
+        enrollments,
+        offers: createRemedyOffer({
+          enrollments,
+          settings: SHIPPED,
+          clock: async () => AT,
+          log: SILENT,
+        }),
+        log: SILENT,
+        clock: async () => AT,
+      }),
+    });
+    expect(
+      await database.$transaction((tx: Transaction) =>
+        shipped.resolve(tx, admin, { caseId, note: 'بُرّئ الطالب' }),
+      ),
+    ).toEqual({ caseId, status: 'resolved' });
+    expect((await caseRow(caseId)).status).toBe('resolved');
+    await expectHandedToOneCase(on.enrollmentId, cancelled);
+  });
+
   it('refuses STUDENT_SUSPENDED while the account is suspended, writing nothing; verification_required passes (Q4 (b))', async () => {
     const on = await confirmedWorld();
     await suspend(on.studentId);
@@ -355,9 +432,9 @@ describe('cleared: suspend, reinstate and resolve (quickstart.md §6; FR-486; R-
     const caseId = await suspensionCaseOf(on.enrollmentId);
     const cancelled = await sessionsOf(on.enrollmentId);
     await database.$transaction((tx) => standing.banStudent(tx, admin, on.studentId));
-    expect((await database.enrollment.findUniqueOrThrow({ where: { id: on.enrollmentId } })).status).toBe(
-      'cancelled',
-    );
+    expect(
+      (await database.enrollment.findUniqueOrThrow({ where: { id: on.enrollmentId } })).status,
+    ).toBe('cancelled');
     expect(await resolve(caseId)).toEqual({ caseId, status: 'resolved' });
     expect(
       await database.sessionRemedy.count({ where: { session: { enrollmentId: on.enrollmentId } } }),
@@ -432,12 +509,17 @@ describe('the fault confirmed: suspend, reinstate, a make-up booked, and dismiss
     await reinstate(on.studentId);
     // After the reinstatement: one frozen remedy offered again (as the sweep does), and a make-up
     // of another remedy booked.
-    await database.sessionRemedy.update({ where: { id: reoffered }, data: { status: 'awaiting_choice' } });
+    await database.sessionRemedy.update({
+      where: { id: reoffered },
+      data: { status: 'awaiting_choice' },
+    });
     const makeup = await makeupOf(on, s3!, 5, '2026-12-03');
 
     expect(await dismiss(caseId)).toEqual({ caseId, status: 'dismissed' });
 
-    expect(await database.enrollment.findUniqueOrThrow({ where: { id: on.enrollmentId } })).toMatchObject({
+    expect(
+      await database.enrollment.findUniqueOrThrow({ where: { id: on.enrollmentId } }),
+    ).toMatchObject({
       status: 'cancelled',
       cancellationReason: 'admin',
     });
@@ -540,7 +622,9 @@ describe('the fault confirmed: suspend, reinstate, a make-up booked, and dismiss
     // a ban, which still cancels the enrollment.
     await database.$transaction((tx) => standing.ban(tx, admin, on.teacherId));
     const before = await database.dispute.count({ where: { enrollmentId: on.enrollmentId } });
-    const events = await database.enrollmentEvent.count({ where: { enrollmentId: on.enrollmentId } });
+    const events = await database.enrollmentEvent.count({
+      where: { enrollmentId: on.enrollmentId },
+    });
     expect(await dismiss(caseId)).toEqual({ caseId, status: 'dismissed' });
     expect(await database.dispute.count({ where: { enrollmentId: on.enrollmentId } })).toBe(before);
     expect(await database.enrollmentEvent.count({ where: { enrollmentId: on.enrollmentId } })).toBe(

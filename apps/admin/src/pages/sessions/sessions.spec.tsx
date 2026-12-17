@@ -95,8 +95,8 @@ const closedItem = {
 
 const RESTORABLE_UNTIL = '2026-11-20T10:00:00.000Z';
 /**
- * B42c, T083 (Q-O1 (a)): the monitor's `enrollmentRestoreWindowDays`, apart from the default 14 so
- * the end's «احجز الموعد {days} يومًا» shows that it reads the field.
+ * B42c, T083 (Q-O1 (a)): the monitor's `enrollmentRestoreWindowDays`, apart from the default 14 which
+ * no page shows since 004:T098 (the end is final).
  */
 const RESTORE_WINDOW_DAYS = 9;
 /** B42b, T075: T070's `slotHeldUntil`, apart from the deprecated `restorableUntil` so its read shows. */
@@ -1331,9 +1331,8 @@ describe('B42a Q-B2 (a): a teacher’s suspension, a teacher’s end and a held 
 
 // B42c, T083 of specs/004-sessions (FR-513, FR-514; SRS FR-CANCEL-10, DEC-68; the note under T083):
 // «إنهاء الاشتراك» beside restore and cancel on a `confirmed` enrollment only (N9); its dialog says
-// what the end does and that a release cannot be undone, asks for the parties' reason (mandatory)
-// and an internal note (optional), offers the slot's choice with the monitor's
-// `enrollmentRestoreWindowDays` (Q-O1 (a)), held by default, and keeps the key minted when it opened
+// what the end does and that it cannot be undone (004:T098), asks for the parties' reason (mandatory)
+// and an internal note (optional), offers no choice of the slot, and keeps the key minted when it opened
 // for its retry; `complaint_open` in plain words with a link to the complaint (Q-R6 (a)), every
 // other failure through `errorMessageKey`.
 describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR-CANCEL-10)', () => {
@@ -1373,7 +1372,7 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
     }
   });
 
-  it('says what the end does, its two texts, the slot’s choice with the monitor’s days held by default, and that a release cannot be undone, in both languages', async () => {
+  it('says what the end does, that it cannot be undone, and its two texts, with no choice of the slot (T098), in both languages', async () => {
     await inBothLocales(
       () => open(fakeApi(), `/sessions?enrollment=${E1}`),
       async (t, locale) => {
@@ -1384,28 +1383,14 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
         );
         const effect = dialog.getByText(t('admin.sessions.end.effect')).textContent ?? '';
         for (const part of locale === 'ar'
-          ? [/الحلقات المتبقية/u, /قضية/u, /في أي وقت/u, /حرّر الموعد الآن/u, /خاليًا/u]
-          : [
-              /remaining sessions/u,
-              /case/u,
-              /at any time/u,
-              /Release the slot now/u,
-              /still free/u,
-            ]) {
+          ? [/لا يمكن التراجع/u, /الحلقات المتبقية/u, /قضية/u, /متاحًا فورًا/u]
+          : [/cannot be undone/u, /remaining sessions/u, /case/u, /at once/u]) {
           expect(effect).toMatch(part);
         }
-        expect(dialog.getByText(t('admin.sessions.end.releaseFinal')).textContent).toMatch(
-          locale === 'ar' ? /لا يمكن التراجع/u : /cannot be undone/u,
-        );
         expect(dialog.getByLabelText(t('admin.sessions.end.reasonLabel'))).toBeTruthy();
         expect(dialog.getByLabelText(t('admin.sessions.end.noteLabel'))).toBeTruthy();
-        const hold = dialog.getByRole('radio', {
-          name: t('admin.sessions.end.slot.hold', { days: RESTORE_WINDOW_DAYS }),
-        }) as HTMLInputElement;
-        const release = dialog.getByRole('radio', {
-          name: t('admin.sessions.end.slot.release'),
-        }) as HTMLInputElement;
-        expect([hold.checked, release.checked]).toEqual([true, false]);
+        // The three causes alone: the slot is released with no choice.
+        expect(dialog.getAllByRole('radio')).toHaveLength(3);
       },
     );
   });
@@ -1416,37 +1401,14 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
       button: detail.end,
       reason: end.reasonLabel,
       note: end.noteLabel,
-      release: end.slot.release,
+      effect: end.effect,
     }).toEqual({
       button: 'إنهاء الاشتراك',
       reason: 'السبب (يظهر للطالب والمعلم)',
       note: 'ملاحظة داخلية (للإدارة فقط)',
-      release: 'حرّر الموعد الآن',
+      effect:
+        'لا يمكن التراجع عن الإنهاء: تُلغى الحلقات المتبقية، وتُفتح قضية تعويض بما يستحقه الطالب، ويعود موعد المعلم متاحًا فورًا.',
     });
-  });
-
-  // «احجز الموعد {days} يومًا» for the default 14, the number agreeing with any other count of
-  // days the setting holds (T075's `{days, plural, …}` precedent, the ban dialogs' words).
-  it('says «احجز الموعد {days} يومًا», the days agreeing with their number, in both languages', () => {
-    // The catalogue isolates each value it interpolates (FSI … PDI); the words are read without them.
-    const hold = (locale: 'ar' | 'en', days: number) =>
-      translate(locale, 'admin.sessions.end.slot.hold', { days }).replace(/[⁦-⁩]/gu, '');
-    expect(hold('ar', 14)).toMatch(/^احجز الموعد \S+ يومًا$/u);
-    expect(hold('ar', 7)).toMatch(/^احجز الموعد \S+ أيام$/u);
-    expect(hold('ar', 2)).toBe('احجز الموعد يومين');
-    expect(hold('ar', 1)).toBe('احجز الموعد يومًا واحدًا');
-    expect(hold('en', 14)).toBe('Hold the slot for 14 days');
-    expect(hold('en', 1)).toBe('Hold the slot for 1 day');
-  });
-
-  it('never says the end is final or never restorable, in either language', () => {
-    const final = /نهائ|أبد|final|never|permanent/iu;
-    for (const catalogue of [arCatalogue, enCatalogue]) {
-      const { end } = catalogue.admin.sessions;
-      for (const words of [end.effect, end.releaseFinal, end.slot.hold, end.slot.release]) {
-        expect(words).not.toMatch(final);
-      }
-    }
   });
 
   it('sends nothing until the parties’ reason is written; the internal note alone does not', async () => {
@@ -1463,11 +1425,11 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
     expect(api.sessions.endEnrollment.mutate).not.toHaveBeenCalled();
   });
 
-  it('ends with the trimmed reason, no note when none is written, the slot held, and the key minted when the dialog opened, the same key on a retry; then reads the enrollment again', async () => {
+  it('ends with the trimmed reason, no note when none is written, the slot released, and the key minted when the dialog opened, the same key on a retry; then reads the enrollment again', async () => {
     const api = fakeApi();
     api.sessions.endEnrollment.mutate
       .mockRejectedValueOnce(refusal('INTERNAL'))
-      .mockResolvedValue({ enrollmentId: E1, caseId: C1, slot: 'hold', cancelledSessions: 5 });
+      .mockResolvedValue({ enrollmentId: E1, caseId: C1, slot: 'release', cancelledSessions: 5 });
     const { dialog } = await endDialog(api);
     fireEvent.change(dialog.getByLabelText(ar('admin.sessions.end.reasonLabel')), {
       target: { value: ' طلب الطالب إنهاء الاشتراك ' },
@@ -1481,14 +1443,14 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
     expect(first).toStrictEqual({
       enrollmentId: E1,
       partyReason: 'طلب الطالب إنهاء الاشتراك',
-      slot: 'hold',
+      slot: 'release',
       idempotencyKey: expect.stringMatching(/^[\w-]{16,128}$/u),
     });
     expect(second).toStrictEqual(first);
     await waitFor(() => expect(api.sessions.monitor.get.query).toHaveBeenCalledTimes(2));
   });
 
-  it('ends with «حرّر الموعد الآن» and the internal note, trimmed', async () => {
+  it('ends with the internal note, trimmed', async () => {
     const api = fakeApi();
     api.sessions.endEnrollment.mutate.mockResolvedValue({
       enrollmentId: E1,
@@ -1503,7 +1465,6 @@ describe('T083: an administrator’s direct end of an enrollment (FR-514; SRS FR
     fireEvent.change(dialog.getByLabelText(ar('admin.sessions.end.noteLabel')), {
       target: { value: ' اتصل الطالب بالدعم ' },
     });
-    fireEvent.click(dialog.getByRole('radio', { name: ar('admin.sessions.end.slot.release') }));
     fireEvent.click(dialog.getByRole('button', { name: ar('admin.sessions.end.confirm') }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(api.sessions.endEnrollment.mutate).toHaveBeenCalledWith({

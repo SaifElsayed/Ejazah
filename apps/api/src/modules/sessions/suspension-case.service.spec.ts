@@ -61,6 +61,8 @@ interface World {
   readonly cancelledSessions?: readonly string[];
   /** The sessions whose offer answers null (no free week). */
   readonly noFreeWeek?: readonly string[];
+  /** T097: the sessions no make-up time is long enough for, handed to a case by their offer. */
+  readonly noMakeupTime?: readonly string[];
   /** The case of the enrollment's end; null for an end that opened none. */
   readonly endCase?: string | null;
   /** T071: the enrollment's open `teacher_suspended` case (also paused by the teacher). */
@@ -68,6 +70,17 @@ interface World {
   /** T071, Q-B1 (a): the teacher's account status, read under its lock; active unless given. */
   readonly teacherStatus?: string;
 }
+
+/** T097: what the offer answers for a session handed to the enrollment's case. */
+const handedOf = (sessionId: string) => ({
+  remedyId: `${sessionId.slice(0, -3)}9${sessionId.slice(-2)}`,
+  sessionId,
+  enrollmentId: ENROLLMENT,
+  caseId: '0199d0a0-0000-7000-8000-0000000000cb',
+  caseOpened: true,
+  reason: 'no_free_makeup_time' as const,
+  kind: 'makeup' as const,
+});
 
 function suspensionOver(world: World = {}) {
   const calls: unknown[][] = [];
@@ -98,7 +111,9 @@ function suspensionOver(world: World = {}) {
     },
     accountStatusOf: async (_tx, userId) => {
       calls.push(['accountStatusOf', userId]);
-      return userId === TEACHER ? (world.teacherStatus ?? 'active') : (world.accountStatus ?? 'active');
+      return userId === TEACHER
+        ? (world.teacherStatus ?? 'active')
+        : (world.accountStatus ?? 'active');
     },
     sessionsToOffer: async (_tx, caseId) => {
       calls.push(['sessionsToOffer', caseId]);
@@ -162,6 +177,8 @@ function suspensionOver(world: World = {}) {
     ): Promise<Offered | null> => {
       calls.push(['offerLocked', sessionId, options]);
       if (world.noFreeWeek?.includes(sessionId)) return null;
+      // T097: handed to the enrollment's case, no make-up time being long enough.
+      if (world.noMakeupTime?.includes(sessionId)) return handedOf(sessionId) as never;
       return {
         remedyId: `${sessionId.slice(0, -3)}9${sessionId.slice(-2)}`,
         sessionId,
@@ -207,7 +224,12 @@ const RESOLVED: CaseClosing = {
   note: 'بُرّئ الطالب',
   adminId: ADMIN,
 };
-const DISMISSED: CaseClosing = { status: 'dismissed', resolution: null, note: 'ثبت الخطأ', adminId: ADMIN };
+const DISMISSED: CaseClosing = {
+  status: 'dismissed',
+  resolution: null,
+  note: 'ثبت الخطأ',
+  adminId: ADMIN,
+};
 
 describe('cleared: cases.resolve on a student_suspended case (FR-486; R-313)', () => {
   it('takes the cleared row’s locks in order, offers each cancelled session in id order, then closes', async () => {
@@ -242,11 +264,47 @@ describe('cleared: cases.resolve on a student_suspended case (FR-486; R-313)', (
     expect(lines.map(([message, fields]) => [message, fields])).toEqual([
       [
         'Remedy offered',
-        { remedyId: `${id(11).slice(0, -3)}911`, sessionId: id(11), enrollmentId: ENROLLMENT, action: 'offered' },
+        {
+          remedyId: `${id(11).slice(0, -3)}911`,
+          sessionId: id(11),
+          enrollmentId: ENROLLMENT,
+          action: 'offered',
+        },
       ],
       [
         'Remedy offered',
-        { remedyId: `${id(12).slice(0, -3)}912`, sessionId: id(12), enrollmentId: ENROLLMENT, action: 'offered' },
+        {
+          remedyId: `${id(12).slice(0, -3)}912`,
+          sessionId: id(12),
+          enrollmentId: ENROLLMENT,
+          action: 'offered',
+        },
+      ],
+    ]);
+  });
+
+  it('a session no make-up time is long enough for goes to a case, the other offered, the case closed (T097)', async () => {
+    const { service, calls, lines } = suspensionOver({ noMakeupTime: [id(11)] });
+    await service.clear(tx, ADMIN, TARGET, RESOLVED.note);
+    expect(calls.some(([name]) => name === 'closeCase')).toBe(true);
+    expect(lines).toEqual([
+      [
+        'A remedy was handed to a case',
+        {
+          remedyId: handedOf(id(11)).remedyId,
+          sessionId: id(11),
+          enrollmentId: ENROLLMENT,
+          action: 'no_free_makeup_time',
+        },
+      ],
+      [
+        'Remedy offered',
+        {
+          remedyId: `${id(12).slice(0, -3)}912`,
+          sessionId: id(12),
+          enrollmentId: ENROLLMENT,
+          action: 'offered',
+        },
       ],
     ]);
   });
@@ -310,7 +368,9 @@ describe('cleared: cases.resolve on a student_suspended case (FR-486; R-313)', (
     async (status) => {
       const { service, calls, lines } = suspensionOver({ status });
       await service.clear(tx, ADMIN, TARGET, RESOLVED.note);
-      expect(calls.some(([name]) => name === 'sessionsToOffer' || name === 'offerLocked')).toBe(false);
+      expect(calls.some(([name]) => name === 'sessionsToOffer' || name === 'offerLocked')).toBe(
+        false,
+      );
       expect(calls.filter(([name]) => name === 'endCaseOf' || name === 'closeCase')).toEqual([
         // Only an end case opened after the suspension case (PR #133's review, round 2, Minor).
         ['endCaseOf', ENROLLMENT, CASE],

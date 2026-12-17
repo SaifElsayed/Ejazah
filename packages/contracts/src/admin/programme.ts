@@ -128,6 +128,21 @@ export const programmeNoteEdit = z.object({
   editedAt: z.iso.datetime(),
 });
 
+/**
+ * 003:T145 (batch A1, L6-10): why an ended recitation month's renewal has not opened, worked out at
+ * the read. `package_inactive` is a deleted package: a hidden one renews (SRS DEC-156).
+ */
+export const programmeRenewalNotOpened = z.enum([
+  'switch_off',
+  'late_open_passed',
+  'package_inactive',
+  'payee_unverified',
+  'party_suspended',
+  'gender_mismatch',
+  'time_taken',
+]);
+export type ProgrammeRenewalNotOpened = z.infer<typeof programmeRenewalNotOpened>;
+
 /** `programmes.get`'s answer: the programme, its months and orders by kind, its requests. */
 export const programmesGetOutput = z.object({
   enrollmentId: z.uuid(),
@@ -149,6 +164,8 @@ export const programmesGetOutput = z.object({
    * (R-API-9), as the next.
    */
   renewalOpenedAt: z.iso.datetime().nullable().optional(),
+  /** 003:T145: null before the month's end, once its renewal opened and while it may. Additive. */
+  renewalNotOpened: programmeRenewalNotOpened.nullable().optional(),
   /** 006:T047: when the enrollment gave its weekly time back; null while it has not. */
   weeklyTimeReleasedAt: z.iso.datetime().nullable().optional(),
   orders: z.array(programmeOrderItem),

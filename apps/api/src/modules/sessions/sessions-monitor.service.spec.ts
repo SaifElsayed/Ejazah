@@ -87,6 +87,7 @@ function item(n: number, overrides: Partial<EnrollmentPageItem> = {}): Enrollmen
     sessionCount: 8,
     cancellationReason: null,
     slotReleasedAt: null,
+    programme: false,
     ...overrides,
   };
 }
@@ -961,11 +962,29 @@ describe('sessions.monitor.get (T024, FR-479; R-323 GAP-1, GAP-4; FR-439; FR-454
         },
       ],
       ['a confirmed enrollment', { pages: [item(1)], cases: [open('student_banned')] }],
+      // T098 (SRS DEC-155): an ended programme is final, released by its direct end or not.
+      [
+        'a programme an administrator ended',
+        {
+          pages: [item(1, { status: 'cancelled', programme: true })],
+          enrollmentEvents: [cancelled('admin'), { kind: 'slot_released', occurredAt: opened }],
+          cases: [open('admin_ended')],
+        },
+      ],
+      [
+        'a programme a ban ended',
+        {
+          pages: [item(1, { status: 'cancelled', programme: true })],
+          enrollmentEvents: [cancelled('admin')],
+          cases: [open('student_banned')],
+        },
+      ],
     ])('answers neither for %s', async (_name, options) => {
       const { monitor } = world(options);
       const { enrollment } = await monitor.get(tx, ADMIN, { enrollmentId: id(1) });
       expect(enrollment).not.toHaveProperty('slotHeldUntil');
       expect(enrollment).not.toHaveProperty('slotReleasedAt');
+      expect(enrollment).not.toHaveProperty('restorableUntil');
     });
   });
 

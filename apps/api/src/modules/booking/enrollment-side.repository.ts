@@ -244,6 +244,8 @@ export async function enrollmentsPage(
       snapshotSessionCount: true,
       cancellationReason: true,
       slotReleasedAt: true,
+      // T098 (DEC-155): whether it is a programme.
+      programme: { select: { enrollmentId: true } },
     },
   });
   return rows.map((row) => ({
@@ -255,6 +257,7 @@ export async function enrollmentsPage(
     sessionCount: row.snapshotSessionCount,
     cancellationReason: row.cancellationReason,
     slotReleasedAt: row.slotReleasedAt,
+    programme: row.programme !== null,
   }));
 }
 

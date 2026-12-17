@@ -5,7 +5,7 @@
 // requests share), each case on one transaction rolled back:
 //
 //   - another time inside the added minutes is taken, by the same rules as the time itself: while the
-//     enrollment awaits payment or runs, until a completed one's release, through a closing's window,
+//     enrollment awaits payment or runs, until a completed one's release,
 //     and while an open or accepted time request proposes the stretched time;
 //   - a time after them, and every time of an enrollment that is not stretched or no programme's, is
 //     free;
@@ -145,7 +145,7 @@ interface Booked {
   readonly programme?: boolean;
   readonly deleted?: boolean;
   readonly createdAt?: string;
-  /** Cancelled by the administration with its case open: restorable (T070 of 004). */
+  /** Cancelled by the administration. */
   readonly closedByAdmin?: boolean;
 }
 
@@ -373,7 +373,8 @@ describe('the minutes a weekly time was stretched by are held with it (006:T048)
     });
   });
 
-  it('a closing’s window holds them while the enrollment may be restored', async () => {
+  // 004:T098 (SRS DEC-155): a programme ended is never restored, and only a programme is stretched.
+  it('a programme the administration ended frees them at once, its case open', async () => {
     await inRollback(async (tx, world) => {
       const held = await slotAt(tx, world, 0, '17:00');
       const beside = await slotAt(tx, world, 0, '17:30');
@@ -381,11 +382,10 @@ describe('the minutes a weekly time was stretched by are held with it (006:T048)
         status: 'cancelled',
         closedByAdmin: true,
       });
-      expect(await occupied(tx, [held, beside])).toEqual([undefined, undefined]);
       await tx.dispute.create({
         data: { enrollmentId, kind: 'compensation_case', reason: 'admin_ended', status: 'open' },
       });
-      expect(await occupied(tx, [held, beside])).toEqual(['taken', 'taken']);
+      expect(await occupied(tx, [held, beside])).toEqual([undefined, undefined]);
     });
   });
 

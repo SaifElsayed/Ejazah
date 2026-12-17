@@ -12,7 +12,9 @@
 //     covers (T082: recorded before the case was opened, while it is open, or before it was
 //     resolved or dismissed); one recorded after every case was closed is handed on once, the job
 //     opening one `duplicate_payment` case that covers it from then on;
-//   - T083: a paid order is read only while its enrollment is `pending_payment` or `cancelled`;
+//   - T083, T146: a paid `package` order is read whatever its enrollment's status, but never the one
+//     that confirmed it; a second one paid on a `confirmed`, `completed` or `terminated_no_show`
+//     enrollment is handed on until its `duplicate_payment` case is open (FR-375);
 //   - `expire-holds` releases the expired holds that carry no enrollment, and nothing else;
 //   - both sweeps run twice as once.
 //
@@ -107,12 +109,27 @@ function sweepHolds(at: Date = sweepInstant()): Promise<void> {
   return expireHolds({ database, notices: NO_PUSH, clock: () => at }).handle({});
 }
 
+/** One run of `confirm-enrollment` for the order. */
+function confirmOnce(paymentId: string): Promise<void> {
+  return confirmEnrollment({
+    database,
+    settings: expirySettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({ paymentId });
+}
+
 /** The sweep, then `confirm-enrollment` for the order when the sweep handed it on. */
 async function sweepThenConfirm(paymentId: string): Promise<void> {
   handedOff.length = 0;
   await sweep();
   expect(handedOff).toContain(paymentId);
-  await confirmEnrollment({ database, settings: expirySettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: expirySettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId,
   });
 }
@@ -426,7 +443,12 @@ describe('expire-pending-payments hands on only what awaits confirmation', () =>
   it('not a paid order whose enrollment is confirmed', async () => {
     const on = await world();
     const paid = await order(on.enrollmentId);
-    await confirmEnrollment({ database, settings: expirySettings, notices: NO_PUSH, clock: () => NOW }).handle({
+    await confirmEnrollment({
+      database,
+      settings: expirySettings,
+      notices: NO_PUSH,
+      clock: () => NOW,
+    }).handle({
       paymentId: paid,
     });
     handedOff.length = 0;
@@ -437,7 +459,7 @@ describe('expire-pending-payments hands on only what awaits confirmation', () =>
 
 // T083 (the owner's decision of 2026-12-08, (a)): the hand-off's read, seen at the step itself, so an
 // order not read is told apart from one read and then not handed on.
-describe('expire-pending-payments reads only the paid orders that may still be confirmed (T083)', () => {
+describe('expire-pending-payments reads only the paid orders that may still be confirmed (T083, T146)', () => {
   /** The paid orders one run reads, a page of `pageSize` at a time, and how many pages it took. */
   async function readBySweep(pageSize?: number): Promise<{ ids: string[]; pages: number }> {
     const steps = pendingPaymentStepsOf(writer);
@@ -464,13 +486,58 @@ describe('expire-pending-payments reads only the paid orders that may still be c
   }
 
   it.each(['confirmed', 'completed', 'terminated_no_show'] as const)(
-    'not a paid order whose enrollment is %s',
+    'not the paid order that confirmed an enrollment now %s',
     async (status) => {
-      const on = await world({ enrollment: { status: 'pending_payment', hold: 'released' } });
+      const on = await world();
       const paid = await order(on.enrollmentId);
+      await confirmOnce(paid);
       await database.enrollment.update({ where: { id: on.enrollmentId }, data: { status } });
       expect((await readBySweep()).ids).not.toContain(paid);
     },
+  );
+
+  // T146: an order confirmed is never handed on again, its enrollment ended by a party's since.
+  it('not the paid order that confirmed an enrollment cancelled since', async () => {
+    const on = await world();
+    const paid = await order(on.enrollmentId);
+    await confirmOnce(paid);
+    await database.enrollment.update({
+      where: { id: on.enrollmentId },
+      data: { status: 'cancelled', cancellationReason: 'teacher_suspended' },
+    });
+    expect((await readBySweep()).ids).not.toContain(paid);
+  });
+
+  // T146 (night review M3, E5; FR-375): paid twice, the second paid event's enqueue lost.
+  it.each(['confirmed', 'completed', 'terminated_no_show'] as const)(
+    'a second paid order whose enrollment is %s: handed on until its one duplicate_payment case is open',
+    async (status) => {
+      const on = await world();
+      const first = await plantOrder(webhook, order, on.enrollmentId);
+      await paidThroughWebhook(first.gatewayOrderId);
+      await confirmOnce(first.paymentId);
+      if (status !== 'confirmed') {
+        await database.session.updateMany({
+          where: { enrollmentId: on.enrollmentId },
+          data: { status: 'done' },
+        });
+        await database.enrollment.update({ where: { id: on.enrollmentId }, data: { status } });
+      }
+      const second = await plantOrder(webhook, order, on.enrollmentId);
+      await paidThroughWebhook(second.gatewayOrderId);
+
+      await sweepThenConfirm(second.paymentId);
+
+      expect(handedOff).not.toContain(first.paymentId);
+      expect((await casesOf(on.enrollmentId)).map(({ reason }) => reason)).toEqual([
+        'duplicate_payment',
+      ]);
+      expect((await enrollmentOf(on.enrollmentId)).status).toBe(status);
+      handedOff.length = 0;
+      await sweep();
+      expect(handedOff).not.toContain(second.paymentId);
+    },
+    60_000,
   );
 
   it.each([

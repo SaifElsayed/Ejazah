@@ -100,6 +100,7 @@ const SETTINGS: Record<string, unknown> = {
   assessment_not_held_answer_hours: 48,
   makeup_times_minimum: 0,
   price_average_min_teachers: 3,
+  weekly_times_cap_recitation: 7,
 };
 const settings: SettingsReader = {
   async read(key, schema) {
@@ -158,7 +159,7 @@ afterAll(async () => {
     await owner.query('BEGIN');
     const enrollments =
       'SELECT id FROM "enrollments" WHERE teacher_user_id = ANY($1) OR student_user_id = ANY($1)';
-    for (const table of ['sessions', 'enrollment_events', 'programmes']) {
+    for (const table of ['sessions', 'enrollment_events', 'enrollment_slots', 'programmes']) {
       await owner.query(`DELETE FROM "${table}" WHERE enrollment_id IN (${enrollments})`, [users]);
     }
     await owner.query(
@@ -536,15 +537,16 @@ describe('the renewal at the end (006:T028, FR-754; B-FA lane r2: the enrollment
 // checks on the late path too. Each state is read before a press and refused under the locks, nothing
 // written. The teacher's read never names which party is suspended.
 describe('the late turn-on: Follow-up 1’s checks, read and refused alike (the owner’s «موافق ب»)', () => {
-  it('the package inactive: package_inactive on the read and the turn-on, nothing written', async () => {
+  // 003:T145 (batch A1; SRS DEC-156, changing «س٢ أ»): a package the teacher hid since renews.
+  it('the package hidden: can_open on the read, and the turn-on opens it', async () => {
     const on = await teacher();
     const student = await person();
     const ended = await endedDaysAgo(on, student, 2);
     await database.package.update({ where: { id: on.packageId }, data: { isActive: false } });
-    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('package_inactive');
-    expect(await causeOf(setRenewal(on, ended, true))).toBe('CONFLICT:package_inactive');
-    expect(await switchOf(ended)).toBe(false);
-    expect(await renewalOf(on, student)).toBeNull();
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('can_open');
+    await setRenewal(on, ended, true);
+    expect(await switchOf(ended)).toBe(true);
+    expect((await renewalOf(on, student))?.programme).toMatchObject({ state: 'offered' });
   });
 
   it('the payee unverified in live mode: payee_unverified on the read and the turn-on, nothing written', async () => {
@@ -829,6 +831,73 @@ describe('the minutes a renewal’s lessons stretch over (PR #175 r1 A1)', () =>
     });
     expect(await step(ended)).toBe('time_taken');
     expect(await renewalOf(on, student)).toBeNull();
+  });
+
+  // T047's follow-up (9): two weekly times, the second one's added minutes another student's.
+  it('the second of two weekly times taken: time_taken on the read and the step', async () => {
+    const { on, student, ended } = await worldOf(60, {
+      start: new Date('1970-01-01T17:30:00Z'),
+      lesson: 30,
+    });
+    // Monday's is the first, and free; Thursday's minutes after it are the other student's.
+    const monday = await database.availabilitySlot.create({
+      data: {
+        teacherUserId: on.teacherId,
+        dayOfWeek: 1,
+        startTimeLocal: new Date('1970-01-01T17:00:00Z'),
+        durationMinutes: 30,
+        timezone: CAIRO,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    await database.enrollment.update({ where: { id: ended }, data: { slotId: monday.id } });
+    await database.enrollmentSlot.createMany({
+      data: [
+        { enrollmentId: ended, slotId: monday.id, dayOfWeek: 1, position: 1 },
+        { enrollmentId: ended, slotId: on.slotId, dayOfWeek: 4, position: 2 },
+      ],
+    });
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('time_taken');
+    await database.programme.update({
+      where: { enrollmentId: ended },
+      data: { renewalEnabled: true },
+    });
+    expect(await step(ended)).toBe('time_taken');
+    expect(await renewalOf(on, student)).toBeNull();
+  });
+
+  // T047's follow-up (8): the student's own earlier month, `confirmed` for its late make-up.
+  it.each([45, 60])(
+    'an earlier month of the same student on the package does not hold back the third, %i minutes',
+    async (lesson) => {
+      const base = await teacher();
+      const on = { ...base, slotId: await halfHour(base, new Date('1970-01-01T17:00:00Z')) };
+      const student = await person();
+      const first = await programmeOf(on, student, 'confirmed', true, lesson);
+      const ended = await programmeOf(on, student, 'completed', false, lesson);
+      await database.enrollment.updateMany({
+        where: { id: { in: [first, ended] } },
+        data: { createdAt: new Date('2026-08-01T07:00:00Z') },
+      });
+      await monthEnds(on, student, ended, new Date(addDays(await databaseNow(), -2)));
+      expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('can_open');
+      await setRenewal(on, ended, true);
+      const opened = await database.enrollment.findMany({
+        where: { studentUserId: student, packageId: on.packageId, id: { notIn: [first, ended] } },
+        select: { programme: { select: { state: true } } },
+      });
+      expect(opened).toEqual([{ programme: { state: 'offered' } }]);
+    },
+  );
+
+  it('an earlier month of another student on the package does: time_taken', async () => {
+    const on = await teacher();
+    await programmeOf(on, await person(), 'confirmed');
+    const student = await person();
+    const ended = await programmeOf(on, student, 'completed', false);
+    await monthEnds(on, student, ended, new Date(addDays(await databaseNow(), -2)));
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('time_taken');
   });
 
   it.each([

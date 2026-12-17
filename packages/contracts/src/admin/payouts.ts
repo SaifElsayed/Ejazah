@@ -19,7 +19,7 @@ import { z } from 'zod';
 import { idempotencyKey } from '../idempotency-key.js';
 import { adminReason } from './admins.js';
 import { moneyAmount } from '../pricing.js';
-import { shareReleaseMilestone, shareReleaseState } from '../teacher-dues.js';
+import { releaseEnding, shareReleaseMilestone, shareReleaseState } from '../teacher-dues.js';
 
 /** A whole number of piasters (ERD §0). */
 const amountPiasters = z.int().nonnegative();
@@ -89,11 +89,16 @@ export const payoutReleaseOrder = z.object({
 
 /** One release of the teacher («ليه»), with the order and the student behind it. */
 export const payoutRelease = z.object({
-  /** A written release's id, which `payouts.mark` names; absent on a `held` one, never stored. */
+  /**
+   * A written release's id, which `payouts.mark` names; absent on one not written. 003:T120: a written
+   * one is `held` while a matter is open on its enrollment, and `payouts.mark` refuses it
+   * `waits_for_case`; after a teacher's ijazah dropout, `withdrawn`.
+   */
   releaseId: z.uuid().optional(),
   part: shareReleaseMilestone,
   amount_piasters: amountPiasters,
   ...addition,
+  ...releaseEnding,
   state: shareReleaseState,
   fallsDueAt: z.iso.datetime().optional(),
   waitsForCase: z.boolean(),

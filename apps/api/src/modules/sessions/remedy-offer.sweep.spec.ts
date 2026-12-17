@@ -151,6 +151,7 @@ function advance() {
           sessionCount: 4,
           cancellationReason: null,
           slotReleasedAt: null,
+          programme: false,
         }));
         const last = items.at(-1);
         return rest.length > items.length && last !== undefined

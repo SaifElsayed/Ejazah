@@ -413,20 +413,17 @@ describe.each(directions)(
       });
     });
 
-    // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's three causes on the late path. The
+    // PR #165 r1, the owner's «موافق ب» (2026-12-02): Follow-up 1's causes on the late path
+    // (003:T145: a hidden package is none, it renews). The
     // own teacher reads each before a press and is refused it, nothing written; the other gender's
     // teacher and a stranger still read nothing. The review session (2026-12-02): a suspended party is
     // answered `renewal_unavailable`, and nothing the teacher reads or is refused carries «suspend».
     const followUpCases: readonly {
-      readonly cause: 'package_inactive' | 'payee_unverified' | 'renewal_unavailable';
+      readonly cause: 'payee_unverified' | 'renewal_unavailable';
+      /** Its name, where two cases answer one cause. */
+      readonly name?: string;
       readonly make: (tx: Transaction, world: Awaited<ReturnType<typeof worldOf>>) => Promise<void>;
     }[] = [
-      {
-        cause: 'package_inactive',
-        make: async (tx, { owner }) => {
-          await tx.package.update({ where: { id: owner.packageId }, data: { isActive: false } });
-        },
-      },
       {
         cause: 'payee_unverified',
         make: async () => {
@@ -439,9 +436,17 @@ describe.each(directions)(
           await tx.user.update({ where: { id: studentId }, data: { accountStatus: 'suspended' } });
         },
       },
+      {
+        // 003:T144 (batch A1): the student's gender corrected since; the answer names no gender.
+        cause: 'renewal_unavailable',
+        name: 'renewal_unavailable (the two genders differ)',
+        make: async (tx, { studentId }) => {
+          await tx.user.update({ where: { id: studentId }, data: { gender: other } });
+        },
+      },
     ];
-    for (const { cause, make } of followUpCases) {
-      it(`${cause}: the own teacher reads it before pressing and is refused it; the others read nothing`, async () => {
+    for (const { cause, name = cause, make } of followUpCases) {
+      it(`${name}: the own teacher reads it before pressing and is refused it; the others read nothing`, async () => {
         try {
           await inRollback(async (tx) => {
             const world = await worldOf(tx, requester, other);
@@ -465,7 +470,7 @@ describe.each(directions)(
               /student|teacher_suspended|accountStatus/,
             );
             expect(JSON.stringify(shape.body)).toContain(cause);
-            expect(JSON.stringify(shape.body)).not.toMatch(/suspend/i);
+            expect(JSON.stringify(shape.body)).not.toMatch(/suspend|gender|male/i);
             expect(await switchOf(tx, world.enrollmentId)).toBe(false);
             for (const [teacher, gender] of [
               [world.theirs, other],

@@ -204,6 +204,7 @@ function world({
             sessionCount: 4,
             cancellationReason: null,
             slotReleasedAt: null,
+            programme: false,
           })),
         );
       },
