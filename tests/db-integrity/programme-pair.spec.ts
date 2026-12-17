@@ -157,3 +157,58 @@ describe.skipIf(!requested)('003:T145 (L6-10): why a renewal has not opened, on 
     expect(await reason(one)).toBe('late_open_passed');
   });
 });
+
+// 005:T044 (N5; R-GENDER-1).
+describe.skipIf(!requested)('005:T044: the ended lists after a correction of one gender', () => {
+  type Named = Record<'displayName' | 'displayNameOrNull' | 'deleted', unknown>;
+
+  it.each(['student', 'teacher'] as const)(
+    'the %s’s: the four answers give no name of the other side, the rest kept',
+    async (changed) => {
+      const on = await world.teacher('male', 'recitation');
+      const s = await world.student();
+      const id = await world.assessed(s, on, 'EG');
+      const names: Record<string, string> = { [s.userId]: 'هاني', [on.who.userId]: 'سالم' };
+      for (const [userId, displayName] of Object.entries(names)) {
+        await world.database.user.update({ where: { id: userId }, data: { displayName } });
+      }
+      await act.end(id, 'release')();
+      const student = world.as(s).enrollments;
+      const teacher = world.as(on.who).teacher.students;
+      const read = async () => {
+        const mine = (await student.list({ tab: 'ended' })).items.find(
+          ({ enrollmentId }) => enrollmentId === id,
+        );
+        const his = (await teacher.list({ tab: 'ended' })).items.find(
+          ({ enrollmentId }) => enrollmentId === id,
+        );
+        return {
+          mine,
+          my: await student.get({ enrollmentId: id }),
+          his,
+          one: await teacher.get({ enrollmentId: id }),
+        };
+      };
+      const parties = ({ mine, my, his, one }: Awaited<ReturnType<typeof read>>) =>
+        [mine?.teacher, my.teacher, his?.student, one.student].map((party) => {
+          const { displayName, displayNameOrNull, deleted } = party as Named;
+          return [displayName, displayNameOrNull, deleted];
+        });
+      const found = async () => (await teacher.list({ tab: 'ended', query: 'هاني' })).items.length;
+
+      const before = await read();
+      expect(parties(before)).toEqual(
+        ['سالم', 'سالم', 'هاني', 'هاني'].map((name) => [name, name, false]),
+      );
+      expect(await found()).toBe(1);
+
+      await declare(changed === 'student' ? s.userId : on.who.userId, 'female');
+      const after = await read();
+      expect(parties(after)).toEqual(Array.from({ length: 4 }, () => ['', null, false]));
+      expect(JSON.stringify(after)).not.toMatch(/هاني|سالم/);
+      expect(after.my.summary).toEqual(before.my.summary);
+      expect(after.my.last).toEqual(before.my.last);
+      expect(await found()).toBe(0);
+    },
+  );
+});

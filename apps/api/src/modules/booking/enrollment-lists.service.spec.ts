@@ -262,6 +262,8 @@ function storeOf(
     },
     namesOf: async (_tx, ids) =>
       new Map(ids.flatMap((id) => (data.names?.[id] ? [[id, data.names[id]]] : []))),
+    // 005:T044: one gender; the other is the database's (`programme-pair.spec.ts`).
+    otherGenderAmong: async () => new Set(),
     subjectsOf: async (_tx, ids) => new Map(ids.map((id) => [id, { ...subject, id }])),
     namePrefixMatches: async (_tx, candidates, typed) => {
       asked.prefix.push({ candidates, typed });

@@ -720,6 +720,7 @@ export async function programmeWorld() {
     confirm,
     administrator,
     admin,
+    consequences,
     decisions,
     sweep,
     saveCard,
