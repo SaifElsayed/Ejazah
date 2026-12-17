@@ -324,7 +324,13 @@ export const programmeNotesUpdateOutput = programmeNotes;
  * `programme.notes.update`'s `CONFLICT` cause: the pair has no notes on the track yet; the offer
  * writes the first ones.
  */
-export const programmeNotesUpdateRefusal = z.enum(['notes_not_written']);
+export const programmeNotesUpdateRefusal = z.enum([
+  'notes_not_written',
+  // 005:T043 (batch A1): the pair may not meet since a gender correction; a block by the student
+  // stands. Additive.
+  'gender_mismatch',
+  'chat_blocked',
+]);
 
 /** B-FA lane x (Q-p3): ERD `assessment_kind`, how the programme's assessment was taken. */
 export const assessmentKind = z.enum(['paid', 'free', 'none']);
@@ -653,6 +659,8 @@ export const programmePayRefusal = z.enum([
   'consent_required',
   'consent_not_asked',
   'consent_outdated',
+  // 003:T144 (batch A1; FR-GENDER-2): a gender corrected since, so the pair may not meet. Additive.
+  'gender_mismatch',
 ]);
 
 /**

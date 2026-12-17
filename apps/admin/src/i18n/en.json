@@ -4263,7 +4263,8 @@
           "slotTaken": "Left ended: another student took its weekly slot, so the student is settled through its case.",
           "timeTaken": "Left ended: one of its sessions overlaps another time of either party.",
           "refunded": "Left ended: its payment was refunded through the payment gateway.",
-          "genderMismatch": "Left ended: its student and teacher are not of the same gender."
+          "genderMismatch": "Left ended: its student and teacher are not of the same gender.",
+          "programmeEnrollment": "Left ended: an ended programme is not restored; its case stays to be decided."
         },
         "refused": {
           "notBanned": "This account is no longer banned; its ban was lifted meanwhile. Read the page again. Nothing changed.",

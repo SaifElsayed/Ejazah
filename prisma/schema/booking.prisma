@@ -112,6 +112,11 @@ model Enrollment {
   // spec FR-513), cleared by the restore; only on a `cancelled` `admin` enrollment, 1 to 500
   // characters (rule 51, a check in the migration). The internal note is in the audit entry only.
   adminEndReason              String?             @map("admin_end_reason")
+  // The package's dollars per session at the booking, which the offer is priced from (006:T068; SRS
+  // DEC-157): all three or none (rule 123), none on an older enrollment and on a renewal.
+  bookedPrice30UsdCents       BigInt?             @map("booked_price_30_usd_cents")
+  bookedPrice45UsdCents       BigInt?             @map("booked_price_45_usd_cents")
+  bookedPrice60UsdCents       BigInt?             @map("booked_price_60_usd_cents")
   createdAt                   DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                   DateTime            @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -473,6 +478,8 @@ model AssessmentNote {
   hiddenAt        DateTime?  @map("hidden_at") @db.Timestamptz(6)
   hiddenByAdminId String?    @map("hidden_by_admin_id") @db.Uuid
   hideReason      String?    @map("hide_reason")
+  // When the student's erasure blanked the text (005:T045, rule 125).
+  erasedAt        DateTime?  @map("erased_at") @db.Timestamptz(6)
   createdAt     DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
 
   student User                 @relation("AssessmentNoteStudent", fields: [studentUserId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -497,6 +504,8 @@ model AssessmentNoteEdit {
   editedAt         DateTime @map("edited_at") @db.Timestamptz(6)
   // Since when the text before was hidden from the student; NULL when it was not.
   oldHiddenAt      DateTime? @map("old_hidden_at") @db.Timestamptz(6)
+  // When the student's erasure blanked both texts (005:T045, rule 125), a row's only change.
+  erasedAt         DateTime? @map("erased_at") @db.Timestamptz(6)
 
   assessmentNote AssessmentNote @relation(fields: [assessmentNoteId], references: [id], onDelete: Restrict, onUpdate: Restrict)
 

@@ -64,6 +64,10 @@ model Payment {
   // The gateway's later figure where it is not the one recorded: shown beside it, never in its place
   // (FR-813; ERD section 15 rule 122, in the migration).
   gatewayGrossPiasters    BigInt?        @map("gateway_gross_piasters")
+  // What the student was shown, in his own currency, on an order charged in pounds because the
+  // gateway has no integration for it (006:T067; ADR 0032): both or none (rule 124).
+  shownCurrency           String?        @map("shown_currency") @db.Char(3)
+  shownMinor              BigInt?        @map("shown_minor")
   // `refunded` is learned from the gateway's signed event; the platform never initiates one (FR-PAYG-10).
   status                  PaymentStatus
   // The order's expiry as created: no later than the hold's expiry minus the grace (T004,

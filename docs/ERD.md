@@ -2184,5 +2184,5 @@ Amended on 2026-12-17 by batch A1's documents commit (SRS DEC-154, DEC-157; ADR 
 |---|---|---|
 | 128 | §5 `enrollments.booked_price_30_usd_cents`, `booked_price_45_usd_cents`, `booked_price_60_usd_cents` (nullable, NULL on every existing row); §15 rule 123 | `20261217110000_booked_prices` (006:T068) |
 | 129 | §7 `payments.shown_currency`, `shown_minor` (nullable, NULL on every existing row); §15 rule 124 | `20261217110100_order_shown_amount` (006:T067) |
-| 130 | §5 `assessment_notes.erased_at`, `assessment_note_edits.erased_at` (nullable); rules 109 and 110 as amended by 125; UPDATE granted to the application role on the edits' two texts and `erased_at` | `20261217110200_notes_erasure` (005:T045) |
+| 130 | §5 `assessment_notes.erased_at`, `assessment_note_edits.erased_at` (nullable); rules 109 and 110 as amended by 125; UPDATE granted to the application role on the edits' two texts and `erased_at`, a trigger admitting an edit's erasure alone, once | `20261217110200_notes_erasure` (005:T045) |
 | 131 | §10 `notifications.type` gains `certificate_name_requested` (ADR 0019 D1's name) and `programme_offer_received`, at the end | `20261217110300_notification_kinds` (005:T047) |
