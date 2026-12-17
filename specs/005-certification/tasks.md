@@ -477,6 +477,17 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   > **The two notices: done.** `certificate_name_requested` is recorded by `ijazahRequests.send` when the request waits for the name, `programme_offer_received` by `programme.offer`; each once, on the act's transaction, through the one writer. An installed app lists a kind it does not know with a general line and opens nothing. `tests/db-integrity/ijazah-requests.spec.ts`, `offer-notice.spec.ts`.
   > **The home's row: done, as a field of its own.** `enrollments.home` answers `certificateNameWanted` (the enrollment and the teacher) beside `required`, the oldest request waiting; gone once the name is given. A row kind would stop an installed app's home (`RequiredSection.tsx`, the missing key throws). It stands for a student with no active enrollment too, which is when a request comes. `enrollment-lists.service.spec.ts`, `tests/db-integrity/ijazah-requests.spec.ts`. The app draws it in batch B.
 
+### Batch A2, the deep reviews' fixes: the panel and the platform (added 2026-12-17)
+
+The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\owner-decisions.md`, its numbers as in «Batch A1»), SRS DEC-159, ADR 0019 D3 as amended. The design of each task: `ejazah-tools\release-plan\batch-a\plan-a2.md`.
+
+- [ ] T041 A gender correction names the person and the direction (V2; FR-615). `genderFlags.get` answers the name, the role and the declared gender; the dialog's title is «تصحيح جنس {name} إلى {gender}»; the request carries the gender seen (`seenDeclared`, optional, compared and never written), refused `gender_changed` when it differs. The contract's head «no declared gender crosses» is amended. Acceptance: a second flag shows the new gender; two administrators at once: one refusal with its words.
+  - Batch: A2, lane E.
+- [ ] T042 A student's name on the certificate is corrected from the panel (V8; FR-602). `users.setCertificateName`'s dialog on the ijazah request, on an unsigned ijazah and on the student's page, with a reason; the log names `user.certificate_name_set`. Acceptance: an unsigned certificate is drawn again; a signed one offers nothing.
+  - Batch: A2, lane E.
+- [ ] T046 The riwaya of an ijazah is one (V7). Choosing in the list writes the name into the text; `credentials.approve` refuses a text that does not match the listed riwaya, `mismatch`, as the correction does, with words that name both. The text's fuller wording goes in `tariq`. Before the first real certificate, one read of the rows approved already.
+  - Batch: A2, lane E.
+
 ## Dependencies and Execution Order
 
 - **B45:** T001 first (the schema). T002, T003 and T004 in parallel lanes. T005 after T001 and T004 (both write

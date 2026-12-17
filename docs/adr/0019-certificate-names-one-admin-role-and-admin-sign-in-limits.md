@@ -4,6 +4,8 @@
 
 **Amended 2026-11-26 (R2's conflict check, the owner's answers; SRS DEC-108 and FR-ADMIN-1; `specs/002-identity/tasks.md` T178, `specs/003-booking/tasks.md` T098 item 3).** D3 gains «Administrator recovery»: the server owner's script, for when no Administrator can sign in.
 
+**Amended 2026-12-17 (the owner's V13; SRS DEC-159 and FR-ADMIN-1; `specs/003-booking/tasks.md` T148).** D3 gains «A new invitation» and «The last administrator».
+
 ## Context
 
 The final design audit found three gaps.
@@ -60,6 +62,12 @@ Sub-roles (vetting, moderation, read-only) are deferred (§13). `admin_users` ge
   its date, the second factor, the recovery codes, the lock and every session are cleared and a new invitation is sent.
   The same script without `--recover` creates the first administrator, refused while one can sign in. Each run writes
   one audit entry under the seeded administrator, which stands for the platform. No self-service password reset.
+- **A new invitation** *(amended 2026-12-17, DEC-159)*. Another admin, with a fresh code and a reason, sends an
+  active admin a new invitation: the password is cleared, every session ends, earlier links die and the act is audited.
+  The second factor and the recovery codes stay. It serves a lost password and an expired invitation. Never on oneself.
+- **The last administrator** *(amended 2026-12-17, DEC-159)*. An admin counts as able to sign in when active with a
+  password set; the seeded administrator, which has none, never counts. `disable` and the new invitation lock those rows
+  and refuse a caller who is no longer among them, so one always remains.
 - **Lockout is the second line, not the first.** ADR 0011 D3's per-subject throttle and budget is the primary control,
   so a stranger who knows an admin's email cannot lock them out at will beyond that budget; the locked and the
   wrong-password answers are the same message with the same timing, so neither reveals the state.
