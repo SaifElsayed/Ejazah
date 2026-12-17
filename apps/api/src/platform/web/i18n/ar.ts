@@ -81,6 +81,14 @@ export const ar = {
   },
   notifications: {
     push: {
+      certificate_name_requested: {
+        body: '‏أرسل معلمك طلب إجازتك. افتح التطبيق واكتب اسمك كما سيظهر في الشهادة.',
+        title: '‏اسمك في الشهادة',
+      },
+      programme_offer_received: {
+        body: '‏افتح التطبيق لترى العرض قبل انتهاء مهلته.',
+        title: '‏وصل عرض معلمك',
+      },
       cancellation_request_accepted: {
         body: '‏أُلغيت الحلقة بالاتفاق. افتح التطبيق لترى التفاصيل.',
         title: '‏قُبل طلب الإلغاء',

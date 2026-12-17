@@ -3,7 +3,7 @@
 // keys on the caller's transaction and enqueues `deliver-notification` only once that transaction
 // has committed (the after-commit list bound to it is flushed), never on a rollback; it refuses a
 // transaction with no list bound, a payload that is not identifiers, and, by type, any kind but the
-// seven of v1.0 (`pnpm typecheck` holds the `@ts-expect-error` lines).
+// nine of v1.0 (`pnpm typecheck` holds the `@ts-expect-error` lines).
 import { describe, expect, it, vi } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -167,8 +167,8 @@ describe('NotificationWriter.record (T005, R-406)', () => {
   });
 });
 
-describe('the seven v1.0 kinds (T005, FR-619, DEC-71)', () => {
-  it('are the seven kinds, every other one refused by type', () => {
+describe('the nine v1.0 kinds (T005, FR-619, DEC-71; T047)', () => {
+  it('are the nine kinds, every other one refused by type', () => {
     expect([...NOTIFICATION_KINDS]).toEqual([
       'session_reminder',
       'cancellation_requested',
@@ -177,6 +177,8 @@ describe('the seven v1.0 kinds (T005, FR-619, DEC-71)', () => {
       'payment_confirmed',
       'payment_failed',
       'payment_expired',
+      'certificate_name_requested',
+      'programme_offer_received',
     ]);
 
     // @ts-expect-error -- T005: a v1.1 kind is not recorded in v1.0 (R-406)

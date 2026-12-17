@@ -285,6 +285,8 @@ export interface ProgrammeSweepDependencies {
   readonly paidAdditions?: booking.ProgrammeWindowDependencies['paidAdditions'];
   /** 006:T060 (FR-808): pricing's quotes, which a renewal is frozen by at its opening. */
   readonly quotes?: booking.RenewalDependencies['quotes'];
+  /** 004:T099: chat's `enrollmentChatBlocks`, whose standing blocks a renewal carries. */
+  readonly chatBlocks?: booking.RenewalDependencies['chatBlocks'];
   /** Payments' `checkoutOrdersAmong`: the windows' «pending». */
   readonly orders: booking.ProgrammeWindowDependencies['orders'];
   /** Payments' `programmeMonthOrdersOf`: a month's orders and whether a card is saved. */
@@ -305,6 +307,7 @@ export function programmeSweepOver({
   deleteProgrammeCard,
   paidAdditions,
   quotes,
+  chatBlocks,
   orders,
   monthOrders,
   charges,
@@ -317,6 +320,7 @@ export function programmeSweepOver({
     log,
     payee,
     ...(quotes === undefined ? {} : { quotes }),
+    ...(chatBlocks === undefined ? {} : { chatBlocks }),
   });
   return {
     page: (after, take) =>

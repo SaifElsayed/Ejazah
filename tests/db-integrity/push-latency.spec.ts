@@ -141,6 +141,9 @@ const PLANNED: Readonly<Record<NotificationKind, number>> = {
   payment_confirmed: 10,
   payment_failed: 9,
   payment_expired: 9,
+  // 005:T047's two share the one writer and delivery measured above.
+  certificate_name_requested: 0,
+  programme_offer_received: 0,
 };
 const MILLISECONDS_PER_SECOND = 1000;
 const PUSH_TOKEN_COLUMN = 'device_push_tokens.token_encrypted';

@@ -4,7 +4,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { addMinutes } from '../../packages/time/src/index.js';
-import { acts, key, type One } from './programme-acts.js';
+import { acts, EG, key, type One } from './programme-acts.js';
 import { seedWorld } from './programme-seams-world.js';
 
 const requested = process.env['IJAZAH_DB_SPECS'] === '1';
@@ -243,5 +243,30 @@ describe.skipIf(!requested)('006:T070: «book again» after a close at the teach
     const id = await world.assessed(s, on, 'EG');
     await act.end(id, 'release', 'admin_ended')();
     expect(await again({ s, on })).toBe('booked');
+  });
+});
+
+describe.skipIf(!requested)('006:T073: the fee as the teacher reads it', () => {
+  it('is 0 in every state of a quoted assessment, and the student’s own stays his', async () => {
+    const { on, s } = await act.pair(0);
+    const fees = async (enrollmentId: string) =>
+      Promise.all(
+        [world.as(on.who), world.as(s, EG)].map(
+          async (party) => (await party.programme.get({ enrollmentId })).assessmentPaid_piasters,
+        ),
+      );
+    const { holdId, quoted } = await world.held(s, on, EG);
+    const { enrollmentId } = await world
+      .as(s, EG)
+      .checkout.pay({ holdId, quoted, idempotencyKey: key() });
+    await world.settle(enrollmentId);
+    const [before, paid] = await fees(enrollmentId);
+    expect(paid).toBeGreaterThan(0);
+    expect(before).toBe(0);
+    await world.deliver(enrollmentId);
+    expect(await fees(enrollmentId)).toEqual([0, paid]);
+    // Closed with no offer sent: no expected share is read beside it.
+    await act.end(enrollmentId)();
+    expect(await fees(enrollmentId)).toEqual([0, paid]);
   });
 });

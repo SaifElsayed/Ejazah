@@ -96,6 +96,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import { priceForLength, readSlot, teacherPackageOf } from '../catalog/index.js';
 import { readStanding } from '../identity/index.js';
 import { makeupOriginsAmong, sessionsOfEnrollments, windowDaysOf } from '../sessions/index.js';
+import type { ChatBlocks } from './chat-blocks.port.js';
 import { type EnrollmentTime, enrollmentTimes } from './enrollment-slots.repository.js';
 import { WEEKLY_TIMES_CAP_SETTING } from './holds.service.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
@@ -323,6 +324,8 @@ export interface RenewalDependencies {
   readonly store?: RenewalStore;
   /** 006:T060: pricing's quotes; none bound, a renewal is priced as before. */
   readonly quotes?: ProgrammeQuotes;
+  /** 004:T099: the chat's blocks, carried to the renewed month; none bound, none carried. */
+  readonly chatBlocks?: Pick<ChatBlocks, 'carry'>;
 }
 
 /** The renewals' info lines: ids and a reason only. */
@@ -339,6 +342,7 @@ export function createRenewals({
   payee,
   store = { ...renewalReads, insertRenewal },
   quotes,
+  chatBlocks,
 }: RenewalDependencies): Renewals {
   const ratesInForce = async (): Promise<ProgrammeRates> => {
     const [share, assessment] = await Promise.all([
@@ -490,6 +494,19 @@ export function createRenewals({
       rates,
       renewalEnabled: source.renewalEnabled,
     });
+    // 004:T099 (decision 21): the chat's standing blocks, under both accounts' locks.
+    const blocks = await chatBlocks?.carry(tx, { from: source.enrollmentId, to: enrollmentId });
+    if (blocks !== undefined && blocks > 0) {
+      log.info(
+        {
+          endedEnrollmentId: source.enrollmentId,
+          enrollmentId,
+          blocks,
+          reason: 'chat_blocks_carried',
+        },
+        'A renewal kept the chat’s standing blocks',
+      );
+    }
     // 006:T060 (FR-808): frozen in the renewed quote's country, its worth in pounds the snapshot's.
     const worth_piasters = await freezeRenewal(tx, quotes, {
       renewedEnrollmentId: source.enrollmentId,

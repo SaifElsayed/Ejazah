@@ -42,6 +42,7 @@ import {
   unsignedIjazahsOfStudent,
 } from './ijazah-request.repository.js';
 import {
+  type CertificateNameNotices,
   type IjazahRequestLog,
   IjazahRequestService,
   type IjazahRequestStore,
@@ -158,6 +159,8 @@ export interface IjazahRequestServiceDependencies {
    * commit (`main.ts`'s queue, as `ijazahRenders` is bound for the admin module).
    */
   readonly renders: RenderQueue;
+  /** 005:T047: the notifications module's writer, for the student asked for their name. */
+  readonly nameNotices?: CertificateNameNotices;
 }
 
 /**
@@ -170,6 +173,7 @@ export function createIjazahRequestService({
   idempotency,
   log,
   renders,
+  nameNotices,
 }: IjazahRequestServiceDependencies): IjazahRequestService {
   return new IjazahRequestService({
     transactions: transactionsOver(database),
@@ -180,6 +184,7 @@ export function createIjazahRequestService({
     clock: clockTimestamp,
     log,
     renders,
+    ...(nameNotices === undefined ? {} : { nameNotices }),
   });
 }
 export type { IjazahRequestService };

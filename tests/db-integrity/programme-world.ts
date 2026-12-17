@@ -17,6 +17,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import pg from 'pg';
 
 import { confirmEnrollment, createZeroOrders } from '../../apps/api/src/jobs/confirm-enrollment.js';
+import { enrollmentChatBlocks } from '../../apps/api/src/modules/chat/index.js';
 import { programmeSweepOver } from '../../apps/api/src/jobs/advance-programmes.js';
 import {
   createBookingServices,
@@ -73,6 +74,7 @@ import {
   ratesInForce,
   readCountryClaim,
 } from '../../apps/api/src/modules/pricing/index.js';
+import { createNotificationWriter } from '../../apps/api/src/modules/notifications/index.js';
 import { ColumnCipher } from '../../apps/api/src/platform/crypto/encryption.js';
 import {
   closeDatabase,
@@ -222,6 +224,7 @@ export async function programmeWorld() {
     },
   });
   const notices = { record: async () => undefined };
+  const pushed: string[] = [];
   const enrollmentSide = createEnrollmentSide({
     settings,
     programmes: { deleteProgrammeCard, paidAdditions: paidAdditionsOf, log },
@@ -297,6 +300,17 @@ export async function programmeWorld() {
       programmeAmounts: programmeOfferAmountsOf,
       deleteProgrammeCard,
       paidAdditions: paidAdditionsOf,
+      chatBlocks: enrollmentChatBlocks,
+      // 005:T047: the one writer, its queue `pushed`.
+      offerNotices: createNotificationWriter({
+        database,
+        queue: {
+          enqueue: async (notificationId) => {
+            pushed.push(notificationId);
+          },
+        },
+        log,
+      }),
       quotes,
       programmeOrders: checkoutOrdersAmong,
       programmeReads: {
@@ -413,6 +427,7 @@ export async function programmeWorld() {
     orders: checkoutOrdersAmong,
     monthOrders: programmeMonthOrdersOf,
     charges,
+    chatBlocks: enrollmentChatBlocks,
   });
   const adminReads = createProgrammeAdminReads({
     settings,
@@ -721,6 +736,7 @@ export async function programmeWorld() {
     administrator,
     admin,
     consequences,
+    pushed,
     decisions,
     sweep,
     saveCard,

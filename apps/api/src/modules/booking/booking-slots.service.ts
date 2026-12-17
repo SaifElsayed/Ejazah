@@ -314,6 +314,7 @@ export function createBookingServices({
   paidAdditions,
   quotes,
   chatBlocks,
+  offerNotices,
   programmeOrders,
   programmeReads,
   now = () => new Date(),
@@ -345,6 +346,8 @@ export function createBookingServices({
   readonly quotes?: ProgrammeServiceDependencies['quotes'];
   /** 005:T043, 004:T099: chat's `enrollmentChatBlocks`, which `main.ts` hands in (R-208). */
   readonly chatBlocks?: ProgrammeServiceDependencies['chatBlocks'];
+  /** 005:T047: the notifications module's writer, for the offer's push. */
+  readonly offerNotices?: ProgrammeServiceDependencies['offerNotices'];
   /**
    * 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): payments' `checkoutOrdersAmong`, which
    * `programme.cancel` reads to refuse `payment_processing`; `main.ts` hands it in.
@@ -406,6 +409,7 @@ export function createBookingServices({
       paidAdditions,
       ...(quotes === undefined ? {} : { quotes }),
       ...(chatBlocks === undefined ? {} : { chatBlocks }),
+      ...(offerNotices === undefined ? {} : { offerNotices }),
       ...(programmeOrders === undefined ? {} : { orders: programmeOrders }),
       ...(programmeReads === undefined
         ? {}

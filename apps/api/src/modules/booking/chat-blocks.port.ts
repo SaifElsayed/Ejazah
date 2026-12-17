@@ -9,4 +9,12 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 export interface ChatBlocks {
   /** Whether a block placed by `blockerUserId` stands on the enrollment's chat; no lock of its own. */
   standsBy(tx: Transaction, enrollmentId: string, blockerUserId: string): Promise<boolean>;
+  /**
+   * 004:T099: every block standing on the chat of `from` placed on the chat of `to`, the enrollment
+   * this transaction has just inserted, its blocker and its instant kept; how many.
+   */
+  carry(
+    tx: Transaction,
+    enrollments: { readonly from: string; readonly to: string },
+  ): Promise<number>;
 }

@@ -210,6 +210,24 @@ export async function insertBlock(
 }
 
 /**
+ * 004:T099: the blocks standing on the chat of `from` inserted on the chat of `to`, each with its
+ * blocker and its instant; how many. A block references both parties: the caller holds their `users`
+ * rows, and inserted `to` on this transaction, so nobody else writes a block on it meanwhile.
+ */
+export async function carryStandingBlocks(
+  tx: Pick<Transaction, 'chatBlock'>,
+  { from, to }: { readonly from: string; readonly to: string },
+): Promise<number> {
+  const standing = await tx.chatBlock.findMany({
+    where: { enrollmentId: from, liftedAt: null },
+    orderBy: { id: 'asc' },
+    select: { blockerUserId: true, blockedUserId: true, blockedAt: true },
+  });
+  for (const block of standing) await insertBlock(tx, { ...block, enrollmentId: to });
+  return standing.length;
+}
+
+/**
  * Lifts the block if it still stands: its lift's instant, and the administrator who lifted it or
  * none; true when this call lifted it.
  */

@@ -36,6 +36,7 @@ import {
   type IjazahRequestService,
 } from '../../apps/api/src/modules/certification/index';
 import { createCertificateNameService } from '../../apps/api/src/modules/identity/index';
+import { createNotificationWriter } from '../../apps/api/src/modules/notifications/index';
 import {
   closeDatabase,
   type Database,
@@ -78,7 +79,10 @@ const settings: SettingsReader = {
 };
 const OPTIONS = { maxWait: 5_000, timeout: 20_000 };
 const SIGNATURE = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-const live = { afterCommit: (_to: readonly string[], _event: LiveEvent) => undefined };
+const live = {
+  afterCommit: (_to: readonly string[], _event: LiveEvent) => undefined,
+  afterCommitDo: (action: () => void) => action(),
+};
 
 /** The storage port in memory: what is stored, and every call in order (R-API-4: no adapter import). */
 function recordingStorage() {
@@ -132,6 +136,12 @@ beforeAll(async () => {
     log: { info: () => undefined, warn: () => undefined },
     // 005:T032 (rule d): the ijazah re-freeze is tests/db-integrity/ijazahs.spec.ts's.
     renders: { enqueue: async () => undefined },
+    // 005:T047: as `main.ts` binds it, the one writer.
+    nameNotices: createNotificationWriter({
+      database,
+      queue: { enqueue: async () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
+    }),
   });
 });
 
@@ -378,6 +388,28 @@ describe('send freezes the request (T006)', () => {
         event: { type: 'ijazahRequest', enrollmentId: w.enrollmentId },
       },
     ]);
+  });
+
+  // 005:T047 (decision 11).
+  it('tells the student once that the request waits for their name; a named one is told nothing', async () => {
+    const noticesOf = (userId: string) =>
+      database.notification.findMany({
+        where: { userId },
+        select: { type: true, payload: true, pushedAt: true },
+      });
+    const w = await world(null);
+    await send(w);
+    expect(await noticesOf(w.studentId)).toEqual([
+      {
+        type: 'certificate_name_requested',
+        payload: { enrollment_id: w.enrollmentId },
+        pushedAt: null,
+      },
+    ]);
+    const named = await world('مريم بنت أحمد');
+    expect((await send(named)).status).toBe('pending');
+    expect(await noticesOf(named.studentId)).toEqual([]);
+    expect(await noticesOf(w.teacherId)).toEqual([]);
   });
 
   it("publishes the release on an administrator's change too, through the kind's list (005:T019, Q-T1)", async () => {

@@ -149,7 +149,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { type LivePublisher, publisherOn } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, onList, publisherOn } from '../../platform/live/live-publisher.js';
 import {
   positiveWhole,
   programmeChargeRetryDays,
@@ -323,6 +323,7 @@ import {
 import { createRenewalSwitch } from './renewal-switch.service.js';
 import { type MonthTrace, monthTraceOf, notRenewedAmong } from './renewals.repository.js';
 import {
+  assessmentQuoted,
   freezeOffer,
   offerSharesOf,
   type ProgrammeQuotes,
@@ -901,6 +902,21 @@ export interface ProgrammeLog {
   warn?(fields: Readonly<Record<string, unknown>>, message: string): void;
 }
 
+/**
+ * 005:T047 (decision 29): where a sent offer records the student's push, on the offer's transaction
+ * (R-HONEST-5: the enrollment's id alone).
+ */
+export interface OfferNotices {
+  record(
+    tx: Transaction,
+    notice: {
+      readonly userId: string;
+      readonly type: 'programme_offer_received';
+      readonly payload: { readonly enrollmentId: string };
+    },
+  ): Promise<unknown>;
+}
+
 /** What the programme's services are built over; `main.ts` binds them. */
 export interface ProgrammeServiceDependencies {
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'run'>;
@@ -925,6 +941,8 @@ export interface ProgrammeServiceDependencies {
   readonly quotes?: ProgrammeQuotes;
   /** 005:T043, 004:T099: chat's blocks, handed in by `main.ts`; none bound, none read. */
   readonly chatBlocks?: ChatBlocks;
+  /** 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told. */
+  readonly offerNotices?: OfferNotices;
   /** 005:T043: whether the pair's notes may still be edited, stood in by a spec. */
   readonly notesClosed?: NotesClosed;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
@@ -957,7 +975,7 @@ export interface ProgrammeServices {
   offer(
     teacherUserId: string,
     input: ProgrammeOfferInput,
-    live: Pick<LivePublisher, 'afterCommit'>,
+    live: LivePublisher,
   ): Promise<ProgrammeOfferOutput>;
   cancel(
     studentUserId: string,
@@ -1035,6 +1053,8 @@ export function createProgrammeServices(
     settings: dependencies.settings,
     ...(dependencies.reads === undefined ? {} : { payee: dependencies.reads.payments.payee }),
     ...(dependencies.quotes === undefined ? {} : { quotes: dependencies.quotes }),
+    // 004:T099: the late turn-on carries the chat's blocks, as the sweep does.
+    ...(dependencies.chatBlocks === undefined ? {} : { chatBlocks: dependencies.chatBlocks }),
   });
   const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {
@@ -1140,14 +1160,14 @@ class ProgrammeOffers {
   async offer(
     teacherUserId: string,
     { idempotencyKey, ...sent }: ProgrammeOfferInput,
-    live: Pick<LivePublisher, 'afterCommit'>,
+    live: LivePublisher,
   ): Promise<ProgrammeOfferOutput> {
     // 006:T046 (FR-794): the contract's refinement requires the notes; a caller that bypassed the
     // parse is refused the same way, before anything is read.
     const { assessmentNotes } = sent;
     if (assessmentNotes === undefined) throw new DomainError('VALIDATION_FAILED');
     const input: OfferSent = { ...sent, assessmentNotes };
-    const { idempotency, settings } = this.#dependencies;
+    const { idempotency, settings, offerNotices } = this.#dependencies;
     const [offerHours, payRestHours] = await Promise.all([
       settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
       settings.read(PROGRAMME_PAY_REST_HOURS_SETTING, positiveWhole),
@@ -1157,6 +1177,14 @@ class ProgrammeOffers {
       { scope: 'programme.offer', key: idempotencyKey, actorId: teacherUserId, input },
       async (tx) => {
         const { answer, studentUserId } = await this.#offerLocked(tx, teacherUserId, input, hours);
+        // 005:T047: the student's account is held by the offer's own locks.
+        await onList(tx, live, async () =>
+          offerNotices?.record(tx, {
+            userId: studentUserId,
+            type: 'programme_offer_received',
+            payload: { enrollmentId: input.enrollmentId },
+          }),
+        );
         live.afterCommit([teacherUserId, studentUserId], {
           type: 'enrollment',
           enrollmentId: input.enrollmentId,
@@ -3339,8 +3367,8 @@ async function pricedOfferOf(
     readonly quotes: ProgrammeQuotes | undefined;
     readonly reader: 'teacher' | RenewalAsked;
   },
-): Promise<{ readonly offer: ProgrammeGetOutput['offer']; readonly quoted: boolean }> {
-  if (offer === null || view.teacherSharePercent === undefined) return { offer, quoted: false };
+): Promise<ProgrammeGetOutput['offer']> {
+  if (offer === null || view.teacherSharePercent === undefined) return offer;
   const programme = {
     enrollmentId: view.enrollmentId,
     assessmentKind: view.assessmentKind,
@@ -3352,27 +3380,21 @@ async function pricedOfferOf(
   };
   if (reader === 'teacher') {
     const share = await teacherOfferOf(tx, quotes, programme);
-    if (share === null) return { offer, quoted: false };
+    if (share === null) return offer;
     return {
-      offer: {
-        ...offer,
-        total_piasters: share.expectedShare_piasters,
-        sessionPrice_piasters: share.sessionShare_piasters,
-        expectedShare_piasters: share.expectedShare_piasters,
-      },
-      quoted: true,
+      ...offer,
+      total_piasters: share.expectedShare_piasters,
+      sessionPrice_piasters: share.sessionShare_piasters,
+      expectedShare_piasters: share.expectedShare_piasters,
     };
   }
   const amounts = await studentOfferOf(tx, quotes, programme, reader);
-  if (amounts === null) return { offer, quoted: false };
+  if (amounts === null) return offer;
   return {
-    offer: {
-      ...offer,
-      total_piasters: amounts.total_piasters,
-      sessionPrice_piasters: perSession(amounts.total_piasters, offer.sessionCount),
-      price: amounts.price,
-    },
-    quoted: true,
+    ...offer,
+    total_piasters: amounts.total_piasters,
+    sessionPrice_piasters: perSession(amounts.total_piasters, offer.sessionCount),
+    price: amounts.price,
   };
 }
 
@@ -3620,7 +3642,7 @@ export async function readProgramme(
         }
       : null;
   // 006:T040 (§H 45): the offer's swaps, to both parties.
-  const { offer, quoted } = await pricedOfferOf(tx, view, {
+  const offer = await pricedOfferOf(tx, view, {
     offer: isTeacher ? offerOf(view) : await offerShownToStudent(tx, offerOf(view), notes, store),
     quotes: dependencies.quotes,
     reader: isTeacher
@@ -3687,11 +3709,11 @@ export async function readProgramme(
     assessmentKind: view.assessmentKind,
     // B-MW lane h (Q-h2 / Q-h4 (a)): the fee as paid; a free or absent assessment paid nothing;
     // round 7: null, unknown, while the paid order is not processed yet.
-    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price,
-    // on the offer as sent and on the form before it (PR #176 r1 Minor 7).
+    // 006:T060: the teacher's expected share has the fee's part off it already, and names no price;
+    // 006:T073: so a quoted assessment's fee is 0 to him in every state.
     assessmentPaid_piasters:
       view.assessmentKind === 'paid' &&
-      !(isTeacher && (quoted || offerTerms?.expectedShares !== undefined))
+      !(isTeacher && (await assessmentQuoted(tx, dependencies.quotes, view)))
         ? await assessmentPaidRead(tx, enrollmentId, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,

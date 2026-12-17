@@ -474,6 +474,8 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   > **Done.** In booking's consequence of an account's end (`termination.subscriber.ts`), which both the sweep's erasure and an administrator's deletion already call, so identity needs no new port: the pair's notes, their edits and each offer's copy (`programmes.assessment_notes`). The offer stays on the reads with «—» for its notes. `tests/db-integrity/notes-erasure.spec.ts`.
 - [ ] T047 Two notification kinds (decisions 11, 29): the ijazah waits for the student's name, and the teacher's offer arrived. The server's half: the kinds (a migration), the writers on the request's and the offer's transactions, the home's row for the name. The app's half is batch B; a build that does not know the row leaves it out.
   - Batch: A1, lane A.
+  > **The two notices: done.** `certificate_name_requested` is recorded by `ijazahRequests.send` when the request waits for the name, `programme_offer_received` by `programme.offer`; each once, on the act's transaction, through the one writer. An installed app lists a kind it does not know with a general line and opens nothing. `tests/db-integrity/ijazah-requests.spec.ts`, `offer-notice.spec.ts`.
+  > **The home's row: not built.** A row kind the installed app does not know stops its home: `RequiredSection.tsx` reads the words by the kind, and the missing key throws (`i18n/index.ts`, `messageOf`). The home also answers no row to a student with no active enrollment, which is when a request comes. It waits for the coordinator's answer on its shape.
 
 ## Dependencies and Execution Order
 
