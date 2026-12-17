@@ -3129,7 +3129,7 @@
       "lede": "Sessions the automatic evaluation could not settle: a simultaneous connection below the attendance threshold, or a recorded outage of the video service. Choose each session’s outcome with a mandatory reason recorded in the audit log, after reading its connection record.",
       "pagerPage": "Page {page} · oldest first",
       "resolve": {
-        "effect": "The session’s outcome becomes the one chosen and it leaves the review queue. If the outcome owes the student a remedy, it is offered once the session’s dispute window has closed, not now.",
+        "effect": "The session’s outcome becomes the one chosen and it leaves the review queue. If the outcome owes the student a remedy, it is offered at once, and a make-up already booked stays as it is. If it owes none, a booked make-up is withdrawn unless it has already started.",
         "refused": {
           "notFound": "This session was not found. Nothing changed.",
           "notUnderReview": "This session is no longer in the review queue; its outcome may have been settled already. Nothing changed."
