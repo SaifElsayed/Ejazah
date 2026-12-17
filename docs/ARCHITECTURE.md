@@ -183,7 +183,7 @@ Discovery is not a module: a module owning no tables would have to read another 
 | Module                                      | Imports                                                                        |
 | ------------------------------------------- | ------------------------------------------------------------------------------ |
 | identity                                    | none                                                                           |
-| verification                                | identity, catalog                                                              |
+| verification                                | identity, catalog, booking                                                     |
 | catalog                                     | identity                                                                       |
 | booking                                     | identity, catalog, sessions                                                    |
 | payments                                    | identity, booking                                                              |

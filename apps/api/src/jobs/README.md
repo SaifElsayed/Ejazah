@@ -11,6 +11,9 @@ reminders, `specs/004-sessions/spec.md` Assumptions, amended 2026-11-05), `erase
 `identity_document_retention_days` after its decision, a teacher once approved excepted, its file then removed by
 `erase-deleted-files`).
 
+`beat-heartbeat` (every 5 minutes; 002:T221 ⚠️ automatic) calls `WORKER_HEARTBEAT_URL`, the outside alarm that mails the
+owner when it stops coming; registered only when the address is set, and a failed call is one warn line.
+
 `fetch-exchange-rates` (hourly at :15; 006:T055, ADR 0031 D8 ⚠️ automatic) asks the exchange rates' source once a UTC
 day and stores one rate a currency: in force, waiting for an administrator after a large move, or recorded beside one
 set by hand. A source that does not answer is asked again by the next run, the last rates standing; a rate gone stale is

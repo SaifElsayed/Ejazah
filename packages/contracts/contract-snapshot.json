@@ -621,6 +621,16 @@
           "$.recoveryCodes[]": { "type": "string" }
         }
       },
+      "admins.reinvite": {
+        "input": {
+          "$": { "type": "object" },
+          "$.adminId": { "required": true, "type": "string" },
+          "$.code": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "admins.resetMfa": {
         "input": {
           "$": { "type": "object" },
@@ -726,6 +736,7 @@
           "$.isMinor": { "required": true, "type": "boolean" },
           "$.note": { "type": "string" },
           "$.qualificationSummary": { "required": true, "type": "string" },
+          "$.runningEnrollments": { "type": "integer" },
           "$.status": {
             "required": true,
             "type": "string",
@@ -838,6 +849,25 @@
           "$.entryId": { "required": true, "type": "string" },
           "$.occurredAt": { "required": true, "type": "string" },
           "$.reason": { "type": "string" },
+          "$.settingUnit": {
+            "type": "string",
+            "values": [
+              "bytes",
+              "count",
+              "days",
+              "hours",
+              "minutes",
+              "percent",
+              "piasters",
+              "rate_limit",
+              "seconds",
+              "usd_cents",
+              "version",
+              "weeks"
+            ]
+          },
+          "$.subjectNames": { "type": "object" },
+          "$.subjectNames.*": { "type": "string" },
           "$.targetId": { "required": true, "type": "string" },
           "$.targetLabel": { "required": true, "type": "string" },
           "$.targetName": { "type": "string" },
@@ -3028,7 +3058,8 @@
           "$": { "type": "object" },
           "$.flagId": { "required": true, "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
-          "$.reason": { "required": true, "type": "string" }
+          "$.reason": { "required": true, "type": "string" },
+          "$.seenDeclared": { "type": "string", "values": ["female", "male"] }
         },
         "kind": "mutation",
         "output": {
@@ -3052,7 +3083,8 @@
           "$.applicantNote": { "type": "string" },
           "$.flagId": { "required": true, "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
-          "$.reason": { "required": true, "type": "string" }
+          "$.reason": { "required": true, "type": "string" },
+          "$.seenDeclared": { "type": "string", "values": ["female", "male"] }
         },
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
@@ -3090,6 +3122,18 @@
           },
           "$.createdAt": { "required": true, "type": "string" },
           "$.flagId": { "required": true, "type": "string" },
+          "$.flagged": { "type": "object" },
+          "$.flagged.declaredGender": {
+            "required": true,
+            "type": "string",
+            "values": ["female", "male"]
+          },
+          "$.flagged.displayName": { "required": true, "type": "null|string" },
+          "$.flagged.role": {
+            "required": true,
+            "type": "null|string",
+            "values": ["student", "teacher"]
+          },
           "$.flaggedUserId": { "required": true, "type": "string" },
           "$.raisedByUserId": { "required": true, "type": "null|string" },
           "$.reason": { "required": true, "type": "string" },
@@ -3198,7 +3242,36 @@
           "$.queues.credentials": { "required": true, "type": "object" },
           "$.queues.credentials.addedSubjects": { "required": true, "type": "integer" },
           "$.queues.credentials.oldestAgeHours": { "type": "integer" },
-          "$.queues.credentials.open": { "required": true, "type": "integer" }
+          "$.queues.credentials.open": { "required": true, "type": "integer" },
+          "$.waiting": { "type": "object" },
+          "$.waiting.cases": { "required": true, "type": "object" },
+          "$.waiting.cases.oldestAgeHours": { "type": "integer" },
+          "$.waiting.cases.open": { "required": true, "type": "integer" },
+          "$.waiting.disputes": { "required": true, "type": "object" },
+          "$.waiting.disputes.oldestAgeHours": { "type": "integer" },
+          "$.waiting.disputes.open": { "required": true, "type": "integer" },
+          "$.waiting.genderFlags": { "required": true, "type": "object" },
+          "$.waiting.genderFlags.oldestAgeHours": { "type": "integer" },
+          "$.waiting.genderFlags.open": { "required": true, "type": "integer" },
+          "$.waiting.ijazahRequests": { "required": true, "type": "object" },
+          "$.waiting.ijazahRequests.oldestAgeHours": { "type": "integer" },
+          "$.waiting.ijazahRequests.open": { "required": true, "type": "integer" },
+          "$.waiting.payouts": { "required": true, "type": "object" },
+          "$.waiting.payouts.oldestAgeHours": { "type": "integer" },
+          "$.waiting.payouts.open": { "required": true, "type": "integer" },
+          "$.waiting.programmes": { "required": true, "type": "object" },
+          "$.waiting.programmes.oldestAgeHours": { "type": "integer" },
+          "$.waiting.programmes.oldestKind": {
+            "type": "string",
+            "values": ["charge_unknown", "no_offer", "paused", "pay_blocked", "refusal", "stop"]
+          },
+          "$.waiting.programmes.open": { "required": true, "type": "integer" },
+          "$.waiting.reports": { "required": true, "type": "object" },
+          "$.waiting.reports.oldestAgeHours": { "type": "integer" },
+          "$.waiting.reports.open": { "required": true, "type": "integer" },
+          "$.waiting.reviews": { "required": true, "type": "object" },
+          "$.waiting.reviews.oldestAgeHours": { "type": "integer" },
+          "$.waiting.reviews.open": { "required": true, "type": "integer" }
         }
       },
       "ijazahRequests.approve": {
@@ -5976,6 +6049,21 @@
       "settings.update": {
         "input": {
           "$": { "type": "object" },
+          "$.acceptedWarnings": { "type": "array" },
+          "$.acceptedWarnings[]": {
+            "type": "string",
+            "values": [
+              "chat_retention_policy",
+              "deletion_grace_policy",
+              "min_app_build_raise",
+              "warn_address_codes",
+              "warn_address_sign_in",
+              "warn_code_wait",
+              "warn_reminder_always",
+              "warn_renew_whole_month",
+              "warn_stop_before_retry"
+            ]
+          },
           "$.confirmation": {
             "type": "string",
             "values": ["Change", "turn off", "turn on", "إيقاف", "تشغيل", "تغيير"]
@@ -6242,6 +6330,7 @@
           "$.cancellationRequests": { "required": true, "type": "object" },
           "$.cancellationRequests.recent": { "required": true, "type": "integer" },
           "$.cancellationRequests.total": { "required": true, "type": "integer" },
+          "$.certificateName": { "type": "null|string" },
           "$.enrollmentsSlotHeldUntil": { "required": true, "type": "null|string" },
           "$.gender": { "required": true, "type": "string", "values": ["female", "male"] },
           "$.ijazahs": { "type": "array" },
@@ -6321,6 +6410,7 @@
           "$.repeatedAbsences[].student.userId": { "required": true, "type": "string" },
           "$.repeatedAbsences[].teacherNoShows": { "required": true, "type": "integer" },
           "$.role": { "required": true, "type": "null|string", "values": ["student", "teacher"] },
+          "$.runningEnrollments": { "type": "integer" },
           "$.signInIdentities": { "type": "array" },
           "$.signInIdentities[]": { "type": "object" },
           "$.signInIdentities[].identityId": { "required": true, "type": "string" },
@@ -11420,7 +11510,8 @@
             ]
           },
           "$.averagePerSession_piasters": { "type": "integer" },
-          "$.averagePerSession_usd_cents": { "type": "integer" }
+          "$.averagePerSession_usd_cents": { "type": "integer" },
+          "$.minTeachers": { "type": "integer" }
         }
       },
       "teacher.packages.create": {
