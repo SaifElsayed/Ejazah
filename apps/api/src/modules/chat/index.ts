@@ -62,3 +62,6 @@ export {
   createChatBlockAdministration,
 } from './chat.service.js';
 export { chatBlocksAdminRouter } from './chat.router.js';
+
+// 005:T043, 004:T099 (batch A1): booking's `ChatBlocks` port, handed in by `main.ts` and `worker.ts`.
+export { enrollmentChatBlocks } from './enrollment-chat-blocks.js';

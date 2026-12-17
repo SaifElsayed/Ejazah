@@ -340,6 +340,8 @@ import {
   type RenewalSwitchView,
 } from './renewals.service.js';
 import { gendersDiffer } from './pair-gender.js';
+import type { ChatBlocks } from './chat-blocks.port.js';
+import { type NotesClosed, notesClosedOver } from './pair-notes-closed.js';
 
 /** The programme's availability now (catalog's `programmeAvailabilityOf`, bound to settings). */
 /**
@@ -921,6 +923,10 @@ export interface ProgrammeServiceDependencies {
   readonly paidAdditions?: ProgrammeCloseDependencies['paidAdditions'];
   /** 006:T060: pricing's quotes; none bound, an offer is priced in pounds as before. */
   readonly quotes?: ProgrammeQuotes;
+  /** 005:T043, 004:T099: chat's blocks, handed in by `main.ts`; none bound, none read. */
+  readonly chatBlocks?: ChatBlocks;
+  /** 005:T043: whether the pair's notes may still be edited, stood in by a spec. */
+  readonly notesClosed?: NotesClosed;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
   readonly cancelStore?: ProgrammeCancelStore;
   readonly end?: ProgrammeEndStore;
@@ -1086,6 +1092,7 @@ export function createProgrammeServices(
                 }
               : null,
           renewalSwitch: renewals.switchOf,
+          notesClosed: dependencies.notesClosed ?? notesClosedOver(dependencies.chatBlocks),
           // 006:T050: the ended tab's own rule (006:T052), asked for this one pair.
           ...(gender === undefined
             ? {}
@@ -1120,10 +1127,12 @@ class ProgrammeOffers {
   readonly #dependencies: ProgrammeServiceDependencies;
   readonly #store: ProgrammeOfferStore;
   readonly #clock: (tx: Transaction) => Promise<Date>;
+  readonly #notesClosed: NotesClosed;
 
   constructor(dependencies: ProgrammeServiceDependencies) {
     this.#dependencies = dependencies;
     this.#store = dependencies.store ?? programmeOfferStore;
+    this.#notesClosed = dependencies.notesClosed ?? notesClosedOver(dependencies.chatBlocks);
     this.#clock = dependencies.clock ?? clockTimestamp;
   }
 
@@ -1175,18 +1184,20 @@ class ProgrammeOffers {
           throw new DomainError('NOT_FOUND');
         }
         await store.lockAccounts(tx, [teacherUserId, seen.studentUserId].sort());
-        const standing = await lockedPairNotes(tx, store, seen);
-        if (standing === null) {
+        const refused = (reason: ProgrammeNotesUpdateRefusal): DomainError => {
           this.#dependencies.log.info(
-            { ...ids, reason: 'notes_not_written' satisfies ProgrammeNotesUpdateRefusal },
+            { ...ids, reason },
             'An edit of the assessment notes was refused',
           );
-          throw markRefusalLogged(
-            new DomainError('CONFLICT', undefined, {
-              details: [{ path: 'cause', code: 'notes_not_written' }],
-            }),
+          return markRefusalLogged(
+            new DomainError('CONFLICT', undefined, { details: [{ path: 'cause', code: reason }] }),
           );
-        }
+        };
+        // 005:T043: the pair may not meet, or the student blocks him, read under both accounts.
+        const closed = await this.#notesClosed(tx, seen);
+        if (closed !== null) throw refused(closed);
+        const standing = await lockedPairNotes(tx, store, seen);
+        if (standing === null) throw refused('notes_not_written');
         const answer = (editedAt: Date, hidden: boolean): ProgrammeNotesUpdateOutput => ({
           text,
           track: seen.track,
@@ -3542,6 +3553,8 @@ export async function readProgramme(
     /** 006:T048: the first session's lead while the stretch is on, null while it is off; none unbound. */
     readonly stretch?: () => Promise<{ readonly leadHours: number } | null>;
     readonly store?: ProgrammeReadStore;
+    /** 005:T043: whether the pair's notes may still be edited (`pair-notes-closed.ts`). */
+    readonly notesClosed?: NotesClosed;
     /**
      * 006:T028 amended (B-FA lane r2): a recitation enrollment's renewal switch, its lock and the late
      * turn-on's outcome (`renewals.switchOf`), read for its teacher alone; none read where unbound.
@@ -3555,6 +3568,7 @@ export async function readProgramme(
   },
 ): Promise<ProgrammeGetOutput> {
   const store = dependencies.store ?? programmeReadStore;
+  const notesClosed = dependencies.notesClosed ?? notesClosedOver(undefined);
   const { payments } = dependencies;
   const view = await store.viewOf(tx, enrollmentId);
   if (view === null || (userId !== view.studentUserId && userId !== view.teacherUserId)) {
@@ -3689,7 +3703,8 @@ export async function readProgramme(
             text: notes.text,
             track: view.track,
             editedAt: notes.editedAt.toISOString(),
-            canEdit: isTeacher,
+            // 005:T043: as `programme.notes.update` decides it.
+            canEdit: isTeacher && (await notesClosed(tx, notesPairOf(view))) === null,
             hidden: notes.hidden !== null,
           },
     ...(renewal === null ? {} : renewalFieldsOf(renewal)),

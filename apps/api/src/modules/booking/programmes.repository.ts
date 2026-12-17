@@ -433,6 +433,22 @@ export async function pairNotesOf(
   return { id, text: notes, editedAt, hidden };
 }
 
+/**
+ * 005:T043: the pair's newest bought enrollment on the track, whose chat is the one they write in
+ * now; null for none. One waiting for its first payment is not bought yet.
+ */
+export async function newestEnrollmentOf(
+  tx: Pick<Transaction, 'enrollment'>,
+  { studentUserId, teacherUserId, track }: NotesPair,
+): Promise<string | null> {
+  const row = await tx.enrollment.findFirst({
+    where: { studentUserId, teacherUserId, snapshotTrack: track, confirmedAt: { not: null } },
+    orderBy: [{ confirmedAt: 'desc' }, { id: 'desc' }],
+    select: { id: true },
+  });
+  return row?.id ?? null;
+}
+
 /** The pair's first notes on the track; the row's id. */
 export async function insertPairNotes(
   tx: Pick<Transaction, 'assessmentNote'>,
