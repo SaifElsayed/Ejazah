@@ -978,6 +978,7 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   - Batch: A1, lane B.
   > **Done (batch A1, lane B, 2026-12-17).** The release of an end (`recitation_end`, `ijazah_end`, `programme_stopped`) takes off the share of the student's absences after the last lesson delivered (`trailingAbsences`, `share-release.rules.ts`), each lesson valued as a close values it, by its own order in a programme; the absences before it stay the teacher's, the half and the due dates are unchanged, and the platform's addition follows the same rule. The worked example gives 700 and not 1,120; absent for 3 and 4 and held to 8 gives 1,120; all absent gives nothing. The panel and `teacherDues` carry the two parts (`absences_piasters`).
   > - Follow-ups: a written release keeps no column of what the absences took (the schema is not this task's): it is worked out again and shown only while the amount still agrees. The words in the teacher's dues (batch B), the student's Terms and the teacher's contract.
+  > **The owner, 2026-12-18 («اظن بلاش»):** the teacher's dues get no line for the absences after the last lesson held; the follow-up's «words in the teacher's dues» is dropped. The teacher's contract states the rule (`ejazah-tools\contracts\teacher-contract-points.md`, point 7); the student's Terms state it in 002:T229.
 - **Recorded at A1's integration (2026-12-17), not built:** `sessions.restore` still refuses `no_free_week` for an enrollment from before the programmes; no page reads `enrollmentRestoreWindowDays` any more; the student's Terms and the teacher's contract must state T149.
 - **Existing lines scheduled in A1:** T120 (decision 16), lane B; its text stands. The two follow-ups on a paid order handed on by no sweep (under T075's and T083's notes) are replaced by T146.
 
@@ -988,6 +989,15 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 - [x] T148 The administrators' accounts (T098 items 1 and 2; V13; SRS DEC-159, FR-ADMIN-1 and ADR 0019 as amended). «إرسال دعوة جديدة» by another administrator, with a fresh code and a reason: the password cleared, every session ended, a new invitation sent, the second factor kept; on an account that never signed in it only sends a new invitation. At least one administrator who can sign in always remains (active, with a password set), judged under a lock on those rows taken after the fresh code is checked. The disable dialog says that it is final and that the address cannot be used again. Acceptance: an expired invitation is replaced and the old link is dead; two administrators disabling each other at once: one is refused (a DB spec); oneself still refused.
   - Batch: A2, lane D.
   - Done 2026-12-17: `admins.reinvite` (a required fresh code and a reason) clears the password, ends the sessions, dates a new invitation and queues its mail after the commit; the second factor and its codes stay. `admins.disable` and `admins.reinvite` run under `lockSigningAdministrators` (`FOR NO KEY UPDATE`), and a caller who can no longer sign in is refused `CONFLICT`, `caller_not_active`. `auth.setPassword` refuses a link whose invitation was replaced after it was read. The DB spec is `apps/api/src/modules/admin/admin-accounts.spec.ts`, in the module since only it may reach its services (R-API-4). The panel: the button and its dialog, and the disable dialog's line that it is final. RUNBOOK: `--recover` is for when nobody can sign in.
+
+### Batch B, the app and the texts (added 2026-12-18)
+
+The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\owner-decisions.md`; the texts and the four questions approved on 2026-12-18, «موافق عالباقي», in `ejazah-tools\release-plan\batch-b\plan-b.md`, «Texts» and «The four questions»). The design of each task: that plan. One PR, then one native build and one phone trial on the owner's word.
+
+- [ ] T150 Both homes refresh by themselves (decision 12; M12). `['student','home']` and the teacher's home join the live channel's roots (`apps/mobile/src/lib/live-channel.ts`) and are read again after each act on them. Acceptance: the roots' spec; an act on the home reads it again.
+  - Batch: B, lane G.
+- [ ] T151 `checkout/return` and a page for an unknown address (decision 4; M4). `app/(student)/checkout/return.tsx` goes to `processing` with the order, or to the programme's page; `app/+not-found.tsx` says «هذه الصفحة غير موجودة» with «العودة إلى الرئيسية». The two payment states reuse `Processing`'s words and look (approved as drawn). Acceptance: the routes' specs for both.
+  - Batch: B, lane H.
 
 ## Dependencies and Execution Order
 

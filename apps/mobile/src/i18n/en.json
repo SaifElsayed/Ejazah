@@ -424,6 +424,10 @@
       "ar": "العربية",
       "en": "English"
     },
+    "notFound": {
+      "home": "Back to home",
+      "title": "This page does not exist"
+    },
     "package": {
       "full": "{subject} · {sessions, plural, one {# session} other {# sessions}} · {minutes, plural, one {# minute} other {# minutes}}",
       "short": "{subject} · {sessions, plural, one {# session} other {# sessions}}",
@@ -431,7 +435,8 @@
     },
     "party": {
       "deletedStudent": "Deleted student",
-      "deletedTeacher": "Deleted teacher"
+      "deletedTeacher": "Deleted teacher",
+      "unavailable": "Name unavailable"
     },
     "progress": {
       "sessions": "{done} of {total} sessions",
@@ -999,7 +1004,8 @@
         "fee": "Assessment session fee",
         "feeValue": "{amount}, not refunded",
         "bookAgain": "Book again"
-      }
+      },
+      "pausedCurrency": "Payment has stopped because paying is not available in your country now. Contact support if you need help."
     },
     "teacher": {
       "title": "Ijazah programme",
@@ -1082,7 +1088,11 @@
       "editTitle": "Edit the assessment notes",
       "count": "{count} of {max} characters",
       "teacherCaption": "The student sees them and cannot edit them, and they stay between you if the student subscribes with you again.",
-      "studentCaption": "The teacher writes them and updates them at any time."
+      "studentCaption": "The teacher writes them and updates them at any time.",
+      "refused": {
+        "chat_blocked": "The notes cannot be edited while the student has blocked you in the chat.",
+        "gender_mismatch": "The notes cannot be edited after the account details were corrected; what was written stays visible."
+      }
     }
   },
   "session": {
@@ -1341,7 +1351,12 @@
         "action": "Join from this device"
       },
       "connectFailed": "This device could not connect to the session.",
-      "counterpartyUnavailable": "The other side's audio and video are unavailable right now."
+      "counterpartyUnavailable": "The other side's audio and video are unavailable right now.",
+      "endedSettling": "The lesson has ended; its result appears within minutes.",
+      "keepAlive": {
+        "text": "Tap to return to the lesson",
+        "title": "Lesson in progress"
+      }
     }
   },
   "status": {
@@ -1794,6 +1809,7 @@
       },
       "required": {
         "all": "See all ({count})",
+        "certificateName": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
         "due": {
           "answer": "Answer by {when}",
           "pay": "Pay by {when}",
@@ -2200,7 +2216,8 @@
         "enable": "Enable the slot",
         "error": {
           "inUse": "The day, the time and the length do not change while the slot is booked. Stop booking on it and add a new slot.",
-          "overlap": "This slot overlaps another of your slots."
+          "overlap": "This slot overlaps another of your slots.",
+          "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
         },
         "newTitle": "New slot",
         "save": "Save slot",
@@ -2279,7 +2296,8 @@
         "refundCase": "Refund with the administration"
       },
       "text": "If you do not answer by then, the system’s proposed time is booked.",
-      "title": "The student proposed another make-up time"
+      "title": "The student proposed another make-up time",
+      "waitsForDispute": "Your answer on this lesson waits for the decision on the complaint raised about it."
     },
     "credentials": {
       "a11y": {
@@ -2480,7 +2498,8 @@
       },
       "editor": {
         "error": {
-          "overlap": "This time overlaps one of your slots or another make-up time."
+          "overlap": "This time overlaps one of your slots or another make-up time.",
+          "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
         },
         "newTitle": "New make-up time",
         "save": "Save the make-up time"

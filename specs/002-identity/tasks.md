@@ -1015,6 +1015,21 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 
 ---
 
+### Batch B, the app and the texts (added 2026-12-18)
+
+The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\owner-decisions.md`; the texts and the four questions approved on 2026-12-18, «موافق عالباقي», in `ejazah-tools\release-plan\batch-b\plan-b.md`, «Texts» and «The four questions»). The design of each task: that plan. One PR, then one native build and one phone trial on the owner's word.
+
+- [ ] T226 A tapped push opens its screen (decision 13; M13). One listener in `apps/mobile/src/app/_layout.tsx` (`addNotificationResponseReceivedListener`, and `getLastNotificationResponseAsync` for a cold start) goes through the existing `targetOf` (`features/shared/notifications/kinds.ts`); a kind the app does not know opens the notification centre. Acceptance: each kind's target; a warm and a cold start; an unknown kind; the same response is not opened twice.
+  - Batch: B, lane G.
+- [ ] T227 Push is registered on the student's home when the permission is already given (decision 23; m4). `features/student/home/screens/Main.tsx` registers through `features/shared/push/` without asking; nothing is asked there. Acceptance: granted: registered; not granted: no prompt and nothing registered.
+  - Batch: B, lane G.
+- [ ] T228 Two names (the owner's «The tab's name», and decision 31). «استكشف» becomes «البحث» (en "Search") wherever it names the tab, its title and the links to it, and «استكشف المعلمين» becomes «ابحث عن معلم»; «كارت الاشتراك» becomes «صفحة الاشتراك» (en "subscription page"), in `ar.json`, `en.json`, the specs that read it and `specs/006-programme/spec.md`. The route file `discovery.tsx` keeps its name. Acceptance: no «استكشف» and no «كارت الاشتراك» left in the catalogues; the specs green.
+  - Batch: B, lane I.
+- [ ] T229 The Terms and the privacy policy (decisions 19, 22, 31; 003:T149; batch B items 17 and 19). The Terms gain «المحتوى الممنوع» (a section after 9), the stopped student's line in section 7 («ويُحتسب غيابك عن الحلقات الأخيرة من الاشتراك كذلك، ولا يُرد ثمنها.») and the payment-in-pounds sentence (the Terms only, never on a screen); the privacy policy gains the Google Play country, the teacher's notes, the administrators' decisions' log, the time zone, a student's identity document deleted 90 days after the decision, and the notes deleted with the account. **Each sentence is checked against the code before it is written**; a sentence the code does not bear is a question, not a page. `apps/api/src/platform/web/terms/` and `privacy/` (`ar.html`, `en.html`, `__fixtures__`), the copies in `ejazah-tools\legal\`; `terms_version`'s default raised so a new database asks again (on a database that holds it, raising it is the panel's act, which mails every account not yet accepted: 002:T205). Acceptance: the pages' specs; each sentence's file:line in the PR.
+  - Batch: B, lane I.
+- [ ] T230 `users.delete` asks for a fresh code, as `admins.disable` does (PR #179 r1 follow-up 5; the owner's yes of 2026-12-18; SRS FR-ADMIN-22 as amended). The panel's deletion dialog asks for it. Acceptance (a DB spec): no code, an old code: refused, nothing deleted; a fresh code: deleted as today.
+  - Batch: B, lane I.
+
 ## Batches (PLAN.md: at most six tasks, one branch, one pull request, one review)
 
 The order is the dependency order above; a batch is cut from `develop` after the one before it merges. Two batches in flight never write the same file or mark adjacent lines of this file.
