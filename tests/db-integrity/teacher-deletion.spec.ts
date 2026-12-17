@@ -504,6 +504,25 @@ describe('an administrator’s deletion of a teacher waits (FR-630)', () => {
     expect(await live(teacherId)).toBe(false);
   });
 
+  // 002:T224 (the night review's C-3): nothing is pushed to the phone of an account that is gone.
+  it('leaves no push token of the account, whoever it is, and another’s stays', async () => {
+    const [gone, stays] = [await teacher(), await teacher()];
+    for (const userId of [gone, gone, stays]) {
+      await database.devicePushToken.create({
+        data: {
+          userId,
+          tokenEncrypted: Buffer.from('probe'),
+          tokenHash: `probe-${randomUUID()}`,
+          platform: 'android',
+          lastSeenAt: new Date(),
+        },
+      });
+    }
+    await deleteByAdministrator(gone);
+    const left = (userId: string) => database.devicePushToken.count({ where: { userId } });
+    expect([await left(gone), await left(stays)]).toEqual([0, 1]);
+  });
+
   it('a student’s is unchanged: deleted over a confirmed enrollment', async () => {
     const teacherId = await teacher();
     const { studentId } = await enrollment(teacherId, 'confirmed');

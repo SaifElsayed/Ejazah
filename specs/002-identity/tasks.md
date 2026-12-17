@@ -926,8 +926,9 @@ The map of every decision of the design days to its task and batch: `C:\Users\am
 
 The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\owner-decisions.md`: its numbers 1 to 31, N1 to N7, V1 to V15 and 16 to 18, and the two last sections), SRS DEC-154 to DEC-158 and DEC-160 to DEC-162, ADR 0032. Batch A2 (the panel and the platform) is recorded by its own first commit; the numbers missing here are its.
 
-- [ ] T224 The tests the night review missed (N2): the two `held` lines of `worker.ts`, the release sweep's lock and second judgement, the push tokens at an administrator's deletion, the harness's count of teachers; and one structural spec that every path giving a weekly time locks the teacher's `users` row first (PR #167).
+- [x] T224 The tests the night review missed (N2): the two `held` lines of `worker.ts`, the release sweep's lock and second judgement, the push tokens at an administrator's deletion, the harness's count of teachers; and one structural spec that every path giving a weekly time locks the teacher's `users` row first (PR #167).
   - Batch: A1, lane B.
+  > **Done (batch A1, lane B, 2026-12-17), tests only.** `held-files-binds.spec.ts` (the worker's two `held` lines); the release sweep's lock and its second judgement (`share-release.service.spec.ts`); the push tokens gone at an administrator's deletion (`teacher-deletion.spec.ts`); the harness leaves out a teacher whose deletion is pending (`discovery-world.ts`); and `weekly-time-locks.spec.ts`, which finds every write of a weekly time, walks up to the function that locks for it, and is red for a new one, or for one whose first lock is not the accounts'.
 
 ## Dependencies & Execution Order
 

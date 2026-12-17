@@ -106,7 +106,14 @@ function ordersByEnrollment(
   return byEnrollment;
 }
 
-function sweepOver(w: World, pageSize = 2) {
+/** 002:T224: what a case stands in for the sweep's lock and for the open matters it reads. */
+interface Judged {
+  readonly lock?: (tx: Transaction, ids: unknown) => Promise<void>;
+  readonly openMattersAmong?: ReleaseReads['openMattersAmong'];
+  readonly transactions?: <T>(work: (tx: Transaction) => Promise<T>) => Promise<T>;
+}
+
+function sweepOver(w: World, pageSize = 2, judged: Judged = {}) {
   const reads: ReleaseReads = {
     shareOrdersOf: async (_tx, ids) => ordersByEnrollment(w.orders, ids),
     releasesOf: async (_tx, ids) => w.rows.filter((row) => ids.includes(row.enrollmentId)),
@@ -119,6 +126,7 @@ function sweepOver(w: World, pageSize = 2) {
     offerQuotesOf: async () => new Map(),
     makeupsAmong: async () => new Map(),
   };
+  const { openMattersAmong = reads.openMattersAmong } = judged;
   const insert = async (_tx: Transaction, releases: readonly DueRelease[]) => {
     const written: ReleaseRow[] = [];
     for (const release of releases) {
@@ -134,7 +142,7 @@ function sweepOver(w: World, pageSize = 2) {
     return written;
   };
   return createShareReleaseSweep({
-    transactions: { run: (work) => work({} as Transaction) },
+    transactions: { run: judged.transactions ?? ((work) => work({} as Transaction)) },
     settings,
     log: {
       info: (...line: unknown[]) => void w.lines.push(line),
@@ -144,9 +152,9 @@ function sweepOver(w: World, pageSize = 2) {
     pageSize,
     report: () => undefined,
     clock: async () => NOW,
-    reads,
+    reads: { ...reads, openMattersAmong },
     insert,
-    lock: async () => undefined,
+    lock: judged.lock ?? (async () => undefined),
     ordersAfter: async (_tx, after, take) =>
       w.orders.filter((o) => after === undefined || o.paymentId > after).slice(0, take),
   });
@@ -208,6 +216,45 @@ describe('the share release sweep (003:T105)', () => {
     });
     expect(twice).toEqual(once);
     expect(once).toHaveLength(3);
+  });
+
+  // 002:T224 (the night review's C-2): the race PR #164 closed. A complaint raised, or a release
+  // written, between the sweep's first reading and its lock is read by the second, under the lock.
+  it('locks the teacher and the enrollment on the writing transaction, before it judges again', async () => {
+    const w = world(1);
+    const steps: string[] = [];
+    let opened = 0;
+    await sweepOver(w, 2, {
+      transactions: (work) => {
+        opened += 1;
+        return work({ n: opened } as unknown as Transaction);
+      },
+      lock: async (tx, ids) => {
+        steps.push(`lock ${(tx as unknown as { n: number }).n} ${JSON.stringify(ids)}`);
+      },
+      openMattersAmong: async (tx) => {
+        steps.push(`judge ${(tx as unknown as { n: number }).n}`);
+        return new Set();
+      },
+    }).run();
+    expect(steps).toEqual([
+      'judge 1',
+      `lock 2 ${JSON.stringify({ teacherUserId: TEACHER, enrollmentId: id(101) })}`,
+      'judge 2',
+    ]);
+    expect(w.rows).toHaveLength(1);
+  });
+
+  it('writes nothing where a complaint was raised before the lock was taken', async () => {
+    const w = world(2);
+    const open = new Set<string>();
+    const run = await sweepOver(w, 2, {
+      // The first enrollment's complaint commits as the sweep waits for its lock.
+      lock: async () => void open.add(id(101)),
+      openMattersAmong: async () => open,
+    }).run();
+    expect(run.failed).toEqual([]);
+    expect(w.rows.map(({ enrollmentId }) => enrollmentId)).toEqual([id(102)]);
   });
 
   it('goes on past an enrollment whose write failed, reporting it with its id alone', async () => {
