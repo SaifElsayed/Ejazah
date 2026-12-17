@@ -758,7 +758,7 @@ describe('T083: an administrator’s direct end, in words', () => {
       en: key === undefined ? undefined : translate('en', key),
       // 003:T125 (rule d): `admin_ended` is the student's stop (DEC-104).
     }).toEqual({
-      ar: 'أنهت الإدارة الاشتراك مباشرة لأن الطالب قرر يوقف',
+      ar: 'أنهت الإدارة الاشتراك مباشرة لأن الطالب قرر التوقف',
       en: 'The administration ended the enrollment directly, the student having chosen to stop',
     });
   });
