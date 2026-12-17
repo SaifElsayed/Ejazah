@@ -17,7 +17,7 @@
 // it belongs to the build and deploy work (T081, T092). Tracing is deliberately not enabled
 // (research R-17).
 import * as Sentry from '@sentry/node';
-import { redact } from '../logging/logger.js';
+import { REDACTED, redact } from '../logging/logger.js';
 
 export interface ReportingOptions {
   /** `SENTRY_DSN`; reporting is off when absent. */
@@ -39,6 +39,18 @@ export function scrubEvent<T extends Sentry.Event>(event: T): T {
     delete scrubbed.request.cookies;
   }
   return scrubbed;
+}
+
+/**
+ * A breadcrumb with every redacted key removed and, of an outgoing call's address, the origin alone:
+ * a service's secret may be its path (the worker's heartbeat, 002:T221), under a key no list names.
+ */
+function scrubBreadcrumb(breadcrumb: Sentry.Breadcrumb): Sentry.Breadcrumb {
+  const scrubbed = redact(breadcrumb) as Sentry.Breadcrumb;
+  const url: unknown = scrubbed.data?.['url'];
+  if (typeof url !== 'string') return scrubbed;
+  const origin = URL.canParse(url) ? new URL(url).origin : REDACTED;
+  return { ...scrubbed, data: { ...scrubbed.data, url: origin } };
 }
 
 /** Turns reporting on when a DSN is configured. Returns whether it is on. */
@@ -65,7 +77,7 @@ export function initReporting(options: ReportingOptions): boolean {
       genAI: { inputs: false, outputs: false },
     },
     beforeSend: (event) => scrubEvent(event),
-    beforeBreadcrumb: (breadcrumb) => redact(breadcrumb) as Sentry.Breadcrumb,
+    beforeBreadcrumb: (breadcrumb) => scrubBreadcrumb(breadcrumb),
   });
   enabled = true;
   return true;

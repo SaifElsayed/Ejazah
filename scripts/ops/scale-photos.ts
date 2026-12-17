@@ -14,7 +14,7 @@
 // It reads the environment over `.env` as `first-admin.ts` does, reads through the application role's
 // connection, writes no row, and prints counts only, never a key or a person. A hosted server has
 // nothing to scale: the route scaled its first photo already.
-import { basename } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
 import { config as readDotenv } from 'dotenv';
@@ -29,6 +29,9 @@ import {
 import type { Queryable } from '../../prisma/seed';
 
 export const USAGE = 'usage: pnpm exec tsx scripts/ops/scale-photos.ts [--apply]';
+
+/** Where the API runs, and so where a relative `STORAGE_LOCAL_ROOT` starts. */
+const API_FOLDER = join(__dirname, '..', '..', 'apps', 'api');
 
 const PAGE = 100;
 const CONNECT_TIMEOUT_MILLISECONDS = 5_000;
@@ -135,6 +138,11 @@ export function lineOf({ photos, large, replaced, failed }: Counts, apply: boole
   return `scale-photos: ${photos} photos read, ${done}; ${failed} failed`;
 }
 
+/** `STORAGE_LOCAL_ROOT` as the API resolves it, whatever folder the command runs in. */
+export function storageRootOf(root: string): string {
+  return resolve(API_FOLDER, root);
+}
+
 async function main(): Promise<number> {
   const apply = applyOf(process.argv.slice(2));
   if (apply === null) {
@@ -143,7 +151,8 @@ async function main(): Promise<number> {
   }
   const fromDotenv: Record<string, string> = {};
   readDotenv({ processEnv: fromDotenv, quiet: true });
-  const config = loadConfig({ ...fromDotenv, ...process.env });
+  const loaded = loadConfig({ ...fromDotenv, ...process.env });
+  const config = { ...loaded, STORAGE_LOCAL_ROOT: storageRootOf(loaded.STORAGE_LOCAL_ROOT) };
   const db = new pg.Client({
     connectionString: config.DATABASE_URL,
     connectionTimeoutMillis: CONNECT_TIMEOUT_MILLISECONDS,

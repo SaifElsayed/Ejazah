@@ -156,6 +156,20 @@ describe('with a SENTRY_DSN (FR-051)', () => {
     expect(kept?.category).toBe('http');
     expectRedactedAtDepth(kept?.data);
   });
+
+  // PR #179's review, Minor 1 (002:T221): the SDK records each outgoing call with its full address,
+  // and the heartbeat's is a secret in its path, which redaction by key name does not see.
+  it('keeps only the origin of the address an outgoing call went to', () => {
+    reporting.initReporting({ dsn, environment: 'production' });
+    const dataOf = (url: string) =>
+      initOptions().beforeBreadcrumb?.({ category: 'http', data: { url, status_code: 200 } }, {})
+        ?.data;
+    expect(dataOf(`https://host.test:8443/ping/${planted}?q=${planted}`)).toEqual({
+      url: 'https://host.test:8443',
+      status_code: 200,
+    });
+    expect(dataOf(`/ping/${planted}`)).toEqual({ url: REDACTED, status_code: 200 });
+  });
 });
 
 describe('scrubEvent (FR-040, R-SEC-2)', () => {

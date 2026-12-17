@@ -3,12 +3,12 @@
 // case rolls back; the files are the in-memory store's, so no real photo is ever read or written.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import { storageStub } from '../../apps/api/src/surfaces/upload-fixtures';
-import { applyOf, lineOf, scalePhotos } from '../../scripts/ops/scale-photos';
+import { applyOf, lineOf, scalePhotos, storageRootOf } from '../../scripts/ops/scale-photos';
 import { connectAsApplication, type Db, inRollback, makeUser } from '../db-integrity/harness';
 
 /** What the spec asks of `sharp`, the API's dependency and not the root's. */
@@ -90,6 +90,12 @@ const written = (storage: PhotoStore) =>
   storage.calls.slice(3).map(({ operation, args }) => `${operation} ${String(args[0])}`);
 
 describe('scale-photos', () => {
+  // PR #179's review, Minor 2: the API runs in `apps/api`, the command at the repository's root.
+  it('reads a relative storage folder from where the API does, and an absolute one as it is', () => {
+    expect(storageRootOf('.storage')).toBe(join(process.cwd(), 'apps', 'api', '.storage'));
+    expect(storageRootOf(resolve('/var/ijazah'))).toBe(resolve('/var/ijazah'));
+  });
+
   it('writes only when asked to, and takes no other argument', () => {
     expect(applyOf([])).toBe(false);
     expect(applyOf(['--apply'])).toBe(true);
