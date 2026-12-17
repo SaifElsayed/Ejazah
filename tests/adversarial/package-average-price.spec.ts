@@ -264,6 +264,7 @@ const AVERAGE = {
   averagePerSession_usd_cents: 400,
   averageEquivalent: { amount_minor: 20_000, currency: 'EGP' },
   averagePerSession_piasters: 20_000,
+  minTeachers: 3,
 };
 
 const refused = (code: string) =>
@@ -288,7 +289,9 @@ describe.each(DIRECTIONS)(
         const viewer = await twoCounted(tx, gender);
         await packageOf(tx, await teacher(tx, gender), { ...THIRD, track: 'ijazah_track' });
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
 
@@ -313,7 +316,9 @@ describe.each(DIRECTIONS)(
           },
         });
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
 
@@ -322,7 +327,9 @@ describe.each(DIRECTIONS)(
         const viewer = await twoCounted(tx, gender);
         await packageOf(tx, await teacher(tx, gender), { ...THIRD, isActive: false });
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
 
@@ -331,7 +338,9 @@ describe.each(DIRECTIONS)(
         const viewer = await twoCounted(tx, gender);
         await packageOf(tx, await teacher(tx, gender, { payoutVerified: false }), THIRD);
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
 
@@ -340,7 +349,9 @@ describe.each(DIRECTIONS)(
         const viewer = await twoCounted(tx, gender);
         await packageOf(tx, await teacher(tx, otherGender(gender)), THIRD);
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
 
@@ -349,7 +360,9 @@ describe.each(DIRECTIONS)(
         const viewer = await twoCounted(tx, gender);
         await packageOf(tx, viewer, THIRD);
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
 
@@ -433,7 +446,7 @@ describe.each(DIRECTIONS)(
 
         expect(
           await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED_IJAZAH),
-        ).toEqual({});
+        ).toEqual({ minTeachers: 3 });
       });
     });
 
@@ -446,7 +459,7 @@ describe.each(DIRECTIONS)(
 
         expect(
           await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED_IJAZAH),
-        ).toEqual({});
+        ).toEqual({ minTeachers: 3 });
       });
     });
 
@@ -455,7 +468,9 @@ describe.each(DIRECTIONS)(
         const viewer = await twoCounted(tx, gender);
         await programmeOf(tx, await teacher(tx, gender), 201);
 
-        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({});
+        expect(await callerAs(tx, viewer, gender).teacher.packages.averagePrice(ASKED)).toEqual({
+          minTeachers: 3,
+        });
       });
     });
   },

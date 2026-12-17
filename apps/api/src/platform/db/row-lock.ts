@@ -239,8 +239,8 @@ export async function lockKey(tx: Transaction, scope: LockScope, id: string): Pr
  * 006:T037 of specs/006-programme (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the
  * `settings.update` row): locks the `settings` rows of `keys`, FOR UPDATE, in key order, until the
  * transaction ends. `settings` is keyed by its text `key`, not by a uuid, so it is not a
- * `LockedTable`. Taken by the cross-setting rule's change only, before its own row's write: two
- * changes of the pair take the two rows in the same order and cannot deadlock, and the second reads
+ * `LockedTable`. Taken by a change the cross-setting rules bind (002:T220), before its own row's write: two
+ * changes of one pair take its rows in the same order and cannot deadlock, and the second reads
  * the first's committed value.
  */
 export async function lockSettings(

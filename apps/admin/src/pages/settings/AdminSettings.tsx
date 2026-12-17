@@ -3,8 +3,8 @@
 // contract's order (`GROUP_ORDER`) and the keys in the list's, which is the registry's. Each row: the
 // label, the value with its unit, the default (the registry's, which is the seed's value; B49's
 // Q-A1 (a)) drawn as a value is, the bounds, the SRS §3.14 row it governs, and the change
-// (`SettingDialog`). `rate_limit_signed_in_default` is marked as applying within 60 s. The page says
-// that a change applies prospectively and is audited, and leads to the administrators
+// (`SettingDialog`). 002:T220: beside the value, when a change applies («متى يسري», `applies.ts`). The
+// page says that a change judges nothing again and is audited, and leads to the administrators
 // (`/settings/admins`), the settings section's other page.
 //
 // The columns are one list (`COLUMNS`), so a further field of a row is one entry.
@@ -23,7 +23,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 
 import {
-  Badge,
   Banner,
   Button,
   type Content,
@@ -41,14 +40,7 @@ import { panelTimeZone } from '../../lib/zone';
 import { type SettingRow, type TermsNotice, useSettings } from './queries';
 import { SettingDialog } from './SettingDialog';
 import { TopSwitchesSection } from './TopSwitches';
-import {
-  boundsText,
-  GROUP_LABEL,
-  GROUP_ORDER,
-  labelKey,
-  SIGNED_IN_DEFAULT,
-  valueText,
-} from './words';
+import { appliesWords, boundsText, GROUP_LABEL, GROUP_ORDER, labelKey, valueText } from './words';
 
 const ADMINS_PATH = '/settings/admins';
 
@@ -105,14 +97,23 @@ const COLUMNS: readonly Column[] = [
   {
     table: { key: 'value' },
     header: 'admin.settings.columns.value',
-    cell: (setting, { t, locale }) => (
-      <span className="stack gap-1">
-        <span>{valueText(t, locale, setting)}</span>
-        {setting.key === SIGNED_IN_DEFAULT ? (
-          <Badge label={t('admin.settings.withinMinute')} tone="warning" icon={{ name: 'clock' }} />
-        ) : null}
-      </span>
-    ),
+    cell: (setting, { t, locale }) => <span>{valueText(t, locale, setting)}</span>,
+  },
+  {
+    table: { key: 'applies', wrap: true },
+    header: 'admin.settings.columns.applies',
+    cell: (setting, { t }) => {
+      const applies = appliesWords(setting.key);
+      if (applies === null) return null;
+      return (
+        <span className="stack gap-half">
+          <span>{t(applies.when)}</span>
+          {applies.note === undefined ? null : (
+            <span className="text-caption tone-muted">{t(applies.note)}</span>
+          )}
+        </span>
+      );
+    },
   },
   {
     table: { key: 'default' },
@@ -291,7 +292,11 @@ export function AdminSettings() {
       </Banner>
       {body}
       {changing === null ? null : (
-        <SettingDialog setting={changing} onClose={() => setChanging(null)} />
+        <SettingDialog
+          setting={changing}
+          settings={listed?.items ?? []}
+          onClose={() => setChanging(null)}
+        />
       )}
     </Page>
   );

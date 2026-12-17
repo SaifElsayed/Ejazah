@@ -17,17 +17,19 @@ import {
   type SettingRefusal,
   settingRefusal,
 } from '../../platform/settings/registry.js';
+import { settingPairsOf } from '../../platform/settings/setting-pairs.js';
 import {
   type SettingChanges,
   SettingError,
   type SettingsReader,
 } from '../../platform/settings/settings-reader.js';
 import type { PackageTrack } from '@ijazah/contracts';
-import { addDays, wholeHoursSince } from '@ijazah/time';
 import {
   freeOfferEndWord,
   freeOfferStartWord,
   settingChangeWord,
+  type SettingPairRefusal,
+  type SettingPairWarning,
   type SettingSwitchWord,
 } from '@ijazah/contracts/admin';
 
@@ -102,7 +104,7 @@ export type StoredValue = Exclude<SettingJson, null>;
 /** The settings table, as the panel's two procedures reach it: `settings.repository.ts`. */
 export interface SettingsWriter {
   valuesOf(keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
-  /** 006:T037: `valuesOf` after the keys' rows are locked in key order (the cross-setting rule). */
+  /** 006:T037, 002:T220: `valuesOf` after the keys' rows are locked in key order (`brokenRules`). */
   lockedValuesOf(keys: readonly string[]): Promise<ReadonlyMap<string, unknown>>;
   update(key: string, value: StoredValue, adminId: string): Promise<{ readonly before: unknown }>;
 }
@@ -142,6 +144,8 @@ export interface SettingChangeAsked {
   readonly idempotencyKey: string;
   /** 006:T033 (FR-763): the typed word; 006:T038 (DEC-126): required on every key. */
   readonly confirmation?: SettingSwitchWord;
+  /** 002:T220: the warnings he has read and accepts; no part of the change the key names. */
+  readonly acceptedWarnings?: SettingPairWarning[];
 }
 
 /** What a change did, for the router's audit entry and the answer; the key's stored outcome. */
@@ -243,44 +247,39 @@ function lacksItsWord(key: string, value: SettingJson, confirmation?: string): b
 const WORD_REFUSAL = 'confirmation_word';
 
 /**
- * 006:T037 (B-MW; SRS §3.14's `next_month_cutoff_hours` row, DEC-124; the owner's §D 28): the pair
- * the cross-setting rule binds, each key to the other: the cut-off's hours stay below the section's
- * days × 24. Both rows are locked in key order before the other's value is read (`lockedValuesOf`,
- * the owner's §H 42), so two administrators changing the two keys at once run one after the other
- * and the second reads the first's value.
+ * 002:T220 (006:T037's rule grown to a table; SRS §3.14, DEC-124; the owner's §D 28 and decision 20 of
+ * 2026-12-16): the rules of `SETTING_PAIRS` a change of `key` to `after` breaks, refusals and warnings
+ * apart. Every key those rules bind is locked in key order, in one statement, before the others' values
+ * are read (`lockedValuesOf`, the owner's §H 42), so two administrators changing two sides at once run
+ * one after the other and the second reads the first's value. The others are parsed as their schemas read
+ * them (fails closed: a missing or unreadable one throws `SettingError`). A key no rule binds takes no
+ * lock beyond its own row's.
  */
-const NEXT_MONTH_PAIR: Readonly<Record<string, string>> = {
-  next_month_cutoff_hours: 'next_month_section_days',
-  next_month_section_days: 'next_month_cutoff_hours',
-};
-
-/** 006:T037: the cross-setting rule's refusal, on the path `value`. */
-const CROSS_REFUSAL = 'next_month_cutoff_outside_window';
-
-/** An origin to measure a span from: the unit conversion stays in `@ijazah/time` (R-MONEY-12's gate). */
-const SPAN_ORIGIN = new Date(0);
-
-/**
- * 006:T037 (DEC-124): whether changing `key` to `after` keeps the cut-off below the section, the
- * other key's value the one stored, read under the pair's lock on `writer`'s transaction and parsed
- * as its schema reads it (fails closed: a missing or unreadable value throws `SettingError`). True
- * for any other key, which takes no lock beyond its own row's.
- */
-async function keepsTheNextMonthWindow(
+async function brokenRules(
   writer: SettingsWriter,
   key: string,
   after: StoredValue,
-): Promise<boolean> {
-  const partner = NEXT_MONTH_PAIR[key];
-  if (partner === undefined) return true;
-  const stored = (await writer.lockedValuesOf([key, partner])).get(partner);
-  if (stored === undefined) throw new SettingError(partner, 'missing');
-  const parsed = (SETTINGS_REGISTRY[partner] as SettingEntry).schema.safeParse(stored);
-  if (!parsed.success) throw new SettingError(partner, 'invalid');
-  const [hours, days] =
-    key === 'next_month_cutoff_hours' ? [after, parsed.data] : [parsed.data, after];
-  const sectionHours = wholeHoursSince(SPAN_ORIGIN, new Date(addDays(SPAN_ORIGIN, days as number)));
-  return (hours as number) < sectionHours;
+): Promise<{ readonly refused: SettingPairRefusal[]; readonly warned: SettingPairWarning[] }> {
+  const refused: SettingPairRefusal[] = [];
+  const warned: SettingPairWarning[] = [];
+  const rules = settingPairsOf(key);
+  if (rules.length === 0) return { refused, warned };
+  const others = [...new Set(rules.flatMap(({ keys }) => keys))].filter((other) => other !== key);
+  const stored = await writer.lockedValuesOf([key, ...others]);
+  const values: Record<string, unknown> = { [key]: after };
+  for (const other of others) {
+    const value = stored.get(other);
+    if (value === undefined) throw new SettingError(other, 'missing');
+    const parsed = (SETTINGS_REGISTRY[other] as SettingEntry).schema.safeParse(value);
+    if (!parsed.success) throw new SettingError(other, 'invalid');
+    values[other] = parsed.data;
+  }
+  for (const rule of rules) {
+    if (!rule.breaks(values, stored.get(key))) continue;
+    if (rule.kind === 'refuse') refused.push(rule.code);
+    else warned.push(rule.code);
+  }
+  return { refused, warned };
 }
 
 /** Where a refusal points: the key the registry does not name, or the value. */
@@ -325,7 +324,23 @@ export function createSettingsAdministration({
       return { items, topSwitches, termsNotice: await termsNotice(tx) };
     },
 
-    update: async (tx, adminId, { key, value, reason, idempotencyKey, confirmation }) => {
+    update: async (
+      tx,
+      adminId,
+      { key, value, reason, idempotencyKey, confirmation, acceptedWarnings = [] },
+    ) => {
+      /** 002:T220: one line a code, one detail a code; the throw rolls the keyed call back. */
+      const contradicted = (path: 'value' | 'acceptedWarnings', codes: readonly string[]) => {
+        for (const code of codes) {
+          log.info({ adminId, key, reason: code }, 'A setting change was refused');
+        }
+        return markRefusalLogged(
+          new DomainError('CONFLICT', undefined, {
+            details: codes.map((code) => ({ path, code })),
+          }),
+        );
+      };
+      let passed: readonly SettingPairWarning[] = [];
       const refusal = settingRefusal(key, value);
       if (refusal !== undefined) {
         log.info({ adminId, key, reason: refusal }, 'A setting change was refused');
@@ -359,21 +374,23 @@ export function createSettingsAdministration({
           const track = switchTrackOf(key);
           if (track !== null) await lockProgrammeSwitch(keyed, track);
           const writer = writerOn(keyed);
-          // 006:T037 (DEC-124): before the row is written; a refusal rolls the keyed call back.
-          if (!(await keepsTheNextMonthWindow(writer, key, after))) {
-            log.info({ adminId, key, reason: CROSS_REFUSAL }, 'A setting change was refused');
-            throw markRefusalLogged(
-              new DomainError('CONFLICT', undefined, {
-                details: [{ path: 'value', code: CROSS_REFUSAL }],
-              }),
-            );
-          }
+          // 006:T037 (DEC-124), 002:T220: before the row is written, refusals before warnings.
+          const { refused, warned } = await brokenRules(writer, key, after);
+          if (refused.length > 0) throw contradicted('value', refused);
+          const unread = warned.filter((code) => !acceptedWarnings.includes(code));
+          if (unread.length > 0) throw contradicted('acceptedWarnings', unread);
+          passed = warned;
           const { before } = await writer.update(key, after, adminId);
           // 006:T034 (FR-764; SRS DEC-110's note): a turn-on deactivates nothing.
           return { key, before: before as SettingJson, after };
         },
       );
-      if (!replayed) log.info({ adminId, key }, 'A setting was changed');
+      if (!replayed) {
+        log.info(
+          { adminId, key, ...(passed.length === 0 ? {} : { acceptedWarnings: [...passed] }) },
+          'A setting was changed',
+        );
+      }
       return { ...outcome, replayed };
     },
   };

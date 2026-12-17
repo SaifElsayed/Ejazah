@@ -29,14 +29,11 @@ function tablesOf(
           .map(([userId, chosenTracks]) => ({ userId, chosenTracks })),
     },
     teacherCredential: {
-      findMany: async ({
-        where,
-      }: {
-        where: { teacherUserId: { in: string[] }; status: Status };
-      }) =>
+      findMany: async ({ where }: { where: { teacherUserId: { in: string[] }; status: Status } }) =>
         ijazahs
           .filter(
-            (row) => where.teacherUserId.in.includes(row.teacherUserId) && row.status === where.status,
+            (row) =>
+              where.teacherUserId.in.includes(row.teacherUserId) && row.status === where.status,
           )
           .map((row, index) => ({
             id: `c${index}`,
@@ -92,9 +89,10 @@ describe("teacherTracksOf, the one teacher's tracks", () => {
   });
 
   it("counts the teacher's own ijazahs only, never another teacher's", async () => {
-    const tables = tablesOf({ [TEACHER]: ['recitation', 'ijazah_track'], [OTHER]: ['recitation'] }, [
-      { teacherUserId: OTHER, status: 'approved' },
-    ]);
+    const tables = tablesOf(
+      { [TEACHER]: ['recitation', 'ijazah_track'], [OTHER]: ['recitation'] },
+      [{ teacherUserId: OTHER, status: 'approved' }],
+    );
     expect(await teacherTracksOf(tables, TEACHER)).toEqual(['recitation']);
   });
 

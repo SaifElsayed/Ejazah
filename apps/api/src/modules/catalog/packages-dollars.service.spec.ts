@@ -250,6 +250,7 @@ describe('the average in dollars (FR-704a)', () => {
       averagePerSession_usd_cents: 500,
       averageEquivalent: money('SAR', 1_875),
       averagePerSession_piasters: 25_000,
+      minTeachers: 2,
     });
   });
 
@@ -260,6 +261,7 @@ describe('the average in dollars (FR-704a)', () => {
     peers(memory);
     await expect(service.averagePrice(TEACHER, REQUESTER, ASKED)).resolves.toEqual({
       averagePerSession_usd_cents: 500,
+      minTeachers: 2,
     });
   });
 });

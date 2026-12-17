@@ -132,6 +132,69 @@ export const settingChangeWord = z.enum(['تغيير', 'Change']);
  */
 export const settingSwitchWord = z.union([freeOfferStartWord, freeOfferEndWord, settingChangeWord]);
 
+/**
+ * 002:T220 (the owner's decision 20, 2026-12-16): a change that contradicts another setting: a CONFLICT
+ * detail on the path `value`, one for each rule broken, nothing written. The first is 006:T037's. Additive.
+ */
+export const settingPairRefusal = z.enum([
+  'next_month_cutoff_outside_window',
+  'pair_join_window_attendance',
+  'pair_move_request_window',
+  'pair_assessment_window',
+  'pair_assessment_cancel',
+  'pair_requeue_window',
+  'pair_postponement_week',
+  'pair_connection_threshold',
+]);
+
+/**
+ * 002:T220: a change that may be meant but hurts: a CONFLICT detail on the path `acceptedWarnings` until
+ * the input names the code. The last three are one setting each, whatever its neighbours. Additive.
+ */
+export const settingPairWarning = z.enum([
+  'warn_code_wait',
+  'warn_address_codes',
+  'warn_address_sign_in',
+  'warn_renew_whole_month',
+  'warn_stop_before_retry',
+  'warn_reminder_always',
+  'min_app_build_raise',
+  'deletion_grace_policy',
+  'chat_retention_policy',
+]);
+
+export type SettingPairRefusal = z.infer<typeof settingPairRefusal>;
+export type SettingPairWarning = z.infer<typeof settingPairWarning>;
+
+/** 002:T220: the settings each rule binds: the server judges by them, the panel names the other one. */
+export const SETTING_PAIR_KEYS: Readonly<
+  Record<SettingPairRefusal | SettingPairWarning, readonly string[]>
+> = {
+  next_month_cutoff_outside_window: ['next_month_cutoff_hours', 'next_month_section_days'],
+  pair_join_window_attendance: ['join_window_minutes', 'attendance_threshold_pct'],
+  pair_move_request_window: ['move_request_notice_hours', 'move_request_earliest_lead_hours'],
+  pair_assessment_window: ['first_session_lead_hours', 'assessment_reschedule_days'],
+  pair_assessment_cancel: ['assessment_no_time_cancel_days', 'assessment_reschedule_days'],
+  pair_requeue_window: [
+    'notification_requeue_after_minutes',
+    'notification_requeue_max_age_minutes',
+  ],
+  pair_postponement_week: ['postponement_notice_hours'],
+  pair_connection_threshold: ['minimum_connection_seconds', 'attendance_threshold_pct'],
+  warn_code_wait: ['otp_resend_wait_seconds', 'otp_code_ttl_minutes'],
+  warn_address_codes: ['rate_limit_address_one_time_code', 'rate_limit_one_time_code_budget'],
+  warn_address_sign_in: ['rate_limit_address_authentication', 'rate_limit_authentication_budget'],
+  warn_renew_whole_month: ['programme_renew_early_days'],
+  warn_stop_before_retry: ['programme_stop_request_days', 'programme_charge_retry_days'],
+  warn_reminder_always: ['programme_pay_reminder_hours', 'programme_pay_rest_hours'],
+  min_app_build_raise: ['min_app_build'],
+  deletion_grace_policy: ['account_deletion_grace_days'],
+  chat_retention_policy: ['chat_retention_days'],
+};
+
+/** The most codes one change accepts: above every warning there is. */
+const ACCEPTED_WARNINGS_MAX = 15;
+
 export const adminSettingsUpdateInput = z.strictObject({
   key: settingKey,
   value: settingValue,
@@ -143,6 +206,8 @@ export const adminSettingsUpdateInput = z.strictObject({
    * (`confirmation_word`) names it. Additive.
    */
   confirmation: settingSwitchWord.optional(),
+  /** 002:T220: the warnings the administrator has read and accepts, by code. Additive. */
+  acceptedWarnings: z.array(settingPairWarning).max(ACCEPTED_WARNINGS_MAX).optional(),
 });
 
 export const adminSettingsUpdateOutput = z.object({ key: settingKey, value: settingValue });

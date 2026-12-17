@@ -800,7 +800,8 @@ export class PackagesService {
   /**
    * `teacher.packages.averagePrice` (003:T113): the average price per session over at least three
    * other published teachers; `requester` is the session's gender, the teacher's own. 006:T058
-   * (FR-804): in US cents, with its equivalent in the currency of the teacher's own country.
+   * (FR-804): in US cents, with its equivalent in the currency of the teacher's own country. 002:T220:
+   * with how many teachers it asks for, in every answer, the empty one too.
    */
   async averagePrice(
     teacherUserId: string,
@@ -818,15 +819,16 @@ export class PackagesService {
       const shown = new Set(await this.#store.visibleTeacherIds(tx, requester, teachers));
       const counted = pool.filter((row) => shown.has(row.teacherUserId));
       if (new Set(counted.map((row) => row.teacherUserId)).size < minTeachers) {
-        return {};
+        return { minTeachers };
       }
       const [first_usd_cents, ...rest_usd_cents] = counted.map(
         ({ sessionPrice_usd_cents }) => sessionPrice_usd_cents,
       );
-      if (first_usd_cents === undefined) return {};
+      if (first_usd_cents === undefined) return { minTeachers };
       const average_usd_cents = averageUsdCents([first_usd_cents, ...rest_usd_cents]);
       const rates = await this.#ratesOf(tx, teacherUserId, claim);
-      if (rates === undefined) return { averagePerSession_usd_cents: average_usd_cents };
+      if (rates === undefined)
+        return { averagePerSession_usd_cents: average_usd_cents, minTeachers };
       const { currency, rate } = rates.own;
       return {
         averagePerSession_usd_cents: average_usd_cents,
@@ -834,6 +836,7 @@ export class PackagesService {
         averagePerSession_piasters: toPlainNumber(
           approximatePiasters(average_usd_cents, rates.egpRate),
         ),
+        minTeachers,
       };
     });
   }
