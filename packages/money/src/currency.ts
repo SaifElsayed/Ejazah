@@ -518,6 +518,21 @@ export function shareOffRefund(share_piasters: Piasters, refunded: Money, price:
   return partOf(share_piasters, refunded, price);
 }
 
+/**
+ * 006:T067 (FR-PRICE-13; ADR 0032 D5): a part of an order charged in pounds as the student reads it: the
+ * same part of the amount he was shown, half up; a whole refund is the whole amount.
+ */
+export function shownPart(shown: Money, part: Money, charged: Money): Money {
+  assertWithin(part, charged);
+  if (charged.amount_minor === 0) return money(shown.currency, 0);
+  return money(
+    shown.currency,
+    Number(
+      halfUp(BigInt(shown.amount_minor) * BigInt(part.amount_minor), BigInt(charged.amount_minor)),
+    ),
+  );
+}
+
 /** 006:T062 (FR-814): the rate at which the platform's addition is what the discount took off. */
 export const WHOLE_PERCENT = 100;
 

@@ -2682,6 +2682,10 @@
       },
       "teacherShare": "{amount} بنسبة {percent}٪",
       "addition": "إضافة من الإدارة: {amount}",
+      "shown": {
+        "collected": "{shown} (حُصّل بالجنيه: {amount})",
+        "toCollect": "{shown} (يُحصَّل بالجنيه: {amount})"
+      },
       "awaited": {
         "value": "ينتظر التسجيل",
         "filter": "ينتظر تسجيل ما وصل بالجنيه"

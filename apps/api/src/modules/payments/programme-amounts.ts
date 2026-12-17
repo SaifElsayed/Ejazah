@@ -6,15 +6,22 @@
 // 006:T061 (FR-807, FR-811, FR-812, FR-815; ADR 0031 D5, D6): and what an order charges, in the student's
 // currency: the frozen quote's total or month, the month's instalment fee inside it and beside it. No
 // amount here is read from a request, nor from a rate, a setting or a discount of now.
+//
+// 006:T067 (SRS DEC-154, FR-PRICE-13; ADR 0032): where the gateway holds no integration for that currency
+// and holds the pound's, the order is in pounds (`chargeOf`), the same amount's worth at the quote's own
+// frozen rates, and keeps the amount shown. The student's consent is compared before it, on that amount.
 import {
+  type Currency,
   money,
   type Money,
   moneySplitsByMonth,
   type Piasters,
   piasters,
   type ProgrammeOfferAmounts,
+  piastersOfMoney,
   programmeOfferAmounts,
   splitOf,
+  subtractMoney,
   WHOLE_PERCENT,
 } from '@ijazah/money';
 
@@ -49,11 +56,20 @@ const POUNDS = 'EGP';
 export interface OrderAmount {
   readonly charged: Money;
   readonly instalmentFee: Money;
+  /** 006:T067: the quote's frozen rates, which value it in pounds; absent on one priced in pounds. */
+  readonly rates?: Pick<PricedAmounts, 'rate' | 'egpRate'>;
+  /** 006:T067: the amount the student was shown, on one charged in pounds instead (`chargeOf`). */
+  readonly shown?: Money;
   /**
    * 006:T062 (FR-814): what the platform adds to the teacher's share at his rate, under a discount it
    * bears alone; absent under any other.
    */
   readonly additionAt?: (ratePercent: number) => Piasters;
+}
+
+/** 006:T067: the rates an order is valued in pounds by, its own price's. */
+function ratesOf({ rate, egpRate }: PricedAmounts): Pick<OrderAmount, 'rates'> {
+  return { rates: { rate, egpRate } };
 }
 
 /** The order's addition, of a price whose discount the platform may bear. */
@@ -66,7 +82,11 @@ function addedBy(
 
 /** An assessment's order: its fee as priced. */
 export function pricedOrder(priced: PricedAmounts): OrderAmount {
-  return { ...wholeOrder(priced.total), ...addedBy(priced, (rate) => additionOf(priced, rate)) };
+  return {
+    ...wholeOrder(priced.total),
+    ...ratesOf(priced),
+    ...addedBy(priced, (rate) => additionOf(priced, rate)),
+  };
 }
 
 /** An order with no instalment fee: a package's, an assessment's, the rest in full. */
@@ -77,6 +97,29 @@ export function wholeOrder(charged: Money): OrderAmount {
 /** An order priced with no quote, in pounds as before the country batch. */
 export function poundsOrder(amount_piasters: Piasters): OrderAmount {
   return wholeOrder(money(POUNDS, amount_piasters));
+}
+
+/** Whether the gateway holds an integration for a currency (the payment port's `canCharge`). */
+export type CanCharge = (currency: Currency) => boolean;
+
+/**
+ * 006:T067 (ADR 0032 D1, D2): the order as the gateway is asked for it. In its own currency where the
+ * gateway charges that; else in pounds, its worth at its frozen rates, the fee's part being that worth
+ * less the worth of the rest, so the two always add up to the charge; with neither, as it is, and
+ * refused after (`chargeable-currency.ts`). A composition root with no `canCharge` converts nothing.
+ */
+export function chargeOf(amount: OrderAmount, canCharge: CanCharge | undefined): OrderAmount {
+  const { charged, instalmentFee, rates, ...rest } = amount;
+  if (canCharge === undefined || rates === undefined) return amount;
+  if (canCharge(charged.currency) || !canCharge(POUNDS)) return amount;
+  const worthOf = (part: Money) => money(POUNDS, piastersOfMoney(part, rates.rate, rates.egpRate));
+  const inPounds = worthOf(charged);
+  return {
+    ...rest,
+    charged: inPounds,
+    instalmentFee: subtractMoney(inPounds, worthOf(subtractMoney(charged, instalmentFee))),
+    shown: charged,
+  };
 }
 
 const additionOfAll = ({ additionAt }: OrderAmount): Piasters =>
@@ -102,6 +145,7 @@ export interface QuotedOffer {
 export function quotedRest({ offer, paid }: QuotedOffer): OrderAmount {
   return {
     ...wholeOrder(restOf(offer, paid)),
+    ...ratesOf(offer),
     ...addedBy(offer, (rate) => restAdditionOf(offer, paid, rate)),
   };
 }
@@ -116,6 +160,7 @@ export function quotedMonth(
   return {
     charged: monthChargeOf(offer, paid, month, weeklyTimes),
     instalmentFee: offer.instalmentFeeMonth,
+    ...ratesOf(offer),
     ...addedBy(offer, (rate) => monthAdditionOf(offer, paid, { month, weeklyTimes }, rate)),
   };
 }
@@ -131,11 +176,13 @@ export interface OrderAmounts {
   readonly teacherShare_piasters: Piasters | null;
   /** 006:T062 (FR-814): the platform's addition, paid to the teacher outside the gateway. */
   readonly teacherTopup_piasters: Piasters;
+  /** 006:T067 (ERD §15 rule 124): the amount shown, on an order charged in pounds instead of it. */
+  readonly shown: Money | null;
 }
 
 /** The order's amounts at the teacher's rate, none of the instalment fee the teacher's (FR-812). */
 export function orderAmountsOf(
-  { charged, instalmentFee, additionAt }: OrderAmount,
+  { charged, instalmentFee, shown, additionAt }: OrderAmount,
   teacherShareRatePercent: number,
 ): OrderAmounts {
   const share = splitOf(charged, instalmentFee, teacherShareRatePercent);
@@ -148,5 +195,6 @@ export function orderAmountsOf(
     gross_piasters: inPounds ? piasters(charged.amount_minor) : null,
     teacherShare_piasters: inPounds ? piasters(share.amount_minor) : null,
     teacherTopup_piasters: additionAt?.(teacherShareRatePercent) ?? piasters(0),
+    shown: shown ?? null,
   };
 }

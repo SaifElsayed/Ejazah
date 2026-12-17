@@ -226,10 +226,11 @@ import {
   type PaymentGateway,
   type ZeroOrder,
 } from './checkout.repository.js';
-import { requireChargeable } from './chargeable-currency.js';
+import { canChargeOf, requireChargeable } from './chargeable-currency.js';
 import { orderStandingsOf } from './order-standing.repository.js';
 import { lockOrder, PaymentsRepository, programmeMonthOrdersOf } from './payments.repository.js';
 import {
+  chargeOf,
   type OrderAmount,
   orderAmountsOf,
   poundsOrder,
@@ -1038,7 +1039,8 @@ export class CheckoutService {
     const { teacherShareRatePercent, halfReleaseRatePercent } =
       order.rates ?? (await this.#ratesNow(order.track, order.kind));
     // 006:T061 (FR-812): in the order's own currency, none of the instalment fee the teacher's.
-    const amounts = orderAmountsOf(order.amount, teacherShareRatePercent);
+    // 006:T067 (ADR 0032): in pounds where the gateway charges nothing else, the amount shown kept.
+    const amounts = orderAmountsOf(this.#chargeOf(order.amount), teacherShareRatePercent);
     if (order.amount.charged.amount_minor === 0) {
       return this.#recordZero(request, order, {
         rates: { teacherShareRatePercent, halfReleaseRatePercent },
@@ -1106,10 +1108,21 @@ export class CheckoutService {
     return { checkoutUrl: checkout.checkoutUrl, orderExpiresAt: stored.orderExpiresAt, stored };
   }
 
+  /** 006:T067: the order as the gateway is asked for it, in pounds where it charges nothing else. */
+  #chargeOf(amount: OrderAmount): OrderAmount {
+    return chargeOf(amount, canChargeOf(this.#payment));
+  }
+
   /** 006:T061: the order charges what the quote under the locks says, or `SUMMARY_CHANGED`. */
   async #requireSameAmount(tx: Transaction, order: OrderToCreate): Promise<void> {
     const now = await order.amountNow(tx);
-    if (sameOrderAmount(order.amount, now)) return;
+    // 006:T067: the pounds asked for too, whose rate may have moved since where the shown amount did not.
+    if (
+      sameOrderAmount(order.amount, now) &&
+      sameOrderAmount(this.#chargeOf(order.amount), this.#chargeOf(now))
+    ) {
+      return;
+    }
     const { currency, amount_minor } = now.charged;
     throw new DomainError('SUMMARY_CHANGED', undefined, {
       details: [{ path: 'summary.price', code: `${currency} ${String(amount_minor)}` }],
@@ -1134,6 +1147,10 @@ export class CheckoutService {
     },
   ): Promise<CheckoutHandover & { readonly stored: StoredOrder }> {
     const { enrollmentId, kind, amount } = order;
+    const { currency, shown, teacherTopup_piasters } = orderAmountsOf(
+      this.#chargeOf(amount),
+      rates.teacherShareRatePercent,
+    );
     const zeroOrders = this.#zeroOrders;
     if (zeroOrders === undefined) throw new Error('checkout: no confirm step for an order of 0');
     if (kind !== 'assessment' && kind !== 'rest_in_full') {
@@ -1155,9 +1172,9 @@ export class CheckoutService {
           id: paymentId,
           enrollmentId,
           gateway: this.#gateway,
-          currency: amount.charged.currency,
-          teacherTopup_piasters: orderAmountsOf(amount, rates.teacherShareRatePercent)
-            .teacherTopup_piasters,
+          currency,
+          shown,
+          teacherTopup_piasters,
           expiresAt: order.latestExpiry,
           ...rates,
           kind,

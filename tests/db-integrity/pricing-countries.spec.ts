@@ -203,7 +203,6 @@ describe('the pricing country of a request (006:T056, FR-805)', () => {
   it.each<[string, string, Given, Currency | null]>([
     ['country_unsupported', 'FR', {}, null],
     ['rate_missing', 'SA', { rated: ['EGP'] }, 'SAR'],
-    ['currency_not_chargeable', 'SA', { charged: ['EGP'] }, 'SAR'],
   ])('%s, while Egypt is payable', (cause, country, given, currency) =>
     probe(async (world) => {
       expect(await world.countryOf(null, play(country))).toEqual({
@@ -215,6 +214,27 @@ describe('the pricing country of a request (006:T056, FR-805)', () => {
       expect(await world.countryOf(null, play('EG'))).toMatchObject({ payable: true });
     }, given),
   );
+
+  it('006:T067: with the pound’s integration alone a country is payable, with neither none is', async () => {
+    await probe(
+      async (world) => {
+        const answer = { payable: true, country: 'SA', currency: 'SAR' };
+        expect(await world.countryOf(null, play('SA'))).toEqual(answer);
+      },
+      { charged: ['EGP'] },
+    );
+    await probe(
+      async (world) => {
+        expect(await world.countryOf(null, play('SA'))).toEqual({
+          payable: false,
+          cause: 'currency_not_chargeable',
+          country: 'SA',
+          currency: 'SAR',
+        });
+      },
+      { charged: ['KWD'] },
+    );
+  });
 
   it('nothing is payable while the pound has no rate: the teacher’s share is valued by it', () =>
     probe(

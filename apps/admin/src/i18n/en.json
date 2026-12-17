@@ -2682,6 +2682,10 @@
       },
       "teacherShare": "{amount} at {percent}%",
       "addition": "Added by the administration: {amount}",
+      "shown": {
+        "collected": "{shown} (collected in pounds: {amount})",
+        "toCollect": "{shown} (to be collected in pounds: {amount})"
+      },
       "awaited": {
         "value": "Awaiting the record",
         "filter": "Pounds to record"

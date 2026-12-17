@@ -40,12 +40,12 @@ import type {
   PaymentsListOutput,
 } from '@ijazah/contracts/admin';
 import { paymentCurrency } from '@ijazah/contracts';
-import { type Piasters, piasters } from '@ijazah/money';
+import { money, type Piasters, piasters, shownPart } from '@ijazah/money';
 import { z } from 'zod';
 
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { orderMoneyOf } from './order-refund.js';
+import { orderCurrencyOf, orderMoneyOf } from './order-refund.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
@@ -193,6 +193,7 @@ function chargeOf(row: MonitorOrderRow) {
   const order = paymentCurrency.parse(currency);
   const { refunded } = orderMoneyOf(row);
   return {
+    ...shownOf(row),
     // 006:T063 (DEC-151): the refunded total in the order's currency, where there is one.
     ...(refunded.amount_minor === 0 ? {} : { refunded }),
     ...grossOf(row),
@@ -201,6 +202,21 @@ function chargeOf(row: MonitorOrderRow) {
       : { teacherAddition_piasters: piasters(Number(teacherTopupPiasters)) }),
     charged: { currency: order, amount_minor: Number(chargedMinor) },
     instalmentFee: { currency: order, amount_minor: Number(instalmentFeeMinor) },
+  };
+}
+
+/**
+ * 006:T067 (FR-PRICE-13): what the student was shown, on an order charged in pounds instead of it, and
+ * the same part of it as was refunded.
+ */
+function shownOf(row: MonitorOrderRow): Pick<PaymentsListItem, 'shown' | 'shownRefunded'> {
+  const { shownCurrency, shownMinor } = row;
+  if (shownCurrency === null || shownMinor === null) return {};
+  const shown = money(orderCurrencyOf(shownCurrency), Number(shownMinor));
+  const { charged, refunded } = orderMoneyOf(row);
+  return {
+    shown,
+    ...(refunded.amount_minor === 0 ? {} : { shownRefunded: shownPart(shown, refunded, charged) }),
   };
 }
 

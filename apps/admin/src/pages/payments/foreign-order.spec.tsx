@@ -170,6 +170,59 @@ describe('006:T065 an order in another currency on the list', () => {
   });
 });
 
+// 006:T067 (SRS DEC-154, FR-PRICE-13): 760.00 SAR shown, 10,133.33 EGP charged, half of it refunded.
+describe('006:T067 an order charged in pounds, the student shown his own currency', () => {
+  const { teacherAddition_piasters: _none, ...base } = row;
+  const pounded = {
+    ...base,
+    charged: { currency: 'EGP', amount_minor: 1_013_333 },
+    instalmentFee: { currency: 'EGP', amount_minor: 0 },
+    gross_piasters: 1_013_333,
+    shown: sar(76_000),
+    refunded: { currency: 'EGP', amount_minor: 506_667 },
+    refunded_piasters: 506_667,
+    shownRefunded: sar(38_000),
+  };
+  const isolated = (text: string) => text.replace(/[\u2066-\u2069]/g, '');
+
+  it('says both on the list and on its panel, and waits for no record, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(pounded)),
+      async (t, locale) => {
+        const cell = await tableRow();
+        for (const said of [
+          money(76_000, locale),
+          pounds(1_013_333, locale),
+          money(38_000, locale),
+          pounds(506_667, locale),
+        ]) {
+          expect(plain(cell)).toContain(said);
+        }
+        fireEvent.click(cell);
+        const both = isolated(
+          t('admin.payments.shown.collected', {
+            shown: money(76_000, locale),
+            amount: pounds(1_013_333, locale),
+          }),
+        );
+        await waitFor(() => expect(plain(document.body)).toContain(both));
+        expect(
+          screen.queryByRole('region', { name: t('admin.payments.received.title') }),
+        ).toBeNull();
+      },
+    );
+  });
+
+  it('is not said to be collected while nobody paid it', async () => {
+    open(fakeApi({ ...pounded, status: 'created' }));
+    fireEvent.click(await tableRow());
+    const both = isolated(
+      ar('admin.payments.shown.toCollect', { shown: money(76_000), amount: pounds(1_013_333) }),
+    );
+    await waitFor(() => expect(plain(document.body)).toContain(both));
+  });
+});
+
 describe('006:T065 what the order brought, on its panel', () => {
   const at = `/payments?payment=${PAYMENT}`;
 

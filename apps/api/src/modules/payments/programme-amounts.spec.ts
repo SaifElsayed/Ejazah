@@ -14,6 +14,8 @@ import { describe, expect, it } from 'vitest';
 import type { Quote } from '../pricing/index.js';
 import { programmeOfferAmountsOf } from './index.js';
 import {
+  chargeOf,
+  type OrderAmount,
   orderAmountsOf,
   poundsOrder,
   type QuotedOffer,
@@ -82,7 +84,7 @@ describe('an order off the frozen quotes (006:T061)', () => {
 
   it('in full charges the rest, and no instalment fee', () => {
     const price = quoted('SAR', 75_000, 200, 120);
-    expect(quotedRest(price)).toEqual({
+    expect(quotedRest(price)).toMatchObject({
       charged: money('SAR', 74_800),
       instalmentFee: money('SAR', 0),
     });
@@ -105,6 +107,7 @@ describe('an order off the frozen quotes (006:T061)', () => {
       gross_piasters: null,
       teacherShare_piasters: null,
       teacherTopup_piasters: 0,
+      shown: null,
     });
     expect(orderAmountsOf(poundsOrder(piasters(95_000)), 70)).toEqual({
       currency: 'EGP',
@@ -114,6 +117,7 @@ describe('an order off the frozen quotes (006:T061)', () => {
       gross_piasters: 95_000,
       teacherShare_piasters: 66_500,
       teacherTopup_piasters: 0,
+      shown: null,
     });
   });
 
@@ -143,6 +147,67 @@ describe('an order off the frozen quotes (006:T061)', () => {
       teacherTopup_piasters: 344_750,
     });
     expect(addedOn('teacher_and_platform').teacherTopup_piasters).toBe(0);
+  });
+
+  // 006:T067 (SRS DEC-154; ADR 0032): at 50 EGP, 3.75 SAR and 0.307 KWD to the dollar.
+  describe('charged in pounds where the gateway charges nothing else (006:T067)', () => {
+    const valued = (price: QuotedOffer, rate: string): QuotedOffer => ({
+      offer: { ...price.offer, rate: rateOfText(rate) },
+      paid: price.paid === null ? null : { ...price.paid, rate: rateOfText(rate) },
+    });
+    const onlyPounds = (currency: string) => currency === 'EGP';
+    const asked = (order: OrderAmount | null | undefined) => {
+      if (order == null) throw new Error('no order');
+      return orderAmountsOf(chargeOf(order, onlyPounds), 70);
+    };
+
+    it.each([
+      ['SAR', 76_000, 1_200, 120, '3.75', [7_600, 101_333, 1_600, 69_814]],
+      ['KWD', 64_000, 1_000, 100, '0.307', [6_420, 104_560, 1_628, 72_053]],
+    ] as const)(
+      '%s: a month’s worth, the fee’s part alike, its pounds known at once',
+      (currency, total, paid, fee, rate, [shown, charged, instalmentFee, share]) => {
+        const price = valued(quoted(currency, total, paid, fee), rate);
+        expect(asked(monthsOf(price)[0])).toEqual({
+          currency: 'EGP',
+          charged_minor: charged,
+          instalmentFee_minor: instalmentFee,
+          teacherShare_minor: share,
+          gross_piasters: charged,
+          teacherShare_piasters: share,
+          teacherTopup_piasters: 0,
+          shown: money(currency, shown),
+        });
+      },
+    );
+
+    it('an order of 0 is of 0 in pounds, so a programme’s orders are all in one currency', () => {
+      expect(asked(quotedRest(valued(quoted('SAR', 0, 0, 0), '3.75')))).toMatchObject({
+        currency: 'EGP',
+        charged_minor: 0,
+        shown: money('SAR', 0),
+      });
+    });
+
+    it('with an integration for the currency, with neither, or in pounds already, it is as it was', () => {
+      const month = monthsOf(valued(quoted('SAR', 76_000, 1_200, 120), '3.75'))[0]!;
+      expect(chargeOf(month, () => true)).toBe(month);
+      expect(chargeOf(month, () => false)).toBe(month);
+      expect(chargeOf(month, undefined)).toBe(month);
+      const egypt = monthsOf(valued(quoted('EGP', 500_000, 7_500, 900), '50'))[0]!;
+      expect(chargeOf(egypt, onlyPounds)).toBe(egypt);
+      const pounds = poundsOrder(piasters(95_000));
+      expect(chargeOf(pounds, onlyPounds)).toBe(pounds);
+    });
+
+    it('the platform’s addition, in pounds already, is unchanged', () => {
+      const price = valued(quoted('SAR', 76_000, 1_200, 120), '3.75');
+      const borne = {
+        ...quotedRest(price),
+        additionAt: (rate: number) => piasters(rate * 1_000),
+      };
+      expect(asked(borne).teacherTopup_piasters).toBe(70_000);
+    });
   });
 
   it('two orders are one amount only where the currency, the charge and the fee in it agree', () => {

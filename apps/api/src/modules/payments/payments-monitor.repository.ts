@@ -54,6 +54,9 @@ export interface MonitorOrderRow {
   readonly refundedMinor: bigint;
   readonly refundReportedAt: Date | null;
   readonly currency: string;
+  /** 006:T067 (ERD §15 rule 124): the amount shown, on an order charged in pounds instead of it. */
+  readonly shownCurrency: string | null;
+  readonly shownMinor: bigint | null;
   readonly createdAt: Date;
   /** 006:T018: what the order pays for, an `instalment`'s month, automatic, and why it failed. */
   readonly kind: 'package' | 'assessment' | 'rest_in_full' | 'instalment';
@@ -133,6 +136,8 @@ export async function orderPage(
       refundedMinor: true,
       refundReportedAt: true,
       currency: true,
+      shownCurrency: true,
+      shownMinor: true,
       createdAt: true,
       kind: true,
       instalmentMonth: true,
@@ -171,6 +176,8 @@ export async function monitoredOrderOf(
       refundedMinor: true,
       refundReportedAt: true,
       currency: true,
+      shownCurrency: true,
+      shownMinor: true,
       createdAt: true,
       kind: true,
       instalmentMonth: true,
@@ -283,6 +290,8 @@ export async function paidOrdersOf(
       refundedMinor: true,
       refundReportedAt: true,
       currency: true,
+      shownCurrency: true,
+      shownMinor: true,
       createdAt: true,
       kind: true,
       instalmentMonth: true,
@@ -326,6 +335,8 @@ export async function enrollmentOrdersOf(
       refundedMinor: true,
       refundReportedAt: true,
       currency: true,
+      shownCurrency: true,
+      shownMinor: true,
       createdAt: true,
       kind: true,
       instalmentMonth: true,

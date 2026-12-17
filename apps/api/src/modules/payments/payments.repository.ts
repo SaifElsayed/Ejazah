@@ -213,6 +213,14 @@ export async function markOrderConfirmed(tx: Transaction, paymentId: string): Pr
   });
 }
 
+/** 006:T067 (ERD §15 rule 124): an order's amount shown as its two columns keep it, both or none. */
+export function shownColumnsOf(shown: OrderAmounts['shown']) {
+  return {
+    shownCurrency: shown?.currency ?? null,
+    shownMinor: shown === null ? null : BigInt(shown.amount_minor),
+  };
+}
+
 /**
  * 006:T061 (ERD §15 rule 119): an order's amounts as its columns, for the two writers of an order,
  * each of which gives what it charges itself; the rest of what they are handed beside them.
@@ -226,6 +234,7 @@ export function amountColumnsOf<T extends OrderAmounts>(order: T) {
     gross_piasters,
     teacherShare_piasters,
     teacherTopup_piasters,
+    shown,
     ...rest
   } = order;
   return {
@@ -238,6 +247,7 @@ export function amountColumnsOf<T extends OrderAmounts>(order: T) {
       grossPiasters: gross_piasters === null ? null : BigInt(gross_piasters),
       teacherSharePiasters: teacherShare_piasters === null ? null : BigInt(teacherShare_piasters),
       teacherTopupPiasters: BigInt(teacherTopup_piasters),
+      ...shownColumnsOf(shown),
     },
   };
 }
