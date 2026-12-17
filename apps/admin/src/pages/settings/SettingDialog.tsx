@@ -1,7 +1,6 @@
 // 005:T024 (B49; FR-624; the note under T024): the change of one setting. It opens on the value now,
 // in the setting's shape (one number, numbers separated by commas, a rate limit's two numbers, or a
-// text), says before anything is sent that the change applies at once to every later read (the
-// signed-in default's within 60 s, `SIGNED_IN_DEFAULT`), and asks for the mandatory reason, trimmed,
+// text), says before anything is sent when the change applies (002:T220, `AppliesLines`), and asks for the mandatory reason, trimmed,
 // 1 to the contract's 1,000 characters (`adminReason`); the confirm stays disabled until the value
 // and the reason are both there. Its key is minted when it opens, so a retry after a lost answer is
 // the same change, and it is sent once per press (`settings.update`). A refusal is said in place by
@@ -15,7 +14,11 @@
 // "Change" (the change's own button word), sent as `confirmation` and checked by the server on
 // every key (the review of d458a816); then what happens: the value now → the new one, the effect,
 // and the mandatory reason. Only the last step sends.
-import { adminReason } from '@ijazah/contracts/admin';
+// 002:T220 (the owner's decision 20 of 2026-12-16): the server judges the change against the settings it
+// binds. A contradiction is said with the other setting; a warning is shown with a check, and the same
+// change goes again with its code once ticked. Three settings are known to ask, so theirs stands from
+// this step's opening. Another value typed forgets both.
+import { adminReason, type SettingPairWarning } from '@ijazah/contracts/admin';
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 
@@ -33,25 +36,47 @@ import {
 } from '../programmes/FreeOfferDialogs';
 import { type SettingRow, useSettingChange } from './queries';
 import {
+  appliesWords,
   boundsText,
   changeFailure,
+  confirmationsOf,
   type Draft,
   draftOf,
   labelKey,
   NO_LIMIT_KEYS,
   parsedDraft,
-  SIGNED_IN_DEFAULT,
   valueText,
+  warningsOf,
+  warningWords,
 } from './words';
 
 /** The reason's bound, the contract's. */
 const REASON_MAX = adminReason.maxLength ?? Number.POSITIVE_INFINITY;
 
+/** 002:T220: when a change of `settingKey` applies and what it reaches, in a dialog's effects. */
+export function AppliesLines({ settingKey }: { readonly settingKey: string }) {
+  const t = useT();
+  const applies = appliesWords(settingKey);
+  if (applies === null) return null;
+  return (
+    <>
+      <Line
+        icon="triangle-alert"
+        text={t('admin.settings.applies.line', { when: t(applies.when) })}
+      />
+      {applies.note === undefined ? null : <Line text={t(applies.note)} />}
+    </>
+  );
+}
+
 export function SettingDialog({
   setting,
+  settings,
   onClose,
 }: {
   readonly setting: SettingRow;
+  /** The list as answered: a contradiction names another of its settings. */
+  readonly settings: readonly SettingRow[];
   readonly onClose: () => void;
 }) {
   const t = useT();
@@ -61,7 +86,16 @@ export function SettingDialog({
   const [typed, setTyped] = useState('');
   const word = t('admin.settings.change');
   const [idempotencyKey] = useState(mintIdempotencyKey);
-  const [draft, setDraft] = useState<Draft>(() => draftOf(setting));
+  const [draft, writeDraft] = useState<Draft>(() => draftOf(setting));
+  const [warned, setWarned] = useState<readonly SettingPairWarning[]>([]);
+  const [accepted, setAccepted] = useState<readonly SettingPairWarning[]>([]);
+  /** A value typed: what was said of the one before it no longer holds. */
+  const setDraft = (next: Draft) => {
+    writeDraft(next);
+    setWarned([]);
+    setAccepted([]);
+    setFailure(null);
+  };
   const [reason, setReason] = useState('');
   const offersNoLimit = NO_LIMIT_KEYS.has(setting.key);
   const [noLimit, setNoLimit] = useState(() => offersNoLimit && setting.value === 0);
@@ -70,6 +104,7 @@ export function SettingDialog({
     mutationFn: (asked: {
       readonly value: NonNullable<SettingRow['value']>;
       readonly reason: string;
+      readonly warnings: SettingPairWarning[];
     }) =>
       change({
         key: setting.key,
@@ -78,6 +113,7 @@ export function SettingDialog({
         // 006:T038 (DEC-126; the review of d458a816): the typed word, checked by the server.
         confirmation: word as NonNullable<Parameters<typeof change>[0]['confirmation']>,
         idempotencyKey,
+        ...(asked.warnings.length === 0 ? {} : { acceptedWarnings: asked.warnings }),
       }),
   });
 
@@ -85,12 +121,14 @@ export function SettingDialog({
   const value = noLimit ? 0 : parsedDraft(setting, draft);
   const valued = value !== undefined && value !== null;
   const trimmed = reason.trim();
-  const sendable = valued && trimmed !== '' && trimmed.length <= REASON_MAX;
+  const neighbours = { key: setting.key, settings, t, locale };
+  const warnings = valued ? [...new Set([...confirmationsOf(setting, value), ...warned])] : [];
+  const sendable =
+    valued &&
+    trimmed !== '' &&
+    trimmed.length <= REASON_MAX &&
+    warnings.every((code) => accepted.includes(code));
   const bounds = boundsText(t, locale, setting);
-  const effect =
-    setting.key === SIGNED_IN_DEFAULT
-      ? 'admin.dialogs.confirm.changeSetting.effects.withinMinute'
-      : 'admin.dialogs.confirm.changeSetting.effects.everyRead';
 
   const field = (
     label: Parameters<typeof t>[0],
@@ -169,10 +207,14 @@ export function SettingDialog({
         if (!sendable) return;
         setFailure(null);
         send.mutate(
-          { value, reason: trimmed },
+          { value, reason: trimmed, warnings },
           {
             onSuccess: onClose,
-            onError: (error) => setFailure(changeFailure(error, bounds)),
+            onError: (error) => {
+              const asked = warningsOf(error);
+              if (asked.length > 0) setWarned(asked);
+              else setFailure(changeFailure(error, bounds, neighbours));
+            },
           },
         );
       },
@@ -208,8 +250,26 @@ export function SettingDialog({
                 new: shown(value),
               })}
             />
-            <Line icon="triangle-alert" text={t(effect)} />
+            <AppliesLines settingKey={setting.key} />
           </section>
+          {warnings.map((code) => {
+            const { text, accept } = warningWords(code, value, neighbours);
+            return (
+              <section key={code} className="section">
+                <Line icon="triangle-alert" text={t(text.key, text.values)} />
+                <CheckRow
+                  label={t(accept.key, accept.values)}
+                  checked={accepted.includes(code)}
+                  onChange={(checked) =>
+                    setAccepted((codes) => [
+                      ...codes.filter((each) => each !== code),
+                      ...(checked ? [code] : []),
+                    ])
+                  }
+                />
+              </section>
+            );
+          })}
           <Field label={t('admin.settings.reasonLabel')}>
             <Input
               value={reason}

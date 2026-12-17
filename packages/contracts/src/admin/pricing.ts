@@ -10,12 +10,13 @@ import { paymentCurrency, pricingCountryCode, pricingCountryRefusal } from '../p
 import { adminReason } from './admins.js';
 import { discountBearer } from './discount-bearer.js';
 import { outageWallClock } from './sessions.js';
+import { typedText } from '../text.js';
 
 /** The longest reason of a pricing act (ERD §15 rules 113 and 114). */
 export const PRICING_REASON_MAX_LENGTH = 500;
 
 /** Why an administrator acts on a rate, a country or a user's country. */
-export const pricingReason = z.string().trim().min(1).max(PRICING_REASON_MAX_LENGTH);
+export const pricingReason = typedText({ min: 1, max: PRICING_REASON_MAX_LENGTH });
 
 // ---------------------------------------------------------------------------------------------
 // rates (006:T055; FR-809; DEC-149; ADR 0031 D8)
@@ -226,7 +227,7 @@ export const DISCOUNT_SUBSCRIPTIONS_MAX = 100_000;
 /** The most the platform may be asked to add for one subscription: 10,000,000 EGP. */
 export const DISCOUNT_ADDITION_MAX_PIASTERS = 1_000_000_000;
 
-const explanationText = z.string().trim().min(1).max(300);
+const explanationText = typedText({ min: 1, max: 300 });
 
 const limits = {
   maxSubscriptions: z.int().min(1).max(DISCOUNT_SUBSCRIPTIONS_MAX),

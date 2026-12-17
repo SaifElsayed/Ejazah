@@ -239,8 +239,8 @@ export async function lockKey(tx: Transaction, scope: LockScope, id: string): Pr
  * 006:T037 of specs/006-programme (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the
  * `settings.update` row): locks the `settings` rows of `keys`, FOR UPDATE, in key order, until the
  * transaction ends. `settings` is keyed by its text `key`, not by a uuid, so it is not a
- * `LockedTable`. Taken by the cross-setting rule's change only, before its own row's write: two
- * changes of the pair take the two rows in the same order and cannot deadlock, and the second reads
+ * `LockedTable`. Taken by a change the cross-setting rules bind (002:T220), before its own row's write: two
+ * changes of one pair take its rows in the same order and cannot deadlock, and the second reads
  * the first's committed value.
  */
 export async function lockSettings(
@@ -249,4 +249,22 @@ export async function lockSettings(
 ): Promise<void> {
   if (keys.length === 0) return;
   await tx.$queryRaw`SELECT 1 FROM settings WHERE key = ANY(${keys}::text[]) ORDER BY key FOR UPDATE`;
+}
+
+/**
+ * 003:T148 (SRS DEC-159; ADR 0019 D3; kernel.md, the 003:T148 row): locks every administrator who can sign
+ * in (active, with a password set, as `scripts/ops/first-admin.ts` counts them: the seeded one has none),
+ * in id order, in one statement, until the transaction ends; answers their ids. Two calls wait for each
+ * other, and the second reads the rows again and no longer finds one the first disabled. FOR NO KEY UPDATE,
+ * so a foreign key's key share (an audit entry, a mark) never waits on it. Taken after the caller's fresh
+ * code is judged: a wrong code is counted on a connection of its own, which would wait on this lock.
+ */
+export async function lockSigningAdministrators(
+  tx: Pick<Transaction, '$queryRaw'>,
+): Promise<ReadonlySet<string>> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM admin_users
+     WHERE is_active AND password_set_at IS NOT NULL
+     ORDER BY id FOR NO KEY UPDATE`;
+  return new Set(rows.map(({ id }) => id));
 }

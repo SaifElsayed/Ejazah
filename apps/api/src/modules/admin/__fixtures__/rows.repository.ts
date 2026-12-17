@@ -76,7 +76,8 @@ export class SpecAdminRows {
         lockedUntilAt,
         invitedAt,
         invitedByAdminId,
-        passwordSetAt: passwordSetAt !== undefined ? passwordSetAt : passwordHash === null ? null : now,
+        passwordSetAt:
+          passwordSetAt !== undefined ? passwordSetAt : passwordHash === null ? null : now,
       },
     });
     return id;
@@ -87,7 +88,10 @@ export class SpecAdminRows {
   }
 
   sessions(adminId: string) {
-    return this.#database.adminSession.findMany({ where: { adminId }, orderBy: { issuedAt: 'asc' } });
+    return this.#database.adminSession.findMany({
+      where: { adminId },
+      orderBy: { issuedAt: 'asc' },
+    });
   }
 
   recoveryCodes(adminId: string) {
@@ -117,6 +121,23 @@ export class SpecAdminRows {
     },
   ): Promise<void> {
     await this.#database.adminUser.update({ where: { id }, data });
+  }
+
+  /**
+   * 003:T148: an invitation as `scripts/ops/first-admin.ts` writes it, `now()` with its microseconds,
+   * which the client's dates do not carry; over a `pg` connection of the spec's own, as below.
+   */
+  async invitedToTheMicrosecond(id: string, at: Date): Promise<void> {
+    const client = new pg.Client({ connectionString: specDatabaseUrl('DATABASE_URL') });
+    await client.connect();
+    try {
+      await client.query(
+        `UPDATE admin_users SET invited_at = $2::timestamptz + interval '456 microseconds' WHERE id = $1`,
+        [id, at],
+      );
+    } finally {
+      await client.end();
+    }
   }
 
   /**
@@ -162,7 +183,7 @@ export class SpecAdminRows {
             data: { failedSignInCount: 0 },
           });
           const calls = start();
-          for (let waiting = 0; waiting < calls.length; ) {
+          for (let waiting = 0; waiting < calls.length;) {
             const { rows } = await watcher.query<{ waiting: number }>(
               `SELECT count(*)::int AS waiting FROM pg_stat_activity
                 WHERE datname = current_database() AND wait_event_type = 'Lock' AND query LIKE '%admin_users%'`,

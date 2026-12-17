@@ -90,6 +90,29 @@ describe('admins.disable and admins.resetMfa', () => {
     });
   });
 
+  it('reinvite audits admin.reinvite with the reason and whether a password was set (003:T148)', async () => {
+    const target = await world.createAdministrator();
+    await caller.admins.reinvite({ adminId: target.adminId, reason: 'نسي كلمة المرور', code });
+    expect(world.queued).toEqual([target.adminId]);
+    const [entry] = await world.rows.auditEntriesOf(target.adminId);
+    expect(entry).toMatchObject({
+      adminId: actor.adminId,
+      action: 'admin.reinvite',
+      targetType: 'admin',
+      reason: 'نسي كلمة المرور',
+      before: { passwordSet: true },
+      after: { passwordSet: false },
+    });
+  });
+
+  it('keeps nothing of a refused new invitation: one’s own account writes no entry (003:T148)', async () => {
+    expect(
+      await codeOf(caller.admins.reinvite({ adminId: actor.adminId, reason: 'تجربة', code })),
+    ).toBe('FORBIDDEN');
+    const entries = await world.rows.auditEntriesOf(actor.adminId);
+    expect(entries.map((entry) => entry.action)).not.toContain('admin.reinvite');
+  });
+
   it('resetMfa audits admin.reset_mfa with the reason', async () => {
     const target = await world.createAdministrator();
     await caller.admins.resetMfa({ adminId: target.adminId, reason: 'فقد الهاتف', code });

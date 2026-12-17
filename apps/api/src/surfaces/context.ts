@@ -554,6 +554,12 @@ export interface AdminSurfaceServices {
       input: z.output<typeof adminsAddInput>,
     ): Answer<typeof adminsAddOutput>;
     disable(tx: Transaction, actorId: string, adminId: string, code?: string): Promise<void>;
+    reinvite(
+      tx: Transaction,
+      actorId: string,
+      adminId: string,
+      code: string,
+    ): Promise<{ readonly passwordSet: boolean }>;
     resetMfa(tx: Transaction, actorId: string, adminId: string, code?: string): Promise<void>;
     regenerateRecoveryCodes(
       tx: Transaction,

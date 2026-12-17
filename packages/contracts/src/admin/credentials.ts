@@ -12,9 +12,10 @@ import { subjectSummary } from '../catalog.js';
 import { riwayaSummary } from '../packages.js';
 import { chainGeneration, credentialStatus, riwayaListItem } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
+import { typedLine } from '../text.js';
 
 /** A transcribed field, Arabic as typed. */
-const transcribed = z.string().trim().min(1).max(200);
+const transcribed = typedLine({ min: 1, max: 200 });
 
 /** The most names one generation holds (T154); the generations have no maximum (FR-ISNAD-3). */
 const GENERATION_NAMES_MAX = 20;

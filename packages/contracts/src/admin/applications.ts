@@ -14,6 +14,7 @@ import { calendarDate, gender, timeZone } from '../onboarding.js';
 import { packageTrack, riwayaSummary } from '../packages.js';
 import { credentialStatus } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
+import { typedText } from '../text.js';
 
 export const applicationsTab = z.enum(['in_review', 'waiting', 'decided']);
 
@@ -165,7 +166,7 @@ export const applicationsRecordCallInput = z.strictObject({
   /** The panel's zone: the day may not be after today there. */
   timeZone,
   outcome: callOutcome,
-  notes: z.string().trim().min(1).max(2000),
+  notes: typedText({ min: 1, max: 2000 }),
 });
 
 export const applicationsApproveInput = z.strictObject({

@@ -1,12 +1,20 @@
 // PUBLIC ENTRY of the catalog module (T017). Other modules import this file and nothing below it (R-API-3).
-import type { PackageTrack } from '@ijazah/contracts';
+import type {
+  DiscoveryBrowseInput,
+  DiscoveryFiltersInput,
+  DiscoveryTeacherInput,
+  PackageTrack,
+} from '@ijazah/contracts';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
-import { transactionsOver } from '../../platform/db/transaction.repository.js';
+import { type Transactions, transactionsOver } from '../../platform/db/transaction.repository.js';
+import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
+import { DOCUMENT_LINK_TTL_SETTING } from '../../platform/settings/keys.js';
+import { prefetchedSettings } from '../../platform/settings/prefetched-settings.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
 import { grantSubjects } from './credentials.repository.js';
@@ -49,8 +57,13 @@ import {
   cardSubjects,
   profilePackages,
 } from './discovery.repository.js';
-import type { StudentPricingPorts } from './discovery.prices.js';
 import {
+  ASSESSMENT_TEACHER_SHARE_SETTING,
+  type PricedReader,
+  type StudentPricingPorts,
+} from './discovery.prices.js';
+import {
+  DISCOVERY_PAGE_SIZE_SETTING,
   type DiscoveryCatalog,
   DiscoveryService,
   type DiscoveryStore,
@@ -94,7 +107,11 @@ import type {
   PricingCountryPort,
   RatesInForcePort,
 } from '../pricing/index.js';
-import { PackagesService, type PackagesStore } from './packages.service.js';
+import {
+  ASSESSMENT_PRICE_SETTINGS,
+  PackagesService,
+  type PackagesStore,
+} from './packages.service.js';
 import { SubjectsRepository } from './subjects.repository.js';
 import { type SubjectsReader, SubjectsService } from './subjects.service.js';
 import { signatureOf, writeSignature } from './teacher-signature.repository.js';
@@ -538,6 +555,47 @@ export function createDiscoveryCatalog(
   });
 }
 export type { DiscoveryCatalog };
+
+/** 002:T217: every setting explore's three reads may read; a function, the entries importing in a ring. */
+const discoverySettings = (): readonly string[] => [
+  DISCOVERY_PAGE_SIZE_SETTING,
+  ...Object.values(ASSESSMENT_PRICE_SETTINGS),
+  ASSESSMENT_TEACHER_SHARE_SETTING,
+  DOCUMENT_LINK_TTL_SETTING,
+];
+
+/**
+ * Discovery as booking's `discovery` calls it (T026), each call on a transaction of its own.
+ * 002:T217: its settings are read before that transaction, so the call never waits for a second
+ * connection while it holds one.
+ */
+export function createDiscoveryReads({
+  transactions,
+  settings,
+  storage,
+  pricing,
+}: {
+  readonly transactions: Transactions;
+  readonly settings: SettingsReader;
+  readonly storage: Pick<StoragePort, 'temporaryLink'>;
+  readonly pricing?: StudentPricingPorts;
+}) {
+  const read = async <T>(
+    work: (discovery: DiscoveryCatalog, tx: Transaction) => Promise<T>,
+  ): Promise<T> => {
+    const held = await prefetchedSettings(settings, discoverySettings());
+    const discovery = createDiscoveryCatalog(held, storage, pricing);
+    return transactions.run((tx) => work(discovery, tx));
+  };
+  return {
+    browse: (requester: RequesterGender, input: DiscoveryBrowseInput, reader?: PricedReader) =>
+      read((discovery, tx) => discovery.browse(tx, requester, input, reader)),
+    filters: (requester: RequesterGender, input: DiscoveryFiltersInput) =>
+      read((discovery, tx) => discovery.filters(tx, requester, input)),
+    teacher: (requester: RequesterGender, input: DiscoveryTeacherInput, reader?: PricedReader) =>
+      read((discovery, tx) => discovery.teacher(tx, requester, input, reader)),
+  };
+}
 /** 006:T059 (FR-805, FR-807): a student's price of an assessment now, for the checkout's summary. */
 export { assessmentPriceNow, type PricedReader, publishedWorth } from './discovery.prices.js';
 

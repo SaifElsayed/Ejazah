@@ -3,6 +3,7 @@
 // enrollment's blocks, a page at a time, newest first, and lifts a standing block with a mandatory
 // reason (audited). Additive only once merged (R-API-9).
 import { z } from 'zod';
+import { typedText } from '../text.js';
 
 /** One block as the administrator reads it: who blocked whom, when, and its lift. */
 export const chatBlockRecord = z.object({
@@ -42,7 +43,7 @@ export const CHAT_BLOCK_LIFT_REASON_MAX_LENGTH = 1000;
 /** An administrator's lift of a standing block, with its reason. */
 export const chatBlockLiftInput = z.strictObject({
   blockId: z.uuid(),
-  reason: z.string().trim().min(1).max(CHAT_BLOCK_LIFT_REASON_MAX_LENGTH),
+  reason: typedText({ min: 1, max: CHAT_BLOCK_LIFT_REASON_MAX_LENGTH }),
 });
 
 export type ChatBlockRecord = z.infer<typeof chatBlockRecord>;

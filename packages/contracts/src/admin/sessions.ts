@@ -17,6 +17,7 @@ import { remedyFallbackReason, remedyPlacement, sessionNotHeldAgreed } from '../
 import { slotStartTimeLocal } from '../slots.js';
 import { adminReason, adminSearch } from './admins.js';
 import { discountBearer } from './discount-bearer.js';
+import { typedText } from '../text.js';
 
 /** One end of the window: a calendar date and a wall-clock time (`HH:MM`), in the input's zone. */
 export const outageWallClock = z.strictObject({
@@ -681,9 +682,9 @@ export const ENROLLMENT_END_TEXT_MAX_LENGTH = 500;
 export const sessionsEndEnrollmentInput = z.strictObject({
   enrollmentId: z.uuid(),
   /** Shown to both parties (`endedByAdmin.reason`); 1 to 500 characters, not blank. */
-  partyReason: z.string().trim().min(1).max(ENROLLMENT_END_TEXT_MAX_LENGTH),
+  partyReason: typedText({ min: 1, max: ENROLLMENT_END_TEXT_MAX_LENGTH }),
   /** Kept in the audit entry only, never shown to a party nor logged. */
-  internalNote: z.string().trim().max(ENROLLMENT_END_TEXT_MAX_LENGTH).optional(),
+  internalNote: typedText({ max: ENROLLMENT_END_TEXT_MAX_LENGTH }).optional(),
   /**
    * Hold or release the weekly slot; ignored on the cause `student_complaint_ended`, which always
    * releases it (003:T112, Q-4 (a); PR #151's review, round 1, Major 2 (a)). The answer's `slot`
@@ -723,7 +724,7 @@ export type SessionsEndEnrollmentOutput = z.infer<typeof sessionsEndEnrollmentOu
 /** The reason's bounds, `cancellation_requests.withdraw_reason` and `return_reason`'s. */
 export const MOVE_REQUEST_ADMIN_REASON_MAX_LENGTH = 500;
 
-const moveRequestAdminReason = z.string().trim().min(1).max(MOVE_REQUEST_ADMIN_REASON_MAX_LENGTH);
+const moveRequestAdminReason = typedText({ min: 1, max: MOVE_REQUEST_ADMIN_REASON_MAX_LENGTH });
 
 export const sessionsMoveRequestWithdrawInput = z
   .strictObject({ requestId: z.uuid(), reason: moveRequestAdminReason, idempotencyKey })

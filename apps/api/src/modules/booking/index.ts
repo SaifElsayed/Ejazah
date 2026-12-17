@@ -114,6 +114,7 @@ export {
 export { enrollmentsRouter } from './enrollments.router.js';
 export { teacherStudentsRouter, teacherTodayProcedure } from './teacher-students.router.js';
 export {
+  createEnrollmentListServices,
   type EnrollmentListServices,
   type EnrollmentListsStore,
   enrollmentListsStore,

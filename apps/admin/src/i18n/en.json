@@ -6,6 +6,7 @@
         "detail": "Admin details"
       },
       "add": "Add admin",
+      "callerNotActive": "Your own account changed before this finished, so nothing changed. Sign in again.",
       "columns": {
         "added": "Added",
         "admin": "Admin",
@@ -23,6 +24,7 @@
         "mfaEnabled": "On · {count, plural, one {# recovery code left} other {# recovery codes left}}",
         "mfaLine": "Two-step verification enabled since {date} · {count, plural, one {# recovery code} other {# recovery codes}} left",
         "neverSignedIn": "Not signed in yet",
+        "reinvite": "Send a new invitation",
         "resetMfa": "Reset two-step verification",
         "resetRequestTitle": "Verification reset requested",
         "selfNote": "An admin cannot reset their own verification or disable their own account; another admin does that with a reason."
@@ -1081,10 +1083,6 @@
         },
         "changeSetting": {
           "confirm": "Save the change",
-          "effects": {
-            "everyRead": "The new value applies at once to every later read of this setting, for every user and every job.",
-            "withinMinute": "This limit is held for up to 60 seconds after each read, so the new value applies within 60 seconds."
-          },
           "limitLabel": "Requests per window",
           "listHint": "Numbers separated by commas",
           "subtitle": "Now: {value}",
@@ -1119,6 +1117,7 @@
           "confirm": "Disable the account",
           "effects": {
             "audit": "Their name stays on every action they recorded.",
+            "final": "It cannot be enabled again, and no other administrator can be added with the same address.",
             "noSignIn": "They can no longer sign in to the panel, and their open sessions are ended."
           },
           "reasonLabel": "Reason for disabling (required)",
@@ -1426,6 +1425,18 @@
         "subtitle": "{email} · admin since {date}",
         "title": "Reset two-step verification for {name}",
         "verifyHint": "Verify the admin's identity outside the panel before confirming."
+      },
+      "reinviteAdmin": {
+        "cancel": "Cancel",
+        "confirm": "Send the invitation",
+        "effects": {
+          "link": "A new link to set a password goes to their e-mail, and no earlier link works.",
+          "mfaKept": "Their two-step verification stays as it is.",
+          "password": "Any current password is cleared, and they are signed out on every device."
+        },
+        "reasonLabel": "Reason for the new invitation (required)",
+        "reasonPlaceholder": "For example: forgot the password, identity checked by a call",
+        "title": "Send {name} a new invitation"
       },
       "requireId": {
         "cancel": "Cancel",
@@ -3332,12 +3343,30 @@
     },
     "settings": {
       "adminsLink": "Admins · {count}",
+      "applies": {
+        "line": "When it applies: {when}",
+        "newBuild": "Needs a new app release; it does not apply directly",
+        "notes": {
+          "average": "The calculation changes at once; the app's text says 3 until its next release",
+          "invites": "Every invitation link already sent stops working; send a new one to whoever has not set a password",
+          "minAppBuild": "Publish the new build on Google Play first; an older phone stops at that moment",
+          "minute": "Within 60 seconds",
+          "newOnly": "New ones only; what has begun keeps its old value",
+          "nextOpen": "The app reads it the next time it opens",
+          "nextRun": "At the job's next run",
+          "running": "Also what is running now: its deadline moves",
+          "settled": "Every lesson not yet settled",
+          "terms": "Put the new Terms on the server first"
+        },
+        "now": "At once",
+        "textFirst": "Change the text first"
+      },
       "attendanceThreshold": {
         "error": "Enter a number above 0, up to 100. The current value is {value}%.",
         "label": "Attendance threshold",
         "unit": "%"
       },
-      "banner": "Any change applies to upcoming sessions and bookings only, and never re-evaluates a session or dispute already settled. Every change is recorded with its value before and after and its reason in the audit log.",
+      "banner": "When each setting applies is written beside it. No change judges again a lesson or a dispute already settled. Every change is recorded in the audit log with its values before and after and its reason.",
       "bounds": {
         "above": "Above {min}",
         "aboveUpTo": "Above {min}, up to {max}",
@@ -3361,6 +3390,7 @@
       },
       "columns": {
         "action": "Change",
+        "applies": "When it applies",
         "bounds": "Bounds",
         "default": "Default",
         "setting": "Setting",
@@ -3793,11 +3823,28 @@
         "unit": "seconds"
       },
       "modified": "Modified",
+      "pairs": {
+        "pair_assessment_cancel": "There will be days when the student can neither choose a new time for the assessment nor cancel it.",
+        "pair_assessment_window": "No new time will be left for a postponed assessment lesson.",
+        "pair_connection_threshold": "Someone who reaches the attendance threshold in a 30-minute lesson would count as absent.",
+        "pair_join_window_attendance": "Someone who joins at the end of the join window cannot reach the attendance threshold in a 30-minute lesson.",
+        "pair_move_request_window": "An earlier time can be chosen whose request ends with no time left to answer it.",
+        "pair_postponement_week": "A postponement covers the next seven days, so the notice must be below 168 hours.",
+        "pair_requeue_window": "No lost notification will ever be sent again.",
+        "warn_address_codes": "One address can use up the whole platform's one-time codes.",
+        "warn_address_sign_in": "One address can use up the whole platform's sign-ins.",
+        "warn_code_wait": "The code ends before the user may ask for a new one.",
+        "warn_reminder_always": "The payment reminder will show from the moment the offer arrives.",
+        "warn_renew_whole_month": "The next month's payment will show from the first day of the paid month.",
+        "warn_stop_before_retry": "The teacher may ask to end the programme before the last attempt on the student's card."
+      },
       "reasonLabel": "Reason for the change (required)",
       "reasonPlaceholder": "Recorded with the change in the audit log",
       "refused": {
         "invalid": "The value is not in this setting's form: a number, a list of numbers separated by commas, a limit with a window, or a text. Nothing changed.",
         "outOfBounds": "The value is outside this setting's bounds: {bounds}. Nothing changed.",
+        "pair": "This value is not saved. {why} Change “{other}” first (now {value}), or choose another value.",
+        "single": "This value is not saved. {why}",
         "unknown": "The platform does not know this setting. Nothing changed; read the page again.",
         "confirmationWord": "The typed word does not match this action. Nothing changed.",
         "nextMonthCutoff": "Can't save: the deadline for sending next month's requests must be shorter than how long the next-month section shows. For example, if the section shows for 7 days (168 hours), the deadline must be under 168 hours."
@@ -3829,7 +3876,17 @@
         "missing": "Not set",
         "rateLimit": "{limit} per {window} s"
       },
-      "withinMinute": "Applies within 60 s",
+      "warning": {
+        "accept": "I know; save the value",
+        "chatRetention": "The privacy policy states how many days chats are kept. Change its text on the server first; no app release is needed. The new period also applies to the chats kept now.",
+        "chatRetentionAccept": "I have changed the privacy policy",
+        "deletionGrace": "The privacy policy states the deletion period in days. Change its text on the server first; no app release is needed. The new period also applies to people who have already asked.",
+        "deletionGraceAccept": "I have changed the privacy policy",
+        "minAppBuild": "Every phone below build {build} stops at once until the app is updated.",
+        "minAppBuildAccept": "I have checked that build {build} is on Google Play and available to everyone",
+        "pair": "Note: {why} The cause is the present value of “{other}” ({value}).",
+        "single": "Note: {why}"
+      },
       "top": {
         "title": "On/off switches",
         "lede": "Each switch here turns a feature on or off for everyone at once, in three steps. Press «i» to see what it does.",

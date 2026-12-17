@@ -30,7 +30,7 @@ import { FREE_OFFER_TRACKS, TRACK_LABEL } from '../programmes/free-offer-words';
 import { type FreeOfferTrack, useFreeOffersPage } from '../programmes/queries';
 import type { SettingRow } from './queries';
 import { SwitchDialog } from './SwitchDialog';
-import { labelKey, switchIsOn } from './words';
+import { appliesWords, labelKey, switchIsOn } from './words';
 
 const PROGRAMMES_PATH = '/programmes';
 
@@ -61,19 +61,28 @@ export function TopSwitchesSection({
   const switchRow = (setting: SettingRow) => {
     const label = t(labelKey(setting.key));
     const on = switchIsOn(setting);
+    const applies = appliesWords(setting.key);
     return (
       <ListRow
         key={setting.key}
         label={
-          <span className="row gap-1">
-            <strong>{label}</strong>
-            <InfoButton
-              hint={t('admin.settings.explainButton.hint')}
-              accessibilityLabel={t('admin.settings.explainButton.a11y', { setting: label })}
-              title={label}
-              text={t(explainKey(setting.key))}
-              closeLabel={t('admin.settings.explainButton.close')}
-            />
+          <span className="stack gap-half">
+            <span className="row gap-1">
+              <strong>{label}</strong>
+              <InfoButton
+                hint={t('admin.settings.explainButton.hint')}
+                accessibilityLabel={t('admin.settings.explainButton.a11y', { setting: label })}
+                title={label}
+                text={t(explainKey(setting.key))}
+                closeLabel={t('admin.settings.explainButton.close')}
+              />
+            </span>
+            {applies === null ? null : (
+              <span className="text-caption tone-muted">
+                {t('admin.settings.applies.line', { when: t(applies.when) })}
+                {applies.note === undefined ? null : <> · {t(applies.note)}</>}
+              </span>
+            )}
           </span>
         }
         trailing={

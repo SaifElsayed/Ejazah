@@ -401,6 +401,7 @@ function expectMonthBetween(
 async function handedOn(pageSize = 100): Promise<readonly string[]> {
   const ids: string[] = [];
   await expirePendingPayments({
+    log: { error: () => undefined },
     database,
     settings: expirySettings,
     notices: writer,

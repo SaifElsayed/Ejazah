@@ -71,6 +71,7 @@ function fakeApi() {
       list: query(),
       add: mutation(),
       disable: mutation(),
+      reinvite: mutation(),
       resetMfa: mutation(),
       recoveryCodes: { regenerate: mutation() },
     },
@@ -202,7 +203,7 @@ describe('AdminAdmins (FR-174)', () => {
     expect(screen.getByText(other.email)).toBeTruthy();
   });
 
-  it('opens another administrator’s detail with the two actions, in both languages', async () => {
+  it('opens another administrator’s detail with the three actions, in both languages', async () => {
     await inBothLocales(
       () => open(),
       async (t, locale) => {
@@ -222,6 +223,9 @@ describe('AdminAdmins (FR-174)', () => {
         expect(
           detail.getByRole('button', { name: t('admin.admins.detail.resetMfa') }),
         ).toBeTruthy();
+        expect(
+          detail.getByRole('button', { name: t('admin.admins.detail.reinvite') }),
+        ).toBeTruthy();
         expect(detail.getByRole('button', { name: t('admin.admins.detail.disable') })).toBeTruthy();
         expect(detail.queryByText(t('admin.admins.detail.selfNote'))).toBeNull();
         expect(detail.getByText(t('admin.admins.detail.footer'))).toBeTruthy();
@@ -238,6 +242,10 @@ describe('AdminAdmins (FR-174)', () => {
         expect(
           detail.queryByRole('button', { name: t('admin.admins.detail.resetMfa') }),
         ).toBeNull();
+        // 003:T148: a new invitation is for an expired one too.
+        expect(
+          detail.getByRole('button', { name: t('admin.admins.detail.reinvite') }),
+        ).toBeTruthy();
         expect(detail.getByRole('button', { name: t('admin.admins.detail.disable') })).toBeTruthy();
         expect(detail.getByText(t('admin.admins.detail.footer'))).toBeTruthy();
       },
@@ -250,6 +258,7 @@ describe('AdminAdmins (FR-174)', () => {
     expect(detail.getByText(ar('admin.admins.detail.selfNote'))).toBeTruthy();
     expect(detail.queryByRole('button', { name: ar('admin.admins.detail.resetMfa') })).toBeNull();
     expect(detail.queryByRole('button', { name: ar('admin.admins.detail.disable') })).toBeNull();
+    expect(detail.queryByRole('button', { name: ar('admin.admins.detail.reinvite') })).toBeNull();
     expect(detail.getByRole('button', { name: ar('admin.admins.recovery.action') })).toBeTruthy();
     // The reason note belongs to the actions that ask one (B14d-2 review, m3).
     expect(detail.queryByText(ar('admin.admins.detail.footer'))).toBeNull();
@@ -324,6 +333,91 @@ describe('the dialogs (FR-173, FR-174)', () => {
     );
   });
 
+  it('sends another a new invitation with the reason, in both languages (003:T148)', async () => {
+    let api = fakeApi();
+    await inBothLocales(
+      () => {
+        api = fakeApi();
+        api.admins.reinvite.mutate.mockResolvedValue(undefined);
+        return open(api);
+      },
+      async (t) => {
+        const detail = await select(other.displayName);
+        fireEvent.click(detail.getByRole('button', { name: t('admin.admins.detail.reinvite') }));
+        const inviting = await dialog(
+          t('admin.dialogs.reinviteAdmin.title', { name: other.displayName }),
+        );
+        for (const effect of ['password', 'link', 'mfaKept'] as const) {
+          expect(
+            inviting.getByText(t(`admin.dialogs.reinviteAdmin.effects.${effect}`)),
+          ).toBeTruthy();
+        }
+        expect(inviting.getByText(t('admin.dialogs.mfaReset.verifyHint'))).toBeTruthy();
+        const confirm = inviting.getByRole('button', {
+          name: t('admin.dialogs.reinviteAdmin.confirm'),
+        });
+        type(
+          inviting.getByLabelText(t('admin.dialogs.reinviteAdmin.reasonLabel')),
+          'نسي كلمة المرور',
+        );
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+        typeCode(inviting, '123456');
+        fireEvent.click(confirm);
+        await waitFor(() =>
+          expect(api.admins.reinvite.mutate).toHaveBeenCalledWith({
+            adminId: OTHER,
+            reason: 'نسي كلمة المرور',
+            code: '123456',
+          }),
+        );
+      },
+    );
+  });
+
+  it('says an account disabled is final before it is confirmed (003:T148)', async () => {
+    open();
+    const detail = await select(other.displayName);
+    fireEvent.click(detail.getByRole('button', { name: ar('admin.admins.detail.disable') }));
+    const disabling = await dialog(
+      ar('admin.dialogs.confirm.disableAdmin.title', { name: other.displayName }),
+    );
+    expect(
+      disabling.getByText(ar('admin.dialogs.confirm.disableAdmin.effects.final')),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    [
+      'reinvite',
+      'admin.admins.detail.reinvite',
+      'admin.dialogs.reinviteAdmin.title',
+      'admin.dialogs.reinviteAdmin.reasonLabel',
+      'admin.dialogs.reinviteAdmin.confirm',
+    ],
+    [
+      'disable',
+      'admin.admins.detail.disable',
+      'admin.dialogs.confirm.disableAdmin.title',
+      'admin.dialogs.confirm.disableAdmin.reasonLabel',
+      'admin.dialogs.confirm.disableAdmin.confirm',
+    ],
+  ] as const)(
+    '%s refused because one’s own account changed meanwhile says so (003:T148)',
+    async (action, button, title, reason, confirm) => {
+      const { api } = open();
+      api.admins[action].mutate.mockRejectedValue(
+        refusal('CONFLICT', [{ path: 'adminId', code: 'caller_not_active' }]),
+      );
+      const detail = await select(other.displayName);
+      fireEvent.click(detail.getByRole('button', { name: ar(button) }));
+      const opened = await dialog(ar(title, { name: other.displayName }));
+      type(opened.getByLabelText(ar(reason)), 'سبب');
+      typeCode(opened, '123456');
+      fireEvent.click(opened.getByRole('button', { name: ar(confirm) }));
+      expect(await opened.findByText(ar('admin.admins.callerNotActive'))).toBeTruthy();
+    },
+  );
+
   it('disables another’s account with the reason', async () => {
     const { api } = open();
     api.admins.disable.mutate.mockResolvedValue(undefined);
@@ -379,6 +473,22 @@ describe('the dialogs (FR-173, FR-174)', () => {
         );
         type(resetting.getByLabelText(ar('admin.dialogs.mfaReset.reasonLabel')), 'فقد هاتفه');
         return resetting;
+      },
+    ],
+    [
+      'reinvite',
+      'admin.dialogs.reinviteAdmin.confirm',
+      async () => {
+        const detail = await select(other.displayName);
+        fireEvent.click(detail.getByRole('button', { name: ar('admin.admins.detail.reinvite') }));
+        const inviting = await dialog(
+          ar('admin.dialogs.reinviteAdmin.title', { name: other.displayName }),
+        );
+        type(
+          inviting.getByLabelText(ar('admin.dialogs.reinviteAdmin.reasonLabel')),
+          'نسي كلمة المرور',
+        );
+        return inviting;
       },
     ],
     [

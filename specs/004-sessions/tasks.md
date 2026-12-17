@@ -818,8 +818,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   - Batch: A2, lane F.
 - [ ] T102 The home shows every queue that waits (decision 14; M15). A count and the oldest age for cases and complaints, disputes, session reviews, abuse reports, gender flags, ijazah requests, programme items and payouts due, each a link, and the counts in the side list. Acceptance: one database case for each count; an empty queue reads 0; the home's read stays one transaction.
   - Batch: A2, lane F.
-- [ ] T103 The lesson's sweep before real numbers («Not scheduled» (7), (9), (10), `:845`, «before launch»). The read of held files goes a page at a time; a lesson that fails its evaluation is reported once, not every minute; the sweep's two reads are measured on the specs' database, and an index is added only if the measure asks for it (R-DB-9; then one migration).
+- [x] T103 The lesson's sweep before real numbers («Not scheduled» (7), (9), (10), `:845`, «before launch»). The read of held files goes a page at a time; a lesson that fails its evaluation is reported once, not every minute; the sweep's two reads are measured on the specs' database, and an index is added only if the measure asks for it (R-DB-9; then one migration).
   - Batch: A2, lane D.
+  - Done 2026-12-17: the held files are read 500 enrollments at a time and stop once every owner asked is held; a lesson that fails run after run is reported once until it heals. Measured on 100,000 sessions (`tests/db-integrity/evaluation-reads.measure.spec.ts`, run by hand with `IJAZAH_MEASURE=1`): `dueForEvaluation` 10.1 ms, `cancelledInJoinPeriod` 13.0 ms, both under 100 ms, so no index was added.
 
 ## Dependencies and Execution Order
 

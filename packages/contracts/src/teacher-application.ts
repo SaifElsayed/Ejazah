@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { identityDocumentType } from './account.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { packageTrack } from './packages.js';
+import { typedText } from './text.js';
 
 /** How many subjects one application may choose (app-surface.md: 1 to 10). */
 export const APPLICATION_SUBJECTS_MAX = 10;
@@ -35,7 +36,7 @@ export const applicationTracks = z.array(packageTrack).min(1).max(2);
 const application = {
   subjectIds: subjectIds.optional(),
   tracks: applicationTracks.optional(),
-  qualificationSummary: z.string().trim().min(1).max(QUALIFICATION_MAX_LENGTH),
+  qualificationSummary: typedText({ min: 1, max: QUALIFICATION_MAX_LENGTH }),
   /**
    * 002:T209 (the owner's «Approve all six», 2, 2026-12-14): the type is optional, the application
    * asks no type (one upload, «وثيقة هويتك»); an older build's type is still read.

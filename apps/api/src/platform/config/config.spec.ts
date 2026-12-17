@@ -516,6 +516,8 @@ describe('loadConfig (T015, FR-039)', () => {
   // without a limit.
   it.each([
     ['DATABASE_POOL_MAX', 10],
+    // 002:T217: the settings reader's own pool.
+    ['DATABASE_SETTINGS_POOL_MAX', 2],
     ['DATABASE_STATEMENT_TIMEOUT_MS', 30_000],
     ['DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS', 60_000],
   ] as const)(
@@ -716,6 +718,28 @@ describe('the Phase 1 keys (T001)', () => {
       expect(loadConfig({ ...validEnv, NODE_ENV: nodeEnv }).TRUSTED_PROXY).toBeUndefined();
     }
   });
+
+  // 002:T222 (the owner's decision 18): without them a hosted server starts and then fails its people:
+  // the panel is refused, an invitation points nowhere, a mail's link and a certificate are missing.
+  it.each([
+    ['ADMIN_ALLOWED_ORIGINS', 'https://admin.ijazah.app'],
+    ['ADMIN_PANEL_ORIGIN', 'https://admin.ijazah.app'],
+    ['API_PUBLIC_ORIGIN', 'https://api.ijazah.app'],
+    ['TYPST_BIN', '/usr/local/bin/typst'],
+  ])(
+    'refuses a hosted server without %s, naming it; development and test start without it (T222)',
+    (key, value) => {
+      const production = { ...validEnv, NODE_ENV: 'production' };
+      expect(failure(production).offendingKeys).toContain(key);
+      expect(failure({ ...production, [key]: '' }).message).toContain(
+        `${key} (required on a hosted server (002:T222))`,
+      );
+      expect(failure({ ...production, [key]: value }).offendingKeys).not.toContain(key);
+      for (const nodeEnv of ['development', 'test']) {
+        expect(() => loadConfig({ ...validEnv, NODE_ENV: nodeEnv })).not.toThrow();
+      }
+    },
+  );
 
   it('reads GOOGLE_CLIENT_IDS as a list of audiences and the Apple keys as they are', () => {
     const config = loadConfig({
@@ -1015,6 +1039,8 @@ describe('the gateway (T056)', () => {
       TRUSTED_PROXY_ADDRESS: '10.0.0.2',
       API_BIND_ADDRESS: '127.0.0.1',
       SENTRY_DSN: 'https://placeholder@sentry.example.net/1',
+      // 002:T222: the worker draws the certificates with it.
+      TYPST_BIN: '/usr/local/bin/typst',
     };
 
     const config = loadConfig(hostedLive);

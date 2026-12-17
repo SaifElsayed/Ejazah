@@ -204,6 +204,12 @@ async function acceptChatUpload(
 export const PHOTO_MAX_INPUT_PIXELS = 8192 * 6144;
 
 /**
+ * The long edge, in pixels, a profile photo is stored at (002:T216, the owner's decision 16 of
+ * 2026-12-16): the largest it is shown at on a dense screen. A smaller photo is never enlarged.
+ */
+export const PROFILE_PHOTO_EDGE_PIXELS = 512;
+
+/**
  * How many photos one process decodes together (T073; the owner's decision of 2026-11-02): one,
  * since one at the bound costs up to about 551 MB (above). The rest wait their turn in order.
  */

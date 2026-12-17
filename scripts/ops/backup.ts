@@ -1,5 +1,5 @@
 // R2 T179 (`specs/002-identity/tasks.md` T179 and its R2 note; SRS DEC-100, DEC-108; ADR 0015):
-// the server's backups, run by its owner's nightly timer (`docs/RUNBOOK.md`, «Backups and restore»):
+// the server's backups, run by its owner's timer, every 6 hours (`docs/RUNBOOK.md`, «Backups and restore»):
 //
 //   pnpm exec tsx scripts/ops/backup.ts dump
 //   pnpm exec tsx scripts/ops/backup.ts copy-documents
@@ -16,7 +16,7 @@
 // every documents-bucket object missing under `docs/` in the backup bucket is copied there (read
 // with the documents' read-only token, written with the backup token: two clients); a `docs/` copy
 // whose source is gone moves to `docs-gone/` (copied then deleted inside the backup bucket, so its
-// date is the night it was seen gone), and `docs-gone/` objects older than RETENTION_DAYS are
+// date is the run it was seen gone), and `docs-gone/` objects older than RETENTION_DAYS are
 // deleted. An erased file therefore leaves every copy within about 15 days (ADR 0015's 30).
 //
 // RESTORE. Downloads the object, `gpg --decrypt`, `pg_restore` into the NAMED target only: there is
@@ -59,7 +59,7 @@ export const DOCS_PREFIX = 'docs/';
 export const GONE_PREFIX = 'docs-gone/';
 const DUMP_SUFFIX = '.dump.gpg';
 
-/** How long one program of a pipe may run before it is stopped (a hung dump fails the night). */
+/** How long one program of a pipe may run before it is stopped (a hung dump fails the run). */
 export const STEP_TIMEOUT_MS = 3_600_000;
 
 /** Only the owner reads or writes the encrypted dump on disk. */

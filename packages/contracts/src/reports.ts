@@ -12,6 +12,7 @@ import { z } from 'zod';
 
 import { idempotencyKey } from './idempotency-key.js';
 import { PARTICIPANT_REASON_MAX_LENGTH } from './sessions.js';
+import { typedText } from './text.js';
 
 /** Where a report comes from (`user_report_context`, ERD §10). */
 export const reportContext = z.enum(['session', 'chat', 'profile']);
@@ -43,7 +44,7 @@ export const reportsCreateInput = z
     context: reportContext,
     sessionId: z.uuid().optional(),
     enrollmentId: z.uuid().optional(),
-    reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+    reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
     idempotencyKey,
   })
   .refine(namesItsContext, {

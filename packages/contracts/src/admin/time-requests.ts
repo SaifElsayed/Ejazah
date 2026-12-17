@@ -14,11 +14,12 @@ import {
   timeRequestTime,
   timeRequestUndoCause,
 } from '../time-requests.js';
+import { typedText } from '../text.js';
 
 /** The reason's bounds, `enrollment_time_requests.return_reason`'s (ERD §15 rule 98). */
 export const TIME_REQUEST_REASON_MAX_LENGTH = 500;
 
-const timeRequestReason = z.string().trim().min(1).max(TIME_REQUEST_REASON_MAX_LENGTH);
+const timeRequestReason = typedText({ min: 1, max: TIME_REQUEST_REASON_MAX_LENGTH });
 
 export const enrollmentsCancelTimeRequestInput = z
   .strictObject({ requestId: z.uuid(), reason: timeRequestReason, idempotencyKey })
@@ -50,9 +51,7 @@ export const timeRequestAdminRefusal = z.enum([
 
 export type EnrollmentsCancelTimeRequestInput = z.infer<typeof enrollmentsCancelTimeRequestInput>;
 export type EnrollmentsReturnTimeRequestInput = z.infer<typeof enrollmentsReturnTimeRequestInput>;
-export type EnrollmentsTimeRequestActionOutput = z.infer<
-  typeof enrollmentsTimeRequestActionOutput
->;
+export type EnrollmentsTimeRequestActionOutput = z.infer<typeof enrollmentsTimeRequestActionOutput>;
 export type TimeRequestAdminRefusal = z.infer<typeof timeRequestAdminRefusal>;
 
 // 006:T045 of specs/006-programme (B-MW lane g; SRS DEC-125; FR-785; owner-decisions §C3 23, §C1 14):

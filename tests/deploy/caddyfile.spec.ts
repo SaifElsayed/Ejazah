@@ -143,7 +143,8 @@ describe('the administrator panel’s host, deploy/Caddyfile (T147)', () => {
       'style-src': ["'self'"],
       'img-src': ["'self'", '{$STORAGE_ORIGIN}'],
       'font-src': ["'self'"],
-      'connect-src': ["'self'", '{$API_ORIGIN}', '{$STORAGE_ORIGIN}'],
+      // 002:T221: the panel's crash reports leave through the last one.
+      'connect-src': ["'self'", '{$API_ORIGIN}', '{$STORAGE_ORIGIN}', '{$SENTRY_ORIGIN}'],
       'worker-src': ["'self'"],
       'frame-ancestors': ["'none'"],
       'base-uri': ["'none'"],

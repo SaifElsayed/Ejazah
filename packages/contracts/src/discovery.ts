@@ -31,6 +31,7 @@ import {
 } from './packages.js';
 import { studentPrice, studentPricing } from './pricing.js';
 import { chainGeneration } from './teacher-credentials.js';
+import { typedLine } from './text.js';
 
 /** The longest name search, in characters, as the admin console's search (`adminSearch`). */
 export const DISCOVERY_QUERY_MAX_LENGTH = 100;
@@ -63,12 +64,12 @@ export const discoveryBrowseInput = z.object({
   /** The subject tab; absent for the tab of all subjects. */
   subjectId: z.uuid().optional(),
   /** A prefix of the name or a subject's name, folded by the server (FR-333, R-203). */
-  query: z.string().trim().min(1).max(DISCOVERY_QUERY_MAX_LENGTH).optional(),
+  query: typedLine({ min: 1, max: DISCOVERY_QUERY_MAX_LENGTH }).optional(),
   track: packageTrack.optional(),
   /** At least this many whole stars; absent for all (FR-334). */
   minRating: z.int().min(1).max(5).optional(),
   /** One of `discovery.filters`' values, as typed (FR-334). */
-  riwaya: z.string().trim().min(1).max(RIWAYA_FILTER_MAX_LENGTH).optional(),
+  riwaya: typedLine({ min: 1, max: RIWAYA_FILTER_MAX_LENGTH }).optional(),
   /** 003:T135: one of `discovery.filters`' `riwayat`, the seeded list's id. */
   riwayaId: z.uuid().optional(),
   cursor: discoveryCursor.optional(),

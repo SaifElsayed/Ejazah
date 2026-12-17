@@ -13,7 +13,16 @@
 // decimals, through `formatPounds` and `packages/money`'s `poundsText` and `piastersOfPoundsText`,
 // and sent in whole piasters; no word names a piaster. 006:T054 (DEC-148): an amount of the unit
 // `usd_cents` the same in dollars, through `usdText` and `usdCentsOfText`, sent in whole cents.
-import { type AdminSetting, settingGroup, settingUpdateRefusal } from '@ijazah/contracts/admin';
+import {
+  type AdminSetting,
+  SETTING_PAIR_KEYS,
+  settingGroup,
+  settingPairRefusal,
+  type SettingPairRefusal,
+  settingPairWarning,
+  type SettingPairWarning,
+  settingUpdateRefusal,
+} from '@ijazah/contracts/admin';
 import {
   isPiasters,
   isUsdCents,
@@ -30,6 +39,7 @@ import { formattingTag, type Locale, type MessageKey, type MessageValues } from 
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
 import { formatDollars, formatPounds } from '../../lib/format';
+import { APPLIES } from './applies';
 
 type Group = AdminSetting['group'];
 type Unit = AdminSetting['unit'];
@@ -39,12 +49,17 @@ type SettingValue = AdminSetting['value'];
 type Refusal = (typeof settingUpdateRefusal.options)[number];
 type Translate = (key: MessageKey, values?: MessageValues) => string;
 
-/**
- * The signed-in default's limit is held up to 60 s after each read
- * (`apps/api/src/platform/guards/rate-limit.guard.ts:107`, `DEFAULT_LIMIT_SETTING_HOLD_MS`), so a
- * change to it applies within 60 s rather than at the next read.
- */
-export const SIGNED_IN_DEFAULT = 'rate_limit_signed_in_default';
+/** 002:T220: when a change of `key` applies, and what it reaches; null for a key the panel lacks. */
+export function appliesWords(
+  key: string,
+): { readonly when: MessageKey; readonly note?: MessageKey } | null {
+  const applies = APPLIES[key];
+  if (applies === undefined) return null;
+  const when: MessageKey = `admin.settings.applies.${applies.when}`;
+  return applies.note === undefined
+    ? { when }
+    : { when, note: `admin.settings.applies.notes.${applies.note}` };
+}
 
 /**
  * 006:T031 (B-FA; the conflict check's §2.5 and §2.8): the settings whose 0 is «no limit», a free
@@ -359,8 +374,111 @@ export function switchFailure(error: unknown): ErrorMessage {
 /** 006:T038 (SRS DEC-124, FR-789): the cross-setting rule's CONFLICT detail, on `value`. */
 const NEXT_MONTH_CUTOFF_REFUSAL = 'next_month_cutoff_outside_window';
 
-/** The words of a refused change; `bounds` is the setting's, said with an out-of-bounds value. */
-export function changeFailure(error: unknown, bounds: string): ErrorMessage {
+/** 002:T220: what the words of two settings that contradict each other need besides the code. */
+export interface Neighbours {
+  /** The setting changed. */
+  readonly key: string;
+  /** The list as answered: the other setting's value now. */
+  readonly settings: readonly Pick<AdminSetting, 'key' | 'value' | 'unit'>[];
+  readonly t: Translate;
+  readonly locale: Locale;
+}
+
+/** The three that ask about one setting, whatever its neighbours: their own words, not a rule's. */
+type Confirmation = 'min_app_build_raise' | 'deletion_grace_policy' | 'chat_retention_policy';
+type NextMonthRule = typeof NEXT_MONTH_CUTOFF_REFUSAL;
+
+/** A rule's words: why, and the other setting with its value now, where the rule binds two. */
+function pairWords(
+  code: Exclude<SettingPairRefusal, NextMonthRule> | Exclude<SettingPairWarning, Confirmation>,
+  words: { readonly pair: MessageKey; readonly single: MessageKey },
+  { key, settings, t, locale }: Neighbours,
+): ErrorMessage {
+  const why = t(`admin.settings.pairs.${code}`);
+  const other = settings.find(
+    (setting) => setting.key !== key && SETTING_PAIR_KEYS[code].includes(setting.key),
+  );
+  if (other === undefined) return { key: words.single, values: { why } };
+  return {
+    key: words.pair,
+    values: { why, other: t(labelKey(other.key)), value: valueText(t, locale, other) },
+  };
+}
+
+/** 002:T220: the warnings a refused change waits on (CONFLICT on `acceptedWarnings`). */
+export function warningsOf(error: unknown): SettingPairWarning[] {
+  if (errorCodeOf(error) !== 'CONFLICT') return [];
+  return errorDetailsOf(error).flatMap(({ path, code }) => {
+    const warning = settingPairWarning.safeParse(code);
+    return path === 'acceptedWarnings' && warning.success ? [warning.data] : [];
+  });
+}
+
+/**
+ * 002:T220: the confirmations a change of `setting` to `value` is known to ask, before it is sent: a
+ * build floor raised, a term the privacy policy states changed. The server judges them all the same.
+ */
+export function confirmationsOf(
+  setting: Pick<AdminSetting, 'key' | 'value'>,
+  value: SettingValue,
+): SettingPairWarning[] {
+  switch (setting.key) {
+    case 'min_app_build':
+      return Number(value) > Number(setting.value ?? 0) ? ['min_app_build_raise'] : [];
+    case 'account_deletion_grace_days':
+      return value === setting.value ? [] : ['deletion_grace_policy'];
+    case 'chat_retention_days':
+      return value === setting.value ? [] : ['chat_retention_policy'];
+    default:
+      return [];
+  }
+}
+
+/** 002:T220: a warning's words, and the check's that accepts it; `value` is the one asked. */
+export function warningWords(
+  code: SettingPairWarning,
+  value: SettingValue,
+  neighbours: Neighbours,
+): { readonly text: ErrorMessage; readonly accept: ErrorMessage } {
+  switch (code) {
+    case 'min_app_build_raise': {
+      const values = { build: String(value) };
+      return {
+        text: { key: 'admin.settings.warning.minAppBuild', values },
+        accept: { key: 'admin.settings.warning.minAppBuildAccept', values },
+      };
+    }
+    case 'deletion_grace_policy':
+      return {
+        text: { key: 'admin.settings.warning.deletionGrace' },
+        accept: { key: 'admin.settings.warning.deletionGraceAccept' },
+      };
+    case 'chat_retention_policy':
+      return {
+        text: { key: 'admin.settings.warning.chatRetention' },
+        accept: { key: 'admin.settings.warning.chatRetentionAccept' },
+      };
+    default:
+      return {
+        text: pairWords(
+          code,
+          { pair: 'admin.settings.warning.pair', single: 'admin.settings.warning.single' },
+          neighbours,
+        ),
+        accept: { key: 'admin.settings.warning.accept' },
+      };
+  }
+}
+
+/**
+ * The words of a refused change; `bounds` is the setting's, said with an out-of-bounds value, and
+ * `neighbours` what a contradiction names (002:T220; a top switch's change has none).
+ */
+export function changeFailure(
+  error: unknown,
+  bounds: string,
+  neighbours?: Neighbours,
+): ErrorMessage {
   switch (errorCodeOf(error)) {
     case 'VALIDATION_FAILED': {
       const refusal = errorDetailsOf(error)
@@ -371,12 +489,22 @@ export function changeFailure(error: unknown, bounds: string): ErrorMessage {
         ? { key: REFUSED[refusal], values: { bounds } }
         : { key: REFUSED[refusal] };
     }
-    case 'CONFLICT':
+    case 'CONFLICT': {
+      const rule = errorDetailsOf(error)
+        .map(({ code }) => settingPairRefusal.safeParse(code))
+        .find(({ success }) => success)?.data;
+      if (rule === undefined) return { key: 'admin.shared.keyReused' };
       // 006:T038 (FR-789; the owner's «موافق ب»): the next-month cut-off kept below the section.
-      if (errorDetailsOf(error).some(({ code }) => code === NEXT_MONTH_CUTOFF_REFUSAL)) {
+      if (rule === NEXT_MONTH_CUTOFF_REFUSAL) {
         return { key: 'admin.settings.refused.nextMonthCutoff' };
       }
-      return { key: 'admin.shared.keyReused' };
+      if (neighbours === undefined) break;
+      return pairWords(
+        rule,
+        { pair: 'admin.settings.refused.pair', single: 'admin.settings.refused.single' },
+        neighbours,
+      );
+    }
   }
   return errorMessageKey(error, 'admin.dialogs.submitError');
 }

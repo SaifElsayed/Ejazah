@@ -10,6 +10,7 @@ import { z } from 'zod';
 import { gender } from './onboarding.js';
 import { packageTrack } from './packages.js';
 import { QUALIFICATION_MAX_LENGTH } from './teacher-application.js';
+import { typedText } from './text.js';
 
 /** The longest bio the profile takes, in characters. Empty is allowed: the column holds `''`. */
 export const BIO_MAX_LENGTH = 1000;
@@ -33,8 +34,8 @@ export const teacherProfileGetOutput = z.object({
 
 /** The qualification has the application form's bound: the same column (FR-150). */
 export const teacherProfileUpdateInput = z.object({
-  bio: z.string().trim().max(BIO_MAX_LENGTH),
-  qualificationSummary: z.string().trim().min(1).max(QUALIFICATION_MAX_LENGTH),
+  bio: typedText({ max: BIO_MAX_LENGTH }),
+  qualificationSummary: typedText({ min: 1, max: QUALIFICATION_MAX_LENGTH }),
 });
 
 export const teacherProfileUpdateOutput = z.object({

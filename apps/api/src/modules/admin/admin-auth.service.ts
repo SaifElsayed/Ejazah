@@ -260,19 +260,23 @@ export class AdminAuthService {
 
   /** `auth.setPassword`: the password from the invite link, once. */
   async setPassword(inviteToken: string, password: string): Promise<void> {
-    const admin = await this.#invited(inviteToken);
+    const { admin, invitedAt } = await this.#invited(inviteToken);
     if (isBreached(password)) throw new DomainError('PASSWORD_WEAK');
     const passwordHash = await this.#passwords.hash(password);
     await this.#transactions.run(async (tx) => {
-      if (!(await this.#administrators.setPassword(tx, admin.id, passwordHash, this.#now()))) {
+      // 003:T148: a new invitation sent since the link was read ends it, the write rolled back.
+      const now = this.#now();
+      if (!(await this.#administrators.setPassword(tx, admin.id, passwordHash, now, invitedAt))) {
         throw new DomainError('INVITE_INVALID');
       }
       await this.#auditWriter.write(tx, ownEntry(admin.id, 'admin.password_set'));
     });
   }
 
-  /** The administrator a valid, unexpired, unused invite names; INVITE_INVALID otherwise. */
-  async #invited(inviteToken: string): Promise<AdministratorRow> {
+  /** The administrator a valid, unexpired, unused invite names, and when invited; INVITE_INVALID otherwise. */
+  async #invited(
+    inviteToken: string,
+  ): Promise<{ readonly admin: AdministratorRow; readonly invitedAt: Date }> {
     const read = this.#invites.read(inviteToken);
     const expiresAt = read === null ? null : new Date(read.expiry);
     if (read === null || expiresAt === null || !(expiresAt > this.#now())) {
@@ -286,7 +290,7 @@ export class AdminAuthService {
     }
     const hours = await this.#settings.read(INVITE_TTL_SETTING, positiveWhole);
     if (addHours(admin.invitedAt, hours) !== read.expiry) throw new DomainError('INVITE_INVALID');
-    return admin;
+    return { admin, invitedAt: admin.invitedAt };
   }
 
   /** The session waiting for its second factor and its administrator, unlocked; or the refusal. */

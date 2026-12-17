@@ -210,6 +210,8 @@ const envObject = z.object({
   // connection of the process carries, so no statement runs and no transaction idles without a
   // limit. Milliseconds, as pg sends them to the server.
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  // 002:T217: the settings reader's own pool, beside DATABASE_POOL_MAX: a process opens the two sums.
+  DATABASE_SETTINGS_POOL_MAX: z.coerce.number().int().positive().default(2),
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   REDIS_URL: redisUrl,
@@ -340,6 +342,8 @@ const envObject = z.object({
   ADMIN_PANEL_ORIGIN: origin.optional(),
 
   SENTRY_DSN: httpUrl.optional(),
+  // 002:T221: where the worker's beat calls every 5 minutes; unset, there is no beat. Never logged.
+  WORKER_HEARTBEAT_URL: httpUrl.optional(),
   // R3 T183 (Q-5 (a)): the environment the API's crash reports go to (in place of NODE_ENV's, which
   // has no closed test), and the deploy's release, its git SHA. Unset, NODE_ENV's and none.
   SENTRY_ENVIRONMENT: z.enum(['development', 'closed-test', 'production']).optional(),
@@ -367,6 +371,7 @@ const envKeyKinds = {
   DATABASE_URL_OWNER: 'platform',
   DATABASE_URL: 'platform',
   DATABASE_POOL_MAX: 'platform',
+  DATABASE_SETTINGS_POOL_MAX: 'platform',
   DATABASE_STATEMENT_TIMEOUT_MS: 'platform',
   DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: 'platform',
   REDIS_URL: 'platform',
@@ -426,6 +431,7 @@ const envKeyKinds = {
   ADMIN_ALLOWED_ORIGINS: 'platform',
   ADMIN_PANEL_ORIGIN: 'platform',
   SENTRY_DSN: 'provider',
+  WORKER_HEARTBEAT_URL: 'provider',
   SENTRY_ENVIRONMENT: 'platform',
   SENTRY_RELEASE: 'platform',
 } as const satisfies Record<keyof typeof envObject.shape, 'provider' | 'platform'>;
@@ -657,6 +663,27 @@ export const envSchema = envObject.superRefine((env, ctx) => {
           path: [key],
           message:
             "required outside development and test: the client's address is read through the proxy (T172)",
+        });
+      }
+    }
+  }
+
+  // 002:T222 (the owner's decision 18): each is optional in development, and a hosted server without
+  // one starts and fails its people later: the panel is refused, an invitation and a mail have no link,
+  // a certificate is never drawn. Both processes read this schema, so both refuse.
+  if (!standInsAllowed) {
+    for (const key of [
+      'ADMIN_ALLOWED_ORIGINS',
+      'ADMIN_PANEL_ORIGIN',
+      'API_PUBLIC_ORIGIN',
+      'TYPST_BIN',
+    ] as const) {
+      const value = env[key];
+      if (value === undefined || value.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'required on a hosted server (002:T222)',
         });
       }
     }

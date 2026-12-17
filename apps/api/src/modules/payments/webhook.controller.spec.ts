@@ -52,6 +52,8 @@ let verifiedQuery: Readonly<Record<string, string | undefined>> | undefined;
 /** When set, what the port's verification answers instead (T056). */
 let verifyAnswer: (() => Promise<GatewayEvent>) | undefined;
 const lines: string[] = [];
+/** 002:T221: the codes the alarm was told of. */
+const alarmed: string[] = [];
 let answer: () => Promise<RecordOutcome> = () => Promise.resolve('applied');
 
 @Module({})
@@ -90,6 +92,7 @@ beforeAll(async () => {
       },
       log: createLogger({ level: 'info', destination: { write: (line) => void lines.push(line) } }),
       maxBodyBytes: MAX_BODY_BYTES,
+      refusals: { note: (code) => void alarmed.push(code) },
     }),
   );
   await application.listen(0, '127.0.0.1');
@@ -103,6 +106,7 @@ afterAll(async () => {
 beforeEach(() => {
   recorded.length = 0;
   lines.length = 0;
+  alarmed.length = 0;
   answer = () => Promise.resolve('applied');
   verifyAnswer = undefined;
 });
@@ -193,6 +197,7 @@ describe(`POST ${PAYMENT_WEBHOOK_PATH} (T077, FR-PAYG-4, R-MONEY-9)`, () => {
       const { rawBody, headers } = verifiedEvent();
 
       expect((await post(rawBody, headers)).status).toBe(200);
+      expect(alarmed).toEqual([]);
     },
   );
 
@@ -212,6 +217,7 @@ describe(`POST ${PAYMENT_WEBHOOK_PATH} (T077, FR-PAYG-4, R-MONEY-9)`, () => {
       error: { code: 'UNAUTHENTICATED', message: 'The event signature is absent or invalid.' },
     });
     expect(recorded).toEqual([]);
+    expect(alarmed).toEqual(['UNAUTHENTICATED']);
     expectNothingLogged(RECIPIENT, rawBody.toString('utf8'));
   });
 
