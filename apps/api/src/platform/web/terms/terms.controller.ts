@@ -15,6 +15,7 @@
 // as written, without the draft banner, under its own «آخر تحديث» line, as the owner corrected it on
 // 2026-12-13 (Q8 (a), Q1 (a)); `terms_version` is `2026-12` on a new database. The English fragment
 // is our translation of it, section by section (the owner's Q9 of 2026-12-13); the Arabic governs.
+// 002:T229: with the additions of 2026-12-18, fourteen sections («المحتوى الممنوع» is the tenth).
 //
 // T105: `?theme=dark` or `?theme=light` draws the page in that scheme (the app's WebView passes its
 // own); any other value is ignored and never reaches the markup. The body is drawn on

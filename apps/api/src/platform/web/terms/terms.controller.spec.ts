@@ -153,6 +153,30 @@ describe('GET /terms (T039, FR-127)', () => {
     );
   });
 
+  // 002:T229 (batch B items 17 and 19; the owner's texts of 2026-12-18): the payment in pounds (§6), the
+  // absences from the last sessions (§7, 003:T149) and what is forbidden (§10), in both languages.
+  it('states the pounds, the last sessions’ absences and the forbidden content, in both languages', async () => {
+    version = '2026-12';
+    const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
+    for (const statement of [
+      'يُحصَّل المبلغ بالجنيه المصري بما يعادل السعر المعروض لك بعملة بلدك، وقد يضيف بنكك رسوم تحويل.',
+      'ويُحتسب غيابك عن الحلقات الأخيرة من الاشتراك كذلك، ولا يُرد ثمنها.',
+      'يُمنع في الحلقات والدردشة والصور والأسماء والملفات المرسلة:',
+      'للإبلاغ عن مخالفة استخدم «إبلاغ» في التطبيق، ويمكنك حظر الطرف الآخر في الدردشة.',
+    ]) {
+      expect(arabic).toContain(statement);
+    }
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    for (const statement of [
+      "The amount is collected in Egyptian pounds, equivalent to the price shown to you in your country's currency, and your bank may add a conversion fee.",
+      'Your absence from the last sessions of an enrollment counts in the same way, and no refund is made for them.',
+      'The following are prohibited in sessions, the chat, photos, names and files sent:',
+      'To report a breach, use “Report” in the app; you can also block the other party in the chat.',
+    ]) {
+      expect(english).toContain(statement);
+    }
+  });
+
   it('renders the English fragment for ?lang=en, left to right', async () => {
     version = '2026-10';
     const page = await (await fetch(`${origin}/terms?lang=en`)).text();
@@ -247,13 +271,15 @@ describe('the Terms of 2026-12-12 (R1 T208, DEC-143)', () => {
     expect(pageBlocks(page)).toEqual(markdownBlocks(text));
   });
 
-  it('shows its thirteen sections and leaves the draft banner out', async () => {
+  // 002:T229: «المحتوى الممنوع» is section 10, the four after it renumbered.
+  it('shows its fourteen sections and leaves the draft banner out', async () => {
     version = '2026-12';
     const page = await (await fetch(`${origin}/terms`)).text();
     const headings = pageBlocks(page).filter((block) => block.startsWith('h2:'));
-    expect(headings).toHaveLength(13);
+    expect(headings).toHaveLength(14);
     expect(headings[0]).toBe('h2:1. قبول الشروط');
-    expect(headings[12]).toBe('h2:13. التعديلات واللغة');
+    expect(headings[9]).toBe('h2:10. المحتوى الممنوع');
+    expect(headings[13]).toBe('h2:14. التعديلات واللغة');
     for (const banner of ['مسودة', 'decisions.md', 'قرارات المالك', 'لا تتقاضى عمولة']) {
       expect(page).not.toContain(banner);
     }
@@ -278,7 +304,7 @@ describe('the English Terms follow the Arabic (R1 T208, Q9)', () => {
     const english = pageBlocks(await (await fetch(`${origin}/terms?lang=en`)).text());
     expect(kinds(english)).toEqual(kinds(arabic));
     expect(numbers(english)).toEqual(numbers(arabic));
-    expect(english[0]).toBe('p:Last updated: 2026-12-12');
+    expect(english[0]).toBe('p:Last updated: 2026-12-18');
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
   });
 

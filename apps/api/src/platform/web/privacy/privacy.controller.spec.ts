@@ -124,7 +124,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(arabic.match(/<h2[\s>]/g)?.length).toBe(12);
     expect(arabic).not.toContain('مسودة');
     expect(arabic).not.toContain('المراجعة القانونية');
-    expect(arabic).toContain('آخر تحديث: 2026-12-12');
+    expect(arabic).toContain('آخر تحديث: 2026-12-18');
     // The controller, and the contact.
     expect(arabic).toContain('خالد ناصر');
     expect(arabic).toContain('support@ijazahapp.com');
@@ -143,7 +143,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(english.match(/<h2[\s>]/g)?.length).toBe(12);
     expect(english).not.toContain('provisional draft');
     expect(english).not.toContain('legal review');
-    expect(english).toContain('Last updated: 2026-12-12');
+    expect(english).toContain('Last updated: 2026-12-18');
     expect(english.replace(/\s+/g, ' ')).toContain('Khaled Nasser');
     expect(english).toContain('support@ijazahapp.com');
     expect(english).not.toContain('خالد ناصر');
@@ -235,6 +235,34 @@ describe('GET /privacy (R3 T185)', () => {
       'Your data is stored on servers in France and within the European Union',
     );
     expect(english).not.toMatch(/under (a|the) licen[cs]e/i);
+  });
+
+  // 002:T229 (batch B item 19; the owner's texts of 2026-12-18; lane-8 §8's «no» rows): the time zone,
+  // a student's identity document and its 90 days, the Google Play country, the teacher's notes and
+  // the log of the administration's decisions, in both languages.
+  it('states the data added on 2026-12-18, in both languages', async () => {
+    const arabic = (await page()).replace(/\s+/g, ' ');
+    for (const statement of [
+      'منطقتك الزمنية',
+      'للطالب: وثيقة الهوية إن طلبناها منك',
+      'نحذف وثيقة هوية الطالب، إن طلبناها، بعد 90 يومًا من البتّ فيها.',
+      'لا نحفظه في حسابك، ونحفظ مع كل اشتراك البلد الذي حُدّد به سعره.',
+      'تُحذف عند حذف حسابك.',
+      'ولو حُذف الحساب بعد ذلك؛ لحماية المستخدمين والرد على الاعتراضات.',
+    ]) {
+      expect(arabic).toContain(statement);
+    }
+    const english = (await page('?lang=en')).replace(/\s+/g, ' ');
+    for (const statement of [
+      'Your time zone',
+      'For a student: an identity document, if we ask you for one',
+      "We delete a student's identity document, if we asked for one, 90 days after the decision on it.",
+      'We do not store it in your account; with each enrollment we store the country its price was set by.',
+      'They are deleted when your account is deleted.',
+      'even if the account is deleted afterwards, to protect users and to answer objections.',
+    ]) {
+      expect(english).toContain(statement);
+    }
   });
 
   it('names the scheme ?theme= asks for and leaves any other out (T105)', async () => {
@@ -350,7 +378,7 @@ describe('the English policy follows the Arabic (R1 T208, Q9)', () => {
     const english = pageBlocks(await page('?lang=en'));
     expect(kinds(english)).toEqual(kinds(arabic));
     expect(numbers(english)).toEqual(numbers(arabic));
-    expect(english[0]).toBe('p:Last updated: 2026-12-12');
+    expect(english[0]).toBe('p:Last updated: 2026-12-18');
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
     expect(await page('?lang=en')).toMatch(/<h2 id="delete-account">7\. /u);
   });
