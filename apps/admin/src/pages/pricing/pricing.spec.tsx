@@ -11,6 +11,7 @@ import type {
   ExchangeRateRecord,
   PricingCountryItem,
 } from '@ijazah/contracts/admin';
+import { addHours } from '@ijazah/time';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -87,7 +88,7 @@ const byHand: ExchangeRateItem = {
     decision: {
       adminId: ADMIN,
       adminName: 'سارة عادل',
-      decidedAt: '2026-12-14T09:00:00.000Z',
+      decidedAt: addHours(new Date(), -(3 * 24 + 1)),
       reason: 'المصدر متوقف',
     },
   },
@@ -392,7 +393,8 @@ describe('/pricing: the rates (FR-809)', () => {
         const kwd = await rowOf(currency('KWD', t));
         expect(kwd.getByText(t('admin.pricing.rates.staleDays', { days: 3 }))).toBeTruthy();
         const aed = await rowOf(currency('AED', t));
-        expect(aed.getByText(t('admin.pricing.rates.byHand'))).toBeTruthy();
+        // 006:T072 (item 18): since when it is set by hand, in whole days.
+        expect(aed.getByText(t('admin.pricing.rates.byHandSince', { days: 3 }))).toBeTruthy();
         expect(aed.getByText(/المصدر متوقف/)).toBeTruthy();
         const order = screen
           .getAllByRole('row')

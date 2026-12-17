@@ -2780,7 +2780,9 @@
         "feeAmount": "The assessment fee of {amount} is the student's",
         "feeIsStudents": "The assessment fee was paid by the student and is theirs while the session was not held. The administration decides its return in a compensation case; no case opens by itself.",
         "notHeld": "The assessment was not held; its fee is unreleased.",
-        "open": "Open a compensation case for the student"
+        "open": "Open a compensation case for the student",
+        "notHeldFree": "The assessment was not held. It was free, so there is no fee to return. Give the student the free chance back in the assessment section.",
+        "notHeldRefunded": "The assessment was not held, and its fee was refunded to the student."
       },
       "decide": {
         "confirm": "Confirm the decision",
@@ -2877,7 +2879,6 @@
         "noOffer": {
           "approve": {
             "close": "The programme closes as refused after the assessment.",
-            "fee": "The assessment fee is kept; nothing is refunded automatically.",
             "time": "The weekly time is freed at once."
           },
           "extend": {
@@ -2887,7 +2888,6 @@
         },
         "payBlocked": {
           "approve": {
-            "fee": "The assessment fee is kept.",
             "lapse": "The offer lapses unpaid and the weekly time is freed at once."
           },
           "extend": {
@@ -2898,14 +2898,21 @@
         "stop": {
           "approve": {
             "card": "The student's saved card is deleted.",
-            "close": "The programme closes and its weekly time is freed at once."
+            "close": "The programme closes and its weekly time is freed at once.",
+            "share": "The teacher's share of the paid months, less what was already due to him, becomes due once the last lesson's complaint window has passed."
           },
           "decline": {
             "stays": "The request closes; the programme stays paused until the student pays."
           }
         },
         "window": "{hours, plural, one {# hour} other {# hours}}",
-        "windowOfSetting": "the time set in “{setting}”"
+        "windowOfSetting": "the time set in “{setting}”",
+        "fee": {
+          "held": "The teacher's share of the assessment fee becomes due once the complaint window has passed; nothing is refunded to the student automatically.",
+          "notHeld": "The assessment was not held, so the teacher has no share of its fee; the administration decides its return in a compensation case.",
+          "free": "The assessment was free: no fee, and no share for the teacher.",
+          "refunded": "The assessment fee was already refunded."
+        }
       },
       "empty": {
         "text": "Nothing in this tab waits for your decision.",
@@ -4742,7 +4749,8 @@
           "endsOn": "End date: {date}",
           "effect": {
             "book": "Students see «book free» on this track until the offer is turned off or ends.",
-            "live": "The count, the days and the daily cap are settings: a change applies to this offer at once. The period and the end date stay as set for this offer."
+            "live": "The count, the days and the daily cap are settings: a change applies to this offer at once. The period and the end date stay as set for this offer.",
+            "fresh": "Free chances are counted from zero for every student, and one who used a chance in an earlier offer gets a new one."
           },
           "confirm": "Turn the offer on",
           "footer": "The turn-on and the numbers in force are recorded under your name in the audit log."
@@ -4752,7 +4760,8 @@
           "lede": "Free booking on this track stops now.",
           "effect": {
             "book": "No student books a free assessment on this track after the turn-off; paying stays possible.",
-            "kept": "The free assessments booked before the turn-off stay as they are; nothing is cancelled."
+            "kept": "The free assessments booked before the turn-off stay as they are; nothing is cancelled.",
+            "fresh": "If a new offer is turned on later in this track, free chances are counted from zero for every student."
           },
           "confirm": "Turn the offer off",
           "footer": "The turn-off and the numbers in force are recorded under your name in the audit log."
@@ -4886,7 +4895,8 @@
           "rate_not_set_by_hand": "The rate in force is already the source’s. Nothing changed.",
           "no_source_rate": "There is no rate from the source to return to. Nothing changed.",
           "rate_far": "This rate is far from the one in force now, and it is not recorded yet. Check the two figures, then confirm if the new one is right."
-        }
+        },
+        "byHandSince": "{days, plural, =0 {Set by hand today} one {Set by hand # day ago} other {Set by hand # days ago}}"
       },
       "discounts": {
         "add": "Add a discount",

@@ -467,6 +467,8 @@ describe('the turn-on: three steps (FR-736; Q-2 (c), Q-1 (a), Q-f6)', () => {
     );
     fireEvent.click(next(dialog));
     expect(await dialog.findByText(ar('admin.freeOffers.noEndDate'))).toBeTruthy();
+    // 006:T072 (V11): every student's chances start again, one who used his before included.
+    expect(dialog.getByText(ar('admin.freeOffers.dialog.turnOn.effect.fresh'))).toBeTruthy();
     fireEvent.click(
       dialog.getByRole('button', { name: ar('admin.freeOffers.dialog.turnOn.confirm') }),
     );
@@ -567,6 +569,8 @@ describe('the turn-off: three steps (FR-736; Q-f6)', () => {
           ),
         ).toBeTruthy();
         expect(dialog.getByText(t('admin.freeOffers.dialog.turnOff.effect.kept'))).toBeTruthy();
+        // 006:T072 (V11): a new offer starts the count again.
+        expect(dialog.getByText(t('admin.freeOffers.dialog.turnOff.effect.fresh'))).toBeTruthy();
         fireEvent.click(
           dialog.getByRole('button', { name: t('admin.freeOffers.dialog.turnOff.confirm') }),
         );

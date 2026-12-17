@@ -2,9 +2,9 @@
 // Q-1 (a) amended, Q-8 (b); admin-surface.md `programmes.decide`, `programmes.reopen`): deciding a
 // programme's open item and reopening a stopped programme, on the programme's page, in both
 // languages. Each item says why it opened and what each of its decisions does: a `pay_blocked` one
-// whether the payout account is verified now, its approve (the offer lapses, the fee kept) and its
+// whether the payout account is verified now, its approve (the offer lapses, the fee’s words by T072) and its
 // extension (the setting's hours more from now); a `no_offer` one its approve (closed as refused,
-// the fee kept, the weekly time freed) and its extension, both asking the teacher's reason as the
+// the fee’s words by T072, the weekly time freed) and its extension, both asking the teacher's reason as the
 // administrator records it (1–500, mandatory: no decision is sent without it); a `charge_unknown`
 // one approve and extend only (no «confirm paid»), with the owner's line beside «مد». Where the
 // assessment was not held: the fee unreleased, the fee the student's, and the button that opens a
@@ -123,7 +123,7 @@ describe('a pay_blocked item explains itself (FR-706b)', () => {
         expect(await panel.findByText(t('admin.programme.why.payBlocked'))).toBeTruthy();
         expect(panel.getByText(t('admin.programme.payeeNow.unverified'))).toBeTruthy();
         expect(panel.getByText(t('admin.programme.effects.payBlocked.approve.lapse'))).toBeTruthy();
-        expect(panel.getByText(t('admin.programme.effects.payBlocked.approve.fee'))).toBeTruthy();
+        expect(panel.getByText(t('admin.programme.effects.fee.held'))).toBeTruthy();
         expect(
           await panel.findByText(
             t('admin.programme.effects.payBlocked.extend.more', {
@@ -193,7 +193,7 @@ describe('a pay_blocked item explains itself (FR-706b)', () => {
 });
 
 describe('a no_offer item (FR-706a, FR-709; SRS DEC-112)', () => {
-  it('says why it opened and each decision’s effects: approve closes as refused, the fee kept, the time freed; extend the setting’s hours from now', async () => {
+  it('says why it opened and each decision’s effects: approve closes as refused, the teacher’s share of the fee due, the time freed; extend the setting’s hours from now', async () => {
     await inBothLocales(
       () => ({
         view: openPage(withItem('no_offer', { assessmentHeld: true }, { state: 'awaiting_offer' }))
@@ -214,7 +214,7 @@ describe('a no_offer item (FR-706a, FR-709; SRS DEC-112)', () => {
         expect(await panel.findByText(t('admin.programme.why.noOffer'))).toBeTruthy();
         for (const effect of [
           'admin.programme.effects.noOffer.approve.close',
-          'admin.programme.effects.noOffer.approve.fee',
+          'admin.programme.effects.fee.held',
           'admin.programme.effects.noOffer.approve.time',
           'admin.programme.effects.noOffer.extend.time',
         ] as const) {
@@ -431,6 +431,123 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
   });
 });
 
+describe('006:T072: the fee by the assessment’s kind (V14)', () => {
+  const REFUNDED = {
+    paymentId: O_ASSESSMENT,
+    kind: 'assessment',
+    status: 'refunded',
+    automatic: false,
+    createdAt: daysAgo(45),
+  };
+  const FEE_EFFECTS = ['held', 'notHeld', 'free', 'refunded'] as const;
+
+  async function closedPanel(more: Record<string, unknown>) {
+    const api = fakeApi();
+    api.programmes.get.query.mockResolvedValue(
+      detailOf({ state: 'closed', closedAt: daysAgo(1), assessmentHeld: false, ...more }),
+    );
+    openPage(api, `/programmes?programme=${E1}`);
+    const panel = within(
+      await screen.findByRole('complementary', { name: ar('admin.programme.detail.a11y') }),
+    );
+    await panel.findByText(ar('admin.programme.state.closed'));
+    return panel;
+  }
+  const caseButton = (panel: ReturnType<typeof within>) =>
+    panel.queryByRole('button', { name: ar('admin.programme.compensation.open') });
+
+  it('a free assessment not held: the chance is to be returned, with no fee and no case', async () => {
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false },
+      { state: 'awaiting_offer', assessmentKind: 'free', freeReturn: null, orders: [] },
+    );
+    const panel = await openItem(api, 'no_offer');
+    expect(await panel.findByText(ar('admin.programme.compensation.notHeldFree'))).toBeTruthy();
+    expect(panel.queryByText(ar('admin.programme.compensation.notHeld'))).toBeNull();
+    expect(panel.queryByText(ar('admin.programme.compensation.feeIsStudents'))).toBeNull();
+    expect(caseButton(panel)).toBeNull();
+    expect(paid.text).not.toHaveBeenCalled();
+  });
+
+  it('a free assessment not held, its chance returned: nothing more is said', async () => {
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false },
+      {
+        state: 'awaiting_offer',
+        assessmentKind: 'free',
+        freeReturn: { returnedAt: daysAgo(1), reason: 'teacher_absent' },
+        orders: [],
+      },
+    );
+    const panel = await openItem(api, 'no_offer');
+    await panel.findByText(ar('admin.programme.why.noOffer'));
+    expect(panel.queryByText(ar('admin.programme.compensation.notHeldFree'))).toBeNull();
+    expect(caseButton(panel)).toBeNull();
+  });
+
+  it('a closed free programme shows no warning: it never has a release, so the flag proves nothing', async () => {
+    const panel = await closedPanel({ assessmentKind: 'free', freeReturn: null, orders: [] });
+    for (const words of ['notHeld', 'notHeldFree', 'notHeldRefunded', 'feeIsStudents'] as const) {
+      expect(panel.queryByText(ar(`admin.programme.compensation.${words}`))).toBeNull();
+    }
+    expect(caseButton(panel)).toBeNull();
+  });
+
+  it('a programme booked without an assessment speaks of no fee', async () => {
+    const api = withItem(
+      'no_offer',
+      { assessmentHeld: false },
+      { state: 'awaiting_offer', assessmentKind: 'none', orders: [] },
+    );
+    const panel = await openItem(api, 'no_offer');
+    await panel.findByText(ar('admin.programme.effects.noOffer.approve.close'));
+    expect(panel.queryByText(ar('admin.programme.compensation.notHeld'))).toBeNull();
+    expect(caseButton(panel)).toBeNull();
+    for (const effect of FEE_EFFECTS) {
+      expect(panel.queryByText(ar(`admin.programme.effects.fee.${effect}`))).toBeNull();
+    }
+  });
+
+  it('a refunded assessment not held: said, with the link to its order and no case', async () => {
+    const panel = await closedPanel({ assessmentKind: 'paid', orders: [REFUNDED] });
+    expect(panel.getByText(ar('admin.programme.compensation.notHeldRefunded'))).toBeTruthy();
+    expect(panel.queryByText(ar('admin.programme.compensation.feeIsStudents'))).toBeNull();
+    expect(caseButton(panel)).toBeNull();
+    // The order's own link in the list, and the one beside the words.
+    expect(
+      panel
+        .getAllByRole('link', { name: ar('admin.common.action.openInPayments') })
+        .filter((link) => link.getAttribute('href') === `/payments?payment=${O_ASSESSMENT}`),
+    ).toHaveLength(2);
+  });
+
+  it.each([
+    ['no_offer', 'held', { assessmentHeld: true }, {}],
+    ['no_offer', 'notHeld', { assessmentHeld: false }, {}],
+    ['no_offer', 'free', { assessmentHeld: true }, { assessmentKind: 'free', orders: [] }],
+    ['no_offer', 'refunded', { assessmentHeld: false }, { orders: [REFUNDED] }],
+    ['pay_blocked', 'held', {}, {}],
+    ['pay_blocked', 'free', {}, { assessmentKind: 'free', orders: [] }],
+    ['pay_blocked', 'refunded', {}, { orders: [REFUNDED] }],
+  ] as const)(
+    'approving a %s item says the fee «%s», beside it and in its dialog',
+    async (kind, said, item, more) => {
+      const panel = await openItem(withItem(kind, item, more), kind);
+      const label =
+        `admin.programme.decision.${kind === 'no_offer' ? 'noOffer' : 'payBlocked'}.approve` as const;
+      await panel.findByRole('button', { name: ar(label) });
+      const saidIn = (box: ReturnType<typeof within>) =>
+        FEE_EFFECTS.filter(
+          (effect) => box.queryByText(ar(`admin.programme.effects.fee.${effect}`)) !== null,
+        );
+      expect(saidIn(panel)).toEqual([said]);
+      expect(saidIn(await press(panel, label))).toEqual([said]);
+    },
+  );
+});
+
 describe('a charge_unknown item (SRS DEC-113; Q-1 (a) amended)', () => {
   it('offers approve and «مد» only, no third decision, with the owner’s line beside «مد», in both languages', async () => {
     await inBothLocales(
@@ -502,6 +619,8 @@ describe('a stop request (FR-725)', () => {
     expect(await panel.findByText(ar('admin.programme.why.stop'))).toBeTruthy();
     expect(panel.getByText(ar('admin.programme.effects.stop.approve.close'))).toBeTruthy();
     expect(panel.getByText(ar('admin.programme.effects.stop.approve.card'))).toBeTruthy();
+    // 006:T072 (V14): what the teacher is owed for the paid months.
+    expect(panel.getByText(ar('admin.programme.effects.stop.approve.share'))).toBeTruthy();
     expect(panel.getByText(ar('admin.programme.effects.stop.decline.stays'))).toBeTruthy();
     const box = await press(panel, 'admin.programme.decision.stop.decline');
     fireEvent.click(box.getByRole('button', { name: ar('admin.programme.decide.confirm') }));

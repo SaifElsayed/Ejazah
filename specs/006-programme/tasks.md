@@ -2262,8 +2262,10 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 
 The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\owner-decisions.md`, its numbers as in «Batch A1»), SRS DEC-159, ADR 0019 D3 as amended. The design of each task: `ejazah-tools\release-plan\batch-a\plan-a2.md`.
 
-- [ ] T072 The panel's money words (V11, V14, 18). A free offer's two dialogs say that starting again gives every student new chances. A programme's page speaks of a fee by the assessment's kind (free: the chance is returned, no case; refunded: it was refunded). Approving a refusal, a lapsed offer or a stop says that the teacher's share becomes due after the complaint window. A rate set by hand reads «محدَّد يدويًا منذ {n} يومًا». Acceptance: one case for each text.
+- [x] T072 The panel's money words (V11, V14, 18). A free offer's two dialogs say that starting again gives every student new chances. A programme's page speaks of a fee by the assessment's kind (free: the chance is returned, no case; refunded: it was refunded). Approving a refusal, a lapsed offer or a stop says that the teacher's share becomes due after the complaint window. A rate set by hand reads «محدَّد يدويًا منذ {n} يومًا». Acceptance: one case for each text.
   - Batch: A2, lane F.
+  > **Done.** The panel alone; `feeOf` and `decisionsOf` (`pages/programmes/words.ts`) choose the words. On a closed free programme the page stays silent: it never has an `assessment` release, so `assessmentHeld: false` is no ground for «لم تُعقد». A programme booked without an assessment (`none`) speaks of no fee either, nor offers a case for one.
+  > **Follow-up (not built).** The queue's row on `/programmes` still says «لم تُعقد حلقة التقييم» beside a `no_offer` item of a programme booked without an assessment: `programmes.queue` sends no `assessmentKind`.
 
 ## Dependencies and Execution Order
 
