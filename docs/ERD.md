@@ -470,6 +470,7 @@ The central entity: one student's purchase of one package. Snapshots everything 
 | package_id | FK → packages | |
 | slot_id | FK → availability_slots | *(2026-12-02, 006:T036, ADR 0028 D1.)* The first weekly time, the booking's; every time, this one included at position 1, is a row of `enrollment_slots`. A reader that means «the times» reads that table. *(2026-12-03, 006:T040; owner-decisions §H 52 (2), Q-d1 (a); ADR 0028 D1's note.)* When the offer removes or swaps it, it moves to the first kept time in the offer's transaction, freeing the old time at once |
 | snapshot_price_piasters | bigint | *(Planned 2026-12-15, changelog row 125: the amount in EGP at the frozen quote's rates, equal to the Student's own amount in Egypt; what he is charged is `price_quotes`'.)* |
+| booked_price_30_usd_cents / booked_price_45_usd_cents / booked_price_60_usd_cents | bigint, nullable | *(2026-12-17, changelog row 128; 006:T068; SRS DEC-157.)* The package's dollars per session at the booking, which the offer is priced from; all three or none (§15 rule 123), none on an enrollment from before and on a renewal |
 | snapshot_session_count | int | |
 | snapshot_duration_minutes | int | |
 | snapshot_subject_id | FK → subjects | *(Planned 2026-12-13, R0, the redesign's record; changelog row 106; 003:T135.)* Kept as frozen; no longer shown |
@@ -549,12 +550,13 @@ The assessment notes of one student with one teacher on one track, as they stand
 | id | uuid, PK | |
 | student_user_id / teacher_user_id | FK → users | The pair; two people (check `assessment_notes_two_people_check`). UNIQUE with `track`; the teacher's indexed |
 | track | enum `package_track` | Each track its own text (FR-796's other-track rule) |
+| erased_at | timestamptz, nullable | *(2026-12-17, changelog row 130; 005:T045.)* When the student's erasure blanked the text; with it `notes` is empty (§15 rule 125) |
 | notes | text | 1 to 1,000 characters, not blank (§15 rule 109). Written by the pair's first offer on the track, then by a later offer that sends another text or by `programme.notes.update`. The teacher is the only writer, so no writer is recorded |
 | edited_at | timestamptz | When the text as it stands was written (the database's clock) |
 | hidden_at / hidden_by_admin_id / hide_reason | timestamptz / FK → admin_users (indexed) / text, nullable | An administrator's hide of the text as it stands from the student, with its reason, the three together (§15 rule 111; the owner's «أ» of 2026-12-15); all NULL while it shows. A new text clears them; the same text sent again keeps them; an administrator's undo clears them. While set, the student's reads carry neither the text nor the reason, in the details or in an offer whose copy is that text; the teacher reads the text and that it is hidden, never the reason |
 | created_at | timestamptz | |
 
-Never deleted: the application role holds no DELETE or TRUNCATE, and UPDATE on `notes`, `edited_at` and the three hide columns only. An account's deletion touches neither this table nor its edits, as it touches no `programmes.assessment_notes` (no erase job does).
+Never deleted: the application role holds no DELETE or TRUNCATE, and UPDATE on `notes`, `edited_at` and the three hide columns only. *(Amended 2026-12-17, 005:T045, the owner's decision 22:)* the student's erasure blanks the text here, in the edits and in each `programmes.assessment_notes` of the student, the rows kept. Was: an account's deletion touched none of them.
 
 ### `assessment_note_edits`
 
@@ -568,6 +570,7 @@ Each change of a pair's notes, the record an administrator reads (FR-801: «audi
 | new_notes | text | The text written; another than the old one (§15 rule 110) |
 | edited_at | timestamptz | The database's clock, the notes row's `edited_at` |
 | old_hidden_at | timestamptz, nullable | Set when the text it replaced stood hidden: since when. So a text once hidden and then replaced stays withheld from the student in the offer it was sent with |
+| erased_at | timestamptz, nullable | *(2026-12-17, changelog row 130; 005:T045.)* When the student's erasure blanked both texts (§15 rule 125) |
 
 ### `programme_requests`
 
@@ -863,6 +866,7 @@ One row per gateway order. An enrollment may have several (a failed or expired a
 | card_consent_version | text, nullable | The version of the first tick's text the student read (`AUTO_RENEW_CONSENT_VERSION`, the contract's); NULL on an order paid with the one consent of before (§15 rule 112; 006:T051, changelog row 119) |
 | terms_consent_at | timestamptz, nullable | The instant of the second tick, the Terms and the privacy policy (§15 rule 112; 006:T051, changelog row 119) |
 | terms_consent_version | text, nullable | The Terms' version the second tick agreed to, `terms_version` at the payment (§15 rule 112; 006:T051, changelog row 119) |
+| shown_currency / shown_minor | char(3) / bigint, nullable | *(2026-12-17, changelog row 129; 006:T067; SRS DEC-154, ADR 0032.)* What the student was shown, in his own currency, on an order charged in EGP because the gateway has no integration for it; both or none (§15 rule 124) |
 | created_at / updated_at | timestamptz | |
 
 ### `payment_events`
@@ -1614,6 +1618,12 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 122. `payments`: `gateway_gross_piasters` only beside a known `gross_piasters`, above zero, on an order in another currency than EGP — check `payments_gateway_gross_check` (`20261217100000_gateway_gross`; changelog row 127).
 
+123. `enrollments`: the three `booked_price_*_usd_cents` all NULL or all above zero — check `enrollments_booked_prices_check` (changelog row 128).
+
+124. `payments`: `shown_currency` and `shown_minor` both NULL or both set, set only where `currency = 'EGP'`, the shown currency another than EGP and `shown_minor >= 0` — check `payments_shown_amount_check` (changelog row 129).
+
+125. `assessment_notes` and `assessment_note_edits`: rules 109 and 110 hold while `erased_at` is NULL; with it set, `notes`, `new_notes` and `old_notes` are empty and the hide's reason is NULL (changelog row 130).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
@@ -2167,3 +2177,12 @@ Planned on 2026-12-15 by the country batch's documents commit (SRS DEC-147 to DE
 | 125 | §7 `payments.charged_minor`, `instalment_fee_minor`, `refunded_minor`, `teacher_share_minor`, `teacher_topup_piasters`, `gross_recorded_by_admin_id`, `gross_recorded_at`, `gross_recorded_reason`; `gross_piasters` nullable; existing rows take their EGP amounts; `teacher_share_releases.topup_piasters` (0 to the release's amount); §5 `slot_holds.country_code` (FK → `pricing_countries`, nullable, indexed); the trigger `payments_egp_charged`; §15 rules 52, 61 and 72 as amended by 119 and 120 | T054 |
 | 126 | §12 `settings`: `assessment_price_usd_cents` 0 and `recitation_assessment_price_usd_cents` 0 in place of the two `_piasters` keys, whose rows stay unread; `instalment_base_piasters` 300, `instalment_fee_factor_egypt` 3, `instalment_fee_factor_abroad` 5, `exchange_rate_stale_hours` 48, `exchange_rate_jump_percent` 20, `rate_limit_pricing_action` 10 per 60 s (169 → 175) | none (the registry and the seed) |
 | 127 | §7 `payments.gateway_gross_piasters` (bigint, nullable; NULL on every existing row): the EGP a later payment notice said, kept where it is not the figure recorded and shown beside it (FR-813; the owner, 2026-12-16); §15 rule 122 | `20261217100000_gateway_gross` (T062) |
+
+Amended on 2026-12-17 by batch A1's documents commit (SRS DEC-154, DEC-157; ADR 0032; the owner's decisions 11, 22 and 29).
+
+| # | Change | Migration |
+|---|---|---|
+| 128 | §5 `enrollments.booked_price_30_usd_cents`, `booked_price_45_usd_cents`, `booked_price_60_usd_cents` (nullable, NULL on every existing row); §15 rule 123 | `20261217110000_booked_prices` (006:T068) |
+| 129 | §7 `payments.shown_currency`, `shown_minor` (nullable, NULL on every existing row); §15 rule 124 | `20261217110100_order_shown_amount` (006:T067) |
+| 130 | §5 `assessment_notes.erased_at`, `assessment_note_edits.erased_at` (nullable); rules 109 and 110 as amended by 125; UPDATE granted to the application role on the edits' two texts and `erased_at` | `20261217110200_notes_erasure` (005:T045) |
+| 131 | §10 `notifications.type` gains `certificate_name_requested` (ADR 0019 D1's name) and `programme_offer_received`, at the end | `20261217110300_notification_kinds` (005:T047) |

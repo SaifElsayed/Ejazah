@@ -2,6 +2,8 @@
 
 **Status:** accepted · **Date:** 2026-12-15 · **Decided by:** the owner, 2026-11-30 (typed in B-MK's review session) and 2026-12-15 (typed in the country batch's review session) · **Amends:** [ADR 0007](0007-direct-gateway-checkout.md) (one currency), [ADR 0025](0025-commission-teacher-share-held-to-milestones-and-payment-mode.md) D1, D2 and D4, [ADR 0024](0024-assessment-and-ijazah-programme-by-instalments.md) (the month's amount) · SRS DEC-147 to DEC-153, §3.6.4 · ERD changelog rows 120 to 126 · `specs/006-programme/tasks.md` T053 to T066
 
+> **Amended 2026-12-17 by [ADR 0032](0032-shown-in-the-students-currency-charged-in-pounds.md):** where the gateway has no integration for a currency the order is charged in pounds, the student still reading his own currency (D1, D6, D9, and the first line of «Rejected»).
+
 ## Context
 
 Every price is in Egyptian pounds today: one currency constant, one money type, one set of columns. The owner wants each
