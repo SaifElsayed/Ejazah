@@ -43,7 +43,7 @@ function Answer({
     try {
       await answer(accept);
     } catch (caught: unknown) {
-      setProblem(answerProblemOf(caught));
+      setProblem(answerProblemOf(caught, session.status));
     } finally {
       setBusy(false);
     }
