@@ -210,6 +210,8 @@ const envObject = z.object({
   // connection of the process carries, so no statement runs and no transaction idles without a
   // limit. Milliseconds, as pg sends them to the server.
   DATABASE_POOL_MAX: z.coerce.number().int().positive().default(10),
+  // 002:T217: the settings reader's own pool, beside DATABASE_POOL_MAX: a process opens the two sums.
+  DATABASE_SETTINGS_POOL_MAX: z.coerce.number().int().positive().default(2),
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().int().positive().default(30_000),
   DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: z.coerce.number().int().positive().default(60_000),
   REDIS_URL: redisUrl,
@@ -367,6 +369,7 @@ const envKeyKinds = {
   DATABASE_URL_OWNER: 'platform',
   DATABASE_URL: 'platform',
   DATABASE_POOL_MAX: 'platform',
+  DATABASE_SETTINGS_POOL_MAX: 'platform',
   DATABASE_STATEMENT_TIMEOUT_MS: 'platform',
   DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS: 'platform',
   REDIS_URL: 'platform',

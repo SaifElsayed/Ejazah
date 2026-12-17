@@ -939,8 +939,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   - Batch: A2, lane E.
 - [ ] T216 A photo is scaled to 512 pixels before it is stored, and its file removed when its row fails (decision 16, N7; M16; closes 003:T072). A one-time command scales the stored ones, run on his word. Acceptance: 4,000 by 3,000 in, at most 512 on the long edge out; `night-a2-photo.spec.ts`.
   - Batch: A2, lane D.
-- [ ] T217 The settings reader has its own small pool (decision 15; M14). **First the failing test:** `poolMax: 2`, two homes at once. Then the home and explore read their settings before their transaction.
+- [x] T217 The settings reader has its own small pool (decision 15; M14). **First the failing test:** `poolMax: 2`, two homes at once. Then the home and explore read their settings before their transaction.
   - Batch: A2, lane D.
+  - Done 2026-12-17: `DATABASE_SETTINGS_POOL_MAX` (2) for a pool of the settings reader's own, in both processes; both homes and explore's three reads take their settings before their transaction (`prefetchedSettings`). Red first as expected: two homes, and two pages of explore, at once on a pool of two failed after 5 s (`settings-pool.spec.ts`).
 - [ ] T218 One rule for what people type (N6). In the contracts: a name holds a visible letter, no text holds a control character, the birth year is bounded; the second account on one provider identity gets a right refusal. No published field narrows for a stored value.
   - Batch: A2, lane D.
 - [ ] T219 The audit log names what was touched (V10; FR-181; takes T117 with it). The stored label beside the type; a setting by its Arabic name, with its values and unit as the settings page writes them; links to a subscription, a user, a case and a dispute; an outage's two times and a result before and after, written by their routers; words for every raw field, and a spec that fails on a field with none. Old entries gain the label too.

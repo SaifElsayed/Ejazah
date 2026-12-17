@@ -516,6 +516,8 @@ describe('loadConfig (T015, FR-039)', () => {
   // without a limit.
   it.each([
     ['DATABASE_POOL_MAX', 10],
+    // 002:T217: the settings reader's own pool.
+    ['DATABASE_SETTINGS_POOL_MAX', 2],
     ['DATABASE_STATEMENT_TIMEOUT_MS', 30_000],
     ['DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS', 60_000],
   ] as const)(

@@ -169,10 +169,16 @@ initReporting({
   release: config.SENTRY_RELEASE,
 });
 const log = createLogger({ level: config.LOG_LEVEL });
-const database = openDatabase(config.DATABASE_URL, {
+const databaseLimits = {
   poolMax: config.DATABASE_POOL_MAX,
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+};
+const database = openDatabase(config.DATABASE_URL, databaseLimits);
+// 002:T217: the settings reader's own small pool, as main.ts opens it.
+const settingsDatabase = openDatabase(config.DATABASE_URL, {
+  ...databaseLimits,
+  poolMax: config.DATABASE_SETTINGS_POOL_MAX,
 });
 const countryDiscounts = pricing.createCountryDiscounts();
 // 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
@@ -185,7 +191,7 @@ catalog.bindEgpView({
 // Every operational number a job reads comes through this reader (FR-034); the worker refuses to
 // start without one. No value is read here: the store is filled by the seed (T074), and an empty
 // store still boots; it is reported instead, just below.
-const settings = requireSettingsReader(admin.createSettingsReader(database));
+const settings = requireSettingsReader(admin.createSettingsReader(settingsDatabase));
 // 002:T180: one warn line `settings_missing` names every registry key no row holds (a deploy that
 // skipped `pnpm db:seed`), or `settings_report_failed` the failed read; it never stops the boot.
 await admin.reportMissingSettings(database, log);
@@ -589,6 +595,7 @@ onShutdown(
     inviteMarks.close();
     certificatePreviews.close();
     await closeDatabase(database);
+    await closeDatabase(settingsDatabase);
   },
   { log },
 );

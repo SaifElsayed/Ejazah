@@ -127,10 +127,17 @@ initReporting({
   release: config.SENTRY_RELEASE,
 });
 const log = createLogger({ level: config.LOG_LEVEL });
-const database = openDatabase(config.DATABASE_URL, {
+const databaseLimits = {
   poolMax: config.DATABASE_POOL_MAX,
   statementTimeoutMs: config.DATABASE_STATEMENT_TIMEOUT_MS,
   idleInTransactionTimeoutMs: config.DATABASE_IDLE_IN_TRANSACTION_TIMEOUT_MS,
+};
+const database = openDatabase(config.DATABASE_URL, databaseLimits);
+// 002:T217: the settings reader's own small pool, so a setting read while a call's transaction is
+// open never waits for a connection that such calls hold.
+const settingsDatabase = openDatabase(config.DATABASE_URL, {
+  ...databaseLimits,
+  poolMax: config.DATABASE_SETTINGS_POOL_MAX,
 });
 // 006:T057 (FR-810): the country's discount in force.
 const countryDiscounts = pricing.createCountryDiscounts();
@@ -146,7 +153,7 @@ catalog.bindEgpView({
 // rate limits, the idempotent procedures of the surfaces). No value is read here: the store is
 // filled by the seed (T074), and an empty store must not stop the process booting; it is reported
 // instead, just below.
-const settings = requireSettingsReader(createSettingsReader(database));
+const settings = requireSettingsReader(createSettingsReader(settingsDatabase));
 // 002:T180: one warn line `settings_missing` names every registry key no row holds (a deploy that
 // skipped `pnpm db:seed`), or `settings_report_failed` the failed read; it never stops the boot.
 await reportMissingSettings(database, log);
@@ -439,23 +446,18 @@ const services = {
   // slots; the profile's photo is the storage port's signed link (T027).
   discovery: booking.createDiscoveryServices({
     // T025's catalog discovery through catalog's entry, each call in a transaction of its own (B27
-    // integration): the seam takes none, and catalog's reads run on the one they are given.
-    catalog: (() => {
-      const discovery = catalog.createDiscoveryCatalog(settings, ports.storage, {
+    // integration), its settings read before it (002:T217).
+    catalog: catalog.createDiscoveryReads({
+      transactions: transactionsOver(database),
+      settings,
+      storage: ports.storage,
+      pricing: {
         // 006:T059 (FR-805): each student's prices, by their country.
         rates: pricing.ratesInForce,
         countries: pricingCountries,
         discounts: countryDiscounts,
-      });
-      const reads = transactionsOver(database);
-      return {
-        browse: (requester, input, reader) =>
-          reads.run((tx) => discovery.browse(tx, requester, input, reader)),
-        filters: (requester, input) => reads.run((tx) => discovery.filters(tx, requester, input)),
-        teacher: (requester, input, reader) =>
-          reads.run((tx) => discovery.teacher(tx, requester, input, reader)),
-      };
-    })(),
+      },
+    }),
     database,
     settings,
   }),
@@ -920,7 +922,8 @@ log.info({ port: config.PORT }, 'Listening');
 // Once, however many signals arrive: every live stream ended first (T063, FR-429, the owner's
 // hard condition: `server.close()` would wait on an open stream), then the application stops
 // listening and closes (Nest's shutdown hooks hear it), then the queue when an add opened it
-// (T067, T038), then the rate limiter's and the marks' Redis clients (002:T154), then the database;
+// (T067, T038), then the rate limiter's and the marks' Redis clients (002:T154), then the database,
+// the calls' pool before the settings' (002:T217);
 // exit 0 when all closed, 1 when any failed (T173).
 onShutdown(
   apiStopSequence({
@@ -932,6 +935,7 @@ onShutdown(
       () => marks.close(),
       () => certificatePreviews.close(),
       () => closeDatabase(database),
+      () => closeDatabase(settingsDatabase),
     ],
   }),
   { log },

@@ -50,7 +50,7 @@ export interface StudentPricingPorts {
   readonly usesTaken?: (tx: Transaction, discountId: string) => Promise<number>;
 }
 
-const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
+export const ASSESSMENT_TEACHER_SHARE_SETTING = 'assessment_teacher_share_percent';
 
 /** What one assessment of `track` costs at `terms` now, by its own track's fee. */
 export async function assessmentPriceNow(
