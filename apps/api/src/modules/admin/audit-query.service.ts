@@ -7,6 +7,9 @@
 // The date bounds are calendar days in the zone the panel names, both included, turned into instants
 // by `@ijazah/time` (R-TIME-1, R-TIME-6).
 //
+// 002:T219 (V10, T117): the one entry also answers the Arabic names of the subjects an approval named
+// (`subjectIds`, the stored ids) and the registry's unit of a changed setting, neither stored.
+//
 // Everything runs on the administrator kind's transaction (`tx`), so the read and the call's own
 // audit entry are one unit.
 import type { auditGetOutput } from '@ijazah/contracts/admin';
@@ -14,7 +17,9 @@ import { endOfLocalDay, startOfLocalDay, TimeError } from '@ijazah/time';
 import { z } from 'zod';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
+import { subjectSummariesOf } from '../catalog/index.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { SETTINGS_REGISTRY } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { type AuditEntryRow, type AuditFilter, AuditRepository } from './audit.repository.js';
 import { type AuditTargetType, isAuditTargetType } from './labels/target-label.js';
@@ -27,6 +32,9 @@ export const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
  * undefined, which a stored row never holds, so the value read is the contract's JSON as it is.
  */
 type Snapshot = NonNullable<z.input<typeof auditGetOutput>['before']>;
+
+/** What an approval's `after` holds that names a subject; any other entry's holds none. */
+const approvedSubjects = z.object({ subjectIds: z.array(z.uuid()) });
 
 const positiveWhole = z.int().positive();
 
@@ -59,16 +67,20 @@ export interface AuditQueryDependencies {
   readonly settings: SettingsReader;
   /** Where the names are read; the real readers unless a spec hands in its own. */
   readonly names?: TargetNameReaders;
+  /** 002:T219: the subjects' names, the catalog module's unless a spec hands in its own. */
+  readonly subjects?: typeof subjectSummariesOf;
 }
 
 export class AuditQueryService {
   readonly #entries = new AuditRepository();
   readonly #settings: SettingsReader;
   readonly #names: TargetNameReaders | undefined;
+  readonly #subjects: typeof subjectSummariesOf;
 
   constructor(dependencies: AuditQueryDependencies) {
     this.#settings = dependencies.settings;
     this.#names = dependencies.names;
+    this.#subjects = dependencies.subjects ?? subjectSummariesOf;
   }
 
   /** `audit.list`: one page of the entries, newest first, and how many there are. */
@@ -108,8 +120,17 @@ export class AuditQueryService {
     if (entry === null) throw new DomainError('NOT_FOUND');
     const [row] = await this.#rowsOf(tx, [entry]);
     if (row === undefined) throw new DomainError('NOT_FOUND');
+    const named = approvedSubjects.safeParse(entry.after);
+    const subjects = named.success ? await this.#subjects(tx, named.data.subjectIds) : null;
+    const unit = row.targetType === 'setting' ? unitOf(row.targetId) : undefined;
     return {
       ...row,
+      ...(subjects === null
+        ? {}
+        : {
+            subjectNames: Object.fromEntries([...subjects].map(([id, { nameAr }]) => [id, nameAr])),
+          }),
+      ...(unit === undefined ? {} : { settingUnit: unit }),
       ...(entry.before === null ? {} : { before: entry.before as Snapshot }),
       ...(entry.after === null ? {} : { after: entry.after as Snapshot }),
     };
@@ -142,6 +163,11 @@ export class AuditQueryService {
       };
     });
   }
+}
+
+/** 002:T219: the unit the registry gives a key; none for a key it no longer holds. */
+function unitOf(key: string) {
+  return Object.entries(SETTINGS_REGISTRY).find(([each]) => each === key)?.[1].unit;
 }
 
 function filterOf(query: AuditQuery): AuditFilter {

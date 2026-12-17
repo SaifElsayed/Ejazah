@@ -453,7 +453,7 @@ describe('the Phase 3 actions by name (T002 of specs/004-sessions, M3)', () => {
     ['session', 'حلقة', 'Session'],
     ['provider_outage', 'انقطاع الفيديو', 'Video outage'],
   ] as const)('names the new target type %s «%s» and "%s"', (targetType, arText, enText) => {
-    const row = { targetType };
+    const row = { targetType, targetId: 'x', targetLabel: 'x' };
     expect(targetText(row, (key: MessageKey) => translate('ar', key))).toBe(arText);
     expect(targetText(row, (key: MessageKey) => translate('en', key))).toBe(enText);
   });
@@ -598,7 +598,7 @@ describe('005:T011: the reports queue’s actions by name', () => {
 
 describe('005:T011: a report as an audit target', () => {
   it('names the target type user_report «بلاغ» and "Report"', () => {
-    const row = { targetType: 'user_report' as const };
+    const row = { targetType: 'user_report' as const, targetId: 'x', targetLabel: 'x' };
     expect(targetText(row, (key: MessageKey) => translate('ar', key))).toBe('بلاغ');
     expect(targetText(row, (key: MessageKey) => translate('en', key))).toBe('Report');
   });
@@ -1329,4 +1329,315 @@ describe('004:T090: the move requests’ actions by name', () => {
       expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
     },
   );
+});
+
+// 002:T219 (V10; FR-181): the log names what was touched. The stored label stands under the type and
+// the name; a setting reads by its name, with its values in its unit; an enrollment, a person, a case
+// and a dispute lead to their pages; and an entry's fields read in words.
+describe('002:T219: what was touched', () => {
+  const ID = '0193a6f0-0000-7000-8000-0000000000d7';
+  const OTHER = '0193a6f0-0000-7000-8000-0000000000d8';
+  const AT = '2026-12-02T10:15:00.000Z';
+  type T = (key: MessageKey, values?: Record<string, string | number>) => string;
+
+  const rowOf = (fields: Record<string, unknown>) => ({
+    entryId: SUSPEND,
+    occurredAt: '2026-12-15T08:20:00.000Z',
+    adminName: 'سارة عادل',
+    action: 'setting.changed',
+    targetLabel: 'إعداد · admin_lockout_minutes',
+    targetType: 'setting',
+    targetId: 'admin_lockout_minutes',
+    ...fields,
+  });
+
+  function openRow(fields: Record<string, unknown>, entry: Record<string, unknown> = {}) {
+    const api = fakeApi();
+    api.audit.list.query.mockResolvedValue({ rows: [rowOf(fields)], total: 1, pageSize: 25 });
+    api.audit.get.query.mockResolvedValue({ ...rowOf(fields), ...entry });
+    return open(api);
+  }
+
+  async function openedDetail(t: T = ar) {
+    const label = await screen.findByText(
+      (_text, node) => node?.tagName === 'BDI' && node.textContent === 'سارة عادل',
+      { selector: 'td bdi' },
+    );
+    fireEvent.click(label.closest('tr') as HTMLElement);
+    const detail = within(
+      await screen.findByRole('complementary', { name: t('admin.audit.a11y.detail') }),
+    );
+    await detail.findByText(t('admin.audit.detail.entryTitle'));
+    return detail;
+  }
+
+  /** The words beside `label` in the entry: what stood before and what stands after. */
+  async function said(
+    label: MessageKey,
+    action: string,
+    entry: Record<string, unknown>,
+    t: T = ar,
+  ): Promise<string> {
+    openRow({ action, targetType: 'user', targetId: ID, targetLabel: `حساب · ${ID}` }, entry);
+    const detail = await openedDetail(t);
+    const text = detail.getByText(t(label)).closest('div')?.textContent ?? '';
+    cleanup();
+    return text.replace(t(label), '');
+  }
+
+  it('shows the stored label under the type and the name, in the list and in the entry', async () => {
+    openRow({
+      action: 'teacher.suspend',
+      targetType: 'user',
+      targetId: ID,
+      targetName: 'الشيخ ياسر حمدي',
+      targetLabel: `حساب · ${ID}`,
+    });
+    const inList = await screen.findByText(`حساب · ${ID}`);
+    expect(inList.tagName).toBe('BDI');
+    expect(inList.closest('.tone-muted')).toBeTruthy();
+    const detail = await openedDetail();
+    expect(detail.getByText(`حساب · ${ID}`)).toBeTruthy();
+  });
+
+  it('gives an old entry with no name its label too', async () => {
+    openRow({
+      action: 'session.cancelled',
+      targetType: 'session',
+      targetId: ID,
+      targetLabel: `جلسة · ${ID}`,
+    });
+    expect(await screen.findByText(ar('admin.audit.targets.session'))).toBeTruthy();
+    expect(screen.getByText(`جلسة · ${ID}`)).toBeTruthy();
+  });
+
+  it('names a setting, and reads its change from 10 to 15 in its unit', async () => {
+    await inBothLocales(
+      () => openRow({}, { before: { value: 10 }, after: { value: 15 }, settingUnit: 'minutes' }),
+      async (t) => {
+        const named = t('admin.audit.targetNamed', {
+          type: t('admin.audit.targets.setting'),
+          name: t('admin.settings.keys.admin_lockout_minutes'),
+        });
+        expect(await screen.findByText(named)).toBeTruthy();
+        expect(screen.getByText('إعداد · admin_lockout_minutes')).toBeTruthy();
+        const detail = await openedDetail(t);
+        expect(detail.getByText(t('admin.audit.fields.value'))).toBeTruthy();
+        expect(detail.getByText(t('admin.settings.units.minutes', { value: 10 }))).toBeTruthy();
+        expect(detail.getByText(t('admin.settings.units.minutes', { value: 15 }))).toBeTruthy();
+      },
+    );
+  });
+
+  it('shows the label alone for a key the panel no longer names, its values as stored', async () => {
+    const label = 'إعداد · a_key_long_gone';
+    openRow(
+      { targetId: 'a_key_long_gone', targetLabel: label },
+      { before: { value: 10 }, after: { value: 15 } },
+    );
+    expect(await screen.findAllByText(label)).toHaveLength(1);
+    const detail = await openedDetail();
+    expect(detail.getByText('10')).toBeTruthy();
+    expect(detail.getByText('15')).toBeTruthy();
+  });
+
+  it.each([
+    ['enrollment.restored', 'enrollment', `/sessions?enrollment=${ID}`],
+    ['teacher.suspend', 'user', `/users?user=${ID}`],
+    ['dispute.resolved', 'dispute', `/disputes?dispute=${ID}`],
+    ['held_file.view', 'dispute', `/disputes?dispute=${ID}`],
+    ['case.resolved', 'dispute', `/cases?case=${ID}`],
+    ['complaint.decided', 'dispute', `/cases?case=${ID}`],
+    ['payments.case_amount_viewed', 'dispute', `/cases?case=${ID}`],
+  ] as const)('%s leads from its %s to its page', async (action, targetType, href) => {
+    openRow({ action, targetType, targetId: ID, targetLabel: `x · ${ID}` });
+    const link = await screen.findByRole('link', { name: ar(`admin.audit.targets.${targetType}`) });
+    expect(link.getAttribute('href')).toBe(href);
+  });
+
+  it('leads nowhere from a session or an outage', async () => {
+    openRow({ action: 'session.cancelled', targetType: 'session', targetId: ID });
+    const name = ar('admin.audit.targets.session');
+    expect(await screen.findByText(name)).toBeTruthy();
+    expect(screen.queryByRole('link', { name })).toBeNull();
+  });
+
+  it('names an approval’s subjects, one with no name as stored', async () => {
+    expect(
+      await said('admin.audit.fields.subjectIds', 'application.approve', {
+        after: { subjectIds: [ID, OTHER] },
+        subjectNames: { [ID]: 'حفظ القرآن' },
+      }),
+    ).toBe(`حفظ القرآن، ${OTHER}`);
+  });
+
+  it('reads an outage’s window and the lessons it moved', async () => {
+    await inBothLocales(
+      () =>
+        openRow(
+          {
+            action: 'provider_outage.recorded',
+            targetType: 'provider_outage',
+            targetId: ID,
+            targetLabel: `انقطاع الفيديو · ${ID}`,
+          },
+          { after: { startsAt: AT, endsAt: '2026-12-02T11:45:00.000Z', reclassified: 7 } },
+        ),
+      async (t, locale) => {
+        const detail = await openedDetail(t);
+        for (const [label, at] of [
+          ['admin.audit.fields.outageStart', AT],
+          ['admin.audit.fields.outageEnd', '2026-12-02T11:45:00.000Z'],
+        ] as const) {
+          expect(detail.getByText(t(label))).toBeTruthy();
+          const written = t('admin.common.dateTime', {
+            date: dayMonthYear(at, locale, panelTimeZone()),
+            time: timeOfDay(at, locale, panelTimeZone()),
+          });
+          expect(detail.getByText(written)).toBeTruthy();
+        }
+        expect(detail.getByText(t('admin.audit.fields.reclassified'))).toBeTruthy();
+        expect(detail.getByText('7')).toBeTruthy();
+      },
+    );
+  });
+
+  const SAID: readonly (readonly [
+    string,
+    MessageKey,
+    string,
+    Record<string, unknown>,
+    readonly MessageKey[],
+  ])[] = [
+    [
+      'a result before and after',
+      'admin.audit.fields.sessionStatus',
+      'session.review_resolved',
+      { before: { sessionStatus: 'under_threshold' }, after: { sessionStatus: 'done' } },
+      ['admin.status.session.underThreshold', 'admin.status.session.done'],
+    ],
+    [
+      'an ended subscription’s state, not a credential’s',
+      'admin.audit.fields.enrollmentStatus',
+      'enrollment.ended_by_admin',
+      { after: { status: 'cancelled' } },
+      ['admin.status.enrollment.cancelled'],
+    ],
+    [
+      'the weekly time kept',
+      'admin.audit.fields.slot',
+      'enrollment.ended_by_admin',
+      { after: { slot: 'hold' } },
+      ['admin.audit.values.slot.hold'],
+    ],
+    [
+      'the weekly time freed',
+      'admin.audit.fields.slot',
+      'enrollment.ended_by_admin',
+      { after: { slot: 'release' } },
+      ['admin.audit.values.slot.release'],
+    ],
+    [
+      'why a subscription ended',
+      'admin.audit.fields.endCause',
+      'enrollment.ended_by_admin',
+      { after: { cause: 'student_complaint_ended' } },
+      ['admin.sessions.endCause.studentComplaintEnded'],
+    ],
+    [
+      'a ruling',
+      'admin.audit.fields.resolution',
+      'dispute.resolved',
+      { after: { resolution: 're_marked' } },
+      ['admin.disputes.ruling.re_marked'],
+    ],
+    [
+      'a party',
+      'admin.audit.fields.party',
+      'case.opened_manually',
+      { after: { party: 'teacher' } },
+      ['admin.disputes.columns.teacher'],
+    ],
+    [
+      'a complaint’s decision',
+      'admin.audit.fields.decision',
+      'complaint.decided',
+      { after: { decision: 'close' } },
+      ['admin.cases.decide.close.label'],
+    ],
+    [
+      'a remedy handed over, its two ids unsaid',
+      'admin.audit.fields.handedRemedy',
+      'case.opened_manually',
+      { after: { handedRemedy: { remedyId: ID, sessionId: OTHER } } },
+      ['admin.audit.values.yes'],
+    ],
+    [
+      'no remedy handed over',
+      'admin.audit.fields.handedRemedy',
+      'case.opened_manually',
+      { after: { handedRemedy: null } },
+      ['admin.audit.values.no'],
+    ],
+    [
+      'a gender',
+      'admin.audit.fields.gender',
+      'gender.corrected',
+      { before: { gender: 'male' }, after: { gender: 'female' } },
+      ['admin.common.gender.male', 'admin.common.gender.female'],
+    ],
+    [
+      'a removed sign-in’s service',
+      'admin.audit.fields.provider',
+      'user.sign_in_identity_removed',
+      { before: { provider: 'google' } },
+      ['admin.users.record.signInIdentities.provider.google', 'admin.audit.values.none'],
+    ],
+    [
+      'a cleared erase date',
+      'admin.audit.fields.eraseAt',
+      'teacher.kept_data.erase_date_cleared',
+      { after: { eraseAt: null } },
+      ['admin.audit.values.none'],
+    ],
+  ];
+  it.each(SAID)('says %s', async (_case, label, action, entry, words) => {
+    const arrow = words.length === 1 ? '' : '←';
+    expect(await said(label, action, entry)).toBe(words.map((word) => ar(word)).join(arrow));
+  });
+
+  it('counts a lift’s subscriptions, never their rows', async () => {
+    expect(
+      await said('admin.audit.fields.enrollments', 'teacher.ban_lifted', {
+        after: {
+          enrollments: [
+            { enrollmentId: ID, restorable: true },
+            { enrollmentId: OTHER, restorable: false },
+          ],
+        },
+      }),
+    ).toBe('2');
+  });
+
+  it('isolates the internal note as typed', async () => {
+    openRow(
+      { action: 'enrollment.ended_by_admin', targetType: 'enrollment', targetId: ID },
+      { after: { internalNote: 'Called twice' } },
+    );
+    const detail = await openedDetail();
+    expect(detail.getByText('Called twice').tagName).toBe('BDI');
+  });
+
+  it.each([
+    ['user.certificate_name_set', 'تصحيح الاسم على الإجازة', 'Corrected the name on the ijazah'],
+    ['admin.reinvite', 'إرسال دعوة جديدة', 'Sent a new invitation'],
+  ])('%s reads «%s» and "%s", never the stored code', (action, arText, enText) => {
+    expect(actionText(action, (key: MessageKey) => translate('ar', key))).toBe(arText);
+    expect(actionText(action, (key: MessageKey) => translate('en', key))).toBe(enText);
+  });
+
+  it('says the search takes the target’s number or the reason', () => {
+    expect(ar('admin.audit.search.placeholder')).toBe('رقم الهدف أو السبب');
+    expect(translate('en', 'admin.audit.search.placeholder')).toBe('Target number or reason');
+  });
 });

@@ -678,3 +678,6 @@ export {
   type SignatureFileRow,
   signaturesPage,
 } from './teacher-signature.repository.js';
+
+// 002:T219 (T117): whose a credential is, for the audit log's names.
+export { readCredentialOwners } from './credentials.repository.js';

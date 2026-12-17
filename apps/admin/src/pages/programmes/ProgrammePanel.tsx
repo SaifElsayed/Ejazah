@@ -8,11 +8,14 @@
 // the monitor's). Its items with their reasons: the teacher's on a stop, the one recorded at the
 // decision on a `no_offer` item (FR-727). An open item says why it opened, a `pay_blocked` one
 // whether the payout account is verified now (the queue's row, when the page was opened from it),
-// and each decision it takes with what it does (`KIND_DECISIONS`; an extension's hours read from its
+// and each decision it takes with what it does (`decisionsOf`; an extension's hours read from its
 // setting, or the setting named when they cannot be read). Where the assessment was not held (an
 // open `no_offer` item's, or a closed programme's with no `assessment` release): the fee unreleased,
 // the fee the student's, the fee's order, and the button that opens a compensation case for the
-// student, the party locked (Q-8 (b)); no case opens by itself, a decision included. The owner's
+// student, the party locked (Q-8 (b)); no case opens by itself, a decision included. 006:T072 (V14):
+// that is a paid assessment; a free one's chance is to be returned, said on an open `no_offer` item
+// only (a closed free programme never has a release, so the flag proves nothing there), and a
+// refunded one says so with its order, neither with a case. The owner's
 // review of part (A) (2026-11-25, Reading 1 changed): the fee's amount, read from the assessment's
 // order through the monitor's audited `payments.get` (`usePaidAmountText`, the monitor's, where
 // the gateway's amounts are named, R-MONEY-6), «رسوم جلسة التقييم 500.00 ج.م من حق الطالب»; when that
@@ -59,7 +62,9 @@ import {
   useProgrammeActions,
 } from './queries';
 import {
+  decisionsOf,
   type ExtendSetting,
+  feeOf,
   KIND_DECISIONS,
   type KindDecision,
   PROGRAMME_STATE,
@@ -109,7 +114,6 @@ function ProgrammeRecord({
   const t = useT();
   const locale = useLocale();
   const zone = panelTimeZone();
-  const navigate = useNavigate();
   const actions = useProgrammeActions();
   const [deciding, setDeciding] = useState<Deciding | null>(null);
   const [reopening, setReopening] = useState(false);
@@ -130,10 +134,14 @@ function ProgrammeRecord({
       ? t('admin.programme.effects.windowOfSetting', { setting: t(labelKey(setting)) })
       : t('admin.programme.effects.window', { hours: value });
   };
-  const notHeld =
-    programme.assessmentHeld === false ||
-    open.some((request) => request.kind === 'no_offer' && request.assessmentHeld === false);
-  const assessmentOrder = programme.orders.find((order) => order.kind === 'assessment');
+  const openNotHeld = open.some(
+    (request) => request.kind === 'no_offer' && request.assessmentHeld === false,
+  );
+  const notHeld = programme.assessmentHeld === false || openNotHeld;
+  const fee = feeOf(programme);
+  const assessmentOrder = programme.orders.find(
+    (order) => order.kind === 'assessment' && (fee !== 'refunded' || order.status === 'refunded'),
+  );
   const stoppedByItsStop =
     programme.state === 'closed' &&
     programme.requests.some((request) => request.kind === 'stop' && request.status === 'approved');
@@ -236,7 +244,22 @@ function ProgrammeRecord({
         )}
         <NotesSection programme={programme} />
         <AssessmentSection programme={programme} />
-        {notHeld ? (
+        {fee === 'free' && openNotHeld && (programme.freeReturn ?? null) === null ? (
+          <section className="section">
+            <Banner icon={{ name: 'triangle-alert' }} tone="warning">
+              {t('admin.programme.compensation.notHeldFree')}
+            </Banner>
+          </section>
+        ) : null}
+        {fee === 'refunded' && notHeld ? (
+          <section className="section">
+            <Banner icon={{ name: 'info' }} tone="info">
+              {t('admin.programme.compensation.notHeldRefunded')}
+            </Banner>
+            {assessmentOrder === undefined ? null : <OrderLink order={assessmentOrder} />}
+          </section>
+        ) : null}
+        {fee === 'paid' && notHeld ? (
           <section className="section">
             <Banner icon={{ name: 'triangle-alert' }} tone="warning">
               {t('admin.programme.compensation.notHeld')}
@@ -246,13 +269,7 @@ function ProgrammeRecord({
             )}
             <p className="text-callout">{t('admin.programme.compensation.feeIsStudents')}</p>
             <span className="row wrap gap-2">
-              {assessmentOrder === undefined ? null : (
-                <TextLink
-                  label={t('admin.common.action.openInPayments')}
-                  href={`/payments?payment=${assessmentOrder.paymentId}`}
-                  onPress={() => void navigate(`/payments?payment=${assessmentOrder.paymentId}`)}
-                />
-              )}
+              {assessmentOrder === undefined ? null : <OrderLink order={assessmentOrder} />}
               <Button
                 label={t('admin.programme.compensation.open')}
                 icon={{ name: 'scale' }}
@@ -272,6 +289,7 @@ function ProgrammeRecord({
                 <RequestItem
                   key={request.requestId}
                   request={request}
+                  decisions={request.status === 'open' ? decisionsOf(programme, request) : []}
                   at={at}
                   payeeVerifiedNow={
                     queued?.request?.requestId === request.requestId
@@ -307,7 +325,6 @@ function ProgrammeRecord({
             <ul className="stack gap-2">
               {programme.orders.map((order) => {
                 const terms = orderTerms(order, t);
-                const href = `/payments?payment=${order.paymentId}`;
                 return (
                   <li key={order.paymentId} className="stack text-callout">
                     <span className="row wrap gap-2">
@@ -326,11 +343,7 @@ function ProgrammeRecord({
                         <Badge label={t('admin.payments.columns.automatic')} tone="neutral" />
                       ) : null}
                       <span>{at(order.createdAt)}</span>
-                      <TextLink
-                        label={t('admin.common.action.openInPayments')}
-                        href={href}
-                        onPress={() => void navigate(href)}
-                      />
+                      <OrderLink order={order} />
                     </span>
                   </li>
                 );
@@ -377,6 +390,20 @@ function ProgrammeRecord({
   );
 }
 
+/** A link to one order in the monitor. */
+function OrderLink({ order }: { readonly order: ProgrammeDetail['orders'][number] }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const href = `/payments?payment=${order.paymentId}`;
+  return (
+    <TextLink
+      label={t('admin.common.action.openInPayments')}
+      href={href}
+      onPress={() => void navigate(href)}
+    />
+  );
+}
+
 /** The assessment fee's amount, as its order holds it; nothing while unread or when the read fails. */
 function AssessmentFee({ paymentId }: { readonly paymentId: string }) {
   const t = useT();
@@ -391,12 +418,15 @@ function AssessmentFee({ paymentId }: { readonly paymentId: string }) {
 
 function RequestItem({
   request,
+  decisions,
   at,
   payeeVerifiedNow,
   windowOf,
   onDecide,
 }: {
   readonly request: ProgrammeRequest;
+  /** What it takes while open; none once decided. */
+  readonly decisions: readonly KindDecision[];
   readonly at: (value: string) => string;
   readonly payeeVerifiedNow: boolean | null;
   readonly windowOf: (setting: ExtendSetting) => string;
@@ -406,7 +436,6 @@ function RequestItem({
   const status = REQUEST_STATUS[request.status];
   const isOpen = request.status === 'open';
   const why = WHY_OPENED[request.kind];
-  const decisions = isOpen ? KIND_DECISIONS[request.kind] : [];
   const reasonLabel: MessageKey | null =
     request.kind === 'stop'
       ? 'admin.programme.detail.stopReason'

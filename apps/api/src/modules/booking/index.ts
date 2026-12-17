@@ -691,3 +691,6 @@ export {
   type TimeRequestServices,
   type TimeRequestSweep,
 } from './time-requests.service.js';
+
+// 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
+export { readProgrammeItemQueue } from './programmes.repository.js';

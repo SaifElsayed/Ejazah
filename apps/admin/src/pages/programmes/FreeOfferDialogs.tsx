@@ -332,6 +332,7 @@ export function TurnOnDialog({ track, onClose }: FreeOfferDialogProps) {
             />
             <Line text={t('admin.freeOffers.dialog.turnOn.effect.book')} />
             <Line text={t('admin.freeOffers.dialog.turnOn.effect.live')} />
+            <Line text={t('admin.freeOffers.dialog.turnOn.effect.fresh')} />
           </section>
           <Refused failure={failure} />
         </>
@@ -392,6 +393,7 @@ export function TurnOffDialog({ track, onClose }: FreeOfferDialogProps) {
             <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
             <Line text={t('admin.freeOffers.dialog.turnOff.effect.book')} />
             <Line text={t('admin.freeOffers.dialog.turnOff.effect.kept')} />
+            <Line text={t('admin.freeOffers.dialog.turnOff.effect.fresh')} />
           </section>
           <Refused failure={failure} />
         </>

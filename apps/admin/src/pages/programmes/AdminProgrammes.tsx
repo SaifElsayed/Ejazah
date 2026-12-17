@@ -55,7 +55,9 @@ export function AdminProgrammes() {
   const zone = panelTimeZone();
   const [params, setParams] = useSearchParams();
   const selected = params.get('programme');
-  const [filter, setFilter] = useState<Filter>('paused');
+  // 004:T102: the home's card names the tab its oldest item is in.
+  const named = QUEUE_TABS.find((one) => one.filter === params.get('filter'))?.filter;
+  const [filter, setFilter] = useState<Filter>(named ?? 'paused');
   // The cursor of each page read so far: the first page has none.
   const [cursors, setCursors] = useState<readonly (string | undefined)[]>([undefined]);
   const [page, setPage] = useState(1);

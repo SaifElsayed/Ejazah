@@ -225,3 +225,9 @@ export {
   createReportChat,
   reportChatStore,
 } from './report-chat.service.js';
+
+// 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
+export { readCaseQueue } from './compensation-case.repository.js';
+export { readGenderFlagQueue } from './gender-flag.repository.js';
+export { readSessionDisputeQueue } from './session-dispute.repository.js';
+export { readUserReportQueue } from './user-report.repository.js';

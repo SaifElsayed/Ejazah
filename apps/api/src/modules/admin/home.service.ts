@@ -12,8 +12,9 @@
 //
 // 006:T055 (SRS DEC-149): and the exchange rates that wait for a decision or have gone stale, pricing's
 // counts on the call's transaction. 006:T065 (FR-813): and the paid orders whose pounds an
-// administrator has to record, payments' count.
-import type { HomeExchangeRates } from '@ijazah/contracts/admin';
+// administrator has to record, payments' count. 004:T102 (decision 14): and the eight other queues that
+// wait, each counted by the module whose table it is (`home-waiting.ts`), one after another.
+import type { HomeExchangeRates, HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { wholeHoursSince } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -41,6 +42,30 @@ export interface HomeQueues {
   }>;
 }
 
+/** 004:T102: a queue's open rows and the instant its oldest has waited from, null when empty. */
+export interface WaitingQueue {
+  readonly open: number;
+  readonly oldestAt: Date | null;
+}
+
+type ProgrammeItemKind = NonNullable<
+  NonNullable<HomeSummaryOutput['waiting']>['programmes']['oldestKind']
+>;
+
+/** 004:T102: the eight queues beside the two above, each one read on the call's transaction. */
+export interface HomeWaiting {
+  cases(tx: Transaction): Promise<WaitingQueue>;
+  disputes(tx: Transaction): Promise<WaitingQueue>;
+  reviews(tx: Transaction): Promise<WaitingQueue>;
+  reports(tx: Transaction): Promise<WaitingQueue>;
+  genderFlags(tx: Transaction): Promise<WaitingQueue>;
+  ijazahRequests(tx: Transaction): Promise<WaitingQueue>;
+  programmes(
+    tx: Transaction,
+  ): Promise<WaitingQueue & { readonly oldestKind?: ProgrammeItemKind | undefined }>;
+  payouts(tx: Transaction): Promise<WaitingQueue>;
+}
+
 export interface HomeDependencies {
   readonly settings: SettingsReader;
   readonly audit: Pick<AuditQueryService, 'latest'>;
@@ -51,6 +76,8 @@ export interface HomeDependencies {
   readonly exchangeRates?: ((tx: Transaction) => Promise<HomeExchangeRates>) | undefined;
   /** 006:T065 (FR-813): payments' count of the paid orders whose pounds are to be recorded. */
   readonly paymentsAwaitingEgp?: ((tx: Transaction) => Promise<number>) | undefined;
+  /** 004:T102: the eight other queues; a home built without them answers none. */
+  readonly waiting?: HomeWaiting | undefined;
   readonly now?: () => Date;
 }
 
@@ -61,6 +88,7 @@ export class HomeService {
   readonly #paymentMode: HomeDependencies['paymentMode'];
   readonly #exchangeRates: HomeDependencies['exchangeRates'];
   readonly #paymentsAwaitingEgp: HomeDependencies['paymentsAwaitingEgp'];
+  readonly #waiting: HomeDependencies['waiting'];
   readonly #now: () => Date;
 
   constructor(dependencies: HomeDependencies) {
@@ -70,10 +98,40 @@ export class HomeService {
     this.#paymentMode = dependencies.paymentMode;
     this.#exchangeRates = dependencies.exchangeRates;
     this.#paymentsAwaitingEgp = dependencies.paymentsAwaitingEgp;
+    this.#waiting = dependencies.waiting;
     this.#now = dependencies.now ?? (() => new Date());
   }
 
-  /** `home.summary`: the two queue cards and the latest actions. */
+  /** 004:T102: the eight queues as the home answers them, one read after another on `tx`. */
+  async #waitingOf(
+    tx: Transaction,
+    waiting: HomeWaiting,
+  ): Promise<NonNullable<HomeSummaryOutput['waiting']>> {
+    const said = ({ open, oldestAt }: WaitingQueue) => ({
+      open,
+      ...(oldestAt === null ? {} : { oldestAgeHours: wholeHoursSince(oldestAt, this.#now()) }),
+    });
+    const cases = said(await waiting.cases(tx));
+    const disputes = said(await waiting.disputes(tx));
+    const reviews = said(await waiting.reviews(tx));
+    const reports = said(await waiting.reports(tx));
+    const genderFlags = said(await waiting.genderFlags(tx));
+    const ijazahRequests = said(await waiting.ijazahRequests(tx));
+    const { oldestKind, ...items } = await waiting.programmes(tx);
+    const payouts = said(await waiting.payouts(tx));
+    return {
+      cases,
+      disputes,
+      reviews,
+      reports,
+      genderFlags,
+      ijazahRequests,
+      programmes: { ...said(items), ...(oldestKind === undefined ? {} : { oldestKind }) },
+      payouts,
+    };
+  }
+
+  /** `home.summary`: the queues that wait and the latest actions. */
   async summary(tx: Transaction): Promise<{
     readonly queues: {
       readonly applications: {
@@ -91,6 +149,7 @@ export class HomeService {
     readonly paymentMode: HomeDependencies['paymentMode'];
     readonly exchangeRates?: HomeExchangeRates;
     readonly paymentsAwaitingEgp?: number;
+    readonly waiting?: HomeSummaryOutput['waiting'];
   }> {
     const count = await this.#settings.read(LATEST_ACTIONS_SETTING, positiveWhole);
     const applications = await this.#queues.applications(tx);
@@ -98,6 +157,8 @@ export class HomeService {
     const latestActions = await this.#audit.latest(tx, count);
     const exchangeRates = await this.#exchangeRates?.(tx);
     const paymentsAwaitingEgp = await this.#paymentsAwaitingEgp?.(tx);
+    const waiting =
+      this.#waiting === undefined ? undefined : await this.#waitingOf(tx, this.#waiting);
     const oldest = applications.oldestSubmittedAt;
     const oldestCredential = credentials.oldestSubmittedAt;
     return {
@@ -119,6 +180,7 @@ export class HomeService {
       paymentMode: this.#paymentMode,
       ...(exchangeRates === undefined ? {} : { exchangeRates }),
       ...(paymentsAwaitingEgp === undefined ? {} : { paymentsAwaitingEgp }),
+      ...(waiting === undefined ? {} : { waiting }),
     };
   }
 }

@@ -331,7 +331,9 @@
           "discountTurnedOff": "Turn a country’s discount off"
         },
         "paymentReceivedRecorded": "Record the pounds an order brought",
-        "paymentReceivedCorrected": "Correct the pounds an order brought"
+        "paymentReceivedCorrected": "Correct the pounds an order brought",
+        "certificateNameSet": "Corrected the name on the ijazah",
+        "adminReinvite": "Sent a new invitation"
       },
       "clearAll": "Clear all",
       "columns": {
@@ -419,14 +421,46 @@
         },
         "paymentId": "Payment order",
         "received": "Pounds received",
-        "previousReceived": "Recorded before"
+        "previousReceived": "Recorded before",
+        "value": "Value",
+        "outageStart": "Outage start",
+        "outageEnd": "Outage end",
+        "reclassified": "Lessons moved to review",
+        "sessionStatus": "Lesson outcome",
+        "resolution": "Ruling",
+        "party": "Party",
+        "decision": "Decision",
+        "joined": "Added to an open case",
+        "handedRemedy": "Remedy handed to the case",
+        "generatedMonths": "Months whose lessons were created",
+        "slot": "Weekly time",
+        "endCause": "Why it ended",
+        "internalNote": "Internal note",
+        "enrollmentStatus": "Enrollment status",
+        "gender": "Declared gender",
+        "flagId": "Flag",
+        "eraseAt": "Erase date",
+        "documents": "Documents erased",
+        "payout": "Payout details erased",
+        "enrollments": "Enrollments",
+        "blockId": "Block",
+        "liftedAt": "Lifted at",
+        "messageId": "Message",
+        "fileRef": "File",
+        "teacherUserId": "Teacher",
+        "identityId": "Removed sign-in",
+        "provider": "Service",
+        "linkedAt": "Linked at",
+        "chainLength": "Generations in the chain",
+        "holderNameChanged": "Holder’s name changed",
+        "passwordSet": "Password set"
       },
       "lede": "Every binding decision an admin takes, with its reason and what was before and after. The log is append-only.",
       "pagerSummary": "{shown} of {total} · last {days} days · {city} time",
       "pagerSummaryAll": "{shown} of {total} · {city} time",
       "search": {
         "label": "Search",
-        "placeholder": "Target or reason"
+        "placeholder": "Target number or reason"
       },
       "targetNamed": "{type} · {name}",
       "targets": {
@@ -480,6 +514,10 @@
         "rateSource": {
           "provider": "The source",
           "admin": "Set by hand"
+        },
+        "slot": {
+          "hold": "Held",
+          "release": "Freed"
         }
       }
     },
@@ -2604,7 +2642,17 @@
         "timePlaceholder": "14:30",
         "title": "Record a video service outage",
         "zone": "Time zone",
-        "zoneHint": "Its city: {city}"
+        "zoneHint": "Its city: {city}",
+        "final": "A recorded outage cannot be undone, and its times cannot be changed later.",
+        "window": "From {start} to {end} · {length}",
+        "length": {
+          "days": "{count, plural, one {# day} other {# days}}",
+          "hours": "{count, plural, one {# hour} other {# hours}}",
+          "and": "{first} and {second}"
+        },
+        "long": "This is a long outage: {length}. Every lesson whose time meets it is settled as “service outage”, whether it took place or not. Check the day and the hour.",
+        "future": "The outage ends after the present time. Lessons that have not come yet will be settled as “service outage”. Check the day and the hour.",
+        "confirmAgain": "The times are right, record the outage"
       },
       "empty": {
         "text": "Each video service outage an administrator records appears here.",
@@ -2824,7 +2872,9 @@
         "feeAmount": "The assessment fee of {amount} is the student's",
         "feeIsStudents": "The assessment fee was paid by the student and is theirs while the session was not held. The administration decides its return in a compensation case; no case opens by itself.",
         "notHeld": "The assessment was not held; its fee is unreleased.",
-        "open": "Open a compensation case for the student"
+        "open": "Open a compensation case for the student",
+        "notHeldFree": "The assessment was not held. It was free, so there is no fee to return. Give the student the free chance back in the assessment section.",
+        "notHeldRefunded": "The assessment was not held, and its fee was refunded to the student."
       },
       "decide": {
         "confirm": "Confirm the decision",
@@ -2921,7 +2971,6 @@
         "noOffer": {
           "approve": {
             "close": "The programme closes as refused after the assessment.",
-            "fee": "The assessment fee is kept; nothing is refunded automatically.",
             "time": "The weekly time is freed at once."
           },
           "extend": {
@@ -2931,7 +2980,6 @@
         },
         "payBlocked": {
           "approve": {
-            "fee": "The assessment fee is kept.",
             "lapse": "The offer lapses unpaid and the weekly time is freed at once."
           },
           "extend": {
@@ -2942,14 +2990,21 @@
         "stop": {
           "approve": {
             "card": "The student's saved card is deleted.",
-            "close": "The programme closes and its weekly time is freed at once."
+            "close": "The programme closes and its weekly time is freed at once.",
+            "share": "The teacher's share of the paid months, less what was already due to him, becomes due once the last lesson's complaint window has passed."
           },
           "decline": {
             "stays": "The request closes; the programme stays paused until the student pays."
           }
         },
         "window": "{hours, plural, one {# hour} other {# hours}}",
-        "windowOfSetting": "the time set in “{setting}”"
+        "windowOfSetting": "the time set in “{setting}”",
+        "fee": {
+          "held": "The teacher's share of the assessment fee becomes due once the complaint window has passed; nothing is refunded to the student automatically.",
+          "notHeld": "The assessment was not held, so the teacher has no share of its fee; the administration decides its return in a compensation case.",
+          "free": "The assessment was free: no fee, and no share for the teacher.",
+          "refunded": "The assessment fee was already refunded."
+        }
       },
       "empty": {
         "text": "Nothing in this tab waits for your decision.",
@@ -4833,7 +4888,8 @@
           "endsOn": "End date: {date}",
           "effect": {
             "book": "Students see «book free» on this track until the offer is turned off or ends.",
-            "live": "The count, the days and the daily cap are settings: a change applies to this offer at once. The period and the end date stay as set for this offer."
+            "live": "The count, the days and the daily cap are settings: a change applies to this offer at once. The period and the end date stay as set for this offer.",
+            "fresh": "Free chances are counted from zero for every student, and one who used a chance in an earlier offer gets a new one."
           },
           "confirm": "Turn the offer on",
           "footer": "The turn-on and the numbers in force are recorded under your name in the audit log."
@@ -4843,7 +4899,8 @@
           "lede": "Free booking on this track stops now.",
           "effect": {
             "book": "No student books a free assessment on this track after the turn-off; paying stays possible.",
-            "kept": "The free assessments booked before the turn-off stay as they are; nothing is cancelled."
+            "kept": "The free assessments booked before the turn-off stay as they are; nothing is cancelled.",
+            "fresh": "If a new offer is turned on later in this track, free chances are counted from zero for every student."
           },
           "confirm": "Turn the offer off",
           "footer": "The turn-off and the numbers in force are recorded under your name in the audit log."
@@ -4977,7 +5034,8 @@
           "rate_not_set_by_hand": "The rate in force is already the source’s. Nothing changed.",
           "no_source_rate": "There is no rate from the source to return to. Nothing changed.",
           "rate_far": "This rate is far from the one in force now, and it is not recorded yet. Check the two figures, then confirm if the new one is right."
-        }
+        },
+        "byHandSince": "{days, plural, =0 {Set by hand today} one {Set by hand # day ago} other {Set by hand # days ago}}"
       },
       "discounts": {
         "add": "Add a discount",

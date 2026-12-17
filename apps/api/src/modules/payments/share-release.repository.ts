@@ -659,3 +659,18 @@ export async function cancelExcusedRelease(
   });
   return count === 1;
 }
+
+/**
+ * 004:T102: the admin home's card of the payouts, the written releases neither marked nor cancelled
+ * (rule 94) and when the oldest fell due; no lock.
+ */
+export async function readUnmarkedReleaseQueue(
+  tx: Client,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  const { _count, _min } = await tx.teacherShareRelease.aggregate({
+    where: { markedAt: null, cancelledAt: null },
+    _count: { _all: true },
+    _min: { dueAt: true },
+  });
+  return { open: _count._all, oldestAt: _min.dueAt };
+}

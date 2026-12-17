@@ -3,17 +3,21 @@
 // (T067's note: the keys were named for the board's rows; the mapping is the page's); an action the
 // panel does not know yet is shown as stored. The target by its type and its current name, the type
 // alone when it has none (ADR 0021: the stored label is not shown in place of the name), and a link
-// to its page where this phase has one.
-import type { MessageKey, useT } from '../../i18n';
+// to its page where this phase has one. 002:T219 (V10): a setting by its name on the settings page, or
+// by the stored label for a key the panel no longer names.
+import { type MessageKey, MissingMessageError, type useT } from '../../i18n';
 import type { AdminClient } from '../../lib/client';
+import { labelKey } from '../settings/words';
 
 export type AuditRow = Awaited<
   ReturnType<AdminClient['api']['audit']['list']['query']>
 >['rows'][number];
 
-const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
+export const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'admin.add': 'admin.audit.actions.adminAdd',
   'admin.disable': 'admin.audit.actions.adminDisable',
+  // 003:T148: a new invitation to an administrator who never finished theirs.
+  'admin.reinvite': 'admin.audit.actions.adminReinvite',
   'admin.reset_mfa': 'admin.audit.actions.adminResetMfa',
   'admin.regenerate_recovery_codes': 'admin.audit.actions.adminRegenerateRecoveryCodes',
   'admin.sign_out': 'admin.audit.actions.adminSignOut',
@@ -98,6 +102,8 @@ const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'user.deletion_cancelled_by_admin': 'admin.audit.actions.userDeletionCancelledByAdmin',
   // R1 T207: an administrator removes a linked sign-in.
   'user.sign_in_identity_removed': 'admin.audit.actions.userSignInIdentityRemoved',
+  // 002:T219: an administrator corrects the name the ijazah prints.
+  'user.certificate_name_set': 'admin.audit.actions.certificateNameSet',
   // 005:T007 of B46 (Q-C3 (a)): the administrators' review of an ijazah request.
   'ijazah_requests.listed': 'admin.audit.actions.ijazahReview.listed',
   'ijazah_request.viewed': 'admin.audit.actions.ijazahReview.viewed',
@@ -237,16 +243,38 @@ export function actionText(action: string, t: Translate): string {
   return key === undefined ? action : t(key);
 }
 
-/** The target by its type and its current name, or its type alone. */
-export function targetText(row: Pick<AuditRow, 'targetType' | 'targetName'>, t: Translate): string {
-  const type = t(TARGET_TEXT[row.targetType]);
-  return row.targetName === undefined
-    ? type
-    : t('admin.audit.targetNamed', { type, name: row.targetName });
+/** A setting's name on the settings page, or undefined for a key the panel no longer names. */
+function settingName(key: string, t: Translate): string | undefined {
+  try {
+    return t(labelKey(key));
+  } catch (error: unknown) {
+    if (error instanceof MissingMessageError) return undefined;
+    throw error;
+  }
 }
 
-/** The target's page in this phase: an application's, a credential's or a payment order's. */
-export function targetHref(row: Pick<AuditRow, 'targetType' | 'targetId'>): string | undefined {
+/** The target by its type and its current name, or its type alone; a retired setting by its label. */
+export function targetText(
+  row: Pick<AuditRow, 'targetType' | 'targetName' | 'targetId' | 'targetLabel'>,
+  t: Translate,
+): string {
+  const type = t(TARGET_TEXT[row.targetType]);
+  const isSetting = row.targetType === 'setting';
+  const name = isSetting ? settingName(row.targetId, t) : row.targetName;
+  if (name !== undefined) return t('admin.audit.targetNamed', { type, name });
+  return isSetting ? row.targetLabel : type;
+}
+
+/** The actions on a `disputes` row that is a case or a complaint, not a session dispute. */
+const ON_A_CASE = /^(?:case\.|complaint\.|payments\.case_amount_viewed$)/;
+
+/**
+ * The target's page: an application's, a credential's, a payment order's, an enrollment's or a
+ * person's; a `disputes` row's by the action, the stored type naming both its pages.
+ */
+export function targetHref(
+  row: Pick<AuditRow, 'action' | 'targetType' | 'targetId'>,
+): string | undefined {
   switch (row.targetType) {
     case 'teacher_application':
       return `/applications?teacher=${row.targetId}`;
@@ -254,6 +282,14 @@ export function targetHref(row: Pick<AuditRow, 'targetType' | 'targetId'>): stri
       return `/credentials?credential=${row.targetId}`;
     case 'payment':
       return `/payments?payment=${row.targetId}`;
+    case 'enrollment':
+      return `/sessions?enrollment=${row.targetId}`;
+    case 'user':
+      return `/users?user=${row.targetId}`;
+    case 'dispute':
+      return ON_A_CASE.test(row.action)
+        ? `/cases?case=${row.targetId}`
+        : `/disputes?dispute=${row.targetId}`;
     default:
       return undefined;
   }

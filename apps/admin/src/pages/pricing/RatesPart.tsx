@@ -1,6 +1,6 @@
 // 006:T065 (FR-809, FR-817; ADR 0031 D8): the exchange rates, as `exchangeRates.list` answers them, a
 // currency a row: the rate in force, where it came from (the source's day, or an administrator with the
-// date and the reason), the source's last one, the one that waits for a decision with how far it moved,
+// date, the reason and, 006:T072, for how many days), the source's last one, the one that waits for a decision with how far it moved,
 // and how long since a new one when it is late. Those that wait come first, then the late ones, so
 // what needs an administrator is not below the fold.
 // The acts, each with a reason: accept or refuse the rate that waits, set one by hand, return the
@@ -19,7 +19,15 @@ import { panelTimeZone } from '../../lib/zone';
 import { ActDialog } from './ActDialog';
 import { PartSection } from './PartSection';
 import { useExchangeRates, usePricingActions } from './queries';
-import { currencyName, isFarRate, movedText, rateFailure, rateLine, staleText } from './words';
+import {
+  byHandText,
+  currencyName,
+  isFarRate,
+  movedText,
+  rateFailure,
+  rateLine,
+  staleText,
+} from './words';
 
 type RateAct = 'accept' | 'refuse' | 'setByHand' | 'returnToSource';
 interface Opened {
@@ -98,7 +106,7 @@ function RateCell({
       <span>{rateLine(rate.rate, item.currency, t)}</span>
       <span className="text-caption tone-muted">
         {rate.source === 'admin'
-          ? t('admin.pricing.rates.byHand')
+          ? byHandText(rate.decision?.decidedAt, t)
           : t('admin.pricing.rates.fromProvider', {
               // A calendar date is read in UTC: no zone moves it to another day.
               date:

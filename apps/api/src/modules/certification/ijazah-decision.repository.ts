@@ -151,3 +151,18 @@ export async function markRejected(
   });
   return count === 1;
 }
+
+/**
+ * 004:T102: the admin home's card of the ijazah requests, those waiting for a decision and when the
+ * oldest was sent; one waiting for its student's name is not the administrator's yet. No lock.
+ */
+export async function readIjazahRequestQueue(
+  tx: Client,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  const { _count, _min } = await tx.ijazahRequest.aggregate({
+    where: { status: 'pending' },
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
+  return { open: _count._all, oldestAt: _min.createdAt };
+}

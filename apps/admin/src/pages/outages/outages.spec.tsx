@@ -3,13 +3,14 @@
 // zone, its reason and who recorded it, in pages; the record form taking a local date and time for
 // each end, a zone and a mandatory reason, sending nothing until each is whole; the answer's
 // reclassified sessions said in words; a validation refusal said in place, any other failure the
-// generic words.
+// generic words. 004:T101: the window said with its length, and the second confirmation.
+import { addDays } from '@ijazah/time';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { cityName, dayMonthYear, timeOfDay } from '../../lib/format';
-import { panelTimeZone } from '../../lib/zone';
+import { panelTimeZone, todayIn } from '../../lib/zone';
 import { inBothLocales, mutation, query, refusal, renderApp } from '../../test/app-harness';
 
 afterEach(() => setLocale('ar'));
@@ -217,12 +218,12 @@ describe('/outages, the record (FR-445)', () => {
     await rowOf(newest.reason);
     queries.setQueryData(['review', 'list', null], { items: [] });
     const box = await form();
-    fill(box, { ...WHOLE, startTime: '9:05' });
+    fill(box, { ...WHOLE, startTime: '9:05', endTime: '14:05' });
     press(box);
     await waitFor(() =>
       expect(api.sessions.outages.record.mutate).toHaveBeenCalledWith({
         start: { localDate: '2026-11-10', localTime: '09:05' },
-        end: { localDate: '2026-11-10', localTime: '16:15' },
+        end: { localDate: '2026-11-10', localTime: '14:05' },
         timezone: 'Africa/Cairo',
         reason: 'صفحة حالة الخدمة أعلنت انقطاعًا',
       }),
@@ -325,6 +326,163 @@ describe('/outages, the record (FR-445)', () => {
     fill(box, { endTime: '17:00' });
     expect(box.queryByText(ar('admin.outages.dialog.refused.endNotAfterStart'))).toBeNull();
   });
+});
+
+describe('004:T101: an outage is confirmed with its length', () => {
+  const LONG = { ...WHOLE, startDate: '31/10/2026', endDate: '10/11/2026', endTime: '16:10' };
+  const again = (box: Form) =>
+    fireEvent.click(box.getByRole('button', { name: ar('admin.outages.dialog.confirmAgain') }));
+  /** An instant as the dialog prints it, in the zone typed. */
+  const at = (value: string, locale: 'ar' | 'en') =>
+    translate(locale, 'admin.common.dateTime', {
+      date: dayMonthYear(value, locale, 'Africa/Cairo'),
+      time: timeOfDay(value, locale, 'Africa/Cairo'),
+    });
+  /** A text without the isolates around its values. */
+  const bare = (text: string | null | undefined) => (text ?? '').replace(/[\u2066-\u2069]/g, '');
+  const textOf = (box: Form) =>
+    bare(
+      box.getByLabelText(ar('admin.outages.dialog.zone')).closest('section.dialog')?.textContent,
+    );
+
+  function recording() {
+    const opened = open();
+    opened.api.sessions.outages.record.mutate.mockResolvedValue({
+      outageId: O2,
+      startsAt: '2026-11-10T13:30:00.000Z',
+      endsAt: '2026-11-10T14:15:00.000Z',
+      reclassified: 0,
+    });
+    return opened;
+  }
+
+  it('says that a record is final, before any field is written', async () => {
+    open();
+    const box = await form();
+    expect(textOf(box)).toContain('لا يمكن التراجع عن تسجيل الانقطاع، ولا تعديل وقته بعد ذلك.');
+  });
+
+  it('40 minutes: the two ends and the length in words, sent by one press', async () => {
+    const { api } = recording();
+    const box = await form();
+    fill(box, { ...WHOLE, endTime: '16:10' });
+    const [from, to] = [at('2026-11-10T13:30:00Z', 'ar'), at('2026-11-10T14:10:00Z', 'ar')];
+    expect(textOf(box)).toContain(bare(`من ${from} إلى ${to} · 40 دقيقة`));
+    press(box);
+    await waitFor(() => expect(api.sessions.outages.record.mutate).toHaveBeenCalledOnce());
+  });
+
+  it('10 days and 40 minutes: the first press warns and sends nothing, the second sends once', async () => {
+    const { api } = recording();
+    const box = await form();
+    fill(box, LONG);
+    expect(textOf(box)).toContain('· 10 أيام و40 دقيقة');
+    expect(textOf(box)).not.toContain('هذا انقطاع طويل');
+    press(box);
+    await settle();
+    expect(api.sessions.outages.record.mutate).not.toHaveBeenCalled();
+    expect(textOf(box)).toContain('هذا انقطاع طويل: 10 أيام و40 دقيقة.');
+    expect(textOf(box)).not.toContain('نهاية الانقطاع بعد الوقت الحالي');
+    expect(box.queryByRole('button', { name: ar('admin.outages.dialog.confirm') })).toBeNull();
+    again(box);
+    await waitFor(() => expect(api.sessions.outages.record.mutate).toHaveBeenCalledOnce());
+  });
+
+  it('says the window and the long warning in English', async () => {
+    setLocale('en');
+    open();
+    const en = (key: MessageKey) => translate('en', key);
+    fireEvent.click(await screen.findByRole('button', { name: en('admin.outages.record') }));
+    const box = await dialog(en('admin.outages.dialog.title'));
+    for (const field of [
+      'startDate',
+      'startTime',
+      'endDate',
+      'endTime',
+      'zone',
+      'reason',
+    ] as const) {
+      fireEvent.change(box.getByLabelText(en(`admin.outages.dialog.${field}`)), {
+        target: { value: LONG[field] },
+      });
+    }
+    const said = () =>
+      bare(
+        box.getByLabelText(en('admin.outages.dialog.zone')).closest('section.dialog')?.textContent,
+      );
+    const [from, to] = [at('2026-10-31T13:30:00Z', 'en'), at('2026-11-10T14:10:00Z', 'en')];
+    expect(said()).toContain(bare(`From ${from} to ${to} · 10 days and 40 minutes`));
+    fireEvent.click(box.getByRole('button', { name: en('admin.outages.dialog.confirm') }));
+    expect(said()).toContain('This is a long outage: 10 days and 40 minutes.');
+  });
+
+  it('6 hours exactly are not long: one press', async () => {
+    const { api } = recording();
+    const box = await form();
+    fill(box, { ...WHOLE, endTime: '21:30' });
+    expect(textOf(box)).toContain('· 6 ساعات');
+    press(box);
+    await waitFor(() => expect(api.sessions.outages.record.mutate).toHaveBeenCalledOnce());
+  });
+
+  it('an end still to come is asked about again, and a long one says both', async () => {
+    const { api } = recording();
+    const box = await form();
+    const day = (days: number) =>
+      todayIn('Africa/Cairo', new Date(addDays(new Date(), days)))
+        .split('-')
+        .reverse()
+        .join('/');
+    fill(box, { ...WHOLE, startDate: day(1), endDate: day(1) });
+    press(box);
+    await settle();
+    expect(api.sessions.outages.record.mutate).not.toHaveBeenCalled();
+    expect(textOf(box)).toContain('نهاية الانقطاع بعد الوقت الحالي.');
+    expect(textOf(box)).not.toContain('هذا انقطاع طويل');
+    fill(box, { endDate: day(3) });
+    press(box);
+    await settle();
+    expect(textOf(box)).toContain('نهاية الانقطاع بعد الوقت الحالي.');
+    expect(textOf(box)).toContain('هذا انقطاع طويل');
+    again(box);
+    await waitFor(() => expect(api.sessions.outages.record.mutate).toHaveBeenCalledOnce());
+  });
+
+  it.each([
+    ['the end’s time', { endTime: '16:20' }],
+    ['the zone', { zone: 'Asia/Riyadh' }],
+    ['the reason', { reason: 'سبب آخر' }],
+  ] as const)(
+    'a change to %s after the first press is asked about again',
+    async (_case, changed) => {
+      const { api } = recording();
+      const box = await form();
+      fill(box, LONG);
+      press(box);
+      expect(textOf(box)).toContain('هذا انقطاع طويل');
+      fill(box, changed);
+      expect(textOf(box)).not.toContain('هذا انقطاع طويل');
+      press(box);
+      await settle();
+      expect(api.sessions.outages.record.mutate).not.toHaveBeenCalled();
+      expect(textOf(box)).toContain('هذا انقطاع طويل');
+    },
+  );
+
+  it.each([
+    ['an end not after the start', { endTime: '15:30' }],
+    ['a zone nobody knows', { zone: 'Africa/Nowhere' }],
+  ] as const)(
+    'writes no window for %s, and the server judges it as before',
+    async (_case, broken) => {
+      const { api } = recording();
+      const box = await form();
+      fill(box, { ...WHOLE, ...broken });
+      expect(textOf(box)).not.toContain(' · ');
+      press(box);
+      await waitFor(() => expect(api.sessions.outages.record.mutate).toHaveBeenCalledOnce());
+    },
+  );
 });
 
 describe('T058: RATE_LIMITED on /outages', () => {

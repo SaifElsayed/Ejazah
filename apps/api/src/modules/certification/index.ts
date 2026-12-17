@@ -438,3 +438,6 @@ export {
   type PartyRerenderStore,
   partyRerenderStore,
 } from './party-rerender.service.js';
+
+// 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
+export { readIjazahRequestQueue } from './ijazah-decision.repository.js';
