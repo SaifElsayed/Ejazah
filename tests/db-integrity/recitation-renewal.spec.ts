@@ -891,6 +891,15 @@ describe('the minutes a renewal’s lessons stretch over (PR #175 r1 A1)', () =>
     },
   );
 
+  it('an earlier month of another student on the package does: time_taken', async () => {
+    const on = await teacher();
+    await programmeOf(on, await person(), 'confirmed');
+    const student = await person();
+    const ended = await programmeOf(on, student, 'completed', false);
+    await monthEnds(on, student, ended, new Date(addDays(await databaseNow(), -2)));
+    expect((await teacherRead(on, ended)).renewalLateOpen?.state).toBe('time_taken');
+  });
+
   it.each([
     ['another on 18:00, after the added minutes', new Date('1970-01-01T18:00:00Z'), 30],
     ['another’s 30 minutes on 16:30, ending as it starts', new Date('1970-01-01T16:30:00Z'), 30],
