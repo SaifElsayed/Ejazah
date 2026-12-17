@@ -469,6 +469,19 @@ describe('POST /uploads/chat: a photo (T086; FR-490 as amended, R-SEC-4)', () =>
     }
   });
 
+  it('keeps its size: only a profile photo is scaled (002:T216)', async () => {
+    const large = await sharp({
+      create: { width: 2_000, height: 1_000, channels: 3, background: { r: 20, g: 90, b: 60 } },
+    })
+      .png()
+      .toBuffer();
+    const response = await upload({ filename: 'صورة.png', bytes: large });
+    expect(response.status).toBe(201);
+    await response.arrayBuffer();
+    const kept = Buffer.from(stored()[0]?.args[1] as Uint8Array);
+    expect(await sharp(kept).metadata()).toMatchObject({ width: 2_000, height: 1_000 });
+  });
+
   it('cleans it in a turn of the image line, after the parties are read and outside any transaction', async () => {
     await (await upload({ filename: 'a.jpg', bytes: JPEG_WITH_GPS })).arrayBuffer();
     expect(trace.slice(0, 6)).toEqual([

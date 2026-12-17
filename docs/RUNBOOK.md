@@ -572,6 +572,22 @@ session (`admins.resetMfa`, FR-173); the action is audited as
 administrator nobody can do it, so add a second ("Add admin" on the same page,
 its invite mail in the same folder) before you need one.
 
+**Scale the profile photos stored before 002:T216** — `POST /uploads/photos`
+stores a photo at 512 pixels on its long edge since that task; the ones stored
+earlier keep their size until this runs, once, on that database:
+
+```bash
+pnpm exec tsx scripts/ops/scale-photos.ts           # counts, writes nothing
+pnpm exec tsx scripts/ops/scale-photos.ts --apply   # scales them
+```
+
+`--apply` writes each smaller photo under its own key, so no row changes, and
+there is no way back: the large originals are gone for good. It can run beside
+the API (a photo replaced meanwhile leaves no file) and again (the second run
+scales nothing). It prints counts only; a photo it could not read is counted
+as failed and left as it was. A hosted server has nothing to scale: the route
+scaled its first photo already.
+
 ## Capacity
 
 **Password and one-time-code checks are expensive on purpose.** One Argon2id

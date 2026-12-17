@@ -41,7 +41,10 @@ describe('prefetchedSettings (002:T217)', () => {
   it('throws a missing or a refused value where it is read, never before', async () => {
     const live = readerOf({ a: 'ten' });
     const settings = await prefetchedSettings(live, ['a', 'gone']);
-    await expect(settings.read('a', z.int())).rejects.toMatchObject({ key: 'a', problem: 'invalid' });
+    await expect(settings.read('a', z.int())).rejects.toMatchObject({
+      key: 'a',
+      problem: 'invalid',
+    });
     await expect(settings.read('gone', z.int())).rejects.toMatchObject({
       key: 'gone',
       problem: 'missing',

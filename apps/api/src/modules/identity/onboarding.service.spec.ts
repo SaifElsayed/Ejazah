@@ -561,7 +561,10 @@ describe('an identity without a verified email (FR-122)', () => {
   it.each(['password', 'google', 'apple'] as const)(
     'mails an address in use (%s) once that it already has an account, with no code, and creates nothing',
     async (owner) => {
-      const { onboardingToken } = await providerToken('apple', { email: null, emailVerified: false });
+      const { onboardingToken } = await providerToken('apple', {
+        email: null,
+        emailVerified: false,
+      });
       const account = await createAccount(database, {
         ...(owner === 'password'
           ? { passwordHash: 'a stored hash' }

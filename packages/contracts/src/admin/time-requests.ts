@@ -51,9 +51,7 @@ export const timeRequestAdminRefusal = z.enum([
 
 export type EnrollmentsCancelTimeRequestInput = z.infer<typeof enrollmentsCancelTimeRequestInput>;
 export type EnrollmentsReturnTimeRequestInput = z.infer<typeof enrollmentsReturnTimeRequestInput>;
-export type EnrollmentsTimeRequestActionOutput = z.infer<
-  typeof enrollmentsTimeRequestActionOutput
->;
+export type EnrollmentsTimeRequestActionOutput = z.infer<typeof enrollmentsTimeRequestActionOutput>;
 export type TimeRequestAdminRefusal = z.infer<typeof timeRequestAdminRefusal>;
 
 // 006:T045 of specs/006-programme (B-MW lane g; SRS DEC-125; FR-785; owner-decisions §C3 23, §C1 14):

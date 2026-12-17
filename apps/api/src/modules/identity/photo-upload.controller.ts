@@ -30,6 +30,11 @@
 // `sharp` may never stop it (the note under T081); the turn stays with it, since it may still hold its
 // memory. A refused upload writes one info line: the uploader, the code, and which of the line's and
 // the time's refusals it was (`imageRefusalFields`).
+//
+// T216 (the owner's decision 16 of 2026-12-16; night review N7): the photo is scaled, in that same
+// turn, to `PROFILE_PHOTO_EDGE_PIXELS` on its long edge, its shape kept and never enlarged; the chat's
+// documents and the teacher's signature share the strip and keep their size. A photo whose key could
+// not be written is removed from storage again, since no row would ever name it.
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -40,6 +45,7 @@ import {
   PHOTO_TURN_WAIT_MS,
   PHOTO_TURNS_WAITING_MAX,
   PHOTOS_PROCESSED_AT_ONCE,
+  PROFILE_PHOTO_EDGE_PIXELS,
   type SniffedType,
 } from '../../platform/guards/upload.middleware.js';
 import type { Logger } from '../../platform/logging/logger.js';
@@ -85,13 +91,15 @@ function unreadable(cause: unknown): DomainError {
 }
 
 /**
- * The photo upright, re-encoded in its own type, with no metadata (T145). Past its time, one error
- * line of its size and type, written once and only written (T081).
+ * The photo upright, re-encoded in its own type, with no metadata (T145), its long edge at most
+ * `edge` when one is given (T216). Past its time, one error line of its size and type, written once
+ * and only written (T081).
  */
 export async function withoutMetadata(
   type: SniffedType,
   bytes: Buffer,
   log: Pick<Logger, 'error'>,
+  edge?: number,
 ): Promise<Buffer> {
   const ended = onPhotoOverTime(() => {
     log.error(
@@ -100,29 +108,50 @@ export async function withoutMetadata(
     );
   });
   try {
-    return await stripped(type, bytes);
+    return await stripped(type, bytes, edge);
   } finally {
     ended();
   }
 }
 
-async function stripped(type: SniffedType, bytes: Buffer): Promise<Buffer> {
-  const { width, height } = await sharp(bytes)
+/**
+ * A stored photo scaled to its display size as the route now stores one, or null when it is already
+ * within it (T216): for `scripts/ops/scale-photos.ts`, the photos stored before.
+ */
+export async function photoAtDisplaySize(
+  type: SniffedType,
+  bytes: Buffer,
+  log: Pick<Logger, 'error'>,
+): Promise<Buffer | null> {
+  const { width, height } = await sizeOf(bytes);
+  return Math.max(width, height) <= PROFILE_PHOTO_EDGE_PIXELS
+    ? null
+    : withoutMetadata(type, bytes, log, PROFILE_PHOTO_EDGE_PIXELS);
+}
+
+async function sizeOf(bytes: Buffer): Promise<{ readonly width: number; readonly height: number }> {
+  return sharp(bytes)
     .metadata()
     .catch((error: unknown) => {
       throw unreadable(error);
     });
+}
+
+async function stripped(type: SniffedType, bytes: Buffer, edge?: number): Promise<Buffer> {
+  const { width, height } = await sizeOf(bytes);
   if (width * height > PHOTO_MAX_INPUT_PIXELS) {
     throw new DomainError('VALIDATION_FAILED', 'The image has more pixels than allowed.');
   }
   const upright = sharp(bytes, { limitInputPixels: PHOTO_MAX_INPUT_PIXELS })
     .timeout({ seconds: PHOTO_PROCESSING_TIMEOUT_SECONDS })
     .rotate();
-  return (type === 'image/png' ? upright.png() : upright.jpeg())
-    .toBuffer()
-    .catch((error: unknown) => {
-      throw unreadable(error);
-    });
+  const sized =
+    edge === undefined
+      ? upright
+      : upright.resize({ width: edge, height: edge, fit: 'inside', withoutEnlargement: true });
+  return (type === 'image/png' ? sized.png() : sized.jpeg()).toBuffer().catch((error: unknown) => {
+    throw unreadable(error);
+  });
 }
 
 /** One line per refused upload: the uploader, the code and its reason (T081). */
@@ -147,11 +176,25 @@ export function photoUploadRoute({
     refuses: ['suspended', 'banned'],
     refused: logRefusal,
     handle: async ({ uploader, type, bytes }) => {
-      const stored = await turns.take(() => withoutMetadata(type, bytes, log));
+      const stored = await turns.take(() =>
+        withoutMetadata(type, bytes, log, PROFILE_PHOTO_EDGE_PIXELS),
+      );
       const extension = type === 'image/png' ? 'png' : 'jpg';
       const key = `photos/${uploader.userId}/${randomUUID()}.${extension}`;
       await storage.put(key, stored, type);
-      const previous = await users.replacePhotoKey(uploader.userId, key);
+      let previous: string | null;
+      try {
+        previous = await users.replacePhotoKey(uploader.userId, key);
+      } catch (error: unknown) {
+        await storage.remove(key).catch(() => {
+          // An orphan file: named by its owner alone, never its key (R-SEC-2).
+          log.warn(
+            { userId: uploader.userId },
+            'A refused photo could not be removed from storage',
+          );
+        });
+        throw error;
+      }
       if (previous !== null && previous !== key) {
         await storage.remove(previous).catch((error: unknown) => {
           // T150: no row names the file any more, so the account's deletion never erases it; named

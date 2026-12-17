@@ -8,6 +8,14 @@ import { describe, expect, it } from 'vitest';
 import { toErrorShape } from '../../apps/api/src/surfaces/procedures.js';
 import { discoverySurface } from './discovery-world.js';
 
+/** The account's two calls of the same caller, which the world's own type does not name. */
+interface AccountCaller {
+  readonly account: {
+    me(): Promise<unknown>;
+    updateProfile(input: { readonly displayName: string }): Promise<unknown>;
+  };
+}
+
 const key = () => ({ idempotencyKey: `typed-text-${randomUUID()}` });
 
 describe('text that cannot be shown (002:T218)', { tags: ['database'], timeout: 120_000 }, () => {
@@ -15,8 +23,9 @@ describe('text that cannot be shown (002:T218)', { tags: ['database'], timeout: 
     const surface = await discoverySurface();
     const { enrollmentId, sessions, student } = await surface.freshSessionPair('male');
     const { caller } = student;
-    const before = await caller.account.me();
-    const renamed = (displayName: string) => () => caller.account.updateProfile({ displayName });
+    const { account } = caller as unknown as AccountCaller;
+    const before = await account.me();
+    const renamed = (displayName: string) => () => account.updateProfile({ displayName });
     const attempts: Record<string, () => Promise<unknown>> = {
       'a NUL in a message': () => caller.chat.send({ enrollmentId, body: 'a\u0000b', ...key() }),
       'a NUL in a search': () => caller.discovery.browse({ query: 'a\u0000' }),
@@ -38,11 +47,11 @@ describe('text that cannot be shown (002:T218)', { tags: ['database'], timeout: 
     expect(answers).toEqual(
       Object.fromEntries(Object.keys(attempts).map((name) => [name, 'VALIDATION_FAILED'])),
     );
-    expect(await caller.account.me()).toEqual(before);
+    expect(await account.me()).toEqual(before);
     expect((await caller.chat.list({ enrollmentId })).messages).toEqual([]);
 
     // What people do write still passes.
     await caller.chat.send({ enrollmentId, body: 'السلام عليكم\nكيف حالك؟ 🙂', ...key() });
-    await caller.account.updateProfile({ displayName: 'محمد\u200cرضا' });
+    await account.updateProfile({ displayName: 'محمد\u200cرضا' });
   });
 });

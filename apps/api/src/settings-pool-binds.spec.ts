@@ -35,7 +35,9 @@ describe('the settings reader has its own pool in both processes (002:T217)', ()
     const calls = callsOf(file);
     const readers = calls.filter(({ callee }) => callee.endsWith('createSettingsReader'));
     expect(readers.map(({ args }) => args)).toEqual([['settingsDatabase']]);
-    const pools = calls.filter(({ callee }) => callee === 'openDatabase').map(({ args }) => args[1]);
+    const pools = calls
+      .filter(({ callee }) => callee === 'openDatabase')
+      .map(({ args }) => args[1]);
     expect(pools).toHaveLength(2);
     expect(pools[1]).toContain('poolMax: config.DATABASE_SETTINGS_POOL_MAX');
     const closed = calls.filter(({ callee }) => callee === 'closeDatabase');

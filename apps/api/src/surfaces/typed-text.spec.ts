@@ -19,7 +19,9 @@ interface Node {
 type Direction = 'input' | 'output';
 
 function schemaOf(parser: unknown, direction: Direction): Node {
-  const standard = (parser as { '~standard': { jsonSchema: Record<string, unknown> } })['~standard'];
+  const standard = (parser as { '~standard': { jsonSchema: Record<string, unknown> } })[
+    '~standard'
+  ];
   const read = standard.jsonSchema[direction] as (options: object) => Node;
   // As the contract snapshot reads one: a void answer is no field.
   return read({ target: 'draft-2020-12', libraryOptions: { unrepresentable: 'any' } });
@@ -48,15 +50,17 @@ const surfaces = { app: appRouter, admin: adminRouter };
 
 function strings(direction: Direction) {
   return Object.entries(surfaces).flatMap(([surface, router]) =>
-    Object.entries(router._def.procedures as Record<string, unknown>).flatMap(([name, procedure]) => {
-      const { inputs, output } = (
-        procedure as { _def: { inputs: readonly unknown[]; output?: unknown } }
-      )._def;
-      const parsers = direction === 'input' ? inputs : output === undefined ? [] : [output];
-      return parsers
-        .flatMap((parser) => stringsOf(schemaOf(parser, direction)))
-        .map(({ path, node }) => ({ at: `${surface}.${name} ${path}`, node }));
-    }),
+    Object.entries(router._def.procedures as Record<string, unknown>).flatMap(
+      ([name, procedure]) => {
+        const { inputs, output } = (
+          procedure as { _def: { inputs: readonly unknown[]; output?: unknown } }
+        )._def;
+        const parsers = direction === 'input' ? inputs : output === undefined ? [] : [output];
+        return parsers
+          .flatMap((parser) => stringsOf(schemaOf(parser, direction)))
+          .map(({ path, node }) => ({ at: `${surface}.${name} ${path}`, node }));
+      },
+    ),
   );
 }
 

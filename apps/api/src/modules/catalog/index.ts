@@ -107,7 +107,11 @@ import type {
   PricingCountryPort,
   RatesInForcePort,
 } from '../pricing/index.js';
-import { ASSESSMENT_PRICE_SETTINGS, PackagesService, type PackagesStore } from './packages.service.js';
+import {
+  ASSESSMENT_PRICE_SETTINGS,
+  PackagesService,
+  type PackagesStore,
+} from './packages.service.js';
 import { SubjectsRepository } from './subjects.repository.js';
 import { type SubjectsReader, SubjectsService } from './subjects.service.js';
 import { signatureOf, writeSignature } from './teacher-signature.repository.js';

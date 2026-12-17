@@ -937,8 +937,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 
 - [ ] T215 The panel approves a teacher of the recitation track alone (V1; DEC-131). `blockedReasons` asks for an approved ijazah only when the tracks do not include `recitation`, as the server does. Acceptance: recitation alone approved; both tracks with a rejected ijazah approved; ijazah alone still blocked.
   - Batch: A2, lane E.
-- [ ] T216 A photo is scaled to 512 pixels before it is stored, and its file removed when its row fails (decision 16, N7; M16; closes 003:T072). A one-time command scales the stored ones, run on his word. Acceptance: 4,000 by 3,000 in, at most 512 on the long edge out; `night-a2-photo.spec.ts`.
+- [x] T216 A photo is scaled to 512 pixels before it is stored, and its file removed when its row fails (decision 16, N7; M16; closes 003:T072). A one-time command scales the stored ones, run on his word. Acceptance: 4,000 by 3,000 in, at most 512 on the long edge out; `night-a2-photo.spec.ts`.
   - Batch: A2, lane D.
+  - Done 2026-12-17: a profile photo is stored at 512 pixels on its long edge (`PROFILE_PHOTO_EDGE_PIXELS`), upright, never enlarged; a chat document and a signature keep their size. A photo whose key could not be written is removed again. `scripts/ops/scale-photos.ts` scales the photos stored before, counts only without `--apply`; not run outside its spec, the owner's word is still needed. Closes 003:T072.
 - [x] T217 The settings reader has its own small pool (decision 15; M14). **First the failing test:** `poolMax: 2`, two homes at once. Then the home and explore read their settings before their transaction.
   - Batch: A2, lane D.
   - Done 2026-12-17: `DATABASE_SETTINGS_POOL_MAX` (2) for a pool of the settings reader's own, in both processes; both homes and explore's three reads take their settings before their transaction (`prefetchedSettings`). Red first as expected: two homes, and two pages of explore, at once on a pool of two failed after 5 s (`settings-pool.spec.ts`).

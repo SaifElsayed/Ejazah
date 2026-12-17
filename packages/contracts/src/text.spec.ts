@@ -55,7 +55,10 @@ describe('the shared text rule (002:T218)', () => {
   });
 
   it('reaches the message, the search and the birth year', () => {
-    const on = { enrollmentId: '018f3a52-7a3b-7c1e-9d2f-3b5a6c7d8e9f', idempotencyKey: 'k'.repeat(20) };
+    const on = {
+      enrollmentId: '018f3a52-7a3b-7c1e-9d2f-3b5a6c7d8e9f',
+      idempotencyKey: 'k'.repeat(20),
+    };
     expect(takes(chatSendInput, { ...on, body: 'a\nb' })).toBe(true);
     expect(takes(chatSendInput, { ...on, body: 'a\u0000b' })).toBe(false);
     expect(takes(discoveryBrowseInput, { query: 'a\u0000' })).toBe(false);
