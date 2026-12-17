@@ -490,6 +490,7 @@ async function usesOf(
       status: true,
       cancellationReason: true,
       slotId: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
   // 006:T039: a closed enrollment holds every weekly time of it (this file's head).
@@ -521,6 +522,7 @@ async function usesOf(
             snapshotDurationMinutes: true,
             status: true,
             cancellationReason: true,
+            programme: { select: { enrollmentId: true } },
           },
         },
       },
@@ -548,13 +550,15 @@ async function usesOf(
   // T070 A1: every candidate's cases in one statement, not one per enrollment.
   const casesOf = await compensationCasesAmong(tx, [...closed.keys()]);
   for (const { enrollment, holds } of closed.values()) {
-    const { id, status, cancellationReason } = enrollment;
+    const { id, status, cancellationReason, programme } = enrollment;
     const stillFree = [...holds].filter(isFree);
     if (stillFree.length === 0) continue;
     const ending = closingOf({
       status,
       lastCancellationReason: cancellationReason,
       endCase: latestEndCaseOf(casesOf.get(id) ?? []),
+      // 004:T098 (DEC-155): a programme's end holds nothing.
+      programme: programme !== null,
     });
     if (ending === undefined || !ending.restorable) continue;
     const until = await restorableUntil(ending.closingCase.createdAt, ending.kind, windowDays);

@@ -22,6 +22,8 @@ export interface HeldEnrollment {
   /** The last cancellation's reason while `cancelled`; null otherwise (a restore clears it). */
   readonly cancellationReason: EnrollmentCancellationReason | null;
   readonly slotReleasedAt: Date | null;
+  /** 004:T098 (DEC-155): whether it is a programme, whose end is final. */
+  readonly programme: boolean;
 }
 
 /**
@@ -43,12 +45,17 @@ export async function heldEnrollmentOf(
       confirmedAt: true,
       cancellationReason: true,
       slotReleasedAt: true,
+      programme: { select: { enrollmentId: true } },
     },
   });
   if (row === null) return null;
   const { current, held } = await enrollmentTimes(tx, id);
   const slotIds = [...new Set([...current, ...held].map(({ slotId }) => slotId))];
-  return { ...row, slotIds: slotIds.length === 0 ? [row.slotId] : slotIds };
+  return {
+    ...row,
+    slotIds: slotIds.length === 0 ? [row.slotId] : slotIds,
+    programme: row.programme !== null,
+  };
 }
 
 /**

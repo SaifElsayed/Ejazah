@@ -176,7 +176,9 @@ export const enrollmentSideStore: EnrollmentSideStore = {
   activeHoldsAmong,
   teacherSlotsOf,
   readSlot,
-  releaseHeld: (tx, enrollmentId, windowDays) => releaseHeldSlot(tx, enrollmentId, { windowDays }),
+  releaseHeld: (tx, enrollmentId, windowDays) =>
+    // 004:T098: a direct end's, the one caller of the side's release.
+    releaseHeldSlot(tx, enrollmentId, { windowDays, ofDirectEnd: true }),
   programmeTimesOf: (tx, studentUserIds, window, exceptEnrollmentId) =>
     programmeTimesOf(tx, studentUserIds, window, { exceptEnrollmentId }),
 };

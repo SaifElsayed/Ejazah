@@ -172,10 +172,33 @@ async function confirmedWorld(): Promise<World> {
     ],
     skipDuplicates: true,
   });
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;
+}
+
+/** T098: the enrollment becomes a running programme, as an ijazah's or a recitation's booking writes it. */
+async function makeProgramme({ enrollmentId }: World): Promise<void> {
+  await database.programme.create({
+    data: {
+      enrollmentId,
+      state: 'active',
+      track: 'recitation',
+      teacherSharePercent: 70,
+      assessmentTeacherPercent: 70,
+      halfReleasePercent: null,
+      assessmentNotes: 'يحفظ جزء عم',
+      offeredAt: new Date('2026-08-02T07:00:00Z'),
+      payByAt: new Date('2026-08-05T07:00:00Z'),
+      paymentPlan: 'in_full',
+    },
+  });
 }
 
 const banStudent = (studentId: string) =>
@@ -363,6 +386,51 @@ describe('the lists answer paused (FR-506), both roles', () => {
       (await lists.enrollment(w.studentId, { enrollmentId: w.enrollmentId })).sessions,
     ).toEqual([]);
   });
+});
+
+// 004:T098 (SRS DEC-155; decision 10): a programme a ban ended is final, so nothing of it is held.
+describe('a running programme ended by a ban (T098)', () => {
+  it.each([
+    ['a student’s', banStudent, lift, (w: World) => w.studentId, 'student_banned'],
+    ['a teacher’s', banTeacher, liftTeacher, (w: World) => w.teacherId, 'teacher_ended'],
+  ] as const)(
+    '%s: ended and not paused, its time free at once, nothing left for the sweep; the lift names it and leaves it ended with its case',
+    async (_whose, ban, liftBan, personOf, reason) => {
+      const w = await confirmedWorld();
+      await makeProgramme(w);
+      const other = await confirmedWorld();
+      await ban(personOf(w));
+
+      expect(await slotTaken(w)).toBe(false);
+      const asTeacher = (await lists.students(w.teacherId, { tab: 'ended' })).items[0];
+      const asStudent = (await lists.enrollments(w.studentId, { tab: 'ended' })).items[0];
+      expect(asTeacher).toMatchObject({ enrollmentId: w.enrollmentId, paused: false });
+      expect(asStudent).toMatchObject({ enrollmentId: w.enrollmentId, paused: false });
+
+      await holdOver(w.enrollmentId);
+      await sweepOf().run();
+      expect(await holdEndsOf(w.enrollmentId)).toBe(0);
+
+      const { move } = await liftBan(personOf(w));
+      expect(move.after).toMatchObject({ accountStatus: 'active' });
+      expect(move.enrollments).toEqual([
+        { enrollmentId: w.enrollmentId, restored: false, cause: 'programme_enrollment' },
+      ]);
+      expect(
+        await database.enrollment.findUniqueOrThrow({
+          where: { id: w.enrollmentId },
+          select: { status: true, disputes: { select: { reason: true, status: true } } },
+        }),
+      ).toEqual({ status: 'cancelled', disputes: [{ reason, status: 'open' }] });
+
+      // An old enrollment that is no programme keeps DEC-69: held, then restored by the lift.
+      await ban(personOf(other));
+      expect(await slotTaken(other)).toBe(true);
+      expect((await liftBan(personOf(other))).move.enrollments).toEqual([
+        { enrollmentId: other.enrollmentId, restored: true },
+      ]);
+    },
+  );
 });
 
 describe('the hold’s end recorded (FR-505; the sweep close-slot-holds runs)', () => {

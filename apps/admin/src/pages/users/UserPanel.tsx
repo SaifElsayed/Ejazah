@@ -14,7 +14,7 @@
 // B42b, T075 of specs/004-sessions (FR-502; SRS FR-ADMIN-5 as amended, DEC-66, DEC-69): «رفع الحظر»
 // on a banned student's or teacher's record and «إلغاء سحب الاعتماد» on a revoked teacher's, at any
 // time, opening `UserLiftDialog` with the record's `enrollmentsSlotHeldUntil` and
-// `banRestoreWindowDays`; the student's ban says the days too (Q-O2 (a)). A deleted account offers
+// `banRestoreWindowDays`. A deleted account offers
 // none, as the server answers it `NOT_FOUND`. None of the board's date of birth, sign-in method,
 // time zone, enrollments' summary, identity requests, «require an identity proof», «bar from
 // ijazahs» or a teacher's standing actions (the note under T058, Q2).
@@ -365,7 +365,6 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         <StudentStandingDialog
           kind={opened.kind}
           student={{ studentUserId: record.userId, displayName: name }}
-          banRestoreWindowDays={record.banRestoreWindowDays}
           onClose={() => setOpened(null)}
           onDone={() => {
             setOpened(null);

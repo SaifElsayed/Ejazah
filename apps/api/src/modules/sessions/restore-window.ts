@@ -38,6 +38,13 @@
 // step 1 and `closingCaseReason` read this rule, so the hold, the restore and the panel cannot
 // disagree (FR-503).
 //
+// T098 (SRS DEC-155, amending DEC-66 and DEC-69 for programmes; the owner's decisions 10 and V3): A
+// PROGRAMME NEVER COMES BACK. The rule has two parts: `endingOf`, the closing's kind and its case, as
+// above, read for what a lift names and for a direct end's release; and over it `closingOf`, whether
+// the enrollment can come back, which answers none for a programme. Every hold, page and restore reads
+// `closingOf`, so a programme's weekly time is free from its end. An old enrollment that is no
+// programme keeps the rule above.
+//
 // The window's setting follows the kind: `ban_restore_window_days` for a ban's or a revocation's
 // closing, `enrollment_restore_window_days` otherwise, a direct end's included (SRS FR-CANCEL-9).
 // The caller hands in how a setting is read (`windowDaysOf` over the settings), so a setting is read
@@ -84,13 +91,18 @@ export type ClosingKind =
   // 003:T125, Q-A1 (a): the direct end on the teacher's stop, its case `teacher_ended`.
   | 'teacher_stopped';
 
-/** T070: what the rule reads of an enrollment's closing. */
-export interface ClosingFacts {
+/** T070: what the rule reads of an enrollment's ending. */
+export interface EndingFacts {
   readonly status: EnrollmentStatus;
   /** Its last cancellation's reason (`enrollments.cancellation_reason` while `cancelled`); null for none. */
   readonly lastCancellationReason: string | null;
   /** Its latest end case (`latestEndCaseOf`); null for none. */
   readonly endCase: EnrollmentCase | null;
+}
+
+/** T098: an ending's facts, and whether the enrollment is a programme (it has a `programmes` row). */
+export interface ClosingFacts extends EndingFacts {
+  readonly programme: boolean;
 }
 
 /** T070: a closing the rule admits, its case, and whether that case is still open. */
@@ -128,16 +140,24 @@ export function latestEndCaseOf(cases: readonly EnrollmentCase[]): EnrollmentCas
   return cases.find(({ reason }) => END_REASONS.has(reason)) ?? null;
 }
 
-/** T070: the closing's kind and its case, or none for a closing the rule never admits. */
-export function closingOf({
+/**
+ * T070, T098: the closing's kind and its case, a programme's too, or none for a closing the rule never
+ * admits. It says how the enrollment ended, never whether it can come back (`closingOf`).
+ */
+export function endingOf({
   status,
   lastCancellationReason,
   endCase,
-}: ClosingFacts): Closing | undefined {
+}: EndingFacts): Closing | undefined {
   if (endCase === null) return undefined;
   const kind = kindsOf(status, lastCancellationReason).get(endCase.reason);
   if (kind === undefined) return undefined;
   return { kind, closingCase: endCase, restorable: endCase.status === 'open' };
+}
+
+/** T070, T098: the closing that can come back, or that holds a slot: none for a programme. */
+export function closingOf({ programme, ...ending }: ClosingFacts): Closing | undefined {
+  return programme ? undefined : endingOf(ending);
 }
 
 /** T070: the window setting of a closing's kind. */

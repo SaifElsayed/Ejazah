@@ -96,6 +96,8 @@ function row(id: string, overrides: Partial<ListedEnrollmentRow> = {}): ListedEn
     slotReleasedAt: null,
     // 004:T082: a direct end's reason, answered as `endedByAdmin`.
     adminEndReason: null,
+    // 004:T098: no programme, so a ban's closing is paused while held.
+    programme: null,
     ...overrides,
   };
 }

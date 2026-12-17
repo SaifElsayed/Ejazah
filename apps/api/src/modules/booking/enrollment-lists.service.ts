@@ -472,6 +472,8 @@ async function isPaused(
     status: row.status,
     lastCancellationReason: row.cancellationReason,
     endCase: latestEndCaseOf(cases),
+    // 004:T098 (DEC-155): an ended programme reads as ended, never paused.
+    programme: row.programme !== null,
   });
   if (closing === undefined || !closing.restorable || !BAN_CLOSINGS.has(closing.kind)) return false;
   const until = await restorableUntil(closing.closingCase.createdAt, closing.kind, windowDays);

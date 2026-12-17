@@ -156,6 +156,7 @@ function world(given: Given = {}) {
               sessionCount: 4,
               cancellationReason: null,
               slotReleasedAt: null,
+              programme: false,
             },
           ],
         };
@@ -218,7 +219,8 @@ async function refusalOf(attempt: Promise<unknown>) {
     () => undefined,
     (error: unknown) => error,
   );
-  if (!(thrown instanceof DomainError)) throw new Error(`expected a refusal, got ${String(thrown)}`);
+  if (!(thrown instanceof DomainError))
+    throw new Error(`expected a refusal, got ${String(thrown)}`);
   return { code: thrown.code, details: thrown.details, logged: isRefusalLogged(thrown) };
 }
 

@@ -184,6 +184,7 @@ function reinstatementOver(
     // T074 FU4 (rule d): the page's two new columns.
     cancellationReason: null,
     slotReleasedAt: null,
+    programme: false,
   }));
   const store: TeacherReinstatementStore = {
     pausedCaseOf: async (_tx, enrollmentId) => {
