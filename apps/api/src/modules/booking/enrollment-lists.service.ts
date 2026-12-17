@@ -249,6 +249,11 @@ export interface EnrollmentIjazahRequests {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, EnrollmentIjazahRequest>>;
+  /** 005:T047: the student's oldest request waiting for their name, for the home; null with none. */
+  awaitingName(
+    tx: Transaction,
+    studentUserId: string,
+  ): Promise<{ readonly enrollmentId: string; readonly teacherUserId: string } | null>;
 }
 
 /** What the lists read, each through its owner's entry, on the caller's transaction; faked in a spec. */
@@ -337,6 +342,8 @@ export interface EnrollmentListsStore {
   ): Promise<ReadonlyMap<string, readonly EnrollmentCase[]>>;
   /** 005:T006: each enrollment's latest ijazah request, through `EnrollmentIjazahRequests`. */
   ijazahRequestsOf: EnrollmentIjazahRequests['of'];
+  /** 005:T047: the request waiting for the student's name, through the same port. */
+  awaitingNameOf: EnrollmentIjazahRequests['awaitingName'];
   /**
    * 006:T019, T020 (Q-3 (a)): of `enrollmentIds`, each programme's marker, absent for an enrollment
    * that is no programme; composed by `createEnrollmentListServices` (`programmeMarkersOver`).
@@ -391,7 +398,7 @@ export interface PendingMoveRequest {
 }
 
 /** The entries `createEnrollmentListServices` joins over its own bindings and settings. */
-type JoinedEntries = 'ijazahRequestsOf' | 'programmesOf' | 'monthPaymentsOf';
+type JoinedEntries = 'ijazahRequestsOf' | 'awaitingNameOf' | 'programmesOf' | 'monthPaymentsOf';
 
 /**
  * The store over booking's own queries and the owners' entries (R-API-6); the ijazah requests are
@@ -1315,6 +1322,26 @@ async function studentRequiredOf(
     .sort(byPaymentThenDeadline);
 }
 
+/** 005:T047 (decision 11): the ijazah waiting for the student's name, whatever became of its enrollment. */
+async function certificateNameWantedOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  studentUserId: string,
+): Promise<Pick<EnrollmentsHomeOutput, 'certificateNameWanted'>> {
+  const waiting = await store.awaitingNameOf(tx, studentUserId);
+  if (waiting === null) return {};
+  const { enrollmentId, teacherUserId: teacherId } = waiting;
+  const named = await store.namesOf(tx, [teacherId]);
+  const unnamed = await store.otherGenderAmong(tx, studentUserId, [teacherId]);
+  const names = new Map([...named].map(([id, name]) => [id, unnamed.has(id) ? null : name]));
+  return {
+    certificateNameWanted: {
+      enrollmentId,
+      teacher: { teacherId, ...partyNameOf(names, teacherId) },
+    },
+  };
+}
+
 /** `enrollments.home`: the student's home over their own active enrollments (FR-390, FR-415, FR-416). */
 export async function studentHomeOf(
   tx: Transaction,
@@ -1324,7 +1351,8 @@ export async function studentHomeOf(
   windowDays: WindowDays,
 ): Promise<EnrollmentsHomeOutput> {
   const rows = await store.activeOfStudent(tx, studentUserId);
-  if (rows.length === 0) return { enrolled: false, required: [], upcoming: [] };
+  const wanted = await certificateNameWantedOf(tx, store, studentUserId);
+  if (rows.length === 0) return { enrolled: false, ...wanted, required: [], upcoming: [] };
   const context = await contextOf(tx, store, rows, ofTeacher, clock.now, windowDays);
   // 004:T074: a paused enrollment shows nothing (this file's head, «PAUSED»).
   const live = rows.filter(({ id }) => !context.paused.has(id));
@@ -1358,6 +1386,7 @@ export async function studentHomeOf(
   const required = await studentRequiredOf(tx, store, live, context, clock);
   return {
     enrolled: true,
+    ...wanted,
     required,
     ...(first === undefined
       ? {}
@@ -1627,6 +1656,7 @@ export function createEnrollmentListServices({
   const store: EnrollmentListsStore = {
     ...entries,
     ijazahRequestsOf: (tx, enrollmentIds) => ijazahRequests.of(tx, enrollmentIds),
+    awaitingNameOf: (tx, studentUserId) => ijazahRequests.awaitingName(tx, studentUserId),
     programmesOf: entries.programmesOf ?? programmeMarkersOver(programmesAmong, settings),
     monthPaymentsOf: entries.monthPaymentsOf ?? monthPaymentsOver(programmeReads, settings),
   };

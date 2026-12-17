@@ -412,6 +412,21 @@ describe('send freezes the request (T006)', () => {
     expect(await noticesOf(w.teacherId)).toEqual([]);
   });
 
+  // 005:T047: the home's read of it, gone with the name.
+  it('answers the oldest request waiting for the name, until the name is given', async () => {
+    const w = await world(null);
+    const read = () => database.$transaction((tx) => requests.awaitingName(tx, w.studentId));
+    expect(await read()).toBeNull();
+    await send(w);
+    expect(await read()).toEqual({ enrollmentId: w.enrollmentId, teacherUserId: w.teacherId });
+    await namesService().setOwn(
+      w.studentId,
+      { name: 'مريم بنت أحمد', idempotencyKey: `probe-name-${randomUUID()}` },
+      recordingList().list,
+    );
+    expect(await read()).toBeNull();
+  });
+
   it("publishes the release on an administrator's change too, through the kind's list (005:T019, Q-T1)", async () => {
     const w = await world(null);
     await send(w);

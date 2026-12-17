@@ -441,7 +441,9 @@ async function holdOn(on: Teacher, slotId: string): Promise<string> {
             ttlMinutes: 10,
             graceMinutes: 5,
             leadHours: 24,
-            bufferWeeks: async () => 0,
+            // A week more than the seed's 0: run on the time's own weekday, the ended month's hold
+            // would be over by the first lesson, with no payment to free it.
+            bufferWeeks: async () => 1,
             windowDays: async () => 14,
           },
           orders: orderStandingsOf,

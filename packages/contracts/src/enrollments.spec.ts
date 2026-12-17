@@ -339,7 +339,9 @@ describe('006:T019: a programme’s enrollment (Q-3 (a), Q-4 (a))', () => {
     expect(studentEnrollmentItem.parse(ijazah)).not.toHaveProperty('programme');
     const active = { state: 'active', payBy: null, payReminderFrom: null } as const;
     const detail = { ...ijazah, programme: active, sessions: [], complaintOpen: false };
-    expect(enrollmentsGetOutput.parse({ ...detail, ijazahRequest: null }).programme).toEqual(active);
+    expect(enrollmentsGetOutput.parse({ ...detail, ijazahRequest: null }).programme).toEqual(
+      active,
+    );
   });
 
   it('refuses a marker with an unknown state, a missing payBy or a reminder not an instant', () => {
@@ -442,6 +444,15 @@ describe('003:T137: the student’s home (`enrollments.home`)', () => {
       required: [],
       upcoming: [],
     });
+  });
+
+  // 005:T047 (R-API-9): a field of its own, for an installed app stops at a row kind it does not know.
+  it('names the ijazah waiting for the student’s name beside the rows, absent where none does', () => {
+    const certificateNameWanted = { enrollmentId: ids.enrollment, teacher };
+    expect(enrollmentsHomeOutput.parse({ ...home, certificateNameWanted })).toMatchObject({
+      certificateNameWanted,
+    });
+    expect(enrollmentsHomeOutput.parse(home)).not.toHaveProperty('certificateNameWanted');
   });
 
   it('refuses a fourth session after the hero (the notes item 54: 3, a code constant)', () => {

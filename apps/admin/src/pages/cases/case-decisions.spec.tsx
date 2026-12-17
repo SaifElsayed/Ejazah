@@ -377,6 +377,7 @@ describe('creating a paid month’s sessions from its case', () => {
   it.each([
     ['time_still_taken', 'admin.cases.generate.refused.timeTaken'],
     ['party_suspended', 'admin.cases.generate.refused.partySuspended'],
+    ['gender_mismatch', 'admin.cases.generate.refused.genderMismatch'],
     ['no_month_to_generate', 'admin.cases.generate.refused.noMonth'],
   ] as const)('refused %s, says why and keeps the dialog', async (code, words) => {
     const api = withMonths([2]);

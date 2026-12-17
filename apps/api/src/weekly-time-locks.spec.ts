@@ -111,23 +111,33 @@ interface Caller {
   readonly body: ts.Node;
 }
 
+/** The calls outside the repositories by their name, read once: the walk asks for many names. */
+const callsByName = new Map<string, { at: string; node: ts.CallExpression }[]>();
+for (const [at, source] of FILES) {
+  if (at.endsWith('.repository.ts')) continue;
+  each(source, (node) => {
+    if (!ts.isCallExpression(node)) return;
+    const name = calleeOf(node);
+    const calls = callsByName.get(name) ?? [];
+    calls.push({ at, node });
+    callsByName.set(name, calls);
+  });
+}
+
 /** Who calls a name, outside the repositories; a private method's, in its own file. */
 function callersOf(name: string, file: string): Caller[] {
   const found: Caller[] = [];
-  for (const [at, source] of FILES) {
-    if (at.endsWith('.repository.ts') || (name.startsWith('#') && at !== file)) continue;
-    each(source, (node) => {
-      if (!ts.isCallExpression(node) || calleeOf(node) !== name) return;
-      const text = node.getText();
-      if (NOT_GIVING.some((pattern) => pattern.test(text))) return;
-      const within = functionOf(node);
-      found.push({
-        at: `${at}#${within.name}`,
-        file: at,
-        name: within.name,
-        call: node,
-        body: within.node,
-      });
+  for (const { at, node } of callsByName.get(name) ?? []) {
+    if (name.startsWith('#') && at !== file) continue;
+    const text = node.getText();
+    if (NOT_GIVING.some((pattern) => pattern.test(text))) continue;
+    const within = functionOf(node);
+    found.push({
+      at: `${at}#${within.name}`,
+      file: at,
+      name: within.name,
+      call: node,
+      body: within.node,
     });
   }
   return found;

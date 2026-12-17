@@ -70,6 +70,7 @@ const NOW = new Date('2026-11-10T12:00:00Z');
 const store: EnrollmentListsStore = {
   ...enrollmentListsStore,
   ijazahRequestsOf: async () => new Map(),
+  awaitingNameOf: async () => null,
   // 006:T019 (B-P4, rule d): no programme among these enrollments; the marker is programme-reads.spec.ts'.
   programmesOf: async () => new Map(),
   // R3 (003:T137, Q-D1 (a)): no month to pay by hand among these enrollments.

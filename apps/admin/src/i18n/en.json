@@ -644,7 +644,8 @@
         "refused": {
           "noMonth": "This enrollment has no paid month without sessions now, or the programme is over. Read the page again. Nothing changed.",
           "partySuspended": "One of the two accounts is suspended, so no sessions are created. Reinstate the account first. Nothing changed.",
-          "timeTaken": "The time is still taken by another session of one of the two, so the sessions were not created and the case stays open. Nothing changed."
+          "timeTaken": "The time is still taken by another session of one of the two, so the sessions were not created and the case stays open. Nothing changed.",
+          "genderMismatch": "The student and the teacher are now registered with different genders, so no sessions are created between them. Nothing changed."
         }
       }
     },

@@ -548,7 +548,7 @@ describe('both parties’ reads (FR-513)', () => {
       database,
       settings,
       // 005:T006 (rule d): the enrollment reads' ijazah request, none held.
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       // 006:T007 (rule d): the programme's offer, which no case here reaches.
       idempotency: { run: () => Promise.reject(new Error('programme.offer is not reached here')) },
       log: { info: () => undefined },

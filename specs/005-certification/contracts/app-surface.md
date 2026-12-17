@@ -23,6 +23,10 @@ is required where noted, with the scope listed in `idempotent-procedures.ts`.
 **Enrollment reads gain** (additive, on the existing outputs of `enrollments.get` and `teacher.students.get`):
 `ijazahRequest: { status, reason?, ijazahId? } | null`, so the screen shows the state (FR-608).
 
+**The student's home gains** (additive, 005:T047, 2026-12-17): `certificateNameWanted?: { enrollmentId, teacher }` on
+`enrollments.home`, the oldest request waiting for the student's name, with or without a running enrollment. It is a
+field of its own, outside `required`: an installed app stops at a row kind it does not know.
+
 **Live event** (`packages/contracts/src/live.ts`, additive): `{ type: 'ijazahRequest', enrollmentId }` to both
 parties on send, approve, reject, sign-off and revocation.
 

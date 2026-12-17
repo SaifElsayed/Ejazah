@@ -301,6 +301,11 @@ export const studentHomeHero = studentHomeSession.extend({
 export const enrollmentsHomeOutput = z.object({
   /** An enrollment is on the student's active tab; false draws the first-time home (FR-416). */
   enrolled: z.boolean(),
+  /**
+   * 005:T047 (decision 11): the oldest ijazah request waiting for the student's name, with or without
+   * a running enrollment. A field of its own: an installed app stops at a row kind it does not know.
+   */
+  certificateNameWanted: z.object({ enrollmentId: z.uuid(), teacher: homeTeacher }).optional(),
   required: z.array(studentHomeRow),
   hero: studentHomeHero.optional(),
   upcoming: z.array(studentHomeSession).max(HOME_NEXT_SESSIONS),

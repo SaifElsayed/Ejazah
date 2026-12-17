@@ -262,6 +262,7 @@ async function flagsOf(
       {
         ...enrollmentListsStore,
         ijazahRequestsOf: async () => new Map(),
+        awaitingNameOf: async () => null,
         programmesOf: async () => new Map(),
         monthPaymentsOf: async () => new Map(),
       },

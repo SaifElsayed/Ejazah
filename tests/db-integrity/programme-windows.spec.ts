@@ -664,7 +664,7 @@ describe('past pay_by_at unpaid (006:T008, FR-706, FR-706b, DEC-101)', () => {
       database,
       settings,
       // 005:T006: the enrollment reads' port, which no case here reaches.
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       idempotency,
       log,
       programmeAmounts: programmeOfferAmountsOf,

@@ -487,7 +487,7 @@ const offerFormOf = async (tx: Transaction, on: World, enrollmentId: string) =>
     await createBookingServices({
       database: databaseOn(tx),
       settings,
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       log: { info: () => undefined },
       programmeAmounts: programmeOfferAmountsOf,
       programmeReads: {

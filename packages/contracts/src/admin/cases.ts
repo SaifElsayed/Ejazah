@@ -140,12 +140,14 @@ export const casesResolveOutput = z.object({
 
 /**
  * `cases.resolve`'s refusals with `generateMonths` (`CONFLICT`, `details.cause`): no paid month is
- * without sessions, or the programme is over; a party is suspended; a weekly time is still taken.
+ * without sessions, or the programme is over; a party is suspended; a weekly time is still taken;
+ * 003:T144: the two parties' genders differ.
  */
 export const casesGenerateRefusal = z.enum([
   'no_month_to_generate',
   'party_suspended',
   'time_still_taken',
+  'gender_mismatch',
 ]);
 
 export const casesDismissInput = casesCloseInput;

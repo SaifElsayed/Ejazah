@@ -1418,7 +1418,10 @@ async function build(): Promise<Built> {
     booking: createBookingServices({
       database,
       settings,
-      ijazahRequests: { of: (tx, enrollmentIds) => certification.of(tx, enrollmentIds) },
+      ijazahRequests: {
+        of: (tx, enrollmentIds) => certification.of(tx, enrollmentIds),
+        awaitingName: (tx, studentUserId) => certification.awaitingName(tx, studentUserId),
+      },
       // 006:T007: `programme.offer`, keyed, its amounts payments', as `main.ts` binds it.
       idempotency,
       log,

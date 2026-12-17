@@ -214,6 +214,8 @@ export interface ConfirmationSteps {
   ): Promise<readonly ProcessedProgrammeOrder[]>;
   /** 006:T006: the enrollment's open case of a reason, or null (moderation's entry). */
   openCaseOf(tx: Transaction, enrollmentId: string, reason: string): Promise<string | null>;
+  /** 003:T144: whether the two parties' declared genders differ, read under the job's locks. */
+  gendersDiffer(tx: Transaction, pair: booking.GenderPair): Promise<boolean>;
   /** 006:T006: the enrollment's sessions' numbers and ends (sessions' entry). */
   sessionsOf(
     tx: Transaction,
@@ -284,7 +286,7 @@ const PAYABLE_STATES: ReadonlySet<LockedEnrollment['programmeState']> = new Set(
 const SUSPENSION_REASONS = ['teacher_suspended', 'student_suspended'] as const;
 
 /** Why a paid programme order generated nothing, as its one log line names it. */
-type UngeneratedReason = 'party_suspended' | 'generation_refused';
+type UngeneratedReason = 'party_suspended' | 'gender_mismatch' | 'generation_refused';
 
 /** Each offer session's month, the k-th (from 1) in month ⌈k ÷ 4N⌉ (R-507; 006:T040, DEC-122). */
 function monthOfOfferSession(position: number, weeklyTimes: number): number {
@@ -378,6 +380,7 @@ export function confirmationStepsOf(
       booking.recordProgrammePaid(tx, enrollmentId, payment, log),
     programmeOrdersOf: processedProgrammeOrdersOf,
     openCaseOf,
+    gendersDiffer: booking.gendersDiffer,
     sessionsOf: enrollmentSessionsOf,
     casesOf: caseInstantsOf,
     openCase: openCompensationCase,
@@ -570,6 +573,12 @@ class Confirmer {
       await done();
       return;
     }
+    // 003:T144: a gender corrected since the payment began; the money is settled from the case.
+    if (await steps.gendersDiffer(tx, enrollment)) {
+      await this.#ungenerated(tx, enrollment.id, paymentId, 'party_restricted', 'gender_mismatch');
+      await done();
+      return;
+    }
     if (attempt === 'refuse') {
       await this.#ungenerated(
         tx,
@@ -593,7 +602,7 @@ class Confirmer {
     tx: Transaction,
     enrollmentId: string,
     missing: (tx: Transaction) => Promise<readonly number[]>,
-  ): Promise<readonly number[] | 'party_suspended'> {
+  ): Promise<readonly number[] | 'party_suspended' | 'gender_mismatch'> {
     const steps = this.#steps;
     const parties = await steps.partiesOf(tx, enrollmentId);
     if (parties === null) return [];
@@ -603,6 +612,7 @@ class Confirmer {
     for (const reason of SUSPENSION_REASONS) {
       if ((await steps.openCaseOf(tx, enrollmentId, reason)) !== null) return 'party_suspended';
     }
+    if (await steps.gendersDiffer(tx, enrollment)) return 'gender_mismatch';
     const weeklyTimes = Math.max(1, (await steps.timesOf(tx, enrollmentId)).length);
     const offerSessions = booking.offerSessionCountOf(
       enrollment.snapshotSessionCount,
@@ -927,7 +937,9 @@ export function createUngeneratedMonths({
         if (!refusedByDatabase(error)) throw error;
         throw refusal(enrollmentId, 'time_still_taken');
       }
-      if (months === 'party_suspended') throw refusal(enrollmentId, months);
+      if (months === 'party_suspended' || months === 'gender_mismatch') {
+        throw refusal(enrollmentId, months);
+      }
       if (months.length === 0) throw refusal(enrollmentId, 'no_month_to_generate');
       return months;
     },

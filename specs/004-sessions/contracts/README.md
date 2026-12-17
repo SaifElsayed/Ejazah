@@ -15,12 +15,12 @@ spec FR-470, kernel.md "Rate limits"); every output is exactly its schema's fiel
 (R-HONEST-4); every non-public user-surface procedure has a refusal test naming it (`pnpm check:authz`); every change
 passes `pnpm contract:snapshot --check --base origin/develop`.
 
-| Document | Contract |
-|---|---|
-| [app-surface.md](./app-surface.md) | The user surface: a session, its join, cancellation, remedies, disputes; a complaint of the teacher's absence; chat; the live channel (`live.events`, a subscription over Server-Sent Events); Phase 2's lists' additive fields |
-| [admin-surface.md](./admin-surface.md) | The administrator surface: the monitor and an enrollment's restore, the review queue, outages, disputes, cases and a complaint's decision, a student's standing, the user directory |
-| [video.md](./video.md) | The video port as this phase calls it, the webhook, the LiveKit adapter, the stand-in and its harness |
-| [kernel.md](./kernel.md) | Locks, database refusals, the rate limits, the live channel (its registry, bus and after-commit publisher, the shutdown order), the composition root, the jobs, the gates |
+| Document                               | Contract                                                                                                                                                                                                                        |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [app-surface.md](./app-surface.md)     | The user surface: a session, its join, cancellation, remedies, disputes; a complaint of the teacher's absence; chat; the live channel (`live.events`, a subscription over Server-Sent Events); Phase 2's lists' additive fields |
+| [admin-surface.md](./admin-surface.md) | The administrator surface: the monitor and an enrollment's restore, the review queue, outages, disputes, cases and a complaint's decision, a student's standing, the user directory                                             |
+| [video.md](./video.md)                 | The video port as this phase calls it, the webhook, the LiveKit adapter, the stand-in and its harness                                                                                                                           |
+| [kernel.md](./kernel.md)               | Locks, database refusals, the rate limits, the live channel (its registry, bus and after-commit publisher, the shutdown order), the composition root, the jobs, the gates                                                       |
 
 ## Conventions
 
@@ -56,7 +56,8 @@ passes `pnpm contract:snapshot --check --base origin/develop`.
   `cases.resolve` of a `student_suspended` case when T028's offer finds no free week for a session the suspension
   cancelled, the case left open (T036); on B40 (the review session's ruling on that precedent), `no_free_week` on
   `sessions.restore` when the offer finds no free week for a remedy the closing's case held, the case left open
-  (T061); on B42a (T071; Q5 (a), the owner's delegation of 2026-11-13, and Q-B1 (a), the review session's ruling),
+  (T061) _(2026-12-17, 004:T097: on `cases.resolve` and `teachers.reinstate` only while `makeup_end_placement_enabled`
+  is on; off, such a session goes to the `no_free_makeup_time` case)_; on B42a (T071; Q5 (a), the owner's delegation of 2026-11-13, and Q-B1 (a), the review session's ruling),
   `closed_by_reinstatement` on `cases.resolve` and `cases.dismiss` of a `teacher_suspended` case, `no_free_week` on
   `teachers.reinstate`, and on the administrator surface `TEACHER_SUSPENDED` (a student's suspension case cleared
   while the enrollment's teacher is suspended) and `STUDENT_SUSPENDED` also on `teachers.reinstate` (a paused

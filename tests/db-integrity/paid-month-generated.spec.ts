@@ -217,6 +217,25 @@ describe('a paid month refused its sessions', () => {
     expect(await monthTwoOf(enrollmentId)).toEqual([]);
   });
 
+  // 003:T144: an administrator's correction of one party's gender since the month was paid.
+  it('is not generated for a pair whose genders differ', async () => {
+    const { student, enrollmentId, caseId, free } = await refusedMonth();
+    await free();
+    const { gender } = await world.database.user.findUniqueOrThrow({
+      where: { id: student.userId },
+      select: { gender: true },
+    });
+    await world.database.user.update({
+      where: { id: student.userId },
+      data: { gender: gender === 'male' ? 'female' : 'male' },
+    });
+    await expect(desk().generate(caseId)).rejects.toMatchObject({
+      details: [{ path: 'cause', code: 'gender_mismatch' }],
+    });
+    expect(await monthTwoOf(enrollmentId)).toEqual([]);
+    expect(await casesOf(enrollmentId)).toMatchObject([{ status: 'open' }]);
+  });
+
   it('a case of another reason offers nothing, and generates nothing', async () => {
     const { enrollmentId, free } = await refusedMonth();
     await free();

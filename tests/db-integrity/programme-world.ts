@@ -294,7 +294,7 @@ export async function programmeWorld() {
     const booking = createBookingServices({
       database,
       settings,
-      ijazahRequests: { of: async () => new Map() },
+      ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
       idempotency,
       log,
       programmeAmounts: programmeOfferAmountsOf,

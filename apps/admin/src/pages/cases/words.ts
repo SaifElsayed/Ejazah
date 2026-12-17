@@ -117,6 +117,7 @@ const GENERATE_REFUSED: Readonly<Record<CasesGenerateRefusal, MessageKey>> = {
   no_month_to_generate: 'admin.cases.generate.refused.noMonth',
   party_suspended: 'admin.cases.generate.refused.partySuspended',
   time_still_taken: 'admin.cases.generate.refused.timeTaken',
+  gender_mismatch: 'admin.cases.generate.refused.genderMismatch',
 };
 
 /** The words of a refused resolve or dismiss (T035, T036, T071): by its code and cause. */

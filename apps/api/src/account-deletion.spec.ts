@@ -88,6 +88,7 @@ const dependencies = {
   idempotency: { idempotency: 'the kernel’s' },
   log: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
   renders: { enqueue: vi.fn() },
+  nameNotices: { record: vi.fn() },
 } as unknown as Parameters<typeof composeAccountDeletion>[0];
 
 /** What the builder handed `entry`, the one time it was built. */
@@ -126,6 +127,7 @@ describe('composeAccountDeletion (R1 T206, the API’s composition unchanged)', 
       idempotency: dependencies.idempotency,
       log: dependencies.log,
       renders: dependencies.renders,
+      nameNotices: dependencies.nameNotices,
     });
     expect(ijazahRequests).toMatchObject({ service: 'ijazah requests' });
   });

@@ -414,6 +414,18 @@ export class IjazahRequestService {
     return new Map([...latest].map(([enrollmentId, read]) => [enrollmentId, readOf(read)]));
   }
 
+  /** 005:T047: `EnrollmentIjazahRequests.awaitingName` (booking's port): the student's oldest. */
+  async awaitingName(
+    tx: Transaction,
+    studentUserId: string,
+  ): Promise<{ readonly enrollmentId: string; readonly teacherUserId: string } | null> {
+    const open = await this.#dependencies.store.openOfStudent(tx, studentUserId);
+    const waiting = open.find(({ status }) => status === 'awaiting_student_name');
+    return waiting === undefined
+      ? null
+      : { enrollmentId: waiting.enrollmentId, teacherUserId: waiting.teacherUserId };
+  }
+
   /** `AwaitingNameRelease.release` (identity's port): the student's account is already locked. */
   async release(tx: Transaction, studentUserId: string): Promise<void> {
     const { store } = this.#dependencies;

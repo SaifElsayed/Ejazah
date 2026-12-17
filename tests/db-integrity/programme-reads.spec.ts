@@ -109,7 +109,7 @@ function bookingServices(
   return createBookingServices({
     database,
     settings,
-    ijazahRequests: { of: async () => new Map() },
+    ijazahRequests: { of: async () => new Map(), awaitingName: async () => null },
     idempotency: new IdempotencyService<Transaction>({
       store: new IdempotencyRepository(database),
       settings,
