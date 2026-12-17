@@ -152,6 +152,11 @@ export const applicationsGetOutput = applicationsListRow.extend({
    */
   banRestoreWindowDays: z.int().positive(),
   /**
+   * 004:T100: the applicant's confirmed enrollments now, which a revocation or a ban ends; always
+   * sent, optional so an answer of before reads as it did. Additive (R-API-9).
+   */
+  runningEnrollments: z.int().nonnegative().optional(),
+  /**
    * R1a (002:T174; SRS DEC-97): the application's history, oldest first: each decision's note, kept
    * after a later decision overwrites `note`; the audit log keeps the entries without the text.
    * Additive (R-API-9).

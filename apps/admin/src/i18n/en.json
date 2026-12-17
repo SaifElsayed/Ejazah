@@ -127,7 +127,8 @@
             "revoke": "Approval revoked",
             "callReplaced": "Earlier call notes"
           }
-        }
+        },
+        "withdrawOrBan": "Withdraw approval or ban"
       },
       "empty": {
         "decided": {
@@ -1555,6 +1556,8 @@
         "honest": {
           "ban": "The account becomes banned and is signed out on every device, and their running enrollments end. A programme the ban ends is not restored. The ban can be lifted at any time: the account comes back, and those programmes stay ended with their cases.",
           "revoke": "The approval is revoked and the subjects removed, the application is rejected with the reason you write, and the account is signed out on every device.",
+          "revokeEnds": "{count, plural, =0 {He has no running subscription now.} one {His one running subscription ends, its coming lessons are cancelled and a case opens for it.} other {His # running subscriptions end, their coming lessons are cancelled and a case opens for each.}}",
+          "revokeLift": "The withdrawal can be undone at any time: the teacher is approved again, and the programmes it ended stay ended with their cases. An old enrollment that is no programme comes back if its slot is still held for it or free.",
           "suspend": "The account becomes suspended and is signed out on every device; it sees only the suspension page until reinstated. Their enrollments are paused: their upcoming sessions are cancelled, and each enrollment keeps its slot and an open case. On reinstatement each student is offered, for every cancelled session, on recitation a make-up session or a refund as the student chooses, and on the ijazah track a make-up session."
         },
         "kinds": {
@@ -1994,7 +1997,7 @@
       "refused": {
         "alreadyResolved": "This flag was already decided, so nothing changed. Open it again to see its decision.",
         "applicantNoteRequired": "This person is an applicant, so the ban needs the note they see. Write it, then try again. Nothing changed.",
-        "genderChanged": "This person's declared gender changed after you opened the page, so nothing was saved. Open the flag again and check the gender it shows.",
+        "genderChanged": "This person’s declared gender changed after you opened the page, so nothing was saved. Open the flag again and check the gender it shows.",
         "notFound": "This flag or this account was not found.",
         "openExists": "This person already has an open gender flag, so no other was raised. Open the open flag.",
         "reportTargetMismatch": "This report is about another person, so no gender flag was raised."

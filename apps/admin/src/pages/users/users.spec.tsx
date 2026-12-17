@@ -971,7 +971,8 @@ describe('AdminUsers: a student’s standing (FR-486; T051’s dialogs)', () => 
   it.each([
     ['active', ['suspend', 'ban']],
     ['verification_required', ['suspend', 'ban']],
-    ['suspended', ['reinstate']],
+    // 004:T100: a suspended student is banned in one step.
+    ['suspended', ['reinstate', 'ban']],
     ['banned', []],
   ] as const)('a %s student shows %j and no other', async (status, shown) => {
     open(fakeApi(status), `/users?user=${U1}`);
@@ -997,6 +998,7 @@ describe('AdminUsers: a student’s standing (FR-486; T051’s dialogs)', () => 
     ['suspend', 'active'],
     ['ban', 'active'],
     ['reinstate', 'suspended'],
+    ['ban', 'suspended'],
   ] as const)(
     '%s opens T051’s dialog; once done it closes and the record and the list are read again',
     async (kind, status) => {

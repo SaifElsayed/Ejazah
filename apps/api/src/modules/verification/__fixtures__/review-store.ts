@@ -299,6 +299,11 @@ export class MemoryReviewStore implements ApplicationReviewStore {
     );
   }
 
+  /** 004:T100: booking's confirmed enrollments of the applicant, two. */
+  async confirmedEnrollmentsOf(_tx: Transaction, userId: string): Promise<readonly string[]> {
+    return [`${userId}-a`, `${userId}-b`];
+  }
+
   async grantSubjects(
     _tx: Transaction,
     userId: string,

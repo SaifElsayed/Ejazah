@@ -191,6 +191,114 @@ describe('the standing of an approved teacher (FR-173)', () => {
     await waitFor(() => expect(api.applications.get.query).toHaveBeenCalledTimes(2));
   });
 
+  // 004:T100: what a ban and a withdrawal end, counted when the page opened.
+  it.each([0, 1, 2, 3])(
+    'the withdrawal and the ban say what they end with %i running, and the suspension does not, in both languages',
+    async (running) => {
+      await inBothLocales(
+        () => open(fakeApi(detailOf({ runningEnrollments: running }))),
+        async (t, locale) => {
+          const panel = await detail();
+          fireEvent.click(
+            panel.getByRole('button', { name: t('admin.dialogs.suspendTeacher.kinds.suspend') }),
+          );
+          const suspending = await dialog(
+            t('admin.dialogs.suspendTeacher.title', { name: row.displayName }),
+          );
+          const ends = t('admin.dialogs.suspendTeacher.honest.revokeEnds', { count: running });
+          const lift = t('admin.dialogs.suspendTeacher.honest.revokeLift');
+          if (running > 2) expect(ends).toMatch(/[3٣]/u);
+          expect(suspending.queryByText(ends)).toBeNull();
+          const kinds = within(
+            screen.getByRole('group', { name: t('admin.applications.detail.standing') }),
+          );
+          const choose = (kind: MessageKey) =>
+            fireEvent.click(kinds.getByRole('button', { name: t(kind) }));
+          choose('admin.dialogs.suspendTeacher.kinds.revokeApproval');
+          expect(await screen.findByText(ends)).toBeTruthy();
+          const said = screen.getByText(lift).textContent ?? '';
+          // As 004:T098 says it: the programmes do not come back, at any time it is undone.
+          expect(said).toMatch(locale === 'ar' ? /في أي وقت/u : /at any time/u);
+          expect(said).toMatch(locale === 'ar' ? /منتهية بقضاياها/u : /ended with their cases/u);
+          choose('admin.dialogs.suspendTeacher.kinds.ban');
+          expect(await screen.findByText(ends)).toBeTruthy();
+          expect(screen.queryByText(lift)).toBeNull();
+        },
+      );
+    },
+  );
+
+  // 004:T100: the server takes both from `suspended`; the suspension itself is not offered again.
+  it('a suspended teacher: reinstated, or withdrawn or banned in one step, in both languages', async () => {
+    await inBothLocales(
+      () => {
+        const api = fakeApi(detailOf({ accountStatus: 'suspended', runningEnrollments: 1 }));
+        api.teachers.ban.mutate.mockResolvedValue(undefined);
+        return { ...open(api) };
+      },
+      async (t) => {
+        const panel = await detail();
+        expect(
+          panel.getByRole('button', { name: t('admin.dialogs.confirm.reactivateAccount.confirm') }),
+        ).toBeTruthy();
+        fireEvent.click(
+          panel.getByRole('button', { name: t('admin.applications.detail.withdrawOrBan') }),
+        );
+        await dialog(t('admin.dialogs.suspendTeacher.revoke.title', { name: row.displayName }));
+        const kinds = within(
+          screen.getByRole('group', { name: t('admin.applications.detail.standing') }),
+        );
+        expect(kinds.getAllByRole('button').map(({ textContent }) => textContent)).toEqual([
+          t('admin.dialogs.suspendTeacher.kinds.revokeApproval'),
+          t('admin.dialogs.suspendTeacher.kinds.ban'),
+        ]);
+      },
+    );
+  });
+
+  it('bans a suspended teacher with the reason', async () => {
+    const { api } = open(fakeApi(detailOf({ accountStatus: 'suspended' })));
+    api.teachers.ban.mutate.mockResolvedValue(undefined);
+    const panel = await detail();
+    fireEvent.click(
+      panel.getByRole('button', { name: ar('admin.applications.detail.withdrawOrBan') }),
+    );
+    await dialog(ar('admin.dialogs.suspendTeacher.revoke.title', { name: row.displayName }));
+    const kinds = within(
+      screen.getByRole('group', { name: ar('admin.applications.detail.standing') }),
+    );
+    fireEvent.click(
+      kinds.getByRole('button', { name: ar('admin.dialogs.suspendTeacher.kinds.ban') }),
+    );
+    const banning = await dialog(
+      ar('admin.dialogs.suspendTeacher.ban.title', { name: row.displayName }),
+    );
+    type(banning.getByLabelText(ar('admin.dialogs.suspendTeacher.ban.reasonLabel')), 'احتيال');
+    fireEvent.click(
+      banning
+        .getAllByRole('button', { name: ar('admin.dialogs.suspendTeacher.kinds.ban') })
+        .find((button) => button.closest('.dialog__actions') !== null) as HTMLButtonElement,
+    );
+    await waitFor(() =>
+      expect(api.teachers.ban.mutate).toHaveBeenCalledWith({ teacherUserId: A, reason: 'احتيال' }),
+    );
+  });
+
+  it('a banned, an active and an unapproved account show no «withdraw or ban»', async () => {
+    for (const more of [
+      { accountStatus: 'banned' },
+      { accountStatus: 'active' },
+      { accountStatus: 'suspended', status: 'in_review' },
+    ]) {
+      const { view } = open(fakeApi(detailOf(more)));
+      const panel = await detail();
+      expect(
+        panel.queryByRole('button', { name: ar('admin.applications.detail.withdrawOrBan') }),
+      ).toBeNull();
+      view.unmount();
+    }
+  });
+
   // T113: under an open identity request the account lands on `verification_required`, and the
   // dialog names that state rather than «نشط».
   it('says a reinstated teacher with an open identity request awaits proof of identity', async () => {

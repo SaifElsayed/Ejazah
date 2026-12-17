@@ -253,6 +253,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       verificationStatus: 'approved',
       accountStatus: 'active',
       cancellationRequests: { total: 2, recent: 1 },
+      // 004:T100 (rule d): the confirmed enrollments.
+      runningEnrollments: 2,
       repeatedAbsences: [
         {
           enrollmentId: marked,
@@ -333,6 +335,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       verificationStatus: null,
       accountStatus: 'active',
       cancellationRequests: { total: 0, recent: 0 },
+      // 004:T100 (rule d): the confirmed enrollments.
+      runningEnrollments: 0,
       // T072 (rule d): no ban's closing holds a slot.
       enrollmentsSlotHeldUntil: null,
       // B42b, T075 (rule d): the ban restore window's days (Q-O2 (a)).

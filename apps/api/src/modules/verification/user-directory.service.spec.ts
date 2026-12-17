@@ -162,6 +162,9 @@ function world({
     },
     namesOf: async (_tx, ids) =>
       new Map(ids.flatMap((id) => (id === STUDENT ? [[id, 'مريم'] as const] : []))),
+    // 004:T100: booking's confirmed enrollments.
+    confirmedEnrollmentsOf: async (_tx, userId) =>
+      userId === TEACHER ? [ENROLLMENT_A, ENROLLMENT_B] : [],
   };
   const settings: SettingsReader = {
     read: async (key, schema) => {
@@ -328,6 +331,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       verificationStatus: 'approved',
       accountStatus: 'active',
       cancellationRequests: { total: 4, recent: 1 },
+      // 004:T100: the confirmed enrollments a ban or a revocation ends.
+      runningEnrollments: 2,
       repeatedAbsences: [
         {
           enrollmentId: ENROLLMENT_A,
@@ -378,6 +383,7 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       verificationStatus: null,
       accountStatus: 'suspended',
       cancellationRequests: { total: 4, recent: 1 },
+      runningEnrollments: 0,
       enrollmentsSlotHeldUntil: null,
       banRestoreWindowDays: BAN_WINDOW_DAYS,
       // R1 T205 (rule d): the record's Terms acceptances, additive.

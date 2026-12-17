@@ -64,6 +64,9 @@
 // a student's record neither, reading neither. The read is `users.get`'s, audited `user.viewed` as
 // before.
 //
+// 004:T100: `runningEnrollments`, how many confirmed enrollments the person has now, as student or
+// teacher (booking's `confirmedEnrollmentsOf`, verification → booking), for the dialogs that end them.
+//
 // THE DATE OF BIRTH (the reviewer's requirement; PDPL, a minor's data is sensitive): read only to
 // derive `isMinor`. It never leaves this file: not in the answer, a log line or an audit entry.
 //
@@ -127,6 +130,8 @@ export interface UserDirectoryStore {
   ): Promise<readonly string[]>;
   /** Identity's: display names by account, a deleted account absent. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
+  /** 004:T100: booking's: the user's confirmed enrollments, as student or teacher. */
+  confirmedEnrollmentsOf(tx: Transaction, userId: string): Promise<readonly unknown[]>;
 }
 
 /** T072: sessions' read of the hold's end of an account's ban or revocation closings. */
@@ -365,6 +370,7 @@ export function createUserDirectoryService({
         banRestoreWindowDays,
         keptData,
         pendingDeletion,
+        running,
       ] = await Promise.all([
         clock(tx),
         counts.cancellationRequestCountsOf(tx, targetUserId),
@@ -376,6 +382,8 @@ export function createUserDirectoryService({
         keptOf(tx, record),
         // R1 T206.
         pendingDeletionOf(record.deletionRequestedAt),
+        // 004:T100.
+        store.confirmedEnrollmentsOf(tx, targetUserId),
       ]);
       // 003:T134 (Q-p-3 (a)): on the database's clock read above.
       const makeupTimes =
@@ -409,6 +417,7 @@ export function createUserDirectoryService({
           total: cancellationRequests.total,
           recent: cancellationRequests.recent,
         },
+        runningEnrollments: running.length,
         ...(repeatedAbsences === undefined ? {} : { repeatedAbsences }),
         // T072 (Q9 (a)).
         enrollmentsSlotHeldUntil: heldUntil === null ? null : heldUntil.toISOString(),

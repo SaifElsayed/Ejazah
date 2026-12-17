@@ -102,7 +102,8 @@ function standingActions(record: UserRecord): readonly StudentStandingKind[] {
   if (record.role !== 'student' || record.profile.deleted) return [];
   switch (record.accountStatus) {
     case 'suspended':
-      return ['reinstate'];
+      // 004:T100: banned in one step, as the server takes it.
+      return ['reinstate', 'ban'];
     case 'banned':
       return [];
     default:

@@ -65,19 +65,36 @@ function useStandingActions() {
   });
 }
 
+/** 004:T100: the kinds a suspended teacher's dialog offers; the server takes both from `suspended`. */
+export const SUSPENDED_KINDS = ['revokeApproval', 'ban'] as const;
+const EVERY_KIND = ['suspend', 'revokeApproval', 'ban'] as const;
+
 export function StandingDialog({
   detail,
+  kinds = EVERY_KIND,
   onClose,
 }: {
   readonly detail: ApplicationDetail;
+  /** The first is selected. */
+  readonly kinds?: readonly [Kind, ...Kind[]];
   readonly onClose: () => void;
 }) {
   const t = useT();
   const act = useStandingActions();
-  const [kind, setKind] = useState<Kind>('suspend');
+  const [kind, setKind] = useState<Kind>(kinds[0]);
   const [reason, setReason] = useState('');
   const [failed, setFailed] = useState<ErrorMessage | null>(null);
   const drawn = DRAWN[kind];
+  const { runningEnrollments } = detail;
+  // 004:T100: how many enrollments end now, and what the withdrawal's undoing brings back, in the
+  // words of 004:T098's ban and lifts.
+  const effects = [
+    t(drawn.effect),
+    ...(kind === 'suspend' || runningEnrollments === undefined
+      ? []
+      : [t('admin.dialogs.suspendTeacher.honest.revokeEnds', { count: runningEnrollments })]),
+    ...(kind === 'revokeApproval' ? [t('admin.dialogs.suspendTeacher.honest.revokeLift')] : []),
+  ];
   const kindLabel = (value: Kind) =>
     t(
       value === 'suspend'
@@ -125,17 +142,19 @@ export function StandingDialog({
           setKind(value as Kind);
           setFailed(null);
         }}
-        options={(['suspend', 'revokeApproval', 'ban'] as const).map((value) => ({
+        options={kinds.map((value) => ({
           value,
           label: kindLabel(value),
         }))}
       />
       <section className="section">
         <h3 className="group-label">{t('admin.dialogs.suspendTeacher.effectsTitle')}</h3>
-        <p className="row row--top gap-2 text-callout">
-          <Icon name="info" size="sm" />
-          <span>{t(drawn.effect)}</span>
-        </p>
+        {effects.map((effect) => (
+          <p key={effect} className="row row--top gap-2 text-callout">
+            <Icon name="info" size="sm" />
+            <span>{effect}</span>
+          </p>
+        ))}
       </section>
       <Field label={t(drawn.reason)} hint={t('admin.dialogs.suspendTeacher.reasonHint')}>
         <Input

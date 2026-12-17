@@ -7,6 +7,8 @@ import type { RiwayaListItem } from '@ijazah/contracts';
 
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
+// 004:T100: what a ban or a revocation would end.
+import { confirmedEnrollmentsOf } from '../booking/index.js';
 import {
   activeSubjectsAmong,
   addCredential,
@@ -189,6 +191,7 @@ export function createApplicationReviewStore(): ApplicationReviewStore {
     // R1b (002:T186): the notes a new call replaces, through identity's entry.
     callNotesOf: readCallNotes,
     chosenTracksOf,
+    confirmedEnrollmentsOf,
     recordCall: recordApplicationCall,
     decide: decideApplication,
     grantSubjects,

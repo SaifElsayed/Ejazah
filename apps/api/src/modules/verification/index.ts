@@ -45,6 +45,7 @@ import {
   type EnrollmentSide,
   makeupFallbacksOf,
 } from '../sessions/index.js';
+import { confirmedEnrollmentsOf } from '../booking/index.js';
 // 003:T134 (the owner's Q-p-3 (a)): the teacher's kept make-up times (ARCHITECTURE §4: verification
 // imports catalog).
 import { keptMakeupTimesOf, teacherIjazahsOf, teacherTracksOf } from '../catalog/index.js';
@@ -269,6 +270,8 @@ export function createUserDirectory({
       userRecord: (userId) => userRecordOf(database, userId),
       namePrefixMatches: idsWithFoldedNamePrefix,
       namesOf: displayNamesOf,
+      // 004:T100: the enrollments a ban, a revocation or a deletion would end.
+      confirmedEnrollmentsOf,
     },
     settings,
     counts: createCancellationRequestCounts({ settings }),
