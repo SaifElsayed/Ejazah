@@ -5,6 +5,13 @@
 // header or an address. Kept by the process: after a restart the first refusal is reported again.
 import { reportError } from './reporting.js';
 
+/**
+ * 002:T222: how many lessons settled in a row with no video event at all are reported
+ * (`sessions/evaluation.service.ts`). An alarm's number (R-MONEY-12's exception), not a setting: it
+ * changes no outcome.
+ */
+export const SILENT_LESSONS = 3;
+
 /** The webhooks an outside service calls. */
 export type WebhookKind = 'payment' | 'video';
 

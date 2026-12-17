@@ -668,6 +668,27 @@ export const envSchema = envObject.superRefine((env, ctx) => {
     }
   }
 
+  // 002:T222 (the owner's decision 18): each is optional in development, and a hosted server without
+  // one starts and fails its people later: the panel is refused, an invitation and a mail have no link,
+  // a certificate is never drawn. Both processes read this schema, so both refuse.
+  if (!standInsAllowed) {
+    for (const key of [
+      'ADMIN_ALLOWED_ORIGINS',
+      'ADMIN_PANEL_ORIGIN',
+      'API_PUBLIC_ORIGIN',
+      'TYPST_BIN',
+    ] as const) {
+      const value = env[key];
+      if (value === undefined || value.length === 0) {
+        ctx.addIssue({
+          code: 'custom',
+          path: [key],
+          message: 'required on a hosted server (002:T222)',
+        });
+      }
+    }
+  }
+
   // 004:T084 (SRS DEC-102, NFR-SEC-13): a hosted server keys the session media keys under its own
   // secret, never a stand-in derived from ENCRYPTION_KEY, so it refuses to start without it. The key
   // is named, never a value.
