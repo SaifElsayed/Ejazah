@@ -1818,6 +1818,7 @@
         "kind": {
           "answer_move": "Answer the request to move a session",
           "answer_time_change": "Answer the request to change the weekly time",
+          "answer_not_held": "Answer the request to redo the assessment session",
           "pay_month": "Pay this month's instalment",
           "pay_offer": "Pay for the package after the assessment",
           "pay_renewal": "Pay to renew the package",

@@ -439,6 +439,7 @@ export function TeacherEnrollmentSessions() {
           when={<ZoneLines instant={past.startsAt} sessionZone={past.timezone} viewerZone={zone} />}
           badge={<SessionStatusBadge status={past.status} />}
           minutes={enrollment.summary.sessionDurationMinutes}
+          viewer="teacher"
         />
       </StackScreen>
     );

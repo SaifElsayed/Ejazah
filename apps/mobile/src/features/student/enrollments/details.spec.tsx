@@ -528,3 +528,47 @@ describe('EnrollmentSessions: a session not yet settled after its room ended (00
     expect(mockSessionGet.mock.calls.length).toBe(reads);
   });
 });
+
+// 004:T106 (decision 7; M7): «الحلقة لم تتم؟» on the past page of a held assessment while the claim is
+// open (`notHeldClaimOpen`, the server's 48 hours), as on the session's page (`AssessmentPanel`).
+describe('EnrollmentSessions: the assessment’s «الحلقة لم تتم؟» on its past page (004:T106)', () => {
+  const held = thursday(1, 'done');
+  const assessment = (notHeldClaimOpen: boolean) => ({
+    sessionId: held.sessionId,
+    enrollmentId: ENROLLMENT_ID,
+    status: 'done',
+    startsAt: held.startsAt,
+    endsAt: held.endsAt,
+    timezone: held.timezone,
+    canRaiseDispute: false,
+    assessmentPostponeOpen: false,
+    notHeldClaimOpen,
+    notHeldClaim: null,
+    notHeldAgreed: null,
+  });
+  beforeEach(() => {
+    mockParams = { id: ENROLLMENT_ID, session: held.sessionId };
+    mockApi.api.enrollments.get.query.mockResolvedValue(detail([held, thursday(2, 'scheduled')]));
+  });
+
+  it('offers it while the claim is open', async () => {
+    mockSessionGet.mockResolvedValue(assessment(true));
+    await inBothDirections(
+      within(() => <EnrollmentSessions />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'status.session.done'))).toBeTruthy();
+        expect(
+          await screen.findByText(said(direction, 'session.assessment.notHeld.link')),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('offers nothing once the server closed it', async () => {
+    mockSessionGet.mockResolvedValue(assessment(false));
+    await renderIn('rtl', within(() => <EnrollmentSessions />)());
+    expect(await screen.findByText(said('rtl', 'status.session.done'))).toBeTruthy();
+    await waitFor(() => expect(mockSessionGet).toHaveBeenCalled());
+    expect(screen.queryByText(said('rtl', 'session.assessment.notHeld.link'))).toBeNull();
+  });
+});

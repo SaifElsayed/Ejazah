@@ -6,7 +6,13 @@
 // opens the session.
 // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
 // is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
-import type { StudentHomeRow, StudentHomeRowKind } from '@ijazah/contracts';
+// 004:T106 (decision 7; M7): the teacher's claim that the assessment did not happen
+// (`assessmentClaimWaiting`, a field of its own) is a row first, opening the session's page.
+import type {
+  EnrollmentsHomeOutput,
+  StudentHomeRow,
+  StudentHomeRowKind,
+} from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -59,16 +65,29 @@ function openRow(row: StudentHomeRow): void {
   router.push({ pathname: ENROLLMENT_ROUTE, params: { id: row.enrollmentId } });
 }
 
+/** 004:T106: the teacher's claim waiting on the student, as the home answers it. */
+type ClaimWaiting = NonNullable<EnrollmentsHomeOutput['assessmentClaimWaiting']>;
+
+/** A row of the list: one of the server's, or the claim waiting on the student (004:T106). */
+type Item = { readonly row: StudentHomeRow } | { readonly claim: ClaimWaiting };
+
 export function RequiredSection({
-  rows,
+  rows: served,
+  claim,
   zone,
 }: {
   readonly rows: readonly StudentHomeRow[];
+  /** 004:T106: the teacher's claim waiting on the student's answer. */
+  readonly claim?: ClaimWaiting | undefined;
   /** The student's own zone. */
   readonly zone: string;
 }) {
   const t = useT();
   const [all, setAll] = useState(false);
+  const rows: readonly Item[] = [
+    ...(claim === undefined ? [] : [{ claim }]),
+    ...served.map((row) => ({ row })),
+  ];
   if (rows.length === 0) return null;
   const more = rows.length > NEEDS_YOU_ROWS;
   return (
@@ -98,7 +117,7 @@ function RequiredRows({
   zone,
   onOpen,
 }: {
-  readonly rows: readonly StudentHomeRow[];
+  readonly rows: readonly Item[];
   readonly zone: string;
   readonly onOpen?: () => void;
 }) {
@@ -113,7 +132,35 @@ function RequiredRows({
     });
   return (
     <List>
-      {rows.map((row) => {
+      {rows.map((item) => {
+        if ('claim' in item) {
+          const { claim } = item;
+          return (
+            <ListRow
+              key={`answer_not_held:${claim.sessionId}`}
+              leading={<IconTile icon={{ name: 'calendar', size: 'sm' }} size="sm" tone="warning" />}
+              label={
+                <View style={{ gap: tokens.space['1'], minWidth: 0 }}>
+                  <Text weight="medium">{t('student.home.required.kind.answer_not_held')}</Text>
+                  <Text variant="caption" tone="muted">
+                    {t('student.home.required.session', {
+                      date: format.weekdayDate(claim.startsAt, zone),
+                      teacher: partyName(claim.teacher, 'teacher'),
+                    })}
+                  </Text>
+                  <Text variant="caption" weight="medium" tone="warning">
+                    {t('student.home.required.due.answer', { when: when(claim.answerBy) })}
+                  </Text>
+                </View>
+              }
+              onPress={() => {
+                onOpen?.();
+                router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: claim.sessionId } });
+              }}
+            />
+          );
+        }
+        const { row } = item;
         const teacher = partyName(row.teacher, 'teacher');
         const about =
           row.session === undefined

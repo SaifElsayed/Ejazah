@@ -525,6 +525,7 @@ export function EnrollmentSessions() {
           when={<SessionWhen session={past} zone={zone} />}
           badge={<Badge label={t(badge.label)} tone={badge.tone} />}
           minutes={enrollment.data.summary.sessionDurationMinutes}
+          viewer="student"
         />
       </StackScreen>
     );

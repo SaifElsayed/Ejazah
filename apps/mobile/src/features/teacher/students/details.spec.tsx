@@ -522,3 +522,47 @@ describe('TeacherEnrollmentSessions: a session not yet settled after its room en
     expect(mockSessionGet.mock.calls.length).toBe(reads);
   });
 });
+
+// 004:T106 (decision 7; M7): «الحلقة لم تتم؟» on the past page of a held assessment while the claim is
+// open (`notHeldClaimOpen`, the server's 48 hours), as on the session's page (`AssessmentPanel`).
+describe('TeacherEnrollmentSessions: the assessment’s «الحلقة لم تتم؟» on its past page (004:T106)', () => {
+  const held = wednesday(1, 'done');
+  const assessment = (notHeldClaimOpen: boolean) => ({
+    sessionId: held.sessionId,
+    enrollmentId: ENROLLMENT_ID,
+    status: 'done',
+    startsAt: held.startsAt,
+    endsAt: held.endsAt,
+    timezone: held.timezone,
+    canRaiseDispute: false,
+    assessmentPostponeOpen: false,
+    notHeldClaimOpen,
+    notHeldClaim: null,
+    notHeldAgreed: null,
+  });
+  beforeEach(() => {
+    mockParams = { enrollmentId: ENROLLMENT_ID, session: held.sessionId };
+    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([held, wednesday(2, 'scheduled')]));
+  });
+
+  it('offers it while the claim is open', async () => {
+    mockSessionGet.mockResolvedValue(assessment(true));
+    await inBothDirections(
+      within(() => <TeacherEnrollmentSessions />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'status.session.done'))).toBeTruthy();
+        expect(
+          await screen.findByText(said(direction, 'session.assessment.notHeld.link')),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('offers nothing once the server closed it', async () => {
+    mockSessionGet.mockResolvedValue(assessment(false));
+    await renderIn('rtl', within(() => <TeacherEnrollmentSessions />)());
+    expect(await screen.findByText(said('rtl', 'status.session.done'))).toBeTruthy();
+    await waitFor(() => expect(mockSessionGet).toHaveBeenCalled());
+    expect(screen.queryByText(said('rtl', 'session.assessment.notHeld.link'))).toBeNull();
+  });
+});

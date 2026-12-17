@@ -7,7 +7,8 @@
 // `StudentHomeEmpty`, handed «معلمون متاحون هذا الأسبوع» from `discovery.available`. Drawn only on
 // an answer read since the home opened (the owner's decision of 2026-11-04); with no connection the
 // cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The bell is on the greeting's line (005:T029). The notice the route hands it (the identity request's
-// card, 002:T074) is drawn first.
+// card, 002:T074) is drawn first. 004:T106: «مطلوب منك» also draws the teacher's claim waiting on the
+// student (`assessmentClaimWaiting`).
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
 import { View } from 'react-native';
@@ -73,7 +74,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
       {online ? null : <OfflineBanner onRetry={readAgain} />}
       {notice}
       <HomeGreeting name={account.displayName} zone={zone} bell={bell} />
-      <RequiredSection rows={home.required} zone={zone} />
+      <RequiredSection rows={home.required} claim={home.assessmentClaimWaiting} zone={zone} />
       {home.hero === undefined ? null : (
         <HomeHero hero={home.hero} zone={zone} onEnded={readAgain} />
       )}

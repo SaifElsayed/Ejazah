@@ -314,6 +314,60 @@ describe('Main (003:T137)', () => {
     });
   });
 
+  // 004:T106 (decision 7; M7): the teacher's claim that the assessment did not happen, a field of its
+  // own (`assessmentClaimWaiting`), drawn as a row of «مطلوب منك» opening the session's page.
+  describe('the teacher’s claim waiting on the student (004:T106)', () => {
+    const ANSWER_BY = '2026-11-26T10:00:00Z';
+    const claimed = sessionOf(1, '2026-11-24T18:00:00Z', '2026-11-24T18:45:00Z');
+    const assessmentClaimWaiting = {
+      enrollmentId: E1,
+      sessionId: claimed.sessionId,
+      startsAt: claimed.startsAt,
+      teacher,
+      answerBy: ANSWER_BY,
+    };
+
+    it('draws its row, with the session and until when to answer, opening the session', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T21:00:00Z') });
+      answer(home({ assessmentClaimWaiting }));
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.home.required.kind.answer_not_held')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.session', {
+              date: formatWeekdayDate(claimed.startsAt, STUDENT_ZONE, localeOf(direction)),
+              teacher: TEACHER,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.due.answer', { when: at(direction, ANSWER_BY) }),
+          ),
+        ).toBeTruthy();
+      });
+      jest.useRealTimers();
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(
+        await screen.findByText(ar('student.home.required.kind.answer_not_held')),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: claimed.sessionId },
+      });
+    });
+
+    it('draws no such row, and no section, without the field', async () => {
+      answer(home());
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+      expect(screen.queryByText(ar('student.home.required.kind.answer_not_held'))).toBeNull();
+      expect(screen.queryByText(ar('student.home.required.title'))).toBeNull();
+    });
+  });
+
   // R3 integration (Q-D1 (a), the owner's word): «a month's instalment», a payment row by its due
   // point, opening the enrollment where it is paid.
   it('a month to pay: «ادفع قسط الشهر» with its due point, opening the enrollment', async () => {
