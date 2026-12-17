@@ -6,6 +6,7 @@
         "detail": "Admin details"
       },
       "add": "Add admin",
+      "callerNotActive": "Your own account changed before this finished, so nothing changed. Sign in again.",
       "columns": {
         "added": "Added",
         "admin": "Admin",
@@ -23,6 +24,7 @@
         "mfaEnabled": "On · {count, plural, one {# recovery code left} other {# recovery codes left}}",
         "mfaLine": "Two-step verification enabled since {date} · {count, plural, one {# recovery code} other {# recovery codes}} left",
         "neverSignedIn": "Not signed in yet",
+        "reinvite": "Send a new invitation",
         "resetMfa": "Reset two-step verification",
         "resetRequestTitle": "Verification reset requested",
         "selfNote": "An admin cannot reset their own verification or disable their own account; another admin does that with a reason."
@@ -1115,6 +1117,7 @@
           "confirm": "Disable the account",
           "effects": {
             "audit": "Their name stays on every action they recorded.",
+            "final": "It cannot be enabled again, and no other administrator can be added with the same address.",
             "noSignIn": "They can no longer sign in to the panel, and their open sessions are ended."
           },
           "reasonLabel": "Reason for disabling (required)",
@@ -1422,6 +1425,18 @@
         "subtitle": "{email} · admin since {date}",
         "title": "Reset two-step verification for {name}",
         "verifyHint": "Verify the admin's identity outside the panel before confirming."
+      },
+      "reinviteAdmin": {
+        "cancel": "Cancel",
+        "confirm": "Send the invitation",
+        "effects": {
+          "link": "A new link to set a password goes to their e-mail, and no earlier link works.",
+          "mfaKept": "Their two-step verification stays as it is.",
+          "password": "Any current password is cleared, and they are signed out on every device."
+        },
+        "reasonLabel": "Reason for the new invitation (required)",
+        "reasonPlaceholder": "For example: forgot the password, identity checked by a call",
+        "title": "Send {name} a new invitation"
       },
       "requireId": {
         "cancel": "Cancel",

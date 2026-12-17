@@ -65,6 +65,22 @@ export const adminsDisableInput = z.strictObject({
   code: freshCode,
 });
 
+/**
+ * `admins.reinvite` (003:T148, SRS DEC-159): a new invitation for a lost password or an expired one. A new
+ * procedure, so the fresh code is required.
+ */
+export const adminsReinviteInput = z.strictObject({
+  adminId: z.uuid(),
+  reason: adminReason,
+  code: totpCode,
+});
+
+/**
+ * 003:T148: `admins.disable` and `admins.reinvite` refused because the caller can no longer sign in: a
+ * CONFLICT detail on the path `adminId`, nothing written.
+ */
+export const adminActorRefusal = z.enum(['caller_not_active']);
+
 export const adminsResetMfaInput = z.strictObject({
   adminId: z.uuid(),
   reason: adminReason,

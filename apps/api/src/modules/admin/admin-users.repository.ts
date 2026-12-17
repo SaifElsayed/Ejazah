@@ -207,11 +207,41 @@ export class AdminUsersRepository {
     return count === 1;
   }
 
-  /** Sets the password from the invite link, once: where none was set and the account is active. */
-  async setPassword(tx: Writer, id: string, passwordHash: string, now: Date): Promise<boolean> {
-    const { count } = await tx.adminUser.updateMany({
+  /**
+   * Sets the password from the invite link, once: where none was set, the account is active and the
+   * invitation is still the one `invitedAt` the link was read under (003:T148). The instant is compared as
+   * the client reads it, to the millisecond: a script writes it with microseconds. False rolls back.
+   */
+  async setPassword(
+    tx: Writer,
+    id: string,
+    passwordHash: string,
+    now: Date,
+    invitedAt: Date,
+  ): Promise<boolean> {
+    const [written] = await tx.adminUser.updateManyAndReturn({
       where: { id, passwordSetAt: null, isActive: true },
       data: { passwordHash, passwordSetAt: now },
+      select: { invitedAt: true },
+    });
+    return written?.invitedAt?.getTime() === invitedAt.getTime();
+  }
+
+  /**
+   * 003:T148 (SRS DEC-159): clears the password and the sign-in's count and lock and dates a new
+   * invitation, which ends every earlier link; the second factor and who invited first stay. False if the
+   * account is not active.
+   */
+  async clearPasswordAndInvite(tx: Writer, id: string, now: Date): Promise<boolean> {
+    const { count } = await tx.adminUser.updateMany({
+      where: { id, isActive: true },
+      data: {
+        passwordHash: null,
+        passwordSetAt: null,
+        invitedAt: now,
+        failedSignInCount: 0,
+        lockedUntilAt: null,
+      },
     });
     return count === 1;
   }

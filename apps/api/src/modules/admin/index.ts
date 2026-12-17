@@ -170,7 +170,7 @@ export interface AdminServices {
   readonly sessions: Pick<AdminSessionService, 'signOut'>;
   readonly admins: Pick<
     AdminsService,
-    'me' | 'list' | 'add' | 'disable' | 'resetMfa' | 'regenerateRecoveryCodes'
+    'me' | 'list' | 'add' | 'disable' | 'reinvite' | 'resetMfa' | 'regenerateRecoveryCodes'
   >;
   readonly audit: Pick<AuditQueryService, 'list' | 'get'>;
   readonly home: Pick<HomeService, 'summary'>;

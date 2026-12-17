@@ -250,3 +250,21 @@ export async function lockSettings(
   if (keys.length === 0) return;
   await tx.$queryRaw`SELECT 1 FROM settings WHERE key = ANY(${keys}::text[]) ORDER BY key FOR UPDATE`;
 }
+
+/**
+ * 003:T148 (SRS DEC-159; ADR 0019 D3; kernel.md, the 003:T148 row): locks every administrator who can sign
+ * in (active, with a password set, as `scripts/ops/first-admin.ts` counts them: the seeded one has none),
+ * in id order, in one statement, until the transaction ends; answers their ids. Two calls wait for each
+ * other, and the second reads the rows again and no longer finds one the first disabled. FOR NO KEY UPDATE,
+ * so a foreign key's key share (an audit entry, a mark) never waits on it. Taken after the caller's fresh
+ * code is judged: a wrong code is counted on a connection of its own, which would wait on this lock.
+ */
+export async function lockSigningAdministrators(
+  tx: Pick<Transaction, '$queryRaw'>,
+): Promise<ReadonlySet<string>> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM admin_users
+     WHERE is_active AND password_set_at IS NOT NULL
+     ORDER BY id FOR NO KEY UPDATE`;
+  return new Set(rows.map(({ id }) => id));
+}

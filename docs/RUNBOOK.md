@@ -1009,9 +1009,9 @@ back: the old password, second factor and codes are gone. It refuses an
 unknown or a disabled administrator. The audit log records one entry,
 `admin.recover`, under the seeded administrator, with the reason as typed
 (the panel shows «استعادة مشرف من الخادم»): name the cause, never a password
-or a code. A lost second factor alone, while another administrator can sign
-in, is reset from the panel instead; a lost password has no panel path
-(`specs/003-booking/tasks.md` T098, item 1).
+or a code. While another administrator can sign in, this is not the way: he
+resets a lost second factor, and sends a new invitation for a lost password or
+an expired invitation, from the panel (Settings → Admins; SRS DEC-159).
 
 ## Backups and restore
 
