@@ -1397,6 +1397,27 @@
         "subtitle": "{subjects} · applied {date}",
         "title": "Decision on the application of {name}"
       },
+      "deleteUser": {
+        "button": "Delete the account",
+        "confirm": "Delete for good",
+        "effects": {
+          "enrollments": "Their running subscriptions ({count}) end, and a case opens for each.",
+          "kept": "Payment records and issued ijazah certificates are kept.",
+          "none": "They have no running subscription.",
+          "now": "The account is deleted now and for good, without the waiting days that apply when its owner asks in the app.",
+          "pending": "The owner has already asked for deletion; it happens now, without waiting for its date."
+        },
+        "reasonHint": "Write how and when the owner asked for it.",
+        "reasonLabel": "Reason for the deletion (required)",
+        "refused": {
+          "activeEnrollments": "A teacher with running subscriptions cannot be deleted. End them first.",
+          "notFound": "This account is already deleted.",
+          "openCases": "The teacher has open cases. Settle them first.",
+          "pendingIjazahRequests": "The teacher has an ijazah request not yet decided. Approve or reject it first."
+        },
+        "title": "Delete {name}’s account",
+        "word": "delete"
+      },
       "documentViewer": {
         "a11y": {
           "about": "About the document",
