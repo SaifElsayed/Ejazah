@@ -14,6 +14,9 @@
 //   `not_restorable`; an administrator's direct end of the same pairing `gender_mismatch` (step 3);
 // - the race probe against `sessions.restore` on one enrollment, both orders and at once: each
 //   outcome valid, no deadlock, never a mixed pairing restored;
+// - 005:T041: the gender seen on the flag, compared under the lock: a second flag decided with the
+//   gender of before the first's correction is refused `gender_changed`, two administrators on one
+//   flag turn the gender once, and `genderFlags.get`'s person, deleted or not;
 // - 005:T023 (B49, Q-G1 (b)): `genderFlags.get`'s preview lines, a flagged student and a flagged
 //   teacher: the enrollment's subject, its sessions and the other party, nothing written
 //   (`previewAsComposed`, red first on its stub).
@@ -51,6 +54,7 @@ import { lockTeacherSlots, subjectSummariesOf } from '../../apps/api/src/modules
 import { createPartyRerender } from '../../apps/api/src/modules/certification/index.js';
 import {
   declaredGenderOf,
+  flaggedPersonOf,
   lockAccount,
   sessionPartiesOf,
   setDeclaredGender,
@@ -148,7 +152,7 @@ const sortedUnique = (ids: readonly string[]): string[] => [...new Set(ids)].sor
  * head): the flag, the person's lock, the claim, the gender, the slots' keys, the holds, the
  * enrollments, each end with its case, the paused cases, the release, the re-render.
  */
-async function correctAsComposed(tx: Transaction, flagId: string) {
+async function correctAsComposed(tx: Transaction, flagId: string, seenDeclared?: Gender) {
   const seen = await genderFlagStore.flagOf(tx, flagId);
   if (seen === null) throw new DomainError('NOT_FOUND');
   const person = seen.flaggedUserId;
@@ -169,6 +173,12 @@ async function correctAsComposed(tx: Transaction, flagId: string) {
   }
   const from = await declaredGenderOf(tx, person);
   if (from === null) throw new DomainError('NOT_FOUND');
+  // 005:T041: the gender the administrator saw, compared under the lock.
+  if (seenDeclared !== undefined && seenDeclared !== from) {
+    throw new DomainError('CONFLICT', undefined, {
+      details: [{ path: 'seenDeclared', code: 'gender_changed' }],
+    });
+  }
   const to = other(from);
   if (!(await setDeclaredGender(tx, person, from, to))) throw new Error('not written');
   const confirmed = await confirmedEnrollmentsOf(tx, person);
@@ -306,7 +316,12 @@ async function confirmedWorld(gender: Gender): Promise<World> {
       { userId: made.teacherId, role: 'teacher', status: 'active' },
     ],
   });
-  await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: worldSettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId: await order(made.enrollmentId),
   });
   return made;
@@ -365,8 +380,8 @@ async function flagOn(userId: string): Promise<string> {
   return id;
 }
 
-function correct(flagId: string) {
-  return acted((tx) => correctAsComposed(tx, flagId));
+function correct(flagId: string, seenDeclared?: Gender) {
+  return acted((tx) => correctAsComposed(tx, flagId, seenDeclared));
 }
 
 const restorer = () =>
@@ -523,6 +538,53 @@ describe('genderFlags.correct over the real tables (FR-616, FR-GENDER-7)', () =>
   });
 });
 
+// 005:T041 (V2): one open flag a person (`gender_flags_one_open_per_user_key`), so a stale gender
+// comes from a page opened before an earlier flag's correction.
+describe('the gender the administrator saw (005:T041)', () => {
+  it('a later flag decided with the gender of before is refused gender_changed, whole, then goes with the one now', async () => {
+    const made = await confirmedWorld('female');
+    await correct(await flagOn(made.studentId), 'female');
+    const flagId = await flagOn(made.studentId);
+    expect(await causeOf(correct(flagId, 'female'))).toBe('gender_changed');
+    expect(await genderOf(made.studentId)).toBe('male');
+    expect(
+      await database.genderFlag.findUniqueOrThrow({
+        where: { id: flagId },
+        select: { status: true, resolvedAt: true },
+      }),
+    ).toEqual({ status: 'open', resolvedAt: null });
+    expect(await correct(flagId, 'male')).toMatchObject({ from: 'male', to: 'female' });
+  });
+
+  it('two administrators on one flag at once: one corrects, the other is refused already_resolved', async () => {
+    const made = await confirmedWorld('male');
+    const flagId = await flagOn(made.studentId);
+    const outcomes = await Promise.all([
+      causeOf(correct(flagId, 'male')),
+      causeOf(correct(flagId, 'male')),
+    ]);
+    expect(outcomes.filter((cause) => cause === undefined)).toHaveLength(1);
+    expect(outcomes.filter((cause) => cause === 'already_resolved')).toHaveLength(1);
+    expect(await genderOf(made.studentId)).toBe('female');
+  });
+
+  it('the flagged person: the name, the role and the declared gender; a deleted one without the name', async () => {
+    const made = await confirmedWorld('female');
+    await database.user.update({ where: { id: made.teacherId }, data: { displayName: 'المعلمة' } });
+    const read = () => database.$transaction((tx) => flaggedPersonOf(tx, made.teacherId), OPTIONS);
+    expect(await read()).toEqual({
+      displayName: 'المعلمة',
+      role: 'teacher',
+      declaredGender: 'female',
+    });
+    await database.user.update({ where: { id: made.teacherId }, data: { deletedAt: NOW } });
+    expect(await read()).toEqual({ displayName: null, role: 'teacher', declaredGender: 'female' });
+    expect(
+      await database.$transaction((tx) => flaggedPersonOf(tx, randomUUID()), OPTIONS),
+    ).toBeNull();
+  });
+});
+
 // 005:T023 (B49, Q-G1 (b)): the preview's lines on the real tables, read with no lock and writing
 // nothing, both sides of the enrollment flagged in turn.
 describe('genderFlags.get’s preview lines over the real tables (005:T023, Q-G1 (b))', () => {
@@ -604,7 +666,12 @@ describe('a hold awaiting payment (Q-G2 (c))', () => {
   it('a paid event after it keeps the enrollment cancelled with its reason and opens party_restricted', async () => {
     const made = await world({ gender: 'female' });
     await correct(await flagOn(made.studentId));
-    await confirmEnrollment({ database, settings: worldSettings, notices: NO_PUSH, clock: () => NOW }).handle({
+    await confirmEnrollment({
+      database,
+      settings: worldSettings,
+      notices: NO_PUSH,
+      clock: () => NOW,
+    }).handle({
       paymentId: await order(made.enrollmentId),
     });
     const state = await stateOf(made.enrollmentId);

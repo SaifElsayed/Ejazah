@@ -1163,9 +1163,9 @@
           "confirm": "Correct",
           "effects": {
             "cases": "A compensation case opens for every affected enrollment.",
+            "direction": "The declared gender changes from “{from}” to “{to}”, in search and lessons from now on.",
             "enrollments": "Upcoming sessions in every enrollment that is no longer compliant are cancelled as “cancelled by the administration”.",
-            "notified": "Both parties of every affected enrollment are notified.",
-            "record": "The declared gender is corrected from now on in search and sessions."
+            "notified": "Both parties of every affected enrollment are notified."
           },
           "heading": "Correct the declared gender",
           "reasonLabel": "Reason for the correction (required)",
@@ -1994,6 +1994,7 @@
       "refused": {
         "alreadyResolved": "This flag was already decided, so nothing changed. Open it again to see its decision.",
         "applicantNoteRequired": "This person is an applicant, so the ban needs the note they see. Write it, then try again. Nothing changed.",
+        "genderChanged": "This person's declared gender changed after you opened the page, so nothing was saved. Open the flag again and check the gender it shows.",
         "notFound": "This flag or this account was not found.",
         "openExists": "This person already has an open gender flag, so no other was raised. Open the open flag.",
         "reportTargetMismatch": "This report is about another person, so no gender flag was raised."

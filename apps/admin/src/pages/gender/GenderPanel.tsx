@@ -13,6 +13,9 @@
 // R3 integration, the owner's «Approve all six» item 5 (003:T135, FR-358 as amended): each line names
 // its package by the panel's `usePackageName`, «إجازة برواية …» or its track, never its subject; a
 // line of before with no track (an older server) keeps its subject.
+// 005:T041 (V2): the header names the flagged person and their role, the facts link the name and say
+// the gender declared now, and the correction's and the ban's dialogs name the person and the
+// direction; each sends the gender its dialog showed, `seenDeclared`. A deleted person has no name.
 // The «notified» effects of the board are not drawn: v1.0 sends no push for these (Q-G7 (a)).
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -32,10 +35,16 @@ import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { usePackageName } from '../_shared';
+import { roleLabel } from '../users/words';
 import { DecisionDialog } from './DecisionDialog';
 import { PersonLink } from './PersonLink';
-import { type GenderFlagDetail, useGenderActions, useGenderFlag } from './queries';
-import { GENDER_FLAG_STATUS, genderFlagFailure } from './words';
+import {
+  type FlaggedPerson,
+  type GenderFlagDetail,
+  useGenderActions,
+  useGenderFlag,
+} from './queries';
+import { DECLARED_GENDER, GENDER_FLAG_STATUS, genderFlagFailure, otherGender } from './words';
 
 export function GenderPanel({ flagId }: { readonly flagId: string }) {
   const t = useT();
@@ -52,7 +61,11 @@ export function GenderPanel({ flagId }: { readonly flagId: string }) {
   return <Skeleton shape="block" />;
 }
 
-type Deciding = 'dismiss' | 'correct' | 'ban';
+/** The decision open, and the person as the administrator saw them when it opened (005:T041). */
+interface Deciding {
+  readonly decision: 'dismiss' | 'correct' | 'ban';
+  readonly seen: FlaggedPerson | undefined;
+}
 
 function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
   const t = useT();
@@ -61,6 +74,20 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
   const navigate = useNavigate();
   const actions = useGenderActions();
   const [deciding, setDeciding] = useState<Deciding | null>(null);
+  const { flagged } = flag;
+  const decide = (decision: Deciding['decision']) => setDeciding({ decision, seen: flagged });
+  const seen = deciding?.seen;
+  const turned =
+    seen === undefined ? undefined : t(DECLARED_GENDER[otherGender(seen.declaredGender)]);
+  const direction =
+    seen === undefined || turned === undefined
+      ? []
+      : [
+          t('admin.dialogs.confirm.genderCorrect.effects.direction', {
+            from: t(DECLARED_GENDER[seen.declaredGender]),
+            to: turned,
+          }),
+        ];
   const status = GENDER_FLAG_STATUS[flag.status];
   const reportHref = flag.reportId === null ? null : `/reports?report=${flag.reportId}`;
   const preview = flag.correctionWouldEnd;
@@ -71,6 +98,16 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
       <Panel
         header={
           <span className="row wrap gap-2 grow">
+            {flagged === undefined ? null : (
+              <strong className="text-title-3">
+                {flagged.displayName === null
+                  ? t('admin.users.directory.deletedAccount')
+                  : t('admin.gender.detail.raisedByValue', {
+                      name: flagged.displayName,
+                      role: t(roleLabel(flagged.role)),
+                    })}
+              </strong>
+            )}
             <Badge label={t(status.label)} tone={status.tone} />
           </span>
         }
@@ -81,8 +118,24 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
             items={[
               {
                 label: t('admin.gender.detail.flagged'),
-                value: <PersonLink userId={flag.flaggedUserId} />,
+                value:
+                  flagged === undefined ? (
+                    <PersonLink userId={flag.flaggedUserId} />
+                  ) : (
+                    <PersonLink
+                      userId={flag.flaggedUserId}
+                      name={flagged.displayName ?? t('admin.users.directory.deletedAccount')}
+                    />
+                  ),
               },
+              ...(flagged === undefined
+                ? []
+                : [
+                    {
+                      label: t('admin.gender.detail.declaredGender'),
+                      value: t(DECLARED_GENDER[flagged.declaredGender]),
+                    },
+                  ]),
               {
                 label: t('admin.gender.detail.raisedBy'),
                 value:
@@ -154,23 +207,23 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
               <Button
                 label={t('admin.gender.detail.dismiss')}
                 variant="secondary"
-                onPress={() => setDeciding('dismiss')}
+                onPress={() => decide('dismiss')}
               />
               <Button
                 label={t('admin.gender.detail.correct')}
                 variant="primary"
-                onPress={() => setDeciding('correct')}
+                onPress={() => decide('correct')}
               />
               <Button
                 label={t('admin.gender.detail.ban')}
                 variant="danger"
-                onPress={() => setDeciding('ban')}
+                onPress={() => decide('ban')}
               />
             </span>
           </section>
         ) : null}
       </Panel>
-      {deciding === 'dismiss' ? (
+      {deciding?.decision === 'dismiss' ? (
         <DecisionDialog
           title={t('admin.dialogs.confirm.dismissGenderFlag.heading')}
           icon="circle-x"
@@ -183,32 +236,45 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
           onClose={close}
         />
       ) : null}
-      {deciding === 'correct' ? (
+      {deciding?.decision === 'correct' ? (
         <DecisionDialog
-          title={t('admin.dialogs.confirm.genderCorrect.heading')}
+          title={
+            seen === undefined || seen.displayName === null || turned === undefined
+              ? t('admin.dialogs.confirm.genderCorrect.heading')
+              : t('admin.dialogs.confirm.genderCorrect.title', {
+                  name: seen.displayName,
+                  gender: turned,
+                })
+          }
           icon="triangle-alert"
           tone="danger"
           effects={[
-            t('admin.dialogs.confirm.genderCorrect.effects.record'),
+            ...direction,
             t('admin.dialogs.confirm.genderCorrect.effects.enrollments'),
             t('admin.dialogs.confirm.genderCorrect.effects.cases'),
           ]}
           reasonLabel={t('admin.dialogs.confirm.genderCorrect.reasonLabel')}
           confirm={t('admin.dialogs.confirm.genderCorrect.confirm')}
-          run={(reason, _extra, key) => actions.correct(flag.flagId, reason, key)}
+          run={(reason, _extra, key) =>
+            actions.correct(flag.flagId, reason, seen?.declaredGender, key)
+          }
           failureOf={genderFlagFailure}
           onClose={close}
         >
           <CorrectionLines preview={preview} />
         </DecisionDialog>
       ) : null}
-      {deciding === 'ban' ? (
+      {deciding?.decision === 'ban' ? (
         <DecisionDialog
-          title={t('admin.dialogs.confirm.genderBan.heading')}
+          title={
+            seen === undefined || seen.displayName === null
+              ? t('admin.dialogs.confirm.genderBan.heading')
+              : t('admin.dialogs.confirm.genderBan.title', { name: seen.displayName })
+          }
           icon="ban"
           tone="danger"
           effects={[
-            t('admin.dialogs.confirm.genderCorrect.effects.record'),
+            ...direction,
             t('admin.dialogs.confirm.genderBan.effects.enrollments'),
             t('admin.dialogs.confirm.genderBan.effects.cases'),
             t('admin.dialogs.confirm.genderBan.effects.liftable'),
@@ -221,7 +287,7 @@ function FlagRecord({ flag }: { readonly flag: GenderFlagDetail }) {
           }}
           confirm={t('admin.dialogs.confirm.genderBan.confirm')}
           run={(reason, applicantNote, key) =>
-            actions.fraudBan(flag.flagId, reason, applicantNote, key)
+            actions.fraudBan(flag.flagId, reason, applicantNote, seen?.declaredGender, key)
           }
           failureOf={genderFlagFailure}
           onClose={close}

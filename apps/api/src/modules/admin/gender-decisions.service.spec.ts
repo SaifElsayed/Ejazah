@@ -120,6 +120,14 @@ const reads: GenderDecisionReads = {
     calls.push({ name: 'gendersOf', args: [userIds] });
     return new Map([...genders].filter(([id]) => userIds.includes(id)));
   },
+  // 005:T041: the person as identity's read answers them, deleted or not.
+  flaggedPersonOf: async (_tx, userId) => {
+    calls.push({ name: 'flaggedPersonOf', args: [userId] });
+    const declaredGender = genders.get(userId);
+    return declaredGender === undefined
+      ? { displayName: null, role: 'student', declaredGender: 'male' }
+      : { displayName: names.get(userId) ?? null, role: 'teacher', declaredGender };
+  },
   previewOf: async (_tx, enrollmentIds) => {
     calls.push({ name: 'previewOf', args: [enrollmentIds] });
     const rows = ENROLLMENTS.filter(({ id }) => enrollmentIds.includes(id) && present.has(id));
@@ -238,17 +246,21 @@ describe('genderFlags.get', () => {
       worldOf(person);
       expect(await decisions.get(TX, ADMIN, { flagId: FLAG })).toEqual({
         ...DETAIL,
+        // 005:T041: who is flagged and the gender declared now.
+        flagged: { displayName: 'الشخص المبلغ عنه', role: 'teacher', declaredGender: person },
         correctionWouldEnd: { count: 2, enrollmentIds: [E1, E2], lines: [LINE_E1, LINE_E2] },
       });
       expect(calls.map(({ name }) => name)).toEqual([
         'detail',
+        'flaggedPersonOf',
         'confirmedEnrollmentsOf',
         'gendersOf',
         'previewOf',
       ]);
       expect(calls[1]?.args).toEqual([PERSON]);
+      expect(calls[2]?.args).toEqual([PERSON]);
       // 005:T023: the lines read for the enrollments the preview ends, in its order.
-      expect(calls[3]?.args).toEqual([[E1, E2]]);
+      expect(calls[4]?.args).toEqual([[E1, E2]]);
     });
   }
 
@@ -261,6 +273,17 @@ describe('genderFlags.get', () => {
       lines: [],
     });
     expect(calls.map(({ name }) => name)).not.toContain('previewOf');
+  });
+
+  // 005:T041: a deleted person's name is not answered.
+  it('answers a deleted person with no name', async () => {
+    worldOf('male');
+    genders.delete(PERSON);
+    expect((await decisions.get(TX, ADMIN, { flagId: FLAG })).flagged).toEqual({
+      displayName: null,
+      role: 'student',
+      declaredGender: 'male',
+    });
   });
 
   // 005:T023 (Q-G1 (b)): the lines.

@@ -20,6 +20,33 @@ export async function declaredGenderOf(tx: Client, userId: string): Promise<Decl
   return row?.gender ?? null;
 }
 
+/** 005:T041: a gender flag's person as the administrator reads them. */
+export interface FlaggedPerson {
+  /** Null once the account is deleted. */
+  readonly displayName: string | null;
+  /** Null for an account without its role row. */
+  readonly role: 'student' | 'teacher' | null;
+  readonly declaredGender: DeclaredGender;
+}
+
+/**
+ * 005:T041: the person a gender flag names, deleted or not, on the caller's transaction: a deleted
+ * one's name is left out (FR-426). Raw, since the client hides a deleted user from a transaction
+ * (`soft-delete.repository.ts`); null for no such account. One read by the primary key, no lock.
+ */
+export async function flaggedPersonOf(
+  tx: Pick<Transaction, '$queryRaw'>,
+  userId: string,
+): Promise<FlaggedPerson | null> {
+  const [row] = await tx.$queryRaw<FlaggedPerson[]>`
+    SELECT CASE WHEN u.deleted_at IS NULL THEN u.display_name END AS "displayName",
+           (SELECT r.role::text FROM user_roles r WHERE r.user_id = u.id LIMIT 1) AS "role",
+           u.gender::text AS "declaredGender"
+      FROM users u
+     WHERE u.id = ${userId}::uuid`;
+  return row ?? null;
+}
+
 /**
  * Writes the live person's declared gender `to` while the row still holds `from`; whether it did.
  * The caller holds the person's `users` row (`lockAccount`) and read `from` under it.

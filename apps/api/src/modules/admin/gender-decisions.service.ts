@@ -9,6 +9,8 @@
 //   person's `confirmed` enrollments (booking's entry, `confirmedEnrollmentsOf`) whose two declared
 //   genders would differ once the person's gender is the other one (identity's `sessionPartiesOf`).
 //   Read with no lock: a preview, decided on again under the correction's locks (T014).
+//   005:T041 (V2): with the person's name, role and declared gender (identity's `flaggedPersonOf`),
+//   on `get` alone; the list stays with ids.
 //
 // The preview counts the enrollments the correction ends (FR-616: `confirmed` ones only, the note
 // under T014, Q-G3 (a)); holds and closed enrollments are not in it. No line carries a gender.
@@ -48,6 +50,9 @@
 //   open requests and the ended enrollments' ijazahs are left to the administrator (Q-G4b (a));
 // - the live `account` event to the person and `enrollment` to both parties of each ended
 //   enrollment, after the commit; no push (Q-G7 (a), a v1.1 item).
+// - 005:T041 (V2): the gender the administrator saw (`seenDeclared`, never written) is compared with
+//   the one read under the lock, after the flag's claim (so `already_resolved` is judged first):
+//   CONFLICT `gender_changed`, the whole transaction rolled back. The fraud ban's the same.
 // ⚠️ Irreversible: the ends are never restored. One info line of ids and counts; never a gender.
 //
 // GENDERFLAGS.FRAUDBAN (T015; FR-617; SRS FR-GENDER-6; research R-409; the note under T015, Q-G5 (b),
@@ -103,6 +108,8 @@ import {
 import { lockTeacherSlots, packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
 import {
   declaredGenderOf,
+  type FlaggedPerson,
+  flaggedPersonOf,
   lockAccount,
   readStanding,
   sessionPartiesOf,
@@ -130,6 +137,8 @@ export interface GenderDecisionReads {
   confirmedEnrollmentsOf(tx: Transaction, userId: string): Promise<readonly ConfirmedEnrollment[]>;
   /** The live accounts' declared genders (identity's); a deleted account is absent. */
   gendersOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, Gender>>;
+  /** 005:T041: the flagged person, deleted or not (identity's); null for no such account. */
+  flaggedPersonOf(tx: Transaction, userId: string): Promise<FlaggedPerson | null>;
   /**
    * 005:T023 (Q-G1 (b)): what the preview's lines are drawn from: the enrollments (booking's
    * `enrollmentsAmong`; a soft-deleted one absent), their subjects (catalog's `subjectSummariesOf`)
@@ -170,6 +179,7 @@ export const genderDecisionReads: GenderDecisionReads = {
         gender,
       ]),
     ),
+  flaggedPersonOf,
   previewOf: async (tx, enrollmentIds) => {
     const enrollments = await enrollmentsAmong(tx, enrollmentIds);
     const subjects = await subjectSummariesOf(tx, [
@@ -434,7 +444,8 @@ const CORRECT_SCOPE = 'genderFlags.correct';
 const FRAUD_BAN_SCOPE = 'genderFlags.fraudBan';
 
 /** Why a decision was refused, as its one line names it. */
-type DecisionRefusal = 'no_flag' | 'no_person' | 'already_resolved' | 'applicant_note_required';
+type DecisionRefusal =
+  'no_flag' | 'no_person' | 'already_resolved' | 'applicant_note_required' | 'gender_changed';
 
 /** 005:T015: how the fraud ban bans the person (Q-G5 (b)): by role, an applicant apart. */
 type BanRole = 'student' | 'teacher' | 'applicant';
@@ -494,8 +505,15 @@ export function createGenderDecisions({
   const corrected = async (
     tx: Transaction,
     adminId: string,
-    flagId: string,
-    reason: string,
+    {
+      flagId,
+      reason,
+      seenDeclared,
+    }: {
+      readonly flagId: string;
+      readonly reason: string;
+      readonly seenDeclared?: Gender | undefined;
+    },
     outcome: 'corrected' | 'fraud_ban' = 'corrected',
     underLock: (person: string) => Promise<void> = async () => undefined,
   ): Promise<{ readonly person: string; readonly from: Gender; readonly to: Gender }> => {
@@ -514,6 +532,12 @@ export function createGenderDecisions({
     }
     const from = await steps.declaredGenderOf(tx, person);
     if (from === null) throw decisionRefusal(log, ids, 'NOT_FOUND', 'no_person');
+    // 005:T041: compared only; the gender written below is the stored one's other.
+    if (seenDeclared !== undefined && seenDeclared !== from) {
+      throw decisionRefusal(log, { ...ids, userId: person }, 'CONFLICT', 'gender_changed', [
+        { path: 'seenDeclared', code: 'gender_changed' },
+      ]);
+    }
     const to = otherGender(from);
     if (!(await steps.setDeclaredGender(tx, person, from, to))) {
       throw new Error('gender correction: a gender read under the person lock was not written');
@@ -525,9 +549,10 @@ export function createGenderDecisions({
   const correctLocked = async (
     tx: Transaction,
     adminId: string,
-    { flagId, reason }: { readonly flagId: string; readonly reason: string },
+    asked: Omit<AdminGenderFlagsCorrectInput, 'idempotencyKey'>,
   ): Promise<{ readonly stored: StoredCorrection; readonly done: CorrectionDone }> => {
-    const { person, from, to } = await corrected(tx, adminId, flagId, reason);
+    const { flagId } = asked;
+    const { person, from, to } = await corrected(tx, adminId, asked);
     const confirmed = await reads.confirmedEnrollmentsOf(tx, person);
     const genders = await reads.gendersOf(tx, [
       person,
@@ -604,18 +629,14 @@ export function createGenderDecisions({
       flagId,
       reason,
       applicantNote,
-    }: {
-      readonly flagId: string;
-      readonly reason: string;
-      readonly applicantNote?: string | undefined;
-    },
+      seenDeclared,
+    }: Omit<AdminGenderFlagsFraudBanInput, 'idempotencyKey'>,
   ): Promise<FraudBanDone> => {
     let found: { readonly role: BanRole; readonly accountStatus: string } | undefined;
     const { person, from, to } = await corrected(
       tx,
       adminId,
-      flagId,
-      reason,
+      { flagId, reason, seenDeclared },
       'fraud_ban',
       async (userId) => {
         const read = await steps.standingOf(tx, userId);
@@ -651,6 +672,7 @@ export function createGenderDecisions({
     get: async (tx, adminId, input) => {
       const detail = await flags.detail(tx, adminId, input, log);
       const person = detail.flaggedUserId;
+      const flagged = await reads.flaggedPersonOf(tx, person);
       const enrollmentIds = await wouldEnd(tx, person);
       const lines =
         enrollmentIds.length === 0
@@ -659,6 +681,7 @@ export function createGenderDecisions({
       // R-API-9: `enrollmentIds` stays beside the lines, their ids in their order.
       return {
         ...detail,
+        ...(flagged === null ? {} : { flagged: { ...flagged } }),
         correctionWouldEnd: {
           count: lines.length,
           enrollmentIds: lines.map(({ enrollmentId }) => enrollmentId),
