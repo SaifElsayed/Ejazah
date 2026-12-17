@@ -29,6 +29,11 @@
 //      The job decides under its own locks; the sweep only reads, with no lock, and enqueues after
 //      the page's transaction. A failed enqueue fails the run, and the queue runs it again.
 //
+// THE ALARM (002:T221, the owner's decision 17; ARCHITECTURE §12). An order handed on whose paid event is
+// `UNCONFIRMED_AFTER_SECONDS` old or more has been handed on for minutes and is still not confirmed:
+// one error line of its id and one report, once for an order and a process, before the hand-off, so a
+// queue that is down hides nothing. A complete run forgets the orders it no longer found.
+//
 // The holds' and the orders' windows are the expiries their rows carry, written from
 // `slot_hold_ttl_minutes` and `slot_hold_grace_minutes` when they were made (FR-BOOK-9, FR-355);
 // the hand-off's is the setting, read on every run (R-MONEY-12). Each step goes a page at a time, in
@@ -48,6 +53,8 @@ import { checkoutPolling } from '@ijazah/contracts';
 import { z } from 'zod';
 
 import type { Database, Transaction } from '../platform/db/prisma.repository.js';
+import { reportError } from '../platform/errors/reporting.js';
+import type { Logger } from '../platform/logging/logger.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import {
   expiredEnrollmentHoldIds,
@@ -75,6 +82,17 @@ export const EXPIRE_PENDING_PAYMENTS = 'expire-pending-payments';
 
 /** How long a paid event is given to confirm its enrollment before the sweep hands it on (ADR 0008). */
 export const CONFIRMATION_TIMEOUT_SETTING = 'checkout_confirmation_timeout_seconds';
+
+/** How old a paid event may be before its order still unconfirmed is reported (ARCHITECTURE §12). */
+const UNCONFIRMED_AFTER_SECONDS = 300;
+
+/** Money was taken and the enrollment still waits: someone must look (002:T221). */
+export class PaidOrderUnconfirmedError extends Error {
+  constructor() {
+    super('A paid order is still unconfirmed five minutes after its event.');
+    this.name = 'PaidOrderUnconfirmedError';
+  }
+}
 
 /** What the sweep asks of payments, booking and moderation, each on its transaction (R-API-6). */
 export interface PendingPaymentSteps {
@@ -129,6 +147,10 @@ export interface ExpirePendingPaymentsOptions {
   /** 005:T016: the payment pushes' port (`NotificationWriter`, bound by `worker.ts`). */
   readonly notices: PaymentOutcomeNotices;
   readonly steps?: PendingPaymentSteps;
+  /** 002:T221: the line of a paid order still unconfirmed. */
+  readonly log: Pick<Logger, 'error'>;
+  /** Error tracking; `reportError` unless a spec sets one. */
+  readonly report?: (error: Error) => void;
   /** The clock; the system clock unless a spec sets one. */
   readonly clock?: () => Date;
   readonly pageSize?: number;
@@ -140,20 +162,32 @@ export function expirePendingPayments({
   confirmations,
   notices,
   steps = pendingPaymentStepsOf(notices),
+  log,
+  report = (error) => reportError(error),
   clock = () => new Date(),
   pageSize = EXPIRY_PAGE_SIZE,
 }: ExpirePendingPaymentsOptions): Job {
   /** The page's paid orders that no case of their enrollment covers (this file's head, 3). */
-  const due = async (tx: Transaction, orders: readonly PaidOrderRef[]): Promise<string[]> => {
+  const due = async (
+    tx: Transaction,
+    orders: readonly PaidOrderRef[],
+  ): Promise<readonly PaidOrderRef[]> => {
     if (orders.length === 0) return [];
     const cases = await steps.cases(tx, [...new Set(orders.map((o) => o.enrollmentId))]);
-    return orders
-      .filter(({ enrollmentId, paidRecordedAt, marked }) => {
-        const own = cases.get(enrollmentId) ?? null;
-        // T146: an order the job marks and has not marked was settled by no case closed since.
-        return marked ? own?.open !== true : !covers(own, paidRecordedAt);
-      })
-      .map(({ paymentId }) => paymentId);
+    return orders.filter(({ enrollmentId, paidRecordedAt, marked }) => {
+      const own = cases.get(enrollmentId) ?? null;
+      // T146: an order the job marks and has not marked was settled by no case closed since.
+      return marked ? own?.open !== true : !covers(own, paidRecordedAt);
+    });
+  };
+
+  /** 002:T221: the unconfirmed orders this process has reported (this file's head, THE ALARM). */
+  const alarmed = new Set<string>();
+  const alarm = (paymentId: string): void => {
+    if (alarmed.has(paymentId)) return;
+    alarmed.add(paymentId);
+    log.error({ paymentId }, 'A paid order is still unconfirmed');
+    report(new PaidOrderUnconfirmedError());
   };
 
   return defineJob({
@@ -185,14 +219,22 @@ export function expirePendingPayments({
         ),
       );
       const recordedBefore = instantBefore(at, timeoutSeconds);
+      const lateBefore = instantBefore(at, UNCONFIRMED_AFTER_SECONDS);
+      const late = new Set<string>();
       await inPages(pageSize, async (after) => {
         const [read, handed] = await database.$transaction(async (tx) => {
           const orders = await steps.paidOrders(tx, recordedBefore, after, pageSize);
           return [orders.map(({ paymentId }) => paymentId), await due(tx, orders)] as const;
         });
-        await Promise.all(handed.map((paymentId) => confirmations.enqueue(paymentId)));
+        for (const { paymentId, paidRecordedAt } of handed) {
+          if (paidRecordedAt === null || paidRecordedAt > lateBefore) continue;
+          late.add(paymentId);
+          alarm(paymentId);
+        }
+        await Promise.all(handed.map(({ paymentId }) => confirmations.enqueue(paymentId)));
         return read;
       });
+      for (const paymentId of alarmed) if (!late.has(paymentId)) alarmed.delete(paymentId);
     },
   });
 }

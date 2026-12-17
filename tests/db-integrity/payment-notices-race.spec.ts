@@ -449,6 +449,7 @@ describe('expire-pending-payments, a page of holds (its students key-shared firs
         },
         () =>
           expirePendingPayments({
+            log: { error: () => undefined },
             database,
             settings: expirySettings,
             confirmations: { enqueue: async () => undefined },

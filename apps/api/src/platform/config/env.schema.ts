@@ -342,6 +342,8 @@ const envObject = z.object({
   ADMIN_PANEL_ORIGIN: origin.optional(),
 
   SENTRY_DSN: httpUrl.optional(),
+  // 002:T221: where the worker's beat calls every 5 minutes; unset, there is no beat. Never logged.
+  WORKER_HEARTBEAT_URL: httpUrl.optional(),
   // R3 T183 (Q-5 (a)): the environment the API's crash reports go to (in place of NODE_ENV's, which
   // has no closed test), and the deploy's release, its git SHA. Unset, NODE_ENV's and none.
   SENTRY_ENVIRONMENT: z.enum(['development', 'closed-test', 'production']).optional(),
@@ -429,6 +431,7 @@ const envKeyKinds = {
   ADMIN_ALLOWED_ORIGINS: 'platform',
   ADMIN_PANEL_ORIGIN: 'platform',
   SENTRY_DSN: 'provider',
+  WORKER_HEARTBEAT_URL: 'provider',
   SENTRY_ENVIRONMENT: 'platform',
   SENTRY_RELEASE: 'platform',
 } as const satisfies Record<keyof typeof envObject.shape, 'provider' | 'platform'>;

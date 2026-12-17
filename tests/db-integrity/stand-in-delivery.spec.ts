@@ -62,7 +62,12 @@ const runs = new Map<string, number>();
 
 const runJob = async (paymentId: string): Promise<void> => {
   runs.set(paymentId, (runs.get(paymentId) ?? 0) + 1);
-  await confirmEnrollment({ database, settings: expirySettings, notices: NO_PUSH, clock: () => NOW }).handle({
+  await confirmEnrollment({
+    database,
+    settings: expirySettings,
+    notices: NO_PUSH,
+    clock: () => NOW,
+  }).handle({
     paymentId,
   });
 };
@@ -116,6 +121,7 @@ async function orderOf(paymentId: string) {
 /** One run of `expire-pending-payments` at `at`, its hand-off dropped. */
 function sweep(at: Date): Promise<void> {
   return expirePendingPayments({
+    log: { error: () => undefined },
     notices: NO_PUSH,
     database,
     settings: expirySettings,

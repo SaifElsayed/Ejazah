@@ -483,6 +483,7 @@ async function causePayments(): Promise<void> {
   }
   await cause(() =>
     expirePendingPayments({
+      log: { error: () => undefined },
       database,
       settings: expirySettings,
       confirmations: { enqueue: async () => undefined },

@@ -94,6 +94,8 @@ const [
   pricing,
   { fetchExchangeRates },
   { createExchangeRatePort },
+  // 002:T221: the worker's beat to the outside alarm.
+  { beatHeartbeat },
 ] = await Promise.all([
   import('./platform/errors/reporting.js'),
   import('./platform/logging/logger.js'),
@@ -159,6 +161,7 @@ const [
   import('./modules/pricing/index.js'),
   import('./jobs/fetch-exchange-rates.js'),
   import('./platform/ports/exchange-rate/index.js'),
+  import('./jobs/beat-heartbeat.js'),
 ]);
 
 // R3 T183 (Q-B3 (a), the owner's «worker أ»): the crash reports' environment and release, as the API's.
@@ -397,7 +400,8 @@ const jobs: readonly Job[] = [
   // confirmation was lost, payments', reading `checkout_confirmation_timeout_seconds`.
   // 005:T016: a page's `payment_expired` pushes on that page's transaction.
   expireHolds({ database, notices: notificationWriter }),
-  expirePendingPayments({ database, settings, confirmations, notices: notificationWriter }),
+  // 002:T221: one report of a paid order still unconfirmed five minutes after its event.
+  expirePendingPayments({ database, settings, confirmations, notices: notificationWriter, log }),
   // The time zone re-resolution (T048, R-210, ADR 0009 D3), daily and once at start below: it runs
   // when `process.versions.tz` differs from its last run's, kept by the kernel in `idempotency_keys`,
   // and stops, with one log line, when it sorts before it (003:T092).
@@ -570,6 +574,9 @@ const jobs: readonly Job[] = [
       log,
     }),
   }),
+  // 002:T221 (the owner's decision 17), every five minutes ⚠️ automatic: one call to the outside
+  // service that alarms when the worker, or Redis, stops; registered only with its address set.
+  ...beatHeartbeat({ url: config.WORKER_HEARTBEAT_URL, log }),
 ];
 
 await queueing.scheduleSweeps(queue, jobs);

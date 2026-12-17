@@ -60,6 +60,8 @@ function signed(rawBody: Buffer): { rawBody: Buffer; headers: Record<string, str
 
 const recorded: ParticipantEvent[] = [];
 const lines: string[] = [];
+/** 002:T221: the codes the alarm was told of. */
+const alarmed: string[] = [];
 let answer: () => Promise<VideoEventOutcome> = () => Promise.resolve('recorded');
 
 @Module({})
@@ -87,6 +89,7 @@ beforeAll(async () => {
       },
       log: createLogger({ level: 'info', destination: { write: (line) => void lines.push(line) } }),
       maxBodyBytes: MAX_BODY_BYTES,
+      refusals: { note: (code) => void alarmed.push(code) },
     }),
   );
   await application.listen(0, '127.0.0.1');
@@ -101,6 +104,7 @@ afterAll(async () => {
 beforeEach(() => {
   recorded.length = 0;
   lines.length = 0;
+  alarmed.length = 0;
   answer = () => Promise.resolve('recorded');
 });
 
@@ -204,6 +208,7 @@ describe(`POST ${VIDEO_WEBHOOK_PATH} (T012, FR-440, R-SESS-7)`, () => {
           msg: 'Video webhook refused',
         }),
       ]);
+      expect(alarmed).toEqual(['UNAUTHENTICATED']);
       expectNothingLogged(
         SESSION,
         STUDENT,

@@ -284,6 +284,7 @@ describe('the sweeps push an expired payment (005:T016)', () => {
     const failing = await world({ enrollment: { status: 'pending_payment', hold: 'expired' } });
     await plainOrder(database, failing.enrollmentId, 'failed');
     await expirePendingPayments({
+      log: { error: () => undefined },
       database,
       settings: expirySettings,
       confirmations: { enqueue: async () => undefined },

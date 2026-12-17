@@ -29,6 +29,7 @@ import { constants } from 'node:http2';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { mapError, type MappedError } from '../../platform/errors/error-filter.js';
+import { RefusalAlarm, type RefusalNotes } from '../../platform/errors/refusal-alarm.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import {
   type InboundEventVerifier,
@@ -59,6 +60,8 @@ export interface PaymentWebhookDependencies {
   readonly log: Logger;
   /** The largest body read, in bytes (`MAX_REQUEST_BODY_BYTES`). */
   readonly maxBodyBytes: number;
+  /** 002:T221: told of each refusal; the process's own bounded alarm unless a spec sets one. */
+  readonly refusals?: RefusalNotes;
   readonly now?: () => Date;
 }
 
@@ -151,6 +154,7 @@ export function paymentWebhookRoute({
   log,
   maxBodyBytes,
   now = () => new Date(),
+  refusals = new RefusalAlarm('payment'),
 }: PaymentWebhookDependencies): NodeHandler {
   return (request, response) => {
     const correlationId = randomUUID();
@@ -205,6 +209,7 @@ export function paymentWebhookRoute({
           // `errorCode`: the logger redacts a bare `code`, which may be a one-time code (logger.ts;
           // the follow-up under T012 of specs/004-sessions/tasks.md).
           requestLog.warn({ errorCode: mapped.body.code }, 'Payment webhook refused');
+          refusals.note(mapped.body.code);
         }
         refuse(request, response, mapped);
       }

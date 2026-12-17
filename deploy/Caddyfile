@@ -61,14 +61,15 @@
 	# - font-src 'self': the panel's own fonts under /fonts (design/fonts.css:4-9); pdf.js loads
 	#   a document's fonts from bytes (FontFace), not from a URL.
 	# - connect-src {$API_ORIGIN}: the client (main.tsx:17,27); {$STORAGE_ORIGIN}: pdf.js fetches
-	#   the document's signed link (lib/pdf.ts:26).
+	#   the document's signed link (lib/pdf.ts:26); {$SENTRY_ORIGIN}: the panel's own crash reports
+	#   (lib/reporting.ts), the host of VITE_SENTRY_DSN. Unset, it adds nothing.
 	# - worker-src 'self': the pdf.js worker, a file of the build (lib/pdf.ts:9,25); being of the
 	#   same origin, pdf.js needs no blob: wrapper for it.
 	# - frame-ancestors, base-uri, form-action 'none': nothing frames the panel, it sets no base,
 	#   and its four forms submit through the client, never the browser (e.g.
 	#   pages/sign-in/AdminSignIn.tsx:42, `preventDefault`).
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' {$STORAGE_ORIGIN}; font-src 'self'; connect-src 'self' {$API_ORIGIN} {$STORAGE_ORIGIN}; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' {$STORAGE_ORIGIN}; font-src 'self'; connect-src 'self' {$API_ORIGIN} {$STORAGE_ORIGIN} {$SENTRY_ORIGIN}; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'"
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer
 		Strict-Transport-Security "max-age=31536000"

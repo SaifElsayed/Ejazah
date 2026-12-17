@@ -59,6 +59,7 @@ import { isUniqueViolation } from '../../platform/db/db-errors.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { mapError, type MappedError } from '../../platform/errors/error-filter.js';
+import { RefusalAlarm, type RefusalNotes } from '../../platform/errors/refusal-alarm.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import {
   type InboundEventVerifier,
@@ -214,6 +215,8 @@ export interface VideoWebhookDependencies {
   readonly log: Logger;
   /** The largest body read, in bytes (`MAX_REQUEST_BODY_BYTES`). */
   readonly maxBodyBytes: number;
+  /** 002:T221: told of each refusal; the process's own bounded alarm unless a spec sets one. */
+  readonly refusals?: RefusalNotes;
 }
 
 /** The sender went away before its body ended: nothing to answer. */
@@ -307,6 +310,7 @@ export function videoWebhookRoute({
   events,
   log,
   maxBodyBytes,
+  refusals = new RefusalAlarm('video'),
 }: VideoWebhookDependencies): NodeHandler {
   return (request, response) => {
     const correlationId = randomUUID();
@@ -351,6 +355,7 @@ export function videoWebhookRoute({
         } else {
           // `errorCode`: the logger redacts a bare `code`, which may be a one-time code (logger.ts).
           requestLog.warn({ errorCode: mapped.body.code }, 'Video webhook refused');
+          refusals.note(mapped.body.code);
         }
         refuse(request, response, mapped);
       }

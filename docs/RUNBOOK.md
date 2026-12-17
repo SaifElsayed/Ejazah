@@ -692,24 +692,59 @@ quota resets at midnight UTC, so a launch needs the paid tier.
 the two optional keys `SENTRY_ENVIRONMENT` (`closed-test` or `production`)
 and `SENTRY_RELEASE` (the deploy's git SHA); see «Errors: from crash to fix».
 
+**Alarms** (002:T221) — three outside checks tell the owner when the server
+goes quiet, which nothing running on it can do. Any free monitor with a web
+check and any free «cron» check will do; proposed, on two accounts the owner
+makes: UptimeRobot for the first, Healthchecks.io for the other two (read their
+free plans on the day).
+
+| Alarm | What calls what | Set it to |
+|---|---|---|
+| The API or its database is down | the monitor calls `GET https://<api host>/ready` | every 5 minutes; mail after two failures |
+| The worker or Redis stopped | the worker's job `beat-heartbeat` calls `WORKER_HEARTBEAT_URL` (the check's ping address, in the worker's environment) | a period of 5 minutes, 10 minutes' grace |
+| The backup did not finish | its systemd unit calls `BACKUP_HEARTBEAT_URL` (in `backup.env`), only after both commands succeeded | a period of 6 hours, 1 hour's grace |
+
+A ping address is its check's only secret: whoever holds it can hide an outage.
+Check each once: stop the worker for 16 minutes, and the mail comes. A beat
+that does not arrive writes one warn line, «The worker’s beat did not arrive»,
+with `reason`; the alarm is the outside mail. To silence the worker's alarm,
+pause the check at the service: with the key removed, the schedule already in
+Redis goes on and every run fails as an unknown job.
+
+Two more come through Sentry, whose rules for a new issue and a regression
+(«Errors: from crash to fix») mail them at once:
+
+- `WebhookRefusedError`: a webhook (payment or video) refused an event. The
+  first is reported at once, then at most one an hour with the count since.
+  One alone may be a stranger's; many mean a changed or wrong secret
+  (`PAYMENT_GATEWAY_WEBHOOK_SECRET`, the `LIVEKIT_*` keys), and paid orders
+  or lessons are not being recorded. The log's warn lines carry the code.
+- `PaidOrderUnconfirmedError`: an order was paid five minutes ago and its
+  enrollment is still not confirmed. The error line beside it names the
+  `paymentId`; read why `confirm-enrollment` failed for it. Reported once for
+  an order, and once more after a restart of the worker.
+
 **The panel's host** — `deploy/Caddyfile` holds the panel's site block (research
 R-18): Caddy serves the panel's build as static files with the browser
 security headers and a closed Content Security Policy (SRS NFR-SEC-11). The
-file names its six values as environment placeholders, so the final domain
+file names its seven values as environment placeholders, so the final domain
 needs no change to it. The steps of 12/1, on the host:
 
 1. Build the panel with the API's origin: `VITE_API_URL=https://<api host>
    pnpm --filter @ijazah/admin build` (the build lands in `apps/admin/build`;
    without the value the panel refuses to start).
-2. Set the six values in the Caddy service's environment: `ADMIN_SITE` (the
+2. Set the seven values in the Caddy service's environment: `ADMIN_SITE` (the
    panel's host, e.g. `admin.<domain>`), `ADMIN_BUILD_ROOT` (the build's path
    on the host), `API_ORIGIN` and `STORAGE_ORIGIN` (each `https://` and a
-   host, no path), `API_SITE` (the API's host, e.g. `api.<domain>`) and
-   `API_UPSTREAM` (the API's own address, as Caddy reaches it).
+   host, no path), `SENTRY_ORIGIN` (`https://` and the host of
+   `VITE_SENTRY_DSN`, so the panel's crash reports leave the browser; unset,
+   they are refused and nothing else changes), `API_SITE` (the API's host,
+   e.g. `api.<domain>`) and `API_UPSTREAM` (the API's own address, as Caddy
+   reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.
 4. `curl -sI https://<admin host>/` and check each header the file sends:
-   `content-security-policy` exactly as in the file with the two origins
+   `content-security-policy` exactly as in the file with the three origins
    filled in, `x-content-type-options: nosniff`, `referrer-policy:
    no-referrer`, `strict-transport-security: max-age=31536000`,
    `x-frame-options: DENY`, and no `server` header. `curl -sI
@@ -916,6 +951,7 @@ WorkingDirectory=<checkout>
 EnvironmentFile=/etc/ijazah/backup.env
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts dump
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts copy-documents
+ExecStartPost=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${BACKUP_HEARTBEAT_URL}
 
 # /etc/systemd/system/ijazah-backup.timer
 [Unit]

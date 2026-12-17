@@ -552,7 +552,7 @@ Three people, no ops experience. Without this, your first production bug is a us
 - **Error tracking:** Sentry (free tier) in API, worker, mobile and admin. Source maps uploaded on build.
 - **Structured logging:** JSON, with a request ID threaded through every log line in a request. Never log full request bodies — payment payloads, OTPs and document URLs end up in logs, and logs end up in screenshots.
 - **Health endpoints:** `/health` (process alive) and `/ready` (the database reachable as the application role). Redis is not checked by `/ready` today (note under T110 in `specs/001-foundations/tasks.md`); adding it, with a cheaper path than a round trip per call, is open.
-- **Alerts that matter at your size:** unhandled exception rate, failed job count, webhook signature failures (gateway and video), payments `paid` with the enrollment still `pending_payment` after five minutes. Four alerts you'll actually read beats forty you'll mute.
+- **Alerts that matter at your size:** unhandled exception rate, failed job count, webhook signature failures (gateway and video), payments `paid` with the enrollment still `pending_payment` after five minutes. Four alerts you'll actually read beats forty you'll mute. Since 002:T221 the last two are error reports (`WebhookRefusedError`, at most one an hour a webhook; `PaidOrderUnconfirmedError`, once an order), and outside checks watch `/ready`, the worker's beat (`beat-heartbeat`) and the backup's (`docs/RUNBOOK.md`, «Alarms»).
 
 ## 13. Testing
 

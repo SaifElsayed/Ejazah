@@ -200,6 +200,7 @@ function paymentsWorld({ orders = [], holds = [], enrollments = [] }: WorldRows)
     confirmations,
     notices,
     bound,
+    log: { error: () => undefined },
   };
 }
 
@@ -414,6 +415,78 @@ describe('expire-pending-payments (T040, FR-364)', () => {
       clock: () => NOW,
     }).handle({});
     expect([...world.queued.keys()]).toEqual(['o1', 'o3']);
+  });
+
+  describe('a paid order still unconfirmed (002:T221)', () => {
+    const order = (id: string, recorded: string, enrollmentId = id): Order => ({
+      id,
+      enrollmentId,
+      status: 'paid',
+      expiresAt: NOW,
+      paidRecordedAt: at(recorded),
+    });
+    function watched(rows: WorldRows) {
+      const world = paymentsWorld(rows);
+      const reported: Error[] = [];
+      const lines: unknown[] = [];
+      const job = expirePendingPayments({
+        ...world,
+        settings: settingsOf(TIMEOUT_SECONDS),
+        clock: () => NOW,
+        report: (error) => void reported.push(error),
+        log: { error: (fields: object) => void lines.push(fields) },
+      });
+      return { world, job, reported, lines };
+    }
+
+    it('is reported once over ten runs when its event is five minutes old, and still handed on', async () => {
+      const { world, job, reported, lines } = watched({
+        orders: [order('o1', '2026-11-03T07:55:00Z'), order('o2', '2026-11-03T07:56:00Z')],
+      });
+      for (let run = 0; run < 10; run += 1) await job.handle({});
+      expect(lines).toEqual([{ paymentId: 'o1' }]);
+      expect(reported.map(({ name }) => name)).toEqual(['PaidOrderUnconfirmedError']);
+      expect(world.queued).toEqual(
+        new Map([
+          ['o1', 10],
+          ['o2', 10],
+        ]),
+      );
+    });
+
+    it('is not reported while a case covers it', async () => {
+      const { job, reported, lines } = watched({
+        orders: [order('o1', '2026-11-03T07:00:00Z', 'e1')],
+        enrollments: [
+          {
+            id: 'e1',
+            status: 'cancelled',
+            cases: { open: true, lastOpenedAt: at('2026-11-03T07:30:00Z'), lastClosedAt: null },
+          },
+        ],
+      });
+      await job.handle({});
+      expect([lines, reported]).toEqual([[], []]);
+    });
+
+    it('is forgotten once a complete run no longer finds it, so nothing is kept for ever', async () => {
+      const stuck = { ...order('o1', '2026-11-03T07:00:00Z'), confirmed: false };
+      const { job, reported } = watched({ orders: [stuck] });
+      await job.handle({});
+      stuck.confirmed = true;
+      await job.handle({});
+      stuck.confirmed = false;
+      await job.handle({});
+      expect(reported).toHaveLength(2);
+    });
+
+    it('is reported though its hand-off fails', async () => {
+      const { world, job, reported } = watched({ orders: [order('o1', '2026-11-03T07:00:00Z')] });
+      world.confirmations.enqueue = () => Promise.reject(new Error('the queue is down'));
+      await expect(job.handle({})).rejects.toThrow('the queue is down');
+      await expect(job.handle({})).rejects.toThrow('the queue is down');
+      expect(reported).toHaveLength(1);
+    });
   });
 
   it('reads the timeout before any work, and refuses to run without it', async () => {
