@@ -117,6 +117,9 @@ export const disputesAdminRouter = createAdminRouter({
         targetType: 'dispute',
         targetId: outcome.disputeId,
         reason: input.reason,
+        // 002:T219 (V10): the result before and after.
+        before: { sessionStatus: outcome.previousStatus },
+        after: { sessionStatus: outcome.sessionStatus },
       });
     }
     return outcome;

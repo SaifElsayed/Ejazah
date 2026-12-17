@@ -1,7 +1,7 @@
 // T073 (FR-173, FR-174): the administrators' dialogs. Adding one by name and work address
 // (`AdminAddAdminDialog`), an address already taken said in place; resetting another's second factor
-// (`AdminMfaResetDialog`) and disabling another's account (`disableAdmin`), each with its effects
-// and a reason, each of the three for a current code of one's own second factor (T149), a wrong one
+// (`AdminMfaResetDialog`), sending another a new invitation (`reinviteAdmin`, 003:T148) and disabling
+// another's account (`disableAdmin`), each with its effects and a reason, each of the four for a current code of one's own second factor (T149), a wrong one
 // said in place; and new recovery codes on one's own account for a current code too (T096), shown
 // once, the dialog closing once they are saved.
 import { useState } from 'react';
@@ -31,11 +31,16 @@ function Effects({ effects }: { readonly effects: readonly (readonly [IconName, 
   );
 }
 
-/** What a refusal of an action that takes a current code says: a wrong or spent code by its own words. */
+/**
+ * What a refusal of an action that takes a current code says: a wrong or spent code by its own words, and
+ * so one's own account disabled or its password cleared meanwhile (003:T148).
+ */
 function refusalText(error: unknown): ErrorMessage {
-  return errorCodeOf(error) === 'CODE_INVALID'
-    ? { key: 'admin.admins.recovery.codeInvalid' }
-    : errorMessageKey(error, 'admin.dialogs.submitError');
+  if (errorCodeOf(error) === 'CODE_INVALID') return { key: 'admin.admins.recovery.codeInvalid' };
+  if (errorDetailsOf(error).some(({ code }) => code === 'caller_not_active')) {
+    return { key: 'admin.admins.callerNotActive' };
+  }
+  return errorMessageKey(error, 'admin.dialogs.submitError');
 }
 
 /** The current code of one's own second factor (T096, T149). */
@@ -231,6 +236,81 @@ export function MfaResetDialog({
   );
 }
 
+/** 003:T148 (SRS DEC-159): a new invitation, for a lost password and an expired invitation alike. */
+export function ReinviteAdminDialog({
+  admin,
+  onClose,
+}: {
+  readonly admin: AdminRow;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { reinvite } = useAdminActions();
+  const [reason, setReason] = useState('');
+  const [code, setCode] = useState('');
+  const [failed, setFailed] = useState<ErrorMessage | null>(null);
+  return (
+    <Dialog
+      open
+      title={t('admin.dialogs.reinviteAdmin.title', { name: admin.displayName })}
+      subtitle={admin.email}
+      leading={<IconTile icon={{ name: 'mail' }} tone="primary" />}
+      actions={[
+        {
+          label: t('admin.dialogs.reinviteAdmin.cancel'),
+          variant: 'secondary',
+          disabled: reinvite.isPending,
+          onPress: onClose,
+        },
+        {
+          label: t('admin.dialogs.reinviteAdmin.confirm'),
+          disabled: reason.trim() === '' || code.length !== CODE_LENGTH,
+          loading: reinvite.isPending,
+          onPress: () => {
+            setFailed(null);
+            reinvite.mutate(
+              { adminId: admin.adminId, reason: reason.trim(), code },
+              { onSuccess: onClose, onError: (error) => setFailed(refusalText(error)) },
+            );
+          },
+        },
+      ]}
+    >
+      <Effects
+        effects={[
+          ['lock', t('admin.dialogs.reinviteAdmin.effects.password')],
+          ['mail', t('admin.dialogs.reinviteAdmin.effects.link')],
+          ['shield-check', t('admin.dialogs.reinviteAdmin.effects.mfaKept')],
+        ]}
+      />
+      <Field
+        label={t('admin.dialogs.reinviteAdmin.reasonLabel')}
+        hint={t('admin.dialogs.mfaReset.verifyHint')}
+      >
+        <Input
+          value={reason}
+          onChangeText={setReason}
+          multiline
+          placeholder={t('admin.dialogs.reinviteAdmin.reasonPlaceholder')}
+        />
+      </Field>
+      <CodeField
+        code={code}
+        onChange={(value) => {
+          setCode(value);
+          setFailed(null);
+        }}
+        error={failed?.key === 'admin.admins.recovery.codeInvalid'}
+      />
+      {failed !== null ? (
+        <Banner icon={{ name: 'alert-circle' }} tone="danger">
+          {t(failed.key, failed.values)}
+        </Banner>
+      ) : null}
+    </Dialog>
+  );
+}
+
 export function DisableAdminDialog({
   admin,
   onClose,
@@ -276,6 +356,7 @@ export function DisableAdminDialog({
         <Effects
           effects={[
             ['lock', t('admin.dialogs.confirm.disableAdmin.effects.noSignIn')],
+            ['x', t('admin.dialogs.confirm.disableAdmin.effects.final')],
             ['list', t('admin.dialogs.confirm.disableAdmin.effects.audit')],
           ]}
         />

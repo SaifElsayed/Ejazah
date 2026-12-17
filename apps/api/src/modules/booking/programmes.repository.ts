@@ -1475,3 +1475,29 @@ export async function queuedProgrammesAmong(
     ]),
   );
 }
+
+/**
+ * 004:T102: the admin home's card of the programmes, the open items `openItemsPage` lists of every
+ * kind, when the oldest was raised and its kind, the tab its page opens; one statement, no lock. A
+ * paused programme is no item: it waits for its student.
+ */
+export async function readProgrammeItemQueue(tx: Pick<Transaction, 'programmeRequest'>): Promise<{
+  readonly open: number;
+  readonly oldestAt: Date | null;
+  readonly oldestKind?: ProgrammeRequestView['kind'];
+}> {
+  const kinds = await tx.programmeRequest.groupBy({
+    by: ['kind'],
+    where: { status: 'open', enrollment: { deletedAt: null } },
+    _count: { _all: true },
+    _min: { createdAt: true },
+  });
+  const [oldest] = kinds
+    .flatMap(({ kind, _min: { createdAt } }) => (createdAt === null ? [] : [{ kind, createdAt }]))
+    .toSorted((one, other) => one.createdAt.getTime() - other.createdAt.getTime());
+  return {
+    open: kinds.reduce((sum, { _count }) => sum + _count._all, 0),
+    oldestAt: oldest?.createdAt ?? null,
+    ...(oldest === undefined ? {} : { oldestKind: oldest.kind }),
+  };
+}

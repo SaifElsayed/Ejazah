@@ -20,8 +20,8 @@
 // - 003:T112 (SRS FR-POSTPONE-6, DEC-90; Q-4 (a)): the end's cause, the direct end (the default,
 //   sent as before, with no `cause`) or a complaint against the student (a teacher's report),
 //   which says what that close does and is sent as `cause: 'student_complaint_ended'`.
-// - 003:T125 (SRS DEC-104; Q-1 (a)): the direct end names who stopped: «الطالب قرر يوقف» (the
-//   default, `admin_ended`, sent as before) or «المعلم وقف» (`cause: 'teacher_ended'`),
+// - 003:T125 (SRS DEC-104; Q-1 (a)): the direct end names who stopped: «الطالب قرر التوقف» (the
+//   default, `admin_ended`, sent as before) or «المعلم توقف» (`cause: 'teacher_ended'`),
 //   each with a line saying what it does.
 // Once the server answers, the monitor is read again and the dialog closes.
 import type { EnrollmentEndCause } from '@ijazah/contracts/admin';

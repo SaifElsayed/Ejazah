@@ -48,17 +48,24 @@
 // leaves neither and a completion postponed none (PR #129's review, round 1, Minor 3). Each `endRoom` call writes one info line `video room ended` with
 // exactly `{ sessionId }`, never a token, a name or an address, and no row (the provider's
 // `room_ended` event stays the record). A session whose evaluation fails writes one error line
-// `{ sessionId }` and is reported to error tracking, and the run goes on to the next, which a later
-// run retries; a failed `endRoom` one warn line `{ sessionId, reason }`, reported. A close at the
+// `{ sessionId }` and is reported to error tracking, once for a session and a process while it goes on
+// failing (T103), and the run goes on to the next; a later run retries it. A failed `endRoom` one warn line `{ sessionId, reason }`, reported. A close at the
 // scheduled end writes one info line `video room ended` of exactly `{ sessionId, reason }`
 // (`scheduled_end`), and its failed call the same warn line, `end_room_failed`, reported, the run
 // going on (Q7, Q8: every failed call reported).
+//
+// THE SILENT VIDEO (002:T222, the owner's decision 18). With the video webhook missing or refused, every
+// lesson settles «both absent», and nothing else says so. `SILENT_LESSONS` lessons settled in a row with
+// no event at all, outages aside, write one error line and one report; then silence until a lesson has
+// an event. One alone is ordinary: neither party came. Counted by the process, a restart from nought;
+// the outcomes are never changed by it.
 import { addMinutes, type Interval } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
+import { SILENT_LESSONS } from '../../platform/errors/refusal-alarm.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { VideoPort } from '../../platform/ports/video/video.port.js';
@@ -107,6 +114,14 @@ export const ATTENDANCE_SETTINGS = {
   attendanceThresholdPct: 'attendance_threshold_pct',
   earlyJoinLeadMinutes: 'early_join_lead_minutes',
 } as const satisfies Record<keyof AttendanceSettings, string>;
+
+/** The video provider's events are not arriving (002:T222). */
+export class VideoEventsMissingError extends Error {
+  constructor(lessons: number) {
+    super(`The last ${String(lessons)} lessons were settled with no video event at all.`);
+    this.name = 'VideoEventsMissingError';
+  }
+}
 
 const wholeNonNegative = z.int().nonnegative();
 const positive = z.number().positive();
@@ -196,6 +211,8 @@ interface Settled {
   readonly disputed: boolean;
   /** T015's check completed the enrollment on the same transaction. */
   readonly completed: boolean;
+  /** 002:T222: it had a video event, none, or an outage over it, which says nothing. */
+  readonly video: 'heard' | 'silent' | 'outage';
 }
 
 export function createEvaluation({
@@ -287,8 +304,36 @@ export function createEvaluation({
         },
       ]);
       const completed = await completion.completeIfDue(tx, session.enrollmentId);
-      return { outcome: attendance.outcome, disputed: session.status === 'disputed', completed };
+      const unheard = outages.length > 0 ? 'outage' : 'silent';
+      return {
+        outcome: attendance.outcome,
+        disputed: session.status === 'disputed',
+        completed,
+        video: events.length > 0 ? 'heard' : unheard,
+      };
     });
+
+  /** 002:T222: the lessons settled in a row with no event (this file's head, THE SILENT VIDEO). */
+  let silentLessons = 0;
+  const hear = (video: Settled['video']): void => {
+    if (video === 'outage') return;
+    silentLessons = video === 'heard' ? 0 : silentLessons + 1;
+    if (silentLessons !== SILENT_LESSONS) return;
+    log.error(
+      { lessons: SILENT_LESSONS, reason: 'video_events_missing' },
+      'No video event arrived for the last lessons',
+    );
+    report(new VideoEventsMissingError(SILENT_LESSONS));
+  };
+
+  /** T103: the failing sessions this process has logged and reported. */
+  const reportedFailures = new Set<string>();
+  const failure = (sessionId: string, error: unknown): void => {
+    if (reportedFailures.has(sessionId)) return;
+    reportedFailures.add(sessionId);
+    log.error({ sessionId }, 'Session evaluation failed');
+    report(error instanceof Error ? error : new Error(String(error)));
+  };
 
   /**
    * One `endRoom` call outside any transaction; whether it succeeded. A success writes one info line
@@ -326,6 +371,7 @@ export function createEvaluation({
             const written = await settleOne(due, delayMinutes, rules);
             if (written === undefined) continue;
             settled.push(due.id);
+            hear(written.video);
             log.info(
               { sessionId: due.id, outcome: written.outcome },
               written.disputed ? 'Session evaluated under dispute' : 'Session settled',
@@ -335,13 +381,15 @@ export function createEvaluation({
             }
           } catch (error: unknown) {
             failed.push(due.id);
-            log.error({ sessionId: due.id }, 'Session evaluation failed');
-            report(error instanceof Error ? error : new Error(String(error)));
+            failure(due.id, error);
           }
         }
         if (page.length < pageSize) break;
         after = page.at(-1)?.id;
       }
+      // T103: one that settled, or is no longer due, is forgotten, so a new failure is said again.
+      const failing = new Set(failed);
+      for (const id of reportedFailures) if (!failing.has(id)) reportedFailures.delete(id);
       return { settled, failed };
     },
 

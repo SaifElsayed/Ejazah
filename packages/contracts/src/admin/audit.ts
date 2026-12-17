@@ -9,6 +9,8 @@ import { calendarDate, timeZone } from '../onboarding.js';
 import { paymentMode } from '../platform.js';
 import { adminPage, adminSearch } from './admins.js';
 import { homeExchangeRates } from './pricing.js';
+import { programmesQueueFilter } from './programme.js';
+import { settingUnit } from './settings.js';
 
 /**
  * R1a (002:T174, SRS DEC-97, R-API-12, NFR-SEC-6, FR-ADMIN-17 as amended; the owner's Q-1 (a) of
@@ -51,7 +53,7 @@ export const auditTargetType = z.enum([
  */
 export const auditListInput = z
   .strictObject({
-    /** Matched in the stored label and the reason, as the page's field says («الهدف أو السبب»). */
+    /** Matched in the stored label and the reason, as the page's field says («رقم الهدف أو السبب»). */
     search: adminSearch.optional(),
     targetType: auditTargetType.optional(),
     targetId: z.string().min(1).max(200).optional(),
@@ -90,6 +92,16 @@ export const auditGetInput = z.strictObject({ entryId: z.uuid() });
 export const auditGetOutput = auditRow.extend({
   before: z.json().optional(),
   after: z.json().optional(),
+  /** 002:T219: the Arabic name of each subject an approval's `subjectIds` holds, by its id. */
+  subjectNames: z.record(z.string(), z.string()).optional(),
+  /** 002:T219: the unit of a changed setting; absent for a key the registry no longer holds. */
+  settingUnit: settingUnit.optional(),
+});
+
+/** 004:T102: one queue that waits for an administrator, and its oldest item's age; none when empty. */
+const homeQueue = z.object({
+  open: z.int().min(0),
+  oldestAgeHours: z.int().min(0).optional(),
 });
 
 export const homeSummaryOutput = z.object({
@@ -112,6 +124,28 @@ export const homeSummaryOutput = z.object({
   exchangeRates: homeExchangeRates.optional(),
   /** 006:T065 (FR-813): the paid orders whose pounds an administrator has to record. */
   paymentsAwaitingEgp: z.int().min(0).optional(),
+  /**
+   * 004:T102 (decision 14): the other queues that wait. `cases` are the open cases and complaints;
+   * `programmes` the open items, a paused programme waiting for its student; `ijazahRequests` those
+   * waiting for a decision; `payouts` the releases written and not marked.
+   */
+  waiting: z
+    .object({
+      cases: homeQueue,
+      disputes: homeQueue,
+      reviews: homeQueue,
+      reports: homeQueue,
+      genderFlags: homeQueue,
+      ijazahRequests: homeQueue,
+      programmes: homeQueue.extend({
+        /** The kind of the oldest open item, the tab the panel opens. */
+        oldestKind: programmesQueueFilter.optional(),
+      }),
+      payouts: homeQueue,
+    })
+    .optional(),
   /** 003:T109 (SRS DEC-87): the server's payment mode; the console shows «نسخة تجريبية» in `test`. */
   paymentMode,
 });
+/** 004:T102: what `home.summary` answers. */
+export type HomeSummaryOutput = z.infer<typeof homeSummaryOutput>;

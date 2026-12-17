@@ -11,13 +11,20 @@
 // beside `keys`, and no explanation names a key the registry lacks; `programme_enabled`'s says on,
 // off, and ⚠️ that off reactivates no package, one paragraph each. A setting another batch adds turns
 // this red until its explanation is written.
+// 002:T220: every key says when its change applies («متى يسري», `applies.ts`), and no entry names a key
+// the registry lacks; every rule between settings says why, in both languages.
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { APPLIES } from '../../apps/admin/src/pages/settings/applies.js';
 import { SETTINGS_REGISTRY } from '../../apps/api/src/platform/settings/registry.js';
-import { settingGroup } from '../../packages/contracts/src/admin/settings.js';
+import {
+  settingGroup,
+  settingPairRefusal,
+  settingPairWarning,
+} from '../../packages/contracts/src/admin/settings.js';
 
 type Group = Readonly<Record<string, unknown>>;
 
@@ -33,6 +40,16 @@ const registryKeys = Object.keys(SETTINGS_REGISTRY);
 const registryGroups = [
   ...new Set([...settingGroup.options, ...Object.values(SETTINGS_REGISTRY).map((e) => e.group)]),
 ];
+
+describe('when each setting applies (002:T220)', () => {
+  it('says it of every key of the registry', () => {
+    expect(registryKeys.filter((key) => !Object.hasOwn(APPLIES, key))).toEqual([]);
+  });
+
+  it('says it of no key the registry lacks', () => {
+    expect(Object.keys(APPLIES).filter((key) => !registryKeys.includes(key))).toEqual([]);
+  });
+});
 
 describe.each(['ar', 'en'] as const)('the settings page labels in %s', (locale) => {
   const settings = settingsCatalogue(locale);
@@ -78,6 +95,25 @@ describe.each(['ar', 'en'] as const)('the settings page labels in %s', (locale) 
     expect(paragraphs[1]).toContain('Sentry');
     expect(paragraphs[1]).toContain('minSdk');
     expect(paragraphs[2]?.startsWith('⚠️')).toBe(true);
+  });
+
+  it('has words for each time a change applies, and for each note (002:T220)', () => {
+    const applies = (settings['applies'] ?? {}) as Group;
+    const notes = (applies['notes'] ?? {}) as Group;
+    for (const { when, note } of Object.values(APPLIES)) {
+      expect(isLabel(applies[when]), when).toBe(true);
+      if (note !== undefined) expect(isLabel(notes[note]), note).toBe(true);
+    }
+  });
+
+  it('says why of every rule between settings, its own words or a confirmation’s (002:T220)', () => {
+    const pairs = (settings['pairs'] ?? {}) as Group;
+    const own = ['min_app_build_raise', 'deletion_grace_policy', 'chat_retention_policy'];
+    const codes = [...settingPairRefusal.options, ...settingPairWarning.options].filter(
+      (code) => code !== 'next_month_cutoff_outside_window' && !own.includes(code),
+    );
+    expect(Object.keys(pairs).sort()).toEqual([...codes].sort());
+    expect(codes.filter((code) => !isLabel(pairs[code]))).toEqual([]);
   });
 
   it('labels every group, the three added ones included', () => {

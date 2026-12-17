@@ -139,6 +139,12 @@ const outagesRouter = createAdminRouter({
         targetType: 'provider_outage',
         targetId: recorded.outageId,
         reason: input.reason,
+        // 002:T219 (V10): the window and what it moved.
+        after: {
+          startsAt: recorded.startsAt,
+          endsAt: recorded.endsAt,
+          reclassified: recorded.reclassified,
+        },
       });
       return recorded;
     },
@@ -216,14 +222,21 @@ const reviewRouter = createAdminRouter({
     input: sessionsReviewResolveInput,
     output: sessionsReviewResolveOutput,
   }).mutation(async ({ ctx, input }) => {
-    const resolved = await ctx.services.review.resolve(ctx.tx, ctx.administrator.adminId, input);
+    const { answer, previousStatus } = await ctx.services.review.resolve(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
     ctx.audit.record({
       action: 'session.review_resolved',
       targetType: 'session',
-      targetId: resolved.sessionId,
+      targetId: answer.sessionId,
       reason: input.reason,
+      // 002:T219 (V10): the result before and after, as the correction's below.
+      before: { sessionStatus: previousStatus },
+      after: { sessionStatus: answer.status },
     });
-    return resolved;
+    return answer;
   }),
 
   revise: adminProcedure({
@@ -246,6 +259,8 @@ const reviewRouter = createAdminRouter({
         targetType: 'session',
         targetId: outcome.sessionId,
         reason: input.reason,
+        before: { sessionStatus: outcome.previousStatus },
+        after: { sessionStatus: outcome.sessionStatus },
       });
     }
     return outcome;

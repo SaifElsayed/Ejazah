@@ -1,7 +1,7 @@
 // 002:T209 (Q-A2 (a)): the application's detail shows the tracks the applicant chose, as
 // `applications.get` answers them, in both languages, with the line saying what they decide; an
 // older answer with no tracks still shows the subjects as before.
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLocale, translate, type MessageKey } from '../../i18n';
@@ -119,6 +119,32 @@ describe('the application’s tracks (002:T209)', () => {
   });
 });
 
+// 002:T225 (P2-8): the decision dialog names what the applicant chose, as the page behind it does.
+describe('the decision dialog’s subtitle (002:T225)', () => {
+  const subtitleNaming = async (named: string) => {
+    const detail = await aside();
+    fireEvent.click(
+      await detail.findByRole('button', { name: ar('admin.applications.detail.reject') }),
+    );
+    const dialog = within(await screen.findByRole('dialog'));
+    return dialog.getByText((text) => text.includes(named) && text.includes(' · '));
+  };
+
+  it('names the tracks', async () => {
+    open(detailOf({ tracks: ['ijazah_track', 'recitation'] }));
+    const both = [
+      ar('admin.applications.detail.track.ijazahTrack'),
+      ar('admin.applications.detail.track.recitation'),
+    ].join('، ');
+    expect(await subtitleNaming(both)).toBeTruthy();
+  });
+
+  it('names the subjects when the answer carries no tracks', async () => {
+    open(detailOf({}));
+    expect(await subtitleNaming(QURAN.nameAr)).toBeTruthy();
+  });
+});
+
 // 002:T209 (Q-A2-3): each ijazah named by its riwaya of the list, the subject only on an old row.
 describe('each ijazah’s riwaya (002:T209, Q-A2-3)', () => {
   const WARSH = {
@@ -209,5 +235,60 @@ describe('the queue’s tracks and the credentials’ heading (R3, item 5)', () 
     open(detailOf({}));
     const detail = await aside();
     expect(await detail.findByText(ar('admin.applications.detail.credentials'))).toBeTruthy();
+  });
+});
+
+// 002:T215 (V1, DEC-131): a teacher of the recitation track needs no ijazah, as the server rules
+// (`application-review.service.ts`, `approve`); an undecided one still blocks him.
+describe('«اعتماد» and the tracks (002:T215)', () => {
+  const call = { completedOn: '2026-10-15', outcome: 'suitable', notes: 'حوار جيد' };
+  const ijazah = (status: 'pending' | 'rejected') => ({
+    credentialId: '0193a6f0-0000-7000-8000-0000000000c0',
+    subject: QURAN,
+    status,
+    documentId: '0193a6f0-0000-7000-8000-0000000000e0',
+  });
+  const REASONS = [
+    'admin.applications.blocked.callNotRecorded',
+    'admin.applications.blocked.credentialUndecided',
+    'admin.applications.blocked.noneApproved',
+  ] as const;
+
+  it.each([
+    ['recitation alone, no ijazah', ['recitation'], [], null],
+    [
+      'both tracks, the ijazah rejected',
+      ['ijazah_track', 'recitation'],
+      [ijazah('rejected')],
+      null,
+    ],
+    [
+      'both tracks, the ijazah undecided',
+      ['ijazah_track', 'recitation'],
+      [ijazah('pending')],
+      'admin.applications.blocked.credentialUndecided',
+    ],
+    [
+      'the ijazah track alone, the ijazah rejected',
+      ['ijazah_track'],
+      [ijazah('rejected')],
+      'admin.applications.blocked.noneApproved',
+    ],
+    [
+      'an older answer with no tracks, no ijazah',
+      undefined,
+      [],
+      'admin.applications.blocked.noneApproved',
+    ],
+  ] as const)('%s', async (_name, tracks, credentials, blocked) => {
+    open(detailOf({ ...(tracks === undefined ? {} : { tracks }), credentials, call }));
+    const detail = await aside();
+    const approve = (await detail.findByRole('button', {
+      name: ar('admin.applications.detail.approve'),
+    })) as HTMLButtonElement;
+    expect(approve.disabled).toBe(blocked !== null);
+    for (const reason of REASONS) {
+      expect(detail.queryAllByText(ar(reason)).length > 0).toBe(reason === blocked);
+    }
   });
 });

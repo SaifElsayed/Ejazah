@@ -45,7 +45,10 @@ export type UniqueConstraint =
   // 005:T013 (FR-614; research R-409; data-model.md:66, ERD §15 rule 57): a second open gender flag
   // on one person, refused by the same migration's partial unique; `genderFlags.raise` answers
   // `open_exists`.
-  | 'gender_flags_one_open_per_user_key';
+  | 'gender_flags_one_open_per_user_key'
+  // 002:T218: one account for one provider identity (`20261018000000_identity_sessions_and_providers`);
+  // the second onboarding of it is refused as an address in use is.
+  | 'auth_identities_provider_provider_subject_key';
 
 /** The exclusion constraints a caller may name (ERD §15 rule 19). */
 export type ExclusionConstraint = 'sessions_teacher_no_overlap' | 'sessions_student_no_overlap';

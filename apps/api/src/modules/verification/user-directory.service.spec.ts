@@ -44,6 +44,8 @@ const USERS: DirectoryUser[] = Array.from({ length: 10 }, (_unused, index) => {
 });
 
 const TEACHER_ROW: UserRecordRow = {
+  // 005:T042: the name on the certificate.
+  certificateName: null,
   id: TEACHER,
   displayName: 'سارة',
   email: 'sara@example.test',
@@ -65,6 +67,8 @@ const TEACHER_ROW: UserRecordRow = {
 };
 
 const STUDENT_ROW: UserRecordRow = {
+  // 005:T042: the name on the certificate.
+  certificateName: 'مريم بنت أحمد',
   id: STUDENT,
   displayName: 'مريم',
   email: null,
@@ -162,6 +166,9 @@ function world({
     },
     namesOf: async (_tx, ids) =>
       new Map(ids.flatMap((id) => (id === STUDENT ? [[id, 'مريم'] as const] : []))),
+    // 004:T100: booking's confirmed enrollments.
+    confirmedEnrollmentsOf: async (_tx, userId) =>
+      userId === TEACHER ? [ENROLLMENT_A, ENROLLMENT_B] : [],
   };
   const settings: SettingsReader = {
     read: async (key, schema) => {
@@ -328,6 +335,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       verificationStatus: 'approved',
       accountStatus: 'active',
       cancellationRequests: { total: 4, recent: 1 },
+      // 004:T100: the confirmed enrollments a ban or a revocation ends.
+      runningEnrollments: 2,
       repeatedAbsences: [
         {
           enrollmentId: ENROLLMENT_A,
@@ -378,6 +387,9 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       verificationStatus: null,
       accountStatus: 'suspended',
       cancellationRequests: { total: 4, recent: 1 },
+      runningEnrollments: 0,
+      // 005:T042: the name on the certificate.
+      certificateName: 'مريم بنت أحمد',
       enrollmentsSlotHeldUntil: null,
       banRestoreWindowDays: BAN_WINDOW_DAYS,
       // R1 T205 (rule d): the record's Terms acceptances, additive.
@@ -393,6 +405,16 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
       signInIdentities: [],
     });
     expect(marksAsked).toEqual([]);
+  });
+
+  it('answers a student with no name on the certificate null, and a teacher without the field (005:T042)', async () => {
+    const { directory } = world({
+      records: [TEACHER_ROW, { ...STUDENT_ROW, certificateName: null }],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: STUDENT })).certificateName).toBeNull();
+    expect(await directory.get(tx, ADMIN, { targetUserId: TEACHER })).not.toHaveProperty(
+      'certificateName',
+    );
   });
 
   // R1 T206 (SRS DEC-136; the administrator sees the pending deletion and its date): the instant the

@@ -307,6 +307,8 @@ export const packagesAveragePriceOutput = z.object({
   averagePerSession_usd_cents: z.int().positive().optional(),
   averageEquivalent: moneyAmount.optional(),
   averagePerSession_piasters: z.int().nonnegative().optional(),
+  /** 002:T220: `price_average_min_teachers` as it is now, for the app's words; always answered. */
+  minTeachers: z.int().min(2).max(100).optional(),
 });
 
 /**

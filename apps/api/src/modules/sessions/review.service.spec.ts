@@ -293,9 +293,10 @@ describe('sessions.review.resolve (R-SESS-6, FR-450)', () => {
     'locks the enrollment then the session, reads again, writes the outcome of a %s session, then checks completion',
     async (status) => {
       const { service, journal, written, logged } = world({ first: status });
+      // 002:T219: the status it found, for the audit entry.
       expect(await service.resolve(tx, ADMIN, RESOLVE)).toEqual({
-        sessionId: SESSION,
-        status: 'done',
+        answer: { sessionId: SESSION, status: 'done' },
+        previousStatus: status,
       });
       expect(journal).toEqual([
         'read',

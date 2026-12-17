@@ -118,6 +118,12 @@ describe('sessions.outages.record (FR-445, R-TIME-6)', () => {
         targetType: 'provider_outage',
         targetId: OUTAGE,
         reason: INPUT.reason,
+        // 002:T219: the window's two ends and the lessons it moved.
+        after: {
+          startsAt: RECORDED.startsAt,
+          endsAt: RECORDED.endsAt,
+          reclassified: RECORDED.reclassified,
+        },
       },
     ]);
   });
@@ -428,7 +434,10 @@ function reviewSurface() {
             details: [{ path: 'cause', code: 'not_under_review' }],
           });
         }
-        return { sessionId: input.sessionId, status: input.outcome };
+        return {
+          answer: { sessionId: input.sessionId, status: input.outcome },
+          previousStatus: 'under_threshold',
+        };
       },
     },
   });
@@ -490,6 +499,9 @@ describe('sessions.review (T033, FR-477, FR-480)', () => {
         targetType: 'session',
         targetId: SESSION,
         reason: RESOLVE.reason,
+        // 002:T219: the result before and after.
+        before: { sessionStatus: 'under_threshold' },
+        after: { sessionStatus: 'done' },
       },
     ]);
   });
@@ -602,6 +614,8 @@ describe('sessions.review.revise (T059)', () => {
         targetType: 'session',
         targetId: SESSION,
         reason: CORRECT.reason,
+        before: { sessionStatus: 'done' },
+        after: { sessionStatus: 'both_no_show' },
       },
     ]);
   });

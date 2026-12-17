@@ -513,9 +513,9 @@ describe('/review?session=, the correction of an outcome nobody disputed (FR-439
       'admin.shared.correction.refused.windowClosed',
     ],
     [
-      'RULING_FINAL, a remedy offered',
-      refusal('RULING_FINAL', [{ path: 'cause', code: 'remedy_offered' }]),
-      'admin.shared.correction.refused.remedyOffered',
+      'RULING_FINAL, the make-up started',
+      refusal('RULING_FINAL', [{ path: 'cause', code: 'makeup_started' }]),
+      'admin.shared.correction.refused.makeupStarted',
     ],
     ['DISPUTE_OPEN', refusal('DISPUTE_OPEN'), 'admin.shared.correction.refused.disputeOpen'],
     [
@@ -541,7 +541,10 @@ describe('/review?session=, the correction of an outcome nobody disputed (FR-439
 
 describe('T058: RATE_LIMITED on /review', () => {
   const limited = (seconds?: string) =>
-    refusal('RATE_LIMITED', seconds === undefined ? [] : [{ path: 'retryAfterSeconds', code: seconds }]);
+    refusal(
+      'RATE_LIMITED',
+      seconds === undefined ? [] : [{ path: 'retryAfterSeconds', code: seconds }],
+    );
 
   it('the queue says when to try again', async () => {
     const api = fakeApi();

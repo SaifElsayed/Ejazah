@@ -182,6 +182,7 @@ describe('approve', () => {
     await service.approve(TX, ADMIN, {
       credentialId: chosen,
       ...TRANSCRIPTION,
+      riwaya: WARSH_RIWAYA.nameAr,
       riwayaId: WARSH_RIWAYA.id,
     });
     expect(store.held(chosen).riwayaId).toBe(WARSH_RIWAYA.id);
@@ -202,6 +203,29 @@ describe('approve', () => {
     }
     expect(store.held(old)).toMatchObject({ status: 'pending', riwayaId: null });
     expect(store.history.map(({ credentialId }) => credentialId)).toEqual([chosen]);
+  });
+
+  // 005:T046 (V7): the certificate prints the text, so an approval whose text is not the listed
+  // riwaya's name is refused as the correction's is, before any write.
+  it.each([
+    ['the one chosen at the approval', { riwayaId: WARSH_RIWAYA.id, riwaya: 'قالون عن نافع' }],
+    ['the uploaded one when none is chosen', { riwaya: WARSH_RIWAYA.nameAr }],
+    ['the uploaded one, with a fuller wording', { riwaya: 'حفص عن عاصم من طريق الشاطبية' }],
+  ])('refuses a text other than %s, writing nothing (005:T046)', async (_name, sent) => {
+    const store = new MemoryReviewStore();
+    const credentialId = store.plant();
+    await expect(
+      serviceOver(store).approve(TX, ADMIN, { credentialId, ...TRANSCRIPTION, ...sent }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'riwaya', code: 'mismatch' }],
+    });
+    expect(store.held(credentialId)).toMatchObject({
+      status: 'pending',
+      riwaya: null,
+      riwayaId: HAFS_RIWAYA.id,
+    });
+    expect(store.history).toEqual([]);
   });
 
   it('allows the same subject for another teacher, and another subject for the same one', async () => {
@@ -598,10 +622,33 @@ describe('correct', () => {
     });
   });
 
+  // 005:T046: the text alone is compared with the riwaya the row already names.
+  it('refuses a corrected text alone that is not the listed riwaya; an old row with none is free', async () => {
+    const store = new MemoryReviewStore();
+    const listed = store.plant({ status: 'approved' });
+    const old = store.plant({ status: 'approved', riwayaId: null });
+    const service = serviceOver(store);
+    const changes = { riwaya: 'قالون عن نافع', reason: 'الرواية كما في الملف' };
+    await expect(
+      service.correct(TX, ADMIN, { credentialId: listed, ...changes }),
+    ).rejects.toMatchObject({
+      code: 'VALIDATION_FAILED',
+      details: [{ path: 'riwaya', code: 'mismatch' }],
+    });
+    expect(store.held(listed).riwaya).toBe(HELD.riwaya);
+    expect(store.history).toEqual([]);
+    await service.correct(TX, ADMIN, { credentialId: old, ...changes });
+    expect(store.held(old)).toMatchObject({ riwaya: 'قالون عن نافع', riwayaId: null });
+  });
+
   it('locks the credential before it reads the transcription before, and writes the history after the correction (T174)', async () => {
     const store = new MemoryReviewStore();
     const credentialId = store.plant({ status: 'approved' });
-    await serviceOver(store).correct(TX, ADMIN, { credentialId, riwaya: 'ورش', reason: 'سبب' });
+    await serviceOver(store).correct(TX, ADMIN, {
+      credentialId,
+      riwayaId: WARSH_RIWAYA.id,
+      reason: 'سبب',
+    });
     // Q-A2-1: the account first, then the credential (`row-lock.ts`'s order).
     expect(store.journal).toEqual([
       `lock-account:${TEACHER}`,

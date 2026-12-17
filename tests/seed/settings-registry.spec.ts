@@ -33,6 +33,7 @@ import {
   type SettingBound,
   settingRefusal,
 } from '../../apps/api/src/platform/settings/registry.js';
+import { SETTING_PAIRS } from '../../apps/api/src/platform/settings/setting-pairs.js';
 import {
   makeupFallbackLookbackDays,
   makeupTimeHorizonDays,
@@ -1245,4 +1246,20 @@ describe('the pricing settings (006:T054)', () => {
       'rate_limit_pricing_action',
     ]);
   });
+});
+
+// 002:T220: the settings that contradict each other (`platform/settings/setting-pairs.ts`).
+describe('the rules between settings, over the defaults (002:T220)', () => {
+  const defaults = Object.fromEntries(
+    registryKeys.map((key) => [key, SETTINGS_REGISTRY[key]?.default]),
+  );
+
+  it.each(SETTING_PAIRS.map((pair) => [pair.code, pair] as const))(
+    '%s binds keys the registry holds, and no default breaks it',
+    (_, { keys, breaks }) => {
+      expect(keys.length).toBeGreaterThan(0);
+      expect(keys.filter((key) => !registryKeys.includes(key))).toEqual([]);
+      for (const key of keys) expect(breaks(defaults, defaults[key]), key).toBe(false);
+    },
+  );
 });

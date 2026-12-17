@@ -8,6 +8,7 @@
 import { z } from 'zod';
 
 import { idempotencyKey } from './teacher-application.js';
+import { typedLine } from './text.js';
 
 /** The longest gateway rejection reason kept and shown; a longer one is cut (B15 check, decision 2). */
 export const PAYOUT_REJECTED_REASON_MAX_LENGTH = 300;
@@ -17,7 +18,7 @@ export const PAYOUT_REJECTED_REASON_MAX_LENGTH = 300;
  * OPEN-11). The gateway task of Phase 2 settles the fields its gateway needs, additively.
  */
 export const payoutDetails = z.object({
-  holderName: z.string().trim().min(1).max(100),
+  holderName: typedLine({ min: 1, max: 100 }),
   method: z.enum(['bank_account', 'mobile_wallet']),
   accountNumber: z.string().regex(/^[A-Za-z0-9]{4,34}$/),
 });

@@ -20,6 +20,7 @@ import { idempotencyKey } from '../idempotency-key.js';
 import { adminReason } from './admins.js';
 import { moneyAmount } from '../pricing.js';
 import { releaseEnding, shareReleaseMilestone, shareReleaseState } from '../teacher-dues.js';
+import { typedText } from '../text.js';
 
 /** A whole number of piasters (ERD §0). */
 const amountPiasters = z.int().nonnegative();
@@ -181,7 +182,7 @@ export const payoutsUnmarkInput = z.strictObject({
  * 006:T032 (B-FA; SRS DEC-120, FR-762; ERD §15 rule 94): an excused release's and its cancel's
  * reason, 1 to 500 characters, the cancel column's bound.
  */
-const excusedReason = z.string().trim().min(1).max(500);
+const excusedReason = typedText({ min: 1, max: 500 });
 
 /**
  * 006:T032 (the owner's «ب» on DEC-119's excuse, 2026-12-01): an administrator's excused release

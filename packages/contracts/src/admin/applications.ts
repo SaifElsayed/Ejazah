@@ -14,6 +14,7 @@ import { calendarDate, gender, timeZone } from '../onboarding.js';
 import { packageTrack, riwayaSummary } from '../packages.js';
 import { credentialStatus } from '../teacher-credentials.js';
 import { adminPage, adminReason, adminSearch } from './admins.js';
+import { typedText } from '../text.js';
 
 export const applicationsTab = z.enum(['in_review', 'waiting', 'decided']);
 
@@ -152,6 +153,11 @@ export const applicationsGetOutput = applicationsListRow.extend({
    */
   banRestoreWindowDays: z.int().positive(),
   /**
+   * 004:T100: the applicant's confirmed enrollments now, which a revocation or a ban ends; always
+   * sent, optional so an answer of before reads as it did. Additive (R-API-9).
+   */
+  runningEnrollments: z.int().nonnegative().optional(),
+  /**
    * R1a (002:T174; SRS DEC-97): the application's history, oldest first: each decision's note, kept
    * after a later decision overwrites `note`; the audit log keeps the entries without the text.
    * Additive (R-API-9).
@@ -165,7 +171,7 @@ export const applicationsRecordCallInput = z.strictObject({
   /** The panel's zone: the day may not be after today there. */
   timeZone,
   outcome: callOutcome,
-  notes: z.string().trim().min(1).max(2000),
+  notes: typedText({ min: 1, max: 2000 }),
 });
 
 export const applicationsApproveInput = z.strictObject({

@@ -585,3 +585,6 @@ export async function assessmentPaidOf(
     throw new Error(`Assessment order ${processed.id} has no pounds and no quote`);
   return worthOf(quote);
 }
+
+// 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
+export { readUnmarkedReleaseQueue } from './share-release.repository.js';

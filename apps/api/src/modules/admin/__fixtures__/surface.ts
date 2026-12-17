@@ -60,6 +60,8 @@ export interface AdminSurface {
   readonly bearing: (sessionToken: string) => Promise<AdminCaller>;
 }
 
+const nothingWaits = async () => ({ open: 0, oldestAt: null });
+
 export function surfaceOf(
   world: AdminWorld,
   database: Database,
@@ -85,6 +87,17 @@ export function surfaceOf(
       queues: {
         applications: async () => ({ open: 0, oldestSubmittedAt: null, waitingOnApplicant: 0 }),
         credentials: async () => ({ open: 0, addedSubjects: 0, oldestSubmittedAt: null }),
+      },
+      // 004:T102: nothing waits; each queue's own count is `tests/db-integrity/admin-home-queues.spec.ts`'s.
+      waiting: {
+        cases: nothingWaits,
+        disputes: nothingWaits,
+        reviews: nothingWaits,
+        reports: nothingWaits,
+        genderFlags: nothingWaits,
+        ijazahRequests: nothingWaits,
+        programmes: nothingWaits,
+        payouts: nothingWaits,
       },
       // 003:T109 (rule d): the mode `main.ts` hands in.
       paymentMode: 'test',

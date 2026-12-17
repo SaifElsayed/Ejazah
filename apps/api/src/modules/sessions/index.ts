@@ -755,3 +755,6 @@ export {
 export { moveRequestLapsesAt } from './move-request-deadline.js';
 export { moveRequestOn } from './move-request.js';
 export { postponementOn } from './postponement.service.js';
+
+// 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
+export { readReviewQueue } from './review.repository.js';

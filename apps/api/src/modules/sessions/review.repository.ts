@@ -175,3 +175,19 @@ export function sessionToResolve(
     },
   });
 }
+
+/**
+ * 004:T102: the admin home's card of the review queue, the sessions `queuedSessions` lists and the end
+ * of the oldest; no lock. The same scan by status (R-DB-9: measured, the note
+ * under T102).
+ */
+export async function readReviewQueue(
+  tx: Pick<Transaction, 'session'>,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  const { _count, _min } = await tx.session.aggregate({
+    where: { status: { in: [...REVIEW_STATUSES] } },
+    _count: { _all: true },
+    _min: { scheduledEndAt: true },
+  });
+  return { open: _count._all, oldestAt: _min.scheduledEndAt };
+}

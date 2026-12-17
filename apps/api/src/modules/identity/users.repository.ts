@@ -378,6 +378,8 @@ export interface UserRecordRow {
     readonly provider: 'google' | 'apple';
     readonly linkedAt: Date;
   }[];
+  /** 005:T042: the name on the ijazah (`certificate_name`); null while none is held, or erased. */
+  readonly certificateName: string | null;
 }
 
 /**
@@ -411,6 +413,8 @@ export async function userRecordOf(
       // R1 T205 as amended: the Terms notice mailed.
       termsNoticeVersion: true,
       termsNoticeMailedAt: true,
+      // 005:T042.
+      certificateName: true,
       // R1 T207: each linked sign-in, oldest first.
       authIdentities: {
         select: { id: true, provider: true, createdAt: true },

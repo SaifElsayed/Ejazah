@@ -5,7 +5,7 @@
 // PDF drawn from `pdfLink`, one page at a time, as `pages/credentials/` draws a file; before its
 // rendering (`pdfLink` null) the words that say it is being prepared, and no file is opened. The
 // actions its state allows: the sign-off while rendered (FR-629), the re-render until signed off,
-// the revocation until revoked (FR-609), and the bar and its lift on its student (FR-610). Words that
+// the correction of the student's name until then (005:T042), the revocation until revoked (FR-609), and the bar and its lift on its student (FR-610). Words that
 // need data v1.0 does not have («approved by {admin}», the public verification page) are not drawn.
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -24,6 +24,7 @@ import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
 import { DocumentPages, usePdf } from '../documents/DocumentPages';
+import { CertificateNameDialog } from '../users/CertificateNameDialog';
 import { ActionDialog } from './ActionDialog';
 import { type IjazahDetail, useIjazah, useIjazahActions } from './queries';
 import { StudentBar, useStudentName } from './StudentBar';
@@ -44,7 +45,7 @@ export function IjazahPanel({ ijazahId }: { readonly ijazahId: string }) {
   return <Skeleton shape="block" />;
 }
 
-type Acting = 'signOff' | 'rerender' | 'revoke';
+type Acting = 'signOff' | 'rerender' | 'name' | 'revoke';
 
 function IjazahRecord({ ijazah }: { readonly ijazah: IjazahDetail }) {
   const t = useT();
@@ -175,6 +176,13 @@ function IjazahRecord({ ijazah }: { readonly ijazah: IjazahDetail }) {
                 onPress={() => setActing('rerender')}
               />
             ) : null}
+            {unsigned ? (
+              <Button
+                label={t('admin.dialogs.certificateName.button')}
+                variant="secondary"
+                onPress={() => setActing('name')}
+              />
+            ) : null}
             {ijazah.revoked ? null : (
               <Button
                 label={t('admin.ijazahs.detail.revoke')}
@@ -206,6 +214,13 @@ function IjazahRecord({ ijazah }: { readonly ijazah: IjazahDetail }) {
           onClose={close}
         />
       ) : null}
+      {acting === 'name' ? (
+        <CertificateNameDialog
+          student={{ userId: ijazah.student.userId, displayName: nameOf(ijazah.student) }}
+          current={ijazah.studentNamePrinted}
+          onClose={close}
+        />
+      ) : null}
       {acting === 'rerender' ? (
         <ActionDialog
           title={t('admin.dialogs.confirm.rerenderIjazah.title', { code })}
@@ -232,6 +247,7 @@ function IjazahRecord({ ijazah }: { readonly ijazah: IjazahDetail }) {
             t('admin.dialogs.revoke.effects.kept'),
             t('admin.dialogs.revoke.effects.hidden'),
             t('admin.dialogs.revoke.effects.noBar'),
+            t('admin.dialogs.revoke.effects.final'),
           ]}
           reason={{
             label: t('admin.dialogs.revoke.reasonLabel'),

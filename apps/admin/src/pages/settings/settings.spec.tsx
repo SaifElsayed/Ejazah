@@ -3,10 +3,10 @@
 // contract's order and the keys in the list's: each row its label, its value with its unit (a list
 // item by item, a rate limit as «N per S s», a key no row holds as not set), its default drawn as a
 // value is, between the value and the bounds (B49's Q-A1 (a)), its bounds and its SRS
-// row; `rate_limit_signed_in_default` marked as applying within 60 s, and no other row. The page
+// row; 002:T220: when a change applies beside the value, and what it reaches. The page
 // leads to `/settings/admins`. A change: the new value in the setting's shape, the mandatory reason,
-// trimmed, and a key, sent once; the dialog says the change applies to every later read at once (the
-// signed-in default within 60 s); the list is read again. Each refusal in its own words.
+// trimmed, and a key, sent once; the dialog says when the change applies; the list is read again. Each
+// refusal in its own words, and a warning asks for a check before the same change is sent again (T220).
 import { piasters } from '@ijazah/money';
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
@@ -32,6 +32,7 @@ import {
   renderApp,
   type Translate,
 } from '../../test/app-harness';
+import { APPLIES } from './applies';
 import { MULTIPLE_TIMES_SWITCH, TIME_CHANGE_SWITCHES } from './TopSwitches';
 import { valueText } from './words';
 
@@ -221,6 +222,12 @@ function throughWord(dialog: ReturnType<typeof within>, t: Translate = ar) {
   fireEvent.click(nextOf(dialog, t));
 }
 
+/** 002:T220: the dialog's line on when a change of `key` applies. */
+const appliesLine = (t: Translate, key: string) =>
+  t('admin.settings.applies.line', {
+    when: t(`admin.settings.applies.${APPLIES[key]?.when ?? 'now'}`),
+  });
+
 describe('the settings page (FR-624)', () => {
   it('lists every key under its group, the groups in order: its label, value with unit, default, bounds and SRS row, in both languages', async () => {
     await inBothLocales(
@@ -308,8 +315,8 @@ describe('the settings page (FR-624)', () => {
             .getAllByRole('columnheader')
             .map((header) => header.textContent),
         ).toEqual(
-          (['setting', 'value', 'default', 'bounds', 'srsRow', 'action'] as const).map((column) =>
-            t(`admin.settings.columns.${column}` as MessageKey),
+          (['setting', 'value', 'applies', 'default', 'bounds', 'srsRow', 'action'] as const).map(
+            (column) => t(`admin.settings.columns.${column}` as MessageKey),
           ),
         );
         const limits = within(screen.getByRole('region', { name: t(groupOf('rateLimits')) }));
@@ -322,11 +329,30 @@ describe('the settings page (FR-624)', () => {
     );
   });
 
-  it('marks the signed-in default as applying within 60 s, and no other row', async () => {
-    open();
-    const row = await rowOf(signedInDefault);
-    expect(row.getByText(ar('admin.settings.withinMinute'))).toBeTruthy();
-    expect(screen.getAllByText(ar('admin.settings.withinMinute'))).toHaveLength(1);
+  it('says when a change of each setting applies, and what it reaches, in both languages (002:T220)', async () => {
+    await inBothLocales(
+      () => open(),
+      async (t) => {
+        await screen.findByText(t(labelOf(attendance.key)));
+        const expected = [
+          [attendance, 'now', 'settled'],
+          [reminders, 'now', 'running'],
+          [holdTtl, 'now', 'newOnly'],
+          [terms, 'textFirst', 'terms'],
+          [otpAttempts, 'now', null],
+          [signedInDefault, 'now', 'minute'],
+        ] as const;
+        for (const [setting, when, note] of expected) {
+          const region = within(screen.getByRole('region', { name: t(groupOf(setting.group)) }));
+          const cell = within(
+            cellIn(region, t(labelOf(setting.key)), t('admin.settings.columns.applies')),
+          );
+          expect(cell.getByText(t(`admin.settings.applies.${when}`))).toBeTruthy();
+          if (note === null) continue;
+          expect(cell.getByText(t(`admin.settings.applies.notes.${note}`))).toBeTruthy();
+        }
+      },
+    );
   });
 
   it("leads to the administrators' page", async () => {
@@ -371,9 +397,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
       const dialog = await changeDialog(setting);
       for (const [label, text] of fields) write(dialog, label, text);
       throughWord(dialog);
-      expect(
-        dialog.getByText(ar('admin.dialogs.confirm.changeSetting.effects.everyRead')),
-      ).toBeTruthy();
+      expect(dialog.getByText(appliesLine(ar, setting.key))).toBeTruthy();
       write(dialog, 'admin.settings.reasonLabel', '  تعديل بعد المراجعة  ');
       fireEvent.click(confirmOf(dialog));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
@@ -393,12 +417,7 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
     open();
     const dialog = await changeDialog(signedInDefault);
     throughWord(dialog);
-    expect(
-      dialog.getByText(ar('admin.dialogs.confirm.changeSetting.effects.withinMinute')),
-    ).toBeTruthy();
-    expect(
-      dialog.queryByText(ar('admin.dialogs.confirm.changeSetting.effects.everyRead')),
-    ).toBeNull();
+    expect(dialog.getByText(ar('admin.settings.applies.notes.minute'))).toBeTruthy();
   });
 
   it('opens on the value now, and holds the confirm until a reason is written', async () => {
@@ -454,6 +473,206 @@ describe('a change (FR-624: a reason, audited before and after)', () => {
     write(dialog, 'admin.settings.reasonLabel', 'تعديل');
     fireEvent.click(confirmOf(dialog));
     expect(await dialog.findByText(words)).toBeTruthy();
+  });
+});
+
+// 002:T220 (the owner's decision 20 of 2026-12-16): the server judges a change against the settings it
+// binds. A contradiction is said with the other setting and its value; a warning is read and ticked, and
+// the same change goes again with its code; the three settings a published text or an old phone depends
+// on ask from the last step's opening.
+const number = (key: string, value: number, unit: string, group: string, min = 1) => ({
+  key,
+  value,
+  default: value,
+  bounds: { shape: 'number', value: from(min) },
+  unit,
+  group,
+  srsRow: `${key} row`,
+});
+const joinWindow = number('join_window_minutes', 10, 'minutes', 'sessions');
+const codeLife = number('otp_code_ttl_minutes', 10, 'minutes', 'accounts');
+const codeWait = number('otp_resend_wait_seconds', 120, 'seconds', 'accounts');
+const notice = number('postponement_notice_hours', 12, 'hours', 'sessions');
+const renewEarly = number('programme_renew_early_days', 3, 'days', 'booking', 0);
+const appBuild = number('min_app_build', 21, 'count', 'general', 0);
+const grace = number('account_deletion_grace_days', 30, 'days', 'accounts');
+const chatDays = number('chat_retention_days', 30, 'days', 'general', 0);
+
+describe('settings that contradict each other (002:T220)', () => {
+  function withPairs() {
+    const api = fakeApi();
+    api.settings.list.query.mockResolvedValue({
+      items: [
+        ...ITEMS,
+        ...[joinWindow, codeLife, codeWait, notice, renewEarly, appBuild, grace, chatDays],
+      ],
+    });
+    return api;
+  }
+
+  const contradiction = (path: 'value' | 'acceptedWarnings', ...codes: string[]) =>
+    refusal(
+      'CONFLICT',
+      codes.map((code) => ({ path, code })),
+    );
+
+  /** Opens `setting`'s change, types `value`, and goes to the last step with a reason. */
+  async function toLastStep(setting: { readonly key: string }, value: string) {
+    const dialog = await changeDialog(setting);
+    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', value);
+    throughWord(dialog);
+    write(dialog, 'admin.settings.reasonLabel', 'تعديل');
+    return dialog;
+  }
+
+  const check = (dialog: ReturnType<typeof within>, name: string) =>
+    dialog.getByRole('checkbox', { name });
+
+  it('says a refused value with the other setting and its value now', async () => {
+    const api = withPairs();
+    api.settings.update.mutate.mockRejectedValueOnce(
+      contradiction('value', 'pair_join_window_attendance'),
+    );
+    open(api);
+    const dialog = await toLastStep(joinWindow, '11');
+    fireEvent.click(confirmOf(dialog));
+    expect(
+      await dialog.findByText(
+        ar('admin.settings.refused.pair', {
+          why: ar('admin.settings.pairs.pair_join_window_attendance'),
+          other: ar(labelOf('attendance_threshold_pct')),
+          value: ar('admin.settings.units.percent', { value: 80 }),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(dialog.queryByRole('checkbox')).toBeNull();
+  });
+
+  it('says a value refused against a fixed number without another setting', async () => {
+    const api = withPairs();
+    api.settings.update.mutate.mockRejectedValueOnce(
+      contradiction('value', 'pair_postponement_week'),
+    );
+    open(api);
+    const dialog = await toLastStep(notice, '168');
+    fireEvent.click(confirmOf(dialog));
+    expect(
+      await dialog.findByText(
+        ar('admin.settings.refused.single', {
+          why: ar('admin.settings.pairs.pair_postponement_week'),
+        }),
+      ),
+    ).toBeTruthy();
+  });
+
+  it.each([
+    [
+      codeLife,
+      '1',
+      'warn_code_wait',
+      ar('admin.settings.warning.pair', {
+        why: ar('admin.settings.pairs.warn_code_wait'),
+        other: ar(labelOf(codeWait.key)),
+        value: ar('admin.settings.units.seconds', { value: 120 }),
+      }),
+    ],
+    [
+      renewEarly,
+      '28',
+      'warn_renew_whole_month',
+      ar('admin.settings.warning.single', {
+        why: ar('admin.settings.pairs.warn_renew_whole_month'),
+      }),
+    ],
+  ] as const)(
+    '%# shows a warning, holds the change until it is ticked, then sends the same change with its code',
+    async (setting, value, code, words) => {
+      const api = withPairs();
+      api.settings.update.mutate.mockRejectedValueOnce(contradiction('acceptedWarnings', code));
+      open(api);
+      const dialog = await toLastStep(setting, value);
+      expect(dialog.queryByRole('checkbox')).toBeNull();
+      fireEvent.click(confirmOf(dialog));
+      expect(await dialog.findByText(words)).toBeTruthy();
+      expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
+      fireEvent.click(check(dialog, ar('admin.settings.warning.accept')));
+      fireEvent.click(confirmOf(dialog));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      const [first, second] = api.settings.update.mutate.mock.calls.map(([input]) => input);
+      expect(first).not.toHaveProperty('acceptedWarnings');
+      expect(second).toEqual({ ...(first as object), acceptedWarnings: [code] });
+    },
+  );
+
+  it('forgets a warning once another value is typed', async () => {
+    const api = withPairs();
+    api.settings.update.mutate.mockRejectedValueOnce(
+      contradiction('acceptedWarnings', 'warn_code_wait'),
+    );
+    open(api);
+    const dialog = await toLastStep(codeLife, '1');
+    fireEvent.click(confirmOf(dialog));
+    fireEvent.click(
+      await dialog.findByRole('checkbox', { name: ar('admin.settings.warning.accept') }),
+    );
+    const back = () =>
+      fireEvent.click(dialog.getByRole('button', { name: ar('admin.freeOffers.dialog.back') }));
+    back();
+    back();
+    write(dialog, 'admin.dialogs.confirm.changeSetting.valueLabel', '5');
+    throughWord(dialog);
+    expect(dialog.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(confirmOf(dialog));
+    await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(2));
+    expect(api.settings.update.mutate.mock.calls[1]?.[0]).not.toHaveProperty('acceptedWarnings');
+  });
+
+  it.each([
+    [
+      appBuild,
+      '22',
+      'min_app_build_raise',
+      ar('admin.settings.warning.minAppBuild', { build: '22' }),
+      ar('admin.settings.warning.minAppBuildAccept', { build: '22' }),
+    ],
+    [
+      grace,
+      '14',
+      'deletion_grace_policy',
+      ar('admin.settings.warning.deletionGrace'),
+      ar('admin.settings.warning.deletionGraceAccept'),
+    ],
+    [
+      chatDays,
+      '60',
+      'chat_retention_policy',
+      ar('admin.settings.warning.chatRetention'),
+      ar('admin.settings.warning.chatRetentionAccept'),
+    ],
+  ] as const)(
+    '%# asks its confirmation before anything is sent, and sends it once with the code',
+    async (setting, value, code, words, accept) => {
+      const api = withPairs();
+      open(api);
+      const dialog = await toLastStep(setting, value);
+      expect(dialog.getByText(words)).toBeTruthy();
+      expect(confirmOf(dialog).hasAttribute('disabled')).toBe(true);
+      fireEvent.click(check(dialog, accept));
+      fireEvent.click(confirmOf(dialog));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(api.settings.update.mutate).toHaveBeenCalledTimes(1);
+      expect(api.settings.update.mutate).toHaveBeenCalledWith(
+        expect.objectContaining({ key: setting.key, acceptedWarnings: [code] }),
+      );
+    },
+  );
+
+  it('asks nothing when the build floor is lowered', async () => {
+    const { api } = open(withPairs());
+    const dialog = await toLastStep(appBuild, '20');
+    expect(dialog.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(confirmOf(dialog));
+    await waitFor(() => expect(api.settings.update.mutate).toHaveBeenCalledTimes(1));
   });
 });
 
@@ -951,9 +1170,8 @@ describe('every change in three steps (006:T038; DEC-126, FR-788)', () => {
             }),
           ),
         ).toBeTruthy();
-        expect(
-          dialog.getByText(t('admin.dialogs.confirm.changeSetting.effects.everyRead')),
-        ).toBeTruthy();
+        expect(dialog.getByText(appliesLine(t, holdTtl.key))).toBeTruthy();
+        expect(dialog.getByText(t('admin.settings.applies.notes.newOnly'))).toBeTruthy();
         expect(confirmOf(dialog, t).hasAttribute('disabled')).toBe(true);
         fireEvent.change(dialog.getByLabelText(t('admin.settings.reasonLabel')), {
           target: { value: '  تعديل بعد المراجعة  ' },

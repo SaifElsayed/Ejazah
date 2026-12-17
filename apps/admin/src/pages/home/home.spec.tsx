@@ -1,5 +1,5 @@
 // T073 (FR-176): the admin home against its boards (`AdminHome`, `AdminHomeEn`), and the sidebar's
-// name and counts. Today's date in the panel's zone; this phase's two queue cards with their counts
+// name and counts. Today's date in the panel's zone; the two queue cards with their counts
 // and what they say of the oldest; the latest actions as the audit names them, the whole log one
 // link away; an empty list said. The sidebar names the signed-in administrator (`auth.me`) and
 // counts the two queues (`home.summary`), read once with the page's own summary.
@@ -252,6 +252,118 @@ describe('AdminHome (FR-176)', () => {
       name: (name) => name.startsWith(ar('admin.nav.items.applications')),
     });
     expect(applications.querySelector('.nav-item__count')).toBeNull();
+  });
+});
+
+// 004:T102 (decision 14; M15): the eight other queues, each a card and a count in the sidebar.
+describe('004:T102: every queue that waits', () => {
+  const WAITING = {
+    cases: { open: 11, oldestAgeHours: 49 },
+    disputes: { open: 12, oldestAgeHours: 5 },
+    reviews: { open: 13, oldestAgeHours: 73 },
+    reports: { open: 14, oldestAgeHours: 97 },
+    genderFlags: { open: 15, oldestAgeHours: 121 },
+    ijazahRequests: { open: 16, oldestAgeHours: 145 },
+    payouts: { open: 17, oldestAgeHours: 169 },
+    programmes: { open: 18, oldestAgeHours: 193, oldestKind: 'pay_blocked' },
+  } as const;
+  const NONE = { open: 0 } as const;
+  const EMPTY = {
+    cases: NONE,
+    disputes: NONE,
+    reviews: NONE,
+    reports: NONE,
+    genderFlags: NONE,
+    ijazahRequests: NONE,
+    payouts: NONE,
+    programmes: NONE,
+  };
+  const summary = (waiting?: object) => ({
+    queues: {
+      applications: { open: 0, waitingOnApplicant: 0 },
+      credentials: { open: 0, addedSubjects: 0 },
+    },
+    latestActions: [],
+    ...(waiting === undefined ? {} : { waiting }),
+  });
+  /** In the side list's order, as the cards stand. */
+  const CARDS = [
+    ['ijazahRequests', 'admin.nav.items.ijazahRequests', '/ijazah-requests'],
+    ['programmes', 'admin.programme.nav', '/programmes?filter=pay_blocked'],
+    ['reviews', 'admin.nav.items.sessionReview', '/review'],
+    ['disputes', 'admin.nav.items.disputes', '/disputes'],
+    ['cases', 'admin.nav.items.cases', '/cases'],
+    ['reports', 'admin.nav.items.reports', '/reports'],
+    ['genderFlags', 'admin.nav.items.gender', '/gender'],
+    ['payouts', 'admin.money.payouts.nav', '/payouts'],
+  ] as const;
+  const sidebar = async () =>
+    within(await screen.findByRole('complementary', { name: ar('admin.nav.a11y.panel') }));
+
+  it('draws a card for each, titled as its page, with its count, its oldest and its link, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(summary(WAITING))),
+      async (t) => {
+        await screen.findByText(t('admin.nav.items.disputes'), { selector: '.text-headline' });
+        for (const [queue, label, href] of CARDS) {
+          const card = screen
+            .getByText(t(label), { selector: '.text-headline' })
+            .closest('a') as HTMLElement;
+          expect(card.getAttribute('href')).toBe(href);
+          expect(within(card).getByText(String(WAITING[queue].open))).toBeTruthy();
+          const days = Math.floor(WAITING[queue].oldestAgeHours / 24);
+          expect(
+            within(card).getByText(
+              days === 0
+                ? t('admin.home.queue.oldestToday')
+                : t('admin.home.queue.oldest', { days }),
+            ),
+          ).toBeTruthy();
+        }
+        const hrefs = [...document.querySelectorAll('.text-headline')].flatMap((title) => {
+          const href = title.closest('a')?.getAttribute('href') ?? '';
+          return CARDS.some(([, , each]) => each === href) ? [href] : [];
+        });
+        expect(hrefs).toEqual(CARDS.map(([, , href]) => href));
+      },
+    );
+  });
+
+  it('shows an empty queue as 0 with nothing said of an oldest, and no count in the sidebar', async () => {
+    open(fakeApi(summary(EMPTY)));
+    await screen.findByText(ar('admin.nav.items.disputes'), { selector: '.text-headline' });
+    for (const [, label, href] of CARDS) {
+      const card = screen
+        .getByText(ar(label), { selector: '.text-headline' })
+        .closest('a') as HTMLElement;
+      expect(within(card).getByText('0')).toBeTruthy();
+      expect(card.querySelector('.text-caption')).toBeNull();
+      expect(card.getAttribute('href')).toBe(href.split('?')[0]);
+    }
+    for (const [, label] of CARDS) {
+      const entry = (await sidebar()).getByRole('link', { name: ar(label) });
+      expect(entry.querySelector('.nav-item__count')).toBeNull();
+    }
+  });
+
+  it('counts each in the sidebar', async () => {
+    open(fakeApi(summary(WAITING)));
+    const nav = await sidebar();
+    await nav.findByText('11');
+    for (const [queue, label] of CARDS) {
+      const entry = nav.getByRole('link', { name: (name) => name.startsWith(ar(label)) });
+      expect(entry.querySelector('.nav-item__count')?.textContent).toBe(
+        String(WAITING[queue].open),
+      );
+    }
+  });
+
+  it('draws none of them on a summary that does not carry them', async () => {
+    open(fakeApi(summary()));
+    await screen.findByText(ar('admin.applications.title'), { selector: '.text-headline' });
+    expect(
+      screen.queryByText(ar('admin.nav.items.disputes'), { selector: '.text-headline' }),
+    ).toBeNull();
   });
 });
 

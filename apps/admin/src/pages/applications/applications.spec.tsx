@@ -512,7 +512,7 @@ describe('approval (FR-161)', () => {
     expect(
       dialog.getByText(ar('admin.dialogs.confirm.approveApplication.effects.approved')),
     ).toBeTruthy();
-    expect(dialog.getByText(ar('admin.dialogs.confirm.common.footerNote'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.dialogs.confirm.common.footerNoteHistory'))).toBeTruthy();
     fireEvent.change(dialog.getByLabelText(ar('admin.dialogs.confirm.common.noteLabel')), {
       target: { value: 'مطابق' },
     });

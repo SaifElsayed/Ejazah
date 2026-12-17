@@ -15,6 +15,7 @@ import {
   type PricingCountriesRefusal,
   type PricingCountryItem,
 } from '@ijazah/contracts/admin';
+import { wholeHoursSince } from '@ijazah/time';
 
 import { formattingTag, type Locale, type MessageKey, type MessageValues } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
@@ -101,6 +102,15 @@ export function staleText(hours: number, t: Translate): string {
   return hours < SAID_IN_DAYS
     ? t('admin.pricing.rates.staleHours', { hours })
     : t('admin.pricing.rates.staleDays', { days: Math.floor(hours / HOURS_A_DAY) });
+}
+
+/** 006:T072 (item 18): «محدَّد يدويًا منذ {n} يومًا», in whole days since the decision that set it. */
+export function byHandText(decidedAt: string | undefined, t: Translate): string {
+  return decidedAt === undefined
+    ? t('admin.pricing.rates.byHand')
+    : t('admin.pricing.rates.byHandSince', {
+        days: Math.floor(wholeHoursSince(new Date(decidedAt), new Date()) / HOURS_A_DAY),
+      });
 }
 
 /** How far a waiting rate moved, signed as the server says it: «+22%», «-10.4%». */

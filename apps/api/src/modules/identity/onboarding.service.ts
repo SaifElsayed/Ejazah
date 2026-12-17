@@ -63,6 +63,7 @@ import {
   ONBOARDING_TOKEN_LABEL,
 } from '../../platform/crypto/encryption.js';
 import { hashPassword } from '../../platform/crypto/hashing.js';
+import { isUniqueViolation } from '../../platform/db/db-errors.js';
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
@@ -168,6 +169,9 @@ const invalidToken = () => new DomainError('ONBOARDING_TOKEN_INVALID');
 
 /** R1 T207: the reason an address in use is logged by, at the email step and at `complete`. */
 const ADDRESS_IN_USE = 'onboarding_address_in_use';
+
+/** 002:T218: the reason a second onboarding of one provider identity is logged by. */
+const IDENTITY_IN_USE = 'identity_in_use';
 
 const invalidField = (path: string, code: string) =>
   new DomainError('VALIDATION_FAILED', undefined, { details: [{ path, code }] });
@@ -322,6 +326,12 @@ export class OnboardingService {
       });
     } catch (error: unknown) {
       await this.#dependencies.marks.take('onboarding', jti);
+      // 002:T218: the identity gained its account after this token was issued; the phone's sign-in
+      // opens it, as it does for an address in use.
+      if (isUniqueViolation(error, 'auth_identities_provider_provider_subject_key')) {
+        log?.info({ reason: IDENTITY_IN_USE }, 'An onboarding was refused');
+        throw markRefusalLogged(invalidToken());
+      }
       throw error;
     }
   }

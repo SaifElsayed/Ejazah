@@ -96,6 +96,10 @@ beforeEach(() => {
 const reads: GenderDecisionReads = {
   confirmedEnrollmentsOf: async () => confirmed,
   gendersOf: async (_tx, userIds) => new Map([...genders].filter(([id]) => userIds.includes(id))),
+  // 005:T041 (rule d): the person's name is `get`'s only.
+  flaggedPersonOf: async () => {
+    throw new Error('the correction reads no name');
+  },
   // 005:T023 (rule d): the preview's lines are `get`'s only; the correction reads none.
   previewOf: async () => {
     throw new Error('the correction reads no preview line');
@@ -324,6 +328,55 @@ describe('genderFlags.correct (005:T014)', () => {
     expect((thrown as DomainError).code).toBe('CONFLICT');
     expect((thrown as DomainError).details).toEqual([{ path: 'flagId', code: 'already_resolved' }]);
     expect(order.map(([name]) => name)).toEqual(['flagOf', 'lockAccount', 'resolveFlag']);
+  });
+
+  // 005:T041 (V2): the gender the administrator saw, compared under the person's lock and never
+  // written: equal, the correction as it was; another, refused before the gender is written.
+  it('corrects when the gender seen is the one declared, to the other of the stored one', async () => {
+    arrange('female');
+    expect(
+      await decisions().correct({} as Transaction, ADMIN, {
+        flagId: FLAG,
+        reason: REASON,
+        seenDeclared: 'female',
+        idempotencyKey: KEY,
+      }),
+    ).toMatchObject({ from: 'female', to: 'male', endedEnrollments: 3 });
+  });
+
+  it('refuses gender_changed when the gender seen is another, writing no gender and ending nothing', async () => {
+    arrange('male');
+    const thrown = await decisions()
+      .correct({} as Transaction, ADMIN, {
+        flagId: FLAG,
+        reason: REASON,
+        seenDeclared: 'female',
+        idempotencyKey: KEY,
+      })
+      .catch((error: unknown) => error);
+    expect(thrown).toBeInstanceOf(DomainError);
+    expect((thrown as DomainError).code).toBe('CONFLICT');
+    expect((thrown as DomainError).details).toEqual([
+      { path: 'seenDeclared', code: 'gender_changed' },
+    ]);
+    expect(order.map(([name]) => name)).toEqual([
+      'flagOf',
+      'lockAccount',
+      'resolveFlag',
+      'declaredGenderOf',
+    ]);
+    expect(lines).toEqual([
+      {
+        fields: {
+          adminId: ADMIN,
+          flagId: FLAG,
+          userId: PERSON,
+          errorCode: 'CONFLICT',
+          reason: 'gender_changed',
+        },
+        message: 'A gender decision was refused',
+      },
+    ]);
   });
 
   it('refuses no flag NOT_FOUND before any lock', async () => {

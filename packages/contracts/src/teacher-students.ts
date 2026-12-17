@@ -24,6 +24,7 @@ import {
 } from './enrollments.js';
 import { calendarDate, timeZone } from './onboarding.js';
 import { enrollmentProgramme } from './programme.js';
+import { typedLine } from './text.js';
 
 /**
  * The student as the teacher's screens draw them: a name, its initial the avatar; a deleted
@@ -37,7 +38,7 @@ const listedStudent = z.object({ studentId: z.uuid(), ...listedPartyName.shape }
 export const teacherStudentsListInput = z.object({
   tab: enrollmentListTab,
   /** The start of the student's name, folded by the server (FR-391, R-203). */
-  query: z.string().trim().min(1).max(DISCOVERY_QUERY_MAX_LENGTH).optional(),
+  query: typedLine({ min: 1, max: DISCOVERY_QUERY_MAX_LENGTH }).optional(),
   cursor: enrollmentListCursor.optional(),
 });
 

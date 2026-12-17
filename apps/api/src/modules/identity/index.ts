@@ -685,6 +685,8 @@ export function createCertificateNameService(
 // metadata through the photo's own strip (T145), in a turn of the one `PhotoTurns` the process hands
 // both routes (T073's one-image memory bound), so catalog's signature route forks neither.
 export { withoutMetadata as imageWithoutMetadata } from './photo-upload.controller.js';
+// T216: a stored photo scaled as the route stores one, for `scripts/ops/scale-photos.ts`.
+export { photoAtDisplaySize } from './photo-upload.controller.js';
 // T081: what a refused image's log line carries, the same on both routes.
 export { imageRefusalFields, PhotoTurns } from './photo-turns.js';
 
@@ -730,6 +732,9 @@ export { signatureErasableOwnersAmong } from './identity.repository.js';
 export {
   type DeclaredGender,
   declaredGenderOf,
+  // 005:T041: the person a flag names, for `genderFlags.get`.
+  type FlaggedPerson,
+  flaggedPersonOf,
   setDeclaredGender,
 } from './declared-gender.repository.js';
 

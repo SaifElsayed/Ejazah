@@ -12,13 +12,14 @@ import { z } from 'zod';
 
 import { idempotencyKey } from './idempotency-key.js';
 import { PARTICIPANT_REASON_MAX_LENGTH } from './sessions.js';
+import { typedText } from './text.js';
 
 /** `genderFlags.raise`'s refusal, CONFLICT with this code (FR-614: one open flag per user). */
 export const genderFlagRaiseRefusal = z.enum(['open_exists']);
 
 export const genderFlagsRaiseInput = z.object({
   flaggedUserId: z.uuid(),
-  reason: z.string().trim().min(1).max(PARTICIPANT_REASON_MAX_LENGTH),
+  reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
   idempotencyKey,
 });
 

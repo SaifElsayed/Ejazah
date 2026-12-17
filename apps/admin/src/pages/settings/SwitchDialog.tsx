@@ -4,7 +4,7 @@
 // `Dialog` and `Steps`: a confirm, saying the switch's state now and that the change is for everyone
 // at once; the typed word in the panel's language («تشغيل» / "turn on", «إيقاف» / "turn off"); then
 // what happens, read from what the server does (`SWITCH_EFFECTS`; none of today's three switches
-// has a number in force to state), and the mandatory reason. Only the last step sends: `settings.update` with the
+// has a number in force to state) and when it applies (002:T220), and the mandatory reason. Only the last step sends: `settings.update` with the
 // value (1 on, 0 off), the trimmed reason, the word as `confirmation` and the key minted when the
 // dialog opened, so a retry after a lost answer is the same change. A refusal is said in place
 // (`switchFailure`: `confirmation_word` in words); on success the dialog closes and the list is read
@@ -27,6 +27,7 @@ import {
 } from '../programmes/FreeOfferDialogs';
 import { TYPED_WORD } from '../programmes/free-offer-words';
 import { type SettingRow, useSettingChange } from './queries';
+import { AppliesLines } from './SettingDialog';
 import { labelKey, SWITCH_EFFECTS, switchFailure, type SwitchAct, switchIsOn } from './words';
 
 /** The reason's bound, the contract's. */
@@ -61,9 +62,7 @@ export function SwitchDialog({ setting, onClose }: SwitchDialogProps) {
       }),
   });
   const canNext = stepped.step === 0 || typed.trim() === word;
-  const effects = SWITCH_EFFECTS[setting.key]?.[act] ?? [
-    'admin.dialogs.confirm.changeSetting.effects.everyRead',
-  ];
+  const effects = SWITCH_EFFECTS[setting.key]?.[act] ?? [];
 
   const actions = actionsOf(t, stepped, {
     canNext,
@@ -119,6 +118,7 @@ export function SwitchDialog({ setting, onClose }: SwitchDialogProps) {
             {effects.map((effect) => (
               <Line key={effect} text={t(effect)} />
             ))}
+            <AppliesLines settingKey={setting.key} />
           </section>
           <Field label={t('admin.settings.reasonLabel')}>
             <Input

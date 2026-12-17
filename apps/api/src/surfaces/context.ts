@@ -55,6 +55,7 @@
 // publisher that sends nowhere and no registry. The session's access-token expiry travels with the
 // caller (`accessExpiresAt`), so a stream ends when the token it opened with does.
 import { randomUUID } from 'node:crypto';
+import type { SessionStatus } from '@ijazah/contracts';
 import type {
   adminMeOutput,
   adminMfaRecoverOutput,
@@ -554,6 +555,12 @@ export interface AdminSurfaceServices {
       input: z.output<typeof adminsAddInput>,
     ): Answer<typeof adminsAddOutput>;
     disable(tx: Transaction, actorId: string, adminId: string, code?: string): Promise<void>;
+    reinvite(
+      tx: Transaction,
+      actorId: string,
+      adminId: string,
+      code: string,
+    ): Promise<{ readonly passwordSet: boolean }>;
     resetMfa(tx: Transaction, actorId: string, adminId: string, code?: string): Promise<void>;
     regenerateRecoveryCodes(
       tx: Transaction,
@@ -831,7 +838,11 @@ export interface AdminSurfaceServices {
       tx: Transaction,
       actorId: string,
       input: z.output<typeof sessionsReviewResolveInput>,
-    ): Answer<typeof sessionsReviewResolveOutput>;
+    ): Promise<{
+      readonly answer: z.input<typeof sessionsReviewResolveOutput>;
+      /** 002:T219: the status it found, for the audit entry; no caller reads it. */
+      readonly previousStatus: SessionStatus;
+    }>;
     /** T059: the correction, keyed on the call's transaction; `replayed` from the key's row. */
     revise(
       tx: Transaction,

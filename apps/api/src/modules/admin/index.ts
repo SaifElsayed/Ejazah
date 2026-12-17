@@ -127,6 +127,7 @@ import { AdminUsersRepository, readAdministratorNames } from './admin-users.repo
 import { type AdminInviteQueue, AdminsService } from './admins.service.js';
 import { AuditQueryService } from './audit-query.service.js';
 import { AuditRepository, latestStandingReasonOf } from './audit.repository.js';
+import { homeWaiting } from './home-waiting.js';
 import { type HomeDependencies, HomeService } from './home.service.js';
 // 002:T180 (R2): the start-up report of the registry's keys missing from the database.
 import { reportMissingKeys } from './settings-report.js';
@@ -170,7 +171,7 @@ export interface AdminServices {
   readonly sessions: Pick<AdminSessionService, 'signOut'>;
   readonly admins: Pick<
     AdminsService,
-    'me' | 'list' | 'add' | 'disable' | 'resetMfa' | 'regenerateRecoveryCodes'
+    'me' | 'list' | 'add' | 'disable' | 'reinvite' | 'resetMfa' | 'regenerateRecoveryCodes'
   >;
   readonly audit: Pick<AuditQueryService, 'list' | 'get'>;
   readonly home: Pick<HomeService, 'summary'>;
@@ -487,6 +488,8 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       ...dependencies,
       audit,
       queues: { applications: readApplicationQueue, credentials: readCredentialQueue },
+      // 004:T102: the eight other queues.
+      waiting: homeWaiting,
     }),
     credentials: createCredentialReviewService(dependencies),
     ...createVerificationAdminServices({ ...dependencies, standing }),
@@ -633,6 +636,8 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     // side, the kernel's idempotency, payments' order standing and certification's re-render.
     genderFlags: createGenderDecisions({
       flags: dependencies.genderFlags,
+      // 005:T041: a deleted person is read too.
+      database: dependencies.database,
       log: dependencies.log,
       enrollments: dependencies.enrollmentSide,
       idempotency: dependencies.idempotency,

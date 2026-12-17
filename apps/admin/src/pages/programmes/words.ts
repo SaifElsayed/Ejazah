@@ -111,7 +111,10 @@ export interface KindDecision {
   readonly beside?: MessageKey;
 }
 
-/** The decisions each kind takes, as the server's `ALLOWED` holds them; none on `refusal`. */
+/**
+ * The decisions each kind takes, as the server's `ALLOWED` holds them; none on `refusal`. What an
+ * approval does to the assessment's fee is `decisionsOf`'s (006:T072).
+ */
 export const KIND_DECISIONS: Readonly<Record<Kind, readonly KindDecision[]>> = {
   stop: [
     {
@@ -120,6 +123,7 @@ export const KIND_DECISIONS: Readonly<Record<Kind, readonly KindDecision[]>> = {
       effects: [
         'admin.programme.effects.stop.approve.close',
         'admin.programme.effects.stop.approve.card',
+        'admin.programme.effects.stop.approve.share',
       ],
     },
     {
@@ -135,7 +139,6 @@ export const KIND_DECISIONS: Readonly<Record<Kind, readonly KindDecision[]>> = {
       label: 'admin.programme.decision.noOffer.approve',
       effects: [
         'admin.programme.effects.noOffer.approve.close',
-        'admin.programme.effects.noOffer.approve.fee',
         'admin.programme.effects.noOffer.approve.time',
       ],
     },
@@ -153,10 +156,7 @@ export const KIND_DECISIONS: Readonly<Record<Kind, readonly KindDecision[]>> = {
     {
       decision: 'approve',
       label: 'admin.programme.decision.payBlocked.approve',
-      effects: [
-        'admin.programme.effects.payBlocked.approve.lapse',
-        'admin.programme.effects.payBlocked.approve.fee',
-      ],
+      effects: ['admin.programme.effects.payBlocked.approve.lapse'],
     },
     {
       decision: 'extend',
@@ -185,6 +185,56 @@ export const KIND_DECISIONS: Readonly<Record<Kind, readonly KindDecision[]>> = {
     },
   ],
 };
+
+/** 006:T072 (V14): what became of the assessment's fee; `none` where no assessment was taken. */
+export type AssessmentFee = 'paid' | 'free' | 'refunded' | 'none';
+
+export function feeOf({
+  assessmentKind,
+  orders,
+}: Pick<ProgrammeDetail, 'assessmentKind' | 'orders'>): AssessmentFee {
+  if (assessmentKind === 'free' || assessmentKind === 'none') return assessmentKind;
+  return orders.some(({ kind, status }) => kind === 'assessment' && status === 'refunded')
+    ? 'refunded'
+    : 'paid';
+}
+
+/** What approving a refusal or a lapsed offer does to the assessment's fee; nothing without one. */
+function feeEffect(
+  programme: ProgrammeDetail,
+  request: ProgrammeRequestItem,
+): readonly MessageKey[] {
+  switch (feeOf(programme)) {
+    case 'free':
+      return ['admin.programme.effects.fee.free'];
+    case 'refunded':
+      return ['admin.programme.effects.fee.refunded'];
+    case 'none':
+      return [];
+    // A `pay_blocked` item carries no `assessmentHeld`: its offer was sent after the assessment.
+    case 'paid':
+      return [
+        request.assessmentHeld === false
+          ? 'admin.programme.effects.fee.notHeld'
+          : 'admin.programme.effects.fee.held',
+      ];
+  }
+}
+
+/** The decisions one open item takes, each with its effects, the fee's after what is closed. */
+export function decisionsOf(
+  programme: ProgrammeDetail,
+  request: ProgrammeRequestItem,
+): readonly KindDecision[] {
+  const decisions = KIND_DECISIONS[request.kind];
+  if (request.kind !== 'no_offer' && request.kind !== 'pay_blocked') return decisions;
+  return decisions.map((choice) => {
+    const [closes, ...rest] = choice.effects;
+    return choice.decision !== 'approve' || closes === undefined
+      ? choice
+      : { ...choice, effects: [closes, ...feeEffect(programme, request), ...rest] };
+  });
+}
 
 const DECIDE_REFUSED: Readonly<Record<ProgrammesDecideRefusal, MessageKey>> = {
   not_open: 'admin.programme.decide.refused.notOpen',

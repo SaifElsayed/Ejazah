@@ -46,9 +46,9 @@ import { AdminRequireIdDialog } from '../documents/AdminRequireIdDialog';
 import { initialsOf } from './initials';
 import { ApproveDialog } from './ApproveDialog';
 import { DecisionDialog, type DecisionKind } from './DecisionDialog';
-import { allowedFor, BLOCKED_TEXT, blockedReasons, STATUS_TEXT } from './decisions';
+import { allowedFor, BLOCKED_TEXT, blockedReasons, STATUS_TEXT, TRACK_TEXT } from './decisions';
 import { type ApplicationDetail, useApplication, useApplicationActions } from './queries';
-import { LiftBanDialog, ReinstateDialog, StandingDialog } from './StandingDialogs';
+import { LiftBanDialog, ReinstateDialog, StandingDialog, SUSPENDED_KINDS } from './StandingDialogs';
 
 const CREDENTIAL_TEXT: Readonly<
   Record<ApplicationDetail['credentials'][number]['status'], MessageKey>
@@ -57,12 +57,6 @@ const CREDENTIAL_TEXT: Readonly<
   needs_document: 'admin.status.credential.anotherFileNeeded',
   approved: 'admin.status.credential.verified',
   rejected: 'admin.status.credential.rejected',
-};
-
-/** 002:T209: each track the applicant chose, by its name. */
-const TRACK_TEXT: Readonly<Record<NonNullable<ApplicationDetail['tracks']>[number], MessageKey>> = {
-  ijazah_track: 'admin.applications.detail.track.ijazahTrack',
-  recitation: 'admin.applications.detail.track.recitation',
 };
 
 const CREDENTIAL_TONE = {
@@ -114,9 +108,11 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
   const [approving, setApproving] = useState(false);
   const [viewing, setViewing] = useState<Viewing | null>(null);
   const [requiring, setRequiring] = useState(false);
-  const [standing, setStanding] = useState<'change' | 'reinstate' | 'lift' | null>(null);
-  // An approved teacher's standing (T073): suspended, reinstated; otherwise suspended, revoked or
-  // banned. A banned account has nothing left to change but its ban lifted (T075).
+  const [standing, setStanding] = useState<
+    'change' | 'withdrawOrBan' | 'reinstate' | 'lift' | null
+  >(null);
+  // An approved teacher's standing (T073): suspended, reinstated, revoked or banned (004:T100);
+  // otherwise suspended, revoked or banned. A banned account has nothing left to change but its ban lifted (T075).
   const approved = detail.status === 'approved';
   const reinstatable = approved && detail.accountStatus === 'suspended';
   // T075: every ban can be lifted at any time, an applicant's included (DEC-66).
@@ -306,6 +302,14 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
                 onPress={() => setStanding('reinstate')}
               />
             ) : null}
+            {reinstatable ? (
+              <Button
+                label={t('admin.applications.detail.withdrawOrBan')}
+                variant="danger"
+                icon={{ name: 'ban' }}
+                onPress={() => setStanding('withdrawOrBan')}
+              />
+            ) : null}
           </>
         }
         {...(allowed.approve ? { note: t('admin.applications.detail.footer') } : {})}
@@ -442,6 +446,8 @@ function Detail({ detail }: { readonly detail: ApplicationDetail }) {
       {viewed === null ? null : <AdminDocumentViewer {...viewed} />}
       {standing === 'change' ? (
         <StandingDialog detail={detail} onClose={() => setStanding(null)} />
+      ) : standing === 'withdrawOrBan' ? (
+        <StandingDialog detail={detail} kinds={SUSPENDED_KINDS} onClose={() => setStanding(null)} />
       ) : standing === 'reinstate' ? (
         <ReinstateDialog detail={detail} onClose={() => setStanding(null)} />
       ) : standing === 'lift' ? (

@@ -17,6 +17,8 @@
 // the recovery codes left.
 // 006:T065 (FR-817): the pricing entries (`pricing_country.*`, `exchange_rate.*`, `discount.*`) name
 // their fields and say them in words (`pricing-entries.ts`).
+// 002:T219 (V10): the stored label stands under the target's type and name (`AuditTarget`); every other
+// action's fields are named (`entry-fields.ts`) and said in words (`entry-values.ts`).
 import type { ShareReleaseMilestone } from '@ijazah/contracts';
 import type { FreeOfferPeriodMode } from '@ijazah/contracts/admin';
 import { AUDIT_REASON_NOTE_GIVEN } from '@ijazah/contracts/admin';
@@ -33,6 +35,7 @@ import {
   TextLink,
 } from '../../design/components';
 import { type MessageKey, useLocale, useT } from '../../i18n';
+import { UserText } from '../../i18n/UserText';
 import { errorMessageKey } from '../../lib/error-message';
 import { dayMonthYear, formatPounds, timeOfDay } from '../../lib/format';
 import { panelTimeZone } from '../../lib/zone';
@@ -41,41 +44,11 @@ import { PART } from '../payouts/words';
 import { limitText, PERIOD_LABEL, TRACK_LABEL } from '../programmes/free-offer-words';
 import type { FreeOfferTrack } from '../programmes/queries';
 import { FREE_RETURN_REASON } from '../programmes/words';
-import { actionText, targetHref, targetText } from './actions';
-import { isPricingEntry, PRICING_FIELD_TEXT, pricingText } from './pricing-entries';
+import { actionText, type AuditRow, targetHref, targetText } from './actions';
+import { fieldLabel, isFreeOfferEntry } from './entry-fields';
+import { ownText, ownWordOf } from './entry-values';
+import { isPricingEntry, pricingText } from './pricing-entries';
 import { type AuditEntry as Entry, useAuditEntry } from './queries';
-
-const FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
-  accountStatus: 'admin.audit.fields.accountStatus',
-  isActive: 'admin.audit.fields.isActive',
-  status: 'admin.audit.fields.status',
-  verificationStatus: 'admin.audit.fields.verificationStatus',
-  completedOn: 'admin.audit.fields.completedOn',
-  outcome: 'admin.audit.fields.outcome',
-  holderName: 'admin.audit.fields.holderName',
-  riwaya: 'admin.audit.fields.riwaya',
-  tariq: 'admin.audit.fields.tariq',
-  chain: 'admin.audit.fields.chain',
-  reasonChoice: 'admin.audit.fields.reasonChoice',
-  needed: 'admin.audit.fields.needed',
-  applicationStatus: 'admin.audit.fields.applicationStatus',
-  subjectIds: 'admin.audit.fields.subjectIds',
-  requestId: 'admin.audit.fields.requestId',
-  documentId: 'admin.audit.fields.documentId',
-  // 003:T126: the release a mark or an unmark touched.
-  releaseId: 'admin.audit.fields.releaseId',
-  enrollmentId: 'admin.audit.fields.enrollmentId',
-  milestone: 'admin.audit.fields.milestone',
-  amount_piasters: 'admin.audit.fields.amount',
-  // 002:T186: the application history row a recorded call wrote (`call_replaced`).
-  historyId: 'admin.audit.fields.historyId',
-  // 006:T032: the cap an excused release was added under.
-  cap_piasters: 'admin.audit.fields.cap',
-  // 006:T065 (FR-813): the order, what it brought, and the figure a correction replaced.
-  paymentId: 'admin.audit.fields.paymentId',
-  received_piasters: 'admin.audit.fields.received',
-  previous_piasters: 'admin.audit.fields.previousReceived',
-};
 
 /** The fields that hold pounds on any entry. */
 const IN_POUNDS: ReadonlySet<string> = new Set([
@@ -84,30 +57,6 @@ const IN_POUNDS: ReadonlySet<string> = new Set([
   'received_piasters',
   'previous_piasters',
 ]);
-
-/** 006:T031: a free offer's entries' fields (`free_offer.*`), named only on those entries. */
-const FREE_OFFER_FIELD_TEXT: Readonly<Record<string, MessageKey>> = {
-  offerId: 'admin.audit.fields.offerId',
-  track: 'admin.freeOffers.list.columns.track',
-  periodMode: 'admin.freeOffers.list.columns.period',
-  periodDays: 'admin.audit.fields.periodDays',
-  endsAt: 'admin.freeOffers.list.columns.endDate',
-  endedAt: 'admin.audit.fields.endedAt',
-  endReason: 'admin.audit.fields.endReason',
-  count: 'admin.audit.fields.count',
-  everyDays: 'admin.audit.fields.everyDays',
-  dailyCap: 'admin.audit.fields.dailyCap',
-  startedWith: 'admin.freeOffers.list.columns.numbers',
-  freeReturnedAt: 'admin.audit.fields.freeReturnedAt',
-  freeReturnReason: 'admin.audit.fields.freeReturnReason',
-};
-
-/** 002:T149: the sign-in's entries' fields, named only on those entries. */
-const SIGN_IN_FIELD_TEXT: Readonly<Record<string, Readonly<Record<string, MessageKey>>>> = {
-  'admin.locked_out': { lockedUntilAt: 'admin.audit.fields.lockedUntilAt' },
-  'admin.recovery_code_used': { remainingCodes: 'admin.audit.fields.remainingCodes' },
-  'admin.sign_in_failed': { cause: 'admin.audit.fields.cause' },
-};
 
 const SIGN_IN_FAILURE_TEXT: Readonly<Record<string, MessageKey>> = {
   disabled: 'admin.audit.values.signInFailure.disabled',
@@ -136,19 +85,13 @@ const WORD_AS_TEXT: ReadonlySet<string> = new Set([
   'endReason',
   'freeReturnReason',
   'cause',
+  'resolution',
+  'party',
+  'decision',
+  'slot',
+  'gender',
+  'provider',
 ]);
-
-const isFreeOfferEntry = (action: string) => action.startsWith('free_offer.');
-
-/** The field's label on an entry of `action`, or the field as stored when the panel has none. */
-function fieldLabel(action: string, field: string): MessageKey | undefined {
-  return (
-    (isFreeOfferEntry(action) ? FREE_OFFER_FIELD_TEXT[field] : undefined) ??
-    (isPricingEntry(action) ? PRICING_FIELD_TEXT[field] : undefined) ??
-    SIGN_IN_FIELD_TEXT[action]?.[field] ??
-    FIELD_TEXT[field]
-  );
-}
 
 /** A free offer's word for `value` of `field`, if it has one. */
 function freeOfferWordOf(field: string, value: string): MessageKey | undefined {
@@ -254,6 +197,8 @@ const DECISION_OF_ACTION: Readonly<Record<string, keyof typeof DECISION_REASONS>
 
 /** The word the panel has for `value` of `field` in an entry of `action`, if it has one. */
 function wordOf(action: string, field: string, value: string): MessageKey | undefined {
+  const own = ownWordOf(action, field, value);
+  if (own !== undefined) return own;
   if ((action.startsWith('application.') && field === 'status') || field === 'applicationStatus') {
     return APPLICATION_STATUS_TEXT[value];
   }
@@ -291,12 +236,14 @@ export function AuditEntry({ entryId }: { readonly entryId: string }) {
 function Detail({ entry }: { readonly entry: Entry }) {
   const t = useT();
   const locale = useLocale();
-  const navigate = useNavigate();
   const zone = panelTimeZone();
   const target = targetText(entry, t);
   const href = targetHref(entry);
   const changes = changesOf(entry.before, entry.after);
-  const valueOf = (field: string, value: unknown) => {
+  const valueOf = (field: string, stored: unknown) => {
+    // Whether a remedy was handed to the case, not its two ids.
+    const value = field === 'handedRemedy' ? stored !== null : stored;
+    if (field === 'internalNote' && typeof value === 'string') return <UserText>{value}</UserText>;
     const word = typeof value === 'string' ? wordOf(entry.action, field, value) : undefined;
     if (word !== undefined) {
       return WORD_AS_TEXT.has(field) ? (
@@ -305,6 +252,8 @@ function Detail({ entry }: { readonly entry: Entry }) {
         <Badge label={t(word)} tone="neutral" />
       );
     }
+    const own = ownText(entry, field, value as Entry['after'], t, locale, zone);
+    if (own !== undefined) return <span>{own}</span>;
     const freeOffer = isFreeOfferEntry(entry.action)
       ? freeOfferText(field, value, t, locale, zone)
       : undefined;
@@ -413,17 +362,36 @@ function Detail({ entry }: { readonly entry: Entry }) {
             },
             {
               label: t('admin.audit.detail.target'),
-              value:
-                href === undefined ? (
-                  target
-                ) : (
-                  <TextLink label={target} href={href} onPress={() => void navigate(href)} />
-                ),
+              value: <AuditTarget row={entry} />,
             },
           ]}
         />
       </section>
     </Panel>
+  );
+}
+
+/**
+ * 002:T219 (V10): an entry's target, its type and its name, a link where it has a page, and under it
+ * the label stored at the act, which an old entry with no name has too. A target the panel cannot
+ * name any more (a retired setting) is its label alone.
+ */
+export function AuditTarget({ row }: { readonly row: AuditRow }) {
+  const t = useT();
+  const navigate = useNavigate();
+  const target = targetText(row, t);
+  const href = targetHref(row);
+  return (
+    <span className="stack">
+      {href === undefined ? (
+        <span>{target}</span>
+      ) : (
+        <TextLink label={target} href={href} onPress={() => void navigate(href)} />
+      )}
+      {target === row.targetLabel ? null : (
+        <bdi className="text-caption tone-muted">{row.targetLabel}</bdi>
+      )}
+    </span>
   );
 }
 

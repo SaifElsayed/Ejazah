@@ -397,7 +397,11 @@ describe('settleDue: the sessions due, each settled in its own transaction (R-30
     await world.evaluation.settleDue();
 
     expect(world.lines).toEqual([
-      { level: 'info', fields: { sessionId: 'a', outcome: 'both_no_show' }, message: 'Session settled' },
+      {
+        level: 'info',
+        fields: { sessionId: 'a', outcome: 'both_no_show' },
+        message: 'Session settled',
+      },
       { level: 'info', fields: { enrollmentId: 'enrollment-a' }, message: 'Enrollment completed' },
     ]);
     expect(Object.keys(world.lines[1]?.fields ?? {})).toEqual(['enrollmentId']);
@@ -435,6 +439,100 @@ describe('settleDue: the sessions due, each settled in its own transaction (R-30
     });
     expect(world.reported.map(({ message }) => message)).toEqual(['read of a failed']);
     expect(world.settlements.map(({ id }) => id)).toEqual(['b']);
+  });
+
+  it('a session failing run after run is logged and reported once; healed, then failing again, once more (004:T103)', async () => {
+    const failing = ['a'];
+    const world = worldOf({ failing });
+
+    for (let run = 0; run < 10; run += 1) {
+      expect(await world.evaluation.settleDue()).toEqual({ settled: [], failed: ['a'] });
+    }
+    const failures = () => world.lines.filter(({ level }) => level === 'error').length;
+    expect([failures(), world.reported.length]).toEqual([1, 1]);
+
+    failing.length = 0;
+    expect(await world.evaluation.settleDue()).toEqual({ settled: ['a'], failed: [] });
+    failing.push('a');
+    await world.evaluation.settleDue();
+    await world.evaluation.settleDue();
+    expect([failures(), world.reported.length]).toEqual([2, 2]);
+  });
+
+  it('a failing session no longer due is forgotten by the next complete run (004:T103)', async () => {
+    const sessions = [session('a')];
+    const world = worldOf({ sessions, failing: ['a'] });
+
+    await world.evaluation.settleDue();
+    const [gone] = sessions.splice(0, 1);
+    await world.evaluation.settleDue();
+    if (gone !== undefined) sessions.push(gone);
+    await world.evaluation.settleDue();
+    expect(world.reported).toHaveLength(2);
+  });
+});
+
+describe('settleDue: lessons with no video event at all (002:T222)', () => {
+  /** One run over `ids`, each a lesson of its own; `joined` ones have their events. */
+  function lessons() {
+    const sessions: SessionToSettle[] = [];
+    const attendance: Record<string, readonly AttendanceEvent[]> = {};
+    const outages: { startsAt: Date; endsAt: Date }[] = [];
+    const world = worldOf({ sessions, attendance, outages });
+    const silentReports = () =>
+      world.reported.filter(({ name }) => name === 'VideoEventsMissingError').length;
+    return {
+      world,
+      outages,
+      silentReports,
+      run: async (ids: readonly string[], joined: readonly string[] = []) => {
+        sessions.splice(0, sessions.length, ...ids.map((id) => session(id)));
+        for (const id of joined) attendance[id] = BOTH_THROUGHOUT;
+        await world.evaluation.settleDue();
+      },
+    };
+  }
+
+  it('three in a row: one error line and one report; a fourth, none', async () => {
+    const { world, run, silentReports } = lessons();
+    await run(['a', 'b']);
+    expect(silentReports()).toBe(0);
+    await run(['c']);
+    expect(silentReports()).toBe(1);
+    expect(world.lines.filter(({ level }) => level === 'error')).toEqual([
+      {
+        level: 'error',
+        fields: { lessons: 3, reason: 'video_events_missing' },
+        message: 'No video event arrived for the last lessons',
+      },
+    ]);
+    await run(['d', 'e', 'f']);
+    expect(silentReports()).toBe(1);
+    // The lessons are settled as before.
+    expect(world.settlements.map(({ outcome }) => outcome)).toEqual(
+      Array.from({ length: 6 }, () => 'both_no_show'),
+    );
+  });
+
+  it('a lesson with an event starts the count again, and three more report once more', async () => {
+    const { run, silentReports } = lessons();
+    await run(['a', 'b', 'c']);
+    await run(['d'], ['d']);
+    await run(['e', 'f']);
+    expect(silentReports()).toBe(1);
+    await run(['g']);
+    expect(silentReports()).toBe(2);
+  });
+
+  it('a lesson inside an outage does not count, and does not start the count again', async () => {
+    const { run, outages, silentReports } = lessons();
+    await run(['a', 'b']);
+    outages.push({ startsAt: START, endsAt: END });
+    await run(['c']);
+    expect(silentReports()).toBe(0);
+    outages.length = 0;
+    await run(['d']);
+    expect(silentReports()).toBe(1);
   });
 });
 

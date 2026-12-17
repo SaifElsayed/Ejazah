@@ -336,8 +336,8 @@ the same file at the same time: R-PROC-9 governs the generated client, which
 `pnpm db:generate` rebuilds and nobody edits or commits, and R-DB-1 governs the
 migration.
 
-**A hosted deploy: migrate, then seed** (R2 T180). Before the API and the
-worker restart on a new release, a hosted deploy runs `pnpm db:migrate` (the
+**A hosted deploy: migrate, then seed** (R2 T180). With the API and the
+worker stopped, and before they start on a new release, a hosted deploy runs `pnpm db:migrate` (the
 owner role, `DATABASE_URL_OWNER`) and then `pnpm db:seed` (the application
 role, `DATABASE_URL`), in that order: a release's new settings reach the
 database only through the seed, and a key no row holds throws at its first
@@ -572,6 +572,22 @@ session (`admins.resetMfa`, FR-173); the action is audited as
 administrator nobody can do it, so add a second ("Add admin" on the same page,
 its invite mail in the same folder) before you need one.
 
+**Scale the profile photos stored before 002:T216** — `POST /uploads/photos`
+stores a photo at 512 pixels on its long edge since that task; the ones stored
+earlier keep their size until this runs, once, on that database:
+
+```bash
+pnpm exec tsx scripts/ops/scale-photos.ts           # counts, writes nothing
+pnpm exec tsx scripts/ops/scale-photos.ts --apply   # scales them
+```
+
+`--apply` writes each smaller photo under its own key, so no row changes, and
+there is no way back: the large originals are gone for good. It can run beside
+the API (a photo replaced meanwhile leaves no file) and again (the second run
+scales nothing). It prints counts only; a photo it could not read is counted
+as failed and left as it was. A hosted server has nothing to scale: the route
+scaled its first photo already.
+
 ## Capacity
 
 **Password and one-time-code checks are expensive on purpose.** One Argon2id
@@ -676,24 +692,59 @@ quota resets at midnight UTC, so a launch needs the paid tier.
 the two optional keys `SENTRY_ENVIRONMENT` (`closed-test` or `production`)
 and `SENTRY_RELEASE` (the deploy's git SHA); see «Errors: from crash to fix».
 
+**Alarms** (002:T221) — three outside checks tell the owner when the server
+goes quiet, which nothing running on it can do. Any free monitor with a web
+check and any free «cron» check will do; proposed, on two accounts the owner
+makes: UptimeRobot for the first, Healthchecks.io for the other two (read their
+free plans on the day).
+
+| Alarm | What calls what | Set it to |
+|---|---|---|
+| The API or its database is down | the monitor calls `GET https://<api host>/ready` | every 5 minutes; mail after two failures |
+| The worker or Redis stopped | the worker's job `beat-heartbeat` calls `WORKER_HEARTBEAT_URL` (the check's ping address, in the worker's environment) | a period of 5 minutes, 10 minutes' grace |
+| The backup did not finish | its systemd unit calls `BACKUP_HEARTBEAT_URL` (in `backup.env`), only after both commands succeeded | a period of 6 hours, 1 hour's grace |
+
+A ping address is its check's only secret: whoever holds it can hide an outage.
+Check each once: stop the worker for 16 minutes, and the mail comes. A beat
+that does not arrive writes one warn line, «The worker’s beat did not arrive»,
+with `reason`; the alarm is the outside mail. To silence the worker's alarm,
+pause the check at the service: with the key removed, the schedule already in
+Redis goes on and every run fails as an unknown job.
+
+Two more come through Sentry, whose rules for a new issue and a regression
+(«Errors: from crash to fix») mail them at once:
+
+- `WebhookRefusedError`: a webhook (payment or video) refused an event. The
+  first is reported at once, then at most one an hour with the count since.
+  One alone may be a stranger's; many mean a changed or wrong secret
+  (`PAYMENT_GATEWAY_WEBHOOK_SECRET`, the `LIVEKIT_*` keys), and paid orders
+  or lessons are not being recorded. The log's warn lines carry the code.
+- `PaidOrderUnconfirmedError`: an order was paid five minutes ago and its
+  enrollment is still not confirmed. The error line beside it names the
+  `paymentId`; read why `confirm-enrollment` failed for it. Reported once for
+  an order, and once more after a restart of the worker.
+
 **The panel's host** — `deploy/Caddyfile` holds the panel's site block (research
 R-18): Caddy serves the panel's build as static files with the browser
 security headers and a closed Content Security Policy (SRS NFR-SEC-11). The
-file names its six values as environment placeholders, so the final domain
+file names its seven values as environment placeholders, so the final domain
 needs no change to it. The steps of 12/1, on the host:
 
 1. Build the panel with the API's origin: `VITE_API_URL=https://<api host>
    pnpm --filter @ijazah/admin build` (the build lands in `apps/admin/build`;
    without the value the panel refuses to start).
-2. Set the six values in the Caddy service's environment: `ADMIN_SITE` (the
+2. Set the seven values in the Caddy service's environment: `ADMIN_SITE` (the
    panel's host, e.g. `admin.<domain>`), `ADMIN_BUILD_ROOT` (the build's path
    on the host), `API_ORIGIN` and `STORAGE_ORIGIN` (each `https://` and a
-   host, no path), `API_SITE` (the API's host, e.g. `api.<domain>`) and
-   `API_UPSTREAM` (the API's own address, as Caddy reaches it).
+   host, no path), `SENTRY_ORIGIN` (`https://` and the host of
+   `VITE_SENTRY_DSN`, so the panel's crash reports leave the browser; unset,
+   they are refused and nothing else changes), `API_SITE` (the API's host,
+   e.g. `api.<domain>`) and `API_UPSTREAM` (the API's own address, as Caddy
+   reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.
 4. `curl -sI https://<admin host>/` and check each header the file sends:
-   `content-security-policy` exactly as in the file with the two origins
+   `content-security-policy` exactly as in the file with the three origins
    filled in, `x-content-type-options: nosniff`, `referrer-policy:
    no-referrer`, `strict-transport-security: max-age=31536000`,
    `x-frame-options: DENY`, and no `server` header. `curl -sI
@@ -802,13 +853,113 @@ nothing changes.
   range that Cloudflare gave up must go, since its new owner could write any
   address in the header.
 
-**Each deploy** (R2 T180) — migrate, then seed, then restart the API and the
-worker, on the server, in this order:
+**First start** (002:T222; the owner's decisions 18, 24 and 30 of 2026-12-16) —
+the whole order, once, on a new server. A step written elsewhere is named, not
+repeated. The accounts, the keys and the payments are the owner's own steps.
+
+1. **The machine.** Updates on; SSH by key only, passwords off; the firewall
+   open on 22, 80 and 443 alone; Node by `.nvmrc` and pnpm by `package.json`;
+   PostgreSQL 18 and Redis 7, both on `127.0.0.1` only, Redis with a password;
+   the Typst CLI at 0.15.1, its path in `TYPST_BIN`. Check from another machine
+   that 5432, 6379 and the API's port do not answer.
+2. **The names.** DNS, TLS and «Cloudflare» (above). Check that the API's name
+   and the panel's answer over HTTPS.
+3. **The two buckets**, as «The two buckets and their two tokens» has them
+   («Backups and restore»): jurisdiction `eu`, closed to the public, the CORS
+   rule on the documents' alone, the 13-day lock on `db/` of the backups' alone.
+4. **The environment file**, owner root, mode 0600, one for both processes. Every
+   key of `.env.example` is read by name; on a hosted server these must be set,
+   and a process started without one refuses, naming it:
+   - `NODE_ENV=production`, `PORT`, `DATABASE_URL`, `REDIS_URL`,
+     `ENCRYPTION_KEY`, `SUPPORT_EMAIL`; `DATABASE_POOL_MAX` and
+     `DATABASE_SETTINGS_POOL_MAX` have defaults, and each process opens the sum
+     of the two;
+   - the four that only a hosted server asks for: `ADMIN_ALLOWED_ORIGINS` and
+     `ADMIN_PANEL_ORIGIN` (the panel), `API_PUBLIC_ORIGIN` (the API),
+     `TYPST_BIN`;
+   - the proxy (`TRUSTED_PROXY`, `TRUSTED_PROXY_ADDRESS`; `API_BIND_ADDRESS` by
+     the server's shape), the documents (`STORAGE_DRIVER=s3` and the five
+     `S3_*`, `S3_ENDPOINT` being the `eu` one and `S3_REGION=auto`);
+   - the live providers: `EMAIL_PROVIDER=resend` with its key and senders,
+     `SIGN_IN_PROVIDER=live` with `GOOGLE_CLIENT_IDS`, `PUSH_PROVIDER=expo`,
+     `EXCHANGE_RATE_PROVIDER=frankfurter`, `VIDEO_PROVIDER=livekit` with the
+     three `LIVEKIT_*` and `VIDEO_MEDIA_KEY_SECRET`;
+   - the gateway: `PAYMENT_GATEWAY=paymob`, `PAYMENT_MODE`, the
+     `PAYMENT_GATEWAY_*` keys and `PUBLIC_WEBHOOK_ORIGIN` (the API's origin);
+   - not refused when missing, and wanted: `SENTRY_DSN`, `SENTRY_ENVIRONMENT`,
+     `SENTRY_RELEASE`, `WORKER_HEARTBEAT_URL`.
+
+   `DATABASE_URL_OWNER` is not in it: only the shell that migrates holds it.
+5. **The code.** `pnpm install --frozen-lockfile`, then `pnpm build` (with
+   `VITE_API_URL` and `VITE_SENTRY_DSN` for the panel's build).
+6. **The database.** The two roles («Provision the database roles in
+   production»), then migrate, then seed, as «Each deploy» (below) has them.
+7. **The two processes**, as two systemd units; neither reads an environment
+   file of its own, so the unit gives it:
+
+   ```ini
+   # /etc/systemd/system/ijazah-api.service; the worker's is the same with
+   # Description=Ijazah worker and ExecStart=<node> dist/worker.js
+   [Unit]
+   Description=Ijazah API
+   After=network-online.target postgresql.service redis-server.service
+   Wants=network-online.target
+
+   [Service]
+   User=ijazah
+   WorkingDirectory=<checkout>/apps/api
+   EnvironmentFile=/etc/ijazah/api.env
+   ExecStart=<node> dist/main.js
+   Restart=always
+   RestartSec=5
+
+   [Install]
+   WantedBy=multi-user.target
+   ```
+
+   `systemctl enable --now ijazah-api ijazah-worker`. Check `curl
+   http://127.0.0.1:<PORT>/ready`, the line «Worker started» in the worker's
+   journal, and no `settings_missing` line in either.
+8. **Caddy**, and the checks of «The panel's host» and «The proxy check after a
+   deploy».
+9. **The administrators.** «The first administrator», then a second from the
+   panel.
+10. **The video.** A LiveKit project of its own for production, «Automatically
+    create rooms» off, its webhook `https://<api host>/webhooks/video`, its keys in
+    the environment file. Then **one trial lesson on two phones, and its record in
+    the panel shows both parties.** Without the webhook every lesson ends «لم يحضر
+    أحد»: after three in a row with no video event an error report says so
+    (`VideoEventsMissingError`), and nothing else does.
+11. **The logs.** Both processes write to the journal and Caddy to its own log;
+    the privacy policy promises they are gone within 90 days, so
+    `MaxRetentionSec=90day` in `/etc/systemd/journald.conf` and `roll_keep_for
+    2160h` on Caddy's log.
+12. **The backup.** The timer, then one run by hand and its two lines read, then
+    the restore drill, then the lock's check («Backups and restore»).
+13. **The alarms.** «Alarms» (above): the monitor and the two beats, each tried
+    once.
+14. **The prices.** «Switch on prices in the student's currency». Its test charge
+    while the countries are off: nobody can pay while every country is off. On
+    the gateway's test keys, turn Egypt alone on, pay once with Paymob's test card
+    from a test account, refund it from its case, and turn Egypt off. On the live
+    keys do the same once with a real small payment, before the app is open to
+    anyone. A currency of three decimals is tried from Paymob's own dashboard, and
+    only once the gateway charges it: today it charges pounds alone (006:T067).
+15. **Going back.** To return to the release before, start its code again and
+    nothing else: a migration is never undone, so a release must be able to run
+    on the tables of the one after it. If it cannot, go forward with a fix.
+
+**Each deploy** (R2 T180) — stop the worker and the API, migrate, then seed,
+then start the API and the worker. The old code never runs on the new tables
+(002:T222): phones retry, and come back within seconds of the start. On the server, in this order:
 
 ```bash
 pnpm db:migrate   # the owner role (DATABASE_URL_OWNER)
 pnpm db:seed      # the application role (DATABASE_URL); inserts only absent rows
 ```
+
+Before them `systemctl stop ijazah-worker ijazah-api`; after them `systemctl
+start ijazah-api ijazah-worker`.
 
 The seed never rewrites a setting an administrator changed («A hosted deploy:
 migrate, then seed» under «Migration workflow»). After the restart, neither
@@ -858,18 +1009,19 @@ back: the old password, second factor and codes are gone. It refuses an
 unknown or a disabled administrator. The audit log records one entry,
 `admin.recover`, under the seeded administrator, with the reason as typed
 (the panel shows «استعادة مشرف من الخادم»): name the cause, never a password
-or a code. A lost second factor alone, while another administrator can sign
-in, is reset from the panel instead; a lost password has no panel path
-(`specs/003-booking/tasks.md` T098, item 1).
+or a code. While another administrator can sign in, this is not the way: he
+resets a lost second factor, and sends a new invitation for a lost password or
+an expired invitation, from the panel (Settings → Admins; SRS DEC-159).
 
 ## Backups and restore
 
-R2 T179 (SRS DEC-100, DEC-108; ADR 0015). The database is dumped nightly,
-encrypted, sent to a bucket of its own and kept 14 days; the documents keep a
+R2 T179 (SRS DEC-100, DEC-108; ADR 0015). The database is dumped every 6 hours
+(002:T222; nightly until then), encrypted, sent to a bucket of its own and kept
+14 days; the documents keep a
 second copy that ages out after an erasure. Everything below the script is the
 server owner's outside step, taken once the buckets exist.
 
-**What runs nightly** — two commands of `scripts/ops/backup.ts`, as root on the
+**What runs every 6 hours** — two commands of `scripts/ops/backup.ts`, as root on the
 server, from the repository's checkout, with `deploy/backup.env` loaded (copy
 `deploy/backup.env.example` to `/etc/ijazah/backup.env`, owner root, mode 0600,
 and fill it there):
@@ -881,7 +1033,7 @@ and fill it there):
   than 14 days is deleted, the newest never.
 - `copy-documents`: every object of the documents bucket that has no copy under
   `docs/` in the backup bucket is copied there; a copy whose document is gone
-  (erased) moves to `docs-gone/` that night, and a `docs-gone/` copy older than
+  (erased) moves to `docs-gone/` at that run, and a `docs-gone/` copy older than
   14 days is deleted.
 
 Each prints one line to the journal, counts and the backup bucket's object
@@ -892,7 +1044,7 @@ failing program by hand to see one). A systemd timer runs them, `dump` first:
 ```ini
 # /etc/systemd/system/ijazah-backup.service
 [Unit]
-Description=Ijazah nightly backup
+Description=Ijazah backup
 
 [Service]
 Type=oneshot
@@ -900,13 +1052,14 @@ WorkingDirectory=<checkout>
 EnvironmentFile=/etc/ijazah/backup.env
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts dump
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts copy-documents
+ExecStartPost=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${BACKUP_HEARTBEAT_URL}
 
 # /etc/systemd/system/ijazah-backup.timer
 [Unit]
-Description=Ijazah nightly backup
+Description=Ijazah backup, every 6 hours
 
 [Timer]
-OnCalendar=*-*-* 02:30:00 UTC
+OnCalendar=*-*-* 00/6:30:00 UTC
 Persistent=true
 
 [Install]
@@ -915,8 +1068,8 @@ WantedBy=timers.target
 
 Then `systemctl daemon-reload && systemctl enable --now ijazah-backup.timer`;
 `systemctl list-timers ijazah-backup.timer` shows the next run and `journalctl
--u ijazah-backup` each night's lines. A failed `dump` fails the unit, so that
-night's `copy-documents` waits for the next. The host needs Node 24 and pnpm (the
+-u ijazah-backup` each run's lines. A failed `dump` fails the unit, so that
+run's `copy-documents` waits for the next. The host needs Node 24 and pnpm (the
 script runs with `tsx`), `gpg` (Ubuntu's own), and `pg_dump`/`pg_restore` of at
 least the database's major version (PostgreSQL's own apt repository); or the
 database container's own through `BACKUP_PG_DUMP=docker exec -i -e PGPASSWORD
@@ -935,19 +1088,24 @@ drill below did.
   has it, so a leaked API key cannot delete a backup. Never public, no CORS
   rule, no lifecycle rule (the script deletes by age; Cloudflare R2 has no
   versioning, hence the copy).
-- **The region waits for counsel** (research R-19). On Cloudflare R2 a
-  jurisdiction bucket (e.g. `eu`) has its own endpoint,
+- **A bucket lock of 13 days on the prefix `db/` of the backup bucket**, and on
+  nothing else (002:T222): a leaked backup token then deletes no dump younger than
+  that, and the script's own prune at 14 days still passes. Never on `docs/` or
+  `docs-gone/`: an erasure moves and deletes there. After the first run, check that
+  deleting the fresh dump with the backup's own token is refused.
+- **The region: Cloudflare R2, jurisdiction `eu`, for both buckets** (the owner,
+  2026-12-17; research R-19). A jurisdiction bucket has its own endpoint,
   `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`, unreachable from the
-  default one, and a bucket's jurisdiction cannot change after it is created.
-  So both buckets are created only after counsel's answer, in the same place as
-  the database, and `BACKUP_S3_ENDPOINT` / `DOCUMENTS_S3_ENDPOINT` name that
-  endpoint (region `auto`). The script names nothing else: any S3-compatible
-  service works.
+  default one, so `S3_ENDPOINT`, `BACKUP_S3_ENDPOINT` and
+  `DOCUMENTS_S3_ENDPOINT` all name it, with the region `auto`. A bucket's
+  jurisdiction cannot change after it is created; its files can be copied to a
+  new one. Public access off on both, and two-step sign-in on the Cloudflare
+  account. The script names nothing else: any S3-compatible service works.
 
 **What is kept, and for how long** — 14 days (DEC-100): the dumps of the last
-14 nights; the newest is never deleted, so a dump failing for days, or a clock
+14 days, about 56; the newest is never deleted, so a dump failing for days, or a clock
 gone wrong, never takes the last good one. A document has its copy under
-`docs/` while it exists; erased, its copy moves to `docs-gone/` that night and
+`docs/` while it exists; erased, its copy moves to `docs-gone/` at the next run and
 is deleted 14 days later, so an erased file leaves every copy within about 15
 days, and an erased person's rows leave the dumps within 14 (ADR 0015: within
 30 days).
@@ -957,7 +1115,7 @@ days, and an erased person's rows leave the dumps within 14 (ADR 0015: within
 - **The passphrase**: `openssl rand -base64 32 > /etc/ijazah/backup.passphrase`,
   owner root, mode 0400 (`BACKUP_PASSPHRASE_FILE`). Without it no dump
   decrypts.
-- **`ENCRYPTION_KEY`**: a restored database's six `*_encrypted` columns (the
+- **`ENCRYPTION_KEY`**: a restored database's seven `*_encrypted` columns (the
   second factors, the payout references, the push tokens, …; «Leaked
   credential») read only under the key they were written with.
 
@@ -1016,8 +1174,8 @@ tables and 809,798 rows compared, every count equal; one encrypted column
 restored copy with the integrity database's `ENCRYPTION_KEY`. The programs ran
 inside the database container; the upload, the prune and the documents' copy
 are proved against an in-memory S3 (`tests/ops/backup.spec.ts`). Still the
-owner's: the first night against the real buckets once they exist (after
-counsel), and PLAN.md's drill on the server in Phase 6 (restore a night's dump
+owner's: the first run against the real buckets once they exist, and PLAN.md's
+drill on the server in Phase 6 (restore a dump
 into a new database, check it as in step 4, and write the date here).
 
 ## Leaked credential
@@ -1067,7 +1225,8 @@ environment exists yet; until it does, "install" means a developer's `.env`.
   short-lived values: codes already sent stop verifying, and links and
   stand-in events already signed are refused. The banned-identifier key is
   different: its hashes are stored and cannot be carried over (step 1). The
-  six `*_encrypted` columns, every one in `prisma/schema`, are kept by steps 2 to 5 (T155):
+  seven `*_encrypted` columns, every one in `prisma/schema`, are kept by steps 2 to 5 (T155):
+  `programme_cards.token_encrypted`,
   `admin_users.mfa_secret_encrypted`,
   `teacher_profiles.payout_account_ref_encrypted`,
   `device_push_tokens.token_encrypted`,

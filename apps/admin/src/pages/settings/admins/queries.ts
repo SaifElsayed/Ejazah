@@ -41,6 +41,10 @@ export function useAdminActions() {
       mutationFn: (input: Parameters<typeof api.disable.mutate>[0]) => api.disable.mutate(input),
       onSuccess: reread,
     }),
+    reinvite: useMutation({
+      mutationFn: (input: Parameters<typeof api.reinvite.mutate>[0]) => api.reinvite.mutate(input),
+      onSuccess: reread,
+    }),
     resetMfa: useMutation({
       mutationFn: (input: Parameters<typeof api.resetMfa.mutate>[0]) => api.resetMfa.mutate(input),
       onSuccess: reread,

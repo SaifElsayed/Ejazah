@@ -171,3 +171,15 @@ function recordOf(row: {
           },
   };
 }
+
+/** 002:T219 (T117): whom each identity request asks, by its id, for a page of the audit log; one read. */
+export async function readRequestOwners(
+  tx: Client,
+  ids: readonly string[],
+): Promise<ReadonlyMap<string, string>> {
+  const rows = await tx.verificationRequest.findMany({
+    where: { id: { in: [...ids] } },
+    select: { id: true, userId: true },
+  });
+  return new Map(rows.map(({ id, userId }) => [id, userId]));
+}

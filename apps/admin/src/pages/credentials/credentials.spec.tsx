@@ -677,6 +677,8 @@ describe('the correction of a verified chain (FR-164)', () => {
     expect(
       confirm.getByText(ar('admin.dialogs.confirm.saveCredentialCorrection.effects.logged')),
     ).toBeTruthy();
+    // 002:T225 (P2-8): the note is kept in the decision history, not in the audit log.
+    expect(confirm.getByText(ar('admin.dialogs.confirm.common.footerNoteHistory'))).toBeTruthy();
     fireEvent.click(
       confirm.getByRole('button', {
         name: ar('admin.dialogs.confirm.saveCredentialCorrection.confirm'),

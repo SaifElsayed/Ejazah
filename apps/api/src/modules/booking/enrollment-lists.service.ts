@@ -142,6 +142,7 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import { programmePayReminderHours } from '../../platform/settings/registry.js';
+import { prefetchedSettings } from '../../platform/settings/prefetched-settings.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { packageRiwayasOf, subjectSummariesOf } from '../catalog/index.js';
 import { accountTimezone, displayNamesOf, sessionPartiesOf } from '../identity/index.js';
@@ -151,10 +152,12 @@ import {
   openComplaintOf,
 } from '../moderation/index.js';
 import {
+  BAN_RESTORE_WINDOW_SETTING,
   cancellationStore,
   type ClosingKind,
   closingOf,
   type DaySession,
+  ENROLLMENT_RESTORE_WINDOW_SETTING,
   type EnrollmentSessionRow,
   isDisputed,
   latestEndCaseOf,
@@ -1600,6 +1603,20 @@ export async function teacherHomeOf(
   };
 }
 
+/**
+ * 002:T217: every setting a home may read, read before its transaction (`prefetchedSettings`), so a
+ * home never waits for a second connection while it holds one. A function, the modules' entries
+ * importing in a ring.
+ */
+const homeSettingKeys = (): readonly string[] => [
+  EARLY_JOIN_LEAD_SETTING,
+  MOVE_REQUEST_NOTICE_SETTING,
+  PROGRAMME_RENEW_EARLY_DAYS_SETTING,
+  PROGRAMME_PAY_REMINDER_HOURS_SETTING,
+  ENROLLMENT_RESTORE_WINDOW_SETTING,
+  BAN_RESTORE_WINDOW_SETTING,
+];
+
 /** The lists' services over the process's client: each call one read transaction (this file's head). */
 export interface EnrollmentListServices {
   /** 003:T137: `enrollments.home`, the student's home (FR-390, FR-415, FR-416). */
@@ -1653,31 +1670,39 @@ export function createEnrollmentListServices({
   readonly programmeReads?: ProgrammeReadPayments;
 }): EnrollmentListServices {
   const transactions = transactionsOver(database);
-  const store: EnrollmentListsStore = {
+  const storeOver = (reader: SettingsReader): EnrollmentListsStore => ({
     ...entries,
     ijazahRequestsOf: (tx, enrollmentIds) => ijazahRequests.of(tx, enrollmentIds),
     awaitingNameOf: (tx, studentUserId) => ijazahRequests.awaitingName(tx, studentUserId),
-    programmesOf: entries.programmesOf ?? programmeMarkersOver(programmesAmong, settings),
-    monthPaymentsOf: entries.monthPaymentsOf ?? monthPaymentsOver(programmeReads, settings),
-  };
+    programmesOf: entries.programmesOf ?? programmeMarkersOver(programmesAmong, reader),
+    monthPaymentsOf: entries.monthPaymentsOf ?? monthPaymentsOver(programmeReads, reader),
+  });
+  const store = storeOver(settings);
   const pageSize = () => settings.read(LIST_PAGE_SIZE_SETTING, positiveWhole);
-  // 003:T137, T139: the join period's lead, `sessions.get`'s setting, read before the transaction.
-  const joinLead = () => settings.read(EARLY_JOIN_LEAD_SETTING, wholeMinutes);
-  // R3 integration (004:T090): the move request's lapse, sessions' setting, read before it too.
-  const moveNotice = () => settings.read(MOVE_REQUEST_NOTICE_SETTING, wholeHours);
+  // 002:T217: a home's settings, all read before its transaction; its store and its windows read them
+  // from memory. 003:T137, T139: the join period's lead, `sessions.get`'s setting; R3 integration
+  // (004:T090): the move request's lapse, sessions' setting.
+  const homeSettings = async () => {
+    const reader = await prefetchedSettings(settings, homeSettingKeys());
+    return {
+      store: storeOver(reader),
+      windowDays: windowDaysOf(reader),
+      joinLeadMinutes: await reader.read(EARLY_JOIN_LEAD_SETTING, wholeMinutes),
+      moveNoticeHours: await reader.read(MOVE_REQUEST_NOTICE_SETTING, wholeHours),
+    };
+  };
   // 004:T074: the two restore windows, each read when a held closing needs it (R-MONEY-12).
   const windowDays = windowDaysOf(settings);
   return {
     home: async (studentUserId) => {
-      const joinLeadMinutes = await joinLead();
-      const moveNoticeHours = await moveNotice();
+      const { joinLeadMinutes, moveNoticeHours, ...read } = await homeSettings();
       return transactions.run(async (tx) =>
         studentHomeOf(
           tx,
-          store,
+          read.store,
           studentUserId,
           { now: await clock(tx), joinLeadMinutes, moveNoticeHours },
-          windowDays,
+          read.windowDays,
         ),
       );
     },
@@ -1723,15 +1748,14 @@ export function createEnrollmentListServices({
       ),
     // 003:T139: the day with «مطلوب منك», the hero and the next sessions; the lead read first.
     today: async (teacherUserId) => {
-      const joinLeadMinutes = await joinLead();
-      const moveNoticeHours = await moveNotice();
+      const { joinLeadMinutes, moveNoticeHours, ...read } = await homeSettings();
       return transactions.run(async (tx) =>
         teacherHomeOf(
           tx,
-          store,
+          read.store,
           teacherUserId,
           { now: await clock(tx), joinLeadMinutes, moveNoticeHours },
-          windowDays,
+          read.windowDays,
         ),
       );
     },

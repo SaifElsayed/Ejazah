@@ -363,8 +363,9 @@ describe(
       });
 
     beforeAll(async () => {
-      planted = await plantSettings(database, [KEY, BOUNDED_KEY, ...PAIR], committedAdministrator);
-      for (const key of [KEY, BOUNDED_KEY, ...PAIR]) originals.set(key, await rowOf(key));
+      const keys = [KEY, BOUNDED_KEY, ...PAIR, ...REQUEUE];
+      planted = await plantSettings(database, keys, committedAdministrator);
+      for (const key of keys) originals.set(key, await rowOf(key));
     });
 
     afterAll(async () => {
@@ -599,68 +600,94 @@ describe(
     // second takes the pair's rows in key order (`lockSettings`), so it waits on the first's row
     // and reads its 160 once it commits, and is refused CONFLICT `next_month_cutoff_outside_window`.
     // Red with the pair's lock taken out (M-pair): the second reads 48 and writes 3.
-    it('two changes of the pair at once never leave the cut-off at or above the section', async () => {
-      const [first, second] = [await committedAdministrator(), await committedAdministrator()];
-      const admin = await committedAdministrator();
-      await database.setting.update({
-        where: { key: CUTOFF },
-        data: { value: 48, updatedByAdminId: admin },
-      });
-      await database.setting.update({
-        where: { key: DAYS },
-        data: { value: 7, updatedByAdminId: admin },
-      });
+    // 002:T220: the same for a pair of the table's: the age a push is sent again after raised to 20
+    // minutes under 30, the oldest one sent again lowered to 15 over 5; together no push is sent again.
+    it.each([
+      [
+        'the cut-off at or above the section',
+        CUTOFF,
+        48,
+        160,
+        DAYS,
+        7,
+        3,
+        'next_month_cutoff_outside_window',
+      ],
+      [
+        'a push never sent again',
+        REQUEUE_AFTER,
+        5,
+        20,
+        REQUEUE_MAX_AGE,
+        30,
+        15,
+        'pair_requeue_window',
+      ],
+    ] as const)(
+      'two changes of the pair at once never leave %s',
+      async (_, one, oneNow, oneNew, other, otherNow, otherNew, code) => {
+        const [first, second] = [await committedAdministrator(), await committedAdministrator()];
+        const admin = await committedAdministrator();
+        await database.setting.update({
+          where: { key: one },
+          data: { value: oneNow, updatedByAdminId: admin },
+        });
+        await database.setting.update({
+          where: { key: other },
+          data: { value: otherNow, updatedByAdminId: admin },
+        });
 
-      let letGo: () => void = () => undefined;
-      const held = new Promise<void>((resolve) => {
-        letGo = resolve;
-      });
-      let changed: () => void = () => undefined;
-      const firstChanged = new Promise<void>((resolve) => {
-        changed = resolve;
-      });
-      const firstCall = callerAs(first, {
-        around: async (work) => {
-          const answer = await work();
-          changed();
-          await held;
-          return answer;
-        },
-      }).settings.update({
-        key: CUTOFF,
-        value: 160,
-        reason: REASON,
-        idempotencyKey: freshKey(),
-        confirmation: 'تغيير',
-      });
-      await firstChanged;
-
-      const secondCall = callerAs(second)
-        .settings.update({
-          key: DAYS,
-          value: 3,
+        let letGo: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          letGo = resolve;
+        });
+        let changed: () => void = () => undefined;
+        const firstChanged = new Promise<void>((resolve) => {
+          changed = resolve;
+        });
+        const firstCall = callerAs(first, {
+          around: async (work) => {
+            const answer = await work();
+            changed();
+            await held;
+            return answer;
+          },
+        }).settings.update({
+          key: one,
+          value: oneNew,
           reason: REASON,
           idempotencyKey: freshKey(),
           confirmation: 'تغيير',
-        })
-        .then(
-          () => undefined,
-          (error: unknown) => error,
-        );
-      await new Promise((resolve) => setTimeout(resolve, 500));
-      letGo();
-      await firstCall;
-      const refused = await secondCall;
+        });
+        await firstChanged;
 
-      expect(refused).toBeDefined();
-      expect(toErrorShape(refused as Parameters<typeof toErrorShape>[0]).body).toMatchObject({
-        code: 'CONFLICT',
-        details: [{ path: 'value', code: 'next_month_cutoff_outside_window' }],
-      });
-      expect((await rowOf(CUTOFF)).value).toBe(160);
-      expect((await rowOf(DAYS)).value).toBe(7);
-      expect(await changesBy(second)).toEqual([]);
-    });
+        const secondCall = callerAs(second)
+          .settings.update({
+            key: other,
+            value: otherNew,
+            reason: REASON,
+            idempotencyKey: freshKey(),
+            confirmation: 'تغيير',
+          })
+          .then(
+            () => undefined,
+            (error: unknown) => error,
+          );
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        letGo();
+        await firstCall;
+        const refused = await secondCall;
+
+        expect(refused).toBeDefined();
+        expect(toErrorShape(refused as Parameters<typeof toErrorShape>[0]).body).toMatchObject({
+          code: 'CONFLICT',
+          details: [{ path: 'value', code }],
+        });
+        expect((await rowOf(one)).value).toBe(oneNew);
+        expect((await rowOf(other)).value).toBe(otherNow);
+        expect(await changesBy(second)).toEqual([]);
+      },
+    );
 
     // 006:T004 (Q-D1 (a); PR #156 r1 Minor 1): the turn-on as the panel runs it, `settings.update`
     // over the real writer and idempotency with catalog's entry, as `index.ts` binds it,
@@ -750,6 +777,11 @@ describe(
 const CUTOFF = 'next_month_cutoff_hours';
 const DAYS = 'next_month_section_days';
 const PAIR = [CUTOFF, DAYS] as const;
+
+/** 002:T220: a pair of the table's, as the race above reads it. */
+const REQUEUE_AFTER = 'notification_requeue_after_minutes';
+const REQUEUE_MAX_AGE = 'notification_requeue_max_age_minutes';
+const REQUEUE = [REQUEUE_AFTER, REQUEUE_MAX_AGE] as const;
 
 /** The programme's switch (006:T002), turned on by the case above on a transaction rolled back. */
 const PROGRAMME_SWITCH = 'programme_enabled';

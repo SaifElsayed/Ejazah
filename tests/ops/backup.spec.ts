@@ -1,5 +1,5 @@
 // R2 T179 (`specs/002-identity/tasks.md` T179 and its R2 note; SRS DEC-100, DEC-108; ADR 0015):
-// `scripts/ops/backup.ts`, the nightly dump, the documents' second copy and the restore.
+// `scripts/ops/backup.ts`, the dump, the documents' second copy and the restore.
 //
 // No network. Both buckets live in one in-memory S3 that answers the real client's commands
 // (`S3BackupObjects` over a fake `send`), so the script's calls run end to end down to the request

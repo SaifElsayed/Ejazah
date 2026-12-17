@@ -10,12 +10,15 @@
 // or on the administrator's own initiative; `dismiss` closes an open flag with a reason. Every
 // mutation is keyed (`idempotencyKey`) and refused `already_resolved` once the flag is not open, or
 // `open_exists` while the person has an open flag. The person is named `targetUserId`, never
-// `userId` (the no-authority-in-input lint; `admin/documents.ts`'s precedent). The people are ids
-// only; no declared gender crosses. Additive only once merged (R-API-9).
+// `userId` (the no-authority-in-input lint; `admin/documents.ts`'s precedent). The list's people
+// are ids only. `get` answers the flagged person's name, role and declared gender (V2, 2026-12-17;
+// 005:T041), and `correct` and `fraudBan` may carry the gender seen, `seenDeclared`, which sets
+// nothing. Additive only once merged (R-API-9).
 import { z } from 'zod';
 
 import { subjectSummary } from '../catalog.js';
 import { idempotencyKey } from '../idempotency-key.js';
+import { gender } from '../onboarding.js';
 import { packageTrack, riwayaSummary } from '../packages.js';
 import { adminReason } from './admins.js';
 
@@ -36,6 +39,8 @@ export const genderFlagDecisionRefusal = z.enum([
   'report_target_mismatch',
   // 005:T015 (Q-G5 (b)): an applicant's fraud ban without the note the applicant sees.
   'applicant_note_required',
+  // 005:T041 (V2): the declared gender is no longer the one the administrator saw.
+  'gender_changed',
 ]);
 
 export const adminGenderFlagsListInput = z.strictObject({
@@ -116,7 +121,19 @@ export const genderCorrectionPreview = z
     { message: "enrollmentIds are the lines' ids, in their order", path: ['enrollmentIds'] },
   );
 
+/**
+ * 005:T041 (V2): who is flagged: the name (null once the account is deleted), the role (null for an
+ * account without its role row) and the gender declared now.
+ */
+export const genderFlagPerson = z.object({
+  displayName: z.string().nullable(),
+  role: z.enum(['student', 'teacher']).nullable(),
+  declaredGender: gender,
+});
+
 export const adminGenderFlagsGetOutput = adminGenderFlagsListItem.extend({
+  /** 005:T041: always sent; optional so an answer of before reads as it did (R-API-9). */
+  flagged: genderFlagPerson.optional(),
   /** The raiser's words, free text. */
   reason: z.string(),
   resolution: genderFlagResolution.nullable(),
@@ -157,9 +174,17 @@ export type AdminGenderFlagsDismissInput = z.infer<typeof adminGenderFlagsDismis
 // becomes the other one, the server's reading of the flag (no administrator types a gender, the
 // R-GENDER-6 CI test). It answers how many confirmed enrollments it ended (never restorable,
 // DEC-69). ⚠️ Irreversible ends.
+/**
+ * 005:T041 (V2): the gender the administrator saw on the flag. Compared with the stored one under the
+ * person's lock and refused `gender_changed` when it differs; it sets nothing, the new gender is
+ * still the other of the stored one.
+ */
+const seenDeclared = gender.optional();
+
 export const adminGenderFlagsCorrectInput = z.strictObject({
   flagId: z.uuid(),
   reason: adminReason,
+  seenDeclared,
   idempotencyKey,
 });
 
@@ -180,6 +205,8 @@ export const adminGenderFlagsFraudBanInput = z.strictObject({
   flagId: z.uuid(),
   reason: adminReason,
   applicantNote: adminReason.optional(),
+  /** 005:T041: as the correction's. */
+  seenDeclared,
   idempotencyKey,
 });
 

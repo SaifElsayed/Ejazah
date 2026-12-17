@@ -110,15 +110,24 @@ function effectsOf(
   }
 }
 
+/** The riwaya's text a decision sends, or none. */
+function typedRiwayaOf(decision: CredentialDecision): string {
+  if (decision.kind === 'approve') return decision.transcription.riwaya;
+  return decision.kind === 'correct' ? (decision.changes.riwaya ?? '') : '';
+}
+
 export function CredentialConfirm({
   decision,
   detail,
+  listedRiwaya,
   onClose,
   onDone,
   onMoved,
 }: {
   readonly decision: CredentialDecision;
   readonly detail: CredentialDetail;
+  /** 005:T046: the Arabic name of the riwaya chosen in the list, for a refused mismatch. */
+  readonly listedRiwaya: string;
   readonly onClose: () => void;
   /** After the decision is saved, before the dialog closes. */
   readonly onDone: () => void;
@@ -149,7 +158,12 @@ export function CredentialConfirm({
       onClose();
     },
     onError: (error: unknown) => {
-      if (errorCodeOf(error) !== 'CONFLICT') {
+      if (errorDetailsOf(error).some(({ code }) => code === 'mismatch')) {
+        setRefused({
+          key: 'admin.credentials.panel.riwayaMismatch',
+          values: { typed: typedRiwayaOf(decision), listed: listedRiwaya },
+        });
+      } else if (errorCodeOf(error) !== 'CONFLICT') {
         setRefused(errorMessageKey(error, 'admin.dialogs.submitError'));
       } else if (errorDetailsOf(error).some(({ code }) => code === 'subject_approved')) {
         setRefused({ key: 'admin.credentials.panel.subjectApproved' });
@@ -210,7 +224,7 @@ export function CredentialConfirm({
       leading={
         <IconTile icon={{ name: drawn.icon }} tone={drawn.danger === true ? 'danger' : 'primary'} />
       }
-      note={t('admin.dialogs.confirm.common.footerNote')}
+      note={t('admin.dialogs.confirm.common.footerNoteHistory')}
       actions={[
         {
           label: t('admin.dialogs.confirm.common.cancel'),

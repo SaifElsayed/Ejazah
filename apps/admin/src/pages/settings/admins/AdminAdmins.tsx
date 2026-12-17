@@ -4,8 +4,8 @@
 // the pager the page size answers, by name as the server orders it (B14d: the board's «حسب آخر
 // دخول» says what the server does not). A row opens its detail beside the table, read from the row
 // (there is no `admins.get`): who added it and when, the second factor and the codes left, the last
-// sign-in. Another's active account offers the disabling, and the second-factor reset when it has a
-// second factor (T116); one's own says
+// sign-in. Another's active account offers a new invitation (003:T148) and the disabling, and the
+// second-factor reset when it has a second factor (T116); one's own says
 // another administrator does those and offers new recovery codes; a disabled account offers nothing.
 // The board's audit count and support request have no data in this phase and are not drawn.
 import { useState } from 'react';
@@ -37,10 +37,11 @@ import {
   DisableAdminDialog,
   MfaResetDialog,
   RecoveryCodesDialog,
+  ReinviteAdminDialog,
 } from './AdminDialogs';
 import { type AdminRow, type AdminsTab, useAdminsPage } from './queries';
 
-type Open = 'add' | 'reset' | 'disable' | 'codes';
+type Open = 'add' | 'reset' | 'reinvite' | 'disable' | 'codes';
 
 export function AdminAdmins() {
   const t = useT();
@@ -196,6 +197,9 @@ export function AdminAdmins() {
       {open === 'reset' && chosen !== undefined ? (
         <MfaResetDialog admin={chosen} onClose={() => setOpen(null)} />
       ) : null}
+      {open === 'reinvite' && chosen !== undefined ? (
+        <ReinviteAdminDialog admin={chosen} onClose={() => setOpen(null)} />
+      ) : null}
       {open === 'disable' && chosen !== undefined ? (
         <DisableAdminDialog admin={chosen} onClose={() => setOpen(null)} />
       ) : null}
@@ -261,6 +265,12 @@ function AdminDetail({
                 onPress={() => onOpen('reset')}
               />
             ) : null}
+            <Button
+              label={t('admin.admins.detail.reinvite')}
+              variant="secondary"
+              icon={{ name: 'mail' }}
+              onPress={() => onOpen('reinvite')}
+            />
             <Button
               label={t('admin.admins.detail.disable')}
               variant="danger"

@@ -343,6 +343,9 @@ describe('disputes.revise (T059)', () => {
         targetType: 'dispute',
         targetId: DISPUTE,
         reason: REVISE.reason,
+        // 002:T219: the result before and after.
+        before: { sessionStatus: 'teacher_no_show' },
+        after: { sessionStatus: 'done' },
       },
     ]);
   });

@@ -489,6 +489,43 @@ describe('POST /uploads/photos stores the photo without its metadata (T145)', ()
   });
 });
 
+describe('POST /uploads/photos stores the photo at its display size (T216)', () => {
+  /** A one-colour picture, so a large one stays under the route's byte bound. */
+  const plain = (width: number, height: number) =>
+    sharp({ create: { width, height, channels: 3, background: { r: 20, g: 90, b: 60 } } });
+  const sizeStored = async () => {
+    const { format, width, height } = await sharp(storedPhoto().body).metadata();
+    return { format, width, height };
+  };
+
+  it('scales a large photo to 512 on its long edge, its shape and its type kept', async () => {
+    expect((await upload(await plain(4_000, 3_000).png({ palette: true }).toBuffer())).status).toBe(
+      201,
+    );
+    expect(await sizeStored()).toEqual({ format: 'png', width: 512, height: 384 });
+  });
+
+  it('never enlarges a small one', async () => {
+    expect((await upload(await plain(300, 200).jpeg().toBuffer())).status).toBe(201);
+    expect(await sizeStored()).toEqual({ format: 'jpeg', width: 300, height: 200 });
+  });
+
+  it('measures the long edge after the turn its EXIF asks for', async () => {
+    const turned = await plain(1_200, 600).jpeg().withMetadata({ orientation: 6 }).toBuffer();
+    expect((await upload(turned)).status).toBe(201);
+    expect(await sizeStored()).toEqual({ format: 'jpeg', width: 256, height: 512 });
+  });
+
+  it('scales a photo alone: an image cleaned for another route keeps its size', async () => {
+    const cleaned = await withoutMetadata(
+      'image/png',
+      await plain(2_000, 1_000).png().toBuffer(),
+      log,
+    );
+    expect(await sharp(cleaned).metadata()).toMatchObject({ width: 2_000, height: 1_000 });
+  });
+});
+
 describe('POST /uploads/photos processes one photo at a time (T073)', () => {
   const PAUSE_MS = 250;
   const SHORT_WAIT_MS = 40;

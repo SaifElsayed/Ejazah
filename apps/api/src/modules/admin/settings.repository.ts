@@ -24,9 +24,9 @@
 // the two foreign keys), which no path locks before a setting.
 //
 // 006:T037 (B-MW; SRS DEC-124; the owner's §H 42; kernel.md, the `settings.update` row): the
-// cross-setting rule's change takes the pair's two rows first, in key order, through the kernel's
-// `lockSettings` (`lockedValuesOf`), then reads both values under those locks; its own row's
-// `update` then finds the lock already held. No other key takes it.
+// cross-setting rules' change (002:T220: `SETTING_PAIRS`) takes the rows its rules bind first, in key order, through the kernel's
+// `lockSettings` (`lockedValuesOf`), then reads their values under those locks; its own row's
+// `update` then finds the lock already held. A key no rule binds does not take it.
 import type { Prisma } from '@prisma/client';
 import { transactionTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';

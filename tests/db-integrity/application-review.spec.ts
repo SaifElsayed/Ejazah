@@ -14,6 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   credentialReviewStore,
   listCredentials,
+  readCredentialOwners,
   revokeSubjects,
 } from '../../apps/api/src/modules/catalog/index.js';
 import {
@@ -27,6 +28,8 @@ import {
 import {
   createApplicationReviewStore,
   createIdentityRequestStore,
+  readDocumentOwners,
+  readRequestOwners,
 } from '../../apps/api/src/modules/verification/index.js';
 import {
   closeDatabase,
@@ -393,5 +396,38 @@ describe('the standing', () => {
     expect([revoked, again, subjects]).toEqual([true, false, 0]);
     expect(detail).toMatchObject({ status: 'rejected', note: 'شكوى' });
     expect([bannedAfter, standingAfter]).toEqual([true, 'banned']);
+  });
+});
+
+// 002:T219 (T117): the audit log names a credential, a document and an identity request by its person.
+describe('whose a row is, for the audit log', () => {
+  it('answers the person of each credential, document and identity request, an unknown id absent', async () => {
+    const teacherId = await makeUser(db);
+    const userId = await makeUser(db);
+    const adminId = await makeAdmin(db);
+    const credentialId = await makeCredential(db, { teacherId, subjectId: await makeSubject(db) });
+    const documentId = await insertRow(db, 'verification_documents', {
+      user_id: userId,
+      document_type: 'passport',
+      storage_key_encrypted: Buffer.from('probe'),
+    });
+    const unknown = randomUUID();
+    await rolledBack(async (tx) => {
+      const requestId = await createIdentityRequestStore(database).openRequest(tx, {
+        userId,
+        adminId,
+        reason: 'Probe',
+        at: new Date('2026-12-17T10:00:00Z'),
+      });
+      expect(await readCredentialOwners(tx, [credentialId, unknown])).toEqual(
+        new Map([[credentialId, teacherId]]),
+      );
+      expect(await readDocumentOwners(tx, [documentId, unknown])).toEqual(
+        new Map([[documentId, userId]]),
+      );
+      expect(await readRequestOwners(tx, [requestId, unknown])).toEqual(
+        new Map([[requestId, userId]]),
+      );
+    });
   });
 });

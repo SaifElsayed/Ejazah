@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { setLocale, translate, type MessageKey } from '../../i18n';
-import { inBothLocales, mutation, query, renderApp } from '../../test/app-harness';
+import { inBothLocales, mutation, query, refusal, renderApp } from '../../test/app-harness';
 
 vi.mock('../../lib/pdf', () => ({
   openPdf: vi.fn(async () => ({ pageCount: 1, renderPage: vi.fn(async () => {}), close: vi.fn() })),
@@ -247,6 +247,63 @@ describe('the riwaya chosen from the list (002:T209, Q-A2-1)', () => {
     );
   });
 
+  // 005:T046 (V7): the text box follows the list, and is closed while a riwaya of it is chosen.
+  it('writes the chosen riwaya’s Arabic name into the closed text box, in both languages', async () => {
+    await inBothLocales(
+      () => open(`/credentials?credential=${A}`),
+      async (t, locale) => {
+        const form = await panel();
+        const box = form.getByLabelText(t('admin.credentials.panel.riwaya')) as HTMLInputElement;
+        expect(box.disabled).toBe(true);
+        expect(form.getByText(t('admin.credentials.panel.riwayaFromList'))).toBeTruthy();
+        fireEvent.click(
+          await form.findByRole('radio', { name: locale === 'ar' ? HAFS.nameAr : HAFS.nameEn }),
+        );
+        expect(box.value).toBe(HAFS.nameAr);
+      },
+    );
+  });
+
+  it('leaves the text box of an old row open until a riwaya is chosen', async () => {
+    open(`/credentials?credential=${B}`);
+    const form = await panel();
+    const box = form.getByLabelText(ar('admin.credentials.panel.riwaya')) as HTMLInputElement;
+    expect(box.disabled).toBe(false);
+    fireEvent.click(await form.findByRole('radio', { name: WARSH.nameAr }));
+    expect([box.value, box.disabled]).toEqual([WARSH.nameAr, true]);
+  });
+
+  it('says a refused mismatch with the two names, keeping the confirmation open', async () => {
+    const { api } = open(`/credentials?credential=${V}`);
+    api.credentials.correct.mutate.mockRejectedValue(
+      refusal('VALIDATION_FAILED', [{ path: 'riwaya', code: 'mismatch' }]),
+    );
+    const form = await panel();
+    fireEvent.click(await form.findByRole('radio', { name: WARSH.nameAr }));
+    type(form.getByLabelText(ar('admin.credentials.panel.correctReason')), 'الرواية كما في الملف');
+    fireEvent.click(
+      form.getByRole('button', { name: ar('admin.credentials.panel.saveCorrection') }),
+    );
+    const confirm = await dialog(
+      ar('admin.dialogs.confirm.saveCredentialCorrection.title', {
+        teacher: rowV.teacher.displayName,
+      }),
+    );
+    fireEvent.click(
+      confirm.getByRole('button', {
+        name: ar('admin.dialogs.confirm.saveCredentialCorrection.confirm'),
+      }),
+    );
+    expect(
+      await confirm.findByText(
+        ar('admin.credentials.panel.riwayaMismatch', {
+          typed: WARSH.nameAr,
+          listed: WARSH.nameAr,
+        }),
+      ),
+    ).toBeTruthy();
+  });
+
   it('changes the riwaya by a correction, sent as riwayaId with its reason', async () => {
     const { api } = open(`/credentials?credential=${V}`);
     const form = await panel();
@@ -271,6 +328,7 @@ describe('the riwaya chosen from the list (002:T209, Q-A2-1)', () => {
     await waitFor(() =>
       expect(api.credentials.correct.mutate).toHaveBeenCalledWith({
         credentialId: V,
+        riwaya: WARSH.nameAr,
         riwayaId: WARSH.id,
         reason: 'الرواية كما في الملف',
       }),

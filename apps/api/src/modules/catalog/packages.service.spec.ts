@@ -456,7 +456,9 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
     memory.plant(teacherUserId, at45(cents));
   }
   /** The average in US cents and, the country unknown, in EGP at 50 to the dollar. */
-  const averageOf = (cents: number, inPounds: number) => ({
+  // 002:T220: with the fewest teachers it asks for, in every answer.
+  const averageOf = (cents: number, inPounds: number, minTeachers = 3) => ({
+    minTeachers,
     averagePerSession_usd_cents: cents,
     averageEquivalent: money('EGP', inPounds),
     averagePerSession_piasters: inPounds,
@@ -481,7 +483,7 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
     peer(memory, PEERS[1] ?? '', 600);
     const { service } = serviceOver(memory);
 
-    expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({});
+    expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({ minTeachers: 3 });
   });
 
   it('reads the fewest teachers from price_average_min_teachers at each request: two are enough when it says 2', async () => {
@@ -492,8 +494,10 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
 
     expect(
       await serviceOver(memory, settingsWith(2)).service.averagePrice(TEACHER, REQUESTER, ASKED),
-    ).toEqual(averageOf(634, 31_700));
-    expect(await serviceOver(memory).service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({});
+    ).toEqual(averageOf(634, 31_700, 2));
+    expect(await serviceOver(memory).service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({
+      minTeachers: 3,
+    });
   });
 
   it("refuses a setting of 1, which would show one teacher's own price (the bound is 2, DEC-88)", async () => {
@@ -524,7 +528,7 @@ describe("averagePrice (003:T113; SRS DEC-88, FR-PROFILE-2 as amended): the edit
     memory.plant(PEERS[2] ?? '', at45(901));
     const { service } = serviceOver(memory);
 
-    expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({});
+    expect(await service.averagePrice(TEACHER, REQUESTER, ASKED)).toEqual({ minTeachers: 3 });
     expect(memory.log).toContain('visibleTeacherIds:female');
   });
 });
@@ -1171,6 +1175,7 @@ describe('averagePrice over programme packages (006:T004)', () => {
       averagePerSession_usd_cents: 587,
       averageEquivalent: money('EGP', 29_350),
       averagePerSession_piasters: 29_350,
+      minTeachers: 3,
     });
   });
 });

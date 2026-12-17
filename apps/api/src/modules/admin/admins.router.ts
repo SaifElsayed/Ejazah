@@ -15,6 +15,7 @@ import {
   adminsDisableInput,
   adminsListInput,
   adminsListOutput,
+  adminsReinviteInput,
   adminsResetMfaInput,
 } from '@ijazah/contracts/admin';
 import { z } from 'zod';
@@ -50,6 +51,23 @@ export const adminsRouter = createAdminRouter({
         reason: input.reason,
         before: { isActive: true },
         after: { isActive: false },
+      });
+    },
+  ),
+
+  /** 003:T148 (SRS DEC-159): a new invitation, for a lost password or an expired one. */
+  reinvite: adminProcedure({ input: adminsReinviteInput, output: z.void() }).mutation(
+    async ({ ctx, input }) => {
+      const { adminId: actorId } = ctx.administrator;
+      const { adminId, code, reason } = input;
+      const before = await ctx.services.admins.reinvite(ctx.tx, actorId, adminId, code);
+      ctx.audit.record({
+        action: 'admin.reinvite',
+        targetType: 'admin',
+        targetId: adminId,
+        reason,
+        before: { passwordSet: before.passwordSet },
+        after: { passwordSet: false },
       });
     },
   ),

@@ -13,6 +13,7 @@
 import { z } from 'zod';
 
 import { idempotencyKey } from './idempotency-key.js';
+import { typedText } from './text.js';
 
 /**
  * How a chat file is kept, by its content (FR-490 as amended on 2026-12-08; R-SEC-4; 004:T086): a PDF, a
@@ -78,7 +79,7 @@ export const chatListOutput = z.object({
 /** A text message to the enrollment's chat, keyed by the kernel's idempotency; never blank. */
 export const chatSendInput = z.object({
   enrollmentId: z.uuid(),
-  body: z.string().trim().min(1).max(CHAT_BODY_MAX_LENGTH),
+  body: typedText({ min: 1, max: CHAT_BODY_MAX_LENGTH }),
   idempotencyKey,
 });
 

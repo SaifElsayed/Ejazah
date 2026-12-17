@@ -96,6 +96,7 @@ const confirmations = {
 /** One run of `expire-pending-payments` at `at`. */
 function sweep(at: Date = sweepInstant()): Promise<void> {
   return expirePendingPayments({
+    log: { error: () => undefined },
     notices: writer,
     database,
     settings: expirySettings,
@@ -466,6 +467,7 @@ describe('expire-pending-payments reads only the paid orders that may still be c
     const ids: string[] = [];
     let pages = 0;
     await expirePendingPayments({
+      log: { error: () => undefined },
       notices: writer,
       database,
       settings: expirySettings,

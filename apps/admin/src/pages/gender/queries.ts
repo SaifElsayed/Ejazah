@@ -14,6 +14,10 @@ export type GenderFlagsPage = Awaited<ReturnType<Api['genderFlags']['list']['que
 export type GenderFlagRow = GenderFlagsPage['items'][number];
 export type GenderFlagDetail = Awaited<ReturnType<Api['genderFlags']['get']['query']>>;
 
+/** 005:T041: who is flagged; absent from an older answer. */
+export type FlaggedPerson = NonNullable<GenderFlagDetail['flagged']>;
+export type DeclaredGender = FlaggedPerson['declaredGender'];
+
 export const GENDER_FLAGS = ['genderFlags'] as const;
 /** The reports page's cache key, read again after a flag is raised. */
 export const REPORTS = ['reports'] as const;
@@ -52,7 +56,14 @@ export function useGenderActions() {
     void queries.invalidateQueries({ queryKey: REPORTS });
   };
   const rereadAll = async (write: Promise<unknown>) => {
-    await write;
+    try {
+      await write;
+    } catch (error) {
+      // 005:T041: a refusal may say the flag or the gender moved: the flag is read again, so opening
+      // it again shows what it holds now.
+      void queries.invalidateQueries({ queryKey: GENDER_FLAGS });
+      throw error;
+    }
     void queries.invalidateQueries();
   };
   const { genderFlags } = client.api;
@@ -73,12 +84,25 @@ export function useGenderActions() {
       ),
     dismiss: (flagId: string, reason: string, idempotencyKey: string) =>
       reread(genderFlags.dismiss.mutate({ flagId, reason, idempotencyKey })),
-    correct: (flagId: string, reason: string, idempotencyKey: string) =>
-      rereadAll(genderFlags.correct.mutate({ flagId, reason, idempotencyKey })),
+    correct: (
+      flagId: string,
+      reason: string,
+      seenDeclared: DeclaredGender | undefined,
+      idempotencyKey: string,
+    ) =>
+      rereadAll(
+        genderFlags.correct.mutate({
+          flagId,
+          reason,
+          ...(seenDeclared === undefined ? {} : { seenDeclared }),
+          idempotencyKey,
+        }),
+      ),
     fraudBan: (
       flagId: string,
       reason: string,
       applicantNote: string | undefined,
+      seenDeclared: DeclaredGender | undefined,
       idempotencyKey: string,
     ) =>
       rereadAll(
@@ -86,6 +110,7 @@ export function useGenderActions() {
           flagId,
           reason,
           ...(applicantNote === undefined ? {} : { applicantNote }),
+          ...(seenDeclared === undefined ? {} : { seenDeclared }),
           idempotencyKey,
         }),
       ),

@@ -12,8 +12,15 @@
 //   stay. `resetMfa` clears the enrolment, rotates the secret, deletes the recovery codes and ends
 //   every session, so the next sign-in repeats the setup (FR-173). Neither may be turned on oneself
 //   (`FORBIDDEN`): a last administrator could lock everyone out.
+// - `reinvite` (003:T148, SRS DEC-159) is for a lost password and an expired invitation alike: the password
+//   cleared, every session ended, a new invitation dated, which ends every earlier link, and its mail
+//   queued after the commit as `add`'s is. The second factor and its codes stay.
+// - `disable` and `reinvite` run under the kernel's lock on every administrator who can sign in
+//   (`lockSigningAdministrators`; kernel.md, the 003:T148 row), taken once the fresh code is judged and before
+//   the first write. The caller must still be one of them, and is never the target, so at least one always
+//   remains.
 // - `regenerateRecoveryCodes` replaces the caller's own set and shows the new codes once.
-// - T149: each of the four asks a current code of the caller's own second factor (T096's,
+// - T149: each of these asks a current code of the caller's own second factor (T096's,
 //   `#freshCode`), so a session alone, stolen or left open, neither makes an administrator nor
 //   unmakes one. `code` is optional in `add`, `disable` and `resetMfa`'s contract (R-API-9: a
 //   published input gains no required field) and its absence is refused as a wrong one is.
@@ -28,6 +35,7 @@ import type { ColumnCipher } from '../../platform/crypto/encryption.js';
 import { OtpHasher } from '../../platform/crypto/hashing.js';
 import { generateTotpSecret, verifyTotp } from '../../platform/crypto/totp.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
+import { lockSigningAdministrators } from '../../platform/db/row-lock.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import { publisherOn } from '../../platform/live/live-publisher.js';
@@ -153,10 +161,13 @@ export class AdminsService {
     return { adminId };
   }
 
-  /** `admins.disable`: no more sign-in, every session ended, for a fresh code (T149). */
+  /**
+   * `admins.disable`: no more sign-in, every session ended, for a fresh code (T149). Final: nothing
+   * enables the account again, and its address stays taken.
+   */
   async disable(tx: Tx, actorId: string, adminId: string, code?: string): Promise<void> {
     if (actorId === adminId) throw new DomainError('FORBIDDEN');
-    await this.#withFreshCode(tx, actorId, adminId, code, async () => {
+    await this.#withFreshCode(tx, actorId, adminId, code, this.#stillSigningIn, async () => {
       await this.#existing(tx, adminId);
       if (!(await this.#administrators.disable(tx, adminId, this.#now()))) {
         throw new DomainError('CONFLICT');
@@ -166,12 +177,47 @@ export class AdminsService {
   }
 
   /**
+   * `admins.reinvite` (003:T148, SRS DEC-159): the password cleared, every session ended and a new invitation
+   * queued, for a fresh code; whether there was a password, for the audit entry.
+   */
+  async reinvite(
+    tx: Tx,
+    actorId: string,
+    adminId: string,
+    code: string,
+  ): Promise<{ readonly passwordSet: boolean }> {
+    if (actorId === adminId) throw new DomainError('FORBIDDEN');
+    const list = publisherOn(tx);
+    if (list?.afterCommitDo === undefined) {
+      this.#log.warn(
+        { actorId, adminId, reason: 'no_after_commit_list' },
+        'An administrator was not invited again',
+      );
+      throw new Error(
+        'An administrator is invited again on a transaction its caller bound an after-commit list to (T152), so the invite is queued only once the change has committed.',
+      );
+    }
+    let passwordSet = false;
+    await this.#withFreshCode(tx, actorId, adminId, code, this.#stillSigningIn, async () => {
+      passwordSet = (await this.#existing(tx, adminId)).passwordSetAt !== null;
+      if (!(await this.#administrators.clearPasswordAndInvite(tx, adminId, this.#now()))) {
+        throw new DomainError('CONFLICT');
+      }
+      await this.#sessions.revokeAll(adminId, tx);
+    });
+    list.afterCommitDo(() => {
+      void this.#queueInvite(adminId);
+    });
+    return { passwordSet };
+  }
+
+  /**
    * `admins.resetMfa` (FR-173): enrolment cleared, secret rotated, codes deleted, sessions ended, for
    * a fresh code (T149).
    */
   async resetMfa(tx: Tx, actorId: string, adminId: string, code?: string): Promise<void> {
     if (actorId === adminId) throw new DomainError('FORBIDDEN');
-    await this.#withFreshCode(tx, actorId, adminId, code, async () => {
+    await this.#withFreshCode(tx, actorId, adminId, code, undefined, async () => {
       await this.#existing(tx, adminId);
       await this.#administrators.resetSecondFactor(tx, adminId, this.#freshSecret(adminId));
       await this.#recoveryCodes.removeAll(tx, adminId);
@@ -237,19 +283,37 @@ export class AdminsService {
 
   /**
    * Acts on another administrator for a fresh code (T149). The caller's row and the other's are
-   * written in id order, so two administrators acting on each other at once cannot deadlock.
+   * written in id order, so two administrators acting on each other at once cannot deadlock. `lock`, when
+   * the action has one, is taken once the code is judged and before the first write (003:T148).
    */
   async #withFreshCode(
     tx: Tx,
     actorId: string,
     adminId: string,
     code: string | undefined,
+    lock: ((tx: Tx, actorId: string, adminId: string) => Promise<void>) | undefined,
     act: () => Promise<void>,
   ): Promise<void> {
     const spend = await this.#freshCode(tx, actorId, code);
+    await lock?.(tx, actorId, adminId);
     const inOrder = actorId.toLowerCase() < adminId.toLowerCase() ? [spend, act] : [act, spend];
     for (const write of inOrder) await write();
   }
+
+  /**
+   * 003:T148 (DEC-159): locks every administrator who can sign in, and refuses a caller who is no longer one
+   * of them: another disabled him, or cleared his password, while this call waited.
+   */
+  readonly #stillSigningIn = async (tx: Tx, actorId: string, adminId: string): Promise<void> => {
+    if ((await lockSigningAdministrators(tx)).has(actorId.toLowerCase())) return;
+    this.#log.warn(
+      { adminId: actorId, targetId: adminId, reason: 'caller_not_active' },
+      'An action on an administrator was refused',
+    );
+    throw new DomainError('CONFLICT', undefined, {
+      details: [{ path: 'adminId', code: 'caller_not_active' }],
+    });
+  };
 
   /** The refusal of a fresh code, and its line: the administrator's id and why (T149). */
   #codeRefused(

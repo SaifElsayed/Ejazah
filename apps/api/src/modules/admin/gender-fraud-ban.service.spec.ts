@@ -64,6 +64,8 @@ const reads: GenderDecisionReads = {
   gendersOf: unreached,
   // 005:T023 (rule d): the preview's lines are `get`'s only.
   previewOf: unreached,
+  // 005:T041: so is the person.
+  flaggedPersonOf: unreached,
 };
 
 const steps: CorrectionSteps = {
@@ -262,6 +264,30 @@ describe('genderFlags.fraudBan (005:T015)', () => {
       'standingOf',
       'resolveFlag',
     ]);
+  });
+
+  // 005:T041 (V2): the fraud ban turns the gender over too, so it compares the gender seen.
+  it('refuses gender_changed when the gender seen is another, banning nobody', async () => {
+    declared = 'male';
+    const banned = (seenDeclared: Gender) =>
+      decisions().fraudBan({} as Transaction, ADMIN, {
+        flagId: FLAG,
+        reason: REASON,
+        seenDeclared,
+        idempotencyKey: KEY,
+      });
+    const thrown = await banned('female').catch((error: unknown) => error);
+    expect((thrown as DomainError).details).toEqual([
+      { path: 'seenDeclared', code: 'gender_changed' },
+    ]);
+    expect(order.map(([name]) => name)).toEqual([
+      'flagOf',
+      'lockAccount',
+      'standingOf',
+      'resolveFlag',
+      'declaredGenderOf',
+    ]);
+    expect(await banned('male')).toMatchObject({ from: 'male', to: 'female' });
   });
 
   it('refuses no flag and no person NOT_FOUND', async () => {
