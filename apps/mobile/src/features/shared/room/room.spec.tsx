@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { AudioSession } from '@livekit/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, within } from '@testing-library/react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import type { ReactElement } from 'react';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 
@@ -63,6 +64,11 @@ jest.mock('../../../lib/room-keep-alive', () => ({
   startRoomKeepAlive: jest.fn(() => Promise.resolve()),
   stopRoomKeepAlive: jest.fn(),
 }));
+// 004:T104: the screen kept on in the room.
+jest.mock('expo-keep-awake', () => ({
+  activateKeepAwakeAsync: jest.fn(() => Promise.resolve()),
+  deactivateKeepAwake: jest.fn(() => Promise.resolve()),
+}));
 
 let mockApi = roomApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -96,6 +102,8 @@ const startKeepAlive = startRoomKeepAlive as unknown as jest.Mock<
   (...args: unknown[]) => Promise<void>
 >;
 const stopKeepAlive = stopRoomKeepAlive as unknown as jest.Mock;
+const keepAwake = activateKeepAwakeAsync as unknown as jest.Mock;
+const letSleep = deactivateKeepAwake as unknown as jest.Mock;
 
 /** The session's start; it ends at 16:45. */
 const START = '2026-11-11T16:00:00.000Z';
@@ -173,6 +181,19 @@ function nextRoom(prepare: (made: FakeRoom) => void) {
   });
 }
 
+/**
+ * 004:T104: in the room, the lesson's service having failed at the join and the calls so far
+ * cleared: a share then starts and stops its own, as before T104.
+ */
+async function inRoomSharingItsOwn() {
+  startKeepAlive.mockRejectedValueOnce(new Error('the lesson’s service did not start'));
+  await renderIn('rtl', ui());
+  await screen.findByText(waiting('rtl'));
+  await advance(0);
+  startKeepAlive.mockClear();
+  stopKeepAlive.mockClear();
+}
+
 /** The room is lost: the provider closed it, not the participant. */
 async function lose(reason: number = DisconnectReason.SIGNAL_CLOSE) {
   await act(async () => {
@@ -198,6 +219,8 @@ beforeEach(() => {
   selectOutput.mockClear();
   startKeepAlive.mockClear();
   stopKeepAlive.mockClear();
+  keepAwake.mockClear();
+  letSleep.mockClear();
   resetRooms();
   resetEncryption();
   resetCryption();
@@ -683,11 +706,97 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
   });
 });
 
-describe('RoomScreen: the service that keeps the room alive while sharing (the owner’s conditions of 2026-11-09)', () => {
+describe('RoomScreen: the screen kept on and the lesson kept alive from the join (004:T104, M5)', () => {
   const inRoom = async () => {
     await renderIn('rtl', ui());
     await screen.findByText(waiting('rtl'));
+    await advance(0);
   };
+  const askShare = async () => {
+    await press('rtl', 'session.room.shareScreen');
+    await press('rtl', 'common.action.continue');
+    await advance(0);
+  };
+
+  it('starts the service once at the join, with the lesson’s notice, and keeps the screen on', async () => {
+    await inRoom();
+    expect(startKeepAlive).toHaveBeenCalledTimes(1);
+    expect(startKeepAlive).toHaveBeenCalledWith(
+      said('rtl', 'session.room.keepAlive.title'),
+      said('rtl', 'session.room.keepAlive.text'),
+    );
+    expect(startKeepAlive.mock.invocationCallOrder[0]).toBeGreaterThan(
+      room().connect.mock.invocationCallOrder[0] ?? Infinity,
+    );
+    expect(keepAwake).toHaveBeenCalledTimes(1);
+    expect(stopKeepAlive).not.toHaveBeenCalled();
+    expect(letSleep).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing before the join', async () => {
+    join().mockReturnValueOnce(new Promise(() => undefined));
+    await renderIn('rtl', ui());
+    await advance(0);
+    expect(startKeepAlive).not.toHaveBeenCalled();
+    expect(keepAwake).not.toHaveBeenCalled();
+  });
+
+  it('stops both on leaving, once', async () => {
+    await inRoom();
+    await press('rtl', 'session.room.leave');
+    await advance(0);
+    expect(stopKeepAlive).toHaveBeenCalledTimes(1);
+    expect(letSleep).toHaveBeenCalledTimes(1);
+  });
+
+  it('stops both at the end', async () => {
+    jest.setSystemTime(new Date('2026-11-11T16:44:50.000Z'));
+    await inRoom();
+    join().mockRejectedValue(new Error('offline'));
+    await lose();
+    await advance(10_000);
+    expect(openEnded).toHaveBeenCalledTimes(1);
+    expect(stopKeepAlive).toHaveBeenCalledTimes(1);
+    expect(letSleep).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps it through a room lost and joined again, started once', async () => {
+    await inRoom();
+    await lose();
+    await advance(2_000);
+    expect(join()).toHaveBeenCalledTimes(2);
+    expect(startKeepAlive).toHaveBeenCalledTimes(1);
+    expect(stopKeepAlive).not.toHaveBeenCalled();
+  });
+
+  it('does not start it a second time for a share, nor stop it when the share stops', async () => {
+    await inRoom();
+    await askShare();
+    expect(room().localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+    await press('rtl', 'session.room.stopShare');
+    await advance(0);
+    expect(startKeepAlive).toHaveBeenCalledTimes(1);
+    expect(stopKeepAlive).not.toHaveBeenCalled();
+  });
+
+  it('lets the room go on when the service does not start, and a share then starts its own', async () => {
+    startKeepAlive.mockRejectedValueOnce(new Error('timed out'));
+    await inRoom();
+    expect(stopKeepAlive).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(waiting('rtl'))).toBeTruthy();
+    await askShare();
+    expect(startKeepAlive).toHaveBeenCalledTimes(2);
+    expect(startKeepAlive).toHaveBeenLastCalledWith(
+      said('rtl', 'session.room.screenShare.noticeTitle'),
+      said('rtl', 'session.room.screenShare.noticeText'),
+    );
+    expect(room().localParticipant.publishTrack).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('RoomScreen: the service that keeps the room alive while sharing (the owner’s conditions of 2026-11-09)', () => {
+  // 004:T104: the lesson's service did not start at the join, so a share starts its own.
+  const inRoom = inRoomSharingItsOwn;
   const askShare = async () => {
     await press('rtl', 'session.room.shareScreen');
     await press('rtl', 'common.action.continue');
@@ -798,27 +907,21 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
   const NOTIFICATIONS = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
   const askedNotifications = () => request.mock.calls.filter(([asked]) => asked === NOTIFICATIONS);
 
-  it('asks for notifications after «متابعة» and before the service', async () => {
-    await inRoom();
-    await press('rtl', 'session.room.shareScreen');
-    expect(askedNotifications()).toHaveLength(0);
-    await press('rtl', 'common.action.continue');
+  // 004:T104: the notification's permission is asked at the join, before the lesson's service.
+  it('asks for notifications at the join, before the service, and once however many shares follow', async () => {
+    await renderIn('rtl', ui());
+    await screen.findByText(waiting('rtl'));
     await advance(0);
     expect(askedNotifications()).toHaveLength(1);
     const asked = request.mock.calls.findIndex(([each]) => each === NOTIFICATIONS);
     expect(request.mock.invocationCallOrder[asked]).toBeLessThan(
       startKeepAlive.mock.invocationCallOrder[0] ?? 0,
     );
-  });
-
-  it('asks for notifications once however many shares follow', async () => {
-    await inRoom();
     await askShare();
     await press('rtl', 'session.room.stopShare');
     await advance(0);
     await askShare();
     expect(askedNotifications()).toHaveLength(1);
-    expect(startKeepAlive).toHaveBeenCalledTimes(2);
   });
 
   it('shares all the same when notifications are refused', async () => {
@@ -867,7 +970,8 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
     expect(stopKeepAlive.mock.calls.length).toBe(before + 1);
   });
 
-  it('does not start the service for a camera or a plain room', async () => {
+  // 004:T104: the lesson's service, started at the join, is the only one; a camera starts none.
+  it('starts no service for a camera', async () => {
     await inRoom();
     await press('rtl', 'session.room.cameraOn');
     await advance(0);
@@ -879,10 +983,8 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
 });
 
 describe('RoomScreen: a share while one starts, and a stop that fails (PR #130’s review, round 1, the notes under T019)', () => {
-  const inRoom = async () => {
-    await renderIn('rtl', ui());
-    await screen.findByText(waiting('rtl'));
-  };
+  // 004:T104: the lesson's service did not start at the join, so a share starts its own.
+  const inRoom = inRoomSharingItsOwn;
   const askShare = async () => {
     await press('rtl', 'session.room.shareScreen');
     await press('rtl', 'common.action.continue');

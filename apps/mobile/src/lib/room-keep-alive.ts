@@ -7,6 +7,7 @@
 // T068 (the note under it; R3's Q-7 (a)): the microphone permission is read before the start, and
 // a start the module refuses (the app behind) rejects as well; either way the room gives the share
 // up as a failed start (`features/shared/room/connection.ts`, `confirmShare`).
+// 004:T104: started at the join for the whole lesson too, with the lesson's notice (`connection.ts`).
 import { requireOptionalNativeModule } from 'expo';
 import { AppRegistry, PermissionsAndroid, Platform } from 'react-native';
 
