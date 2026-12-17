@@ -478,7 +478,7 @@
         },
         "account": "Account",
         "credentials": "Ijazahs",
-        "discovery": "Explore",
+        "discovery": "Search",
         "enrollments": "Enrollments",
         "home": "Home"
       }
@@ -934,7 +934,7 @@
         "paymentProcessing": "Your payment is being confirmed; you can't decline the offer now."
       },
       "chargePending": "This month's charge is already under way.",
-      "autoRenewConsent": "I agree to {amount} being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
+      "autoRenewConsent": "I agree to {amount} being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription page; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
       "termsConsent": "I agree to the {terms} and the {privacy}.",
       "monthly": {
         "card": "Saved card",
@@ -1703,7 +1703,7 @@
         "recitation": "Memorisation track"
       },
       "searchPlaceholder": "Search by {gender, select, female {teacher} other {sheikh}} name",
-      "title": "Explore"
+      "title": "Search"
     },
     "dispute": {
       "details": "Details",
@@ -1773,7 +1773,7 @@
         "title": "Your payment’s confirmation has not reached us yet"
       },
       "empty": {
-        "action": "Explore teachers",
+        "action": "Find a teacher",
         "text": "Your sessions will appear here after your first booking.",
         "title": "No enrollments yet"
       },
@@ -2015,7 +2015,7 @@
       "account": "Account",
       "credentials": "Ijazahs",
       "enrollments": "Enrollments",
-      "explore": "Explore",
+      "explore": "Search",
       "home": "Home"
     },
     "teacherProfile": {
@@ -2036,7 +2036,7 @@
       "noReviews": "No reviews yet",
       "noSlots": "No slots available at the moment",
       "notFound": {
-        "text": "Go back to Explore to choose another teacher.",
+        "text": "Go back to Search to choose another teacher.",
         "title": "We could not find this teacher"
       },
       "packages": "Packages",

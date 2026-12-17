@@ -1,5 +1,5 @@
 // T198 (ADR 0030 D1; FR-202 as amended): the two tab bars of the new look. The Student's is
-// «الرئيسية», «استكشف», «اشتراكاتي», «حسابي» («إجازاتي» moves inside «حسابي» with T210); the
+// «الرئيسية», «البحث», «اشتراكاتي», «حسابي» («إجازاتي» moves inside «حسابي» with T210); the
 // Teacher's, as the mock-up names it, is «اليوم», «طلابي», «مواعيدي», «مستحقاتي», «حسابي» («الباقات»
 // moves inside «حسابي» with T211). Home is the first, drawn as the logo's mark.
 import { describe, expect, it, jest } from '@jest/globals';
@@ -40,7 +40,7 @@ describe('the tab bars', () => {
   it("draws the Student's four tabs, home first", async () => {
     mockOpen = 'index';
     await renderIn('rtl', <StudentTabs />);
-    expect(named()).toEqual(['الرئيسية', 'استكشف', 'اشتراكاتي', 'حسابي']);
+    expect(named()).toEqual(['الرئيسية', 'البحث', 'اشتراكاتي', 'حسابي']);
     expect(screen.getByRole('tab', { name: /الرئيسية/ }).props).toMatchObject({
       accessibilityState: { selected: true },
     });
@@ -99,7 +99,7 @@ describe('the tab bars', () => {
     expect(part(user, 'RNSVGPath', 'M4 21a8 8 0 0 1 16 0z')?.props['fill']).toEqual(
       brush('primary'),
     );
-    const search = tab(/استكشف/);
+    const search = tab(/البحث/);
     expect(part(search, 'RNSVGCircle')?.props['fill']).toBeNull();
     expect(part(search, 'RNSVGPath', 'M8 10.5a3.2 3.2 0 0 1 2.8-2.9')?.props['stroke']).toEqual(
       brush('text-muted'),
