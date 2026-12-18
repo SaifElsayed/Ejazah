@@ -24,14 +24,9 @@ import { inBothDirections, renderIn, unmarked } from '../../../design/primitives
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import {
-  formatDate,
-  formatDollars,
-  formatMoney,
-  formatPounds,
-  formatTime,
-} from '../../../lib/formatters';
+import { formatDate, formatDollars, formatMoney, formatTime } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
+import { quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePackage, ProgrammePanel } from './index';
 
 let mockApi = fakeApi();
@@ -104,7 +99,7 @@ const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const pounds = (direction: Direction, amount: number) =>
-  formatPounds(piasters(amount), localeOf(direction));
+  formatMoney({ currency: 'EGP', amount_minor: amount }, localeOf(direction));
 const dateOf = (direction: Direction, instant: string) =>
   formatDate(instant, CAIRO, localeOf(direction));
 const when = (direction: Direction, instant: string) =>
@@ -140,16 +135,20 @@ const studentOf = (gender: 'female' | 'male'): MeOutput => ({
   accountStatus: 'active',
   landing: 'student_home',
 });
-const panel = (marker: EnrollmentProgramme, weeklyTimes?: number) => (): ReactElement => (
-  <QueryClientProvider client={queries}>
-    <ProgrammePanel
-      enrollmentId={ENROLLMENT_ID}
-      programme={marker}
-      zone={CAIRO}
-      weeklyTimes={weeklyTimes}
-    />
-  </QueryClientProvider>
-);
+// 006:T075: the offer served as Egypt's is quoted, in pounds (`__tests__/egypt-quote.ts`).
+const panel = (marker: EnrollmentProgramme, weeklyTimes?: number) => (): ReactElement => {
+  quoteServed(mockApi.api.programme.get.query, weeklyTimes);
+  return (
+    <QueryClientProvider client={queries}>
+      <ProgrammePanel
+        enrollmentId={ENROLLMENT_ID}
+        programme={marker}
+        zone={CAIRO}
+        weeklyTimes={weeklyTimes}
+      />
+    </QueryClientProvider>
+  );
+};
 const offeredMarker: EnrollmentProgramme = {
   state: 'offered',
   payBy: PAY_BY,
@@ -175,7 +174,8 @@ describe('«عرض الشيخ بعد التقييم» (soffer; 006:T050 R2)', ()
   it('draws the ijazah offer: the notes, the five rows in order, the plan, the deadline and the two buttons', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(programme());
     const rest_piasters = shareLeft(piasters(TOTAL), [], piasters(FEE));
-    await inBothDirections(panel(offeredMarker), async (_rendered, direction) => {
+    // 006:T075: one weekly time, so the quote carries its months and the plan is offered.
+    await inBothDirections(panel(offeredMarker, 1), async (_rendered, direction) => {
       expect(
         await screen.findByRole('header', {
           name: said(direction, 'programme.student.offer.notes'),
@@ -449,6 +449,8 @@ describe('«حجز حلقة التقييم مجانًا» (sfree; 006:T050 R2)',
     isProgramme: true,
     priceRange: { lowest_piasters: 15_000, highest_piasters: 25_000 },
     assessmentPrice_piasters: 10_000,
+    // 006:T075: Egypt's fee as served, in pounds.
+    assessmentPrice: { price: { currency: 'EGP', amount_minor: 10_000 } },
   } as unknown as DiscoveryProgrammePackage;
 
   it('says «رسوم التقييم» and, while the student’s free assessment is open, «مجانًا»', async () => {

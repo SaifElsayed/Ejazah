@@ -57,6 +57,9 @@
 // by instalments its months in small type. On a quoted offer the months are the server's
 // (`offer.price.months`), each amount the one its order charges, in the student's currency; nothing here
 // says why the two totals differ. An offer from before the quotes computes them as before.
+// 006:T075 (T067's app side; the owner's decision of 2026-12-16): never in pounds. An amount not served
+// in the student's own currency is not drawn: an offer from before the quotes keeps its rows, its pay
+// choices and its months' sessions, with no price, total or month's amount; a lapsed one no fee.
 import {
   type EnrollmentProgramme,
   laterMonthFollows,
@@ -104,7 +107,7 @@ import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { formatMoney, formatNumber, formatPounds, useFormatters } from '../../../../lib/formatters';
+import { formatMoney, formatNumber, useFormatters } from '../../../../lib/formatters';
 import { pricingRefusalKey } from '../../../../lib/play-country';
 import { LoadError } from '../../../shared/states';
 import { openProgrammeCheckout } from '../../checkout/hosted';
@@ -376,15 +379,12 @@ function OfferLapsed({
       <IconTile icon={{ name: 'clock' }} tone="danger" />
       <Text variant="headline">{t('programme.student.lapsed.title')}</Text>
       <Text tone="muted">{t('programme.student.lapsed.text', { when: payBy, gender })}</Text>
-      {assessmentPaid === null || assessmentPaid <= 0 ? null : (
+      {assessmentPaid === null || assessmentPaid <= 0 || charged === undefined ? null : (
         <List>
           <ListRow
             label={t('programme.student.lapsed.fee')}
             value={t('programme.student.lapsed.feeValue', {
-              amount:
-                charged === undefined
-                  ? formatPounds(piasters(assessmentPaid), locale)
-                  : formatMoney(charged, locale),
+              amount: formatMoney(charged, locale),
             })}
           />
         </List>
@@ -438,24 +438,17 @@ function OfferPart({
   // 006:T060 (FR-808): the student's own currency, where the offer is quoted in one.
   const { price } = offer;
   const money = (amount: MoneyAmount) => formatMoney(amount, locale);
-  // The assessment's fee as paid, only when there is one to take off.
-  const paid_piasters =
-    assessmentPaid === null || assessmentPaid <= 0 ? null : piasters(assessmentPaid);
   // What the checkout charges for the whole: the total less the fee as paid; unknown while it is.
   const rest_piasters =
     assessmentPaid === null ? null : shareLeft(total_piasters, [], piasters(assessmentPaid));
-  // Each amount as the checkout charges it; pounds as before on an offer with no quote.
-  const shown = (amount: MoneyAmount) =>
-    price === undefined ? formatPounds(piasters(amount.amount_minor), locale) : money(amount);
   const months = monthsOfOffer(offer, assessmentPaid, weeklyTimes);
+  // 006:T075: the amounts in the student's currency only; an offer with no quote draws none, its
+  // months (computed in pounds, as the checkout splits them) kept for the choice alone.
+  const shownMonths = price === undefined ? null : months;
   const paid =
-    price === undefined
-      ? paid_piasters === null
-        ? null
-        : formatPounds(paid_piasters, locale)
-      : price.assessmentPaid.amount_minor === 0
-        ? null
-        : money(price.assessmentPaid);
+    price === undefined || price.assessmentPaid.amount_minor === 0
+      ? null
+      : money(price.assessmentPaid);
   // 006:T051: a rest too small to split by months is paid in full only, as the server refuses it.
   const byMonths =
     monthCount !== null &&
@@ -471,13 +464,9 @@ function OfferPart({
       label: t('programme.student.offer.sessionCount'),
       value: t('common.format.sessions', { count: offer.sessionCount }),
     },
-    {
-      label: t('programme.student.offer.sessionPrice'),
-      value:
-        price === undefined
-          ? formatPounds(piasters(offer.sessionPrice_piasters), locale)
-          : money(price.unit),
-    },
+    ...(price === undefined
+      ? []
+      : [{ label: t('programme.student.offer.sessionPrice'), value: money(price.unit) }]),
     ...(paid === null
       ? []
       : [
@@ -488,14 +477,15 @@ function OfferPart({
             }),
           },
         ]),
-    {
-      label: t('programme.student.offer.total'),
-      value:
-        price === undefined
-          ? formatPounds(rest_piasters ?? total_piasters, locale)
-          : money(price.rest),
-      kind: 'total',
-    },
+    ...(price === undefined
+      ? []
+      : [
+          {
+            label: t('programme.student.offer.total'),
+            value: money(price.rest),
+            kind: 'total' as const,
+          },
+        ]),
   ];
   const swaps = offer.swaps ?? [];
   const stretched = (offer.times ?? []).filter(({ stretchedMinutes }) => stretchedMinutes !== null);
@@ -551,27 +541,19 @@ function OfferPart({
           inFullOnly={!byMonths}
           asksConsent={monthCount !== null && laterMonthFollows(1, monthCount)}
           deadline={payBy === null ? null : when(payBy)}
-          inFullAmount={
-            price !== undefined
-              ? money(price.rest)
-              : rest_piasters === null
-                ? null
-                : formatPounds(rest_piasters, locale)
-          }
-          inFullTotal={
-            price === undefined
-              ? formatPounds(rest_piasters ?? total_piasters, locale)
-              : money(price.rest)
-          }
-          split={months}
-          shown={shown}
+          inFullAmount={price === undefined ? null : money(price.rest)}
+          inFullTotal={price === undefined ? null : money(price.rest)}
+          split={shownMonths}
+          shown={money}
           months={
             !byMonths || weeklyTimes === undefined ? null : (
               <MonthsSplit
                 sessionCount={offer.sessionCount}
                 weeklyTimes={weeklyTimes}
                 amounts={
-                  months === null ? null : { month: shown(months.month), last: shown(months.last) }
+                  shownMonths === null
+                    ? null
+                    : { month: money(shownMonths.month), last: money(shownMonths.last) }
                 }
               />
             )
@@ -739,8 +721,8 @@ function PayChoice({
   readonly deadline: string | null;
   /** The whole rest as it is shown; null while unknown. */
   readonly inFullAmount: string | null;
-  /** The programme's whole total, the assessment in it, as it is shown. */
-  readonly inFullTotal: string;
+  /** The programme's whole total, the assessment in it, as it is shown; null where none is (006:T075). */
+  readonly inFullTotal: string | null;
   /** Its months; null while they are unknown. */
   readonly split: OfferMonths | null;
   readonly shown: (amount: MoneyAmount) => string;
@@ -774,9 +756,11 @@ function PayChoice({
       )}
       {inFullOnly ? null : (
         <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="callout">
-            {t('programme.student.pay.inFullTotal', { total: inFullTotal })}
-          </Text>
+          {inFullTotal === null ? null : (
+            <Text variant="callout">
+              {t('programme.student.pay.inFullTotal', { total: inFullTotal })}
+            </Text>
+          )}
           {split === null ? null : <MonthlyTotal split={split} shown={shown} />}
         </View>
       )}
@@ -991,7 +975,8 @@ function nextMonthAmountOf(
   { offer, assessmentPaid_piasters, monthsPaid, monthCount }: ProgrammeGetOutput,
   weeklyTimes: number | undefined,
 ): MoneyAmount | null {
-  if (offer === null || monthCount === null) return null;
+  // 006:T075: never in pounds; an offer with no quote has no month's amount to draw.
+  if (offer?.price === undefined || monthCount === null) return null;
   const months = monthsOfOffer(offer, assessmentPaid_piasters ?? null, weeklyTimes);
   const month = monthsPaid + 1;
   if (months === null || month > months.count) return null;

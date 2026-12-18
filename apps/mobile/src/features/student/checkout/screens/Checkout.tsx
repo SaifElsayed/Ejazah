@@ -154,7 +154,11 @@ function OpenCheckout({
             <>
               <PayWithin seconds={seconds} />
               <Button
-                label={t('student.checkout.pay', { amount })}
+                label={
+                  amount === null
+                    ? t('student.checkout.payNoAmount')
+                    : t('student.checkout.pay', { amount })
+                }
                 layout="block"
                 loading={pay.isPending}
                 disabled={refreshing}
@@ -185,7 +189,11 @@ function OpenCheckout({
         summary={summary}
         label={t('student.checkout.a11y.order')}
         sessions={hold}
-        rows={[{ label: t('student.checkout.total'), value: amount, kind: 'total' }]}
+        rows={
+          amount === null
+            ? []
+            : [{ label: t('student.checkout.total'), value: amount, kind: 'total' }]
+        }
       />
       <View style={{ gap: tokens.space['2'] }}>
         {assessment ? (

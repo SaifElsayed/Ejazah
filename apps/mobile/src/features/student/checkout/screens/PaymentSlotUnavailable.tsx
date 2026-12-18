@@ -25,7 +25,7 @@ import {
 } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
 import { useCheckoutStatus } from '../outcome-api';
-import { summaryPrice } from '../price';
+import { amountRow, summaryPrice } from '../price';
 
 export function PaymentSlotUnavailable() {
   const t = useT();
@@ -69,10 +69,7 @@ export function PaymentSlotUnavailable() {
             label: t('student.checkout.orderNumber'),
             value: <OrderReference reference={lastOrder.reference} />,
           },
-          {
-            label: t('student.checkout.amountPaid'),
-            value: summaryPrice(summary, locale),
-          },
+          ...amountRow(t('student.checkout.amountPaid'), summaryPrice(summary, locale)),
           {
             label: t('student.checkoutSlotUnavailable.enrollmentStatus'),
             value: <Badge label={t('status.enrollment.cancelled')} tone="neutral" />,

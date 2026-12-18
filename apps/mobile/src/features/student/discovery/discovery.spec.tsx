@@ -11,7 +11,7 @@
 // itself, never for a header the loading state also draws (PR #117's review).
 import type { DiscoveryBrowseInput, DiscoveryCard, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters, usdCents } from '@ijazah/money';
+import { usdCents } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -28,13 +28,7 @@ import {
 } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
-import {
-  formatDollars,
-  formatMoney,
-  formatPounds,
-  formatTime,
-  formatWeekdayDate,
-} from '../../../lib/formatters';
+import { formatDollars, formatMoney, formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { browseQueryKey } from './api';
 import { Discovery } from './index';
@@ -93,6 +87,7 @@ const ahmed: DiscoveryCard = {
   reviewCount: 86,
   nearestSlot: { startsAt: '2026-11-08T17:30:00.000Z', timezone: 'Africa/Cairo' },
   lowestPerSession_piasters: 15_000,
+  lowestPerSession: { price: { currency: 'EGP', amount_minor: 15_000 } },
 };
 
 const mahmoud: DiscoveryCard = {
@@ -104,6 +99,7 @@ const mahmoud: DiscoveryCard = {
   bioExcerpt: 'نبدأ من مخارج الحروف',
   reviewCount: 0,
   lowestPerSession_piasters: 12_050,
+  lowestPerSession: { price: { currency: 'EGP', amount_minor: 12_050 } },
 };
 
 const khadija: DiscoveryCard = {
@@ -115,6 +111,7 @@ const khadija: DiscoveryCard = {
   bioExcerpt: 'عشرون عامًا في الإقراء',
   reviewCount: 12,
   lowestPerSession_piasters: 18_000,
+  lowestPerSession: { price: { currency: 'EGP', amount_minor: 18_000 } },
 };
 
 const TRACK_TABS = [
@@ -188,9 +185,10 @@ const nearestLine = (direction: 'rtl' | 'ltr', startsAt: string) =>
     }),
   });
 
+// 006:T075: an Egyptian card's cheapest as served, in pounds, its own currency.
 const priceLine = (direction: 'rtl' | 'ltr', amount: number) =>
   said(direction, 'student.discovery.card.from', {
-    price: formatPounds(piasters(amount), localeOf(direction)),
+    price: formatMoney({ currency: 'EGP', amount_minor: amount }, localeOf(direction)),
   });
 
 const tabLabel = (direction: 'rtl' | 'ltr', track: 'ijazah_track' | 'recitation') =>

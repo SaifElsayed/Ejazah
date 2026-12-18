@@ -294,14 +294,15 @@ describe('TeacherProfile', () => {
             }),
           ),
         ).toBeTruthy();
-        expect(screen.getByText(pounds(direction, item.price_piasters))).toBeTruthy();
+        // 006:T075: a package of the shape before is priced in pounds alone, so no price is drawn.
+        expect(screen.queryByText(pounds(direction, item.price_piasters))).toBeNull();
         expect(
-          screen.getByText(
+          screen.queryByText(
             said(direction, 'student.teacherProfile.pricePerSession', {
               price: pounds(direction, item.perSession_piasters),
             }),
           ),
-        ).toBeTruthy();
+        ).toBeNull();
       }
       expect(screen.getAllByText(said(direction, 'common.track.recitation'))).toHaveLength(1);
       expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(1);
@@ -346,27 +347,17 @@ describe('TeacherProfile', () => {
     });
   });
 
-  it('draws the prices sent in piasters in pounds, whole pounds bare and piasters to two places', async () => {
+  // 006:T075 (in place of «the prices sent in piasters in pounds»): a package of the shape before is
+  // priced in pounds alone, never drawn, whatever the student's country.
+  it('draws no pound of a package of the shape before', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue({
       ...full,
       packages: [recitation, withPiasters],
     });
-    const arabic = await renderIn('rtl', profile());
-    expect(await screen.findByText(full.displayName)).toBeTruthy();
-    expect(wordsOf(arabic)).toEqual(
-      expect.arrayContaining(['1,200 ج.م', '150 ج.م للحلقة', '1,000.50 ج.م', '333.50 ج.م للحلقة']),
-    );
-    await arabic.unmount();
-    const english = await renderIn('ltr', profile());
-    expect(await screen.findByText(full.displayName)).toBeTruthy();
-    expect(wordsOf(english)).toEqual(
-      expect.arrayContaining([
-        'EGP 1,200',
-        'EGP 150 per session',
-        'EGP 1,000.50',
-        'EGP 333.50 per session',
-      ]),
-    );
+    await inBothDirections(profile, async (rendered) => {
+      expect(await screen.findByText(full.displayName)).toBeTruthy();
+      expect(wordsOf(rendered).join('\n')).not.toMatch(/ج\.م|EGP/);
+    });
   });
 
   // 003:T136 (50ي, 50ب8; FR-ISNAD-5): inverted from T030's «no riwaya, tariq or chain».

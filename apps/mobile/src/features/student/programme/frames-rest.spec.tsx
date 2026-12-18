@@ -22,6 +22,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatMoney, formatTime } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
+import { beforeTheQuotes, quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
 
 let mockApi = fakeApi();
@@ -94,9 +95,11 @@ const pressed = (arabic: string, english: string) => async (direction: Direction
 let queries: QueryClient;
 const studentOf = (gender: 'female' | 'male') =>
   queries.setQueryData(ME_QUERY_KEY, { gender, timezone: CAIRO } as MeOutput);
+// 006:T075: the offer served as Egypt's is quoted, in pounds (`__tests__/egypt-quote.ts`).
 const panel =
   (state: EnrollmentProgramme['state'], weeklyTimes?: number, onBookAgain?: () => void) =>
   (): ReactElement => {
+    quoteServed(mockApi.api.programme.get.query, weeklyTimes);
     const props = {
       enrollmentId: ENROLLMENT_ID,
       programme: { state, payBy: null, payReminderFrom: null },
@@ -136,12 +139,16 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
         by(direction, 'عرض الشيخ', "The teacher's offer"),
         by(direction, 'دفعت في التقييم', 'Paid at the assessment'),
         by(direction, 'الإجمالي', 'Total'),
-        by(direction, '9,500 ج.م', 'EGP 9,500'),
+        by(direction, '9,500 ج.م', '9,500 Egyptian pounds'),
         by(direction, 'طريقة الدفع', 'How to pay'),
-        by(direction, 'الإجمالي بالأقساط: 9,500 ج.م', 'Total by instalments: EGP 9,500'),
+        by(
+          direction,
+          'الإجمالي بالأقساط: 9,500 ج.م',
+          'Total by instalments: 9,500 Egyptian pounds',
+        ),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
-        by(direction, '950 ج.م', 'EGP 950'),
-        by(direction, 'ادفع 950 ج.م', 'Pay EGP 950'),
+        by(direction, '950 ج.م', '950 Egyptian pounds'),
+        by(direction, 'ادفع 950 ج.م', 'Pay 950 Egyptian pounds'),
         by(direction, 'رفض العرض', 'Decline the offer'),
       ]);
     });
@@ -162,7 +169,11 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
       inOrder([
-        by(direction, 'الإجمالي بالأقساط: 10,000 ج.م', 'Total by instalments: EGP 10,000'),
+        by(
+          direction,
+          'الإجمالي بالأقساط: 10,000 ج.م',
+          'Total by instalments: 10,000 Egyptian pounds',
+        ),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
         by(direction, 'ثم شهر أخير فيه حلقتان', 'then a last month of 2 sessions'),
       ]);
@@ -428,7 +439,7 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
             `The teacher's offer was not paid before ${when(direction)}, so your weekly times opened to others.`,
           ),
           by(direction, 'رسوم حلقة التقييم', 'Assessment session fee'),
-          by(direction, '500 ج.م، لا تُسترد', 'EGP 500, not refunded'),
+          by(direction, '500 ج.م، لا تُسترد', '500 Egyptian pounds, not refunded'),
         ]);
       });
       // 006:T050: `programme.get` says it; the orders' status is not asked.
@@ -445,6 +456,23 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
       expect(texts()).not.toContain('رسوم حلقة التقييم');
     },
   );
+
+  // 006:T075 (T067's app side): a fee known in pounds alone (an offer with no quote) is not drawn.
+  it('no fee’s row on an offer with no quote, its fee known in pounds alone', async () => {
+    mockApi.api.programme.get.query.mockResolvedValue(
+      beforeTheQuotes(
+        programme({
+          state: 'closed',
+          assessmentPaid_piasters: 50_000,
+          offerLapsed: { bookAgainOpen: false },
+        } as Partial<ProgrammeGetOutput>),
+      ),
+    );
+    await renderIn('rtl', panel('closed')());
+    expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+    expect(texts()).not.toContain('رسوم حلقة التقييم');
+    expect(screen.queryByText(/ج\.م/)).toBeNull();
+  });
 
   it('the fee’s row hides while the amount paid is unknown', async () => {
     closed({ assessmentPaid_piasters: null });

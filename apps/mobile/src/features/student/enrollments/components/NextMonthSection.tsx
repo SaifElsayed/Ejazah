@@ -25,7 +25,6 @@
 // enrollment of its own. The teacher is named by the student's own gender. «ينتهي شهرك … {date}.» is the
 // server's `monthEndsAt` (006:T047), in the student's zone; with none sent, no line.
 import type { MoneyAmount, TimeRequestNextMonthOutput, TimeRequestTime } from '@ijazah/contracts';
-import { type Piasters, piasters } from '@ijazah/money';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -46,7 +45,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
-import { formatPounds, useFormatters, formatMoney } from '../../../../lib/formatters';
+import { useFormatters, formatMoney } from '../../../../lib/formatters';
 import {
   type OptionsOf,
   requestRefusalOf,
@@ -105,9 +104,9 @@ function Section({
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const options = useTimeOptions(enrollmentId, step.kind === 'propose' ? step.of : null);
   const overCap = section.times.length > section.cap;
-  // 006:T060 (FR-808): in the student's own currency where the server answers it, else in pounds.
-  const shown = (amount: MoneyAmount | undefined, worth_piasters: Piasters) =>
-    amount === undefined ? formatPounds(worth_piasters, locale) : formatMoney(amount, locale);
+  // 006:T060 (FR-808): in the student's own currency. 006:T075: never in pounds, so the amounts are
+  // drawn only where the server answers them in it.
+  const money = (amount: MoneyAmount) => formatMoney(amount, locale);
 
   async function act(
     send: () => Promise<unknown>,
@@ -313,25 +312,27 @@ function Section({
           })}
         </Text>
       )}
-      {section.current === null || section.next === null ? null : (
+      {section.current?.total === undefined ||
+      section.next?.unit === undefined ||
+      section.next.total === undefined ? null : (
         <Summary
           rows={[
             {
               label: t('weeklyTimes.nextMonth.thisMonth'),
               value: t('weeklyTimes.nextMonth.monthAmount', {
                 count: section.current.sessionCount,
-                total: shown(section.current.total, piasters(section.current.total_piasters)),
+                total: money(section.current.total),
               }),
             },
             {
               label: t('weeklyTimes.nextMonth.sessionPrice'),
-              value: shown(section.next.unit, piasters(section.next.sessionPrice_piasters)),
+              value: money(section.next.unit),
             },
             {
               label: t('weeklyTimes.nextMonth.nextMonth'),
               value: t('weeklyTimes.nextMonth.monthAmount', {
                 count: section.next.sessionCount,
-                total: shown(section.next.total, piasters(section.next.total_piasters)),
+                total: money(section.next.total),
               }),
               kind: 'total',
             },

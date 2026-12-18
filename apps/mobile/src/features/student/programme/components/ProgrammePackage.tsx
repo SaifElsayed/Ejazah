@@ -12,15 +12,15 @@
 // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
 // is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 // 006:T059 (FR-805, FR-807): each amount in the student's currency, in dollars where nothing is
-// payable, with the amount before the discount where the server explains one.
+// payable, with the amount before the discount where the server explains one. 006:T075: never in
+// pounds; an amount not answered in the student's currency is not drawn.
 import type { DiscoveryProgrammePackage, StudentPrice } from '@ijazah/contracts';
-import { type Piasters, piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
 import { Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import { formatPounds, formatPriceBefore, formatStudentPrice } from '../../../../lib/formatters';
+import { formatPriceBefore, formatStudentPrice } from '../../../../lib/formatters';
 import { usePackageName } from '../../../shared/packages';
 import { useFreeStatus } from '../../booking/api';
 import { TRACK_LABEL } from '../../discovery/tracks';
@@ -37,8 +37,7 @@ export function ProgrammePackage({
   const t = useT();
   const locale = useLocale();
   const packageName = usePackageName();
-  const shown = (price: StudentPrice | undefined, amount_piasters: Piasters) =>
-    price === undefined ? formatPounds(amount_piasters, locale) : formatStudentPrice(price, locale);
+  const shown = (price: StudentPrice) => formatStudentPrice(price, locale);
   const { lowest, highest } = item.sessionPriceRange ?? {};
   const [lowestBefore, highestBefore, feeBefore] = [lowest, highest, item.assessmentPrice].map(
     (price) => (price === undefined ? undefined : formatPriceBefore(price, locale)),
@@ -65,12 +64,11 @@ export function ProgrammePackage({
           tone={item.track === 'ijazah_track' ? 'accent' : 'neutral'}
         />
       </View>
-      <Text variant="body" weight="bold">
-        {t('programme.student.profile.range', {
-          lowest: shown(lowest, piasters(item.priceRange.lowest_piasters)),
-          highest: shown(highest, piasters(item.priceRange.highest_piasters)),
-        })}
-      </Text>
+      {lowest === undefined || highest === undefined ? null : (
+        <Text variant="body" weight="bold">
+          {t('programme.student.profile.range', { lowest: shown(lowest), highest: shown(highest) })}
+        </Text>
+      )}
       {lowestBefore === undefined || highestBefore === undefined ? null : (
         <Text variant="caption" tone="muted">
           {t('pricing.before', {
@@ -90,11 +88,11 @@ export function ProgrammePackage({
             gap: tokens.space['2'],
           }}
         >
-          <Text variant="caption" tone="muted">
-            {t('programme.student.profile.fee', {
-              fee: shown(item.assessmentPrice, piasters(item.assessmentPrice_piasters)),
-            })}
-          </Text>
+          {item.assessmentPrice === undefined ? null : (
+            <Text variant="caption" tone="muted">
+              {t('programme.student.profile.fee', { fee: shown(item.assessmentPrice) })}
+            </Text>
+          )}
           {feeBefore === undefined ? null : (
             <Text variant="caption" tone="muted">
               {t('pricing.before', { price: feeBefore })}

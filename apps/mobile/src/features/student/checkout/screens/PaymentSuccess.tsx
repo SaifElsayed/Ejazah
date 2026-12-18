@@ -37,7 +37,7 @@ import {
 } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
 import { useCheckoutStatus } from '../outcome-api';
-import { summaryPrice } from '../price';
+import { amountRow, summaryPrice } from '../price';
 
 /** The sessions the board lists by name; a line names the last of the rest. */
 const LISTED_SESSIONS = 2;
@@ -122,11 +122,11 @@ function Receipt({
               label: t('student.checkout.orderNumber'),
               value: <OrderReference reference={status.lastOrder.reference} />,
             },
-            {
-              label: t('student.checkout.amountPaid'),
-              value: summaryPrice(status.summary, locale),
-              kind: 'total',
-            },
+            ...amountRow(
+              t('student.checkout.amountPaid'),
+              summaryPrice(status.summary, locale),
+              'total',
+            ),
           ]}
         />
       </View>

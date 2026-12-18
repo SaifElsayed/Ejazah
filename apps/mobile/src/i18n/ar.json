@@ -1531,6 +1531,7 @@
       "package": "الباقة",
       "packageValue": "{subject} · {sessions} · {minutes} دقيقة",
       "pay": "ادفع {amount}",
+      "payNoAmount": "ادفع",
       "payWithin": "أكمل الدفع خلال {time}",
       "slot": "الموعد",
       "slotWithCity": "{slot} ({city})",

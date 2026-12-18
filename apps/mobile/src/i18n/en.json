@@ -1531,6 +1531,7 @@
       "package": "Package",
       "packageValue": "{subject} · {sessions} · {minutes} minutes",
       "pay": "Pay {amount}",
+      "payNoAmount": "Pay",
       "payWithin": "Complete the payment within {time}",
       "slot": "Slot",
       "slotWithCity": "{slot} ({city})",

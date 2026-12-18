@@ -15,6 +15,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatWallClock, formatWeekday } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
+import { quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
 
 let mockApi = fakeApi();
@@ -72,16 +73,20 @@ const label = (direction: Direction, dayOfWeek: number, from: string, to?: strin
 };
 
 let queries: QueryClient;
-const panel = (): ReactElement => (
-  <QueryClientProvider client={queries}>
-    <ProgrammePanel
-      enrollmentId={ENROLLMENT_ID}
-      programme={{ state: 'offered', payBy: null, payReminderFrom: null }}
-      zone={CAIRO}
-      weeklyTimes={2}
-    />
-  </QueryClientProvider>
-);
+// 006:T075: the offer served as Egypt's is quoted, in pounds (`__tests__/egypt-quote.ts`).
+const panel = (): ReactElement => {
+  quoteServed(mockApi.api.programme.get.query, 2);
+  return (
+    <QueryClientProvider client={queries}>
+      <ProgrammePanel
+        enrollmentId={ENROLLMENT_ID}
+        programme={{ state: 'offered', payBy: null, payReminderFrom: null }}
+        zone={CAIRO}
+        weeklyTimes={2}
+      />
+    </QueryClientProvider>
+  );
+};
 const serve = (
   offer: Partial<ProgrammeOffer>,
   assessmentKind: ProgrammeGetOutput['assessmentKind'] = 'paid',
@@ -143,10 +148,10 @@ describe('«عرض الشيخ: الموعد امتدّ إلى ساعة» (soffer
         ),
         by(direction, '60 دقيقة', '60 minutes'),
         by(direction, '40 حلقة', '40 sessions'),
-        by(direction, '300 ج.م', 'EGP 300'),
-        by(direction, '− 500 ج.م', '− EGP 500'),
-        by(direction, '11,500 ج.م', 'EGP 11,500'),
-        by(direction, 'ادفع 11,500 ج.م', 'Pay EGP 11,500'),
+        by(direction, '300 ج.م', '300 Egyptian pounds'),
+        by(direction, '− 500 ج.م', '− 500 Egyptian pounds'),
+        by(direction, '11,500 ج.م', '11,500 Egyptian pounds'),
+        by(direction, 'ادفع 11,500 ج.م', 'Pay 11,500 Egyptian pounds'),
       ];
       const drawn = texts();
       const places = wanted.map((text) => drawn.indexOf(text));

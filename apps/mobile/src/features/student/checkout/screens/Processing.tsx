@@ -145,6 +145,13 @@ function Waiting({ summary }: { readonly summary: CheckoutSummary | undefined })
   const t = useT();
   const locale = useLocale();
   const packageLine = usePackageLine();
+  // 006:T075: the package alone where no amount is drawn.
+  const lineOf = (read: CheckoutSummary) => {
+    const amount = summaryPrice(read, locale);
+    return amount === null
+      ? packageLine(read)
+      : t('student.checkoutProcessing.summary', { package: packageLine(read), amount });
+  };
   return (
     <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', gap: tokens.space['2'] }}>
       <Text variant="title-3" align="center">
@@ -152,10 +159,7 @@ function Waiting({ summary }: { readonly summary: CheckoutSummary | undefined })
       </Text>
       {summary === undefined ? null : (
         <Text variant="callout" tone="muted" align="center">
-          {t('student.checkoutProcessing.summary', {
-            package: packageLine(summary),
-            amount: summaryPrice(summary, locale),
-          })}
+          {lineOf(summary)}
         </Text>
       )}
     </View>

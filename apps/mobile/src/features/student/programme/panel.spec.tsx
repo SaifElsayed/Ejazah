@@ -25,7 +25,6 @@ import {
   type ProgrammeGetOutput,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
@@ -35,8 +34,8 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import {
   formatDate,
+  formatMoney,
   formatNumber,
-  formatPounds,
   formatTime,
   formatWallClock,
   formatWeekday,
@@ -236,10 +235,24 @@ const oneWeeklyTime = () =>
       },
     },
   });
+/** 006:T075: Egypt's amounts as served, in pounds, its own currency. */
+const egp = (minor: number) => ({ currency: 'EGP' as const, amount_minor: minor });
+const pounds = (amount: number, locale: 'ar' | 'en') => formatMoney(egp(amount), locale);
+/** 10,000 less the 500 paid, by ten months of 950, as Egypt's offer is quoted. */
+const QUOTED = {
+  ...OFFER,
+  price: {
+    unit: egp(25_000),
+    total: egp(1_000_000),
+    assessmentPaid: egp(50_000),
+    rest: egp(950_000),
+    months: { count: 10, month: egp(95_000), last: egp(95_000), total: egp(950_000) },
+  },
+};
 /** 006:T051: an offer whose amounts are known, 9,500 over forty sessions once a week: 950 a month. */
 const withAmounts = () => {
   oneWeeklyTime();
-  get().mockResolvedValue(offered({ assessmentPaid_piasters: 50_000 }));
+  get().mockResolvedValue(offered({ assessmentPaid_piasters: 50_000, offer: QUOTED }));
 };
 const CONSENTS = {
   autoRenew: {
@@ -255,7 +268,7 @@ const bothTicks = async () => {
 const payButton = (direction: Direction, amount: number) =>
   screen.queryByRole('button', {
     name: said(direction, 'programme.student.pay.amount', {
-      amount: formatPounds(piasters(amount), localeOf(direction)),
+      amount: pounds(amount, localeOf(direction)),
     }),
   });
 
@@ -267,7 +280,9 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
   // 006:T050's R2 frame (rule d): the rows «مدة الحلقة» and «عدد الحلقات» in place of the package line,
   // no months row, and the deadline as a date and a time in its line.
   it('shows the offer: its texts, sessions, total, months and the deadline as a date and a time', async () => {
-    get().mockResolvedValue(offered());
+    const unpaid = { ...QUOTED.price, assessmentPaid: egp(0), rest: egp(1_000_000) };
+    const { months: _months, ...inFull } = unpaid;
+    get().mockResolvedValue(offered({ offer: { ...OFFER, price: inFull } }));
     await inBothDirections(ui, async (_rendered, direction) => {
       const locale = localeOf(direction);
       await shown(direction);
@@ -285,13 +300,14 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       expect(
         screen.getByText(said(direction, 'common.format.sessions', { count: 40 })),
       ).toBeTruthy();
-      expect(screen.getByText(formatPounds(piasters(1_000_000), locale))).toBeTruthy();
+      expect(screen.getByText(pounds(1_000_000, locale))).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'programme.student.offer.deadline', { when: when(direction, PAY_BY) }),
         ),
       ).toBeTruthy();
-      expect(button(direction, 'programme.student.pay.inFull')).toBeTruthy();
+      // 006:T075: the quoted rest on the button.
+      expect(payButton(direction, 1_000_000)).toBeTruthy();
       expect(button(direction, 'programme.student.cancel.action')).toBeTruthy();
     });
   });
@@ -330,6 +346,8 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
       plan: 'monthly',
       saveCard: true,
       consents: CONSENTS,
+      // 006:T060: the quoted offer's total as shown.
+      quotedTotal: egp(1_000_000),
       idempotencyKey: 'programme-key-1',
     });
     expect(mockOpenAuth).toHaveBeenCalledWith(CHECKOUT_URL, 'ijazah://checkout/return');
@@ -588,7 +606,7 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     // 006:T051 (rule d): the two ticks, with the month's amount.
     oneWeeklyTime();
     get().mockResolvedValue(
-      programme({ renewOpen: true, card: CARD, assessmentPaid_piasters: 50_000 }),
+      programme({ renewOpen: true, card: CARD, assessmentPaid_piasters: 50_000, offer: QUOTED }),
     );
     queries.removeQueries({ queryKey: ['student'] });
     await renderIn('rtl', ui());
@@ -614,7 +632,7 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
   it('«change card» shows both ticks unticked; unticked, it sends nothing, and «pay now» needs no tick', async () => {
     oneWeeklyTime();
     get().mockResolvedValue(
-      programme({ renewOpen: true, card: CARD, assessmentPaid_piasters: 50_000 }),
+      programme({ renewOpen: true, card: CARD, assessmentPaid_piasters: 50_000, offer: QUOTED }),
     );
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
@@ -885,6 +903,22 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
       time: formatWallClock(of.startTimeLocal, localeOf(direction)),
     });
 
+  // 006:T075 (T067's app side): an offer from before the quotes has no amount in the student's
+  // currency, so none is drawn, never its pounds; its months stay offered, their sessions shown.
+  it('an offer with no quote draws no amount, its months’ sessions kept', async () => {
+    timesOf(sunday, tuesday, thursday);
+    get().mockResolvedValue(offered({ monthCount: 4, assessmentPaid_piasters: 50_000 }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await monthly(direction);
+      expect(
+        await screen.findByText(
+          said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
+        ),
+      ).toBeTruthy();
+      expect(JSON.stringify(screen.toJSON())).not.toMatch(/ج\.م|EGP/);
+    });
+  });
+
   it('each swap «تم تبديل [old] بـ [new]»', async () => {
     timesOf(sunday, friday);
     get().mockResolvedValue(
@@ -960,10 +994,17 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
   // Q-f3 (§B 7, §H 55): each month's amount beside its line, of the rest (the total less the
   // assessment as paid, `assessmentPaid_piasters`): 10,000 with a 500 fee over 40 sessions on three
   // times is 2,850 a month, then 950. Unknown (null, a paid assessment not yet processed; or an older
-  // server), the amounts hide and the sessions stay.
+  // server), the amounts hide and the sessions stay. 006:T075: the amounts as Egypt's offer is quoted.
   it('each month’s amount of the rest: 2,850, then 950', async () => {
     timesOf(sunday, tuesday, thursday);
-    get().mockResolvedValue(offered({ monthCount: 4, assessmentPaid_piasters: 50_000 }));
+    const months = { count: 4, month: egp(285_000), last: egp(95_000), total: egp(950_000) };
+    get().mockResolvedValue(
+      offered({
+        monthCount: 4,
+        assessmentPaid_piasters: 50_000,
+        offer: { ...QUOTED, price: { ...QUOTED.price, months } },
+      }),
+    );
     await inBothDirections(ui, async (_rendered, direction) => {
       const locale = localeOf(direction);
       await monthly(direction);
@@ -972,8 +1013,8 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
           said(direction, 'weeklyTimes.offer.monthsFull', { months: 3, sessions: 12 }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(formatPounds(piasters(285_000), locale))).toBeTruthy();
-      expect(screen.getByText(formatPounds(piasters(95_000), locale))).toBeTruthy();
+      expect(screen.getByText(pounds(285_000, locale))).toBeTruthy();
+      expect(screen.getByText(pounds(95_000, locale))).toBeTruthy();
     });
   });
 
@@ -991,7 +1032,7 @@ describe('the offer’s weekly times (006:T043; Q-f4)', () => {
     expect(screen.getByText(ar('weeklyTimes.offer.monthsLast', { sessions: 4 }))).toBeTruthy();
     // Neither the rest's months nor the whole total's (no fee taken as 0).
     for (const amount of [285_000, 95_000, 300_000, 100_000]) {
-      expect(screen.queryByText(formatPounds(piasters(amount), 'ar'))).toBeNull();
+      expect(screen.queryByText(pounds(amount, 'ar'))).toBeNull();
     }
   });
 });
