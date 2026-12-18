@@ -476,6 +476,51 @@ describe('enrollmentStatusOf: the enrollment as the server holds it (FR-380 to F
     expect(await priceOf({})).toBeUndefined();
   });
 
+  // 006:T075 (the integration's word, 2026-12-18): an enrollment of a package of the shape before,
+  // charged in pounds, has no quote; its status answers its pounds as the price where the hold it was
+  // paid from was placed in a country of the pound (Egypt), as its checkout did; elsewhere none.
+  describe('a package of the shape before’s price in the hold’s country (006:T075)', () => {
+    const statusIn = async (
+      holdCountry: string | null,
+      country: PricingCountryAnswer,
+      held: PackageRow = pkg,
+    ) => {
+      const prices = checkoutPricesStandIn({ ijazah_track: 500, recitation: 400 }, country);
+      const status = await enrollmentStatusOf(
+        tx,
+        STUDENT,
+        ENROLLMENT,
+        { ...storeOf({ pkg: held }), holdCountryOf: async () => holdCountry },
+        prices.countries,
+      );
+      return { price: status.summary.price, asked: prices.asked };
+    };
+
+    it('answers Egypt the snapshot’s pounds, read by the hold’s country', async () => {
+      const { price, asked } = await statusIn('EG', {
+        payable: true,
+        country: 'EG',
+        currency: 'EGP',
+      });
+      expect(price).toEqual({ currency: 'EGP', amount_minor: 100_000 });
+      expect(asked).toEqual([{ userId: null, claim: { code: 'EG', source: 'play' } }]);
+    });
+
+    it('answers a Saudi hold, a hold with no country and a programme package none', async () => {
+      expect(
+        (await statusIn('SA', { payable: true, country: 'SA', currency: 'SAR' })).price,
+      ).toBeUndefined();
+      const none = await statusIn(null, { payable: true, country: 'EG', currency: 'EGP' });
+      expect(none.price).toBeUndefined();
+      expect(none.asked).toEqual([]);
+      const programmePackage = { ...pkg, isProgramme: true } as unknown as PackageRow;
+      expect(
+        (await statusIn('EG', { payable: true, country: 'EG', currency: 'EGP' }, programmePackage))
+          .price,
+      ).toBeUndefined();
+    });
+  });
+
   it('answers a cancellation with its reason', async () => {
     const cancelled = {
       ...enrollment,

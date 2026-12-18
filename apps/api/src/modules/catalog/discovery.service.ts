@@ -301,6 +301,7 @@ async function profileAnswerOf(
 function cheapestOf(
   offered: readonly (FixedTerms | DollarProgrammeTerms)[],
   prices: StudentPrices | undefined,
+  readsPounds = false,
 ): Pick<DiscoveryCard, 'lowestPerSession' | 'lowestPerSession_piasters'> | null {
   const [first_usd_cents, ...rest_usd_cents] = offered.flatMap((pkg) =>
     pkg.isProgramme ? dollarsOf(pkg) : [],
@@ -316,9 +317,14 @@ function cheapestOf(
     ),
   ];
   if (one_piasters === undefined) return null;
+  const lowest_piasters = lowest([one_piasters, ...others_piasters]);
+  // 006:T075: packages of the shape before alone, in pounds: their cheapest to a student who reads
+  // pounds only, as the teacher's page answers them.
+  const shown =
+    cheapest?.shown ?? (readsPounds ? { price: money('EGP', lowest_piasters) } : undefined);
   return {
-    lowestPerSession_piasters: toPlainNumber(lowest([one_piasters, ...others_piasters])),
-    ...(cheapest === undefined ? {} : { lowestPerSession: cheapest.shown }),
+    lowestPerSession_piasters: toPlainNumber(lowest_piasters),
+    ...(shown === undefined ? {} : { lowestPerSession: shown }),
   };
 }
 
@@ -448,6 +454,7 @@ export class DiscoveryService implements DiscoveryCatalog {
         listing,
         approved,
         prices: this.#pricesFor(tx, reader),
+        pounds: this.#poundsFor(tx, reader),
       }),
       after === undefined ? this.#tabs(tx, requester, offerings) : undefined,
       after === undefined ? this.#trackTabs(tx, requester, listing) : undefined,
@@ -660,11 +667,14 @@ export class DiscoveryService implements DiscoveryCatalog {
       listing,
       approved,
       prices,
+      pounds,
     }: {
       readonly openTracks: ReadonlySet<PackageTrack>;
       readonly listing: Listing;
       readonly approved: readonly ApprovedIjazahRow[];
       readonly prices: () => Promise<StudentPrices>;
+      /** 006:T075: whether the reader reads pounds, read only where a teacher has fixed packages alone. */
+      readonly pounds: () => Promise<boolean>;
     },
   ): Promise<{ cards: DiscoveryCard[]; pricing?: StudentPrices['pricing'] }> {
     if (page.length === 0) return { cards: [] };
@@ -684,8 +694,13 @@ export class DiscoveryService implements DiscoveryCatalog {
     const shown = packages.filter((pkg) => isShown(pkg, openTracks));
     const packagesBy = groupBy(shown, ({ teacherUserId }) => teacherUserId);
     const read = shown.some(({ isProgramme }) => isProgramme) ? await prices() : undefined;
+    const fixedAlone = page.some(({ id }) => {
+      const own = packagesBy.get(id) ?? [];
+      return own.length > 0 && own.every(({ isProgramme }) => !isProgramme);
+    });
+    const readsPounds = fixedAlone ? await pounds() : false;
     const cards = page.flatMap((teacher, index): DiscoveryCard[] => {
-      const cheapest = cheapestOf(packagesBy.get(teacher.id) ?? [], read);
+      const cheapest = cheapestOf(packagesBy.get(teacher.id) ?? [], read, readsPounds);
       // Deactivated since the candidates were read: no longer a candidate, so no card.
       if (cheapest === null) return [];
       const matched = matches?.[index];

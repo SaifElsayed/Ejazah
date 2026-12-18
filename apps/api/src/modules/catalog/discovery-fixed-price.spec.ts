@@ -48,7 +48,7 @@ function teacher(id: string): VisibleTeacher {
   };
 }
 
-async function fixedPackageFor(country: PricingCountryAnswer) {
+function serviceFor(country: PricingCountryAnswer) {
   const standIn = pricingStandIn({ country });
   const settings: Record<string, number> = {
     discovery_page_size: 20,
@@ -61,12 +61,14 @@ async function fixedPackageFor(country: PricingCountryAnswer) {
     storage: { temporaryLink: async () => 'https://files.invalid/x' },
     pricing: { ...standIn, usesTaken: async () => 0 },
     store: {
-      offerings: async () => [],
+      offerings: async () => [
+        { teacherUserId: TEACHER, subjectId: SUBJECT.id, track: 'recitation', isProgramme: false },
+      ],
       riwayas: async () => [],
       subjectsOf: async () => [],
       activeSubjects: async () => [],
       fold: async (_tx, texts) => [...texts],
-      packagesOf: async () => [],
+      packagesOf: async () => [{ teacherUserId: TEACHER, ...FIXED }],
       profilePackagesOf: async () => [FIXED],
       visibleTeachers: async (_tx, _requester, { teacherIds }) => teacherIds.map(teacher),
       visibleTeacherPage: async (_tx, _requester, { candidateIds }) => candidateIds.map(teacher),
@@ -75,7 +77,11 @@ async function fixedPackageFor(country: PricingCountryAnswer) {
       approvedChainsOf: async () => [],
     },
   });
-  const answer = await service.teacher(TX, MALE, { teacherId: TEACHER }, STUDENT);
+  return service;
+}
+
+async function fixedPackageFor(country: PricingCountryAnswer) {
+  const answer = await serviceFor(country).teacher(TX, MALE, { teacherId: TEACHER }, STUDENT);
   const [pkg] = answer.packages;
   if (pkg === undefined || pkg.isProgramme === true) throw new Error('no fixed package');
   return { pkg, answer };
@@ -106,5 +112,34 @@ describe('a package of the shape before on the teacher’s page (006:T075)', () 
     expect(pkg).not.toHaveProperty('perSession');
     // No programme package: the page answers no pricing, as before.
     expect(answer).not.toHaveProperty('pricing');
+  });
+});
+
+// The integration's word (2026-12-18): discovery's card of a teacher with such packages alone, its
+// cheapest session by the same rule.
+describe('the card of a teacher with packages of the shape before alone (006:T075)', () => {
+  const cardFor = async (country: PricingCountryAnswer) => {
+    const { cards } = await serviceFor(country).browse(TX, MALE, {}, STUDENT);
+    const [card] = cards;
+    if (card === undefined) throw new Error('no card');
+    return card;
+  };
+
+  it('answers Egypt its cheapest session in pounds, the published field kept', async () => {
+    const card = await cardFor(payable('EG', 'EGP'));
+    expect(card.lowestPerSession).toEqual({ price: { currency: 'EGP', amount_minor: 15_000 } });
+    expect(card.lowestPerSession_piasters).toBe(15_000);
+  });
+
+  it.each<[string, PricingCountryAnswer]>([
+    ['a Saudi student', payable('SA', 'SAR')],
+    [
+      'a student who cannot pay',
+      { payable: false, cause: 'country_off', country: 'EG', currency: 'EGP' },
+    ],
+  ])('answers %s none', async (_who, country) => {
+    const card = await cardFor(country);
+    expect(card).not.toHaveProperty('lowestPerSession');
+    expect(card.lowestPerSession_piasters).toBe(15_000);
   });
 });
