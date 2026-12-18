@@ -654,6 +654,16 @@
     },
     "centre": {
       "emptyTeacher": "We will tell you here about anything new in your sessions and your students’ requests.",
+      "kind": {
+        "certificate_name_requested": {
+          "body": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
+          "title": "Your name on the certificate"
+        },
+        "programme_offer_received": {
+          "body": "See the offer before its time runs out.",
+          "title": "Your teacher's offer arrived"
+        }
+      },
       "more": "Show more",
       "other": {
         "body": "Update the app to see its details.",

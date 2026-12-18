@@ -7,6 +7,11 @@
 // A row opens what it names, by the viewer's role: a payment its enrollment (the student's alone), any
 // other kind its session. A row that names neither opens nothing. A target that is gone or no longer
 // the person's is refused by its own screen, which says so and goes back.
+//
+// 005:T048 (decisions 11, 29; M11): the two kinds 006:T047 records for the student,
+// `certificate_name_requested` and `programme_offer_received`, name the enrollment only and open
+// its page, where the ijazah request's name and the programme's offer are answered. Their push words
+// say «open the app», so the centre says them in words of its own (`notifications.centre.kind.*`).
 import type { NotificationItem } from '@ijazah/contracts';
 
 import type { IconName } from '../../../design/primitives';
@@ -67,6 +72,20 @@ const KINDS: Readonly<Record<string, KindWords>> = {
     title: 'notifications.push.payment_expired.title',
     body: 'notifications.push.payment_expired.body',
     icon: 'credit-card',
+    tone: 'warning',
+    opens: 'enrollment',
+  },
+  certificate_name_requested: {
+    title: 'notifications.centre.kind.certificate_name_requested.title',
+    body: 'notifications.centre.kind.certificate_name_requested.body',
+    icon: 'award',
+    tone: 'warning',
+    opens: 'enrollment',
+  },
+  programme_offer_received: {
+    title: 'notifications.centre.kind.programme_offer_received.title',
+    body: 'notifications.centre.kind.programme_offer_received.body',
+    icon: 'file-text',
     tone: 'warning',
     opens: 'enrollment',
   },

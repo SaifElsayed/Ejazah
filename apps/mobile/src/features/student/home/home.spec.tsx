@@ -382,6 +382,47 @@ describe('Main (003:T137)', () => {
     });
   });
 
+  // 005:T048 (decisions 11, 29; M11): the teacher's request waiting on the student's name
+  // (`certificateNameWanted`, 006:T047) is a row of «مطلوب منك» opening the enrollment, where the
+  // ijazah request's panel takes the name. The teacher is named by the student's own gender, as the
+  // first-time home names them: every pairing is of one gender (SRS §3.7).
+  describe('the certificate’s name wanted (005:T048)', () => {
+    const certificateNameWanted = { enrollmentId: E2, teacher };
+
+    it.each([
+      ['female', female],
+      ['male', male],
+    ] as const)('draws its row by a %s student’s teachers, opening the enrollment', async (gender, account) => {
+      queries.setQueryData(ME_QUERY_KEY, account);
+      mockApi.api.account.me.query.mockResolvedValue(account);
+      answer(home({ certificateNameWanted }));
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.home.required.certificateName', { gender })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'student.home.required.title'))).toBeTruthy();
+      });
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(
+        await screen.findByText(ar('student.home.required.certificateName', { gender })),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/enrollments/[id]',
+        params: { id: E2 },
+      });
+    });
+
+    it('draws no such row, and no section, once the field is gone', async () => {
+      answer(home());
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+      expect(
+        screen.queryByText(ar('student.home.required.certificateName', { gender: 'female' })),
+      ).toBeNull();
+      expect(screen.queryByText(ar('student.home.required.title'))).toBeNull();
+    });
+  });
+
   // R3 integration (Q-D1 (a), the owner's word): «a month's instalment», a payment row by its due
   // point, opening the enrollment where it is paid.
   it('a month to pay: «ادفع قسط الشهر» with its due point, opening the enrollment', async () => {

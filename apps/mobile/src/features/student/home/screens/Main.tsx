@@ -11,6 +11,8 @@
 // student (`assessmentClaimWaiting`).
 // 002:T227 (decision 23; m4): the home registers the phone's push when it is already allowed, and asks
 // nothing (`useRegisterIfAllowed`).
+// 005:T048 (decisions 11, 29; M11): «مطلوب منك» draws the certificate's name waiting on the student
+// (`certificateNameWanted`), its teacher named by the student's gender.
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
 import { View } from 'react-native';
@@ -78,7 +80,13 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
       {online ? null : <OfflineBanner onRetry={readAgain} />}
       {notice}
       <HomeGreeting name={account.displayName} zone={zone} bell={bell} />
-      <RequiredSection rows={home.required} claim={home.assessmentClaimWaiting} zone={zone} />
+      <RequiredSection
+        rows={home.required}
+        claim={home.assessmentClaimWaiting}
+        name={home.certificateNameWanted}
+        gender={account.gender}
+        zone={zone}
+      />
       {home.hero === undefined ? null : (
         <HomeHero hero={home.hero} zone={zone} onEnded={readAgain} />
       )}
