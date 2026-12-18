@@ -14,8 +14,9 @@ import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
-import { formatPounds, formatMoney } from '../../../lib/formatters';
+import { formatMoney } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
 
 let mockApi = fakeApi();
@@ -73,14 +74,18 @@ const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
 const pounds = (direction: Direction, amount: number) =>
-  formatPounds(piasters(amount), localeOf(direction));
+  formatMoney({ currency: 'EGP', amount_minor: amount }, localeOf(direction));
 
 let queries: QueryClient;
-const ui = () => (
-  <QueryClientProvider client={queries}>
-    <ProgrammePanel enrollmentId={ENROLLMENT_ID} programme={marker} zone={CAIRO} />
-  </QueryClientProvider>
-);
+// 006:T075: the offer served as Egypt's is quoted, in pounds (`__tests__/egypt-quote.ts`).
+const ui = () => {
+  quoteServed(mockApi.api.programme.get.query);
+  return (
+    <QueryClientProvider client={queries}>
+      <ProgrammePanel enrollmentId={ENROLLMENT_ID} programme={marker} zone={CAIRO} />
+    </QueryClientProvider>
+  );
+};
 
 beforeEach(() => {
   mockApi = fakeApi();
@@ -122,10 +127,14 @@ describe('the offer’s «دفعت في التقييم» line (006:T050, R2)', (
     });
   });
 
-  it('draws no line while what the assessment paid is unknown, the total as served', async () => {
+  // 006:T075: unknown, the offer has no quote, so no total either, never its pounds.
+  it('draws no line while what the assessment paid is unknown, nor a total', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(offered({ assessmentPaid_piasters: null }));
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText(pounds(direction, TOTAL))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'programme.student.offer.sessionCount')),
+      ).toBeTruthy();
+      expect(screen.queryByText(/ج\.م|Egyptian pounds/)).toBeNull();
       expect(
         screen.queryByText(said(direction, 'programme.student.offer.assessmentPaid')),
       ).toBeNull();
@@ -192,7 +201,9 @@ describe('the recitation offer’s renewal line (006:T050, R2)', () => {
   });
 
   it('says nothing of it on an ijazah offer', async () => {
-    mockApi.api.programme.get.query.mockResolvedValue(offered({ monthCount: 10 }));
+    mockApi.api.programme.get.query.mockResolvedValue(
+      offered({ monthCount: 10, assessmentPaid_piasters: 0 }),
+    );
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(pounds(direction, TOTAL))).toBeTruthy();
       expect(

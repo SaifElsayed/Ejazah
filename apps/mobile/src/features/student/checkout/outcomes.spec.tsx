@@ -10,7 +10,6 @@
 // T065 of specs/004-sessions: a read refused `RATE_LIMITED` says when to try again on every outcome.
 import type { CheckoutStatusOutput, EnrollmentSession, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters } from '@ijazah/money';
 import {
   focusManager,
   onlineManager,
@@ -26,7 +25,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import {
   formatCalendarDate,
   formatDate,
-  formatPounds,
+  formatMoney,
   formatTime,
   formatWeekday,
   weekdayIn,
@@ -96,6 +95,8 @@ const summary: CheckoutStatusOutput['summary'] = {
   sessionCount: 8,
   sessionDurationMinutes: 45,
   price_piasters: 120_000,
+  // 006:T075: Egypt's summary carries its price in pounds, the student's own currency.
+  price: { currency: 'EGP', amount_minor: 120_000 },
 };
 
 /** Eight Thursdays at 20:00 in Cairo (UTC+2 in November and December 2026). */
@@ -153,7 +154,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const named = (direction: Direction) => (direction === 'rtl' ? QURAN.nameAr : QURAN.nameEn);
 const pounds = (direction: Direction) =>
-  formatPounds(piasters(summary.price_piasters), localeOf(direction));
+  formatMoney({ currency: 'EGP', amount_minor: summary.price_piasters }, localeOf(direction));
 const packageShort = (direction: Direction) =>
   // 003:T135 (rule d): a recitation package is named by its track, never by its subject.
   said(direction, 'common.format.packageShort', {

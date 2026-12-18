@@ -23,6 +23,7 @@ import en from '../../../i18n/en.json';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { beforeTheQuotes, quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
 
 let mockApi = fakeApi();
@@ -53,8 +54,9 @@ const OFFER = {
   sessionPrice_piasters: 25_000,
   offeredAt: '2026-11-23T16:00:00.000Z',
 } as const;
-const serve = (of: Partial<ProgrammeGetOutput> = {}) =>
-  mockApi.api.programme.get.query.mockResolvedValue({
+/** 006:T075: `before`, an offer from before the quotes (`__tests__/egypt-quote.ts`). */
+const serve = (of: Partial<ProgrammeGetOutput> = {}, before = false) => {
+  const served = {
     state: 'offered',
     offerDueAt: null,
     payBy: '2026-11-26T16:00:00.000Z',
@@ -77,7 +79,11 @@ const serve = (of: Partial<ProgrammeGetOutput> = {}) =>
     assessmentKind: 'paid',
     assessmentPaid_piasters: 50_000,
     ...of,
-  } as ProgrammeGetOutput);
+  } as ProgrammeGetOutput;
+  return mockApi.api.programme.get.query.mockResolvedValue(
+    before ? beforeTheQuotes(served) : served,
+  );
+};
 const running = (of: Partial<ProgrammeGetOutput> = {}) =>
   serve({
     state: 'active',
@@ -160,16 +166,20 @@ const changeCard = async (direction: Direction) =>
   fireEvent.press(await screen.findByText(by(direction, 'تغيير البطاقة', 'Change card')));
 
 let queries: QueryClient;
-const panel = (state: EnrollmentProgramme['state'], weeklyTimes?: number) => (): ReactElement => (
-  <QueryClientProvider client={queries}>
-    <ProgrammePanel
-      enrollmentId={ENROLLMENT_ID}
-      programme={{ state, payBy: null, payReminderFrom: null }}
-      zone={CAIRO}
-      weeklyTimes={weeklyTimes}
-    />
-  </QueryClientProvider>
-);
+// 006:T075: the offer served as Egypt's is quoted, in pounds (`__tests__/egypt-quote.ts`).
+const panel = (state: EnrollmentProgramme['state'], weeklyTimes?: number) => (): ReactElement => {
+  quoteServed(mockApi.api.programme.get.query, weeklyTimes);
+  return (
+    <QueryClientProvider client={queries}>
+      <ProgrammePanel
+        enrollmentId={ENROLLMENT_ID}
+        programme={{ state, payBy: null, payReminderFrom: null }}
+        zone={CAIRO}
+        weeklyTimes={weeklyTimes}
+      />
+    </QueryClientProvider>
+  );
+};
 const consents = (amount: number, termsVersion = '2026-10') => ({
   autoRenew: {
     textVersion: AUTO_RENEW_CONSENT_VERSION,
@@ -273,6 +283,7 @@ describe('the two ticks at the first monthly payment (006:T051, SRS DEC-145)', (
       enrollmentId: ENROLLMENT_ID,
       plan: 'monthly',
       saveCard: false,
+      quotedTotal: { currency: 'EGP', amount_minor: 145_000 },
       idempotencyKey: 'consent-key',
     });
     await cleanup();
@@ -342,6 +353,7 @@ describe('the two ticks at the first monthly payment (006:T051, SRS DEC-145)', (
       plan: 'monthly',
       saveCard: true,
       consents: consents(95_000),
+      quotedTotal: { currency: 'EGP', amount_minor: 1_000_000 },
       idempotencyKey: 'consent-key',
     });
   });
@@ -358,6 +370,7 @@ describe('the two ticks at the first monthly payment (006:T051, SRS DEC-145)', (
       enrollmentId: ENROLLMENT_ID,
       plan: 'monthly',
       saveCard: false,
+      quotedTotal: { currency: 'EGP', amount_minor: 1_000_000 },
       idempotencyKey: 'consent-key',
     });
   });
@@ -378,6 +391,7 @@ describe('the two ticks at the first monthly payment (006:T051, SRS DEC-145)', (
       enrollmentId: ENROLLMENT_ID,
       plan: 'in_full',
       saveCard: false,
+      quotedTotal: { currency: 'EGP', amount_minor: 1_000_000 },
       idempotencyKey: 'consent-key',
     });
   });
@@ -399,7 +413,7 @@ describe('the two ticks at the first monthly payment (006:T051, SRS DEC-145)', (
       panel('offered', 1),
       () => void serve({ assessmentPaid_piasters: null } as Partial<ProgrammeGetOutput>),
     ],
-    ['the weekly times', panel('offered'), () => void serve()],
+    ['the weekly times', panel('offered'), () => void serve({}, true)],
     [
       'the Terms’ version',
       panel('offered', 1),

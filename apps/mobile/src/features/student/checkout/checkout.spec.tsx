@@ -18,7 +18,7 @@ import type {
   MeOutput,
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters, usdCents } from '@ijazah/money';
+import { usdCents } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -26,12 +26,7 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
-import {
-  formatCalendarDate,
-  formatDollars,
-  formatMoney,
-  formatPounds,
-} from '../../../lib/formatters';
+import { formatCalendarDate, formatDollars, formatMoney } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import {
   Checkout,
@@ -87,6 +82,8 @@ const recitationSummary: CheckoutSummary = {
   sessionCount: 8,
   sessionDurationMinutes: 45,
   price_piasters: 120_000,
+  // 006:T075: Egypt's summary carries its price in pounds, the student's own currency.
+  price: { currency: 'EGP', amount_minor: 120_000 },
 };
 
 /** The run a confirmation now would give: eight Thursdays at 09:00 in Cairo (FR-368, FR-386). */
@@ -111,8 +108,9 @@ const hold = (
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const locale = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
+// 006:T075: Egypt's amounts as its summary serves them, in pounds, its own currency.
 const price = (direction: Direction, amount: number) =>
-  formatPounds(piasters(amount), locale(direction));
+  formatMoney({ currency: 'EGP', amount_minor: amount }, locale(direction));
 /** 003:T135 (rule d): the package named by its track, «إجازة برواية …» with a listed riwaya. */
 const packageName = (direction: Direction, summary: CheckoutSummary) =>
   summary.riwaya === undefined
@@ -214,8 +212,9 @@ describe('Checkout in the student’s currency (006:T059)', () => {
 
   it('draws dollars and the reason in place of Pay where the country cannot be paid from', async () => {
     const notPayable = { cause: 'country_off', price_usd_cents: 300 } as const;
+    const { price: _egp, ...unpriced } = recitationSummary;
     mockApi.api.checkout.current.query.mockResolvedValue(
-      hold({ summary: { ...recitationSummary, notPayable } }),
+      hold({ summary: { ...unpriced, notPayable } }),
     );
     await inBothDirections(
       withQueries(() => <Checkout />),
@@ -438,6 +437,7 @@ describe('Checkout: Pay sends the summary the screen shows (the owner, 2026-11-0
         holdId: HOLD_ID,
         quoted: {
           price_piasters: 120_000,
+          price: { currency: 'EGP', amount_minor: 120_000 },
           sessionCount: 8,
           sessionDurationMinutes: 45,
           track: 'recitation',
@@ -503,7 +503,12 @@ describe('Checkout: Pay sends the summary the screen shows (the owner, 2026-11-0
   });
 
   it('on SUMMARY_CHANGED reads the summary again, shows it, and pays only on a new press', async () => {
-    const changed = { ...recitationSummary, price_piasters: 150_000, sessionCount: 10 };
+    const changed = {
+      ...recitationSummary,
+      price_piasters: 150_000,
+      price: { currency: 'EGP' as const, amount_minor: 150_000 },
+      sessionCount: 10,
+    };
     mockApi.api.checkout.current.query
       .mockResolvedValueOnce(hold())
       .mockResolvedValue(hold({ summary: changed }));
@@ -532,6 +537,7 @@ describe('Checkout: Pay sends the summary the screen shows (the owner, 2026-11-0
     );
     expect(second?.quoted).toEqual({
       price_piasters: 150_000,
+      price: { currency: 'EGP', amount_minor: 150_000 },
       sessionCount: 10,
       sessionDurationMinutes: 45,
       track: 'recitation',

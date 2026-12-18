@@ -12,18 +12,12 @@
 // the student's currency, in dollars where nothing is payable, with the price before the discount
 // where the server explains one.
 import type { DiscoveryCard } from '@ijazah/contracts';
-import { piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
 import { Avatar, Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import {
-  formatPounds,
-  formatPriceBefore,
-  formatStudentPrice,
-  useFormatters,
-} from '../../../../lib/formatters';
+import { formatPriceBefore, formatStudentPrice, useFormatters } from '../../../../lib/formatters';
 import { useRiwayaName } from '../../../shared/packages';
 import { TAB_LABEL } from '../tracks';
 
@@ -112,14 +106,12 @@ export function TeacherCard({
             })}
           </Text>
         )}
-        <Text variant="callout" weight="bold">
-          {t('student.discovery.card.from', {
-            price:
-              price === undefined
-                ? formatPounds(piasters(card.lowestPerSession_piasters), locale)
-                : formatStudentPrice(price, locale),
-          })}
-        </Text>
+        {/* 006:T075: never in pounds; no price where none is in the student's own currency. */}
+        {price === undefined ? null : (
+          <Text variant="callout" weight="bold">
+            {t('student.discovery.card.from', { price: formatStudentPrice(price, locale) })}
+          </Text>
+        )}
         {before === undefined ? null : (
           <Text variant="caption" tone="muted">
             {t('pricing.before', { price: before })}

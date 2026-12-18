@@ -47,11 +47,12 @@ export function useTeacherShareRate(): number | undefined {
  * 003:T113 (SRS DEC-88): the other teachers' average price per session on the editor's track and
  * length. 003:T143 (the owner's C5 (أ), 2026-12-13): `unread` while the answer is awaited (or failed),
  * `none` when it came with none (fewer than three other teachers), else `read` with the amount in US
- * cents and, while its currency has a rate, its equivalent (006:T058, FR-704a).
+ * cents and, while its currency has a rate, its equivalent (006:T058, FR-704a). 006:T074: `none`
+ * carries the server's `minTeachers` (`price_average_min_teachers`), the number its line writes.
  */
 export type AveragePrice =
   | { readonly state: 'unread' }
-  | { readonly state: 'none' }
+  | { readonly state: 'none'; readonly minTeachers: number | undefined }
   | {
       readonly state: 'read';
       readonly average_usd_cents: UsdCents;
@@ -59,8 +60,8 @@ export type AveragePrice =
     };
 
 function averageOf(answer: PackagesAveragePriceOutput): AveragePrice {
-  const { averagePerSession_usd_cents, averageEquivalent } = answer;
-  if (averagePerSession_usd_cents === undefined) return { state: 'none' };
+  const { averagePerSession_usd_cents, averageEquivalent, minTeachers } = answer;
+  if (averagePerSession_usd_cents === undefined) return { state: 'none', minTeachers };
   return {
     state: 'read',
     average_usd_cents: usdCents(averagePerSession_usd_cents),

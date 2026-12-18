@@ -141,12 +141,17 @@ export function ProgrammePriceFields({
 }) {
   const t = useT();
   // The same reads each length draws (one query per length, shared): the note under the three shows
-  // while any of them has an average; the line for fewer than 3 once all are read with none.
+  // while any of them has an average; the line for fewer than 3 once all are read with none, its
+  // number the server's (006:T074), so no line while an answer carries none.
   const averages = [
     useAveragePrice(track, 30),
     useAveragePrice(track, 45),
     useAveragePrice(track, 60),
   ];
+  const none = averages.flatMap((average) =>
+    average.state === 'none' ? [average.minTeachers] : [],
+  );
+  const minTeachers = none.length === averages.length ? none[0] : undefined;
   return (
     <>
       <Text variant="headline">{t('money.packageEditor.heading')}</Text>
@@ -164,9 +169,9 @@ export function ProgrammePriceFields({
           {t('money.packageEditor.averageNote')}
         </Text>
       ) : null}
-      {averages.every(({ state }) => state === 'none') ? (
+      {minTeachers !== undefined ? (
         <Text variant="caption" tone="muted">
-          {t('money.packageEditor.averageNone')}
+          {t('money.packageEditor.averageNone', { count: minTeachers })}
         </Text>
       ) : null}
     </>

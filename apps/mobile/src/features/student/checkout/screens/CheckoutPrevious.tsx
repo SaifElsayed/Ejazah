@@ -42,7 +42,7 @@ import { CHECKOUT_CURRENT_QUERY_KEY, useCheckoutCurrent, useContinue } from '../
 import { OrderSummary } from '../components/OrderSummary';
 import { useSecondsLeft } from '../countdown';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout, openProgrammeCheckout } from '../hosted';
-import { summaryPrice } from '../price';
+import { amountRow, summaryPrice } from '../price';
 import { CheckoutExpired } from './CheckoutExpired';
 
 /** The earlier order's enrollment and its expiry, when it can still be continued. */
@@ -210,10 +210,7 @@ function PreviousOrder({
         summary={summary}
         label={t('student.checkoutPrevious.a11y.previousOrder')}
         rows={[
-          {
-            label: t('student.checkout.amount'),
-            value: summaryPrice(summary, locale),
-          },
+          ...amountRow(t('student.checkout.amount'), summaryPrice(summary, locale)),
           {
             label: t('student.checkoutPrevious.payWithin'),
             value: (

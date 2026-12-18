@@ -487,6 +487,26 @@ describe('SlotEditor', () => {
     expect(screen.queryByText(ar('teacher.availability.disableSheet.textBooked'))).toBeNull();
   });
 
+  // 006:T077 (T048 (3)): an overlap with a closed time still held for a student says so.
+  it('says SLOT_OVERLAP over a closed time still held in its own words, in both languages', async () => {
+    for (const direction of ['rtl', 'ltr'] as const) {
+      listed([]);
+      mockApi.api.teacher.slots.create.mutate.mockRejectedValue(
+        apiError('SLOT_OVERLAP', [{ path: 'cause', code: 'overlaps_time_in_use' }]),
+      );
+      await openNew(direction);
+      await chooseNew(direction, 0, '19:00', 60);
+      await fireEvent.press(save(direction));
+      expect(
+        await screen.findByText(said(direction, 'teacher.availability.editor.error.timeInUse')),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(said(direction, 'teacher.availability.editor.error.overlap')),
+      ).toBeNull();
+      await screen.unmount();
+    }
+  });
+
   it('enables a disabled slot again, and says an overlap on enabling', async () => {
     listed([TUE_DISABLED]);
     await renderIn('rtl', withQueries(() => <Availability />)());

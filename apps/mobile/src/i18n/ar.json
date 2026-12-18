@@ -518,7 +518,7 @@
     },
     "packageEditor": {
       "averageNote": "المتوسط من أسعار الشيوخ الآخرين في المسار نفسه وبالمدة نفسها. للعلم فقط، والسعر سعرك.",
-      "averageNone": "لا يظهر متوسط الأسعار هنا حتى يكون في المسار نفسه وبالمدة نفسها 3 شيوخ آخرون على الأقل.",
+      "averageNone": "لا يظهر متوسط الأسعار هنا حتى يكون في المسار نفسه وبالمدة نفسها {count, plural, one {شيخ واحد آخر} two {شيخان آخران} few {# شيوخ آخرون} many {# شيخًا آخر} other {# شيخ آخر}} على الأقل.",
       "teacherShare": "نصيبك من هذا السعر {amount} ج.م",
       "averagePrice": "متوسط الشيوخ {amount} ج.م",
       "heading": "السعر بالدولار",
@@ -1541,6 +1541,7 @@
       "package": "الباقة",
       "packageValue": "{subject} · {sessions} · {minutes} دقيقة",
       "pay": "ادفع {amount}",
+      "payNoAmount": "ادفع",
       "payWithin": "أكمل الدفع خلال {time}",
       "slot": "الموعد",
       "slotWithCity": "{slot} ({city})",

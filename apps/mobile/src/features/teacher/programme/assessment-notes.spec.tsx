@@ -285,6 +285,43 @@ describe('«تعديل ملاحظات التقييم» (tnotes)', () => {
     expect(update.mock.calls[1]).toEqual(update.mock.calls[0]);
   });
 
+  // 005:T050 (T043): the two refusals in their words, `chat_blocked` after the student's gender (the
+  // pair's, theirs being one while the genders agree); any other cause stays the general failure.
+  it.each([
+    [
+      'gender_mismatch',
+      'male',
+      'لا يمكن تعديل الملاحظات بعد تصحيح بيانات الحساب، وما كُتب يبقى ظاهرًا.',
+    ],
+    ['chat_blocked', 'male', 'لا يمكن تعديل الملاحظات ما دام الطالب قد حظرك في الدردشة.'],
+    ['chat_blocked', 'female', 'لا يمكن تعديل الملاحظات ما دامت الطالبة قد حظرتك في الدردشة.'],
+  ] as const)('a save refused %s (%s) says why', async (cause, gender, words) => {
+    teacherOf(gender);
+    update.mockRejectedValueOnce(apiError('CONFLICT', [{ path: 'cause', code: cause }]));
+    await renderIn('rtl', panel());
+    await open('rtl');
+    await fireEvent.changeText(field(), 'نص جديد');
+    await fireEvent.press(button('rtl', SAVE));
+    await waitFor(() => expect(texts()).toContain(words));
+    expect(field().props.value).toBe('نص جديد');
+  });
+
+  it('a save refused for another cause stays the general failure', async () => {
+    update.mockRejectedValueOnce(
+      apiError('CONFLICT', [{ path: 'cause', code: 'notes_not_written' }]),
+    );
+    await renderIn('rtl', panel());
+    await open('rtl');
+    const before = texts().length;
+    await fireEvent.changeText(field(), 'نص جديد');
+    await fireEvent.press(button('rtl', SAVE));
+    await waitFor(() => expect(texts().length).toBe(before + 1));
+    expect(texts()).not.toContain(
+      'لا يمكن تعديل الملاحظات بعد تصحيح بيانات الحساب، وما كُتب يبقى ظاهرًا.',
+    );
+    expect(texts().some((text) => text.includes('حظر'))).toBe(false);
+  });
+
   it('hidden: the sheet says the administration hid it in place of «تظهر هذه الملاحظات للطالب»', async () => {
     serve({ notes: notesOf({ hidden: true }) });
     await renderIn('rtl', panel());

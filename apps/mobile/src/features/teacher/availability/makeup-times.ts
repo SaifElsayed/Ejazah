@@ -2,7 +2,8 @@
 // what the make-up times' section draws, read from `teacher.makeupTimes.list`'s answer and from the
 // server's refusals (display only, R-MOBILE-12: the server keeps the minimum and refuses). The times
 // in the week's order, Saturday first (`WEEK`), each day's by its start; how many are missing before
-// the minimum, none once it is met; and each refusal in its words. A create refused `SLOT_OVERLAP`;
+// the minimum, none once it is met; and each refusal in its words. A create refused `SLOT_OVERLAP`
+// (006:T077: over a closed time still held, its own words);
 // a delete `NOT_FOUND` or `CONFLICT` with a cause of `makeupTimesDeleteRefusalCause`;
 // `teacher.slots.create` `CONFLICT` `makeup_times_required`. Every other failure through
 // `genericErrorKey` (T065). The causes are read from `details.cause` (contracts/README.md "Errors").
@@ -44,8 +45,17 @@ export function makeupTimesRequired(error: unknown): boolean {
   return errorCodeOf(error) === 'CONFLICT' && causeOf(error) === REQUIRED;
 }
 
+/**
+ * 006:T077 (T048 (3)): `SLOT_OVERLAP` over a weekly time the teacher closed while a student still holds
+ * it (its cause `overlaps_time_in_use`), which frees itself later; the weekly times' editor says it too.
+ */
+export function overlapsTimeInUse(error: unknown): boolean {
+  return errorCodeOf(error) === 'SLOT_OVERLAP' && causeOf(error) === 'overlaps_time_in_use';
+}
+
 /** The words for a refused create. */
 export function makeupCreateRefusal(error: unknown): ErrorMessage {
+  if (overlapsTimeInUse(error)) return { key: 'teacher.makeupTimes.editor.error.timeInUse' };
   if (errorCodeOf(error) === 'SLOT_OVERLAP') {
     return { key: 'teacher.makeupTimes.editor.error.overlap' };
   }

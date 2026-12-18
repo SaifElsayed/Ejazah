@@ -518,7 +518,7 @@
     },
     "packageEditor": {
       "averageNote": "The average of the other teachers' prices on the same track and length. For your information only; the price is yours.",
-      "averageNone": "The average price shows here once at least 3 other teachers have the same track and length.",
+      "averageNone": "The average price shows here once at least {count, plural, one {# other teacher has} other {# other teachers have}} the same track and length.",
       "teacherShare": "You receive EGP {amount} of this price",
       "averagePrice": "Teachers' average EGP {amount}",
       "heading": "Price in dollars",
@@ -1541,6 +1541,7 @@
       "package": "Package",
       "packageValue": "{subject} · {sessions} · {minutes} minutes",
       "pay": "Pay {amount}",
+      "payNoAmount": "Pay",
       "payWithin": "Complete the payment within {time}",
       "slot": "Slot",
       "slotWithCity": "{slot} ({city})",
