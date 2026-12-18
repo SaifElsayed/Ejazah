@@ -266,6 +266,45 @@ describe('currentHoldOf: what CheckoutPrevious shows (FR-BOOK-12 (c), T037)', ()
   });
 });
 
+// 006:T075 (the integration's word, 2026-12-18): a package of the shape before is charged in pounds
+// alone; its summary carries that price in the student's currency where it is the pound (Egypt,
+// payable), so Egypt's checkout draws its total as before; to any other country none, and no dollars.
+describe('a package of the shape before priced in the hold’s country (006:T075)', () => {
+  const summaryAt = async (country: PricingCountryAnswer) => {
+    const prices = checkoutPricesStandIn({ ijazah_track: 500, recitation: 400 }, country);
+    const hold = {
+      id: HOLD,
+      packageId: PACKAGE,
+      slotId: SLOT,
+      enrollmentId: null,
+      expiresAt: LATER,
+      countryCode: country.country,
+    };
+    const current = await currentHoldOf(tx, student, RULE, storeOf({ hold }), prices);
+    return current?.summary;
+  };
+
+  it('reads Egypt its pounds as the price, the published pounds the same', async () => {
+    const summary = await summaryAt({ payable: true, country: 'EG', currency: 'EGP' });
+    expect(summary?.price).toEqual({ currency: 'EGP', amount_minor: 120_000 });
+    expect(summary?.price_piasters).toBe(120_000);
+    expect(summary).not.toHaveProperty('notPayable');
+  });
+
+  it.each<[string, PricingCountryAnswer]>([
+    ['a Saudi hold', { payable: true, country: 'SA', currency: 'SAR' }],
+    [
+      'an Egyptian hold no longer payable',
+      { payable: false, cause: 'country_off', country: 'EG', currency: 'EGP' },
+    ],
+  ])('reads %s no price and no dollars, the published pounds kept', async (_hold, country) => {
+    const summary = await summaryAt(country);
+    expect(summary).not.toHaveProperty('price');
+    expect(summary).not.toHaveProperty('notPayable');
+    expect(summary?.price_piasters).toBe(120_000);
+  });
+});
+
 describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', () => {
   const programmePackage: PackageRow = {
     id: PACKAGE,
