@@ -48,6 +48,7 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { LoadError } from '../../../shared/states';
@@ -210,6 +211,22 @@ function AssessmentNotes({
   );
 }
 
+/**
+ * 005:T050 (T043): `programme.notes.update`'s refusals said in their words, `chat_blocked` after the
+ * student's gender: the teacher's own, the two agreeing whenever that cause is answered (a gender
+ * mismatch is answered first). Any other failure is the general one.
+ */
+function notesRefusal(error: unknown, gender: 'male' | 'female'): ErrorMessage {
+  if (errorCodeOf(error) === 'CONFLICT') {
+    const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
+    if (cause === 'gender_mismatch') return { key: 'programme.notes.refused.gender_mismatch' };
+    if (cause === 'chat_blocked') {
+      return { key: 'programme.notes.refused.chat_blocked', values: { gender } };
+    }
+  }
+  return genericErrorKey(error, 'common.state.actionError');
+}
+
 /** «تعديل ملاحظات التقييم» (`tnotes`): 1 to 1,000 characters, not blank, and not the same text again. */
 function NotesSheet({
   notes,
@@ -221,6 +238,7 @@ function NotesSheet({
   readonly onClose: () => void;
 }) {
   const t = useT();
+  const gender = useMe().data?.gender ?? 'male';
   const [text, setText] = useState(notes.text);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
@@ -234,7 +252,7 @@ function NotesSheet({
       await onSave(written);
       onClose();
     } catch (caught: unknown) {
-      setFailure(genericErrorKey(caught, 'common.state.actionError'));
+      setFailure(notesRefusal(caught, gender));
     } finally {
       setBusy(false);
     }

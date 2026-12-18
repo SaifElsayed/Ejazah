@@ -500,8 +500,9 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
 - [x] T049 The stand-in after a gender correction (T044; batch B item 12). `apps/mobile/src/lib/party.ts`: a party with no name and not deleted reads «الاسم غير متاح»; a deleted one keeps «معلم محذوف» / «طالب محذوف». Acceptance: unit on both.
   - Batch: B, lane H.
   > **Done (batch B, lane H, 2026-12-18).** `usePartyName`: a deleted party keeps «معلم محذوف» / «طالب محذوف»; one with no name that is not deleted reads `common.party.unavailable` («الاسم غير متاح»). Spec: `apps/mobile/src/lib/party.spec.tsx`.
-- [ ] T050 The notes sheet's refusals (T043; batch B item 15). `gender_mismatch` and `chat_blocked` get their own words (the student's gender followed) in `TeacherProgrammePanel.tsx`; any other failure stays general. Acceptance: unit.
+- [x] T050 The notes sheet's refusals (T043; batch B item 15). `gender_mismatch` and `chat_blocked` get their own words (the student's gender followed) in `TeacherProgrammePanel.tsx`; any other failure stays general. Acceptance: unit.
   - Batch: B, lane H.
+  > **Done (batch B, lane H, 2026-12-18).** The notes sheet says `CONFLICT` `gender_mismatch` and `chat_blocked` in `programme.notes.refused.*`, the latter with the teacher's own gender standing for the student's (the two agree whenever that cause is answered, `gender_mismatch` being checked first; the precedent of `programme.notes.teacherCaption`); any other failure stays general. Spec: `assessment-notes.spec.tsx`, the «stays general» case checked by a mutant.
 
 ## Dependencies and Execution Order
 
