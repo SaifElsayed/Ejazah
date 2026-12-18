@@ -71,7 +71,14 @@ import {
   type DiscoveryTeacherPackage,
   type PackageTrack,
 } from '@ijazah/contracts';
-import { lowest, perSession, type Piasters, toPlainNumber, type UsdCents } from '@ijazah/money';
+import {
+  lowest,
+  money,
+  perSession,
+  type Piasters,
+  toPlainNumber,
+  type UsdCents,
+} from '@ijazah/money';
 import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -91,6 +98,7 @@ import {
   openTracksOf,
   type PricedReader,
   rangeOf,
+  readsPoundsOf,
   type ShownPrice,
   type StudentPrices,
   studentPricesOf,
@@ -225,12 +233,23 @@ function dollarsOf({ usdPrices }: DollarProgrammeTerms): [UsdCents, UsdCents, Us
   return [usdPrices.m30_usd_cents, usdPrices.m45_usd_cents, usdPrices.m60_usd_cents];
 }
 
-/** One shown package as the contract answers it, its prices the reader's (006:T004, T059). */
+/**
+ * One shown package as the contract answers it, its prices the reader's (006:T004, T059). 006:T075: a
+ * package of the shape before, in pounds alone, carries them as read only by a student who reads pounds.
+ */
 async function profileAnswerOf(
   pkg: ProfilePackage,
   prices: () => Promise<StudentPrices>,
+  readsPounds: () => Promise<boolean>,
 ): Promise<DiscoveryTeacherPackage> {
   if (!pkg.isProgramme) {
+    const perSession_piasters = perSession(pkg.price_piasters, pkg.sessionCount);
+    const inPounds = (await readsPounds())
+      ? {
+          price: { price: money('EGP', pkg.price_piasters) },
+          perSession: { price: money('EGP', perSession_piasters) },
+        }
+      : {};
     return {
       packageId: pkg.id,
       subject: pkg.subject,
@@ -238,7 +257,8 @@ async function profileAnswerOf(
       sessionCount: pkg.sessionCount,
       sessionDurationMinutes: pkg.sessionDurationMinutes,
       price_piasters: toPlainNumber(pkg.price_piasters),
-      perSession_piasters: toPlainNumber(perSession(pkg.price_piasters, pkg.sessionCount)),
+      perSession_piasters: toPlainNumber(perSession_piasters),
+      ...inPounds,
       ...packageIjazahOf(pkg),
     };
   }
@@ -374,6 +394,12 @@ export class DiscoveryService implements DiscoveryCatalog {
     this.#pricing = pricing;
   }
 
+  /** 006:T075: whether the reader reads pounds, read once and only where a fixed package is shown. */
+  #poundsFor(tx: Transaction, reader: PricedReader | undefined): () => Promise<boolean> {
+    let pounds: Promise<boolean> | undefined;
+    return () => (pounds ??= readsPoundsOf(tx, reader, this.#pricing));
+  }
+
   /** The reader's prices, read once and only where a package in dollars is shown. */
   #pricesFor(tx: Transaction, reader: PricedReader | undefined): () => Promise<StudentPrices> {
     let prices: Promise<StudentPrices> | undefined;
@@ -501,7 +527,8 @@ export class DiscoveryService implements DiscoveryCatalog {
     }));
     const { listing } = await this.#listing(tx, offerings);
     const prices = this.#pricesFor(tx, reader);
-    const answered = await Promise.all(packages.map((pkg) => profileAnswerOf(pkg, prices)));
+    const pounds = this.#poundsFor(tx, reader);
+    const answered = await Promise.all(packages.map((pkg) => profileAnswerOf(pkg, prices, pounds)));
     const inDollars = packages.some(({ isProgramme }) => isProgramme);
     return {
       teacherId: profile.id,

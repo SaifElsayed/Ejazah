@@ -13,7 +13,8 @@ import type {
 } from '@ijazah/contracts';
 import { render, screen } from '@testing-library/react-native';
 
-import { setLocale } from '../../i18n';
+import { setLocale, translate } from '../../i18n';
+import { formatMoney } from '../../lib/formatters';
 import { summaryPrice } from './checkout/price';
 import { ProfilePackage } from './discovery/components/ProfilePackage';
 import { TeacherCard } from './discovery/components/TeacherCard';
@@ -121,6 +122,20 @@ describe('the profile’s packages (006:T075)', () => {
   it('draws no price on a package of the shape before, priced in pounds alone', async () => {
     await render(<ProfilePackage item={fixed} selected={false} onPress={() => undefined} />);
     expect(drawn()).not.toMatch(POUND);
+  });
+
+  // The integration's word (2026-12-18): Egypt's package of the shape before, priced as served.
+  it('draws Egypt’s package of the shape before at its price and a session’s, as served', async () => {
+    const priced = { ...fixed, price: pounds(120_000), perSession: pounds(15_000) };
+    await render(<ProfilePackage item={priced} selected={false} onPress={() => undefined} />);
+    expect(screen.getByText(formatMoney(pounds(120_000).price, 'ar'))).toBeTruthy();
+    expect(
+      screen.getByText(
+        translate('ar', 'student.teacherProfile.pricePerSession', {
+          price: formatMoney(pounds(15_000).price, 'ar'),
+        }),
+      ),
+    ).toBeTruthy();
   });
 
   it('draws no range or fee on a programme package with none in the student’s currency', async () => {
