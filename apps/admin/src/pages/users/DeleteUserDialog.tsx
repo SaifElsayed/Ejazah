@@ -100,13 +100,16 @@ export function DeleteUserDialog({
       onPress: () => {
         if (!sendable) return;
         setFailure(null);
-        send.mutate({ asked: trimmed, typedCode: code }, {
-          onSuccess: () => {
-            onClose();
-            void reread();
+        send.mutate(
+          { asked: trimmed, typedCode: code },
+          {
+            onSuccess: () => {
+              onClose();
+              void reread();
+            },
+            onError: (error) => setFailure(failureOf(error)),
           },
-          onError: (error) => setFailure(failureOf(error)),
-        });
+        );
       },
     },
   });

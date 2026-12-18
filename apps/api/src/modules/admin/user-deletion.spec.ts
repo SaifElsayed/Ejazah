@@ -6,10 +6,12 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
+import pg from 'pg';
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { MemorySingleUseMarks } from '../../platform/redis/single-use-marks.fixtures.js';
 import { closeDatabase, type Transaction } from '../../platform/db/prisma.repository.js';
+import { specDatabaseUrl } from '../../platform/db/spec-database.fixtures.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { IdempotencyRepository } from '../../platform/idempotency/idempotency.repository.js';
 import { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
@@ -49,7 +51,11 @@ beforeEach(async () => {
     encryptionKey: SPEC_ENCRYPTION_KEY,
     cipher: world.cipher,
     marks: new MemorySingleUseMarks(() => new Date()),
-    signIn: { verifyIdentityToken: unreachable, exchangeAuthorization: unreachable, revoke: unreachable },
+    signIn: {
+      verifyIdentityToken: unreachable,
+      exchangeAuthorization: unreachable,
+      revoke: unreachable,
+    },
     email: { deliver: async () => undefined },
     storage: { temporaryLink: unreachable, remove: async () => undefined },
     log: SILENT,
@@ -69,28 +75,44 @@ beforeEach(async () => {
   );
 });
 
-/** A student's account, as onboarding leaves it. */
-async function student(): Promise<string> {
-  const { id } = await database.user.create({
-    data: {
-      email: `t230-${randomUUID()}@example.com`,
-      gender: 'female',
-      dateOfBirth: new Date('1990-04-12'),
-      displayName: 'Spec Student',
-      preferredLanguage: 'ar',
-      timezone: 'Africa/Cairo',
-      accountStatus: 'active',
-    },
-    select: { id: true },
-  });
-  await database.userRole.create({ data: { userId: id, role: 'student', status: 'active' } });
-  return id;
+// The student's rows are identity's tables (R-API-6): written and read over a `pg` connection of the
+// spec's own, as the admin fixtures' rows reach what no admin repository owns.
+async function withRows<T>(work: (client: pg.Client) => Promise<T>): Promise<T> {
+  const client = new pg.Client({ connectionString: specDatabaseUrl('DATABASE_URL') });
+  await client.connect();
+  try {
+    return await work(client);
+  } finally {
+    await client.end();
+  }
 }
 
-async function deleted(userId: string): Promise<boolean> {
-  const [row] = await database.$queryRaw<{ gone: boolean }[]>`
-    SELECT deleted_at IS NOT NULL AS gone FROM users WHERE id = ${userId}::uuid`;
-  return row?.gone === true;
+/** A student's account, as onboarding leaves it. */
+function student(): Promise<string> {
+  return withRows(async (client) => {
+    const { rows } = await client.query<{ id: string }>(
+      `INSERT INTO users (email, gender, date_of_birth, display_name, preferred_language, timezone, account_status, updated_at)
+       VALUES ($1, 'female', '1990-04-12', 'Spec Student', 'ar', 'Africa/Cairo', 'active', now()) RETURNING id`,
+      [`t230-${randomUUID()}@example.com`],
+    );
+    const id = rows[0]?.id;
+    if (id === undefined) throw new Error('spec: no student written');
+    await client.query(
+      `INSERT INTO user_roles (user_id, role, status, updated_at) VALUES ($1, 'student', 'active', now())`,
+      [id],
+    );
+    return id;
+  });
+}
+
+function deleted(userId: string): Promise<boolean> {
+  return withRows(async (client) => {
+    const { rows } = await client.query<{ gone: boolean }>(
+      'SELECT deleted_at IS NOT NULL AS gone FROM users WHERE id = $1',
+      [userId],
+    );
+    return rows[0]?.gone === true;
+  });
 }
 
 const deleteFor = (userId: string, code: string | undefined) =>
@@ -108,7 +130,8 @@ async function refusalOf(work: Promise<unknown>): Promise<string> {
     () => undefined,
     (error: unknown) => error,
   );
-  if (!(thrown instanceof DomainError)) throw new Error(`expected a refusal, got ${String(thrown)}`);
+  if (!(thrown instanceof DomainError))
+    throw new Error(`expected a refusal, got ${String(thrown)}`);
   return thrown.code;
 }
 

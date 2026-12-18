@@ -480,7 +480,11 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     ...(dependencies.now === undefined ? {} : { now: dependencies.now }),
   });
   // 002:T230: the admins page's service, whose fresh code `users.delete` asks too.
-  const admins = new AdminsService({ ...dependencies, sessions, auditWriter: new AuditRepository() });
+  const admins = new AdminsService({
+    ...dependencies,
+    sessions,
+    auditWriter: new AuditRepository(),
+  });
   return {
     auth: new AdminAuthService({ ...dependencies, sessions, auditWriter: new AuditRepository() }),
     sessions,
