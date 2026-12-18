@@ -266,6 +266,45 @@ describe('currentHoldOf: what CheckoutPrevious shows (FR-BOOK-12 (c), T037)', ()
   });
 });
 
+// 006:T075 (the integration's word, 2026-12-18): a package of the shape before is charged in pounds
+// alone; its summary carries that price in the student's currency where it is the pound (Egypt,
+// payable), so Egypt's checkout draws its total as before; to any other country none, and no dollars.
+describe('a package of the shape before priced in the hold’s country (006:T075)', () => {
+  const summaryAt = async (country: PricingCountryAnswer) => {
+    const prices = checkoutPricesStandIn({ ijazah_track: 500, recitation: 400 }, country);
+    const hold = {
+      id: HOLD,
+      packageId: PACKAGE,
+      slotId: SLOT,
+      enrollmentId: null,
+      expiresAt: LATER,
+      countryCode: country.country,
+    };
+    const current = await currentHoldOf(tx, student, RULE, storeOf({ hold }), prices);
+    return current?.summary;
+  };
+
+  it('reads Egypt its pounds as the price, the published pounds the same', async () => {
+    const summary = await summaryAt({ payable: true, country: 'EG', currency: 'EGP' });
+    expect(summary?.price).toEqual({ currency: 'EGP', amount_minor: 120_000 });
+    expect(summary?.price_piasters).toBe(120_000);
+    expect(summary).not.toHaveProperty('notPayable');
+  });
+
+  it.each<[string, PricingCountryAnswer]>([
+    ['a Saudi hold', { payable: true, country: 'SA', currency: 'SAR' }],
+    [
+      'an Egyptian hold no longer payable',
+      { payable: false, cause: 'country_off', country: 'EG', currency: 'EGP' },
+    ],
+  ])('reads %s no price and no dollars, the published pounds kept', async (_hold, country) => {
+    const summary = await summaryAt(country);
+    expect(summary).not.toHaveProperty('price');
+    expect(summary).not.toHaveProperty('notPayable');
+    expect(summary?.price_piasters).toBe(120_000);
+  });
+});
+
 describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', () => {
   const programmePackage: PackageRow = {
     id: PACKAGE,
@@ -435,6 +474,51 @@ describe('enrollmentStatusOf: the enrollment as the server holds it (FR-380 to F
     // An offer from before the quotes, in pounds: the assessment's is not its price.
     expect(await priceOf({ assessment: 1_200 })).toBeUndefined();
     expect(await priceOf({})).toBeUndefined();
+  });
+
+  // 006:T075 (the integration's word, 2026-12-18): an enrollment of a package of the shape before,
+  // charged in pounds, has no quote; its status answers its pounds as the price where the hold it was
+  // paid from was placed in a country of the pound (Egypt), as its checkout did; elsewhere none.
+  describe('a package of the shape before’s price in the hold’s country (006:T075)', () => {
+    const statusIn = async (
+      holdCountry: string | null,
+      country: PricingCountryAnswer,
+      held: PackageRow = pkg,
+    ) => {
+      const prices = checkoutPricesStandIn({ ijazah_track: 500, recitation: 400 }, country);
+      const status = await enrollmentStatusOf(
+        tx,
+        STUDENT,
+        ENROLLMENT,
+        { ...storeOf({ pkg: held }), holdCountryOf: async () => holdCountry },
+        prices.countries,
+      );
+      return { price: status.summary.price, asked: prices.asked };
+    };
+
+    it('answers Egypt the snapshot’s pounds, read by the hold’s country', async () => {
+      const { price, asked } = await statusIn('EG', {
+        payable: true,
+        country: 'EG',
+        currency: 'EGP',
+      });
+      expect(price).toEqual({ currency: 'EGP', amount_minor: 100_000 });
+      expect(asked).toEqual([{ userId: null, claim: { code: 'EG', source: 'play' } }]);
+    });
+
+    it('answers a Saudi hold, a hold with no country and a programme package none', async () => {
+      expect(
+        (await statusIn('SA', { payable: true, country: 'SA', currency: 'SAR' })).price,
+      ).toBeUndefined();
+      const none = await statusIn(null, { payable: true, country: 'EG', currency: 'EGP' });
+      expect(none.price).toBeUndefined();
+      expect(none.asked).toEqual([]);
+      const programmePackage = { ...pkg, isProgramme: true } as unknown as PackageRow;
+      expect(
+        (await statusIn('EG', { payable: true, country: 'EG', currency: 'EGP' }, programmePackage))
+          .price,
+      ).toBeUndefined();
+    });
   });
 
   it('answers a cancellation with its reason', async () => {

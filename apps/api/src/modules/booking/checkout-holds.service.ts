@@ -38,7 +38,7 @@
 // current hold, Retry's and the order's are the lead's. A new checkout releases the old one's whole
 // group, locked in one call, and places every time asked.
 import type { CheckoutSummary, RiwayaSummary } from '@ijazah/contracts';
-import { toPlainNumber } from '@ijazah/money';
+import { money, toPlainNumber } from '@ijazah/money';
 import type { Occurrence } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -282,7 +282,9 @@ export interface CheckoutPrices {
  * 006:T059: the summary's terms as the student of a hold priced in `country` reads them: the
  * assessment's price now by its own track's fee, and `price_piasters` its worth in pounds. Where the
  * country can no longer be paid from, the dollars and the cause. A package of the shape before has no
- * dollars, and a hold with no country none to read them in: both stay in pounds.
+ * dollars, and a hold with no country none to read them in: both stay in pounds. 006:T075: a package of
+ * the shape before, charged in pounds, carries them as its price only where the hold's country is a
+ * payable one of the pound (Egypt), so Egypt's checkout draws its total; elsewhere no price is drawn.
  */
 async function pricedFor(
   tx: Transaction,
@@ -291,14 +293,17 @@ async function pricedFor(
   country: string | null | undefined,
   prices: CheckoutPrices | undefined,
 ): Promise<SummaryTerms> {
-  if (prices === undefined || !isProgramme || country === null || country === undefined) {
-    return terms;
-  }
+  if (prices === undefined || country === null || country === undefined) return terms;
   // The hold's country, without the user: one an administrator set since is for later prices.
   const answer = await prices.countries.countryOf(tx, {
     userId: null,
     claim: { code: country, source: 'play' },
   });
+  if (!isProgramme) {
+    return answer.payable && answer.currency === 'EGP'
+      ? { ...terms, price: money('EGP', terms.price_piasters) }
+      : terms;
+  }
   const now = answer.payable ? await prices.terms.termsOf(tx, answer) : null;
   if (now === null) {
     const price_usd_cents = await assessmentFeeOf(prices.settings, terms.track);

@@ -141,6 +141,24 @@ export async function studentPricesOf(
   };
 }
 
+/**
+ * 006:T075 (T067's app side): whether `reader` reads pounds, a payable country whose currency is the
+ * pound. A package of the shape before is priced and charged in pounds alone, so only that student is
+ * answered its price; no rate is read. With no ports bound, none.
+ */
+export async function readsPoundsOf(
+  tx: Transaction,
+  reader: PricedReader | undefined,
+  ports: Pick<StudentPricingPorts, 'countries'> | undefined,
+): Promise<boolean> {
+  if (ports === undefined) return false;
+  const country = await ports.countries.countryOf(tx, {
+    userId: reader?.userId ?? null,
+    claim: reader?.claim ?? null,
+  });
+  return country.payable && country.currency === 'EGP';
+}
+
 /** The lowest and the highest of the dollars: compared, never computed. */
 export function rangeOf(prices: readonly [UsdCents, ...UsdCents[]]): {
   readonly lowest_usd_cents: UsdCents;

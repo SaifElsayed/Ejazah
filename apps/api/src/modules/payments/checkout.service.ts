@@ -629,7 +629,7 @@ export function checkoutStepsOver(
     feeInCountry: (tx, hold, fee_usd_cents) => feeInCountry(tx, hold, fee_usd_cents, quotes),
     quoteOf,
     enrollmentStatus: (tx, studentUserId, enrollmentId) =>
-      enrollmentStatusOf(tx, studentUserId, enrollmentId),
+      enrollmentStatusOf(tx, studentUserId, enrollmentId, undefined, prices?.countries),
     payTarget: (tx, request, quoted) => payTargetOf(tx, request, quoted, pay, countries),
     enrollOnHold: async (tx, target, enrolment) => {
       await enrollOnHold(tx, target, enrolment, pay);
