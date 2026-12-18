@@ -257,6 +257,16 @@ const LIVE_QUERY_ROOTS: readonly (readonly string[])[] = [
   ['notifications'],
 ];
 /**
+ * 003:T150 (decision 12; M12): both homes, each one read whose key names no id (`enrollments.home`,
+ * `teacher.today`), read again on every signal and on a (re)start, so a home open while the other
+ * party acts follows it. Matched whole: the first-time home's `['student', 'home', 'available']`
+ * is no signal's.
+ */
+const HOME_KEYS: readonly (readonly string[])[] = [
+  ['student', 'home'],
+  ['teacher', 'today'],
+];
+/**
  * 005:T029 (SRS DEC-142): the notification centre's reads: either signal may come with a row recorded
  * for the person. Payments and reminders are recorded with no live event, so theirs wait for the next
  * read (a return to the app, the home's opening, or the next signal).
@@ -271,6 +281,10 @@ const ENROLLMENT_LIST_ROOTS: readonly (readonly string[])[] = [
 
 const startsWith = (key: QueryKey, root: readonly string[]) =>
   root.every((segment, index) => key[index] === segment);
+
+/** Whether `key` is a home's read (003:T150). */
+const isHome = (key: QueryKey) =>
+  HOME_KEYS.some((home) => key.length === home.length && startsWith(key, home));
 
 /** Whether a query's key names one of `ids` (a session's, an enrollment's): its screen shows it. */
 export function keyHoldsAny(key: QueryKey, ids: readonly string[]): boolean {
@@ -292,6 +306,7 @@ export class Rereads {
       (key) =>
         keyHoldsAny(key, ids) ||
         startsWith(key, NOTIFICATIONS_ROOT) ||
+        isHome(key) ||
         (event.type === 'enrollment' &&
           ENROLLMENT_LIST_ROOTS.some((root) => startsWith(key, root))),
     );
@@ -299,7 +314,9 @@ export class Rereads {
 
   /** On a (re)start: every open live screen. */
   readOpenLiveScreens(): void {
-    this.#readAgain((key) => LIVE_QUERY_ROOTS.some((root) => startsWith(key, root)));
+    this.#readAgain(
+      (key) => LIVE_QUERY_ROOTS.some((root) => startsWith(key, root)) || isHome(key),
+    );
   }
 
   dispose(): void {

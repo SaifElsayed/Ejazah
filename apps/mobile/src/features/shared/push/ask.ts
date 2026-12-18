@@ -5,6 +5,9 @@
 // token's hash on the server). Best effort, as the device's time zone is reported (`app/_layout.tsx`):
 // a failed registration changes nothing on the screen and is tried again the next time one opens.
 // R3 (T020's follow-ups; Q-4′ (b)): the teacher's home asks too, and the sign-out removes the token.
+// 002:T227 (decision 23; m4): the student's home asks nothing; it registers the token when pushes are
+// already allowed (`useRegisterIfAllowed`), so a phone allowed before this build, or in the
+// system's settings, is reached without a screen that asks.
 import type {
   DevicePlatform,
   PushTokenRegisterInput,
@@ -14,7 +17,13 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { useApi } from '../../../lib/api';
-import { forgetPushToken, heldPushToken, type PushBinding, pushBinding } from './binding';
+import {
+  forgetPushToken,
+  heldPushToken,
+  type PushBinding,
+  pushAllowed,
+  pushBinding,
+} from './binding';
 
 /** The contract's platform for the system's name, or null for one that takes no push. */
 export function devicePlatformOf(os: string): DevicePlatform | null {
@@ -64,4 +73,32 @@ export function useAskForPush(when: boolean): void {
       client.api.account.pushToken.register.mutate(input),
     ).catch(() => undefined);
   }, [when, client]);
+}
+
+/** Registers the token when pushes are already allowed, asking nothing; true once registered. */
+export async function registerIfAllowed(
+  allowed: () => Promise<boolean>,
+  binding: PushBinding,
+  platform: DevicePlatform | null,
+  register: (input: PushTokenRegisterInput) => Promise<unknown>,
+): Promise<boolean> {
+  if (platform === null) return false;
+  if (!(await allowed())) return false;
+  const token = await binding.token();
+  if (token === null) return false;
+  await register({ token, platform });
+  return true;
+}
+
+/** 002:T227: once per screen opened, the token registered if pushes are already allowed; no prompt. */
+export function useRegisterIfAllowed(): void {
+  const { client } = useApi();
+  const tried = useRef(false);
+  useEffect(() => {
+    if (tried.current) return;
+    tried.current = true;
+    void registerIfAllowed(pushAllowed, pushBinding, devicePlatformOf(Platform.OS), (input) =>
+      client.api.account.pushToken.register.mutate(input),
+    ).catch(() => undefined);
+  }, [client]);
 }

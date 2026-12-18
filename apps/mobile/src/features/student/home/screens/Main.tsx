@@ -7,7 +7,12 @@
 // `StudentHomeEmpty`, handed «معلمون متاحون هذا الأسبوع» from `discovery.available`. Drawn only on
 // an answer read since the home opened (the owner's decision of 2026-11-04); with no connection the
 // cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The bell is on the greeting's line (005:T029). The notice the route hands it (the identity request's
-// card, 002:T074) is drawn first.
+// card, 002:T074) is drawn first. 004:T106: «مطلوب منك» also draws the teacher's claim waiting on the
+// student (`assessmentClaimWaiting`).
+// 002:T227 (decision 23; m4): the home registers the phone's push when it is already allowed, and asks
+// nothing (`useRegisterIfAllowed`).
+// 005:T048 (decisions 11, 29; M11): «مطلوب منك» draws the certificate's name waiting on the student
+// (`certificateNameWanted`), its teacher named by the student's gender.
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
 import { View } from 'react-native';
@@ -18,6 +23,7 @@ import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
 import { NotificationBell } from '../../../shared/notifications';
+import { useRegisterIfAllowed } from '../../../shared/push';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineBanner } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -33,6 +39,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
   const online = useOnline();
   const me = useMe();
   const read = useStudentHome();
+  useRegisterIfAllowed();
   const answered = useAnsweredSinceMount(read, STUDENT_HOME_QUERY_KEY);
   const home = answered || !online ? read.data : undefined;
   // 003:T137 (FR-416): the first-time home's teachers, read only when the home has no enrollment.
@@ -73,7 +80,13 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
       {online ? null : <OfflineBanner onRetry={readAgain} />}
       {notice}
       <HomeGreeting name={account.displayName} zone={zone} bell={bell} />
-      <RequiredSection rows={home.required} zone={zone} />
+      <RequiredSection
+        rows={home.required}
+        claim={home.assessmentClaimWaiting}
+        name={home.certificateNameWanted}
+        gender={account.gender}
+        zone={zone}
+      />
       {home.hero === undefined ? null : (
         <HomeHero hero={home.hero} zone={zone} onEnded={readAgain} />
       )}

@@ -1,0 +1,172 @@
+// 002:T226 (decision 13; M13): a tapped push opens its screen. One listener for a warm start
+// (`addNotificationResponseReceivedListener`) and the last response for a cold start
+// (`getLastNotificationResponseAsync`); the push carries the notification's ids only (R-HONEST-5),
+// so its kind is read from the centre's list and its screen from `targetOf`. A kind the app does
+// not know, or a notification not found, opens the notification centre. A response is opened once.
+import type { NotificationItem } from '@ijazah/contracts';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react-native';
+import type { ReactNode } from 'react';
+
+import { fakeApi } from '../__tests__/api-double';
+import { type PushTaps, usePushTaps } from './push-taps';
+
+let mockApi = fakeApi();
+jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
+
+const mockPush = jest.fn();
+jest.mock('expo-router', () => ({ router: { push: (route: unknown) => mockPush(route) } }));
+
+interface Response {
+  readonly notification: {
+    readonly request: { readonly identifier: string; readonly content: { readonly data: unknown } };
+  };
+}
+let mockLast: Response | null = null;
+const mockListeners = new Set<(response: Response) => void>();
+jest.mock('expo-notifications', () => ({
+  getLastNotificationResponseAsync: () => Promise.resolve(mockLast),
+  addNotificationResponseReceivedListener: (listener: (response: Response) => void) => {
+    mockListeners.add(listener);
+    return { remove: () => mockListeners.delete(listener) };
+  },
+}));
+
+const SESSION = '0193a6f0-0000-7000-8000-0000000000c1';
+const ENROLLMENT = '0193a6f0-0000-7000-8000-0000000000e1';
+const STUDENT: PushTaps = {
+  targets: { session: '/(student)/sessions/[id]', enrollment: '/(student)/enrollments/[id]' },
+  centre: '/(student)/notifications',
+};
+
+let counter = 0;
+/** A notification of `kind`, listed by the centre, and its push's tap; each tap its own identifier. */
+function tapOf(kind: string, of: Partial<NotificationItem> = {}) {
+  counter += 1;
+  const notificationId = `0193a6f0-0000-7000-8000-${String(counter).padStart(12, '0')}`;
+  const item: NotificationItem = {
+    notificationId,
+    kind,
+    group: 'today',
+    read: false,
+    createdAt: '2026-12-18T10:00:00.000Z',
+    ...of,
+  };
+  const response: Response = {
+    notification: {
+      request: {
+        identifier: `push-${counter}`,
+        content: { data: { notificationId, ...of } },
+      },
+    },
+  };
+  return { item, response };
+}
+
+function listing(...items: NotificationItem[]) {
+  mockApi.api.notifications.list.query.mockResolvedValue({
+    items,
+    timezone: 'Africa/Cairo',
+    answeredAt: '2026-12-18T10:00:00.000Z',
+  });
+}
+
+let queries: QueryClient;
+const wrapper = ({ children }: { readonly children: ReactNode }) => (
+  <QueryClientProvider client={queries}>{children}</QueryClientProvider>
+);
+
+/** A warm start: the app running, the push tapped. */
+async function tap(response: Response) {
+  await act(async () => {
+    for (const listener of mockListeners) listener(response);
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  mockApi = fakeApi();
+  mockPush.mockReset();
+  mockLast = null;
+  mockListeners.clear();
+  queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+
+afterEach(() => {
+  queries.clear();
+});
+
+describe('usePushTaps (002:T226)', () => {
+  it('opens each known kind’s screen through targetOf, on a warm start', async () => {
+    const reminder = tapOf('session_reminder', { sessionId: SESSION, enrollmentId: ENROLLMENT });
+    const paid = tapOf('payment_confirmed', { enrollmentId: ENROLLMENT });
+    listing(reminder.item, paid.item);
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await tap(reminder.response);
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: SESSION },
+      }),
+    );
+    await tap(paid.response);
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/enrollments/[id]',
+        params: { id: ENROLLMENT },
+      }),
+    );
+  });
+
+  it('opens the push that started the app, on a cold start', async () => {
+    const reminder = tapOf('session_reminder', { sessionId: SESSION });
+    listing(reminder.item);
+    mockLast = reminder.response;
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: SESSION },
+      }),
+    );
+  });
+
+  it('opens the notification centre for a kind it does not know, or one not listed', async () => {
+    const later = tapOf('a_later_kind', { sessionId: SESSION });
+    const unlisted = tapOf('session_reminder', { sessionId: SESSION });
+    listing(later.item);
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await tap(later.response);
+    await waitFor(() => expect(mockPush).toHaveBeenLastCalledWith({ pathname: STUDENT.centre }));
+    mockPush.mockReset();
+    await tap(unlisted.response);
+    await waitFor(() => expect(mockPush).toHaveBeenLastCalledWith({ pathname: STUDENT.centre }));
+  });
+
+  it('opens the same response once: the cold start’s, its listener’s, and a remount’s', async () => {
+    const reminder = tapOf('session_reminder', { sessionId: SESSION });
+    listing(reminder.item);
+    mockLast = reminder.response;
+    const first = await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(1));
+    await tap(reminder.response);
+    await first.unmount();
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('listens to nothing while there is no role’s screen to open', async () => {
+    const reminder = tapOf('session_reminder', { sessionId: SESSION });
+    mockLast = reminder.response;
+    await renderHook(() => usePushTaps(undefined), { wrapper });
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(mockListeners.size).toBe(0);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+});

@@ -127,6 +127,12 @@ jest.mock('../lib/client', () => ({
 // R3 T184: the binary's version code, as `expo-application` reads it on a store build.
 jest.mock('expo-application', () => ({ nativeBuildVersion: '41' }));
 
+// 002:T226: the taps themselves are push-taps.spec.tsx's; here, which role's screens the root hands them.
+const mockPushTaps = jest.fn();
+jest.mock('../features/shared/notifications/push-taps', () => ({
+  usePushTaps: (taps: unknown) => mockPushTaps(taps),
+}));
+
 let mockDeviceZone: string | null = 'Africa/Cairo';
 jest.mock('../lib/time-zone', () => ({ deviceTimeZone: () => mockDeviceZone }));
 
@@ -410,6 +416,11 @@ describe('the root layout', () => {
       },
     );
     expect(screen.getAllByRole('tab')).toHaveLength(4);
+    // 002:T226: a tapped push opens the student's screens, or the student's centre.
+    expect(mockPushTaps).toHaveBeenLastCalledWith({
+      targets: { session: '/(student)/sessions/[id]', enrollment: '/(student)/enrollments/[id]' },
+      centre: '/(student)/notifications',
+    });
   });
 
   it('lands an applicant on the application by its status', async () => {

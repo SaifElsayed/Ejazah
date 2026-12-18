@@ -170,3 +170,42 @@ export async function agreedClaimsAmong(
     ];
   });
 }
+
+/**
+ * 004:T106 (decision 7; M7): the teacher's «did not happen» claims of `enrollmentIds`' programmes not
+ * yet answered, for the student's home; one statement over the programmes' primary key, bounded by
+ * the ids the home answers, as `agreedClaimsAmong`. No lock (a read for display; the answer's own
+ * path reads it again under its locks).
+ */
+export async function teacherClaimsWaitingAmong(
+  tx: Client,
+  enrollmentIds: readonly string[],
+): Promise<{ readonly enrollmentId: string; readonly claim: NonNullable<AssessmentRow['claim']> }[]> {
+  if (enrollmentIds.length === 0) return [];
+  const rows = await tx.programme.findMany({
+    where: { enrollmentId: { in: [...enrollmentIds] }, notHeldBy: 'teacher', notHeldAnswer: null },
+    select: {
+      enrollmentId: true,
+      notHeldAt: true,
+      notHeldReason: true,
+      notHeldSessionId: true,
+    },
+  });
+  return rows.flatMap((row) =>
+    row.notHeldAt === null || row.notHeldReason === null || row.notHeldSessionId === null
+      ? []
+      : [
+          {
+            enrollmentId: row.enrollmentId,
+            claim: {
+              by: 'teacher' as const,
+              at: row.notHeldAt,
+              reason: row.notHeldReason,
+              sessionId: row.notHeldSessionId,
+              answer: null,
+              answeredAt: null,
+            },
+          },
+        ],
+  );
+}

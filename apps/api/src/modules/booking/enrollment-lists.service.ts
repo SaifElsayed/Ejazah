@@ -162,9 +162,11 @@ import {
   isDisputed,
   latestEndCaseOf,
   moveRequestLapsesAt,
+  NOT_HELD_ANSWER_SETTING,
   notHeldAgreedOf,
   pendingCancellationsAmong,
   postponementsAmong,
+  readAnswerHours,
   remedyStatusesAmong,
   remedyViewRowOf,
   restorableUntil,
@@ -172,10 +174,15 @@ import {
   sessionProgress,
   sessionsOfEnrollments,
   teacherSessionsBetween,
+  waitingClaimOf,
   type WindowDays,
   windowDaysOf,
 } from '../sessions/index.js';
-import { agreedClaimsAmong } from './assessment-claims.repository.js';
+import {
+  agreedClaimsAmong,
+  type AssessmentRow,
+  teacherClaimsWaitingAmong,
+} from './assessment-claims.repository.js';
 import {
   activeEnrollmentsOfStudent,
   activeEnrollmentsOfTeacher,
@@ -391,6 +398,17 @@ export interface EnrollmentListsStore {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, Date>>;
+  /** 004:T106: of `enrollmentIds`, the teacher's claims not answered (booking's own columns). */
+  teacherClaimsWaitingOf(
+    tx: Transaction,
+    enrollmentIds: readonly string[],
+  ): Promise<readonly WaitingTeacherClaim[]>;
+}
+
+/** 004:T106: the teacher's «did not happen» claim not answered, of a programme's enrollment. */
+export interface WaitingTeacherClaim {
+  readonly enrollmentId: string;
+  readonly claim: NonNullable<AssessmentRow['claim']>;
 }
 
 /** A pending move request as the homes read it: who asked, and its new time once one is chosen. */
@@ -444,6 +462,8 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
   // 003:T137, T139 (FR-415): booking's own rows.
   homeProgrammesOf: homeProgrammesAmong,
   openTimeRequestsOf: openTimeRequestsAmong,
+  // 004:T106: booking's own claim columns, as `notHeldAgreedAmong` reads them.
+  teacherClaimsWaitingOf: teacherClaimsWaitingAmong,
   // 003:T137, T139: sessions' entry, once per session holding a pending request (a few at most:
   // one pending per session, rule 45, on the caller's own enrollments), read concurrently.
   pendingRequestsOf: async (tx, sessionIds) => {
@@ -1149,6 +1169,8 @@ export interface HomeClock {
   readonly joinLeadMinutes: number;
   /** R3 integration (004:T090): the move request's lapse before the earlier of its two times. */
   readonly moveNoticeHours: number;
+  /** 004:T106: `assessment_not_held_answer_hours`, the answer's window after a claim. */
+  readonly notHeldAnswerHours: number;
 }
 
 /**
@@ -1345,6 +1367,47 @@ async function certificateNameWantedOf(
   };
 }
 
+/**
+ * 004:T106 (decision 7; M7): of `rows` (none paused), the teacher's claim still waiting on the
+ * student's answer at `clock.now`, by sessions' own rule (`waitingClaimOf`); the one whose answer
+ * closes first. A field of its own, as T047's: an installed app stops at a row kind it does not know.
+ */
+async function assessmentClaimWaitingOf(
+  tx: Transaction,
+  store: EnrollmentListsStore,
+  rows: readonly ListedEnrollmentRow[],
+  context: ItemContext,
+  clock: HomeClock,
+): Promise<Pick<EnrollmentsHomeOutput, 'assessmentClaimWaiting'>> {
+  const claims = await store.teacherClaimsWaitingOf(
+    tx,
+    rows.map(({ id }) => id),
+  );
+  const [first] = claims
+    .flatMap(({ enrollmentId, claim }) => {
+      const row = rows.find(({ id }) => id === enrollmentId);
+      const session = (context.sessions.get(enrollmentId) ?? []).find(
+        ({ id }) => id === claim.sessionId,
+      );
+      const waiting = waitingClaimOf(claim, claim.sessionId, clock.now, clock.notHeldAnswerHours);
+      return row === undefined || session === undefined || waiting?.by !== 'teacher'
+        ? []
+        : [{ row, session, answerBy: waiting.answerBy }];
+    })
+    .sort((a, b) => a.answerBy.localeCompare(b.answerBy));
+  if (first === undefined) return {};
+  const { row, session, answerBy } = first;
+  return {
+    assessmentClaimWaiting: {
+      enrollmentId: row.id,
+      sessionId: session.id,
+      startsAt: session.startsAt.toISOString(),
+      teacher: { teacherId: row.teacherUserId, ...partyNameOf(context.names, row.teacherUserId) },
+      answerBy,
+    },
+  };
+}
+
 /** `enrollments.home`: the student's home over their own active enrollments (FR-390, FR-415, FR-416). */
 export async function studentHomeOf(
   tx: Transaction,
@@ -1387,9 +1450,11 @@ export async function studentHomeOf(
     );
   const [first, ...rest] = ahead;
   const required = await studentRequiredOf(tx, store, live, context, clock);
+  const claimWaiting = await assessmentClaimWaitingOf(tx, store, live, context, clock);
   return {
     enrolled: true,
     ...wanted,
+    ...claimWaiting,
     required,
     ...(first === undefined
       ? {}
@@ -1615,6 +1680,8 @@ const homeSettingKeys = (): readonly string[] => [
   PROGRAMME_PAY_REMINDER_HOURS_SETTING,
   ENROLLMENT_RESTORE_WINDOW_SETTING,
   BAN_RESTORE_WINDOW_SETTING,
+  // 004:T106: the answer's window of a claim waiting on the student.
+  NOT_HELD_ANSWER_SETTING,
 ];
 
 /** The lists' services over the process's client: each call one read transaction (this file's head). */
@@ -1689,19 +1756,21 @@ export function createEnrollmentListServices({
       windowDays: windowDaysOf(reader),
       joinLeadMinutes: await reader.read(EARLY_JOIN_LEAD_SETTING, wholeMinutes),
       moveNoticeHours: await reader.read(MOVE_REQUEST_NOTICE_SETTING, wholeHours),
+      notHeldAnswerHours: await readAnswerHours(reader),
     };
   };
   // 004:T074: the two restore windows, each read when a held closing needs it (R-MONEY-12).
   const windowDays = windowDaysOf(settings);
   return {
     home: async (studentUserId) => {
-      const { joinLeadMinutes, moveNoticeHours, ...read } = await homeSettings();
+      const { joinLeadMinutes, moveNoticeHours, notHeldAnswerHours, ...read } =
+        await homeSettings();
       return transactions.run(async (tx) =>
         studentHomeOf(
           tx,
           read.store,
           studentUserId,
-          { now: await clock(tx), joinLeadMinutes, moveNoticeHours },
+          { now: await clock(tx), joinLeadMinutes, moveNoticeHours, notHeldAnswerHours },
           read.windowDays,
         ),
       );
@@ -1748,13 +1817,14 @@ export function createEnrollmentListServices({
       ),
     // 003:T139: the day with «مطلوب منك», the hero and the next sessions; the lead read first.
     today: async (teacherUserId) => {
-      const { joinLeadMinutes, moveNoticeHours, ...read } = await homeSettings();
+      const { joinLeadMinutes, moveNoticeHours, notHeldAnswerHours, ...read } =
+        await homeSettings();
       return transactions.run(async (tx) =>
         teacherHomeOf(
           tx,
           read.store,
           teacherUserId,
-          { now: await clock(tx), joinLeadMinutes, moveNoticeHours },
+          { now: await clock(tx), joinLeadMinutes, moveNoticeHours, notHeldAnswerHours },
           read.windowDays,
         ),
       );

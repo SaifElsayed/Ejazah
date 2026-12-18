@@ -455,6 +455,24 @@ describe('003:T137: the student’s home (`enrollments.home`)', () => {
     expect(enrollmentsHomeOutput.parse(home)).not.toHaveProperty('certificateNameWanted');
   });
 
+  // 004:T106 (decision 7): the teacher's claim waiting on the student, a field of its own as T047's;
+  // an installed app's schema, which does not know it, reads the same home.
+  it('names the teacher’s claim waiting on the student beside the rows, absent where none does', () => {
+    const assessmentClaimWaiting = {
+      enrollmentId: ids.enrollment,
+      sessionId: session.sessionId,
+      startsAt: session.startsAt,
+      teacher,
+      answerBy: '2026-11-12T10:00:00.000Z',
+    };
+    expect(enrollmentsHomeOutput.parse({ ...home, assessmentClaimWaiting })).toMatchObject({
+      assessmentClaimWaiting,
+    });
+    expect(enrollmentsHomeOutput.parse(home)).not.toHaveProperty('assessmentClaimWaiting');
+    const known = enrollmentsHomeOutput.omit({ assessmentClaimWaiting: true });
+    expect(known.parse({ ...home, assessmentClaimWaiting })).toEqual(known.parse(home));
+  });
+
   it('refuses a fourth session after the hero (the notes item 54: 3, a code constant)', () => {
     expect(HOME_NEXT_SESSIONS).toBe(3);
     expect(

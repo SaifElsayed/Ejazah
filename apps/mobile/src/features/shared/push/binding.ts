@@ -15,6 +15,9 @@
 // loaded on the first ask or read, never on import: the account's entry imports this folder for the
 // sign-out, and the screens that read that entry load no native module until they need it
 // (`shared/account/hooks.ts`, `signOutOfProviders`).
+//
+// 002:T227 (decision 23; m4): `pushAllowed` reads the permission without a prompt, for a screen that
+// registers only what is already allowed (the student's home).
 import app from '../../../../app.json';
 import { t } from '../../../i18n';
 import { createPushTokenStore } from '../../../lib/storage';
@@ -88,3 +91,12 @@ export async function forgetPushToken(): Promise<void> {
 
 /** The binding the screens use. */
 export const pushBinding: PushBinding = expoPush;
+
+/** 002:T227: whether pushes are allowed, read with no prompt; false when it cannot be read. */
+export async function pushAllowed(): Promise<boolean> {
+  try {
+    return (await notifications().getPermissionsAsync()).granted;
+  } catch {
+    return false;
+  }
+}

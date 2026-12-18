@@ -313,6 +313,49 @@ describe(
       });
     });
 
+    // 004:T106 (decision 7; M7): booking's claim columns, for the home's `assessmentClaimWaiting`.
+    it('reads the teacher’s «did not happen» claim not answered, of the enrollments asked only', async () => {
+      await rolledBack(async (tx) => {
+        const { enrollments, sessions } = await world(tx);
+        const at = hoursFromNow(-2);
+        const claim = (sessionId: string, by: 'student' | 'teacher') => ({
+          notHeldBy: by,
+          notHeldAt: at,
+          notHeldReason: 'انقطع الاتصال',
+          notHeldSessionId: sessionId,
+        });
+        await tx.programme.update({
+          where: { enrollmentId: enrollments.mine },
+          data: claim(sessions.done, 'teacher'),
+        });
+        await tx.programme.update({
+          where: { enrollmentId: enrollments.theirs },
+          data: claim(sessions.theirNext, 'student'),
+        });
+        const both = [enrollments.mine, enrollments.theirs];
+        expect(await store.teacherClaimsWaitingOf(tx, both)).toEqual([
+          {
+            enrollmentId: enrollments.mine,
+            claim: {
+              by: 'teacher',
+              at,
+              reason: 'انقطع الاتصال',
+              sessionId: sessions.done,
+              answer: null,
+              answeredAt: null,
+            },
+          },
+        ]);
+        expect(await store.teacherClaimsWaitingOf(tx, [enrollments.theirs])).toEqual([]);
+        await tx.programme.update({
+          where: { enrollmentId: enrollments.mine },
+          data: { notHeldAnswer: 'refused', notHeldAnsweredAt: hoursFromNow(-1) },
+        });
+        expect(await store.teacherClaimsWaitingOf(tx, both)).toEqual([]);
+        expect(await store.teacherClaimsWaitingOf(tx, [])).toEqual([]);
+      });
+    });
+
     it('reads when each make-up choice closes through sessions’ entry', async () => {
       await rolledBack(async (tx) => {
         const { sessions } = await world(tx);

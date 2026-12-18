@@ -203,6 +203,25 @@ describe('CounterAnswerPanel (FR-465, FR-494)', () => {
     }
   });
 
+  // 004:T107 (PR #164; batch B item 16): the server refuses the answer on a disputed session with
+  // `REMEDY_NOT_OPEN` (reason `session_disputed`, never sent); the session read says it is disputed.
+  it('on his own disputed session, says the answer waits for the dispute', async () => {
+    mockApi.remedy.answerCounter.mutate.mockRejectedValue(apiError('REMEDY_NOT_OPEN'));
+    for (const direction of ['rtl', 'ltr'] as const) {
+      mockApi.sessions.get.query.mockReset().mockResolvedValue({ ...read({}), status: 'disputed' });
+      const rendered = await renderIn(direction, ui());
+      await fireEvent.press(
+        await screen.findByRole('button', { name: said(direction, 'teacher.counter.accept') }),
+      );
+      expect(
+        await screen.findByText(said(direction, 'teacher.counter.waitsForDispute')),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'teacher.counter.notOpen'))).toBeNull();
+      await rendered.unmount();
+      queries.removeQueries({ queryKey: ['sessions'] });
+    }
+  });
+
   it('a RATE_LIMITED answer says when to try again; any other failure is the generic one', async () => {
     mockApi.sessions.get.query.mockResolvedValue(read({}));
     mockApi.remedy.answerCounter.mutate

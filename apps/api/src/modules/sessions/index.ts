@@ -44,6 +44,13 @@ export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
 // 006:T029 (B-FA lane k; Q-p9 (a)): the agreed claim's label data, `sessions.get`'s own rule, for
 // booking's lists' `notHeldAgreed`.
 export { notHeldAgreedOf } from './assessment-not-held.service.js';
+// 004:T106 (decision 7): a claim still waiting, by the answer's own window and setting, for the
+// student's home's `assessmentClaimWaiting`.
+export {
+  NOT_HELD_ANSWER_SETTING,
+  readAnswerHours,
+  waitingClaimOf,
+} from './assessment-not-held.service.js';
 
 /**
  * T034 (R-209, FR-368, FR-369): an enrollment's sessions, written on the confirmation's
