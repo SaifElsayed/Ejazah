@@ -26,7 +26,7 @@ import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { useSlotActions } from '../api';
-import { makeupTimesRequired } from '../makeup-times';
+import { makeupTimesRequired, overlapsTimeInUse } from '../makeup-times';
 import { changeOf, type SlotLength } from '../week';
 import { RenewalHoldCaption } from './DayBlock';
 import { SlotDisableSheet } from './SlotDisableSheet';
@@ -76,9 +76,12 @@ export function SlotEditor({
       await call();
       onClose();
     } catch (caught: unknown) {
+      // 006:T077 (T048 (3)): an overlap with a closed time still held for a student, its own words.
       const said = makeupTimesRequired(caught)
         ? 'teacher.makeupTimes.required.text'
-        : PROBLEMS[errorCodeOf(caught) ?? ''];
+        : overlapsTimeInUse(caught)
+          ? 'teacher.availability.editor.error.timeInUse'
+          : PROBLEMS[errorCodeOf(caught) ?? ''];
       setProblem(
         said === undefined ? genericErrorKey(caught, 'common.state.actionError') : { key: said },
       );

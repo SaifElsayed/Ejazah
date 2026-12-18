@@ -2280,8 +2280,9 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
 - [x] T076 The paused student reads why (T073). `paused.cause` `currency_not_chargeable` reads «توقّف الدفع لأن الدفع غير متاح في بلدك الآن. تواصل مع الدعم إن احتجت مساعدة.»; any other pause as today. Acceptance: unit on each.
   - Batch: B, lane H.
   > **Done (batch B, lane H, 2026-12-18).** `gates.ts` reads `paused.cause` (`pausedForCurrency`); the panel's pause banner says `programme.student.pausedCurrency` for `currency_not_chargeable`, and the dated pause line otherwise. Specs: `panel.spec.tsx`, `gates.spec.ts`.
-- [ ] T077 The words of T048 (3)'s refusal (`SLOT_OVERLAP`, `overlaps_time_in_use`) in the weekly times and the make-up times: «هذا الوقت ما زال محجوزًا لطالب في موعد أغلقته. يمكنك فتحه بعد أن يتحرر.». Acceptance: unit.
+- [x] T077 The words of T048 (3)'s refusal (`SLOT_OVERLAP`, `overlaps_time_in_use`) in the weekly times and the make-up times: «هذا الوقت ما زال محجوزًا لطالب في موعد أغلقته. يمكنك فتحه بعد أن يتحرر.». Acceptance: unit.
   - Batch: B, lane H.
+  > **Done (batch B, lane H, 2026-12-18).** `makeup-times.ts` reads `SLOT_OVERLAP` with the cause `overlaps_time_in_use` (`overlapsTimeInUse`): the make-up times' create says `teacher.makeupTimes.editor.error.timeInUse`, the weekly times' editor (`SlotEditor`, create and update) `teacher.availability.editor.error.timeInUse`; any other overlap as before. Specs: `makeup-times.spec.ts`, `availability.spec.tsx`.
 
 ## Dependencies and Execution Order
 
