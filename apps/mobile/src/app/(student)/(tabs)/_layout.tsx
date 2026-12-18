@@ -1,5 +1,5 @@
 // T034: the student's tab bar (screens.md `StudentTabs`): the active tab root above one TabBar. T198
-// (ADR 0030 D1): home, then «استكشف», «اشتراكاتي», «حسابي»; «إجازاتي» keeps its route and moves
+// (ADR 0030 D1): home, then «البحث», «اشتراكاتي», «حسابي»; «إجازاتي» keeps its route and moves
 // inside «حسابي» with T210. The top inset is drawn here once for every tab root. The icons are the
 // tab bar's drawn forms (the owner's answer of 2026-12-13): filled with their inner lines cut out
 // when active.

@@ -135,6 +135,8 @@ import { SettingsRepository } from './settings.repository.js';
 import { SettingsService } from './settings.service.js';
 // R1 T205 as amended: the settings page's Terms notice.
 import { termsNoticeViewOf } from './terms-notice-view.js';
+// 002:T230: `users.delete` for the caller's fresh code.
+import { deletionForFreshCode } from './user-deletion.js';
 // 005:T024 (B49; FR-624; R-410): the panel's `settings.list` and `settings.update`.
 import { createSettingsAdministration, type SettingsAdministration } from './settings.service.js';
 
@@ -477,10 +479,16 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     idempotency: dependencies.idempotency,
     ...(dependencies.now === undefined ? {} : { now: dependencies.now }),
   });
+  // 002:T230: the admins page's service, whose fresh code `users.delete` asks too.
+  const admins = new AdminsService({
+    ...dependencies,
+    sessions,
+    auditWriter: new AuditRepository(),
+  });
   return {
     auth: new AdminAuthService({ ...dependencies, sessions, auditWriter: new AuditRepository() }),
     sessions,
-    admins: new AdminsService({ ...dependencies, sessions, auditWriter: new AuditRepository() }),
+    admins,
     audit,
     // The home's two queues are the identity and catalog modules' tables, read through their
     // entries on the call's transaction (T065, R-API-6).
@@ -580,9 +588,11 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
         // T072 (Q9 (a)): `users.get`'s `enrollmentsSlotHeldUntil`, sessions' read.
         slotHeldUntilOf: banLift.slotHeldUntilOf,
       }),
-      // T081: `users.delete`, identity's deletion on the call's transaction.
-      delete: (tx, adminId, input) =>
+      // T081: `users.delete`, identity's deletion on the call's transaction; 002:T230: for the
+      // caller's fresh code.
+      delete: deletionForFreshCode(admins, (tx, adminId, input) =>
         dependencies.userDeletion.deleteByAdministrator(tx, adminId, input),
+      ),
       // T004 of specs/005-certification: `users.setCertificateName`, identity's, on the call's transaction.
       setCertificateName: (tx, adminId, input) =>
         dependencies.certificateNames.setByAdministrator(tx, adminId, input),
