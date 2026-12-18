@@ -46,6 +46,8 @@ export interface ProgrammeView {
   readonly renewal: RenewalView | null;
   readonly autoRenewOff: boolean;
   readonly pausedSince: string | null;
+  /** 006:T076 (T073): paused because the student's currency cannot be charged now. */
+  readonly pausedForCurrency: boolean;
   readonly unavailable: boolean;
 }
 
@@ -83,6 +85,7 @@ export function programmeViewOf(programme: ProgrammeGetOutput): ProgrammeView {
     renewal: renewalOf(programme),
     autoRenewOff: programme.card !== null && RUNNING.includes(programme.state),
     pausedSince: programme.paused?.since ?? null,
+    pausedForCurrency: programme.paused?.cause === 'currency_not_chargeable',
     unavailable: programme.teacherUnavailable,
   };
 }

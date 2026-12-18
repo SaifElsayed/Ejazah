@@ -721,6 +721,29 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     });
   });
 
+  // 006:T076 (T073): a pause because the student's currency cannot be charged says why, in place of
+  // the pause's line; any other pause reads as above.
+  it('paused for the currency: why, not the pause’s line', async () => {
+    get().mockResolvedValue(
+      programme({
+        state: 'paused',
+        paused: { since: SINCE, cause: 'currency_not_chargeable' },
+        renewOpen: true,
+      }),
+    );
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.getByText(said(direction, 'programme.student.pausedCurrency'))).toBeTruthy();
+      expect(
+        screen.queryByText(
+          said(direction, 'programme.student.paused', {
+            date: formatDate(SINCE, CAIRO, localeOf(direction)),
+          }),
+        ),
+      ).toBeNull();
+    });
+  });
+
   it('the teacher unavailable (FR-BOOK-19)', async () => {
     get().mockResolvedValue(programme({ teacherUnavailable: true }));
     await inBothDirections(ui, async (_rendered, direction) => {

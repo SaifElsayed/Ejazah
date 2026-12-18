@@ -2277,8 +2277,9 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
   > **Done (batch B, lane H, 2026-12-18).** `averageNone` writes `minTeachers` from `packages.averagePrice` with the plural rule (no line while an answer carries none). `apps/mobile/src/i18n/settings-numbers.spec.ts` reads every setting's default from the server's registry and fails when an app text, its placeholders and plural keys aside, holds that number followed by the setting's unit (for a count, the thing counted); `آخر 7 أيام` and `كل 4 أسابيع` are allowed by name. The panel's `price_average_min_teachers` applies «فورًا» with no note; the note `average` is gone from `applies.ts` and both catalogues.
 - [ ] T075 No pounds to a student outside Egypt (T067's app side; the owner's decision of 2026-12-16). Where the local price is absent the price is not drawn, never pounds: `ProfilePackage.tsx`, `ProgrammePanel.tsx`, `checkout/price.ts`, `TeacherCard.tsx`, `NextMonthSection.tsx`, `ProgrammePackage.tsx`. Acceptance: a SAR student sees no «ج.م» on any of them; Egypt unchanged.
   - Batch: B, lane H.
-- [ ] T076 The paused student reads why (T073). `paused.cause` `currency_not_chargeable` reads «توقّف الدفع لأن الدفع غير متاح في بلدك الآن. تواصل مع الدعم إن احتجت مساعدة.»; any other pause as today. Acceptance: unit on each.
+- [x] T076 The paused student reads why (T073). `paused.cause` `currency_not_chargeable` reads «توقّف الدفع لأن الدفع غير متاح في بلدك الآن. تواصل مع الدعم إن احتجت مساعدة.»; any other pause as today. Acceptance: unit on each.
   - Batch: B, lane H.
+  > **Done (batch B, lane H, 2026-12-18).** `gates.ts` reads `paused.cause` (`pausedForCurrency`); the panel's pause banner says `programme.student.pausedCurrency` for `currency_not_chargeable`, and the dated pause line otherwise. Specs: `panel.spec.tsx`, `gates.spec.ts`.
 - [ ] T077 The words of T048 (3)'s refusal (`SLOT_OVERLAP`, `overlaps_time_in_use`) in the weekly times and the make-up times: «هذا الوقت ما زال محجوزًا لطالب في موعد أغلقته. يمكنك فتحه بعد أن يتحرر.». Acceptance: unit.
   - Batch: B, lane H.
 

@@ -243,7 +243,10 @@ function Programme({
       ) : null}
       {view.pausedSince === null ? null : (
         <Banner icon={{ name: 'credit-card' }} tone="warning">
-          {t('programme.student.paused', { date: dateOf(view.pausedSince) })}
+          {/* 006:T076 (T073): a pause for the currency says why; any other as before. */}
+          {view.pausedForCurrency
+            ? t('programme.student.pausedCurrency')
+            : t('programme.student.paused', { date: dateOf(view.pausedSince) })}
         </Banner>
       )}
       {programme.state === 'awaiting_offer' && programme.refundRequestOpen !== true ? (

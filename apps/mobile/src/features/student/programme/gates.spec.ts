@@ -129,6 +129,20 @@ describe('the renewal (FR-713a, FR-715, FR-716)', () => {
     expect(view.renewal?.buttons).toEqual(['renewNow']);
     expect(view.pausedSince).toBe('2026-12-21T18:00:00.000Z');
     expect(programmeViewOf(programme()).pausedSince).toBeNull();
+    expect(view.pausedForCurrency).toBe(false);
+  });
+
+  // 006:T076 (T073): the pause's cause, the currency that cannot be charged, read for its own words.
+  it('paused for the currency: the cause read', () => {
+    const view = programmeViewOf(
+      programme({
+        state: 'paused',
+        renewOpen: true,
+        paused: { since: '2026-12-21T18:00:00.000Z', cause: 'currency_not_chargeable' },
+      }),
+    );
+    expect(view.pausedSince).toBe('2026-12-21T18:00:00.000Z');
+    expect(view.pausedForCurrency).toBe(true);
   });
 
   it('nothing to press while renewOpen is false', () => {
