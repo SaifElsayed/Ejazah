@@ -331,13 +331,24 @@ const drawings: Readonly<Record<DrawnName, readonly Part[]>> = {
     { kind: 'path', d: 'M4 10V4h6' },
     { kind: 'path', d: 'M20 10V4h-6' },
   ],
+  // 001:T181 (design note 60): «طلابي» as three outlined people, the middle one larger, after the
+  // shape of Material Symbols `groups` (Google, Apache License 2.0), drawn here by hand in Lucide's
+  // stroke on the 24 grid, as the bar's other icons; each person a closed part that fills when active.
   users3: [
-    { kind: 'circle', cx: 12, cy: 8, r: 3.5, role: 'f' },
-    { kind: 'path', d: 'M6 20a6 6 0 0 1 12 0z', role: 'f' },
-    { kind: 'circle', cx: 19, cy: 9, r: 2.5, role: 'f' },
-    { kind: 'path', d: 'M18.6 14.1A4.6 4.6 0 0 1 22.6 19' },
-    { kind: 'circle', cx: 5, cy: 9, r: 2.5, role: 'f' },
-    { kind: 'path', d: 'M5.4 14.1A4.6 4.6 0 0 0 1.4 19' },
+    { kind: 'circle', cx: 12, cy: 8, r: 3, role: 'f' },
+    {
+      kind: 'path',
+      d: 'M7 19v-1.55c0-1.25.75-2.35 1.9-2.85A8.9 8.9 0 0 1 15.1 14.6c1.15.5 1.9 1.6 1.9 2.85V19z',
+      role: 'f',
+    },
+    { kind: 'circle', cx: 20.5, cy: 10.5, r: 2, role: 'f' },
+    {
+      kind: 'path',
+      d: 'M19.25 19H23v-1.6c0-.85-.5-1.6-1.25-1.95A6.4 6.4 0 0 0 19.25 15z',
+      role: 'f',
+    },
+    { kind: 'circle', cx: 3.5, cy: 10.5, r: 2, role: 'f' },
+    { kind: 'path', d: 'M4.75 19H1v-1.6c0-.85.5-1.6 1.25-1.95A6.4 6.4 0 0 1 4.75 15z', role: 'f' },
   ],
   cards: [
     card(-FAN),
