@@ -9,6 +9,8 @@
 // cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The bell is on the greeting's line (005:T029). The notice the route hands it (the identity request's
 // card, 002:T074) is drawn first. 004:T106: «مطلوب منك» also draws the teacher's claim waiting on the
 // student (`assessmentClaimWaiting`).
+// 002:T227 (decision 23; m4): the home registers the phone's push when it is already allowed, and asks
+// nothing (`useRegisterIfAllowed`).
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
 import { View } from 'react-native';
@@ -19,6 +21,7 @@ import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
 import { NotificationBell } from '../../../shared/notifications';
+import { useRegisterIfAllowed } from '../../../shared/push';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineBanner } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -34,6 +37,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
   const online = useOnline();
   const me = useMe();
   const read = useStudentHome();
+  useRegisterIfAllowed();
   const answered = useAnsweredSinceMount(read, STUDENT_HOME_QUERY_KEY);
   const home = answered || !online ? read.data : undefined;
   // 003:T137 (FR-416): the first-time home's teachers, read only when the home has no enrollment.

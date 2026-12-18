@@ -16,7 +16,7 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 
@@ -25,6 +25,7 @@ import { type Locale, type MessageKey, type MessageValues, translate } from '../
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import type { PushBinding } from '../../shared/push';
 import { STUDENT_HOME_QUERY_KEY } from './api';
 import { Main, StudentHomeEmpty } from './index';
 
@@ -39,6 +40,19 @@ jest.mock('expo-router', () => ({
     navigate: (route: unknown) => mockNavigate(route),
   },
 }));
+
+// 002:T226 → T227: the phone's push, observed: whether it is allowed (no prompt), the system's prompt,
+// and the token.
+const mockAllowed = jest.fn(async () => false);
+const mockAsk = jest.fn(async () => false);
+const mockToken = jest.fn(async (): Promise<string | null> => 'ExponentPushToken[student-1]');
+jest.mock('../../shared/push/binding', () => {
+  const actual = jest.requireActual<typeof import('../../shared/push/binding')>(
+    '../../shared/push/binding',
+  );
+  const bound: PushBinding = { ask: () => mockAsk(), token: () => mockToken() };
+  return { ...actual, pushBinding: bound, pushAllowed: () => mockAllowed() };
+});
 
 type Direction = 'rtl' | 'ltr';
 
@@ -732,5 +746,42 @@ describe('the bell on the student’s home (005:T029)', () => {
     await renderIn('rtl', within(<Main />)());
     expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
     expect(screen.queryByLabelText(ar('common.a11y.notifications'))).toBeNull();
+  });
+});
+
+// 002:T227 (decision 23; m4): the student's home registers the phone's push when it is already allowed,
+// and asks nothing.
+describe('the phone’s push on the student’s home (002:T227)', () => {
+  const register = jest.fn(async (_input: unknown) => undefined);
+
+  beforeEach(() => {
+    register.mockReset();
+    mockAsk.mockClear();
+    Object.assign(mockApi.api.account, { pushToken: { register: { mutate: register } } });
+  });
+
+  it.each([
+    ['with an enrollment', home()],
+    ['with none', home({ enrolled: false, upcoming: [] })],
+  ])('%s: allowed already, the token is registered, nothing asked', async (_name, output) => {
+    mockAllowed.mockResolvedValue(true);
+    answer(output);
+    await renderIn('rtl', within(<Main />)());
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(register).toHaveBeenCalledWith({
+      token: 'ExponentPushToken[student-1]',
+      platform: 'ios',
+    });
+    expect(mockAsk).not.toHaveBeenCalled();
+  });
+
+  it('not allowed: no prompt, and nothing registered', async () => {
+    mockAllowed.mockResolvedValue(false);
+    answer(home());
+    await renderIn('rtl', within(<Main />)());
+    expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+    await waitFor(() => expect(mockAllowed).toHaveBeenCalled());
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(register).not.toHaveBeenCalled();
   });
 });
