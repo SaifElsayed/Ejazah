@@ -136,7 +136,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['push_token_stale_days', 90],
   // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database (was 2026-10), so T205 asks
   // everyone; a database already seeded keeps its row until an administrator changes it.
-  ['terms_version', '2026-12'],
+  // 002:T229 (batch B): the Terms of 2026-12-18 on a new database (was 2026-12).
+  ['terms_version', '2026-12-18'],
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch (on) and
   // its daily cap; new keys, so a seeded database gains them too (ON CONFLICT DO NOTHING).
   ['terms_notice_days', 14],

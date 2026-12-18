@@ -101,9 +101,10 @@ describe('the settings registry (T002, R-410)', () => {
   // R1 T208 (SRS DEC-143): the Terms of 2026-12-12 are version `2026-12`, so T205 asks everyone on a
   // new database; a seeded one keeps its value until an administrator changes it (ON CONFLICT DO
   // NOTHING, R1's conflict check, item 1).
-  it('plants the Terms version 2026-12 by default, in the registry and the seed', () => {
-    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12');
-    expect(seeded.get('terms_version')).toBe('2026-12');
+  // 002:T229 (batch B): raised to 2026-12-18 with the Terms' new sections.
+  it('plants the Terms version 2026-12-18 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-18');
+    expect(seeded.get('terms_version')).toBe('2026-12-18');
   });
 
   // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days
