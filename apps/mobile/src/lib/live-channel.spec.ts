@@ -419,6 +419,26 @@ describe('the re-reads after a signal (T065, R-325)', () => {
     rereads.dispose();
   });
 
+  // 003:T150 (decision 12; M12): both homes follow every signal and a (re)start; the first-time
+  // home's «معلمون متاحون هذا الأسبوع», which no signal changes, is not read again.
+  it.each([
+    ['a session signal', (rereads: Rereads) => rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID })],
+    ['an enrollment signal', (rereads: Rereads) => rereads.signal({ type: 'enrollment', enrollmentId: ENROLLMENT_ID })],
+    ['a (re)start', (rereads: Rereads) => rereads.readOpenLiveScreens()],
+  ])('%s reads both homes again (003:T150)', async (_name, act) => {
+    const studentHomeKey = ['student', 'home'];
+    const availableKey = ['student', 'home', 'available'];
+    const cache = observing([studentHomeKey, todayKey, availableKey, discoveryKey]);
+    await advance(0);
+    const rereads = new Rereads(cache.queries);
+    act(rereads);
+    await advance(0);
+    expect([studentHomeKey, todayKey, availableKey, discoveryKey].map(cache.reads)).toEqual([
+      2, 2, 1, 1,
+    ]);
+    rereads.dispose();
+  });
+
   it('on a (re)start reads the open live screens again, and nothing else', async () => {
     const cache = observing([sessionKey, enrollmentKey, todayKey, discoveryKey]);
     await advance(0);

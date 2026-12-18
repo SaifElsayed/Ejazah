@@ -994,8 +994,9 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
 
 The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\owner-decisions.md`; the texts and the four questions approved on 2026-12-18, «موافق عالباقي», in `ejazah-tools\release-plan\batch-b\plan-b.md`, «Texts» and «The four questions»). The design of each task: that plan. One PR, then one native build and one phone trial on the owner's word.
 
-- [ ] T150 Both homes refresh by themselves (decision 12; M12). `['student','home']` and the teacher's home join the live channel's roots (`apps/mobile/src/lib/live-channel.ts`) and are read again after each act on them. Acceptance: the roots' spec; an act on the home reads it again.
+- [x] T150 Both homes refresh by themselves (decision 12; M12). `['student','home']` and the teacher's home join the live channel's roots (`apps/mobile/src/lib/live-channel.ts`) and are read again after each act on them. Acceptance: the roots' spec; an act on the home reads it again.
   - Batch: B, lane G.
+  > **Done (batch B, lane G, 2026-12-18).** `HOME_KEYS` in `lib/live-channel.ts`: `['student','home']` and `['teacher','today']`, matched whole, read again on every session and enrollment signal and on a (re)start (the teacher's was read only on an enrollment signal and a restart); `['student','home','available']` is not. No act is made from either home itself, so "after each act" is the other party's act, through its live signal.
 - [ ] T151 `checkout/return` and a page for an unknown address (decision 4; M4). `app/(student)/checkout/return.tsx` goes to `processing` with the order, or to the programme's page; `app/+not-found.tsx` says «هذه الصفحة غير موجودة» with «العودة إلى الرئيسية». The two payment states reuse `Processing`'s words and look (approved as drawn). Acceptance: the routes' specs for both.
   - Batch: B, lane H.
 
