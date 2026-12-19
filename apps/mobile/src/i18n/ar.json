@@ -322,9 +322,11 @@
       "account": "حسابي",
       "back": "رجوع",
       "close": "إغلاق",
+      "decrease": "أقل",
       "deleteFile": "حذف الملف",
       "filters": "الفلاتر",
       "filtersActive": "الفلاتر · {count} مفعّلة",
+      "increase": "أكثر",
       "notifications": "الإشعارات",
       "notificationsUnread": "الإشعارات، توجد غير مقروءة",
       "report": "إبلاغ",
@@ -344,6 +346,7 @@
       "contactSupport": "تواصل مع الدعم",
       "continue": "متابعة",
       "decline": "رفض",
+      "delete": "حذف",
       "done": "تم",
       "downloadPdf": "تحميل PDF",
       "edit": "تعديل",
@@ -356,7 +359,8 @@
       "save": "حفظ",
       "send": "إرسال",
       "share": "مشاركة",
-      "signOut": "تسجيل الخروج"
+      "signOut": "تسجيل الخروج",
+      "upload": "رفع"
     },
     "brand": {
       "mark": "إ",
@@ -436,6 +440,8 @@
     "party": {
       "deletedStudent": "طالب محذوف",
       "deletedTeacher": "معلم محذوف",
+      "teacherTitle": "{gender, select, female {المعلمة} other {الشيخ}}",
+      "titled": "{gender, select, female {المعلمة {name}} other {الشيخ {name}}}",
       "unavailable": "الاسم غير متاح"
     },
     "progress": {

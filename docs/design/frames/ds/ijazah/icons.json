@@ -82,5 +82,14 @@
   "tab-user": "<circle class=\"f\" cx=\"12\" cy=\"8\" r=\"4\"/><path class=\"f\" d=\"M4 21a8 8 0 0 1 16 0z\"/><circle class=\"edge\" cx=\"12\" cy=\"8\" r=\"4\"/><path class=\"edge\" d=\"M4 21a8 8 0 0 1 16 0z\"/>",
   "tab-search": "<circle class=\"f\" cx=\"11\" cy=\"11\" r=\"7\"/><path d=\"m20 20-3.5-3.5\"/><path class=\"cut\" d=\"M8 10.5a3.2 3.2 0 0 1 2.8-2.9\"/><circle class=\"edge\" cx=\"11\" cy=\"11\" r=\"7\"/>",
   "tab-clock": "<circle class=\"f\" cx=\"12\" cy=\"12\" r=\"9\"/><path class=\"cut\" d=\"M12 7v5l3 2\"/><circle class=\"edge\" cx=\"12\" cy=\"12\" r=\"9\"/>",
-  "tab-dues": "<path class=\"f\" d=\"M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/><rect class=\"cutf\" x=\"14.5\" y=\"11\" width=\"6.5\" height=\"5\" rx=\"1.5\"/><circle class=\"dot\" cx=\"17.6\" cy=\"13.5\" r=\"1\"/><path class=\"edge\" d=\"M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>"
+  "tab-dues": "<path class=\"f\" d=\"M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/><rect class=\"cutf\" x=\"14.5\" y=\"11\" width=\"6.5\" height=\"5\" rx=\"1.5\"/><circle class=\"dot\" cx=\"17.6\" cy=\"13.5\" r=\"1\"/><path class=\"edge\" d=\"M3 6.5A2.5 2.5 0 0 1 5.5 4H18v3h1a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z\"/>",
+  "graduation-cap": "<path d=\"M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z\"/><path d=\"M22 10v6\"/><path d=\"M6 12.5V16a6 3 0 0 0 12 0v-3.5\"/>",
+  "presentation": "<path d=\"M2 3h20\"/><path d=\"M21 3v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V3\"/><path d=\"m7 21 5-5 5 5\"/>",
+  "sun": "<circle cx=\"12\" cy=\"12\" r=\"4\"/><path d=\"M12 2v2\"/><path d=\"M12 20v2\"/><path d=\"m4.93 4.93 1.41 1.41\"/><path d=\"m17.66 17.66 1.41 1.41\"/><path d=\"M2 12h2\"/><path d=\"M20 12h2\"/><path d=\"m6.34 17.66-1.41 1.41\"/><path d=\"m19.07 4.93-1.41 1.41\"/>",
+  "moon": "<path d=\"M20.985 12.486a9 9 0 1 1-9.473-9.472c.405-.022.617.46.402.803a6 6 0 0 0 8.268 8.268c.344-.215.825-.004.803.401\"/>",
+  "switch-camera": "<path d=\"M11 19H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h5\"/><path d=\"M13 5h7a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-5\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"m18 22-3-3 3-3\"/><path d=\"m6 2 3 3-3 3\"/>",
+  "screen-share": "<path d=\"M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3\"/><path d=\"M8 21h8\"/><path d=\"M12 17v4\"/><path d=\"m17 8 5-5\"/><path d=\"M17 3h5v5\"/>",
+  "screen-share-off": "<path d=\"M13 3H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-3\"/><path d=\"M8 21h8\"/><path d=\"M12 17v4\"/><path d=\"m22 3-5 5\"/><path d=\"m17 3 5 5\"/>",
+  "volume-2": "<path d=\"M11 4.702a.705.705 0 0 0-1.203-.498L6.413 7.587A1.4 1.4 0 0 1 5.416 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.416a1.4 1.4 0 0 1 .997.413l3.383 3.384A.705.705 0 0 0 11 19.298z\"/><path d=\"M16 9a5 5 0 0 1 0 6\"/><path d=\"M19.364 18.364a9 9 0 0 0 0-12.728\"/>",
+  "minus": "<path d=\"M5 12h14\"/>"
 }

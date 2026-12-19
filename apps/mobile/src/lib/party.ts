@@ -4,9 +4,10 @@
 // never an empty line. The deprecated `displayName` is not read (the note under T007 of
 // specs/004-sessions/tasks.md). 005:T049 (T044): a party with no name that is not deleted (its name
 // withheld after a gender correction) reads «الاسم غير متاح», never «محذوف».
-import type { ListedPartyName } from '@ijazah/contracts';
+import type { Gender, ListedPartyName } from '@ijazah/contracts';
 
-import { type MessageKey, useT } from '../i18n';
+import { type Locale, type MessageKey, translate, useT } from '../i18n';
+import { useMe } from './account';
 
 /** Which party the name is of, for the stand-in's role word. */
 export type PartyRole = 'teacher' | 'student';
@@ -30,4 +31,43 @@ export function usePartyName(): (party: NamedParty, role: PartyRole) => string {
 /** What an avatar's letters are taken from: the name, nothing for a deleted party. */
 export function avatarNameOf(party: NamedParty): string {
   return party.deleted ? '' : (party.displayNameOrNull ?? '');
+}
+
+// 002:T235 (the owner's yes, round 1, 6): «الشيخ» before a male teacher's name and «المعلمة» before
+// a female teacher's, wherever a teacher's name is shown, in both roles' screens. Sessions are
+// same-gender only (SRS §3.7.1, DEC-39), so the teacher's gender is the signed-in account's own
+// (`account.me`): no server field. Until the account is read the name is drawn as it is.
+
+/** The direction marks a translation may carry (T109), left out when comparing a name's start. */
+const MARKS = /[\u2066-\u2069\u200E\u200F]/g;
+
+const LOCALES: readonly Locale[] = ['ar', 'en'];
+
+/** Whether `name` already opens with the gender's title, in either language, as a whole word. */
+function alreadyTitled(name: string, gender: Gender): boolean {
+  const start = name.replace(MARKS, '').trimStart();
+  return LOCALES.some((locale) => {
+    const title = translate(locale, 'common.party.teacherTitle', { gender }).replace(MARKS, '');
+    return start === title || start.startsWith(`${title} `);
+  });
+}
+
+/** A teacher's name with the title before it, by the viewer's gender (the teacher's own). */
+export function useTeacherTitle(): (name: string) => string {
+  const t = useT();
+  const gender = useMe().data?.gender;
+  return (name) =>
+    gender === undefined || alreadyTitled(name, gender)
+      ? name
+      : t('common.party.titled', { gender, name });
+}
+
+/** A teacher party's name, titled; a deleted party's or a withheld name's stand-in is not. */
+export function useTeacherName(): (party: NamedParty) => string {
+  const name = usePartyName();
+  const title = useTeacherTitle();
+  return (party) =>
+    party.deleted || party.displayNameOrNull === null
+      ? name(party, 'teacher')
+      : title(party.displayNameOrNull);
 }

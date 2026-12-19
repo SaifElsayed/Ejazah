@@ -322,9 +322,11 @@
       "account": "Account",
       "back": "Back",
       "close": "Close",
+      "decrease": "Fewer",
       "deleteFile": "Remove file",
       "filters": "Filters",
       "filtersActive": "Filters · {count} active",
+      "increase": "More",
       "notifications": "Notifications",
       "notificationsUnread": "Notifications, some unread",
       "report": "Report",
@@ -344,6 +346,7 @@
       "contactSupport": "Contact support",
       "continue": "Continue",
       "decline": "Decline",
+      "delete": "Delete",
       "done": "Done",
       "downloadPdf": "Download PDF",
       "edit": "Edit",
@@ -356,7 +359,8 @@
       "save": "Save",
       "send": "Send",
       "share": "Share",
-      "signOut": "Sign out"
+      "signOut": "Sign out",
+      "upload": "Upload"
     },
     "brand": {
       "mark": "I",
@@ -436,6 +440,8 @@
     "party": {
       "deletedStudent": "Deleted student",
       "deletedTeacher": "Deleted teacher",
+      "teacherTitle": "{gender, select, female {Ustadha} other {Sheikh}}",
+      "titled": "{gender, select, female {Ustadha {name}} other {Sheikh {name}}}",
       "unavailable": "Name unavailable"
     },
     "progress": {
