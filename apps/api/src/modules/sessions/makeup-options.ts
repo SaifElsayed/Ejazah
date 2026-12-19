@@ -305,6 +305,20 @@ export function postponedAssessment(
 }
 
 /**
+ * 006:T029: the instants a postponed assessment's new time may start in, read at `now`: from `now` +
+ * the lead to its request (`postponedAt`) + `assessment_reschedule_days`. 002:T247: the one rule the
+ * offer, the sheet's times and the time named in the postponement (its request being `now`) read.
+ * Pure.
+ */
+export function assessmentWindowOf(
+  now: Date,
+  postponedAt: Date,
+  { leadHours, days }: { readonly leadHours: number; readonly days: number },
+): { readonly from: Date; readonly to: Date } {
+  return { from: new Date(addHours(now, leadHours)), to: new Date(addDays(postponedAt, days)) };
+}
+
+/**
  * Where `reading` places a remedy (this file's head, THE PLACEMENT). A postponed assessment's reading
  * (`reading.postponedAssessment`) skips the minimum (Q2, the owner's «س١ أ» of 2026-12-02), so it is
  * placed on the make-up times once one is free; with none free its callers write no proposal for it.
@@ -396,7 +410,7 @@ export function createMakeupOccurrences({
     if (postponedAt !== null && postponedAssessment(postponedAt, terms?.programme?.state)) {
       const days = await settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays);
       return {
-        window: { from: lead, to: new Date(addDays(postponedAt, days)) },
+        window: assessmentWindowOf(now, postponedAt, { leadHours, days }),
         postponedAssessment: true,
       };
     }

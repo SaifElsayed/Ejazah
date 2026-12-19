@@ -199,6 +199,12 @@ const sessions: SessionsServices = {
     // A field no schema names, as a careless service might add it: stripped (R-HONEST-4).
     return { ...postponed, reason: input.reason } as never;
   },
+  // 002:T247 (rule d: the services' new member).
+  assessmentPostponeOptions: async (caller, input) => {
+    calls.push(['assessmentPostponeOptions', caller, input]);
+    if (input.enrollmentId !== ENROLLMENT) throw new DomainError('NOT_FOUND');
+    return { times: [], windowDays: 7, noticeHours: 12 };
+  },
   // 006:T029 (rule d: the services' new member).
   assessmentNotHeld: {
     claim: async (caller, input, _log, live) => {
@@ -1766,5 +1772,76 @@ describe("'sessions.cancellation.moveOptions' (004:T090)", () => {
       );
     }
     expect(calls).toEqual([]);
+  });
+});
+
+// 002:T247 (batch DC-A; SRS DEC-118 as amended 2026-12-19): `sessions.assessmentPostponeOptions`, a
+// read of the participant kind, and the named time `sessions.postpone` carries.
+describe("'sessions.assessmentPostponeOptions' (002:T247)", () => {
+  it('refuses an anonymous caller UNAUTHENTICATED and a restricted account ACCOUNT_RESTRICTED before the service', async () => {
+    await expect(
+      callerAs(null).sessions.assessmentPostponeOptions({ enrollmentId: ENROLLMENT }),
+    ).rejects.toEqual(refused('UNAUTHENTICATED'));
+    for (const who of ['suspended student', 'banned teacher'] as const) {
+      await expect(
+        callerAs(sessionOf(who)).sessions.assessmentPostponeOptions({ enrollmentId: ENROLLMENT }),
+      ).rejects.toEqual(refused('ACCOUNT_RESTRICTED'));
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("hands the service the caller's own account and the enrollment only, and answers the output parsed", async () => {
+    const answered = await callerAs(sessionOf('teacher')).sessions.assessmentPostponeOptions({
+      enrollmentId: ENROLLMENT,
+      userId: OTHER,
+    } as never);
+    expect(answered).toEqual({ times: [], windowDays: 7, noticeHours: 12 });
+    expect(calls).toEqual([
+      ['assessmentPostponeOptions', { userId: CALLER }, { enrollmentId: ENROLLMENT }],
+    ]);
+  });
+
+  it("answers the service's NOT_FOUND with no field", async () => {
+    const thrown: unknown = await callerAs(sessionOf('student'))
+      .sessions.assessmentPostponeOptions({ enrollmentId: OTHER })
+      .catch((error: unknown) => error);
+    const { status, body } = toErrorShape(thrown as Parameters<typeof toErrorShape>[0]);
+    expect(status).toBe(404);
+    expect(Object.keys(body).sort()).toEqual(['code', 'message']);
+  });
+
+  it('is a query stamped with the participant kind', () => {
+    expect(metaOf('sessions.assessmentPostponeOptions')).toEqual({
+      surface: 'app',
+      caller: 'participant',
+    });
+    const procedure = (
+      surfaceRouter._def.procedures as unknown as Record<string, { _def: { type: string } }>
+    )['sessions.assessmentPostponeOptions'];
+    expect(procedure?._def.type).toBe('query');
+  });
+
+  it('hands sessions.postpone the named time', async () => {
+    await callerAs(sessionOf('student')).sessions.postpone({
+      enrollmentId: ENROLLMENT,
+      reason: 'سفر',
+      makeupTimeId: MOVE_TIME,
+      localDate: '2026-11-10',
+      idempotencyKey: POSTPONE_KEY,
+    });
+    expect(calls).toEqual([
+      [
+        'postpone',
+        { userId: CALLER },
+        {
+          enrollmentId: ENROLLMENT,
+          reason: 'سفر',
+          makeupTimeId: MOVE_TIME,
+          localDate: '2026-11-10',
+          idempotencyKey: POSTPONE_KEY,
+        },
+        'function',
+      ],
+    ]);
   });
 });

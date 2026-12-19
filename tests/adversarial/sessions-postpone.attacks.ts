@@ -208,4 +208,124 @@ const postponeAttacks: SessionProcedureAttacks = {
   },
 };
 
-export const sessionsPostponeAttacks: readonly SessionProcedureAttacks[] = [postponeAttacks];
+// 002:T247 (batch DC-A; SRS DEC-118 as amended 2026-12-19): `sessions.assessmentPostponeOptions`, a
+// read, registered with the same holds. It writes nothing, so it reads the shared pairs: the
+// requester's own enrollment is answered (no assessment awaits its offer there: no time, with the
+// sheet's two numbers), never as a nonexistent one; the other gender's enrollment, a session's id, a
+// party's own id and ids never handed out answer exactly as a random id.
+const options = (caller: AppCaller, enrollmentId: string) =>
+  caller.sessions.assessmentPostponeOptions({ enrollmentId });
+
+async function sharedPairsFor(direction: Direction) {
+  const surface = await discoverySurface();
+  const [own, theirs] = await Promise.all([
+    surface.sessionPair(direction.requester),
+    surface.sessionPair(direction.other),
+  ]);
+  return { surface, own, theirs };
+}
+
+/** Both parties' own enrollment answered, with no time. */
+async function expectOwnOptions(own: SessionPair): Promise<void> {
+  for (const party of [own.student, own.teacher]) {
+    expect(await options(party.caller, own.enrollmentId)).toMatchObject({ times: [] });
+  }
+}
+
+const optionsAttacks: SessionProcedureAttacks = {
+  path: 'sessions.assessmentPostponeOptions',
+  holds: HOLDS,
+  attacks: {
+    async directCall(direction) {
+      const { own, theirs } = await sharedPairsFor(direction);
+      await expectOwnOptions(own);
+      for (const party of [own.student, own.teacher]) {
+        await expectAnswersAsNonexistent(
+          () => options(party.caller, theirs.enrollmentId),
+          () => options(party.caller, randomUUID()),
+        );
+      }
+    },
+    async forgedId(direction) {
+      const { own, theirs } = await sharedPairsFor(direction);
+      for (const party of [own.student, own.teacher]) {
+        for (const forged of [
+          theirs.enrollmentId,
+          own.sessions.later,
+          theirs.sessions.later,
+          own.student.userId,
+          own.teacher.userId,
+        ]) {
+          await expectAnswersAsNonexistent(
+            () => options(party.caller, forged),
+            () => options(party.caller, randomUUID()),
+          );
+        }
+      }
+      await expectOwnOptions(own);
+    },
+    async guessedId(direction) {
+      const { own, theirs } = await sharedPairsFor(direction);
+      for (const guessed of [
+        randomUUID(),
+        neighbourOf(theirs.enrollmentId),
+        theirs.enrollmentId.toUpperCase(),
+      ]) {
+        await expectAnswersAsNonexistent(
+          () => options(own.student.caller, guessed),
+          () => options(own.student.caller, randomUUID()),
+        );
+      }
+      await expectOwnOptions(own);
+    },
+    async tamperedToken(direction) {
+      const { surface, own, theirs } = await sharedPairsFor(direction);
+      for (const token of tamperedTokens(
+        direction,
+        own.student.accessToken,
+        theirs.student.sessionId,
+      )) {
+        const tampered = await surface.bearing(token);
+        await expectUnauthenticated(() => options(tampered, own.enrollmentId));
+      }
+    },
+    async clientSuppliedGender(direction) {
+      const { own, theirs } = await sharedPairsFor(direction);
+      const withGender = (caller: AppCaller, enrollmentId: string) =>
+        caller.sessions.assessmentPostponeOptions({
+          enrollmentId,
+          gender: direction.other,
+        } as { enrollmentId: string });
+      await expectAnswersAsNonexistent(
+        () => withGender(own.student.caller, theirs.enrollmentId),
+        () => withGender(own.student.caller, randomUUID()),
+      );
+      expect(await withGender(own.student.caller, own.enrollmentId)).toMatchObject({ times: [] });
+    },
+    otherSessionToken: notApplicable(
+      'sessions.assessmentPostponeOptions issues no token and takes none: it names its enrollment by id (forgedId, guessedId) and its caller by the bearer (tamperedToken)',
+    ),
+    replayedToken: notApplicable(
+      'sessions.assessmentPostponeOptions issues no token, so the other participant has none of the caller’s to replay; either party reading its own enrollment is answered its own (directCall)',
+    ),
+    async afterGenderCorrection(direction) {
+      const { surface, own } = await sharedPairsFor(direction);
+      // After an administrator's correction of the teacher's gender (K2): the server's record.
+      await surface.setGender(own.teacher.userId, direction.other);
+      try {
+        await expectAnswersAsNonexistent(
+          () => options(own.student.caller, own.enrollmentId),
+          () => options(own.student.caller, randomUUID()),
+        );
+      } finally {
+        await surface.setGender(own.teacher.userId, direction.requester);
+      }
+      await expectOwnOptions(own);
+    },
+  },
+};
+
+export const sessionsPostponeAttacks: readonly SessionProcedureAttacks[] = [
+  postponeAttacks,
+  optionsAttacks,
+];
