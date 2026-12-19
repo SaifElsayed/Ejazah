@@ -947,8 +947,8 @@
         "after": "{gender, select, female {The Muallimah sends her offer} other {The Shaykh sends his offer}} after the assessment session, and your weekly times stay held until it arrives.",
         "by": "{gender, select, female {The Muallimah sends her offer} other {The Shaykh sends his offer}} by {when}, and your weekly times stay held until it arrives.",
         "subtitle": "{track} · {again, select, yes {Booked again} other {Assessment}}",
-        "lede": "{gender, select, female {The assessment took place on {date}, and your teacher sends her offer before {when}.} other {The assessment took place on {date}, and your teacher sends his offer before {when}.}}",
-        "ledeAgain": "{gender, select, female {You booked again with no assessment. Your teacher sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. Your teacher sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
+        "lede": "{gender, select, female {The assessment took place on {date}, and the Muallimah sends her offer before {when}.} other {The assessment took place on {date}, and the Shaykh sends his offer before {when}.}}",
+        "ledeAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
         "reserved": "Your reserved times",
         "held": "Your times stay reserved until the offer arrives.",
         "heldAgain": "{gender, select, female {Your times stay reserved until the offer arrives. If she does not send it in time, they are released and nothing is charged.} other {Your times stay reserved until the offer arrives. If he does not send it in time, they are released and nothing is charged.}}"
@@ -1050,7 +1050,7 @@
         "assessment": "Assessment",
         "weekly": "Your weekly time",
         "fee": "Assessment fee",
-        "note": "{gender, select, female {A free assessment under the current offer; no card is needed. After it, your teacher sends her offer.} other {A free assessment under the current offer; no card is needed. After it, your teacher sends his offer.}}",
+        "note": "{gender, select, female {A free assessment under the current offer; no card is needed. After it, the Muallimah sends her offer.} other {A free assessment under the current offer; no card is needed. After it, the Shaykh sends his offer.}}",
         "confirm": "Confirm booking"
       },
       "booked": {
@@ -1682,7 +1682,7 @@
         "tooLong": "The reason is too long."
       },
       "open": "Your complaint is under review",
-      "raise": "{gender, select, female {Report the teacher's absence} other {Report the teacher's absence}}",
+      "raise": "{gender, select, female {Report the Muallimah's absence} other {Report the Shaykh's absence}}",
       "refused": {
         "open": "You already have an open complaint on this enrollment, under review.",
         "rateLimited": "You have sent too many complaints in a short time. Wait a little and try again.",
