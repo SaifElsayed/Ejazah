@@ -1601,7 +1601,7 @@
       "lastSession": "Last session",
       "note": {
         "remedy": "If the teacher misses a session, it is made up with a make-up session.",
-        "assessment": "This amount is deducted from the package price if you continue, and is not refunded if you do not. Your times stay held until {gender, select, female {the teacher's} other {the sheikh's}} offer reaches you."
+        "assessment": "This amount is deducted from the package price if you continue, and is not refunded if you do not. Your times stay held until {gender, select, female {the Muallimah's} other {the Shaykh's}} offer reaches you."
       },
       "orderNumber": "Order number",
       "package": "Package",
@@ -1885,7 +1885,7 @@
       },
       "awaitingOffer": {
         "details": "Subscription details",
-        "text": "The assessment session is done, and {gender, select, female {the teacher sends you her offer} other {the sheikh sends you his offer}} by {when}. We will tell you when it arrives.",
+        "text": "The assessment session is done, and {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} by {when}. We will tell you when it arrives.",
         "title": "Waiting for {teacher}'s offer"
       },
       "greetingName": "Peace be upon you, {name}",
@@ -1926,7 +1926,7 @@
       },
       "start": {
         "heading": "Three steps to your first session",
-        "step1": "Choose the track and see {gender, select, female {the teacher's} other {the sheikh's}} chain of transmission",
+        "step1": "Choose the track and see {gender, select, female {the Muallimah's} other {the Shaykh's}} chain of transmission",
         "step2": "Choose your times and pay for the assessment session",
         "step3": "{gender, select, female {The teacher sends you her offer, then you pay and begin} other {The sheikh sends you his offer, then you pay and begin}}",
         "title": "How to start"
