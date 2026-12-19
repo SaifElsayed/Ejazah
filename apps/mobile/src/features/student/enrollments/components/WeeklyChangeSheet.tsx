@@ -3,21 +3,12 @@
 // times), «2. اختر الموعد الجديد بدلًا منه» from the teacher's free main times the server answers
 // (006:T043's options, his own left out), the old ← new strip, «كل حلقات … القادمة تصبح … بعد موافقة
 // الشيخ، وباقي المواعيد كما هي.» and «إرسال الطلب» (006:T043's keyed send). Past his count, the date he
-// may send again and no send. The row that opens it stands in «تغيير الموعد» while a swap may be asked.
+// may send again and no send. «موعدك كل أسبوع» in «تغيير الموعد» opens it while a swap may be asked.
 import type { TimeRequestEnrollmentTime } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import {
-  Banner,
-  Button,
-  Choice,
-  Field,
-  Icon,
-  ListRow,
-  Sheet,
-  Text,
-} from '../../../../design/primitives';
+import { Banner, Button, Choice, Field, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -40,35 +31,6 @@ export function useWeeklyChangeOpen(enrollmentId: string): boolean {
   const read = useTimeRequest(enrollmentId, true).data;
   const times = read?.times?.filter(({ heldUntil }) => heldUntil === null) ?? [];
   return switches.swap && read !== undefined && read.open === null && times.length > 0;
-}
-
-/** «يتغيّر يوم حلقتك أو ساعتها في كل الأسابيع القادمة.»: the row that opens the sheet. */
-export function WeeklyChangeRow({
-  enrollmentId,
-  zone,
-}: {
-  readonly enrollmentId: string;
-  /** The student's zone. */
-  readonly zone: string;
-}) {
-  const t = useT();
-  const [open, setOpen] = useState(false);
-  return (
-    <>
-      <ListRow
-        leading={<Icon name="refresh-cw" size="md" tone="primary" />}
-        label={
-          <Text variant="caption" tone="muted">
-            {t('common.enrollmentDetails.weeklyText')}
-          </Text>
-        }
-        onPress={() => setOpen(true)}
-      />
-      {open ? (
-        <WeeklyChangeSheet enrollmentId={enrollmentId} zone={zone} onClose={() => setOpen(false)} />
-      ) : null}
-    </>
-  );
 }
 
 export function WeeklyChangeSheet({

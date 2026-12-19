@@ -51,13 +51,22 @@
 // 002:T238 (diff D #41 to #43): «حلقة واحدة فقط» opens «طلب نقل حلقة واحدة» over the details with the
 // session to move (`MoveOneSheet`); the coming sessions' move requests show under the card
 // (`MoveRequestStates`), the student's opening its answer sheet, as his weekly request does.
+// «موعدك كل أسبوع» opens the weekly times (`TeacherTimes`) in their own sheet (st75's row).
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Card, ListRow, NavHeader, Progress, Text } from '../../../../design/primitives';
+import {
+  Avatar,
+  Card,
+  ListRow,
+  NavHeader,
+  Progress,
+  Sheet,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -244,9 +253,10 @@ function Buttons({
   readonly zone: string;
   readonly subscribed: boolean;
 }) {
-  const format = useFormatters();
+  const t = useT();
   const moveOn = useMoveRequestOn();
   const [moving, setMoving] = useState(false);
+  const [weekly, setWeekly] = useState(false);
   const { next } = enrollment;
   const confirmed = enrollment.status === 'confirmed' && enrollment.paused !== true;
   return (
@@ -264,25 +274,26 @@ function Buttons({
         change={{
           ...(confirmed && moveOn && next !== undefined
             ? {
-                moveOne: {
-                  when: `${format.weekdayDate(next.startsAt, zone)} · ${format.time(next.startsAt, zone)}`,
-                  onPress: () => setMoving(true),
-                },
+                moveOne: { onPress: () => setMoving(true) },
               }
             : {}),
           ...(subscribed && enrollment.paused !== true
             ? {
-                weekly: (
-                  <TeacherTimes
-                    enrollmentId={enrollment.enrollmentId}
-                    zone={zone}
-                    sessions={enrollment.sessions}
-                  />
-                ),
+                weekly: { onPress: () => setWeekly(true) },
               }
             : {}),
         }}
       />
+      {weekly ? (
+        // 002:T238 (st75): «موعدك كل أسبوع» opens the teacher's weekly times in their own sheet.
+        <Sheet open onClose={() => setWeekly(false)} title={t('common.enrollmentDetails.weekly')}>
+          <TeacherTimes
+            enrollmentId={enrollment.enrollmentId}
+            zone={zone}
+            sessions={enrollment.sessions}
+          />
+        </Sheet>
+      ) : null}
       {moving ? (
         <MoveOneSheet
           enrollmentId={enrollment.enrollmentId}

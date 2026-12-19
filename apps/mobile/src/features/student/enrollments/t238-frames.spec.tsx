@@ -529,6 +529,26 @@ describe('«تغيير الموعد الأسبوعي» (st77)', () => {
 });
 
 describe('the answer to a weekly request (st81, te46)', () => {
+  // 002:T238 (st81): «تبدأ من …» from the open request's `startsFrom`.
+  it('the student, on the teacher’s: «تبدأ من …» with the answer-by line when the server says when', async () => {
+    const STARTS = '2026-12-13T16:30:00.000Z';
+    mockTimes.get.mockResolvedValue(timesRead({ ...swapRequest('teacher'), startsFrom: STARTS }));
+    const name = translate('ar', 'common.party.titled', { gender: 'male', name: TEACHER });
+    const ui = within(() => (
+      <TimeRequestCard enrollmentId={ENROLLMENT_ID} zone={CAIRO} name={name} />
+    ));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await fireEvent.press(await screen.findByText(said(direction, 'weeklyTimes.request.title')));
+      await waitFor(() => expect(screen.getByTestId('time-swap')).toBeTruthy());
+      shown(
+        said(direction, 'weeklyTimes.answer.startsAnswerBy', {
+          start: formatWeekdayDate(STARTS, CAIRO, localeOf(direction)),
+          date: formatDate(DUE, CAIRO, localeOf(direction)),
+        }),
+      );
+    });
+  });
+
   it('the student, on the teacher’s: the sentence, the strip, «ردّ قبل …», and «قبول التغيير»', async () => {
     mockTimes.get.mockResolvedValue(timesRead(swapRequest('teacher')));
     const name = translate('ar', 'common.party.titled', { gender: 'male', name: TEACHER });

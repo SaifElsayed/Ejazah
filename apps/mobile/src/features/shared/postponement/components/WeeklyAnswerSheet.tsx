@@ -1,7 +1,8 @@
 // 002:T238 (diff B #48; D #43; frames st81, te46): the answer to the other party's weekly time request
 // as a sheet (`swin`, app.js:338), both roles: «طلب تغيير الموعد الأسبوعي», «يطلب … أن تصبح حلقات
 // [القديم] كل أسبوع يوم [الجديد].» with the old ← new strip on a swap (a next-month request keeps its
-// own line), «ردّ قبل …، وإن لم تردّ يبقى الموعد كما هو.», and stacked «قبول التغيير» / «رفض، يبقى
+// own line), «تبدأ من …» when the server says when the new time would start (`startsFrom`, the
+// accept's own rule), «ردّ قبل …، وإن لم تردّ يبقى الموعد كما هو.», and stacked «قبول التغيير» / «رفض، يبقى
 // الموعد كما هو». Each role's card sends through its own hook (006:T043, T044); this draws.
 import type { TimeRequestView } from '@ijazah/contracts';
 import { View } from 'react-native';
@@ -70,9 +71,14 @@ export function WeeklyAnswerSheet({
         )}
         {request.answerDueAt === null ? null : (
           <Text variant="caption" tone="muted">
-            {t('weeklyTimes.answer.answerBy', {
-              date: format.date(request.answerDueAt, zone),
-            })}
+            {typeof request.startsFrom === 'string'
+              ? t('weeklyTimes.answer.startsAnswerBy', {
+                  start: format.weekdayDate(request.startsFrom, zone),
+                  date: format.date(request.answerDueAt, zone),
+                })
+              : t('weeklyTimes.answer.answerBy', {
+                  date: format.date(request.answerDueAt, zone),
+                })}
           </Text>
         )}
         {failure === null ? null : (
