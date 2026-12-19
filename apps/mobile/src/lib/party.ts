@@ -54,8 +54,15 @@ function alreadyTitled(name: string, gender: Gender): boolean {
 
 /** A teacher's name with the title before it, by the viewer's gender (the teacher's own). */
 export function useTeacherTitle(): (name: string) => string {
+  return useTitledFor(useMe().data?.gender);
+}
+
+/**
+ * The same, by a gender the screen already holds (PR #181 CI: the student's home passes the
+ * student's own, so it reads no account of its own).
+ */
+export function useTitledFor(gender: Gender | undefined): (name: string) => string {
   const t = useT();
-  const gender = useMe().data?.gender;
   return (name) =>
     gender === undefined || alreadyTitled(name, gender)
       ? name

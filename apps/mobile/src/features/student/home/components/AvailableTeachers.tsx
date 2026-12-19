@@ -15,7 +15,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { AVAILABLE_TEACHERS_ON_HOME } from '../../../../lib/display-counts';
 import { formatStudentPrice, useFormatters } from '../../../../lib/formatters';
-import { useTeacherTitle } from '../../../../lib/party';
+import { useTitledFor } from '../../../../lib/party';
 import { DISCOVERY_ROUTE, TEACHER_PAGE_ROUTE } from '../api';
 
 export function AvailableTeachers({
@@ -31,7 +31,7 @@ export function AvailableTeachers({
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  const titled = useTeacherTitle();
+  const titled = useTitledFor(gender);
   /** «الإجازة والحفظ · من 45 ر.س للحلقة», or the one part answered; none without either. */
   const metaOf = ({ tracks = [], lowestPerSession }: DiscoveryAvailableTeacher) => {
     const [only] = tracks;
