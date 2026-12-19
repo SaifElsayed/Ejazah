@@ -507,3 +507,40 @@ describe('the most weekly times the sheet offers (006:T039)', () => {
     expect((await none.answer).maxWeeklyTimes).toBe(0);
   });
 });
+
+// 002:T235 (st43; the owner, 2026-12-19): the hours the teacher has to send the offer, which the
+// book-again sheet says («… خلال {hours} ساعة»).
+describe('the offer’s hours on a programme package (002:T235)', () => {
+  const askHours = (pkg: BookablePackage) => {
+    const { store } = storeOf({ pkg, slots: [slot({ dayOfWeek: 0, startTimeLocal: '09:00:00' })] });
+    const reads: string[] = [];
+    return {
+      reads,
+      answer: bookingSlotsOf(
+        tx,
+        store,
+        student,
+        { packageId: PACKAGE },
+        clockAt(TUESDAY),
+        async () => OPEN,
+        async () => ({ enabled: true, cap: 7 }),
+        async () => {
+          reads.push('programme_offer_hours');
+          return 36;
+        },
+      ),
+    };
+  };
+
+  it('answers programme_offer_hours on a programme package', async () => {
+    const { answer, reads } = askHours(programmePackage);
+    expect((await answer).offerHours).toBe(36);
+    expect(reads).toEqual(['programme_offer_hours']);
+  });
+
+  it('answers none, reading nothing, on a package that is no programme’s', async () => {
+    const { answer, reads } = askHours(sixtyMinutes);
+    expect(await answer).not.toHaveProperty('offerHours');
+    expect(reads).toEqual([]);
+  });
+});

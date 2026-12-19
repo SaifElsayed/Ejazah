@@ -191,8 +191,13 @@ beforeEach(() => {
   onlineManager.setOnline(true);
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me(TEACHER_ZONE));
+  // 002:T235: the strip starts today; a Saturday (7 November, Cairo), so it starts on Saturday.
+  jest.useFakeTimers({ advanceTimers: true, now: new Date('2026-11-07T06:00:00.000Z') });
 });
-afterEach(() => onlineManager.setOnline(true));
+afterEach(() => {
+  jest.useRealTimers();
+  onlineManager.setOnline(true);
+});
 
 describe('BookingSheet (FR-350, FR-386)', () => {
   it("shows the package, then its slots in the teacher's zone, with continue disabled", async () => {

@@ -157,8 +157,8 @@ function againRefusalOf(caught: unknown): ErrorMessage {
   return genericErrorKey(caught, 'common.state.actionError');
 }
 
-/** 003:T141: the days in the order the cards show them, Saturday first, as the teacher's week. */
-const WEEK_ORDER: readonly number[] = [6, 0, 1, 2, 3, 4, 5];
+/** 002:T235: the strip's days, a week. */
+const DAYS_SHOWN = 7;
 
 /** 002:T235: where a local date's day of the month starts (`YYYY-MM-DD`). */
 const DAY_FROM = 8;
@@ -206,6 +206,7 @@ export function BookingSheet({
       teacherZone={answer.teacherTimezone}
       slots={answer.slots}
       maxTimes={multiple ? Math.max(1, answer.maxWeeklyTimes ?? 1) : 1}
+      offerHours={answer.offerHours}
       onClose={onClose}
     />
   );
@@ -217,6 +218,7 @@ function Booking({
   teacherZone,
   slots,
   maxTimes,
+  offerHours,
   onClose,
 }: {
   readonly item: DiscoveryTeacherPackage;
@@ -225,6 +227,8 @@ function Booking({
   readonly slots: readonly BookingSlot[];
   /** 006:T043: the most weekly times the student may pick (`maxWeeklyTimes`), one at least. */
   readonly maxTimes: number;
+  /** 002:T235 (st43): the hours the teacher has to send the offer, when answered. */
+  readonly offerHours: number | undefined;
   readonly onClose: () => void;
 }) {
   const t = useT();
@@ -243,10 +247,11 @@ function Booking({
   const studentZone = me?.timezone;
   // 003:T137 Q2 (أ): the line names the teacher by the student's own gender.
   const gender = me?.gender ?? 'male';
-  // 002:T235 (DC-A integration, question 3): the sheet opens on the first day that has times, as
-  // drawn, its first time ticked.
-  const [initialDay] = useState(() =>
-    WEEK_ORDER.find((day) => slots.some(({ dayOfWeek }) => dayOfWeek === day)),
+  // 002:T235: the strip from today, read once with the sheet. DC-A integration (question 3): the
+  // sheet opens on the strip's first day that has times, its first time ticked.
+  const [strip] = useState(() => stripOf(teacherZone));
+  const [initialDay] = useState(
+    () => strip.find(({ day }) => slots.some(({ dayOfWeek }) => dayOfWeek === day))?.day,
   );
   const [choice, setChoice] = useState<Choice | null>(() => {
     const first = slots.find(({ dayOfWeek }) => dayOfWeek === initialDay);
@@ -533,7 +538,6 @@ function Booking({
   }
 
   const summary = summaryOf(chosen);
-  const dates = datesOf(slots, teacherZone);
 
   return (
     <Sheet
@@ -557,20 +561,20 @@ function Booking({
         <Alert text={t('student.booking.slotTaken', { slot: label(lastTaken) })} />
       ) : null}
       <View testID="booking-held" style={{ gap: tokens.space['4'] }}>
-        {/* 002:T235: the seven days, Saturday first (003:T141), each its date and a dot a time. */}
+        {/* 002:T235: the seven days from today, each its date and a dot a time. */}
         <Field
           label={t(cap > 1 ? 'student.booking.days' : 'student.booking.oneDay')}
           {...(cap > 1 ? { hint: t('student.booking.oneADay') } : {})}
         >
           <DayTiles
             accessibilityLabel={t('student.booking.daysGroup')}
-            days={WEEK_ORDER.map((day) => {
+            days={strip.map(({ day, date }) => {
               const ofDay = slots.filter(({ dayOfWeek }) => dayOfWeek === day);
               const isOpen = shown.includes(day);
               return {
                 key: String(day),
                 day: format.weekday(day),
-                date: format.number(dates[day] ?? 0),
+                date: format.number(date),
                 dots: ofDay.length,
                 selected: isOpen,
                 disabled: !isOpen && firstFree(day) === undefined,
@@ -585,26 +589,29 @@ function Booking({
           </Text>
         ) : (
           <>
-            {WEEK_ORDER.filter((day) => shown.includes(day)).map((day) => (
-              <Field key={day} label={format.weekday(day)}>
-                <List>
-                  {slots
-                    .filter(({ dayOfWeek }) => dayOfWeek === day)
-                    .map((slot) => (
-                      <TimeRow
-                        key={slot.slotId}
-                        slot={slot}
-                        label={label(slot)}
-                        minutes={programme ? slot.durationMinutes : undefined}
-                        otherZone={otherZone(slot.firstSession.startsAt)}
-                        taken={taken.includes(slot.slotId)}
-                        checked={picked.includes(slot.slotId)}
-                        onPress={() => choose(slot)}
-                      />
-                    ))}
-                </List>
-              </Field>
-            ))}
+            {strip
+              .map(({ day }) => day)
+              .filter((day) => shown.includes(day))
+              .map((day) => (
+                <Field key={day} label={format.weekday(day)}>
+                  <List>
+                    {slots
+                      .filter(({ dayOfWeek }) => dayOfWeek === day)
+                      .map((slot) => (
+                        <TimeRow
+                          key={slot.slotId}
+                          slot={slot}
+                          label={label(slot)}
+                          minutes={programme ? slot.durationMinutes : undefined}
+                          otherZone={otherZone(slot.firstSession.startsAt)}
+                          taken={taken.includes(slot.slotId)}
+                          checked={picked.includes(slot.slotId)}
+                          onPress={() => choose(slot)}
+                        />
+                      ))}
+                  </List>
+                </Field>
+              ))}
             {/* 006:T019 (FR-705): kept under the times, which the frame does not draw (asked). */}
             {programme && !again && chosen.length > 0 ? <UpToLine chosen={chosen} /> : null}
             {programme
@@ -623,7 +630,12 @@ function Booking({
       </View>
       {programme && shown.length > 0 ? (
         <View testID="booking-preference" style={{ gap: tokens.space['4'] }}>
-          <PreferenceLines preferred={preferred} onPrefer={setPreferred} again={again} />
+          <PreferenceLines
+            preferred={preferred}
+            onPrefer={setPreferred}
+            again={again}
+            offerHours={offerHours}
+          />
         </View>
       ) : null}
     </Sheet>
@@ -631,23 +643,18 @@ function Booking({
 }
 
 /**
- * 002:T235: each day's date in the strip, in the teacher's zone (the days are the teacher's): the
- * date its first time's first session falls on, else the day's next date from today.
+ * 002:T235 (the owner's yes, 2026-12-19): the strip's days, from today for a week in the teacher's
+ * zone (the days are the teacher's), each its weekday and its day of the month, in order.
  */
-function datesOf(slots: readonly BookingSlot[], zone: string): Readonly<Record<number, number>> {
-  const dates: Record<number, number> = {};
+function stripOf(zone: string): readonly { readonly day: number; readonly date: number }[] {
   const now = new Date();
-  for (let ahead = 0; ahead < WEEK_ORDER.length; ahead += 1) {
+  return Array.from({ length: DAYS_SHOWN }, (_, ahead) => {
     const at = addDays(now, ahead);
-    dates[weekdayIn(at, zone)] = Number(localDateIn(new Date(at), zone).slice(DAY_FROM));
-  }
-  for (const day of WEEK_ORDER) {
-    const first = earliestOf(slots.filter(({ dayOfWeek }) => dayOfWeek === day));
-    if (first !== undefined) {
-      dates[day] = Number(localDateIn(new Date(first.firstSession.startsAt), zone).slice(DAY_FROM));
-    }
-  }
-  return dates;
+    return {
+      day: weekdayIn(at, zone),
+      date: Number(localDateIn(new Date(at), zone).slice(DAY_FROM)),
+    };
+  });
 }
 
 /**
@@ -776,10 +783,13 @@ function PreferenceLines({
   preferred,
   onPrefer,
   again,
+  offerHours,
 }: {
   readonly preferred: SessionLengthMinutes | null;
   readonly onPrefer: (minutes: SessionLengthMinutes | null) => void;
   readonly again: boolean;
+  /** 002:T235 (st43): `booking.slots`' `offerHours`, said on «احجز مجددًا» when answered. */
+  readonly offerHours: number | undefined;
 }) {
   const t = useT();
   const gender = useMe().data?.gender ?? 'male';
@@ -806,7 +816,11 @@ function PreferenceLines({
         />
       </Field>
       <Text variant="callout" tone="muted">
-        {t(again ? 'student.booking.againOffer' : 'student.booking.offerAfter', { gender })}
+        {!again
+          ? t('student.booking.offerAfter', { gender })
+          : offerHours === undefined
+            ? t('student.booking.againOffer', { gender })
+            : t('student.booking.againOfferHours', { gender, hours: offerHours })}
       </Text>
     </>
   );

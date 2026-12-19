@@ -129,6 +129,9 @@ const timeRow = (direction: Direction, slot: Slot) =>
     }),
   });
 
+/** 002:T235 (the owner, 2026-12-19): the strip starts today; Saturday 12 December in Cairo here. */
+const SATURDAY_NOW = '2026-12-12T06:00:00.000Z';
+
 let queries: QueryClient;
 const onClose = jest.fn();
 const sheetFor = (item: DiscoveryTeacherPackage) => () => (
@@ -147,8 +150,10 @@ beforeEach(() => {
   onlineManager.setOnline(true);
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, meIn(CAIRO));
+  jest.useFakeTimers({ advanceTimers: true, now: new Date(SATURDAY_NOW) });
 });
 afterEach(() => {
+  jest.useRealTimers();
   cleanup();
   onlineManager.setOnline(true);
 });
@@ -392,5 +397,44 @@ describe('the sheet’s lines to the other screens (002:T235, T236, T237)', () =
       params: { track: 'recitation' },
     });
     expect(onClose).toHaveBeenCalled();
+  });
+});
+
+// The owner's yes of 2026-12-19 («موافق على الأربعة»): the strip from today for seven days, the dates in
+// order; booked again, the offer's hours as the server answers them (st43).
+describe('the strip from today, and the offer’s hours (002:T235)', () => {
+  it('starts the strip today, seven days with their dates in order, and opens the first with times', async () => {
+    // Tuesday 15 December 08:00 in Cairo.
+    jest.setSystemTime(new Date('2026-12-15T06:00:00.000Z'));
+    await inBothDirections(sheetFor(programme), async (_rendered, direction) => {
+      const group = await screen.findByLabelText(said(direction, 'student.booking.daysGroup'));
+      const labels = within(group)
+        .getAllByRole('button')
+        .map((one) => one.props.accessibilityLabel as string);
+      expect(labels).toEqual(
+        [2, 3, 4, 5, 6, 0, 1].map(
+          (day, ahead) => `${formatWeekday(day, localeOf(direction))} ${String(15 + ahead)}`,
+        ),
+      );
+      expect(tile(direction, 2).props.accessibilityState).toMatchObject({ selected: true });
+      expect(timeRow(direction, tuesday).props.accessibilityState).toMatchObject({
+        checked: true,
+      });
+    });
+  });
+
+  it('booked again: «… خلال {hours} ساعة» with the hours the server answers', async () => {
+    mockApi.api.booking.slots.query.mockResolvedValue({ ...answer, offerHours: 36 });
+    await inBothDirections(sheetFor(again), async (_rendered, direction) => {
+      expect(
+        await screen.findByText(
+          said(direction, 'student.booking.againOfferHours', { ...MALE, hours: 36 }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'student.booking.againOffer', MALE))).toBeNull();
+    });
+    expect(said('rtl', 'student.booking.againOfferHours', { ...MALE, hours: 24 })).toBe(
+      'تُحجز مواعيدك الآن، ويرسل لك الشيخ عرضه بعدد الحلقات وسعرها خلال \u206824\u2069 ساعة، ولا تدفع شيئًا قبله.',
+    );
   });
 });

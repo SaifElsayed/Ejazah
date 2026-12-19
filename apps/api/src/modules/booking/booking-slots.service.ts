@@ -52,6 +52,7 @@ import type { Database, Transaction } from '../../platform/db/prisma.repository.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
+import { positiveWhole } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   programmeReaderOf,
@@ -85,6 +86,7 @@ import {
   closedProgramme,
   createProgrammeServices,
   fitsSlot,
+  PROGRAMME_OFFER_HOURS_SETTING,
   type ProgrammeReader,
   type ProgrammeReadPayments,
   type ProgrammeServiceDependencies,
@@ -216,7 +218,8 @@ function bySoonest(a: Offerable, b: Offerable): number {
  * `booking.slots` on the caller's transaction: `NOT_FOUND` for an unknown or inactive package or a
  * teacher the student may not book, asked before anything else is read; otherwise the offerable
  * slots of the package's length with their previews from `clock.now`. 006:T005: `programme`, the
- * programme's availability, read for a programme package only (this file's head).
+ * programme's availability, read for a programme package only (this file's head). 002:T235 (st43):
+ * `offerHours`, `programme_offer_hours`, read for a programme package only.
  */
 export async function bookingSlotsOf(
   tx: Transaction,
@@ -226,6 +229,7 @@ export async function bookingSlotsOf(
   clock: DiscoveryClock,
   programme: ProgrammeReader = closedProgramme,
   weeklyTimes?: (track: PackageTrack) => Promise<WeeklyTimesRule>,
+  offerHours?: () => Promise<number>,
 ): Promise<BookingSlotsOutput> {
   const pkg = await store.packageOf(tx, input.packageId);
   if (pkg === null || !(await store.bookable(tx, student.gender, pkg.teacherUserId))) {
@@ -266,6 +270,7 @@ export async function bookingSlotsOf(
     teacherTimezone,
     slots: offered.map((one) => bookingSlotOf(one)),
     maxWeeklyTimes: await maxWeeklyTimesOf(pkg, weeklyTimes, offered),
+    ...(pkg.isProgramme && offerHours !== undefined ? { offerHours: await offerHours() } : {}),
   };
 }
 
@@ -389,6 +394,8 @@ export function createBookingServices({
           programmeReaderOf(settings),
           // 006:T039: the switch and the track's cap of weekly times, as the hold reads them.
           (track) => weeklyTimesRuleOf(settings, track),
+          // 002:T235 (st43): the offer's hours, which the sheet says.
+          () => settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
         ),
       );
     },
