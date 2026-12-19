@@ -339,8 +339,10 @@ describe('the assessment’s booking (FR-701)', () => {
       for (const day of [0, 2, 3, 5, 6]) {
         expect(tileOf(direction, day).props.accessibilityState).toMatchObject({ disabled: true });
       }
+      // Monday, the first day with a time, is open at first (the DC-A integration, question 3).
       for (const slot of [monday, thursday]) {
-        await fireEvent.press(tileOf(direction, slot.dayOfWeek));
+        const tile = tileOf(direction, slot.dayOfWeek);
+        if (tile.props.accessibilityState?.selected !== true) await fireEvent.press(tile);
         expect(screen.getAllByRole('radio', { name: slotLabel(direction, slot) })).toHaveLength(1);
       }
     });

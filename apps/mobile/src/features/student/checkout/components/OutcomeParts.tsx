@@ -2,6 +2,8 @@
 // move to the screen of the outcome the server reports when it is not the screen's own (R-HONEST-1:
 // no screen draws an outcome the server did not report); the package as one line and the
 // enrollment as the receipts write it; and the frame while the status is read.
+// DC-A integration (002:T237): on `confirmed` the enrollment is read (`enrollments.get`) first; a
+// programme's goes to «تم حجز حلقة التقييم»; an unread one to the receipt as before.
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect } from 'react';
@@ -13,6 +15,7 @@ import { useT } from '../../../../i18n';
 import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
+import { useEnrollment } from '../../enrollments/api';
 import { type CheckoutOutcome, outcomeRoute } from '../outcome';
 
 /** The route's `enrollmentId`, or '' when the link carries none. */
@@ -27,10 +30,15 @@ export function useLeaveFor(
   own: CheckoutOutcome,
   enrollmentId: string,
 ): void {
+  const confirming = outcome === 'confirmed' && own !== 'confirmed';
+  // '' reads nothing (`isEnrollmentId`): only a confirmed enrollment is read.
+  const read = useEnrollment(confirming ? enrollmentId : '', false);
+  const programme = read.data?.programme !== undefined;
+  const waiting = confirming && read.data === undefined && !read.isError;
   useEffect(() => {
-    if (outcome === undefined || outcome === own) return;
-    router.replace(outcomeRoute(outcome, enrollmentId));
-  }, [outcome, own, enrollmentId]);
+    if (outcome === undefined || outcome === own || waiting) return;
+    router.replace(outcomeRoute(outcome, enrollmentId, programme));
+  }, [outcome, own, enrollmentId, waiting, programme]);
 }
 
 /** «{subject} · N sessions». */

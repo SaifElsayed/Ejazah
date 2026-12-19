@@ -18,9 +18,8 @@
 // assessments left and until when, the next day another may be booked, or the day's places taken;
 // nothing with no open offer, the allowance used up or the period over. While one is available,
 // «احجز مجانًا» beside the pay option holds the time with the choice's key, as the pay option does,
-// then books it free on that hold with the summary the hold answered, keyed once per choice
-// (`booking.assessment.bookFree`): no gateway call; the enrollment opens. Each refusal of the free
-// booking is said in its words and the sheet stays open, the pay option continuing on the same hold.
+// then opens «حجز حلقة التقييم مجانًا» (002:T237's `FreeAssessmentConfirm`), which books it free on
+// that hold (DC-A integration); a refused hold is said in place, the sheet open.
 // 006:T030 (B-FA; SRS DEC-116, FR-761; Q-p4 (a)): a recitation package the profile answers
 // `bookAgainOpen` on is booked with no assessment: no assessment line, no allowance read, «احجز
 // مجددًا» alone, the time held with the choice's key then booked on that hold, keyed once per choice
@@ -56,7 +55,6 @@
 // phone is not served).
 import {
   type BookAgainRefusal,
-  type BookFreeRefusal,
   type BookingSlot,
   type CheckoutHoldOutput,
   type DiscoveryTeacherPackage,
@@ -98,10 +96,11 @@ import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { usePackageName } from '../../../shared/packages';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
+import { useWeeklyTimesLine } from '../../checkout/weekly-times';
 import { usePublicConfig } from '../../checkout/outcome-api';
 import { TRACK_LABEL } from '../../discovery/tracks';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
-import { useBookAgain, useBookFree, useBookingSlots, useFreeStatus, useHold } from '../api';
+import { useBookAgain, useBookingSlots, useFreeStatus, useHold } from '../api';
 
 /** The weekly times chosen, in the order chosen, and the idempotency key their hold is sent with. */
 interface Choice {
@@ -137,36 +136,6 @@ function earliestOf(chosen: readonly BookingSlot[]): BookingSlot | undefined {
   );
 }
 
-/** `booking.assessment.bookFree`'s refusals, each in its words (FR-738 to FR-742). */
-const FREE_REFUSAL: Readonly<Record<Exclude<BookFreeRefusal, 'free_wait_days'>, MessageKey>> = {
-  free_off: 'student.freeAssessment.refused.freeOff',
-  free_used_up: 'student.freeAssessment.refused.usedUp',
-  free_period_ended: 'student.freeAssessment.refused.periodEnded',
-  free_cap_today: 'student.freeAssessment.capToday',
-  assessment_fee_unset: 'student.freeAssessment.refused.feeUnset',
-};
-
-function isFreeRefusal(cause: string): cause is keyof typeof FREE_REFUSAL {
-  return Object.hasOwn(FREE_REFUSAL, cause);
-}
-
-/**
- * The words for a refused free booking: its cause's, `free_wait_days` with the next day the server
- * names (a calendar date); any other refusal the generic failure.
- */
-function freeRefusalOf(caught: unknown, calendarDate: (date: string) => string): ErrorMessage {
-  const details = errorDetailsOf(caught);
-  const cause = details.find(({ path }) => path === 'cause')?.code;
-  if (errorCodeOf(caught) === 'CONFLICT' && cause !== undefined) {
-    const nextDay = details.find(({ path }) => path === 'nextDay')?.code;
-    if (cause === 'free_wait_days' && nextDay !== undefined) {
-      return { key: 'student.freeAssessment.nextDay', values: { date: calendarDate(nextDay) } };
-    }
-    if (isFreeRefusal(cause)) return { key: FREE_REFUSAL[cause] };
-  }
-  return genericErrorKey(caught, 'common.state.actionError');
-}
-
 /**
  * `booking.programme.bookAgain`'s refusals in a race, each in its words; `feature_off` is the switch
  * of FR-763.
@@ -188,11 +157,14 @@ function againRefusalOf(caught: unknown): ErrorMessage {
   return genericErrorKey(caught, 'common.state.actionError');
 }
 
-/** 003:T141: the days in the order the cards show them, Saturday first, as the teacher's week. */
-const WEEK_ORDER: readonly number[] = [6, 0, 1, 2, 3, 4, 5];
+/** 002:T235: the strip's days, a week. */
+const DAYS_SHOWN = 7;
 
 /** 002:T235: where a local date's day of the month starts (`YYYY-MM-DD`). */
 const DAY_FROM = 8;
+
+/** 002:T237: «حجز حلقة التقييم مجانًا», the free assessment's confirm page (DC-A integration). */
+const FREE_CONFIRM_ROUTE = '/(student)/programme/free-confirm';
 
 /** 003:T141: the paid assessment's checkout, which draws the line on its fee (the notes item 25). */
 const ASSESSMENT_CHECKOUT = {
@@ -234,6 +206,7 @@ export function BookingSheet({
       teacherZone={answer.teacherTimezone}
       slots={answer.slots}
       maxTimes={multiple ? Math.max(1, answer.maxWeeklyTimes ?? 1) : 1}
+      offerHours={answer.offerHours}
       onClose={onClose}
     />
   );
@@ -245,6 +218,7 @@ function Booking({
   teacherZone,
   slots,
   maxTimes,
+  offerHours,
   onClose,
 }: {
   readonly item: DiscoveryTeacherPackage;
@@ -253,6 +227,8 @@ function Booking({
   readonly slots: readonly BookingSlot[];
   /** 006:T043: the most weekly times the student may pick (`maxWeeklyTimes`), one at least. */
   readonly maxTimes: number;
+  /** 002:T235 (st43): the hours the teacher has to send the offer, when answered. */
+  readonly offerHours: number | undefined;
   readonly onClose: () => void;
 }) {
   const t = useT();
@@ -265,13 +241,22 @@ function Booking({
   const refusal =
     pricing?.payable === false && pricing.cause !== 'country_unknown' ? pricing.cause : undefined;
   const allowance = useFreeStatus(item.track, programme && !again && refusal === undefined).data;
-  const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
   const me = useMe().data;
+  const timesLine = useWeeklyTimesLine();
   const studentZone = me?.timezone;
   // 003:T137 Q2 (أ): the line names the teacher by the student's own gender.
   const gender = me?.gender ?? 'male';
-  const [choice, setChoice] = useState<Choice | null>(null);
+  // 002:T235: the strip from today, read once with the sheet. DC-A integration (question 3): the
+  // sheet opens on the strip's first day that has times, its first time ticked.
+  const [strip] = useState(() => stripOf(teacherZone));
+  const [initialDay] = useState(
+    () => strip.find(({ day }) => slots.some(({ dayOfWeek }) => dayOfWeek === day))?.day,
+  );
+  const [choice, setChoice] = useState<Choice | null>(() => {
+    const first = slots.find(({ dayOfWeek }) => dayOfWeek === initialDay);
+    return first === undefined ? null : { slotIds: [first.slotId], key: Crypto.randomUUID() };
+  });
   const [preferred, setPreferred] = useState<SessionLengthMinutes | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);
   const [lastTaken, setLastTaken] = useState<BookingSlot | null>(null);
@@ -281,7 +266,7 @@ function Booking({
   const [single, setSingle] = useState(false);
   // 002:T235: the days open in the sheet, in the order opened; a day may stay open with no time (its
   // only one just taken).
-  const [open, setOpen] = useState<readonly number[]>([]);
+  const [open, setOpen] = useState<readonly number[]>(initialDay === undefined ? [] : [initialDay]);
   const cap = single ? 1 : maxTimes;
   // The switch may turn several times off after times were chosen: the times follow it.
   const picked = (choice?.slotIds ?? []).filter((slotId) => !taken.includes(slotId)).slice(0, cap);
@@ -363,6 +348,23 @@ function Booking({
     setOpen(kept === undefined ? shown.slice(0, 1) : [kept]);
   }
 
+  /** The times chosen as `CheckoutPrevious` writes them, in the student's zone (the teacher's, unknown). */
+  function wantedOf(): string {
+    return studentZone === undefined
+      ? chosen
+          .map((slot) =>
+            t('student.checkout.weeklyTimeValue', {
+              weekday: format.weekday(slot.dayOfWeek),
+              time: format.wallClock(slot.startTimeLocal),
+            }),
+          )
+          .join(t('student.checkout.timesJoin'))
+      : timesLine(
+          chosen.map((slot) => ({ ...slot, startsAt: slot.firstSession.startsAt })),
+          studentZone,
+        );
+  }
+
   /** The chosen times held with the choice's key; undefined, said in place, when refused. */
   async function held(of: Choice): Promise<CheckoutHoldOutput | undefined> {
     try {
@@ -390,7 +392,8 @@ function Booking({
         }
       } else if (code === 'PREVIOUS_CHECKOUT') {
         onClose();
-        router.push('/(student)/checkout/previous');
+        // DC-A integration (002:T236, st52): the times chosen, for the page's lede.
+        router.push({ pathname: '/(student)/checkout/previous', params: { wanted: wantedOf() } });
       } else if (refusal !== undefined) {
         setLastTaken(null);
         // The switch «تعدد المواعيد» off: one time, the first chosen kept (FR-787).
@@ -421,23 +424,18 @@ function Booking({
     }
   }
 
-  /** 006:T030: the chosen times held, then booked free on that hold; no gateway call (FR-743). */
+  /**
+   * 006:T030: the chosen times held; DC-A integration (002:T237): then the confirm page, which books
+   * them free on that hold (FR-743).
+   */
   async function proceedFree(): Promise<void> {
     if (!complete || choice === null) return;
     setBusy('free');
     setFailure(null);
     try {
-      const answer = await held(choice);
-      if (answer === undefined) return;
-      const { enrollmentId } = await bookFree.book({
-        holdId: answer.holdId,
-        quoted: quotedOf(answer.summary),
-        idempotencyKey: freeKeyOf(choice),
-      });
+      if ((await held(choice)) === undefined) return;
       onClose();
-      router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
-    } catch (caught: unknown) {
-      setFailure(freeRefusalOf(caught, format.calendarDate));
+      router.push({ pathname: FREE_CONFIRM_ROUTE, params: { track: item.track } });
     } finally {
       setBusy(null);
     }
@@ -540,7 +538,6 @@ function Booking({
   }
 
   const summary = summaryOf(chosen);
-  const dates = datesOf(slots, teacherZone);
 
   return (
     <Sheet
@@ -564,20 +561,20 @@ function Booking({
         <Alert text={t('student.booking.slotTaken', { slot: label(lastTaken) })} />
       ) : null}
       <View testID="booking-held" style={{ gap: tokens.space['4'] }}>
-        {/* 002:T235: the seven days, Saturday first (003:T141), each its date and a dot a time. */}
+        {/* 002:T235: the seven days from today, each its date and a dot a time. */}
         <Field
           label={t(cap > 1 ? 'student.booking.days' : 'student.booking.oneDay')}
           {...(cap > 1 ? { hint: t('student.booking.oneADay') } : {})}
         >
           <DayTiles
             accessibilityLabel={t('student.booking.daysGroup')}
-            days={WEEK_ORDER.map((day) => {
+            days={strip.map(({ day, date }) => {
               const ofDay = slots.filter(({ dayOfWeek }) => dayOfWeek === day);
               const isOpen = shown.includes(day);
               return {
                 key: String(day),
                 day: format.weekday(day),
-                date: format.number(dates[day] ?? 0),
+                date: format.number(date),
                 dots: ofDay.length,
                 selected: isOpen,
                 disabled: !isOpen && firstFree(day) === undefined,
@@ -592,26 +589,29 @@ function Booking({
           </Text>
         ) : (
           <>
-            {WEEK_ORDER.filter((day) => shown.includes(day)).map((day) => (
-              <Field key={day} label={format.weekday(day)}>
-                <List>
-                  {slots
-                    .filter(({ dayOfWeek }) => dayOfWeek === day)
-                    .map((slot) => (
-                      <TimeRow
-                        key={slot.slotId}
-                        slot={slot}
-                        label={label(slot)}
-                        minutes={programme ? slot.durationMinutes : undefined}
-                        otherZone={otherZone(slot.firstSession.startsAt)}
-                        taken={taken.includes(slot.slotId)}
-                        checked={picked.includes(slot.slotId)}
-                        onPress={() => choose(slot)}
-                      />
-                    ))}
-                </List>
-              </Field>
-            ))}
+            {strip
+              .map(({ day }) => day)
+              .filter((day) => shown.includes(day))
+              .map((day) => (
+                <Field key={day} label={format.weekday(day)}>
+                  <List>
+                    {slots
+                      .filter(({ dayOfWeek }) => dayOfWeek === day)
+                      .map((slot) => (
+                        <TimeRow
+                          key={slot.slotId}
+                          slot={slot}
+                          label={label(slot)}
+                          minutes={programme ? slot.durationMinutes : undefined}
+                          otherZone={otherZone(slot.firstSession.startsAt)}
+                          taken={taken.includes(slot.slotId)}
+                          checked={picked.includes(slot.slotId)}
+                          onPress={() => choose(slot)}
+                        />
+                      ))}
+                  </List>
+                </Field>
+              ))}
             {/* 006:T019 (FR-705): kept under the times, which the frame does not draw (asked). */}
             {programme && !again && chosen.length > 0 ? <UpToLine chosen={chosen} /> : null}
             {programme
@@ -630,7 +630,12 @@ function Booking({
       </View>
       {programme && shown.length > 0 ? (
         <View testID="booking-preference" style={{ gap: tokens.space['4'] }}>
-          <PreferenceLines preferred={preferred} onPrefer={setPreferred} again={again} />
+          <PreferenceLines
+            preferred={preferred}
+            onPrefer={setPreferred}
+            again={again}
+            offerHours={offerHours}
+          />
         </View>
       ) : null}
     </Sheet>
@@ -638,23 +643,18 @@ function Booking({
 }
 
 /**
- * 002:T235: each day's date in the strip, in the teacher's zone (the days are the teacher's): the
- * date its first time's first session falls on, else the day's next date from today.
+ * 002:T235 (the owner's yes, 2026-12-19): the strip's days, from today for a week in the teacher's
+ * zone (the days are the teacher's), each its weekday and its day of the month, in order.
  */
-function datesOf(slots: readonly BookingSlot[], zone: string): Readonly<Record<number, number>> {
-  const dates: Record<number, number> = {};
+function stripOf(zone: string): readonly { readonly day: number; readonly date: number }[] {
   const now = new Date();
-  for (let ahead = 0; ahead < WEEK_ORDER.length; ahead += 1) {
+  return Array.from({ length: DAYS_SHOWN }, (_, ahead) => {
     const at = addDays(now, ahead);
-    dates[weekdayIn(at, zone)] = Number(localDateIn(new Date(at), zone).slice(DAY_FROM));
-  }
-  for (const day of WEEK_ORDER) {
-    const first = earliestOf(slots.filter(({ dayOfWeek }) => dayOfWeek === day));
-    if (first !== undefined) {
-      dates[day] = Number(localDateIn(new Date(first.firstSession.startsAt), zone).slice(DAY_FROM));
-    }
-  }
-  return dates;
+    return {
+      day: weekdayIn(at, zone),
+      date: Number(localDateIn(new Date(at), zone).slice(DAY_FROM)),
+    };
+  });
 }
 
 /**
@@ -783,10 +783,13 @@ function PreferenceLines({
   preferred,
   onPrefer,
   again,
+  offerHours,
 }: {
   readonly preferred: SessionLengthMinutes | null;
   readonly onPrefer: (minutes: SessionLengthMinutes | null) => void;
   readonly again: boolean;
+  /** 002:T235 (st43): `booking.slots`' `offerHours`, said on «احجز مجددًا» when answered. */
+  readonly offerHours: number | undefined;
 }) {
   const t = useT();
   const gender = useMe().data?.gender ?? 'male';
@@ -813,7 +816,11 @@ function PreferenceLines({
         />
       </Field>
       <Text variant="callout" tone="muted">
-        {t(again ? 'student.booking.againOffer' : 'student.booking.offerAfter', { gender })}
+        {!again
+          ? t('student.booking.offerAfter', { gender })
+          : offerHours === undefined
+            ? t('student.booking.againOffer', { gender })
+            : t('student.booking.againOfferHours', { gender, hours: offerHours })}
       </Text>
     </>
   );

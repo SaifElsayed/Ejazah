@@ -80,11 +80,15 @@ export const weeklyTimesRefusal = z.enum([
  * 006:T039: `maxWeeklyTimes`, the most times the sheet lets the student pick: the track's cap (one
  * while the switch is off), and at most the distinct days among the offered slots; 0 with none.
  * Optional, so an answer of a server before it still parses: absent reads as one time (R-API-9).
+ * 002:T235 (st43; the owner, 2026-12-19): `offerHours`, on a programme package, the hours the
+ * teacher has to send the offer after the assessment (`programme_offer_hours`), which the sheet
+ * says. Additive (R-API-9).
  */
 export const bookingSlotsOutput = z.object({
   teacherTimezone: timeZone,
   slots: z.array(bookingSlot),
   maxWeeklyTimes: z.int().min(0).max(MAX_WEEKLY_TIMES).optional(),
+  offerHours: z.int().positive().optional(),
 });
 
 export type SessionPreview = z.infer<typeof sessionPreview>;

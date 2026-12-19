@@ -307,6 +307,24 @@ describe('Processing', () => {
     expect(statusCalls()).toBe(reads + 1);
   });
 
+  // The DC-A integration (002:T237, st61): a programme's paid assessment, once confirmed, opens
+  // «تم حجز حلقة التقييم» with the enrollment, never the package's receipt.
+  it('opens «تم حجز حلقة التقييم» when the confirmed enrollment is a programme’s assessment', async () => {
+    mockApi.api.checkout.status.query.mockResolvedValue(confirmed);
+    mockApi.api.enrollments.get.query.mockResolvedValue({
+      enrollmentId: ENROLLMENT_ID,
+      programme: { state: 'awaiting_offer', payBy: null, payReminderFrom: null },
+    });
+    await renderIn('rtl', within(<Processing />)());
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/(student)/programme/assessment-booked',
+        params: { id: ENROLLMENT_ID },
+      }),
+    );
+    expect(mockReplace).not.toHaveBeenCalledWith(route('confirmed'));
+  });
+
   it.each<[string, CheckoutStatusOutput, string]>([
     ['an order the gateway failed', failed, 'failed'],
     ['a paid order the slot could not honour', slotUnavailable, 'slot-unavailable'],
