@@ -9,26 +9,20 @@
 // may send again. Each refusal in its words. Round 5 (§H 66): after an accepted swap, «أول حصة على
 // الموعد الجديد: [التاريخ والوقت]» from `lastSwap.appliesFrom` while it is to come; none when null.
 // §H 68: each session to come on a replaced time still held, «هذه الحصة باقية على الموعد القديم.».
+// 002:T238 (diff B #44): the swap left this list for its own sheet (`WeeklyChangeSheet`), and «حصة»
+// is «حلقة» in its lines.
 import type { ListedSession, TimeRequestEnrollmentTime } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { cityOf } from '@ijazah/time/cities';
-import { type ReactNode, useState } from 'react';
+import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, Slot, Text } from '../../../../design/primitives';
+import { Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
-import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
-import {
-  requestRefusalOf,
-  useTimeOptions,
-  useTimeRequest,
-  useTimeRequestActions,
-  useWeeklySwitches,
-} from '../time-requests';
+import { useTimeRequest } from '../time-requests';
 import { zonesOf } from './SessionWhen';
-import { TimeOptions, useTimeLabel } from './TimeOptions';
 
 /** The wall clock's `HH:MM`, whatever seconds a read carries. */
 const HOUR_MINUTE = 5;
@@ -54,7 +48,6 @@ export function EnrollmentTimes({
   zone,
   teacherZone,
   sessions,
-  swappable,
   fallback,
 }: {
   readonly enrollmentId: string;
@@ -63,8 +56,6 @@ export function EnrollmentTimes({
   /** The teacher's zone, where a time with no session to come is shown. */
   readonly teacherZone: string | undefined;
   readonly sessions: readonly ListedSession[];
-  /** A confirmed subscription: a swap may be asked. */
-  readonly swappable: boolean;
   /** The screen's own weekly line, for a server that sends no `times`. */
   readonly fallback: ReactNode;
 }) {
@@ -88,14 +79,6 @@ export function EnrollmentTimes({
         held={read?.times?.filter(({ heldUntil }) => heldUntil !== null) ?? []}
         zone={zone}
       />
-      {swappable && read !== undefined && read.open === null ? (
-        <Swap
-          enrollmentId={enrollmentId}
-          times={times}
-          waitUntil={read.nextAllowedAt}
-          zone={zone}
-        />
-      ) : null}
     </View>
   );
 }
@@ -188,91 +171,5 @@ function WeeklyLine({
         city: cityOf(shownIn, locale) ?? shownIn,
       })}
     </Text>
-  );
-}
-
-/** «تبديل موعد»: the time replaced, then the options for it, sent as a request. */
-function Swap({
-  enrollmentId,
-  times,
-  waitUntil,
-  zone,
-}: {
-  readonly enrollmentId: string;
-  readonly times: readonly TimeRequestEnrollmentTime[];
-  readonly waitUntil: string | null;
-  readonly zone: string;
-}) {
-  const t = useT();
-  const format = useFormatters();
-  const label = useTimeLabel();
-  const switches = useWeeklySwitches();
-  const actions = useTimeRequestActions(enrollmentId);
-  const [step, setStep] = useState<'idle' | 'replaced' | { readonly replacedSlotId: string }>(
-    'idle',
-  );
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const replacedSlotId = typeof step === 'object' ? step.replacedSlotId : null;
-  const options = useTimeOptions(
-    enrollmentId,
-    replacedSlotId === null ? null : { kind: 'swap', replacedSlotId },
-  );
-  if (!switches.swap) return null;
-
-  async function send(proposedSlotId: string): Promise<void> {
-    if (replacedSlotId === null) return;
-    setBusy(true);
-    setFailure(null);
-    try {
-      await actions.send(replacedSlotId, proposedSlotId);
-      setStep('idle');
-    } catch (caught: unknown) {
-      setFailure(requestRefusalOf(caught, (instant) => format.date(instant, zone)));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return (
-    <View style={{ gap: tokens.space['2'] }}>
-      {waitUntil === null ? null : (
-        <Text variant="caption" tone="muted">
-          {t('weeklyTimes.request.nextAllowed', { date: format.date(waitUntil, zone) })}
-        </Text>
-      )}
-      <Button
-        label={t('weeklyTimes.nextMonth.swap')}
-        variant="secondary"
-        layout="block"
-        loading={busy}
-        disabled={waitUntil !== null}
-        onPress={() => setStep(step === 'idle' ? 'replaced' : 'idle')}
-      />
-      {step === 'replaced' ? (
-        <View style={{ gap: tokens.space['2'] }}>
-          <Text variant="caption" tone="muted">
-            {t('weeklyTimes.nextMonth.chooseReplaced')}
-          </Text>
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-            {times.map((time) => (
-              <Slot
-                key={time.slotId}
-                label={label(time)}
-                onPress={() => setStep({ replacedSlotId: time.slotId })}
-              />
-            ))}
-          </View>
-        </View>
-      ) : null}
-      {replacedSlotId !== null && options.data !== undefined ? (
-        <TimeOptions times={options.data.times} onChoose={(slotId) => void send(slotId)} />
-      ) : null}
-      {failure === null ? null : (
-        <Banner icon={{ name: 'alert-circle' }} tone="danger">
-          {t(failure.key, failure.values)}
-        </Banner>
-      )}
-    </View>
   );
 }

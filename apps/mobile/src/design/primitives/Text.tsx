@@ -38,6 +38,8 @@ export interface TextProps {
   /** An LTR run inside Arabic: an email, a certificate number, an order reference. Isolated, never mirrored. */
   readonly ltr?: boolean;
   readonly numberOfLines?: number;
+  /** 002:T237: a price struck through beside «مجانًا» (`sfree`'s `<s>`). */
+  readonly strike?: boolean;
   readonly children: Content;
 }
 
@@ -76,6 +78,7 @@ export function Words({
   align = 'start',
   ltr = false,
   numberOfLines,
+  strike = false,
   style,
   children,
 }: Omit<TextProps, 'tone'> & {
@@ -101,6 +104,7 @@ export function Words({
         },
         alignments[align],
         ltr ? { writingDirection: 'ltr' } : null,
+        strike ? { textDecorationLine: 'line-through' } : null,
         style,
       ]}
     >

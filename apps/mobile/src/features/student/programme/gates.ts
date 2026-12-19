@@ -134,3 +134,24 @@ export function payReminderOf(
   if (payBy === null || payReminderFrom === null) return null;
   return secondsUntil(payReminderFrom, now) === 0 ? payBy : null;
 }
+
+/**
+ * 002:T237 (diff B #24–#26, #31): the programme's state that has its own page in place of the
+ * details: the offer awaited after the assessment, or after booking again (`enrw`, a due instant
+ * served and no refund request open); the offer sent (`soffer`); the offer not paid in time
+ * (`soexp`, the result screen). Null otherwise: the details as they are.
+ */
+export type ProgrammePage = 'awaiting' | 'offer' | 'lapsed';
+
+export function programmePageOf(programme: ProgrammeGetOutput): ProgrammePage | null {
+  if (programme.offerLapsed !== undefined && programme.payBy !== null) return 'lapsed';
+  if (programme.state === 'offered' && programme.offer !== null) return 'offer';
+  if (
+    programme.state === 'awaiting_offer' &&
+    programme.offerDueAt !== null &&
+    programme.refundRequestOpen !== true
+  ) {
+    return 'awaiting';
+  }
+  return null;
+}

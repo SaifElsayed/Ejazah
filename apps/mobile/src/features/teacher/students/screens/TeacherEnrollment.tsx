@@ -48,10 +48,13 @@
 // is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
 // `TeacherEnrollmentSessions` is «كل الحلقات», the teacher's page new, and with a `session`, a past
 // session that took place.
+// 002:T238 (diff D #41 to #43): «حلقة واحدة فقط» opens «طلب نقل حلقة واحدة» over the details with the
+// session to move (`MoveOneSheet`); the coming sessions' move requests show under the card
+// (`MoveRequestStates`), the student's opening its answer sheet, as his weekly request does.
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import { Avatar, Card, ListRow, NavHeader, Progress, Text } from '../../../../design/primitives';
@@ -70,7 +73,13 @@ import {
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
 import { usePackageName } from '../../../shared/packages';
-import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
+import {
+  MoveOneSheet,
+  MoveRequestStates,
+  PostponementLine,
+  PostponePanel,
+  usePostponementOn,
+} from '../../../shared/postponement';
 import { useSettling } from '../../../shared/room';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
@@ -174,12 +183,24 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
           </View>
         )}
       </Card>
+      {enrollment.status === 'confirmed' ? (
+        <MoveRequestStates
+          sessions={enrollment.sessions}
+          next={enrollment.next}
+          viewer="teacher"
+          zone={zone}
+        />
+      ) : null}
       {/* R3 004:T095 (E10): the student's decided complaint of his absence, with the note. */}
       <DecidedComplaint enrollmentId={enrollment.enrollmentId} />
       <TeacherProgrammePanel enrollment={enrollment} />
       {subscribed ? (
         <>
-          <TeacherTimeRequestCard enrollmentId={enrollment.enrollmentId} zone={zone} />
+          <TeacherTimeRequestCard
+            enrollmentId={enrollment.enrollmentId}
+            zone={zone}
+            name={partyName(enrollment.student, 'student')}
+          />
           <NextMonthNotice enrollmentId={enrollment.enrollmentId} />
         </>
       ) : null}
@@ -225,45 +246,54 @@ function Buttons({
 }) {
   const format = useFormatters();
   const moveOn = useMoveRequestOn();
+  const [moving, setMoving] = useState(false);
   const { next } = enrollment;
   const confirmed = enrollment.status === 'confirmed' && enrollment.paused !== true;
   return (
-    <DetailButtons
-      onChat={
-        chatReachable(enrollment.status)
-          ? () =>
-              router.push({
-                pathname: TEACHER_CHAT_ROUTE,
-                params: { enrollmentId: enrollment.enrollmentId },
-              })
-          : undefined
-      }
-      change={{
-        ...(confirmed && moveOn && next !== undefined
-          ? {
-              moveOne: {
-                when: `${format.weekdayDate(next.startsAt, zone)} · ${format.time(next.startsAt, zone)}`,
-                onPress: () =>
-                  router.push({
-                    pathname: TEACHER_PRE_SESSION_ROUTE,
-                    params: { id: next.sessionId },
-                  }),
-              },
-            }
-          : {}),
-        ...(subscribed && enrollment.paused !== true
-          ? {
-              weekly: (
-                <TeacherTimes
-                  enrollmentId={enrollment.enrollmentId}
-                  zone={zone}
-                  sessions={enrollment.sessions}
-                />
-              ),
-            }
-          : {}),
-      }}
-    />
+    <>
+      <DetailButtons
+        onChat={
+          chatReachable(enrollment.status)
+            ? () =>
+                router.push({
+                  pathname: TEACHER_CHAT_ROUTE,
+                  params: { enrollmentId: enrollment.enrollmentId },
+                })
+            : undefined
+        }
+        change={{
+          ...(confirmed && moveOn && next !== undefined
+            ? {
+                moveOne: {
+                  when: `${format.weekdayDate(next.startsAt, zone)} · ${format.time(next.startsAt, zone)}`,
+                  onPress: () => setMoving(true),
+                },
+              }
+            : {}),
+          ...(subscribed && enrollment.paused !== true
+            ? {
+                weekly: (
+                  <TeacherTimes
+                    enrollmentId={enrollment.enrollmentId}
+                    zone={zone}
+                    sessions={enrollment.sessions}
+                  />
+                ),
+              }
+            : {}),
+        }}
+      />
+      {moving ? (
+        <MoveOneSheet
+          enrollmentId={enrollment.enrollmentId}
+          sessions={enrollment.sessions}
+          next={next}
+          viewer="teacher"
+          zone={zone}
+          onClose={() => setMoving(false)}
+        />
+      ) : null}
+    </>
   );
 }
 

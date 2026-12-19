@@ -27,7 +27,8 @@ jest.mock('expo-router', () => ({
   useLocalSearchParams: () => ({}),
 }));
 
-const TEACHER = 'الشيخ أحمد المصري';
+// 002:T235: a woman student's teacher is «المعلمة …»; a name already titled is not titled again.
+const TEACHER = 'المعلمة مريم المصري';
 const CURSOR = '0193a6f0-0000-7000-8000-0000000000e1';
 
 const me: MeOutput = {
@@ -120,8 +121,16 @@ afterEach(async () => {
 });
 
 describe('the student’s ended tab draws each status as its badge (T046, FR-495)', () => {
+  // 002:T237 (`enr`'s ended tab): a completed one draws no badge, its line says it; the others keep theirs.
+  it('an enrollment completed: no badge', async () => {
+    list().mockResolvedValue({ items: [endedAs('completed')] });
+    await inBothDirections(ended, async (_rendered, direction) => {
+      expect(await screen.findByText(TEACHER)).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
+    });
+  });
+
   it.each<[string, EndedStatus, MessageKey]>([
-    ['completed', 'completed', 'status.enrollment.completed'],
     ['terminated_no_show', 'terminated_no_show', 'status.enrollment.terminatedNoShow'],
     [
       'cancelled: ended by the administration, the teacher’s suspension or an account’s deletion',

@@ -86,6 +86,7 @@ import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import {
+  Avatar,
   Badge,
   type BadgeProps,
   Banner,
@@ -93,12 +94,16 @@ import {
   Card,
   Dialog,
   Field,
+  Icon,
   IconTile,
   List,
   ListRow,
+  NavHeader,
+  ResultScreen,
   Section,
   Segmented,
   Sheet,
+  StickyFooter,
   Summary,
   Text,
 } from '../../../../design/primitives';
@@ -109,12 +114,15 @@ import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/c
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatMoney, formatNumber, useFormatters } from '../../../../lib/formatters';
 import { pricingRefusalKey } from '../../../../lib/play-country';
+import { StackScreen } from '../../../shared/screen';
 import { LoadError } from '../../../shared/states';
+import { ENROLLMENTS_ROUTE } from '../../checkout/outcome';
 import { openProgrammeCheckout } from '../../checkout/hosted';
 import { useProgramme, useProgrammeActions } from '../api';
 import {
   type OfferView,
   payInputOf,
+  type ProgrammePage,
   programmeViewOf,
   type RenewalButton,
   type RenewalView,
@@ -122,6 +130,7 @@ import {
 } from '../gates';
 import { AssessmentEnd } from './AssessmentEnd';
 import { AutoRenewConsent, useAutoRenewConsent } from './AutoRenewConsent';
+import { PayReminder } from './PayReminder';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -194,37 +203,13 @@ function Programme({
   readonly onBookAgain: (() => void) | undefined;
 }) {
   const t = useT();
-  const actions = useProgrammeActions(enrollmentId);
+  const { actions, busy, failure, act, checkout } = useProgrammeAct(enrollmentId);
   const view = programmeViewOf(programme);
-  const [busy, setBusy] = useState<Busy>(null);
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const when = useWhen(zone);
   const dateOf = useDateOf(zone);
   const badge = STATE_BADGE[programme.state];
   // 003:T137 Q2 (أ): the offer's lines name the teacher by the student's own gender.
   const gender = useMe().data?.gender ?? 'male';
-
-  async function act(what: Exclude<Busy, null>, send: () => Promise<unknown>): Promise<void> {
-    setBusy(what);
-    setFailure(null);
-    try {
-      await send();
-    } catch (caught: unknown) {
-      if (errorCodeOf(caught) === 'PREVIOUS_CHECKOUT') router.push(CHECKOUT_PREVIOUS_ROUTE);
-      else setFailure(refusalOf(what, caught));
-    } finally {
-      setBusy(null);
-    }
-  }
-  /**
-   * A payment: the hosted page of the order the server made; once it closes the student stays here
-   * and the panel is read again, the server alone saying the month is paid (Q-A1 (a), R-HONEST-1).
-   */
-  const checkout = (what: Exclude<Busy, null>, order: () => Promise<ProgrammeCheckoutOutput>) =>
-    act(what, async () => {
-      await openProgrammeCheckout(await order());
-      await actions.readAgain();
-    });
 
   return (
     <Card variant="surface">
@@ -286,6 +271,7 @@ function Programme({
             )
           }
           onCancel={() => void act('cancel', actions.cancel)}
+          frame="panel"
         />
       )}
       {view.renewal === null ? null : (
@@ -312,6 +298,35 @@ function Programme({
       )}
     </Card>
   );
+}
+
+/** The panel's actions, what is being sent and the last refusal, shared by the offer's own page. */
+function useProgrammeAct(enrollmentId: string) {
+  const actions = useProgrammeActions(enrollmentId);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  async function act(what: Exclude<Busy, null>, send: () => Promise<unknown>): Promise<void> {
+    setBusy(what);
+    setFailure(null);
+    try {
+      await send();
+    } catch (caught: unknown) {
+      if (errorCodeOf(caught) === 'PREVIOUS_CHECKOUT') router.push(CHECKOUT_PREVIOUS_ROUTE);
+      else setFailure(refusalOf(what, caught));
+    } finally {
+      setBusy(null);
+    }
+  }
+  /**
+   * A payment: the hosted page of the order the server made; once it closes the student stays here
+   * and the panel is read again, the server alone saying the month is paid (Q-A1 (a), R-HONEST-1).
+   */
+  const checkout = (what: Exclude<Busy, null>, order: () => Promise<ProgrammeCheckoutOutput>) =>
+    act(what, async () => {
+      await openProgrammeCheckout(await order());
+      await actions.readAgain();
+    });
+  return { actions, busy, failure, act, checkout };
 }
 
 /**
@@ -413,6 +428,7 @@ function OfferPart({
   busy,
   onPay,
   onCancel,
+  frame,
 }: {
   readonly offer: ProgrammeOffer;
   /** Whether an assessment came before the offer, where the length was agreed. */
@@ -429,6 +445,11 @@ function OfferPart({
   readonly busy: Busy;
   readonly onPay: (plan: ProgrammePlan, consents: ProgrammeConsents | null) => void;
   readonly onCancel: () => void;
+  /**
+   * 002:T237: where the offer goes. The panel puts its buttons under it; the offer's own page
+   * (`soffer`) takes its title in the bar and pins the buttons under the page.
+   */
+  readonly frame: 'panel' | ((body: ReactNode, footer: ReactNode) => ReactNode);
 }) {
   const t = useT();
   const locale = useLocale();
@@ -489,9 +510,49 @@ function OfferPart({
   ];
   const swaps = offer.swaps ?? [];
   const stretched = (offer.times ?? []).filter(({ stretchedMinutes }) => stretchedMinutes !== null);
-  return (
+  const payChoice = usePayChoice({
+    busy: busy === 'pay',
+    inFullOnly: !byMonths,
+    asksConsent: monthCount !== null && laterMonthFollows(1, monthCount),
+    deadline: payBy === null ? null : when(payBy),
+    inFullAmount: price === undefined ? null : money(price.rest),
+    inFullTotal: price === undefined ? null : money(price.rest),
+    split: shownMonths,
+    shown: money,
+    months:
+      !byMonths || weeklyTimes === undefined ? null : (
+        <MonthsSplit
+          sessionCount={offer.sessionCount}
+          weeklyTimes={weeklyTimes}
+          amounts={
+            shownMonths === null
+              ? null
+              : { month: money(shownMonths.month), last: money(shownMonths.last) }
+          }
+        />
+      ),
+    onPay,
+  });
+  const footer =
+    view.pay || view.cancel ? (
+      <>
+        {view.pay ? payChoice.button : null}
+        {view.cancel ? (
+          <Button
+            label={t('programme.student.cancel.action')}
+            variant="ghost"
+            layout="block"
+            loading={busy === 'cancel'}
+            onPress={() => setCancelling(true)}
+          />
+        ) : null}
+      </>
+    ) : null;
+  const body = (
     <View style={{ gap: tokens.space['4'] }}>
-      <Text variant="headline">{t('programme.student.offer.title', { gender })}</Text>
+      {frame === 'panel' ? (
+        <Text variant="headline">{t('programme.student.offer.title', { gender })}</Text>
+      ) : null}
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
       {offer.notesWithheld === true ? null : (
         <Section title={t('programme.student.offer.notes')}>
@@ -535,41 +596,7 @@ function OfferPart({
           {t(`programme.student.${view.line}`)}
         </Banner>
       )}
-      {view.pay ? (
-        <PayChoice
-          busy={busy === 'pay'}
-          inFullOnly={!byMonths}
-          asksConsent={monthCount !== null && laterMonthFollows(1, monthCount)}
-          deadline={payBy === null ? null : when(payBy)}
-          inFullAmount={price === undefined ? null : money(price.rest)}
-          inFullTotal={price === undefined ? null : money(price.rest)}
-          split={shownMonths}
-          shown={money}
-          months={
-            !byMonths || weeklyTimes === undefined ? null : (
-              <MonthsSplit
-                sessionCount={offer.sessionCount}
-                weeklyTimes={weeklyTimes}
-                amounts={
-                  shownMonths === null
-                    ? null
-                    : { month: money(shownMonths.month), last: money(shownMonths.last) }
-                }
-              />
-            )
-          }
-          onPay={onPay}
-        />
-      ) : null}
-      {view.cancel ? (
-        <Button
-          label={t('programme.student.cancel.action')}
-          variant="ghost"
-          layout="block"
-          loading={busy === 'cancel'}
-          onPress={() => setCancelling(true)}
-        />
-      ) : null}
+      {view.pay ? payChoice.body : null}
       {cancelling ? (
         <Sheet
           open
@@ -594,6 +621,13 @@ function OfferPart({
           />
         </Sheet>
       ) : null}
+    </View>
+  );
+  if (frame !== 'panel') return frame(body, footer);
+  return (
+    <View style={{ gap: tokens.space['4'] }}>
+      {body}
+      {footer}
     </View>
   );
 }
@@ -701,7 +735,8 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
  * deadline and «ادفع {المبلغ}»: the rest in full, or the first month; the plain words while the amount is
  * unknown.
  */
-function PayChoice({
+/** «طريقة الدفع» and its lines (`body`), and «ادفع …» (`button`), which the offer page pins under it. */
+function usePayChoice({
   busy,
   inFullOnly,
   asksConsent,
@@ -728,7 +763,7 @@ function PayChoice({
   readonly shown: (amount: MoneyAmount) => string;
   readonly months: ReactNode;
   readonly onPay: (plan: ProgrammePlan, consents: ProgrammeConsents | null) => void;
-}) {
+}): { readonly body: ReactNode; readonly button: ReactNode } {
   const t = useT();
   const [chosen, setPlan] = useState<ProgrammePlan>('in_full');
   const plan = inFullOnly ? 'in_full' : chosen;
@@ -736,7 +771,7 @@ function PayChoice({
   const oneTick = plan === 'monthly' && consent.incomplete;
   const firstMonthAmount = split === null ? null : shown(split.month);
   const amount = plan === 'monthly' ? firstMonthAmount : inFullAmount;
-  return (
+  const body = (
     <View style={{ gap: tokens.space['4'] }}>
       {inFullOnly ? null : (
         <Field
@@ -780,6 +815,9 @@ function PayChoice({
           {t('programme.student.pay.oneConsent')}
         </Text>
       ) : null}
+    </View>
+  );
+  const button = (
       <Button
         label={
           amount === null
@@ -795,8 +833,8 @@ function PayChoice({
         disabled={oneTick}
         onPress={() => onPay(plan, consent.consents)}
       />
-    </View>
   );
+  return { body, button };
 }
 
 /** «الإجمالي بالأقساط: …», and in small type beside it «(9 × …، والأخير …)», or «(10 × …)» while all are alike. */
@@ -1073,5 +1111,242 @@ function AutoRenewOff({
         {t('programme.student.autoRenew.dialog.text')}
       </Dialog>
     </View>
+  );
+}
+
+/** 002:T237: who the programme is with, as the page's head card draws it. */
+export interface ProgrammePerson {
+  /** The teacher's name, titled. */
+  readonly name: string;
+  readonly initials: string;
+  /** The track's word («مسار الإجازة»). */
+  readonly track: string;
+}
+
+/**
+ * 002:T237 (diff B #24–#26, #31): a programme state's own page, in place of the details
+ * (`programmePageOf`). «الاشتراك بانتظار العرض» and «احجز مجددًا: بانتظار العرض» (`enrw`): the head
+ * card with «بانتظار العرض», the lede (the assessment's day and the offer's due instant, or the book
+ * again's sentence), «مواعيدك المحجوزة», and the closing line; under it the page's `more` (the link to
+ * «كل الحلقات», where the assessment's own page keeps its requests). «عرض الشيخ بعد التقييم»
+ * (`soffer`, st68–st71): titled in the bar, the head card «{track} · بعد حلقة التقييم», the offer as
+ * the panel draws it, the deadline's banner last, and «ادفع …» / «رفض العرض» pinned under the page;
+ * FR-708's «ادفع قبل …» stays under the teacher (SRS DEC-114).
+ * «انتهت مهلة دفع العرض» (`soexp`): the result screen, the fee as paid, «احجز من جديد» while booking
+ * again is open, and «اشتراكاتي». The words never carry a setting's number: the due and pay-by
+ * instants are served.
+ */
+export function ProgrammeScreen({
+  page,
+  enrollmentId,
+  programme,
+  zone,
+  weeklyTimes,
+  person,
+  reserved,
+  assessedAt,
+  more,
+  onBack,
+  onBookAgain,
+}: {
+  readonly page: ProgrammePage;
+  readonly enrollmentId: string;
+  readonly programme: ProgrammeGetOutput;
+  readonly zone: string;
+  readonly weeklyTimes: number | undefined;
+  readonly person: ProgrammePerson;
+  /** The weekly times held, each as its row says it. */
+  readonly reserved: readonly string[];
+  /** When the assessment took place; null when there was none. */
+  readonly assessedAt: string | null;
+  readonly more?: ReactNode;
+  readonly onBack: () => void;
+  readonly onBookAgain: () => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const format = useFormatters();
+  const when = useWhen(zone);
+  const gender = useMe().data?.gender ?? 'male';
+  const { actions, busy, failure, act, checkout } = useProgrammeAct(enrollmentId);
+  const view = programmeViewOf(programme);
+  const assessed = programme.assessmentKind !== 'none';
+
+  if (page === 'lapsed') {
+    const charged = programme.offer?.price?.assessmentPaid;
+    const paid = programme.assessmentPaid_piasters ?? null;
+    return (
+      <ResultScreen
+        icon="clock"
+        tone="danger"
+        title={t('programme.student.lapsed.title')}
+        lede={t('programme.student.lapsed.text', {
+          when: programme.payBy === null ? '' : when(programme.payBy),
+          gender,
+        })}
+        actions={
+          <>
+            {programme.offerLapsed?.bookAgainOpen === true ? (
+              <Button
+                label={t('programme.student.lapsed.bookAgain')}
+                layout="block"
+                onPress={onBookAgain}
+              />
+            ) : null}
+            <Button
+              label={t('student.enrollments.title')}
+              variant="ghost"
+              layout="block"
+              onPress={() => router.replace(ENROLLMENTS_ROUTE)}
+            />
+          </>
+        }
+      >
+        {paid === null || paid <= 0 || charged === undefined ? null : (
+          <List>
+            <ListRow
+              label={t('programme.student.lapsed.fee')}
+              value={t('programme.student.lapsed.feeValue', {
+                amount: formatMoney(charged, locale),
+              })}
+            />
+          </List>
+        )}
+      </ResultScreen>
+    );
+  }
+
+  const head = (subtitle: string, badge?: ReactNode) => (
+    <Card variant="surface">
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
+        <Avatar initials={person.initials} size="lg" />
+        <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
+          <Text variant="headline">{person.name}</Text>
+          <Text variant="caption" tone="muted">
+            {subtitle}
+          </Text>
+        </View>
+        {badge}
+      </View>
+      {/* 006:T019 (FR-708, SRS DEC-114): «ادفع قبل …» under the teacher from `payReminderFrom` on. */}
+      {page === 'offer' ? (
+        <PayReminder
+          programme={{
+            state: programme.state,
+            payBy: programme.payBy,
+            payReminderFrom: programme.payReminderFrom,
+          }}
+          zone={zone}
+        />
+      ) : null}
+      {page === 'awaiting' ? (
+        <Text variant="callout">
+          {assessed
+            ? t('programme.student.awaiting.lede', {
+                gender,
+                date: assessedAt === null ? '' : format.date(assessedAt, zone),
+                when: programme.offerDueAt === null ? '' : when(programme.offerDueAt),
+              })
+            : t('programme.student.awaiting.ledeAgain', {
+                gender,
+                when: programme.offerDueAt === null ? '' : when(programme.offerDueAt),
+              })}
+        </Text>
+      ) : null}
+    </Card>
+  );
+
+  if (page === 'awaiting') {
+    return (
+      <StackScreen
+        header={
+          <NavHeader
+            title={t('student.enrollmentDetail.title')}
+            back={{ kind: 'back', onPress: onBack }}
+          />
+        }
+      >
+        {head(
+          t('programme.student.awaiting.subtitle', {
+            track: person.track,
+            again: assessed ? 'no' : 'yes',
+          }),
+          <Badge label={t('programme.student.state.awaiting_offer')} tone="neutral" />,
+        )}
+        {reserved.length === 0 ? null : (
+          <Section title={t('programme.student.awaiting.reserved')}>
+            <List>
+              {reserved.map((time) => (
+                <ListRow key={time} label={time} leading={<Icon name="calendar" tone="muted" />} />
+              ))}
+            </List>
+          </Section>
+        )}
+        <Text variant="caption" tone="muted">
+          {assessed
+            ? t('programme.student.awaiting.held')
+            : t('programme.student.awaiting.heldAgain', { gender })}
+        </Text>
+        {more}
+      </StackScreen>
+    );
+  }
+
+  if (programme.offer === null || view.offer === null) return null;
+  return (
+    <OfferPart
+      offer={programme.offer}
+      assessed={assessed}
+      gender={gender}
+      payBy={programme.payBy}
+      monthCount={programme.monthCount}
+      weeklyTimes={weeklyTimes}
+      assessmentPaid={programme.assessmentPaid_piasters ?? null}
+      view={view.offer}
+      zone={zone}
+      busy={busy}
+      onPay={(plan, consents) =>
+        void checkout('pay', () =>
+          actions.pay(payInputOf(plan, consents, programme.offer?.price?.total)),
+        )
+      }
+      onCancel={() => void act('cancel', actions.cancel)}
+      frame={(body, footer) => (
+        <StackScreen
+          header={
+            <NavHeader
+              title={t('programme.student.offer.title', { gender })}
+              back={{ kind: 'back', onPress: onBack }}
+            />
+          }
+          footer={
+            footer === null ? undefined : (
+              <View testID="sticky-footer">
+                <StickyFooter>{footer}</StickyFooter>
+              </View>
+            )
+          }
+        >
+          {head(
+            t('programme.student.offer.subtitle', {
+              track: person.track,
+              assessed: assessed ? 'yes' : 'no',
+            }),
+          )}
+          {view.unavailable ? (
+            <Banner icon={{ name: 'user-x' }} tone="warning">
+              {t('programme.student.unavailable', { gender })}
+            </Banner>
+          ) : null}
+          {body}
+          {more}
+          {failure === null ? null : (
+            <Banner icon={{ name: 'triangle-alert' }} tone="danger">
+              {t(failure.key, failure.values)}
+            </Banner>
+          )}
+        </StackScreen>
+      )}
+    />
   );
 }
