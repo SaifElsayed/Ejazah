@@ -21,7 +21,11 @@
 // R1 T206 (the owner's Q5 (a) of 2026-12-13): the person's own refusal names how many beside its
 // cause, `{ path: 'count', code: '<n>' }`, a whole number written as text; `deletionRefusalCountOf`
 // reads it, and a count that is not one reads as none.
-import type { DeleteAccountInput } from '@ijazah/contracts';
+//
+// 002:T234 (frames st119, st121): `useDeletionCheck` reads `account.deletionCheck` as the page opens,
+// before any typing: the refusal the deletion would give now, with its count, and the erase day.
+import type { DeleteAccountInput, DeletionCheckOutput } from '@ijazah/contracts';
+import { useQuery } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
 import * as Linking from 'expo-linking';
 import { useMemo } from 'react';
@@ -78,6 +82,17 @@ export function confirmationOf(typed: string): DeletionConfirmation | null {
   if (word === ARABIC_WORD) return ARABIC_WORD;
   if (word.toUpperCase() === LATIN_WORD) return LATIN_WORD;
   return null;
+}
+
+/** 002:T234: `account.deletionCheck`, read afresh each time the page opens. */
+export function useDeletionCheck() {
+  const { client } = useApi();
+  return useQuery<DeletionCheckOutput>({
+    queryKey: ['account', 'deletionCheck'],
+    queryFn: () => client.api.account.deletionCheck.query(),
+    gcTime: 0,
+    retry: false,
+  });
 }
 
 export function useAccountDeletion() {

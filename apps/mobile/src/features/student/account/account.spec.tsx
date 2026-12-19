@@ -16,7 +16,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
-import { chooseLanguage, getLocale, type MessageKey, setLocale, translate } from '../../../i18n';
+import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../../shared/__tests__/api-double';
@@ -174,17 +174,12 @@ describe('StudentAccount', () => {
     expect(screen.queryByText(ar('account.timeZoneFromDevice', { city: 'الرياض' }))).toBeNull();
   });
 
-  it('switches the language from «اللغة» and stores it on the account (FR-131, T201)', async () => {
+  // 002:T234 (frame st110): «اللغة» pushes its own page, where the choice is made (settings.spec.tsx).
+  it('opens «اللغة» as its own page (FR-131, T201, 002:T234)', async () => {
     await renderIn('rtl', withAccount()());
     await fireEvent.press(screen.getByRole('button', { name: new RegExp(ar('account.language')) }));
-    // «لغة الجهاز», «العربية», «English»: the test run's phone is in English, named under the first.
-    await fireEvent.press(screen.getAllByRole('radio')[2]!);
-    await waitFor(() =>
-      expect(mockApi.api.account.setLanguage.mutate).toHaveBeenCalledWith({ language: 'en' }),
-    );
-    expect(getLocale()).toBe('en');
-    chooseLanguage('device');
-    setLocale('ar');
+    expect(mockNavigate.mock.calls).toEqual([['/language']]);
+    expect(screen.queryAllByRole('radio')).toHaveLength(0);
   });
 
   it('opens the time-zone picker and the Terms', async () => {

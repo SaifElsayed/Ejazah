@@ -612,6 +612,8 @@ export const exemptProcedures: readonly Exemption[] = [
   // T004 of specs/005-certification (rule d): the student's own certificate name; answers it alone.
   { path: 'account.certificateName.set', reason: OWN_ACCOUNT },
   { path: 'account.delete', reason: OWN_ACCOUNT },
+  // 002:T234: the caller's own deletion pre-check; answers a cause, a count and an instant, no name.
+  { path: 'account.deletionCheck', reason: OWN_ACCOUNT },
   {
     path: 'account.identityVerification.get',
     reason: 'the caller’s own identity-verification request; names no teacher',
