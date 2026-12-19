@@ -1000,6 +1000,7 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
 - [x] T151 `checkout/return` and a page for an unknown address (decision 4; M4). `app/(student)/checkout/return.tsx` goes to `processing` with the order, or to the programme's page; `app/+not-found.tsx` says «هذه الصفحة غير موجودة» with «العودة إلى الرئيسية». The two payment states reuse `Processing`'s words and look (approved as drawn). Acceptance: the routes' specs for both.
   - Batch: B, lane H.
   > **Done (batch B, lane H, 2026-12-18).** `checkout/return` draws `Processing`'s spinner and title and goes back to the screen the page was opened from (the checkout, which moves to `processing` with the order; the programme's page); with nothing behind it (the app closed meanwhile) it opens the subscriptions. `+not-found` says «هذه الصفحة غير موجودة» with «العودة إلى الرئيسية», to where the session lands. Spec: `__tests__/checkout-return.spec.tsx`. Follow-up: the root guard (`lib/session.ts` `allows`) does not let `+not-found` through, so behind it an unknown address lands home; one line there, raised in the lane's report.
+  > **Follow-up done (batch B integration, 2026-12-19, the owner's yes):** `+not-found` joins `SHARED` in `apps/mobile/src/lib/session.ts`, so a signed-in account stays on it; a signed-out one still lands on sign-in. Spec: `lib/session.spec.ts`.
 
 ## Dependencies and Execution Order
 

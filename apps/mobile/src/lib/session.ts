@@ -110,6 +110,8 @@ const SHARED = new Set([
   'terms',
   'privacy',
   'verify-identity',
+  // 003:T151: an unknown address shows its own page, whose button goes where the session lands.
+  '+not-found',
 ]);
 
 /** The deletion of each role (T084), the one route an applicant's closed tabs leave open (T098). */
