@@ -288,6 +288,7 @@ function Routes() {
         <Stack.Screen name="restricted" options={framed} />
         <Stack.Screen name="verify-identity" options={framed} />
         <Stack.Screen name="time-zone" options={modal} />
+        <Stack.Screen name="language" options={framed} />
         <Stack.Screen name="terms" options={browserTab} />
         <Stack.Screen name="privacy" options={browserTab} />
       </Stack>
