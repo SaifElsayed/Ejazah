@@ -42,15 +42,15 @@ describe('the teacher’s title (002:T235)', () => {
 
   it('titles in English as well', async () => {
     setLocale('en');
-    expect(plain((await titleOf())('Ahmad'))).toBe('Sheikh Ahmad');
+    expect(plain((await titleOf())('Ahmad'))).toBe('Shaykh Ahmad');
     mockGender = 'female';
-    expect(plain((await titleOf())('Amina'))).toBe('Ustadha Amina');
+    expect(plain((await titleOf())('Amina'))).toBe('Muallimah Amina');
   });
 
   it('does not double a name already starting with its title, in either language', async () => {
     const title = await titleOf();
     expect(plain(title('الشيخ أحمد المصري'))).toBe('الشيخ أحمد المصري');
-    expect(plain(title('Sheikh Ahmad'))).toBe('Sheikh Ahmad');
+    expect(plain(title('Shaykh Ahmad'))).toBe('Shaykh Ahmad');
     mockGender = 'female';
     expect(plain((await titleOf())('المعلمة أمينة'))).toBe('المعلمة أمينة');
     // A name that only begins with the title's letters is still titled.

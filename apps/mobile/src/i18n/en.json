@@ -440,8 +440,8 @@
     "party": {
       "deletedStudent": "Deleted student",
       "deletedTeacher": "Deleted teacher",
-      "teacherTitle": "{gender, select, female {Ustadha} other {Sheikh}}",
-      "titled": "{gender, select, female {Ustadha {name}} other {Sheikh {name}}}",
+      "teacherTitle": "{gender, select, female {Muallimah} other {Shaykh}}",
+      "titled": "{gender, select, female {Muallimah {name}} other {Shaykh {name}}}",
       "unavailable": "Name unavailable"
     },
     "progress": {
@@ -2778,7 +2778,7 @@
         "line": "Done today: {sessions}",
         "separator": ", "
       },
-      "greeting": "{gender, select, female {Peace be upon you, teacher {name}} other {Peace be upon you, Sheikh {name}}}",
+      "greeting": "{gender, select, female {Peace be upon you, Muallimah {name}} other {Peace be upon you, Shaykh {name}}}",
       "heroLine": "{student} · {track}",
       "next": "Your next session",
       "required": {
