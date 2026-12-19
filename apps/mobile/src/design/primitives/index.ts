@@ -17,6 +17,7 @@ export type * from './Forms';
 export type * from './Progress';
 export type * from './Overlays';
 export type * from './Chrome';
+export type * from './Logo';
 export type * from './Result';
 export type * from './Room';
 export type * from './Rows';
@@ -53,6 +54,7 @@ export {
 export { TabPager } from './Chrome';
 // 002:T231: the new look's shared pieces.
 export { BarHeader, Fab, PersonHeader, StepHeader } from './Chrome';
+export { Logo } from './Logo';
 export { ResultScreen, StateHero, StickyFooter } from './Result';
 export { CallButton, RoomNotice, RoomStateHero, StageTag } from './Room';
 export { DropRow, FoldRow, UploadRow } from './Rows';
