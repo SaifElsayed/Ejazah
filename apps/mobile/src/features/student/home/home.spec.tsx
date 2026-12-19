@@ -16,7 +16,7 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 
@@ -25,6 +25,7 @@ import { type Locale, type MessageKey, type MessageValues, translate } from '../
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import type { PushBinding } from '../../shared/push';
 import { STUDENT_HOME_QUERY_KEY } from './api';
 import { Main, StudentHomeEmpty } from './index';
 
@@ -39,6 +40,19 @@ jest.mock('expo-router', () => ({
     navigate: (route: unknown) => mockNavigate(route),
   },
 }));
+
+// 002:T226 → T227: the phone's push, observed: whether it is allowed (no prompt), the system's prompt,
+// and the token.
+const mockAllowed = jest.fn(async () => false);
+const mockAsk = jest.fn(async () => false);
+const mockToken = jest.fn(async (): Promise<string | null> => 'ExponentPushToken[student-1]');
+jest.mock('../../shared/push/binding', () => {
+  const actual = jest.requireActual<typeof import('../../shared/push/binding')>(
+    '../../shared/push/binding',
+  );
+  const bound: PushBinding = { ask: () => mockAsk(), token: () => mockToken() };
+  return { ...actual, pushBinding: bound, pushAllowed: () => mockAllowed() };
+});
 
 type Direction = 'rtl' | 'ltr';
 
@@ -311,6 +325,101 @@ describe('Main (003:T137)', () => {
         pathname: '/(student)/enrollments/[id]',
         params: { id: E1 },
       });
+    });
+  });
+
+  // 004:T106 (decision 7; M7): the teacher's claim that the assessment did not happen, a field of its
+  // own (`assessmentClaimWaiting`), drawn as a row of «مطلوب منك» opening the session's page.
+  describe('the teacher’s claim waiting on the student (004:T106)', () => {
+    const ANSWER_BY = '2026-11-26T10:00:00Z';
+    const claimed = sessionOf(1, '2026-11-24T18:00:00Z', '2026-11-24T18:45:00Z');
+    const assessmentClaimWaiting = {
+      enrollmentId: E1,
+      sessionId: claimed.sessionId,
+      startsAt: claimed.startsAt,
+      teacher,
+      answerBy: ANSWER_BY,
+    };
+
+    it('draws its row, with the session and until when to answer, opening the session', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T21:00:00Z') });
+      answer(home({ assessmentClaimWaiting }));
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.home.required.kind.answer_not_held')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.session', {
+              date: formatWeekdayDate(claimed.startsAt, STUDENT_ZONE, localeOf(direction)),
+              teacher: TEACHER,
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'student.home.required.due.answer', { when: at(direction, ANSWER_BY) }),
+          ),
+        ).toBeTruthy();
+      });
+      jest.useRealTimers();
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(
+        await screen.findByText(ar('student.home.required.kind.answer_not_held')),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: claimed.sessionId },
+      });
+    });
+
+    it('draws no such row, and no section, without the field', async () => {
+      answer(home());
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+      expect(screen.queryByText(ar('student.home.required.kind.answer_not_held'))).toBeNull();
+      expect(screen.queryByText(ar('student.home.required.title'))).toBeNull();
+    });
+  });
+
+  // 005:T048 (decisions 11, 29; M11): the teacher's request waiting on the student's name
+  // (`certificateNameWanted`, 006:T047) is a row of «مطلوب منك» opening the enrollment, where the
+  // ijazah request's panel takes the name. The teacher is named by the student's own gender, as the
+  // first-time home names them: every pairing is of one gender (SRS §3.7).
+  describe('the certificate’s name wanted (005:T048)', () => {
+    const certificateNameWanted = { enrollmentId: E2, teacher };
+
+    it.each([
+      ['female', female],
+      ['male', male],
+    ] as const)('draws its row by a %s student’s teachers, opening the enrollment', async (gender, account) => {
+      queries.setQueryData(ME_QUERY_KEY, account);
+      mockApi.api.account.me.query.mockResolvedValue(account);
+      answer(home({ certificateNameWanted }));
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.home.required.certificateName', { gender })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'student.home.required.title'))).toBeTruthy();
+      });
+      await renderIn('rtl', within(<Main />)());
+      await fireEvent.press(
+        await screen.findByText(ar('student.home.required.certificateName', { gender })),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/enrollments/[id]',
+        params: { id: E2 },
+      });
+    });
+
+    it('draws no such row, and no section, once the field is gone', async () => {
+      answer(home());
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+      expect(
+        screen.queryByText(ar('student.home.required.certificateName', { gender: 'female' })),
+      ).toBeNull();
+      expect(screen.queryByText(ar('student.home.required.title'))).toBeNull();
     });
   });
 
@@ -678,5 +787,42 @@ describe('the bell on the student’s home (005:T029)', () => {
     await renderIn('rtl', within(<Main />)());
     expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
     expect(screen.queryByLabelText(ar('common.a11y.notifications'))).toBeNull();
+  });
+});
+
+// 002:T227 (decision 23; m4): the student's home registers the phone's push when it is already allowed,
+// and asks nothing.
+describe('the phone’s push on the student’s home (002:T227)', () => {
+  const register = jest.fn(async (_input: unknown) => undefined);
+
+  beforeEach(() => {
+    register.mockReset();
+    mockAsk.mockClear();
+    Object.assign(mockApi.api.account, { pushToken: { register: { mutate: register } } });
+  });
+
+  it.each([
+    ['with an enrollment', home()],
+    ['with none', home({ enrolled: false, upcoming: [] })],
+  ])('%s: allowed already, the token is registered, nothing asked', async (_name, output) => {
+    mockAllowed.mockResolvedValue(true);
+    answer(output);
+    await renderIn('rtl', within(<Main />)());
+    await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
+    expect(register).toHaveBeenCalledWith({
+      token: 'ExponentPushToken[student-1]',
+      platform: 'ios',
+    });
+    expect(mockAsk).not.toHaveBeenCalled();
+  });
+
+  it('not allowed: no prompt, and nothing registered', async () => {
+    mockAllowed.mockResolvedValue(false);
+    answer(home());
+    await renderIn('rtl', within(<Main />)());
+    expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+    await waitFor(() => expect(mockAllowed).toHaveBeenCalled());
+    expect(mockAsk).not.toHaveBeenCalled();
+    expect(register).not.toHaveBeenCalled();
   });
 });

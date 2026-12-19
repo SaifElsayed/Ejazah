@@ -36,6 +36,7 @@ const tuesday = slot('02', 2);
 const thursday = slot('03', 4);
 const monday = slot('11', 1);
 
+const egp = (minor: number) => ({ currency: 'EGP' as const, amount_minor: minor });
 /** Two times a week to three: 8 sessions at 100 pounds, then 12: 1,200 pounds. */
 const section = (of: Partial<TimeRequestNextMonthOutput> = {}): TimeRequestNextMonthOutput => ({
   shown: true,
@@ -46,8 +47,15 @@ const section = (of: Partial<TimeRequestNextMonthOutput> = {}): TimeRequestNextM
   cap: 7,
   cut: [],
   leaving: [],
-  current: { sessionCount: 8, total_piasters: 80_000 },
-  next: { sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 },
+  // 006:T075: Egypt's amounts as served, in pounds, its own currency.
+  current: { sessionCount: 8, total_piasters: 80_000, total: egp(80_000) },
+  next: {
+    sessionCount: 12,
+    sessionPrice_piasters: 10_000,
+    total_piasters: 120_000,
+    unit: egp(10_000),
+    total: egp(120_000),
+  },
   ...of,
 });
 const by = (direction: Direction, arabic: string, english: string) =>
@@ -131,11 +139,11 @@ describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
           by(direction, 'مواعيدك الأسبوعية', 'Your weekly times'),
           by(direction, HINT[gender], 'To add a time or swap one, send the teacher a request.'),
           by(direction, 'هذا الشهر', 'This month'),
-          by(direction, '8 حلقات · 800 ج.م', '8 sessions · EGP 800'),
+          by(direction, '8 حلقات · 800 ج.م', '8 sessions · 800 Egyptian pounds'),
           by(direction, 'سعر الحلقة', 'Price per session'),
-          by(direction, '100 ج.م', 'EGP 100'),
+          by(direction, '100 ج.م', '100 Egyptian pounds'),
           by(direction, 'الشهر القادم', 'Next month'),
-          by(direction, '12 حلقة · 1,200 ج.م', '12 sessions · EGP 1,200'),
+          by(direction, '12 حلقة · 1,200 ج.م', '12 sessions · 1,200 Egyptian pounds'),
         ];
         const drawn = texts();
         const places = wanted.map((text) => drawn.indexOf(text));
@@ -166,6 +174,20 @@ describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
         expect(drawn).toMatch(new RegExp(`(^|[^0-9])${amount}([^0-9]|$)`, 'm'));
       }
       expect(drawn).not.toMatch(/ج\.م|EGP/);
+    });
+  });
+
+  // 006:T075 (T067's app side): amounts known in pounds alone (no quote) are not drawn.
+  it('no amounts where the server answers none in the student’s currency', async () => {
+    nextMonth.mockResolvedValue(
+      section({
+        current: { sessionCount: 8, total_piasters: 80_000 },
+        next: { sessionCount: 12, sessionPrice_piasters: 10_000, total_piasters: 120_000 },
+      }),
+    );
+    await inBothDirections(next, async (_rendered, direction) => {
+      expect(await screen.findByText(by(direction, 'إضافة موعد', 'Add a time'))).toBeTruthy();
+      expect(texts().join('\n')).not.toMatch(/ج\.م|EGP/);
     });
   });
 

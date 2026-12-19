@@ -130,3 +130,18 @@ export function ownCurrentHold(tx: Client, studentUserId: string): Promise<Curre
     },
   });
 }
+
+/**
+ * 006:T075: the pricing country of the holds an enrollment was paid from (one group, one country);
+ * null on holds placed before the column, or none.
+ */
+export async function enrollmentHoldCountry(
+  tx: Client,
+  enrollmentId: string,
+): Promise<string | null> {
+  const hold = await tx.slotHold.findFirst({
+    where: { enrollmentId, countryCode: { not: null } },
+    select: { countryCode: true },
+  });
+  return hold?.countryCode ?? null;
+}

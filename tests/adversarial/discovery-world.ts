@@ -361,6 +361,21 @@ import { bindStandInEgpView, PRICING_STAND_IN } from '../db-integrity/pricing.fi
 // 006:T058 (rule d): the dollar prices and fees below, read in EGP at 50 to the dollar.
 bindStandInEgpView();
 
+/**
+ * 006:T075: the students who read pounds, a payable Egypt (`egyptStudent`); every other reader is the
+ * stand-in's, no country known.
+ */
+const EGYPT_READERS = new Set<string>();
+const WORLD_PRICING: typeof PRICING_STAND_IN = {
+  ...PRICING_STAND_IN,
+  countries: {
+    countryOf: (tx, reader) =>
+      reader.userId !== null && EGYPT_READERS.has(reader.userId)
+        ? Promise.resolve({ payable: true, country: 'EG', currency: 'EGP' })
+        : PRICING_STAND_IN.countries.countryOf(tx, reader),
+  },
+};
+
 // 005:T016 (rule d): the payment and cancellation pushes' port, which records nothing here.
 const NO_PUSH = { record: async () => undefined };
 
@@ -959,6 +974,8 @@ export interface DiscoverySurface {
   readonly world: World;
   /** The signed-in student of `gender`. */
   student(gender: Gender): Student;
+  /** 006:T075: a signed-in student of `gender` whose country is a payable Egypt, made on first ask. */
+  egyptStudent(gender: Gender): Promise<Student>;
   /** The caller a bearer resolves to through the identity module's resolver; anonymous if refused. */
   bearing(accessToken: string): Promise<AppCaller>;
   /** A visible teacher of `gender` alone in a fresh subject, for one case's own changes. */
@@ -1359,7 +1376,7 @@ async function build(): Promise<Built> {
 
   // As `main.ts` binds them (T025, T026, T027): catalog's discovery through catalog's entry, each
   // call in a read transaction of its own, composed by booking with the nearest free slots.
-  const catalog = createDiscoveryCatalog(settings, storage, PRICING_STAND_IN);
+  const catalog = createDiscoveryCatalog(settings, storage, WORLD_PRICING);
   const reads = transactionsOver(database);
   const video = recordedVideo(encryptionKey);
   // T038: the chat's documents and their links, in memory.
@@ -1870,6 +1887,7 @@ async function build(): Promise<Built> {
   };
 
   const students = new Map<Gender, Student>();
+  const egyptStudents = new Map<Gender, Promise<Student>>();
   const pending = new Map<Gender, Promise<{ enrollmentId: string; holdId: string }>>();
   for (const gender of GENDERS) {
     const { userId, email } = await seeder.student(gender);
@@ -1895,6 +1913,25 @@ async function build(): Promise<Built> {
       const student = students.get(gender);
       if (student === undefined) throw new Error(`no ${gender} student`);
       return student;
+    },
+    egyptStudent(gender) {
+      const known = egyptStudents.get(gender);
+      if (known !== undefined) return known;
+      const made = (async (): Promise<Student> => {
+        const { userId, email } = await seeder.student(gender);
+        EGYPT_READERS.add(userId);
+        const { accessToken } = await identity.emailAuth.signIn(email, PASSWORD);
+        const session = await resolve(accessToken);
+        if (session === null) throw new Error('the issued token did not resolve');
+        return {
+          userId,
+          accessToken,
+          sessionId: session.sessionId,
+          caller: await bearing(accessToken),
+        };
+      })();
+      egyptStudents.set(gender, made);
+      return made;
     },
     bearing,
     async loneTeacher(gender) {

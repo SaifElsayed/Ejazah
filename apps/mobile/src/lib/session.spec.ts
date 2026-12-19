@@ -158,6 +158,14 @@ describe('allows', () => {
     expect(allows({ kind: 'unknown' }, ['privacy'])).toBe(false);
   });
 
+  // 003:T151: the unknown address's page is reached by every signed-in landing that reaches the Terms.
+  it('lets a signed-in account stay on the unknown address page', () => {
+    expect(allows(student, ['+not-found'])).toBe(true);
+    expect(allows({ kind: 'signed-in', landing: 'teacher_home' }, ['+not-found'])).toBe(true);
+    expect(allows(applicant, ['+not-found'])).toBe(true);
+    expect(allows(restrictedStudent, ['+not-found'])).toBe(false);
+  });
+
   it('keeps a restricted account on the restricted screen', () => {
     for (const restricted of [restrictedStudent, restrictedTeacher]) {
       expect(allows(restricted, ['restricted'])).toBe(true);

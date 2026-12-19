@@ -6,7 +6,18 @@
 // opens the session.
 // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
 // is named «إجازة برواية …» on the ijazah track when it names an ijazah of the list, else by its track.
-import type { StudentHomeRow, StudentHomeRowKind } from '@ijazah/contracts';
+// 004:T106 (decision 7; M7): the teacher's claim that the assessment did not happen
+// (`assessmentClaimWaiting`, a field of its own) is a row first, opening the session's page.
+// 005:T048 (decisions 11, 29; M11): the teacher's request waiting on the student's name
+// (`certificateNameWanted`, 006:T047) is a row too, after the claim, opening the enrollment's page,
+// where the ijazah request's panel takes the name. The teacher is named by the student's gender, as
+// the first-time home names them: every pairing is of one gender (SRS §3.7).
+import type {
+  EnrollmentsHomeOutput,
+  Gender,
+  StudentHomeRow,
+  StudentHomeRowKind,
+} from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -59,16 +70,45 @@ function openRow(row: StudentHomeRow): void {
   router.push({ pathname: ENROLLMENT_ROUTE, params: { id: row.enrollmentId } });
 }
 
+/** 004:T106: the teacher's claim waiting on the student, as the home answers it. */
+type ClaimWaiting = NonNullable<EnrollmentsHomeOutput['assessmentClaimWaiting']>;
+
+/** 005:T048: the teacher's request waiting on the student's name for the certificate. */
+type NameWanted = NonNullable<EnrollmentsHomeOutput['certificateNameWanted']>;
+
+/**
+ * A row of the list: one of the server's, the claim waiting on the student (004:T106), or the name
+ * the certificate waits for (005:T048).
+ */
+type Item =
+  | { readonly row: StudentHomeRow }
+  | { readonly claim: ClaimWaiting }
+  | { readonly name: NameWanted };
+
 export function RequiredSection({
-  rows,
+  rows: served,
+  claim,
+  name,
+  gender,
   zone,
 }: {
   readonly rows: readonly StudentHomeRow[];
+  /** 004:T106: the teacher's claim waiting on the student's answer. */
+  readonly claim?: ClaimWaiting | undefined;
+  /** 005:T048: the teacher's request waiting on the student's name for the certificate. */
+  readonly name?: NameWanted | undefined;
+  /** The student's own gender, which their teachers share (005:T048). */
+  readonly gender: Gender;
   /** The student's own zone. */
   readonly zone: string;
 }) {
   const t = useT();
   const [all, setAll] = useState(false);
+  const rows: readonly Item[] = [
+    ...(claim === undefined ? [] : [{ claim }]),
+    ...(name === undefined ? [] : [{ name }]),
+    ...served.map((row) => ({ row })),
+  ];
   if (rows.length === 0) return null;
   const more = rows.length > NEEDS_YOU_ROWS;
   return (
@@ -84,10 +124,10 @@ export function RequiredSection({
             }
           : {})}
       >
-        <RequiredRows rows={rows.slice(0, NEEDS_YOU_ROWS)} zone={zone} />
+        <RequiredRows rows={rows.slice(0, NEEDS_YOU_ROWS)} gender={gender} zone={zone} />
       </Section>
       <Sheet open={all} onClose={() => setAll(false)} title={t('student.home.required.title')}>
-        <RequiredRows rows={rows} zone={zone} onOpen={() => setAll(false)} />
+        <RequiredRows rows={rows} gender={gender} zone={zone} onOpen={() => setAll(false)} />
       </Sheet>
     </>
   );
@@ -95,10 +135,12 @@ export function RequiredSection({
 
 function RequiredRows({
   rows,
+  gender,
   zone,
   onOpen,
 }: {
-  readonly rows: readonly StudentHomeRow[];
+  readonly rows: readonly Item[];
+  readonly gender: Gender;
   readonly zone: string;
   readonly onOpen?: () => void;
 }) {
@@ -113,7 +155,51 @@ function RequiredRows({
     });
   return (
     <List>
-      {rows.map((row) => {
+      {rows.map((item) => {
+        if ('claim' in item) {
+          const { claim } = item;
+          return (
+            <ListRow
+              key={`answer_not_held:${claim.sessionId}`}
+              leading={<IconTile icon={{ name: 'calendar', size: 'sm' }} size="sm" tone="warning" />}
+              label={
+                <View style={{ gap: tokens.space['1'], minWidth: 0 }}>
+                  <Text weight="medium">{t('student.home.required.kind.answer_not_held')}</Text>
+                  <Text variant="caption" tone="muted">
+                    {t('student.home.required.session', {
+                      date: format.weekdayDate(claim.startsAt, zone),
+                      teacher: partyName(claim.teacher, 'teacher'),
+                    })}
+                  </Text>
+                  <Text variant="caption" weight="medium" tone="warning">
+                    {t('student.home.required.due.answer', { when: when(claim.answerBy) })}
+                  </Text>
+                </View>
+              }
+              onPress={() => {
+                onOpen?.();
+                router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: claim.sessionId } });
+              }}
+            />
+          );
+        }
+        if ('name' in item) {
+          const { enrollmentId } = item.name;
+          return (
+            <ListRow
+              key={`certificate_name:${enrollmentId}`}
+              leading={<IconTile icon={{ name: 'award', size: 'sm' }} size="sm" tone="warning" />}
+              label={
+                <Text weight="medium">{t('student.home.required.certificateName', { gender })}</Text>
+              }
+              onPress={() => {
+                onOpen?.();
+                router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+              }}
+            />
+          );
+        }
+        const { row } = item;
         const teacher = partyName(row.teacher, 'teacher');
         const about =
           row.session === undefined

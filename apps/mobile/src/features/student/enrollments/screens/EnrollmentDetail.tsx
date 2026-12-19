@@ -46,10 +46,13 @@
 // only (`AssessmentNotes`); nothing while there is none or the administration hides it. 006:T050: the
 // lapsed offer's «احجز من جديد» opens this enrollment's teacher's page.
 // `EnrollmentSessions` is «كل الحلقات» and, with a `session`, a past session that took place.
+// 004:T105 (decision 6; M6): one whose room ended before it settled says «انتهت الحلقة، وتظهر نتيجتها
+// خلال دقائق.» while it is read again (`useSettling`); settled as anything but «تمت», or still not
+// after the window, its own page replaces this one.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
-import type { ReactNode } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -77,6 +80,7 @@ import {
 } from '../../../shared/enrollment-details';
 import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
 import { useAskForPush } from '../../../shared/push';
+import { useSettling } from '../../../shared/room';
 import { StackScreen } from '../../../shared/screen';
 import { useMoveRequestOn } from '../../../shared/sessions';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
@@ -461,6 +465,18 @@ export function EnrollmentSessions() {
   const past = enrollment.data?.sessions.find(
     (session) => session.sessionId === asked && tookPlace(session),
   );
+  const listed = enrollment.data?.sessions.find((session) => session.sessionId === asked);
+  const settling = useSettling(
+    asked ?? '',
+    listed?.status === 'scheduled',
+    () => void enrollment.refetch(),
+  );
+  const toItsPage = listed !== undefined && !tookPlace(listed) && !settling;
+  useEffect(() => {
+    if (toItsPage) {
+      router.replace({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: listed.sessionId } });
+    }
+  }, [toItsPage]);
   const header = (
     <NavHeader
       title={t(
@@ -471,6 +487,15 @@ export function EnrollmentSessions() {
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
+  if (settling) {
+    return (
+      <StackScreen header={header}>
+        <Card>
+          <Text>{t('session.room.endedSettling')}</Text>
+        </Card>
+      </StackScreen>
+    );
+  }
   if (enrollment.data === undefined || zone === undefined || (asked !== undefined && !past)) {
     return (
       <StackScreen header={header}>
@@ -479,7 +504,7 @@ export function EnrollmentSessions() {
             enrollment.isError ||
             me.isError ||
             enrollmentId === '' ||
-            (enrollment.data !== undefined && asked !== undefined)
+            (enrollment.data !== undefined && asked !== undefined && !toItsPage)
           }
           error={enrollment.error ?? me.error}
           onRetry={() => {
@@ -500,6 +525,7 @@ export function EnrollmentSessions() {
           when={<SessionWhen session={past} zone={zone} />}
           badge={<Badge label={t(badge.label)} tone={badge.tone} />}
           minutes={enrollment.data.summary.sessionDurationMinutes}
+          viewer="student"
         />
       </StackScreen>
     );

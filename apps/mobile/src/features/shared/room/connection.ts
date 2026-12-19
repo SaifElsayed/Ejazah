@@ -47,9 +47,16 @@
 // the back (the SDK's `restartTrack` with a facing mode); the API hears of neither. The owner's
 // answers to lane C, Q-C1 (a): this side's connection quality from the SDK (`ConnectionQualityChanged`),
 // «poor» drawn as a notice, with no change to the camera or the media.
+//
+// 004:T104 (decision 5; M5): from the join the screen is kept on (`expo-keep-awake`) and the lesson
+// kept alive behind another app by the same service, with the lesson's notice, the notification's
+// permission asked first. Both last through a room lost and joined again, and stop at leaving or at
+// a state the room does not go on from; a share then starts no second service. A service that does
+// not start leaves the room as it is, and a share starts its own as before.
 import type { SessionsJoinOutput } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import type { TrackReference } from '@livekit/react-native';
+import { activateKeepAwakeAsync, deactivateKeepAwake } from 'expo-keep-awake';
 import {
   ConnectionQuality,
   DisconnectReason,
@@ -123,6 +130,16 @@ const UNSENDABLE = new Set(['encryptionFailed', 'missingKey', 'internalError']);
 const MEDIA_SOURCES = [Track.Source.Microphone, Track.Source.Camera, Track.Source.ScreenShare];
 /** How long leaving waits for each of its steps: the SDK's disconnect was seen never to answer. */
 const LEAVE_WAIT_MS = 5_000;
+/** 004:T104: the keep-awake's tag, the room's own. */
+const AWAKE_TAG = 'room';
+/** 004:T104: the states the room does not go on from; the lesson's hold ends at them. */
+const FINAL_PHASES = new Set<RoomPhase['kind']>([
+  'ended',
+  'refused',
+  'encryptionFailed',
+  'anotherDevice',
+  'failed',
+]);
 
 /** react-native-webrtc's track: `release()` alone disposes the capture and ends its service. */
 interface NativeTrack {
@@ -178,7 +195,12 @@ export class RoomConnection {
   private stoppingShare = false;
   private closing: Promise<void> | undefined;
   private shareTrack: NativeTrack | undefined;
+  /** The share's own service, started when the lesson's is not running. */
   private keepingAlive = false;
+  /** 004:T104: the lesson's hold (the screen on, the service), from the join. */
+  private lesson: 'off' | 'starting' | 'on' = 'off';
+  /** 004:T104: the lesson's service starting; a share waits for it. */
+  private lessonStart: Promise<void> | undefined;
   private askedNotifications = false;
   /** 004:T084: the current room's key, and the watch of its frame cryptors. */
   private encryption: MediaEncryption | undefined;
@@ -193,6 +215,8 @@ export class RoomConnection {
     private readonly reportEncryptionFailure: () => Promise<unknown>,
     /** The session's scheduled end (`sessions.get`'s `endsAt`), when the screen has read it. */
     private readonly scheduledEnd: () => string | undefined = () => undefined,
+    /** 004:T104: the words of the notification that stays for the whole lesson. */
+    private readonly lessonNotice?: ShareNotice,
   ) {}
 
   /** Starts the audio session, then the first join. */
@@ -325,16 +349,18 @@ export class RoomConnection {
 
   /** The notification's permission, the service, then Android's prompts; the track held before it is published. */
   private async share(room: Room, notice: ShareNotice): Promise<void> {
-    if (!this.askedNotifications) {
-      this.askedNotifications = true;
-      await askNotifications();
-    }
+    await this.askNotificationsOnce();
     if (this.closed || this.room !== room) return;
-    this.keepingAlive = true;
-    await startRoomKeepAlive(notice.title, notice.text);
+    // 004:T104: the lesson's service already keeps the room alive; no second one.
+    await this.lessonStart;
+    const own = this.lesson !== 'on';
+    if (own) {
+      this.keepingAlive = true;
+      await startRoomKeepAlive(notice.title, notice.text);
+    }
     if (this.closed || this.room !== room) {
       // Leaving or the lost room already turned `keepingAlive` off, perhaps before the task ran.
-      this.keepingAlive = true;
+      this.keepingAlive = own;
       this.endShare();
       return;
     }
@@ -392,7 +418,50 @@ export class RoomConnection {
     }
     this.forgetEncryption();
     this.endShare();
+    this.releaseLesson();
     await settled(stopAudio());
+  }
+
+  private async askNotificationsOnce(): Promise<void> {
+    if (this.askedNotifications) return;
+    this.askedNotifications = true;
+    await askNotifications();
+  }
+
+  /** 004:T104: at a join, the screen kept on and the lesson's service started, once. */
+  private holdLesson(): void {
+    if (this.lesson !== 'off' || this.lessonNotice === undefined) return;
+    this.lesson = 'starting';
+    activateKeepAwakeAsync(AWAKE_TAG).catch(() => undefined);
+    this.lessonStart = this.startLesson(this.lessonNotice);
+  }
+
+  private async startLesson(notice: ShareNotice): Promise<void> {
+    try {
+      await this.askNotificationsOnce();
+      if (this.lesson !== 'starting') return;
+      await startRoomKeepAlive(notice.title, notice.text);
+    } catch {
+      // Fail-open: the room goes on without it; a start that ran out of time may have reached the
+      // service, so it is stopped.
+      if (this.lesson === 'starting') this.lesson = 'off';
+      stopRoomKeepAlive();
+      return;
+    } finally {
+      this.lessonStart = undefined;
+    }
+    if (this.lesson === 'starting') this.lesson = 'on';
+    // Released while it started: stopped now that it runs.
+    else stopRoomKeepAlive();
+  }
+
+  /** 004:T104: at leaving or a final state, the screen let sleep and the service stopped, once. */
+  private releaseLesson(): void {
+    if (this.lesson === 'off') return;
+    const was = this.lesson;
+    this.lesson = 'off';
+    deactivateKeepAwake(AWAKE_TAG).catch(() => undefined);
+    if (was === 'on') stopRoomKeepAlive();
   }
 
   /** However the share ended: the capture released and the service stopped, once. */
@@ -430,6 +499,7 @@ export class RoomConnection {
       if (this.cameraWanted) await this.device(() => room.localParticipant.setCameraEnabled(true));
       if (this.closed || this.room !== room) return;
       this.set({ kind: 'connected' });
+      this.holdLesson();
     } catch {
       if (this.closed || this.room !== room) return;
       this.drop(room);
@@ -662,6 +732,7 @@ export class RoomConnection {
   private set(phase: RoomPhase): void {
     if (this.closed) return;
     this.phase = phase;
+    if (FINAL_PHASES.has(phase.kind)) this.releaseLesson();
     this.changed();
   }
 }

@@ -424,6 +424,10 @@
       "ar": "العربية",
       "en": "English"
     },
+    "notFound": {
+      "home": "Back to home",
+      "title": "This page does not exist"
+    },
     "package": {
       "full": "{subject} · {sessions, plural, one {# session} other {# sessions}} · {minutes, plural, one {# minute} other {# minutes}}",
       "short": "{subject} · {sessions, plural, one {# session} other {# sessions}}",
@@ -431,7 +435,8 @@
     },
     "party": {
       "deletedStudent": "Deleted student",
-      "deletedTeacher": "Deleted teacher"
+      "deletedTeacher": "Deleted teacher",
+      "unavailable": "Name unavailable"
     },
     "progress": {
       "sessions": "{done} of {total} sessions",
@@ -473,7 +478,7 @@
         },
         "account": "Account",
         "credentials": "Ijazahs",
-        "discovery": "Explore",
+        "discovery": "Search",
         "enrollments": "Enrollments",
         "home": "Home"
       }
@@ -513,7 +518,7 @@
     },
     "packageEditor": {
       "averageNote": "The average of the other teachers' prices on the same track and length. For your information only; the price is yours.",
-      "averageNone": "The average price shows here once at least 3 other teachers have the same track and length.",
+      "averageNone": "The average price shows here once at least {count, plural, one {# other teacher has} other {# other teachers have}} the same track and length.",
       "teacherShare": "You receive EGP {amount} of this price",
       "averagePrice": "Teachers' average EGP {amount}",
       "heading": "Price in dollars",
@@ -649,6 +654,16 @@
     },
     "centre": {
       "emptyTeacher": "We will tell you here about anything new in your sessions and your students’ requests.",
+      "kind": {
+        "certificate_name_requested": {
+          "body": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
+          "title": "Your name on the certificate"
+        },
+        "programme_offer_received": {
+          "body": "See the offer before its time runs out.",
+          "title": "Your teacher's offer arrived"
+        }
+      },
       "more": "Show more",
       "other": {
         "body": "Update the app to see its details.",
@@ -929,7 +944,7 @@
         "paymentProcessing": "Your payment is being confirmed; you can't decline the offer now."
       },
       "chargePending": "This month's charge is already under way.",
-      "autoRenewConsent": "I agree to {amount} being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription card; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
+      "autoRenewConsent": "I agree to {amount} being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription page; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com",
       "termsConsent": "I agree to the {terms} and the {privacy}.",
       "monthly": {
         "card": "Saved card",
@@ -999,7 +1014,8 @@
         "fee": "Assessment session fee",
         "feeValue": "{amount}, not refunded",
         "bookAgain": "Book again"
-      }
+      },
+      "pausedCurrency": "Payment has stopped because paying is not available in your country now. Contact support if you need help."
     },
     "teacher": {
       "title": "Ijazah programme",
@@ -1082,7 +1098,11 @@
       "editTitle": "Edit the assessment notes",
       "count": "{count} of {max} characters",
       "teacherCaption": "The student sees them and cannot edit them, and they stay between you if the student subscribes with you again.",
-      "studentCaption": "The teacher writes them and updates them at any time."
+      "studentCaption": "The teacher writes them and updates them at any time.",
+      "refused": {
+        "chat_blocked": "The notes cannot be edited while the student has blocked you in the chat.",
+        "gender_mismatch": "The notes cannot be edited after the account details were corrected; what was written stays visible."
+      }
     }
   },
   "session": {
@@ -1341,7 +1361,12 @@
         "action": "Join from this device"
       },
       "connectFailed": "This device could not connect to the session.",
-      "counterpartyUnavailable": "The other side's audio and video are unavailable right now."
+      "counterpartyUnavailable": "The other side's audio and video are unavailable right now.",
+      "endedSettling": "The lesson has ended; its result appears within minutes.",
+      "keepAlive": {
+        "text": "Tap to return to the lesson",
+        "title": "Lesson in progress"
+      }
     }
   },
   "status": {
@@ -1516,6 +1541,7 @@
       "package": "Package",
       "packageValue": "{subject} · {sessions} · {minutes} minutes",
       "pay": "Pay {amount}",
+      "payNoAmount": "Pay",
       "payWithin": "Complete the payment within {time}",
       "slot": "Slot",
       "slotWithCity": "{slot} ({city})",
@@ -1688,7 +1714,7 @@
         "recitation": "Memorisation track"
       },
       "searchPlaceholder": "Search by {gender, select, female {teacher} other {sheikh}} name",
-      "title": "Explore"
+      "title": "Search"
     },
     "dispute": {
       "details": "Details",
@@ -1758,7 +1784,7 @@
         "title": "Your payment’s confirmation has not reached us yet"
       },
       "empty": {
-        "action": "Explore teachers",
+        "action": "Find a teacher",
         "text": "Your sessions will appear here after your first booking.",
         "title": "No enrollments yet"
       },
@@ -1794,6 +1820,7 @@
       },
       "required": {
         "all": "See all ({count})",
+        "certificateName": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
         "due": {
           "answer": "Answer by {when}",
           "pay": "Pay by {when}",
@@ -1802,6 +1829,7 @@
         "kind": {
           "answer_move": "Answer the request to move a session",
           "answer_time_change": "Answer the request to change the weekly time",
+          "answer_not_held": "Answer the request to redo the assessment session",
           "pay_month": "Pay this month's instalment",
           "pay_offer": "Pay for the package after the assessment",
           "pay_renewal": "Pay to renew the package",
@@ -1999,7 +2027,7 @@
       "account": "Account",
       "credentials": "Ijazahs",
       "enrollments": "Enrollments",
-      "explore": "Explore",
+      "explore": "Search",
       "home": "Home"
     },
     "teacherProfile": {
@@ -2020,7 +2048,7 @@
       "noReviews": "No reviews yet",
       "noSlots": "No slots available at the moment",
       "notFound": {
-        "text": "Go back to Explore to choose another teacher.",
+        "text": "Go back to Search to choose another teacher.",
         "title": "We could not find this teacher"
       },
       "packages": "Packages",
@@ -2200,7 +2228,8 @@
         "enable": "Enable the slot",
         "error": {
           "inUse": "The day, the time and the length do not change while the slot is booked. Stop booking on it and add a new slot.",
-          "overlap": "This slot overlaps another of your slots."
+          "overlap": "This slot overlaps another of your slots.",
+          "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
         },
         "newTitle": "New slot",
         "save": "Save slot",
@@ -2279,7 +2308,8 @@
         "refundCase": "Refund with the administration"
       },
       "text": "If you do not answer by then, the system’s proposed time is booked.",
-      "title": "The student proposed another make-up time"
+      "title": "The student proposed another make-up time",
+      "waitsForDispute": "Your answer on this lesson waits for the decision on the complaint raised about it."
     },
     "credentials": {
       "a11y": {
@@ -2480,7 +2510,8 @@
       },
       "editor": {
         "error": {
-          "overlap": "This time overlaps one of your slots or another make-up time."
+          "overlap": "This time overlaps one of your slots or another make-up time.",
+          "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
         },
         "newTitle": "New make-up time",
         "save": "Save the make-up time"

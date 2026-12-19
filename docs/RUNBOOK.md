@@ -204,7 +204,11 @@ close's commit:
 8. Play Console, App content, Foreground service: a declaration for
    `mediaProjection` (a teacher sharing the screen) and for `microphone` (the
    keep-alive while sharing), each with a link to a short video of the steps
-   in the app, filmed on the phones day.
+   in the app, filmed on the phones day. Since 004:T104 the `microphone`
+   declaration reads: «the lesson's live audio call kept running while the
+   participant switches to another app, from joining the lesson until leaving
+   or its end; a notification («الحلقة جارية») stays for the whole lesson»;
+   its video shows a join, the app left, and the notification.
 9. Play Console, Data safety: «Crash logs» and «Diagnostics» collected (Sentry,
    tied to the account's id), «Photos» and «Files and docs» collected (the
    profile photo, and what is sent in the chat; SRS DEC-129), and «encrypted in

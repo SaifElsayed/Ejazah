@@ -28,7 +28,7 @@ import type {
   RiwayaSummary,
   SubjectSummary,
 } from '@ijazah/contracts';
-import { piasters, type Piasters } from '@ijazah/money';
+import { money, piasters, type Piasters } from '@ijazah/money';
 import { calendarDateOf } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -44,12 +44,13 @@ import {
   teacherPackageOf,
 } from '../catalog/index.js';
 import { readTargetPerson, visibleTeachers } from '../identity/index.js';
-import { quoteOf, worthOf } from '../pricing/index.js';
+import { type PricingCountryPort, quoteOf, worthOf } from '../pricing/index.js';
 import { type EnrollmentSessionRow, enrollmentSessionsOf } from '../sessions/index.js';
 import { type SessionPreviews, sessionPreviewsOn } from './booking-slots.service.js';
 import {
   type CheckoutEnrollmentRow,
   type CurrentHoldRow,
+  enrollmentHoldCountry,
   ownCurrentHold,
   studentEnrollment,
 } from './checkout-holds.repository.js';
@@ -91,6 +92,8 @@ export interface CheckoutReadsStore {
   ): Promise<ReadonlyMap<string, RiwayaSummary>>;
   /** 006:T061: pricing's frozen quotes; none bound, the price in pounds alone. */
   quoteOf?: typeof quoteOf;
+  /** 006:T075: the pricing country of the holds the enrollment was paid from; none bound, none. */
+  holdCountryOf?: (tx: Transaction, enrollmentId: string) => Promise<string | null>;
 }
 
 export const checkoutReadsStore: CheckoutReadsStore = {
@@ -112,6 +115,7 @@ export const checkoutReadsStore: CheckoutReadsStore = {
   sessionsOf: enrollmentSessionsOf,
   packageRiwayasOf,
   quoteOf,
+  holdCountryOf: enrollmentHoldCountry,
 };
 
 /** The quote the snapshot's price was written from, in the student's currency; none, undefined. */
@@ -128,6 +132,27 @@ async function frozenPriceOf(
     }
   }
   return undefined;
+}
+
+/**
+ * 006:T075 (T067's app side): an enrollment of a package of the shape before has no quote, its price
+ * charged in pounds; it is answered as the price where its holds were placed in a country of the pound
+ * (Egypt), as its checkout showed it, else none. The country read without the user, as the checkout's.
+ */
+async function fixedPriceOf(
+  tx: Transaction,
+  enrollment: CheckoutEnrollmentRow,
+  price_piasters: Piasters,
+  store: CheckoutReadsStore,
+  countries: Pick<PricingCountryPort, 'countryOf'> | undefined,
+): Promise<CheckoutSummary['price']> {
+  if (countries === undefined || store.holdCountryOf === undefined) return undefined;
+  const code = await store.holdCountryOf(tx, enrollment.id);
+  if (code === null) return undefined;
+  const pkg = await store.teacherPackageOf(tx, enrollment.teacherUserId, enrollment.packageId);
+  if (pkg === null || pkg.isProgramme) return undefined;
+  const answer = await countries.countryOf(tx, { userId: null, claim: { code, source: 'play' } });
+  return answer.currency === 'EGP' ? money('EGP', price_piasters) : undefined;
 }
 
 /** The current hold as `checkout.current` answers it, before payments adds its last order. */
@@ -202,6 +227,7 @@ export async function enrollmentStatusOf(
   studentUserId: string,
   enrollmentId: string,
   store: CheckoutReadsStore = checkoutReadsStore,
+  countries?: Pick<PricingCountryPort, 'countryOf'>,
 ): Promise<EnrollmentStatusAnswer> {
   const enrollment = await store.studentEnrollment(tx, enrollmentId, studentUserId);
   if (enrollment === null) throw new DomainError('NOT_FOUND');
@@ -214,7 +240,9 @@ export async function enrollmentStatusOf(
   const subject = subjects.get(enrollment.snapshotSubjectId);
   if (subject === undefined) throw new Error('checkout: an enrollment without its subject');
   const price_piasters = piasters(Number(enrollment.snapshotPricePiasters));
-  const price = await frozenPriceOf(tx, enrollment.id, price_piasters, store.quoteOf);
+  const price =
+    (await frozenPriceOf(tx, enrollment.id, price_piasters, store.quoteOf)) ??
+    (await fixedPriceOf(tx, enrollment, price_piasters, store, countries));
   const summary = summaryOf(
     { teacherId: enrollment.teacherUserId, displayName },
     {

@@ -13,4 +13,4 @@ export { CheckoutPrevious } from './screens/CheckoutPrevious';
 export { PaymentFailed } from './screens/PaymentFailed';
 export { PaymentSlotUnavailable } from './screens/PaymentSlotUnavailable';
 export { PaymentSuccess } from './screens/PaymentSuccess';
-export { Processing } from './screens/Processing';
+export { CheckoutReturn, Processing } from './screens/Processing';

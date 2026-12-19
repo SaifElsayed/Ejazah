@@ -306,6 +306,20 @@ export const enrollmentsHomeOutput = z.object({
    * a running enrollment. A field of its own: an installed app stops at a row kind it does not know.
    */
   certificateNameWanted: z.object({ enrollmentId: z.uuid(), teacher: homeTeacher }).optional(),
+  /**
+   * 004:T106 (decision 7; M7): the teacher's claim that the assessment did not happen, waiting on the
+   * student's answer until `answerBy` (`assessment_not_held_answer_hours` after the claim); the one
+   * nearest its end. A field of its own, as `certificateNameWanted`, never a row kind.
+   */
+  assessmentClaimWaiting: z
+    .object({
+      enrollmentId: z.uuid(),
+      sessionId: z.uuid(),
+      startsAt: z.iso.datetime(),
+      teacher: homeTeacher,
+      answerBy: z.iso.datetime(),
+    })
+    .optional(),
   required: z.array(studentHomeRow),
   hero: studentHomeHero.optional(),
   upcoming: z.array(studentHomeSession).max(HOME_NEXT_SESSIONS),

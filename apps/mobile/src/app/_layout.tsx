@@ -72,6 +72,9 @@
 //
 // R4 T214 (FR-208): the moves between the routes are lib/stack-transitions.ts's, one per
 // presentation; the two legal routes keep none (T208).
+//
+// 002:T226 (decision 13; M13): a tapped push opens its screen, warm or cold, while a home's routes are
+// reachable and no deletion holds the account (features/shared/notifications/push-taps.ts).
 import * as Sentry from '@sentry/react-native';
 import { QueryClient, QueryClientProvider, useQueryClient } from '@tanstack/react-query';
 import {
@@ -89,13 +92,19 @@ import { Banner, Button } from '../design/primitives';
 import { DirectionProvider, navigationTheme, ThemeProvider, useTheme } from '../design/theme';
 import { tokens } from '../design/tokens';
 import { clearPendingEmail } from '../features/shared/auth/pending';
+import { type PushTaps, usePushTaps } from '../features/shared/notifications/push-taps';
 import { signOutOfProviders } from '../features/shared/account/hooks';
 import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
 import { TermsNotice } from '../features/shared/terms-notice';
 import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
+import { ENROLLMENT_ROUTE } from '../features/student/enrollments/api';
+import { STUDENT_NOTIFICATIONS_ROUTE } from '../features/student/home/notifications';
+import { STUDENT_PRE_SESSION_ROUTE } from '../features/student/sessions/api';
 import { clearApplication } from '../features/teacher/application/draft';
+import { TEACHER_NOTIFICATIONS_ROUTE } from '../features/teacher/home/notifications';
+import { TEACHER_PRE_SESSION_ROUTE } from '../features/teacher/sessions/api';
 import { useStoreDeviceLanguage, useT } from '../i18n';
 import { DeletionPending } from '../features/shared/deletion/pending';
 import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
@@ -168,6 +177,8 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
   const { client } = useApi();
   const held = session.kind === 'signed-in' ? heldBy(me.data) : null;
   useLiveChannel(client, queries, held !== null);
+  // 002:T226: the taps, once the role's routes are reachable.
+  usePushTaps(held === null && allows(session, segments) ? pushTapsOf(session) : undefined);
   useEffect(() => setReportingRoute(segments), [segments]);
   // What one account read is never shown to the next on a shared device (review of B6, finding 4),
   // nor what one person typed: every draft, and the pending address with its password (T136).
@@ -204,6 +215,21 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
       ) : null}
     </>
   );
+}
+
+/** 002:T226: the screens a tapped push opens for the home the session lands on; none elsewhere. */
+function pushTapsOf(session: SessionState): PushTaps | undefined {
+  if (session.kind !== 'signed-in') return undefined;
+  if (session.landing === 'student_home') {
+    return {
+      targets: { session: STUDENT_PRE_SESSION_ROUTE, enrollment: ENROLLMENT_ROUTE },
+      centre: STUDENT_NOTIFICATIONS_ROUTE,
+    };
+  }
+  if (session.landing === 'teacher_home') {
+    return { targets: { session: TEACHER_PRE_SESSION_ROUTE }, centre: TEACHER_NOTIFICATIONS_ROUTE };
+  }
+  return undefined;
 }
 
 /** R1 T206: `account.me` read again, kept if already on its way (a burst of refusals reads once). */

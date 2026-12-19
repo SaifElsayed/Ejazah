@@ -3447,7 +3447,6 @@
         "line": "When it applies: {when}",
         "newBuild": "Needs a new app release; it does not apply directly",
         "notes": {
-          "average": "The calculation changes at once; the app's text says 3 until its next release",
           "invites": "Every invitation link already sent stops working; send a new one to whoever has not set a password",
           "minAppBuild": "Publish the new build on Google Play first; an older phone stops at that moment",
           "minute": "Within 60 seconds",

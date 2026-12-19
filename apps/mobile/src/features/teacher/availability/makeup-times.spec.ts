@@ -77,6 +77,12 @@ describe('makeupCreateRefusal', () => {
     expect(makeupCreateRefusal(apiError('SLOT_OVERLAP'))).toEqual({
       key: 'teacher.makeupTimes.editor.error.overlap',
     });
+    // 006:T077 (T048 (3)): a time closed but still held for a student, in its own words.
+    expect(
+      makeupCreateRefusal(
+        apiError('SLOT_OVERLAP', [{ path: 'cause', code: 'overlaps_time_in_use' }]),
+      ),
+    ).toEqual({ key: 'teacher.makeupTimes.editor.error.timeInUse' });
     expect(makeupCreateRefusal(apiError('INTERNAL'))).toEqual({ key: 'common.state.actionError' });
     expect(makeupCreateRefusal(apiError('RATE_LIMITED'))).toEqual({
       key: 'common.state.rateLimited',

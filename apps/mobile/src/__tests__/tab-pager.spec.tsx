@@ -121,7 +121,7 @@ describe("the Student's pager", () => {
 
   it("hosts every tab root in the icons' order after a touch on the capsule, the open one shown", async () => {
     await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
-    await touchCapsule(/استكشف/);
+    await touchCapsule(/البحث/);
     expect(drawn(STUDENT_PAGES)).toEqual([
       'student home',
       'discovery',

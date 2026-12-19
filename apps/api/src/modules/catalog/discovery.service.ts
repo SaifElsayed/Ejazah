@@ -71,7 +71,14 @@ import {
   type DiscoveryTeacherPackage,
   type PackageTrack,
 } from '@ijazah/contracts';
-import { lowest, perSession, type Piasters, toPlainNumber, type UsdCents } from '@ijazah/money';
+import {
+  lowest,
+  money,
+  perSession,
+  type Piasters,
+  toPlainNumber,
+  type UsdCents,
+} from '@ijazah/money';
 import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -91,6 +98,7 @@ import {
   openTracksOf,
   type PricedReader,
   rangeOf,
+  readsPoundsOf,
   type ShownPrice,
   type StudentPrices,
   studentPricesOf,
@@ -225,12 +233,23 @@ function dollarsOf({ usdPrices }: DollarProgrammeTerms): [UsdCents, UsdCents, Us
   return [usdPrices.m30_usd_cents, usdPrices.m45_usd_cents, usdPrices.m60_usd_cents];
 }
 
-/** One shown package as the contract answers it, its prices the reader's (006:T004, T059). */
+/**
+ * One shown package as the contract answers it, its prices the reader's (006:T004, T059). 006:T075: a
+ * package of the shape before, in pounds alone, carries them as read only by a student who reads pounds.
+ */
 async function profileAnswerOf(
   pkg: ProfilePackage,
   prices: () => Promise<StudentPrices>,
+  readsPounds: () => Promise<boolean>,
 ): Promise<DiscoveryTeacherPackage> {
   if (!pkg.isProgramme) {
+    const perSession_piasters = perSession(pkg.price_piasters, pkg.sessionCount);
+    const inPounds = (await readsPounds())
+      ? {
+          price: { price: money('EGP', pkg.price_piasters) },
+          perSession: { price: money('EGP', perSession_piasters) },
+        }
+      : {};
     return {
       packageId: pkg.id,
       subject: pkg.subject,
@@ -238,7 +257,8 @@ async function profileAnswerOf(
       sessionCount: pkg.sessionCount,
       sessionDurationMinutes: pkg.sessionDurationMinutes,
       price_piasters: toPlainNumber(pkg.price_piasters),
-      perSession_piasters: toPlainNumber(perSession(pkg.price_piasters, pkg.sessionCount)),
+      perSession_piasters: toPlainNumber(perSession_piasters),
+      ...inPounds,
       ...packageIjazahOf(pkg),
     };
   }
@@ -281,6 +301,7 @@ async function profileAnswerOf(
 function cheapestOf(
   offered: readonly (FixedTerms | DollarProgrammeTerms)[],
   prices: StudentPrices | undefined,
+  readsPounds = false,
 ): Pick<DiscoveryCard, 'lowestPerSession' | 'lowestPerSession_piasters'> | null {
   const [first_usd_cents, ...rest_usd_cents] = offered.flatMap((pkg) =>
     pkg.isProgramme ? dollarsOf(pkg) : [],
@@ -296,9 +317,14 @@ function cheapestOf(
     ),
   ];
   if (one_piasters === undefined) return null;
+  const lowest_piasters = lowest([one_piasters, ...others_piasters]);
+  // 006:T075: packages of the shape before alone, in pounds: their cheapest to a student who reads
+  // pounds only, as the teacher's page answers them.
+  const shown =
+    cheapest?.shown ?? (readsPounds ? { price: money('EGP', lowest_piasters) } : undefined);
   return {
-    lowestPerSession_piasters: toPlainNumber(lowest([one_piasters, ...others_piasters])),
-    ...(cheapest === undefined ? {} : { lowestPerSession: cheapest.shown }),
+    lowestPerSession_piasters: toPlainNumber(lowest_piasters),
+    ...(shown === undefined ? {} : { lowestPerSession: shown }),
   };
 }
 
@@ -374,6 +400,12 @@ export class DiscoveryService implements DiscoveryCatalog {
     this.#pricing = pricing;
   }
 
+  /** 006:T075: whether the reader reads pounds, read once and only where a fixed package is shown. */
+  #poundsFor(tx: Transaction, reader: PricedReader | undefined): () => Promise<boolean> {
+    let pounds: Promise<boolean> | undefined;
+    return () => (pounds ??= readsPoundsOf(tx, reader, this.#pricing));
+  }
+
   /** The reader's prices, read once and only where a package in dollars is shown. */
   #pricesFor(tx: Transaction, reader: PricedReader | undefined): () => Promise<StudentPrices> {
     let prices: Promise<StudentPrices> | undefined;
@@ -422,6 +454,7 @@ export class DiscoveryService implements DiscoveryCatalog {
         listing,
         approved,
         prices: this.#pricesFor(tx, reader),
+        pounds: this.#poundsFor(tx, reader),
       }),
       after === undefined ? this.#tabs(tx, requester, offerings) : undefined,
       after === undefined ? this.#trackTabs(tx, requester, listing) : undefined,
@@ -501,7 +534,8 @@ export class DiscoveryService implements DiscoveryCatalog {
     }));
     const { listing } = await this.#listing(tx, offerings);
     const prices = this.#pricesFor(tx, reader);
-    const answered = await Promise.all(packages.map((pkg) => profileAnswerOf(pkg, prices)));
+    const pounds = this.#poundsFor(tx, reader);
+    const answered = await Promise.all(packages.map((pkg) => profileAnswerOf(pkg, prices, pounds)));
     const inDollars = packages.some(({ isProgramme }) => isProgramme);
     return {
       teacherId: profile.id,
@@ -633,11 +667,14 @@ export class DiscoveryService implements DiscoveryCatalog {
       listing,
       approved,
       prices,
+      pounds,
     }: {
       readonly openTracks: ReadonlySet<PackageTrack>;
       readonly listing: Listing;
       readonly approved: readonly ApprovedIjazahRow[];
       readonly prices: () => Promise<StudentPrices>;
+      /** 006:T075: whether the reader reads pounds, read only where a teacher has fixed packages alone. */
+      readonly pounds: () => Promise<boolean>;
     },
   ): Promise<{ cards: DiscoveryCard[]; pricing?: StudentPrices['pricing'] }> {
     if (page.length === 0) return { cards: [] };
@@ -657,8 +694,13 @@ export class DiscoveryService implements DiscoveryCatalog {
     const shown = packages.filter((pkg) => isShown(pkg, openTracks));
     const packagesBy = groupBy(shown, ({ teacherUserId }) => teacherUserId);
     const read = shown.some(({ isProgramme }) => isProgramme) ? await prices() : undefined;
+    const fixedAlone = page.some(({ id }) => {
+      const own = packagesBy.get(id) ?? [];
+      return own.length > 0 && own.every(({ isProgramme }) => !isProgramme);
+    });
+    const readsPounds = fixedAlone ? await pounds() : false;
     const cards = page.flatMap((teacher, index): DiscoveryCard[] => {
-      const cheapest = cheapestOf(packagesBy.get(teacher.id) ?? [], read);
+      const cheapest = cheapestOf(packagesBy.get(teacher.id) ?? [], read, readsPounds);
       // Deactivated since the candidates were read: no longer a candidate, so no card.
       if (cheapest === null) return [];
       const matched = matches?.[index];

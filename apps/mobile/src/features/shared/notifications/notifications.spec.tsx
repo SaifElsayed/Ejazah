@@ -258,6 +258,30 @@ describe('the page (005:T029)', () => {
     );
   });
 
+  // 005:T048 (decisions 11, 29; M11): the two kinds T047 records name the enrollment only; each opens
+  // the enrollment's page, where the ijazah request's name and the programme's offer are answered.
+  it.each([
+    ['certificate_name_requested', 'notifications.centre.kind.certificate_name_requested'],
+    ['programme_offer_received', 'notifications.centre.kind.programme_offer_received'],
+  ] as const)('a student’s %s says its own words and opens the enrollment (005:T048)', async (kind, words) => {
+    const { sessionId: _none, ...named } = item(1, { kind });
+    lists(pageOf([named]));
+    await inBothDirections(centre, async (_rendered, direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      expect(await screen.findByText(translate(locale, `${words}.title`))).toBeTruthy();
+      expect(screen.getByText(translate(locale, `${words}.body`))).toBeTruthy();
+    });
+    await cleanup();
+    queries.clear();
+    lists(pageOf([named]));
+    await renderIn('rtl', centre());
+    await fireEvent.press(await screen.findByText(ar(`${words}.title`)));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/(student)/enrollments/[id]',
+      params: { id: ENROLLMENT },
+    });
+  });
+
   it('a teacher’s reminder and requests open the teacher’s session', async () => {
     lists(pageOf([item(1, { kind: 'cancellation_requested' })]));
     await renderIn('rtl', centre('teacher'));

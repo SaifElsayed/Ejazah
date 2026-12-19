@@ -1,15 +1,16 @@
 // R1 T208 (SRS DEC-143): the owner's legal texts, read as the blocks a page must show. The two
 // Markdown files beside the pages' specs (`terms-ar.md` here, `privacy/__fixtures__/privacy-ar.md`)
-// are byte copies of `ejazah-tools\legal\` of 2026-12-12; the draft banner (everything before the
-// first `---`) is not the text, and the two placeholders are filled as the pages fill them.
+// are byte copies of `ejazah-tools\legal\` (2026-12-12; 002:T229's additions of 2026-12-18); the draft
+// banner (everything before the first `---`) is not the text, and the two placeholders are filled
+// as the pages fill them.
 //
 // A block is a heading, a paragraph, a list item or a table cell, with its text on one line: the
 // Markdown's `**` marks and the HTML's tags left out, every run of white space one space.
 
 /** What a page writes for each placeholder of the drafts. */
 export const LEGAL_PLACEHOLDERS: Readonly<Record<string, string>> = {
-  // The texts of 2026-12-12 (T208's line).
-  '[تاريخ النشر]': '2026-12-12',
+  // The texts of 2026-12-12 (T208's line); 002:T229's additions of 2026-12-18.
+  '[تاريخ النشر]': '2026-12-18',
   // The web deletion page's path, as the policy of 2026-11-28 wrote it (FR-AUTH-15).
   '⟦رابط الصفحة⟧': '/delete-account',
 };

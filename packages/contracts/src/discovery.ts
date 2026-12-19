@@ -179,6 +179,13 @@ export const discoveryFixedPackage = z.object({
   sessionDurationMinutes: sessionLengthMinutes,
   price_piasters: packagePricePiasters,
   perSession_piasters: perSessionPiasters,
+  /**
+   * 006:T075 (T067's app side): the two above as the student reads them, where that is in pounds (a
+   * package of the shape before is priced and charged in pounds alone); absent to any other student,
+   * whose app then draws no price. Additive (R-API-9).
+   */
+  price: studentPrice.optional(),
+  perSession: studentPrice.optional(),
   /** 003:T135 (FR-358 as amended; Q5 (a)): the approved ijazah an ijazah-track package names. */
   ijazah: packageIjazah.optional(),
 });

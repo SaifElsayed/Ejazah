@@ -13,7 +13,6 @@ import type {
 } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { piasters } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
@@ -22,7 +21,7 @@ import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import {
-  formatPounds,
+  formatMoney,
   formatTime,
   formatWallClock,
   formatWeekday,
@@ -66,6 +65,12 @@ const programmePackage: DiscoveryTeacherPackage = {
   prices: { m30_piasters: 15_000, m45_piasters: 20_000, m60_piasters: 25_000 },
   priceRange: { lowest_piasters: 15_000, highest_piasters: 25_000 },
   assessmentPrice_piasters: 50_000,
+  // 006:T075: Egypt's prices as served, in pounds, its own currency.
+  sessionPriceRange: {
+    lowest: { price: { currency: 'EGP', amount_minor: 15_000 } },
+    highest: { price: { currency: 'EGP', amount_minor: 25_000 } },
+  },
+  assessmentPrice: { price: { currency: 'EGP', amount_minor: 50_000 } },
   // The owner's six subject-name lines (a), 003:T135: the approved ijazah the package names.
   ijazah: { credentialId: '0193a6f0-0000-7000-8000-0000000000c7', riwaya: HAFS },
 };
@@ -114,7 +119,7 @@ const named = (direction: Direction) =>
     riwaya: direction === 'rtl' ? HAFS.nameAr : HAFS.nameEn,
   });
 const pounds = (direction: Direction, amount: number) =>
-  formatPounds(piasters(amount), localeOf(direction));
+  formatMoney({ currency: 'EGP', amount_minor: amount }, localeOf(direction));
 
 type Slot = typeof monday | typeof thursday;
 /** A weekly time as the teacher set it, with its own length. */
@@ -196,7 +201,13 @@ describe('the profile’s programme card (FR-704)', () => {
   it('a recitation programme package shows the recitation badge and its own fee', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue({
       ...teacher,
-      packages: [{ ...recitationProgramme, assessmentPrice_piasters: 30_000 }],
+      packages: [
+        {
+          ...recitationProgramme,
+          assessmentPrice_piasters: 30_000,
+          assessmentPrice: { price: { currency: 'EGP', amount_minor: 30_000 } },
+        },
+      ],
     });
     await inBothDirections(profile, async (_rendered, direction) => {
       expect(

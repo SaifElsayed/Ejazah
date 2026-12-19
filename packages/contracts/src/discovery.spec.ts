@@ -265,6 +265,20 @@ describe('discovery.teacher (FR-331, FR-336)', () => {
     expect(discoveryTeacherOutput.parse(profile)).toEqual(profile);
   });
 
+  // 006:T075 (the integration's word, 2026-12-18): a package of the shape before carries its price and
+  // a session's in the student's currency, additively, where the student reads pounds.
+  it('carries a package of the shape before’s price and a session’s in the student’s currency', () => {
+    const [item] = profile.packages;
+    const egp = (minor: number) => ({ price: { currency: 'EGP', amount_minor: minor } });
+    const priced = { ...item, price: egp(120_000), perSession: egp(15_000) };
+    const parsed = discoveryTeacherOutput.parse({ ...profile, packages: [priced] });
+    expect(parsed.packages).toEqual([priced]);
+    for (const wrong of [{ price: { amount_minor: 1 } }, { perSession: egp(-1) }]) {
+      const packages = [{ ...item, ...wrong }];
+      expect(discoveryTeacherOutput.safeParse({ ...profile, packages }).success).toBe(false);
+    }
+  });
+
   it('takes a profile with no photo, no review and no package', () => {
     const { photoUrl: _p, rating: _r, ...bare } = profile;
     const empty = { ...bare, reviewCount: 0, packages: [] };

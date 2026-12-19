@@ -25,7 +25,7 @@ import { packageTrack, riwayaSummary } from '../packages.js';
 import { termsVersion } from '../platform.js';
 import { remedyFallbackReason } from '../sessions.js';
 import { credentialStatus } from '../teacher-credentials.js';
-import { adminReason, adminSearch } from './admins.js';
+import { adminReason, adminSearch, freshCode } from './admins.js';
 import { monitorParty } from './sessions.js';
 
 /** A page of the list starts after this user; users are listed newest first by their time-ordered id. */
@@ -262,10 +262,13 @@ export const usersGetOutput = z.object({
 // administrator's idempotency key and answers nothing. `NOT_FOUND` for an unknown or already deleted
 // account. It is the person's own deletion without the re-authentication and without T080's refusal
 // for an ongoing enrollment, so the enrollments end as FR-AUTH-14 says for this case.
+// 002:T230 (FR-ADMIN-22 as amended 2026-12-18): for a current code of the caller's own second factor,
+// as `admins.disable` asks it; optional in the contract (R-API-9), its absence refused as a wrong one.
 export const usersDeleteInput = z.strictObject({
   targetUserId: z.uuid(),
   reason: adminReason,
   idempotencyKey,
+  code: freshCode,
 });
 
 // R1 T206 (SRS DEC-136; the administrator can cancel a pending deletion, audited): the person, the

@@ -491,6 +491,20 @@ The owner's decisions of 2026-12-16 and 2026-12-17 (`ejazah-tools\full-review-2\
   - Batch: A2, lane E.
   > **Done (batch A2, lane E, 2026-12-17).** Choosing in the list writes its Arabic name into the text, which is closed while a riwaya is chosen. `credentials.approve` compares the text with the chosen riwaya, or the uploaded one, and `correct` compares a text sent alone too: `mismatch`, with words that name both. An old row with no listed riwaya stays free. The read of the rows approved already is owed before the first real certificate (`riwaya <> riwayat.name_ar`).
 
+### Batch B, the app and the texts (added 2026-12-18)
+
+The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\owner-decisions.md`; the texts and the four questions approved on 2026-12-18, «موافق عالباقي», in `ejazah-tools\release-plan\batch-b\plan-b.md`, «Texts» and «The four questions»). The design of each task: that plan. One PR, then one native build and one phone trial on the owner's word.
+
+- [x] T048 The app's half of T047 (decisions 11, 29; M11). The student's home draws a row for `certificateNameWanted` («طلب معلمك إصدار إجازتك. اكتب اسمك كما تريده في الشهادة.», by the teacher's gender), opening the request's page; `certificate_name_requested` and `programme_offer_received` join `KINDS` with their list words and targets. Acceptance: the row shown and gone; both kinds open their screens.
+  - Batch: B, lane G.
+  > **Done (batch B, lane G, 2026-12-18).** «مطلوب منك» draws `certificateNameWanted` after T106's claim row, opening the enrollment's page (its `IjazahRequestPanel` takes the name); `{gender}` is the student's own, which every teacher of theirs shares (SRS §3.7; the first-time home's precedent): the field names no teacher's gender. `certificate_name_requested` and `programme_offer_received` join `KINDS`, opening the enrollment; their list words are new keys `notifications.centre.kind.*` (the push words say «open the app»).
+- [x] T049 The stand-in after a gender correction (T044; batch B item 12). `apps/mobile/src/lib/party.ts`: a party with no name and not deleted reads «الاسم غير متاح»; a deleted one keeps «معلم محذوف» / «طالب محذوف». Acceptance: unit on both.
+  - Batch: B, lane H.
+  > **Done (batch B, lane H, 2026-12-18).** `usePartyName`: a deleted party keeps «معلم محذوف» / «طالب محذوف»; one with no name that is not deleted reads `common.party.unavailable` («الاسم غير متاح»). Spec: `apps/mobile/src/lib/party.spec.tsx`.
+- [x] T050 The notes sheet's refusals (T043; batch B item 15). `gender_mismatch` and `chat_blocked` get their own words (the student's gender followed) in `TeacherProgrammePanel.tsx`; any other failure stays general. Acceptance: unit.
+  - Batch: B, lane H.
+  > **Done (batch B, lane H, 2026-12-18).** The notes sheet says `CONFLICT` `gender_mismatch` and `chat_blocked` in `programme.notes.refused.*`, the latter with the teacher's own gender standing for the student's (the two agree whenever that cause is answered, `gender_mismatch` being checked first; the precedent of `programme.notes.teacherCaption`); any other failure stays general. Spec: `assessment-notes.spec.tsx`, the «stays general» case checked by a mutant.
+
 ## Dependencies and Execution Order
 
 - **B45:** T001 first (the schema). T002, T003 and T004 in parallel lanes. T005 after T001 and T004 (both write

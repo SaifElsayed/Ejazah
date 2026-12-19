@@ -48,6 +48,7 @@ import {
   programmeMarkersOver,
   studentEnrollmentOf,
   studentEnrollmentsOf,
+  type WaitingTeacherClaim,
   teacherStudentOf,
   teacherHomeOf,
   teacherStudentsOf,
@@ -220,6 +221,8 @@ function storeOf(
     choiceCloses?: Record<string, Date>;
     /** R3 integration (Q-D1 (a)): each month open to pay by hand now, by its due point. */
     monthPayments?: Record<string, Date>;
+    /** 004:T106: the teacher's «did not happen» claims not answered, as booking's columns hold them. */
+    teacherClaims?: readonly WaitingTeacherClaim[];
   } = {},
 ): { store: EnrollmentListsStore; asked: Asked } {
   const asked: Asked = {
@@ -371,6 +374,9 @@ function storeOf(
           return closes === undefined ? [] : [[id, closes] as const];
         }),
       ),
+    // 004:T106: of the enrollments asked, the teacher's claims not answered.
+    teacherClaimsWaitingOf: async (_tx, enrollmentIds) =>
+      (data.teacherClaims ?? []).filter(({ enrollmentId }) => enrollmentIds.includes(enrollmentId)),
     // R3 integration (Q-D1 (a)): the months to pay by hand, by programmes' own rule.
     monthPaymentsOf: async (_tx, enrollmentIds) => {
       asked.monthPayments.push(enrollmentIds);
@@ -1914,7 +1920,8 @@ describe('counts (003:T140 B5)', () => {
 //   - with no active enrollment, the first-time home: `enrolled` false and nothing else.
 describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
-  const HOME_CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6 };
+  // 004:T106: `assessment_not_held_answer_hours`, the answer's window, at 48 here.
+  const HOME_CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6, notHeldAnswerHours: 48 };
   const at = (iso: string) => new Date(iso);
   const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
   const DONE = session(1, '2026-11-03T12:00:00Z', 'done');
@@ -2001,6 +2008,75 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
       enrolled: true,
       certificateNameWanted: wanted,
       required: [],
+    });
+  });
+
+  // 004:T106 (decision 7; M7): a field of its own, as T047's, never a row kind (an installed app
+  // stops at a kind it does not know); the window is `assessment_not_held_answer_hours`, sessions' own.
+  describe('004:T106: the teacher’s claim that the assessment did not happen, waiting on the student', () => {
+    const claim = (hoursAgo: number, of: Partial<WaitingTeacherClaim['claim']> = {}) => ({
+      enrollmentId: E1,
+      claim: {
+        by: 'teacher' as const,
+        at: hoursFromNow(-hoursAgo),
+        reason: 'انقطع الاتصال',
+        sessionId: DONE.id,
+        answer: null,
+        answeredAt: null,
+        ...of,
+      },
+    });
+    const homeWith = (teacherClaims: readonly WaitingTeacherClaim[]) =>
+      storeOf({
+        active: [row(E1)],
+        sessions: { [E1]: [DONE, UNDER_WAY] },
+        names: { [TEACHER]: 'أحمد سالم' },
+        teacherClaims,
+      });
+
+    it('names the claim, its session and until when the student may answer', async () => {
+      const { store } = homeWith([claim(2)]);
+      const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(home.assessmentClaimWaiting).toEqual({
+        enrollmentId: E1,
+        sessionId: DONE.id,
+        startsAt: '2026-11-03T12:00:00.000Z',
+        teacher: { teacherId: TEACHER, ...named('أحمد سالم') },
+        answerBy: '2026-11-12T10:00:00.000Z',
+      });
+      expect(home.required).toEqual([]);
+    });
+
+    it('answers none once the answer’s window has passed, and none for an answered or the student’s own claim', async () => {
+      for (const one of [
+        claim(48),
+        claim(2, { answer: 'refused', answeredAt: hoursFromNow(-1) }),
+        claim(2, { by: 'student' }),
+      ]) {
+        const { store } = homeWith([one]);
+        const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+        expect(home).not.toHaveProperty('assessmentClaimWaiting');
+      }
+    });
+
+    it('answers none on a paused enrollment (004:T074: it shows nothing)', async () => {
+      const { store } = storeOf({
+        active: [row(E1)],
+        sessions: { [E1]: [DONE] },
+        cases: {
+          [E1]: [
+            {
+              caseId: '0199d0a0-0000-7000-8000-0000000000f1',
+              reason: 'teacher_suspended',
+              status: 'open',
+              createdAt: at('2026-11-05T12:00:00Z'),
+            },
+          ],
+        },
+        teacherClaims: [claim(2)],
+      });
+      const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(home).not.toHaveProperty('assessmentClaimWaiting');
     });
   });
 
@@ -2261,7 +2337,7 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
 //   - a day with no session: the next session of all, and exactly the 3 after it.
 describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
-  const CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6 };
+  const CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6, notHeldAnswerHours: 48 };
   const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
   const NAMES = { [STUDENT]: 'يوسف علي', [OTHER_STUDENT]: 'زياد حسن' };
   // The day, Cairo's 10 November: one done, one under way at NOW (11:30 to 12:30), six later.

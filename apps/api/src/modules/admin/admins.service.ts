@@ -243,6 +243,14 @@ export class AdminsService {
   }
 
   /**
+   * 002:T230: `#freshCode` for an action of another module on the caller's transaction
+   * (`users.delete`); the answer spends the code, to be called once the action is done.
+   */
+  freshCode(tx: Tx, adminId: string, code: string | undefined): Promise<() => Promise<void>> {
+    return this.#freshCode(tx, adminId, code);
+  }
+
+  /**
    * Checks `code` is a current one of the caller's own second factor (T096, T149), as the sign-in
    * checks it, a step never accepted twice; what it answers spends it on the action's transaction, so
    * a refused action spends none. A wrong one counts toward the lockout on its own write (the

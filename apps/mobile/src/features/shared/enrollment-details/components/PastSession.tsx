@@ -4,6 +4,8 @@
 // whole minutes, shown once the server answers it), and when the window to object closed, from
 // `sessions.get` (`disputeClosesAt`). While it is still open, the dispute's own panel (004:T042) is
 // drawn instead, so nothing the session's screen offered is lost.
+// 004:T106 (decision 7; M7): a programme's assessment draws its panel (`AssessmentPanel`) here too, so
+// «الحلقة لم تتم؟» is offered on its past page to both roles while the server keeps the claim open.
 import type { ListedSession } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import type { ReactNode } from 'react';
@@ -13,6 +15,7 @@ import { Card, List, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { AssessmentPanel } from '../../assessment';
 import { useSessionRead } from '../../room';
 import { DisputePanel } from '../../sessions';
 
@@ -24,6 +27,7 @@ export function PastSession({
   when,
   badge,
   minutes,
+  viewer,
 }: {
   readonly session: ListedSession;
   /** The viewer's zone. */
@@ -33,6 +37,8 @@ export function PastSession({
   readonly badge: ReactNode;
   /** The session's length, the package's (`summary.sessionDurationMinutes`). */
   readonly minutes: number;
+  /** 004:T106: whose page it is, for the assessment's panel. */
+  readonly viewer: 'student' | 'teacher';
 }) {
   const t = useT();
   const format = useFormatters();
@@ -73,6 +79,7 @@ export function PastSession({
           />
         )}
       </List>
+      <AssessmentPanel sessionId={session.sessionId} viewer={viewer} />
       {closed && closesAt !== undefined ? (
         <Text variant="caption" tone="muted">
           {t('common.enrollmentDetails.disputeClosed', {

@@ -51,6 +51,7 @@
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect } from 'react';
 import { View } from 'react-native';
 
 import { Avatar, Card, ListRow, NavHeader, Progress, Text } from '../../../../design/primitives';
@@ -70,6 +71,7 @@ import {
 } from '../../../shared/enrollment-details';
 import { usePackageName } from '../../../shared/packages';
 import { PostponementLine, PostponePanel, usePostponementOn } from '../../../shared/postponement';
+import { useSettling } from '../../../shared/room';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
 import { useMoveRequestOn } from '../../../shared/sessions';
@@ -376,6 +378,20 @@ export function TeacherEnrollmentSessions() {
   const past = enrollment?.sessions.find(
     (session) => session.sessionId === asked && tookPlace(session),
   );
+  // 004:T105 (decision 6; M6): a session whose room ended before it settled, read again; settled as
+  // anything but «تمت», or still not after the window, its own page replaces this one.
+  const listed = enrollment?.sessions.find((session) => session.sessionId === asked);
+  const settling = useSettling(
+    asked ?? '',
+    listed?.status === 'scheduled',
+    () => void query.refetch(),
+  );
+  const toItsPage = listed !== undefined && !tookPlace(listed) && !settling;
+  useEffect(() => {
+    if (toItsPage) {
+      router.replace({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: listed.sessionId } });
+    }
+  }, [toItsPage]);
   const header = (
     <NavHeader
       title={t(
@@ -386,6 +402,15 @@ export function TeacherEnrollmentSessions() {
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
+  if (settling) {
+    return (
+      <StackScreen header={header}>
+        <Card>
+          <Text>{t('session.room.endedSettling')}</Text>
+        </Card>
+      </StackScreen>
+    );
+  }
   if (enrollment === undefined || zone === undefined || (asked !== undefined && !past)) {
     return (
       <StackScreen header={header}>
@@ -394,7 +419,7 @@ export function TeacherEnrollmentSessions() {
             query.isError ||
             me.isError ||
             !isEnrollmentId(enrollmentId) ||
-            (enrollment !== undefined && asked !== undefined)
+            (enrollment !== undefined && asked !== undefined && !toItsPage)
           }
           error={query.error ?? me.error}
           onRetry={() => {
@@ -414,6 +439,7 @@ export function TeacherEnrollmentSessions() {
           when={<ZoneLines instant={past.startsAt} sessionZone={past.timezone} viewerZone={zone} />}
           badge={<SessionStatusBadge status={past.status} />}
           minutes={enrollment.summary.sessionDurationMinutes}
+          viewer="teacher"
         />
       </StackScreen>
     );

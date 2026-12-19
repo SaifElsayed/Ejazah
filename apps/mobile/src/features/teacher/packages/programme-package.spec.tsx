@@ -722,15 +722,18 @@ describe('the package editor’s average (003:T143)', () => {
   });
 
   // The owner's C5 (أ), 2026-12-13: the hook tells "not read yet" from "fewer than 3"; the line for
-  // fewer than 3 shows once all three lengths are read and none has an average.
-  it('says «لا يظهر متوسط الأسعار…» once, and no average and no note, with fewer than 3 other teachers', async () => {
+  // fewer than 3 shows once all three lengths are read and none has an average. 006:T074: its number
+  // is the server's `minTeachers` (`price_average_min_teachers`), here 4, never the text's own.
+  it("says «لا يظهر متوسط الأسعار…» once, and no average and no note, with fewer than the server's number", async () => {
     mockParams = { id: programme.id };
-    mockApi.api.teacher.packages.averagePrice.query.mockResolvedValue({});
+    mockApi.api.teacher.packages.averagePrice.query.mockResolvedValue({ minTeachers: 4 });
     await inBothDirections(
       withQueries(() => <PackageEditor />),
       async (_rendered, direction) => {
         expect(
-          await screen.findAllByText(said(direction, 'money.packageEditor.averageNone')),
+          await screen.findAllByText(
+            said(direction, 'money.packageEditor.averageNone', { count: 4 }),
+          ),
         ).toHaveLength(1);
         expect(screen.getByText(shareLine(direction, 15_000))).toBeTruthy();
         expect(screen.queryByText(said(direction, 'money.packageEditor.averageNote'))).toBeNull();
@@ -744,7 +747,7 @@ describe('the package editor’s average (003:T143)', () => {
         if (direction === 'rtl') {
           expect(
             screen.getByText(
-              'لا يظهر متوسط الأسعار هنا حتى يكون في المسار نفسه وبالمدة نفسها 3 شيوخ آخرون على الأقل.',
+              'لا يظهر متوسط الأسعار هنا حتى يكون في المسار نفسه وبالمدة نفسها \u20684\u2069 شيوخ آخرون على الأقل.',
             ),
           ).toBeTruthy();
         }
@@ -760,7 +763,7 @@ describe('the package editor’s average (003:T143)', () => {
     await waitFor(() =>
       expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalledTimes(3),
     );
-    expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNone'))).toBeNull();
+    expect(screen.queryByText(/لا يظهر متوسط الأسعار/)).toBeNull();
     expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNote'))).toBeNull();
   });
 
@@ -774,6 +777,6 @@ describe('the package editor’s average (003:T143)', () => {
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     expect(await screen.findByText(averageLine('rtl', 450))).toBeTruthy();
     expect(screen.getByText(said('rtl', 'money.packageEditor.averageNote'))).toBeTruthy();
-    expect(screen.queryByText(said('rtl', 'money.packageEditor.averageNone'))).toBeNull();
+    expect(screen.queryByText(/لا يظهر متوسط الأسعار/)).toBeNull();
   });
 });
