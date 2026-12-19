@@ -944,8 +944,8 @@
         "off": "Turn automatic renewal off"
       },
       "awaiting": {
-        "after": "{gender, select, female {Your teacher sends her offer} other {The sheikh sends his offer}} after the assessment session, and your weekly times stay held until it arrives.",
-        "by": "{gender, select, female {Your teacher sends her offer} other {The sheikh sends his offer}} by {when}, and your weekly times stay held until it arrives.",
+        "after": "{gender, select, female {The Muallimah sends her offer} other {The Shaykh sends his offer}} after the assessment session, and your weekly times stay held until it arrives.",
+        "by": "{gender, select, female {The Muallimah sends her offer} other {The Shaykh sends his offer}} by {when}, and your weekly times stay held until it arrives.",
         "subtitle": "{track} · {again, select, yes {Booked again} other {Assessment}}",
         "lede": "{gender, select, female {The assessment took place on {date}, and your teacher sends her offer before {when}.} other {The assessment took place on {date}, and your teacher sends his offer before {when}.}}",
         "ledeAgain": "{gender, select, female {You booked again with no assessment. Your teacher sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. Your teacher sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
@@ -1778,7 +1778,7 @@
         "ijazahTrack": "Ijazah track",
         "recitation": "Memorisation track"
       },
-      "searchPlaceholder": "Search by {gender, select, female {teacher} other {sheikh}} name",
+      "searchPlaceholder": "Search by {gender, select, female {Muallimah} other {Shaykh}} name",
       "title": "Search"
     },
     "dispute": {
@@ -1829,7 +1829,7 @@
         "title": "No active enrollments"
       },
       "card": {
-        "bookAgain": "{gender, select, female {Book again with the teacher} other {Book again with the teacher}}",
+        "bookAgain": "{gender, select, female {Book again with the Muallimah} other {Book again with the Shaykh}}",
         "cancelPending": "Cancellation request awaiting your reply",
         "compensationPending": "Compensation awaiting the administration's decision",
         "completedOn": "{teacher} · completed {date}",
@@ -1928,12 +1928,12 @@
         "heading": "Three steps to your first session",
         "step1": "Choose the track and see {gender, select, female {the Muallimah's} other {the Shaykh's}} chain of transmission",
         "step2": "Choose your times and pay for the assessment session",
-        "step3": "{gender, select, female {The teacher sends you her offer, then you pay and begin} other {The sheikh sends you his offer, then you pay and begin}}",
+        "step3": "{gender, select, female {The Muallimah sends you her offer, then you pay and begin} other {The Shaykh sends you his offer, then you pay and begin}}",
         "title": "How to start"
       },
       "tracks": {
-        "ijazahText": "You start with an assessment session, then recite to {gender, select, female {a certified teacher} other {a certified sheikh}} until you earn your ijazah with its chain.",
-        "recitationText": "You start with an assessment session, then memorise with {gender, select, female {a teacher} other {a sheikh}} and recite to {gender, select, female {her} other {him}} what you memorised, at a fixed weekly time.",
+        "ijazahText": "You start with an assessment session, then recite to {gender, select, female {a certified Muallimah} other {a certified Shaykh}} until you earn your ijazah with its chain.",
+        "recitationText": "You start with an assessment session, then memorise with {gender, select, female {a Muallimah} other {a Shaykh}} and recite to {gender, select, female {her} other {him}} what you memorised, at a fixed weekly time.",
         "title": "Start by choosing your track"
       },
       "upcoming": {
