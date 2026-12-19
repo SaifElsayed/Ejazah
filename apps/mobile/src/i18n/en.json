@@ -1521,8 +1521,8 @@
       "lengthHintAgain": "For {gender, select, female {the Muallimah, who sets it in her offer} other {the Shaykh, who sets it in his offer}}.",
       "againOffer": "Your times are held now; {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price, and you pay nothing before it.",
       "againOfferHours": "Your times are held now; {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price within {hours, plural, one {# hour} other {# hours}}, and you pay nothing before it.",
-      "offerAfter": "After the assessment session, {gender, select, female {the teacher sends you her offer} other {the sheikh sends you his offer}} with the number of sessions and their price.",
-      "againLine": "You have studied with {gender, select, female {the teacher} other {the sheikh}} on this track, so you need no assessment session.",
+      "offerAfter": "After the assessment session, {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price.",
+      "againLine": "You have studied with {gender, select, female {the Muallimah} other {the Shaykh}} on this track, so you need no assessment session.",
       "summary": {
         "perWeek": "{count, plural, one {One session a week} other {# sessions a week}}",
         "assessment": "{perWeek} · assessment {date} · {time}",

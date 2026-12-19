@@ -49,6 +49,9 @@ jest.mock('expo-crypto', () => ({ randomUUID: () => `hold-key-${String(++mockKey
 type Direction = 'rtl' | 'ltr';
 
 const TEACHER_ZONE = 'Africa/Cairo';
+/** PR #181 r1 Minor 1: the days of the week as `dayOfWeek` numbers them (Sunday 0). */
+const THURSDAY = 4;
+const FRIDAY = 5;
 const RIYADH = 'Asia/Riyadh';
 const QURAN = {
   id: '0193a6f0-0000-7000-8000-0000000000a1',
@@ -226,6 +229,18 @@ describe('BookingSheet (FR-350, FR-386)', () => {
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
     });
     expect(mockApi.api.booking.slots.query).toHaveBeenCalledWith({ packageId: item.packageId });
+  });
+
+  // PR #181 r1 Minor 1 (R-TIME-2): the strip steps calendar days, never 24 h; the night Cairo's
+  // clocks go forward (Thursday 29 April 2027, at midnight), Friday stays the second tile.
+  it('keeps every day of the week in the strip on the night the clocks go forward', async () => {
+    jest.setSystemTime(new Date('2027-04-29T21:30:00.000Z'));
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      expect(await loaded(direction)).toBeTruthy();
+      expect(tileOf(direction, FRIDAY)).toBeTruthy();
+      // Seven days from Thursday: one Thursday, not a second one in place of the lost Friday.
+      expect(tileOf(direction, THURSDAY)).toBeTruthy();
+    });
   });
 
   // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended).

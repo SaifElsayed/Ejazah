@@ -150,12 +150,6 @@ function NoSuitableTime({
   );
 }
 
-/**
- * 002:T247: how many of the served times the sheet lists; undefined lists them all, as served. The
- * frame draws two: set it to 2 to cap the list.
- */
-const SHOWN_TIMES: number | undefined = undefined;
-
 function PostponeControl({
   session,
   viewer,
@@ -212,9 +206,8 @@ function PostponeSheet({
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
-  const served = options.data?.times;
-  const times =
-    served === undefined || SHOWN_TIMES === undefined ? served : served.slice(0, SHOWN_TIMES);
+  // 002:T247 (the owner's «no cap»): every served time is listed, as served.
+  const times = options.data?.times;
   const days = options.data?.windowDays;
   const ready = picked !== undefined && participantReasonOf(text) !== undefined;
   const idOf = (time: AssessmentPostponeTime) => `${time.makeupTimeId}|${time.localDate}`;

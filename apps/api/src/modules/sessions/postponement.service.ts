@@ -253,7 +253,7 @@ const rescheduleDays = z.int().positive();
 const wholeHours = z.int().nonnegative();
 
 /** 002:T247: `HH:MM`, as the contracts carry a local start (`slotStartTimeLocal`). */
-const HOURS_AND_MINUTES = 5;
+const HOURS_AND_MINUTES = '00:00'.length;
 
 /** The person asking, from the server-held session. */
 export interface PostponementCaller {

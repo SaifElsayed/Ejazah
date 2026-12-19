@@ -64,7 +64,7 @@ import {
   type StudentPricing,
   type WeeklyTimesRefusal,
 } from '@ijazah/contracts';
-import { addDays, localDateIn } from '@ijazah/time';
+import { addDays, calendarDateOf, dateColumnOf, localDateIn } from '@ijazah/time';
 import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
@@ -162,6 +162,9 @@ const DAYS_SHOWN = 7;
 
 /** 002:T235: where a local date's day of the month starts (`YYYY-MM-DD`). */
 const DAY_FROM = 8;
+
+/** PR #181 r1 Minor 1: the zone a calendar day's UTC midnight is read in, for its weekday. */
+const CALENDAR_ZONE = 'UTC';
 
 /** 002:T237: «حجز حلقة التقييم مجانًا», the free assessment's confirm page (DC-A integration). */
 const FREE_CONFIRM_ROUTE = '/(student)/programme/free-confirm';
@@ -644,15 +647,17 @@ function Booking({
 
 /**
  * 002:T235 (the owner's yes, 2026-12-19): the strip's days, from today for a week in the teacher's
- * zone (the days are the teacher's), each its weekday and its day of the month, in order.
+ * zone (the days are the teacher's), each its weekday and its day of the month, in order. PR #181
+ * r1 Minor 1 (R-TIME-2): calendar days, stepped from today's midnight in UTC, which has no clock
+ * change, so the night the teacher's clocks go forward drops no day.
  */
 function stripOf(zone: string): readonly { readonly day: number; readonly date: number }[] {
-  const now = new Date();
+  const today = dateColumnOf(localDateIn(new Date(), zone));
   return Array.from({ length: DAYS_SHOWN }, (_, ahead) => {
-    const at = addDays(now, ahead);
+    const at = addDays(today, ahead);
     return {
-      day: weekdayIn(at, zone),
-      date: Number(localDateIn(new Date(at), zone).slice(DAY_FROM)),
+      day: weekdayIn(at, CALENDAR_ZONE),
+      date: Number(calendarDateOf(new Date(at)).slice(DAY_FROM)),
     };
   });
 }
