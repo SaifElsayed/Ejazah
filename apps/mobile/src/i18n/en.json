@@ -1165,12 +1165,14 @@
       },
       "postpone": {
         "action": "Postpone the assessment",
-        "once": "Each side may postpone only once.",
-        "text": "{viewer, select, teacher {The assessment is postponed, and a new time is offered from the make-up times you add.} other {The assessment is postponed, and a new time is offered from the make-up times the teacher adds.}}",
         "with": "The assessment session with {name}",
         "reason": "Reason",
         "hint": "{viewer, select, teacher {The student sees the reason.} other {The teacher sees the reason.}}",
-        "send": "Postpone the session"
+        "send": "Postpone the session",
+        "rule": "Each party may postpone it once, at least {hours, plural, one {# hour} other {# hours}} before it starts.",
+        "newTime": "Its new time",
+        "fromMakeup": "{viewer, select, teacher {From your make-up times} other {From the teacher's make-up times}}, within {days, plural, one {# day} other {# days}}",
+        "noTime": "{viewer, select, teacher {You have no free make-up time} other {The teacher has no free make-up time}} within {days, plural, one {# day} other {# days}}, so it cannot be postponed now."
       },
       "end": {
         "noTime": "Cancel the assessment: no suitable time",

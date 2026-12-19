@@ -1,8 +1,8 @@
 // 006:T050's rest, the frames «تأجيل حلقة التقييم» (`aspost`) and «حلقة التقييم لم تتم: طلب إعادتها»
 // (`asredo`) of the approved mock-up, in Arabic and English, from `sessions.get` only. The
-// postponement's sheet: whose assessment and when (both zones when they differ, 003:T136 (32)), that a
-// new time comes from the teacher's make-up times, once per party, «السبب» with who reads it, then
-// «تأجيل الحلقة». The other party's request: who says the assessment of which day was not held, the
+// postponement's sheet: whose assessment and when (both zones when they differ, 003:T136 (32)), once
+// per party with the notice hours, «موعدها الجديد» from the teacher's make-up times inside the window
+// (002:T247), «السبب» with who reads it, then «تأجيل الحلقة». The other party's request: who says the assessment of which day was not held, the
 // reason, what agreeing records and until when, then «موافق، تُعاد الحلقة» and «رفض، الحلقة تمّت». A
 // student reads «الشيخ» or «المعلمة» by his own gender, a teacher «الطالب» or «الطالبة» by hers.
 import type { MeOutput, SessionsGetOutput } from '@ijazah/contracts';
@@ -29,6 +29,23 @@ jest.mock('../../../lib/api', () => ({
         sessions: {
           get: { query: mockGet },
           postpone: { mutate: mockPostpone },
+          assessmentPostponeOptions: {
+            query: () =>
+              Promise.resolve({
+                times: [
+                  {
+                    makeupTimeId: '0193a6f0-0000-7000-8000-0000000007b1',
+                    localDate: '2026-11-16',
+                    startTimeLocal: '20:00',
+                    timezone: 'Africa/Cairo',
+                    startsAt: '2026-11-16T18:00:00.000Z',
+                    durationMinutes: 45,
+                  },
+                ],
+                windowDays: 7,
+                noticeHours: 12,
+              }),
+          },
           assessmentNotHeld: { claim: { mutate: jest.fn() }, answer: { mutate: mockAnswer } },
         },
       },
@@ -102,26 +119,21 @@ describe('«تأجيل حلقة التقييم» (aspost)', () => {
         name: by(direction, 'تأجيل حلقة التقييم', 'Postpone the assessment'),
       }),
     );
-  const NEW_TIME: Readonly<Record<Viewer, Readonly<Record<Gender, readonly [string, string]>>>> = {
+  // 002:T247: «موعدها الجديد» and whose make-up times, inside the served window.
+  const FROM: Readonly<Record<Viewer, Readonly<Record<Gender, readonly [string, string]>>>> = {
     student: {
       male: [
-        'تُؤجَّل حلقة التقييم، ويُعرض موعد بديل من مواعيد التعويض التي يضيفها الشيخ.',
-        'The assessment is postponed, and a new time is offered from the make-up times the teacher adds.',
+        'من مواعيد التعويض عند الشيخ، خلال 7 أيام',
+        "From the teacher's make-up times, within 7 days",
       ],
       female: [
-        'تُؤجَّل حلقة التقييم، ويُعرض موعد بديل من مواعيد التعويض التي تضيفها المعلمة.',
-        'The assessment is postponed, and a new time is offered from the make-up times the teacher adds.',
+        'من مواعيد التعويض عند المعلمة، خلال 7 أيام',
+        "From the teacher's make-up times, within 7 days",
       ],
     },
     teacher: {
-      male: [
-        'تُؤجَّل حلقة التقييم، ويُعرض موعد بديل من مواعيد التعويض التي تضيفها.',
-        'The assessment is postponed, and a new time is offered from the make-up times you add.',
-      ],
-      female: [
-        'تُؤجَّل حلقة التقييم، ويُعرض موعد بديل من مواعيد التعويض التي تضيفها.',
-        'The assessment is postponed, and a new time is offered from the make-up times you add.',
-      ],
+      male: ['من مواعيد التعويض عندك، خلال 7 أيام', 'From your make-up times, within 7 days'],
+      female: ['من مواعيد التعويض عندك، خلال 7 أيام', 'From your make-up times, within 7 days'],
     },
   };
   const READS: Readonly<Record<Viewer, Readonly<Record<Gender, readonly [string, string]>>>> = {
@@ -136,21 +148,23 @@ describe('«تأجيل حلقة التقييم» (aspost)', () => {
   };
 
   it.each(VIEWERS)(
-    'to the %s (%s): whose and when, the new time, once per party, the reason and who reads it, «تأجيل الحلقة»',
+    'to the %s (%s): whose and when, once per party, «موعدها الجديد», the reason and who reads it, «تأجيل الحلقة»',
     async (viewer, gender) => {
       answering(assessment(), meOf(gender));
       await inBothDirections(panel(viewer), async (_rendered, direction) => {
         const locale = localeOf(direction);
         await open(direction);
+        await screen.findAllByRole('radio');
         const drawn = texts();
         const wanted = [
           by(direction, 'حلقة التقييم مع يوسف أحمد', 'The assessment session with يوسف أحمد'),
-          by(direction, ...NEW_TIME[viewer][gender]),
           by(
             direction,
-            'التأجيل مسموح مرة واحدة فقط لكل طرف.',
-            'Each side may postpone only once.',
+            'يمكن لكل طرف تأجيلها مرة واحدة، قبل موعدها بـ 12 ساعة على الأقل.',
+            'Each party may postpone it once, at least 12 hours before it starts.',
           ),
+          by(direction, 'موعدها الجديد', 'Its new time'),
+          by(direction, ...FROM[viewer][gender]),
           by(direction, 'السبب', 'Reason'),
           by(direction, ...READS[viewer][gender]),
           by(direction, 'تأجيل الحلقة', 'Postpone the session'),

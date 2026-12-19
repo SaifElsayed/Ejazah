@@ -22,7 +22,17 @@
 //
 // `sessions.assessmentNotHeld.claim` is keyed by the client as a cancellation request is
 // (`../sessions/keyed-reason.ts`); after the server's answer the session's screens are read again.
+//
+// 002:T247's screens (the owner's yes, round 2, 2; SRS DEC-118 as amended; L6's server, 61cf8d11): the
+// postponement names its new time in the same request. `sessions.assessmentPostponeOptions` lists the
+// teacher's free make-up times inside the window, nearest first, with the window's days and the notice
+// hours for the sheet's lines; `sessions.postpone` takes `makeupTimeId` and `localDate` with the
+// reason, keyed per reason and time. A time no longer offered (`SLOT_NOT_OFFERED`, `MAKEUP_REFUSED`) is
+// said in its words and the list read again; the other refusals as today's postponement says them.
 import type {
+  AssessmentPostponeTime,
+  SessionsAssessmentPostponeOptionsOutput,
+  SessionsPostponeOutput,
   SessionStatus,
   SessionsAssessmentNotHeldAnswerOutput,
   SessionsAssessmentNotHeldClaimOutput,
@@ -30,10 +40,14 @@ import type {
   SessionsGetOutput,
 } from '@ijazah/contracts';
 
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+
 import type { MessageKey } from '../../../i18n';
 import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
+import { keyHoldsAny } from '../../../lib/live-channel';
+import { postponementRefusal } from '../postponement/postponement';
 import { useReadSessionAgain, useReasonKey } from '../sessions/keyed-reason';
 import { participantReasonOf } from '../sessions/reason';
 
@@ -210,6 +224,70 @@ export function useAnswerNotHeld(session: {
       key.done();
       await readAgain();
       return written;
+    },
+  };
+}
+
+// ---- 002:T247: the postponement with its new time --------------------------------------------
+
+export const assessmentPostponeOptionsKey = (enrollmentId: string) =>
+  ['sessions', 'assessmentPostponeOptions', enrollmentId] as const;
+
+/** The free times the assessment may move to, read again each time the sheet opens. */
+export function useAssessmentPostponeOptions(enrollmentId: string) {
+  const { client } = useApi();
+  return useQuery<SessionsAssessmentPostponeOptionsOutput>({
+    queryKey: assessmentPostponeOptionsKey(enrollmentId),
+    queryFn: () => client.api.sessions.assessmentPostponeOptions.query({ enrollmentId }),
+    refetchOnMount: 'always',
+  });
+}
+
+/** Whether a refusal says the time picked is no longer offered: the pick is dropped. */
+export function postponeTimeGone(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return code === 'SLOT_NOT_OFFERED' || code === 'MAKEUP_REFUSED';
+}
+
+/** The words for a refused postponement with its time. */
+export function assessmentPostponeRefusal(error: unknown): ErrorMessage {
+  if (postponeTimeGone(error)) return { key: 'session.cancellation.refused.taken' };
+  return postponementRefusal(error);
+}
+
+export interface AssessmentPostpone {
+  /** `sessions.postpone` with `text` trimmed and `time`; undefined, nothing sent, with no reason. */
+  postpone(text: string, time: AssessmentPostponeTime): Promise<SessionsPostponeOutput | undefined>;
+}
+
+/** Postpones the assessment of `enrollmentId` to `time`, its screens read again after the answer. */
+export function useAssessmentPostpone(enrollmentId: string): AssessmentPostpone {
+  const { client } = useApi();
+  const key = useReasonKey();
+  const queries = useQueryClient();
+  const readAgain = (ids: readonly string[]) =>
+    queries.invalidateQueries({ predicate: (query) => keyHoldsAny(query.queryKey, ids) });
+  return {
+    async postpone(text, time) {
+      const reason = participantReasonOf(text);
+      if (reason === undefined) return undefined;
+      let answer: SessionsPostponeOutput;
+      try {
+        answer = await client.api.sessions.postpone.mutate({
+          enrollmentId,
+          reason,
+          makeupTimeId: time.makeupTimeId,
+          localDate: time.localDate,
+          // One key per reason and time: a retry of the same sends the same key.
+          idempotencyKey: key.keyFor(`${reason}\u0000${time.makeupTimeId}\u0000${time.localDate}`),
+        });
+      } catch (error) {
+        if (errorCodeOf(error) !== undefined) await readAgain([enrollmentId]);
+        throw error;
+      }
+      key.done();
+      await readAgain([enrollmentId, ...answer.sessionIds]);
+      return answer;
     },
   };
 }

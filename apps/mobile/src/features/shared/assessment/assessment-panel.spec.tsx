@@ -1,8 +1,8 @@
 // 006:T030 of specs/006-programme (B-FA; SRS DEC-118; FR-755 to FR-757; the owner's Q-10 (a), Q-s8 and
 // the screen addition of 2026-12-01): the assessment's panel on its session screen, the same for both
 // roles, in Arabic and English, from `sessions.get`. The postponement only while
-// `assessmentPostponeOpen` is true, behind a confirmation whose small line says it is allowed once per
-// party, then the reason, sent keyed as today's postponement (`sessions.postpone`); its refusal in its
+// `assessmentPostponeOpen` is true, in one sheet (002:T247): the once-per-party rule, the new time from
+// `sessions.assessmentPostponeOptions` and the reason, sent keyed with the time (`sessions.postpone`); its refusal in its
 // words. «الجلسة لم تتم» on an assessment session past its end, never on one already agreed, keyed
 // (`sessions.assessmentNotHeld.claim`), the other party's deadline said once sent, each refusal in its
 // words. The student's line after the teacher postponed with no new time booked: «لا يوجد موعد
@@ -35,6 +35,9 @@ jest.mock('../../../lib/api', () => ({
         sessions: {
           get: { query: mockGet },
           postpone: { mutate: mockPostpone },
+          assessmentPostponeOptions: {
+            query: () => Promise.resolve({ times: [NEW_TIME], windowDays: 7, noticeHours: 12 }),
+          },
           assessmentNotHeld: {
             claim: { mutate: mockClaim },
             answer: { mutate: mockAnswer },
@@ -56,6 +59,15 @@ const BEFORE = '2026-11-11T15:00:00.000Z';
 const AFTER = '2026-11-11T18:45:00.000Z';
 const ANSWER_BY = '2026-11-13T18:45:00.000Z';
 const REASON = 'لم يدخل المعلم الغرفة';
+/** 002:T247: the one free make-up time the sheet lists. */
+const NEW_TIME = {
+  makeupTimeId: '0193a6f0-0000-7000-8000-0000000007b1',
+  localDate: '2026-11-16',
+  startTimeLocal: '20:00',
+  timezone: 'Africa/Cairo',
+  startsAt: '2026-11-16T18:00:00.000Z',
+  durationMinutes: 45,
+};
 
 const me = { userId: '0193a6f0-0000-7000-8000-000000000002', timezone: CAIRO } as MeOutput;
 const localeOf = (direction: Direction) => (direction === 'rtl' ? 'ar' : 'en');
@@ -106,8 +118,8 @@ afterEach(async () => {
   jest.useRealTimers();
 });
 
-describe('the assessment’s postponement (FR-755; the owner’s confirmation line)', () => {
-  it('while assessmentPostponeOpen: the button, then a confirmation with the once-per-party line, then the reason, sent keyed', async () => {
+describe('the assessment’s postponement (FR-755; 002:T247 in one step)', () => {
+  it('while assessmentPostponeOpen: the button, then the sheet with the once-per-party rule, the time and the reason, sent keyed', async () => {
     answering(assessment());
     mockPostpone.mockResolvedValue({ postponementId: 'p1', sessionIds: [SESSION_ID] });
     await inBothDirections(panel(), async (_rendered, direction) => {
@@ -115,20 +127,15 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
       expect(action).toBeTruthy();
       if (action !== null) await fireEvent.press(action);
       expect(
-        await screen.findByText(
-          said(direction, 'session.assessment.postpone.text', {
-            viewer: 'student',
-            gender: 'male',
-          }),
-        ),
+        await screen.findByText(said(direction, 'session.assessment.postpone.rule', { hours: 12 })),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'session.assessment.postpone.once'))).toBeTruthy();
     });
     await renderIn('rtl', panel()());
     await fireEvent.press(
       screen.getByRole('button', { name: ar('session.assessment.postpone.action') }),
     );
     // 006:T050's rest (rule d): the frame's «السبب» and «تأجيل الحلقة».
+    await fireEvent.press((await screen.findAllByRole('radio'))[0]!);
     await fireEvent.changeText(
       screen.getByLabelText(ar('session.assessment.postpone.reason')),
       REASON,
@@ -140,6 +147,8 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
       expect(mockPostpone).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
         reason: REASON,
+        makeupTimeId: NEW_TIME.makeupTimeId,
+        localDate: NEW_TIME.localDate,
         idempotencyKey: 'assessment-key-1',
       }),
     );
@@ -164,6 +173,7 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'session.assessment.postpone.action') }),
       );
+      await fireEvent.press((await screen.findAllByRole('radio'))[0]!);
       await fireEvent.changeText(
         screen.getByLabelText(said(direction, 'session.assessment.postpone.reason')),
         REASON,
@@ -174,7 +184,9 @@ describe('the assessment’s postponement (FR-755; the owner’s confirmation li
       expect(
         await screen.findByText(said(direction, 'postponement.refused.assessmentPostponedOnce')),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'session.assessment.postpone.once'))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'session.assessment.postpone.rule', { hours: 12 })),
+      ).toBeTruthy();
       await cleanup();
     }
   });
