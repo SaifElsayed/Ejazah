@@ -75,8 +75,10 @@ describe('the logo mark', () => {
 const MOCK_UP = {
   split:
     '<path d="M12 21v-7"/><path d="M12 14C12 10 8.5 8.5 4.6 4.6"/><path d="M12 14C12 10 15.5 8.5 19.4 4.6"/><path d="M4 10V4h6"/><path d="M20 10V4h-6"/>',
+  // 001:T181 (design note 60): «طلابي» redrawn after Material Symbols `groups` (Apache 2.0): three
+  // outlined people, the middle one larger, each a closed part that fills.
   users3:
-    '<circle class="f" cx="12" cy="8" r="3.5"/><path class="f" d="M6 20a6 6 0 0 1 12 0z"/><circle class="f" cx="19" cy="9" r="2.5"/><path d="M18.6 14.1A4.6 4.6 0 0 1 22.6 19"/><circle class="f" cx="5" cy="9" r="2.5"/><path d="M5.4 14.1A4.6 4.6 0 0 0 1.4 19"/>',
+    '<circle class="f" cx="12" cy="8" r="3"/><path class="f" d="M7 19v-1.55c0-1.25.75-2.35 1.9-2.85A8.9 8.9 0 0 1 15.1 14.6c1.15.5 1.9 1.6 1.9 2.85V19z"/><circle class="f" cx="20.5" cy="10.5" r="2"/><path class="f" d="M19.25 19H23v-1.6c0-.85-.5-1.6-1.25-1.95A6.4 6.4 0 0 0 19.25 15z"/><circle class="f" cx="3.5" cy="10.5" r="2"/><path class="f" d="M4.75 19H1v-1.6c0-.85.5-1.6 1.25-1.95A6.4 6.4 0 0 1 4.75 15z"/>',
   cards:
     '<g transform="rotate(-20 12 20)"><rect class="cg" x="7.25" y="5" width="9.5" height="14" rx="2"/><rect class="cc" x="7.25" y="5" width="9.5" height="14" rx="2"/></g><g transform="rotate(0 12 20)"><rect class="cg" x="7.25" y="5" width="9.5" height="14" rx="2"/><rect class="cc" x="7.25" y="5" width="9.5" height="14" rx="2"/></g><g transform="rotate(20 12 20)"><rect class="cg" x="7.25" y="5" width="9.5" height="14" rx="2"/><rect class="cc" x="7.25" y="5" width="9.5" height="14" rx="2"/><path class="ln" d="M9.75 9h4.5M9.75 12.5h2.5"/></g>',
 } as const;
@@ -282,6 +284,24 @@ describe('arrow-up (R2 T211)', () => {
         expect(drawn.map((node) => node.props['d'])).toEqual(paths);
         const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
         expect(svg?.props).toMatchObject({ stroke: colour('light', 'primary') });
+      },
+    );
+  });
+});
+
+describe("«طلابي»'s icon (001:T181)", () => {
+  // 001:T181: filled, the three people fill whole, the side ones' bodies too (no part stays a line).
+  it('fills the three people whole when filled', async () => {
+    await inBothDirections(
+      () => drawnTab('users3', true),
+      (rendered) => {
+        const parts = nodesOf(rendered).filter(
+          (node) => node.type === 'RNSVGCircle' || node.type === 'RNSVGPath',
+        );
+        expect(parts).toHaveLength(6);
+        for (const part of parts) {
+          expect(part.props['fill']).toEqual(brush(colour('light', 'primary')));
+        }
       },
     );
   });
