@@ -96,3 +96,5 @@ pause, request, decision, close, reopen); no new member.
 | `sessions.assessmentPostponeOptions` (new, 002:T247) | participant, query | `{ enrollmentId }` | `{ times: [{ makeupTimeId, localDate, startTimeLocal, timezone, startsAt, durationMinutes }], windowDays, noticeHours }` | the teacher's free make-up times from now + `first_session_lead_hours` to now + `assessment_reschedule_days`, nearest first, to both parties; empty when none (the sheet says so and the button stays off) |
 
 > **002:T238 (2026-12-19; frames st81, te46; additive, R-API-9).** `programme.timeRequests.get`: `open` on a `swap` gains `startsFrom: datetime | null`, the first session at the proposed time were it accepted now (the accept's plan with `time_swap_start_hours` as it is, read by the rule of `lastSwap.appliesFrom`); null when the accept would move no session; absent on the other kinds and on every other output.
+
+> **002:T235 (2026-12-19; frame st43; additive, R-API-9).** `booking.slots`: the output gains optional `offerHours` (a positive integer, `programme_offer_hours`), sent only on a programme package, for «… خلال {hours} ساعة» on book-again; absent elsewhere.
