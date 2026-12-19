@@ -120,6 +120,8 @@ export {
   enrollmentListsStore,
   studentEnrollmentOf,
   studentEnrollmentsOf,
+  // 002:T233: the student's home, for its probe over the rows (`tests/db-integrity/student-home.spec.ts`).
+  studentHomeOf,
   teacherStudentOf,
   teacherStudentsOf,
   teacherTodayOf,

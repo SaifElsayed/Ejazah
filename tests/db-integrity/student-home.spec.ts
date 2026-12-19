@@ -7,7 +7,9 @@
 //   - the open weekly-time changes the named party sent, of the enrollments asked only, a paused one
 //     (its window stopped, no answer due) none;
 //   - who asked to move each session with a request pending, and when each make-up choice closes;
-//   - the active enrollments of the student asked, never another student's of the same teacher.
+//   - the active enrollments of the student asked, never another student's of the same teacher;
+//   - 002:T233 (diff A G10): the home's programme waiting on the teacher's offer and its due
+//     instant, through `studentHomeOf` over the rows; none when there is none.
 //
 // Every probe writes its rows on one transaction and rolls back (as enrollment-lists.spec.ts).
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
@@ -16,7 +18,12 @@ import { randomUUID } from 'node:crypto';
 import { addMinutes, dateColumnOf, timeColumnOf } from '../../packages/time/src/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { enrollmentListsStore } from '../../apps/api/src/modules/booking/index.js';
+import {
+  enrollmentListsStore,
+  type EnrollmentListsStore,
+  studentHomeOf,
+} from '../../apps/api/src/modules/booking/index.js';
+import type { WindowDays } from '../../apps/api/src/modules/sessions/index.js';
 import {
   closeDatabase,
   type Database,
@@ -374,6 +381,73 @@ describe(
         ]);
         expect(yusras.map(({ id }) => id)).toEqual([enrollments.mine]);
         expect(zainabs.map(({ id }) => id)).toEqual([enrollments.theirs]);
+      });
+    });
+
+    // 002:T233 (diff A G10; the owner's yes, round 2, 1): the home over the real rows. The joined
+    // entries stand in as enrollment-lists.spec.ts' do (none of them is this read's).
+    describe('002:T233: the programme waiting on the teacher’s offer', () => {
+      const homeStore: EnrollmentListsStore = {
+        ...store,
+        ijazahRequestsOf: async () => new Map(),
+        awaitingNameOf: async () => null,
+        programmesOf: async () => new Map(),
+        monthPaymentsOf: async () => new Map(),
+      };
+      const WINDOWS: WindowDays = async () => 14;
+      const HOME_CLOCK = {
+        now: NOW,
+        joinLeadMinutes: 2,
+        moveNoticeHours: 12,
+        notHeldAnswerHours: 48,
+      };
+
+      it('answers the awaiting programme and the instant its offer is due by', async () => {
+        await rolledBack(async (tx) => {
+          const { teacher, students, enrollments } = await world(tx);
+          await tx.programme.update({
+            where: { enrollmentId: enrollments.mine },
+            data: {
+              state: 'awaiting_offer',
+              offeredAt: null,
+              payByAt: null,
+              offerDueAt: hoursFromNow(30),
+            },
+          });
+          const home = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
+          expect(home.awaitingOffer).toEqual({
+            enrollmentId: enrollments.mine,
+            teacher: {
+              teacherId: teacher,
+              displayName: 'المعلمة هدى',
+              displayNameOrNull: 'المعلمة هدى',
+              deleted: false,
+            },
+            offerDueAt: hoursFromNow(30).toISOString(),
+          });
+          // Zainab's programme is still offered: nothing awaits on her home.
+          const theirs = await studentHomeOf(tx, homeStore, students.zainab, HOME_CLOCK, WINDOWS);
+          expect(theirs).not.toHaveProperty('awaitingOffer');
+        });
+      });
+
+      it('answers none when there is none: an offered programme, or an offer already due', async () => {
+        await rolledBack(async (tx) => {
+          const { students, enrollments } = await world(tx);
+          const offered = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
+          expect(offered).not.toHaveProperty('awaitingOffer');
+          await tx.programme.update({
+            where: { enrollmentId: enrollments.mine },
+            data: {
+              state: 'awaiting_offer',
+              offeredAt: null,
+              payByAt: null,
+              offerDueAt: hoursFromNow(-1),
+            },
+          });
+          const due = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
+          expect(due).not.toHaveProperty('awaitingOffer');
+        });
       });
     });
   },

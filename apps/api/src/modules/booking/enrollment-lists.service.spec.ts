@@ -2080,6 +2080,75 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
     });
   });
 
+  // 002:T233 (diff A G10; the owner's yes, round 2, 1): the programme waiting on the teacher's offer
+  // and its due instant, a field of its own, as T047's; the one due first; none once due, none for
+  // another state, none of a paused enrollment.
+  describe('002:T233: the programme waiting on the teacher’s offer', () => {
+    const awaiting = (
+      offerDueAt: Date | null,
+      state: 'awaiting_offer' | 'offered' | 'active' = 'awaiting_offer',
+    ) => ({
+      state,
+      payByAt: null,
+      offerDueAt,
+      assessmentKind: 'paid' as const,
+    });
+    const named2 = { [TEACHER]: 'أحمد سالم' };
+
+    it('names the programme and the instant its offer is due by, the one due first', async () => {
+      const { store } = storeOf({
+        active: [row(E1), row(E2)],
+        sessions: { [E1]: [DONE], [E2]: [] },
+        names: named2,
+        homeProgrammes: { [E1]: awaiting(hoursFromNow(30)), [E2]: awaiting(hoursFromNow(20)) },
+      });
+      const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(home.awaitingOffer).toEqual({
+        enrollmentId: E2,
+        teacher: { teacherId: TEACHER, ...named('أحمد سالم') },
+        offerDueAt: hoursFromNow(20).toISOString(),
+      });
+      expect(home.required).toEqual([]);
+    });
+
+    it('answers none once the offer is due, for another state, with no due instant, and of a paused enrollment', async () => {
+      for (const programme of [
+        awaiting(NOW),
+        awaiting(hoursFromNow(-1)),
+        awaiting(null),
+        awaiting(hoursFromNow(20), 'offered'),
+        awaiting(hoursFromNow(20), 'active'),
+      ]) {
+        const { store } = storeOf({
+          active: [row(E1)],
+          sessions: { [E1]: [DONE] },
+          names: named2,
+          homeProgrammes: { [E1]: programme },
+        });
+        const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
+        expect(home).not.toHaveProperty('awaitingOffer');
+      }
+      const paused = storeOf({
+        active: [row(E1)],
+        sessions: { [E1]: [DONE] },
+        names: named2,
+        cases: {
+          [E1]: [
+            {
+              caseId: '0199d0a0-0000-7000-8000-0000000000f1',
+              reason: 'teacher_suspended',
+              status: 'open',
+              createdAt: at('2026-11-05T12:00:00Z'),
+            },
+          ],
+        },
+        homeProgrammes: { [E1]: awaiting(hoursFromNow(20)) },
+      });
+      const home = await studentHomeOf(tx, paused.store, STUDENT, HOME_CLOCK, WINDOWS);
+      expect(home).not.toHaveProperty('awaitingOffer');
+    });
+  });
+
   it('answers an enrollment awaiting payment enrolled, with no hero and no session', async () => {
     const { store } = storeOf({ active: [row(E1, { status: 'pending_payment' })] });
     const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);

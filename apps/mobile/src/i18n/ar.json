@@ -1817,13 +1817,30 @@
     "home": {
       "available": {
         "all": "عرض الكل",
-        "title": "{gender, select, female {معلمات متاحات هذا الأسبوع} other {معلمون متاحون هذا الأسبوع}}"
+        "from": "من {price} للحلقة",
+        "meta": "{tracks} · {price}",
+        "title": "{gender, select, female {معلمات متاحات هذا الأسبوع} other {معلمون متاحون هذا الأسبوع}}",
+        "tracks": "{tracks, select, both {الإجازة والحفظ} ijazah_track {الإجازة} other {الحفظ}}"
+      },
+      "awaitingOffer": {
+        "details": "تفاصيل الاشتراك",
+        "text": "تمت حلقة التقييم، {gender, select, female {وترسل لك المعلمة عرضها} other {ويرسل لك الشيخ عرضه}} قبل {when}. نخبرك حين يصل.",
+        "title": "بانتظار عرض {teacher}"
       },
       "greetingName": "السلام عليكم يا {name}",
       "hero": {
+        "in": {
+          "days": "{count, plural, one {بعد يوم واحد} two {بعد يومين} few {بعد # أيام} many {بعد # يومًا} other {بعد # يوم}}",
+          "hours": "{count, plural, one {بعد ساعة} two {بعد ساعتين} few {بعد # ساعات} many {بعد # ساعة} other {بعد # ساعة}}",
+          "minutes": "{count, plural, one {بعد دقيقة} two {بعد دقيقتين} few {بعد # دقائق} many {بعد # دقيقة} other {بعد # دقيقة}}"
+        },
+        "joinEarly": "يتاح الدخول قبل الموعد {minutes, plural, one {بدقيقة واحدة} two {بدقيقتين} few {بـ# دقائق} many {بـ# دقيقة} other {بـ# دقيقة}}",
+        "live": "الدخول متاح الآن",
         "today": "حلقتك اليوم",
+        "todayDate": "اليوم",
         "with": "{teacher} · {track}"
       },
+      "offline": "لا يوجد اتصال بالإنترنت. تظهر آخر بيانات محفوظة.",
       "required": {
         "all": "عرض الكل ({count})",
         "certificateName": "{gender, select, female {طلبت معلمتك} other {طلب معلمك}} إصدار إجازتك. اكتب اسمك كما تريده في الشهادة.",
@@ -1847,15 +1864,21 @@
         "title": "مطلوب منك"
       },
       "start": {
+        "heading": "ثلاث خطوات حتى أول حلقة",
         "step1": "اختر المسار واطّلع على سند {gender, select, female {المعلمة} other {الشيخ}}",
         "step2": "اختر مواعيدك وادفع حلقة التقييم",
         "step3": "{gender, select, female {ترسل لك المعلمة عرضها، فتدفع وتبدأ} other {يرسل لك الشيخ عرضه، فتدفع وتبدأ}}",
         "title": "كيف تبدأ"
       },
       "tracks": {
+        "ijazahText": "تبدأ بحلقة تقييم، ثم تُسمّع على {gender, select, female {معلمة مُجازة} other {شيخ مُجاز}} حتى تنال إجازتك بالسند.",
+        "recitationText": "تبدأ بحلقة تقييم، ثم تحفظ على {gender, select, female {معلمة وتُسمِّعها} other {شيخ وتُسمِّعه}} ما حفظت، بموعد أسبوعي ثابت.",
         "title": "ابدأ باختيار مسارك"
       },
       "upcoming": {
+        "emptyText": "تظهر هنا حلقاتك بعد أن تدفع ثمن العرض.",
+        "emptyTitle": "لا حلقات قادمة الآن",
+        "otherZone": "{time} بتوقيت {city}",
         "title": "مواعيدك القادمة"
       },
       "empty": {
@@ -1870,7 +1893,6 @@
       "greeting": "السلام عليكم",
       "joinNeedsConnection": "الدخول يحتاج اتصالًا",
       "joinOpensAt": "يفتح الدخول {time}",
-      "lastUpdated": "آخر تحديث اليوم {time}",
       "nextSession": "حلقتك القادمة",
       "nextStep": "الخطوة التالية",
       "package": "{subject} · {sessions}",

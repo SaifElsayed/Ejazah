@@ -1262,6 +1262,7 @@ async function studentRequiredOf(
   rows: readonly ListedEnrollmentRow[],
   context: ItemContext,
   clock: HomeClock,
+  programmes: ReadonlyMap<string, HomeProgrammeRow>,
 ): Promise<StudentHomeRow[]> {
   const { now } = context;
   const enrollmentIds = rows.map(({ id }) => id);
@@ -1270,8 +1271,7 @@ async function studentRequiredOf(
   const owed = rows.flatMap((row) =>
     sessionsOf(row).filter(({ id }) => PICKED_BY_STUDENT.has(context.remedies.get(id) ?? '')),
   );
-  const [programmes, timeRequests, requesters, choices] = await Promise.all([
-    store.homeProgrammesOf(tx, enrollmentIds),
+  const [timeRequests, requesters, choices] = await Promise.all([
     store.openTimeRequestsOf(tx, enrollmentIds, 'teacher'),
     store.pendingRequestsOf(
       tx,
@@ -1408,6 +1408,34 @@ async function assessmentClaimWaitingOf(
   };
 }
 
+/**
+ * 002:T233 (diff A G10; the owner's yes, round 2, 1): of `rows` (none paused), the programme waiting
+ * on the teacher's offer, by the teacher's home's own rule (`offerDueOf`: `awaiting_offer` with its
+ * deadline not passed); the one due first, ties by enrollment. A field of its own, as T047's.
+ */
+function awaitingOfferOf(
+  rows: readonly ListedEnrollmentRow[],
+  programmes: ReadonlyMap<string, HomeProgrammeRow>,
+  context: ItemContext,
+  now: Date,
+): Pick<EnrollmentsHomeOutput, 'awaitingOffer'> {
+  const [first] = rows
+    .flatMap((row) => {
+      const dueAt = offerDueOf(programmes.get(row.id), now);
+      return dueAt === undefined ? [] : [{ row, dueAt }];
+    })
+    .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.row.id.localeCompare(b.row.id));
+  if (first === undefined) return {};
+  const { row, dueAt } = first;
+  return {
+    awaitingOffer: {
+      enrollmentId: row.id,
+      teacher: { teacherId: row.teacherUserId, ...partyNameOf(context.names, row.teacherUserId) },
+      offerDueAt: dueAt.toISOString(),
+    },
+  };
+}
+
 /** `enrollments.home`: the student's home over their own active enrollments (FR-390, FR-415, FR-416). */
 export async function studentHomeOf(
   tx: Transaction,
@@ -1449,12 +1477,18 @@ export async function studentHomeOf(
         a.session.id.localeCompare(b.session.id),
     );
   const [first, ...rest] = ahead;
-  const required = await studentRequiredOf(tx, store, live, context, clock);
+  // 002:T233: the programmes read once, for «مطلوب منك»'s payments and the offer awaited.
+  const programmes = await store.homeProgrammesOf(
+    tx,
+    live.map(({ id }) => id),
+  );
+  const required = await studentRequiredOf(tx, store, live, context, clock, programmes);
   const claimWaiting = await assessmentClaimWaitingOf(tx, store, live, context, clock);
   return {
     enrolled: true,
     ...wanted,
     ...claimWaiting,
+    ...awaitingOfferOf(live, programmes, context, clock.now),
     required,
     ...(first === undefined
       ? {}

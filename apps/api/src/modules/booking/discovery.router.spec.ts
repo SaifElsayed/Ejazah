@@ -286,14 +286,15 @@ describe("'discovery.available' (003:T137, FR-416)", () => {
     ]);
   });
 
-  it("hands 'discovery.available' the session's gender, in both directions, and answers its teachers", async () => {
+  // 002:T233 (diff A G7): priced for the caller, by the account and the country the request claims.
+  it("hands 'discovery.available' the session's gender, in both directions, and the reader, and answers its teachers", async () => {
     for (const gender of ['female', 'male'] as const) {
       const caller = callerAs(sessionOf('student', gender));
       await expect(caller.discovery.available({})).resolves.toEqual({ teachers: [AVAILABLE] });
     }
     expect(calls).toEqual([
-      ['available', 'female'],
-      ['available', 'male'],
+      ['available', 'female', READER],
+      ['available', 'male', READER],
     ]);
   });
 

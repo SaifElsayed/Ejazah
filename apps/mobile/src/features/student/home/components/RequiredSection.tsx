@@ -12,6 +12,7 @@
 // (`certificateNameWanted`, 006:T047) is a row too, after the claim, opening the enrollment's page,
 // where the ijazah request's panel takes the name. The teacher is named by the student's gender, as
 // the first-time home names them: every pairing is of one gender (SRS §3.7).
+// 002:T233 (T235's helper, in the home's own screens): each row's teacher titled «الشيخ» / «المعلمة».
 import type {
   EnrollmentsHomeOutput,
   Gender,
@@ -28,7 +29,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
-import { usePartyName } from '../../../../lib/party';
+import { useTeacherName } from '../../../../lib/party';
 import { usePackageName } from '../../../shared/packages';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
@@ -146,7 +147,7 @@ function RequiredRows({
 }) {
   const t = useT();
   const format = useFormatters();
-  const partyName = usePartyName();
+  const teacherName = useTeacherName();
   const packageName = usePackageName();
   const when = (instant: string) =>
     t('common.format.dateTime', {
@@ -168,7 +169,7 @@ function RequiredRows({
                   <Text variant="caption" tone="muted">
                     {t('student.home.required.session', {
                       date: format.weekdayDate(claim.startsAt, zone),
-                      teacher: partyName(claim.teacher, 'teacher'),
+                      teacher: teacherName(claim.teacher),
                     })}
                   </Text>
                   <Text variant="caption" weight="medium" tone="warning">
@@ -200,7 +201,7 @@ function RequiredRows({
           );
         }
         const { row } = item;
-        const teacher = partyName(row.teacher, 'teacher');
+        const teacher = teacherName(row.teacher);
         const about =
           row.session === undefined
             ? t('student.home.required.package', {

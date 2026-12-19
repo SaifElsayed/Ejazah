@@ -1817,13 +1817,30 @@
     "home": {
       "available": {
         "all": "See all",
-        "title": "{gender, select, female {Teachers free this week} other {Teachers free this week}}"
+        "from": "from {price} a session",
+        "meta": "{tracks} · {price}",
+        "title": "{gender, select, female {Teachers free this week} other {Teachers free this week}}",
+        "tracks": "{tracks, select, both {Ijazah and memorisation} ijazah_track {Ijazah} other {Memorisation}}"
+      },
+      "awaitingOffer": {
+        "details": "Subscription details",
+        "text": "The assessment session is done, and {gender, select, female {the teacher sends you her offer} other {the sheikh sends you his offer}} by {when}. We will tell you when it arrives.",
+        "title": "Waiting for {teacher}'s offer"
       },
       "greetingName": "Peace be upon you, {name}",
       "hero": {
+        "in": {
+          "days": "{count, plural, one {in # day} other {in # days}}",
+          "hours": "{count, plural, one {in # hour} other {in # hours}}",
+          "minutes": "{count, plural, one {in # minute} other {in # minutes}}"
+        },
+        "joinEarly": "You can join {minutes, plural, one {# minute} other {# minutes}} before the start",
+        "live": "You can join now",
         "today": "Your session today",
+        "todayDate": "Today",
         "with": "{teacher} · {track}"
       },
+      "offline": "No internet connection. Showing the last saved data.",
       "required": {
         "all": "See all ({count})",
         "certificateName": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
@@ -1847,15 +1864,21 @@
         "title": "Needs you"
       },
       "start": {
+        "heading": "Three steps to your first session",
         "step1": "Choose the track and see {gender, select, female {the teacher's} other {the sheikh's}} chain of transmission",
         "step2": "Choose your times and pay for the assessment session",
         "step3": "{gender, select, female {The teacher sends you her offer, then you pay and begin} other {The sheikh sends you his offer, then you pay and begin}}",
         "title": "How to start"
       },
       "tracks": {
+        "ijazahText": "You start with an assessment session, then recite to {gender, select, female {a certified teacher} other {a certified sheikh}} until you earn your ijazah with its chain.",
+        "recitationText": "You start with an assessment session, then memorise with {gender, select, female {a teacher} other {a sheikh}} and recite to {gender, select, female {her} other {him}} what you memorised, at a fixed weekly time.",
         "title": "Start by choosing your track"
       },
       "upcoming": {
+        "emptyText": "Your sessions show here once you pay for the offer.",
+        "emptyTitle": "No upcoming sessions now",
+        "otherZone": "{time} in {city}",
         "title": "Your upcoming sessions"
       },
       "empty": {
@@ -1870,7 +1893,6 @@
       "greeting": "Peace be upon you",
       "joinNeedsConnection": "Joining needs a connection",
       "joinOpensAt": "Joining opens at {time}",
-      "lastUpdated": "Last updated today at {time}",
       "nextSession": "Your next session",
       "nextStep": "Next step",
       "package": "{subject} · {sessions}",
