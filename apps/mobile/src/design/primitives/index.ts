@@ -17,14 +17,27 @@ export type * from './Forms';
 export type * from './Progress';
 export type * from './Overlays';
 export type * from './Chrome';
+export type * from './Result';
+export type * from './Room';
+export type * from './Rows';
 
 export { Text } from './Text';
 export { Icon } from './Icon';
 export { Button, IconButton, TextLink } from './Button';
 export { CategoryTabs, CheckRow, Chip, Choice, Picker, Segmented, Select, Slot } from './Selection';
 export { Badge, Banner, EmptyState, Skeleton, Spinner, Toast } from './Status';
-export { Avatar, Card, IconTile, List, ListRow, Section, Stats, Summary } from './Containers';
-export { Field, FileRow, Input, InputGroup, Otp, Upload } from './Forms';
+export {
+  Avatar,
+  Card,
+  IconTile,
+  List,
+  ListRow,
+  Section,
+  StackedCards,
+  Stats,
+  Summary,
+} from './Containers';
+export { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './Forms';
 export { Progress, Steps, Timeline } from './Progress';
 export { Dialog, Menu, Sheet, SheetScrollView } from './Overlays';
 export {
@@ -38,3 +51,8 @@ export {
   TabBar,
 } from './Chrome';
 export { TabPager } from './Chrome';
+// 002:T231: the new look's shared pieces.
+export { BarHeader, Fab, PersonHeader, StepHeader } from './Chrome';
+export { ResultScreen, StateHero, StickyFooter } from './Result';
+export { CallButton, RoomNotice, RoomStateHero, StageTag } from './Room';
+export { DropRow, FoldRow, UploadRow } from './Rows';
