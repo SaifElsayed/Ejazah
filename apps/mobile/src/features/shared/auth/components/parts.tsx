@@ -1,6 +1,6 @@
-// T050: two pieces the sign-in screens share: the announced error line under a field
-// (EmailSignInError: `.field__error` with the alert icon, `role="alert"`), and the wait before a
-// new one-time code («إعادة الإرسال بعد {time}», an action once it ends).
+// T050: the piece the sign-in screens share: the wait before a new one-time code («إعادة الإرسال
+// بعد {time}», an action once it ends). 002:T232: the error line under a field (EmailSignInError) left
+// with the sign-in's banner above the fields.
 //
 // R1 T194 and T203 (SRS FR-AUTH-1, FR-AUTH-6, NFR-SEC-10 as amended, DEC-135): the wait is the
 // server's, never the phone's own number. A sent code waits the `retryAfterSeconds` its request
@@ -11,33 +11,12 @@
 import { addSeconds } from '@ijazah/time';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useEffect, useState } from 'react';
-import { View } from 'react-native';
 
-import { Icon, Text, TextLink } from '../../../../design/primitives';
-import { tokens } from '../../../../design/tokens';
+import { Text, TextLink } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { retryAfterSecondsOf } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-
-/** The error line under a field, read out as soon as it appears. */
-export function FieldAlert({ message }: { readonly message: string }) {
-  return (
-    <View
-      accessible
-      accessibilityRole="alert"
-      accessibilityLiveRegion="assertive"
-      style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['2'] }}
-    >
-      <Icon name="alert-circle" size="sm" tone="danger" />
-      <View style={{ flex: 1, minWidth: 0 }}>
-        <Text variant="caption" tone="danger">
-          {message}
-        </Text>
-      </View>
-    </View>
-  );
-}
 
 const SECOND_MS = 1000;
 

@@ -1,4 +1,4 @@
-// T032: the screen chrome (R-MOBILE-4/5/6): AppHeader, NavHeader, PageIntro, Brand, ActionBar,
+// T032: the screen chrome (R-MOBILE-4/5/6): AppHeader, NavHeader, PageIntro, ActionBar,
 // TabBar and SearchRow, in both directions. T014: FilterChips. T198: the floating tab bar. R2 T213
 // (FR-207): the pill's drag and the pager that follows it.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -16,7 +16,6 @@ import { colour, inBothDirections, nodesOf, styleOf, unmarked } from './__tests_
 import {
   ActionBar,
   AppHeader,
-  Brand,
   Button,
   FilterChips,
   Icon,
@@ -94,15 +93,6 @@ describe('AppHeader', () => {
       },
     );
   });
-
-  it('shows the brand in place of a title', async () => {
-    await inBothDirections(
-      () => <AppHeader brand />,
-      (_rendered, direction) => {
-        expect(screen.getByText(direction === 'rtl' ? 'إجازة' : 'Ijazah')).toBeTruthy();
-      },
-    );
-  });
 });
 
 describe('NavHeader', () => {
@@ -151,29 +141,6 @@ describe('PageIntro', () => {
           tokens.text['title-1'].size,
         );
         expect(styleOf(screen.getByText('بضع خطوات'))['color']).toBe(colour('light', 'text-muted'));
-      },
-    );
-  });
-});
-
-describe('Brand', () => {
-  it('draws the mark at 32, or 72 when large, with the name when visible', async () => {
-    await inBothDirections(
-      () => (
-        <>
-          <Brand />
-          <Brand size="lg" nameVisible={false} />
-        </>
-      ),
-      (rendered, direction) => {
-        const marks = nodesOf(rendered).filter(
-          (node) => styleOf(node)['backgroundColor'] === colour('light', 'primary'),
-        );
-        expect(marks.map((mark) => styleOf(mark)['width'])).toEqual([
-          tokens.media.sm,
-          tokens.media['2xl'],
-        ]);
-        expect(screen.getAllByText(direction === 'rtl' ? 'إجازة' : 'Ijazah')).toHaveLength(1);
       },
     );
   });

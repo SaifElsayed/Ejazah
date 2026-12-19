@@ -142,12 +142,12 @@ beforeEach(() => {
 });
 
 describe('Role', () => {
-  it('draws the step, the question and the two roles with their hints', async () => {
+  it('draws the question and the two roles with their hints', async () => {
     await inBothDirections(
       () => <Role />,
       (_rendered, direction) => {
-        // The title is the step indicator's first step too.
-        expect(screen.getAllByText(said(direction, 'onboarding.role.title'))).toHaveLength(2);
+        // 002:T232: no step indicator names it again.
+        expect(screen.getAllByText(said(direction, 'onboarding.role.title'))).toHaveLength(1);
         expect(screen.getByText(said(direction, 'onboarding.role.lede'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'onboarding.role.studentHint'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'onboarding.role.teacherHint'))).toBeTruthy();
@@ -156,10 +156,10 @@ describe('Role', () => {
   });
 
   // R1 T202 (FR-129 as amended): «طالب» is chosen first; the other card takes the choice.
-  it('chooses «طالب» first, and «التالي» opens the profile with the role chosen (T202)', async () => {
+  it('chooses «طالب» first, and «متابعة» opens the profile with the role chosen (T202, T232)', async () => {
     const card = (key: MessageKey) =>
       screen.getByRole('radio', { name: new RegExp(`^${ar(key)}`) });
-    const next = () => screen.getByRole('button', { name: ar('common.action.next') });
+    const next = () => screen.getByRole('button', { name: ar('common.action.continue') });
     await renderIn('rtl', <Role />);
     expect(card('onboarding.role.student').props['accessibilityState']).toMatchObject({
       checked: true,
@@ -213,7 +213,7 @@ describe('OnboardProfile', () => {
   const fillProfile = async () => {
     await fireEvent.press(screen.getByRole('radio', { name: ar('common.gender.female') }));
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
     );
     await pickDate(['12', 'مارس', '2004'], ar('common.action.done'));
   };
@@ -223,7 +223,7 @@ describe('OnboardProfile', () => {
     await inBothDirections(
       () => <OnboardProfile />,
       (_rendered, direction) => {
-        expect(screen.getAllByText(said(direction, 'onboarding.profile.title'))).toHaveLength(2);
+        expect(screen.getAllByText(said(direction, 'onboarding.profile.title'))).toHaveLength(1);
         expect(
           screen.getByLabelText(said(direction, 'onboarding.profile.displayName')),
         ).toBeTruthy();
@@ -252,11 +252,11 @@ describe('OnboardProfile', () => {
     updateDraft({ role: 'student' });
     await renderIn('rtl', <OnboardProfile />);
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
     );
-    expect(screen.getByText(ar('onboarding.profile.birthDay'))).toBeTruthy();
-    expect(screen.getByText(ar('onboarding.profile.birthMonth'))).toBeTruthy();
-    expect(screen.getByText(ar('onboarding.profile.birthYear'))).toBeTruthy();
+    expect(screen.getByLabelText(ar('onboarding.profile.birthDay'))).toBeTruthy();
+    expect(screen.getByLabelText(ar('onboarding.profile.birthMonth'))).toBeTruthy();
+    expect(screen.getByLabelText(ar('onboarding.profile.birthYear'))).toBeTruthy();
     // It opens on 1 January 2000 until a date is chosen; 31 February is moved to 29 in 2000 and to
     // 28 in 2001.
     await fireEvent.press(screen.getByRole('button', { name: '31' }));
@@ -267,13 +267,13 @@ describe('OnboardProfile', () => {
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.done') }));
     expect(getDraft()?.dateOfBirth).toBe('2001-02-28');
     expect(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }).props[
-        'accessibilityValue'
-      ],
-    ).toEqual({ text: '28 فبراير 2001' });
+      within(
+        screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
+      ).getByText('28 فبراير 2001'),
+    ).toBeTruthy();
     // Closed without Done, the choice is not kept.
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
     );
     await fireEvent.press(screen.getByRole('button', { name: '1990' }));
     await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.close') }));
@@ -284,7 +284,9 @@ describe('OnboardProfile', () => {
     updateDraft({ role: 'student', timezone: null });
     await renderIn('rtl', <OnboardProfile />);
     expect(screen.getByText(ar('onboarding.profile.chooseTimeZone'))).toBeTruthy();
-    await fireEvent.press(screen.getByRole('link', { name: ar('common.action.change') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.timeZone')) }),
+    );
     expect(mockNavigate).toHaveBeenCalledWith('/time-zone');
   });
 
@@ -426,7 +428,7 @@ describe('OnboardProfile', () => {
     const en = (key: MessageKey) => translate('en', key);
     await fireEvent.press(screen.getByRole('radio', { name: en('common.gender.male') }));
     await fireEvent.press(
-      screen.getByRole('button', { name: en('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(en('onboarding.profile.dateOfBirth')) }),
     );
     await pickDate(['12', 'March', '2004'], en('common.action.done'));
     await fireEvent.press(screen.getByRole('checkbox'));
@@ -757,12 +759,12 @@ describe('OnboardProfile, a minor’s guardian agreement (T189)', () => {
     await renderIn('rtl', <OnboardProfile />);
     await fireEvent.press(guardian() as never);
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
     );
     await pickDate(['12', 'مارس', '2004'], ar('common.action.done'));
     expect(guardian()).toBeNull();
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
     );
     await pickDate(['21', 'أكتوبر', '2008'], ar('common.action.done'));
     expect(getDraft()?.dateOfBirth).toBe(MINOR);
@@ -832,7 +834,7 @@ describe('the date of birth ends 13 years back (T204)', () => {
   const openPicker = async () => {
     await renderIn('rtl', <OnboardProfile />);
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('onboarding.profile.dateOfBirth') }),
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.dateOfBirth')) }),
     );
   };
 
@@ -897,7 +899,7 @@ describe('BirthDateSheet (T109)', () => {
     jest.useRealTimers();
   });
 
-  it('draws the day, month and year lists in the language, the chosen date marked', async () => {
+  it('draws the day, month and year columns in the language, the chosen date marked (T232: a wheel)', async () => {
     await inBothDirections(
       () => (
         <BirthDateSheet
@@ -910,16 +912,17 @@ describe('BirthDateSheet (T109)', () => {
       ),
       (_rendered, direction) => {
         expect(screen.getByText(said(direction, 'onboarding.profile.dateOfBirth'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'onboarding.profile.birthDay'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'onboarding.profile.birthMonth'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'onboarding.profile.birthYear'))).toBeTruthy();
+        expect(screen.getByLabelText(said(direction, 'onboarding.profile.birthDay'))).toBeTruthy();
+        expect(
+          screen.getByLabelText(said(direction, 'onboarding.profile.birthMonth')),
+        ).toBeTruthy();
+        expect(screen.getByLabelText(said(direction, 'onboarding.profile.birthYear'))).toBeTruthy();
         const [march, april] = direction === 'rtl' ? ['مارس', 'أبريل'] : ['March', 'April'];
-        const background = (name: string) =>
-          styleOf(screen.getByRole('button', { name }))['backgroundColor'];
+        const weight = (name: string) => styleOf(screen.getByText(name))['fontWeight'];
         for (const chosen of ['12', march, '2004']) {
-          expect(background(chosen)).toBe(colour('light', 'primary-subtle'));
+          expect(weight(chosen)).toBe(designTokens.font.weight.bold);
         }
-        expect(background(april)).toBe('transparent');
+        expect(weight(april)).toBe(designTokens.font.weight.regular);
         // From the first year to this one, and no later.
         expect(screen.getByRole('button', { name: '1900' })).toBeTruthy();
         expect(screen.getByRole('button', { name: '2026' })).toBeTruthy();
@@ -928,7 +931,7 @@ describe('BirthDateSheet (T109)', () => {
     );
   });
 
-  it("gives the month's names twice a number's room (T109's device check: «September» wrapped)", async () => {
+  it("gives the month's names one and a half times a number's room (T109's device check; T232: `.dobw`)", async () => {
     await renderIn(
       'ltr',
       <BirthDateSheet
@@ -939,14 +942,10 @@ describe('BirthDateSheet (T109)', () => {
         onClose={() => undefined}
       />,
     );
-    /** The flex of the column a list header stands in. */
-    const share = (header: string) => {
-      let node = screen.getByText(header).parent;
-      while (node !== null && styleOf(node)['flex'] === undefined) node = node.parent;
-      return node === null ? undefined : styleOf(node)['flex'];
-    };
+    /** The flex of the column named `name`. */
+    const share = (name: string) => styleOf(screen.getByLabelText(name))['flex'];
     expect(share('Day')).toBe(1);
-    expect(share('Month')).toBe(2);
+    expect(share('Month')).toBe(1.5);
     expect(share('Year')).toBe(1);
   });
 
@@ -1114,5 +1113,165 @@ describe('TimeZonePicker', () => {
     const listed = cityNames().filter((name) => timeZoneCities.some((c) => c.ar === name));
     expect(listed).toEqual(sortedIn('ar').slice(0, listed.length));
     expect(listed[0]).toBe(sortedIn('ar')[0]);
+  });
+});
+
+// 002:T232 (diff A G3, G5, G6; frames st18 «اختيار الدور», st19 «بياناتك», st21 «اختيار تاريخ الميلاد
+// (آخر سنة 2013)»): no step indicator; the role's question at title-2 under an empty bar, its
+// icons `graduation-cap` and `presentation` bare, and «متابعة»; the profile's title in the bar and
+// its date of birth and zone as two chevron rows of one list; the date as a wheel of three columns
+// with no headers, the chosen row in the centre band.
+describe('the onboarding as drawn (T232)', () => {
+  const ROW = designTokens.size.row;
+  /** The Lucide drawings (`lucide-<name>`) under `node`, in order. */
+  const drawingsIn = (node: { readonly children: readonly unknown[] }) => {
+    const found: string[] = [];
+    const walk = (child: unknown) => {
+      if (child === null || typeof child !== 'object') return;
+      const host = child as { props?: Record<string, unknown>; children?: readonly unknown[] };
+      const named = host.props?.['className'];
+      if (typeof named === 'string') {
+        found.push(...named.split(' ').filter((part) => part.startsWith('lucide-')));
+      }
+      for (const next of host.children ?? []) walk(next);
+    };
+    for (const child of node.children) walk(child);
+    return found;
+  };
+  const titleInBar = (title: string) => {
+    const header = screen.getByRole('header', { name: title });
+    expect(styleOf(within(header).getByText(title))['fontSize']).toBe(
+      designTokens.text.headline.size,
+    );
+    expect(screen.getAllByText(title)).toHaveLength(1);
+  };
+
+  it('asks the role at title-2 with no steps, bare icons and «متابعة» (st18)', async () => {
+    await inBothDirections(
+      () => <Role />,
+      (_rendered, direction) => {
+        expect(screen.queryByRole('progressbar')).toBeNull();
+        const title = said(direction, 'onboarding.role.title');
+        expect(screen.getAllByText(title)).toHaveLength(1);
+        expect(styleOf(screen.getByText(title))['fontSize']).toBe(
+          designTokens.text['title-2'].size,
+        );
+        for (const [key, icon] of [
+          ['onboarding.role.student', 'lucide-graduation-cap'],
+          ['onboarding.role.teacher', 'lucide-presentation'],
+        ] as const) {
+          const card = screen.getByRole('radio', { name: new RegExp(`^${said(direction, key)}`) });
+          expect(drawingsIn(card)).toContain(icon);
+          // Bare: nothing inside the card holding the icon is filled (no tile).
+          const filled: unknown[] = [];
+          const walk = (child: unknown) => {
+            if (child === null || typeof child !== 'object') return;
+            const host = child as Parameters<typeof drawingsIn>[0] & { props?: object };
+            const fill =
+              host.props === undefined ? undefined : styleOf(host as never)['backgroundColor'];
+            if (fill !== undefined && fill !== 'transparent' && drawingsIn(host).includes(icon)) {
+              filled.push(host);
+            }
+            for (const next of host.children ?? []) walk(next);
+          };
+          for (const child of card.children) walk(child);
+          expect(filled).toHaveLength(0);
+        }
+        expect(
+          screen.getByRole('button', { name: said(direction, 'common.action.continue') }),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('puts «بياناتك» in the bar, and the date of birth and the zone in one list of chevron rows (st19)', async () => {
+    updateDraft({ role: 'student', dateOfBirth: '2004-03-12' });
+    await inBothDirections(
+      () => <OnboardProfile />,
+      (_rendered, direction) => {
+        expect(screen.queryByRole('progressbar')).toBeNull();
+        titleInBar(said(direction, 'onboarding.profile.title'));
+        const city = direction === 'rtl' ? 'القاهرة' : 'Cairo';
+        const zone = said(direction, 'onboarding.profile.timeZoneFromDevice', { city });
+        const rows = [
+          screen.getByRole('button', {
+            name: new RegExp(said(direction, 'onboarding.profile.dateOfBirth')),
+          }),
+          screen.getByRole('button', {
+            name: new RegExp(said(direction, 'onboarding.profile.timeZone')),
+          }),
+        ];
+        expect(within(rows[1] as (typeof rows)[number]).getByText(zone)).toBeTruthy();
+        for (const row of rows) {
+          expect(drawingsIn(row).filter((name) => name.startsWith('lucide-chevron'))).toEqual([
+            'lucide-chevron-right',
+          ]);
+        }
+        expect(
+          screen.queryByRole('link', { name: said(direction, 'common.action.change') }),
+        ).toBeNull();
+      },
+    );
+    await renderIn('rtl', <OnboardProfile />);
+    await fireEvent.press(
+      screen.getByRole('button', { name: new RegExp(ar('onboarding.profile.timeZone')) }),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith('/time-zone');
+  });
+
+  it('draws the date as a wheel: three columns, no headers, the chosen row in the centre band (st21)', async () => {
+    await inBothDirections(
+      () => (
+        <BirthDateSheet
+          initial="2004-03-12"
+          earliest="1900-01-01"
+          latest="2026-10-28"
+          onDone={() => undefined}
+          onClose={() => undefined}
+        />
+      ),
+      (_rendered, direction) => {
+        expect(screen.queryByText(said(direction, 'onboarding.profile.birthDay'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'onboarding.profile.birthMonth'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'onboarding.profile.birthYear'))).toBeNull();
+        const bands = screen.getAllByTestId('wheel-band');
+        expect(bands).toHaveLength(3);
+        for (const band of bands) {
+          expect(styleOf(band)).toMatchObject({
+            height: ROW,
+            top: 2 * ROW,
+            backgroundColor: colour('light', 'surface-raised'),
+          });
+        }
+        const march = direction === 'rtl' ? 'مارس' : 'March';
+        const april = direction === 'rtl' ? 'أبريل' : 'April';
+        for (const chosen of ['12', march, '2004']) {
+          expect(styleOf(screen.getByText(chosen))['color']).toBe(colour('light', 'text'));
+        }
+        expect(styleOf(screen.getByText(april))['color']).toBe(colour('light', 'text-muted'));
+      },
+    );
+  });
+
+  it('chooses the row a column comes to rest on', async () => {
+    const onDone = jest.fn();
+    await renderIn(
+      'ltr',
+      <BirthDateSheet
+        initial="2004-03-12"
+        earliest="1900-01-01"
+        latest="2026-10-28"
+        onDone={onDone}
+        onClose={() => undefined}
+      />,
+    );
+    let wheel = screen.getByText('March').parent;
+    while (wheel !== null && wheel.type !== 'RCTScrollView') wheel = wheel.parent;
+    if (wheel === null) throw new Error('no wheel holds March');
+    await fireEvent(wheel, 'momentumScrollEnd', {
+      nativeEvent: { contentOffset: { x: 0, y: 4 * ROW } },
+    });
+    await fireEvent.press(screen.getByRole('button', { name: 'Done' }));
+    expect(onDone).toHaveBeenCalledWith('2004-05-12');
   });
 });

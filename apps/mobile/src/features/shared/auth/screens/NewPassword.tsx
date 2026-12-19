@@ -4,14 +4,24 @@
 // (`password_reset`) and answers a session, stored as any sign-in's. A breached password
 // (`PASSWORD_WEAK`) is said under its field and the permit stays good for the next try; a refused
 // permit (`CODE_INVALID`: lapsed, already used) sends the person back to ask for a new code.
+// 002:T232 (diff A G3; frame «كلمة مرور جديدة»): the title in the bar beside the back arrow,
+// the lede under it.
 import { PASSWORD_MIN_LENGTH } from '@ijazah/contracts';
 import { useState } from 'react';
 
-import { ActionBar, Banner, Button, Field, Input, PageIntro } from '../../../../design/primitives';
+import {
+  ActionBar,
+  Banner,
+  BarHeader,
+  Button,
+  Field,
+  Input,
+  Text,
+} from '../../../../design/primitives';
 import { type MessageKey, type MessageValues, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { genericErrorKey } from '../../../../lib/error-message';
-import { BackBar, StackScreen } from '../../screen';
+import { StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
 
 type Problem = {
@@ -72,7 +82,9 @@ export function NewPassword({
 
   return (
     <StackScreen
-      header={<BackBar onPress={onBack} />}
+      header={
+        <BarHeader title={t('auth.resetPassword.title')} back={{ kind: 'back', onPress: onBack }} />
+      }
       footer={
         <ActionBar>
           <Button
@@ -85,7 +97,7 @@ export function NewPassword({
         </ActionBar>
       }
     >
-      <PageIntro title={t('auth.resetPassword.title')} lede={t('auth.newPassword.lede')} />
+      <Text tone="muted">{t('auth.newPassword.lede')}</Text>
       {problem?.field === 'form' ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(problem.key, problem.values)}

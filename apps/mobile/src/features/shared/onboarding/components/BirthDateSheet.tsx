@@ -4,10 +4,15 @@
 // system's colour (the owner's decision, 2026-10-28). The lists offer only dates between `earliest`
 // and `latest`, and a day the new month or year lacks moves to its last (`birth-date.ts`); Done
 // hands the date back, closing keeps nothing.
-import { useRef, useState } from 'react';
+// 002:T232 (diff A G6; frame «اختيار تاريخ الميلاد (آخر سنة 2013)», `dobp`, `.dobw`/`.dobc`): a wheel of
+// three columns (day, month 1.5 times as wide, year) with no headers, five rows shown, the chosen
+// row in the centre band; a column chooses the row it comes to rest on, or a row tapped. Each
+// column is still named for the screen reader.
+import { useEffect, useRef, useState } from 'react';
 import { type ScrollViewInstance, View } from 'react-native';
 
-import { Button, List, ListRow, Sheet, SheetScrollView } from '../../../../design/primitives';
+import { Button, ListRow, Sheet, SheetScrollView, Text } from '../../../../design/primitives';
+import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
@@ -39,20 +44,20 @@ export function BirthDateSheet({
   return (
     <Sheet open onClose={onClose} title={t('onboarding.profile.dateOfBirth')}>
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
-        <Column
+        <Wheel
           label={t('onboarding.profile.birthDay')}
           options={choices.days.map((day) => ({ value: day, label: format.number(day) }))}
           value={parts.day}
           onChange={(day) => choose({ day })}
         />
-        <Column
+        <Wheel
           label={t('onboarding.profile.birthMonth')}
           wide
           options={choices.months.map((month) => ({ value: month, label: format.month(month) }))}
           value={parts.month}
           onChange={(month) => choose({ month })}
         />
-        <Column
+        <Wheel
           label={t('onboarding.profile.birthYear')}
           options={choices.years.map((year) => ({ value: year, label: format.year(year) }))}
           value={parts.year}
@@ -68,8 +73,13 @@ export function BirthDateSheet({
   );
 }
 
-/** One list, scrolled to its chosen row when it opens. */
-function Column({
+/** A row's height (a list row's), and the rows a column shows: the chosen one in the middle. */
+const ROW = tokens.size.row;
+const SHOWN = 5;
+const BAND_TOP = ROW * Math.floor(SHOWN / 2);
+
+/** One column of the wheel, placed on its chosen row when it opens and whenever the choice moves. */
+function Wheel({
   label,
   wide = false,
   options,
@@ -77,41 +87,80 @@ function Column({
   onChange,
 }: {
   readonly label: string;
-  /** The month's names need twice a number's room, «September» on one line at a large font. */
+  /** The month's names: the frame's 1.5 shares (`.dobw`), «September» on one line at a large font. */
   readonly wide?: boolean;
   readonly options: readonly { readonly value: number; readonly label: string }[];
   readonly value: number;
   readonly onChange: (value: number) => void;
 }) {
+  const { color } = useTheme();
   const scroller = useRef<ScrollViewInstance>(null);
   const placed = useRef(false);
+  const at = Math.max(
+    0,
+    options.findIndex((option) => option.value === value),
+  );
+  useEffect(() => {
+    if (placed.current) scroller.current?.scrollTo({ y: at * ROW, animated: true });
+  }, [at]);
   return (
-    <View style={{ flex: wide ? 2 : 1, minWidth: 0 }}>
-      <List header={label}>
-        <SheetScrollView ref={scroller} style={{ maxHeight: tokens.size['media-preview'] }}>
-          {options.map((option) => (
-            <View
+    <View
+      accessibilityLabel={label}
+      style={{ flex: wide ? WIDE_SHARE : 1, minWidth: 0, height: ROW * SHOWN }}
+    >
+      <View
+        testID="wheel-band"
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          start: 0,
+          end: 0,
+          top: BAND_TOP,
+          height: ROW,
+          borderRadius: tokens.radius.md,
+          backgroundColor: color['surface-raised'],
+        }}
+      />
+      <SheetScrollView
+        ref={scroller}
+        showsVerticalScrollIndicator={false}
+        snapToInterval={ROW}
+        decelerationRate="fast"
+        contentContainerStyle={{ paddingVertical: BAND_TOP }}
+        onLayout={() => {
+          if (placed.current) return;
+          placed.current = true;
+          scroller.current?.scrollTo({ y: at * ROW, animated: false });
+        }}
+        onMomentumScrollEnd={({ nativeEvent }) => {
+          const rest = Math.round(nativeEvent.contentOffset.y / ROW);
+          const option = options[Math.min(Math.max(rest, 0), options.length - 1)];
+          if (option !== undefined && option.value !== value) onChange(option.value);
+        }}
+      >
+        {options.map((option) => {
+          const chosen = option.value === value;
+          return (
+            <ListRow
               key={option.value}
-              {...(option.value === value
-                ? {
-                    onLayout: ({ nativeEvent }) => {
-                      if (placed.current) return;
-                      placed.current = true;
-                      scroller.current?.scrollTo({ y: nativeEvent.layout.y, animated: false });
-                    },
-                  }
-                : {})}
-            >
-              <ListRow
-                label={option.label}
-                tone={option.value === value ? 'selected' : 'default'}
-                trailing={false}
-                onPress={() => onChange(option.value)}
-              />
-            </View>
-          ))}
-        </SheetScrollView>
-      </List>
+              trailing={false}
+              onPress={() => onChange(option.value)}
+              label={
+                <Text
+                  align="center"
+                  weight={chosen ? 'bold' : 'regular'}
+                  tone={chosen ? 'default' : 'muted'}
+                >
+                  {option.label}
+                </Text>
+              }
+            />
+          );
+        })}
+      </SheetScrollView>
     </View>
   );
 }
+
+/** The month's column against a number's (`.dobw`: 1fr 1.5fr 1fr). */
+const WIDE_SHARE = 1.5;

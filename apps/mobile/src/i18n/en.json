@@ -266,7 +266,8 @@
       "failed": "Sign-in did not go through. Try again.",
       "feature": {
         "gender": "Always a teacher of your own gender",
-        "isnad": "Teachers licensed with a connected chain of transmission"
+        "isnad": "Teachers licensed with a connected chain of transmission",
+        "tracks": "Two tracks: the ijazah and memorisation"
       },
       "google": "Continue with Google",
       "tagline": "Learn the Quran in live sessions at a fixed weekly time."
