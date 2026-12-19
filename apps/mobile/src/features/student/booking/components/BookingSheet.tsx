@@ -18,9 +18,8 @@
 // assessments left and until when, the next day another may be booked, or the day's places taken;
 // nothing with no open offer, the allowance used up or the period over. While one is available,
 // «احجز مجانًا» beside the pay option holds the time with the choice's key, as the pay option does,
-// then books it free on that hold with the summary the hold answered, keyed once per choice
-// (`booking.assessment.bookFree`): no gateway call; the enrollment opens. Each refusal of the free
-// booking is said in its words and the sheet stays open, the pay option continuing on the same hold.
+// then opens «حجز حلقة التقييم مجانًا» (002:T237's `FreeAssessmentConfirm`), which books it free on
+// that hold (DC-A integration); a refused hold is said in place, the sheet open.
 // 006:T030 (B-FA; SRS DEC-116, FR-761; Q-p4 (a)): a recitation package the profile answers
 // `bookAgainOpen` on is booked with no assessment: no assessment line, no allowance read, «احجز
 // مجددًا» alone, the time held with the choice's key then booked on that hold, keyed once per choice
@@ -56,7 +55,6 @@
 // phone is not served).
 import {
   type BookAgainRefusal,
-  type BookFreeRefusal,
   type BookingSlot,
   type CheckoutHoldOutput,
   type DiscoveryTeacherPackage,
@@ -98,10 +96,11 @@ import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { usePackageName } from '../../../shared/packages';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
+import { useWeeklyTimesLine } from '../../checkout/weekly-times';
 import { usePublicConfig } from '../../checkout/outcome-api';
 import { TRACK_LABEL } from '../../discovery/tracks';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
-import { useBookAgain, useBookFree, useBookingSlots, useFreeStatus, useHold } from '../api';
+import { useBookAgain, useBookingSlots, useFreeStatus, useHold } from '../api';
 
 /** The weekly times chosen, in the order chosen, and the idempotency key their hold is sent with. */
 interface Choice {
@@ -137,36 +136,6 @@ function earliestOf(chosen: readonly BookingSlot[]): BookingSlot | undefined {
   );
 }
 
-/** `booking.assessment.bookFree`'s refusals, each in its words (FR-738 to FR-742). */
-const FREE_REFUSAL: Readonly<Record<Exclude<BookFreeRefusal, 'free_wait_days'>, MessageKey>> = {
-  free_off: 'student.freeAssessment.refused.freeOff',
-  free_used_up: 'student.freeAssessment.refused.usedUp',
-  free_period_ended: 'student.freeAssessment.refused.periodEnded',
-  free_cap_today: 'student.freeAssessment.capToday',
-  assessment_fee_unset: 'student.freeAssessment.refused.feeUnset',
-};
-
-function isFreeRefusal(cause: string): cause is keyof typeof FREE_REFUSAL {
-  return Object.hasOwn(FREE_REFUSAL, cause);
-}
-
-/**
- * The words for a refused free booking: its cause's, `free_wait_days` with the next day the server
- * names (a calendar date); any other refusal the generic failure.
- */
-function freeRefusalOf(caught: unknown, calendarDate: (date: string) => string): ErrorMessage {
-  const details = errorDetailsOf(caught);
-  const cause = details.find(({ path }) => path === 'cause')?.code;
-  if (errorCodeOf(caught) === 'CONFLICT' && cause !== undefined) {
-    const nextDay = details.find(({ path }) => path === 'nextDay')?.code;
-    if (cause === 'free_wait_days' && nextDay !== undefined) {
-      return { key: 'student.freeAssessment.nextDay', values: { date: calendarDate(nextDay) } };
-    }
-    if (isFreeRefusal(cause)) return { key: FREE_REFUSAL[cause] };
-  }
-  return genericErrorKey(caught, 'common.state.actionError');
-}
-
 /**
  * `booking.programme.bookAgain`'s refusals in a race, each in its words; `feature_off` is the switch
  * of FR-763.
@@ -193,6 +162,9 @@ const WEEK_ORDER: readonly number[] = [6, 0, 1, 2, 3, 4, 5];
 
 /** 002:T235: where a local date's day of the month starts (`YYYY-MM-DD`). */
 const DAY_FROM = 8;
+
+/** 002:T237: «حجز حلقة التقييم مجانًا», the free assessment's confirm page (DC-A integration). */
+const FREE_CONFIRM_ROUTE = '/(student)/programme/free-confirm';
 
 /** 003:T141: the paid assessment's checkout, which draws the line on its fee (the notes item 25). */
 const ASSESSMENT_CHECKOUT = {
@@ -265,13 +237,21 @@ function Booking({
   const refusal =
     pricing?.payable === false && pricing.cause !== 'country_unknown' ? pricing.cause : undefined;
   const allowance = useFreeStatus(item.track, programme && !again && refusal === undefined).data;
-  const bookFree = useBookFree(item.track);
   const bookAgain = useBookAgain();
   const me = useMe().data;
+  const timesLine = useWeeklyTimesLine();
   const studentZone = me?.timezone;
   // 003:T137 Q2 (أ): the line names the teacher by the student's own gender.
   const gender = me?.gender ?? 'male';
-  const [choice, setChoice] = useState<Choice | null>(null);
+  // 002:T235 (DC-A integration, question 3): the sheet opens on the first day that has times, as
+  // drawn, its first time ticked.
+  const [initialDay] = useState(() =>
+    WEEK_ORDER.find((day) => slots.some(({ dayOfWeek }) => dayOfWeek === day)),
+  );
+  const [choice, setChoice] = useState<Choice | null>(() => {
+    const first = slots.find(({ dayOfWeek }) => dayOfWeek === initialDay);
+    return first === undefined ? null : { slotIds: [first.slotId], key: Crypto.randomUUID() };
+  });
   const [preferred, setPreferred] = useState<SessionLengthMinutes | null>(null);
   const [taken, setTaken] = useState<readonly string[]>([]);
   const [lastTaken, setLastTaken] = useState<BookingSlot | null>(null);
@@ -281,7 +261,7 @@ function Booking({
   const [single, setSingle] = useState(false);
   // 002:T235: the days open in the sheet, in the order opened; a day may stay open with no time (its
   // only one just taken).
-  const [open, setOpen] = useState<readonly number[]>([]);
+  const [open, setOpen] = useState<readonly number[]>(initialDay === undefined ? [] : [initialDay]);
   const cap = single ? 1 : maxTimes;
   // The switch may turn several times off after times were chosen: the times follow it.
   const picked = (choice?.slotIds ?? []).filter((slotId) => !taken.includes(slotId)).slice(0, cap);
@@ -363,6 +343,23 @@ function Booking({
     setOpen(kept === undefined ? shown.slice(0, 1) : [kept]);
   }
 
+  /** The times chosen as `CheckoutPrevious` writes them, in the student's zone (the teacher's, unknown). */
+  function wantedOf(): string {
+    return studentZone === undefined
+      ? chosen
+          .map((slot) =>
+            t('student.checkout.weeklyTimeValue', {
+              weekday: format.weekday(slot.dayOfWeek),
+              time: format.wallClock(slot.startTimeLocal),
+            }),
+          )
+          .join(t('student.checkout.timesJoin'))
+      : timesLine(
+          chosen.map((slot) => ({ ...slot, startsAt: slot.firstSession.startsAt })),
+          studentZone,
+        );
+  }
+
   /** The chosen times held with the choice's key; undefined, said in place, when refused. */
   async function held(of: Choice): Promise<CheckoutHoldOutput | undefined> {
     try {
@@ -390,7 +387,8 @@ function Booking({
         }
       } else if (code === 'PREVIOUS_CHECKOUT') {
         onClose();
-        router.push('/(student)/checkout/previous');
+        // DC-A integration (002:T236, st52): the times chosen, for the page's lede.
+        router.push({ pathname: '/(student)/checkout/previous', params: { wanted: wantedOf() } });
       } else if (refusal !== undefined) {
         setLastTaken(null);
         // The switch «تعدد المواعيد» off: one time, the first chosen kept (FR-787).
@@ -421,23 +419,18 @@ function Booking({
     }
   }
 
-  /** 006:T030: the chosen times held, then booked free on that hold; no gateway call (FR-743). */
+  /**
+   * 006:T030: the chosen times held; DC-A integration (002:T237): then the confirm page, which books
+   * them free on that hold (FR-743).
+   */
   async function proceedFree(): Promise<void> {
     if (!complete || choice === null) return;
     setBusy('free');
     setFailure(null);
     try {
-      const answer = await held(choice);
-      if (answer === undefined) return;
-      const { enrollmentId } = await bookFree.book({
-        holdId: answer.holdId,
-        quoted: quotedOf(answer.summary),
-        idempotencyKey: freeKeyOf(choice),
-      });
+      if ((await held(choice)) === undefined) return;
       onClose();
-      router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
-    } catch (caught: unknown) {
-      setFailure(freeRefusalOf(caught, format.calendarDate));
+      router.push({ pathname: FREE_CONFIRM_ROUTE, params: { track: item.track } });
     } finally {
       setBusy(null);
     }

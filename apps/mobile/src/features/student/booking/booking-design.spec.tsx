@@ -26,8 +26,9 @@ import {
   formatWallClock,
   formatWeekday,
   formatWeekdayDate,
+  weekdayIn,
 } from '../../../lib/formatters';
-import { fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { BookingSheet } from './index';
 
 let mockApi = fakeApi();
@@ -182,13 +183,6 @@ describe('the booking sheet as drawn (002:T235, st40, st41)', () => {
       expect(within(tiles[0]!).getByText('•')).toBeTruthy();
       expect(within(tile(direction, 2)).getByText('••')).toBeTruthy();
       expect(tile(direction, 1).props.accessibilityState).toMatchObject({ disabled: true });
-      // Nothing chosen yet: the hint, no times, continue disabled.
-      expect(screen.getByText(said(direction, 'student.booking.pickDay'))).toBeTruthy();
-      expect(screen.queryAllByRole('radio')).toHaveLength(0);
-      const go = screen.getByRole('button', {
-        name: said(direction, 'student.booking.continueToAssessment'),
-      });
-      expect(go.props.accessibilityState).toMatchObject({ disabled: true });
     });
   });
 
@@ -212,6 +206,16 @@ describe('the booking sheet as drawn (002:T235, st40, st41)', () => {
   it('opens a chosen day as its times with the first ticked, then two days in the summary', async () => {
     await inBothDirections(sheetFor(programme), async (_rendered, direction) => {
       await screen.findByLabelText(said(direction, 'student.booking.daysGroup'));
+      // Saturday opens at first (question 3); pressed, it closes: the hint, no times, continue
+      // disabled.
+      await fireEvent.press(tile(direction, 6));
+      expect(screen.getByText(said(direction, 'student.booking.pickDay'))).toBeTruthy();
+      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(
+        screen.getByRole('button', {
+          name: said(direction, 'student.booking.continueToAssessment'),
+        }).props.accessibilityState,
+      ).toMatchObject({ disabled: true });
       await fireEvent.press(tile(direction, 6));
       expect(tile(direction, 6).props.accessibilityState).toMatchObject({ selected: true });
       // The tile and the open day's field both name it.
@@ -253,6 +257,8 @@ describe('the booking sheet as drawn (002:T235, st40, st41)', () => {
   it('holds the times ticked with the length the switch chose, and opens the checkout', async () => {
     await renderIn('rtl', sheetFor(programme)());
     await screen.findByLabelText(said('rtl', 'student.booking.daysGroup'));
+    // Saturday, open at first, closed: Tuesday's later time alone.
+    await fireEvent.press(tile('rtl', 6));
     await fireEvent.press(tile('rtl', 2));
     await fireEvent.press(timeRow('rtl', tuesdayLate));
     expect(screen.getByText(said('rtl', 'weeklyTimes.booking.preferredLength'))).toBeTruthy();
@@ -296,7 +302,7 @@ describe('«احجز مجددًا: اختيار المواعيد» (002:T235, st
         ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.booking.againLine', MALE))).toBeTruthy();
-      await fireEvent.press(tile(direction, 6));
+      // Saturday is open at first (question 3).
       expect(
         screen.getByText(said(direction, 'student.booking.lengthHintAgain', MALE)),
       ).toBeTruthy();
@@ -306,5 +312,85 @@ describe('«احجز مجددًا: اختيار المواعيد» (002:T235, st
         screen.getByRole('button', { name: said(direction, 'student.bookAgain.action') }),
       ).toBeTruthy();
     });
+  });
+});
+
+// The DC-A integration (T235 with T236 and T237): the sheet's lines to the lanes' screens.
+describe('the sheet’s lines to the other screens (002:T235, T236, T237)', () => {
+  /** «{weekday} {time}» of a slot's first session in `zone`, as `CheckoutPrevious` writes them. */
+  const weeklyOf = (slot: Slot, zone: string) =>
+    said('rtl', 'student.checkout.weeklyTimeValue', {
+      weekday: formatWeekday(weekdayIn(slot.firstSession.startsAt, zone), 'ar'),
+      time: formatTime(slot.firstSession.startsAt, zone, 'ar'),
+    });
+
+  it('opens the first day that has times, Saturday first, with its first time ticked', async () => {
+    await inBothDirections(sheetFor(programme), async (_rendered, direction) => {
+      await screen.findByLabelText(said(direction, 'student.booking.daysGroup'));
+      expect(tile(direction, 6).props.accessibilityState).toMatchObject({ selected: true });
+      expect(timeRow(direction, saturday).props.accessibilityState).toMatchObject({
+        checked: true,
+      });
+      expect(screen.queryByText(said(direction, 'student.booking.pickDay'))).toBeNull();
+      const go = screen.getByRole('button', {
+        name: said(direction, 'student.booking.continueToAssessment'),
+      });
+      expect(go.props.accessibilityState).toMatchObject({ disabled: false });
+    });
+  });
+
+  it('with no time on Saturday, opens the next day that has one', async () => {
+    mockApi.api.booking.slots.query.mockResolvedValue({
+      ...answer,
+      slots: [tuesday, tuesdayLate],
+    });
+    await renderIn('rtl', sheetFor(programme)());
+    await screen.findByLabelText(said('rtl', 'student.booking.daysGroup'));
+    expect(tile('rtl', 2).props.accessibilityState).toMatchObject({ selected: true });
+    expect(timeRow('rtl', tuesday).props.accessibilityState).toMatchObject({ checked: true });
+    expect(timeRow('rtl', tuesdayLate).props.accessibilityState).toMatchObject({ checked: false });
+  });
+
+  it('on PREVIOUS_CHECKOUT passes the times chosen, in the student’s zone, as `wanted`', async () => {
+    queries.setQueryData(ME_QUERY_KEY, meIn(RIYADH));
+    mockApi.api.checkout.hold.mutate.mockRejectedValue(apiError('PREVIOUS_CHECKOUT'));
+    await renderIn('rtl', sheetFor(programme)());
+    await screen.findByLabelText(said('rtl', 'student.booking.daysGroup'));
+    await fireEvent.press(tile('rtl', 2));
+    await fireEvent.press(
+      screen.getByRole('button', { name: said('rtl', 'student.booking.continueToAssessment') }),
+    );
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/(student)/checkout/previous',
+      params: {
+        wanted: [weeklyOf(saturday, RIYADH), weeklyOf(tuesday, RIYADH)].join(
+          said('rtl', 'student.checkout.timesJoin'),
+        ),
+      },
+    });
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('holds the times for the free assessment, then opens its confirm page; nothing booked yet', async () => {
+    mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({
+      state: 'available',
+      remaining: 1,
+      until: null,
+    });
+    await renderIn('rtl', sheetFor(programme)());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: said('rtl', 'student.freeAssessment.bookFree') }),
+    );
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
+      packageId: programme.packageId,
+      slotIds: [saturday.slotId],
+      idempotencyKey: expect.any(String),
+    });
+    expect(mockApi.api.booking.assessment.bookFree.mutate).not.toHaveBeenCalled();
+    expect(mockNavigate).toHaveBeenCalledWith({
+      pathname: '/(student)/programme/free-confirm',
+      params: { track: 'recitation' },
+    });
+    expect(onClose).toHaveBeenCalled();
   });
 });

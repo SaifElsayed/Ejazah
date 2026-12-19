@@ -14,12 +14,15 @@
 // 006:T059 (FR-805, FR-807): each amount in the student's currency, in dollars where nothing is
 // payable, with the amount before the discount where the server explains one. 006:T075: never in
 // pounds; an amount not answered in the student's currency is not drawn.
+// 002:T235 (st42; DC-A integration): booked again, the line that no assessment is needed, by the
+// student's gender, in place of the fee.
 import type { DiscoveryProgrammePackage, StudentPrice } from '@ijazah/contracts';
 import { View } from 'react-native';
 
 import { Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { formatPriceBefore, formatStudentPrice } from '../../../../lib/formatters';
 import { usePackageName } from '../../../shared/packages';
 import { useFreeStatus } from '../../booking/api';
@@ -43,6 +46,7 @@ export function ProgrammePackage({
     (price) => (price === undefined ? undefined : formatPriceBefore(price, locale)),
   );
   const again = item.bookAgainOpen === true;
+  const gender = useMe().data?.gender ?? 'male';
   // Nothing is booked free from a country that cannot be paid from (006:T059, FR-805).
   const payable = item.assessmentPrice === undefined || 'price' in item.assessmentPrice;
   const free = useFreeStatus(item.track, !again && payable).data?.state === 'available';
@@ -79,7 +83,11 @@ export function ProgrammePackage({
           })}
         </Text>
       )}
-      {again ? null : (
+      {again ? (
+        <Text variant="caption" tone="muted">
+          {t('student.booking.againLine', { gender })}
+        </Text>
+      ) : (
         <View
           style={{
             flexDirection: 'row',
