@@ -6542,6 +6542,22 @@
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
       },
+      "account.deletionCheck": {
+        "caller": "user",
+        "input": { "$": { "type": "unknown" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.erasesAt": { "required": true, "type": "string" },
+          "$.refusal": { "required": true, "type": "null|object" },
+          "$.refusal.cause": {
+            "required": true,
+            "type": "string",
+            "values": ["active_enrollments", "pending_ijazah_requests"]
+          },
+          "$.refusal.count": { "required": true, "type": "integer" }
+        }
+      },
       "account.identityVerification.get": {
         "caller": "user",
         "input": { "$": { "type": "unknown" } },
@@ -6988,6 +7004,7 @@
         "output": {
           "$": { "type": "object" },
           "$.maxWeeklyTimes": { "type": "integer" },
+          "$.offerHours": { "type": "integer" },
           "$.slots": { "required": true, "type": "array" },
           "$.slots[]": { "type": "object" },
           "$.slots[].dayOfWeek": { "required": true, "type": "integer" },
@@ -7172,6 +7189,9 @@
         "output": {
           "$": { "type": "object" },
           "$.hold": { "type": "object" },
+          "$.hold.assessment": { "type": "object" },
+          "$.hold.assessment.localDate": { "required": true, "type": "string" },
+          "$.hold.assessment.startsAt": { "required": true, "type": "string" },
           "$.hold.enrollmentId": { "type": "string" },
           "$.hold.expiresAt": { "required": true, "type": "string" },
           "$.hold.firstSession": { "required": true, "type": "object" },
@@ -7255,6 +7275,12 @@
             "type": "string",
             "values": ["ijazah_track", "recitation"]
           },
+          "$.hold.weeklyTimes": { "type": "array" },
+          "$.hold.weeklyTimes[]": { "type": "object" },
+          "$.hold.weeklyTimes[].dayOfWeek": { "required": true, "type": "integer" },
+          "$.hold.weeklyTimes[].slotId": { "required": true, "type": "string" },
+          "$.hold.weeklyTimes[].startTimeLocal": { "required": true, "type": "string" },
+          "$.hold.weeklyTimes[].startsAt": { "required": true, "type": "string" },
           "$.programmeOrder": { "type": "object" },
           "$.programmeOrder.canContinue": { "required": true, "type": "boolean" },
           "$.programmeOrder.enrollmentId": { "required": true, "type": "string" },
@@ -7556,10 +7582,76 @@
           "$.teachers": { "required": true, "type": "array" },
           "$.teachers[]": { "type": "object" },
           "$.teachers[].displayName": { "required": true, "type": "string" },
+          "$.teachers[].lowestPerSession": { "type": "object" },
+          "$.teachers[].lowestPerSession.before": { "type": "object" },
+          "$.teachers[].lowestPerSession.before.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.teachers[].lowestPerSession.before.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.teachers[].lowestPerSession.price": { "required": true, "type": "object" },
+          "$.teachers[].lowestPerSession.price.amount_minor": {
+            "required": true,
+            "type": "integer"
+          },
+          "$.teachers[].lowestPerSession.price.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.teachers[].lowestPerSession.price_usd_cents": { "required": true, "type": "integer" },
           "$.teachers[].nearestSlot": { "required": true, "type": "object" },
           "$.teachers[].nearestSlot.startsAt": { "required": true, "type": "string" },
           "$.teachers[].nearestSlot.timezone": { "required": true, "type": "string" },
-          "$.teachers[].teacherId": { "required": true, "type": "string" }
+          "$.teachers[].teacherId": { "required": true, "type": "string" },
+          "$.teachers[].tracks": { "type": "array" },
+          "$.teachers[].tracks[]": { "type": "string", "values": ["ijazah_track", "recitation"] }
         }
       },
       "discovery.browse": {
@@ -8562,6 +8654,14 @@
             "type": "null|string"
           },
           "$.assessmentClaimWaiting.teacher.teacherId": { "required": true, "type": "string" },
+          "$.awaitingOffer": { "type": "object" },
+          "$.awaitingOffer.enrollmentId": { "required": true, "type": "string" },
+          "$.awaitingOffer.offerDueAt": { "required": true, "type": "string" },
+          "$.awaitingOffer.teacher": { "required": true, "type": "object" },
+          "$.awaitingOffer.teacher.deleted": { "required": true, "type": "boolean" },
+          "$.awaitingOffer.teacher.displayName": { "required": true, "type": "string" },
+          "$.awaitingOffer.teacher.displayNameOrNull": { "required": true, "type": "null|string" },
+          "$.awaitingOffer.teacher.teacherId": { "required": true, "type": "string" },
           "$.certificateNameWanted": { "type": "object" },
           "$.certificateNameWanted.enrollmentId": { "required": true, "type": "string" },
           "$.certificateNameWanted.teacher": { "required": true, "type": "object" },
@@ -9892,6 +9992,7 @@
             "type": "string",
             "values": ["student", "teacher"]
           },
+          "$.request.startsFrom": { "type": "null|string" },
           "$.request.state": {
             "required": true,
             "type": "string",
@@ -9941,6 +10042,7 @@
             "type": "string",
             "values": ["student", "teacher"]
           },
+          "$.request.startsFrom": { "type": "null|string" },
           "$.request.state": {
             "required": true,
             "type": "string",
@@ -9997,6 +10099,7 @@
           "$.open.replaced.slotId": { "required": true, "type": "string" },
           "$.open.replaced.startTimeLocal": { "required": true, "type": "string" },
           "$.open.sentBy": { "required": true, "type": "string", "values": ["student", "teacher"] },
+          "$.open.startsFrom": { "type": "null|string" },
           "$.open.state": {
             "required": true,
             "type": "string",
@@ -10427,6 +10530,7 @@
             "type": "string",
             "values": ["student", "teacher"]
           },
+          "$.request.startsFrom": { "type": "null|string" },
           "$.request.state": {
             "required": true,
             "type": "string",
@@ -10477,6 +10581,7 @@
             "type": "string",
             "values": ["student", "teacher"]
           },
+          "$.request.startsFrom": { "type": "null|string" },
           "$.request.state": {
             "required": true,
             "type": "string",
@@ -10533,6 +10638,7 @@
             "type": "string",
             "values": ["student", "teacher"]
           },
+          "$.request.startsFrom": { "type": "null|string" },
           "$.request.state": {
             "required": true,
             "type": "string",
@@ -10581,6 +10687,7 @@
             "type": "string",
             "values": ["student", "teacher"]
           },
+          "$.request.startsFrom": { "type": "null|string" },
           "$.request.state": {
             "required": true,
             "type": "string",
@@ -10639,6 +10746,31 @@
           "$.answerBy": { "required": true, "type": "string" },
           "$.claimedAt": { "required": true, "type": "string" },
           "$.sessionId": { "required": true, "type": "string" }
+        }
+      },
+      "sessions.assessmentPostponeOptions": {
+        "caller": "participant",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" }
+        },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.noticeHours": { "required": true, "type": "integer" },
+          "$.times": { "required": true, "type": "array" },
+          "$.times[]": { "type": "object" },
+          "$.times[].durationMinutes": {
+            "required": true,
+            "type": "number",
+            "values": ["30", "45", "60"]
+          },
+          "$.times[].localDate": { "required": true, "type": "string" },
+          "$.times[].makeupTimeId": { "required": true, "type": "string" },
+          "$.times[].startTimeLocal": { "required": true, "type": "string" },
+          "$.times[].startsAt": { "required": true, "type": "string" },
+          "$.times[].timezone": { "required": true, "type": "string" },
+          "$.windowDays": { "required": true, "type": "integer" }
         }
       },
       "sessions.cancellation.answer": {
@@ -10942,11 +11074,16 @@
           "$": { "type": "object" },
           "$.enrollmentId": { "required": true, "type": "string" },
           "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.localDate": { "type": "string" },
+          "$.makeupTimeId": { "type": "string" },
           "$.reason": { "required": true, "type": "string" }
         },
         "kind": "mutation",
         "output": {
           "$": { "type": "object" },
+          "$.makeup": { "type": "object" },
+          "$.makeup.makeupSessionId": { "required": true, "type": "string" },
+          "$.makeup.startsAt": { "required": true, "type": "string" },
           "$.postponementId": { "required": true, "type": "string" },
           "$.sessionIds": { "required": true, "type": "array" },
           "$.sessionIds[]": { "type": "string" }
