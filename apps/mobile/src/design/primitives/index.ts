@@ -57,3 +57,6 @@ export { Logo } from './Logo';
 export { ResultScreen, StateHero, StickyFooter } from './Result';
 export { CallButton, RoomNotice, RoomStateHero, StageTag } from './Room';
 export { DropRow, FoldRow, UploadRow } from './Rows';
+// 002:T235: the booking sheet's day tiles.
+export type * from './DayTiles';
+export { DayTiles } from './DayTiles';

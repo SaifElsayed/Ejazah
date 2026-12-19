@@ -73,9 +73,11 @@ const me: MeOutput = {
   landing: 'student_home',
 };
 
+// 002:T235: the names carry «المعلمة» already (a female student's teachers), so the cards draw them as
+// stored, the title never doubled; `discovery-design.spec.tsx` covers the title added.
 const ahmed: DiscoveryCard = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000c1',
-  displayName: 'الشيخة أمينة المصري',
+  displayName: 'المعلمة أمينة المصري',
   photoUrl: 'https://files.ijazah.test/photos/c1.jpg?signature=1',
   // Deprecated and drawn by no screen (003:T135): set to show the card never names it.
   subjects: [QURAN],
@@ -92,7 +94,7 @@ const ahmed: DiscoveryCard = {
 
 const mahmoud: DiscoveryCard = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000c2',
-  displayName: 'مريم فتحي',
+  displayName: 'المعلمة مريم فتحي',
   subjects: [],
   tracks: ['recitation'],
   riwayat: [],
@@ -104,7 +106,7 @@ const mahmoud: DiscoveryCard = {
 
 const khadija: DiscoveryCard = {
   teacherId: '0193a6f0-0000-7000-8000-0000000000c3',
-  displayName: 'الشيخة خديجة عبد العزيز',
+  displayName: 'المعلمة خديجة عبد العزيز',
   subjects: [],
   tracks: ['ijazah_track'],
   riwayat: [HAFS],
@@ -130,7 +132,7 @@ const answer: Browse = async (raw) => {
   if (input.query !== undefined) {
     return {
       trackTabs: TRACK_TABS,
-      cards: [{ ...ahmed, match: { length: 'الشيخة أ'.length } }],
+      cards: [{ ...ahmed, match: { length: 'المعلمة أ'.length } }],
     };
   }
   if (input.track === 'ijazah_track') return { trackTabs: TRACK_TABS, cards: [ahmed, khadija] };
@@ -291,7 +293,8 @@ describe('Discovery by track (003:T135, FR-332, FR-335)', () => {
       expect(screen.getByText(priceLine(direction, 15_000))).toBeTruthy();
 
       // The second card: the first letter in a circle, no riwaya line, no free slot.
-      expect(screen.getByText('م')).toBeTruthy();
+      // 002:T235: the stored name's first letter (it opens with «المعلمة» here).
+      expect(screen.getByText('ا')).toBeTruthy();
       expect(screen.getByText(priceLine(direction, 12_050))).toBeTruthy();
       const slotPrefix = unmarked(
         said(direction, 'student.discovery.card.nearestSlot', { slot: '' }),
@@ -372,12 +375,12 @@ describe('DiscoverySearch and DiscoverySearchEmpty (FR-333 as amended)', () => {
         screen.getByPlaceholderText(
           said(direction, 'student.discovery.searchPlaceholder', { gender: 'female' }),
         ),
-        'الشيخة أ',
+        'المعلمة أ',
       );
       await waitFor(() => expect(screen.queryByText(khadija.displayName)).toBeNull());
-      expect(browsedWith()).toContainEqual({ query: 'الشيخة أ' });
+      expect(browsedWith()).toContainEqual({ query: 'المعلمة أ' });
       expect(screen.queryAllByRole('tab')).toHaveLength(0);
-      const marked = screen.getByText('الشيخة أ');
+      const marked = screen.getByText('المعلمة أ');
       expect(styleOf(marked)['color']).toBe(colour('light', 'primary'));
       expect(screen.getByText(ahmed.displayName)).toBeTruthy();
     });
@@ -424,6 +427,15 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334 as amend
       screen.getByRole('button', { name: said(direction, 'common.a11y.filters') }),
     );
   }
+  /** 002:T235 (st35): a riwaya chosen in the dropdown row «الرواية» and its menu. */
+  async function chooseRiwaya(direction: 'rtl' | 'ltr', riwaya: typeof HAFS) {
+    await fireEvent.press(
+      await screen.findByRole('button', {
+        name: said(direction, 'student.discovery.filter.riwayaOnly'),
+      }),
+    );
+    await fireEvent.press(await screen.findByRole('menuitem', { name: named(direction, riwaya) }));
+  }
 
   it('holds the riwaya of the list only, asked for the tab’s track, its chip removable', async () => {
     await inBothDirections(discovery, async (_rendered, direction) => {
@@ -437,7 +449,7 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334 as amend
       // No rating and no track group (003:T136 (31); the track is the tab).
       expect(screen.queryByText(said(direction, 'student.discovery.filter.rating'))).toBeNull();
       expect(screen.queryByText(said(direction, 'student.discovery.filter.track'))).toBeNull();
-      await fireEvent.press(await screen.findByRole('button', { name: named(direction, HAFS) }));
+      await chooseRiwaya(direction, HAFS);
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'student.discovery.filter.apply') }),
       );
@@ -466,7 +478,10 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334 as amend
     await renderIn('rtl', discovery());
     expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
     await openFilters('rtl');
-    expect(await screen.findByRole('button', { name: WARSH.nameAr })).toBeTruthy();
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('student.discovery.filter.riwayaOnly') }),
+    );
+    expect(await screen.findByRole('menuitem', { name: WARSH.nameAr })).toBeTruthy();
     expect(mockApi.api.discovery.filters.query).toHaveBeenCalledWith({});
   });
 
@@ -501,7 +516,7 @@ describe('DiscoveryFilter, DiscoveryFiltered and DiscoveryEmpty (FR-334 as amend
     await inBothDirections(discovery, async (_rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
       await openFilters(direction);
-      await fireEvent.press(await screen.findByRole('button', { name: named(direction, WARSH) }));
+      await chooseRiwaya(direction, WARSH);
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'student.discovery.filter.apply') }),
       );

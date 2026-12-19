@@ -18,10 +18,14 @@ import { Avatar, Badge, Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPriceBefore, formatStudentPrice, useFormatters } from '../../../../lib/formatters';
+import { useTeacherTitle } from '../../../../lib/party';
 import { useRiwayaName } from '../../../shared/packages';
 import { TAB_LABEL } from '../tracks';
 
-/** The name, its first `marked` characters in the primary colour (FR-333). */
+/**
+ * The name, its first `marked` characters in the primary colour (FR-333). 002:T235: drawn titled
+ * («الشيخ» / «المعلمة», `lib/party.ts`), the mark still on the name's own first characters.
+ */
 function MarkedName({
   name,
   marked,
@@ -29,13 +33,16 @@ function MarkedName({
   readonly name: string;
   readonly marked: number | undefined;
 }) {
-  if (marked === undefined) return <Text variant="headline">{name}</Text>;
+  const titled = useTeacherTitle()(name);
+  const from = titled.lastIndexOf(name);
+  if (marked === undefined || from < 0) return <Text variant="headline">{titled}</Text>;
   return (
     <Text variant="headline">
+      {titled.slice(0, from)}
       <Text variant="headline" tone="primary">
         {name.slice(0, marked)}
       </Text>
-      {name.slice(marked)}
+      {titled.slice(from + marked)}
     </Text>
   );
 }

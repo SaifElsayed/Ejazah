@@ -4,11 +4,12 @@
 // «مسح» applies none. The board's dropdown is the Sheet every modal flow uses (components.md).
 // 003:T135 (FR-334 as amended; frame «الفلاتر والقائمة المنسدلة»): the riwaya alone, «الرواية», over
 // the list's riwayat of the tab's track (every track on «الكل»); the track is the tab. 003:T136
-// (31): no rating group until reviews ship.
+// (31): no rating group until reviews ship. 002:T235 (frame st35, `NO.filter` app.js:355): the riwaya as
+// one dropdown row «الرواية» in a list, opening the small menu of «الكل» and the riwayat.
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Chip, Sheet, SheetScrollView, Text } from '../../../../design/primitives';
+import { Button, DropRow, List, Sheet, SheetScrollView } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { PackageTrack } from '@ijazah/contracts';
@@ -17,50 +18,11 @@ import { useDiscoveryFilters } from '../api';
 import { useRiwayaName } from '../../../shared/packages';
 import { type DiscoveryFilters, NO_FILTERS, withFilter } from '../state';
 
+/** 002:T235: «الكل», the dropdown's no-riwaya value (no riwaya id is empty). */
+const ALL = '';
+
 /** The sheet's tallest, a fraction of the screen; its groups scroll past it. */
 const TALLEST = 0.85;
-
-/** One group of exclusive options, «الكل» first. */
-function Group<Value>({
-  title,
-  options,
-  selectedKey,
-  onChange,
-}: {
-  readonly title: string;
-  readonly options: readonly {
-    readonly key: string;
-    readonly value: Value;
-    readonly label: string;
-  }[];
-  /** The chosen option's key; undefined for «الكل». */
-  readonly selectedKey: string | undefined;
-  readonly onChange: (value: Value | undefined) => void;
-}) {
-  const t = useT();
-  return (
-    <View style={{ gap: tokens.space['2'] }}>
-      <Text variant="callout" weight="bold">
-        {title}
-      </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-        <Chip
-          label={t('student.discovery.all')}
-          selected={selectedKey === undefined}
-          onPress={() => onChange(undefined)}
-        />
-        {options.map((option) => (
-          <Chip
-            key={option.key}
-            label={option.label}
-            selected={option.key === selectedKey}
-            onPress={() => onChange(option.value)}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
 
 export function DiscoveryFilter({
   applied,
@@ -93,16 +55,17 @@ export function DiscoveryFilter({
         style={{ flexGrow: 0, flexShrink: 1 }}
         contentContainerStyle={{ gap: tokens.space['5'] }}
       >
-        <Group
-          title={t('student.discovery.filter.riwayaOnly')}
-          options={riwayat.map((riwaya) => ({
-            key: riwaya.id,
-            value: riwaya,
-            label: nameOf(riwaya),
-          }))}
-          selectedKey={draft.riwaya?.id}
-          onChange={choose('riwaya')}
-        />
+        <List>
+          <DropRow
+            label={t('student.discovery.filter.riwayaOnly')}
+            value={draft.riwaya?.id ?? ALL}
+            options={[
+              { value: ALL, label: t('student.discovery.all') },
+              ...riwayat.map((riwaya) => ({ value: riwaya.id, label: nameOf(riwaya) })),
+            ]}
+            onChange={(id) => choose('riwaya')(riwayat.find((riwaya) => riwaya.id === id))}
+          />
+        </List>
       </SheetScrollView>
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
         <Button

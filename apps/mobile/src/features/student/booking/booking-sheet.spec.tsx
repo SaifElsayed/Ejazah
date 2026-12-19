@@ -136,6 +136,35 @@ const rangeOf = (direction: Direction, slot: Slot) =>
 
 const continueButton = (direction: Direction = 'rtl') =>
   screen.getByRole('button', { name: said(direction, 'student.booking.continueToPayment') });
+/** 002:T235: the programme's pay button, «متابعة إلى دفع التقييم». */
+const assessmentButton = (direction: Direction = 'rtl') =>
+  screen.getByRole('button', { name: said(direction, 'student.booking.continueToAssessment') });
+
+/** A programme's time: «الخميس · 8:00 م · 45 دقيقة», what its row is read out as. */
+const programmeLabel = (direction: Direction, slot: Slot) =>
+  said(direction, 'programme.student.booking.slot', {
+    slot: slotLabel(direction, slot),
+    minutes: slot.durationMinutes,
+  });
+/** 002:T235: the sheet read, its day tiles drawn. */
+const loaded = (direction: Direction = 'rtl') =>
+  screen.findByLabelText(said(direction, 'student.booking.daysGroup'));
+/** 002:T235: a day's tile, its name then its date. */
+const tileOf = (direction: Direction, dayOfWeek: number) =>
+  screen.getByRole('button', {
+    name: new RegExp(`^${formatWeekday(dayOfWeek, localeOf(direction))} `),
+  });
+/** 002:T235: a time's radio row, read out with its day (and its length on a programme). */
+const rowOf = (direction: Direction, slot: Slot, name = slotLabel(direction, slot)) =>
+  screen.getByRole('radio', { name });
+/** 002:T235: a time chosen as the sheet draws it: its day opened, then its row ticked. */
+async function pick(direction: Direction, slot: Slot, name = slotLabel(direction, slot)) {
+  await loaded(direction);
+  const tile = tileOf(direction, slot.dayOfWeek);
+  if (tile.props.accessibilityState?.selected !== true) await fireEvent.press(tile);
+  const row = screen.queryByRole('radio', { name });
+  if (row !== null && row.props.accessibilityState?.checked !== true) await fireEvent.press(row);
+}
 
 const onClose = jest.fn();
 let queries: QueryClient;
@@ -161,24 +190,26 @@ afterEach(() => onlineManager.setOnline(true));
 describe('BookingSheet (FR-350, FR-386)', () => {
   it("shows the package, then its slots in the teacher's zone, with continue disabled", async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
-      expect(screen.getByText(slotLabel(direction, saturday))).toBeTruthy();
+      expect(await loaded(direction)).toBeTruthy();
+      // 002:T235: the days are tiles; a day's times show once it is opened.
+      await fireEvent.press(tileOf(direction, saturday.dayOfWeek));
+      expect(rowOf(direction, saturday)).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.booking.title'))).toBeTruthy();
       expect(
         screen.getByText(
-          // The owner's six subject-name lines (a), 003:T135: the package by its track.
+          // The owner's six subject-name lines (a), 003:T135: the package by its track. 002:T235:
+          // the student lives in the teacher's zone, so no «بتوقيت {city}» (the notes item 32).
           said(direction, 'student.booking.packageLine', {
             subject: said(direction, 'student.discovery.tabs.recitation'),
             sessions: item.sessionCount,
             minutes: item.sessionDurationMinutes,
-            city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
           }),
         ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.booking.availableSlots'))).toBeTruthy();
       // The student lives in the teacher's zone: one time each, no second line.
-      expect(screen.queryByText(inZone(direction, thursday, TEACHER_ZONE))).toBeNull();
+      expect(screen.queryByText(inZone(direction, saturday, TEACHER_ZONE))).toBeNull();
+      await fireEvent.press(tileOf(direction, saturday.dayOfWeek));
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
     });
     expect(mockApi.api.booking.slots.query).toHaveBeenCalledWith({ packageId: item.packageId });
@@ -203,7 +234,7 @@ describe('BookingSheet (FR-350, FR-386)', () => {
         </QueryClientProvider>
       ),
       async (_rendered, direction) => {
-        expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+        expect(await loaded(direction)).toBeTruthy();
         expect(
           screen.getByText(
             said(direction, 'student.booking.packageLine', {
@@ -212,7 +243,6 @@ describe('BookingSheet (FR-350, FR-386)', () => {
               }),
               sessions: item.sessionCount,
               minutes: item.sessionDurationMinutes,
-              city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
             }),
           ),
         ).toBeTruthy();
@@ -223,8 +253,22 @@ describe('BookingSheet (FR-350, FR-386)', () => {
   it("adds each slot as it falls in the student's own zone when it is another (ADR 0009 D5)", async () => {
     queries.setQueryData(ME_QUERY_KEY, me(RIYADH));
     await inBothDirections(sheet, async (_rendered, direction) => {
-      expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+      // 002:T235: «بتوقيت {city}» on the package line, the student living in another zone.
+      expect(
+        await screen.findByText(
+          said(direction, 'student.booking.withCity', {
+            line: said(direction, 'student.booking.packageLine', {
+              subject: said(direction, 'student.discovery.tabs.recitation'),
+              sessions: item.sessionCount,
+              minutes: item.sessionDurationMinutes,
+            }),
+            city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
+          }),
+        ),
+      ).toBeTruthy();
+      await fireEvent.press(tileOf(direction, thursday.dayOfWeek));
       expect(screen.getByText(inZone(direction, thursday, RIYADH))).toBeTruthy();
+      await fireEvent.press(tileOf(direction, saturday.dayOfWeek));
       // 23:30 in Cairo is past midnight in Riyadh: the day the student sees is Sunday.
       const sunday = inZone(direction, saturday, RIYADH);
       expect(sunday).toContain(formatWeekday(0, localeOf(direction)));
@@ -266,14 +310,17 @@ describe('BookingSheet (FR-350, FR-386)', () => {
 
     it('draws no second line for a Riyadh student when July gives Cairo the same time', async () => {
       await inBothDirections(sheet, async (_rendered, direction) => {
-        expect(await screen.findByText(slotLabel(direction, julyThursday))).toBeTruthy();
+        expect(await loaded(direction)).toBeTruthy();
+        await fireEvent.press(tileOf(direction, julyThursday.dayOfWeek));
+        expect(rowOf(direction, julyThursday)).toBeTruthy();
         expect(screen.queryByText(inZone(direction, julyThursday, RIYADH))).toBeNull();
       });
     });
 
     it('draws the second line for a Riyadh student when December gives another time', async () => {
       await inBothDirections(sheet, async (_rendered, direction) => {
-        expect(await screen.findByText(slotLabel(direction, decemberSaturday))).toBeTruthy();
+        expect(await loaded(direction)).toBeTruthy();
+        await fireEvent.press(tileOf(direction, decemberSaturday.dayOfWeek));
         expect(screen.getByText(inZone(direction, decemberSaturday, RIYADH))).toBeTruthy();
       });
     });
@@ -281,10 +328,10 @@ describe('BookingSheet (FR-350, FR-386)', () => {
 
   it('shows the chosen slot’s first and last session dates and enables continue', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(slotLabel(direction, thursday)));
+      await pick(direction, thursday);
       expect(screen.getByText(rangeOf(direction, thursday))).toBeTruthy();
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: false });
-      await fireEvent.press(screen.getByText(slotLabel(direction, saturday)));
+      await pick(direction, saturday);
       expect(screen.getByText(rangeOf(direction, saturday))).toBeTruthy();
       expect(screen.queryByText(rangeOf(direction, thursday))).toBeNull();
     });
@@ -292,7 +339,7 @@ describe('BookingSheet (FR-350, FR-386)', () => {
 
   it('places the hold keyed, closes the sheet and goes to the checkout (FR-351)', async () => {
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
+    await pick('rtl', thursday);
     await fireEvent.press(continueButton());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
       packageId: item.packageId,
@@ -306,11 +353,11 @@ describe('BookingSheet (FR-350, FR-386)', () => {
   it('sends the same key again after a failure, and a new one for another slot', async () => {
     mockApi.api.checkout.hold.mutate.mockRejectedValue(apiError('INTERNAL'));
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
+    await pick('rtl', thursday);
     await fireEvent.press(continueButton());
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     await fireEvent.press(continueButton());
-    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
+    await pick('rtl', saturday);
     await fireEvent.press(continueButton());
     const keys = mockApi.api.checkout.hold.mutate.mock.calls.map(
       ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
@@ -322,19 +369,19 @@ describe('BookingSheet (FR-350, FR-386)', () => {
   it('on SLOT_TAKEN says so, marks the slot booked and disabled, and waits for another', async () => {
     mockApi.api.checkout.hold.mutate.mockRejectedValueOnce(apiError('SLOT_TAKEN'));
     await inBothDirections(sheet, async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(slotLabel(direction, thursday)));
+      await pick(direction, thursday);
       await fireEvent.press(continueButton(direction));
       const label = slotLabel(direction, thursday);
       expect(
         await screen.findByText(said(direction, 'student.booking.slotTaken', { slot: label })),
       ).toBeTruthy();
-      const taken = screen.getByRole('button', {
+      const taken = screen.getByRole('radio', {
         name: said(direction, 'student.booking.slotBooked', { slot: label }),
       });
       expect(taken.props.accessibilityState).toMatchObject({ disabled: true });
       expect(screen.queryByText(rangeOf(direction, thursday))).toBeNull();
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
-      await fireEvent.press(screen.getByText(slotLabel(direction, saturday)));
+      await pick(direction, saturday);
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: false });
       mockApi.api.checkout.hold.mutate.mockRejectedValueOnce(apiError('SLOT_TAKEN'));
     });
@@ -345,7 +392,7 @@ describe('BookingSheet (FR-350, FR-386)', () => {
   it('on PREVIOUS_CHECKOUT closes the sheet and goes to the unfinished payment (FR-BOOK-12)', async () => {
     mockApi.api.checkout.hold.mutate.mockRejectedValue(apiError('PREVIOUS_CHECKOUT'));
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', saturday)));
+    await pick('rtl', saturday);
     await fireEvent.press(continueButton());
     expect(mockNavigate).toHaveBeenCalledWith('/(student)/checkout/previous');
     expect(onClose).toHaveBeenCalled();
@@ -363,7 +410,7 @@ describe('BookingSheet (FR-350, FR-386)', () => {
     }
     queries.setQueryData(CHECKOUT_CURRENT_QUERY_KEY, { hold: undefined });
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', saturday)));
+    await pick('rtl', saturday);
     await fireEvent.press(continueButton());
     expect(onClose).toHaveBeenCalled();
     expect(queries.getQueryState(CHECKOUT_CURRENT_QUERY_KEY)?.isInvalidated).toBe(true);
@@ -394,13 +441,13 @@ describe('BookingSheet (FR-350, FR-386)', () => {
     await renderIn('rtl', sheet());
     expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
-    expect(await screen.findByText(slotLabel('rtl', thursday))).toBeTruthy();
+    expect(await loaded('rtl')).toBeTruthy();
     expect(mockApi.api.booking.slots.query).toHaveBeenCalledTimes(2);
   });
 
   it('closes from its close button', async () => {
     await renderIn('rtl', sheet());
-    expect(await screen.findByText(slotLabel('rtl', thursday))).toBeTruthy();
+    expect(await loaded('rtl')).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.close') }));
     expect(onClose).toHaveBeenCalled();
   });
@@ -444,18 +491,18 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
   // `maxWeeklyTimes` days, a time each; continue opens with the first.
   it('takes one time a day up to maxWeeklyTimes, and continue opens with the first', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+      expect(await loaded(direction)).toBeTruthy();
       expect(screen.queryByText(said(direction, 'weeklyTimes.booking.count'))).toBeNull();
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: true });
-      await fireEvent.press(screen.getByText(slotLabel(direction, thursday)));
+      await pick(direction, thursday);
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: false });
-      await fireEvent.press(screen.getByText(slotLabel(direction, saturday)));
+      await pick(direction, saturday);
       expect(continueButton(direction).props.accessibilityState).toMatchObject({ disabled: false });
     });
     await renderIn('rtl', sheet());
-    await screen.findByText(slotLabel('rtl', saturday));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday)));
+    await loaded('rtl');
+    await pick('rtl', saturday);
+    await pick('rtl', thursday);
     await fireEvent.press(continueButton());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith({
       packageId: item.packageId,
@@ -464,24 +511,33 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
     });
   });
 
-  it("refuses a second time on a day already chosen, read in the teacher's zone (§A 4)", async () => {
+  // 002:T235: one time a day, the day's times a radio list: a second time on a day already chosen
+  // (the teacher's zone, §A 4) takes the first one's place, with no refusal to say.
+  it("keeps one time a day, read in the teacher's zone: a second one replaces the first (§A 4)", async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      await screen.findByText(slotLabel(direction, thursday));
-      await fireEvent.press(screen.getByText(slotLabel(direction, thursday)));
-      await fireEvent.press(screen.getByText(slotLabel(direction, thursdayLate)));
-      expect(screen.getByText(said(direction, 'weeklyTimes.booking.sameDay'))).toBeTruthy();
-      const late = screen.getByRole('button', { name: slotLabel(direction, thursdayLate) });
-      expect(late.props.accessibilityState).toMatchObject({ selected: false });
-      const first = screen.getByRole('button', { name: slotLabel(direction, thursday) });
-      expect(first.props.accessibilityState).toMatchObject({ selected: true });
+      await loaded(direction);
+      await pick(direction, thursday);
+      await pick(direction, thursdayLate);
+      expect(screen.queryByText(said(direction, 'weeklyTimes.booking.sameDay'))).toBeNull();
+      const late = screen.getByRole('radio', { name: slotLabel(direction, thursdayLate) });
+      expect(late.props.accessibilityState).toMatchObject({ checked: true });
+      const first = screen.getByRole('radio', { name: slotLabel(direction, thursday) });
+      expect(first.props.accessibilityState).toMatchObject({ checked: false });
     });
+    await renderIn('rtl', sheet());
+    await pick('rtl', thursday);
+    await pick('rtl', thursdayLate);
+    await fireEvent.press(continueButton());
+    expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
+      expect.objectContaining({ slotIds: [thursdayLate.slotId] }),
+    );
   });
 
   it('shows no count with maxWeeklyTimes absent or one, and one press replaces the time', async () => {
     mockApi.api.booking.slots.query.mockResolvedValue({ ...several, maxWeeklyTimes: 1 });
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', thursdayLate)));
+    await pick('rtl', thursday);
+    await pick('rtl', thursdayLate);
     expect(screen.queryByText(ar('weeklyTimes.booking.count'))).toBeNull();
     expect(screen.queryByText(ar('weeklyTimes.booking.sameDay'))).toBeNull();
     await fireEvent.press(continueButton());
@@ -499,7 +555,7 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
       weeklyTimes: { multiple: false, add: true, swap: true, remove: true },
     }));
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
+    await pick('rtl', thursday);
     await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
     await waitFor(() => expect(screen.queryByText(ar('weeklyTimes.booking.count'))).toBeNull());
     await fireEvent.press(continueButton());
@@ -510,21 +566,20 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
 
   it('says what is held and what is information, and sends the preferred length alone (§A 3, §H 58)', async () => {
     await inBothDirections(programmeSheet, async (_rendered, direction) => {
-      await fireEvent.press(
-        await screen.findByText(slotLabel(direction, thursday), { exact: false }),
-      );
-      expect(screen.getByText(said(direction, 'weeklyTimes.booking.held'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'weeklyTimes.booking.info'))).toBeTruthy();
+      await pick(direction, thursday, programmeLabel(direction, thursday));
+      // 002:T235: the times «ويُحجز لك», the length «معلومة للشيخ» (the frames' words).
+      expect(screen.getByText(said(direction, 'student.booking.oneADay'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'student.booking.lengthHint', FEMALE))).toBeTruthy();
       expect(screen.getByText(said(direction, 'weeklyTimes.booking.preferredLength'))).toBeTruthy();
     });
     await renderIn('rtl', programmeSheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday), { exact: false }));
+    await pick('rtl', thursday, programmeLabel('rtl', thursday));
     await fireEvent.press(
-      screen.getByRole('button', {
+      screen.getByRole('radio', {
         name: ar('teacher.packages.editor.durationOption', { minutes: 45 }),
       }),
     );
-    await fireEvent.press(continueButton());
+    await fireEvent.press(assessmentButton());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
       expect.objectContaining({
         slotIds: [thursday.slotId],
@@ -535,17 +590,17 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
 
   it('sends no preferences when no length is chosen', async () => {
     await renderIn('rtl', programmeSheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday), { exact: false }));
-    await fireEvent.press(continueButton());
+    await pick('rtl', thursday, programmeLabel('rtl', thursday));
+    await fireEvent.press(assessmentButton());
     const [input] = mockApi.api.checkout.hold.mutate.mock.calls.at(-1) ?? [];
     expect(input).not.toHaveProperty('preferences');
   });
 
   it('puts the assessment on the earliest chosen time (FR-770)', async () => {
     await renderIn('rtl', programmeSheet());
-    await screen.findByText(slotLabel('rtl', thursday), { exact: false });
-    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday), { exact: false }));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday), { exact: false }));
+    await loaded('rtl');
+    await pick('rtl', thursday, programmeLabel('rtl', thursday));
+    await pick('rtl', saturday, programmeLabel('rtl', saturday));
     // 003:T141 (rule d): the assessment's day and time are the fixed summary's (50ب9).
     expect(
       screen.getByText(
@@ -568,9 +623,9 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
       apiError('CONFLICT', [{ path: 'cause', code: cause }]),
     );
     await renderIn('rtl', sheet());
-    await screen.findByText(slotLabel('rtl', thursday));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday)));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
+    await loaded('rtl');
+    await pick('rtl', thursday);
+    await pick('rtl', saturday);
     await fireEvent.press(continueButton());
     expect(await screen.findByText(ar(key))).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
@@ -581,19 +636,19 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
       apiError('SLOT_TAKEN', [{ path: 'slotId', code: saturday.slotId }]),
     );
     await renderIn('rtl', sheet());
-    await screen.findByText(slotLabel('rtl', thursday));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', thursday)));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
+    await loaded('rtl');
+    await pick('rtl', thursday);
+    await pick('rtl', saturday);
     await fireEvent.press(continueButton());
     const label = slotLabel('rtl', saturday);
     expect(await screen.findByText(ar('student.booking.slotTaken', { slot: label }))).toBeTruthy();
     expect(
-      screen.getByRole('button', { name: ar('student.booking.slotBooked', { slot: label }) }).props
+      screen.getByRole('radio', { name: ar('student.booking.slotBooked', { slot: label }) }).props
         .accessibilityState,
     ).toMatchObject({ disabled: true });
     expect(
-      screen.getByRole('button', { name: slotLabel('rtl', thursday) }).props.accessibilityState,
-    ).toMatchObject({ selected: true });
+      screen.getByRole('radio', { name: slotLabel('rtl', thursday) }).props.accessibilityState,
+    ).toMatchObject({ checked: true });
     // 003:T141 (rule d): the days chosen are the count, so the time kept may continue alone.
     expect(continueButton().props.accessibilityState).toMatchObject({ disabled: false });
   });
@@ -661,30 +716,33 @@ describe('BookingSheet by days (003:T141)', () => {
     mockApi.api.booking.slots.query.mockResolvedValue(days);
   });
 
-  it('refuses a second time on a day already chosen, as today, with no count to choose first', async () => {
+  // 002:T235: the day's times a radio list, one a day: the second takes the first's place.
+  it('keeps one time a day with no count to choose first: a second replaces the first', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(slotLabel(direction, thursday)));
-      await fireEvent.press(screen.getByText(slotLabel(direction, thursdayLate)));
-      expect(screen.getByText(said(direction, 'weeklyTimes.booking.sameDay'))).toBeTruthy();
+      await pick(direction, thursday);
+      await pick(direction, thursdayLate);
+      expect(screen.queryByText(said(direction, 'weeklyTimes.booking.sameDay'))).toBeNull();
       expect(
-        screen.getByRole('button', { name: slotLabel(direction, thursday) }).props
+        screen.getByRole('radio', { name: slotLabel(direction, thursday) }).props
           .accessibilityState,
-      ).toMatchObject({ selected: true });
+      ).toMatchObject({ checked: false });
       expect(
-        screen.getByRole('button', { name: slotLabel(direction, thursdayLate) }).props
+        screen.getByRole('radio', { name: slotLabel(direction, thursdayLate) }).props
           .accessibilityState,
-      ).toMatchObject({ selected: false });
+      ).toMatchObject({ checked: true });
     });
   });
 
   it('takes no more days than maxWeeklyTimes', async () => {
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', thursday)));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', saturday)));
-    await fireEvent.press(screen.getByText(slotLabel('rtl', monday)));
-    expect(
-      screen.getByRole('button', { name: slotLabel('rtl', monday) }).props.accessibilityState,
-    ).toMatchObject({ selected: false });
+    await pick('rtl', thursday);
+    await pick('rtl', saturday);
+    await pick('rtl', monday);
+    // 002:T235: the third day's tile does not open.
+    expect(tileOf('rtl', monday.dayOfWeek).props.accessibilityState).toMatchObject({
+      selected: false,
+    });
+    expect(screen.queryByRole('radio', { name: slotLabel('rtl', monday) })).toBeNull();
     await fireEvent.press(continueButton());
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
       expect.objectContaining({ slotIds: [thursday.slotId, saturday.slotId] }),
@@ -693,9 +751,9 @@ describe('BookingSheet by days (003:T141)', () => {
 
   it('says the times chosen in one line: how many a week and the assessment’s day and time', async () => {
     await inBothDirections(sheetOf(programmeItem), async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(timeOf(direction, thursday)));
+      await pick(direction, thursday, timeOf(direction, thursday));
       expect(screen.getByText(assessmentSummary(direction, 1, thursday))).toBeTruthy();
-      await fireEvent.press(screen.getByText(timeOf(direction, saturday)));
+      await pick(direction, saturday, timeOf(direction, saturday));
       // Saturday the 7th comes before Thursday the 12th: the assessment is the earliest (FR-770).
       expect(screen.getByText(assessmentSummary(direction, 2, saturday))).toBeTruthy();
       expect(screen.queryByText(assessmentSummary(direction, 1, thursday))).toBeNull();
@@ -704,10 +762,10 @@ describe('BookingSheet by days (003:T141)', () => {
 
   it('says how many a week on a package, and no summary before a time is chosen', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      expect(await screen.findByText(slotLabel(direction, thursday))).toBeTruthy();
+      expect(await loaded(direction)).toBeTruthy();
       expect(screen.queryByText(perWeek(direction, 1))).toBeNull();
-      await fireEvent.press(screen.getByText(slotLabel(direction, thursday)));
-      await fireEvent.press(screen.getByText(slotLabel(direction, monday)));
+      await pick(direction, thursday);
+      await pick(direction, monday);
       expect(screen.getByText(perWeek(direction, 2))).toBeTruthy();
     });
   });
@@ -717,7 +775,7 @@ describe('BookingSheet by days (003:T141)', () => {
       expect(
         await screen.findByText(said(direction, 'student.booking.againLine', FEMALE)),
       ).toBeTruthy();
-      await fireEvent.press(screen.getByText(timeOf(direction, thursday)));
+      await pick(direction, thursday, timeOf(direction, thursday));
       expect(
         screen.getByText(
           said(direction, 'student.booking.summary.noPayment', {
@@ -731,11 +789,12 @@ describe('BookingSheet by days (003:T141)', () => {
 
   it('draws the held times and the preferred length apart, the offer’s line under the length', async () => {
     await inBothDirections(sheetOf(programmeItem), async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(timeOf(direction, thursday)));
+      await pick(direction, thursday, timeOf(direction, thursday));
       const held = screen.getByTestId('booking-held');
       const preference = screen.getByTestId('booking-preference');
-      expect(within(held).getByText(said(direction, 'weeklyTimes.booking.held'))).toBeTruthy();
-      expect(within(held).getByText(timeOf(direction, thursday))).toBeTruthy();
+      // 002:T235: the times «ويُحجز لك» in the days' part, the length «معلومة للشيخ» in its own.
+      expect(within(held).getByText(said(direction, 'student.booking.oneADay'))).toBeTruthy();
+      expect(within(held).getByRole('radio', { name: timeOf(direction, thursday) })).toBeTruthy();
       expect(
         within(held).queryByText(said(direction, 'weeklyTimes.booking.preferredLength')),
       ).toBeNull();
@@ -743,11 +802,9 @@ describe('BookingSheet by days (003:T141)', () => {
         within(preference).getByText(said(direction, 'weeklyTimes.booking.preferredLength')),
       ).toBeTruthy();
       expect(
-        within(preference).getByText(said(direction, 'weeklyTimes.booking.info')),
+        within(preference).getByText(said(direction, 'student.booking.lengthHint', FEMALE)),
       ).toBeTruthy();
-      expect(
-        within(preference).queryByText(said(direction, 'weeklyTimes.booking.held')),
-      ).toBeNull();
+      expect(within(preference).queryByText(said(direction, 'student.booking.oneADay'))).toBeNull();
       expect(
         within(preference).getByText(said(direction, 'student.booking.offerAfter', FEMALE)),
       ).toBeTruthy();
@@ -758,7 +815,7 @@ describe('BookingSheet by days (003:T141)', () => {
   // 003:T137 Q2 (أ): «المعلمة» for a female student, «الشيخ» for a male one, on both lines.
   it('names the teacher by the student’s gender: «المعلمة» for her, «الشيخ» for him', async () => {
     await renderIn('rtl', sheetOf(programmeItem)());
-    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
+    await pick('rtl', thursday, timeOf('rtl', thursday));
     const forHer = ar('student.booking.offerAfter', { gender: 'female' });
     expect(forHer).toContain('المعلمة');
     expect(screen.getByText(forHer)).toBeTruthy();
@@ -772,7 +829,7 @@ describe('BookingSheet by days (003:T141)', () => {
     await cleanup();
     queries.setQueryData(ME_QUERY_KEY, { ...me(TEACHER_ZONE), gender: 'male' });
     await renderIn('rtl', sheetOf(programmeItem)());
-    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
+    await pick('rtl', thursday, timeOf('rtl', thursday));
     const forHim = ar('student.booking.offerAfter', { gender: 'male' });
     expect(forHim).toContain('الشيخ');
     expect(screen.getByText(forHim)).toBeTruthy();
@@ -785,8 +842,8 @@ describe('BookingSheet by days (003:T141)', () => {
 
   it('opens the checkout as the paid assessment’s on a programme package', async () => {
     await renderIn('rtl', sheetOf(programmeItem)());
-    await fireEvent.press(await screen.findByText(timeOf('rtl', thursday)));
-    await fireEvent.press(continueButton());
+    await pick('rtl', thursday, timeOf('rtl', thursday));
+    await fireEvent.press(assessmentButton());
     expect(mockNavigate).toHaveBeenCalledWith({
       pathname: '/(student)/checkout',
       params: { assessment: '1' },

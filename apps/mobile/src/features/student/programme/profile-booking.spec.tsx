@@ -11,7 +11,6 @@ import type {
   DiscoveryTeacherPackage,
   MeOutput,
 } from '@ijazah/contracts';
-import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -131,6 +130,22 @@ const slotLabel = (direction: Direction, slot: Slot) =>
     }),
     minutes: slot.durationMinutes,
   });
+/** 002:T235: a day's tile in the booking sheet, its name then its date. */
+const tileOf = (direction: Direction, dayOfWeek: number) =>
+  screen.getByRole('button', {
+    name: new RegExp(`^${formatWeekday(dayOfWeek, localeOf(direction))} `),
+  });
+/** 002:T235: the sheet read, its day tiles drawn. */
+const loaded = (direction: Direction) =>
+  screen.findByLabelText(said(direction, 'student.booking.daysGroup'));
+/** 002:T235: a time chosen as the sheet draws it: its day opened, then its row ticked. */
+async function pick(direction: Direction, slot: Slot): Promise<void> {
+  await loaded(direction);
+  const tile = tileOf(direction, slot.dayOfWeek);
+  if (tile.props.accessibilityState?.selected !== true) await fireEvent.press(tile);
+  const row = screen.getByRole('radio', { name: slotLabel(direction, slot) });
+  if (row.props.accessibilityState?.checked !== true) await fireEvent.press(row);
+}
 
 let queries: QueryClient;
 const onClose = jest.fn();
@@ -301,7 +316,7 @@ describe('the profile’s programme card (FR-704)', () => {
         }),
       });
       await fireEvent.press(bar);
-      expect(await screen.findByText(slotLabel(direction, monday))).toBeTruthy();
+      expect(await loaded(direction)).toBeTruthy();
     });
     expect(mockApi.api.booking.slots.query).toHaveBeenCalledWith({
       packageId: programmePackage.packageId,
@@ -312,32 +327,28 @@ describe('the profile’s programme card (FR-704)', () => {
 describe('the assessment’s booking (FR-701)', () => {
   it('the package line, and each weekly time the server answers with its own length, no other', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      expect(await screen.findByText(slotLabel(direction, monday))).toBeTruthy();
-      expect(screen.getByText(slotLabel(direction, thursday))).toBeTruthy();
+      expect(await loaded(direction)).toBeTruthy();
+      // 002:T235: the student lives in the teacher's zone, so no «بتوقيت {city}» (the notes item 32).
       expect(
         screen.getByText(
-          said(direction, 'programme.student.booking.packageLine', {
-            subject: named(direction),
-            city: cityOf(TEACHER_ZONE, localeOf(direction)) ?? TEACHER_ZONE,
-          }),
+          said(direction, 'programme.student.booking.packageLine', { subject: named(direction) }),
         ),
       ).toBeTruthy();
-      // Hidden times: only what `booking.slots` answered is offered (006:T043: the preferred-length
-      // chips carry a selected state too, so they are left out by their label).
-      const lengths = [30, 45, 60].map((minutes) =>
-        said(direction, 'teacher.packages.editor.durationOption', { minutes }),
-      );
-      const offered = screen
-        .getAllByRole('button')
-        .filter((node) => node.props.accessibilityState?.selected !== undefined)
-        .filter((node) => !lengths.includes(String(node.props.accessibilityLabel)));
-      expect(offered).toHaveLength(answer.slots.length);
+      // Hidden times: only what `booking.slots` answered is offered. 002:T235: only the days with
+      // a time open, each with its time and its own length.
+      for (const day of [0, 2, 3, 5, 6]) {
+        expect(tileOf(direction, day).props.accessibilityState).toMatchObject({ disabled: true });
+      }
+      for (const slot of [monday, thursday]) {
+        await fireEvent.press(tileOf(direction, slot.dayOfWeek));
+        expect(screen.getAllByRole('radio', { name: slotLabel(direction, slot) })).toHaveLength(1);
+      }
     });
   });
 
   it('the time chosen: the sessions there last up to its length, and the assessment’s date', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(slotLabel(direction, thursday)));
+      await pick(direction, thursday);
       expect(
         screen.getByText(said(direction, 'programme.student.booking.upTo', { minutes: 45 })),
       ).toBeTruthy();
@@ -355,7 +366,7 @@ describe('the assessment’s booking (FR-701)', () => {
           }),
         ),
       ).toBeTruthy();
-      await fireEvent.press(screen.getByText(slotLabel(direction, monday)));
+      await pick(direction, monday);
       expect(
         screen.getByText(said(direction, 'programme.student.booking.upTo', { minutes: 60 })),
       ).toBeTruthy();
@@ -367,9 +378,9 @@ describe('the assessment’s booking (FR-701)', () => {
 
   it('continuing holds the chosen time for the package and goes to the checkout', async () => {
     await renderIn('rtl', sheet());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl', monday)));
+    await pick('rtl', monday);
     await fireEvent.press(
-      screen.getByRole('button', { name: said('rtl', 'student.booking.continueToPayment') }),
+      screen.getByRole('button', { name: said('rtl', 'student.booking.continueToAssessment') }),
     );
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenCalledWith({
       packageId: programmePackage.packageId,
