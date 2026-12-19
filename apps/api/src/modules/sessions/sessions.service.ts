@@ -106,7 +106,7 @@ import {
 } from './dispute-raise.service.js';
 import { createDisputeView, type DisputeView } from './dispute-view.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
-import type { MoveOccurrences } from './makeup-options.js';
+import { createMakeupOccurrences, type MoveOccurrences } from './makeup-options.js';
 import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
 import { inRoomOf } from './participant-events.repository.js';
 import { postponementsAmong } from './postponement.repository.js';
@@ -225,6 +225,8 @@ export interface SessionsServices extends DisputeRaise {
   readonly complaint: AbsenceComplaint;
   /** 003:T112: `sessions.postpone`, a party's one-week postponement. */
   readonly postpone: Postponement['postpone'];
+  /** 002:T247: `sessions.assessmentPostponeOptions`, the times the assessment's postponement offers. */
+  readonly assessmentPostponeOptions: Postponement['options'];
   /** 006:T029: `sessions.assessmentNotHeld.claim` and `.answer`. */
   readonly assessmentNotHeld: AssessmentNotHeld;
   /** 004:T084: `sessions.encryptionFailed`, a participant's phone that could not encrypt. */
@@ -413,6 +415,22 @@ export function createSessionsServices({
     return remedyViewOf(row, { startTimeLocal: slot.startTimeLocal, timezone: terms.timezone });
   };
 
+  // 003:T112: `sessions.postpone` (`postponement.service.ts`), each session's make-up offered on its
+  // transaction under its locks by the same offer an accepted cancellation makes. 002:T247: the
+  // assessment's new time named in the request, booked on it under the same locks.
+  const postponing = createPostponement({
+    idempotency,
+    transactions,
+    enrollments: enrollmentSide,
+    settings,
+    offer: remedyOffer,
+    // 006:T029 (Q-s1 (a)): the programme's assessment, once per party, through the side.
+    assessments: enrollmentSide,
+    occurrences: createMakeupOccurrences({ enrollments: enrollmentSide, settings }),
+    clock,
+    ...(postponementStore === undefined ? {} : { store: postponementStore }),
+  });
+
   return {
     raiseDispute,
     // T060: `sessions.complaint.raise` (`absence-complaint.service.ts`), over the same transactions.
@@ -559,18 +577,10 @@ export function createSessionsServices({
       ...(cancellationOccurrences === undefined ? {} : { occurrences: cancellationOccurrences }),
     }),
 
-    // 003:T112: `sessions.postpone` (`postponement.service.ts`), each session's make-up offered on its
-    // transaction under its locks by the same offer an accepted cancellation makes.
-    postpone: createPostponement({
-      idempotency,
-      enrollments: enrollmentSide,
-      settings,
-      offer: remedyOffer,
-      // 006:T029 (Q-s1 (a)): the programme's assessment, once per party, through the side.
-      assessments: enrollmentSide,
-      clock,
-      ...(postponementStore === undefined ? {} : { store: postponementStore }),
-    }).postpone,
+    // 003:T112 (the composition above).
+    postpone: postponing.postpone,
+    // 002:T247: the times «تأجيل حلقة التقييم» offers.
+    assessmentPostponeOptions: postponing.options,
 
     // 006:T029 (SRS DEC-118, FR-756): «الجلسة لم تتم», the claim and its answer
     // (`assessment-not-held.service.ts`), the agreed session's make-up offered by the same offer.

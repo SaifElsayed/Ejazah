@@ -36,6 +36,8 @@ import {
   sessionsAssessmentNotHeldAnswerOutput,
   sessionsAssessmentNotHeldClaimInput,
   sessionsAssessmentNotHeldClaimOutput,
+  sessionsAssessmentPostponeOptionsInput,
+  sessionsAssessmentPostponeOptionsOutput,
   sessionsCancellationAnswerInput,
   sessionsCancellationAnswerOutput,
   sessionsCancellationMoveOptionsInput,
@@ -243,6 +245,14 @@ export const sessionsRouter = createAppRouter({
     output: sessionsPostponeOutput,
   }).mutation(({ ctx, input }) =>
     ctx.services.sessions.postpone({ userId: ctx.caller.userId }, input, ctx.log, ctx.live),
+  ),
+
+  // 002:T247: the times the assessment's postponement offers, to either party.
+  assessmentPostponeOptions: participantProcedure({
+    input: sessionsAssessmentPostponeOptionsInput,
+    output: sessionsAssessmentPostponeOptionsOutput,
+  }).query(({ ctx, input }) =>
+    ctx.services.sessions.assessmentPostponeOptions({ userId: ctx.caller.userId }, input, ctx.log),
   ),
 
   // T026.
