@@ -6,6 +6,7 @@
 import type { DiscoveryBrowseInput } from '@ijazah/contracts';
 import { describe, expect, it } from 'vitest';
 
+import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { AvailableTeachers } from './available-teachers.service.js';
 import {
@@ -89,6 +90,119 @@ describe('DiscoveryService.available (003:T137, FR-416)', () => {
     const { calls, service } = world();
     await expect(service.available(FEMALE)).resolves.toEqual({ teachers: [AVAILABLE_TEACHER] });
     expect(calls).toEqual([['available', FEMALE]]);
+  });
+});
+
+// 002:T233 (diff A G7; the owner's yes, round 2, 1): «{tracks} · من {price} للحلقة» on the first-time
+// home. Priced for a reader, each teacher answered is completed from catalog's profile, asked with the
+// same gender and reader: its tracks, and its lowest price per session as Explore's card chooses it
+// (a programme's cheapest session first; else, to a student who reads pounds, a fixed package's).
+describe('DiscoveryService.available priced for the reader (002:T233)', () => {
+  const READER = { userId: FIRST, claim: { code: 'SA', source: 'play' } } as const;
+  // The worths by name, plain numbers of a fixture (the brands are the code's, not the answer's).
+  const sar = (worth: number) => ({ price: { currency: 'SAR' as const, amount_minor: worth } });
+  const programme = (lowest: number, shown: number) => ({
+    packageId: SECOND,
+    subject: SUBJECT,
+    track: 'ijazah_track' as const,
+    isProgramme: true as const,
+    prices: { m30_piasters: lowest, m45_piasters: 30_000, m60_piasters: 40_000 },
+    priceRange: { lowest_piasters: lowest, highest_piasters: 40_000 },
+    assessmentPrice_piasters: 10_000,
+    sessionPriceRange: { lowest: sar(shown), highest: sar(9_000) },
+  });
+  const fixed = (each: number, shown: boolean) => ({
+    packageId: FIRST,
+    subject: SUBJECT,
+    track: 'recitation' as const,
+    sessionCount: 4,
+    sessionDurationMinutes: 60 as const,
+    price_piasters: each * 4,
+    perSession_piasters: each,
+    ...(shown ? { perSession: { price: { currency: 'EGP' as const, amount_minor: each } } } : {}),
+  });
+
+  function pricedWorld(profile: (teacherId: string) => unknown) {
+    const calls: unknown[][] = [];
+    const catalog: DiscoveryCatalog = {
+      browse: async () => ({ cards: [] }),
+      filters: async () => ({ riwayas: [] }),
+      teacher: async (...args) => {
+        calls.push(['catalog.teacher', ...args]);
+        return profile(args[1].teacherId) as Awaited<ReturnType<DiscoveryCatalog['teacher']>>;
+      },
+    };
+    const nearest: NearestSlots = { of: async () => new Map() };
+    const available: AvailableTeachers = {
+      of: async (...args) => {
+        calls.push(['available', ...args]);
+        return { teachers: [AVAILABLE_TEACHER, { ...AVAILABLE_TEACHER, teacherId: FIRST }] };
+      },
+    };
+    return { calls, service: new DiscoveryService({ catalog, nearest, available }) };
+  }
+
+  it('completes each teacher with its tracks and its programmes’ cheapest session, the profile asked as the student’s', async () => {
+    const { calls, service } = pricedWorld((teacherId) => ({
+      ...PROFILE,
+      teacherId,
+      tracks: ['ijazah_track', 'recitation'],
+      packages: [programme(25_000, 6_000), programme(20_000, 4_500), fixed(5_000, false)],
+    }));
+    await expect(service.available(FEMALE, READER)).resolves.toEqual({
+      teachers: [
+        {
+          ...AVAILABLE_TEACHER,
+          tracks: ['ijazah_track', 'recitation'],
+          lowestPerSession: sar(4_500),
+        },
+        {
+          ...AVAILABLE_TEACHER,
+          teacherId: FIRST,
+          tracks: ['ijazah_track', 'recitation'],
+          lowestPerSession: sar(4_500),
+        },
+      ],
+    });
+    expect(calls).toEqual([
+      ['available', FEMALE],
+      ['catalog.teacher', FEMALE, { teacherId: SECOND }, READER],
+      ['catalog.teacher', FEMALE, { teacherId: FIRST }, READER],
+    ]);
+  });
+
+  it('answers a fixed package’s cheapest session where it is shown in pounds, and no price where none is shown', async () => {
+    const { service } = pricedWorld((teacherId) => ({
+      ...PROFILE,
+      teacherId,
+      tracks: ['recitation'],
+      packages:
+        teacherId === SECOND ? [fixed(7_000, true), fixed(5_000, true)] : [fixed(5_000, false)],
+    }));
+    const { teachers } = await service.available(FEMALE, READER);
+    expect(teachers[0]).toEqual({
+      ...AVAILABLE_TEACHER,
+      tracks: ['recitation'],
+      lowestPerSession: { price: { currency: 'EGP', amount_minor: 5_000 } },
+    });
+    expect(teachers[1]).toEqual({ ...AVAILABLE_TEACHER, teacherId: FIRST, tracks: ['recitation'] });
+  });
+
+  it('keeps a teacher the profile no longer admits, with no tracks and no price; another error is thrown', async () => {
+    const { service } = pricedWorld((teacherId) => {
+      if (teacherId === FIRST) throw new DomainError('NOT_FOUND');
+      return { ...PROFILE, teacherId, tracks: ['recitation'], packages: [] };
+    });
+    await expect(service.available(FEMALE, READER)).resolves.toEqual({
+      teachers: [
+        { ...AVAILABLE_TEACHER, tracks: ['recitation'] },
+        { ...AVAILABLE_TEACHER, teacherId: FIRST },
+      ],
+    });
+    const failing = pricedWorld(() => {
+      throw new DomainError('INTERNAL');
+    });
+    await expect(failing.service.available(FEMALE, READER)).rejects.toThrow(DomainError);
   });
 });
 

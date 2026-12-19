@@ -56,5 +56,11 @@ export const discoveryRouter = createAppRouter({
     input: emptyInput,
     output: discoveryAvailableOutput,
     rateLimit: { key: search, subject: 'caller' },
-  }).query(({ ctx }) => ctx.services.discovery.available(ctx.caller.gender)),
+  }).query(({ ctx }) =>
+    // 002:T233 (diff A G7): priced for the caller, as `browse`, by the country the request claims.
+    ctx.services.discovery.available(ctx.caller.gender, {
+      userId: ctx.caller.userId,
+      claim: ctx.countryClaim,
+    }),
+  ),
 });

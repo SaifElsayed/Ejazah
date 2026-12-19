@@ -320,6 +320,14 @@ export const enrollmentsHomeOutput = z.object({
       answerBy: z.iso.datetime(),
     })
     .optional(),
+  /**
+   * 002:T233 (diff A G10; the owner's yes, round 2, 1): the programme waiting on the teacher's offer
+   * (the assessment held, `awaiting_offer`) and the instant the offer is due by, not yet passed; the
+   * one due first. A field of its own, as `certificateNameWanted`, never a row kind (R-API-9).
+   */
+  awaitingOffer: z
+    .object({ enrollmentId: z.uuid(), teacher: homeTeacher, offerDueAt: z.iso.datetime() })
+    .optional(),
   required: z.array(studentHomeRow),
   hero: studentHomeHero.optional(),
   upcoming: z.array(studentHomeSession).max(HOME_NEXT_SESSIONS),

@@ -473,6 +473,29 @@ describe('003:T137: the student’s home (`enrollments.home`)', () => {
     expect(known.parse({ ...home, assessmentClaimWaiting })).toEqual(known.parse(home));
   });
 
+  // 002:T233 (diff A G10; the owner's yes, round 2, 1): the programme waiting on the teacher's offer
+  // and its due instant, a field of its own; an installed app's schema, which does not know it, reads
+  // the same home (R-API-9).
+  it('names the programme waiting on the teacher’s offer and its due instant, absent where none does', () => {
+    const awaitingOffer = {
+      enrollmentId: ids.enrollment,
+      teacher,
+      offerDueAt: '2026-11-13T08:00:00.000Z',
+    };
+    expect(enrollmentsHomeOutput.parse({ ...home, awaitingOffer })).toMatchObject({
+      awaitingOffer,
+    });
+    expect(enrollmentsHomeOutput.parse(home)).not.toHaveProperty('awaitingOffer');
+    expect(
+      enrollmentsHomeOutput.safeParse({
+        ...home,
+        awaitingOffer: { ...awaitingOffer, offerDueAt: 'soon' },
+      }).success,
+    ).toBe(false);
+    const known = enrollmentsHomeOutput.omit({ awaitingOffer: true });
+    expect(known.parse({ ...home, awaitingOffer })).toEqual(known.parse(home));
+  });
+
   it('refuses a fourth session after the hero (the notes item 54: 3, a code constant)', () => {
     expect(HOME_NEXT_SESSIONS).toBe(3);
     expect(

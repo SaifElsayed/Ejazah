@@ -4,18 +4,21 @@
 // no icons, each opening Explore on its track; «معلمون متاحون هذا الأسبوع» from `available`, hidden
 // when none. Drawn from what it is handed, with no read of its own. T074: the route's notice (the
 // identity request's card) is drawn first.
+// 002:T233 (diff A G7; frame st23 «الرئيسية أول مرة», `home0`): «كيف تبدأ» a hero card, the callout
+// over the title «ثلاث خطوات حتى أول حلقة» and the steps; each track's row its name («مسار الإجازة»,
+// «مسار الحفظ», Explore's) over its description, the teacher named by the student's gender.
 import type { DiscoveryAvailableTeacher, Gender, PackageTrack } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { List, ListRow, Section, Text } from '../../../../design/primitives';
+import { Card, List, ListRow, Section, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { TabScreen } from '../../../shared/screen';
-import { TRACK_LABEL } from '../../discovery/tracks';
+import { TAB_LABEL } from '../../discovery/tracks';
 import { DISCOVERY_ROUTE } from '../api';
 import { AvailableTeachers } from '../components/AvailableTeachers';
 import { HomeGreeting } from '../components/HomeGreeting';
@@ -28,6 +31,12 @@ const STEPS: readonly MessageKey[] = [
 
 /** The tracks in the order the rows show them: the ijazah's first. */
 const START_TRACKS: readonly PackageTrack[] = ['ijazah_track', 'recitation'];
+
+/** 002:T233: each track's description under its name. */
+const TRACK_TEXT: Readonly<Record<PackageTrack, MessageKey>> = {
+  ijazah_track: 'student.home.tracks.ijazahText',
+  recitation: 'student.home.tracks.recitationText',
+};
 
 export function StudentHomeEmpty({
   student,
@@ -49,7 +58,11 @@ export function StudentHomeEmpty({
     <TabScreen header={null}>
       {notice}
       <HomeGreeting name={student.name} zone={student.zone} bell={bell} />
-      <Section title={t('student.home.start.title')}>
+      <Card variant="hero">
+        <Text variant="callout" tone="muted">
+          {t('student.home.start.title')}
+        </Text>
+        <Text variant="title-3">{t('student.home.start.heading')}</Text>
         <View style={{ gap: tokens.space['3'] }}>
           {STEPS.map((step, index) => (
             <View
@@ -78,13 +91,20 @@ export function StudentHomeEmpty({
             </View>
           ))}
         </View>
-      </Section>
+      </Card>
       <Section title={t('student.home.tracks.title')}>
         <List>
           {START_TRACKS.map((track) => (
             <ListRow
               key={track}
-              label={t(TRACK_LABEL[track])}
+              label={
+                <View style={{ gap: tokens.space['1'], minWidth: 0 }}>
+                  <Text weight="medium">{t(TAB_LABEL[track])}</Text>
+                  <Text variant="caption" tone="muted">
+                    {t(TRACK_TEXT[track], { gender: student.gender })}
+                  </Text>
+                </View>
+              }
               onPress={() => router.navigate({ pathname: DISCOVERY_ROUTE, params: { track } })}
             />
           ))}
