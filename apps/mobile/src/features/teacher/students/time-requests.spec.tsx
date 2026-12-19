@@ -18,7 +18,13 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime, formatWallClock, formatWeekday } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatTime,
+  formatWallClock,
+  formatWeekday,
+  formatWeekdayDate,
+} from '../../../lib/formatters';
 import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-double';
 import { NextMonthNotice } from './components/NextMonthNotice';
 import { TeacherTimeRequestCard } from './components/TeacherTimeRequestCard';
@@ -163,8 +169,9 @@ describe('the student’s request (006:T044; §C 18, §E 32)', () => {
 
   // 002:T238 (te46): «طلب تغيير الموعد الأسبوعي» as a sheet: the sentence naming the student, the
   // old ← new strip, «ردّ قبل …», and stacked «قبول التغيير» / «رفض، يبقى الموعد كما هو».
-  it('opens its answer sheet: the sentence, the strip, the answer-by line and the two answers', async () => {
-    requests['get']!.query.mockResolvedValue(got(request()));
+  it('opens its answer sheet: the sentence, the strip, «تبدأ من …» with the answer-by line and the two answers', async () => {
+    const STARTS = '2026-12-14T16:00:00.000Z';
+    requests['get']!.query.mockResolvedValue(got(request({ startsFrom: STARTS })));
     const week = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
       said(direction, 'common.format.weekdayTime', {
         weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
@@ -180,6 +187,14 @@ describe('the student’s request (006:T044; §C 18, §E 32)', () => {
             name: 'يوسف أحمد',
             old: week(direction, tuesday),
             new: week(direction, monday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.answer.startsAnswerBy', {
+            start: formatWeekdayDate(STARTS, ZONE, localeOf(direction)),
+            date: formatDate(DUE, ZONE, localeOf(direction)),
           }),
         ),
       ).toBeTruthy();

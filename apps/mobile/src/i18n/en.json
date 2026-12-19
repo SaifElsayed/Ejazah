@@ -3128,7 +3128,8 @@
       "asked": "{name} asks that the {old} sessions become {new} every week.",
       "answerBy": "The other times stay as they are. Answer before {date}; if you do not, the time stays as it is.",
       "accept": "Accept the change",
-      "refuse": "Decline, the time stays as it is"
+      "refuse": "Decline, the time stays as it is",
+      "startsAnswerBy": "It starts on {start}, and the other times stay as they are. Answer before {date}; if you do not, the time stays as it is."
     }
   }
 }

@@ -92,6 +92,12 @@ export const timeRequestView = z.object({
    * {new}»: `proposed` the old, `freed` the new); absent on the other kinds. Additive (R-API-9).
    */
   freed: timeRequestTime.nullable().exactOptional(),
+  /**
+   * 002:T238 (frames st81, te46): on `programme.timeRequests.get`'s open swap, the first session at the
+   * proposed time were it accepted now (the accept's `lastSwap.appliesFrom` rule, over the sessions the
+   * accept would move); null when it would move none. Absent elsewhere. Additive (R-API-9).
+   */
+  startsFrom: z.iso.datetime().nullable().exactOptional(),
 });
 
 /** What a send, an edit, a withdrawal or an answer leaves: the request. */

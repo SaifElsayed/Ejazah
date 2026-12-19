@@ -53,7 +53,7 @@
 // it in place of the details: awaiting the offer (its held times, the assessment's day, and the link to
 // «كل الحلقات»), the offer (with the pair's notes when edited since), or the offer not paid in time.
 // 002:T238 (diff B #42 to #48): «حلقة واحدة فقط» opens «طلب نقل حلقة واحدة» over the details
-// (`MoveOneSheet`), «موعدك كل أسبوع» the weekly change's sheet (`WeeklyChangeRow`); the coming
+// (`MoveOneSheet`), «موعدك كل أسبوع» the weekly change's sheet (`WeeklyChangeSheet`); the coming
 // sessions' move requests show under the card (`MoveRequestStates`), and the teacher's weekly request
 // opens its answer sheet.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
@@ -118,9 +118,9 @@ import { EnrollmentStatusBadge, PackageLine, TRACK_LABEL } from '../components/E
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
 import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
-import { SessionWhen, useSessionTime, zonesOf } from '../components/SessionWhen';
+import { SessionWhen, zonesOf } from '../components/SessionWhen';
 import { TimeRequestCard } from '../components/TimeRequestCard';
-import { useWeeklyChangeOpen, WeeklyChangeRow } from '../components/WeeklyChangeSheet';
+import { useWeeklyChangeOpen, WeeklyChangeSheet } from '../components/WeeklyChangeSheet';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
 import { useTimeRequest } from '../time-requests';
@@ -264,10 +264,10 @@ function Buttons({
   readonly enrollment: EnrollmentsGetOutput;
   readonly zone: string;
 }) {
-  const timeOf = useSessionTime();
   const moveOn = useMoveRequestOn();
   const weeklyOpen = useWeeklyChangeOpen(enrollment.enrollmentId);
   const [moving, setMoving] = useState(false);
+  const [weekly, setWeekly] = useState(false);
   const { next } = enrollment;
   const confirmed = enrollment.status === 'confirmed' && enrollment.paused !== true;
   return (
@@ -285,17 +285,21 @@ function Buttons({
         change={{
           ...(confirmed && moveOn && next !== undefined
             ? {
-                moveOne: {
-                  when: timeOf(next, zone),
-                  onPress: () => setMoving(true),
-                },
+                moveOne: { onPress: () => setMoving(true) },
               }
             : {}),
           ...(confirmed && enrollment.programme !== undefined && weeklyOpen
-            ? { weekly: <WeeklyChangeRow enrollmentId={enrollment.enrollmentId} zone={zone} /> }
+            ? { weekly: { onPress: () => setWeekly(true) } }
             : {}),
         }}
       />
+      {weekly ? (
+        <WeeklyChangeSheet
+          enrollmentId={enrollment.enrollmentId}
+          zone={zone}
+          onClose={() => setWeekly(false)}
+        />
+      ) : null}
       {moving ? (
         <MoveOneSheet
           enrollmentId={enrollment.enrollmentId}
