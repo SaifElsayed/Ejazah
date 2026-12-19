@@ -4,36 +4,33 @@
 // past the last moment an order can be created on the hold (`ORDER_NOT_PAYABLE`) the checkout is
 // over (`CheckoutExpired`). Another slot opens the teacher's page, where the booking sheet starts a
 // new checkout (FR-BOOK-12). The summary carries no track badge, as the board draws it.
+// 002:T236 (st49): on T231's result screen, the red `circle-x`; the row «أكمل الدفع خلال» counting to
+// the hold's `payBy` (`checkout.current`, while the hold is this enrollment's; at zero the checkout
+// is over, `CheckoutExpired`); Retry as «ادفع {amount}»; «اختر موعدًا آخر» as ghost; no package row.
 import { router } from 'expo-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
-import {
-  ActionBar,
-  Banner,
-  Button,
-  IconTile,
-  PageIntro,
-  Summary,
-} from '../../../../design/primitives';
-import { useT } from '../../../../i18n';
+import { Banner, Button, List, ListRow, ResultScreen, Text } from '../../../../design/primitives';
+import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import {
-  OutcomeLoading,
-  OutcomeScreen,
-  useEnrollmentParam,
-  useLeaveFor,
-  usePackageLine,
-} from '../components/OutcomeParts';
+import { useFormatters } from '../../../../lib/formatters';
+import { useCheckoutCurrent } from '../api';
+import { OutcomeLoading, useEnrollmentParam, useLeaveFor } from '../components/OutcomeParts';
+import { useSecondsLeft } from '../countdown';
 import { outcomeOf, outcomeRoute } from '../outcome';
 import { useCheckoutStatus, useRetryCheckout } from '../outcome-api';
+import { summaryPrice } from '../price';
 
 export function PaymentFailed() {
   const t = useT();
   const enrollmentId = useEnrollmentParam();
   const status = useCheckoutStatus(enrollmentId);
   const retryOrder = useRetryCheckout(enrollmentId);
-  const packageLine = usePackageLine();
+  const locale = useLocale();
+  const current = useCheckoutCurrent();
+  const held = current.data?.hold;
+  const payBy = held?.enrollmentId === enrollmentId ? held.payBy : undefined;
   const [retrying, setRetrying] = useState(false);
   const [refused, setRefused] = useState<ErrorMessage | null>(null);
   const outcome = status.data === undefined ? undefined : outcomeOf(status.data);
@@ -49,6 +46,7 @@ export function PaymentFailed() {
     );
   }
   const { summary } = status.data;
+  const amount = summaryPrice(summary, locale);
 
   async function retry(): Promise<void> {
     setRetrying(true);
@@ -68,11 +66,19 @@ export function PaymentFailed() {
   }
 
   return (
-    <OutcomeScreen
-      footer={
-        <ActionBar>
+    <ResultScreen
+      icon="circle-x"
+      tone="danger"
+      title={t('student.checkoutFailed.title')}
+      lede={t('student.checkoutFailed.lede')}
+      actions={
+        <>
           <Button
-            label={t('common.action.retry')}
+            label={
+              amount === null
+                ? t('student.checkout.payNoAmount')
+                : t('student.checkout.pay', { amount })
+            }
             layout="block"
             loading={retrying}
             disabled={retrying}
@@ -80,7 +86,7 @@ export function PaymentFailed() {
           />
           <Button
             label={t('student.checkoutFailed.chooseAnotherSlot')}
-            variant="secondary"
+            variant="ghost"
             layout="block"
             disabled={retrying}
             onPress={() =>
@@ -90,25 +96,43 @@ export function PaymentFailed() {
               })
             }
           />
-        </ActionBar>
+        </>
       }
     >
-      <IconTile icon={{ name: 'alert-circle' }} tone="neutral" size="xl" round />
-      <PageIntro
-        title={t('student.checkoutFailed.title')}
-        lede={t('student.checkoutFailed.lede')}
-      />
-      <Summary
-        rows={[
-          { label: t('student.checkout.package'), value: packageLine(summary) },
-          { label: t('student.checkout.teacher'), value: summary.teacher.displayName },
-        ]}
-      />
+      {payBy === undefined ? null : <PayWithinRow payBy={payBy} enrollmentId={enrollmentId} />}
       {refused !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(refused.key, refused.values)}
         </Banner>
       ) : null}
-    </OutcomeScreen>
+    </ResultScreen>
+  );
+}
+
+/** «أكمل الدفع خلال» counting to `payBy`; at zero the checkout is over (`CheckoutExpired`). */
+function PayWithinRow({
+  payBy,
+  enrollmentId,
+}: {
+  readonly payBy: string;
+  readonly enrollmentId: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const seconds = useSecondsLeft(payBy);
+  useEffect(() => {
+    if (seconds === 0) router.replace(outcomeRoute('expired', enrollmentId));
+  }, [seconds, enrollmentId]);
+  return (
+    <List>
+      <ListRow
+        label={t('student.checkoutFailed.payWithin')}
+        value={
+          <Text variant="body" weight="medium" ltr>
+            {format.countdown(seconds)}
+          </Text>
+        }
+      />
+    </List>
   );
 }

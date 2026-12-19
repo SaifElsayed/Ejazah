@@ -284,7 +284,8 @@ describe('Checkout: the one payment summary (FR-358)', () => {
         expect(screen.getByText(said(direction, 'student.checkout.total'))).toBeTruthy();
         expect(screen.getByText(price(direction, 120_000))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.note.gateway'))).toBeTruthy();
+        // 002:T236 (round 1, 8): no gateway line.
+        expect(screen.queryByText(/بطاقتك|card details/u)).toBeNull();
         expect(
           screen.getByRole('button', {
             name: said(direction, 'student.checkout.pay', { amount: price(direction, 120_000) }),
@@ -342,7 +343,6 @@ describe('Checkout: the one payment summary (FR-358)', () => {
           1,
         );
         expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Recitation package:/)).toBeNull();
-        expect(screen.getByText(said(direction, 'student.checkout.note.gateway'))).toBeTruthy();
       },
     );
   });
@@ -363,7 +363,8 @@ describe('Checkout: the countdown by secondsUntil (FR-358, R-217)', () => {
     expect(screen.getByText(said('rtl', 'common.state.offline'))).toBeTruthy();
   });
 
-  it('falls to CheckoutExpired at zero, with the summary and «ملغى»', async () => {
+  // 002:T236 (st50): the result screen with no summary.
+  it('falls to CheckoutExpired at zero', async () => {
     mockApi.api.checkout.current.query.mockResolvedValue(
       hold({ payBy: '2026-11-09T10:00:03.000Z' }),
     );
@@ -372,9 +373,7 @@ describe('Checkout: the countdown by secondsUntil (FR-358, R-217)', () => {
     await advance(3_000);
     expect(await screen.findByText(said('rtl', 'student.checkoutExpired.title'))).toBeTruthy();
     expect(screen.getByText(said('rtl', 'student.checkoutExpired.lede'))).toBeTruthy();
-    expect(screen.getByText(recitationSummary.teacher.displayName)).toBeTruthy();
-    expect(screen.getByText(said('rtl', 'status.enrollment.cancelled'))).toBeTruthy();
-    expect(screen.queryByText(said('rtl', 'student.checkout.note.gateway'))).toBeNull();
+    expect(screen.queryByText(recitationSummary.teacher.displayName)).toBeNull();
   });
 
   it('runs to payBy, not to the hold’s expiry: at payBy the grace is left but Pay is not', async () => {
@@ -583,18 +582,19 @@ describe('CheckoutExpired (FR-PAYG-6, FR-BOOK-9)', () => {
     summary: recitationSummary,
   };
 
-  it('shows the enrollment it is given, «ملغى», and never the backend reason', async () => {
+  // 002:T236 (st50): the result screen alone, no summary and no status row.
+  it('reads the enrollment it is given, and draws no summary and never the backend reason', async () => {
     mockParams = { enrollmentId: ENROLLMENT_ID };
     mockApi.api.checkout.status.query.mockResolvedValue(cancelled);
     await inBothDirections(
       withQueries(() => <CheckoutExpiredRoute />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(recitationSummary.teacher.displayName)).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkoutExpired.title'))).toBeTruthy();
+        expect(
+          await screen.findByText(said(direction, 'student.checkoutExpired.title')),
+        ).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkoutExpired.lede'))).toBeTruthy();
-        expect(screen.getByText(packageValue(direction))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkoutExpired.status'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'status.enrollment.cancelled'))).toBeTruthy();
+        expect(screen.queryByText(recitationSummary.teacher.displayName)).toBeNull();
+        expect(screen.queryByText(said(direction, 'status.enrollment.cancelled'))).toBeNull();
         expect(screen.queryByText(/payment_expired/)).toBeNull();
       },
     );
@@ -603,7 +603,7 @@ describe('CheckoutExpired (FR-PAYG-6, FR-BOOK-9)', () => {
     });
   });
 
-  it('starts over on the teacher’s profile, and goes home', async () => {
+  it('starts over on the teacher’s profile, with no home button (002:T236)', async () => {
     mockParams = { enrollmentId: ENROLLMENT_ID };
     mockApi.api.checkout.status.query.mockResolvedValue(cancelled);
     await renderAr(<CheckoutExpiredRoute />);
@@ -614,8 +614,7 @@ describe('CheckoutExpired (FR-PAYG-6, FR-BOOK-9)', () => {
       pathname: '/(student)/discovery/[teacherId]',
       params: { teacherId: TEACHER_ID },
     });
-    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'common.action.home') }));
-    expect(mockNavigate).toHaveBeenCalledWith('dismissTo', '/');
+    expect(screen.queryByRole('button', { name: said('rtl', 'common.action.home') })).toBeNull();
   });
 
   it('asks nothing without an enrollment, and starts over from discovery', async () => {
@@ -640,11 +639,13 @@ describe('CheckoutPrevious (FR-BOOK-12 (c))', () => {
     await inBothDirections(
       withQueries(() => <CheckoutPrevious />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(recitationSummary.teacher.displayName)).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.title'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkoutPrevious.title'))).toBeTruthy();
-        expect(screen.getByText(packageValue(direction))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.amount'))).toBeTruthy();
+        // 002:T236 (st52): one row for the earlier order, no bar title.
+        expect(
+          await screen.findByText(said(direction, 'student.checkoutPrevious.title')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.checkoutPrevious.previousOrder')),
+        ).toBeTruthy();
         expect(screen.getByText(price(direction, 120_000))).toBeTruthy();
         expect(
           screen.getByText(said(direction, 'student.checkoutPrevious.payWithin')),

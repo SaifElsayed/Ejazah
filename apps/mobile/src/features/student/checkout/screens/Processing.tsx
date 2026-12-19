@@ -8,19 +8,15 @@
 // status cached from an earlier order (a Retry's failure) never sends the student back, and when the
 // read made on opening fails the screen shows its retry state (T086). A later failed read of the
 // configuration changes nothing: its numbers are already known (PR #169's review, round 1, Minor 1).
+// 002:T236 (st46): on T231's result screen, the orange hourglass with «جارٍ إتمام الدفع…» and
+// «{package} · {amount}»; once released, the same hero with the orange banner (the delay, the push
+// and «اشتراكاتي») and the secondary «اشتراكاتي».
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { Redirect, router, useRootNavigationState } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import {
-  ActionBar,
-  Button,
-  IconTile,
-  PageIntro,
-  Spinner,
-  Text,
-} from '../../../../design/primitives';
+import { Banner, Button, ResultScreen, Spinner, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { OfflineNotice } from '../../../shared/states';
@@ -81,18 +77,53 @@ export function Processing() {
       />
     );
   }
-  if (released) return <Released />;
+  return <Completing summary={status.data?.summary} released={released} onRetry={retry} />;
+}
+
+/** «جارٍ إتمام الدفع…» with its line; released, the delay's banner and «اشتراكاتي» (FR-381, FR-384). */
+function Completing({
+  summary,
+  released,
+  onRetry,
+}: {
+  readonly summary: CheckoutSummary | undefined;
+  readonly released: boolean;
+  readonly onRetry: () => void;
+}) {
+  const t = useT();
+  const line = useWaitingLine();
   return (
-    <OutcomeScreen>
-      <OfflineNotice onRetry={retry} />
-      <View
-        accessibilityState={{ busy: true }}
-        style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: tokens.space['4'] }}
-      >
-        <Spinner size="lg" />
-        <Waiting summary={status.data?.summary} />
-      </View>
-    </OutcomeScreen>
+    <ResultScreen
+      icon="hourglass"
+      tone="warning"
+      title={t('student.checkoutProcessing.title')}
+      {...(summary === undefined ? {} : { lede: line(summary) })}
+      {...(released
+        ? {
+            actions: (
+              <Button
+                label={t('student.checkout.toEnrollments')}
+                variant="secondary"
+                layout="block"
+                onPress={() => router.replace(ENROLLMENTS_ROUTE)}
+              />
+            ),
+          }
+        : {})}
+    >
+      {released ? (
+        <Banner icon={{ name: 'clock' }} tone="warning">
+          <View style={{ gap: tokens.space['1'] }}>
+            <Text weight="bold">{t('student.checkoutProcessing.delayed.title')}</Text>
+            <Text>{t('student.checkoutProcessing.delayed.banner')}</Text>
+          </View>
+        </Banner>
+      ) : (
+        <View accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">
+          <OfflineNotice onRetry={onRetry} />
+        </View>
+      )}
+    </ResultScreen>
   );
 }
 
@@ -140,18 +171,23 @@ function hasScreenBehind(state: StackState | undefined): boolean {
   return index > 0 || hasScreenBehind(state.routes[index]?.state);
 }
 
-/** The title, then «{package} · {amount}» once the enrollment is read. */
-function Waiting({ summary }: { readonly summary: CheckoutSummary | undefined }) {
+/** «{package} · {amount}», the package alone where no amount is drawn (006:T075). */
+function useWaitingLine(): (read: CheckoutSummary) => string {
   const t = useT();
   const locale = useLocale();
   const packageLine = usePackageLine();
-  // 006:T075: the package alone where no amount is drawn.
-  const lineOf = (read: CheckoutSummary) => {
+  return (read) => {
     const amount = summaryPrice(read, locale);
     return amount === null
       ? packageLine(read)
       : t('student.checkoutProcessing.summary', { package: packageLine(read), amount });
   };
+}
+
+/** The title, then «{package} · {amount}» once the enrollment is read. */
+function Waiting({ summary }: { readonly summary: CheckoutSummary | undefined }) {
+  const t = useT();
+  const lineOf = useWaitingLine();
   return (
     <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', gap: tokens.space['2'] }}>
       <Text variant="title-3" align="center">
@@ -163,29 +199,5 @@ function Waiting({ summary }: { readonly summary: CheckoutSummary | undefined })
         </Text>
       )}
     </View>
-  );
-}
-
-/** `ProcessingDelayed`: the student is released, the enrollment Confirming (FR-381, FR-384). */
-function Released() {
-  const t = useT();
-  return (
-    <OutcomeScreen
-      footer={
-        <ActionBar>
-          <Button
-            label={t('student.checkout.toEnrollments')}
-            layout="block"
-            onPress={() => router.replace(ENROLLMENTS_ROUTE)}
-          />
-        </ActionBar>
-      }
-    >
-      <IconTile icon={{ name: 'clock' }} tone="warning" size="xl" round />
-      <PageIntro
-        title={t('student.checkoutProcessing.delayed.title')}
-        lede={t('student.checkoutProcessing.delayed.inApp')}
-      />
-    </OutcomeScreen>
   );
 }

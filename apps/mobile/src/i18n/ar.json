@@ -1533,13 +1533,11 @@
       "a11y": {
         "order": "الطلب"
       },
-      "amount": "المبلغ",
-      "amountPaid": "المبلغ المدفوع",
-      "enrollment": "الاشتراك",
+      "assessment": "حلقة التقييم",
+      "assessmentPackage": "{package} · حلقة التقييم",
       "firstSession": "أول حلقة",
       "lastSession": "آخر حلقة",
       "note": {
-        "gateway": "تختار طريقة الدفع على صفحة الدفع، ولا نحفظ بيانات بطاقتك.",
         "remedy": "إن غاب المعلم عن حلقة تُعوَّض بحلقة تعويضية.",
         "assessment": "يُخصم هذا المبلغ من ثمن الباقة إن أكملت، ولا يُسترد إن لم تُكمل. تبقى مواعيدك محجوزة حتى يصلك عرض {gender, select, female {المعلمة} other {الشيخ}}."
       },
@@ -1553,18 +1551,20 @@
       "slotWithCity": "{slot} ({city})",
       "summaryChanged": "تغيّرت الباقة منذ أن رأيتها. راجع الطلب كما هو الآن ثم ادفع.",
       "teacher": "المعلم",
+      "timesJoin": "، ",
       "title": "مراجعة الطلب",
-      "toEnrollments": "إلى اشتراكاتي",
+      "toEnrollments": "اشتراكاتي",
       "total": "الإجمالي",
-      "weeklySlot": "الموعد الأسبوعي"
+      "weeklySlot": "الموعد الأسبوعي",
+      "weeklyTimeValue": "{weekday} {time}",
+      "weeklyTimes": "مواعيدك الأسبوعية"
     },
     "checkoutConfirmed": {
-      "a11y": {
-        "receipt": "الإيصال"
-      },
       "date": "التاريخ",
+      "every": "كل {day, select, 0 {أحد} 1 {اثنين} 2 {ثلاثاء} 3 {أربعاء} 4 {خميس} 5 {جمعة} other {سبت}} {time}",
+      "everyJoin": "{first} و{next}",
       "firstSessionMoved": "تأخّر تأكيد الدفع، فانتقلت أول حلقة من {quoted} إلى {actual}.",
-      "lede": "حلقاتك كل يوم {weekday} {time}، من {date}.",
+      "ledeTimes": "حلقاتك {times}، من {date}.",
       "sessionDate": "{date} · {time}",
       "sessionN": "الحلقة {n}",
       "sessions": "حلقاتك",
@@ -1575,7 +1575,6 @@
     "checkoutExpired": {
       "lede": "أُلغي الطلب ولم يُخصم منك شيء.",
       "startOver": "ابدأ من جديد",
-      "status": "الحالة",
       "title": "انتهى وقت الدفع"
     },
     "checkoutFailed": {
@@ -1597,15 +1596,13 @@
     },
     "checkoutProcessing": {
       "delayed": {
-        "inApp": "حين يتأكّد دفعك يظهر اشتراكك مؤكَّدًا في اشتراكاتي.",
-        "text": "سيصلك إشعار عند اكتماله.",
+        "banner": "سيصلك إشعار عند اكتماله، ويظهر اشتراكك مؤكَّدًا في اشتراكاتي.",
         "title": "يستغرق الدفع وقتًا أطول قليلًا"
       },
       "summary": "{package} · {amount}",
       "title": "جارٍ إتمام الدفع…"
     },
     "checkoutSlotUnavailable": {
-      "enrollmentStatus": "حالة الاشتراك",
       "lede": "أُلغي الحجز، وسنتواصل معك بشأن المبلغ المدفوع.",
       "title": "وصلت دفعتك، لكن الموعد لم يعد متاحًا"
     },
@@ -2274,12 +2271,12 @@
         "disabled": "موقوف حجزه",
         "free": "متاح"
       },
-      "lockedBanner": "\u200Fلن تظهر مواعيدك للطلاب حتى يتم التحقق من حساب الاستلام",
+      "lockedBanner": "‏لن تظهر مواعيدك للطلاب حتى يتم التحقق من حساب الاستلام",
       "noSlotsOn": "{days}: لا مواعيد",
       "slot": "{time} · {minutes} د",
       "subtitle": "بتوقيتك: {city} · تتكرر كل أسبوع",
       "title": "مواعيدي",
-      "unpublished": "\u200Fغير منشورة"
+      "unpublished": "‏غير منشورة"
     },
     "cancel": {
       "picker": {

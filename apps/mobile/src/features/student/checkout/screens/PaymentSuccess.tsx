@@ -8,39 +8,35 @@
 // status carries no confirmation instant, and the enrollment's page is T050's.
 // 005:T020 (FR-623): a confirmed booking is where a push first matters, so the push permission is
 // asked once the server reports it confirmed (`useAskForPush`, never at sign-in).
+// 002:T236 (st47; the owner's round 1, 8 and round 2, 4): on T231's result screen, the lede names
+// every weekly time the sessions fall on («كل سبت 10:00 ص وكل ثلاثاء 4:00 م»), the first three
+// sessions then the last, and «عرض الاشتراك» opens the enrollment; no receipt rows (the receipt comes
+// with «مدفوعاتي» in v1.1).
 import type { CheckoutStatusOutput, EnrollmentSession } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
-  ActionBar,
   Banner,
   Button,
-  IconTile,
-  PageIntro,
+  List,
+  ListRow,
+  ResultScreen,
   Section,
-  Summary,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useLocale, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useAskForPush } from '../../../shared/push';
-import {
-  EnrollmentValue,
-  OrderReference,
-  OutcomeLoading,
-  OutcomeScreen,
-  useEnrollmentParam,
-  useLeaveFor,
-} from '../components/OutcomeParts';
-import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
+import { ENROLLMENT_ROUTE } from '../../enrollments/api';
+import { OutcomeLoading, useEnrollmentParam, useLeaveFor } from '../components/OutcomeParts';
+import { outcomeOf } from '../outcome';
 import { useCheckoutStatus } from '../outcome-api';
-import { amountRow, summaryPrice } from '../price';
 
 /** The sessions the board lists by name; a line names the last of the rest. */
-const LISTED_SESSIONS = 2;
+const LISTED_SESSIONS = 3;
 
 export function PaymentSuccess() {
   const enrollmentId = useEnrollmentParam();
@@ -63,46 +59,65 @@ export function PaymentSuccess() {
       />
     );
   }
-  return <Receipt status={status.data} zone={zone} />;
+  return <Receipt status={status.data} zone={zone} enrollmentId={enrollmentId} />;
+}
+
+/** The weekly times the sessions fall on, in the order they first come, in `zone`. */
+function weeklyTimesOf(
+  sessions: readonly EnrollmentSession[],
+  zone: string,
+  timeOf: (instant: string) => string,
+): { readonly day: number; readonly time: string }[] {
+  const seen = new Map<string, { readonly day: number; readonly time: string }>();
+  for (const { startsAt } of sessions) {
+    const time = { day: weekdayIn(startsAt, zone), time: timeOf(startsAt) };
+    const key = `${time.day} ${time.time}`;
+    if (!seen.has(key)) seen.set(key, time);
+  }
+  return [...seen.values()];
 }
 
 function Receipt({
   status,
   zone,
+  enrollmentId,
 }: {
   readonly status: CheckoutStatusOutput;
   readonly zone: string;
+  readonly enrollmentId: string;
 }) {
   const t = useT();
-  const locale = useLocale();
   const format = useFormatters();
   const sessions = status.sessions ?? [];
   const first = sessions[0];
+  const times = weeklyTimesOf(sessions, zone, (instant) => format.time(instant, zone)).map(
+    ({ day, time }) => t('student.checkoutConfirmed.every', { day, time }),
+  );
   return (
-    <OutcomeScreen
-      footer={
-        <ActionBar>
-          <Button
-            label={t('student.checkout.toEnrollments')}
-            layout="block"
-            onPress={() => router.replace(ENROLLMENTS_ROUTE)}
-          />
-        </ActionBar>
+    <ResultScreen
+      icon="circle-check"
+      tone="primary"
+      title={t('student.checkoutConfirmed.title')}
+      {...(first === undefined
+        ? {}
+        : {
+            lede: t('student.checkoutConfirmed.ledeTimes', {
+              times: times.reduce((list, next) =>
+                t('student.checkoutConfirmed.everyJoin', { first: list, next }),
+              ),
+              date: format.date(first.startsAt, zone),
+            }),
+          })}
+      actions={
+        <Button
+          label={t('student.checkoutConfirmed.viewEnrollment')}
+          layout="block"
+          onPress={() =>
+            router.replace({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } })
+          }
+        />
       }
     >
-      <IconTile icon={{ name: 'circle-check' }} tone="primary" size="xl" round />
-      <PageIntro
-        title={t('student.checkoutConfirmed.title')}
-        {...(first === undefined
-          ? {}
-          : {
-              lede: t('student.checkoutConfirmed.lede', {
-                weekday: format.weekday(weekdayIn(first.startsAt, zone)),
-                time: format.time(first.startsAt, zone),
-                date: format.date(first.startsAt, zone),
-              }),
-            })}
-      />
       {status.firstSessionMoved === undefined ? null : (
         <Banner icon={{ name: 'calendar' }} tone="info">
           {t('student.checkoutConfirmed.firstSessionMoved', {
@@ -111,27 +126,8 @@ function Receipt({
           })}
         </Banner>
       )}
-      <View accessibilityLabel={t('student.checkoutConfirmed.a11y.receipt')}>
-        <Summary
-          rows={[
-            {
-              label: t('student.checkout.enrollment'),
-              value: <EnrollmentValue summary={status.summary} track />,
-            },
-            {
-              label: t('student.checkout.orderNumber'),
-              value: <OrderReference reference={status.lastOrder.reference} />,
-            },
-            ...amountRow(
-              t('student.checkout.amountPaid'),
-              summaryPrice(status.summary, locale),
-              'total',
-            ),
-          ]}
-        />
-      </View>
       {sessions.length === 0 ? null : <Sessions sessions={sessions} zone={zone} />}
-    </OutcomeScreen>
+    </ResultScreen>
   );
 }
 
@@ -147,15 +143,18 @@ function Sessions({
   const last = sessions[sessions.length - 1];
   return (
     <Section title={t('student.checkoutConfirmed.sessions')}>
-      <Summary
-        rows={sessions.slice(0, LISTED_SESSIONS).map((session) => ({
-          label: t('student.checkoutConfirmed.sessionN', { n: session.sequenceNumber }),
-          value: t('student.checkoutConfirmed.sessionDate', {
-            date: format.date(session.startsAt, zone),
-            time: format.time(session.startsAt, zone),
-          }),
-        }))}
-      />
+      <List>
+        {sessions.slice(0, LISTED_SESSIONS).map((session) => (
+          <ListRow
+            key={session.sequenceNumber}
+            label={t('student.checkoutConfirmed.sessionN', { n: session.sequenceNumber })}
+            value={t('student.checkoutConfirmed.sessionDate', {
+              date: format.date(session.startsAt, zone),
+              time: format.time(session.startsAt, zone),
+            })}
+          />
+        ))}
+      </List>
       {last === undefined || sessions.length <= LISTED_SESSIONS ? null : (
         <View style={{ paddingHorizontal: tokens.space['1'] }}>
           <Text variant="caption" tone="muted">

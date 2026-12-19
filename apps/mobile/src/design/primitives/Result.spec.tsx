@@ -120,4 +120,17 @@ describe('ResultScreen (zR)', () => {
       },
     );
   });
+
+  // 002:T236: a result still awaited («جارٍ إتمام الدفع» before its time runs out) has no footer.
+  it('draws no footer when it has no actions', async () => {
+    await inBothDirections(
+      () => <ResultScreen icon="hourglass" tone="warning" title="جارٍ إتمام الدفع…" />,
+      (rendered) => {
+        const footer = nodesOf(rendered).find(
+          (node) => styleOf(node)['paddingBottom'] === tokens.layout['inset-bottom'],
+        );
+        expect(footer).toBeUndefined();
+      },
+    );
+  });
 });

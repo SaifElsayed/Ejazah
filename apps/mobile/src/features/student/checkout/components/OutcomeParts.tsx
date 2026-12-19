@@ -7,9 +7,9 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Skeleton, Text } from '../../../../design/primitives';
+import { Skeleton, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
@@ -42,39 +42,6 @@ export function usePackageLine(): (summary: CheckoutSummary) => string {
       subject: nameOf(summary),
       count: summary.sessionCount,
     });
-}
-
-const TRACK_LABEL: Readonly<Record<CheckoutSummary['track'], MessageKey>> = {
-  recitation: 'common.track.recitation',
-  ijazah_track: 'common.track.ijazahTrack',
-};
-
-/** «{teacher} · {package}», with the track badge where the board draws it. */
-export function EnrollmentValue({
-  summary,
-  track = false,
-}: {
-  readonly summary: CheckoutSummary;
-  readonly track?: boolean;
-}) {
-  const t = useT();
-  const packageLine = usePackageLine();
-  return (
-    <View style={{ flexShrink: 1, alignItems: 'flex-end', gap: tokens.space['1'] }}>
-      <Text weight="medium" align="end">
-        {t('common.package.withTeacher', {
-          teacher: summary.teacher.displayName,
-          package: packageLine(summary),
-        })}
-      </Text>
-      {track ? (
-        <Badge
-          label={t(TRACK_LABEL[summary.track])}
-          tone={summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
-        />
-      ) : null}
-    </View>
-  );
 }
 
 /** An outcome screen: no back (the order is behind it), the body, and its actions at the foot. */
