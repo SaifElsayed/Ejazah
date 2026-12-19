@@ -272,9 +272,19 @@ const payButton = (direction: Direction, amount: number) =>
     }),
   });
 
-/** The panel has drawn: its title. */
+/**
+ * The panel has drawn: its title; or, 002:T237, the offer's own page (`soffer`), titled in its bar,
+ * which the details open in place of the panel while an offer waits.
+ */
 const shown = async (direction: Direction) =>
-  expect(await screen.findByText(said(direction, 'programme.student.title'))).toBeTruthy();
+  waitFor(() =>
+    expect(
+      screen.queryAllByText(said(direction, 'programme.student.title')).length +
+        screen.queryAllByRole('header', {
+          name: said(direction, 'programme.student.offer.title', { gender: 'male' }),
+        }).length,
+    ).toBeGreaterThan(0),
+  );
 
 describe('the offer (FR-706, FR-710, FR-713)', () => {
   // 006:T050's R2 frame (rule d): the rows «مدة الحلقة» and «عدد الحلقات» in place of the package line,
@@ -286,10 +296,13 @@ describe('the offer (FR-706, FR-710, FR-713)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       const locale = localeOf(direction);
       await shown(direction);
-      expect(screen.getByText(said(direction, 'programme.student.state.offered'))).toBeTruthy();
+      // 002:T237: the offer's own page names it in its bar and draws no state badge (`soffer`).
       expect(
-        screen.getByText(said(direction, 'programme.student.offer.title', { gender: 'male' })),
+        screen.getByRole('header', {
+          name: said(direction, 'programme.student.offer.title', { gender: 'male' }),
+        }),
       ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'programme.student.state.offered'))).toBeNull();
       // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
       expect(screen.getByText(said(direction, 'programme.student.offer.notes'))).toBeTruthy();
       expect(screen.getByText(OFFER.assessmentNotes)).toBeTruthy();

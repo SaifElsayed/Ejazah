@@ -8,27 +8,32 @@
 // offer awaiting payment says «ادفع قبل {date} {time}» from the server's `payReminderFrom` on.
 // 006:T052 (SRS DEC-146; FR-803): with `onBookAgain`, «احجز مجددًا مع الشيخ» under the details, its
 // own button in the pressable card, as the home's hero has.
+// 002:T237 (diff B #20, #21; frames «اشتراكاتي», «اشتراكاتي المنتهية»; app.js `enr2`, `prog`): the
+// card as drawn: the package and its badge, the teacher titled (or «… · اكتمل {date}»), «الحلقة
+// القادمة: {date · time}» on one line, then «تمت n من m» and «حتى {date}» over one bar, in place of the
+// three counts. No badge for a running or a completed one (the frame's words say it): «متوقف مؤقتًا», an
+// awaiting payment's order badge, and an ended tab's terminated or cancelled one keep theirs (FR-495).
+// «احجز مجددًا مع الشيخ» under the card, outside it.
 import type { StudentEnrollmentItem } from '@ijazah/contracts';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Button, Card, Stats, Text } from '../../../../design/primitives';
+import { Badge, Button, Card, Progress, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { usePackageName } from '../../../shared/packages';
 import { useFormatters } from '../../../../lib/formatters';
-import { usePartyName } from '../../../../lib/party';
+import { useTeacherName } from '../../../../lib/party';
 import { PayReminder } from '../../programme';
 import { ENROLLMENT_STATUS, PAUSED_ENROLLMENT } from '../status';
 import { EndedByAdmin } from './EndedByAdmin';
-import { SessionWhen } from './SessionWhen';
 
 /** The active tab's statuses: an enrollment runs until its last session. */
 const isActive = (status: StudentEnrollmentItem['status']) =>
   status === 'pending_payment' || status === 'confirmed';
 
-const TRACK_LABEL: Readonly<Record<StudentEnrollmentItem['summary']['track'], MessageKey>> = {
+export const TRACK_LABEL: Readonly<Record<StudentEnrollmentItem['summary']['track'], MessageKey>> = {
   recitation: 'common.track.recitation',
   ijazah_track: 'common.track.ijazahTrack',
 };
@@ -82,21 +87,6 @@ export function EnrollmentStatusBadge({
   return <Badge label={t(badge.label)} tone={badge.tone} />;
 }
 
-/** Upcoming, completed and remaining sessions, as the server counted them (FR-390, FR-392). */
-export function SessionCounts({ item }: { readonly item: StudentEnrollmentItem }) {
-  const t = useT();
-  const format = useFormatters();
-  return (
-    <Stats
-      items={[
-        { value: format.number(item.completed), label: t('student.enrollments.stat.completed') },
-        { value: format.number(item.upcoming), label: t('student.enrollments.stat.upcoming') },
-        { value: format.number(item.remaining), label: t('student.enrollments.stat.remaining') },
-      ]}
-    />
-  );
-}
-
 /** «احجز مجددًا مع الشيخ», or «المعلمة» to a student of hers, by the student's own gender (FR-803). */
 function BookAgain({ onPress }: { readonly onPress: () => void }) {
   const t = useT();
@@ -131,9 +121,10 @@ export function EnrollmentCard({
 }) {
   const t = useT();
   const format = useFormatters();
-  const partyName = usePartyName();
-  const teacher = partyName(item.teacher, 'teacher');
+  const teacherName = useTeacherName();
+  const teacher = teacherName(item.teacher);
   const { next, last } = item;
+  const active = isActive(item.status);
   const completedOn =
     item.status === 'completed' && last !== undefined
       ? t('student.enrollments.card.completedOn', {
@@ -141,42 +132,67 @@ export function EnrollmentCard({
           date: format.date(last.startsAt, zone),
         })
       : undefined;
-  return (
+  // 002:T237: the frame draws no status for a running or a completed one; the others still say theirs.
+  const badge =
+    item.paused || (item.status !== 'confirmed' && item.status !== 'completed') ? (
+      <EnrollmentStatusBadge status={item.status} paused={item.paused} pending={pendingBadge} />
+    ) : null;
+  const card = (
     <Card onPress={onPress}>
-      <PackageLine summary={item.summary} />
-      <View
-        style={{
-          flexDirection: 'row',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['2'],
-        }}
-      >
-        <Text tone="muted">{completedOn ?? teacher}</Text>
-        <EnrollmentStatusBadge status={item.status} paused={item.paused} pending={pendingBadge} />
+      <View style={{ gap: tokens.space['1'] }}>
+        <PackageLine summary={item.summary} />
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: tokens.space['2'],
+          }}
+        >
+          <Text variant="callout" tone="muted">
+            {completedOn ?? teacher}
+          </Text>
+          {badge}
+        </View>
       </View>
       <EndedByAdmin endedByAdmin={item.endedByAdmin} />
       <PayReminder programme={item.programme} zone={zone} />
-      {next === undefined ? null : (
-        <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="callout" weight="medium">
-            {t(
-              next.sequenceNumber === 1
-                ? 'student.enrollments.card.firstSession'
-                : 'student.enrollments.card.nextSession',
-            )}
-          </Text>
-          <SessionWhen session={next} zone={zone} />
-        </View>
-      )}
-      <SessionCounts item={item} />
-      {last === undefined || !isActive(item.status) ? null : (
-        <Text variant="caption" tone="muted">
-          {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
+      {next === undefined || !active ? null : (
+        <Text variant="callout">
+          {t('student.enrollments.card.nextLine', {
+            when: t('common.format.dateTime', {
+              date: format.date(next.startsAt, zone),
+              time: format.time(next.startsAt, zone),
+            }),
+          })}
         </Text>
       )}
-      {onBookAgain === undefined ? null : <BookAgain onPress={onBookAgain} />}
+      <View style={{ gap: tokens.space['2'] }}>
+        <View
+          style={{ flexDirection: 'row', justifyContent: 'space-between', gap: tokens.space['2'] }}
+        >
+          <Text variant="caption" tone="muted">
+            {t('student.enrollments.card.done', {
+              done: item.completed,
+              total: item.summary.sessionCount,
+            })}
+          </Text>
+          {last === undefined || !active ? null : (
+            <Text variant="caption" tone="muted">
+              {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
+            </Text>
+          )}
+        </View>
+        <Progress done={item.completed} total={item.summary.sessionCount} segments={false} />
+      </View>
     </Card>
+  );
+  if (onBookAgain === undefined) return card;
+  return (
+    <View style={{ gap: tokens.space['2'] }}>
+      {card}
+      <BookAgain onPress={onBookAgain} />
+    </View>
   );
 }

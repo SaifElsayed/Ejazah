@@ -20,7 +20,6 @@ import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatNumber } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { EnrollmentDetail, Enrollments, EnrollmentsEnded } from './index';
 
@@ -132,15 +131,13 @@ function expectPausedCard(direction: Direction, status: keyof typeof STATUS_WORD
 }
 
 describe('the student’s lists draw a paused enrollment as «متوقف مؤقتًا» (T074, FR-506)', () => {
-  it('on the active tab: the paused word in place of «جارٍ», no session line, the counts kept', async () => {
+  // 002:T237: the counts gave way to «تمت n من m» over the bar (`enr2`).
+  it('on the active tab: the paused word in place of «جارٍ», no session line, the bar kept', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue({ items: [pausedAs('confirmed')] });
     await inBothDirections(within(<Enrollments />), async (_rendered, direction) => {
-      const locale = direction === 'rtl' ? 'ar' : 'en';
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       expectPausedCard(direction, 'confirmed');
-      expect(screen.getByText(formatNumber(3, locale))).toBeTruthy();
-      expect(screen.getByText(formatNumber(0, locale))).toBeTruthy();
-      expect(screen.getByText(formatNumber(5, locale))).toBeTruthy();
+      expect(screen.getByRole('progressbar')).toBeTruthy();
     });
   });
 
@@ -152,15 +149,22 @@ describe('the student’s lists draw a paused enrollment as «متوقف مؤق�
     });
   });
 
-  it('an enrollment not paused: its status’s word and its next session, never the paused word', async () => {
+  // 002:T237: a running card draws no badge (`enr2`), and its next session on one line.
+  it('an enrollment not paused: no badge and its next session, never the paused word', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue({ items: [running] });
     await inBothDirections(within(<Enrollments />), async (_rendered, direction) => {
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       const word = said(direction, 'status.enrollment.confirmed');
-      expect(screen.getAllByText(word)).toHaveLength(tabsSaying(direction, word) + 1);
+      expect(screen.queryAllByText(word)).toHaveLength(tabsSaying(direction, word));
       expect(
-        screen.getByText(said(direction, 'student.enrollments.card.nextSession')),
-      ).toBeTruthy();
+        screen
+          .queryAllByText(/./)
+          .some((node) =>
+            String(node.props.children).startsWith(
+              said(direction, 'student.enrollments.card.nextLine', { when: '' }).trim().slice(0, 6),
+            ),
+          ),
+      ).toBe(true);
       expect(screen.queryByText(said(direction, 'status.enrollment.paused'))).toBeNull();
     });
   });

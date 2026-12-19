@@ -35,7 +35,6 @@ import { type Locale, type MessageKey, type MessageValues, translate } from '../
 import { ME_QUERY_KEY } from '../../../lib/account';
 import {
   formatDate,
-  formatNumber,
   formatTime,
   formatWeekday,
   formatWeekdayDate,
@@ -95,7 +94,8 @@ const me: MeOutput = {
   role: 'student',
   displayName: 'أمل حسن',
   email: 'amal@example.com',
-  gender: 'female',
+  // 002:T235: the teachers below are «الشيخ …», the title of a male student's teacher.
+  gender: 'male',
   dateOfBirth: '2004-03-12',
   preferredLanguage: 'ar',
   timezone: STUDENT_ZONE,
@@ -239,6 +239,15 @@ const when = (direction: Direction, session: ListedSession, zone: string) => {
   });
 };
 
+/** 002:T237: a confirmed card's «الحلقة القادمة: …», its first session's, in the student's zone. */
+const firstLine = () =>
+  ar('student.enrollments.card.nextLine', {
+    when: ar('common.format.dateTime', {
+      date: formatDate(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
+      time: formatTime(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
+    }),
+  });
+
 const listCalls = () => mockApi.api.enrollments.list.query.mock.calls.length;
 const getCalls = () => mockApi.api.enrollments.get.query.mock.calls.length;
 
@@ -294,20 +303,25 @@ describe('Enrollments', () => {
         ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
-      // In English the badge's «Active» is the tab's word too.
+      // 002:T237 (`enr2`): no status badge (in English the tab's «Active» stays), «الحلقة القادمة:
+      // …» on one line in the student's zone, and «تمت 2 من 8» over the bar in place of the counts.
+      expect(screen.queryAllByText(said(direction, 'status.enrollment.confirmed'))).toHaveLength(
+        direction === 'rtl' ? 0 : 1,
+      );
       expect(
-        screen.getAllByText(said(direction, 'status.enrollment.confirmed')).length,
-      ).toBeGreaterThan(0);
-      expect(
-        screen.getByText(said(direction, 'student.enrollments.card.nextSession')),
+        screen.getByText(
+          said(direction, 'student.enrollments.card.nextLine', {
+            when: said(direction, 'common.format.dateTime', {
+              date: formatDate(third.startsAt, STUDENT_ZONE, locale),
+              time: formatTime(third.startsAt, STUDENT_ZONE, locale),
+            }),
+          }),
+        ),
       ).toBeTruthy();
-      expect(screen.getByText(when(direction, third, STUDENT_ZONE))).toBeTruthy();
-      expect(screen.getByText(when(direction, third, TEACHER_ZONE))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollments.stat.completed'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollments.stat.upcoming'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollments.stat.remaining'))).toBeTruthy();
-      expect(screen.getByText(formatNumber(2, locale))).toBeTruthy();
-      expect(screen.getAllByText(formatNumber(6, locale))).toHaveLength(2);
+      expect(screen.queryByText(said(direction, 'student.enrollments.stat.remaining'))).toBeNull();
+      expect(
+        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 2, total: 8 })),
+      ).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'student.enrollments.card.until', {
@@ -326,15 +340,28 @@ describe('Enrollments', () => {
     );
     await inBothDirections(within(<Enrollments />), async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'common.party.deletedTeacher'))).toBeTruthy();
-      expect(screen.getByText(when(direction, third, STUDENT_ZONE))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 2, total: 8 })),
+      ).toBeTruthy();
     });
   });
 
-  it('says the first session of an enrollment that has not started', async () => {
+  // 002:T237 (`enr2`): the first session too is «الحلقة القادمة: …», on one line.
+  it('says the first session of an enrollment that has not started as its next', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(confirmedNow));
     await renderIn('rtl', within(<Enrollments />)());
-    expect(await screen.findByText(ar('student.enrollments.card.firstSession'))).toBeTruthy();
-    expect(screen.queryByText(ar('student.enrollments.card.nextSession'))).toBeNull();
+    const first = sessions[0]!;
+    expect(
+      await screen.findByText(
+        ar('student.enrollments.card.nextLine', {
+          when: ar('common.format.dateTime', {
+            date: formatDate(first.startsAt, STUDENT_ZONE, 'ar'),
+            time: formatTime(first.startsAt, STUDENT_ZONE, 'ar'),
+          }),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(ar('student.enrollments.card.firstSession'))).toBeNull();
   });
 
   it('opens an enrollment’s detail from its card and the ended tab from «منتهية»', async () => {
@@ -364,7 +391,9 @@ describe('Enrollments', () => {
     await elapse(POLL_MS);
     expect(listCalls()).toBe(3);
     await waitFor(() => expect(screen.queryByText(ar('status.enrollment.confirming'))).toBeNull());
-    expect(screen.getAllByText(ar('status.enrollment.confirmed'))).toHaveLength(2);
+    // 002:T237: a confirmed card draws no badge; each draws its bar.
+    expect(screen.queryAllByText(ar('status.enrollment.confirmed'))).toHaveLength(0);
+    expect(screen.getAllByRole('progressbar')).toHaveLength(2);
     await elapse(POLL_MS * 4);
     expect(listCalls()).toBe(3);
   });
@@ -418,7 +447,7 @@ describe('Enrollments', () => {
     await waitFor(() =>
       expect(screen.queryByText(ar('student.enrollments.confirming.title'))).toBeNull(),
     );
-    expect(screen.getByText(ar('status.enrollment.confirmed'))).toBeTruthy();
+    expect(screen.getByText(firstLine())).toBeTruthy();
   });
 
   it('a failed read on opening, with an earlier answer cached: the retry state, never the cached answer', async () => {
@@ -450,7 +479,7 @@ describe('Enrollments', () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(confirmedNow));
     await elapse(POLL_MS);
     await waitFor(() => expect(screen.queryByText(ar('common.state.loadError'))).toBeNull());
-    expect(screen.getByText(ar('status.enrollment.confirmed'))).toBeTruthy();
+    expect(screen.getByText(firstLine())).toBeTruthy();
   });
 
   it('reads again on a return to the foreground', async () => {
@@ -464,7 +493,7 @@ describe('Enrollments', () => {
       focusManager.setFocused(true);
     });
     await waitFor(() => expect(listCalls()).toBe(reads + 1));
-    expect(await screen.findByText(ar('status.enrollment.confirmed'))).toBeTruthy();
+    expect(await screen.findByText(firstLine())).toBeTruthy();
   });
 
   it('no enrollment on either tab: EnrollmentsEmpty, without the tabs', async () => {
@@ -495,7 +524,7 @@ describe('Enrollments', () => {
 });
 
 describe('EnrollmentsEnded', () => {
-  it('draws each ended enrollment with its status and the date it completed', async () => {
+  it('draws each ended enrollment with the date it completed', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(completed));
     await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
       const locale = localeOf(direction);
@@ -507,7 +536,11 @@ describe('EnrollmentsEnded', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.completed'))).toBeTruthy();
+      // 002:T237: a completed one draws no badge; «اكتمل {date}» and «تمت 8 من 8» say it.
+      expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
+      expect(
+        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 })),
+      ).toBeTruthy();
     });
     expect(mockApi.api.enrollments.list.query).toHaveBeenCalledWith({ tab: 'ended' });
     await renderIn('ltr', within(<EnrollmentsEnded />)());

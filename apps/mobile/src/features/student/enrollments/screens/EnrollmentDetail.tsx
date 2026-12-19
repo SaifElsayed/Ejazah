@@ -49,6 +49,9 @@
 // 004:T105 (decision 6; M6): one whose room ended before it settled says «انتهت الحلقة، وتظهر نتيجتها
 // خلال دقائق.» while it is read again (`useSettling`); settled as anything but «تمت», or still not
 // after the window, its own page replaces this one.
+// 002:T237 (diff B #24–#26, #31): a programme whose state has its own page (`programmePageOf`) opens
+// it in place of the details: awaiting the offer (its held times, the assessment's day, and the link to
+// «كل الحلقات»), the offer (with the pair's notes when edited since), or the offer not paid in time.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -85,17 +88,23 @@ import { StackScreen } from '../../../shared/screen';
 import { useMoveRequestOn } from '../../../shared/sessions';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { STUDENT_CHAT_ROUTE } from '../../chat/api';
-import { PayReminder, ProgrammePanel, useProgramme } from '../../programme';
+import {
+  PayReminder,
+  ProgrammePanel,
+  ProgrammeScreen,
+  programmePageOf,
+  useProgramme,
+} from '../../programme';
 import { RemedyStatusLine } from '../../remedies';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { useOnline } from '../../../../lib/online';
-import { avatarNameOf, usePartyName } from '../../../../lib/party';
+import { avatarNameOf, usePartyName, useTeacherName } from '../../../../lib/party';
 import { enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
 import { ComplaintPanel } from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
 import { EnrollmentTimes } from '../components/EnrollmentTimes';
 import { EndedByAdmin } from '../components/EndedByAdmin';
-import { EnrollmentStatusBadge, PackageLine } from '../components/EnrollmentCard';
+import { EnrollmentStatusBadge, PackageLine, TRACK_LABEL } from '../components/EnrollmentCard';
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
 import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
@@ -139,6 +148,7 @@ export function EnrollmentDetail() {
   const zone = me.data?.timezone;
   const postponementOn = usePostponementOn();
   useAskForPush(read.data !== undefined);
+  const programme = useProgramme(enrollmentId, read.data?.programme !== undefined).data;
   const header = (
     <NavHeader
       title={t('student.enrollmentDetail.title')}
@@ -160,6 +170,10 @@ export function EnrollmentDetail() {
     );
   }
   const shown = read.data;
+  const page = shown.programme === undefined || programme === undefined ? null : programmePageOf(programme);
+  if (page !== null && programme !== undefined) {
+    return <ProgrammePage page={page} enrollment={shown} programme={programme} zone={zone} />;
+  }
   return (
     <StackScreen header={header}>
       <OfflineNotice onRetry={retry} />
@@ -342,6 +356,77 @@ function Overview({
         </View>
       )}
     </Card>
+  );
+}
+
+/** 002:T237: the programme state's own page, with the enrollment's teacher, track and held times. */
+function ProgrammePage({
+  page,
+  enrollment,
+  programme,
+  zone,
+}: {
+  readonly page: Parameters<typeof ProgrammeScreen>[0]['page'];
+  readonly enrollment: EnrollmentsGetOutput;
+  readonly programme: Parameters<typeof ProgrammeScreen>[0]['programme'];
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const teacherName = useTeacherName();
+  const times = useTimeRequest(enrollment.enrollmentId, true).data?.times?.filter(
+    ({ heldUntil }) => heldUntil === null,
+  );
+  const held = enrollment.sessions.filter(({ status }) => status === 'done').at(-1);
+  return (
+    <ProgrammeScreen
+      page={page}
+      enrollmentId={enrollment.enrollmentId}
+      programme={programme}
+      zone={zone}
+      weeklyTimes={times === undefined || times.length === 0 ? undefined : times.length}
+      person={{
+        name: teacherName(enrollment.teacher),
+        initials: initialsOf(avatarNameOf(enrollment.teacher)),
+        track: t(TRACK_LABEL[enrollment.summary.track]),
+      }}
+      reserved={(times ?? []).map((time) =>
+        t('common.format.weekdayTime', {
+          weekday: format.weekday(time.dayOfWeek),
+          time: format.wallClock(time.startTimeLocal),
+        }),
+      )}
+      assessedAt={held?.startsAt ?? null}
+      more={
+        page === 'offer' ? (
+          // 006:T049: the pair's notes as the teacher last edited them, when they differ from the offer's.
+          <AssessmentNotes enrollment={enrollment} zone={zone} />
+        ) : (
+        <UpcomingSessions
+          sessions={enrollment.sessions}
+          next={enrollment.next}
+          renderRow={(session) => (
+            <SessionRow
+              key={session.sessionId}
+              enrollmentId={enrollment.enrollmentId}
+              session={session}
+              zone={zone}
+            />
+          )}
+          onAll={() =>
+            router.push({ pathname: STUDENT_SESSIONS_ROUTE, params: { id: enrollment.enrollmentId } })
+          }
+        />
+        )
+      }
+      onBack={() => router.back()}
+      onBookAgain={() =>
+        router.push({
+          pathname: TEACHER_PROFILE_ROUTE,
+          params: { teacherId: enrollment.teacher.teacherId },
+        })
+      }
+    />
   );
 }
 

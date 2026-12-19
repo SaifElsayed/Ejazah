@@ -5,4 +5,12 @@ export { programmeQueryKey, useProgramme } from './api';
 export { AssessmentEnd } from './components/AssessmentEnd';
 export { PayReminder } from './components/PayReminder';
 export { ProgrammePackage } from './components/ProgrammePackage';
-export { ProgrammePanel } from './components/ProgrammePanel';
+export {
+  ProgrammePanel,
+  type ProgrammePerson,
+  ProgrammeScreen,
+} from './components/ProgrammePanel';
+// 002:T237: a programme state's own page, the free assessment's confirm page and its result.
+export { type ProgrammePage, programmePageOf } from './gates';
+export { AssessmentBooked } from './screens/AssessmentBooked';
+export { FreeAssessmentConfirm } from './screens/FreeAssessmentConfirm';

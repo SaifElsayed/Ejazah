@@ -415,7 +415,8 @@
       "sessionOf": "Session {n} of {total}",
       "sessions": "{count, plural, =0 {No sessions} one {# session} other {# sessions}}",
       "timeZone": "{city} time",
-      "yourTimeZone": "Your time zone: {city}"
+      "yourTimeZone": "Your time zone: {city}",
+      "weekdayTime": "{weekday} {time}"
     },
     "gender": {
       "female": "Female",
@@ -931,7 +932,13 @@
       },
       "awaiting": {
         "after": "{gender, select, female {Your teacher sends her offer} other {The sheikh sends his offer}} after the assessment session, and your weekly times stay held until it arrives.",
-        "by": "{gender, select, female {Your teacher sends her offer} other {The sheikh sends his offer}} by {when}, and your weekly times stay held until it arrives."
+        "by": "{gender, select, female {Your teacher sends her offer} other {The sheikh sends his offer}} by {when}, and your weekly times stay held until it arrives.",
+        "subtitle": "{track} · {again, select, yes {Booked again} other {Assessment}}",
+        "lede": "{gender, select, female {The assessment took place on {date}, and your teacher sends her offer before {when}.} other {The assessment took place on {date}, and your teacher sends his offer before {when}.}}",
+        "ledeAgain": "{gender, select, female {You booked again with no assessment. Your teacher sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. Your teacher sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
+        "reserved": "Your reserved times",
+        "held": "Your times stay reserved until the offer arrives.",
+        "heldAgain": "{gender, select, female {Your times stay reserved until the offer arrives. If she does not send it in time, they are released and nothing is charged.} other {Your times stay reserved until the offer arrives. If he does not send it in time, they are released and nothing is charged.}}"
       },
       "booking": {
         "assessmentAt": "Assessment session: {date} · {time}",
@@ -972,7 +979,8 @@
         "sessionPrice": "Price per session",
         "title": "The teacher's offer",
         "total": "Total",
-        "weekly": "Your weekly times"
+        "weekly": "Your weekly times",
+        "subtitle": "{track}{assessed, select, yes { · After the assessment} other {}}"
       },
       "paused": "The programme has been paused since {date} until you pay the next month. Your weekly times are held for you.",
       "pay": {
@@ -1021,7 +1029,18 @@
         "feeValue": "{amount}, not refunded",
         "bookAgain": "Book again"
       },
-      "pausedCurrency": "Payment has stopped because paying is not available in your country now. Contact support if you need help."
+      "pausedCurrency": "Payment has stopped because paying is not available in your country now. Contact support if you need help.",
+      "freeConfirm": {
+        "title": "Confirm booking",
+        "assessment": "Assessment",
+        "weekly": "Your weekly time",
+        "fee": "Assessment fee",
+        "note": "{gender, select, female {A free assessment under the current offer; no card is needed. After it, your teacher sends her offer.} other {A free assessment under the current offer; no card is needed. After it, your teacher sends his offer.}}",
+        "confirm": "Confirm booking"
+      },
+      "booked": {
+        "title": "Assessment booked"
+      }
     },
     "teacher": {
       "title": "Ijazah programme",
@@ -1781,7 +1800,9 @@
         "next": "Next: {date}",
         "nextSession": "Next session",
         "until": "until {date}",
-        "weekly": "{teacher} · every {weekday} {time}"
+        "weekly": "{teacher} · every {weekday} {time}",
+        "nextLine": "Next session: {when}",
+        "done": "{done} of {total} done"
       },
       "confirming": {
         "checkAgain": "Check again",
