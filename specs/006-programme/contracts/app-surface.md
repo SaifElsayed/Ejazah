@@ -84,3 +84,13 @@ pause, request, decision, close, reopen); no new member.
 > the enrollment's sessions whose minutes after it are not free, at the proposal or the acceptance (the owner's Q2 of
 > 2026-12-15). With the switch 0 such a time is not listed and is refused `swap_time_not_offered`; a request already
 > open keeps what it holds and may still be accepted.
+
+**The design-completion batch DC-A (002:T233, T236, T247; 2026-12-19; additive, R-API-9).**
+
+| Procedure | Caller | Input | Output | Notes |
+|---|---|---|---|---|
+| `enrollments.home` (changed, 002:T233) | student | as today | adds optional `awaitingOffer: { enrollmentId, teacher: { teacherId, displayName, displayNameOrNull }, offerDueAt }`: the student's programme in `awaiting_offer` whose offer is not yet due, the one due first; absent when none or the enrollment is paused | own enrollments only |
+| `discovery.available` (changed, 002:T233) | participant | as today | each teacher adds optional `tracks: PackageTrack[]` and `lowestPerSession: StudentPrice` (the cheapest programme session, else the cheapest fixed package's per-session), priced for the caller's account and claimed country; both absent for a teacher the profile no longer admits | gender-filtered as today |
+| `checkout.current` (changed, 002:T236) | student | as today | `hold` adds optional `weeklyTimes: [{ slotId, dayOfWeek, startTimeLocal, startsAt }]` (1–7, the group's holds in id order; `startsAt` the time's next start) and optional `assessment: { localDate, startsAt }` (a programme package's one session) | the checkout's «مواعيدك الأسبوعية» and «حلقة التقييم», and «دفع سابق لم يكتمل»'s earlier times; read in booking's `currentHoldOf` (`checkout-reads.service.ts`) |
+| `sessions.postpone` (changed, 002:T247) | participant | adds optional `makeupTimeId` and `localDate` (both or neither), on a programme awaiting its offer | adds optional `makeup?: { makeupSessionId, startsAt }` | the postponement and the make-up on that time in one request (SRS DEC-118 as amended); refusals `VALIDATION_FAILED` (`makeupTimeId` `required` / `not_allowed`), `SLOT_NOT_OFFERED`, `MAKEUP_REFUSED` |
+| `sessions.assessmentPostponeOptions` (new, 002:T247) | participant, query | `{ enrollmentId }` | `{ times: [{ makeupTimeId, localDate, startTimeLocal, timezone, startsAt, durationMinutes }], windowDays, noticeHours }` | the teacher's free make-up times from now + `first_session_lead_hours` to now + `assessment_reschedule_days`, nearest first, to both parties; empty when none (the sheet says so and the button stays off) |
