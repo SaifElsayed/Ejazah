@@ -24,68 +24,72 @@ const POUNDS_TIMEOUT_MS = 180_000;
 const FIXED_PRICE = { price: { currency: 'EGP', amount_minor: 100_000 } };
 const FIXED_PER_SESSION = { price: { currency: 'EGP', amount_minor: 25_000 } };
 
-describe.each(directions)('006:T075 pounds, $name', { timeout: POUNDS_TIMEOUT_MS }, ({ requester }) => {
-  it('answers the pounds of a fixed package on the teacher page of the same gender only', async () => {
-    const surface = await discoverySurface();
-    const { world } = surface;
-    const { caller } = await surface.egyptStudent(requester);
-    const visible = visibleTo(world, requester);
-    expect(visible.length).toBeGreaterThan(0);
+describe.each(directions)(
+  '006:T075 pounds, $name',
+  { timeout: POUNDS_TIMEOUT_MS },
+  ({ requester }) => {
+    it('answers the pounds of a fixed package on the teacher page of the same gender only', async () => {
+      const surface = await discoverySurface();
+      const { world } = surface;
+      const { caller } = await surface.egyptStudent(requester);
+      const visible = visibleTo(world, requester);
+      expect(visible.length).toBeGreaterThan(0);
 
-    for (const one of visible) {
-      const profile = await caller.discovery.teacher({ teacherId: one.id });
-      expect(profile).toMatchObject({ teacherId: one.id, gender: requester });
-      const fixed = profile.packages.filter((pkg) => !pkg.isProgramme);
-      expect(fixed.length, `${one.state}: its fixed packages`).toBeGreaterThan(0);
-      for (const pkg of fixed) {
-        expect(pkg).toMatchObject({ price: FIXED_PRICE, perSession: FIXED_PER_SESSION });
+      for (const one of visible) {
+        const profile = await caller.discovery.teacher({ teacherId: one.id });
+        expect(profile).toMatchObject({ teacherId: one.id, gender: requester });
+        const fixed = profile.packages.filter((pkg) => !pkg.isProgramme);
+        expect(fixed.length, `${one.state}: its fixed packages`).toBeGreaterThan(0);
+        for (const pkg of fixed) {
+          expect(pkg).toMatchObject({ price: FIXED_PRICE, perSession: FIXED_PER_SESSION });
+        }
       }
-    }
 
-    const excluded = excludedFrom(world, requester);
-    expect(excluded.some((one) => one.gender !== requester)).toBe(true);
-    for (const one of excluded) {
-      await expectAnswersAsNonexistent(
-        () => caller.discovery.teacher({ teacherId: one.id }),
-        () => caller.discovery.teacher({ teacherId: randomUUID() }),
-      );
-    }
-  });
+      const excluded = excludedFrom(world, requester);
+      expect(excluded.some((one) => one.gender !== requester)).toBe(true);
+      for (const one of excluded) {
+        await expectAnswersAsNonexistent(
+          () => caller.discovery.teacher({ teacherId: one.id }),
+          () => caller.discovery.teacher({ teacherId: randomUUID() }),
+        );
+      }
+    });
 
-  it('lists no card of the other gender or of an excluded teacher, priced or not', async () => {
-    const surface = await discoverySurface();
-    const { world } = surface;
-    const { caller } = await surface.egyptStudent(requester);
-    const visibleIds = new Set(visibleTo(world, requester).map(({ id }) => id));
+    it('lists no card of the other gender or of an excluded teacher, priced or not', async () => {
+      const surface = await discoverySurface();
+      const { world } = surface;
+      const { caller } = await surface.egyptStudent(requester);
+      const visibleIds = new Set(visibleTo(world, requester).map(({ id }) => id));
 
-    const inSubject = await caller.discovery.browse({ subjectId: world.shared.id });
-    const everywhere = await caller.discovery.browse({ query: nameQuery(world, PLAIN_NAME) });
-    const cards = [...inSubject.cards, ...everywhere.cards];
-    expect(cards.length).toBeGreaterThan(0);
-    for (const card of cards) {
-      expect(visibleIds.has(card.teacherId), `${card.displayName}: a visible teacher`).toBe(true);
-      expect(card.lowestPerSession, `${card.displayName}: in pounds`).toMatchObject({
-        price: { currency: 'EGP' },
-      });
-    }
+      const inSubject = await caller.discovery.browse({ subjectId: world.shared.id });
+      const everywhere = await caller.discovery.browse({ query: nameQuery(world, PLAIN_NAME) });
+      const cards = [...inSubject.cards, ...everywhere.cards];
+      expect(cards.length).toBeGreaterThan(0);
+      for (const card of cards) {
+        expect(visibleIds.has(card.teacherId), `${card.displayName}: a visible teacher`).toBe(true);
+        expect(card.lowestPerSession, `${card.displayName}: in pounds`).toMatchObject({
+          price: { currency: 'EGP' },
+        });
+      }
 
-    const answers = JSON.stringify([inSubject, everywhere]);
-    for (const one of excludedFrom(world, requester)) {
-      expect(answers, `${one.gender} ${one.state}`).not.toContain(one.id);
-    }
-  });
+      const answers = JSON.stringify([inSubject, everywhere]);
+      for (const one of excludedFrom(world, requester)) {
+        expect(answers, `${one.gender} ${one.state}`).not.toContain(one.id);
+      }
+    });
 
-  it('answers no pounds to a student whose country is not known', async () => {
-    const surface = await discoverySurface();
-    const { world } = surface;
-    const { caller } = surface.student(requester);
-    const [one] = visibleTo(world, requester);
-    if (one === undefined) throw new Error('no visible teacher');
+    it('answers no pounds to a student whose country is not known', async () => {
+      const surface = await discoverySurface();
+      const { world } = surface;
+      const { caller } = surface.student(requester);
+      const [one] = visibleTo(world, requester);
+      if (one === undefined) throw new Error('no visible teacher');
 
-    const profile = await caller.discovery.teacher({ teacherId: one.id });
-    for (const pkg of profile.packages.filter((each) => !each.isProgramme)) {
-      expect(pkg).not.toHaveProperty('price');
-      expect(pkg).not.toHaveProperty('perSession');
-    }
-  });
-});
+      const profile = await caller.discovery.teacher({ teacherId: one.id });
+      for (const pkg of profile.packages.filter((each) => !each.isProgramme)) {
+        expect(pkg).not.toHaveProperty('price');
+        expect(pkg).not.toHaveProperty('perSession');
+      }
+    });
+  },
+);

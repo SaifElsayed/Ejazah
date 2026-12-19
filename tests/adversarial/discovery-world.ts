@@ -1923,7 +1923,12 @@ async function build(): Promise<Built> {
         const { accessToken } = await identity.emailAuth.signIn(email, PASSWORD);
         const session = await resolve(accessToken);
         if (session === null) throw new Error('the issued token did not resolve');
-        return { userId, accessToken, sessionId: session.sessionId, caller: await bearing(accessToken) };
+        return {
+          userId,
+          accessToken,
+          sessionId: session.sessionId,
+          caller: await bearing(accessToken),
+        };
       })();
       egyptStudents.set(gender, made);
       return made;
