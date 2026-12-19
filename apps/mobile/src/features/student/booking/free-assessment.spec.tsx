@@ -112,10 +112,17 @@ const slotLabel = (direction: Direction) =>
     }),
     minutes: monday.durationMinutes,
   });
+/** 002:T235: the one time chosen as the sheet draws it: its day's tile pressed, its first time ticked. */
+async function pickTime(direction: Direction): Promise<void> {
+  const tile = await screen.findByRole('button', {
+    name: new RegExp(`^${formatWeekday(monday.dayOfWeek, localeOf(direction))} `),
+  });
+  if (tile.props.accessibilityState?.selected !== true) await fireEvent.press(tile);
+}
 const freeButton = (direction: Direction) =>
   screen.queryByRole('button', { name: said(direction, 'student.freeAssessment.bookFree') });
 const payButton = (direction: Direction) =>
-  screen.queryByRole('button', { name: said(direction, 'student.booking.continueToPayment') });
+  screen.queryByRole('button', { name: said(direction, 'student.booking.continueToAssessment') });
 const remainingLine = (direction: Direction, count: number) =>
   said(direction, 'student.freeAssessment.remaining', { count });
 const nextDayLine = (direction: Direction) =>
@@ -157,7 +164,7 @@ const planted = (answered: FreeStatusOutput) => status().mockResolvedValue(answe
 /** The sheet with its slot chosen, in `direction`. */
 async function chosen(direction: Direction): Promise<void> {
   await renderIn(direction, sheet());
-  await fireEvent.press(await screen.findByText(slotLabel(direction)));
+  await pickTime(direction);
 }
 
 describe('what the allowance draws (FR-745)', () => {
@@ -172,7 +179,7 @@ describe('what the allowance draws (FR-745)', () => {
           }),
         ),
       ).toBeTruthy();
-      await fireEvent.press(screen.getByText(slotLabel(direction)));
+      await pickTime(direction);
       expect(freeButton(direction)).toBeTruthy();
       expect(payButton(direction)).toBeTruthy();
     });
@@ -190,7 +197,7 @@ describe('what the allowance draws (FR-745)', () => {
     planted({ state: 'wait', nextDay: NEXT_DAY });
     await inBothDirections(sheet, async (_rendered, direction) => {
       expect(await screen.findByText(nextDayLine(direction))).toBeTruthy();
-      await fireEvent.press(screen.getByText(slotLabel(direction)));
+      await pickTime(direction);
       expect(freeButton(direction)).toBeNull();
       expect(payButton(direction)).toBeTruthy();
     });
@@ -202,7 +209,7 @@ describe('what the allowance draws (FR-745)', () => {
       expect(
         await screen.findByText(said(direction, 'student.freeAssessment.capToday')),
       ).toBeTruthy();
-      await fireEvent.press(screen.getByText(slotLabel(direction)));
+      await pickTime(direction);
       expect(freeButton(direction)).toBeNull();
       expect(payButton(direction)).toBeTruthy();
     });
@@ -213,7 +220,7 @@ describe('what the allowance draws (FR-745)', () => {
     async (state) => {
       planted({ state });
       await inBothDirections(sheet, async (_rendered, direction) => {
-        await fireEvent.press(await screen.findByText(slotLabel(direction)));
+        await pickTime(direction);
         await waitFor(() => expect(status()).toHaveBeenCalled());
         expect(freeButton(direction)).toBeNull();
         expect(payButton(direction)).toBeTruthy();
@@ -249,7 +256,7 @@ describe('a country that cannot be paid from (006:T059)', () => {
         await inBothDirections(
           sheetFor(item, { payable: false, cause }),
           async (_rendered, direction) => {
-            await fireEvent.press(await screen.findByText(slotLabel(direction)));
+            await pickTime(direction);
             expect(screen.getByText(said(direction, key))).toBeTruthy();
             expect(freeButton(direction)).toBeNull();
             expect(payButton(direction)).toBeNull();
@@ -278,7 +285,7 @@ describe('a country that cannot be paid from (006:T059)', () => {
     await inBothDirections(
       sheetFor(programmePackage, { payable: false, cause: 'country_unknown' }),
       async (_rendered, direction) => {
-        await fireEvent.press(await screen.findByText(slotLabel(direction)));
+        await pickTime(direction);
         const pay = payButton(direction);
         if (pay === null) throw new Error('no button to press');
         expect(freeButton(direction)).toBeTruthy();
@@ -297,9 +304,9 @@ describe('a country that cannot be paid from (006:T059)', () => {
       apiError('CONFLICT', [{ path: 'cause', code: 'country_off' }]),
     );
     await renderIn('rtl', sheetFor(programmePackage, { payable: true })());
-    await fireEvent.press(await screen.findByText(slotLabel('rtl')));
+    await pickTime('rtl');
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('student.booking.continueToPayment') }),
+      screen.getByRole('button', { name: ar('student.booking.continueToAssessment') }),
     );
     expect(await screen.findByText(ar('pricing.unavailable'))).toBeTruthy();
     expect(onClose).not.toHaveBeenCalled();
@@ -437,7 +444,7 @@ describe('booking free (FR-743)', () => {
     );
     await screen.findByText(ar('student.freeAssessment.refused.usedUp'));
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('student.booking.continueToPayment') }),
+      screen.getByRole('button', { name: ar('student.booking.continueToAssessment') }),
     );
     // 003:T141 (rule d): a paid assessment's checkout, which draws the line on its fee.
     await waitFor(() =>

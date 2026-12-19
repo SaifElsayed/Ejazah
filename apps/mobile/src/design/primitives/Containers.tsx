@@ -5,7 +5,7 @@ import type { ColorScheme, ColorToken, MediaSize, TextStyle } from '../tokens';
 import { useTheme } from '../theme';
 import { TextLink } from './Button';
 import { Glyph } from './Icon';
-import { border, media, pressed, radius, shadow, size, space } from './style';
+import { border, media, opacity, pressed, radius, shadow, size, space } from './style';
 import { type TextProps, Words } from './Text';
 import type { Content, IconSpec, Press, StatusTone } from './types';
 
@@ -53,6 +53,14 @@ export interface ListRowProps {
   readonly trailing?: Content;
   readonly tone?: 'default' | 'selected' | 'danger';
   readonly onPress?: Press;
+  /**
+   * 002:T235: a row of a radio list (the mock-up's `rad`): a radio, announced checked or not, with
+   * the primary check at its end while checked and no chevron.
+   */
+  readonly checked?: boolean;
+  /** 002:T235: a radio row that cannot be chosen (a time taken), dimmed. */
+  readonly disabled?: boolean;
+  readonly accessibilityLabel?: string;
 }
 
 /**
@@ -283,6 +291,9 @@ export function ListRow({
   trailing,
   tone = 'default',
   onPress,
+  checked,
+  disabled = false,
+  accessibilityLabel,
 }: ListRowProps) {
   const { color } = useTheme();
   const style: ViewStyle = {
@@ -311,18 +322,33 @@ export function ListRow({
       )}
       {/* Forward is the reading direction's: `chevron-right` mirrors right-to-left. */}
       {trailing ??
-        (onPress === undefined ? null : (
+        (checked !== undefined ? (
+          // 002:T235: a radio row's end, the check while chosen, never a chevron.
+          checked ? (
+            <View testID="list-row-check">
+              <Glyph name="check" size="md" color="primary-strong" />
+            </View>
+          ) : null
+        ) : onPress === undefined ? null : (
           <Glyph name="chevron-right" size="sm" color="text-muted" />
         ))}
     </>
   );
   if (onPress === undefined) return <View style={style}>{content}</View>;
+  const radio = checked !== undefined;
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={radio ? 'radio' : 'button'}
+      {...(accessibilityLabel === undefined ? {} : { accessibilityLabel })}
+      {...(radio ? { accessibilityState: { checked, disabled } } : {})}
+      disabled={disabled}
       onPress={onPress}
       cssInterop={false}
-      style={({ pressed: down }) => [style, down ? { backgroundColor: color.hover } : null]}
+      style={({ pressed: down }) => [
+        style,
+        disabled ? { opacity: opacity.disabled } : null,
+        down ? { backgroundColor: color.hover } : null,
+      ]}
     >
       {content}
     </Pressable>

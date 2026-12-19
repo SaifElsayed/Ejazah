@@ -955,7 +955,8 @@
       },
       "booking": {
         "assessmentAt": "Assessment session: {date} · {time}",
-        "packageLine": "{subject} · assessment session · {city} time",
+        "packageLine": "{subject} · assessment session first",
+        "againLine": "{subject} · no assessment session",
         "slot": "{slot} · {minutes} min",
         "upTo": "The programme's sessions at this time last up to {minutes} minutes."
       },
@@ -1014,7 +1015,8 @@
       "payReminder": "Pay before {date} {time}",
       "payeePending": "Payment is temporarily unavailable and will open soon.",
       "profile": {
-        "chooseSlot": "Choose the assessment time · {subject}",
+        "chooseSlot": "Choose times · {subject}",
+        "bookAgain": "Book again · {subject}",
         "fee": "Assessment fee: {fee}",
         "free": "Free",
         "range": "{lowest} – {highest} a session"
@@ -1503,12 +1505,21 @@
         "text": "Every slot of the teacher with this length is booked.",
         "title": "No slots available for this package"
       },
-      "packageLine": "{subject} · {sessions} × {minutes} minutes · {city} time",
+      "packageLine": "{subject} · {sessions} × {minutes} minutes",
       "range": "First session: {firstDate}, {time} · last session: {lastDate}",
       "slotBooked": "{slot} · booked",
       "slotTaken": "The {slot} slot was just booked. Choose another slot.",
-      "title": "Choose your weekly slot",
+      "title": "Choose your weekly times",
       "days": "Choose one day or more",
+      "oneDay": "Choose a day",
+      "oneADay": "One time a day, held for you",
+      "daysGroup": "Days",
+      "pickDay": "Choose a day to see its times.",
+      "continueToAssessment": "Continue to pay for the assessment",
+      "withCity": "{line} · {city} time",
+      "lengthHint": "For {gender, select, female {the Muallimah, who sets it in her offer} other {the Shaykh, who sets it in his offer}} after the assessment session.",
+      "lengthHintAgain": "For {gender, select, female {the Muallimah, who sets it in her offer} other {the Shaykh, who sets it in his offer}}.",
+      "againOffer": "Your times are held now; {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price, and you pay nothing before it.",
       "offerAfter": "After the assessment session, {gender, select, female {the teacher sends you her offer} other {the sheikh sends you his offer}} with the number of sessions and their price.",
       "againLine": "You have studied with {gender, select, female {the teacher} other {the sheikh}} on this track, so you need no assessment session.",
       "summary": {
@@ -1717,7 +1728,7 @@
         "sectionText": "Try another section.",
         "sectionTitle": "No teacher in this section yet",
         "trackTitle": "No teacher on this track yet",
-        "text": "Try removing a filter or choosing another section.",
+        "text": "Try removing a filter or choosing another track.",
         "title": "No teacher matches these filters"
       },
       "filter": {
@@ -2994,7 +3005,7 @@
       "sameDay": "You already have a time on this day.",
       "held": "Held now: the times you chose, kept for you from now on.",
       "info": "Sent to the teacher as information only: the length you prefer, which the teacher confirms in the offer.",
-      "preferredLength": "Preferred length (optional)",
+      "preferredLength": "Your preferred session length",
       "assessmentEarliest": "The assessment session is at the earliest of your times: {when}",
       "disabled": "Several weekly times are not available now; you can choose one time.",
       "aboveCap": "This number of times is no longer available; choose fewer.",

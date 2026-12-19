@@ -16,6 +16,9 @@
 // predicate), «عرض السند كاملًا · {n} جيلًا» for one, each named «إجازة برواية …» for more, where n
 // counts the teacher's own line; it opens the chain in a sheet (`Chain`): the riwaya and its tariq
 // first, the chain from the Prophet ﷺ to the teacher, the middle folded.
+// 002:T235 (frames st39, st42, st67; the owner's yes, round 1, 6): «الشيخ» / «المعلمة» before the
+// name and the chain's holder (`lib/party.ts`'s helper); the button «اختيار المواعيد · …», or «احجز
+// مجددًا · …» on a package booked again with no assessment.
 // 006:T059 (FR-805, FR-807): above the packages, the discount's own text where the server explains it,
 // or why nothing can be paid from the student's country, which the booking sheet says too in place
 // of its buttons; the teacher and the times stay open to read.
@@ -43,6 +46,7 @@ import {
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
+import { useTeacherTitle } from '../../../../lib/party';
 import { pricingRefusalKey } from '../../../../lib/play-country';
 import { initialsOf } from '../../../shared/account';
 import { Chain } from '../../../shared/credentials/components/Chain';
@@ -126,8 +130,14 @@ function ChooseSlot({
     <ActionBar>
       <Button
         label={
+          // 002:T235 (st39, st42): «اختيار المواعيد · …», or «احجز مجددًا · …» with no assessment.
           item.isProgramme === true
-            ? t('programme.student.profile.chooseSlot', { subject: named })
+            ? t(
+                item.bookAgainOpen === true
+                  ? 'programme.student.profile.bookAgain'
+                  : 'programme.student.profile.chooseSlot',
+                { subject: named },
+              )
             : t('student.teacherProfile.chooseSlot', {
                 package: t('common.format.packageShort', {
                   subject: named,
@@ -152,6 +162,7 @@ function Profile({
   readonly onChoose: (packageId: string) => void;
 }) {
   const t = useT();
+  const title = useTeacherTitle();
   return (
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }}>
@@ -161,7 +172,7 @@ function Profile({
           {...(teacher.photoUrl === undefined ? {} : { imageUri: teacher.photoUrl })}
         />
         <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-          <Text variant="title-2">{teacher.displayName}</Text>
+          <Text variant="title-2">{title(teacher.displayName)}</Text>
           <Tracks teacher={teacher} />
         </View>
       </View>
@@ -189,7 +200,7 @@ function Profile({
           target={{
             userId: teacher.teacherId,
             role: 'teacher',
-            name: teacher.displayName,
+            name: title(teacher.displayName),
             place: { context: 'profile' },
           }}
         />
@@ -235,6 +246,7 @@ function Tracks({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
 function Isnad({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
   const t = useT();
   const riwayaOf = useRiwayaOf();
+  const title = useTeacherTitle();
   const [open, setOpen] = useState<DiscoveryTeacherIjazah | null>(null);
   const ijazahs = (teacher.ijazahs ?? []).filter(({ chain }) => chain.length > 0);
   if (ijazahs.length === 0) return null;
@@ -261,7 +273,7 @@ function Isnad({ teacher }: { readonly teacher: DiscoveryTeacherOutput }) {
           <SheetScrollView>
             <Chain
               generations={open.chain}
-              holder={teacher.displayName}
+              holder={title(teacher.displayName)}
               riwaya={
                 open.tariq === undefined
                   ? riwayaOf(open)
