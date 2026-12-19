@@ -14,6 +14,8 @@
 //
 // R1 T206 (SRS DEC-136): the banner and the lists give way to two lines, that the account closes now
 // and is erased when the grace ends, and how to cancel; the hint says a new sign-in follows.
+// 002:T234 (frames st119, st121): the page reads the deletion's pre-check; a refusal blocks it before
+// any typing with the count of the student's ongoing enrollments.
 import { useT } from '../../../../i18n';
 import { DeletionScreen } from '../../../shared/deletion';
 import { DeleteAccountSheet } from '../components/DeleteAccountSheet';
@@ -26,11 +28,10 @@ export function DeleteAccount() {
       onLeave={leaveToAccount}
       copy={{
         title: t('account.delete.title'),
-        lines: [t('account.delete.grace.closes'), t('account.delete.grace.cancelBefore')],
         confirmLabel: t('account.delete.confirmLabel'),
         confirmHint: t('account.delete.grace.reauthHint'),
         submit: t('account.delete.submit'),
-        cancel: t('account.delete.cancel'),
+        ongoing: (count) => t('account.delete.blocked.activeEnrollments', { count }),
       }}
       sheet={(props) => <DeleteAccountSheet {...props} />}
     />

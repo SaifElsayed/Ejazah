@@ -5,7 +5,8 @@
 // the sheet proves the person by their sign-in method (a fresh provider token over a minted nonce,
 // or the password), sends `account.delete` keyed once per attempt, says a refusal in place, and on
 // success forgets the session as sign-out does, so the guard lands on the welcome screen.
-import type { MeOutput } from '@ijazah/contracts';
+// 002:T234: the page reads the pre-check first: the erase day, the kept-data line, or the page blocked.
+import type { DeletionCheckOutput, MeOutput } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -13,6 +14,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
+import { formatFullDate } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../../shared/__tests__/api-double';
 import { DeleteAccount } from './index';
@@ -68,10 +70,19 @@ const said = (direction: 'rtl' | 'ltr', key: MessageKey) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key);
 const ar = (key: MessageKey) => translate('ar', key);
 
-function withAccount(account: MeOutput = me) {
+/** 002:T234: the erase day the pre-check answers unless a case says otherwise. */
+const ERASES_AT = '2027-01-11T08:00:00.000Z';
+const OPEN: DeletionCheckOutput = { refusal: null, erasesAt: ERASES_AT };
+
+/** The screen over `account`, the pre-check answering `check` (002:T234; null: no answer planted). */
+function withAccount(account: MeOutput = me, check: DeletionCheckOutput | null = OPEN) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, account);
   mockApi.api.account.me.query.mockResolvedValue(account);
+  if (check !== null) {
+    queries.setQueryData(['account', 'deletionCheck'], check);
+    mockApi.api.account.deletionCheck.query.mockResolvedValue(check);
+  }
   return () => (
     <QueryClientProvider client={queries}>
       <DeleteAccount />
@@ -121,13 +132,13 @@ describe('DeleteAccount', () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
       // The title and the danger button say the same words.
       expect(screen.getAllByText(said(direction, 'account.delete.title'))).toHaveLength(2);
-      for (const line of [
-        'account.delete.grace.closes',
-        'account.delete.grace.cancelBefore',
-      ] as const) {
-        expect(screen.getByText(said(direction, line))).toBeTruthy();
-        expect(said(direction, line)).not.toMatch(/[0-9٠-٩]/);
-      }
+      // 002:T234: the erase day is the server's (`account.deletionCheck`), in the account's zone.
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      const date = formatFullDate(ERASES_AT, me.timezone, locale);
+      expect(
+        screen.getByText(translate(locale, 'account.delete.grace.closesOn', { date })),
+      ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'account.delete.grace.cancelBeforeDay'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'account.delete.grace.reauthHint'))).toBeTruthy();
       for (const gone of [
         'account.delete.honest.final',
@@ -160,10 +171,79 @@ describe('DeleteAccount', () => {
     });
   });
 
-  it('goes back on «إلغاء»', async () => {
+  // 002:T234: no «إلغاء» on the page (frame st119: the danger button alone); the back arrow leaves.
+  it('draws no «إلغاء» on the page, and leaves by the back arrow (002:T234)', async () => {
     await renderIn('rtl', withAccount()());
-    await fireEvent.press(screen.getByRole('button', { name: ar('account.delete.cancel') }));
+    expect(screen.queryByRole('button', { name: ar('account.delete.cancel') })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.back') }));
     expect(mockNavigate).toHaveBeenCalledWith('back');
+  });
+});
+
+// 002:T234 (frames st119, st121): the page reads `account.deletionCheck` before any typing. No
+// refusal: the erase day the server gave, in the account's zone, and the kept-data line with the
+// privacy policy's link. A refusal: the page blocked, with the count, «تواصل مع الدعم» and «رجوع».
+describe('the deletion page as drawn (002:T234)', () => {
+  it('names the erase day the server gave, says to sign in before that day, and links the privacy policy', async () => {
+    await inBothDirections(withAccount(), async (_rendered, direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      const date = formatFullDate(ERASES_AT, me.timezone, locale);
+      expect(
+        await screen.findByText(translate(locale, 'account.delete.grace.closesOn', { date })),
+      ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'account.delete.grace.cancelBeforeDay'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'account.delete.grace.closes'))).toBeNull();
+      expect(screen.getByRole('link', { name: said(direction, 'account.privacy') })).toBeTruthy();
+      expect(screen.getByLabelText(said(direction, 'account.delete.confirmLabel'))).toBeTruthy();
+    });
+    await renderIn('rtl', withAccount()());
+    await fireEvent.press(screen.getByRole('link', { name: ar('account.privacy') }));
+    expect(mockNavigate).toHaveBeenCalledWith('/privacy');
+  });
+
+  it('blocks the page before any typing when the student has two ongoing enrollments', async () => {
+    const check: DeletionCheckOutput = {
+      refusal: { cause: 'active_enrollments', count: 2 },
+      erasesAt: ERASES_AT,
+    };
+    await inBothDirections(withAccount(me, check), async (_rendered, direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      expect(
+        await screen.findByRole('header', { name: said(direction, 'account.delete.blocked.title') }),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(translate(locale, 'account.delete.blocked.activeEnrollments', { count: 2 })),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          translate(locale, 'account.delete.blocked.activeEnrollmentsHint', { count: 2 }),
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByLabelText(said(direction, 'account.delete.confirmLabel'))).toBeNull();
+      expect(
+        screen.queryByRole('button', { name: said(direction, 'account.delete.submit') }),
+      ).toBeNull();
+    });
+    expect(translate('ar', 'account.delete.blocked.activeEnrollments', { count: 2 })).toBe(
+      'لديك اشتراكان جاريان.',
+    );
+    await renderIn('rtl', withAccount(me, check)());
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('account.restricted.contactSupport') }),
+    );
+    await waitFor(() => expect(mockOpen).toHaveBeenCalledWith('mailto:support@ijazah.test'));
+    // «رجوع» names the back arrow too; the footer's is the last.
+    await fireEvent.press(screen.getAllByRole('button', { name: ar('common.action.back') }).at(-1)!);
+    expect(mockNavigate).toHaveBeenCalledWith('back');
+    expect(mockApi.api.account.delete.mutate).not.toHaveBeenCalled();
+  });
+
+  it('keeps the undated lines and the word when the pre-check fails (an older server)', async () => {
+    mockApi.api.account.deletionCheck.query.mockRejectedValue(apiError('NOT_FOUND'));
+    await renderIn('rtl', withAccount(me, null)());
+    expect(await screen.findByText(ar('account.delete.grace.closes'))).toBeTruthy();
+    expect(screen.getByText(ar('account.delete.grace.cancelBefore'))).toBeTruthy();
+    expect(screen.getByLabelText(ar('account.delete.confirmLabel'))).toBeTruthy();
   });
 });
 

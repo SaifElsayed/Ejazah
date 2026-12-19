@@ -9,6 +9,8 @@
 // for it. A wrong code reads «الرمز غير صحيح.» and never what is left, and the boxes never turn
 // red; the attempt that spends the code's last try carries the wait before a new one, so the
 // screen says it and holds the confirm until a new code is sent.
+// 002:T232 (diff A G3; frame «تأكيد البريد»): the title in the bar beside the back arrow, the lede under
+// it, and «تغيير البريد» at the end of the resend line under the boxes.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -16,17 +18,18 @@ import { View } from 'react-native';
 import {
   ActionBar,
   Banner,
+  BarHeader,
   Button,
   Field,
   Otp as OtpCells,
-  PageIntro,
+  Text,
   TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { BackBar, StackScreen } from '../../screen';
+import { StackScreen } from '../../screen';
 import { BANNED_ROUTE, useAuthApi } from '../api';
 import { Resend, useCodeWait } from '../components/parts';
 import { getPendingEmail } from '../pending';
@@ -73,7 +76,12 @@ export function Otp() {
 
   return (
     <StackScreen
-      header={<BackBar onPress={() => router.back()} />}
+      header={
+        <BarHeader
+          title={t('auth.otp.title')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+        />
+      }
       footer={
         <ActionBar>
           <Button
@@ -83,13 +91,10 @@ export function Otp() {
             disabled={busy || wait.spent || code.length !== CODE_LENGTH}
             onPress={() => void confirm()}
           />
-          <View style={{ alignSelf: 'center' }}>
-            <TextLink label={t('auth.otp.changeEmail')} onPress={() => router.back()} />
-          </View>
         </ActionBar>
       }
     >
-      <PageIntro title={t('auth.otp.title')} lede={t('auth.otp.lede', { email })} />
+      <Text tone="muted">{t('auth.otp.lede', { email })}</Text>
       {error !== null && error !== 'code' ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(error.key, error.values)}
@@ -102,7 +107,17 @@ export function Otp() {
         >
           <OtpCells value={code} onChange={setCode} />
         </Field>
-        <Resend wait={wait} onResend={() => void resend()} />
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: tokens.space['3'],
+          }}
+        >
+          <Resend wait={wait} onResend={() => void resend()} />
+          <TextLink label={t('auth.otp.changeEmail')} onPress={() => router.back()} />
+        </View>
       </View>
     </StackScreen>
   );

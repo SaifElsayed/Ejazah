@@ -42,7 +42,7 @@ import { Glyph } from './Icon';
 import { Steps } from './Progress';
 import { Chip } from './Selection';
 import { MarkGlyph } from './glyphs';
-import { border, duration, layout, media, pressed, radius, shadow, size, space } from './style';
+import { border, duration, layout, pressed, radius, shadow, size, space } from './style';
 import {
   activeTab,
   type Capsule,
@@ -61,13 +61,13 @@ import { Words } from './Text';
 import type { Content, IconSpec, Press } from './types';
 
 /**
- * AppHeader: the root of every tab. The title (or the brand) at the start, actions at the end; no
- * divider until the body scrolls. Design: `.app-header`.
+ * AppHeader: the root of every tab. The title at the start, actions at the end; no divider until
+ * the body scrolls. Design: `.app-header`. 002:T232: `Brand` (the green square with «إ») is
+ * retired; the welcome draws the logo (`Logo`).
  */
 export interface AppHeaderProps {
   readonly title?: string;
   readonly subtitle?: string;
-  readonly brand?: boolean;
   readonly actions?: Content;
 }
 
@@ -87,12 +87,6 @@ export interface NavHeaderProps {
 export interface PageIntroProps {
   readonly title: string;
   readonly lede?: string;
-}
-
-/** Brand: the wordmark and its mark. Design: `.brand`, `.brand-mark`, `.brand-mark--lg`. */
-export interface BrandProps {
-  readonly size?: 'md' | 'lg';
-  readonly nameVisible?: boolean;
 }
 
 /**
@@ -170,7 +164,7 @@ export interface FilterChipsProps {
 // insets of the device are the screen's (a safe area view at the route), so the headers start at
 // the bar and the bottom bars reserve the home indicator's token.
 
-export function AppHeader({ title, subtitle, brand = false, actions }: AppHeaderProps) {
+export function AppHeader({ title, subtitle, actions }: AppHeaderProps) {
   return (
     <View
       style={{
@@ -184,7 +178,6 @@ export function AppHeader({ title, subtitle, brand = false, actions }: AppHeader
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        {brand ? <Brand /> : null}
         {title === undefined ? null : (
           <View accessible accessibilityRole="header" accessibilityLabel={title}>
             <Words variant="title-1" color="text" numberOfLines={1}>
@@ -272,38 +265,6 @@ export function PageIntro({ title, lede }: PageIntroProps) {
         </Words>
       </View>
       {lede === undefined ? null : <Words color="text-muted">{lede}</Words>}
-    </View>
-  );
-}
-
-export function Brand({ size: scale = 'md', nameVisible = true }: BrandProps) {
-  const { color } = useTheme();
-  const t = useT();
-  const large = scale === 'lg';
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['2'] }}>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{
-          width: large ? media['2xl'] : media.sm,
-          height: large ? media['2xl'] : media.sm,
-          flexShrink: 0,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: large ? radius.xl : radius.sm,
-          backgroundColor: color.primary,
-        }}
-      >
-        <Words variant={large ? 'display' : 'headline'} weight="bold" color="on-primary">
-          {t('common.brand.mark')}
-        </Words>
-      </View>
-      {nameVisible ? (
-        <Words variant="title-3" color="text">
-          {t('common.brand.name')}
-        </Words>
-      ) : null}
     </View>
   );
 }

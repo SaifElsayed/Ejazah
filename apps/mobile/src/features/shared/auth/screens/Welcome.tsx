@@ -11,11 +11,15 @@
 // R1 T207 (the owner's Q3 (a)): an onboarding whose last step answered ONBOARDING_TOKEN_INVALID starts
 // over here, sent with `ONBOARDING_RESTART_PROBLEM`, and the welcome says «تعذّر إتمام التسجيل. ابدأ
 // من جديد.» where a failed sign-in is said.
+// 002:T232 (diff A G1, G2; frames «شاشة الدخول», «الدخول: حركة الشعار»): the full logo (T231's `Logo`,
+// the mark with the word) centred at 150 and drawn in each time the welcome opens (nothing moves
+// with reduce-motion on), the tagline centred at title-3, and three lines: the isnad (its icon
+// gold), the gender and the two tracks (theirs grey).
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
 
-import { ActionBar, Banner, Brand, Button, Icon, Text } from '../../../../design/primitives';
+import { ActionBar, Banner, Button, Icon, Logo, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -60,19 +64,19 @@ export function Welcome() {
           gap: tokens.space['6'],
         }}
       >
-        <View style={{ flex: 1, justifyContent: 'center', gap: tokens.space['5'] }}>
+        <View style={{ flex: 1, justifyContent: 'center', gap: tokens.space['4'] }}>
           {/* Its own box, so it shrinks about itself. */}
-          <Animated.View
-            testID="welcome-logo"
-            style={[{ alignSelf: 'flex-start' }, departure.logo]}
-          >
-            <Brand size="lg" />
+          <Animated.View testID="welcome-logo" style={[{ alignSelf: 'center' }, departure.logo]}>
+            <Logo variant="word" size={LOGO_SIZE} animated />
           </Animated.View>
           <Animated.View style={[{ gap: tokens.space['5'] }, departure.words]}>
-            <Text variant="title-2">{t('auth.welcome.tagline')}</Text>
+            <Text variant="title-3" align="center">
+              {t('auth.welcome.tagline')}
+            </Text>
             <View style={{ gap: tokens.space['3'] }}>
-              <Feature icon="award" text={t('auth.welcome.feature.isnad')} />
-              <Feature icon="users" text={t('auth.welcome.feature.gender')} />
+              <Feature icon="award" tone="accent" text={t('auth.welcome.feature.isnad')} />
+              <Feature icon="users" tone="muted" text={t('auth.welcome.feature.gender')} />
+              <Feature icon="split" tone="muted" text={t('auth.welcome.feature.tracks')} />
             </View>
           </Animated.View>
         </View>
@@ -197,10 +201,21 @@ function useDeparture() {
   return { leave, ...styles };
 }
 
-function Feature({ icon, text }: { readonly icon: 'award' | 'users'; readonly text: string }) {
+/** The welcome's logo across, in the frame (`.n .wla-l`, 150). */
+const LOGO_SIZE = 150;
+
+function Feature({
+  icon,
+  tone,
+  text,
+}: {
+  readonly icon: 'award' | 'users' | 'split';
+  readonly tone: 'accent' | 'muted';
+  readonly text: string;
+}) {
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-      <Icon name={icon} tone="primary" />
+      <Icon name={icon} tone={tone} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text tone="muted">{text}</Text>
       </View>

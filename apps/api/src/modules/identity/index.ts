@@ -182,6 +182,8 @@ export interface IdentityServices {
     | 'cancelOwn'
     | 'cancelByAdministrator'
     | 'eraseDue'
+    // 002:T234: the deletion page's read before any typing (`account.deletionCheck`).
+    | 'deletionCheck'
   >;
   /**
    * T004 of specs/005-certification (FR-602): `account.certificateName.set`, and

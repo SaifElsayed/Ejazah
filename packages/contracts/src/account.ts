@@ -135,6 +135,21 @@ export const deleteAccountInput = z.object({
   idempotencyKey,
 });
 
+/**
+ * 002:T234 (frames st119, st121): `account.deletionCheck`, the deletion page's read before any typing:
+ * the refusal `account.delete` would give now (its cause and how many), or null, and the instant the
+ * account would be erased if closed now (the database's clock plus the grace's days).
+ */
+export const deletionCheckOutput = z.object({
+  refusal: z
+    .object({
+      cause: z.enum(['active_enrollments', 'pending_ijazah_requests']),
+      count: z.int().positive(),
+    })
+    .nullable(),
+  erasesAt: z.iso.datetime(),
+});
+
 export const identityDocumentType = z.enum(['national_id', 'passport']);
 
 /**
@@ -168,6 +183,7 @@ export const identityVerificationSubmitInput = z.object({
 });
 
 export type MeOutput = z.infer<typeof meOutput>;
+export type DeletionCheckOutput = z.infer<typeof deletionCheckOutput>;
 export type AccountPending = z.infer<typeof accountPending>;
 export type AcceptTermsInput = z.infer<typeof acceptTermsInput>;
 export type TeacherApplicationStatus = z.infer<typeof teacherApplicationStatus>;

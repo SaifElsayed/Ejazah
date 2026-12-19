@@ -5,6 +5,9 @@
 // `wtBf3`): the page fades in (the (auth) stack's `animation: 'fade'`) as the welcome's logo
 // leaves, and its email field, password field and forgotten-password link each rise into place,
 // as `useRise` says.
+// 002:T232 (diff A G3, G4; frames «الدخول بالبريد», «الدخول: البريد أو كلمة المرور غير صحيحة»): the bar
+// holds the back arrow only, the title is centred at title-3 above the fields, and a wrong address
+// or password is a danger banner above the fields, no field reddened.
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
@@ -16,7 +19,6 @@ import {
   Field,
   Input,
   InputGroup,
-  PageIntro,
   Text,
   TextLink,
 } from '../../../../design/primitives';
@@ -26,7 +28,6 @@ import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { BackBar, StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
-import { FieldAlert } from '../components/parts';
 
 export function EmailSignIn() {
   const t = useT();
@@ -79,11 +80,20 @@ export function EmailSignIn() {
         </ActionBar>
       }
     >
-      <PageIntro title={t('auth.emailSignIn.title')} />
-      {error !== null && error !== 'credentials' ? (
-        <Banner icon={{ name: 'alert-circle' }} tone="danger">
-          {t(error.key, error.values)}
-        </Banner>
+      <View accessible accessibilityRole="header">
+        <Text variant="title-3" align="center">
+          {t('auth.emailSignIn.title')}
+        </Text>
+      </View>
+      {error !== null ? (
+        // Read out as soon as it appears, as the line under the password was.
+        <View accessible accessibilityRole="alert" accessibilityLiveRegion="assertive">
+          <Banner icon={{ name: 'alert-circle' }} tone="danger">
+            {error === 'credentials'
+              ? t('auth.emailSignIn.error.invalidCredentials')
+              : t(error.key, error.values)}
+          </Banner>
+        </View>
       ) : null}
       <Animated.View testID="sign-in-rise-0" style={rise[0]}>
         <Field label={t('auth.field.email')}>
@@ -98,7 +108,6 @@ export function EmailSignIn() {
               onChangeText={setPassword}
               secure={!shown}
               ltr
-              error={error === 'credentials'}
               trailing={{
                 icon: { name: shown ? 'eye-off' : 'eye' },
                 accessibilityLabel: t('auth.emailSignIn.a11y.showPassword'),
@@ -107,9 +116,6 @@ export function EmailSignIn() {
             />
           </Field>
         </Animated.View>
-        {error === 'credentials' ? (
-          <FieldAlert message={t('auth.emailSignIn.error.invalidCredentials')} />
-        ) : null}
         <Animated.View testID="sign-in-rise-2" style={[{ alignSelf: 'flex-start' }, rise[2]]}>
           <TextLink
             label={t('auth.emailSignIn.forgotPassword')}

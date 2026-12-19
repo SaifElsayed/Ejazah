@@ -44,7 +44,6 @@ export { Dialog, Menu, Sheet, SheetScrollView } from './Overlays';
 export {
   ActionBar,
   AppHeader,
-  Brand,
   FilterChips,
   NavHeader,
   PageIntro,

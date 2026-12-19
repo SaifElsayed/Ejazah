@@ -284,6 +284,8 @@ describe('account.delete', () => {
         cancelOwn: unusedIdentityServices.deletion.cancelOwn,
         cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
         eraseDue: unusedIdentityServices.deletion.eraseDue,
+        // 002:T234: the deletion page's read, never reached here.
+        deletionCheck: unusedIdentityServices.deletion.deletionCheck,
       },
     };
   }
@@ -358,6 +360,8 @@ describe('account.cancelDeletion', () => {
         },
         cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
         eraseDue: unusedIdentityServices.deletion.eraseDue,
+        // 002:T234: the deletion page's read, never reached here.
+        deletionCheck: unusedIdentityServices.deletion.deletionCheck,
       },
     };
   }
@@ -378,6 +382,60 @@ describe('account.cancelDeletion', () => {
       surface = surfaceOf(identity, { deletion: recording.deletion });
       const { userId, caller } = await signedIn(status);
       await expect(caller.account.cancelDeletion({})).resolves.toBeUndefined();
+      expect(recording.calls).toEqual([userId]);
+    },
+  );
+});
+
+// 002:T234 (frames st119, st121; E's te70, te71): `account.deletionCheck`, the deletion page's read
+// before any typing: the caller handed to identity's deletion (`deletionCheck`, deletion-check.spec.ts
+// holds what it reads), its answer as it is. A restricted account is admitted, as `account.delete` is.
+describe('account.deletionCheck', () => {
+  const answer = {
+    refusal: { cause: 'active_enrollments', count: 2 },
+    erasesAt: '2027-01-18T08:00:00.000Z',
+  } as const;
+
+  function recordingCheck() {
+    const calls: string[] = [];
+    return {
+      calls,
+      deletion: {
+        deleteAccount: unusedIdentityServices.deletion.deleteAccount,
+        requestWebCode: unusedIdentityServices.deletion.requestWebCode,
+        confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
+        deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
+        cancelOwn: unusedIdentityServices.deletion.cancelOwn,
+        cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,
+        eraseDue: unusedIdentityServices.deletion.eraseDue,
+        deletionCheck: async (userId: string) => {
+          calls.push(userId);
+          return answer;
+        },
+      },
+    };
+  }
+
+  it('declares the read as the user kind, not limited', () => {
+    expect(metaOf('account.deletionCheck')).toEqual({ surface: 'app', caller: 'user' });
+  });
+
+  it('refuses an anonymous caller with UNAUTHENTICATED, the deletion never reached', async () => {
+    const recording = recordingCheck();
+    surface = surfaceOf(identity, { deletion: recording.deletion });
+    await expect(surface.anonymous().account.deletionCheck()).rejects.toMatchObject(
+      refused('UNAUTHENTICATED'),
+    );
+    expect(recording.calls).toEqual([]);
+  });
+
+  it.each(['active', 'suspended'] as const)(
+    'hands the caller to the deletion for a %s account, and answers what it reads',
+    async (status) => {
+      const recording = recordingCheck();
+      surface = surfaceOf(identity, { deletion: recording.deletion });
+      const { userId, caller } = await signedIn(status);
+      await expect(caller.account.deletionCheck()).resolves.toEqual(answer);
       expect(recording.calls).toEqual([userId]);
     },
   );

@@ -12,7 +12,18 @@
         "cancelBefore": "If you change your mind, sign in before the period ends and choose “Cancel deletion”.",
         "reauthHint": "We will ask you to sign in again to confirm.",
         "sheetTitle": "Delete your account?",
-        "sheetText": "Your account closes now. You can cancel the deletion by signing in before the period ends."
+        "sheetText": "Your account closes now. You can cancel the deletion by signing in before the period ends.",
+        "closesOn": "Your account closes now, and is deleted for good on {date}.",
+        "cancelBeforeDay": "If you change your mind, sign in before that day and choose “Cancel deletion”."
+      },
+      "keptByLaw": "We keep some data the law requires us to keep. Details in the {privacy}.",
+      "blocked": {
+        "title": "You cannot delete your account now",
+        "activeEnrollments": "You have {count, plural, one {# ongoing enrollment} other {# ongoing enrollments}}.",
+        "activeEnrollmentsTeacher": "You have {count, plural, one {# ongoing enrollment} other {# ongoing enrollments}} with your students.",
+        "activeEnrollmentsHint": "{count, plural, one {You can delete it once it ends, or contact support to end it.} other {You can delete it once they end, or contact support to end them.}}",
+        "pendingIjazahRequests": "You have {count, plural, one {# ijazah request still in progress} other {# ijazah requests still in progress}}.",
+        "pendingIjazahRequestsHint": "{count, plural, one {You can delete it once Administration has finished it, or contact support.} other {You can delete it once Administration has finished them, or contact support.}}"
       },
       "cancel": "Cancel",
       "confirmLabel": "Type “delete” to confirm",
@@ -266,7 +277,8 @@
       "failed": "Sign-in did not go through. Try again.",
       "feature": {
         "gender": "Always a teacher of your own gender",
-        "isnad": "Teachers licensed with a connected chain of transmission"
+        "isnad": "Teachers licensed with a connected chain of transmission",
+        "tracks": "Two tracks: the ijazah and memorisation"
       },
       "google": "Continue with Google",
       "tagline": "Learn the Quran in live sessions at a fixed weekly time."

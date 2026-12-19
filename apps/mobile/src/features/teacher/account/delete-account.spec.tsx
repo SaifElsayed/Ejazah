@@ -3,7 +3,7 @@
 // (no student, session, package, slot or signature exists yet, R-HONEST): the personal data and the
 // documents and payout reference go, the activity log stays without them. The word gates the
 // button; the sheet proves the teacher by their method and, once deleted, signs the device out.
-import type { MeOutput } from '@ijazah/contracts';
+import type { DeletionCheckOutput, MeOutput } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -11,6 +11,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
+import { formatFullDate } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../../shared/__tests__/api-double';
 import { DeleteAccountTeacher } from './index';
@@ -75,10 +76,19 @@ const DELETED_DOCUMENTS = {
   ltr: 'Your application’s documents, your uploaded ijazahs and your payout account’s reference',
 } as const;
 
-function withAccount(account: MeOutput = me) {
+/** 002:T234: the erase day the pre-check answers unless a case says otherwise. */
+const ERASES_AT = '2027-01-11T08:00:00.000Z';
+const OPEN: DeletionCheckOutput = { refusal: null, erasesAt: ERASES_AT };
+
+/** The screen over `account`, the pre-check answering `check` (002:T234; null: no answer planted). */
+function withAccount(account: MeOutput = me, check: DeletionCheckOutput | null = OPEN) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, account);
   mockApi.api.account.me.query.mockResolvedValue(account);
+  if (check !== null) {
+    queries.setQueryData(['account', 'deletionCheck'], check);
+    mockApi.api.account.deletionCheck.query.mockResolvedValue(check);
+  }
   return () => (
     <QueryClientProvider client={queries}>
       <DeleteAccountTeacher />
@@ -112,13 +122,13 @@ describe('DeleteAccountTeacher', () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
       // The title and the danger button say the same words.
       expect(screen.getAllByText(said(direction, 'teacher.deleteAccount.title'))).toHaveLength(2);
-      for (const line of [
-        'account.delete.grace.closes',
-        'account.delete.grace.cancelBefore',
-      ] as const) {
-        expect(screen.getByText(said(direction, line))).toBeTruthy();
-        expect(said(direction, line)).not.toMatch(/[0-9٠-٩]/);
-      }
+      // 002:T234: the erase day is the server's (`account.deletionCheck`), in the account's zone.
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      const date = formatFullDate(ERASES_AT, me.timezone, locale);
+      expect(
+        screen.getByText(translate(locale, 'account.delete.grace.closesOn', { date })),
+      ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'account.delete.grace.cancelBeforeDay'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'account.delete.grace.reauthHint'))).toBeTruthy();
       // T080 of specs/004-sessions (Q-F): no «deleted documents» line for any teacher.
       expect(screen.queryByText(DELETED_DOCUMENTS[direction])).toBeNull();
@@ -151,9 +161,66 @@ describe('DeleteAccountTeacher', () => {
     expect(submit().props.accessibilityState).toMatchObject({ disabled: false });
   });
 
-  it('goes back to the account tab on «إلغاء» when there is nothing to go back to', async () => {
+  // 002:T234 (E's te70): no «إلغاء» on the page; the back arrow goes to the account tab when there
+  // is nothing to go back to.
+  it('draws no «إلغاء», and the back arrow goes to the account tab when there is nothing to go back to (002:T234)', async () => {
     await renderIn('rtl', withAccount()());
-    await fireEvent.press(screen.getByRole('button', { name: ar('account.delete.cancel') }));
+    expect(screen.queryByRole('button', { name: ar('account.delete.cancel') })).toBeNull();
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.a11y.back') }));
+    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/account');
+  });
+});
+
+// 002:T234 (E's te70, te71): the teacher's page reads the pre-check as the student's does; the count
+// sentence of the ongoing enrollments adds «مع طلابك», and an undecided ijazah request blocks too.
+describe('the teacher’s deletion page as drawn (002:T234)', () => {
+  it('names the erase day and links the privacy policy when nothing refuses', async () => {
+    await renderIn('rtl', withAccount()());
+    const date = formatFullDate(ERASES_AT, me.timezone, 'ar');
+    expect(
+      await screen.findByText(translate('ar', 'account.delete.grace.closesOn', { date })),
+    ).toBeTruthy();
+    expect(screen.getByRole('link', { name: ar('account.privacy') })).toBeTruthy();
+  });
+
+  it('blocks the page with five ongoing enrollments «مع طلابك», before any typing', async () => {
+    const check: DeletionCheckOutput = {
+      refusal: { cause: 'active_enrollments', count: 5 },
+      erasesAt: ERASES_AT,
+    };
+    await inBothDirections(withAccount(me, check), async (_rendered, direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      expect(
+        await screen.findByText(
+          translate(locale, 'account.delete.blocked.activeEnrollmentsTeacher', { count: 5 }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('header', { name: said(direction, 'account.delete.blocked.title') }),
+      ).toBeTruthy();
+      expect(screen.queryByLabelText(said(direction, 'teacher.deleteAccount.confirmLabel'))).toBeNull();
+    });
+    expect(translate('ar', 'account.delete.blocked.activeEnrollmentsTeacher', { count: 5 })).toMatch(
+      /مع طلابك\.$/,
+    );
+  });
+
+  it('blocks the page with an undecided ijazah request', async () => {
+    const check: DeletionCheckOutput = {
+      refusal: { cause: 'pending_ijazah_requests', count: 1 },
+      erasesAt: ERASES_AT,
+    };
+    await renderIn('rtl', withAccount(me, check)());
+    expect(
+      await screen.findByText(
+        translate('ar', 'account.delete.blocked.pendingIjazahRequests', { count: 1 }),
+      ),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(translate('ar', 'account.delete.blocked.pendingIjazahRequestsHint', { count: 1 })),
+    ).toBeTruthy();
+    // «رجوع» names the back arrow too; the footer's is the last.
+    await fireEvent.press(screen.getAllByRole('button', { name: ar('common.action.back') }).at(-1)!);
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/account');
   });
 });

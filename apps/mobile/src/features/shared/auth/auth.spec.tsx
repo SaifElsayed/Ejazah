@@ -941,10 +941,9 @@ describe('ResetPassword, in two pages (T202)', () => {
     );
   };
   const save = async (password: string, direction: 'rtl' | 'ltr' = 'rtl') => {
-    await fireEvent.changeText(
-      await screen.findByLabelText(said(direction, 'auth.field.newPassword')),
-      password,
-    );
+    // 002:T232: in English the bar's title is the field's label too; the field is the last.
+    const fields = await screen.findAllByLabelText(said(direction, 'auth.field.newPassword'));
+    await fireEvent.changeText(fields[fields.length - 1] as (typeof fields)[number], password);
     await fireEvent.changeText(
       screen.getByLabelText(said(direction, 'auth.field.confirmPassword')),
       password,
@@ -1087,5 +1086,158 @@ describe('ResetPassword, in two pages (T202)', () => {
     expect(mockApi.api.auth.email.requestPasswordReset.mutate).toHaveBeenCalledWith({
       email: 'amal@example.com',
     });
+  });
+});
+
+// 002:T232 (diff A G1–G4; frames st1 «شاشة الدخول», st2 «الدخول: حركة الشعار», st4, st5, st7, st8,
+// st11, st12, st13 in docs/design/redesign/app.js): the welcome's full logo, centred at 150 and drawn
+// in as it opens, the tagline centred at title-3 and the three lines (the first icon gold, the other
+// two grey); the pages with a back arrow carry their title in the bar and the lede under it; the
+// sign-in's title centred at title-3 in an empty bar, its error a banner above the fields; the
+// code's «تغيير البريد» on the resend line; the sign-up's «لديك حساب؟ الدخول» in the body.
+describe('the sign-in pages as drawn (T232)', () => {
+  /** Every host node under `node`. */
+  const hostsIn = (node: { readonly children: readonly unknown[] }) => {
+    const found: { type: unknown; props: Record<string, unknown> }[] = [];
+    const walk = (child: unknown) => {
+      if (child === null || typeof child !== 'object') return;
+      const host = child as (typeof found)[number] & { children?: readonly unknown[] };
+      found.push(host);
+      for (const next of host.children ?? []) walk(next);
+    };
+    for (const child of node.children) walk(child);
+    return found;
+  };
+  /** The colour the icon of the welcome's line `text` is drawn in. */
+  const lineIconColour = (text: string) => {
+    let line = screen.getByText(text).parent;
+    while (line !== null && styleOf(line)['flexDirection'] !== 'row') line = line.parent;
+    if (line === null) throw new Error(`no line holds ${text}`);
+    return hostsIn(line).find((host) => host.type === 'RNSVGSvgView')?.props['stroke'];
+  };
+  /** True when the text `text` sits inside the page's scrolling body, not its footer. */
+  const inBody = (text: string) => {
+    let node = screen.getByText(text).parent;
+    while (node !== null && node.type !== 'RCTScrollView') node = node.parent;
+    return node !== null;
+  };
+  /** The title in the bar: a header at the headline's size, drawn once. */
+  const titleInBar = (title: string) => {
+    const header = screen.getByRole('header', { name: title });
+    expect(styleOf(within(header).getByText(title))['fontSize']).toBe(
+      designTokens.text.headline.size,
+    );
+    expect(screen.getAllByText(title)).toHaveLength(1);
+  };
+
+  it('draws the welcome: the logo centred at 150, drawn in, the tagline at title-3 and three lines (st1, st2)', async () => {
+    await inBothDirections(
+      () => <Welcome />,
+      (_rendered, direction) => {
+        const logo = screen.getByTestId('welcome-logo');
+        expect(styleOf(logo)['alignSelf']).toBe('center');
+        const drawn = hostsIn(logo);
+        // The logo's box (1600 across) at 150, drawn in through its masks.
+        expect(
+          drawn.some(
+            (host) =>
+              host.type === 'RNSVGSvgView' &&
+              host.props['vbWidth'] === 1600 &&
+              host.props['bbWidth'] === 150,
+          ),
+        ).toBe(true);
+        expect(drawn.some((host) => host.type === 'RNSVGMask')).toBe(true);
+        expect(styleOf(screen.getByText(said(direction, 'auth.welcome.tagline')))).toMatchObject({
+          fontSize: designTokens.text['title-3'].size,
+          textAlign: 'center',
+        });
+        expect(screen.getByText(said(direction, 'auth.welcome.feature.tracks'))).toBeTruthy();
+        expect(lineIconColour(said(direction, 'auth.welcome.feature.isnad'))).toBe(
+          colour('light', 'accent-text'),
+        );
+        for (const key of ['auth.welcome.feature.gender', 'auth.welcome.feature.tracks'] as const) {
+          expect(lineIconColour(said(direction, key))).toBe(colour('light', 'text-muted'));
+        }
+      },
+    );
+  });
+
+  it('centres «الدخول بالبريد» at title-3 under an empty bar (st4)', async () => {
+    await inBothDirections(
+      () => <EmailSignIn />,
+      (_rendered, direction) => {
+        const title = said(direction, 'auth.emailSignIn.title');
+        expect(styleOf(screen.getByText(title))).toMatchObject({
+          fontSize: designTokens.text['title-3'].size,
+          textAlign: 'center',
+        });
+      },
+    );
+  });
+
+  it('says a wrong email or password in a banner above the fields, no field reddened (st5)', async () => {
+    mockApi.api.auth.email.signIn.mutate.mockRejectedValue(apiError('SIGN_IN_FAILED'));
+    const rendered = await renderIn('rtl', <EmailSignIn />);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.email')), 'a@example.com');
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.password')), 'wrong pass');
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.emailSignIn.signIn') }));
+    const sentence = ar('auth.emailSignIn.error.invalidCredentials');
+    expect(await screen.findByText(sentence)).toBeTruthy();
+    const page = JSON.stringify(rendered.toJSON());
+    expect(page.indexOf(sentence)).toBeLessThan(page.indexOf(ar('auth.field.email')));
+    // The banner's own border is the only red one.
+    expect(
+      nodesOf(rendered).filter(
+        (node) => styleOf(node)['borderColor'] === colour('light', 'danger'),
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('puts the title in the bar, the lede under it: forgot, recovery code, new password (st7, st8, st11)', async () => {
+    mockApi.api.auth.email.verifyResetCode.mutate.mockResolvedValue({ resetToken: 'permit-1' });
+    setPendingEmail('amal@example.com', undefined, addSeconds(new Date(), 120));
+    await inBothDirections(
+      () => <ForgotPassword />,
+      (_rendered, direction) => {
+        titleInBar(said(direction, 'auth.forgotPassword.title'));
+        expect(screen.getByText(said(direction, 'auth.forgotPassword.lede'))).toBeTruthy();
+      },
+    );
+    await renderIn('rtl', <ResetPassword />);
+    titleInBar(ar('auth.resetCode.title'));
+    await fireEvent.changeText(screen.getByTestId('otp-input'), '123456');
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.resetCode.verify') }));
+    await screen.findByText(ar('auth.newPassword.lede'));
+    titleInBar(ar('auth.resetPassword.title'));
+  });
+
+  it('puts «حساب جديد بالبريد» in the bar and «لديك حساب؟ الدخول» in the body (st12)', async () => {
+    await inBothDirections(
+      () => <EmailSignUp />,
+      (_rendered, direction) => {
+        titleInBar(said(direction, 'auth.emailSignUp.title'));
+        expect(inBody(said(direction, 'auth.emailSignUp.haveAccount'))).toBe(true);
+      },
+    );
+  });
+
+  it('puts «تأكيد بريدك» in the bar and «تغيير البريد» on the resend line (st13)', async () => {
+    setPendingEmail('amal@example.com', 'a long secret', addSeconds(new Date(), 120));
+    await inBothDirections(
+      () => <Otp />,
+      (_rendered, direction) => {
+        titleInBar(said(direction, 'auth.otp.title'));
+        const change = screen.getByRole('link', { name: said(direction, 'auth.otp.changeEmail') });
+        let line = change.parent;
+        while (line !== null && styleOf(line)['flexDirection'] !== 'row') line = line.parent;
+        if (line === null) throw new Error('no line holds «تغيير البريد»');
+        expect(
+          within(line).getByText(
+            new RegExp(said(direction, 'auth.otp.resendIn', { time: 'X' }).replace('X', '.+')),
+          ),
+        ).toBeTruthy();
+        expect(inBody(said(direction, 'auth.otp.changeEmail'))).toBe(true);
+      },
+    );
   });
 });

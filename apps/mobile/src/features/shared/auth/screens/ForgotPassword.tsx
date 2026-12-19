@@ -2,14 +2,24 @@
 // and the same timing for every address (the server's), so the screen moves on to the new password
 // whatever the address, saying only that a code came if the address has a password. R1 T202
 // (FR-129 as amended): «الدخول بطريقة أخرى» is removed; the code's page is «رمز الاستعادة».
+// 002:T232 (diff A G3; frame «نسيت كلمة المرور»): the title in the bar beside the back arrow,
+// the lede under it.
 import { emailAddress } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { ActionBar, Banner, Button, Field, Input, PageIntro } from '../../../../design/primitives';
+import {
+  ActionBar,
+  Banner,
+  BarHeader,
+  Button,
+  Field,
+  Input,
+  Text,
+} from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { BackBar, StackScreen } from '../../screen';
+import { StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
 import { nextCodeAfter } from '../components/parts';
 import { setPendingEmail } from '../pending';
@@ -41,7 +51,12 @@ export function ForgotPassword() {
 
   return (
     <StackScreen
-      header={<BackBar onPress={() => router.back()} />}
+      header={
+        <BarHeader
+          title={t('auth.forgotPassword.title')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+        />
+      }
       footer={
         <ActionBar>
           <Button
@@ -54,7 +69,7 @@ export function ForgotPassword() {
         </ActionBar>
       }
     >
-      <PageIntro title={t('auth.forgotPassword.title')} lede={t('auth.forgotPassword.lede')} />
+      <Text tone="muted">{t('auth.forgotPassword.lede')}</Text>
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}
