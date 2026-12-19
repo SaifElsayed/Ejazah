@@ -16,7 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import { addSeconds } from '@ijazah/time';
 import { cityOf } from '@ijazah/time/cities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { Text } from '../../../design/primitives';
@@ -34,6 +34,7 @@ import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-do
 import { EnrollmentTimes } from './components/EnrollmentTimes';
 import { NextMonthSection } from './components/NextMonthSection';
 import { TimeRequestCard } from './components/TimeRequestCard';
+import { useWeeklyChangeOpen, WeeklyChangeSheet } from './components/WeeklyChangeSheet';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -134,27 +135,55 @@ const labelOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: 
     date: formatWeekday(of.dayOfWeek, localeOf(direction)),
     time: formatWallClock(of.startTimeLocal, localeOf(direction)),
   });
+/** 002:T238: a weekly time as the change sheet's rows write it, «السبت 6:00 م». */
+const weekLabel = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
+  said(direction, 'common.format.weekdayTime', {
+    weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
+    time: formatWallClock(of.startTimeLocal, localeOf(direction)),
+  });
+const weeklyLine = (of: { dayOfWeek: number; startTimeLocal: string }) =>
+  ar('student.enrollmentDetail.weekly', {
+    weekday: formatWeekday(of.dayOfWeek, 'ar'),
+    time: formatWallClock(of.startTimeLocal, 'ar'),
+    city: cityOf(ZONE, 'ar') ?? ZONE,
+  });
 const button = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
 
 let queries: QueryClient;
 const card = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <TimeRequestCard enrollmentId={ENROLLMENT_ID} zone={ZONE} />
+    <TimeRequestCard enrollmentId={ENROLLMENT_ID} zone={ZONE} name="الشيخ أحمد" />
   </QueryClientProvider>
 );
-const timesPart = (swappable = true): ReactElement => (
+const timesPart = (): ReactElement => (
   <QueryClientProvider client={queries}>
     <EnrollmentTimes
       enrollmentId={ENROLLMENT_ID}
       zone={ZONE}
       teacherZone={ZONE}
       sessions={[]}
-      swappable={swappable}
       fallback={null}
     />
   </QueryClientProvider>
 );
+/** 002:T238: «تغيير الموعد الأسبوعي», the swap's own sheet. */
+const changeSheet = (): ReactElement => (
+  <QueryClientProvider client={queries}>
+    <WeeklyChangeSheet enrollmentId={ENROLLMENT_ID} zone={ZONE} onClose={() => undefined} />
+  </QueryClientProvider>
+);
+function OpenProbe() {
+  return <Text>{String(useWeeklyChangeOpen(ENROLLMENT_ID))}</Text>;
+}
+/** Picks the time replaced, then the new one, in the sheet. */
+async function swapIn(replaced: typeof sunday, proposed: typeof sunday): Promise<void> {
+  await fireEvent.press(await screen.findByText(weekLabel('rtl', replaced)));
+  await fireEvent.press(await screen.findByText(weekLabel('rtl', proposed)));
+  await act(async () => {
+    await fireEvent.press(screen.getByRole('button', { name: ar('weeklyTimes.change.send') }));
+  });
+}
 /** The four switches as `platform.publicConfig` answers them, each on unless named. */
 const switches = (of: Partial<Record<'multiple' | 'add' | 'swap' | 'remove', boolean>>) => {
   const base = mockApi.value.client.publicConfig.getMockImplementation();
@@ -304,17 +333,21 @@ describe('the open request (006:T043; FR-782, §E 32)', () => {
     );
   });
 
-  it('the teacher’s: accept and refuse, no withdraw; accept sends keyed', async () => {
+  // 002:T238 (st81): the teacher's request opens its answer sheet, «قبول التغيير» / «رفض، يبقى …».
+  it('the teacher’s: accept and refuse in its sheet, no withdraw; accept sends keyed', async () => {
     requests.get.query.mockResolvedValue(got({ open: request({ sentBy: 'teacher' }) }));
     await inBothDirections(card, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'weeklyTimes.request.title'))).toBeTruthy();
-      expect(button(direction, 'weeklyTimes.request.accept')).toBeTruthy();
-      expect(button(direction, 'weeklyTimes.request.refuse')).toBeTruthy();
+      await fireEvent.press(await screen.findByText(said(direction, 'weeklyTimes.request.title')));
+      expect(
+        await screen.findByRole('button', { name: said(direction, 'weeklyTimes.answer.accept') }),
+      ).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.answer.refuse')).toBeTruthy();
       expect(button(direction, 'weeklyTimes.request.withdraw')).toBeNull();
     });
     await renderIn('rtl', card());
+    await fireEvent.press(await screen.findByText(ar('weeklyTimes.request.title')));
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('weeklyTimes.request.accept') }),
+      await screen.findByRole('button', { name: ar('weeklyTimes.answer.accept') }),
     );
     await waitFor(() =>
       expect(requests.accept.mutate).toHaveBeenCalledWith({
@@ -329,8 +362,9 @@ describe('the open request (006:T043; FR-782, §E 32)', () => {
       got({ open: request({ sentBy: 'teacher', proposedActive: false }) }),
     );
     await renderIn('rtl', card());
+    await fireEvent.press(await screen.findByText(ar('weeklyTimes.request.title')));
     expect(await screen.findByText(ar('weeklyTimes.request.unavailable'))).toBeTruthy();
-    expect(button('rtl', 'weeklyTimes.request.accept')?.props.accessibilityState).toMatchObject({
+    expect(button('rtl', 'weeklyTimes.answer.accept')?.props.accessibilityState).toMatchObject({
       disabled: true,
     });
   });
@@ -609,7 +643,8 @@ describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
     );
   });
 
-  it('the swap: the time replaced first, then its options, his own faded, one sent keyed', async () => {
+  // 002:T238 (st77): the swap moved to «تغيير الموعد الأسبوعي», its own sheet.
+  it('the swap: the time replaced first, then its options, his own left out, one sent keyed', async () => {
     withTimes();
     requests.options.query.mockResolvedValue({
       times: [
@@ -617,73 +652,77 @@ describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
         { ...friday, own: false },
       ],
     });
-    await renderIn('rtl', timesPart());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.swap') }),
-    );
-    expect(screen.getByText(ar('weeklyTimes.nextMonth.chooseReplaced'))).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', thursday) }));
+    await renderIn('rtl', changeSheet());
+    expect(await screen.findByText(ar('weeklyTimes.change.stepOld'))).toBeTruthy();
+    await fireEvent.press(await screen.findByText(weekLabel('rtl', thursday)));
     await waitFor(() =>
       expect(requests.options.query).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
         replacedSlotId: thursday.slotId,
       }),
     );
-    const own = await screen.findByText(
-      ar('weeklyTimes.request.own', { slot: labelOf('rtl', sunday) }),
-    );
-    expect(own).toBeTruthy();
-    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', friday) }));
-    await waitFor(() =>
-      expect(requests.send.mutate).toHaveBeenCalledWith({
-        enrollmentId: ENROLLMENT_ID,
-        replacedSlotId: thursday.slotId,
-        proposedSlotId: friday.slotId,
-        idempotencyKey: 'request-key-1',
-      }),
-    );
+    expect(await screen.findByText(weekLabel('rtl', friday))).toBeTruthy();
+    expect(screen.getAllByText(weekLabel('rtl', sunday))).toHaveLength(1);
+    await swapIn(thursday, friday);
+    expect(requests.send.mutate).toHaveBeenCalledWith({
+      enrollmentId: ENROLLMENT_ID,
+      replacedSlotId: thursday.slotId,
+      proposedSlotId: friday.slotId,
+      idempotencyKey: 'request-key-1',
+    });
   });
 
   it('a refused swap in its words: the time taken «الموعد لم يعد متاحًا»', async () => {
     withTimes();
     requests.options.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
     requests.send.mutate.mockRejectedValueOnce(apiError('SLOT_TAKEN'));
-    await renderIn('rtl', timesPart());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.swap') }),
-    );
-    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', thursday) }));
-    await fireEvent.press(await screen.findByRole('button', { name: labelOf('rtl', friday) }));
+    await renderIn('rtl', changeSheet());
+    await swapIn(thursday, friday);
     expect(await screen.findByText(ar('weeklyTimes.request.unavailable'))).toBeTruthy();
   });
 
-  it.each<[string, () => void, boolean]>([
-    ['the swap switch off', () => switches({ swap: false }), true],
+  it.each<[string, () => void]>([
+    ['the swap switch off', () => switches({ swap: false })],
     [
       'a request open',
       () =>
         requests.get.query.mockResolvedValue(got({ open: request(), times: [current(sunday, 1)] })),
-      true,
     ],
-    ['outside a subscription', () => undefined, false],
-  ])('no swap with %s', async (_case, arrange, swappable) => {
+  ])('no swap with %s', async (_case, arrange) => {
     withTimes();
     arrange();
-    await renderIn('rtl', timesPart(swappable));
-    expect(await screen.findByText(weeklyOf('rtl', sunday))).toBeTruthy();
-    // The switch is read after the first draw: its absence is waited for.
-    await waitFor(() => expect(button('rtl', 'weeklyTimes.nextMonth.swap')).toBeNull());
+    await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <OpenProbe />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(requests.get.query).toHaveBeenCalled());
+    // The switch is read after the first draw: its answer is waited for.
+    await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+    expect(await screen.findByText('false')).toBeTruthy();
   });
 
-  it('past his count: the swap faded with «يمكنك إرسال طلب جديد بعد [التاريخ]»', async () => {
+  it('a swap may be asked with the switch on and no request open', async () => {
+    withTimes();
+    await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <OpenProbe />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('true')).toBeTruthy();
+  });
+
+  it('past his count: no send, with «يمكنك إرسال طلب جديد بعد [التاريخ]»', async () => {
     requests.get.query.mockResolvedValue(got({ nextAllowedAt: WAIT, times: [current(sunday, 1)] }));
-    await renderIn('rtl', timesPart());
+    await renderIn('rtl', changeSheet());
     expect(
       await screen.findByText(
         ar('weeklyTimes.request.nextAllowed', { date: formatDate(WAIT, ZONE, 'ar') }),
       ),
     ).toBeTruthy();
-    expect(button('rtl', 'weeklyTimes.nextMonth.swap')?.props.accessibilityState).toMatchObject({
+    expect(button('rtl', 'weeklyTimes.change.send')?.props.accessibilityState).toMatchObject({
       disabled: true,
     });
   });
@@ -697,7 +736,6 @@ describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
           zone={ZONE}
           teacherZone={ZONE}
           sessions={[]}
-          swappable
           fallback={<FallbackLine />}
         />
       </QueryClientProvider>,
@@ -1078,9 +1116,9 @@ describe('the swap’s first session at the new time (006:T043; §H 66)', () => 
       got({ times: [current(sunday, 1), current(monday, 2)], lastSwap: lastSwap(appliesFrom) }),
     );
     await renderIn('rtl', timesPart());
-    expect(await screen.findByText(ar('weeklyTimes.nextMonth.swap'))).toBeTruthy();
+    expect(await screen.findByText(weeklyLine(sunday))).toBeTruthy();
     expect(screen.queryByText(firstLine('rtl', PAST))).toBeNull();
-    expect(screen.queryByText(/أول حصة على الموعد الجديد/)).toBeNull();
+    expect(screen.queryByText(/أول حلقة على الموعد الجديد/)).toBeNull();
   });
 });
 
@@ -1120,7 +1158,6 @@ describe('a session still on the replaced time (006:T043; §H 68)', () => {
         zone={ZONE}
         teacherZone={ZONE}
         sessions={[onNew, onOld]}
-        swappable
         fallback={null}
       />
     </QueryClientProvider>
@@ -1151,7 +1188,8 @@ describe('a session still on the replaced time (006:T043; §H 68)', () => {
   it('marks nothing while no replaced time is held', async () => {
     requests.get.query.mockResolvedValue(got({ times: [current(sunday, 1), current(tuesday, 2)] }));
     await renderIn('rtl', part());
-    expect(await screen.findByText(ar('weeklyTimes.nextMonth.swap'))).toBeTruthy();
+    await waitFor(() => expect(requests.get.query).toHaveBeenCalled());
+    expect(await screen.findAllByText(/كل يوم/)).not.toHaveLength(0);
     expect(screen.queryByText(ar('weeklyTimes.request.oldTimeSession'))).toBeNull();
   });
 });
@@ -1276,12 +1314,8 @@ describe('a swap of a time swapped next month (PR #167 r1 Minor 1; §H 77)', () 
     );
     requests.options.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
     requests.send.mutate.mockRejectedValueOnce(refused());
-    await renderIn('rtl', timesPart());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.swap') }),
-    );
-    await fireEvent.press(screen.getByRole('button', { name: labelOf('rtl', thursday) }));
-    await fireEvent.press(await screen.findByRole('button', { name: labelOf('rtl', friday) }));
+    await renderIn('rtl', changeSheet());
+    await swapIn(thursday, friday);
     expect(await screen.findByText(words())).toBeTruthy();
   });
 

@@ -392,7 +392,8 @@
       "past": "Past",
       "pastSession": "Past session",
       "upcoming": "Upcoming",
-      "weekly": "Your weekly time"
+      "weekly": "Your weekly time",
+      "weeklyText": "Your session's day or hour changes in every week to come."
     },
     "file": {
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
@@ -1190,7 +1191,7 @@
       "accept": "Accept and move the session",
       "accepted": "The move request was accepted; the session moved to its new time.",
       "answerBy": "Answer before {date} {time}; if you do not, the session stays at its time.",
-      "decline": "Decline",
+      "decline": "Decline, it stays at its time",
       "declined": "The move request was declined; the session stays at its time.",
       "declinedByStudent": "The student declined to move the session",
       "declinedByTeacher": "The teacher declined to move the session",
@@ -1229,9 +1230,25 @@
       "sheet": {
         "ifStudentAgrees": "If the student agrees, the session moves to its new time; if there is no answer, it stays at its time.",
         "ifTeacherAgrees": "If the teacher agrees, the session moves to its new time; if there is no answer, it stays at its time.",
-        "rules": "The request is sent at least {hours, plural, one {# hour} other {# hours}} before the session, and {perWeek, plural, one {one request} other {# requests}} a week."
+        "rules": "The request is sent at least {hours, plural, one {# hour} other {# hours}} before the session, and {perWeek, plural, one {one request} other {# requests}} a week.",
+        "chooseSession": "{numbered, select, yes {1. Choose the session to move} other {Choose the session to move}}",
+        "chooseTime": "2. Choose its new time",
+        "fromMakeup": "From the teacher's make-up times, before or after it",
+        "studentPicks": "The student picks its new time on agreeing, from your make-up times before or after it."
       },
-      "unavailable": "No make-up times are open right now"
+      "unavailable": "No make-up times are open right now",
+      "answer": {
+        "title": "The teacher asks to move a session",
+        "asked": "{name} asks to move the session of {when}. Choose its new time to agree, or decline and it stays at its time.",
+        "newTime": "Its new time",
+        "fromMakeup": "From the teacher's make-up times",
+        "studentChose": "{name} chose its new time from your make-up times."
+      },
+      "banner": {
+        "pending": "{old} → {new}. If there is no answer before {lapse}, it stays at its time.",
+        "stays": "The session of {date} stays at its time, {time}.",
+        "lapse": "If there is no answer before {lapse}, it stays at its time."
+      }
     },
     "dispute": {
       "closesAt": "This session can be disputed until",
@@ -2951,7 +2968,7 @@
       "mixedZones": "These times cannot be booked together; choose other times."
     },
     "request": {
-      "title": "Time change request",
+      "title": "Weekly time change request",
       "swap": "Swap {old} for {new}",
       "firstOnNew": "First session at the new time: {date}",
       "nextSwap": "Swap {old} for {new} next month",
@@ -3054,6 +3071,20 @@
     },
     "schedule": {
       "requestHold": "Held for now – a request awaits a reply"
+    },
+    "change": {
+      "title": "Change the weekly time",
+      "stepOld": "1. Choose the time to change",
+      "stepNew": "2. Choose the new time in its place",
+      "fromTeacher": "From the teacher's available main times",
+      "note": "Every {old} session to come becomes {new} once the teacher agrees; the other times stay as they are.",
+      "send": "Send the request"
+    },
+    "answer": {
+      "asked": "{name} asks that the {old} sessions become {new} every week.",
+      "answerBy": "The other times stay as they are. Answer before {date}; if you do not, the time stays as it is.",
+      "accept": "Accept the change",
+      "refuse": "Decline, the time stays as it is"
     }
   }
 }
