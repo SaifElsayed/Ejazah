@@ -94,7 +94,8 @@ const SETTINGS: Record<string, unknown> = {
   admin_invite_ttl_hours: 48,
   push_token_stale_days: 90,
   // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database.
-  terms_version: '2026-12-18',
+  // 002:T247 (DC-A): the Terms' assessment-fee line (was 2026-12-18).
+  terms_version: '2026-12-19',
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch and cap.
   terms_notice_days: 14,
   terms_notice_mail_enabled: 1,

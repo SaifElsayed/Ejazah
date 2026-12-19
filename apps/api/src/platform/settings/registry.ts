@@ -617,7 +617,9 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     group: 'general',
     srsRow: 'Terms of service version in force',
     // 002:T229 (batch B): the Terms of 2026-12-18; was 2026-12 (002:T208), 2026-10 before it.
-    default: '2026-12-18',
+    // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the assessment fee's line, dated
+    // the merge day; was 2026-12-18.
+    default: '2026-12-19',
   },
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements of 2026-12-13): a
   // raised `terms_version` takes effect this many days after its row's `updated_at`; before then
