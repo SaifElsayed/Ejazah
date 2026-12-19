@@ -16,6 +16,9 @@
 // (`assessment`, that path only), the line before the remedy's: the fee is deducted from the
 // package's price if the student continues and not refunded if not, and the times stay held until
 // the teacher's offer. No other checkout draws it.
+// 002:T236 (st44, st45; the owner's round 1, 8 and round 2, 1): the title in the bar; a programme's
+// assessment (`hold.assessment`) reads «مواعيدك الأسبوعية» (`hold.weeklyTimes`) and «حلقة التقييم»
+// in place of the first and last session; the times in the student's zone; no gateway line.
 import type { CheckoutCurrentHold } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -24,8 +27,8 @@ import { View } from 'react-native';
 import {
   ActionBar,
   Banner,
+  BarHeader,
   Button,
-  NavHeader,
   Skeleton,
   Text,
 } from '../../../../design/primitives';
@@ -44,6 +47,7 @@ import { PayWithin } from '../components/PayWithin';
 import { useSecondsLeft } from '../countdown';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout } from '../hosted';
 import { summaryPrice } from '../price';
+import { useDateTimeLine, useWeeklyTimesLine } from '../weekly-times';
 import { CheckoutExpired } from './CheckoutExpired';
 
 export function Checkout() {
@@ -89,7 +93,7 @@ export function Checkout() {
 function CheckoutHeader() {
   const t = useT();
   return (
-    <NavHeader
+    <BarHeader
       title={t('student.checkout.title')}
       back={{ kind: 'back', onPress: () => router.back() }}
     />
@@ -111,12 +115,31 @@ function OpenCheckout({
   const t = useT();
   const locale = useLocale();
   // 003:T137 Q2 (أ): the assessment line names the teacher by the student's own gender.
-  const gender = useMe().data?.gender ?? 'male';
+  const me = useMe().data;
+  const gender = me?.gender ?? 'male';
+  const zone = me?.timezone;
+  const timesLine = useWeeklyTimesLine();
+  const dateTimeLine = useDateTimeLine();
   const seconds = useSecondsLeft(hold.payBy);
   const pay = usePay(hold.holdId);
   const [refused, setRefused] = useState<'changed' | 'expired' | ErrorMessage | null>(null);
   const { summary } = hold;
   const amount = summaryPrice(summary, locale);
+  const assessed = hold.assessment !== undefined;
+  // 002:T236: the times once the student's zone is read.
+  const times =
+    zone === undefined || hold.weeklyTimes === undefined
+      ? []
+      : [{ label: t('student.checkout.weeklyTimes'), value: timesLine(hold.weeklyTimes, zone) }];
+  const assessmentRow =
+    zone === undefined || hold.assessment === undefined
+      ? []
+      : [
+          {
+            label: t('student.checkout.assessment'),
+            value: dateTimeLine(hold.assessment.startsAt, zone),
+          },
+        ];
 
   if (seconds === 0 || refused === 'expired') return <CheckoutExpired summary={summary} />;
 
@@ -188,24 +211,24 @@ function OpenCheckout({
       <OrderSummary
         summary={summary}
         label={t('student.checkout.a11y.order')}
-        sessions={hold}
-        rows={
-          amount === null
+        assessment={assessed}
+        {...(assessed ? {} : { sessions: hold })}
+        rows={[
+          ...times,
+          ...assessmentRow,
+          ...(amount === null
             ? []
-            : [{ label: t('student.checkout.total'), value: amount, kind: 'total' }]
-        }
+            : [{ label: t('student.checkout.total'), value: amount, kind: 'total' as const }]),
+        ]}
       />
       <View style={{ gap: tokens.space['2'] }}>
-        {assessment ? (
+        {assessment || assessed ? (
           <Text variant="caption" tone="muted">
             {t('student.checkout.note.assessment', { gender })}
           </Text>
         ) : null}
         <Text variant="caption" tone="muted">
           {t('student.checkout.note.remedy')}
-        </Text>
-        <Text variant="caption" tone="muted">
-          {t('student.checkout.note.gateway')}
         </Text>
       </View>
     </StackScreen>

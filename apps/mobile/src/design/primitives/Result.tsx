@@ -30,8 +30,8 @@ export interface StickyFooterProps {
 /** ResultScreen: the hero, the middle, the footer. Design: `zR`. */
 export interface ResultScreenProps extends StateHeroProps {
   readonly children?: Content;
-  /** One or two block buttons. */
-  readonly actions: Content;
+  /** One or two block buttons; 002:T236: none while a result is still awaited (no footer). */
+  readonly actions?: Content;
 }
 
 /** `.zh .icon-tile--*`: the tint, the icon and the edge of each tone (tpl.html:239-242). */
@@ -120,7 +120,7 @@ export function ResultScreen({ children, actions, ...hero }: ResultScreenProps) 
         <StateHero {...hero} />
         {children}
       </ScrollView>
-      <StickyFooter>{actions}</StickyFooter>
+      {actions === undefined ? null : <StickyFooter>{actions}</StickyFooter>}
     </View>
   );
 }

@@ -415,6 +415,52 @@ describe('checkout.current (FR-BOOK-12, CheckoutPrevious)', () => {
     }
   });
 
+  // 002:T236 (the owner's round 2, 1; R-API-9): the hold's weekly times, each with its next start,
+  // and a programme package's assessment, both additive.
+  it('answers the hold with its weekly times and its assessment, both optional', () => {
+    const hold = {
+      holdId: ids.hold,
+      expiresAt: '2026-11-05T10:15:00.000Z',
+      payBy: '2026-11-05T10:10:00.000Z',
+      summary,
+      firstSession,
+      lastSession,
+      weeklyTimes: [
+        {
+          slotId: ids.hold,
+          dayOfWeek: 6,
+          startTimeLocal: '10:00',
+          startsAt: '2026-11-07T08:00:00.000Z',
+        },
+        {
+          slotId: ids.enrollment,
+          dayOfWeek: 2,
+          startTimeLocal: '16:00',
+          startsAt: '2026-11-10T14:00:00.000Z',
+        },
+      ],
+      assessment: firstSession,
+    };
+    expect(checkoutCurrentOutput.parse({ hold })).toEqual({ hold });
+    const { weeklyTimes: _times, assessment: _assessment, ...before } = hold;
+    expect(checkoutCurrentOutput.parse({ hold: before })).toEqual({ hold: before });
+    for (const weeklyTimes of [
+      [],
+      [{ ...hold.weeklyTimes[0], dayOfWeek: 7 }],
+      [{ ...hold.weeklyTimes[0], startsAt: 'soon' }],
+      Array.from({ length: 8 }, () => hold.weeklyTimes[0]),
+    ]) {
+      expect(checkoutCurrentOutput.safeParse({ hold: { ...hold, weeklyTimes } }).success).toBe(
+        false,
+      );
+    }
+    expect(
+      checkoutCurrentOutput.safeParse({
+        hold: { ...hold, assessment: { localDate: '2026-11-08' } },
+      }).success,
+    ).toBe(false);
+  });
+
   it('carries no address: only `continue` reads it back (data-model §2.4.1)', () => {
     const hold = {
       holdId: ids.hold,

@@ -1583,13 +1583,11 @@
       "a11y": {
         "order": "Order"
       },
-      "amount": "Amount",
-      "amountPaid": "Amount paid",
-      "enrollment": "Enrollment",
+      "assessment": "Assessment session",
+      "assessmentPackage": "{package} · Assessment session",
       "firstSession": "First session",
       "lastSession": "Last session",
       "note": {
-        "gateway": "You choose the payment method on the payment page; we do not store your card details.",
         "remedy": "If the teacher misses a session, it is made up with a make-up session.",
         "assessment": "This amount is deducted from the package price if you continue, and is not refunded if you do not. Your times stay held until {gender, select, female {the teacher's} other {the sheikh's}} offer reaches you."
       },
@@ -1603,18 +1601,20 @@
       "slotWithCity": "{slot} ({city})",
       "summaryChanged": "The package has changed since you saw it. Review the order as it is now, then pay.",
       "teacher": "Teacher",
+      "timesJoin": ", ",
       "title": "Review your order",
-      "toEnrollments": "To my enrollments",
+      "toEnrollments": "My enrollments",
       "total": "Total",
-      "weeklySlot": "Weekly slot"
+      "weeklySlot": "Weekly slot",
+      "weeklyTimeValue": "{weekday} {time}",
+      "weeklyTimes": "Your weekly times"
     },
     "checkoutConfirmed": {
-      "a11y": {
-        "receipt": "Receipt"
-      },
       "date": "Date",
+      "every": "every {day, select, 0 {Sunday} 1 {Monday} 2 {Tuesday} 3 {Wednesday} 4 {Thursday} 5 {Friday} other {Saturday}} {time}",
+      "everyJoin": "{first} and {next}",
       "firstSessionMoved": "The payment was confirmed late, so your first session moved from {quoted} to {actual}.",
-      "lede": "Your sessions are every {weekday} at {time}, from {date}.",
+      "ledeTimes": "Your sessions are {times}, from {date}.",
       "sessionDate": "{date} · {time}",
       "sessionN": "Session {n}",
       "sessions": "Your sessions",
@@ -1625,7 +1625,6 @@
     "checkoutExpired": {
       "lede": "The order was cancelled and nothing was charged.",
       "startOver": "Start over",
-      "status": "Status",
       "title": "Payment time ran out"
     },
     "checkoutFailed": {
@@ -1647,15 +1646,13 @@
     },
     "checkoutProcessing": {
       "delayed": {
-        "inApp": "When your payment is confirmed, your enrollment shows as confirmed under Enrollments.",
-        "text": "You will get a notification when it completes.",
+        "banner": "You will get a notification when it completes, and your enrollment will show as confirmed in My enrollments.",
         "title": "The payment is taking a little longer"
       },
       "summary": "{package} · {amount}",
       "title": "Completing the payment…"
     },
     "checkoutSlotUnavailable": {
-      "enrollmentStatus": "Enrollment status",
       "lede": "The booking was cancelled, and we will contact you about the amount paid.",
       "title": "Your payment arrived, but the slot is no longer available"
     },

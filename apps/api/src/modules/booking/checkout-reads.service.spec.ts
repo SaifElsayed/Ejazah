@@ -418,6 +418,61 @@ describe('a programme package’s assessment (006:T005; FR-701, R-504, U-8)', ()
   });
 });
 
+// 002:T236 (the owner's round 2, 1): the hold group's weekly times, each with its next start, and a
+// programme package's assessment, for the checkout's rows «مواعيدك الأسبوعية» and «حلقة التقييم».
+describe('the hold’s weekly times and its assessment (002:T236)', () => {
+  const SLOT_2 = id(41);
+  /** The second time: Saturdays 16:00 in Cairo. */
+  const saturday = { ...slotRow, id: SLOT_2, dayOfWeek: 6, startTimeLocal: '16:00:00' } as SlotRow;
+  const grouped = (world: World): CheckoutReadsStore => ({
+    ...storeOf(world),
+    groupSlotIdsOf: async (_tx, leadId) => (leadId === HOLD ? [SLOT, SLOT_2] : []),
+    slotOf: async (_tx, slotId) => (slotId === SLOT_2 ? saturday : slotRow),
+  });
+  const programme = async () =>
+    ({
+      open: true,
+      assessmentPrice_piasters: piasters(20_000),
+      assessmentDurationMinutes: 30,
+    }) as const;
+  const programmePackage: PackageRow = {
+    id: PACKAGE,
+    subject,
+    track: 'ijazah_track',
+    isProgramme: true,
+    isActive: true,
+    prices: {
+      m30_piasters: piasters(20_000),
+      m45_piasters: piasters(28_000),
+      m60_piasters: piasters(35_000),
+    },
+  };
+
+  it('answers every weekly time of the group in its order, each with its next start', async () => {
+    const held = await currentHoldOf(tx, student, RULE, grouped({}));
+    expect(held?.weeklyTimes).toEqual([
+      { slotId: SLOT, dayOfWeek: 4, startTimeLocal: '09:00', startsAt: '2026-11-05T07:00:00Z' },
+      { slotId: SLOT_2, dayOfWeek: 6, startTimeLocal: '16:00', startsAt: '2026-11-07T14:00:00Z' },
+    ]);
+  });
+
+  it('answers a programme package’s assessment, its one session; a package of sessions none', async () => {
+    const assessed = await currentHoldOf(
+      tx,
+      student,
+      { ...RULE, programme },
+      grouped({ pkg: programmePackage }),
+    );
+    expect(assessed?.assessment).toEqual({
+      localDate: '2026-11-05',
+      startsAt: '2026-11-05T07:00:00Z',
+    });
+    expect(assessed?.assessment).toEqual(assessed?.firstSession);
+    const plain = await currentHoldOf(tx, student, RULE, grouped({}));
+    expect(plain).not.toHaveProperty('assessment');
+  });
+});
+
 describe('enrollmentStatusOf: the enrollment as the server holds it (FR-380 to FR-386, T037)', () => {
   it('answers NOT_FOUND for another student’s enrollment and an unknown one (M3)', async () => {
     const refused = await enrollmentStatusOf(

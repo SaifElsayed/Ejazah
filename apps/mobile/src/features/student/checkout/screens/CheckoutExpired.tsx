@@ -4,17 +4,16 @@
 // server's and never shown. «ابدأ من جديد» goes back to the teacher's profile (to discovery when
 // the screen has no teacher), «الرئيسية» to the home. The checkout and `CheckoutPrevious` draw it
 // in place when their countdown ends; the route draws it for an enrollment it is given.
+// 002:T236 (st50): on T231's result screen, the red round `clock` and the one button «ابدأ من جديد»;
+// no order summary and no home button. The summary, when given, names the teacher to start over with.
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
-import { View } from 'react-native';
 
-import { ActionBar, Badge, Button, IconTile, Skeleton, Text } from '../../../../design/primitives';
-import { tokens } from '../../../../design/tokens';
+import { Button, ResultScreen, Skeleton } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { isEnrollmentId, useCheckoutStatus } from '../api';
-import { OrderSummary } from '../components/OrderSummary';
 
 export function CheckoutExpired({ summary }: { readonly summary?: CheckoutSummary }) {
   const t = useT();
@@ -28,48 +27,15 @@ export function CheckoutExpired({ summary }: { readonly summary?: CheckoutSummar
     }
   };
   return (
-    <StackScreen
-      header={null}
-      footer={
-        <ActionBar>
-          <Button
-            label={t('student.checkoutExpired.startOver')}
-            layout="block"
-            onPress={startOver}
-          />
-          <Button
-            label={t('common.action.home')}
-            variant="ghost"
-            layout="block"
-            onPress={() => router.dismissTo('/')}
-          />
-        </ActionBar>
+    <ResultScreen
+      icon="clock"
+      tone="danger"
+      title={t('student.checkoutExpired.title')}
+      lede={t('student.checkoutExpired.lede')}
+      actions={
+        <Button label={t('student.checkoutExpired.startOver')} layout="block" onPress={startOver} />
       }
-    >
-      <View style={{ alignItems: 'center', gap: tokens.space['3'] }}>
-        <IconTile icon={{ name: 'hourglass', size: 'xl' }} tone="neutral" size="2xl" />
-        <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="title-2" align="center">
-            {t('student.checkoutExpired.title')}
-          </Text>
-          <Text variant="body" tone="muted" align="center">
-            {t('student.checkoutExpired.lede')}
-          </Text>
-        </View>
-      </View>
-      {summary === undefined ? null : (
-        <OrderSummary
-          summary={summary}
-          label={t('student.checkout.a11y.order')}
-          rows={[
-            {
-              label: t('student.checkoutExpired.status'),
-              value: <Badge label={t('status.enrollment.cancelled')} tone="neutral" />,
-            },
-          ]}
-        />
-      )}
-    </StackScreen>
+    />
   );
 }
 

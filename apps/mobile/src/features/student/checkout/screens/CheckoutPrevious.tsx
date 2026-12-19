@@ -15,34 +15,42 @@
 // and the screen goes back to the programme's page (`openProgrammeCheckout`, Q-A1 (a)), never to
 // `processing`, which would report the programme's enrollment paid on its assessment. One that can
 // no longer be continued goes back too; at zero the order is read again.
+// 002:T236 (st52; the owner's round 2, 1): on T231's result screen, the orange round `clock`, the lede
+// naming the earlier order's weekly times (`hold.weeklyTimes`) and the new time the booking sheet
+// passes as `wanted` (drawn only with both), the earlier order as one row («الطلب السابق», the titled
+// teacher and the package, its amount) and the time left; no bar title.
 import type { CheckoutCurrentHold, CheckoutCurrentOutput } from '@ijazah/contracts';
-import { router } from 'expo-router';
+import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  ActionBar,
   Banner,
+  BarHeader,
   Button,
-  IconTile,
-  NavHeader,
+  List,
+  ListRow,
+  ResultScreen,
   Skeleton,
-  Summary,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
+import { useTeacherTitle } from '../../../../lib/party';
+import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { CHECKOUT_CURRENT_QUERY_KEY, useCheckoutCurrent, useContinue } from '../api';
-import { OrderSummary } from '../components/OrderSummary';
+import { usePackageLine } from '../components/OutcomeParts';
 import { useSecondsLeft } from '../countdown';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout, openProgrammeCheckout } from '../hosted';
-import { amountRow, summaryPrice } from '../price';
+import { summaryPrice } from '../price';
+import { useWeeklyTimesLine } from '../weekly-times';
 import { CheckoutExpired } from './CheckoutExpired';
 
 /** The earlier order's enrollment and its expiry, when it can still be continued. */
@@ -137,7 +145,7 @@ export function CheckoutPrevious() {
 function PreviousHeader() {
   const t = useT();
   return (
-    <NavHeader
+    <BarHeader
       title={t('student.checkout.title')}
       back={{ kind: 'back', onPress: () => router.back() }}
     />
@@ -158,6 +166,28 @@ function PreviousOrder({
   const resume = useContinue();
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const { summary } = payable.hold;
+  const wanted = useLocalSearchParams<{ wanted?: string }>().wanted;
+  const zone = useMe().data?.timezone;
+  const timesLine = useWeeklyTimesLine();
+  const titled = useTeacherTitle();
+  const nameOf = usePackageName();
+  const packageLine = usePackageLine();
+  const amount = summaryPrice(summary, locale);
+  const times = payable.hold.weeklyTimes;
+  const lede =
+    typeof wanted === 'string' && wanted !== '' && times !== undefined && zone !== undefined
+      ? t('student.checkoutPrevious.lede', {
+          previousSlot: timesLine(times, zone),
+          newSlot: wanted,
+        })
+      : undefined;
+  const order = t('common.package.withTeacher', {
+    teacher: titled(summary.teacher.displayName),
+    package:
+      payable.hold.assessment === undefined
+        ? packageLine(summary)
+        : t('student.checkout.assessmentPackage', { package: nameOf(summary) }),
+  });
   if (seconds === 0) return <CheckoutExpired summary={summary} />;
 
   const onContinue = () => {
@@ -175,10 +205,13 @@ function PreviousOrder({
   };
 
   return (
-    <StackScreen
-      header={<PreviousHeader />}
-      footer={
-        <ActionBar>
+    <ResultScreen
+      icon="clock"
+      tone="warning"
+      title={t('student.checkoutPrevious.title')}
+      {...(lede === undefined ? {} : { lede })}
+      actions={
+        <>
           <Button
             label={t('student.checkoutPrevious.continuePrevious')}
             layout="block"
@@ -191,37 +224,39 @@ function PreviousOrder({
             layout="block"
             onPress={() => router.back()}
           />
-        </ActionBar>
+        </>
       }
     >
       <OfflineNotice onRetry={onRefresh} />
-      <View style={{ alignItems: 'center', gap: tokens.space['3'] }}>
-        <IconTile icon={{ name: 'hourglass', size: 'xl' }} tone="warning" size="2xl" />
-        <Text variant="title-2" align="center">
-          {t('student.checkoutPrevious.title')}
-        </Text>
-      </View>
       {failure !== null ? (
         <Banner icon={{ name: 'triangle-alert' }} tone="danger">
           {t(failure.key, failure.values)}
         </Banner>
       ) : null}
-      <OrderSummary
-        summary={summary}
-        label={t('student.checkoutPrevious.a11y.previousOrder')}
-        rows={[
-          ...amountRow(t('student.checkout.amount'), summaryPrice(summary, locale)),
-          {
-            label: t('student.checkoutPrevious.payWithin'),
-            value: (
+      <View accessibilityLabel={t('student.checkoutPrevious.a11y.previousOrder')}>
+        <List>
+          <ListRow
+            label={
+              <View style={{ flexShrink: 1, gap: tokens.space['1'] }}>
+                <Text weight="medium">{t('student.checkoutPrevious.previousOrder')}</Text>
+                <Text variant="caption" tone="muted">
+                  {order}
+                </Text>
+              </View>
+            }
+            {...(amount === null ? {} : { value: amount })}
+          />
+          <ListRow
+            label={t('student.checkoutPrevious.payWithin')}
+            value={
               <Text variant="body" weight="medium" ltr>
                 {format.countdown(seconds)}
               </Text>
-            ),
-          },
-        ]}
-      />
-    </StackScreen>
+            }
+          />
+        </List>
+      </View>
+    </ResultScreen>
   );
 }
 
@@ -263,10 +298,12 @@ function ProgrammeOrder({
   };
 
   return (
-    <StackScreen
-      header={<PreviousHeader />}
-      footer={
-        <ActionBar>
+    <ResultScreen
+      icon="clock"
+      tone="warning"
+      title={t('student.checkoutPrevious.title')}
+      actions={
+        <>
           <Button
             label={t('student.checkoutPrevious.continuePrevious')}
             layout="block"
@@ -280,33 +317,25 @@ function ProgrammeOrder({
             layout="block"
             onPress={() => router.back()}
           />
-        </ActionBar>
+        </>
       }
     >
       <OfflineNotice onRetry={onRefresh} />
-      <View style={{ alignItems: 'center', gap: tokens.space['3'] }}>
-        <IconTile icon={{ name: 'hourglass', size: 'xl' }} tone="warning" size="2xl" />
-        <Text variant="title-2" align="center">
-          {t('student.checkoutPrevious.title')}
-        </Text>
-      </View>
       {failure !== null ? (
         <Banner icon={{ name: 'triangle-alert' }} tone="danger">
           {t(failure.key, failure.values)}
         </Banner>
       ) : null}
-      <Summary
-        rows={[
-          {
-            label: t('student.checkoutPrevious.payWithin'),
-            value: (
-              <Text variant="body" weight="medium" ltr>
-                {format.countdown(seconds)}
-              </Text>
-            ),
-          },
-        ]}
-      />
-    </StackScreen>
+      <List>
+        <ListRow
+          label={t('student.checkoutPrevious.payWithin')}
+          value={
+            <Text variant="body" weight="medium" ltr>
+              {format.countdown(seconds)}
+            </Text>
+          }
+        />
+      </List>
+    </ResultScreen>
   );
 }

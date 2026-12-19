@@ -4,6 +4,8 @@
 // (FR-386, T085: `checkout.current`'s previews, each its local date in the slot's zone, drawn as the
 // calendar date `PaymentSuccess` compares it with), then what each screen adds (the total, the
 // amount, the time left, the status). The boards' weekly slot row is not drawn (T085 names the dates).
+// 002:T236 (st44, st45): the teacher titled «الشيخ» / «المعلمة» (T235's helper); an assessment's
+// package as «{package} · حلقة التقييم» with its track's badge, the session dates left to the caller.
 import type { CheckoutSummary, PackageTrack, SessionPreview } from '@ijazah/contracts';
 import { View } from 'react-native';
 
@@ -12,6 +14,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { usePackageName } from '../../../shared/packages';
 import { useFormatters } from '../../../../lib/formatters';
+import { useTeacherTitle } from '../../../../lib/party';
 
 const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {
   recitation: 'common.track.recitation',
@@ -31,6 +34,7 @@ export function OrderSummary({
   label,
   sessions,
   rows = [],
+  assessment = false,
 }: {
   readonly summary: CheckoutSummary;
   /** What a screen reader calls the summary: «الطلب», «الطلب السابق». */
@@ -38,9 +42,12 @@ export function OrderSummary({
   /** Drawn after the package when given: «أول جلسة», «آخر جلسة». */
   readonly sessions?: SessionDates;
   readonly rows?: readonly Row[];
+  /** 002:T236: a programme's assessment, its package written «… · حلقة التقييم». */
+  readonly assessment?: boolean;
 }) {
   const t = useT();
   const format = useFormatters();
+  const titled = useTeacherTitle();
   const dates: readonly Row[] =
     sessions === undefined
       ? []
@@ -58,8 +65,11 @@ export function OrderSummary({
     <View accessibilityLabel={label}>
       <Summary
         rows={[
-          { label: t('student.checkout.teacher'), value: summary.teacher.displayName },
-          { label: t('student.checkout.package'), value: <PackageValue summary={summary} /> },
+          { label: t('student.checkout.teacher'), value: titled(summary.teacher.displayName) },
+          {
+            label: t('student.checkout.package'),
+            value: <PackageValue summary={summary} assessment={assessment} />,
+          },
           ...dates,
           ...rows,
         ]}
@@ -68,7 +78,13 @@ export function OrderSummary({
   );
 }
 
-function PackageValue({ summary }: { readonly summary: CheckoutSummary }) {
+function PackageValue({
+  summary,
+  assessment,
+}: {
+  readonly summary: CheckoutSummary;
+  readonly assessment: boolean;
+}) {
   const t = useT();
   const nameOf = usePackageName();
   return (
@@ -83,11 +99,13 @@ function PackageValue({ summary }: { readonly summary: CheckoutSummary }) {
       }}
     >
       <Text variant="body" weight="medium" align="end">
-        {t('student.checkout.packageValue', {
-          subject: nameOf(summary),
-          sessions: t('common.sessions', { count: summary.sessionCount }),
-          minutes: summary.sessionDurationMinutes,
-        })}
+        {assessment
+          ? t('student.checkout.assessmentPackage', { package: nameOf(summary) })
+          : t('student.checkout.packageValue', {
+              subject: nameOf(summary),
+              sessions: t('common.sessions', { count: summary.sessionCount }),
+              minutes: summary.sessionDurationMinutes,
+            })}
       </Text>
       <Badge
         label={t(TRACK_LABEL[summary.track])}

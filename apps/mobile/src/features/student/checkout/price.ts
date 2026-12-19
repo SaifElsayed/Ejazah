@@ -17,13 +17,3 @@ export function summaryPrice(
   if (notPayable !== undefined) return formatDollars(usdCents(notPayable.price_usd_cents), locale);
   return null;
 }
-
-/** A summary's amount row, none while the amount is not drawn. */
-export function amountRow(
-  label: string,
-  value: string | null,
-  kind?: 'total',
-): { readonly label: string; readonly value: string; readonly kind?: 'total' }[] {
-  if (value === null) return [];
-  return [kind === undefined ? { label, value } : { label, value, kind }];
-}
