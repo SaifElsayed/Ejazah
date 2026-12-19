@@ -440,6 +440,8 @@
     "party": {
       "deletedStudent": "Deleted student",
       "deletedTeacher": "Deleted teacher",
+      "teacherTitle": "{gender, select, female {Ustadha} other {Sheikh}}",
+      "titled": "{gender, select, female {Ustadha {name}} other {Sheikh {name}}}",
       "unavailable": "Name unavailable"
     },
     "progress": {
