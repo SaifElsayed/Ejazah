@@ -1,11 +1,11 @@
 import { Children, Fragment, isValidElement, type ReactNode } from 'react';
 import { Image, Pressable, View, type ViewStyle } from 'react-native';
 
-import type { ColorToken, MediaSize, TextStyle } from '../tokens';
+import type { ColorScheme, ColorToken, MediaSize, TextStyle } from '../tokens';
 import { useTheme } from '../theme';
 import { TextLink } from './Button';
 import { Glyph } from './Icon';
-import { border, media, pressed, radius, shadow, size, space } from './style';
+import { border, media, opacity, pressed, radius, shadow, size, space } from './style';
 import { type TextProps, Words } from './Text';
 import type { Content, IconSpec, Press, StatusTone } from './types';
 
@@ -53,6 +53,14 @@ export interface ListRowProps {
   readonly trailing?: Content;
   readonly tone?: 'default' | 'selected' | 'danger';
   readonly onPress?: Press;
+  /**
+   * 002:T235: a row of a radio list (the mock-up's `rad`): a radio, announced checked or not, with
+   * the primary check at its end while checked and no chevron.
+   */
+  readonly checked?: boolean;
+  /** 002:T235: a radio row that cannot be chosen (a time taken), dimmed. */
+  readonly disabled?: boolean;
+  readonly accessibilityLabel?: string;
 }
 
 /**
@@ -283,6 +291,9 @@ export function ListRow({
   trailing,
   tone = 'default',
   onPress,
+  checked,
+  disabled = false,
+  accessibilityLabel,
 }: ListRowProps) {
   const { color } = useTheme();
   const style: ViewStyle = {
@@ -311,18 +322,33 @@ export function ListRow({
       )}
       {/* Forward is the reading direction's: `chevron-right` mirrors right-to-left. */}
       {trailing ??
-        (onPress === undefined ? null : (
+        (checked !== undefined ? (
+          // 002:T235: a radio row's end, the check while chosen, never a chevron.
+          checked ? (
+            <View testID="list-row-check">
+              <Glyph name="check" size="md" color="primary-strong" />
+            </View>
+          ) : null
+        ) : onPress === undefined ? null : (
           <Glyph name="chevron-right" size="sm" color="text-muted" />
         ))}
     </>
   );
   if (onPress === undefined) return <View style={style}>{content}</View>;
+  const radio = checked !== undefined;
   return (
     <Pressable
-      accessibilityRole="button"
+      accessibilityRole={radio ? 'radio' : 'button'}
+      {...(accessibilityLabel === undefined ? {} : { accessibilityLabel })}
+      {...(radio ? { accessibilityState: { checked, disabled } } : {})}
+      disabled={disabled}
       onPress={onPress}
       cssInterop={false}
-      style={({ pressed: down }) => [style, down ? { backgroundColor: color.hover } : null]}
+      style={({ pressed: down }) => [
+        style,
+        disabled ? { opacity: opacity.disabled } : null,
+        down ? { backgroundColor: color.hover } : null,
+      ]}
     >
       {content}
     </Pressable>
@@ -542,6 +568,128 @@ export function IconTile({
       }}
     >
       <Glyph {...icon} color={paint.icon} />
+    </View>
+  );
+}
+
+/**
+ * 002:T231: StackedCards: the pile of rounded cards, each one over the foot of the one before
+ * (`upC`/`upS`, app.js:140-141; `.stk` in tpl.html), toned lighter down the pile. A card has a
+ * date tile (the day over the month, or a time) or none, a title with an optional trailing value
+ * (an amount), and a caption. Used by «مواعيدك القادمة», «بقية اليوم» and «قادم لك».
+ */
+export interface StackedCardsProps {
+  readonly cards: readonly {
+    readonly key: string;
+    readonly tile?: { readonly top: string; readonly bottom: string };
+    readonly title: string;
+    readonly caption?: string;
+    readonly trailing?: string;
+    readonly onPress?: Press;
+  }[];
+}
+
+/**
+ * The pile's tones, lighter down it (`.n.n .stk>.stc:nth-child(1-3)`, the text mixed into the page
+ * at 10, 6.5 and 3.5 per cent), in each scheme's nearest token; a card past the third keeps the
+ * third's.
+ */
+function pileTones(scheme: ColorScheme): readonly ColorToken[] {
+  return scheme === 'light'
+    ? ['surface-strong', 'surface', 'bg']
+    : ['surface-strong', 'surface-raised', 'surface'];
+}
+
+/** The date tile (`.sdt`): the day over the month, or a time over its period. */
+function DateTile({ top, bottom }: { readonly top: string; readonly bottom: string }) {
+  const { color } = useTheme();
+  return (
+    <View
+      style={{
+        width: size['date-tile'],
+        height: size['date-tile-height'],
+        flexShrink: 0,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: radius.md,
+        backgroundColor: color['surface-strong'],
+      }}
+    >
+      <Words variant="headline" color="text">
+        {top}
+      </Words>
+      <Words variant="micro" color="text-muted">
+        {bottom}
+      </Words>
+    </View>
+  );
+}
+
+export function StackedCards({ cards }: StackedCardsProps) {
+  const { scheme, color } = useTheme();
+  const tones = pileTones(scheme);
+  return (
+    <View>
+      {cards.map((card, index) => {
+        const last = index === cards.length - 1;
+        const style: ViewStyle = {
+          flexDirection: 'row',
+          alignItems: 'flex-start',
+          gap: space['3'],
+          ...(index === 0 ? {} : { marginTop: -space['5'] }),
+          paddingTop: space['stack-block'],
+          paddingHorizontal: space['card-inline'],
+          // Every card but the last runs on under the next one by the overlap.
+          paddingBottom: last ? space['stack-block'] : space['stack-block'] + space['5'],
+          borderRadius: radius.xl,
+          borderTopWidth: border.hairline,
+          borderTopColor: color.border,
+          backgroundColor: color[tones[Math.min(index, tones.length - 1)] ?? 'surface'],
+        };
+        const content = (
+          <>
+            {card.tile === undefined ? null : <DateTile {...card.tile} />}
+            <View style={{ flex: 1, minWidth: 0, gap: space['half'] }}>
+              <View
+                style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space['2'] }}
+              >
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Words weight="medium" color="text">
+                    {card.title}
+                  </Words>
+                </View>
+                {card.trailing === undefined ? null : (
+                  <Words variant="callout" weight="bold" color="text">
+                    {card.trailing}
+                  </Words>
+                )}
+              </View>
+              {card.caption === undefined ? null : (
+                <Words variant="caption" color="text-muted">
+                  {card.caption}
+                </Words>
+              )}
+            </View>
+          </>
+        );
+        if (card.onPress === undefined)
+          return (
+            <View key={card.key} style={style}>
+              {content}
+            </View>
+          );
+        return (
+          <Pressable
+            key={card.key}
+            accessibilityRole="button"
+            onPress={card.onPress}
+            cssInterop={false}
+            style={({ pressed: down }) => [style, down ? pressed : null]}
+          >
+            {content}
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

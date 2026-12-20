@@ -7,6 +7,8 @@
 // T137 (the owner's decision of 2026-11-01): the password goes with the code request, so a breached
 // one is said under its field here, where the person can change it, and no code goes out. The
 // onboarding's last step checks it again and, should it refuse, leads back here with the same words.
+// 002:T232 (diff A G3; frame «حساب جديد بالبريد»): the title in the bar beside the back arrow, and
+// «لديك حساب؟ الدخول» in the body under the fields.
 import { emailAddress, PASSWORD_MIN_LENGTH } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
@@ -15,10 +17,10 @@ import { View } from 'react-native';
 import {
   ActionBar,
   Banner,
+  BarHeader,
   Button,
   Field,
   Input,
-  PageIntro,
   Text,
   TextLink,
 } from '../../../../design/primitives';
@@ -26,7 +28,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { BackBar, StackScreen } from '../../screen';
+import { StackScreen } from '../../screen';
 import { PASSWORD_WEAK_PROBLEM, useAuthApi } from '../api';
 import { nextCodeAfter } from '../components/parts';
 import { setPendingEmail } from '../pending';
@@ -85,7 +87,12 @@ export function EmailSignUp() {
 
   return (
     <StackScreen
-      header={<BackBar onPress={() => router.back()} />}
+      header={
+        <BarHeader
+          title={t('auth.emailSignUp.title')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+        />
+      }
       footer={
         <ActionBar>
           <Button
@@ -95,20 +102,9 @@ export function EmailSignUp() {
             disabled={busy}
             onPress={() => void submit()}
           />
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: tokens.space['1'] }}>
-            <Text variant="callout" tone="muted">
-              {t('auth.emailSignUp.haveAccount')}
-            </Text>
-            <TextLink
-              label={t('auth.emailSignUp.signIn')}
-              variant="strong"
-              onPress={() => router.back()}
-            />
-          </View>
         </ActionBar>
       }
     >
-      <PageIntro title={t('auth.emailSignUp.title')} />
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}
@@ -127,6 +123,16 @@ export function EmailSignUp() {
       <Field label={t('auth.field.confirmPassword')} {...errorOf('confirm')}>
         <Input value={confirm} onChangeText={setConfirm} secure ltr />
       </Field>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['1'] }}>
+        <Text variant="callout" tone="muted">
+          {t('auth.emailSignUp.haveAccount')}
+        </Text>
+        <TextLink
+          label={t('auth.emailSignUp.signIn')}
+          variant="strong"
+          onPress={() => router.back()}
+        />
+      </View>
     </StackScreen>
   );
 }

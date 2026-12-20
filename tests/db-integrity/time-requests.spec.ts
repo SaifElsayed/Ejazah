@@ -534,6 +534,36 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     }
   });
 
+  // 002:T238 (st81, te46): the open swap's `startsFrom` is the date the accept then writes as
+  // `lastSwap.appliesFrom`, at the setting as it is and at a longer start that keeps the first week.
+  it.each([undefined, 168])(
+    'reads the open swap’s startsFrom as the appliesFrom its accept writes (time_swap_start_hours %s)',
+    async (hours) => {
+      const was = VALUES.time_swap_start_hours;
+      if (hours !== undefined) VALUES.time_swap_start_hours = hours;
+      try {
+        const world = await subscription();
+        const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
+        const open = (await requests.get(world.teacherId, { enrollmentId: world.enrollmentId }))
+          .open;
+        expect(open?.startsFrom).toEqual(expect.any(String));
+        await requests.accept(
+          world.teacherId,
+          { requestId: request.id, idempotencyKey: SWAP_KEY() },
+          noSignal,
+        );
+        const after = await requests.get(world.studentId, { enrollmentId: world.enrollmentId });
+        expect(after.open).toBeNull();
+        expect(after.lastSwap?.appliesFrom).toBe(open?.startsFrom);
+        const first = new Date(weekly(4, '18:00', '2027-02-11', 1)[0]!.startsAt).toISOString();
+        if (hours === undefined) expect(open?.startsFrom).toBe(first);
+        else expect(open?.startsFrom).not.toBe(first);
+      } finally {
+        VALUES.time_swap_start_hours = was;
+      }
+    },
+  );
+
   it('keeps a session with a pending cancellation on Tuesday and holds Tuesday until it ends', async () => {
     const world = await subscription();
     const kept = world.sessions['2027-02-16']!;

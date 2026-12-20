@@ -112,7 +112,7 @@
 //   it first decides, and the other reads what it left. The email stays the account's until then.
 //   The web's email step asks the waited code requests (T194's follow-up): `request` for an account,
 //   `requestUnmailed` otherwise, so every address waits alike.
-import type { DeleteAccountInput } from '@ijazah/contracts';
+import type { DeleteAccountInput, DeletionCheckOutput } from '@ijazah/contracts';
 import type { UsersDeleteInput } from '@ijazah/contracts/admin';
 import { z } from 'zod';
 
@@ -162,6 +162,7 @@ import {
 import {
   closeAccount,
   DELETION_GRACE_SETTING,
+  erasesAtOf,
   isDue,
   readPendingDeletion,
   reopenAccount,
@@ -280,6 +281,9 @@ const proofRefused = () => new DomainError('SIGN_IN_FAILED');
 /** 005:T031: the causes a deletion is refused by while a matter of the person is open. */
 type OpenMatterCause = 'active_enrollments' | 'pending_ijazah_requests' | 'open_cases';
 
+/** The person's own refusal by its cause and how many (R1 T206; 002:T234's read answers it). */
+type OwnRefusal = NonNullable<DeletionCheckOutput['refusal']>;
+
 /** R1 T206: the web's confirm step closed the account (or found it closed): the grace's days. */
 export interface WebDeletion {
   readonly graceDays: number;
@@ -345,6 +349,20 @@ export class DeletionService {
       },
     );
     if (call.closed) this.#endLiveStreams(userId);
+  }
+
+  /**
+   * 002:T234 (frames st119, st121): `account.deletionCheck`, the deletion page's read before any
+   * typing: what `account.delete` would refuse by now (`#openMatterOwn`, its rules), and the instant
+   * the account would be erased if closed now, on the database's clock. No lock and no write: the
+   * deletion asks again under the account's lock, so a matter opened meanwhile still refuses it.
+   */
+  async deletionCheck(userId: string): Promise<DeletionCheckOutput> {
+    const graceDays = await this.#graceDays();
+    return this.#transactions.run(async (tx) => ({
+      refusal: await this.#openMatterOwn(tx, userId),
+      erasesAt: erasesAtOf(await clockTimestamp(tx), graceDays),
+    }));
   }
 
   /** R1 T206: «إلغاء الحذف», the person's own: the pending instant cleared under the account's lock. */
@@ -589,11 +607,21 @@ export class DeletionService {
    * undecided ijazah request; asked under the account's lock its caller holds.
    */
   async #refuseOpenMatterOwn(tx: Transaction, userId: string): Promise<void> {
+    const open = await this.#openMatterOwn(tx, userId);
+    if (open !== null) throw this.#refusedOwn(userId, open.cause, open.count);
+  }
+
+  /**
+   * T080, 005:T031: the open matter that refuses the person's own deletion, by its cause and count,
+   * or null; an ongoing enrollment first, then a teacher's undecided ijazah requests (none for a
+   * student). 002:T234: `deletionCheck` reads the same, so the page and the deletion never disagree.
+   */
+  async #openMatterOwn(tx: Transaction, userId: string): Promise<OwnRefusal | null> {
     const ongoing = await this.#dependencies.ongoingEnrollments.count(tx, userId);
-    if (ongoing > 0) throw this.#refusedOwn(userId, 'active_enrollments', ongoing);
-    // 005:T031: a teacher's undecided ijazah requests, after T080's count (none for a student).
+    if (ongoing > 0) return { cause: 'active_enrollments', count: ongoing };
     const requests = await this.#dependencies.openIjazahRequests.count(tx, userId);
-    if (requests > 0) throw this.#refusedOwn(userId, 'pending_ijazah_requests', requests);
+    if (requests > 0) return { cause: 'pending_ijazah_requests', count: requests };
+    return null;
   }
 
   /**
@@ -601,11 +629,7 @@ export class DeletionService {
    * teacher's undecided ijazah requests. R1 T206 (the owner's Q5 (a) of 2026-12-13, replacing
    * Q-J (a)'s «no count»): the count beside the cause, a whole number written as text.
    */
-  #refusedOwn(
-    userId: string,
-    cause: Extract<OpenMatterCause, 'active_enrollments' | 'pending_ijazah_requests'>,
-    count: number,
-  ): DomainError {
+  #refusedOwn(userId: string, cause: OwnRefusal['cause'], count: number): DomainError {
     this.#dependencies.log.info({ userId, reason: cause }, 'An account deletion was refused');
     return markRefusalLogged(
       new DomainError('CONFLICT', undefined, {

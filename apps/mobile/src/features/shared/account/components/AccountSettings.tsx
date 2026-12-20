@@ -13,6 +13,9 @@
 // gender and the deletion went), «التطبيق» (the language, the appearance, the zone), «المساعدة»
 // («تواصل مع الدعم», a mail to the support address, the Terms and the privacy policy), then
 // «تسجيل الخروج» behind its sheet.
+// 002:T234 (frames st110, st111, design notes 26, 27; E's te54): «اللغة» pushes its own page
+// (`LanguagePage`), and «المظهر» shows the choice's icon with `chevron-down` and opens a menu of
+// three icons (`AppearanceRow`); the two sheets are gone.
 import type { MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router } from 'expo-router';
@@ -20,13 +23,11 @@ import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import { Banner, Icon, List, ListRow, Skeleton } from '../../../../design/primitives';
-import { useAppearance } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
-import { useAccountActions } from '../hooks';
 import { useWriteToSupport } from '../support';
-import { APPEARANCE_NAME, AppearanceSheet } from './AppearanceSheet';
-import { LanguageSheet, useLanguageChoiceName } from './LanguageSheet';
+import { AppearanceRow } from './AppearanceRow';
+import { LANGUAGE_ROUTE, useLanguageChoiceName } from './LanguagePage';
 import { SignOutSheet } from './SignOutSheet';
 
 /** Each sign-in method's name (FR-123). */
@@ -49,13 +50,11 @@ export function AccountSettings({
 }) {
   const t = useT();
   const locale = useLocale();
-  const actions = useAccountActions();
   const support = useWriteToSupport();
   const city = cityOf(me.timezone, locale) ?? me.timezone;
   const chevron = <Icon name="chevron-right" size="sm" tone="subtle" />;
   const languageName = useLanguageChoiceName();
-  const appearance = useAppearance();
-  const [sheet, setSheet] = useState<'language' | 'appearance' | 'signOut' | null>(null);
+  const [signingOut, setSigningOut] = useState(false);
   return (
     <>
       {accountRows === undefined && settingsRoute === undefined ? null : (
@@ -75,14 +74,9 @@ export function AccountSettings({
           label={t('account.language')}
           value={languageName}
           trailing={chevron}
-          onPress={() => setSheet('language')}
+          onPress={() => router.push(LANGUAGE_ROUTE)}
         />
-        <ListRow
-          label={t('account.appearance.title')}
-          value={t(APPEARANCE_NAME[appearance])}
-          trailing={chevron}
-          onPress={() => setSheet('appearance')}
-        />
+        <AppearanceRow />
         <ListRow
           label={t('account.timeZone')}
           // 003:T136 (36; frame «حسابي»): the city alone, never «من الجهاز».
@@ -117,19 +111,13 @@ export function AccountSettings({
         <ListRow
           label={t('account.signOut')}
           leading={<Icon name="log-out" tone="muted" />}
-          onPress={() => setSheet('signOut')}
+          onPress={() => setSigningOut(true)}
         />
       </List>
-      <LanguageSheet
-        open={sheet === 'language'}
-        onClose={() => setSheet(null)}
-        onChoose={(choice) => void actions.setLanguage(choice).catch(() => undefined)}
-      />
-      <AppearanceSheet open={sheet === 'appearance'} onClose={() => setSheet(null)} />
       <SignOutSheet
-        open={sheet === 'signOut'}
+        open={signingOut}
         method={me.signInMethod}
-        onClose={() => setSheet(null)}
+        onClose={() => setSigningOut(false)}
       />
     </>
   );

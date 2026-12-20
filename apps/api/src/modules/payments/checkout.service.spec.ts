@@ -5,7 +5,7 @@
 // previous order is cancelled before the hold is placed again, and that an order the transaction
 // refused or a duplicate made unnecessary is cancelled at the gateway. Over the real tables and the
 // stand-in gateway: `tests/db-integrity/checkout.spec.ts`.
-import type { MoneyAmount } from '@ijazah/contracts';
+import type { CheckoutWeeklyTime, MoneyAmount } from '@ijazah/contracts';
 import { money, type Money, piasters, rateOfText, usdCents } from '@ijazah/money';
 import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
@@ -269,6 +269,9 @@ interface World {
     summary: CheckoutHold['summary'];
     firstSession: typeof FIRST_SESSION;
     lastSession: typeof LAST_SESSION;
+    /** 002:T236: booking's weekly times and assessment, when the case gives them. */
+    weeklyTimes?: CheckoutWeeklyTime[];
+    assessment?: typeof FIRST_SESSION;
   } | null;
   readonly now?: Date;
   readonly cancelFails?: boolean;
@@ -1151,6 +1154,33 @@ describe('checkout.current: what CheckoutPrevious shows (FR-BOOK-12 (c), T037)',
         lastSession: LAST_SESSION,
       },
     });
+  });
+
+  // 002:T236 (the owner's round 2, 1): booking's weekly times and assessment, passed on as read.
+  it('answers the hold’s weekly times and its assessment as booking reads them', async () => {
+    const weeklyTimes = [
+      {
+        slotId: HOLD,
+        dayOfWeek: 6,
+        startTimeLocal: '10:00',
+        startsAt: FIRST_SESSION.startsAt,
+      },
+    ];
+    const { service } = setUp({
+      current: {
+        holdId: HOLD,
+        expiresAt: HOLD_EXPIRES,
+        enrollmentId: null,
+        summary: heldAnswer.summary,
+        firstSession: FIRST_SESSION,
+        lastSession: FIRST_SESSION,
+        weeklyTimes,
+        assessment: FIRST_SESSION,
+      },
+    });
+    const answer = await service.current(student);
+    expect(answer.hold?.weeklyTimes).toEqual(weeklyTimes);
+    expect(answer.hold?.assessment).toEqual(FIRST_SESSION);
   });
 
   it('answers the first and last session booking previews from now with the lead setting (FR-386, T085)', async () => {

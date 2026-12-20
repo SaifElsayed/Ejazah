@@ -22,6 +22,11 @@ import { ProgrammePackage } from './programme/components/ProgrammePackage';
 
 // The free allowance is read for a programme package; none here.
 jest.mock('./booking/api', () => ({ useFreeStatus: () => ({ data: undefined }) }));
+// 002:T235: the card titles the teacher by the account's gender; no account read here, so no title.
+jest.mock('../../lib/account', () => ({
+  ...jest.requireActual<object>('../../lib/account'),
+  useMe: () => ({ data: undefined }),
+}));
 
 const POUND = /ج\.م|EGP/;
 const drawn = () => JSON.stringify(screen.toJSON());

@@ -18,11 +18,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import {
-  inBothDirections,
-  renderIn,
-  unmarked,
-} from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -313,7 +309,7 @@ describe('TeacherEnrollmentSessions: a past session’s page (003:T140)', () => 
 });
 
 describe('TeacherEnrollment: the two buttons (003:T140; 50ط)', () => {
-  it('draws «المحادثة» and «تغيير الموعد» only, the latter opening the cancellation request', async () => {
+  it('draws «المحادثة» and «تغيير الموعد» only, the latter opening the move request’s sheet', async () => {
     mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment(TEN));
     await inBothDirections(
       within(() => <TeacherEnrollment />),
@@ -329,10 +325,15 @@ describe('TeacherEnrollment: the two buttons (003:T140; 50ط)', () => {
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.cancelOne')),
         );
-        expect(mockPush).toHaveBeenLastCalledWith({
-          pathname: '/(teacher)/sessions/[id]',
-          params: { id: TEN[3]?.sessionId },
-        });
+        // 002:T238: «طلب نقل حلقة واحدة» opens over the details, the session to move chosen there.
+        expect(
+          await screen.findByText(
+            said(direction, 'session.cancellation.sheet.chooseSession', {
+              numbered: 'no',
+            }),
+          ),
+        ).toBeTruthy();
+        expect(mockPush).not.toHaveBeenCalled();
       },
     );
   });
@@ -361,7 +362,7 @@ async function configWith(of: Record<string, boolean>): Promise<void> {
 }
 
 describe('TeacherEnrollment: «تغيير الموعد» and the move request (004:T090)', () => {
-  it('opens the choice: «حلقة واحدة فقط» with its line and the next session’s time, leading to its page', async () => {
+  it('opens the choice: «حلقة واحدة فقط» with its line, opening its sheet over the details', async () => {
     mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment(TEN));
     await inBothDirections(
       within(() => <TeacherEnrollment />),
@@ -375,10 +376,15 @@ describe('TeacherEnrollment: «تغيير الموعد» and the move request (0
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.cancelOne')),
         );
-        expect(mockPush).toHaveBeenLastCalledWith({
-          pathname: '/(teacher)/sessions/[id]',
-          params: { id: TEN[3]?.sessionId },
-        });
+        // 002:T238: «طلب نقل حلقة واحدة» opens over the details, the session to move chosen there.
+        expect(
+          await screen.findByText(
+            said(direction, 'session.cancellation.sheet.chooseSession', {
+              numbered: 'no',
+            }),
+          ),
+        ).toBeTruthy();
+        expect(mockPush).not.toHaveBeenCalled();
       },
     );
     expect(unmarked(translate('ar', 'common.enrollmentDetails.cancelOne'))).toBe('حلقة واحدة فقط');
@@ -459,7 +465,9 @@ describe('TeacherEnrollmentSessions: a session not yet settled after its room en
   };
   beforeEach(() => {
     mockParams = { enrollmentId: ENROLLMENT_ID, session: ending.sessionId };
-    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([wednesday(1, 'done'), ending]));
+    mockApi.api.teacher.students.get.query.mockResolvedValue(
+      enrollment([wednesday(1, 'done'), ending]),
+    );
     mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'scheduled' });
   });
   afterEach(() => {
@@ -484,7 +492,9 @@ describe('TeacherEnrollmentSessions: a session not yet settled after its room en
     await advance(15_000);
     expect(mockSessionGet).toHaveBeenCalledTimes(2);
     mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'done' });
-    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([wednesday(1, 'done'), settled('done')]));
+    mockApi.api.teacher.students.get.query.mockResolvedValue(
+      enrollment([wednesday(1, 'done'), settled('done')]),
+    );
     await advance(15_000);
     expect(await screen.findByText(said('rtl', 'status.session.done'))).toBeTruthy();
     expect(screen.queryByText(line('rtl'))).toBeNull();
@@ -496,7 +506,9 @@ describe('TeacherEnrollmentSessions: a session not yet settled after its room en
     await renderIn('rtl', within(() => <TeacherEnrollmentSessions />)());
     expect(await screen.findByText(line('rtl'))).toBeTruthy();
     mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'student_no_show' });
-    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([wednesday(1, 'done'), settled('student_no_show')]));
+    mockApi.api.teacher.students.get.query.mockResolvedValue(
+      enrollment([wednesday(1, 'done'), settled('student_no_show')]),
+    );
     await advance(15_000);
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());
     expect(mockReplace).toHaveBeenCalledWith({
@@ -542,7 +554,9 @@ describe('TeacherEnrollmentSessions: the assessment’s «الحلقة لم تت
   });
   beforeEach(() => {
     mockParams = { enrollmentId: ENROLLMENT_ID, session: held.sessionId };
-    mockApi.api.teacher.students.get.query.mockResolvedValue(enrollment([held, wednesday(2, 'scheduled')]));
+    mockApi.api.teacher.students.get.query.mockResolvedValue(
+      enrollment([held, wednesday(2, 'scheduled')]),
+    );
   });
 
   it('offers it while the claim is open', async () => {

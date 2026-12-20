@@ -10,19 +10,43 @@
 // its small line and the next session's time, leads to that session's page, where its move request is
 // sent; the caller leaves it out while the move request's switch is off. «موعدك كل أسبوع» stands above
 // the role's weekly component (`006:` T041's weekly change, unchanged).
-import { type ReactNode, useState } from 'react';
+//
+// 002:T238 (frame st75, `chg` app.js:348; the owner's yes of 2026-12-19): two equal rows, each with
+// its icon (calendar, refresh-cw), its title, its small line and a chevron, each opening its own sheet:
+// the sheet closes, then the row's action runs. No time line under «حلقة واحدة فقط».
+import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, List, ListRow, Sheet, Text } from '../../../../design/primitives';
+import { Button, Icon, List, ListRow, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { type MessageKey, useT } from '../../../../i18n';
 
 export interface ChangeTimeOptions {
-  /** 004:T090: the next session's move request: its time, and the page it is sent from. */
-  readonly moveOne?: { readonly when: string; readonly onPress: () => void };
-  /** The programme's weekly times with their swap, the role's own component. */
-  readonly weekly?: ReactNode;
+  /** 004:T090, 002:T238: «حلقة واحدة فقط», opening the move request's sheet. */
+  readonly moveOne?: { readonly onPress: () => void };
+  /** 002:T238: «موعدك كل أسبوع», opening the role's weekly change. */
+  readonly weekly?: { readonly onPress: () => void };
 }
+
+const ROWS = [
+  {
+    key: 'moveOne',
+    icon: 'calendar',
+    title: 'common.enrollmentDetails.cancelOne',
+    line: 'common.enrollmentDetails.moveOneText',
+  },
+  {
+    key: 'weekly',
+    icon: 'refresh-cw',
+    title: 'common.enrollmentDetails.weekly',
+    line: 'common.enrollmentDetails.weeklyText',
+  },
+] as const satisfies readonly {
+  key: keyof ChangeTimeOptions;
+  icon: string;
+  title: MessageKey;
+  line: MessageKey;
+}[];
 
 export function DetailButtons({
   onChat,
@@ -63,33 +87,31 @@ export function DetailButtons({
         onClose={() => setOpen(false)}
         title={t('common.enrollmentDetails.changeTime')}
       >
-        {change.moveOne === undefined ? null : (
-          <List>
-            <ListRow
-              label={
-                <View style={{ gap: tokens.space['1'] }}>
-                  <Text weight="medium">{t('common.enrollmentDetails.cancelOne')}</Text>
-                  <Text variant="caption" tone="muted">
-                    {t('common.enrollmentDetails.moveOneText')}
-                  </Text>
-                  <Text variant="caption" tone="muted">
-                    {change.moveOne.when}
-                  </Text>
-                </View>
-              }
-              onPress={() => {
-                setOpen(false);
-                change.moveOne?.onPress();
-              }}
-            />
-          </List>
-        )}
-        {change.weekly === undefined ? null : (
-          <View style={{ gap: tokens.space['2'] }}>
-            <Text weight="medium">{t('common.enrollmentDetails.weekly')}</Text>
-            {change.weekly}
-          </View>
-        )}
+        <View style={{ gap: tokens.space['3'] }}>
+          {ROWS.map((row) => {
+            const option = change[row.key];
+            if (option === undefined) return null;
+            return (
+              <List key={row.key}>
+                <ListRow
+                  leading={<Icon name={row.icon} size="md" tone="primary" />}
+                  label={
+                    <View style={{ gap: tokens.space['1'] }}>
+                      <Text weight="medium">{t(row.title)}</Text>
+                      <Text variant="caption" tone="muted">
+                        {t(row.line)}
+                      </Text>
+                    </View>
+                  }
+                  onPress={() => {
+                    setOpen(false);
+                    option.onPress();
+                  }}
+                />
+              </List>
+            );
+          })}
+        </View>
       </Sheet>
     </View>
   );

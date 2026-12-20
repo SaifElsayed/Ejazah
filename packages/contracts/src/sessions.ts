@@ -549,11 +549,25 @@ export type SessionsComplaintRaiseOutput = z.infer<typeof sessionsComplaintRaise
 // the reason is bounded and trimmed as a cancellation request's. Refused `CONFLICT` with
 // `details.cause` one of `sessionsPostponeRefusalCause`, and `ACCOUNT_RESTRICTED` while either
 // party's account is not active (as `sessions.join`), each writing nothing.
+//
+// 002:T247 (DC-A; SRS DEC-118 as amended 2026-12-19; the owner's round 2, 2): the assessment's
+// postponement in one step. On a programme awaiting its offer the caller may name the new time, one
+// free occurrence of the teacher's make-up times from `sessions.assessmentPostponeOptions`
+// (`makeupTimeId` and `localDate`, both or neither, never an instant or a zone, R-TIME-6); the
+// postponement and the make-up on that time are then one request: both written or neither. Refused:
+// one of the two without the other `VALIDATION_FAILED` (`details` `makeupTimeId` `required`); a time
+// on a postponement that is no assessment's `VALIDATION_FAILED` (`makeupTimeId` `not_allowed`); a
+// time not among the free ones inside the window at the request `SLOT_NOT_OFFERED`; a session
+// written there meanwhile `MAKEUP_REFUSED`. Without a time (an app before T247) the make-up is
+// offered as before.
 
 /** The enrollment, the party's reason and the client's idempotency key. */
 export const sessionsPostponeInput = z.object({
   enrollmentId: z.uuid(),
   reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
+  /** 002:T247: the assessment's new time, a make-up time and its local date (both or neither). */
+  makeupTimeId: z.uuid().optional(),
+  localDate: calendarDate.optional(),
   idempotencyKey,
 });
 
@@ -561,6 +575,8 @@ export const sessionsPostponeInput = z.object({
 export const sessionsPostponeOutput = z.object({
   postponementId: z.uuid(),
   sessionIds: z.array(z.uuid()).min(1),
+  /** 002:T247: the make-up booked on the time named; present exactly when one was named. */
+  makeup: z.object({ makeupSessionId: z.uuid(), startsAt: z.iso.datetime() }).optional(),
 });
 
 /**
@@ -584,6 +600,39 @@ export const sessionsPostponeRefusalCause = z.enum([
 export type SessionsPostponeInput = z.infer<typeof sessionsPostponeInput>;
 export type SessionsPostponeOutput = z.infer<typeof sessionsPostponeOutput>;
 export type SessionsPostponeRefusalCause = z.infer<typeof sessionsPostponeRefusalCause>;
+
+// 002:T247 (DC-A; SRS DEC-118 as amended 2026-12-19; the owner's round 2, 2 and his answer (2) of
+// 2026-12-19): `sessions.assessmentPostponeOptions`, the times «تأجيل حلقة التقييم» offers, to
+// either party of a programme awaiting its offer: the free occurrences of the teacher's make-up
+// times, each long enough for the session, from now + `first_session_lead_hours` to now +
+// `assessment_reschedule_days`, nearest first, at the database's clock. Empty when none is free,
+// when the enrollment is no assessment awaiting its offer, or when no session of it lies in the
+// postponement's week: the sheet then says so and keeps «تأجيل الحلقة» off. Both parties read the
+// free ones only, never a state (no teacher-reachable output carries the student's other times).
+// `windowDays` and `noticeHours` (`assessment_reschedule_days`, `postponement_notice_hours`) are
+// for the sheet's lines. A stranger and the other gender answer `NOT_FOUND` (R-GENDER-2).
+export const sessionsAssessmentPostponeOptionsInput = z.object({ enrollmentId: z.uuid() });
+export const assessmentPostponeTime = z.object({
+  makeupTimeId: z.uuid(),
+  localDate: calendarDate,
+  startTimeLocal: slotStartTimeLocal,
+  timezone: timeZone,
+  startsAt: z.iso.datetime(),
+  /** The make-up time's length; the make-up takes the session's. */
+  durationMinutes: sessionLengthMinutes,
+});
+export const sessionsAssessmentPostponeOptionsOutput = z.object({
+  times: z.array(assessmentPostponeTime),
+  windowDays: z.int().positive(),
+  noticeHours: z.int().positive(),
+});
+export type SessionsAssessmentPostponeOptionsInput = z.infer<
+  typeof sessionsAssessmentPostponeOptionsInput
+>;
+export type AssessmentPostponeTime = z.infer<typeof assessmentPostponeTime>;
+export type SessionsAssessmentPostponeOptionsOutput = z.infer<
+  typeof sessionsAssessmentPostponeOptionsOutput
+>;
 
 // ---------------------------------------------------------------------------------------------
 // 006:T029 of specs/006-programme (B-FA; SRS DEC-118; FR-756; the owner's Q-10 (a) and Q-13 (a) of

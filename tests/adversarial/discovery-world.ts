@@ -301,6 +301,8 @@ import type {
   SessionsGetOutput,
   SessionsJoinInput,
   SessionsJoinOutput,
+  SessionsAssessmentPostponeOptionsInput,
+  SessionsAssessmentPostponeOptionsOutput,
   SessionsPostponeInput,
   // 004:T084.
   SessionsEncryptionFailedInput,
@@ -641,6 +643,8 @@ const SETTINGS: Record<string, unknown> = {
   postponement_interval_weeks: 4,
   // 003:T138 (R3, rule d): the postponement's switch on (seeded off), so its path is open here.
   postponement_enabled: 1,
+  // 002:T247 (rule d): `sessions.assessmentPostponeOptions` reads the window's days, as seeded.
+  assessment_reschedule_days: 7,
   // 006:T048 (R4, rule d): the offer's stretch of a held time, seeded on.
   offer_stretch_enabled: 1,
   makeup_choice_window_days: 7,
@@ -823,6 +827,10 @@ export interface AppCaller {
     };
     /** 003:T112: a postponement, attacked in `sessions-postpone.attacks.ts`. */
     postpone(input: SessionsPostponeInput): Promise<SessionsPostponeOutput>;
+    /** 002:T247: the times the assessment's postponement offers, attacked in the same file. */
+    assessmentPostponeOptions(
+      input: SessionsAssessmentPostponeOptionsInput,
+    ): Promise<SessionsAssessmentPostponeOptionsOutput>;
     /** 004:T084: a phone that could not encrypt, attacked in `sessions-encryption.attacks.ts`. */
     encryptionFailed(input: SessionsEncryptionFailedInput): Promise<void>;
     /**

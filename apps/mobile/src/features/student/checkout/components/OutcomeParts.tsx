@@ -2,17 +2,20 @@
 // move to the screen of the outcome the server reports when it is not the screen's own (R-HONEST-1:
 // no screen draws an outcome the server did not report); the package as one line and the
 // enrollment as the receipts write it; and the frame while the status is read.
+// DC-A integration (002:T237): on `confirmed` the enrollment is read (`enrollments.get`) first; a
+// programme's goes to «تم حجز حلقة التقييم»; an unread one to the receipt as before.
 import type { CheckoutSummary } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Skeleton, Text } from '../../../../design/primitives';
+import { Skeleton, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
+import { useEnrollment } from '../../enrollments/api';
 import { type CheckoutOutcome, outcomeRoute } from '../outcome';
 
 /** The route's `enrollmentId`, or '' when the link carries none. */
@@ -27,10 +30,15 @@ export function useLeaveFor(
   own: CheckoutOutcome,
   enrollmentId: string,
 ): void {
+  const confirming = outcome === 'confirmed' && own !== 'confirmed';
+  // '' reads nothing (`isEnrollmentId`): only a confirmed enrollment is read.
+  const read = useEnrollment(confirming ? enrollmentId : '', false);
+  const programme = read.data?.programme !== undefined;
+  const waiting = confirming && read.data === undefined && !read.isError;
   useEffect(() => {
-    if (outcome === undefined || outcome === own) return;
-    router.replace(outcomeRoute(outcome, enrollmentId));
-  }, [outcome, own, enrollmentId]);
+    if (outcome === undefined || outcome === own || waiting) return;
+    router.replace(outcomeRoute(outcome, enrollmentId, programme));
+  }, [outcome, own, enrollmentId, waiting, programme]);
 }
 
 /** «{subject} · N sessions». */
@@ -42,39 +50,6 @@ export function usePackageLine(): (summary: CheckoutSummary) => string {
       subject: nameOf(summary),
       count: summary.sessionCount,
     });
-}
-
-const TRACK_LABEL: Readonly<Record<CheckoutSummary['track'], MessageKey>> = {
-  recitation: 'common.track.recitation',
-  ijazah_track: 'common.track.ijazahTrack',
-};
-
-/** «{teacher} · {package}», with the track badge where the board draws it. */
-export function EnrollmentValue({
-  summary,
-  track = false,
-}: {
-  readonly summary: CheckoutSummary;
-  readonly track?: boolean;
-}) {
-  const t = useT();
-  const packageLine = usePackageLine();
-  return (
-    <View style={{ flexShrink: 1, alignItems: 'flex-end', gap: tokens.space['1'] }}>
-      <Text weight="medium" align="end">
-        {t('common.package.withTeacher', {
-          teacher: summary.teacher.displayName,
-          package: packageLine(summary),
-        })}
-      </Text>
-      {track ? (
-        <Badge
-          label={t(TRACK_LABEL[summary.track])}
-          tone={summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
-        />
-      ) : null}
-    </View>
-  );
 }
 
 /** An outcome screen: no back (the order is behind it), the body, and its actions at the foot. */

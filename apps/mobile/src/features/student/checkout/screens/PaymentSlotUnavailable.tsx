@@ -4,32 +4,18 @@
 // contacted about the amount paid; the compensation case is the administration's, never shown. The
 // summary: the enrollment (no track badge, as the board draws it), the order reference, the amount
 // paid and the enrollment's status.
+// 002:T236 (st51; the owner's round 2, 4): on T231's result screen, the hero alone and «اشتراكاتي»;
+// no receipt rows (the receipt comes with «مدفوعاتي» in v1.1).
 import { router } from 'expo-router';
 
-import {
-  ActionBar,
-  Badge,
-  Button,
-  IconTile,
-  PageIntro,
-  Summary,
-} from '../../../../design/primitives';
-import { useLocale, useT } from '../../../../i18n';
-import {
-  EnrollmentValue,
-  OrderReference,
-  OutcomeLoading,
-  OutcomeScreen,
-  useEnrollmentParam,
-  useLeaveFor,
-} from '../components/OutcomeParts';
+import { Button, ResultScreen } from '../../../../design/primitives';
+import { useT } from '../../../../i18n';
+import { OutcomeLoading, useEnrollmentParam, useLeaveFor } from '../components/OutcomeParts';
 import { ENROLLMENTS_ROUTE, outcomeOf } from '../outcome';
 import { useCheckoutStatus } from '../outcome-api';
-import { amountRow, summaryPrice } from '../price';
 
 export function PaymentSlotUnavailable() {
   const t = useT();
-  const locale = useLocale();
   const enrollmentId = useEnrollmentParam();
   const status = useCheckoutStatus(enrollmentId);
   const outcome = status.data === undefined ? undefined : outcomeOf(status.data);
@@ -44,38 +30,19 @@ export function PaymentSlotUnavailable() {
       />
     );
   }
-  const { summary, lastOrder } = status.data;
   return (
-    <OutcomeScreen
-      footer={
-        <ActionBar>
-          <Button
-            label={t('student.checkout.toEnrollments')}
-            layout="block"
-            onPress={() => router.replace(ENROLLMENTS_ROUTE)}
-          />
-        </ActionBar>
+    <ResultScreen
+      icon="triangle-alert"
+      tone="warning"
+      title={t('student.checkoutSlotUnavailable.title')}
+      lede={t('student.checkoutSlotUnavailable.lede')}
+      actions={
+        <Button
+          label={t('student.checkout.toEnrollments')}
+          layout="block"
+          onPress={() => router.replace(ENROLLMENTS_ROUTE)}
+        />
       }
-    >
-      <IconTile icon={{ name: 'triangle-alert' }} tone="warning" size="xl" round />
-      <PageIntro
-        title={t('student.checkoutSlotUnavailable.title')}
-        lede={t('student.checkoutSlotUnavailable.lede')}
-      />
-      <Summary
-        rows={[
-          { label: t('student.checkout.enrollment'), value: <EnrollmentValue summary={summary} /> },
-          {
-            label: t('student.checkout.orderNumber'),
-            value: <OrderReference reference={lastOrder.reference} />,
-          },
-          ...amountRow(t('student.checkout.amountPaid'), summaryPrice(summary, locale)),
-          {
-            label: t('student.checkoutSlotUnavailable.enrollmentStatus'),
-            value: <Badge label={t('status.enrollment.cancelled')} tone="neutral" />,
-          },
-        ]}
-      />
-    </OutcomeScreen>
+    />
   );
 }

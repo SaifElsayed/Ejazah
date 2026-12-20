@@ -17,6 +17,7 @@ import {
   certificateNameSetInput,
   certificateNameSetOutput,
   deleteAccountInput,
+  deletionCheckOutput,
   emptyInput,
   meOutput,
   pushTokenRegisterInput,
@@ -81,6 +82,15 @@ export const accountRouter = createAppRouter({
   }).mutation(async ({ ctx, input }) => {
     await ctx.services.identity.deletion.deleteAccount(ctx.caller.userId, input);
   }),
+
+  // 002:T234 (frames st119, st121): the deletion page's read before any typing: the refusal
+  // `account.delete` would give now, or none, and the instant the account would be erased. A read,
+  // under the default limit; admits a restricted account, as `account.delete` does.
+  deletionCheck: userProcedure({
+    input: z.void(),
+    output: deletionCheckOutput,
+    admitsRestricted: true,
+  }).query(({ ctx }) => ctx.services.identity.deletion.deletionCheck(ctx.caller.userId)),
 
   // R1 T206 (SRS DEC-136; FR-AUTH-14 as amended): «إلغاء الحذف», the caller's pending deletion
   // cleared; nothing changes when none is pending. On the kinds' one admitted list

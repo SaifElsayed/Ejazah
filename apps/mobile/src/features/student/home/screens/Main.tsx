@@ -6,28 +6,32 @@
 // confirmed is the subscriptions tab's (FR-383, FR-384). With no enrollment the home is
 // `StudentHomeEmpty`, handed «معلمون متاحون هذا الأسبوع» from `discovery.available`. Drawn only on
 // an answer read since the home opened (the owner's decision of 2026-11-04); with no connection the
-// cached home under the offline banner, with the time it was read when that was today (`MainOffline`). The bell is on the greeting's line (005:T029). The notice the route hands it (the identity request's
-// card, 002:T074) is drawn first. 004:T106: «مطلوب منك» also draws the teacher's claim waiting on the
-// student (`assessmentClaimWaiting`).
+// cached home (`MainOffline`, its line 002:T233's below). The bell is on the greeting's line (005:T029).
+// The notice the route hands it (the identity request's card, 002:T074) is drawn first. 004:T106:
+// «مطلوب منك» also draws the teacher's claim waiting on the student (`assessmentClaimWaiting`).
 // 002:T227 (decision 23; m4): the home registers the phone's push when it is already allowed, and asks
 // nothing (`useRegisterIfAllowed`).
 // 005:T048 (decisions 11, 29; M11): «مطلوب منك» draws the certificate's name waiting on the student
 // (`certificateNameWanted`), its teacher named by the student's gender.
+// 002:T233 (diff A G9, G10; frames st29, st30): with no connection, the quiet line under the greeting
+// («لا يوجد اتصال بالإنترنت. تظهر آخر بيانات محفوظة.») in place of the banner, its retry and «آخر
+// تحديث»; the programme waiting on the teacher's offer (`awaitingOffer`) as its card after «مطلوب
+// منك», and «مواعيدك القادمة» with its empty state while it waits with nothing ahead.
 import type { ReactNode } from 'react';
 import { useCallback } from 'react';
 import { View } from 'react-native';
 
-import { Text } from '../../../../design/primitives';
+import { Banner } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useFormatters } from '../../../../lib/formatters';
 import { useOnline } from '../../../../lib/online';
 import { NotificationBell } from '../../../shared/notifications';
 import { useRegisterIfAllowed } from '../../../shared/push';
 import { TabScreen } from '../../../shared/screen';
-import { NotLoaded, OfflineBanner } from '../../../shared/states';
+import { NotLoaded } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { STUDENT_HOME_QUERY_KEY, useAvailableTeachers, useStudentHome } from '../api';
+import { AwaitingOffer } from '../components/AwaitingOffer';
 import { HomeGreeting } from '../components/HomeGreeting';
 import { HomeHero } from '../components/HomeHero';
 import { HomeUpcoming } from '../components/HomeUpcoming';
@@ -77,9 +81,9 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
   }
   return (
     <TabScreen header={null}>
-      {online ? null : <OfflineBanner onRetry={readAgain} />}
       {notice}
       <HomeGreeting name={account.displayName} zone={zone} bell={bell} />
+      {online ? null : <HomeOffline />}
       <RequiredSection
         rows={home.required}
         claim={home.assessmentClaimWaiting}
@@ -87,28 +91,27 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
         gender={account.gender}
         zone={zone}
       />
+      {home.awaitingOffer === undefined ? null : (
+        <AwaitingOffer awaiting={home.awaitingOffer} gender={account.gender} zone={zone} />
+      )}
       {home.hero === undefined ? null : (
         <HomeHero hero={home.hero} zone={zone} onEnded={readAgain} />
       )}
-      <HomeUpcoming sessions={home.upcoming} zone={zone} />
-      {online ? null : <LastUpdated updatedAt={read.dataUpdatedAt} zone={zone} />}
+      <HomeUpcoming
+        sessions={home.upcoming}
+        zone={zone}
+        emptyShown={home.awaitingOffer !== undefined && home.hero === undefined}
+      />
     </TabScreen>
   );
 }
 
-/** `MainOffline`'s «آخر تحديث اليوم {time}», when the home was last read today in `zone`. */
-function LastUpdated({ updatedAt, zone }: { readonly updatedAt: number; readonly zone: string }) {
+/** 002:T233 (st29, `.offl`): the cached home's quiet line, announced as a status. */
+function HomeOffline() {
   const t = useT();
-  const format = useFormatters();
-  if (updatedAt === 0) return null;
-  const read = new Date(updatedAt).toISOString();
-  const today = format.fullDate(read, zone) === format.fullDate(new Date().toISOString(), zone);
-  if (!today) return null;
   return (
-    <View style={{ alignItems: 'center' }}>
-      <Text variant="caption" tone="muted">
-        {t('student.home.lastUpdated', { time: format.time(read, zone) })}
-      </Text>
+    <View accessibilityLiveRegion="polite" accessibilityRole="text">
+      <Banner icon={{ name: 'wifi-off' }}>{t('student.home.offline')}</Banner>
     </View>
   );
 }

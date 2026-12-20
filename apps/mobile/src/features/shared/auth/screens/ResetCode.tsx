@@ -5,6 +5,8 @@
 // «الرمز غير صحيح.»; the attempt that spends the last try carries the wait before a new code and
 // holds «تحقق» (T203). A permit the password page saw refused brings the person back here, told to
 // ask for a new code.
+// 002:T232 (diff A G3; frame «رمز الاستعادة»): the title in the bar beside the back arrow,
+// the lede under it.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -12,16 +14,17 @@ import { View } from 'react-native';
 import {
   ActionBar,
   Banner,
+  BarHeader,
   Button,
   Field,
   Otp as OtpCells,
-  PageIntro,
+  Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { BackBar, StackScreen } from '../../screen';
+import { StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
 import { type CodeWait, Resend } from '../components/parts';
 
@@ -76,7 +79,12 @@ export function ResetCode({
 
   return (
     <StackScreen
-      header={<BackBar onPress={() => router.back()} />}
+      header={
+        <BarHeader
+          title={t('auth.resetCode.title')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+        />
+      }
       footer={
         <ActionBar>
           <Button
@@ -89,7 +97,7 @@ export function ResetCode({
         </ActionBar>
       }
     >
-      <PageIntro title={t('auth.resetCode.title')} lede={t('auth.resetCode.lede', { email })} />
+      <Text tone="muted">{t('auth.resetCode.lede', { email })}</Text>
       {notice ? (
         <Banner icon={{ name: 'info' }} tone="info">
           {t('auth.resetCode.askNew')}

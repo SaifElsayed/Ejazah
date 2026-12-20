@@ -1233,6 +1233,9 @@ export class CheckoutService {
           summary: hold.summary,
           firstSession: hold.firstSession,
           lastSession: hold.lastSession,
+          // 002:T236 (the owner's round 2, 1): the group's weekly times and the assessment, additive.
+          ...(hold.weeklyTimes === undefined ? {} : { weeklyTimes: [...hold.weeklyTimes] }),
+          ...(hold.assessment === undefined ? {} : { assessment: hold.assessment }),
           ...(order === null
             ? {}
             : {

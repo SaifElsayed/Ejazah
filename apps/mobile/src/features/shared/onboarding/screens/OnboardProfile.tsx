@@ -18,6 +18,8 @@
 // R1 T207 (the owner's Q3 (a)): a creation answered ONBOARDING_TOKEN_INVALID (the token lapsed or
 // was spent, or an account came to hold the address) forgets the draft and starts over on the
 // welcome screen, which says «تعذّر إتمام التسجيل. ابدأ من جديد.»; no answer names a method.
+// 002:T232 (diff A G3, G6; frame «بياناتك»): the title in the bar, no step indicator; the date of birth
+// and the zone are two chevron rows of one list, the date opening the wheel, the zone its page.
 import { displayName as displayNameSchema, emailAddress, type Gender } from '@ijazah/contracts';
 import { isMinorOn, latestBirthDateOn, localDateIn } from '@ijazah/time';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
@@ -28,17 +30,15 @@ import { View } from 'react-native';
 
 import {
   ActionBar,
+  BarHeader,
   Button,
-  Card,
   CheckRow,
   Field,
-  Icon,
   Input,
+  List,
+  ListRow,
   Otp as OtpCells,
-  PageIntro,
   Segmented,
-  Select,
-  Steps,
   Text,
   TextLink,
 } from '../../../../design/primitives';
@@ -55,12 +55,11 @@ import {
   PASSWORD_WEAK_ROUTE,
 } from '../../auth/api';
 import { Resend, useCodeWait } from '../../auth/components/parts';
-import { BackBar, StackScreen } from '../../screen';
+import { StackScreen } from '../../screen';
 import { type ReadyDraft, useOnboardingApi } from '../api';
 import { BirthDateSheet } from '../components/BirthDateSheet';
 import { ConfirmGenderSheet } from '../components/ConfirmGenderSheet';
 import { clearDraft, type OnboardingDraft, updateDraft, useDraft } from '../draft';
-import { useOnboardingSteps } from './Role';
 
 const CODE_LENGTH = 6;
 /** The first day the date of birth offers; the last is today. */
@@ -151,7 +150,6 @@ export function OnboardProfile() {
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  const steps = useOnboardingSteps();
   const onboarding = useOnboardingApi();
   const draft = useDraft();
   const [picking, setPicking] = useState(false);
@@ -241,12 +239,10 @@ export function OnboardProfile() {
   return (
     <StackScreen
       header={
-        <View style={{ gap: tokens.space['3'], paddingBottom: tokens.space['2'] }}>
-          <BackBar onPress={() => router.back()} />
-          <View style={{ paddingHorizontal: tokens.layout.gutter }}>
-            <Steps steps={steps} current={1} />
-          </View>
-        </View>
+        <BarHeader
+          title={t('onboarding.profile.title')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+        />
       }
       footer={
         <ActionBar>
@@ -259,7 +255,6 @@ export function OnboardProfile() {
         </ActionBar>
       }
     >
-      <PageIntro title={t('onboarding.profile.title')} />
       <Field label={t('onboarding.profile.displayName')}>
         <Input
           value={draft.displayName}
@@ -277,25 +272,22 @@ export function OnboardProfile() {
           ]}
         />
       </Field>
-      <Field label={t('onboarding.profile.dateOfBirth')}>
-        <Select
+      <List>
+        <ListRow
           label={t('onboarding.profile.dateOfBirth')}
-          placeholder={t('onboarding.profile.chooseDate')}
-          {...(draft.dateOfBirth === undefined
-            ? {}
-            : { value: format.calendarDate(draft.dateOfBirth) })}
+          value={
+            draft.dateOfBirth === undefined
+              ? t('onboarding.profile.chooseDate')
+              : format.calendarDate(draft.dateOfBirth)
+          }
           onPress={() => setPicking(true)}
         />
-      </Field>
-      <Field label={t('onboarding.profile.timeZone')}>
-        <Card variant="row">
-          <Icon name="globe" tone="muted" />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text>{zoneLine}</Text>
-          </View>
-          <TextLink label={t('common.action.change')} onPress={() => router.push('/time-zone')} />
-        </Card>
-      </Field>
+        <ListRow
+          label={t('onboarding.profile.timeZone')}
+          value={zoneLine}
+          onPress={() => router.push('/time-zone')}
+        />
+      </List>
       {draft.emailVerified ? null : (
         <View style={{ gap: tokens.space['3'] }}>
           <Field label={t('auth.field.email')}>

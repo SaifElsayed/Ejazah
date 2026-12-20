@@ -12,7 +12,7 @@
 // checkout's address leaves the server only on `pay`, `retry` and `continue` (data-model §2.4.1).
 import { z } from 'zod';
 
-import { holdPreferences, sessionPreview, weeklySlotIds } from './booking.js';
+import { holdPreferences, MAX_WEEKLY_TIMES, sessionPreview, weeklySlotIds } from './booking.js';
 import { subjectSummary } from './catalog.js';
 import { idempotencyKey } from './idempotency-key.js';
 import { calendarDate, timeZone } from './onboarding.js';
@@ -24,7 +24,7 @@ import {
   sessionLengthMinutes,
 } from './packages.js';
 import { moneyAmount, pricingCountryRefusal } from './pricing.js';
-import { slotStartTimeLocal } from './slots.js';
+import { slotDayOfWeek, slotStartTimeLocal } from './slots.js';
 
 /** ERD `enrollment_status`; `confirmed` is written only by `confirm-enrollment` (FR-366). */
 export const enrollmentStatus = z.enum([
@@ -190,6 +190,18 @@ export const checkoutRetryInput = z.object({ enrollmentId: z.uuid(), idempotency
 export const checkoutRetryOutput = checkoutHandover;
 
 /**
+ * 002:T236 (the owner's round 2, 1): one weekly time of the hold's group, the slot's stored day (the
+ * teacher's zone) and `HH:MM` start, and `startsAt`, its next start the student would get, which the
+ * app draws as a weekday and a time in the student's own zone.
+ */
+export const checkoutWeeklyTime = z.object({
+  slotId: z.uuid(),
+  dayOfWeek: slotDayOfWeek,
+  startTimeLocal: slotStartTimeLocal,
+  startsAt: z.iso.datetime(),
+});
+
+/**
  * The student's unexpired hold, if any: what `Checkout` and `CheckoutPrevious` show (FR-BOOK-12,
  * FR-358). `firstSession` and `lastSession` are the sessions the student would get if confirmed at
  * the read's instant, by FR-368's rule, as `booking.slots` previews them (FR-386; T085, additive).
@@ -207,6 +219,10 @@ export const checkoutCurrentHold = z.object({
   lastOrder: z
     .object({ status: paymentStatus, expiresAt: z.iso.datetime(), canContinue: z.boolean() })
     .optional(),
+  /** 002:T236: the group's weekly times in the order the student chose them. Additive (R-API-9). */
+  weeklyTimes: z.array(checkoutWeeklyTime).min(1).max(MAX_WEEKLY_TIMES).exactOptional(),
+  /** 002:T236: a programme package's assessment, the one session both previews name. Additive. */
+  assessment: sessionPreview.exactOptional(),
 });
 
 /**
@@ -267,6 +283,7 @@ export type CheckoutHandover = z.infer<typeof checkoutHandover>;
 export type CheckoutPayOutput = z.infer<typeof checkoutPayOutput>;
 export type CheckoutRetryInput = z.infer<typeof checkoutRetryInput>;
 export type CheckoutRetryOutput = z.infer<typeof checkoutRetryOutput>;
+export type CheckoutWeeklyTime = z.infer<typeof checkoutWeeklyTime>;
 export type CheckoutCurrentHold = z.infer<typeof checkoutCurrentHold>;
 export type CheckoutCurrentOutput = z.infer<typeof checkoutCurrentOutput>;
 export type CheckoutContinueInput = z.infer<typeof checkoutContinueInput>;

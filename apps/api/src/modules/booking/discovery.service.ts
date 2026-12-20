@@ -10,8 +10,10 @@
 // 003:T137 (FR-416): «معلمون متاحون هذا الأسبوع» is booking's own read (`available-teachers.service.ts`),
 // asked with the same gender; catalog is not asked. 006:T059 (FR-805): the cards and the profile are
 // asked with the reader too, the account and the country the request claims, by which catalog prices.
+// 002:T233 (diff A G7): `available` too, its teachers' tracks and lowest price from catalog's profile.
 import type {
   DiscoveryAvailableOutput,
+  DiscoveryAvailableTeacher,
   DiscoveryBrowseInput,
   discoveryBrowseOutput,
   DiscoveryFiltersInput,
@@ -22,6 +24,7 @@ import type {
 } from '@ijazah/contracts';
 import type { z } from 'zod';
 
+import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { PricedReader } from '../catalog/index.js';
 import type { CountryClaim } from '../pricing/index.js';
@@ -101,9 +104,64 @@ export class DiscoveryService {
     this.#available = available;
   }
 
-  /** `discovery.available` (003:T137, FR-416): booking's read, with the requester's gender. */
-  available(requester: RequesterGender): Promise<DiscoveryAvailableOutput> {
-    return this.#available.of(requester);
+  /**
+   * `discovery.available` (003:T137, FR-416): booking's read, with the requester's gender. 002:T233
+   * (diff A G7): priced for a reader, each teacher answered completed from catalog's profile, asked
+   * with the same gender and reader (`#pricedOf`).
+   */
+  async available(
+    requester: RequesterGender,
+    reader?: PricedReader,
+  ): Promise<DiscoveryAvailableOutput> {
+    const answer = await this.#available.of(requester);
+    if (reader === undefined) return answer;
+    const teachers: DiscoveryAvailableTeacher[] = [];
+    // One teacher at a time: two at most (`AVAILABLE_TEACHERS_SHOWN`), each its own read.
+    for (const teacher of answer.teachers) {
+      teachers.push({
+        ...teacher,
+        ...(await this.#pricedOf(requester, teacher.teacherId, reader)),
+      });
+    }
+    return { teachers };
+  }
+
+  /**
+   * 002:T233: a teacher's tracks and lowest price per session as Explore's card answers them, read
+   * from the profile (catalog's prices, never booking's): a programme's cheapest session first; else,
+   * to a student who reads pounds, a fixed package's (catalog's `cheapestOf`). A teacher the profile
+   * no longer admits (NOT_FOUND) answers neither; any other refusal is thrown.
+   */
+  async #pricedOf(
+    requester: RequesterGender,
+    teacherId: string,
+    reader: PricedReader,
+  ): Promise<Pick<DiscoveryAvailableTeacher, 'tracks' | 'lowestPerSession'>> {
+    let profile: z.input<typeof discoveryTeacherOutput>;
+    try {
+      profile = await this.#catalog.teacher(requester, { teacherId }, reader);
+    } catch (error) {
+      if (error instanceof DomainError && error.code === 'NOT_FOUND') return {};
+      throw error;
+    }
+    const cheapest = <T>(items: readonly T[], worth: (item: T) => number): T | undefined =>
+      items.reduce<T | undefined>(
+        (low, item) => (low === undefined || worth(item) < worth(low) ? item : low),
+        undefined,
+      );
+    const programmes = profile.packages.flatMap((one) =>
+      one.isProgramme === true && one.sessionPriceRange !== undefined ? [one] : [],
+    );
+    const fixed = profile.packages.flatMap((one) =>
+      one.isProgramme !== true && one.perSession !== undefined ? [one] : [],
+    );
+    const lowestPerSession =
+      cheapest(programmes, ({ priceRange }) => priceRange.lowest_piasters)?.sessionPriceRange
+        ?.lowest ?? cheapest(fixed, ({ perSession_piasters }) => perSession_piasters)?.perSession;
+    return {
+      ...(profile.tracks === undefined ? {} : { tracks: profile.tracks }),
+      ...(lowestPerSession === undefined ? {} : { lowestPerSession }),
+    };
   }
 
   /** `discovery.browse`: catalog's page, each card with its teacher's nearest free slot when one is. */

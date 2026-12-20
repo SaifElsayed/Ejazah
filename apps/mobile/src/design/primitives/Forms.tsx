@@ -1,7 +1,7 @@
 import { createContext, useContext, useState } from 'react';
 import { Pressable, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
 
-import { useLocale } from '../../i18n';
+import { useLocale, useT } from '../../i18n';
 import { fontFamily } from '../fonts';
 import { useTheme } from '../theme';
 import { PressableIcon } from './Button';
@@ -478,6 +478,64 @@ export function FileRow({ name, meta, action }: FileRowProps) {
           onPress={action.onPress}
         />
       )}
+    </View>
+  );
+}
+
+/**
+ * 002:T231: Stepper: the −/+ count with the number between (`zstp` of «عرض البرنامج», app.js:235).
+ * The buttons stop at `min` and `max`; a typed number is held inside them.
+ */
+export interface StepperProps extends Required<Accessible> {
+  readonly value: number;
+  readonly min: number;
+  readonly max: number;
+  readonly onChange: (value: number) => void;
+}
+
+export function Stepper({ value, min, max, onChange, accessibilityLabel }: StepperProps) {
+  const { color } = useTheme();
+  const t = useT();
+  const face = useFieldFace(true);
+  const held = (next: number) => Math.min(max, Math.max(min, next));
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['2'] }}>
+      <PressableIcon
+        icon={{ name: 'minus' }}
+        variant="surface"
+        accessibilityLabel={t('common.a11y.decrease')}
+        disabled={value <= min}
+        onPress={() => onChange(held(value - 1))}
+      />
+      <TextInput
+        value={String(value)}
+        onChangeText={(typed) => {
+          const next = Number.parseInt(typed.replace(/[^0-9]/g, ''), 10);
+          if (!Number.isNaN(next)) onChange(held(next));
+        }}
+        accessibilityLabel={accessibilityLabel}
+        keyboardType="number-pad"
+        style={{
+          flex: 1,
+          height: size['control-md'],
+          paddingHorizontal: space['4'],
+          borderWidth: border.hairline,
+          borderColor: color['border-strong'],
+          borderRadius: radius.md,
+          backgroundColor: color.bg,
+          color: color.text,
+          fontFamily: face,
+          fontSize: type('body').fontSize,
+          textAlign: 'center',
+        }}
+      />
+      <PressableIcon
+        icon={{ name: 'plus', size: 'sm' }}
+        variant="surface"
+        accessibilityLabel={t('common.a11y.increase')}
+        disabled={value >= max}
+        onPress={() => onChange(held(value + 1))}
+      />
     </View>
   );
 }

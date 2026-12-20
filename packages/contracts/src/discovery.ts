@@ -285,6 +285,13 @@ export const discoveryAvailableTeacher = z.object({
   teacherId: z.uuid(),
   displayName: z.string(),
   nearestSlot: z.object({ startsAt: z.iso.datetime(), timezone: timeZone }),
+  /**
+   * 002:T233 (diff A G7; the owner's yes, round 2, 1): «{tracks} · من {price} للحلقة» on the first-time
+   * home: the tracks the teacher is listed on and the lowest price per session as the student reads
+   * it, as Explore's card answers them (`tracks`, `lowestPerSession`). Additive (R-API-9).
+   */
+  tracks: z.array(packageTrack).optional(),
+  lowestPerSession: studentPrice.optional(),
 });
 
 export const discoveryAvailableOutput = z.object({

@@ -899,7 +899,15 @@ class TimeRequests
       ]);
       const next = nextAllowedAt(counted, terms, now);
       return {
-        open: open === null ? null : await this.#viewOf(tx, enrollment, open, terms),
+        open:
+          open === null
+            ? null
+            : {
+                ...(await this.#viewOf(tx, enrollment, open, terms)),
+                ...(open.kind === 'swap'
+                  ? { startsFrom: await this.#startsFrom(tx, enrollment, open, terms, now) }
+                  : {}),
+              },
         nextAllowedAt: next?.toISOString() ?? null,
         // B-MW lane h, round 6: «المتبقي لك: {left} من {total}», of the live count.
         requests: { left: requestsLeftOf(counted, terms, now), total: terms.count },
@@ -989,6 +997,42 @@ class TimeRequests
         ],
       };
     });
+  }
+
+  /**
+   * 002:T238 (st81, te46): the open swap's «تبدأ من»: the accept's plan at `now` (`#planOf` with the
+   * same cut), its moves put on the sessions, then `firstSessionOn` from `now` as `#timesRead` reads
+   * `lastSwap.appliesFrom` after the accept; null when the plan moves none or a time is gone. Read
+   * with no lock.
+   */
+  async #startsFrom(
+    tx: Transaction,
+    enrollment: RequestEnrollment,
+    request: TimeRequestRow,
+    terms: RequestTerms,
+    now: Date,
+  ): Promise<string | null> {
+    const slots = await this.#slotsOf(tx, enrollment);
+    const replacedId = request.replacedSlotId;
+    const replaced = replacedId === null ? undefined : slots.get(replacedId);
+    const proposed = slots.get(request.proposedSlotId);
+    if (replaced === undefined || proposed === undefined) return null;
+    const facts = await this.#planFacts(tx, enrollment, slots, now);
+    const cutAt = new Date(addHours(now, terms.swapStartHours));
+    const { moves } = this.#planOf(enrollment, facts, replaced, proposed, cutAt);
+    const moved = new Map(moves.map((move) => [move.sessionId, move]));
+    const after = facts.sessions.map((session) => {
+      const move = moved.get(session.id);
+      return move === undefined
+        ? session
+        : {
+            ...session,
+            dateLocal: move.toDate,
+            startTimeLocal: move.startTimeLocal,
+            startsAt: move.startsAt,
+          };
+    });
+    return firstSessionOn(after, proposed, now)?.toISOString() ?? null;
   }
 
   /**

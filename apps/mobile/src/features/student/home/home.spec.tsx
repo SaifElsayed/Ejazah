@@ -60,7 +60,8 @@ const E1 = '0193a6f0-0000-7000-8000-0000000000e1';
 const E2 = '0193a6f0-0000-7000-8000-0000000000e2';
 const TEACHER_ID = '0193a6f0-0000-7000-8000-0000000000d1';
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
-const TEACHER = 'الشيخ أحمد المصري';
+// 002:T233: the bare name; the home titles it by the student's gender (T235's helper).
+const TEACHER = 'هدى سالم';
 const TEACHER_ZONE = 'Africa/Cairo';
 const STUDENT_ZONE = 'Asia/Riyadh';
 const sessionId = (n: number) => `0193a6f0-0000-7000-8000-${String(n).padStart(12, '0')}`;
@@ -176,12 +177,14 @@ const at = (direction: Direction, instant: string) =>
     date: formatWeekdayDate(instant, STUDENT_ZONE, localeOf(direction)),
     time: formatTime(instant, STUDENT_ZONE, localeOf(direction)),
   });
+/** 002:T233: the teacher as the home names them, titled by the (female) student's gender. */
+const titledTeacher = (direction: Direction) =>
+  said(direction, 'common.party.titled', { gender: 'female', name: TEACHER });
 // The owner's six subject-name lines (a), 003:T135: the package named by its track, «مسار الإجازة».
-const withTeacher = (direction: Direction) =>
-  said(direction, 'student.home.hero.with', {
-    teacher: TEACHER,
-    track: said(direction, 'student.discovery.tabs.ijazahTrack'),
-  });
+const ijazahTrack = (direction: Direction) => said(direction, 'student.discovery.tabs.ijazahTrack');
+/** 002:T233: a line that opens with `start` (an upcoming card's caption adds the teacher's time). */
+const opening = (start: string) =>
+  new RegExp('^' + start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 const HAFS = {
   id: '0193a6f0-0000-7000-8000-0000000000f1',
   nameAr: 'حفص عن عاصم',
@@ -352,7 +355,7 @@ describe('Main (003:T137)', () => {
           screen.getByText(
             said(direction, 'student.home.required.session', {
               date: formatWeekdayDate(claimed.startsAt, STUDENT_ZONE, localeOf(direction)),
-              teacher: TEACHER,
+              teacher: titledTeacher(direction),
             }),
           ),
         ).toBeTruthy();
@@ -462,20 +465,13 @@ describe('Main (003:T137)', () => {
       }),
     );
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
-      const line = said(direction, 'student.home.hero.with', {
-        teacher: TEACHER,
+      // 002:T233: the hero's badge; the row's line and the three upcoming cards' captions.
+      expect(await screen.findByText(inHafs(direction))).toBeTruthy();
+      const line = said(direction, 'student.home.required.package', {
         track: inHafs(direction),
+        teacher: titledTeacher(direction),
       });
-      // The hero's line and the three upcoming rows'.
-      expect(await screen.findAllByText(line)).toHaveLength(4);
-      expect(
-        screen.getByText(
-          said(direction, 'student.home.required.package', {
-            track: inHafs(direction),
-            teacher: TEACHER,
-          }),
-        ),
-      ).toBeTruthy();
+      expect(screen.getAllByText(opening(line))).toHaveLength(4);
     });
   });
 
@@ -486,7 +482,9 @@ describe('Main (003:T137)', () => {
       await inBothDirections(within(<Main />), async (_rendered, direction) => {
         expect(await screen.findByText(said(direction, 'student.home.nextSession'))).toBeTruthy();
         expect(screen.queryByText(said(direction, 'student.home.hero.today'))).toBeNull();
-        expect(screen.getAllByText(withTeacher(direction)).length).toBeGreaterThan(0);
+        // 002:T233: the titled teacher beside the avatar, the track the badge.
+        expect(screen.getByText(titledTeacher(direction))).toBeTruthy();
+        expect(screen.getByText(ijazahTrack(direction))).toBeTruthy();
         expect(
           screen.getByText(said(direction, 'common.format.sessionOf', { n: 3, total: 8 })),
         ).toBeTruthy();
@@ -571,12 +569,23 @@ describe('Main (003:T137)', () => {
     answer(home());
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'student.home.upcoming.title'))).toBeTruthy();
-      // The hero's line and the three rows'.
-      expect(screen.getAllByText(withTeacher(direction))).toHaveLength(4);
+      // 002:T233: the three cards' captions (the stacked cards, home-design.spec.tsx).
+      const line = said(direction, 'student.home.required.package', {
+        track: ijazahTrack(direction),
+        teacher: titledTeacher(direction),
+      });
+      expect(screen.getAllByText(opening(line))).toHaveLength(3);
     });
     await renderIn('rtl', within(<Main />)());
-    const rows = await screen.findAllByText(withTeacher('rtl'));
-    await fireEvent.press(rows[1]!);
+    const rows = await screen.findAllByText(
+      opening(
+        ar('student.home.required.package', {
+          track: ijazahTrack('rtl'),
+          teacher: titledTeacher('rtl'),
+        }),
+      ),
+    );
+    await fireEvent.press(rows[0]!);
     expect(mockPush).toHaveBeenLastCalledWith({
       pathname: '/(student)/enrollments/[id]',
       params: { id: E2 },
@@ -639,20 +648,14 @@ describe('Main (003:T137)', () => {
     expect(mockApi.api.discovery.available.query).not.toHaveBeenCalled();
   });
 
-  it('MainOffline: the cached home under the offline banner, with the time it was read', async () => {
+  // 002:T233 (st29): the quiet line under the greeting replaced the banner and «آخر تحديث».
+  it('MainOffline: the cached home under the offline line', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-25T09:30:00Z') });
     queries.setQueryData(STUDENT_HOME_QUERY_KEY, home());
     onlineManager.setOnline(false);
     await renderIn('rtl', within(<Main />)());
-    expect(await screen.findByText(ar('common.state.offline'))).toBeTruthy();
+    expect(await screen.findByText(ar('student.home.offline'))).toBeTruthy();
     expect(screen.getByText(ar('student.home.nextSession'))).toBeTruthy();
-    expect(
-      screen.getByText(
-        ar('student.home.lastUpdated', {
-          time: formatTime('2026-11-25T09:30:00.000Z', STUDENT_ZONE, 'ar'),
-        }),
-      ),
-    ).toBeTruthy();
     expect(mockApi.api.enrollments.home.query).not.toHaveBeenCalled();
   });
 
@@ -670,12 +673,12 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
   const AVAILABLE = [
     {
       teacherId: '0193a6f0-0000-7000-8000-0000000000d2',
-      displayName: 'الشيخ محمود فتحي',
+      displayName: 'المعلمة منى فتحي',
       nearestSlot: { startsAt: '2026-11-25T17:00:00Z', timezone: TEACHER_ZONE },
     },
     {
       teacherId: '0193a6f0-0000-7000-8000-0000000000d3',
-      displayName: 'الشيخ أحمد المصري',
+      displayName: 'المعلمة سلمى المصري',
       nearestSlot: { startsAt: '2026-11-27T18:00:00Z', timezone: TEACHER_ZONE },
     },
   ];
@@ -683,7 +686,7 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
 
   it('«كيف تبدأ» with three numbered steps and no button, «ابدأ باختيار مسارك» opening Explore on each track', async () => {
     await inBothDirections(
-      () => <StudentHomeEmpty student={student} />,
+      within(<StudentHomeEmpty student={student} />),
       (_rendered, direction) => {
         expect(
           screen.getByText(said(direction, 'student.home.greetingName', { name: student.name })),
@@ -698,13 +701,13 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
         expect(screen.queryAllByRole('button')).toHaveLength(2);
       },
     );
-    await renderIn('rtl', <StudentHomeEmpty student={student} />);
-    await fireEvent.press(screen.getByText(ar('common.track.ijazahTrack')));
+    await renderIn('rtl', within(<StudentHomeEmpty student={student} />)());
+    await fireEvent.press(screen.getByText(ar('student.discovery.tabs.ijazahTrack')));
     expect(mockNavigate).toHaveBeenLastCalledWith({
       pathname: '/(student)/(tabs)/discovery',
       params: { track: 'ijazah_track' },
     });
-    await fireEvent.press(screen.getByText(ar('common.track.recitation')));
+    await fireEvent.press(screen.getByText(ar('student.discovery.tabs.recitation')));
     expect(mockNavigate).toHaveBeenLastCalledWith({
       pathname: '/(student)/(tabs)/discovery',
       params: { track: 'recitation' },
@@ -714,7 +717,7 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
   // The frame «الرئيسية: طالبة مع معلمة» (Q2 (أ)): every line naming the teacher follows the
   // student's own gender.
   it('a female student reads «المعلمة», a male student «الشيخ»', async () => {
-    await renderIn('rtl', <StudentHomeEmpty student={student} available={AVAILABLE} />);
+    await renderIn('rtl', within(<StudentHomeEmpty student={student} available={AVAILABLE} />)());
     expect(screen.getByText(ar('student.home.start.step1', { gender: 'female' }))).toBeTruthy();
     expect(ar('student.home.start.step1', { gender: 'female' })).toContain('المعلمة');
     expect(ar('student.home.start.step3', { gender: 'female' })).toContain('المعلمة');
@@ -722,10 +725,12 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
     await cleanup();
     await renderIn(
       'rtl',
-      <StudentHomeEmpty
-        student={{ ...student, name: male.displayName, gender: 'male' }}
-        available={AVAILABLE}
-      />,
+      within(
+        <StudentHomeEmpty
+          student={{ ...student, name: male.displayName, gender: 'male' }}
+          available={AVAILABLE}
+        />,
+      )(),
     );
     expect(screen.getByText(ar('student.home.start.step1', { gender: 'male' }))).toBeTruthy();
     expect(ar('student.home.start.step1', { gender: 'male' })).toContain('الشيخ');
@@ -735,7 +740,7 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
 
   it('«معلمون متاحون هذا الأسبوع»: each teacher with the nearest time, opening the page; «عرض الكل» opens Explore; hidden when none', async () => {
     await inBothDirections(
-      () => <StudentHomeEmpty student={student} available={AVAILABLE} />,
+      within(<StudentHomeEmpty student={student} available={AVAILABLE} />),
       (_rendered, direction) => {
         for (const one of AVAILABLE) {
           expect(screen.getByText(one.displayName)).toBeTruthy();
@@ -749,7 +754,7 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
         }
       },
     );
-    await renderIn('rtl', <StudentHomeEmpty student={student} available={AVAILABLE} />);
+    await renderIn('rtl', within(<StudentHomeEmpty student={student} available={AVAILABLE} />)());
     await fireEvent.press(screen.getByText(AVAILABLE[1]!.displayName));
     expect(mockPush).toHaveBeenLastCalledWith({
       pathname: '/(student)/discovery/[teacherId]',
@@ -758,10 +763,10 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
     await fireEvent.press(screen.getByText(ar('student.home.available.all')));
     expect(mockNavigate).toHaveBeenLastCalledWith('/(student)/(tabs)/discovery');
     await cleanup();
-    await renderIn('rtl', <StudentHomeEmpty student={student} available={[]} />);
+    await renderIn('rtl', within(<StudentHomeEmpty student={student} available={[]} />)());
     expect(screen.queryByText(ar('student.home.available.title', { gender: 'female' }))).toBeNull();
     await cleanup();
-    await renderIn('rtl', <StudentHomeEmpty student={student} />);
+    await renderIn('rtl', within(<StudentHomeEmpty student={student} />)());
     expect(screen.queryByText(ar('student.home.available.title', { gender: 'female' }))).toBeNull();
   });
 });

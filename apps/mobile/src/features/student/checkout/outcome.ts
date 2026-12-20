@@ -7,6 +7,9 @@
 import type { CheckoutStatusOutput, PaymentStatus } from '@ijazah/contracts';
 import type { Href } from 'expo-router';
 
+// DC-A integration (002:T237, st61): a programme's assessment paid and confirmed opens «تم حجز حلقة
+// التقييم» with the enrollment; a programme's own payment never comes to `processing` (006:T019).
+
 export type CheckoutOutcome =
   'pending' | 'confirmed' | 'failed' | 'expired' | 'slotUnavailable' | 'ended';
 
@@ -43,7 +46,17 @@ const SCREEN: Readonly<Record<Exclude<CheckoutOutcome, 'ended'>, string>> = {
   expired: 'expired',
 };
 
-export function outcomeRoute(outcome: CheckoutOutcome, enrollmentId: string): Href {
+/** «تم حجز حلقة التقييم», with the enrollment's id (002:T237). */
+export const ASSESSMENT_BOOKED_ROUTE = '/(student)/programme/assessment-booked';
+
+export function outcomeRoute(
+  outcome: CheckoutOutcome,
+  enrollmentId: string,
+  programme = false,
+): Href {
   if (outcome === 'ended') return ENROLLMENTS_ROUTE;
+  if (outcome === 'confirmed' && programme) {
+    return { pathname: ASSESSMENT_BOOKED_ROUTE, params: { id: enrollmentId } };
+  }
   return { pathname: `/(student)/checkout/${SCREEN[outcome]}`, params: { enrollmentId } };
 }

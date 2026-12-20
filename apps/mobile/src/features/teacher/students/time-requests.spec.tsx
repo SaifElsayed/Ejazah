@@ -18,7 +18,13 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime, formatWallClock, formatWeekday } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatTime,
+  formatWallClock,
+  formatWeekday,
+  formatWeekdayDate,
+} from '../../../lib/formatters';
 import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-double';
 import { NextMonthNotice } from './components/NextMonthNotice';
 import { TeacherTimeRequestCard } from './components/TeacherTimeRequestCard';
@@ -88,13 +94,17 @@ const labelOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: 
     date: formatWeekday(of.dayOfWeek, localeOf(direction)),
     time: formatWallClock(of.startTimeLocal, localeOf(direction)),
   });
+/** 002:T238 (te46): the student's request opens its answer sheet from its row. */
+const openAnswer = async (direction: Direction) => {
+  await fireEvent.press(await screen.findByText(said(direction, 'weeklyTimes.request.title')));
+};
 const button = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
 
 let queries: QueryClient;
 const card = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <TeacherTimeRequestCard enrollmentId={ENROLLMENT_ID} zone={ZONE} />
+    <TeacherTimeRequestCard enrollmentId={ENROLLMENT_ID} zone={ZONE} name="يوسف أحمد" />
   </QueryClientProvider>
 );
 const notice = (): ReactElement => (
@@ -107,7 +117,10 @@ beforeEach(() => {
   mockApi = fakeApi();
   mockKey = 0;
   const procedure = () =>
-    ({ query: jest.fn(async () => undefined), mutate: jest.fn(async () => undefined) }) as unknown as {
+    ({
+      query: jest.fn(async () => undefined),
+      mutate: jest.fn(async () => undefined),
+    }) as unknown as {
       query: Procedure;
       mutate: Procedure;
     };
@@ -136,7 +149,9 @@ describe('the student’s request (006:T044; §C 18, §E 32)', () => {
   it('the in-app mark, what it asks, accept and refuse; no withdraw', async () => {
     requests['get']!.query.mockResolvedValue(got(request()));
     await inBothDirections(card, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'weeklyTimes.request.awaitingYou'))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'weeklyTimes.request.awaitingYou')),
+      ).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'weeklyTimes.request.swap', {
@@ -145,17 +160,55 @@ describe('the student’s request (006:T044; §C 18, §E 32)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(button(direction, 'weeklyTimes.request.accept')).toBeTruthy();
-      expect(button(direction, 'weeklyTimes.request.refuse')).toBeTruthy();
+      await openAnswer(direction);
+      expect(button(direction, 'weeklyTimes.answer.accept')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.answer.refuse')).toBeTruthy();
       expect(button(direction, 'weeklyTimes.request.withdraw')).toBeNull();
+    });
+  });
+
+  // 002:T238 (te46): «طلب تغيير الموعد الأسبوعي» as a sheet: the sentence naming the student, the
+  // old ← new strip, «ردّ قبل …», and stacked «قبول التغيير» / «رفض، يبقى الموعد كما هو».
+  it('opens its answer sheet: the sentence, the strip, «تبدأ من …» with the answer-by line and the two answers', async () => {
+    const STARTS = '2026-12-14T16:00:00.000Z';
+    requests['get']!.query.mockResolvedValue(got(request({ startsFrom: STARTS })));
+    const week = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
+      said(direction, 'common.format.weekdayTime', {
+        weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
+        time: formatWallClock(of.startTimeLocal, localeOf(direction)),
+      });
+    await inBothDirections(card, async (_rendered, direction) => {
+      await openAnswer(direction);
+      expect(await screen.findByTestId('time-swap')).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.answer.asked', {
+            gender: 'male',
+            name: 'يوسف أحمد',
+            old: week(direction, tuesday),
+            new: week(direction, monday),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'weeklyTimes.answer.startsAnswerBy', {
+            start: formatWeekdayDate(STARTS, ZONE, localeOf(direction)),
+            date: formatDate(DUE, ZONE, localeOf(direction)),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.answer.accept')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.answer.refuse')).toBeTruthy();
     });
   });
 
   it.each(['accept', 'refuse'] as const)('%s sends the request keyed', async (action) => {
     requests['get']!.query.mockResolvedValue(got(request()));
     await renderIn('rtl', card());
+    await openAnswer('rtl');
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar(`weeklyTimes.request.${action}`) }),
+      await screen.findByRole('button', { name: ar(`weeklyTimes.answer.${action}`) }),
     );
     await waitFor(() =>
       expect(requests[action]!.mutate).toHaveBeenCalledWith({
@@ -174,15 +227,19 @@ describe('the student’s request (006:T044; §C 18, §E 32)', () => {
     requests['get']!.query.mockResolvedValue(got(request()));
     requests['accept']!.mutate.mockRejectedValueOnce(apiError(code, details));
     await renderIn('rtl', card());
-    await fireEvent.press(await screen.findByRole('button', { name: ar('weeklyTimes.request.accept') }));
+    await openAnswer('rtl');
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('weeklyTimes.answer.accept') }),
+    );
     expect(await screen.findByText(ar(key))).toBeTruthy();
   });
 
   it('a proposed time no longer active: its line, accept off', async () => {
     requests['get']!.query.mockResolvedValue(got(request({ proposedActive: false })));
     await renderIn('rtl', card());
+    await openAnswer('rtl');
     expect(await screen.findByText(ar('weeklyTimes.request.unavailable'))).toBeTruthy();
-    expect(button('rtl', 'weeklyTimes.request.accept')?.props.accessibilityState).toMatchObject({
+    expect(button('rtl', 'weeklyTimes.answer.accept')?.props.accessibilityState).toMatchObject({
       disabled: true,
     });
   });
@@ -197,7 +254,9 @@ describe('his own request (006:T044)', () => {
         time: formatTime(DUE, ZONE, localeOf(direction)),
       });
       expect(
-        await screen.findByText(said(direction, 'weeklyTimes.request.waitingUntil', { when: until })),
+        await screen.findByText(
+          said(direction, 'weeklyTimes.request.waitingUntil', { when: until }),
+        ),
       ).toBeTruthy();
       expect(screen.queryByText(said(direction, 'weeklyTimes.request.awaitingYou'))).toBeNull();
       expect(button(direction, 'weeklyTimes.request.withdraw')).toBeTruthy();
@@ -240,7 +299,12 @@ describe('the next-month notice (006:T044; FR-779, §C2 16)', () => {
 
   it('a cap lowered after the reduction: «to» is the times the renewal keeps, not those it cuts', async () => {
     requests['nextMonth']!.query.mockResolvedValue(
-      section({ times: [sunday, tuesday, monday], cap: 2, cut: [monday.slotId], leaving: [thursday.slotId] }),
+      section({
+        times: [sunday, tuesday, monday],
+        cap: 2,
+        cut: [monday.slotId],
+        leaving: [thursday.slotId],
+      }),
     );
     await renderIn('rtl', notice());
     expect(
@@ -258,7 +322,9 @@ describe('the next-month notice (006:T044; FR-779, §C2 16)', () => {
     expect(
       screen.queryByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 3, to: 2 })),
     ).toBeNull();
-    expect(screen.queryByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 2, to: 2 }))).toBeNull();
+    expect(
+      screen.queryByText(ar('weeklyTimes.nextMonth.teacherReduced', { from: 2, to: 2 })),
+    ).toBeNull();
   });
 });
 
@@ -273,15 +339,28 @@ describe('the student’s times and the teacher’s swap (006:T044; Q-f1, Q-f5)'
       <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} sessions={[]} />
     </QueryClientProvider>
   );
-  const current = (of: ReturnType<typeof time>, position: number) => ({ ...of, position, heldUntil: null });
+  const current = (of: ReturnType<typeof time>, position: number) => ({
+    ...of,
+    position,
+    heldUntil: null,
+  });
   const withTimes = (open: TimeRequestView | null = null) =>
     requests['get']!.query.mockResolvedValue({
       ...got(open),
-      times: [current(sunday, 1), current(thursday, 2), { ...tuesday, position: 3, heldUntil: DUE }],
+      times: [
+        current(sunday, 1),
+        current(thursday, 2),
+        { ...tuesday, position: 3, heldUntil: DUE },
+      ],
     });
   beforeEach(() => {
     requests['options'] = {
-      query: jest.fn(async () => ({ times: [{ ...sunday, own: true }, { ...friday, own: false }] })),
+      query: jest.fn(async () => ({
+        times: [
+          { ...sunday, own: true },
+          { ...friday, own: false },
+        ],
+      })),
       mutate: jest.fn(async () => undefined),
     } as unknown as { query: Procedure; mutate: Procedure };
     requests['send'] = {
@@ -468,7 +547,9 @@ describe('an undone next-month change, for the teacher (006:T044; §H 68)', () =
     await inBothDirections(notice, async (_rendered, direction) => {
       expect(
         await screen.findByText(
-          said(direction, 'weeklyTimes.nextMonth.teacherUndoneAdd', { new: labelOf(direction, monday) }),
+          said(direction, 'weeklyTimes.nextMonth.teacherUndoneAdd', {
+            new: labelOf(direction, monday),
+          }),
         ),
       ).toBeTruthy();
       expect(
@@ -509,8 +590,9 @@ describe('the student’s return, for the teacher (006:T044; §H 67)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(button(direction, 'weeklyTimes.request.accept')).toBeTruthy();
-      expect(button(direction, 'weeklyTimes.request.refuse')).toBeTruthy();
+      await openAnswer(direction);
+      expect(button(direction, 'weeklyTimes.answer.accept')).toBeTruthy();
+      expect(button(direction, 'weeklyTimes.answer.refuse')).toBeTruthy();
     });
   });
 
@@ -561,11 +643,12 @@ describe('a swap of a time swapped next month, for the teacher (PR #167 r1 Minor
         throw apiError('CONFLICT', [{ path: 'cause', code: 'open_matter' }]);
       }),
     } as unknown as { query: Procedure; mutate: Procedure };
-    await renderIn('rtl', (
+    await renderIn(
+      'rtl',
       <QueryClientProvider client={queries}>
         <TeacherTimes enrollmentId={ENROLLMENT_ID} zone={ZONE} sessions={[]} />
-      </QueryClientProvider>
-    ));
+      </QueryClientProvider>,
+    );
     await fireEvent.press(
       await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.swap') }),
     );

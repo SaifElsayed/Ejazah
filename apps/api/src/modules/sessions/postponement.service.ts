@@ -51,12 +51,44 @@
 // `assessment_postponed_once`, nothing written. The notice, the reason and the week stand as above;
 // the make-up's options are the assessment's (`makeup-options.ts`). Once the offer is sent the
 // programme's sessions follow the interval like any other.
-import type { SessionsPostponeInput, SessionsPostponeOutput } from '@ijazah/contracts';
-import { addHours, addWeeks } from '@ijazah/time';
+//
+// 002:T247 (batch DC-A; SRS DEC-118 as amended 2026-12-19; the owner's round 2, 2 and his answers of
+// 2026-12-19). THE NAMED TIME. The assessment's postponement names its new time (`makeupTimeId`,
+// `localDate`), one free occurrence of the teacher's make-up times inside the assessment's window
+// (`assessmentWindowOf`, the request at the clock read under the locks: from it + the lead,
+// `first_session_lead_hours`, to it + `assessment_reschedule_days`), and the postponement and the
+// make-up on that time are one request, judged and locked as an accepted move's booking is
+// (`cancellation.service.ts`, `bookMoveOn`). THE LOCKS widen «a postponement»'s row to `bookOnTime`'s
+// order: `users` (both, one call, id order), the teacher's `lockKey('teacher-slots')`, the
+// enrollment's weekly `availability_slots` (one call, id order, read again under the key), the
+// teacher's kept `makeup_times` (one call, id order, read under the key), then `programmes` and
+// `enrollments` (`lockEnrollments`), the week's `sessions` and their `session_remedies`. Under them
+// the named time is read again among the free occurrences (`readingIn`) before any write: not among
+// them `SLOT_NOT_OFFERED`, nothing written. Then the postponement as above, and, in place of the
+// offer, the remedy inserted `proposed` on the make-up times and booked at once with the make-up
+// (`bookMoveOn`: one `makeup_booked` event, no `remedy_offered`); the database's exclusion rolls the
+// whole request back, `MAKEUP_REFUSED`. Two requests on one occurrence meet on the teacher's `users`
+// row, taken first: the second reads the first's make-up there, `taken`, and is refused. One field
+// without the other `VALIDATION_FAILED` (`time_required`), before anything is read; a time on a
+// postponement that is no assessment's `VALIDATION_FAILED` (`time_not_allowed`). Without a time (an
+// app before T247) the make-up is offered as before.
+// THE SHEET'S TIMES (`options`, `sessions.assessmentPostponeOptions`): the same free occurrences for
+// the week's session, read with no lock at the database's clock, to either party, the free ones only
+// (never a state: no teacher-reachable output carries the student's other times); none when the
+// enrollment is no confirmed programme awaiting its offer or no session lies in the week. A stranger
+// and the other gender `NOT_FOUND`, one info line of ids each.
+import type {
+  SessionsAssessmentPostponeOptionsInput,
+  SessionsAssessmentPostponeOptionsOutput,
+  SessionsPostponeInput,
+  SessionsPostponeOutput,
+} from '@ijazah/contracts';
+import { addDays, addHours, addWeeks, type LocalDate } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { Transactions } from '../../platform/db/transaction.repository.js';
 import {
   DomainError,
   type ErrorCode,
@@ -68,10 +100,26 @@ import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
 import { sessionPartiesOf } from '../identity/index.js';
 import type { AssessmentParty, AssessmentSide } from './assessment-not-held.port.js';
 import { lockRemediesOf, lockSessions, lockTeacherSlots } from './cancellation.repository.js';
-import type { EnrollmentSide } from './enrollment-side.port.js';
+import { type EnrollmentSide, weeklySlotIdsOf } from './enrollment-side.port.js';
+import { lockMakeupTimes, lockSlots } from './makeup-booking.repository.js';
+import {
+  bookMoveOn,
+  type MakeupBooked,
+  makeupRefusalOf,
+  type MoveBookingStore,
+  moveBookingStore,
+} from './makeup-booking.service.js';
+import {
+  ASSESSMENT_RESCHEDULE_SETTING,
+  assessmentWindowOf,
+  MAKEUP_LEAD_SETTING,
+  type MakeupOccurrence,
+  type MoveOccurrences,
+} from './makeup-options.js';
 import {
   insertPostponement,
   lastPostponementAt,
@@ -80,7 +128,13 @@ import {
   type WeekSession,
   weekSessionsOf,
 } from './postponement.repository.js';
-import { type Offered, offeredLine, type RemedyOffer } from './remedy-offer.service.js';
+import {
+  MAKEUP_CHOICE_WINDOW_SETTING,
+  MAKEUP_COUNTER_ANSWER_SETTING,
+  type Offered,
+  offeredLine,
+  type RemedyOffer,
+} from './remedy-offer.service.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { lockSessionParties } from './sessions.repository.js';
 import type { PartyStanding } from './sessions.service.js';
@@ -175,6 +229,32 @@ export const postponementStore: PostponementStore = {
   recordEvents: recordSessionEvents,
 };
 
+/**
+ * 002:T247: what the named time locks before the enrollment, in `bookOnTime`'s order (this file's
+ * head, THE NAMED TIME); faked in a spec.
+ */
+export interface PostponementPickStore {
+  /** The enrollment's weekly slots, `FOR UPDATE`, one call, id order. */
+  lockSlots(tx: Transaction, ids: readonly string[]): Promise<void>;
+  /** Catalog's entry: the teacher's kept make-up times (no lock; read under the key). */
+  keptMakeupTimesOf(tx: Transaction, teacherUserId: string): Promise<readonly MakeupTimeRow[]>;
+  /** The make-up times' rows, `FOR UPDATE`, one call, id order. */
+  lockMakeupTimes(tx: Transaction, ids: readonly string[]): Promise<void>;
+}
+
+export const postponementPickStore: PostponementPickStore = {
+  lockSlots,
+  keptMakeupTimesOf,
+  lockMakeupTimes,
+};
+
+/** 002:T247: the reschedule days' and the lead's read-site schemas (the registry bounds them). */
+const rescheduleDays = z.int().positive();
+const wholeHours = z.int().nonnegative();
+
+/** 002:T247: `HH:MM`, as the contracts carry a local start (`slotStartTimeLocal`). */
+const HOURS_AND_MINUTES = '00:00'.length;
+
 /** The person asking, from the server-held session. */
 export interface PostponementCaller {
   readonly userId: string;
@@ -188,6 +268,12 @@ export interface Postponement {
     log: Logger,
     live: LivePublisher,
   ): Promise<SessionsPostponeOutput>;
+  /** 002:T247: `sessions.assessmentPostponeOptions`, the times the sheet offers. */
+  options(
+    caller: PostponementCaller,
+    input: SessionsAssessmentPostponeOptionsInput,
+    log: Logger,
+  ): Promise<SessionsAssessmentPostponeOptionsOutput>;
 }
 
 export interface PostponementDependencies {
@@ -205,6 +291,17 @@ export interface PostponementDependencies {
   readonly store?: PostponementStore;
   /** The database's clock on a transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
+  /** 002:T247: the read's transaction (`sessions.assessmentPostponeOptions`). */
+  readonly transactions?: Transactions;
+  /**
+   * 002:T247: the teacher's make-up occurrences in a window (`makeup-options.ts`' `readingIn`), the
+   * sheet's times and the named time read again under the locks; required by both.
+   */
+  readonly occurrences?: MoveOccurrences;
+  /** 002:T247: the slots' and the make-up times' locks the named time takes; faked in a spec. */
+  readonly pickStore?: PostponementPickStore;
+  /** 002:T247: the make-up booked on the named time (`bookMoveOn`'s writes); faked in a spec. */
+  readonly moveBooking?: MoveBookingStore;
 }
 
 /** Why a postponement was refused, as its one log line names it. */
@@ -216,7 +313,12 @@ type RefusalReason =
   | 'interval_not_passed'
   | 'no_session_in_week'
   | 'assessment_postponed_once'
-  | 'feature_off';
+  | 'feature_off'
+  // 002:T247: the named time.
+  | 'time_required'
+  | 'time_not_allowed'
+  | 'not_offered'
+  | 'makeup_refused';
 
 /**
  * Logs the refusal with ids and its reason only, and answers the error to throw, marked «logged» so
@@ -247,6 +349,35 @@ const conflict = (
 
 const SCOPE = 'sessions.postpone';
 
+/** 002:T247: the time a request names, both fields or neither. */
+interface NamedTime {
+  readonly makeupTimeId: string;
+  readonly localDate: LocalDate;
+}
+
+/** 002:T247: the named time, null for none, `partial` for one field without the other. */
+function namedTimeOf(asked: {
+  readonly makeupTimeId?: string | undefined;
+  readonly localDate?: LocalDate | undefined;
+}): NamedTime | 'partial' | null {
+  const { makeupTimeId, localDate } = asked;
+  if (makeupTimeId === undefined && localDate === undefined) return null;
+  if (makeupTimeId === undefined || localDate === undefined) return 'partial';
+  return { makeupTimeId, localDate };
+}
+
+/** 002:T247: an occurrence as the sheet reads it (`assessmentPostponeTime`). */
+const timeOf = (occurrence: MakeupOccurrence) => ({
+  makeupTimeId: occurrence.makeupTimeId,
+  localDate: occurrence.localDate,
+  startTimeLocal: occurrence.startTimeLocal.slice(0, HOURS_AND_MINUTES),
+  timezone: occurrence.timezone,
+  startsAt: occurrence.startsAt.toISOString(),
+  // A make-up time's length is one of the session lengths (catalog's check).
+  durationMinutes:
+    occurrence.durationMinutes as SessionsAssessmentPostponeOptionsOutput['times'][number]['durationMinutes'],
+});
+
 export function createPostponement({
   idempotency,
   enrollments,
@@ -255,7 +386,61 @@ export function createPostponement({
   assessments,
   store = postponementStore,
   clock = clockTimestamp,
+  transactions,
+  occurrences,
+  pickStore = postponementPickStore,
+  moveBooking = moveBookingStore,
 }: PostponementDependencies): Postponement {
+  function occurrencesOrFail(): MoveOccurrences {
+    if (occurrences === undefined) {
+      throw new Error('postponement: the named time read without its occurrences');
+    }
+    return occurrences;
+  }
+
+  /**
+   * 002:T247: the free occurrences of the teacher's make-up times inside the assessment's window at
+   * `at` (`assessmentWindowOf`, the request being `at`), for the session `sessionId`; on the caller's
+   * transaction, under its locks when it holds them.
+   */
+  async function freeTimesOf(
+    tx: Transaction,
+    subject: {
+      readonly sessionId: string;
+      readonly enrollmentId: string;
+      readonly studentUserId: string;
+      readonly teacherUserId: string;
+      readonly lengthMinutes: number;
+    },
+    at: Date,
+  ): Promise<readonly MakeupOccurrence[]> {
+    const [leadHours, days] = await Promise.all([
+      settings.read(MAKEUP_LEAD_SETTING, wholeHours),
+      settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays),
+    ]);
+    const reading = await occurrencesOrFail().readingIn(
+      tx,
+      subject,
+      assessmentWindowOf(at, at, { leadHours, days }),
+      at,
+    );
+    return reading.occurrences.filter(({ state }) => state === 'free');
+  }
+
+  /** 002:T247: the remedy's windows at `at`, as an offer snapshots them (`bookMoveOn`'s input). */
+  async function windowsAt(at: Date) {
+    const [choiceDays, answerHours, leadHours] = await Promise.all([
+      settings.read(MAKEUP_CHOICE_WINDOW_SETTING, atLeastOne),
+      settings.read(MAKEUP_COUNTER_ANSWER_SETTING, atLeastOne),
+      settings.read(MAKEUP_LEAD_SETTING, wholeHours),
+    ]);
+    return {
+      choiceClosesAt: new Date(addDays(at, choiceDays)),
+      snapshotAnswerWindowHours: answerHours,
+      snapshotFirstSessionLeadHours: leadHours,
+    };
+  }
+
   return {
     postpone: async ({ userId }, { idempotencyKey, ...asked }, log, live) => {
       const [noticeHours, intervalWeeks] = await Promise.all([
@@ -263,9 +448,20 @@ export function createPostponement({
         settings.read(POSTPONEMENT_INTERVAL_SETTING, atLeastOne),
       ]);
       const ids = { enrollmentId: asked.enrollmentId, userId };
+      // 002:T247: one field without the other, refused before anything is read.
+      const named = namedTimeOf(asked);
+      if (named === 'partial') {
+        throw refusal(log, ids, 'VALIDATION_FAILED', 'time_required', {
+          details: [{ path: 'makeupTimeId', code: 'required' }],
+        });
+      }
       /** Set by the effect alone, so a replay, which runs none, logs nothing. */
       const done: {
-        value?: { readonly sessionIds: readonly string[]; readonly offers: Offered[] };
+        value?: {
+          readonly sessionIds: readonly string[];
+          readonly offers: Offered[];
+          readonly booked?: MakeupBooked;
+        };
       } = {};
 
       const output = await idempotency.run(
@@ -278,6 +474,16 @@ export function createPostponement({
           const parties = [seen.studentUserId, seen.teacherUserId].sort();
           await store.lockAccounts(tx, parties);
           await store.lockTeacherSlots(tx, seen.teacherUserId);
+          if (named !== null) {
+            // 002:T247 (this file's head, THE NAMED TIME): `bookOnTime`'s order, the enrollment's
+            // weekly slots (read again under the key, which every slot's write takes first), then the
+            // teacher's kept make-up times, both before the enrollment.
+            const slotted = await enrollments.enrollmentFor(tx, seen.id);
+            if (slotted === null) throw new Error('postponement: a seen enrollment vanished');
+            await pickStore.lockSlots(tx, [...new Set(weeklySlotIdsOf(slotted))].sort());
+            const kept = await pickStore.keptMakeupTimesOf(tx, seen.teacherUserId);
+            await pickStore.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
+          }
           await enrollments.lockEnrollments(tx, [seen.id]);
 
           // Under the locks: the enrollment, both accounts, the clock and the interval.
@@ -318,6 +524,12 @@ export function createPostponement({
               throw conflict(log, ids, 'interval_not_passed');
             }
           }
+          // 002:T247: a time is the assessment's alone.
+          if (named !== null && !onAssessment) {
+            throw refusal(log, ids, 'VALIDATION_FAILED', 'time_not_allowed', {
+              details: [{ path: 'makeupTimeId', code: 'not_allowed' }],
+            });
+          }
 
           // The week's sessions, locked, then read again under their locks.
           const week = postponementWeek(at, noticeHours);
@@ -332,6 +544,32 @@ export function createPostponement({
               ? []
               : (await store.weekSessionsOf(tx, terms.id, week, candidateIds)).map(({ id }) => id);
           if (moved.length === 0) throw conflict(log, ids, 'no_session_in_week');
+
+          // 002:T247: the named time read free under the locks, before anything is written. The
+          // assessment's week holds one session (session 1 or its make-up, never two at once).
+          let chosen: MakeupOccurrence | undefined;
+          if (named !== null) {
+            const [sessionId] = moved;
+            if (sessionId === undefined || moved.length > 1) {
+              throw new Error("postponement: an assessment's week holds other than one session");
+            }
+            const free = await freeTimesOf(
+              tx,
+              {
+                sessionId,
+                enrollmentId: terms.id,
+                studentUserId: terms.studentUserId,
+                teacherUserId: terms.teacherUserId,
+                lengthMinutes: terms.durationMinutes,
+              },
+              at,
+            );
+            chosen = free.find(
+              ({ makeupTimeId, localDate }) =>
+                makeupTimeId === named.makeupTimeId && localDate === named.localDate,
+            );
+            if (chosen === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
+          }
 
           const postponementId = await store.insertPostponement(tx, {
             enrollmentId: terms.id,
@@ -356,9 +594,35 @@ export function createPostponement({
             })),
           );
           const offers: Offered[] = [];
-          for (const sessionId of moved) {
-            const offered = await offer.offerLocked(tx, sessionId);
-            if (offered !== null) offers.push(offered);
+          let booked: MakeupBooked | undefined;
+          if (chosen !== undefined) {
+            // 002:T247: the make-up booked on the named time, as an accepted move's (`bookMoveOn`):
+            // the remedy never offered for a choice. The database's exclusion rolls the whole
+            // request back.
+            const [sessionId] = moved as [string];
+            try {
+              booked = await bookMoveOn(
+                tx,
+                {
+                  sessionId,
+                  enrollmentId: terms.id,
+                  studentUserId: terms.studentUserId,
+                  teacherUserId: terms.teacherUserId,
+                  occurrence: chosen,
+                  at,
+                  windows: await windowsAt(at),
+                },
+                moveBooking,
+              );
+            } catch (error: unknown) {
+              if (makeupRefusalOf(error) === null) throw error;
+              throw refusal(log, ids, 'MAKEUP_REFUSED', 'makeup_refused');
+            }
+          } else {
+            for (const sessionId of moved) {
+              const offered = await offer.offerLocked(tx, sessionId);
+              if (offered !== null) offers.push(offered);
+            }
           }
           // FR-POSTPONE-5: inside the keyed effect, so a replay tells nothing.
           for (const sessionId of moved) {
@@ -369,19 +633,94 @@ export function createPostponement({
             });
           }
           live.afterCommit([counterpartyId], { type: 'enrollment', enrollmentId: terms.id });
-          done.value = { sessionIds: moved, offers };
-          return { postponementId, sessionIds: moved };
+          done.value = {
+            sessionIds: moved,
+            offers,
+            ...(booked === undefined ? {} : { booked }),
+          };
+          return {
+            postponementId,
+            sessionIds: moved,
+            ...(booked === undefined
+              ? {}
+              : {
+                  makeup: {
+                    makeupSessionId: booked.makeupSessionId,
+                    startsAt: booked.startsAt.toISOString(),
+                  },
+                }),
+          };
         },
       );
 
       if (done.value !== undefined) {
         log.info(
-          { postponementId: output.postponementId, ...ids, sessionIds: done.value.sessionIds },
+          {
+            postponementId: output.postponementId,
+            ...ids,
+            sessionIds: done.value.sessionIds,
+            ...(done.value.booked === undefined
+              ? {}
+              : { makeupSessionId: done.value.booked.makeupSessionId }),
+          },
           'Sessions were postponed',
         );
         for (const offered of done.value.offers) offeredLine(log, offered);
       }
       return output;
+    },
+
+    // 002:T247 (this file's head, THE SHEET'S TIMES): no lock, no write.
+    options: async ({ userId }, { enrollmentId }, log) => {
+      if (transactions === undefined) {
+        throw new Error('postponement: the sheet read without its transactions');
+      }
+      return transactions.run(async (tx) => {
+        const ids = { enrollmentId, userId };
+        const terms = await enrollments.enrollmentFor(tx, enrollmentId);
+        if (terms === null || (terms.studentUserId !== userId && terms.teacherUserId !== userId)) {
+          throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+        }
+        const counterpartyId =
+          terms.studentUserId === userId ? terms.teacherUserId : terms.studentUserId;
+        const standings = await store.partiesOf(tx, [terms.studentUserId, terms.teacherUserId]);
+        const own = standings.get(userId);
+        const counterparty = standings.get(counterpartyId);
+        if (own === undefined) throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+        if (counterparty !== undefined && counterparty.gender !== own.gender) {
+          throw refusal(log, ids, 'NOT_FOUND', 'gender_differs');
+        }
+        // Read once the caller is known a party, so a stranger's refusal reads no setting.
+        const [noticeHours, windowDays] = await Promise.all([
+          settings.read(POSTPONEMENT_NOTICE_SETTING, atLeastOne),
+          settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays),
+        ]);
+        const numbers = { windowDays, noticeHours };
+        const assessment =
+          assessments === undefined ? null : await assessments.assessmentOf(tx, terms.id);
+        if (terms.status !== 'confirmed' || assessment?.state !== 'awaiting_offer') {
+          return { times: [], ...numbers };
+        }
+        const at = await clock(tx);
+        const [session] = await store.weekSessionsOf(
+          tx,
+          terms.id,
+          postponementWeek(at, noticeHours),
+        );
+        if (session === undefined) return { times: [], ...numbers };
+        const free = await freeTimesOf(
+          tx,
+          {
+            sessionId: session.id,
+            enrollmentId: terms.id,
+            studentUserId: terms.studentUserId,
+            teacherUserId: terms.teacherUserId,
+            lengthMinutes: terms.durationMinutes,
+          },
+          at,
+        );
+        return { times: free.map(timeOf), ...numbers };
+      });
     },
   };
 }

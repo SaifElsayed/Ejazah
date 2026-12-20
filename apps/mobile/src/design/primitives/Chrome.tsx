@@ -36,12 +36,13 @@ import { useFormatters } from '../../lib/formatters';
 import { useTheme } from '../theme';
 import type { ColorScheme, ColorToken } from '../tokens';
 import { PressableIcon, TextLink } from './Button';
+import { Avatar } from './Containers';
 import { InputGroup } from './Forms';
 import { Glyph } from './Icon';
 import { Steps } from './Progress';
 import { Chip } from './Selection';
 import { MarkGlyph } from './glyphs';
-import { border, duration, layout, media, pressed, radius, shadow, size, space } from './style';
+import { border, duration, layout, pressed, radius, shadow, size, space } from './style';
 import {
   activeTab,
   type Capsule,
@@ -60,13 +61,13 @@ import { Words } from './Text';
 import type { Content, IconSpec, Press } from './types';
 
 /**
- * AppHeader: the root of every tab. The title (or the brand) at the start, actions at the end; no
- * divider until the body scrolls. Design: `.app-header`.
+ * AppHeader: the root of every tab. The title at the start, actions at the end; no divider until
+ * the body scrolls. Design: `.app-header`. 002:T232: `Brand` (the green square with «إ») is
+ * retired; the welcome draws the logo (`Logo`).
  */
 export interface AppHeaderProps {
   readonly title?: string;
   readonly subtitle?: string;
-  readonly brand?: boolean;
   readonly actions?: Content;
 }
 
@@ -86,12 +87,6 @@ export interface NavHeaderProps {
 export interface PageIntroProps {
   readonly title: string;
   readonly lede?: string;
-}
-
-/** Brand: the wordmark and its mark. Design: `.brand`, `.brand-mark`, `.brand-mark--lg`. */
-export interface BrandProps {
-  readonly size?: 'md' | 'lg';
-  readonly nameVisible?: boolean;
 }
 
 /**
@@ -169,7 +164,7 @@ export interface FilterChipsProps {
 // insets of the device are the screen's (a safe area view at the route), so the headers start at
 // the bar and the bottom bars reserve the home indicator's token.
 
-export function AppHeader({ title, subtitle, brand = false, actions }: AppHeaderProps) {
+export function AppHeader({ title, subtitle, actions }: AppHeaderProps) {
   return (
     <View
       style={{
@@ -183,7 +178,6 @@ export function AppHeader({ title, subtitle, brand = false, actions }: AppHeader
       }}
     >
       <View style={{ flex: 1, minWidth: 0 }}>
-        {brand ? <Brand /> : null}
         {title === undefined ? null : (
           <View accessible accessibilityRole="header" accessibilityLabel={title}>
             <Words variant="title-1" color="text" numberOfLines={1}>
@@ -271,38 +265,6 @@ export function PageIntro({ title, lede }: PageIntroProps) {
         </Words>
       </View>
       {lede === undefined ? null : <Words color="text-muted">{lede}</Words>}
-    </View>
-  );
-}
-
-export function Brand({ size: scale = 'md', nameVisible = true }: BrandProps) {
-  const { color } = useTheme();
-  const t = useT();
-  const large = scale === 'lg';
-  return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['2'] }}>
-      <View
-        accessibilityElementsHidden
-        importantForAccessibility="no-hide-descendants"
-        style={{
-          width: large ? media['2xl'] : media.sm,
-          height: large ? media['2xl'] : media.sm,
-          flexShrink: 0,
-          alignItems: 'center',
-          justifyContent: 'center',
-          borderRadius: large ? radius.xl : radius.sm,
-          backgroundColor: color.primary,
-        }}
-      >
-        <Words variant={large ? 'display' : 'headline'} weight="bold" color="on-primary">
-          {t('common.brand.mark')}
-        </Words>
-      </View>
-      {nameVisible ? (
-        <Words variant="title-3" color="text">
-          {t('common.brand.name')}
-        </Words>
-      ) : null}
     </View>
   );
 }
@@ -889,5 +851,205 @@ export function FilterChips({ chips, onClearAll }: FilterChipsProps) {
       )}
       <TextLink label={t('common.action.clearAll')} onPress={onClearAll} />
     </View>
+  );
+}
+
+// ---------------------------------------------------------------------------------------------
+// 002:T231: the new look's headers and its floating button.
+
+/** BarHeader: the back arrow and the title in the bar (`nav`, app.js:18). Design: `.nav-header`. */
+export interface BarHeaderProps {
+  readonly title: string;
+  readonly back: { readonly kind: 'back' | 'close'; readonly onPress: Press };
+  readonly trailing?: Content;
+}
+
+/** PersonHeader: the back arrow, an avatar, the name and a subtitle (the chat's, app.js:53). */
+export interface PersonHeaderProps {
+  readonly name: string;
+  readonly subtitle?: string;
+  readonly avatar: { readonly initials: string; readonly imageUri?: string };
+  readonly back: { readonly kind: 'back' | 'close'; readonly onPress: Press };
+  readonly trailing?: Content;
+}
+
+/** StepHeader: «الخطوة n من N» over the labelled segments (`zSt`/`apst`, app.js:150, 272). */
+export interface StepHeaderProps {
+  readonly steps: readonly string[];
+  /** How many steps are reached, 1 to the count. */
+  readonly current: number;
+}
+
+/** Fab: the floating primary pill with a plus, at the bottom end (`fab`, app.js:84). */
+export interface FabProps {
+  readonly label: string;
+  readonly onPress: Press;
+  /** A screen with no tab bar under it keeps the home indicator's inset. */
+  readonly inset?: boolean;
+}
+
+/** The back (or close) arrow on the gutter, its touch target reaching past it (`.back-btn`). */
+function BackArrow({ back }: { readonly back: BarHeaderProps['back'] }) {
+  const t = useT();
+  return (
+    <PressableIcon
+      icon={back.kind === 'back' ? { name: 'chevron-left', size: 'lg' } : { name: 'x', size: 'lg' }}
+      accessibilityLabel={t(back.kind === 'back' ? 'common.a11y.back' : 'common.a11y.close')}
+      onPress={back.onPress}
+      style={{ marginStart: -space['3'] }}
+    />
+  );
+}
+
+/** The bar of the new look's headers: the arrow, what follows it, the trailing action. */
+function HeaderBar({
+  back,
+  trailing,
+  children,
+}: {
+  readonly back: BarHeaderProps['back'];
+  readonly trailing?: Content;
+  readonly children: Content;
+}) {
+  return (
+    <View
+      style={{
+        flexShrink: 0,
+        height: layout.header,
+        paddingHorizontal: layout.gutter,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: space['2'],
+      }}
+    >
+      <BackArrow back={back} />
+      {children}
+      {trailing === undefined ? null : (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['2'] }}>
+          {trailing}
+        </View>
+      )}
+    </View>
+  );
+}
+
+export function BarHeader({ title, back, trailing }: BarHeaderProps) {
+  return (
+    <HeaderBar back={back} trailing={trailing}>
+      <View
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={title}
+        style={{ flex: 1, minWidth: 0 }}
+      >
+        <Words variant="headline" color="text" numberOfLines={1}>
+          {title}
+        </Words>
+      </View>
+    </HeaderBar>
+  );
+}
+
+export function PersonHeader({ name, subtitle, avatar, back, trailing }: PersonHeaderProps) {
+  return (
+    <HeaderBar back={back} trailing={trailing}>
+      <Avatar
+        initials={avatar.initials}
+        {...(avatar.imageUri === undefined ? {} : { imageUri: avatar.imageUri })}
+      />
+      <View
+        accessible
+        accessibilityRole="header"
+        accessibilityLabel={name}
+        style={{ flex: 1, minWidth: 0 }}
+      >
+        <Words variant="headline" color="text" numberOfLines={1}>
+          {name}
+        </Words>
+        {subtitle === undefined ? null : (
+          <Words variant="caption" color="text-muted" numberOfLines={1}>
+            {subtitle}
+          </Words>
+        )}
+      </View>
+    </HeaderBar>
+  );
+}
+
+export function StepHeader({ steps, current }: StepHeaderProps) {
+  const { color } = useTheme();
+  const t = useT();
+  return (
+    <View
+      style={{
+        flexShrink: 0,
+        gap: space['2'],
+        paddingHorizontal: layout.gutter,
+        paddingBottom: space['1'],
+      }}
+    >
+      <Words variant="caption" color="text-muted">
+        {t('common.a11y.step', { step: current, total: steps.length })}
+      </Words>
+      <View style={{ flexDirection: 'row', gap: space['2'] }}>
+        {steps.map((label, index) => {
+          const reached = index < current;
+          return (
+            <View key={label} style={{ flex: 1, gap: space['2'] }}>
+              <View
+                style={{
+                  height: size['steps-bar'],
+                  borderRadius: radius.xs,
+                  backgroundColor: reached ? color.primary : color['surface-strong'],
+                }}
+              />
+              <Words
+                variant="micro"
+                weight="bold"
+                color={reached ? 'primary-strong' : 'text-muted'}
+                numberOfLines={1}
+              >
+                {label}
+              </Words>
+            </View>
+          );
+        })}
+      </View>
+    </View>
+  );
+}
+
+export function Fab({ label, onPress, inset = false }: FabProps) {
+  const { color } = useTheme();
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      onPress={onPress}
+      cssInterop={false}
+      style={({ pressed: down }) => [
+        {
+          position: 'absolute',
+          end: space['4'],
+          bottom: inset ? layout['inset-bottom'] : space['4'],
+          zIndex: 1,
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: space['2'],
+          height: size.button,
+          paddingStart: space['3'],
+          paddingEnd: space['4'],
+          borderRadius: radius.full,
+          backgroundColor: color.primary,
+          boxShadow: shadow('menu', color),
+        },
+        down ? pressed : null,
+      ]}
+    >
+      <Glyph name="plus" color="on-primary" />
+      <Words weight="bold" color="on-primary">
+        {label}
+      </Words>
+    </Pressable>
   );
 }

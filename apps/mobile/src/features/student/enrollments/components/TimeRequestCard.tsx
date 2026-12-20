@@ -6,16 +6,19 @@
 // no longer active: «الموعد لم يعد متاحًا». Each refusal in its words, the rate limit's line
 // «حاولت عدة مرات، حاول بعد قليل» among them. Nothing while no request is open or the read fails.
 // §H 67 (R3): a return reads «الرجوع إلى [القديم] بدل [الجديد] في الشهر القادم», with no edit.
+// 002:T238 (diff B #48; frame st81): the teacher's request is a row that opens its answer sheet
+// (`WeeklyAnswerSheet`), «قبول التغيير» / «رفض، يبقى الموعد كما هو» there.
 import type { TimeRequestView } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, Card, Text } from '../../../../design/primitives';
+import { Badge, Banner, Button, Card, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { WeeklyAnswerSheet } from '../../../shared/postponement';
 import {
   type OptionsOf,
   requestRefusalOf,
@@ -38,17 +41,28 @@ function editOptionsOf(request: TimeRequestView): OptionsOf | null {
 export function TimeRequestCard({
   enrollmentId,
   zone,
+  name,
 }: {
   readonly enrollmentId: string;
   /** The student's zone, for the window's end. */
   readonly zone: string;
+  /** The teacher's name, titled, for the answer sheet. */
+  readonly name: string;
 }) {
   const open = useTimeRequest(enrollmentId, true).data?.open ?? null;
   if (open === null) return null;
-  return <OpenRequest key={open.id} request={open} zone={zone} />;
+  return <OpenRequest key={open.id} request={open} zone={zone} name={name} />;
 }
 
-function OpenRequest({ request, zone }: { readonly request: TimeRequestView; readonly zone: string }) {
+function OpenRequest({
+  request,
+  zone,
+  name,
+}: {
+  readonly request: TimeRequestView;
+  readonly zone: string;
+  readonly name: string;
+}) {
   const t = useT();
   const format = useFormatters();
   const label = useTimeLabel();
@@ -56,9 +70,13 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
+  const [answering, setAnswering] = useState(false);
   const options = useTimeOptions(request.enrollmentId, editing ? editOptionsOf(request) : null);
   const when = (instant: string) =>
-    t('common.format.dateTime', { date: format.date(instant, zone), time: format.time(instant, zone) });
+    t('common.format.dateTime', {
+      date: format.date(instant, zone),
+      time: format.time(instant, zone),
+    });
   const mine = request.sentBy === 'student';
   const graceLeft = Math.ceil(secondsUntil(request.graceEndsAt, new Date()) / SECONDS_PER_MINUTE);
   const proposed = label(request.proposed);
@@ -67,11 +85,11 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
     request.kind === 'next_return' && freed !== null
       ? t('weeklyTimes.nextMonth.returnLine', { old: proposed, new: label(freed) })
       : request.kind === 'next_add' || request.replaced === null
-      ? t('weeklyTimes.request.nextAdd', { new: proposed })
-      : t(request.kind === 'swap' ? 'weeklyTimes.request.swap' : 'weeklyTimes.request.nextSwap', {
-          old: label(request.replaced),
-          new: proposed,
-        });
+        ? t('weeklyTimes.request.nextAdd', { new: proposed })
+        : t(request.kind === 'swap' ? 'weeklyTimes.request.swap' : 'weeklyTimes.request.nextSwap', {
+            old: label(request.replaced),
+            new: proposed,
+          });
 
   async function act(send: () => Promise<unknown>): Promise<void> {
     setBusy(true);
@@ -79,6 +97,7 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
     try {
       await send();
       setEditing(false);
+      setAnswering(false);
     } catch (caught: unknown) {
       setFailure(requestRefusalOf(caught, (instant) => format.date(instant, zone)));
     } finally {
@@ -86,6 +105,39 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
     }
   }
 
+  if (!mine) {
+    return (
+      <Card variant="surface">
+        <ListRow
+          label={
+            <View style={{ gap: tokens.space['1'] }}>
+              <Text variant="headline">{t('weeklyTimes.request.title')}</Text>
+              <Text variant="callout">{asked}</Text>
+            </View>
+          }
+          trailing={<Badge label={t('weeklyTimes.request.awaitingYou')} tone="warning" />}
+          onPress={() => {
+            setFailure(null);
+            setAnswering(true);
+          }}
+        />
+        {answering ? (
+          <WeeklyAnswerSheet
+            request={request}
+            asked={asked}
+            name={name}
+            zone={zone}
+            busy={busy}
+            failure={failure}
+            onAnswer={(accept) =>
+              void act(() => (accept ? actions.accept(request.id) : actions.refuse(request.id)))
+            }
+            onClose={() => setAnswering(false)}
+          />
+        ) : null}
+      </Card>
+    );
+  }
   return (
     <Card variant="surface">
       <Text variant="headline">{t('weeklyTimes.request.title')}</Text>
@@ -95,14 +147,12 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
           {t('weeklyTimes.request.unavailable')}
         </Text>
       )}
-      {mine ? (
-        <Text variant="callout" tone="muted">
-          {request.answerDueAt === null
-            ? t('weeklyTimes.request.waiting')
-            : t('weeklyTimes.request.waitingUntil', { when: when(request.answerDueAt) })}
-        </Text>
-      ) : null}
-      {mine && graceLeft > 0 ? (
+      <Text variant="callout" tone="muted">
+        {request.answerDueAt === null
+          ? t('weeklyTimes.request.waiting')
+          : t('weeklyTimes.request.waitingUntil', { when: when(request.answerDueAt) })}
+      </Text>
+      {graceLeft > 0 ? (
         <Text variant="caption" tone="muted">
           {t('weeklyTimes.request.grace', { count: graceLeft })}
         </Text>
@@ -119,43 +169,22 @@ function OpenRequest({ request, zone }: { readonly request: TimeRequestView; rea
         />
       ) : null}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-        {mine ? (
-          <>
-            {graceLeft > 0 && editOptionsOf(request) !== null ? (
-              <Button
-                label={t('weeklyTimes.request.edit')}
-                variant="secondary"
-                layout="grow"
-                disabled={busy}
-                onPress={() => setEditing(!editing)}
-              />
-            ) : null}
-            <Button
-              label={t('weeklyTimes.request.withdraw')}
-              variant="danger"
-              layout="grow"
-              loading={busy}
-              onPress={() => void act(() => actions.withdraw(request.id))}
-            />
-          </>
-        ) : (
-          <>
-            <Button
-              label={t('weeklyTimes.request.accept')}
-              layout="grow"
-              loading={busy}
-              disabled={!request.proposedActive}
-              onPress={() => void act(() => actions.accept(request.id))}
-            />
-            <Button
-              label={t('weeklyTimes.request.refuse')}
-              variant="secondary"
-              layout="grow"
-              disabled={busy}
-              onPress={() => void act(() => actions.refuse(request.id))}
-            />
-          </>
-        )}
+        {graceLeft > 0 && editOptionsOf(request) !== null ? (
+          <Button
+            label={t('weeklyTimes.request.edit')}
+            variant="secondary"
+            layout="grow"
+            disabled={busy}
+            onPress={() => setEditing(!editing)}
+          />
+        ) : null}
+        <Button
+          label={t('weeklyTimes.request.withdraw')}
+          variant="danger"
+          layout="grow"
+          loading={busy}
+          onPress={() => void act(() => actions.withdraw(request.id))}
+        />
       </View>
     </Card>
   );

@@ -34,7 +34,9 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useT } from '../../i18n';
 import { useTheme } from '../theme';
+import { tokens } from '../tokens';
 import { Button, PressableIcon } from './Button';
+import { Glyph } from './Icon';
 import {
   border,
   duration,
@@ -60,7 +62,7 @@ import {
 } from './sheet-drag';
 import { settle } from './tab-drag';
 import { Words } from './Text';
-import type { Content, Press } from './types';
+import type { Content, IconName, Press } from './types';
 
 /**
  * Sheet: every modal flow on the phone. Slides up over a scrim at duration.slow and dims what is
@@ -95,6 +97,11 @@ export interface SheetProps {
  * item closes it after its action, and a touch outside or Android’s back closes it. Design: `.popover`.
  * R2 T213 (the owner's «ب» of 2026-12-13): an item may be `disabled`: dimmed as a disabled button
  * is, named disabled to the screen reader, and a press on it neither acts nor closes the menu.
+ * 002:T231: a menu of choices (the dropdown row's) gives each item `checked`: the chosen one carries
+ * a check before its label (`menu()`'s `.ck`, app.js:368) and each is named checked or not.
+ * 002:T234 (frame st111, the appearance menu `.popover.icn`): an item with `icon` draws the icon alone,
+ * 48 by 44, its label its name to a screen reader; the checked one on `primary-subtle` in
+ * `primary-strong` (`border` in dark), the others in `text-muted`.
  */
 export interface MenuProps {
   readonly open: boolean;
@@ -104,6 +111,8 @@ export interface MenuProps {
     readonly label: string;
     readonly onPress: Press;
     readonly disabled?: boolean;
+    readonly checked?: boolean;
+    readonly icon?: IconName;
   }[];
 }
 
@@ -529,28 +538,63 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
       >
         {items.map((item) => {
           const off = item.disabled === true;
+          const choice = item.checked !== undefined;
           return (
             <Pressable
               key={item.label}
               accessibilityRole="menuitem"
               accessibilityLabel={item.label}
-              accessibilityState={{ disabled: off }}
+              accessibilityState={
+                choice ? { disabled: off, checked: item.checked } : { disabled: off }
+              }
               disabled={off}
               onPress={() => {
                 item.onPress();
                 onClose();
               }}
               cssInterop={false}
-              style={({ pressed: down }) => ({
-                minHeight: size.touch,
-                justifyContent: 'center',
-                paddingHorizontal: space['3'],
-                borderRadius: radius.md,
-                backgroundColor: down ? color.border : 'transparent',
-                ...(off ? { opacity: opacity.disabled } : {}),
-              })}
+              style={({ pressed: down }) =>
+                item.icon === undefined
+                  ? {
+                      minHeight: size.touch,
+                      justifyContent: 'center',
+                      ...(choice
+                        ? { flexDirection: 'row', alignItems: 'center', gap: space['2'] }
+                        : {}),
+                      paddingHorizontal: space['3'],
+                      borderRadius: radius.md,
+                      backgroundColor: down ? color.border : 'transparent',
+                      ...(off ? { opacity: opacity.disabled } : {}),
+                    }
+                  : {
+                      width: space['12'],
+                      height: size.touch,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      borderRadius: radius.md,
+                      backgroundColor:
+                        item.checked === true
+                          ? color[scheme === 'dark' ? 'border' : 'primary-subtle']
+                          : down
+                            ? color.border
+                            : 'transparent',
+                      ...(off ? { opacity: opacity.disabled } : {}),
+                    }
+              }
             >
-              <Words color="text">{item.label}</Words>
+              {item.icon !== undefined ? (
+                <Glyph
+                  name={item.icon}
+                  color={item.checked === true ? 'primary-strong' : 'text-muted'}
+                />
+              ) : choice ? (
+                <View style={{ width: tokens.icon.size.md }}>
+                  {item.checked === true ? (
+                    <Glyph name="check" stroke="medium" color="text" />
+                  ) : null}
+                </View>
+              ) : null}
+              {item.icon !== undefined ? null : <Words color="text">{item.label}</Words>}
             </Pressable>
           );
         })}

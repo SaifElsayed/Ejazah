@@ -474,6 +474,35 @@ describe('«حجز حلقة التقييم مجانًا» (sfree; 006:T050 R2)',
     );
   });
 
+  // The DC-A integration (002:T235, st42): booked again, no fee; the line that no assessment is
+  // needed, by the student's gender.
+  it('booked again: no fee, and the line that no assessment is needed', async () => {
+    queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
+    await inBothDirections(
+      () => (
+        <QueryClientProvider client={queries}>
+          <ProgrammePackage
+            item={{ ...item, bookAgainOpen: true }}
+            selected={false}
+            onPress={() => undefined}
+          />
+        </QueryClientProvider>
+      ),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'student.booking.againLine', { gender: 'female' }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.queryByText(
+            said(direction, 'programme.student.profile.fee', { fee: pounds(direction, 10_000) }),
+          ),
+        ).toBeNull();
+      },
+    );
+  });
+
   // 006:T059 (FR-805, FR-807).
   it('draws the student’s own amounts, with those before an explained discount', async () => {
     mockApi.api.booking.assessment.freeStatus.query.mockResolvedValue({ state: 'off' });

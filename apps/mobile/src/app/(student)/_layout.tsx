@@ -5,6 +5,7 @@
 // enrollments (T050), and an enrollment's chat (004:T045).
 // R2 T210 (the owner's A2 (أ)): «إعدادات الحساب» (`account/settings`) too.
 // R4 T214 (FR-208): a pushed screen moves as lib/stack-transitions.ts says.
+// 002:T237: the free assessment's confirm page and its result (`programme/`) take the insets too.
 import { Stack } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -20,6 +21,8 @@ const FRAMED = [
   'enrollments/[id]/sessions',
   'enrollments/ended',
   'notifications',
+  'programme/free-confirm',
+  'programme/assessment-booked',
 ] as const;
 
 export default function Layout() {

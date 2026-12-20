@@ -92,6 +92,13 @@ const slotLabel = (direction: Direction) =>
     }),
     minutes: monday.durationMinutes,
   });
+/** 002:T235: the one time chosen as the sheet draws it: its day's tile pressed, its first time ticked. */
+async function pickTime(direction: Direction): Promise<void> {
+  const tile = await screen.findByRole('button', {
+    name: new RegExp(`^${formatWeekday(monday.dayOfWeek, localeOf(direction))} `),
+  });
+  if (tile.props.accessibilityState?.selected !== true) await fireEvent.press(tile);
+}
 const buttonOf = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
 const bookAgain = () => mockApi.api.booking.programme.bookAgain.mutate;
@@ -124,15 +131,15 @@ afterEach(async () => {
 
 async function chosen(direction: Direction): Promise<void> {
   await renderIn(direction, sheet());
-  await fireEvent.press(await screen.findByText(slotLabel(direction)));
+  await pickTime(direction);
 }
 
 describe('«احجز مجددًا» (FR-761)', () => {
   it('bookAgainOpen: «احجز مجددًا» alone, no pay, no free option, no assessment line, no allowance read', async () => {
     await inBothDirections(sheet, async (_rendered, direction) => {
-      await fireEvent.press(await screen.findByText(slotLabel(direction)));
+      await pickTime(direction);
       expect(buttonOf(direction, 'student.bookAgain.action')).toBeTruthy();
-      expect(buttonOf(direction, 'student.booking.continueToPayment')).toBeNull();
+      expect(buttonOf(direction, 'student.booking.continueToAssessment')).toBeNull();
       expect(buttonOf(direction, 'student.freeAssessment.bookFree')).toBeNull();
       expect(
         screen.queryByText(
@@ -205,9 +212,9 @@ describe('«احجز مجددًا» (FR-761)', () => {
     };
     for (const item of [{ ...again, bookAgainOpen: false }, absent] as DiscoveryTeacherPackage[]) {
       await renderIn('rtl', sheetFor(item)());
-      await fireEvent.press(await screen.findByText(slotLabel('rtl')));
+      await pickTime('rtl');
       expect(buttonOf('rtl', 'student.bookAgain.action')).toBeNull();
-      expect(buttonOf('rtl', 'student.booking.continueToPayment')).toBeTruthy();
+      expect(buttonOf('rtl', 'student.booking.continueToAssessment')).toBeTruthy();
       await cleanup();
     }
   });

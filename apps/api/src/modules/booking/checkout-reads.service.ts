@@ -22,9 +22,13 @@
 // the first session's move when session 1 is not on the date the checkout showed (FR-386, R-209).
 // 006:T061 (FR-807): its price as it was frozen for the student, in their currency: the offer's total
 // once one is sent, else the assessment's; on one with no quote the pounds alone, as before.
+// 002:T236 (the owner's round 2, 1): the current hold also carries its group's weekly times, each
+// slot's day, start and next start by the same rule (`groupSlotIdsOf`, in id order, the order they
+// were placed), and a programme package's assessment, its one session.
 import type {
   CheckoutStatusOutput,
   CheckoutSummary,
+  CheckoutWeeklyTime,
   RiwayaSummary,
   SubjectSummary,
 } from '@ijazah/contracts';
@@ -57,6 +61,7 @@ import {
 import { type CheckoutPrices, summaryOf, summaryTermsOf } from './checkout-holds.service.js';
 import type { HoldTerms } from './holds.service.js';
 import type { FirstSessionRule } from './nearest-slot.service.js';
+import { groupHoldsOf } from './pay.repository.js';
 import { activeProgrammeSlotsOf } from './programmes.repository.js';
 
 /** What the reads read, each through its owner's entry; faked in a spec. */
@@ -94,6 +99,8 @@ export interface CheckoutReadsStore {
   quoteOf?: typeof quoteOf;
   /** 006:T075: the pricing country of the holds the enrollment was paid from; none bound, none. */
   holdCountryOf?: (tx: Transaction, enrollmentId: string) => Promise<string | null>;
+  /** 002:T236: the slots of the group the lead hold leads, in id order; none bound, none answered. */
+  groupSlotIdsOf?: (tx: Transaction, leadId: string) => Promise<readonly string[]>;
 }
 
 export const checkoutReadsStore: CheckoutReadsStore = {
@@ -116,6 +123,8 @@ export const checkoutReadsStore: CheckoutReadsStore = {
   packageRiwayasOf,
   quoteOf,
   holdCountryOf: enrollmentHoldCountry,
+  groupSlotIdsOf: async (tx, leadId) =>
+    (await groupHoldsOf(tx, leadId)).map(({ slotId }) => slotId),
 };
 
 /** The quote the snapshot's price was written from, in the student's currency; none, undefined. */
@@ -161,6 +170,33 @@ export interface CurrentHold extends SessionPreviews {
   readonly expiresAt: Date;
   readonly enrollmentId: string | null;
   readonly summary: CheckoutSummary;
+  /** 002:T236: the group's weekly times; absent where the store reads none. */
+  readonly weeklyTimes?: readonly CheckoutWeeklyTime[];
+  /** 002:T236: a programme package's assessment, its one session. */
+  readonly assessment?: SessionPreviews['firstSession'];
+}
+
+/** 002:T236: each held slot's day, start and next start by `rule`, in the group's order. */
+async function weeklyTimesOf(
+  tx: Transaction,
+  leadId: string,
+  rule: FirstSessionRule,
+  store: CheckoutReadsStore,
+): Promise<readonly CheckoutWeeklyTime[]> {
+  const slotIds = (await store.groupSlotIdsOf?.(tx, leadId)) ?? [];
+  const slots = await Promise.all(slotIds.map((slotId) => store.slotOf(tx, slotId)));
+  return slots.flatMap((slot) =>
+    slot === null
+      ? []
+      : [
+          {
+            slotId: slot.id,
+            dayOfWeek: slot.dayOfWeek,
+            startTimeLocal: slot.startTimeLocal.slice(0, -SECONDS.length),
+            startsAt: sessionPreviewsOn(slot, rule, 1).firstSession.startsAt,
+          },
+        ],
+  );
 }
 
 /**
@@ -188,6 +224,8 @@ export async function currentHoldOf(
   // `slot_holds.slot_id` is a foreign key to the slot (ERD `slot_holds`), as Pay reads it.
   if (slot === null) throw new Error('checkout: a hold without its slot');
   const terms = await summaryTermsOf(tx, pkg, rule.programme, hold.countryCode, prices);
+  const previews = sessionPreviewsOn(slot, rule, terms.sessionCount);
+  const weeklyTimes = await weeklyTimesOf(tx, hold.id, rule, store);
   return {
     holdId: hold.id,
     expiresAt: hold.expiresAt,
@@ -197,7 +235,9 @@ export async function currentHoldOf(
       terms,
       riwayas.get(hold.packageId),
     ),
-    ...sessionPreviewsOn(slot, rule, terms.sessionCount),
+    ...previews,
+    ...(weeklyTimes.length === 0 ? {} : { weeklyTimes }),
+    ...(pkg.isProgramme ? { assessment: previews.firstSession } : {}),
   };
 }
 

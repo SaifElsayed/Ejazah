@@ -14,4 +14,6 @@ export { SignOutSheet } from './components/SignOutSheet';
 export { VerifyIdentity } from './components/VerifyIdentity';
 export { useAccountActions } from './hooks';
 export { AccountSettingsScreen } from './components/AccountSettingsScreen';
+// 002:T234: «اللغة» as a page of its own, for the `language` route.
+export { LANGUAGE_ROUTE, LanguagePage } from './components/LanguagePage';
 export { signInMethodsOf } from './sign-in-methods';

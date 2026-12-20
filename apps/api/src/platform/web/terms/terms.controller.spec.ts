@@ -18,7 +18,7 @@ import { SettingError, type SettingsReader } from '../../settings/settings-reade
 import { designAssets } from '../assets.js';
 import { PUBLIC_PAGE_CSP } from '../route.js';
 import { TERMS_PATH, termsRoute } from './terms.controller.js';
-import { markdownBlocks, pageBlocks } from './__fixtures__/legal-text.js';
+import { markdownBlocks, pageBlocks, TERMS_PUBLISHED } from './__fixtures__/legal-text.js';
 import {
   unusedAdminServices,
   unusedBookingServices,
@@ -177,6 +177,22 @@ describe('GET /terms (T039, FR-127)', () => {
     }
   });
 
+  // 002:T247 (batch DC-A; the owner's round 2, 9, of 2026-12-19): the assessment fee is kept once the
+  // session takes place, and a student who goes on pays the package's full price, the fee counted in
+  // it (§7), in both languages, the pages dated that day.
+  it('states the assessment fee’s rule in §7, in both languages', async () => {
+    version = '2026-12';
+    const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
+    expect(arabic).toContain(
+      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم.',
+    );
+    expect(arabic).toContain('آخر تحديث: 2026-12-19');
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    expect(english).toContain(
+      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it.",
+    );
+  });
+
   it('renders the English fragment for ?lang=en, left to right', async () => {
     version = '2026-10';
     const page = await (await fetch(`${origin}/terms?lang=en`)).text();
@@ -268,7 +284,7 @@ describe('the Terms of 2026-12-12 (R1 T208, DEC-143)', () => {
   it('shows the owner’s Arabic text, every block in order, as the draft writes it', async () => {
     version = '2026-12';
     const page = await (await fetch(`${origin}/terms`)).text();
-    expect(pageBlocks(page)).toEqual(markdownBlocks(text));
+    expect(pageBlocks(page)).toEqual(markdownBlocks(text, TERMS_PUBLISHED));
   });
 
   // 002:T229: «المحتوى الممنوع» is section 10, the four after it renumbered.
@@ -304,7 +320,7 @@ describe('the English Terms follow the Arabic (R1 T208, Q9)', () => {
     const english = pageBlocks(await (await fetch(`${origin}/terms?lang=en`)).text());
     expect(kinds(english)).toEqual(kinds(arabic));
     expect(numbers(english)).toEqual(numbers(arabic));
-    expect(english[0]).toBe('p:Last updated: 2026-12-18');
+    expect(english[0]).toBe(`p:Last updated: ${TERMS_PUBLISHED}`);
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
   });
 

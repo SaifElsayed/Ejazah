@@ -277,8 +277,8 @@ describe('Processing', () => {
     await elapse(CHECKOUT_POLLING.confirmationTimeoutSeconds * 1_000);
 
     expect(await screen.findByText(ar('student.checkoutProcessing.delayed.title'))).toBeTruthy();
-    expect(screen.getByText(ar('student.checkoutProcessing.delayed.inApp'))).toBeTruthy();
-    expect(screen.queryByText(ar('student.checkoutProcessing.delayed.text'))).toBeNull();
+    // 002:T236 (st46): the banner's line.
+    expect(screen.getByText(ar('student.checkoutProcessing.delayed.banner'))).toBeTruthy();
     expect(screen.queryByText(ar('student.checkoutFailed.title'))).toBeNull();
     const reads = statusCalls();
     await elapse(60_000);
@@ -305,6 +305,24 @@ describe('Processing', () => {
     });
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('confirmed')));
     expect(statusCalls()).toBe(reads + 1);
+  });
+
+  // The DC-A integration (002:T237, st61): a programme's paid assessment, once confirmed, opens
+  // «تم حجز حلقة التقييم» with the enrollment, never the package's receipt.
+  it('opens «تم حجز حلقة التقييم» when the confirmed enrollment is a programme’s assessment', async () => {
+    mockApi.api.checkout.status.query.mockResolvedValue(confirmed);
+    mockApi.api.enrollments.get.query.mockResolvedValue({
+      enrollmentId: ENROLLMENT_ID,
+      programme: { state: 'awaiting_offer', payBy: null, payReminderFrom: null },
+    });
+    await renderIn('rtl', within(<Processing />)());
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith({
+        pathname: '/(student)/programme/assessment-booked',
+        params: { id: ENROLLMENT_ID },
+      }),
+    );
+    expect(mockReplace).not.toHaveBeenCalledWith(route('confirmed'));
   });
 
   it.each<[string, CheckoutStatusOutput, string]>([
@@ -429,7 +447,8 @@ describe('PaymentSuccess', () => {
   const first = sessions[0]!;
   const last = sessions[sessions.length - 1]!;
 
-  it('on the server’s confirmed: the receipt, the reference, the amount and the sessions', async () => {
+  // 002:T236 (st47; round 2, 4): every weekly time in the lede, three sessions, no receipt.
+  it('on the server’s confirmed: the weekly time and the sessions, with no receipt', async () => {
     mockApi.api.checkout.status.query.mockResolvedValue(confirmed);
     await inBothDirections(within(<PaymentSuccess />), async (_rendered, direction) => {
       const locale = localeOf(direction);
@@ -438,31 +457,21 @@ describe('PaymentSuccess', () => {
       ).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'student.checkoutConfirmed.lede', {
-            weekday: formatWeekday(weekdayIn(first.startsAt, STUDENT_ZONE), locale),
-            time: formatTime(first.startsAt, STUDENT_ZONE, locale),
+          said(direction, 'student.checkoutConfirmed.ledeTimes', {
+            times: said(direction, 'student.checkoutConfirmed.every', {
+              day: weekdayIn(first.startsAt, STUDENT_ZONE),
+              time: formatTime(first.startsAt, STUDENT_ZONE, locale),
+            }),
             date: formatDate(first.startsAt, STUDENT_ZONE, locale),
           }),
         ),
       ).toBeTruthy();
-      expect(
-        screen.getByLabelText(said(direction, 'student.checkoutConfirmed.a11y.receipt')),
-      ).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'common.package.withTeacher', {
-            teacher: summary.teacher.displayName,
-            package: packageShort(direction),
-          }),
-        ),
-      ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.checkout.orderNumber'))).toBeTruthy();
-      expect(screen.getByText(REFERENCE_RUN)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.checkout.amountPaid'))).toBeTruthy();
-      expect(screen.getByText(pounds(direction))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'student.checkout.orderNumber'))).toBeNull();
+      expect(screen.queryByText(REFERENCE_RUN)).toBeNull();
+      expect(screen.queryByText(/^(المبلغ المدفوع|Amount paid)$/u)).toBeNull();
+      expect(screen.queryByText(pounds(direction))).toBeNull();
       expect(screen.getByText(said(direction, 'student.checkoutConfirmed.sessions'))).toBeTruthy();
-      for (const session of sessions.slice(0, 2)) {
+      for (const session of sessions.slice(0, 3)) {
         expect(
           screen.getByText(
             said(direction, 'student.checkoutConfirmed.sessionN', { n: session.sequenceNumber }),
@@ -478,7 +487,7 @@ describe('PaymentSuccess', () => {
         ).toBeTruthy();
       }
       expect(
-        screen.queryByText(said(direction, 'student.checkoutConfirmed.sessionN', { n: 3 })),
+        screen.queryByText(said(direction, 'student.checkoutConfirmed.sessionN', { n: 4 })),
       ).toBeNull();
       expect(
         screen.getByText(
@@ -528,11 +537,15 @@ describe('PaymentSuccess', () => {
     expect(screen.queryByText(REFERENCE_RUN)).toBeNull();
   });
 
-  it('leaves for the enrollments', async () => {
+  // 002:T236 (st47): «عرض الاشتراك» opens the enrollment.
+  it('opens the enrollment', async () => {
     mockApi.api.checkout.status.query.mockResolvedValue(confirmed);
     await renderIn('rtl', within(<PaymentSuccess />)());
-    fireEvent.press(await screen.findByText(ar('student.checkout.toEnrollments')));
-    expect(mockReplace).toHaveBeenCalledWith(ENROLLMENTS);
+    fireEvent.press(await screen.findByText(ar('student.checkoutConfirmed.viewEnrollment')));
+    expect(mockReplace).toHaveBeenCalledWith({
+      pathname: '/(student)/enrollments/[id]',
+      params: { id: ENROLLMENT_ID },
+    });
   });
 
   it('a RATE_LIMITED status read says when to try again (T065)', async () => {
@@ -544,14 +557,17 @@ describe('PaymentSuccess', () => {
 });
 
 describe('PaymentFailed', () => {
-  it('says the payment was not completed, with the package, the teacher and the two ways on', async () => {
+  // 002:T236 (st49): no package or teacher row; Retry is «ادفع {amount}».
+  it('says the payment was not completed, with the two ways on', async () => {
     mockApi.api.checkout.status.query.mockResolvedValue(failed);
     await inBothDirections(within(<PaymentFailed />), async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'student.checkoutFailed.title'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.checkoutFailed.lede'))).toBeTruthy();
-      expect(screen.getByText(packageShort(direction))).toBeTruthy();
-      expect(screen.getByText(summary.teacher.displayName)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'common.action.retry'))).toBeTruthy();
+      expect(screen.queryByText(packageShort(direction))).toBeNull();
+      expect(screen.queryByText(summary.teacher.displayName)).toBeNull();
+      expect(
+        screen.getByText(said(direction, 'student.checkout.pay', { amount: pounds(direction) })),
+      ).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'student.checkoutFailed.chooseAnotherSlot')),
       ).toBeTruthy();
@@ -566,7 +582,7 @@ describe('PaymentFailed', () => {
       orderExpiresAt: '2026-11-03T10:10:00Z',
     });
     await renderIn('rtl', within(<PaymentFailed />)());
-    fireEvent.press(await screen.findByText(ar('common.action.retry')));
+    fireEvent.press(await screen.findByText(ar('student.checkout.pay', { amount: pounds('rtl') })));
 
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('processing')));
     expect(mockApi.api.checkout.retry.mutate).toHaveBeenCalledWith({
@@ -583,7 +599,7 @@ describe('PaymentFailed', () => {
     mockApi.api.checkout.status.query.mockResolvedValue(failed);
     mockApi.api.checkout.retry.mutate.mockRejectedValue(apiError('ORDER_NOT_PAYABLE'));
     await renderIn('rtl', within(<PaymentFailed />)());
-    fireEvent.press(await screen.findByText(ar('common.action.retry')));
+    fireEvent.press(await screen.findByText(ar('student.checkout.pay', { amount: pounds('rtl') })));
 
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('expired')));
     expect(mockOpenAuthSession).not.toHaveBeenCalled();
@@ -597,12 +613,12 @@ describe('PaymentFailed', () => {
       orderExpiresAt: '2026-11-03T10:10:00Z',
     });
     await renderIn('rtl', within(<PaymentFailed />)());
-    fireEvent.press(await screen.findByText(ar('common.action.retry')));
+    fireEvent.press(await screen.findByText(ar('student.checkout.pay', { amount: pounds('rtl') })));
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
     expect(mockOpenAuthSession).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
 
-    fireEvent.press(screen.getByText(ar('common.action.retry')));
+    fireEvent.press(screen.getByText(ar('student.checkout.pay', { amount: pounds('rtl') })));
     await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('processing')));
     const keys = mockApi.api.checkout.retry.mutate.mock.calls.map(
       ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
@@ -629,7 +645,8 @@ describe('PaymentFailed', () => {
 });
 
 describe('PaymentSlotUnavailable', () => {
-  it('says the payment arrived but the booking was cancelled, with the order and the amount', async () => {
+  // 002:T236 (st51; round 2, 4): the hero alone, no receipt.
+  it('says the payment arrived but the booking was cancelled, with no receipt', async () => {
     mockApi.api.checkout.status.query.mockResolvedValue(slotUnavailable);
     await inBothDirections(within(<PaymentSlotUnavailable />), async (_rendered, direction) => {
       expect(
@@ -638,22 +655,10 @@ describe('PaymentSlotUnavailable', () => {
       expect(
         screen.getByText(said(direction, 'student.checkoutSlotUnavailable.lede')),
       ).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'common.package.withTeacher', {
-            teacher: summary.teacher.displayName,
-            package: packageShort(direction),
-          }),
-        ),
-      ).toBeTruthy();
-      expect(screen.getByText(REFERENCE_RUN)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.checkout.amountPaid'))).toBeTruthy();
-      expect(screen.getByText(pounds(direction))).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'student.checkoutSlotUnavailable.enrollmentStatus')),
-      ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.cancelled'))).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'common.track.recitation'))).toBeNull();
+      expect(screen.queryByText(REFERENCE_RUN)).toBeNull();
+      expect(screen.queryByText(/^(المبلغ المدفوع|Amount paid)$/u)).toBeNull();
+      expect(screen.queryByText(pounds(direction))).toBeNull();
+      expect(screen.queryByText(said(direction, 'status.enrollment.cancelled'))).toBeNull();
     });
   });
 
