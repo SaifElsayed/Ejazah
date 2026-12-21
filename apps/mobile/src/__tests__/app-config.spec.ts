@@ -3,6 +3,9 @@
 // to the build as the file variable `GOOGLE_SERVICES_JSON`, and only then does the configuration
 // name it (`android.googleServicesFile`). Without the variable the configuration is `app.json`'s
 // as it stands, so a development run and a build without the file never point at a missing file.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { ExpoConfig } from 'expo/config';
 
@@ -72,6 +75,13 @@ describe('the store build’s updates, icon and opening screen', () => {
     expect(config.updates?.url).toBe(`https://u.expo.dev/${projectId}`);
   });
 
+  // The PR #182 review, M1: EAS holds google-services.json where this machine does not, and its
+  // contents would enter the fingerprint, so the build's and an update's would never match.
+  it('keeps the file EAS alone holds out of the fingerprint', () => {
+    const ignored = readFileSync(join(__dirname, '../../.fingerprintignore'), 'utf8').split('\n');
+    expect(ignored).toContain('**/eas-environment-secrets/**');
+  });
+
   it('gives each EAS profile its own update channel', () => {
     const eas = require('../../eas.json') as { build: Record<string, { channel?: string }> };
     expect(eas.build['production']?.channel).toBe('production');
@@ -99,6 +109,8 @@ describe('the store build’s updates, icon and opening screen', () => {
     });
     expect(splash?.[1]).toMatchObject({
       image: './assets/splash/splash-light.png',
+      // Android 12 clips the opening icon to a 192 dp circle: the logo fits it up to 164 (M2).
+      imageWidth: 160,
       backgroundColor: tokens.palette.neutral['0'],
       dark: { image: './assets/splash/splash-dark.png', backgroundColor: tokens.color.dark.bg },
     });

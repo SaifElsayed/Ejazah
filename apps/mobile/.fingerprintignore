@@ -1,0 +1,4 @@
+# 002:T249: EAS writes its file variables (google-services.json) into this folder on the build
+# machine only. Its contents would give the build a fingerprint no local "eas update" computes, so
+# no update would reach it. A changed google-services.json therefore needs a new Play build by hand.
+**/eas-environment-secrets/**

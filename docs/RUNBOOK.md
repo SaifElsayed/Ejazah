@@ -172,10 +172,10 @@ Play compares, and the one the minimum-build gate (T184) and Sentry's
    too.
 
 A build without the file has no push token: the app asks nothing more of the
-person and registers nothing, and never shows an error. Without an icon of its
-own, `expo-notifications` writes no notification icon, so Android draws the
-app's launcher icon, as a plain silhouette, as the push's small icon; the 12/5
-icon work gives the plugin a white-on-transparent 96×96 icon.
+person and registers nothing, and never shows an error. The push's
+small icon is `assets/icon/notification-icon.png`, the mark in white on
+transparent at 96×96: Android draws it in one colour, so the launcher icon would
+show as a plain square.
 
 **The store key's SHA-1.** Google matches the Android OAuth client by the
 package and the SHA-1 of the key that signs the installed app. For the store,
@@ -223,25 +223,47 @@ close's commit:
 
 **A fix without the store (002:T249).** The store build carries
 `expo-updates`: at each launch the app asks EAS for an update on its build's
-channel (`production` for the store build, `development` for the
-development build) and runs it from the next launch on, never in the middle of a
-lesson or a payment. An update reaches only a build whose native part it
+channel (`production`) and runs it from the next launch on, never in the middle
+of a lesson or a payment. An update reaches only a build whose native part it
 matches (`runtimeVersion`'s `fingerprint` policy), so a change to a native
-package, a permission or `app.json`'s plugins needs a Play build; a change to
-the screens, the texts or the app's JavaScript does not. The steps:
+package, a permission, `app.json`'s icon, splash or plugins, a script in
+`apps/mobile/package.json` or `google-services.json` needs a Play build; a change
+to the screens, the texts or the app's JavaScript does not. The
+fingerprint does not see `google-services.json`, so remember that one by hand:
+`apps/mobile/.fingerprintignore` leaves out the folder EAS writes it to, since it
+is on the build machine only and would give every build a fingerprint no update
+made here can match.
+
+`eas update` reads its `EXPO_PUBLIC_*` values from the EAS environment it names,
+never from `.env`. So `development` and `production` each hold
+`EXPO_PUBLIC_API_URL` and the others the app reads, with the visibility «plain
+text» or «sensitive»: a «secret» one cannot be read here, and without the API's
+address the update stops at launch.
+
+The steps, run from `apps/mobile`:
 
 1. Commit the fix; it passes CI like any change.
-2. Try it on the owner's phone first: `npx eas-cli update --channel development
-   --environment development --message "<what it fixes>"` reaches the
-   development build. Close the app and open it twice.
-3. Then the testers: `npx eas-cli update --channel production --environment
-   production --message "<what it fixes>"`. Each person sees it after closing
-   the app and opening it again.
-4. Sentry: upload that update's maps (`npx sentry-expo-upload-sourcemaps
-   dist`, with `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` set) so its crashes read
-   at the source line.
-5. If it breaks something: `npx eas-cli update:republish` the update before it
-   on the same channel (expo.dev, the project, Updates, lists them).
+2. `npx expo-updates runtimeversion:resolve --platform android` prints the same
+   runtime version as the store build's page on expo.dev. If it does not, the
+   update would reach nobody: a Play build is needed. Check it on the first build
+   above all.
+3. Try it on the owner's phone first: `npx eas-cli update --platform android
+   --channel development --environment development --message "<what it
+   fixes>"`. A development build never asks for an update by itself: open it from
+   the development launcher's Updates screen, signed in to Expo.
+4. Then the testers: `npx eas-cli update --platform android --channel production
+   --environment production --message "<what it fixes>"`. The app fetches it at
+   the next launch and runs it from the one after, so a person sees it at the
+   second opening.
+5. Sentry: upload that update's maps (`npx sentry-expo-upload-sourcemaps dist`,
+   with `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` set) so its crashes read at the
+   source line. On Windows, first point `SENTRY_CLI_EXECUTABLE` at
+   `sentry-cli.exe` (`node_modules/.pnpm/@sentry+cli-win32-x64@3.8.0/
+   node_modules/@sentry/cli-win32-x64/bin/`), or it stops with `ENOENT`.
+6. If it breaks something: `npx eas-cli update:republish` the update before it on
+   the same channel (expo.dev, the project, Updates, lists them). If it was that
+   build's first update there is none before it: `npx eas-cli
+   update:roll-back-to-embedded` returns to what the build carries.
 
 The free plan serves 1,000 people a month who download an update; past them the
 rest keep what they have, and the app runs on (EAS's Starter plan, $19 a month,
@@ -933,7 +955,11 @@ repeated. The accounts, the keys and the payments are the owner's own steps.
 
    `DATABASE_URL_OWNER` is not in it: only the shell that migrates holds it.
 5. **The code.** `pnpm install --frozen-lockfile`, then `pnpm build` (with
-   `VITE_API_URL` and `VITE_SENTRY_DSN` for the panel's build).
+   `VITE_API_URL` and `VITE_SENTRY_DSN` for the panel's build). The API's compile
+   needs about 3.1 GB, more than Node allows itself on a 4 GB machine (it aborts
+   with exit code 134): there, stop the API and the worker first, and build one
+   package at a time with `NODE_OPTIONS=--max-old-space-size=4096 pnpm
+   --recursive --workspace-concurrency=1 run build`.
 6. **The database.** The two roles («Provision the database roles in
    production»), then migrate, then seed, as «Each deploy» (below) has them.
 7. **The two processes**, as two systemd units; neither reads an environment
