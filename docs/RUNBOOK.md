@@ -188,7 +188,10 @@ step 3 above.
 close's commit:
 
 1. The icon and the adaptive icon in `app.json`, and the notification icon
-   (above).
+   (above). Done 2026-12-21: `assets/icon/` holds them, drawn from
+   `docs/design/redesign/logo/` (the word logo, white with the green, one icon
+   in both modes; the mark in white for the notification, tinted `#2F7A56`);
+   the opening screen follows the phone's mode through `expo-splash-screen`.
 2. `npx expo-doctor` (it downloads itself: the owner's word), with no finding
    left unexplained.
 3. The EAS `production` build.
@@ -217,6 +220,36 @@ close's commit:
     SDKs checked against the Families policy's self-certified SDKs first.
 11. The version code's row above, and the tag `android-vc-1` after the
     upload.
+
+**A fix without the store (002:T249).** The store build carries
+`expo-updates`: at each launch the app asks EAS for an update on its build's
+channel (`production` for the store build, `development` for the
+development build) and runs it from the next launch on, never in the middle of a
+lesson or a payment. An update reaches only a build whose native part it
+matches (`runtimeVersion`'s `fingerprint` policy), so a change to a native
+package, a permission or `app.json`'s plugins needs a Play build; a change to
+the screens, the texts or the app's JavaScript does not. The steps:
+
+1. Commit the fix; it passes CI like any change.
+2. Try it on the owner's phone first: `npx eas-cli update --channel development
+   --environment development --message "<what it fixes>"` reaches the
+   development build. Close the app and open it twice.
+3. Then the testers: `npx eas-cli update --channel production --environment
+   production --message "<what it fixes>"`. Each person sees it after closing
+   the app and opening it again.
+4. Sentry: upload that update's maps (`npx sentry-expo-upload-sourcemaps
+   dist`, with `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` set) so its crashes read
+   at the source line.
+5. If it breaks something: `npx eas-cli update:republish` the update before it
+   on the same channel (expo.dev, the project, Updates, lists them).
+
+The free plan serves 1,000 people a month who download an update; past them the
+rest keep what they have, and the app runs on (EAS's Starter plan, $19 a month,
+serves 3,000). Updates are not signed end to end (that is EAS's Production
+plan, $199 a month): the Expo account's two-step sign-in is what keeps anyone
+else from publishing to the channel, so its recovery codes stay outside the
+computer. An update never changes the version code, so it never passes the
+floor below.
 
 **Raising the floor.** The minimum build admitted (`min_app_build`, T184)
 blocks every older build until it is updated from Play, so it is raised only
@@ -863,9 +896,14 @@ repeated. The accounts, the keys and the payments are the owner's own steps.
 
 1. **The machine.** Updates on; SSH by key only, passwords off; the firewall
    open on 22, 80 and 443 alone; Node by `.nvmrc` and pnpm by `package.json`;
-   PostgreSQL 18 and Redis 7, both on `127.0.0.1` only, Redis with a password;
-   the Typst CLI at 0.15.1, its path in `TYPST_BIN`. Check from another machine
-   that 5432, 6379 and the API's port do not answer.
+   PostgreSQL 18 and Redis 7 or later, both on `127.0.0.1` only, Redis with a
+   password; the Typst CLI at 0.15.1, its path in `TYPST_BIN`. Check from
+   another machine that 5432, 6379 and the API's port do not answer. As done on
+   the first server (Ubuntu 26.04, 2026-12-21; 002:T182's note of that day):
+   Ubuntu's own PostgreSQL 18 and Redis 8 (it has no Redis 7, and 8 serves);
+   Node 24 from NodeSource (Ubuntu's 22 is below `.nvmrc`) and pnpm by
+   `npm i -g pnpm@<package.json's version>`; a 2 GB swap file (`/swapfile`,
+   swappiness 10), so a build on a 4 GB machine does not run out of memory.
 2. **The names.** DNS, TLS and «Cloudflare» (above). Check that the API's name
    and the panel's answer over HTTPS.
 3. **The two buckets**, as «The two buckets and their two tokens» has them
@@ -925,7 +963,9 @@ repeated. The accounts, the keys and the payments are the owner's own steps.
    http://127.0.0.1:<PORT>/ready`, the line «Worker started» in the worker's
    journal, and no `settings_missing` line in either.
 8. **Caddy**, and the checks of «The panel's host» and «The proxy check after a
-   deploy».
+   deploy». `deploy/Caddyfile` needs Caddy 2.7 or later; Ubuntu 26.04's own
+   package is 2.6.2, so Caddy comes from Caddy's own apt repository
+   (caddyserver.com, «Install», Debian/Ubuntu).
 9. **The administrators.** «The first administrator», then a second from the
    panel.
 10. **The video.** A LiveKit project of its own for production, «Automatically

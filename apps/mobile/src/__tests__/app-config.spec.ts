@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals
 import type { ExpoConfig } from 'expo/config';
 
 import app from '../../app.json';
+import { tokens } from '../design/tokens';
 
 type AppConfig = (context: { readonly config: ExpoConfig }) => ExpoConfig;
 
@@ -56,5 +57,50 @@ describe('the app configuration', () => {
     expect(config.android?.googleServicesFile).toBe(FILE);
     const { googleServicesFile: _file, ...android } = config.android ?? {};
     expect({ ...config, android }).toEqual(staticConfig());
+  });
+});
+
+// 002:T249 (the owner's «أ» of 2026-12-21): an update reaches only a build whose native part it
+// matches (the fingerprint), from the EAS project's own address, on the profile's channel.
+// 002:T182's note of 2026-12-21: one white icon in both modes; the opening screen by the mode.
+describe('the store build’s updates, icon and opening screen', () => {
+  const config = staticConfig();
+  const projectId = (config.extra as { eas: { projectId: string } }).eas.projectId;
+
+  it('takes updates by fingerprint from the EAS project’s address', () => {
+    expect(config.runtimeVersion).toEqual({ policy: 'fingerprint' });
+    expect(config.updates?.url).toBe(`https://u.expo.dev/${projectId}`);
+  });
+
+  it('gives each EAS profile its own update channel', () => {
+    const eas = require('../../eas.json') as { build: Record<string, { channel?: string }> };
+    expect(eas.build['production']?.channel).toBe('production');
+    expect(eas.build['development']?.channel).toBe('development');
+  });
+
+  it('has one white icon, and an opening screen for light and for dark', () => {
+    expect(config.icon).toBe('./assets/icon/icon.png');
+    expect(config.android?.adaptiveIcon).toEqual({
+      foregroundImage: './assets/icon/adaptive-icon.png',
+      backgroundColor: tokens.palette.neutral['0'],
+    });
+    expect(config.android?.adaptiveIcon?.monochromeImage).toBeUndefined();
+    const splash = config.plugins?.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === 'expo-splash-screen',
+    );
+    const notifications = config.plugins?.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === 'expo-notifications',
+    );
+    expect(notifications?.[1]).toEqual({
+      icon: './assets/icon/notification-icon.png',
+      color: tokens.palette.green['600'],
+    });
+    expect(splash?.[1]).toMatchObject({
+      image: './assets/splash/splash-light.png',
+      backgroundColor: tokens.palette.neutral['0'],
+      dark: { image: './assets/splash/splash-dark.png', backgroundColor: tokens.color.dark.bg },
+    });
   });
 });
