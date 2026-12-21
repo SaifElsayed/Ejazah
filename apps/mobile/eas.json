@@ -9,11 +9,13 @@
       "distribution": "internal",
       "android": {
         "buildType": "apk"
-      }
+      },
+      "channel": "development"
     },
     "production": {
       "distribution": "store",
       "environment": "production",
+      "channel": "production",
       "android": {
         "buildType": "app-bundle"
       }

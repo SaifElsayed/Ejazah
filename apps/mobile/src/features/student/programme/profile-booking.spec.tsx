@@ -44,6 +44,9 @@ let mockKey = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `hold-key-${++mockKey}` }));
 
 const TEACHER_ZONE = 'Africa/Cairo';
+// A Sunday in Cairo: the sheet opens on the first day from today that has a time, Monday here. On a
+// Tuesday to a Thursday it would open on Thursday, and Monday would be a second choice (PR #182).
+const TODAY = new Date('2026-11-29T10:00:00.000Z');
 const QURAN = {
   id: '0193a6f0-0000-7000-8000-0000000000a1',
   nameAr: 'حفظ القرآن',
@@ -161,6 +164,7 @@ const sheet = () => (
 );
 
 beforeEach(() => {
+  jest.useFakeTimers({ now: TODAY });
   mockApi = fakeApi();
   mockApi.api.discovery.teacher.query.mockResolvedValue(teacher);
   mockApi.api.booking.slots.query.mockResolvedValue(answer);
@@ -175,6 +179,7 @@ beforeEach(() => {
 afterEach(async () => {
   await cleanup();
   queries.clear();
+  jest.useRealTimers();
 });
 
 describe('the profile’s programme card (FR-704)', () => {

@@ -3,10 +3,14 @@
 // to the build as the file variable `GOOGLE_SERVICES_JSON`, and only then does the configuration
 // name it (`android.googleServicesFile`). Without the variable the configuration is `app.json`'s
 // as it stands, so a development run and a build without the file never point at a missing file.
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import type { ExpoConfig } from 'expo/config';
 
 import app from '../../app.json';
+import { tokens } from '../design/tokens';
 
 type AppConfig = (context: { readonly config: ExpoConfig }) => ExpoConfig;
 
@@ -56,5 +60,59 @@ describe('the app configuration', () => {
     expect(config.android?.googleServicesFile).toBe(FILE);
     const { googleServicesFile: _file, ...android } = config.android ?? {};
     expect({ ...config, android }).toEqual(staticConfig());
+  });
+});
+
+// 002:T249 (the owner's «أ» of 2026-12-21): an update reaches only a build whose native part it
+// matches (the fingerprint), from the EAS project's own address, on the profile's channel.
+// 002:T182's note of 2026-12-21: one white icon in both modes; the opening screen by the mode.
+describe('the store build’s updates, icon and opening screen', () => {
+  const config = staticConfig();
+  const projectId = (config.extra as { eas: { projectId: string } }).eas.projectId;
+
+  it('takes updates by fingerprint from the EAS project’s address', () => {
+    expect(config.runtimeVersion).toEqual({ policy: 'fingerprint' });
+    expect(config.updates?.url).toBe(`https://u.expo.dev/${projectId}`);
+  });
+
+  // The PR #182 review, M1: EAS holds google-services.json where this machine does not, and its
+  // contents would enter the fingerprint, so the build's and an update's would never match.
+  it('keeps the file EAS alone holds out of the fingerprint', () => {
+    const ignored = readFileSync(join(__dirname, '../../.fingerprintignore'), 'utf8').split('\n');
+    expect(ignored).toContain('**/eas-environment-secrets/**');
+  });
+
+  it('gives each EAS profile its own update channel', () => {
+    const eas = require('../../eas.json') as { build: Record<string, { channel?: string }> };
+    expect(eas.build['production']?.channel).toBe('production');
+    expect(eas.build['development']?.channel).toBe('development');
+  });
+
+  it('has one white icon, and an opening screen for light and for dark', () => {
+    expect(config.icon).toBe('./assets/icon/icon.png');
+    expect(config.android?.adaptiveIcon).toEqual({
+      foregroundImage: './assets/icon/adaptive-icon.png',
+      backgroundColor: tokens.palette.neutral['0'],
+    });
+    expect(config.android?.adaptiveIcon?.monochromeImage).toBeUndefined();
+    const splash = config.plugins?.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === 'expo-splash-screen',
+    );
+    const notifications = config.plugins?.find(
+      (plugin): plugin is [string, Record<string, unknown>] =>
+        Array.isArray(plugin) && plugin[0] === 'expo-notifications',
+    );
+    expect(notifications?.[1]).toEqual({
+      icon: './assets/icon/notification-icon.png',
+      color: tokens.palette.green['600'],
+    });
+    expect(splash?.[1]).toMatchObject({
+      image: './assets/splash/splash-light.png',
+      // Android 12 clips the opening icon to a 192 dp circle: the logo fits it up to 164 (M2).
+      imageWidth: 160,
+      backgroundColor: tokens.palette.neutral['0'],
+      dark: { image: './assets/splash/splash-dark.png', backgroundColor: tokens.color.dark.bg },
+    });
   });
 });

@@ -9,8 +9,9 @@
 
 /** What a page writes for each placeholder of the drafts. */
 export const LEGAL_PLACEHOLDERS: Readonly<Record<string, string>> = {
-  // The texts of 2026-12-12 (T208's line); 002:T229's additions of 2026-12-18.
-  '[تاريخ النشر]': '2026-12-18',
+  // The texts of 2026-12-12 (T208's line); 002:T229's additions of 2026-12-18; 002:T249's of
+  // 2026-12-22 (the privacy policy).
+  '[تاريخ النشر]': '2026-12-22',
   // The web deletion page's path, as the policy of 2026-11-28 wrote it (FR-AUTH-15).
   '⟦رابط الصفحة⟧': '/delete-account',
 };
@@ -24,7 +25,7 @@ function oneLine(text: string): string {
   return text.replace(/\s+/gu, ' ').trim();
 }
 
-/** 002:T247: the Terms are dated 2026-12-19, the privacy policy still 2026-12-18. */
+/** 002:T247: the Terms are dated 2026-12-19, the privacy policy 2026-12-22 (002:T249). */
 export const TERMS_PUBLISHED = '2026-12-19';
 
 function filled(text: string, published: string): string {
