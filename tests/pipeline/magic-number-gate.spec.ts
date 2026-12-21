@@ -261,23 +261,28 @@ describe('tests/violations/fixtures/** is never read (note under T081, PR #11)',
     expect(output.err).toBe('');
   });
 
-  it('passes this repository, although the T024 fixture it holds is refused when the gate is pointed at it', () => {
-    const fixtures = `tests/violations/fixtures/${MODULES}/sessions`;
-    expect(main(['--root', fixtures], root, streams)).toBe(1);
-    const fixtureLines = output.err
-      .split('\n')
-      .filter((line) => line.includes(`${fixtures}/next-occurrence.ts:`));
-    expect(fixtureLines.map((line) => / literal (\S+) /.exec(line)?.[1])).toEqual([
-      '7',
-      '24',
-      '60',
-      '60',
-      '1000',
-    ]);
-    output.err = '';
-    expect(main([], root, streams)).toBe(0);
-    expect(output).toEqual({ out: '', err: '' });
-  });
+  // It reads the whole repository: three to six seconds under the pipeline's coverage (PR #182).
+  it(
+    'passes this repository, although the T024 fixture it holds is refused when the gate is pointed at it',
+    { timeout: 60_000 },
+    () => {
+      const fixtures = `tests/violations/fixtures/${MODULES}/sessions`;
+      expect(main(['--root', fixtures], root, streams)).toBe(1);
+      const fixtureLines = output.err
+        .split('\n')
+        .filter((line) => line.includes(`${fixtures}/next-occurrence.ts:`));
+      expect(fixtureLines.map((line) => / literal (\S+) /.exec(line)?.[1])).toEqual([
+        '7',
+        '24',
+        '60',
+        '60',
+        '1000',
+      ]);
+      output.err = '';
+      expect(main([], root, streams)).toBe(0);
+      expect(output).toEqual({ out: '', err: '' });
+    },
+  );
 });
 
 describe('the command', () => {

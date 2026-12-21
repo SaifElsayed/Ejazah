@@ -238,7 +238,9 @@ made here can match.
 never from `.env`. So `development` and `production` each hold
 `EXPO_PUBLIC_API_URL` and the others the app reads, with the visibility «plain
 text» or «sensitive»: a «secret» one cannot be read here, and without the API's
-address the update stops at launch.
+address the update stops at launch. In both the address is https, the hosted
+API's: an update is a release bundle, which refuses development's
+`http://<LAN address>:3000`.
 
 The steps, run from `apps/mobile`:
 
@@ -257,13 +259,13 @@ The steps, run from `apps/mobile`:
    second opening.
 5. Sentry: upload that update's maps (`npx sentry-expo-upload-sourcemaps dist`,
    with `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` set) so its crashes read at the
-   source line. On Windows, first point `SENTRY_CLI_EXECUTABLE` at
-   `sentry-cli.exe` (`node_modules/.pnpm/@sentry+cli-win32-x64@3.8.0/
-   node_modules/@sentry/cli-win32-x64/bin/`), or it stops with `ENOENT`.
+   source line. On Windows, first set `SENTRY_CLI_EXECUTABLE`, or it stops with
+   `ENOENT`, to (from `apps/mobile`)
+   `../../node_modules/.pnpm/@sentry+cli-win32-x64@3.8.0/node_modules/@sentry/cli-win32-x64/bin/sentry-cli.exe`.
 6. If it breaks something: `npx eas-cli update:republish` the update before it on
    the same channel (expo.dev, the project, Updates, lists them). If it was that
    build's first update there is none before it: `npx eas-cli
-   update:roll-back-to-embedded` returns to what the build carries.
+   update:roll-back-to-embedded --platform android --channel production` returns to what the build carries.
 
 The free plan serves 1,000 people a month who download an update; past them the
 rest keep what they have, and the app runs on (EAS's Starter plan, $19 a month,
@@ -879,6 +881,10 @@ client's address would otherwise count the proxy.
 - SSL/TLS mode **Full (strict)**, never **Flexible**: Flexible sends Cloudflare's
   request to the server over plain HTTP, which Caddy answers with a redirect to
   HTTPS, so every page loops, and the hop to the server is unencrypted.
+- **Email Address Obfuscation** (Security, Settings) is **off** before the proxy
+  goes on: it rewrites the support address on `/privacy` and `/terms`, and the
+  script that would put it back is refused by those pages' policy, so people
+  would read `[email protected]`.
 - Resend's records (the sending domain's SPF, DKIM and return-path records)
   are **DNS only** (the grey cloud), as Resend's dashboard gives them.
 - The gateway's webhook reaches the API through Cloudflare's proxy like any
