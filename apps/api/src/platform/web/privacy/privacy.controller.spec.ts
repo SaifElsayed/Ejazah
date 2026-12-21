@@ -124,7 +124,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(arabic.match(/<h2[\s>]/g)?.length).toBe(12);
     expect(arabic).not.toContain('مسودة');
     expect(arabic).not.toContain('المراجعة القانونية');
-    expect(arabic).toContain('آخر تحديث: 2026-12-18');
+    expect(arabic).toContain('آخر تحديث: 2026-12-22');
     // The controller, and the contact.
     expect(arabic).toContain('خالد ناصر');
     expect(arabic).toContain('support@ijazahapp.com');
@@ -143,7 +143,7 @@ describe('GET /privacy (R3 T185)', () => {
     expect(english.match(/<h2[\s>]/g)?.length).toBe(12);
     expect(english).not.toContain('provisional draft');
     expect(english).not.toContain('legal review');
-    expect(english).toContain('Last updated: 2026-12-18');
+    expect(english).toContain('Last updated: 2026-12-22');
     expect(english.replace(/\s+/g, ' ')).toContain('Khaled Nasser');
     expect(english).toContain('support@ijazahapp.com');
     expect(english).not.toContain('خالد ناصر');
@@ -265,6 +265,16 @@ describe('GET /privacy (R3 T185)', () => {
     }
   });
 
+  // 002:T249 (the owner's «أ» of 2026-12-21): the app asks Expo for an update at each launch.
+  it('names app updates among the service providers, in both languages', async () => {
+    expect((await page()).replace(/\s+/g, ' ')).toContain(
+      'وتقارير الأعطال، وتحديثات التطبيق، والدفع.',
+    );
+    expect((await page('?lang=en')).replace(/\s+/g, ' ')).toContain(
+      'crash reports, app updates, and payment.',
+    );
+  });
+
   it('names the scheme ?theme= asks for and leaves any other out (T105)', async () => {
     expect(await page('?theme=dark')).toContain('<html lang="ar" dir="rtl" data-theme="dark">');
     expect(await page('?lang=en&theme=light')).toContain(
@@ -378,7 +388,7 @@ describe('the English policy follows the Arabic (R1 T208, Q9)', () => {
     const english = pageBlocks(await page('?lang=en'));
     expect(kinds(english)).toEqual(kinds(arabic));
     expect(numbers(english)).toEqual(numbers(arabic));
-    expect(english[0]).toBe('p:Last updated: 2026-12-18');
+    expect(english[0]).toBe('p:Last updated: 2026-12-22');
     expect(english.filter((block) => /[\u0600-\u06FF]/u.test(block))).toEqual([]);
     expect(await page('?lang=en')).toMatch(/<h2 id="delete-account">7\. /u);
   });
