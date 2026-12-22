@@ -33,6 +33,8 @@ const FRAMED = [
   'students/[enrollmentId]/sessions',
   // 002:T244: «عرض البرنامج».
   'students/[enrollmentId]/offer',
+  // 002:T240: «طلب إجازة».
+  'students/[enrollmentId]/ijazah-request',
   'dues/coming',
   'notifications',
 ] as const;

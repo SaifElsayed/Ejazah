@@ -2492,23 +2492,27 @@
         "title": "إضافة إجازة",
         "yourIjazah": "إجازتك في هذه الرواية"
       },
-      "addIjazah": "إضافة إجازة",
       "chainMore": "… {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
       "chainNamesSeparator": "، ",
       "chainRiwaya": "الرواية",
       "chainShowMore": "عرض {count, plural, one {جيلًا واحدًا آخر} two {جيلين آخرين} few {# أجيال أخرى} many {# جيلًا آخر} other {# جيل آخر}}",
       "credential": {
-        "currentFile": "الملف الحالي",
         "heading": "طلب المشرف ملفًا آخر",
         "title": "إجازة {subject}",
-        "uploadAnother": "رفع ملف آخر"
+        "note": "ملاحظة المشرف",
+        "uploadTitle": "ارفع المطلوب",
+        "backToReview": "بعد رفع الملف تعود إجازتك إلى المراجعة."
       },
       "fileName": "إجازة {subject}.pdf",
       "submittedOn": "أُرسلت {date}",
       "tariqLine": "من طريق {tariq}",
       "title": "إجازاتي",
       "tracksTitle": "مساراتك",
-      "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}"
+      "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
+      "approvedLine": "{tariq} · {verified}",
+      "fab": "إجازة",
+      "needsFile": "مطلوب ملف",
+      "trackAvailable": "متاح"
     },
     "deleteAccount": {
       "confirmHint": "لا يمكن التراجع عن الحذف.",
@@ -2600,10 +2604,8 @@
       "chainHolderNote": "أنت · يُضاف اسمك عند إصدار الإجازة",
       "chainRecipientNote": "تُمنح {gender, select, female {لها} other {له}} الإجازة",
       "completionDate": "تاريخ الإتمام",
-      "enrollmentMeta": "{subject} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · اكتمل {date}",
+      "enrollmentMeta": "{track} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · اكتمل {date}",
       "issueDate": "تاريخ الإصدار",
-      "language": "لغة الشهادة",
-      "preview": "معاينة الشهادة",
       "previewAlt": "الإجازة كما ستصدر: {student}، {subject} برواية {riwaya}، بإجازة {teacher}",
       "previewLoading": "جارٍ تجهيز المعاينة",
       "previewLoadingNote": "هذه الإجازة كما ستصدر. يُحدَّد تاريخ الإصدار ورقم الإجازة عند اعتماد الطلب.",
@@ -2626,17 +2628,13 @@
           "summary": "الطلب"
         },
         "backToStudents": "العودة إلى طلابي",
-        "completionDate": "تاريخ الإتمام",
-        "language": "لغة الشهادة",
-        "lede": "سنُعلمك عند صدور القرار.",
+        "lede": "يظهر القرار في صفحة الاشتراك عند صدوره.",
         "sentAt": "أُرسل",
-        "sentAtValue": "{date} {time}",
         "status": "الحالة",
         "student": "الطالب",
-        "subject": "المادة",
-        "subjectValue": "{subject} · برواية {riwaya}",
         "title": "أُرسل طلب الإجازة",
-        "track": "المسار"
+        "track": "المسار",
+        "riwaya": "الرواية"
       },
       "steps": {
         "a11y": "الخطوات",
@@ -2645,8 +2643,11 @@
       },
       "student": "اسم الطالب على الشهادة",
       "studentMissing": "يُطلب من الطالب اسمه بعد إرسال الطلب.",
-      "subject": "المادة",
-      "title": "طلب إجازة"
+      "title": "طلب إجازة",
+      "next": "التالي: المعاينة",
+      "detailsNote": "{gender, select, female {الاسم كتبته الطالبة، والرواية والسند من إجازتكِ كما وثّقتها الإدارة. تاريخ الإتمام هو يوم آخر حلقة، ويمكنكِ تغييره.} other {الاسم كتبه الطالب، والرواية والسند من إجازتك كما وثّقتها الإدارة. تاريخ الإتمام هو يوم آخر حلقة، ويمكنك تغييره.}}",
+      "detailsNoteNoName": "الرواية والسند من إجازتك كما وثّقتها الإدارة. تاريخ الإتمام هو يوم آخر حلقة، ويمكنك تغييره.",
+      "chainIntro": "سلسلة القرّاء من النبي ﷺ إلى {teacher}، كما نقلتها الإدارة من إجازتك. ستُطبع على الشهادة كما هي."
     },
     "makeup": {
       "respond": {
@@ -2882,7 +2883,7 @@
       "title": "صورة التوقيع",
       "upload": "رفع التوقيع",
       "whereText": "أسفل الإجازة، بجانب الختم.",
-      "whereBottom": "أسفل الإجازة، فوق تاريخ تحريرها.",
+      "whereBottom": "أسفل الإجازة، تحت اسمك.",
       "whereTitle": "أين يظهر"
     },
     "students": {

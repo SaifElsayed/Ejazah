@@ -2492,23 +2492,27 @@
         "title": "Add an ijazah",
         "yourIjazah": "Your ijazah in this riwaya"
       },
-      "addIjazah": "Add an ijazah",
       "chainMore": "… {count, plural, one {# generation} other {# generations}}",
       "chainNamesSeparator": ", ",
       "chainRiwaya": "Riwaya",
       "chainShowMore": "Show {count, plural, one {# more generation} other {# more generations}}",
       "credential": {
-        "currentFile": "Current file",
         "heading": "The reviewer asked for another file",
         "title": "{subject} ijazah",
-        "uploadAnother": "Upload another file"
+        "note": "The reviewer’s note",
+        "uploadTitle": "Upload what was asked",
+        "backToReview": "Once the file is sent, your ijazah goes back to review."
       },
       "fileName": "{subject} ijazah.pdf",
       "submittedOn": "Submitted {date}",
       "tariqLine": "By the tariq of {tariq}",
       "title": "My ijazahs",
       "tracksTitle": "Your tracks",
-      "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}"
+      "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}",
+      "approvedLine": "{tariq} · {verified}",
+      "fab": "Ijazah",
+      "needsFile": "File needed",
+      "trackAvailable": "Available"
     },
     "deleteAccount": {
       "confirmHint": "Deletion cannot be undone.",
@@ -2600,10 +2604,8 @@
       "chainHolderNote": "You · your name is added when the ijazah is issued",
       "chainRecipientNote": "{gender, select, female {She receives} other {He receives}} the ijazah",
       "completionDate": "Completion date",
-      "enrollmentMeta": "{subject} · {count, plural, one {# session} other {# sessions}} · completed {date}",
+      "enrollmentMeta": "{track} · {count, plural, one {# session} other {# sessions}} · completed {date}",
       "issueDate": "Issue date",
-      "language": "Certificate language",
-      "preview": "Preview the certificate",
       "previewAlt": "The ijazah as it will be issued: {student}, {subject} by the riwaya of {riwaya}, under the ijazah of {teacher}",
       "previewLoading": "Preparing the preview",
       "previewLoadingNote": "This is the ijazah as it will be issued. Its issue date and number are set when the request is approved.",
@@ -2626,17 +2628,13 @@
           "summary": "Request"
         },
         "backToStudents": "Back to My students",
-        "completionDate": "Completion date",
-        "language": "Certificate language",
-        "lede": "We will let you know when the decision is made.",
+        "lede": "The decision shows on the enrollment’s page once it is made.",
         "sentAt": "Sent",
-        "sentAtValue": "{date} {time}",
         "status": "Status",
         "student": "Student",
-        "subject": "Subject",
-        "subjectValue": "{subject} · riwaya of {riwaya}",
         "title": "Ijazah request sent",
-        "track": "Track"
+        "track": "Track",
+        "riwaya": "Riwaya"
       },
       "steps": {
         "a11y": "Steps",
@@ -2645,8 +2643,11 @@
       },
       "student": "Student's name on the certificate",
       "studentMissing": "The student is asked for it once the request is sent.",
-      "subject": "Subject",
-      "title": "Ijazah request"
+      "title": "Ijazah request",
+      "next": "Next: preview",
+      "detailsNote": "The student wrote the name; the riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
+      "detailsNoteNoName": "The riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
+      "chainIntro": "The chain of reciters from the Prophet ﷺ to {teacher}, as the administration transcribed it from your ijazah. It is printed on the certificate as it is."
     },
     "makeup": {
       "respond": {
@@ -2882,7 +2883,7 @@
       "title": "Signature image",
       "upload": "Upload signature",
       "whereText": "At the bottom of the ijazah, next to the seal.",
-      "whereBottom": "At the bottom of the ijazah, above the date it was issued.",
+      "whereBottom": "At the bottom of the ijazah, under your name.",
       "whereTitle": "Where it appears"
     },
     "students": {
