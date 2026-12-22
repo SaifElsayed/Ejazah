@@ -35,24 +35,37 @@
 // it: no navigation, the room joined beneath; a block's lines as the chat draws them (R3 T094). Its
 // composer is drawn: the room opens only for a session the server lets join, and the server refuses
 // a send all the same (`CHAT_CLOSED`).
+//
+// 002:T241 (diff C G3 to G11; the owner's round 1, 10 and 12): the frames of st84 to st98, te0, te1:
+// the bar's captioned buttons, one notice at a time at the stage's foot, each state on the stage with
+// its round icon, second line and primary action, FR-500's warning as a sheet, and the chat's unread
+// dot (`useChatUnread`). What the connection holds and how the room is left are unchanged.
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { Linking, View } from 'react-native';
 
-import { Banner, Button, Dialog, Icon, Sheet, Spinner, Text } from '../../../../design/primitives';
+import {
+  Button,
+  Icon,
+  type RoomNoticeProps,
+  RoomStateHero,
+  Sheet,
+  Spinner,
+  Text,
+} from '../../../../design/primitives';
 import { ThemeProvider, useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { genericErrorKey } from '../../../../lib/error-message';
-import { avatarNameOf, type PartyRole, usePartyName } from '../../../../lib/party';
+import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
 import { initialsOf } from '../../account';
-import { ChatPanel } from '../../chat';
+import { ChatPanel, useChatUnread } from '../../chat';
 import { ReportSheet } from '../../reports';
 import { useRoomEndWarning, useSessionRead } from '../api';
-import { RoomBar } from '../components/RoomBar';
-import { RoomStage } from '../components/RoomStage';
+import { LeaveBar, RoomBar } from '../components/RoomBar';
+import { RoomStage, type StageParty, StageSurface } from '../components/RoomStage';
 import { RoomTopBar } from '../components/RoomTopBar';
 import { ZoneLines } from '../components/ZoneLines';
 import { useAudioRoute } from '../audio-route';
@@ -106,6 +119,7 @@ function Room({
   const room = useRoom(sessionId, session?.endsAt);
   const remaining = useRemaining(session?.endsAt, useRoomEndWarning());
   const partyName = usePartyName();
+  const teacherName = useTeacherName();
   const party =
     session === undefined
       ? undefined
@@ -113,10 +127,16 @@ function Room({
           displayNameOrNull: session.counterparty.displayName,
           deleted: session.counterparty.deleted,
         };
-  const name = party === undefined ? '' : partyName(party, counterpartyRole);
+  const name =
+    party === undefined
+      ? ''
+      : counterpartyRole === 'teacher'
+        ? teacherName(party)
+        : partyName(party, counterpartyRole);
   const [reporting, setReporting] = useState(false);
   // Q-C3 (b): the chat's sheet over the room.
   const [chatting, setChatting] = useState(false);
+  const unread = useChatUnread(session?.enrollmentId, chatting);
   const leaving = useRef(false);
   const [left, setLeft] = useState(false);
   // The system's back waits for the room to be left, then goes on (follow-up (a)).
@@ -140,10 +160,6 @@ function Room({
   useEffect(() => {
     if (ended && endedSession !== undefined) leave(() => onEnded(endedSession));
   }, [ended]);
-  const waitingLine = t('session.room.waitingForCounterparty', {
-    role: counterpartyRole,
-    gender: me.data?.gender === 'female' ? 'female' : 'male',
-  });
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <RoomTopBar
@@ -166,22 +182,38 @@ function Room({
         room={room}
         session={session}
         viewerZone={me.data?.timezone}
-        name={name}
-        avatar={party === undefined ? '' : initialsOf(avatarNameOf(party))}
-        waitingLine={waitingLine}
+        party={{
+          name,
+          avatar: party === undefined ? '' : initialsOf(avatarNameOf(party)),
+          role: counterpartyRole,
+          gender: me.data?.gender === 'female' ? 'female' : 'male',
+        }}
+        unread={unread}
         onChat={session === undefined ? undefined : () => setChatting(true)}
         onLeave={() => leave()}
       />
-      <Dialog
+      <Sheet
         open={room.view?.shareWarningOpen ?? false}
+        onClose={room.cancelShare}
         title={t('session.room.screenShare.title')}
-        actions={[
-          { label: t('common.action.continue'), variant: 'primary', onPress: room.confirmShare },
-          { label: t('common.action.cancel'), variant: 'secondary', onPress: room.cancelShare },
-        ]}
       >
-        {t('session.room.screenShare.warning')}
-      </Dialog>
+        <View style={{ gap: tokens.space['4'] }}>
+          <Text tone="muted">{t('session.room.screenShare.warning')}</Text>
+          <View style={{ gap: tokens.space['2'] }}>
+            <Button
+              label={t('common.action.continue')}
+              layout="block"
+              onPress={room.confirmShare}
+            />
+            <Button
+              label={t('common.action.cancel')}
+              variant="ghost"
+              layout="block"
+              onPress={room.cancelShare}
+            />
+          </View>
+        </View>
+      </Sheet>
       {/* Q-C3 (b): the chat's thread over the video; the room stays mounted and joined beneath. */}
       {session === undefined || !chatting ? null : (
         <Sheet
@@ -213,18 +245,16 @@ function Body({
   room,
   session,
   viewerZone,
-  name,
-  avatar,
-  waitingLine,
+  party,
+  unread,
   onChat,
   onLeave,
 }: {
   readonly room: RoomControls;
   readonly session: SessionsGetOutput | undefined;
   readonly viewerZone: string | undefined;
-  readonly name: string;
-  readonly avatar: string;
-  readonly waitingLine: string;
+  readonly party: StageParty;
+  readonly unread: boolean;
   readonly onChat: (() => void) | undefined;
   readonly onLeave: () => void;
 }) {
@@ -273,33 +303,39 @@ function Body({
         </State>
       );
     case 'encryptionFailed':
+      // 004:T084: this phone tries no more, so no retry is offered.
       return (
-        <State onLeave={onLeave}>
-          <Banner icon={{ name: 'triangle-alert' }} tone="danger">
-            {t('session.room.connectFailed')}
-          </Banner>
+        <State onLeave={onLeave} hero>
+          <RoomStateHero
+            icon="wifi-off"
+            title={t('session.room.connectFailed')}
+            line={t('session.room.connectFailedLine')}
+          />
         </State>
       );
     case 'anotherDevice':
       return (
-        <State onLeave={onLeave}>
-          <Icon name="smartphone" size="2xl" tone="muted" />
-          <Text variant="headline">{t('session.room.anotherDevice.message')}</Text>
-          <Button
-            label={t('session.room.anotherDevice.action')}
-            variant="primary"
-            onPress={room.takeBack}
+        <State onLeave={onLeave} hero>
+          <RoomStateHero
+            icon="smartphone"
+            title={t('session.room.anotherDevice.message')}
+            line={t('session.room.anotherDevice.line')}
+            action={{ label: t('session.room.anotherDevice.action'), onPress: room.takeBack }}
           />
         </State>
       );
     case 'failed': {
-      const message = genericErrorKey(phase.error, 'common.state.actionError');
+      // T065: a limit says its wait in the line's place.
+      const line = genericErrorKey(phase.error, 'common.state.actionError');
+      const limited = line.key !== 'common.state.actionError';
       return (
-        <State onLeave={onLeave}>
-          <Banner icon={{ name: 'triangle-alert' }} tone="danger">
-            {t(message.key, message.values)}
-          </Banner>
-          <Button label={t('common.action.retry')} variant="secondary" onPress={room.retry} />
+        <State onLeave={onLeave} hero>
+          <RoomStateHero
+            icon="wifi-off"
+            title={t('session.room.connectFailed')}
+            line={limited ? t(line.key, line.values) : t('session.room.connectFailedLine')}
+            action={{ label: t('common.action.retry'), onPress: room.retry }}
+          />
         </State>
       );
     }
@@ -314,20 +350,24 @@ function Body({
               paddingHorizontal: tokens.layout.gutter,
             }}
           >
-            <Notices view={room.view} reconnecting={phase.kind === 'reconnecting'} />
+            {view?.deviceFailed === true ? (
+              <Text variant="caption" tone="danger">
+                {t('common.state.actionError')}
+              </Text>
+            ) : null}
             <RoomStage
               view={view}
-              name={name}
-              avatar={avatar}
-              waitingLine={waitingLine}
+              party={party}
               swapped={swapped && ownCamera}
               onSwap={() => setSwapped((was) => !was)}
-              onStopSharing={room.stopShare}
+              notice={noticeOf(t, view, phase.kind === 'reconnecting')}
+              faded={phase.kind === 'reconnecting'}
             />
           </View>
           <RoomBar
             room={room}
             connected={phase.kind === 'connected'}
+            unread={unread}
             onChat={onChat}
             onLeave={onLeave}
           />
@@ -336,79 +376,63 @@ function Body({
   }
 }
 
-/** A state's screen: its words and actions in the middle of the room, and leaving at its foot. */
+/** A state's screen: its words and actions on the stage's surface, and leaving alone in the bar. */
 function State({
   children,
   onLeave,
+  hero = false,
 }: {
   readonly children: ReactNode;
   readonly onLeave: () => void;
+  /** The state is a `RoomStateHero`, which fills the stage by itself. */
+  readonly hero?: boolean;
 }) {
-  const t = useT();
   return (
     <View style={{ flex: 1 }}>
-      <View
-        style={{
-          flex: 1,
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: tokens.space['3'],
-          paddingHorizontal: tokens.layout.gutter,
-        }}
-      >
-        {children}
+      <View style={{ flex: 1, paddingHorizontal: tokens.layout.gutter }}>
+        <StageSurface>
+          {hero ? (
+            children
+          ) : (
+            <View
+              style={{
+                alignItems: 'center',
+                gap: tokens.space['3'],
+                padding: tokens.layout.gutter,
+              }}
+            >
+              {children}
+            </View>
+          )}
+        </StageSurface>
       </View>
-      <View style={{ alignItems: 'center', paddingVertical: tokens.space['3'] }}>
-        <Button
-          label={t('session.room.leave')}
-          variant="danger"
-          icon={{ name: 'phone-off' }}
-          onPress={onLeave}
-        />
-      </View>
+      <LeaveBar onLeave={onLeave} />
     </View>
   );
 }
 
-/** The room's notices over its middle: the connection being rejoined, the camera not allowed. */
-function Notices({
-  view,
-  reconnecting,
-}: {
-  readonly view: RoomControls['view'];
-  readonly reconnecting: boolean;
-}) {
-  const t = useT();
-  return (
-    <>
-      {reconnecting ? (
-        <Banner icon={{ name: 'wifi-off' }} tone="warning">
-          {t('session.room.reconnecting')}
-        </Banner>
-      ) : null}
-      {view?.cameraRefused === true ? (
-        <View style={{ gap: tokens.space['2'] }}>
-          <Banner icon={{ name: 'video-off' }} tone="danger">
-            {t('session.room.cameraDenied')}
-          </Banner>
-          <Button
-            label={t('session.pre.permission.openSettings')}
-            variant="secondary"
-            icon={{ name: 'sliders-horizontal' }}
-            onPress={() => void Linking.openSettings()}
-          />
-        </View>
-      ) : null}
-      {view?.weakConnection === true ? (
-        <Banner icon={{ name: 'wifi-off' }} tone="warning">
-          {t('session.room.poorConnection')}
-        </Banner>
-      ) : null}
-      {view?.deviceFailed === true ? (
-        <Text variant="caption" tone="danger">
-          {t('common.state.actionError')}
-        </Text>
-      ) : null}
-    </>
-  );
+/**
+ * 002:T241 (frames st94 to st96): the one notice at the stage's foot: the connection being rejoined,
+ * else weak, else the camera not allowed, with the phone's settings.
+ */
+function noticeOf(
+  t: ReturnType<typeof useT>,
+  view: RoomControls['view'],
+  reconnecting: boolean,
+): RoomNoticeProps | undefined {
+  if (reconnecting) return { icon: 'refresh-cw', text: t('session.room.reconnecting') };
+  if (view?.weakConnection === true) {
+    return { icon: 'wifi-off', text: t('session.room.poorConnection') };
+  }
+  if (view?.cameraRefused === true) {
+    return {
+      icon: 'video-off',
+      text: t('session.room.cameraDenied'),
+      action: {
+        label: t('session.pre.permission.openSettings'),
+        onPress: () => void Linking.openSettings(),
+      },
+    };
+  }
+  return undefined;
 }

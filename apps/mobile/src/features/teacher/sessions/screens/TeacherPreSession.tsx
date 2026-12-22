@@ -9,19 +9,28 @@
 //
 // 006:T030 (B-FA; SRS DEC-118; FR-755, FR-756): the assessment's panel (`AssessmentPanel`): its
 // postponement and «الجلسة لم تتم».
+//
+// 002:T241 (frame te2): the enrollment, read as the student's own screen reads it, for «الحلقة».
 import { useLocalSearchParams } from 'expo-router';
 
 import { AssessmentPanel } from '../../../shared/assessment';
-import { PreSessionScreen } from '../../../shared/room';
+import { PreSessionScreen, useSessionRead } from '../../../shared/room';
 import { CancellationPanel, DisputePanel } from '../../../shared/sessions';
+import { useTeacherEnrollment } from '../../students/api';
 import { TEACHER_ROOM_ROUTE } from '../api';
 import { CounterAnswerPanel } from '../components/CounterAnswerPanel';
 
 export function TeacherPreSession() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = typeof id === 'string' ? id : '';
+  const enrollmentId = useSessionRead(sessionId).data?.enrollmentId;
+  const enrollment = useTeacherEnrollment(enrollmentId ?? '').data;
   return (
-    <PreSessionScreen counterpartyRole="student" roomRoute={TEACHER_ROOM_ROUTE}>
+    <PreSessionScreen
+      counterpartyRole="student"
+      roomRoute={TEACHER_ROOM_ROUTE}
+      enrollment={enrollment}
+    >
       <CancellationPanel sessionId={sessionId} viewer="teacher" />
       <DisputePanel sessionId={sessionId} />
       <CounterAnswerPanel sessionId={sessionId} />

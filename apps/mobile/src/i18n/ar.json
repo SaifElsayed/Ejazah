@@ -1316,7 +1316,7 @@
       "cameraStatus": {
         "off": "مغلقة"
       },
-      "counterpartyInRoom": "انضمّ الطرف الآخر",
+      "counterpartyInRoom": "في انتظارك",
       "duration": "المدة",
       "join": "دخول الحلقة",
       "mic": "الميكروفون",
@@ -1335,7 +1335,7 @@
         "openSettings": "فتح الإعدادات"
       },
       "sessionOf": "{subject} · الحلقة {n} من {total}",
-      "startsAt": "موعد البدء",
+      "startsAt": "الموعد",
       "teacher": {
         "a11y": {
           "cameraPreview": "معاينة الكاميرا",
@@ -1357,7 +1357,9 @@
       },
       "timeIn": "{date} · {time} · بتوقيت {city}",
       "title": "قبل الحلقة",
-      "unavailable": "لا يمكن دخول هذه الحلقة الآن."
+      "unavailable": "لا يمكن دخول هذه الحلقة الآن.",
+      "session": "الحلقة",
+      "sessionPlace": "{track} · {n} من {total}"
     },
     "room": {
       "a11y": {
@@ -1372,12 +1374,9 @@
       "audioOnCameraOff": "الصوت يعمل · الكاميرا مغلقة",
       "audioOnly": "بالصوت فقط",
       "cameraDenied": "لم يُسمح للتطبيق باستخدام الكاميرا.",
-      "cameraOff": "إيقاف الكاميرا",
       "cameraOffSpeaking": "الكاميرا مغلقة · يتحدث الآن",
-      "cameraOn": "تشغيل الكاميرا",
       "connecting": "جارٍ الدخول إلى الحلقة…",
       "ended": "انتهى وقت الحلقة.",
-      "leave": "مغادرة الحلقة",
       "notJoined": "{name} · لم ينضم بعد",
       "reconnecting": "جارٍ إعادة الاتصال…",
       "screenShare": {
@@ -1388,7 +1387,6 @@
       },
       "shareScreen": "مشاركة الشاشة",
       "sharing": "تشارك شاشتك الآن",
-      "stopShare": "إيقاف مشاركة الشاشة",
       "subtitle": "{subject} · الحلقة {n} من {total}",
       "timer": "{elapsed} / {total}",
       "waitingFor": "بانتظار انضمام {name}…",
@@ -1400,8 +1398,6 @@
       "youAreSharing": "أنت تشارك شاشتك",
       "stopSharing": "إيقاف المشاركة",
       "waitingForCounterparty": "بانتظار انضمام {role, select, teacher {{gender, select, female {المعلمة} other {الشيخ}}} other {{gender, select, female {الطالبة} other {الطالب}}}}…",
-      "micOff": "كتم الميكروفون",
-      "micOn": "تشغيل الميكروفون",
       "flipCamera": "تبديل الكاميرا الأمامية والخلفية",
       "more": "خيارات الحلقة",
       "swap": "تبديل الصورتين",
@@ -1416,16 +1412,28 @@
         "force_speaker": "الصوت · مكبّر الصوت"
       },
       "anotherDevice": {
-        "message": "دخلت إلى هذه الحلقة من جهاز آخر.",
-        "action": "الدخول من هذا الجهاز"
+        "message": "دخلت إلى هذه الحلقة من جهاز آخر",
+        "action": "الدخول من هذا الجهاز",
+        "line": "تكمل الحلقة على الجهاز الآخر، وإن دخلت من هنا تخرج منه."
       },
-      "connectFailed": "تعذّر الاتصال بالحلقة من هذا الجهاز.",
+      "connectFailed": "تعذّر الاتصال بالحلقة من هذا الجهاز",
       "counterpartyUnavailable": "صوت الطرف الآخر وصورته غير متاحين الآن.",
       "endedSettling": "انتهت الحلقة، وتظهر نتيجتها خلال دقائق.",
       "keepAlive": {
         "text": "اضغط للعودة إلى الحلقة",
         "title": "الحلقة جارية"
-      }
+      },
+      "bar": {
+        "microphone": "الميكروفون",
+        "muted": "مكتوم",
+        "camera": "الكاميرا",
+        "cameraOff": "مغلقة",
+        "leave": "مغادرة"
+      },
+      "counterpartyCameraOff": "الكاميرا مغلقة",
+      "sharedWith": "{role, select, teacher {{gender, select, female {ترى المعلمة} other {يرى الشيخ}}} other {{gender, select, female {ترى الطالبة} other {يرى الطالب}}}} كل ما يظهر على شاشتك، ومنها الإشعارات.",
+      "counterpartyShares": "{role, select, teacher {{gender, select, female {المعلمة تشارك شاشتها} other {الشيخ يشارك شاشته}}} other {{gender, select, female {الطالبة تشارك شاشتها} other {الطالب يشارك شاشته}}}}",
+      "connectFailedLine": "تأكد من اتصالك بالإنترنت، ثم حاول مرة أخرى."
     }
   },
   "status": {

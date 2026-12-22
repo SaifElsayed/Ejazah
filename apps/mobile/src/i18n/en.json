@@ -1316,7 +1316,7 @@
       "cameraStatus": {
         "off": "Off"
       },
-      "counterpartyInRoom": "The other party has joined",
+      "counterpartyInRoom": "Waiting for you",
       "duration": "Duration",
       "join": "Join session",
       "mic": "Microphone",
@@ -1335,7 +1335,7 @@
         "openSettings": "Open Settings"
       },
       "sessionOf": "{subject} · session {n} of {total}",
-      "startsAt": "Starts",
+      "startsAt": "Time",
       "teacher": {
         "a11y": {
           "cameraPreview": "Camera preview",
@@ -1357,7 +1357,9 @@
       },
       "timeIn": "{date} · {time} · {city} time",
       "title": "Before the session",
-      "unavailable": "This session cannot be joined now."
+      "unavailable": "This session cannot be joined now.",
+      "session": "Session",
+      "sessionPlace": "{track} · {n} of {total}"
     },
     "room": {
       "a11y": {
@@ -1372,12 +1374,9 @@
       "audioOnCameraOff": "Audio on · camera off",
       "audioOnly": "Audio only",
       "cameraDenied": "The app was not allowed to use the camera.",
-      "cameraOff": "Turn the camera off",
       "cameraOffSpeaking": "Camera off · speaking now",
-      "cameraOn": "Turn the camera on",
       "connecting": "Joining the session…",
       "ended": "The session's time is over.",
-      "leave": "Leave the session",
       "notJoined": "{name} · not joined yet",
       "reconnecting": "Reconnecting…",
       "screenShare": {
@@ -1388,7 +1387,6 @@
       },
       "shareScreen": "Share the screen",
       "sharing": "You are sharing your screen",
-      "stopShare": "Stop sharing the screen",
       "subtitle": "{subject} · session {n} of {total}",
       "timer": "{elapsed} / {total}",
       "waitingFor": "Waiting for {name} to join…",
@@ -1400,8 +1398,6 @@
       "youAreSharing": "You are sharing your screen",
       "stopSharing": "Stop sharing",
       "waitingForCounterparty": "Waiting for {role, select, teacher {the teacher} other {the student}} to join…",
-      "micOff": "Mute the microphone",
-      "micOn": "Turn the microphone on",
       "flipCamera": "Switch between the front and back cameras",
       "more": "Session options",
       "swap": "Swap the two pictures",
@@ -1416,16 +1412,28 @@
         "force_speaker": "Audio · Speaker"
       },
       "anotherDevice": {
-        "message": "You joined this session from another device.",
-        "action": "Join from this device"
+        "message": "You joined this session from another device",
+        "action": "Join from this device",
+        "line": "The session goes on there; joining from here takes you out of it."
       },
-      "connectFailed": "This device could not connect to the session.",
+      "connectFailed": "This device could not connect to the session",
       "counterpartyUnavailable": "The other side's audio and video are unavailable right now.",
       "endedSettling": "The lesson has ended; its result appears within minutes.",
       "keepAlive": {
         "text": "Tap to return to the lesson",
         "title": "Lesson in progress"
-      }
+      },
+      "bar": {
+        "microphone": "Microphone",
+        "muted": "Muted",
+        "camera": "Camera",
+        "cameraOff": "Camera off",
+        "leave": "Leave"
+      },
+      "counterpartyCameraOff": "Camera off",
+      "sharedWith": "{role, select, teacher {{gender, select, female {The Muallimah sees} other {The Shaykh sees}}} other {The student sees}} everything on your screen, notifications included.",
+      "counterpartyShares": "{role, select, teacher {{gender, select, female {The Muallimah is sharing her screen} other {The Shaykh is sharing his screen}}} other {{gender, select, female {The student is sharing her screen} other {The student is sharing his screen}}}}",
+      "connectFailedLine": "Check your internet connection, then try again."
     }
   },
   "status": {

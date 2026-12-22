@@ -152,6 +152,36 @@ export function useChatPages(enrollmentId: string): ChatPages {
   };
 }
 
+/**
+ * 002:T241 (the owner's round 1, 12): whether a message of the other party's came while the chat was
+ * closed, for the room's dot. The first page is held beside the room and takes the channel's `chat`
+ * events, and the channel's restart reads it again. What it held on entering is not new, and
+ * `open`, while the chat is drawn, everything is seen.
+ */
+export function useChatUnread(enrollmentId: string | undefined, open: boolean): boolean {
+  const { client } = useApi();
+  const queries = useQueryClient();
+  const id = enrollmentId ?? '';
+  const first = useQuery<ChatListOutput>({
+    queryKey: chatFirstPageKey(id),
+    queryFn: () => client.api.chat.list.query({ enrollmentId: id }),
+    enabled: isChatEnrollmentId(id),
+  });
+  useEffect(() => {
+    // The open chat places its own events (`useChatPages`).
+    if (open) return undefined;
+    return onChatEvent((event) => {
+      if (event.enrollmentId === id) placeMessage(queries, id, event.message);
+    });
+  }, [queries, id, open]);
+  /** The newest message of theirs seen; undefined before the first read, null when there was none. */
+  const [seen, setSeen] = useState<string | null | undefined>(undefined);
+  if (first.data === undefined) return false;
+  const newest = first.data.messages.find(({ mine }) => !mine)?.messageId ?? null;
+  if ((seen === undefined || open) && seen !== newest) setSeen(newest);
+  return !open && seen !== undefined && newest !== null && newest !== seen;
+}
+
 /** An action's state: on its way, and the words of its last failure. */
 export interface ChatAction {
   readonly busy: boolean;

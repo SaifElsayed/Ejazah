@@ -29,7 +29,12 @@
 // agreed did not happen keeps `cancelled_by_agreement`; from `notHeldAgreed` its status reads «لم تتم
 // (باتفاق الطرفين)» with its reason, «سبب عدم انعقادها: …» (`AgreedNotHeldLines`; the owner's string 18
 // of 2026-12-01, string 19, who agreed and when, removed).
-import type { SessionNotHeldAgreed, SessionsGetOutput } from '@ijazah/contracts';
+//
+// 002:T241 (diff C G1, G2; frames st82, st83, st99, te0, te2): the rows «الحلقة» (the enrollment's track
+// and the session's place in it, which each role's wrapper hands over; `sessions.get` answers
+// neither), «الموعد», «المدة»; «في انتظارك» on the counterparty while they are in the room; the
+// microphone's warning in the warning tone; a teacher titled «الشيخ» or «المعلمة» (T235).
+import type { ListedSession, SessionNotHeldAgreed, SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
@@ -46,11 +51,12 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf } from '../../../../lib/client';
-import { avatarNameOf, type PartyRole, usePartyName } from '../../../../lib/party';
+import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
 import { initialsOf } from '../../account';
+import { enrollmentProgress } from '../../enrollment-details/progress';
 import { PostponementLine } from '../../postponement';
 import { ReportEntry } from '../../reports';
 import { StackScreen } from '../../screen';
@@ -66,15 +72,32 @@ function useSessionParam(): string {
   return typeof params.id === 'string' ? params.id : '';
 }
 
+/** 002:T241: what «الحلقة» reads of the session's enrollment. */
+export interface PreSessionEnrollment {
+  readonly sessions: readonly ListedSession[];
+  readonly summary: {
+    readonly track: 'recitation' | 'ijazah_track';
+    readonly sessionCount: number;
+  };
+}
+
+const TRACK: Readonly<Record<PreSessionEnrollment['summary']['track'], MessageKey>> = {
+  recitation: 'common.track.recitation',
+  ijazah_track: 'common.track.ijazahTrack',
+};
+
 export function PreSessionScreen({
   counterpartyRole,
   roomRoute,
+  enrollment,
   children,
 }: {
   /** Whose stand-in a deleted counterparty takes: the student meets a teacher, and the reverse. */
   readonly counterpartyRole: PartyRole;
   /** The role's room route, opened with the session's id. */
   readonly roomRoute: string;
+  /** Undefined until the role's wrapper has read it: the row waits, the join does not. */
+  readonly enrollment?: PreSessionEnrollment | undefined;
   /** The role's panels, drawn after the rows once the session is read (B41, Q1 (a)). */
   readonly children?: ReactNode;
 }) {
@@ -109,6 +132,7 @@ export function PreSessionScreen({
       viewerZone={zone}
       counterpartyRole={counterpartyRole}
       roomRoute={roomRoute}
+      enrollment={enrollment}
     >
       {children}
     </Loaded>
@@ -132,21 +156,26 @@ function Loaded({
   viewerZone,
   counterpartyRole,
   roomRoute,
+  enrollment,
   children,
 }: {
   readonly session: SessionsGetOutput;
   readonly viewerZone: string;
   readonly counterpartyRole: PartyRole;
   readonly roomRoute: string;
+  readonly enrollment: PreSessionEnrollment | undefined;
   readonly children?: ReactNode;
 }) {
   const t = useT();
   const partyName = usePartyName();
+  const teacherName = useTeacherName();
   const state = usePreSession(session);
   const party = {
     displayNameOrNull: session.counterparty.displayName,
     deleted: session.counterparty.deleted,
   };
+  const name =
+    counterpartyRole === 'teacher' ? teacherName(party) : partyName(party, counterpartyRole);
   const header = (
     <Header
       trailing={
@@ -154,7 +183,7 @@ function Loaded({
           target={{
             userId: session.counterparty.userId,
             role: counterpartyRole,
-            name: partyName(party, counterpartyRole),
+            name,
             place: { context: 'session', sessionId: session.sessionId },
           }}
         />
@@ -177,7 +206,7 @@ function Loaded({
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
           <Avatar initials={initialsOf(avatarNameOf(party))} size="lg" />
           <View style={{ flex: 1, minWidth: 0 }}>
-            <Text variant="headline">{partyName(party, counterpartyRole)}</Text>
+            <Text variant="headline">{name}</Text>
             {session.counterpartyInRoom ? (
               <Badge label={t('session.pre.counterpartyInRoom')} tone="success" />
             ) : null}
@@ -201,15 +230,22 @@ function Loaded({
         </View>
       ) : null}
       {state.microphone.access === 'blocked' ? (
-        <Banner icon={{ name: 'mic-off' }} tone="danger">
-          {t('session.pre.permission.banner')}
+        <Banner icon={{ name: 'mic-off' }} tone="warning">
+          <View style={{ gap: tokens.space['1'] }}>
+            <Text variant="caption" weight="bold">
+              {t('session.pre.permission.noAccess')}
+            </Text>
+            <Text variant="caption">{t('session.pre.permission.banner')}</Text>
+          </View>
         </Banner>
       ) : null}
       <List>
-        <ListRow
-          label={t('session.pre.duration')}
-          value={t('common.format.duration', { minutes: session.lengthMinutes })}
-        />
+        {enrollment === undefined ? null : (
+          <ListRow
+            label={t('session.pre.session')}
+            value={<Place session={session} enrollment={enrollment} />}
+          />
+        )}
         <ListRow
           label={t('session.pre.startsAt')}
           value={
@@ -232,6 +268,10 @@ function Loaded({
             }
           />
         ) : null}
+        <ListRow
+          label={t('session.pre.duration')}
+          value={t('common.format.duration', { minutes: session.lengthMinutes })}
+        />
         {missing(state.microphone.access) ? <MicrophoneRow state={state} /> : null}
         {missing(state.camera.access) ? (
           <ListRow
@@ -251,6 +291,33 @@ function Loaded({
       </List>
       {children}
     </StackScreen>
+  );
+}
+
+/**
+ * 002:T241: the track with «n من m» (003:T140's one count); the track alone when the enrollment does
+ * not list the session.
+ */
+function Place({
+  session,
+  enrollment,
+}: {
+  readonly session: SessionsGetOutput;
+  readonly enrollment: PreSessionEnrollment;
+}) {
+  const t = useT();
+  const track = t(TRACK[enrollment.summary.track]);
+  const listed = enrollment.sessions.find(({ sessionId }) => sessionId === session.sessionId);
+  const place =
+    listed === undefined
+      ? null
+      : enrollmentProgress(enrollment.sessions, enrollment.summary.sessionCount, listed);
+  return (
+    <Text tone="muted">
+      {place === null
+        ? track
+        : t('session.pre.sessionPlace', { track, n: place.n, total: place.m })}
+    </Text>
   );
 }
 
