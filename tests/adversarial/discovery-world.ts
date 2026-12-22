@@ -1553,6 +1553,7 @@ async function build(): Promise<Built> {
     enrollments: createEnrollmentSide({ settings }),
     // T086 of specs/004-sessions (rule d): the image line, as `main.ts` hands it.
     turns: new PhotoTurns({ atOnce: 1, waitMs: 5000, waitingMax: 10 }),
+    idempotency,
   });
   const bearing = async (accessToken: string): Promise<AppCaller> =>
     callerFactory(

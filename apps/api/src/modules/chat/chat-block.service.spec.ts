@@ -136,6 +136,7 @@ const store: ChatStore = {
       body: row.body,
       attachmentFilename: null,
       attachmentMime: null,
+      attachmentSizeBytes: null,
       sentAt: row.sentAt,
       purgedAt: null,
     };

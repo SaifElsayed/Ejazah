@@ -20,6 +20,11 @@
 //   - a stranger, a nonexistent enrollment and the other gender NOT_FOUND, an ended enrollment
 //     CHAT_CLOSED, nothing stored; an end committed after the file was stored, read under the
 //     locks, CHAT_CLOSED and the stored file removed; a failed insert removes it too.
+//
+// 002:T242 (diff C G15; the owner's Q8 (a)): the stored file's own size kept and answered; under the
+// optional field `idempotencyKey` a file sent again after a lost answer answers the first's message,
+// nothing stored, inserted or told again, a second copy stored beside a concurrent first removed; an
+// upload with no key, as an installed app sends it, is not keyed at all.
 import { Writable } from 'node:stream';
 import { crc32 } from 'node:zlib';
 
@@ -32,6 +37,13 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { RateLimiter } from '../../platform/guards/rate-limit.guard.js';
 import { PHOTO_MAX_INPUT_PIXELS } from '../../platform/guards/upload.middleware.js';
+import {
+  IdempotencyService,
+  type IdempotencyStore,
+  KeyTakenError,
+  type NewKey,
+  type StoredKey,
+} from '../../platform/idempotency/idempotency.service.js';
 import type { LiveBus, LiveMessage } from '../../platform/live/live-bus.js';
 import { createLogger } from '../../platform/logging/logger.js';
 import { SettingError, type SettingsReader } from '../../platform/settings/settings-reader.js';
@@ -53,7 +65,7 @@ import {
 import { multipart, pdfBytes, storageStub } from '../../surfaces/upload-fixtures.js';
 import { PhotoTurns } from '../identity/index.js';
 import { CHAT_UPLOAD_PATH, createChatUploadRoute } from './chat-upload.controller.js';
-import type { NewChatAttachment } from './chat.repository.js';
+import type { ChatMessageRow, NewChatAttachment } from './chat.repository.js';
 import type { ChatEnrollments, ChatEnrollmentTerms } from './chat.service.js';
 
 const ENROLLMENT = '0199d0a0-0000-7000-8000-00000000e001';
@@ -101,6 +113,7 @@ const settings: SettingsReader = {
       return parsed.data;
     }
     if (key === 'upload_max_bytes') return schema.parse(65_536);
+    if (key === 'idempotency_key_ttl_hours') return schema.parse(24);
     if (key === 'rate_limit_upload') return schema.parse({ limit: 1000, window_seconds: 60 });
     throw new SettingError(key, 'missing');
   },
@@ -242,16 +255,59 @@ const store = {
     trace.push(`insert attachment by ${row.senderUserId}`);
     if (insertFails) throw new Error('the insert failed');
     inserted.push(row);
-    return {
+    lastRow = {
       id: MESSAGE,
       senderUserId: row.senderUserId,
       body: null,
       attachmentFilename: row.attachmentFilename,
       attachmentMime: row.attachmentMime,
+      attachmentSizeBytes: row.attachmentSizeBytes,
       sentAt: row.sentAt,
       purgedAt: null,
     };
+    return lastRow;
   },
+  // 002:T242: a replay reads the message its key stored.
+  messageById: async (_tx: Transaction, messageId: string) => {
+    trace.push(`read message ${messageId}`);
+    return lastRow;
+  },
+};
+let lastRow: ChatMessageRow | null = null;
+
+/** 002:T242: the kernel's own service over keys held in memory, in the traced transactions. */
+let keys = new Map<string, StoredKey>();
+/** A twin of the same request that commits while this one stores its file. */
+let twin: (() => void) | undefined;
+const keyOf = (scope: string, actorId: string, key: string) => `${scope} ${actorId} ${key}`;
+const keyStore: IdempotencyStore<Transaction> = {
+  transaction: async (work) => {
+    const before = new Map(keys);
+    try {
+      return await transactions.run(work);
+    } catch (error) {
+      // The claim rolls back with everything else, unless a twin committed it.
+      if (!(error instanceof KeyTakenError)) keys = before;
+      throw error;
+    }
+  },
+  find: async (_tx, scope, actorId, key) => keys.get(keyOf(scope, actorId, key)) ?? null,
+  claim: async (_tx, key: NewKey) => {
+    const at = keyOf(key.scope, key.actorId, key.key);
+    twin?.();
+    if (keys.has(at)) throw new KeyTakenError();
+    keys.set(at, { ...key, id: at, status: 'in_progress', response: null });
+    return at;
+  },
+  claimUnlessTaken: () => Promise.reject(new Error('not on the caller’s transaction here')),
+  complete: async (_tx, id, response) => {
+    const row = keys.get(id);
+    if (row !== undefined) keys.set(id, { ...row, status: 'completed', response });
+  },
+  remove: async (_tx, id) => {
+    keys.delete(id);
+  },
+  removeExpired: async () => 0,
 };
 
 let application: INestApplication;
@@ -279,6 +335,7 @@ beforeAll(async () => {
         enrollments,
         turns,
         store,
+        idempotency: new IdempotencyService({ store: keyStore, settings }),
         clock: async () => {
           trace.push('clock');
           return SENT;
@@ -314,6 +371,9 @@ beforeEach(() => {
   attachmentsEnabled = 1;
   published = [];
   storage.calls.length = 0;
+  lastRow = null;
+  keys = new Map();
+  twin = undefined;
   lines = [];
   raw = [];
 });
@@ -322,13 +382,22 @@ interface Sent {
   readonly bearer?: string;
   readonly enrollmentId?: string;
   readonly filename?: string;
+  /** 002:T242. */
+  readonly idempotencyKey?: string;
   readonly bytes: Buffer;
 }
 
-function upload({ bearer = 't-student', enrollmentId = ENROLLMENT, filename, bytes }: Sent) {
+function upload({
+  bearer = 't-student',
+  enrollmentId = ENROLLMENT,
+  filename,
+  idempotencyKey,
+  bytes,
+}: Sent) {
   const payload = multipart([
     { name: 'enrollmentId', value: enrollmentId },
     ...(filename === undefined ? [] : [{ name: 'filename', value: filename }]),
+    ...(idempotencyKey === undefined ? [] : [{ name: 'idempotencyKey', value: idempotencyKey }]),
     // The part's own name and declared type say nothing: the content decides (R-SEC-4).
     { name: 'file', filename: 'upload.bin', type: 'application/pdf', bytes },
   ]);
@@ -367,7 +436,11 @@ describe('POST /uploads/chat: accepted (FR-489)', () => {
     const answer = (await response.json()) as Record<string, unknown>;
     expect(answer).toEqual({
       messageId: MESSAGE,
-      attachment: { filename: 'تجويد.pdf', mime: 'application/pdf' },
+      attachment: {
+        filename: 'تجويد.pdf',
+        mime: 'application/pdf',
+        size: pdfBytes().byteLength,
+      },
       sentAt: SENT.toISOString(),
     });
     const [put] = stored();
@@ -382,6 +455,7 @@ describe('POST /uploads/chat: accepted (FR-489)', () => {
         attachmentKey: key,
         attachmentFilename: 'تجويد.pdf',
         attachmentMime: 'application/pdf',
+        attachmentSizeBytes: pdfBytes().byteLength,
         sentAt: SENT,
       },
     ]);
@@ -730,7 +804,11 @@ describe('POST /uploads/chat: the live event (T066)', () => {
     message: {
       messageId: MESSAGE,
       mine,
-      attachment: { filename: 'تجويد.pdf', mime: 'application/pdf' },
+      attachment: {
+        filename: 'تجويد.pdf',
+        mime: 'application/pdf',
+        size: pdfBytes().byteLength,
+      },
       sentAt: SENT.toISOString(),
       purged: false,
     },
@@ -800,5 +878,114 @@ describe('POST /uploads/chat: the live event (T066)', () => {
     await failed.arrayBuffer();
     expect(raw.length).toBeGreaterThan(0);
     expect(raw.join('')).not.toContain('اسم-سري');
+  });
+});
+
+describe('POST /uploads/chat: the size (002:T242)', () => {
+  it('keeps the size of the file as it is stored, a photo’s after its metadata went', async () => {
+    const response = await upload({ filename: 'صورة.jpg', bytes: JPEG_WITH_GPS });
+    const answer = (await response.json()) as { attachment: { size: number } };
+    const kept = (stored()[0]?.args[1] as Uint8Array).byteLength;
+    expect(kept).not.toBe(JPEG_WITH_GPS.byteLength);
+    expect(inserted[0]?.attachmentSizeBytes).toBe(kept);
+    expect(answer.attachment.size).toBe(kept);
+  });
+});
+
+describe('POST /uploads/chat: sent again under its key (002:T242)', () => {
+  const KEY = '0199d0a0-0000-7000-8000-0000000000a1';
+  const again = { filename: 'تجويد.pdf', bytes: pdfBytes(), idempotencyKey: KEY };
+
+  it('answers the first’s message, and stores, inserts and tells nothing again', async () => {
+    const first = await upload(again);
+    expect(first.status).toBe(201);
+    const answer = await first.json();
+    // The enrollment ended meanwhile: the message went, and says so.
+    terms.set(ENROLLMENT, {
+      ...(terms.get(ENROLLMENT) as ChatEnrollmentTerms),
+      status: 'completed',
+    });
+    const second = await upload(again);
+    expect(second.status).toBe(201);
+    expect(await second.json()).toEqual(answer);
+    expect(inserted).toHaveLength(1);
+    expect(stored()).toHaveLength(1);
+    expect(removed()).toEqual([]);
+    expect(published).toHaveLength(2);
+  });
+
+  it('removes the copy it stored beside a first that committed meanwhile, and answers the first’s', async () => {
+    const answered = await (await upload(again)).json();
+    const [committed] = [...keys.values()];
+    keys = new Map();
+    twin = () => {
+      if (committed !== undefined) keys.set(committed.id, committed);
+    };
+    const response = await upload(again);
+    expect(response.status).toBe(201);
+    expect(await response.json()).toEqual(answered);
+    expect(inserted).toHaveLength(1);
+    expect(stored()).toHaveLength(2);
+    expect(removed().map(({ args }) => args[0])).toEqual([stored()[1]?.args[0]]);
+    expect(published).toHaveLength(2);
+  });
+
+  it('is free again after a failure, its file removed', async () => {
+    insertFails = true;
+    expect((await upload(again)).status).toBe(500);
+    insertFails = false;
+    expect((await upload(again)).status).toBe(201);
+    expect(inserted).toHaveLength(1);
+    expect(stored()).toHaveLength(2);
+    expect(removed()).toHaveLength(1);
+  });
+
+  it.each([
+    ['another file', { bytes: Buffer.concat([pdfBytes(), Buffer.from('\n%')]) }],
+    ['another name', { filename: 'غيره.pdf' }],
+  ])('refuses the key with %s CONFLICT, nothing stored', async (_name, other) => {
+    await (await upload(again)).arrayBuffer();
+    const response = await upload({ ...again, ...other });
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toMatchObject({ error: { code: 'CONFLICT' } });
+    expect(stored()).toHaveLength(1);
+    expect(inserted).toHaveLength(1);
+  });
+
+  it('is the sender’s own: the other party’s same key is another upload', async () => {
+    await (await upload(again)).arrayBuffer();
+    expect((await upload({ ...again, bearer: 't-teacher' })).status).toBe(201);
+    expect(inserted.map(({ senderUserId }) => senderUserId)).toEqual([STUDENT, TEACHER]);
+  });
+
+  it('answers NOT_FOUND for a message purged since, logged with its ids', async () => {
+    await (await upload(again)).arrayBuffer();
+    if (lastRow !== null) lastRow = { ...lastRow, attachmentFilename: null, purgedAt: SENT };
+    lines = [];
+    const response = await upload(again);
+    expect(response.status).toBe(404);
+    await response.arrayBuffer();
+    expect(stored()).toHaveLength(1);
+    expect(lines.filter((line) => line['msg'] === 'A chat call was refused')).toEqual([
+      expect.objectContaining({ messageId: MESSAGE, userId: STUDENT, reason: 'purged' }),
+    ]);
+  });
+
+  it('refuses a malformed key VALIDATION_FAILED, naming the field, before any read', async () => {
+    const response = await upload({ ...again, idempotencyKey: 'short' });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+      error: { code: 'VALIDATION_FAILED', details: [{ path: 'idempotencyKey' }] },
+    });
+    expect(trace).toEqual([]);
+  });
+
+  it('with no key, as an installed app sends it, is not keyed: two uploads, two messages', async () => {
+    const { idempotencyKey: _none, ...plain } = again;
+    await (await upload(plain)).arrayBuffer();
+    await (await upload(plain)).arrayBuffer();
+    expect(inserted).toHaveLength(2);
+    expect(stored()).toHaveLength(2);
+    expect(keys.size).toBe(0);
   });
 });
