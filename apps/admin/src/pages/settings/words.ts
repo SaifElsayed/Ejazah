@@ -91,6 +91,15 @@ export function switchIsOn(setting: Pick<AdminSetting, 'value' | 'default'>): bo
 export const SWITCH_EFFECTS: Readonly<
   Record<string, Readonly<Record<SwitchAct, readonly MessageKey[]>>>
 > = {
+  // 002:T250 (SRS DEC-165): off hides every booking button and refuses a new booking (`feature_off`);
+  // what is booked goes on.
+  new_bookings_enabled: {
+    on: ['admin.settings.switch.effects.newBookingsShow'],
+    off: [
+      'admin.settings.switch.effects.newBookingsHide',
+      'admin.settings.switch.effects.newBookingsKept',
+    ],
+  },
   programme_enabled: {
     on: ['admin.settings.switch.effects.ijazahOn'],
     off: ['admin.settings.switch.effects.ijazahOff', 'admin.settings.switch.effects.keptActive'],

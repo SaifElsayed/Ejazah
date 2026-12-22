@@ -54,7 +54,6 @@ import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
-
 import { participantReasonOf, reasonTooLong } from '../../sessions/reason';
 import {
   assessmentPostponeRefusal,

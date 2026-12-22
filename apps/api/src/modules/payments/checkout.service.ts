@@ -187,6 +187,8 @@ import {
   type HeldOrdersOf,
   type HoldTerms,
   lockOrderTarget,
+  newBookingsOff,
+  newBookingsOn,
   type OrderStandings,
   PayableCheckout,
   type PayableProgrammeOrderOf,
@@ -611,7 +613,8 @@ export interface CheckoutSteps {
  * pushes' port, handed to the placement (the failed order's record pushes nothing, Major 2).
  * 006:T039: `log`, where the placement logs a refusal of the weekly times. 006:T056: `countries`,
  * pricing's check of the country (FR-805), on the hold, Pay and a renewal's payment; none bound, none
- * is refused for its country. 006:T059: `prices`, the summary's in the hold's country.
+ * is refused for its country. 006:T059: `prices`, the summary's in the hold's country. 002:T250:
+ * `newBookings`, the switch Pay reads under its locks; none bound, Pay fails closed.
  */
 export function checkoutStepsOver(
   database: Database,
@@ -622,8 +625,10 @@ export function checkoutStepsOver(
   countries?: PayableCountries,
   prices?: CheckoutPrices,
   quotes?: Quotes,
+  newBookings: () => Promise<boolean> = () =>
+    Promise.reject(new Error('checkout: no reader of the new-bookings switch is bound')),
 ): CheckoutSteps {
-  const pay = payStoreOver(payableProgrammeOrderAmong, quotes);
+  const pay = payStoreOver(payableProgrammeOrderAmong, newBookings, quotes);
   return {
     currentHold: (tx, student, rule) => currentHoldOf(tx, student, rule, undefined, prices),
     feeInCountry: (tx, hold, fee_usd_cents) => feeInCountry(tx, hold, fee_usd_cents, quotes),
@@ -837,6 +842,8 @@ export class CheckoutService {
     };
     const stored = await this.#idempotency.completed<StoredHold>(request);
     if (stored !== undefined) return this.#namedAgain(student, stored);
+    // 002:T250 (DEC-165): before anything is placed, or a previous order is cancelled.
+    if (!(await newBookingsOn(this.#settings))) throw newBookingsOff();
     const recordedFailed = new Set<string>();
     for (;;) {
       const terms = await readHoldTerms(this.#settings, this.#now());
@@ -955,6 +962,8 @@ export class CheckoutService {
     if (stored !== undefined) {
       return { enrollmentId: enrollmentOf(stored), ...(await this.#answerAgain(stored)) };
     }
+    // 002:T250 (DEC-165): before the gateway; `enrollOnHold` reads it again under the locks.
+    if (!(await newBookingsOn(this.#settings))) throw newBookingsOff();
     const now = this.#now();
     const terms = await readHoldTerms(this.#settings, now);
     const { leadHours } = terms;

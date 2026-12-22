@@ -662,6 +662,9 @@ export {
   createBookAgainServices,
   heldAnAssessment,
 } from './book-again.service.js';
+// 002:T250 (SRS DEC-165): the switch of every new booking and its refusal, asked by `checkout.hold` and
+// `checkout.pay` (payments) and read by `platform.publicConfig`.
+export { NEW_BOOKINGS_SETTING, newBookingsOff, newBookingsOn } from './new-bookings.js';
 export { offerSessionCountOf } from './programmes.repository.js';
 // 006:T028 (SRS DEC-116, FR-754): the recitation renewal; at the package's end its page (`due`) and its
 // step (`openAtEnd`), run by the `advance-programmes` sweep (PR #165 r1 Major 1, not the close hook).

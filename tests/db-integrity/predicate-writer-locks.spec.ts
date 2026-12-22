@@ -310,7 +310,7 @@ async function payWorld(): Promise<PayWorld> {
 }
 
 // 006:T009 (rule d): Pay's store takes payments' read of a payable programme order (Q-C5 (a)).
-const store = payStoreOver(payableProgrammeOrderAmong);
+const store = payStoreOver(payableProgrammeOrderAmong, async () => true);
 
 /** Pay's checks before the gateway, run before the race as `checkout.pay` runs them. */
 function targetOf(world: PayWorld): Promise<PayTarget> {

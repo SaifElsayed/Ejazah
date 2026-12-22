@@ -60,6 +60,8 @@ function administration(before: unknown) {
 // 006:T037 (B-MW; SRS §3.14, DEC-121, DEC-124): multiple weekly times and the three time changes join
 // the top switches, after the later package's.
 const TOP = [
+  // 002:T250 (SRS §3.14, DEC-165): every new booking, the first.
+  'new_bookings_enabled',
   'programme_enabled',
   'recitation_programme_enabled',
   'book_again_enabled',

@@ -338,6 +338,8 @@ type Held = Awaited<ReturnType<typeof holdIn>>;
 
 const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
+  // 002:T250 (SRS DEC-165): new bookings, on as seeded.
+  new_bookings_enabled: 1,
   slot_hold_grace_minutes: 5,
   first_session_lead_hours: 24,
   slot_release_buffer_weeks: 0,

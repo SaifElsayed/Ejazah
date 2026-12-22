@@ -63,6 +63,8 @@ const STORED: Readonly<Record<string, unknown>> = {
   notification_centre_enabled: 1,
   // 004:T093: not the seed's 5, so the answer can only come from the row.
   room_end_warning_minutes: 7,
+  // 002:T250: off, not the seed's 1, so the answer can only come from the row.
+  new_bookings_enabled: 0,
 };
 
 const CHECKOUT_KEYS = [
@@ -162,6 +164,8 @@ describe('platform.publicConfig (T038, FR-145)', () => {
       notificationCentre: true,
       // 004:T093 (rule d): the room's end warning, from its row.
       roomEndWarningMinutes: 7,
+      // 002:T250 (rule d): new bookings, off as the row says.
+      newBookings: false,
     });
   });
 
@@ -468,6 +472,29 @@ describe('platform.publicConfig’s roomEndWarningMinutes (004:T093)', () => {
       await expect(
         fixture({ room_end_warning_minutes: value }).caller.platform.publicConfig(),
       ).rejects.toMatchObject({ cause: expect.any(SettingError) });
+    }
+  });
+});
+
+// 002:T250 (SRS §3.14, DEC-165): whether a new booking may start, from `new_bookings_enabled`; a
+// missing or invalid row fails closed.
+describe('platform.publicConfig’s newBookings (002:T250)', () => {
+  it('answers it from its row, on and off', async () => {
+    for (const [stored, newBookings] of [
+      [1, true],
+      [0, false],
+    ] as const) {
+      await expect(
+        fixture({ new_bookings_enabled: stored }).caller.platform.publicConfig(),
+      ).resolves.toMatchObject({ newBookings });
+    }
+  });
+
+  it('fails closed on a missing and an invalid row', async () => {
+    for (const stored of [undefined, 2]) {
+      await expect(
+        fixture({ new_bookings_enabled: stored }).caller.platform.publicConfig(),
+      ).rejects.toThrow();
     }
   });
 });

@@ -1556,6 +1556,10 @@
       "availableSlots": "Available slots",
       "continueToPayment": "Continue to payment",
       "inYourZone": "{slot} in your time",
+      "newBookings": {
+        "off": "Booking is not available at the moment. You can browse the teachers and packages.",
+        "turnedOff": "Booking is not available now. Nothing was booked."
+      },
       "noSlots": {
         "action": "Choose another package",
         "text": "Every slot of the teacher with this length is booked.",

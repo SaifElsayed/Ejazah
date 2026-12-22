@@ -21,7 +21,7 @@ import { inBothDirections, renderIn, unmarked } from '../../../design/primitives
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatMoney, formatTime } from '../../../lib/formatters';
-import { fakeApi } from '../../shared/__tests__/api-double';
+import { fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { beforeTheQuotes, quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
 
@@ -487,6 +487,14 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
     expect(await screen.findByText('منتهٍ')).toBeTruthy();
     expect(texts()).not.toContain('انتهت مهلة الدفع');
     expect(again('rtl')).toBeNull();
+  });
+
+  it('«احجز من جديد» hidden while new bookings are off (002:T250)', async () => {
+    newBookingsOff(mockApi);
+    closed({}, { bookAgainOpen: true });
+    await renderIn('rtl', panel('closed', undefined, jest.fn())());
+    expect(await screen.findByText('انتهت مهلة الدفع')).toBeTruthy();
+    await waitFor(() => expect(again('rtl')).toBeNull());
   });
 
   it('«احجز من جديد» only where the server says booking again is open', async () => {

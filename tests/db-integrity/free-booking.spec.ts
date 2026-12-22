@@ -76,6 +76,8 @@ const FEE = 50_000;
 
 const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
+  // 002:T250 (SRS DEC-165): new bookings, on as seeded.
+  new_bookings_enabled: 1,
   slot_hold_grace_minutes: 5,
   first_session_lead_hours: 24,
   slot_release_buffer_weeks: 0,
@@ -611,6 +613,35 @@ describe('a double tap (count 1)', () => {
     await expect(first).resolves.toMatchObject({ enrollmentId: expect.any(String) });
     expect(await second).toBe('free_used_up');
     expect(await database.enrollment.count({ where: { studentUserId: student } })).toBe(1);
+  });
+});
+
+describe('a free booking while new bookings are off (002:T250, SRS DEC-165)', () => {
+  it('is refused feature_off, the offer still open: nothing written', async () => {
+    const offerId = await freshOffer();
+    const on = await teacher();
+    const student = await person();
+    const { holdId, quoted } = await hold(student, on);
+    SETTINGS['new_bookings_enabled'] = 0;
+    try {
+      await expect(
+        freeServices().bookFree(studentOf(student), {
+          holdId,
+          quoted,
+          idempotencyKey: `free-book-${randomUUID()}`,
+        }),
+      ).rejects.toMatchObject({
+        code: 'CONFLICT',
+        details: [
+          { path: 'cause', code: 'feature_off' },
+          { path: 'switch', code: 'new_bookings' },
+        ],
+      });
+    } finally {
+      SETTINGS['new_bookings_enabled'] = 1;
+    }
+    expect(await database.enrollment.count({ where: { studentUserId: student } })).toBe(0);
+    expect(await database.programme.count({ where: { freeOfferId: offerId } })).toBe(0);
   });
 });
 

@@ -312,7 +312,7 @@ async function pay(on: Offer, studentId: string, holdId: string): Promise<string
     track: on.track,
   };
   // 006:T009 (rule d): Pay's store takes payments' read of a payable programme order (Q-C5 (a)).
-  const store = payStoreOver(payableProgrammeOrderAmong);
+  const store = payStoreOver(payableProgrammeOrderAmong, async () => true);
   const target = await database.$transaction((tx) =>
     payTargetOf(tx, { studentUserId: studentId, holdId, at: NOW }, quoted, store),
   );

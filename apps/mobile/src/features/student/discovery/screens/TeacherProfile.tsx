@@ -54,6 +54,7 @@ import { Chain } from '../../../shared/credentials/components/Chain';
 import { ReportEntry } from '../../../shared/reports';
 import { BookingSheet } from '../../booking';
 import { BackBar, StackScreen } from '../../../shared/screen';
+import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { ProfilePackage } from '../components/ProfilePackage';
 import { usePackageName, useRiwayaName } from '../../../shared/packages';
@@ -127,6 +128,16 @@ function ChooseSlot({
   const packageNameOf = usePackageName();
   // R3 integration, the owner's six subject-name lines (a): the programme's package by its name too.
   const named = packageNameOf({ track: item.track, riwaya: item.ijazah?.riwaya });
+  // 002:T250: new bookings turned off, the line in place of the button.
+  if (!useNewBookingsOpen()) {
+    return (
+      <ActionBar>
+        <Text variant="callout" align="center">
+          {t('student.booking.newBookings.off')}
+        </Text>
+      </ActionBar>
+    );
+  }
   return (
     <ActionBar>
       <Button

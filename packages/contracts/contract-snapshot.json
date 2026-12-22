@@ -9308,6 +9308,7 @@
           "$.checkout.confirmingPollWindowMinutes": { "required": true, "type": "integer" },
           "$.checkout.processingPollSeconds": { "required": true, "type": "integer" },
           "$.moveRequest": { "type": "boolean" },
+          "$.newBookings": { "type": "boolean" },
           "$.notificationCentre": { "type": "boolean" },
           "$.packageCreation": { "type": "object" },
           "$.packageCreation.ijazah": { "required": true, "type": "boolean" },

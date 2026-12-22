@@ -103,6 +103,8 @@ const settings: SettingsReader = {
     schema.parse(
       {
         slot_hold_ttl_minutes: 10,
+        // 002:T250 (SRS DEC-165): new bookings, on as seeded.
+        new_bookings_enabled: 1,
         slot_hold_grace_minutes: 5,
         first_session_lead_hours: 24,
         slot_release_buffer_weeks: 0,
@@ -278,6 +280,8 @@ interface World {
   readonly payTargetError?: Error;
   /** T104: the teacher's share setting, when not the seed's 70. */
   readonly sharePercent?: number;
+  /** 002:T250 (DEC-165): `new_bookings_enabled` as it is now; mutable, on by default. */
+  newBookings?: 0 | 1;
   /** 006:T027 (Q-m1 (a)): the assessment's percent setting, when not the seed's 70. */
   readonly assessmentPercent?: number;
   /** 006:T027: the assessment's fee setting, when not 200 EGP. */
@@ -605,6 +609,9 @@ function setUp(world: World = {}) {
   const service = new CheckoutService({
     settings: {
       read: (key, schema) => {
+        if (key === 'new_bookings_enabled' && world.newBookings !== undefined) {
+          return Promise.resolve(schema.parse(world.newBookings));
+        }
         if (key === 'teacher_share_percent' && world.sharePercent !== undefined) {
           return Promise.resolve(schema.parse(world.sharePercent));
         }
@@ -905,6 +912,57 @@ describe('checkout.hold (FR-BOOK-12, FR-357)', () => {
   it('stops when the order it recorded failed comes back payable, rather than loop', async () => {
     const { service } = setUp({ placements: [payable()] });
     await expect(service.hold(student, holdInput)).rejects.toThrow(/came back payable/);
+  });
+});
+
+// 002:T250 (SRS §3.14, DEC-165): the switch of every new booking.
+describe('checkout while new bookings are off (002:T250)', () => {
+  const FEATURE_OFF = [
+    { path: 'cause', code: 'feature_off' },
+    { path: 'switch', code: 'new_bookings' },
+  ];
+
+  it('hold: refused before anything is placed or a previous order cancelled', async () => {
+    const { service, log } = setUp({ newBookings: 0, placements: [payable(), heldAnswer] });
+    const refused = await refusal(service.hold(student, holdInput));
+    expect([refused.code, refused.details]).toEqual(['CONFLICT', FEATURE_OFF]);
+    expect(log).toEqual([['key read', 'checkout.hold']]);
+  });
+
+  it('pay: refused before the gateway, nothing read of the hold and nothing written', async () => {
+    const { service, log, inserted } = setUp({ newBookings: 0 });
+    const refused = await refusal(service.pay(student, payInput));
+    expect([refused.code, refused.details]).toEqual(['CONFLICT', FEATURE_OFF]);
+    expect(log).toEqual([['key read', 'checkout.pay']]);
+    expect(inserted).toEqual([]);
+  });
+
+  it('a hold and a payment already answered are answered again with the switch off since', async () => {
+    const world: World = {};
+    const { service } = setUp(world);
+    const held = await service.hold(student, holdInput);
+    const paid = await service.pay(student, payInput);
+    world.newBookings = 0;
+    await expect(service.hold(student, holdInput)).resolves.toEqual(held);
+    await expect(service.pay(student, payInput)).resolves.toMatchObject({
+      enrollmentId: paid.enrollmentId,
+    });
+  });
+
+  it('a running subscription is untouched: the retry of an order, a programme’s payment and its next month each reach the gateway', async () => {
+    const asked = { enrollmentId: ENROLLMENT, saveCard: false, idempotencyKey: KEY };
+    const quiet = { info: () => undefined };
+    const [retry, first, month] = [
+      setUp({ newBookings: 0 }),
+      setUp({ newBookings: 0 }),
+      setUp({ newBookings: 0 }),
+    ];
+    await retry.service.retry(student, retryInput);
+    await first.service.programmePay(student, { ...asked, plan: 'in_full' }, quiet);
+    await month.service.programmeRenew(student, asked, quiet);
+    for (const { log } of [retry, first, month]) {
+      expect(log.filter(([kind]) => kind === 'gateway create')).toHaveLength(1);
+    }
   });
 });
 

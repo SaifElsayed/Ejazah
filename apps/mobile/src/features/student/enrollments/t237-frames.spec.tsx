@@ -20,12 +20,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, unmarked } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatTime, formatWeekday } from '../../../lib/formatters';
-import { fakeApi } from '../../shared/__tests__/api-double';
+import { fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { quoteServed } from '../programme/__tests__/egypt-quote';
 import { AssessmentBooked } from '../programme/screens/AssessmentBooked';
 import { FreeAssessmentConfirm } from '../programme/screens/FreeAssessmentConfirm';
@@ -375,6 +375,28 @@ describe('the details in each programme state open its own page (diff B #24–#2
           await screen.findByText(said(direction, 'programme.student.cancel.dialog.text')),
         ).toBeTruthy();
       },
+    );
+  });
+
+  it('«انتهت مهلة دفع العرض» while new bookings are off (002:T250): no «احجز من جديد»', async () => {
+    newBookingsOff(mockApi);
+    mockApi.api.enrollments.get.query.mockResolvedValue(
+      detail({
+        status: 'cancelled',
+        programme: { state: 'closed', payBy: PAY_BY, payReminderFrom: null },
+      }),
+    );
+    mockApi.api.programme.get.query.mockResolvedValue(
+      programme({ state: 'closed', payBy: PAY_BY, offerLapsed: { bookAgainOpen: true } }),
+    );
+    await renderIn('rtl', within(() => <EnrollmentDetail />)());
+    expect(
+      await screen.findByRole('header', { name: said('rtl', 'programme.student.lapsed.title') }),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        screen.queryByRole('button', { name: said('rtl', 'programme.student.lapsed.bookAgain') }),
+      ).toBeNull(),
     );
   });
 

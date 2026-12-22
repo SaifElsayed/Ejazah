@@ -10,6 +10,9 @@
 //     reaches the checks and is refused by its cause (the world's programme package is an ijazah one,
 //     so `assessment_needed` or `feature_off`); the other gender's student's hold and the own hold
 //     named by a same-gender stranger answer as holds that never existed: the switch leaks nothing.
+//   - `checkout.hold` while new bookings are off (002:T250, SRS DEC-165): refused by its cause and
+//     switch the same on a teacher the student sees and on the other gender's, so the refusal says
+//     nothing of the other gender's teacher.
 //   - the «agreed» answer once the offer is sent (`not_held_offer_sent`, FR-756's note): the own
 //     teacher is refused by that cause and nothing is written (a refusal is still taken); the other
 //     gender's parties and a same-gender stranger naming the session answer as one that never existed.
@@ -49,7 +52,9 @@ const TIMEOUT_MS = 180_000;
 const key = () => `top-switches-${randomUUID()}`;
 
 /** The code and the cause a refusal carries through the surface. */
-async function refusalOf(attempt: () => Promise<unknown>): Promise<{ code: unknown; cause: unknown }> {
+async function refusalOf(
+  attempt: () => Promise<unknown>,
+): Promise<{ code: unknown; cause: unknown }> {
   const thrown: unknown = await attempt().then(
     () => 'answered where it must be refused',
     (error: unknown) => error,
@@ -125,6 +130,28 @@ describe.each(directions)(
       } finally {
         await Promise.all([surface.endHolds(requester), surface.endHolds(other)]);
       }
+    });
+
+    it('checkout.hold while new bookings are off: one refusal for a visible teacher, the other gender’s and one that never existed', async () => {
+      const surface = await discoverySurface();
+      await surface.endHolds(requester);
+      const mine = surface.student(requester).caller;
+      const [own, theirs] = [
+        visibleTo(surface.world, requester)[0],
+        visibleTo(surface.world, other)[0],
+      ];
+      if (own === undefined || theirs === undefined) throw new Error('no visible teacher');
+      const holdOf = (packageId: string, slotId: string) => () =>
+        mine.checkout.hold({ packageId, slotId, idempotencyKey: key() });
+      await withWorldSetting('new_bookings_enabled', 0, async () => {
+        for (const attempt of [
+          holdOf(own.programmePackageId, own.slotId),
+          holdOf(theirs.programmePackageId, theirs.slotId),
+          holdOf(randomUUID(), randomUUID()),
+        ]) {
+          expect(await refusalOf(attempt)).toEqual({ code: 'CONFLICT', cause: 'feature_off' });
+        }
+      });
     });
 
     it('the «agreed» answer once the offer is sent: not_held_offer_sent to its teacher, hidden from the other gender and a stranger', async () => {

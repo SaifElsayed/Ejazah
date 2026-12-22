@@ -118,6 +118,7 @@ import { StackScreen } from '../../../shared/screen';
 import { LoadError } from '../../../shared/states';
 import { ENROLLMENTS_ROUTE } from '../../checkout/outcome';
 import { openProgrammeCheckout } from '../../checkout/hosted';
+import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { useProgramme, useProgrammeActions } from '../api';
 import {
   type OfferView,
@@ -210,6 +211,8 @@ function Programme({
   const badge = STATE_BADGE[programme.state];
   // 003:T137 Q2 (أ): the offer's lines name the teacher by the student's own gender.
   const gender = useMe().data?.gender ?? 'male';
+  // 002:T250: «احجز من جديد» only while new bookings are on.
+  const newBookings = useNewBookingsOpen();
 
   return (
     <Card variant="surface">
@@ -250,7 +253,7 @@ function Programme({
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
           charged={programme.offer?.price?.assessmentPaid}
           gender={gender}
-          onBookAgain={programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
+          onBookAgain={newBookings && programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
         />
       )}
       {view.offer === null || programme.offer === null ? null : (
@@ -818,21 +821,17 @@ function usePayChoice({
     </View>
   );
   const button = (
-      <Button
-        label={
-          amount === null
-            ? t(
-                plan === 'monthly'
-                  ? 'programme.student.pay.monthly'
-                  : 'programme.student.pay.inFull',
-              )
-            : t('programme.student.pay.amount', { amount })
-        }
-        layout="block"
-        loading={busy}
-        disabled={oneTick}
-        onPress={() => onPay(plan, consent.consents)}
-      />
+    <Button
+      label={
+        amount === null
+          ? t(plan === 'monthly' ? 'programme.student.pay.monthly' : 'programme.student.pay.inFull')
+          : t('programme.student.pay.amount', { amount })
+      }
+      layout="block"
+      loading={busy}
+      disabled={oneTick}
+      onPress={() => onPay(plan, consent.consents)}
+    />
   );
   return { body, button };
 }
@@ -1168,6 +1167,8 @@ export function ProgrammeScreen({
   const format = useFormatters();
   const when = useWhen(zone);
   const gender = useMe().data?.gender ?? 'male';
+  // 002:T250: «احجز من جديد» only while new bookings are on.
+  const newBookings = useNewBookingsOpen();
   const { actions, busy, failure, act, checkout } = useProgrammeAct(enrollmentId);
   const view = programmeViewOf(programme);
   const assessed = programme.assessmentKind !== 'none';
@@ -1186,7 +1187,7 @@ export function ProgrammeScreen({
         })}
         actions={
           <>
-            {programme.offerLapsed?.bookAgainOpen === true ? (
+            {newBookings && programme.offerLapsed?.bookAgainOpen === true ? (
               <Button
                 label={t('programme.student.lapsed.bookAgain')}
                 layout="block"
