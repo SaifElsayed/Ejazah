@@ -88,6 +88,17 @@ describe('the store build’s updates, icon and opening screen', () => {
     expect(eas.build['development']?.channel).toBe('development');
   });
 
+  // The owner's word of 2026-12-22: the two-phone trial runs the store build's own settings, as a
+  // file his phones install without Play. Anything else it set would make the trial prove less.
+  it('has a trial profile that is the production one, as an installable file', () => {
+    const eas = require('../../eas.json') as { build: Record<string, unknown> };
+    expect(eas.build['trial']).toEqual({
+      extends: 'production',
+      distribution: 'internal',
+      android: { buildType: 'apk' },
+    });
+  });
+
   it('has one white icon, and an opening screen for light and for dark', () => {
     expect(config.icon).toBe('./assets/icon/icon.png');
     expect(config.android?.adaptiveIcon).toEqual({

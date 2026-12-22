@@ -137,6 +137,20 @@ expo.dev (values there only, never in a file or a message):
 uploaded to EAS (it is ignored), so a value missing from the environment is
 missing from the build.
 
+**The trial on two phones, before the upload (the owner, 2026-12-22).** The
+`trial` profile is the `production` one, its environment, its channel and its
+EAS key included, built as an APK the phones install from a link: `npx eas-cli
+build -p android --profile trial`, from `apps/mobile`. It spends no version
+code, since nothing is uploaded to Play. It is not Play's internal test, whose
+members do not get the closed test until they leave it. Three checks belong to it:
+
+1. Its runtime version on expo.dev equals `npx expo-updates
+   runtimeversion:resolve --platform android` here («A fix without the store»).
+2. An update published to the channel `production` reaches it (T249), before any
+   store build listens on that channel.
+3. It is uninstalled from both phones before the app is installed from Play:
+   Play signs with another key, so Android refuses one over the other.
+
 **The version code.** `app.json`'s `version` is the name people see, semantic
 (`1.0.0`; `1.0.x` a fix, `1.x.0` features). `android.versionCode` is the number
 Play compares, and the one the minimum-build gate (T184) and Sentry's
@@ -1126,6 +1140,7 @@ Description=Ijazah backup
 Type=oneshot
 WorkingDirectory=<checkout>
 EnvironmentFile=/etc/ijazah/backup.env
+Environment=HOME=/root TMPDIR=/var/tmp
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts dump
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts copy-documents
 ExecStartPost=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${BACKUP_HEARTBEAT_URL}
@@ -1168,7 +1183,8 @@ drill below did.
   nothing else (002:T222): a leaked backup token then deletes no dump younger than
   that, and the script's own prune at 14 days still passes. Never on `docs/` or
   `docs-gone/`: an erasure moves and deletes there. After the first run, check that
-  deleting the fresh dump with the backup's own token is refused.
+  deleting the fresh dump with the backup's own token is refused: R2 answers 409,
+  `ObjectLockedByBucketPolicy`.
 - **The region: Cloudflare R2, jurisdiction `eu`, for both buckets** (the owner,
   2026-12-17; research R-19). A jurisdiction bucket has its own endpoint,
   `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`, unreachable from the
@@ -1249,10 +1265,10 @@ tables and 809,798 rows compared, every count equal; one encrypted column
 (`admin_users.mfa_secret_encrypted` of the seeded administrator) read from the
 restored copy with the integrity database's `ENCRYPTION_KEY`. The programs ran
 inside the database container; the upload, the prune and the documents' copy
-are proved against an in-memory S3 (`tests/ops/backup.spec.ts`). Still the
-owner's: the first run against the real buckets once they exist, and PLAN.md's
-drill on the server in Phase 6 (restore a dump
-into a new database, check it as in step 4, and write the date here).
+are proved against an in-memory S3 (`tests/ops/backup.spec.ts`). On the
+server, 2026-12-22: the first run against the real buckets, that dump restored
+into a new database (68 tables, every count equal; dropped after), and the
+lock's refusal.
 
 ## Leaked credential
 
