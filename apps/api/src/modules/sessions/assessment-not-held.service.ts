@@ -538,14 +538,14 @@ export function createAssessmentNotHeld({
             if (time === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
             requested = requestedOf(time);
           }
-          const claim: Parameters<AssessmentSide['recordClaim']>[2] = {
+          const claimed = await assessments.recordClaim(tx, locked.terms.id, {
             by: locked.party,
             at,
             reason: asked.reason,
             sessionId: session.id,
             requested,
-          };
-          if (!(await assessments.recordClaim(tx, locked.terms.id, claim))) {
+          });
+          if (!claimed) {
             throw new Error('not-held: a claim read absent under its lock was not written');
           }
           tell(live, locked);
