@@ -83,6 +83,19 @@ describe('the store build’s updates, icon and opening screen', () => {
     expect(ignored).toContain('**/eas-environment-secrets/**');
   });
 
+  // The first release build stopped here (EAS 8dff8597, 2026-12-22): SDK 58 shrinks a release with R8,
+  // which refuses a class the video library names and does not carry. The rule names that class alone.
+  it('lets the release build pass the one class the video library leaves out, and no other', () => {
+    const module = join(__dirname, '../../modules/room-keep-alive/android');
+    const rules = readFileSync(join(module, 'consumer-rules.pro'), 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '' && !line.startsWith('#'));
+    expect(rules).toEqual(['-dontwarn livekit.org.jni_zero.JniZeroJni']);
+    expect(readFileSync(join(module, 'build.gradle'), 'utf8')).toContain(
+      "consumerProguardFiles 'consumer-rules.pro'",
+    );
+  });
+
   it('gives each EAS profile its own update channel', () => {
     const eas = require('../../eas.json') as { build: Record<string, { channel?: string }> };
     expect(eas.build['production']?.channel).toBe('production');
