@@ -60,7 +60,7 @@ export function OfflineBanner({ onRetry }: { readonly onRetry: () => void }) {
   const t = useT();
   return (
     <View accessibilityLiveRegion="polite" style={{ gap: tokens.space['1'] }}>
-      <Banner icon={{ name: 'wifi-off' }} tone="warning">
+      <Banner icon={{ name: 'wifi-off', size: 'sm' }} tone="neutral">
         {t('common.state.offline')}
       </Banner>
       <TextLink label={t('common.action.retry')} onPress={onRetry} />

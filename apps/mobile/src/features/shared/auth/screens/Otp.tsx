@@ -19,6 +19,7 @@ import {
   ActionBar,
   Banner,
   BarHeader,
+  Beside,
   Button,
   Field,
   Otp as OtpCells,
@@ -107,17 +108,9 @@ export function Otp() {
         >
           <OtpCells value={code} onChange={setCode} />
         </Field>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: tokens.space['3'],
-          }}
-        >
+        <Beside end={<TextLink label={t('auth.otp.changeEmail')} onPress={() => router.back()} />}>
           <Resend wait={wait} onResend={() => void resend()} />
-          <TextLink label={t('auth.otp.changeEmail')} onPress={() => router.back()} />
-        </View>
+        </Beside>
       </View>
     </StackScreen>
   );

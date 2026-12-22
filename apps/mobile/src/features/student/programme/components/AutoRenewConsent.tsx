@@ -14,14 +14,14 @@ import {
   type MoneyAmount,
   type ProgrammeConsents,
 } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { CheckRow, Text, TextLink } from '../../../../design/primitives';
-import { isolate, useLocale, useT } from '../../../../i18n';
+import { CheckRow, List } from '../../../../design/primitives';
+import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { formatMoney } from '../../../../lib/formatters';
+import { TermsSentence } from '../../../shared/terms-notice/components/TermsSentence';
 import { usePublicConfig } from '../../checkout/outcome-api';
 
 /** What the two ticks agree to. */
@@ -78,22 +78,13 @@ export function useAutoRenewConsent(amount: MoneyAmount | null): AutoRenewConsen
   };
 }
 
-const TERMS_LINK = '\u0000';
-const PRIVACY_LINK = '\u0001';
-/** The marks as `translate` puts them in the sentence: each value between isolates (T109). */
-const LINK_MARKS = new RegExp(`(${isolate(TERMS_LINK)}|${isolate(PRIVACY_LINK)})`);
-
 export function AutoRenewConsent({ consent }: { readonly consent: AutoRenewConsentState }) {
   const t = useT();
   const locale = useLocale();
   const { asked, ticks, setTicks } = consent;
   if (asked === null) return null;
-  const sentence = t('programme.student.termsConsent', {
-    terms: TERMS_LINK,
-    privacy: PRIVACY_LINK,
-  }).split(LINK_MARKS);
   return (
-    <View>
+    <List>
       <CheckRow
         label={t('programme.student.autoRenewConsent', {
           amount: formatMoney(asked.amount, locale),
@@ -103,34 +94,11 @@ export function AutoRenewConsent({ consent }: { readonly consent: AutoRenewConse
         top
       />
       <CheckRow
-        label={
-          // One template, each link where its placeholder is (R-MOBILE-8), as the sign-up's (T064).
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
-            {sentence.map((piece, at) =>
-              piece === isolate(TERMS_LINK) ? (
-                <TextLink
-                  key={at}
-                  label={t('onboarding.profile.termsLink')}
-                  variant="strong"
-                  onPress={() => router.push('/terms')}
-                />
-              ) : piece === isolate(PRIVACY_LINK) ? (
-                <TextLink
-                  key={at}
-                  label={t('onboarding.profile.privacyLink')}
-                  variant="strong"
-                  onPress={() => router.push('/privacy')}
-                />
-              ) : piece === '' ? null : (
-                <Text key={at}>{piece}</Text>
-              ),
-            )}
-          </View>
-        }
+        label={<TermsSentence sentence="programme.student.termsConsent" />}
         checked={ticks.terms}
         onChange={(terms) => setTicks({ ...ticks, terms })}
         top
       />
-    </View>
+    </List>
   );
 }

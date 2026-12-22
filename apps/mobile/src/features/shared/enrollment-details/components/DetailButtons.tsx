@@ -61,14 +61,14 @@ export function DetailButtons({
   const changeable = change.moveOne !== undefined || change.weekly !== undefined;
   if (onChat === undefined && !changeable) return null;
   return (
-    <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
       {onChat === undefined ? null : (
         <Button
           label={t('chat.thread.title')}
           variant="secondary"
           size="md"
-          layout="grow"
-          icon={{ name: 'message-square' }}
+          layout="half"
+          icon={{ name: 'message-square', size: 'sm' }}
           onPress={onChat}
         />
       )}
@@ -77,8 +77,8 @@ export function DetailButtons({
           label={t('common.enrollmentDetails.changeTime')}
           variant="secondary"
           size="md"
-          layout="grow"
-          icon={{ name: 'calendar' }}
+          layout="half"
+          icon={{ name: 'calendar', size: 'sm' }}
           onPress={() => setOpen(true)}
         />
       ) : null}

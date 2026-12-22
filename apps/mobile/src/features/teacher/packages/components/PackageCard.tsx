@@ -168,21 +168,23 @@ export function PackageCard({
               gap: tokens.space['2'],
             }}
           >
-            {/* 003:T135: the riwaya names the package; without one the track badge alone does. */}
-            {item.ijazah?.riwaya === undefined ? null : (
-              <Text variant="headline">
-                {t('common.format.ijazahIn', {
-                  riwaya: locale === 'ar' ? item.ijazah.riwaya.nameAr : item.ijazah.riwaya.nameEn,
-                })}
-              </Text>
-            )}
-            <TrackBadge track={item.track} />
+            {/* 003:T135: the riwaya names the package, its track beside it; T260: without one the
+                track's own name does, as the title. */}
+            <Text variant="headline">
+              {item.ijazah?.riwaya === undefined
+                ? t(TRACK_LABEL[item.track])
+                : t('common.format.ijazahIn', {
+                    riwaya: locale === 'ar' ? item.ijazah.riwaya.nameAr : item.ijazah.riwaya.nameEn,
+                  })}
+            </Text>
+            {item.ijazah?.riwaya === undefined ? null : <TrackBadge track={item.track} />}
           </View>
           <Text variant="caption" tone="muted">
             {t(stateLine(item, published), { count: item.activeEnrollmentCount })}
           </Text>
         </View>
-        <View ref={options} collapsable={false}>
+        {/* The dots stand at the card's own edge, their touch area reaching past it. */}
+        <View ref={options} collapsable={false} style={{ marginEnd: -tokens.space['2'] }}>
           <IconButton
             icon={{ name: 'ellipsis-vertical' }}
             variant="plain"

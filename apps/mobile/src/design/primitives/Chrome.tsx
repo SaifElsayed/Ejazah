@@ -3,6 +3,7 @@ import {
   type ComponentType,
   type ReactNode,
   useCallback,
+  useContext,
   useEffect,
   useMemo,
   useState,
@@ -15,7 +16,12 @@ import {
   type ViewProps,
   type ViewStyle,
 } from 'react-native';
-import { Gesture, GestureDetector, GestureHandlerRootView } from 'react-native-gesture-handler';
+import {
+  Gesture,
+  GestureDetector,
+  GestureHandlerRootView,
+  State,
+} from 'react-native-gesture-handler';
 import Reanimated, {
   Easing,
   FadeIn,
@@ -37,12 +43,13 @@ import { useTheme } from '../theme';
 import type { ColorScheme, ColorToken } from '../tokens';
 import { PressableIcon, TextLink } from './Button';
 import { Avatar } from './Containers';
+import { Foot, TabFoot, useFloor } from './foot';
 import { InputGroup } from './Forms';
 import { Glyph } from './Icon';
 import { Steps } from './Progress';
 import { Chip } from './Selection';
 import { MarkGlyph } from './glyphs';
-import { border, duration, layout, pressed, radius, shadow, size, space } from './style';
+import { border, duration, layout, pressed, radius, shadow, size, space, textCap } from './style';
 import {
   activeTab,
   type Capsule,
@@ -87,6 +94,8 @@ export interface NavHeaderProps {
 export interface PageIntroProps {
   readonly title: string;
   readonly lede?: string;
+  /** T260: the lede is a small line close under the title: today's date on a home. */
+  readonly small?: boolean;
 }
 
 /**
@@ -102,7 +111,7 @@ export interface ActionBarProps {
 
 /**
  * TabBar: one per role, the same component. T198, T199 (ADR 0030 D1): home is the logo's mark in a
- * circle, grey when away and the green knockout at home; the other tabs float beside it in a
+ * circle, grey when away and on its green circle at home; the other tabs float beside it in a
  * rounded capsule, one drawing each, a grey outline when inactive and the same drawing filled
  * green when active. A tab is named for the screen reader; the bar shows no words. Design:
  * `.tabbar--split`, `.tabbar__home`, `.tabbar__pill` in docs/design/redesign/tpl.html.
@@ -122,18 +131,16 @@ export interface TabBarProps {
 }
 
 /**
- * TabPager: R2 T213 (FR-207): the tab roots side by side in the icons' order, home first, above
+ * TabPager: R2 T213 (FR-207): the tab roots side by side in the icons' order, home first, under
  * the role's TabBar. The open one is shown; each other page sits a screen away on its own side and
  * is hidden from the screen reader and the finger. Home is no page while a tab is open. At launch
  * only the open root is drawn, so only its reads run; the first touch on the capsule draws every
- * other root, and a root once drawn stays. A route under the tabs that is no tab (the Teacher's
- * «باقاتي») is drawn alone by `lone`. Design: `.pgr` in the mock-up's pill block.
+ * other root, and a root once drawn stays. The bar floats over the pages, so a page ends its scroll
+ * above it (`TabFoot`, T258). Design: `.pgr` in the mock-up's pill block.
  */
 export interface TabPagerProps extends TabBarProps {
   /** Each tab root by its route, home's included. */
   readonly pages: Readonly<Record<string, () => Content>>;
-  /** The open route, drawn alone when it is no tab. */
-  readonly lone: () => Content;
   /** Called once, on the first touch on the capsule: the layout loads every other tab root. */
   readonly onWarm: () => void;
 }
@@ -169,7 +176,7 @@ export function AppHeader({ title, subtitle, actions }: AppHeaderProps) {
     <View
       style={{
         flexShrink: 0,
-        height: layout.header,
+        minHeight: layout.header,
         paddingHorizontal: layout.gutter,
         flexDirection: 'row',
         alignItems: 'center',
@@ -201,7 +208,6 @@ export function AppHeader({ title, subtitle, actions }: AppHeaderProps) {
 }
 
 export function NavHeader({ title, subtitle, back, trailing, steps }: NavHeaderProps) {
-  const t = useT();
   return (
     <View
       style={{
@@ -213,27 +219,19 @@ export function NavHeader({ title, subtitle, back, trailing, steps }: NavHeaderP
     >
       <View
         style={{
-          height: layout.header,
+          minHeight: layout.header,
           flexDirection: 'row',
           alignItems: 'center',
-          gap: space['1'],
+          gap: space['3'],
         }}
       >
-        <PressableIcon
-          icon={
-            back.kind === 'back' ? { name: 'chevron-left', size: 'lg' } : { name: 'x', size: 'lg' }
-          }
-          accessibilityLabel={t(back.kind === 'back' ? 'common.a11y.back' : 'common.a11y.close')}
-          onPress={back.onPress}
-          // `.back-btn`: the icon sits on the gutter, the touch target reaches past it.
-          style={{ marginStart: -space['3'] }}
-        />
+        <BackArrow back={back} />
         <View accessible accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
-          <Words variant="title-3" color="text" numberOfLines={1}>
+          <Words variant="title-3" color="text" numberOfLines={2}>
             {title}
           </Words>
           {subtitle === undefined ? null : (
-            <Words variant="caption" color="text-muted" numberOfLines={1}>
+            <Words variant="caption" color="text-muted" numberOfLines={2}>
               {subtitle}
             </Words>
           )}
@@ -242,6 +240,8 @@ export function NavHeader({ title, subtitle, back, trailing, steps }: NavHeaderP
           <View
             style={{
               marginStart: 'auto',
+              // T260: the title keeps the most of the bar; a long link beside it wraps.
+              maxWidth: '36%',
               flexDirection: 'row',
               alignItems: 'center',
               gap: space['2'],
@@ -256,43 +256,33 @@ export function NavHeader({ title, subtitle, back, trailing, steps }: NavHeaderP
   );
 }
 
-export function PageIntro({ title, lede }: PageIntroProps) {
+export function PageIntro({ title, lede, small = false }: PageIntroProps) {
   return (
-    <View style={{ gap: space['2'] }}>
+    <View style={{ gap: small ? space.half : space['2'] }}>
       <View accessible accessibilityRole="header">
         <Words variant="title-1" color="text">
           {title}
         </Words>
       </View>
-      {lede === undefined ? null : <Words color="text-muted">{lede}</Words>}
+      {lede === undefined ? null : (
+        <Words variant={small ? 'caption' : 'body'} color="text-muted">
+          {lede}
+        </Words>
+      )}
     </View>
   );
 }
 
 export function ActionBar({ layout: arrangement = 'column', note, children }: ActionBarProps) {
-  const { color } = useTheme();
   return (
-    <View
-      style={{
-        flexShrink: 0,
-        flexDirection: arrangement === 'row' ? 'row' : 'column',
-        alignItems: arrangement === 'row' ? 'center' : 'stretch',
-        gap: space['2'],
-        paddingTop: space['3'],
-        paddingHorizontal: layout.gutter,
-        paddingBottom: layout['inset-bottom'],
-        borderTopWidth: border.hairline,
-        borderTopColor: color.border,
-        backgroundColor: color.bg,
-      }}
-    >
+    <Foot row={arrangement === 'row'}>
       {children}
       {note === undefined ? null : (
         <Words variant="caption" color="text-muted" align="center">
           {note}
         </Words>
       )}
-    </View>
+    </Foot>
   );
 }
 
@@ -457,7 +447,7 @@ function pagerPlace(capsule: Capsule, rested: boolean, finger: number): number {
 export function TabBar(props: TabBarProps) {
   const open = props.items.findIndex((item) => item.route === props.activeRoute);
   const drag = useDrag(props.items.length, open);
-  return <Bar {...props} drag={drag} />;
+  return <Bar {...props} floor={useFloor(layout['inset-bottom'])} drag={drag} />;
 }
 
 /**
@@ -473,8 +463,14 @@ function Bar({
   items,
   activeRoute,
   drag,
+  floor,
   onCapsuleTouch,
-}: TabBarProps & { readonly drag: Drag; readonly onCapsuleTouch?: () => void }) {
+}: TabBarProps & {
+  readonly drag: Drag;
+  /** How far the bar stands from the screen's bottom edge (`useFloor`). */
+  readonly floor: number;
+  readonly onCapsuleTouch?: () => void;
+}) {
   const { scheme, color } = useTheme();
   const reduced = useReducedMotion();
   const capsuleSize = layout['tabbar-capsule'];
@@ -482,7 +478,7 @@ function Bar({
     height: capsuleSize,
     borderRadius: radius.full,
     backgroundColor: color['surface-raised'],
-    boxShadow: shadow('sm', color),
+    boxShadow: shadow('float', color),
   };
   const atHome = home.route === activeRoute;
   const open = items.findIndex((item) => item.route === activeRoute);
@@ -494,6 +490,10 @@ function Bar({
   // The home route a touch on the capsule left: its circle loses its green.
   const [left, setLeft] = useState<string | null>(null);
   const homeLit = atHome && left !== activeRoute;
+  // Another tab is open: home has its green again when it next is.
+  useEffect(() => {
+    if (!atHome) setLeft(null);
+  }, [atHome]);
   const go = useCallback(
     (index: number) => {
       const item = items[index];
@@ -517,11 +517,10 @@ function Bar({
     return (
       Gesture.Pan()
         .withTestId('tab-drag')
-        // The capsule takes the touch at once, so the drag, not the press, answers it.
-        .manualActivation(true)
-        .onTouchesDown((_event, manager) => {
-          manager.activate();
-        })
+        // T257: the first move takes the touch, however small. (Activating it on the touch itself
+        // never held on Android: the finger's down reaches `onTouchesDown` before the gesture
+        // begins, so no drag ever started.)
+        .minDistance(0)
         .onBegin((event) => {
           if (capsule === null) return;
           if (rested.value && open < 0) scheduleOnRN(setLeft, activeRoute);
@@ -536,9 +535,12 @@ function Bar({
           touch.value = event.x;
           finger.value = event.x;
         })
-        .onFinalize((_event, success) => {
+        .onFinalize((event, success) => {
           if (capsule === null) return;
-          if (!success) {
+          // A finger that lifts without a move ends the gesture unstarted: it is a tap, and opens
+          // the tab it is on as a release does. Taken away by the system, it opens nothing.
+          const tapped = !success && event.state === State.FAILED;
+          if (!success && !tapped) {
             const place = open < 0 ? homeCentre(capsule.centres) : (capsule.centres[open] ?? 0);
             if (open < 0) {
               shown.value = settle(reduced, 0, (to) => withTiming(to, fade));
@@ -576,14 +578,15 @@ function Bar({
   return (
     <GestureRoot
       accessibilityRole="tablist"
+      pointerEvents="box-none"
       style={{
-        flexShrink: 0,
+        position: 'absolute',
+        start: 0,
+        end: 0,
+        bottom: floor,
         flexDirection: 'row',
-        gap: space['2'],
-        paddingTop: space['2'],
+        gap: layout['tabbar-gap'],
         paddingHorizontal: layout.gutter,
-        paddingBottom: layout['inset-bottom'],
-        backgroundColor: color.bg,
       }}
     >
       <SkipEntering skipEntering>
@@ -599,11 +602,22 @@ function Bar({
           }}
         >
           <Fading look={homeLit ? 'lit' : 'unlit'}>
-            <MarkGlyph
-              knockout={homeLit}
-              size={capsuleSize}
-              color={homeLit ? 'primary' : 'text-muted'}
-            />
+            <View
+              style={{
+                width: capsuleSize,
+                height: capsuleSize,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: radius.full,
+                backgroundColor: homeLit ? color.active : 'transparent',
+              }}
+            >
+              <MarkGlyph
+                knockout={false}
+                size={capsuleSize}
+                color={homeLit ? (scheme === 'light' ? 'on-primary' : 'bg') : 'text-muted'}
+              />
+            </View>
           </Fading>
         </Tab>
         <GestureDetector gesture={pan}>
@@ -656,10 +670,10 @@ function Bar({
                 >
                   <Fading look={shines ? 'lit' : 'unlit'}>
                     <Glyph
-                      size="lg"
                       {...item.icon}
+                      size="bar"
                       fill={shines ? 'filled' : 'none'}
-                      color={shines ? 'primary' : 'text-muted'}
+                      color={shines ? 'active' : 'text-muted'}
                       knock={shines ? pill.fill : 'surface-raised'}
                     />
                   </Fading>
@@ -714,7 +728,7 @@ function Page({
   );
 }
 
-export function TabPager({ pages, lone, onWarm, ...bar }: TabPagerProps) {
+export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
   const { color } = useTheme();
   const { isRTL } = useDirection();
   const screen = useWindowDimensions().width;
@@ -726,11 +740,12 @@ export function TabPager({ pages, lone, onWarm, ...bar }: TabPagerProps) {
   const open = order.indexOf(bar.activeRoute);
   const drag = useDrag(bar.items.length, open - 1);
   const atHome = open === 0;
+  const floor = useFloor(layout['inset-bottom']);
   // Before the capsule is measured, each page is whole screens away; right to left, the next
   // tab's page is to the left.
   const side = isRTL ? -1 : 1;
   return (
-    <>
+    <TabFoot.Provider value={floor + layout['tabbar-capsule']}>
       <View style={{ flex: 1, overflow: 'hidden', backgroundColor: color.bg }}>
         {order.map((route, index) => {
           if (!warm && !opened.includes(route)) return null;
@@ -748,23 +763,18 @@ export function TabPager({ pages, lone, onWarm, ...bar }: TabPagerProps) {
             </Page>
           );
         })}
-        {open < 0 ? (
-          // A route under the tabs that is no tab sits at home's place.
-          <Page drag={drag} slot={-1} fallback={0} shown visible>
-            {lone()}
-          </Page>
-        ) : null}
       </View>
       <Bar
         {...bar}
         drag={drag}
+        floor={floor}
         onCapsuleTouch={() => {
           if (warm) return;
           setWarm(true);
           onWarm();
         }}
       />
-    </>
+    </TabFoot.Provider>
   );
 }
 
@@ -801,15 +811,14 @@ export function SearchRow({ value, onChangeText, placeholder, filters }: SearchR
               height: size['control-md'],
               alignItems: 'center',
               justifyContent: 'center',
-              borderWidth: border.hairline,
-              borderRadius: radius.md,
-              borderColor: applied ? color['primary-border'] : color.border,
-              backgroundColor: applied ? color['primary-subtle'] : color.surface,
+              borderRadius: radius.full,
+              backgroundColor: color[applied ? 'primary-subtle' : 'surface-raised'],
+              boxShadow: shadow('round', color),
             },
             down ? pressed : null,
           ]}
         >
-          <Glyph name="sliders-horizontal" color={applied ? 'primary-strong' : 'text'} />
+          <Glyph name="filter" size="button" color={applied ? 'primary-strong' : 'text'} />
           {applied ? (
             <View
               style={{
@@ -825,7 +834,7 @@ export function SearchRow({ value, onChangeText, placeholder, filters }: SearchR
                 backgroundColor: color.primary,
               }}
             >
-              <Words variant="micro" weight="bold" color="on-primary">
+              <Words variant="micro" weight="bold" color="on-primary" cap={textCap.fixed}>
                 {format.number(filters.count)}
               </Words>
             </View>
@@ -888,15 +897,15 @@ export interface FabProps {
   readonly inset?: boolean;
 }
 
-/** The back (or close) arrow on the gutter, its touch target reaching past it (`.back-btn`). */
+/** The back (or close) arrow, a round button that floats at the gutter (`.back-btn`). */
 function BackArrow({ back }: { readonly back: BarHeaderProps['back'] }) {
   const t = useT();
   return (
     <PressableIcon
       icon={back.kind === 'back' ? { name: 'chevron-left', size: 'lg' } : { name: 'x', size: 'lg' }}
       accessibilityLabel={t(back.kind === 'back' ? 'common.a11y.back' : 'common.a11y.close')}
+      variant="surface"
       onPress={back.onPress}
-      style={{ marginStart: -space['3'] }}
     />
   );
 }
@@ -919,7 +928,7 @@ function HeaderBar({
         paddingHorizontal: layout.gutter,
         flexDirection: 'row',
         alignItems: 'center',
-        gap: space['2'],
+        gap: space['3'],
       }}
     >
       <BackArrow back={back} />
@@ -967,7 +976,7 @@ export function PersonHeader({ name, subtitle, avatar, back, trailing }: PersonH
           {name}
         </Words>
         {subtitle === undefined ? null : (
-          <Words variant="caption" color="text-muted" numberOfLines={1}>
+          <Words variant="caption" color="text-muted" numberOfLines={2}>
             {subtitle}
           </Words>
         )}
@@ -1000,7 +1009,7 @@ export function StepHeader({ steps, current }: StepHeaderProps) {
                 style={{
                   height: size['steps-bar'],
                   borderRadius: radius.xs,
-                  backgroundColor: reached ? color.primary : color['surface-strong'],
+                  backgroundColor: reached ? color.active : color['surface-strong'],
                 }}
               />
               <Words
@@ -1021,6 +1030,8 @@ export function StepHeader({ steps, current }: StepHeaderProps) {
 
 export function Fab({ label, onPress, inset = false }: FabProps) {
   const { color } = useTheme();
+  // Over the tab bar where there is one.
+  const tabs = useContext(TabFoot);
   return (
     <Pressable
       accessibilityRole="button"
@@ -1031,23 +1042,23 @@ export function Fab({ label, onPress, inset = false }: FabProps) {
         {
           position: 'absolute',
           end: space['4'],
-          bottom: inset ? layout['inset-bottom'] : space['4'],
+          bottom: tabs > 0 ? tabs + space['3'] : inset ? layout['inset-bottom'] : space['4'],
           zIndex: 1,
           flexDirection: 'row',
           alignItems: 'center',
           gap: space['2'],
           height: size.button,
-          paddingStart: space['3'],
+          paddingStart: space['card-inline'],
           paddingEnd: space['4'],
           borderRadius: radius.full,
           backgroundColor: color.primary,
-          boxShadow: shadow('menu', color),
+          boxShadow: shadow('float', color),
         },
         down ? pressed : null,
       ]}
     >
-      <Glyph name="plus" color="on-primary" />
-      <Words weight="bold" color="on-primary">
+      <Glyph name="plus" size="button" color="on-primary" />
+      <Words weight="bold" color="on-primary" cap={textCap.button}>
         {label}
       </Words>
     </Pressable>

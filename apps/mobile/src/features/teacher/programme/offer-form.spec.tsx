@@ -119,7 +119,7 @@ describe('the offer’s notes field (006:T049)', () => {
     await inBothDirections(
       () => form({ track }),
       async (_rendered, direction) => {
-        expect(screen.getByText(said(direction, key))).toBeTruthy();
+        expect(screen.getByText(said(direction, key), { exact: false })).toBeTruthy();
       },
     );
   });
@@ -231,7 +231,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     });
   const lengthOf = (direction: Direction, minutes: number) =>
     screen.getByRole('radio', {
-      name: said(direction, 'teacher.packages.editor.durationOption', { minutes }),
+      name: said(direction, 'common.format.duration', { minutes }),
     });
   const confirmOf = (direction: Direction, dayOfWeek: number, start: string) =>
     screen.getByRole('button', {
@@ -605,7 +605,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     expect(lengthOf('rtl', 30)).toBeTruthy();
     expect(
       screen.queryByRole('radio', {
-        name: said('rtl', 'teacher.packages.editor.durationOption', { minutes: 45 }),
+        name: said('rtl', 'common.format.duration', { minutes: 45 }),
       }),
     ).toBeNull();
     expect(screen.getByText(said('rtl', 'programme.teacher.offer.durationHint'))).toBeTruthy();

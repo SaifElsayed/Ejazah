@@ -14,7 +14,7 @@ import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { AppHeader, CategoryTabs, SearchRow } from '../../../../design/primitives';
+import { AppHeader, CategoryTabs, SearchRow, useScrollEnd } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -50,6 +50,7 @@ function openTeacher(teacherId: string): void {
 export function Discovery() {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const me = useMe();
   const linked = useLocalSearchParams<{ track?: string }>().track;
   const [track, setTrack] = useState<PackageTrack | null>(() => trackOfParam(linked));
@@ -152,10 +153,10 @@ export function Discovery() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['3'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
       {filtering ? (

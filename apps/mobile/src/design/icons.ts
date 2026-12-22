@@ -11,6 +11,7 @@ export const iconNames = [
   'chevron-right',
   'chevron-left',
   'arrow-left',
+  'arrow-right',
   'arrow-up',
   'eye',
   'clock',
@@ -106,4 +107,5 @@ export const directionalIcons = [
   'chevron-right',
   'chevron-left',
   'arrow-left',
+  'arrow-right',
 ] as const satisfies readonly IconName[];

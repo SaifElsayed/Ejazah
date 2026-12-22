@@ -111,7 +111,7 @@ describe('offline over cached data (T138)', () => {
     onlineManager.setOnline(false);
     await renderIn('rtl', within(<TeacherAccount />));
     expect(screen.getByText(ar('common.state.offline'))).toBeTruthy();
-    expect(screen.getByText('سارة عادل')).toBeTruthy();
+    expect(screen.getByText(/سارة عادل/)).toBeTruthy();
   });
 
   it('keeps the application’s status under the offline banner', async () => {

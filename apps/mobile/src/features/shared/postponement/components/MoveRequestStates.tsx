@@ -36,7 +36,8 @@ export function MoveRequestStates({
   const coming = upcomingOf(sessions, next).slice(0, UPCOMING_SHOWN);
   if (coming.length === 0) return null;
   return (
-    <View style={{ gap: tokens.space['2'] }}>
+    // No box of its own: with no request to show, an empty one still took the page's gap (002:T258).
+    <>
       {coming.map((session) => (
         <SessionMoveState
           key={session.sessionId}
@@ -45,7 +46,7 @@ export function MoveRequestStates({
           zone={zone}
         />
       ))}
-    </View>
+    </>
   );
 }
 
@@ -96,44 +97,34 @@ function MoveState({
   if (cancellation.status === 'pending' && cancellation.requestedByMe) {
     const lapse = when(cancellation.expiresAt);
     return (
-      <Banner icon={{ name: 'clock' }}>
-        <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="caption" weight="bold">
-            {t(
-              viewer === 'student'
-                ? 'session.cancellation.pending.mine'
-                : 'session.cancellation.pending.mineToStudent',
-              { gender },
-            )}
-          </Text>
-          <Text variant="caption">
-            {cancellation.requested === undefined
-              ? t('session.cancellation.banner.lapse', { gender, lapse })
-              : t('session.cancellation.banner.pending', {
-                  gender,
-                  lapse,
-                  old: when(session.startsAt),
-                  new: when(cancellation.requested.startsAt, cancellation.requested.timezone),
-                })}
-          </Text>
-        </View>
+      <Banner
+        icon={{ name: 'clock' }}
+        tone="info"
+        title={t(
+          viewer === 'student'
+            ? 'session.cancellation.pending.mine'
+            : 'session.cancellation.pending.mineToStudent',
+          { gender },
+        )}
+      >
+        {cancellation.requested === undefined
+          ? t('session.cancellation.banner.lapse', { gender, lapse })
+          : t('session.cancellation.banner.pending', {
+              gender,
+              lapse,
+              old: when(session.startsAt),
+              new: when(cancellation.requested.startsAt, cancellation.requested.timezone),
+            })}
       </Banner>
     );
   }
   if (settled === 'session.cancellation.declined' && cancellation.requestedByMe) {
     return (
-      <Banner icon={{ name: 'circle-x' }}>
-        <View style={{ gap: tokens.space['1'] }}>
-          <Text variant="caption" weight="bold">
-            {t(declinedByKey(viewer), { gender })}
-          </Text>
-          <Text variant="caption">
-            {t('session.cancellation.banner.stays', {
-              date: format.weekdayDate(session.startsAt, zone),
-              time: format.time(session.startsAt, zone),
-            })}
-          </Text>
-        </View>
+      <Banner icon={{ name: 'circle-x' }} tone="info" title={t(declinedByKey(viewer), { gender })}>
+        {t('session.cancellation.banner.stays', {
+          date: format.weekdayDate(session.startsAt, zone),
+          time: format.time(session.startsAt, zone),
+        })}
       </Banner>
     );
   }

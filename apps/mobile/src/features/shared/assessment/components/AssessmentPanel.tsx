@@ -229,7 +229,7 @@ function NewTimeField({
       {times.length === 0 ? (
         <Text tone="muted">{noTime}</Text>
       ) : (
-        <View style={{ gap: tokens.space['2'] }}>
+        <List>
           {times.map((time) => (
             <Choice
               key={idOf(time)}
@@ -238,7 +238,7 @@ function NewTimeField({
               onPress={() => onPick(time)}
             />
           ))}
-        </View>
+        </List>
       )}
     </Field>
   );

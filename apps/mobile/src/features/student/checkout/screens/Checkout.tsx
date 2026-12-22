@@ -29,6 +29,7 @@ import {
   Banner,
   BarHeader,
   Button,
+  Note,
   Skeleton,
   Text,
 } from '../../../../design/primitives';
@@ -227,13 +228,9 @@ function OpenCheckout({
       />
       <View style={{ gap: tokens.space['2'] }}>
         {assessment || assessed ? (
-          <Text variant="caption" tone="muted">
-            {t('student.checkout.note.assessment', { gender })}
-          </Text>
+          <Note>{t('student.checkout.note.assessment', { gender })}</Note>
         ) : null}
-        <Text variant="caption" tone="muted">
-          {t('student.checkout.note.remedy')}
-        </Text>
+        <Note>{t('student.checkout.note.remedy')}</Note>
       </View>
     </StackScreen>
   );

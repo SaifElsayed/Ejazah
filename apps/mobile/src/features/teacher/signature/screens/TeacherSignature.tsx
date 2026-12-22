@@ -25,6 +25,7 @@ import {
   List,
   ListRow,
   NavHeader,
+  Note,
   Section,
   Skeleton,
   Text,
@@ -140,9 +141,7 @@ export function TeacherSignature() {
               }
             />
           </List>
-          <Text variant="caption" tone="muted">
-            {t('teacher.signature.hint')}
-          </Text>
+          <Note>{t('teacher.signature.hint')}</Note>
           {failure === null ? null : (
             <Banner icon={{ name: 'alert-circle' }} tone="danger">
               {t(failure.key, failure.values)}

@@ -14,7 +14,7 @@ import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Button, Card, Progress, Text } from '../../../../design/primitives';
+import { Avatar, Beside, Button, Card, Progress, Text } from '../../../../design/primitives';
 import { shadow } from '../../../../design/primitives/style';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
@@ -75,7 +75,7 @@ function Pill({ label, live }: { readonly label: string; readonly live: boolean 
         backgroundColor: color[live ? 'primary-subtle' : 'surface-strong'],
       }}
     >
-      <Text variant="caption" weight="medium" tone={live ? 'success' : 'muted'}>
+      <Text variant="caption" weight="bold" tone={live ? 'success' : 'muted'}>
         {label}
       </Text>
     </View>
@@ -144,7 +144,7 @@ export function SessionHero({
     <View
       style={{
         borderRadius: tokens.radius.xl,
-        boxShadow: live ? shadow('speaking', color) : [],
+        boxShadow: live ? shadow('live', color) : [],
       }}
     >
       <Card
@@ -153,24 +153,20 @@ export function SessionHero({
           router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
         }
       >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: tokens.space['2'],
-          }}
+        <Beside
+          end={
+            <Pill
+              live={live}
+              label={
+                live ? t('teacher.today.hero.live') : t(countdown.key, { count: countdown.count })
+              }
+            />
+          }
         >
           <Text variant="callout" tone="muted">
             {t('teacher.today.next')}
           </Text>
-          <Pill
-            live={live}
-            label={
-              live ? t('teacher.today.hero.live') : t(countdown.key, { count: countdown.count })
-            }
-          />
-        </View>
+        </Beside>
         <Text variant="hero-day">
           {days === 0
             ? t('teacher.today.hero.todayDate')
@@ -190,22 +186,46 @@ export function SessionHero({
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: tokens.space['2'],
-            paddingTop: tokens.space['2'],
+            marginTop: tokens.space['1'],
+            paddingTop: tokens.space['3'],
             borderTopWidth: tokens.borderWidth.hairline,
             borderTopColor: color.border,
           }}
         >
-          <Avatar initials={[...avatarNameOf(session.student).trim()][0] ?? ''} size="sm" />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text weight="medium">{partyName(session.student, 'student')}</Text>
+          {/* The badge goes under the name when a narrow screen cannot hold both. */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: tokens.space['2'],
+              flexGrow: 1,
+              maxWidth: '100%',
+            }}
+          >
+            <Avatar initials={[...avatarNameOf(session.student).trim()][0] ?? ''} size="sm" />
+            <View style={{ flexShrink: 1 }}>
+              <Text weight="medium">{partyName(session.student, 'student')}</Text>
+            </View>
           </View>
-          <TrackBadge track={session.summary.track} />
+          <View>
+            <TrackBadge track={session.summary.track} />
+          </View>
         </View>
         {progress === null ? null : (
-          <View style={{ gap: tokens.space['1'] }}>
-            <Progress done={progress.n} total={progress.m} segments={false} />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: tokens.space['stack-block'],
+              marginTop: tokens.space['1'],
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Progress done={progress.n} total={progress.m} segments={false} />
+            </View>
             <Text variant="caption" tone="muted">
               {t('common.format.sessionOf', { n: progress.n, total: progress.m })}
             </Text>

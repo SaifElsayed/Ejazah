@@ -7,7 +7,7 @@
 import { Redirect, router } from 'expo-router';
 import { View } from 'react-native';
 
-import { ActionBar, Button, Choice, Icon, Text } from '../../../../design/primitives';
+import { ActionBar, Button, RoleCard, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { BackBar, StackScreen } from '../../screen';
@@ -69,28 +69,14 @@ export function Role() {
         style={{ gap: tokens.space['3'] }}
       >
         {ROLES.map(({ role, icon, title, hint }) => {
-          const selected = chosen === role;
           return (
-            <Choice
+            <RoleCard
               key={role}
-              selected={selected}
-              filled
+              icon={icon}
+              title={t(title)}
+              hint={t(hint)}
+              selected={chosen === role}
               onPress={() => updateDraft({ role })}
-              label={
-                <View
-                  style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}
-                >
-                  <Icon name={icon} size="lg" tone={selected ? 'on-primary-muted' : 'muted'} />
-                  <View style={{ flex: 1, minWidth: 0 }}>
-                    <Text weight="bold" tone={selected ? 'on-primary' : 'default'}>
-                      {t(title)}
-                    </Text>
-                    <Text variant="caption" tone={selected ? 'on-primary' : 'muted'}>
-                      {t(hint)}
-                    </Text>
-                  </View>
-                </View>
-              }
             />
           );
         })}

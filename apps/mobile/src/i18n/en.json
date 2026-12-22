@@ -91,6 +91,12 @@
       "light": "Light",
       "dark": "Dark"
     },
+    "chatTextSize": {
+      "title": "Chat text size",
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
     "memberSince": "{gender, select, female {Student} other {Student}} · since {date}",
     "notifications": "Notifications",
     "notificationsOff": "Off · from the device settings",
@@ -967,7 +973,7 @@
   "programme": {
     "student": {
       "autoRenew": {
-        "cardLine": "Automatic renewal is on, with the {brand} card ending in {last4}.",
+        "cardLine": "Automatic renewal is on, with the {brand} card ending in {last4}. {off}",
         "dialog": {
           "confirm": "Turn it off",
           "keep": "Keep it on",

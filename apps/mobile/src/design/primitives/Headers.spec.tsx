@@ -100,8 +100,8 @@ describe('StepHeader (zSt)', () => {
             (node) => styleOf(node)['height'] === tokens.size['steps-bar'],
           );
           expect(bars.map((bar) => styleOf(bar)['backgroundColor'])).toEqual([
-            colour(scheme, 'primary'),
-            colour(scheme, 'primary'),
+            colour(scheme, 'active'),
+            colour(scheme, 'active'),
             colour(scheme, 'surface-strong'),
           ]);
           expect(styleOf(screen.getByText('الوثائق'))['color']).toBe(

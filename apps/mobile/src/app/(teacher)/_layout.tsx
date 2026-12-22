@@ -26,6 +26,7 @@ const FRAMED = [
   'account/settings',
   'account/signature',
   'profile',
+  'packages/index',
   'packages/[id]',
   'students/ended',
   'students/[enrollmentId]',

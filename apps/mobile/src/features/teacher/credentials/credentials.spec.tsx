@@ -532,7 +532,7 @@ describe('AddSubject, «إضافة إجازة» by riwaya (002:T209)', () => {
     expect(screen.queryByText(ar('teacher.credentials.add.yourIjazah'))).toBeNull();
 
     await fireEvent.press(
-      screen.getByRole('button', { name: ar('teacher.credentials.add.riwaya') }),
+      screen.getByRole('button', { name: new RegExp(ar('teacher.credentials.add.riwaya')) }),
     );
     expect(
       await screen.findByPlaceholderText(ar('teacher.credentials.add.picker.search')),
@@ -544,7 +544,7 @@ describe('AddSubject, «إضافة إجازة» by riwaya (002:T209)', () => {
     await fireEvent.press(send());
     expect(mockApi.api.teacher.credentials.add.mutate).not.toHaveBeenCalled();
     await fireEvent.press(screen.getByText(ar('teacher.credentials.add.yourIjazah')));
-    await screen.findByText('shuba.pdf');
+    await screen.findByText(/shuba\.pdf/);
     await fireEvent.press(send());
     await waitFor(() =>
       expect(mockApi.api.teacher.credentials.add.mutate).toHaveBeenCalledWith({
@@ -561,11 +561,11 @@ describe('AddSubject, «إضافة إجازة» by riwaya (002:T209)', () => {
     mockApi.api.teacher.credentials.list.query.mockResolvedValue([]);
     await renderIn('rtl', withQueries(() => <AddSubject />)());
     await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.credentials.add.riwaya') }),
+      await screen.findByRole('button', { name: new RegExp(ar('teacher.credentials.add.riwaya')) }),
     );
     await fireEvent.press(await screen.findByText(HAFS.nameAr));
     await fireEvent.press(screen.getByText(ar('teacher.credentials.add.yourIjazah')));
-    await screen.findByText('q.pdf');
+    await screen.findByText(/q\.pdf/);
     await fireEvent.press(
       screen.getByRole('button', { name: ar('teacher.credentials.add.submit') }),
     );

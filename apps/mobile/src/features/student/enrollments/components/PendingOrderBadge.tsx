@@ -26,5 +26,5 @@ export function PendingOrderBadge({
   );
   if (state === 'unknown') return null;
   const badge = ORDER_BADGE[state];
-  return <Badge label={t(badge.label)} tone={badge.tone} />;
+  return <Badge label={t(badge.label)} tone={badge.tone} pill={false} />;
 }

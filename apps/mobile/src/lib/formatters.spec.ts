@@ -23,6 +23,7 @@ import {
   formatTime,
   formatWallClock,
   formatWeekday,
+  utcOffset,
   formatWeekdayDate,
   formatYear,
   weekdayIn,
@@ -210,5 +211,16 @@ describe('a price in the student’s currency (006:T059, FR-805, FR-807)', () =>
     expect(formatPriceBefore({ price }, 'ar')).toBeUndefined();
     expect(drawn(formatStudentPrice({ price_usd_cents: 500 }, 'en'))).toBe('$5');
     expect(formatPriceBefore({ price_usd_cents: 500 }, 'en')).toBeUndefined();
+  });
+});
+
+describe('utcOffset (002:T258)', () => {
+  const drawn = (text: string) => text.replace(/[\u200e\u2066-\u2069]/g, '');
+
+  it('writes how far a zone is from UTC, its minutes only where it has some', () => {
+    const at = new Date('2026-12-22T10:00:47.500Z');
+    expect(drawn(utcOffset('Africa/Cairo', at))).toBe('UTC +2');
+    expect(drawn(utcOffset('America/New_York', at))).toBe('UTC −5');
+    expect(drawn(utcOffset('Asia/Kolkata', at))).toBe('UTC +5:30');
   });
 });

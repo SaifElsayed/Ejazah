@@ -8,22 +8,21 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 
+/** Holds the time's place in the sentence. */
+const TIME = '\u0000';
+
 export function PayWithin({ seconds }: { readonly seconds: number }) {
   const t = useT();
   const format = useFormatters();
+  // The words around the time, which alone is bold and in the warning's colour (`.cd`).
+  const [before = '', after = ''] = t('student.checkout.payWithin', { time: TIME }).split(TIME);
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: tokens.space['1'],
-      }}
-    >
-      <Icon name="clock" size="xs" tone="muted" />
-      <Text variant="caption" tone="muted">
-        {t('student.checkout.payWithin', { time: format.countdown(seconds) })}
+    <Text variant="caption" tone="muted" align="center">
+      {before}
+      <Text variant="caption" weight="bold" tone="warning">
+        {format.countdown(seconds)}
       </Text>
-    </View>
+      {after}
+    </Text>
   );
 }

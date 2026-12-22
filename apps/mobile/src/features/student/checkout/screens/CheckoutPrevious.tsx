@@ -249,7 +249,7 @@ function PreviousOrder({
           <ListRow
             label={t('student.checkoutPrevious.payWithin')}
             value={
-              <Text variant="body" weight="medium" ltr>
+              <Text variant="body" weight="bold" tone="warning" ltr>
                 {format.countdown(seconds)}
               </Text>
             }
@@ -330,7 +330,7 @@ function ProgrammeOrder({
         <ListRow
           label={t('student.checkoutPrevious.payWithin')}
           value={
-            <Text variant="body" weight="medium" ltr>
+            <Text variant="body" weight="bold" tone="warning" ltr>
               {format.countdown(seconds)}
             </Text>
           }

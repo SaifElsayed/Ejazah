@@ -45,9 +45,12 @@ export function StudentAccount() {
             <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
               <Text variant="headline">{account.displayName}</Text>
               {account.email === null ? null : (
-                <Text variant="callout" tone="muted" ltr>
-                  {account.email}
-                </Text>
+                // Its box hugs the address, so a left-to-right text still starts under the name.
+                <View style={{ alignItems: 'flex-start' }}>
+                  <Text variant="callout" tone="muted" ltr>
+                    {account.email}
+                  </Text>
+                </View>
               )}
             </View>
           </Card>

@@ -177,7 +177,10 @@ describe('TeacherEnrollment: the upcoming sessions and «كل الحلقات» (
             name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
+        // 002:T258: only the next one says so.
+        expect(
+          screen.getAllByText(said(direction, 'common.enrollmentDetails.upcoming')),
+        ).toHaveLength(1);
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
         );

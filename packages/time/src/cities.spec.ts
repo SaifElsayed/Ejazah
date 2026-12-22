@@ -2,7 +2,7 @@
 // accepts, each named in both languages, and the older name a device may report finds its city.
 import { describe, expect, it } from 'vitest';
 
-import { cityOf, listedZone, timeZoneCities } from './cities.js';
+import { cityOf, listedZone, timeZoneCities, utcOffsetMinutes } from './cities.js';
 import { assertTimeZone } from './index.js';
 
 describe('timeZoneCities', () => {
@@ -65,5 +65,22 @@ describe('listedZone', () => {
     expect(listedZone('Etc/UTC')).toBeNull();
     expect(listedZone('Etc/GMT-2')).toBeNull();
     expect(listedZone('Mars/Olympus')).toBeNull();
+  });
+});
+
+describe('utcOffsetMinutes (T258)', () => {
+  // Half a minute past: the seconds of the instant are not part of the offset.
+  const winter = new Date('2026-12-22T10:00:47.500Z');
+
+  it('answers the minutes a zone is ahead of UTC, below zero behind it, a part of an hour kept', () => {
+    expect(utcOffsetMinutes('Africa/Cairo', winter)).toBe(120);
+    expect(utcOffsetMinutes('Africa/Abidjan', winter)).toBe(0);
+    expect(utcOffsetMinutes('America/New_York', winter)).toBe(-300);
+    expect(utcOffsetMinutes('Asia/Kolkata', winter)).toBe(330);
+    expect(utcOffsetMinutes('Pacific/Apia', winter)).toBe(780);
+  });
+
+  it('follows the summer time of the instant', () => {
+    expect(utcOffsetMinutes('Africa/Cairo', new Date('2026-07-01T10:00:00Z'))).toBe(180);
   });
 });

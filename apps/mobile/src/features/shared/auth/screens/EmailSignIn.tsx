@@ -17,6 +17,7 @@ import {
   Banner,
   Button,
   Field,
+  InlineLink,
   Input,
   InputGroup,
   Text,
@@ -67,16 +68,13 @@ export function EmailSignIn() {
             disabled={busy || email.trim() === '' || password === ''}
             onPress={() => void submit()}
           />
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: tokens.space['1'] }}>
-            <Text variant="callout" tone="muted">
-              {t('auth.emailSignIn.noAccount')}
-            </Text>
-            <TextLink
+          <Text variant="callout" tone="muted" align="center">
+            {t('auth.emailSignIn.noAccount')}{' '}
+            <InlineLink
               label={t('auth.emailSignIn.createAccount')}
-              variant="strong"
               onPress={() => router.push('/(auth)/email-sign-up')}
             />
-          </View>
+          </Text>
         </ActionBar>
       }
     >

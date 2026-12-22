@@ -12,7 +12,15 @@
 import type { PayoutGetOutput } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { Badge, IconTile, List, ListRow, PageIntro, Text } from '../../../../design/primitives';
+import {
+  Badge,
+  IconTile,
+  List,
+  ListRow,
+  Note,
+  StateHero,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -27,14 +35,15 @@ export function PayoutSetup({ payout }: { readonly payout: PayoutGetOutput }) {
   const zone = me.data?.timezone;
   return (
     <StackScreen header={<PayoutHeader title={t('teacher.payout.start.title')} />}>
-      <IconTile icon={{ name: 'hourglass' }} tone="warning" size="xl" />
-      <PageIntro
+      <StateHero
+        icon="hourglass"
+        tone="warning"
         title={t('teacher.payout.setup.verifyingTitle')}
         lede={t('teacher.payout.honest.setupVerifying')}
       />
       <List>
         <ListRow
-          leading={<IconTile icon={{ name: 'landmark', size: 'sm' }} tone="success" size="sm" />}
+          leading={<IconTile icon={{ name: 'landmark', size: 'sm' }} size="sm" />}
           label={
             <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
               <Text weight="medium">{t('teacher.payout.setup.newBankAccount')}</Text>
@@ -50,9 +59,7 @@ export function PayoutSetup({ payout }: { readonly payout: PayoutGetOutput }) {
           trailing={<Badge label={t('status.payout.verifying')} tone="warning" />}
         />
       </List>
-      <Text variant="caption" tone="muted">
-        {t('teacher.payout.setup.note')}
-      </Text>
+      <Note>{t('teacher.payout.setup.note')}</Note>
     </StackScreen>
   );
 }

@@ -31,7 +31,7 @@ import { AppHeader, Avatar, Badge, Card, List, ListRow, Text } from '../../../..
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { AccountLoading, AccountSettings, initialsOf } from '../../../shared/account';
+import { AccountLoading, AccountSettings, initialOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useCredentials } from '../../credentials';
@@ -61,7 +61,7 @@ function PayoutRow() {
       label={t('teacher.account.payout')}
       {...(badge === undefined
         ? {}
-        : { trailing: <Badge label={t(badge.label)} tone={badge.tone} /> })}
+        : { trailing: <Badge label={t(badge.label)} tone={badge.tone} pill={false} /> })}
       onPress={() => router.push(PAYOUT_ROUTE)}
     />
   );
@@ -93,12 +93,14 @@ export function TeacherAccount() {
           />
           <Card variant="row">
             <Avatar
-              initials={initialsOf(account.displayName)}
+              initials={initialOf(account.displayName)}
               size="lg"
               {...(account.photoUrl === undefined ? {} : { imageUri: account.photoUrl })}
             />
             <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-              <Text variant="headline">{account.displayName}</Text>
+              <Text variant="headline">
+                {t('common.party.titled', { gender: account.gender, name: account.displayName })}
+              </Text>
             </View>
           </Card>
           <List header={t('teacher.account.teaching')}>
@@ -120,6 +122,7 @@ export function TeacherAccount() {
                       <Badge
                         label={t('teacher.account.credentialsPending', { count: waiting })}
                         tone="neutral"
+                        pill={false}
                       />
                     ),
                   })}

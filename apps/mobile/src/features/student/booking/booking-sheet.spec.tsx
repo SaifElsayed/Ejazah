@@ -226,7 +226,6 @@ describe('BookingSheet (FR-350, FR-386)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
       // The student lives in the teacher's zone: one time each, no second line.
       expect(screen.queryByText(inZone(direction, saturday, TEACHER_ZONE))).toBeNull();
       // Its day closed, no time is chosen: continue disabled.

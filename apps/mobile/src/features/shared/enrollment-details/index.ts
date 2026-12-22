@@ -6,7 +6,10 @@ export { AllSessions } from './components/AllSessions';
 export { type ChangeTimeOptions, DetailButtons } from './components/DetailButtons';
 // 002:T241: the session's page right after its room, for both roles.
 export { EndedSession } from './components/EndedSession';
+// 002:T260: the assessment's notes, for both roles.
+export { NotesCard } from './components/NotesCard';
 export { PastSession } from './components/PastSession';
+export { SessionTime } from './components/SessionTime';
 export { UpcomingSessions } from './components/UpcomingSessions';
 export {
   enrollmentProgress,

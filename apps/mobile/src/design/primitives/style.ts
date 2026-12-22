@@ -18,7 +18,7 @@ export const toneColor: Readonly<Record<Tone, ColorToken>> = {
   default: 'text',
   muted: 'text-muted',
   subtle: 'text-subtle',
-  primary: 'primary',
+  primary: 'active',
   success: 'primary-strong',
   accent: 'accent-text',
   warning: 'warning-text',
@@ -26,6 +26,20 @@ export const toneColor: Readonly<Record<Tone, ColorToken>> = {
   'on-primary': 'on-primary',
   'on-primary-muted': 'on-primary-muted',
 };
+
+/**
+ * T259 (FR-219, SRS DEC-171): how far a text follows the phone's own text size, by its size: small text
+ * the most, a title the least, so the order of sizes stays and nothing is cut. `fixed` is for what
+ * stands in a drawn shape: the tab bar, a count, an avatar's initials, a date tile.
+ */
+export const textCap = { small: 1.3, card: 1.25, title: 1.2, page: 1.15, button: 1.2, fixed: 1 };
+
+export function capOf(variant: TextStyle): number {
+  const { size: drawn } = tokens.text[variant];
+  if (drawn <= tokens.text.body.size) return textCap.small;
+  if (drawn <= tokens.text.headline.size) return textCap.card;
+  return drawn < tokens.text['title-1'].size ? textCap.title : textCap.page;
+}
 
 type Colours = Readonly<Record<ColorToken, string>>;
 

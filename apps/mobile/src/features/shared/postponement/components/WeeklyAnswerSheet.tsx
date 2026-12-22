@@ -7,7 +7,7 @@
 import type { TimeRequestView } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { Banner, Button, Sheet, Text } from '../../../../design/primitives';
+import { Banner, Button, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -70,7 +70,7 @@ export function WeeklyAnswerSheet({
           </Text>
         )}
         {request.answerDueAt === null ? null : (
-          <Text variant="caption" tone="muted">
+          <Note>
             {typeof request.startsFrom === 'string'
               ? t('weeklyTimes.answer.startsAnswerBy', {
                   start: format.weekdayDate(request.startsFrom, zone),
@@ -79,7 +79,7 @@ export function WeeklyAnswerSheet({
               : t('weeklyTimes.answer.answerBy', {
                   date: format.date(request.answerDueAt, zone),
                 })}
-          </Text>
+          </Note>
         )}
         {failure === null ? null : (
           <Banner icon={{ name: 'alert-circle' }} tone="danger">

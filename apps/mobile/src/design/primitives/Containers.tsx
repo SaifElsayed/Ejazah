@@ -1,12 +1,13 @@
 import { Children, cloneElement, Fragment, isValidElement, type ReactNode } from 'react';
 import { Image, Pressable, View, type ViewStyle } from 'react-native';
 
-import type { ColorScheme, ColorToken, MediaSize, TextStyle } from '../tokens';
+import type { ColorToken, MediaSize, TextStyle } from '../tokens';
 import { useTheme } from '../theme';
 import { TextLink } from './Button';
+import { Beside } from './Beside';
 import { Glyph } from './Icon';
-import { border, media, opacity, pressed, radius, shadow, size, space } from './style';
-import { type TextProps, Words } from './Text';
+import { border, media, opacity, pressed, radius, shadow, size, space, textCap } from './style';
+import { InCard, type TextProps, Words } from './Text';
 import type { Content, IconSpec, Press, StatusTone } from './types';
 
 /**
@@ -64,10 +65,13 @@ export interface ListRowProps {
 }
 
 /**
- * Summary: label and value rows (an order, a receipt, a confirmation). `total` is the bold last
- * row; `emphasis` is the highlighted row (the amount the teacher receives). Design: `.summary`.
+ * Summary: label and value rows. `facts` (the default) reads as the rows of a list: the label in the
+ * text's colour, the value muted (T260); `order`, what is being paid for: the label muted, the value in
+ * the text's colour. `total` is the bold last row; `emphasis` is the highlighted row (the amount the
+ * teacher receives). Design: `.list__row`, `.summary`.
  */
 export interface SummaryProps {
+  readonly look?: 'facts' | 'order';
   readonly rows: readonly {
     readonly label: string;
     readonly value: Content;
@@ -102,7 +106,6 @@ export interface IconTileProps {
   readonly icon: IconSpec;
   readonly size?: 'sm' | 'md' | 'lg' | 'xl' | '2xl';
   readonly tone?: StatusTone | 'primary' | 'outline' | 'default';
-  readonly round?: boolean;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -115,77 +118,81 @@ const cardSurface: Readonly<
   Record<CardVariant, { background: ColorToken; border: ColorToken; radius: number; gap: number }>
 > = {
   default: {
-    background: 'surface-raised',
+    background: 'surface',
     border: 'border',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
   row: {
-    background: 'surface-raised',
+    background: 'surface',
     border: 'border',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
   compact: {
-    background: 'surface-raised',
+    background: 'surface',
     border: 'border',
-    radius: radius.md,
+    radius: radius.xl,
     gap: space['2'],
   },
   surface: {
     background: 'surface',
     border: 'border',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
   hero: {
-    background: 'surface-raised',
+    background: 'surface',
     border: 'border',
     radius: radius.xl,
-    gap: space['3'],
+    gap: space['1'],
   },
   accent: {
     background: 'accent-subtle',
     border: 'accent-border',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
   warning: {
     background: 'warning-subtle',
     border: 'warning-border',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
   primary: {
     background: 'primary',
     border: 'primary',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
   selected: {
-    background: 'primary-subtle',
+    background: 'surface',
     border: 'primary',
-    radius: radius.md,
-    gap: space['3'],
+    radius: radius.xl,
+    gap: space['2'],
   },
 };
 
 export function Card({ variant = 'default', onPress, children }: CardProps) {
   const { color } = useTheme();
   const surface = cardSurface[variant];
+  // The thicker edge of a selected card is taken from its padding, so choosing one moves nothing.
+  const edge = variant === 'selected' ? border.selected : border.hairline;
+  const inset = edge - border.hairline;
   const style: ViewStyle = {
     flexDirection: variant === 'row' ? 'row' : 'column',
     alignItems: variant === 'row' ? 'center' : 'stretch',
     gap: surface.gap,
     // T198 (ADR 0030 D1): every card is one size, «A»: 12 by 14.
-    paddingVertical: space['card-block'],
-    paddingHorizontal: space['card-inline'],
-    borderWidth: variant === 'selected' ? border.selected : border.hairline,
+    paddingVertical: space['card-block'] - inset,
+    paddingHorizontal: space['card-inline'] - inset,
+    borderWidth: edge,
     borderColor: color[surface.border],
     borderRadius: surface.radius,
     backgroundColor: color[surface.background],
   };
-  if (onPress === undefined) return <View style={style}>{children}</View>;
+  const content = <InCard.Provider value>{children}</InCard.Provider>;
+  if (onPress === undefined) return <View style={style}>{content}</View>;
   return (
     <Pressable
       accessibilityRole="button"
@@ -193,7 +200,7 @@ export function Card({ variant = 'default', onPress, children }: CardProps) {
       cssInterop={false}
       style={({ pressed: down }) => [style, down ? pressed : null]}
     >
-      {children}
+      {content}
     </Pressable>
   );
 }
@@ -219,7 +226,12 @@ export function Section({ title, action, children }: SectionProps) {
             {title}
           </Words>
         </View>
-        {action === undefined ? null : <TextLink label={action.label} onPress={action.onPress} />}
+        {action === undefined ? null : (
+          // The link's touch area reaches past the header's line, never moving it.
+          <View style={{ marginVertical: -space['3'] }}>
+            <TextLink label={action.label} onPress={action.onPress} />
+          </View>
+        )}
       </View>
       {children}
     </View>
@@ -229,42 +241,43 @@ export function Section({ title, action, children }: SectionProps) {
 export function List({ header, children }: ListProps) {
   const { color } = useTheme();
   const rows = flatten(children);
-  return (
+  const list = (
     <View
       style={{
         overflow: 'hidden',
         borderWidth: border.hairline,
         borderColor: color.border,
-        borderRadius: radius.md,
-        backgroundColor: color['surface-raised'],
+        borderRadius: radius.xl,
+        backgroundColor: color.surface,
       }}
     >
-      {header === undefined ? null : (
-        <View
-          style={{
-            paddingTop: space['3'],
-            paddingHorizontal: space['4'],
-            paddingBottom: space['1'],
-          }}
-        >
-          <Words variant="caption" weight="medium" color="text-muted">
-            {header}
-          </Words>
-        </View>
-      )}
       {rows.map((row, index) => (
-        // A divider above every row after the first; above the first only under a header.
-        <View
-          key={isValidElement(row) && row.key !== null ? row.key : index}
-          style={
-            index > 0 || header !== undefined
-              ? { borderTopWidth: border.hairline, borderTopColor: color.border }
-              : null
-          }
-        >
+        // A divider above every row after the first, in from the list's edges.
+        <View key={isValidElement(row) && row.key !== null ? row.key : index}>
+          {index === 0 ? null : (
+            <View
+              style={{
+                marginHorizontal: space['4'],
+                borderTopWidth: border.hairline,
+                borderTopColor: color.border,
+              }}
+            />
+          )}
           {row}
         </View>
       ))}
+    </View>
+  );
+  if (header === undefined) return list;
+  // The group's name stands over the list, on the rows' own line (`.sgt`).
+  return (
+    <View style={{ gap: space['2'] }}>
+      <View style={{ paddingHorizontal: space['4'] }}>
+        <Words variant="callout" color="text-muted">
+          {header}
+        </Words>
+      </View>
+      {list}
     </View>
   );
 }
@@ -308,25 +321,40 @@ export function ListRow({
     gap: space['3'],
     // T198 (ADR 0030 D1): a row is the Claude app's 46.
     minHeight: size.row,
-    paddingVertical: space['2'],
+    paddingVertical: space['row-block'],
     paddingHorizontal: space['4'],
     backgroundColor: tone === 'selected' ? color['primary-subtle'] : 'transparent',
   };
   const content = (
     <>
       {leading}
+      {/* T259: `flex` gives the line its width; `Beside` puts under it what does not fit beside. */}
       <View style={{ flex: 1, minWidth: 0 }}>
-        {typeof label === 'string' ? <Words color={rowText[tone]}>{label}</Words> : label}
+        <Beside
+          share={value === undefined ? 'fill' : 'words'}
+          end={
+            value === undefined ? (
+              trailing
+            ) : typeof value === 'string' ? (
+              <Words variant="callout" color="text-muted">
+                {value}
+              </Words>
+            ) : (
+              value
+            )
+          }
+        >
+          {typeof label === 'string' ? <Words color={rowText[tone]}>{label}</Words> : label}
+        </Beside>
       </View>
-      {value === undefined ? null : typeof value === 'string' ? (
-        <Words variant="callout" color="text-muted" numberOfLines={1}>
-          {value}
-        </Words>
-      ) : (
-        value
-      )}
       {/* Forward is the reading direction's: `chevron-right` mirrors right-to-left. */}
-      {trailing ??
+      {value === undefined ||
+      trailing === undefined ||
+      trailing === false ||
+      trailing === null ? null : (
+        <View>{trailing}</View>
+      )}
+      {trailing === undefined &&
         (checked !== undefined ? (
           // 002:T235: a radio row's end, the check while chosen, never a chevron.
           checked ? (
@@ -360,7 +388,7 @@ export function ListRow({
   );
 }
 
-export function Summary({ rows }: SummaryProps) {
+export function Summary({ rows, look = 'facts' }: SummaryProps) {
   const { color } = useTheme();
   return (
     <View
@@ -368,7 +396,7 @@ export function Summary({ rows }: SummaryProps) {
         paddingHorizontal: space['4'],
         borderWidth: border.hairline,
         borderColor: color.border,
-        borderRadius: radius.md,
+        borderRadius: radius.xl,
         backgroundColor: color.surface,
       }}
     >
@@ -377,16 +405,16 @@ export function Summary({ rows }: SummaryProps) {
         const total = kind === 'total';
         const emphasis = kind === 'emphasis';
         const text: TextStyle = total ? 'headline' : 'body';
+        const loud = total || emphasis;
+        const facts = look === 'facts';
         return (
           <View
             key={row.label}
             style={[
               {
-                flexDirection: 'row',
-                justifyContent: 'space-between',
-                alignItems: emphasis ? 'center' : 'baseline',
-                gap: space['3'],
-                paddingVertical: space['3'],
+                minHeight: size.row,
+                justifyContent: 'center',
+                paddingVertical: space['row-block'],
               },
               index > 0 ? { borderTopWidth: border.hairline, borderTopColor: color.border } : null,
               // The highlighted row runs to the summary's edges (`.summary__row--emphasis`).
@@ -399,25 +427,30 @@ export function Summary({ rows }: SummaryProps) {
                 : null,
             ]}
           >
-            <Words
-              variant={text}
-              weight={total ? 'bold' : 'regular'}
-              color={total ? 'text' : 'text-muted'}
+            <Beside
+              align={emphasis ? 'center' : 'baseline'}
+              end={
+                typeof row.value === 'string' || typeof row.value === 'number' ? (
+                  <Words
+                    variant={emphasis ? 'title-3' : facts && !loud ? 'callout' : text}
+                    weight={loud ? 'bold' : facts ? 'regular' : 'medium'}
+                    color={facts && !loud ? 'text-muted' : 'text'}
+                  >
+                    {row.value}
+                  </Words>
+                ) : (
+                  row.value
+                )
+              }
             >
-              {row.label}
-            </Words>
-            {typeof row.value === 'string' || typeof row.value === 'number' ? (
               <Words
-                variant={emphasis ? 'title-3' : text}
-                weight={total || emphasis ? 'bold' : 'medium'}
-                color="text"
-                align="end"
+                variant={text}
+                weight={total ? 'bold' : 'regular'}
+                color={total || facts ? 'text' : 'text-muted'}
               >
-                {row.value}
+                {row.label}
               </Words>
-            ) : (
-              row.value
-            )}
+            </Beside>
           </View>
         );
       })}
@@ -426,7 +459,7 @@ export function Summary({ rows }: SummaryProps) {
 }
 
 export function Stats({ items, tile = false }: StatsProps) {
-  const { color } = useTheme();
+  const { scheme, color } = useTheme();
   return (
     <View style={{ flexDirection: 'row', gap: space['2'] }}>
       {items.map((item) => (
@@ -440,8 +473,8 @@ export function Stats({ items, tile = false }: StatsProps) {
               ? {
                   paddingVertical: space['2'],
                   paddingHorizontal: space['3'],
-                  borderRadius: radius.sm,
-                  backgroundColor: color.surface,
+                  borderRadius: radius.md,
+                  backgroundColor: color[scheme === 'light' ? 'bg' : 'surface-strong'],
                 }
               : null,
           ]}
@@ -466,11 +499,11 @@ type AvatarSize = NonNullable<AvatarProps['size']>;
 
 // T197: a step of the ramp `Text` draws. T198: a card's initials at the card's title size.
 const avatarInitials: Readonly<Record<AvatarSize, NonNullable<TextProps['variant']>>> = {
-  sm: 'callout',
+  sm: 'body',
   md: 'body',
-  touch: 'headline',
-  lg: 'headline',
-  xl: 'title-2',
+  touch: 'card-title',
+  lg: 'card-title',
+  xl: 'body',
   '2xl': 'title-1',
   '3xl': 'display',
   'card-avatar': 'card-title',
@@ -510,7 +543,7 @@ export function Avatar({
       }}
     >
       {imageUri === undefined ? (
-        <Words variant={avatarInitials[scale]} weight="bold" color={paint.text}>
+        <Words variant={avatarInitials[scale]} weight="bold" color={paint.text} cap={textCap.fixed}>
           {initials}
         </Words>
       ) : (
@@ -522,12 +555,14 @@ export function Avatar({
 
 type TileSize = NonNullable<IconTileProps['size']>;
 
-const tileGeometry: Readonly<Record<TileSize, { side: number; radius: number }>> = {
-  sm: { side: media.sm, radius: radius.sm },
-  md: { side: media.md, radius: radius.md },
-  lg: { side: media.lg, radius: radius.md },
-  xl: { side: media.xl, radius: radius.lg },
-  '2xl': { side: media['2xl'], radius: radius.full },
+/** Every tile is round (T258, `.icon-tile`). */
+const tileSide: Readonly<Record<TileSize, number>> = {
+  // T260: in a list row and at the head of a card, 36 (`.todo-ic`).
+  sm: media.md,
+  md: media.md,
+  lg: media.lg,
+  xl: media.xl,
+  '2xl': media['2xl'],
 };
 
 /** `.icon-tile--*`: the tint, the icon colour and the border of each tone. */
@@ -538,34 +573,30 @@ const tileTone: Readonly<
   >
 > = {
   // T198 (ADR 0030 D2; the owner's answer of 2026-12-13): a list icon is grey.
-  default: { background: 'surface-strong', icon: 'text-muted' },
+  // T260: its drawing in the text's colour (`.todo-ic`).
+  default: { background: 'surface-strong', icon: 'text' },
   primary: { background: 'primary', icon: 'on-primary' },
-  neutral: { background: 'surface', icon: 'text-muted' },
-  outline: { background: 'bg', icon: 'text-muted', border: 'border-strong' },
-  success: { background: 'primary-subtle', icon: 'primary' },
-  warning: { background: 'warning-subtle', icon: 'warning-text' },
-  danger: { background: 'danger-subtle', icon: 'danger' },
-  accent: { background: 'accent-subtle', icon: 'accent-text', border: 'accent-border' },
+  neutral: { background: 'surface-strong', icon: 'text-muted' },
+  outline: { background: 'surface', icon: 'text-muted', border: 'border-strong' },
+  success: { background: 'primary-strong', icon: 'bg' },
+  warning: { background: 'warning-subtle', icon: 'warning-text', border: 'warning-border' },
+  danger: { background: 'danger-subtle', icon: 'danger', border: 'danger-border' },
+  accent: { background: 'accent-soft', icon: 'accent-text', border: 'accent-border' },
 };
 
-export function IconTile({
-  icon,
-  size: scale = 'md',
-  tone = 'default',
-  round = false,
-}: IconTileProps) {
+export function IconTile({ icon, size: scale = 'md', tone = 'default' }: IconTileProps) {
   const { color } = useTheme();
-  const geometry = tileGeometry[scale];
+  const side = tileSide[scale];
   const paint = tileTone[tone];
   return (
     <View
       style={{
-        width: geometry.side,
-        height: geometry.side,
+        width: side,
+        height: side,
         flexShrink: 0,
         alignItems: 'center',
         justifyContent: 'center',
-        borderRadius: round ? radius.full : geometry.radius,
+        borderRadius: radius.full,
         backgroundColor: color[paint.background],
         ...(paint.border === undefined
           ? {}
@@ -596,14 +627,9 @@ export interface StackedCardsProps {
 
 /**
  * The pile's tones, lighter down it (`.n.n .stk>.stc:nth-child(1-3)`, the text mixed into the page
- * at 10, 6.5 and 3.5 per cent), in each scheme's nearest token; a card past the third keeps the
- * third's.
+ * at 10, 6.5 and 3.5 per cent); a card past the third keeps the third's.
  */
-function pileTones(scheme: ColorScheme): readonly ColorToken[] {
-  return scheme === 'light'
-    ? ['surface-strong', 'surface', 'bg']
-    : ['surface-strong', 'surface-raised', 'surface'];
-}
+const PILE: readonly ColorToken[] = ['pile-top', 'pile-middle', 'pile-low'];
 
 /** The date tile (`.sdt`): the day over the month, or a time over its period. */
 function DateTile({ top, bottom }: { readonly top: string; readonly bottom: string }) {
@@ -611,7 +637,8 @@ function DateTile({ top, bottom }: { readonly top: string; readonly bottom: stri
   return (
     <View
       style={{
-        width: size['date-tile'],
+        minWidth: size['date-tile'],
+        paddingHorizontal: space['1'],
         height: size['date-tile-height'],
         flexShrink: 0,
         alignItems: 'center',
@@ -620,10 +647,17 @@ function DateTile({ top, bottom }: { readonly top: string; readonly bottom: stri
         backgroundColor: color['surface-strong'],
       }}
     >
-      <Words variant="headline" color="text">
+      {/* A time is longer than a day's number: a step smaller, and never on two lines (`.sdt--t`). */}
+      <Words
+        variant={top.includes(':') ? 'body' : 'headline'}
+        weight="bold"
+        color="text"
+        cap={textCap.fixed}
+        numberOfLines={1}
+      >
         {top}
       </Words>
-      <Words variant="micro" color="text-muted">
+      <Words variant="micro" color="text-muted" cap={textCap.fixed}>
         {bottom}
       </Words>
     </View>
@@ -631,8 +665,7 @@ function DateTile({ top, bottom }: { readonly top: string; readonly bottom: stri
 }
 
 export function StackedCards({ cards }: StackedCardsProps) {
-  const { scheme, color } = useTheme();
-  const tones = pileTones(scheme);
+  const { color } = useTheme();
   return (
     <View>
       {cards.map((card, index) => {
@@ -649,26 +682,27 @@ export function StackedCards({ cards }: StackedCardsProps) {
           borderRadius: radius.xl,
           borderTopWidth: border.hairline,
           borderTopColor: color.border,
-          backgroundColor: color[tones[Math.min(index, tones.length - 1)] ?? 'surface'],
+          backgroundColor: color[PILE[Math.min(index, PILE.length - 1)] ?? 'pile-low'],
         };
         const content = (
           <>
             {card.tile === undefined ? null : <DateTile {...card.tile} />}
             <View style={{ flex: 1, minWidth: 0, gap: space['half'] }}>
-              <View
-                style={{ flexDirection: 'row', justifyContent: 'space-between', gap: space['2'] }}
+              <Beside
+                share="fill"
+                align="flex-start"
+                end={
+                  card.trailing === undefined ? undefined : (
+                    <Words variant="callout" weight="bold" color="text">
+                      {card.trailing}
+                    </Words>
+                  )
+                }
               >
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Words weight="medium" color="text">
-                    {card.title}
-                  </Words>
-                </View>
-                {card.trailing === undefined ? null : (
-                  <Words variant="callout" weight="bold" color="text">
-                    {card.trailing}
-                  </Words>
-                )}
-              </View>
+                <Words weight="medium" color="text">
+                  {card.title}
+                </Words>
+              </Beside>
               {card.caption === undefined ? null : (
                 <Words variant="caption" color="text-muted">
                   {card.caption}

@@ -120,8 +120,8 @@ describe('the colours', () => {
     for (const name of keys('color.light')) expect(token(`color.light.${name}`)).not.toBe(red);
   });
 
-  it('add no colour but the one red: the palette is the old one plus red 400', () => {
-    expect(keys('palette.red')).toEqual(['50', '400', '600', '700']);
+  it('add no colour but reds: the palette is the old one plus red 400 and, for a danger edge, 200 and 900 (T258)', () => {
+    expect(keys('palette.red')).toEqual(['50', '200', '400', '600', '700', '900']);
     expect(keys('palette.green')).toEqual(['50', '100', '200', '400', '600', '700']);
     expect(keys('palette.gold')).toEqual(['50', '100', '200', '500', '800']);
     expect(keys('palette.orange')).toEqual(['50', '200', '800']);
@@ -151,5 +151,14 @@ describe('the motion of the sign-in (T202)', () => {
     expect(token('motion.rise-duration')).toBe('770ms');
     expect(token('motion.rise-stagger')).toBe('70ms');
     expect(token('easing.rise')).toBe('cubic-bezier(0.2, 0.6, 0.3, 1)');
+  });
+});
+
+describe("the phone's own values (T257, FR-218)", () => {
+  const phone = keys('phone');
+
+  it('each name a token of this file, by its path', () => {
+    expect(phone.length).toBeGreaterThan(0);
+    for (const path of phone) expect(token(path), path).toBeDefined();
   });
 });

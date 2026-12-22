@@ -703,13 +703,13 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
 
   // 006:T050's R2 frame «إيقاف التجديد التلقائي» (rule d): the saved card as a row; «إيقاف» and its
   // dialog as before (no charge line: the owner's word of 2026-12-13 under 006:T051).
-  it('the automatic renewal: the card by its brand and last four, turned off behind a dialog', async () => {
+  it('the automatic renewal: the card by its brand and last four, turned off behind a sheet', async () => {
     get().mockResolvedValue(programme({ card: CARD }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.monthly.card'))).toBeTruthy();
       await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
+        screen.getByRole('link', { name: said(direction, 'programme.student.autoRenew.off') }),
       );
       expect(
         screen.getByText(said(direction, 'programme.student.autoRenew.dialog.text')),
@@ -731,7 +731,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     get().mockResolvedValue(programme({ card: null }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(button(direction, 'programme.student.autoRenew.off')).toBeNull();
+      expect(
+        screen.queryByRole('link', { name: said(direction, 'programme.student.autoRenew.off') }),
+      ).toBeNull();
     });
   });
 

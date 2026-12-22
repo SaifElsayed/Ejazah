@@ -14,6 +14,7 @@ import { useT } from '../../i18n';
 import { useDirection } from '../../lib/direction';
 import { useFormatters } from '../../lib/formatters';
 import { useTheme } from '../theme';
+import { Beside } from './Beside';
 import { Glyph } from './Icon';
 import { Menu } from './Overlays';
 import { layout, pressed, radius, size, space } from './style';
@@ -56,7 +57,7 @@ const ROW: ViewStyle = {
   justifyContent: 'space-between',
   gap: space['3'],
   minHeight: size.row,
-  paddingVertical: space['2'],
+  paddingVertical: space['row-block'],
   paddingHorizontal: space['4'],
 };
 
@@ -121,9 +122,10 @@ export function DropRow({ label, value, options, onChange }: DropRowProps) {
         style={({ pressed: down }) => [ROW, down ? { backgroundColor: color.hover } : null]}
       >
         <View style={{ flex: 1, minWidth: 0 }}>
-          <Words color="text">{label}</Words>
+          <Beside end={<Trailing text={shown} turned={false} />}>
+            <Words color="text">{label}</Words>
+          </Beside>
         </View>
-        <Trailing text={shown} turned={false} />
       </Pressable>
       <Menu
         open={open}
@@ -158,7 +160,7 @@ export function UploadRow({ title, hint, file, onUpload, onRemove }: UploadRowPr
         <Glyph name={file === undefined ? 'upload' : 'file-text'} size="sm" color="text" />
       </View>
       <View style={{ flex: 1, minWidth: 0, gap: space['1'] }}>
-        <Words weight="medium" color="text" numberOfLines={1}>
+        <Words weight="medium" color="text">
           {title}
         </Words>
         <Words variant="caption" color="text-muted" numberOfLines={1}>

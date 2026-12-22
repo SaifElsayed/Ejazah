@@ -8,7 +8,15 @@ import { QUALIFICATION_MAX_LENGTH, type PackageTrack } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
-import { ActionBar, Button, CheckRow, Field, Input, Text } from '../../../../design/primitives';
+import {
+  ActionBar,
+  Button,
+  CheckRow,
+  Field,
+  Input,
+  List,
+  Text,
+} from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
 import { StackScreen } from '../../../shared/screen';
 import { StepsHeader } from '../components/StepsHeader';
@@ -58,11 +66,10 @@ export function ApplySubjects() {
         label={t('teacher.application.tracks.label')}
         hint={t('teacher.application.tracks.hint')}
       >
-        <View>
+        <List>
           {TRACKS.map((track) => (
             <CheckRow
               key={track}
-              top
               checked={draft.tracks.includes(track)}
               onChange={(on) => toggle(track, on)}
               label={
@@ -75,7 +82,7 @@ export function ApplySubjects() {
               }
             />
           ))}
-        </View>
+        </List>
       </Field>
       <Field
         label={t('teacher.application.tracks.qualificationLabel')}

@@ -26,6 +26,7 @@ import {
   EmptyState,
   List,
   ListRow,
+  Note,
   Section,
   Skeleton,
   Text,
@@ -193,9 +194,7 @@ export function TeacherDues() {
               <List header={t('money.dues.deductionsTitle')}>
                 {dues.deductions.map(deductionRow)}
               </List>
-              <Text variant="caption" tone="muted">
-                {t('money.dues.deductionsLede')}
-              </Text>
+              <Note>{t('money.dues.deductionsLede')}</Note>
             </View>
           )}
         </>

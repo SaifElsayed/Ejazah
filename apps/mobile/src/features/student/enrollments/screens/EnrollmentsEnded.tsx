@@ -9,7 +9,7 @@ import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { AppHeader } from '../../../../design/primitives';
+import { AppHeader, useScrollEnd } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -31,6 +31,7 @@ function openTeacher(teacherId: string): void {
 export function EnrollmentsEnded() {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const online = useOnline();
   const zone = useMe().data?.timezone;
   const newBookings = useNewBookingsOpen();
@@ -94,10 +95,10 @@ export function EnrollmentsEnded() {
         onEndReached={more}
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['3'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
     </View>

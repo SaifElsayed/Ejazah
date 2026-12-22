@@ -228,13 +228,12 @@ const ijazahIn = (direction: Direction) =>
 const rateLimited = (seconds: string) =>
   apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: seconds }]);
 
-/** A session's line in `zone`, as the cards, the home and the detail write it (FR-393). */
-const when = (direction: Direction, session: ListedSession, zone: string) => {
+/** 002:T258: a listed session's line, its start in `zone`, named by its city as there are two. */
+const lineOf = (direction: Direction, session: ListedSession, zone: string) => {
   const locale = localeOf(direction);
-  return said(direction, 'student.enrollments.sessionTime', {
+  return said(direction, 'session.pre.timeIn', {
     date: formatWeekdayDate(session.startsAt, zone, locale),
-    start: formatTime(session.startsAt, zone, locale),
-    end: formatTime(session.endsAt, zone, locale),
+    time: formatTime(session.startsAt, zone, locale),
     city: cityOf(zone, locale) ?? zone,
   });
 };
@@ -621,8 +620,9 @@ describe('EnrollmentDetail', () => {
       const locale = localeOf(direction);
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.enrollmentDetail.title'))).toBeTruthy();
+      // 002:T258: a running one says its track, no status.
       expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       for (const zone of [STUDENT_ZONE, TEACHER_ZONE]) {
         expect(
           screen.getByText(
@@ -634,10 +634,10 @@ describe('EnrollmentDetail', () => {
           ),
         ).toBeTruthy();
       }
-      // 003:T140: the counts gave way to the bar «{n} من {m}», and the list to at most 4 upcoming
+      // 003:T140: the counts gave way to the bar «تمت {n} من {m}», and the list to at most 4 upcoming
       // sessions, each by its day (never its stored number); the past ones are under «كل الحلقات».
       expect(
-        screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 8 })),
+        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 2, total: 8 })),
       ).toBeTruthy();
       expect(
         screen.getByRole('header', {
@@ -645,13 +645,15 @@ describe('EnrollmentDetail', () => {
         }),
       ).toBeTruthy();
       for (const session of sessions.slice(2, 6)) {
-        expect(screen.getAllByText(when(direction, session, TEACHER_ZONE)).length).toBeGreaterThan(
-          0,
-        );
+        expect(
+          screen.getAllByText(lineOf(direction, session, TEACHER_ZONE)).length,
+        ).toBeGreaterThan(0);
       }
-      expect(screen.queryAllByText(when(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
+      expect(screen.queryAllByText(lineOf(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
       expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
-      expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
+      expect(
+        screen.getAllByText(said(direction, 'common.enrollmentDetails.upcoming')),
+      ).toHaveLength(1);
     });
     expect(mockApi.api.enrollments.get.query).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,

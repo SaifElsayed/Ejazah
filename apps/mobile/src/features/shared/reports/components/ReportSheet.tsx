@@ -13,6 +13,7 @@ import {
   Choice,
   Field,
   Input,
+  List,
   Sheet,
   SheetScrollView,
   Text,
@@ -80,22 +81,17 @@ export function ReportSheet({
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: tokens.space['4'] }}
           >
-            <View
-              accessibilityRole="radiogroup"
-              accessibilityLabel={t(words.reasonLabel)}
-              style={{ gap: tokens.space['2'] }}
-            >
-              <Text variant="callout" tone="muted">
-                {t(words.reasonLabel)}
-              </Text>
-              {words.reasons.map((reason) => (
-                <Choice
-                  key={reason.label}
-                  label={t(reason.label)}
-                  selected={chosen?.label === reason.label}
-                  onPress={() => setChosen(reason)}
-                />
-              ))}
+            <View accessibilityRole="radiogroup" accessibilityLabel={t(words.reasonLabel)}>
+              <List header={t(words.reasonLabel)}>
+                {words.reasons.map((reason) => (
+                  <Choice
+                    key={reason.label}
+                    label={t(reason.label)}
+                    selected={chosen?.label === reason.label}
+                    onPress={() => setChosen(reason)}
+                  />
+                ))}
+              </List>
             </View>
             <Field
               label={t(words.details)}

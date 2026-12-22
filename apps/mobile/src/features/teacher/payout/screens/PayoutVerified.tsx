@@ -17,6 +17,7 @@ import {
   IconTile,
   List,
   ListRow,
+  Note,
   ResultScreen,
   StickyFooter,
   Text,
@@ -83,7 +84,7 @@ function VerifiedOutcome({ payout, zone }: VerifiedProps) {
       }
     >
       <View accessibilityLabel={t('teacher.payout.verified.a11y.published')}>
-        <List>
+        <PublishedRows {...published}>
           <ListRow
             label={t('teacher.payout.verified.payoutAccount')}
             {...(payout.verifiedAt === undefined
@@ -94,8 +95,7 @@ function VerifiedOutcome({ payout, zone }: VerifiedProps) {
                   }),
                 })}
           />
-          <PublishedRows {...published} />
-        </List>
+        </PublishedRows>
       </View>
     </ResultScreen>
   );
@@ -123,7 +123,7 @@ function PayoutSettled({ payout, zone }: VerifiedProps) {
       <View style={{ gap: tokens.space['3'] }}>
         <List>
           <ListRow
-            leading={<IconTile icon={{ name: 'landmark', size: 'sm' }} tone="success" size="sm" />}
+            leading={<IconTile icon={{ name: 'landmark', size: 'sm' }} size="sm" />}
             label={
               <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
                 <Text weight="medium">{t('teacher.payout.settled.bankAccount')}</Text>
@@ -139,16 +139,12 @@ function PayoutSettled({ payout, zone }: VerifiedProps) {
           />
         </List>
         {payout.verifiedAt === undefined ? null : (
-          <Text variant="caption" tone="muted">
+          <Note>
             {t('teacher.payout.settled.verifiedOn', { date: format.date(payout.verifiedAt, zone) })}
-          </Text>
+          </Note>
         )}
       </View>
-      {counted ? (
-        <List>
-          <PublishedRows {...published} />
-        </List>
-      ) : null}
+      {counted ? <PublishedRows {...published} /> : null}
     </StackScreen>
   );
 }

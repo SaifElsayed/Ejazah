@@ -66,30 +66,31 @@ import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Avatar,
   Badge,
+  Beside,
   Card,
   ListRow,
   NavHeader,
+  PersonHead,
   Progress,
-  Section,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
-import { initialsOf } from '../../../shared/account';
+import { initialOf } from '../../../shared/account';
 import { chatReachable } from '../../../shared/chat';
 import {
   AllSessions,
   DetailButtons,
   EndedSession,
-  enrollmentProgress,
   hasPastPage,
   PastSession,
   resultCount,
+  SessionTime,
   UpcomingSessions,
+  NotesCard,
 } from '../../../shared/enrollment-details';
 import {
   MoveOneSheet,
@@ -115,13 +116,13 @@ import {
 import { RemedyStatusLine, StudentRemedyPanel } from '../../remedies';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { useOnline } from '../../../../lib/online';
-import { avatarNameOf, usePartyName, useTeacherName } from '../../../../lib/party';
+import { avatarNameOf, useTeacherName } from '../../../../lib/party';
 import { ENROLLMENT_ROUTE, enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
 import { ComplaintEnded, ComplaintPanel, useComplaintDecision } from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
 import { EnrollmentTimes } from '../components/EnrollmentTimes';
 import { EndedByAdmin } from '../components/EndedByAdmin';
-import { EnrollmentStatusBadge, PackageLine, TRACK_LABEL } from '../components/EnrollmentCard';
+import { EnrollmentStatusBadge, TRACK_LABEL } from '../components/EnrollmentCard';
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
 import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
@@ -216,7 +217,9 @@ export function EnrollmentDetail() {
             />
           ) : undefined
         }
-      />
+      >
+        <Buttons enrollment={shown} zone={zone} />
+      </Overview>
       {complaintNote === undefined ? null : <ComplaintEnded note={complaintNote} />}
       {read.over && isAwaitingPayment(shown) && orders.isConfirming(shown.enrollmentId) ? (
         <ConfirmingNotice enrollmentId={shown.enrollmentId} onCheckAgain={read.retry} />
@@ -240,7 +243,6 @@ export function EnrollmentDetail() {
           <NextMonthSection enrollmentId={shown.enrollmentId} zone={zone} />
         </>
       ) : null}
-      <Buttons enrollment={shown} zone={zone} />
       {/* 002:T240 (frames st150 to st153): «الإجازة» under the enrollment's card. */}
       <IjazahRequestPanel enrollment={shown} zone={zone} />
       {postponementOn ? <PostponePanel enrollment={shown} /> : null}
@@ -255,6 +257,7 @@ export function EnrollmentDetail() {
           <SessionRow
             key={session.sessionId}
             enrollmentId={shown.enrollmentId}
+            next={shown.next}
             session={session}
             zone={zone}
           />
@@ -335,30 +338,32 @@ function Overview({
   zone,
   complaintNote,
   pendingBadge,
+  children,
 }: {
   readonly enrollment: EnrollmentsGetOutput;
   readonly zone: string;
   /** 002:T239 (st135): the note of the complaint that ended it, said by its own banner. */
   readonly complaintNote: string | undefined;
   readonly pendingBadge: ReactNode;
+  /** «المحادثة» and «تغيير الموعد», at the card's foot (002:T258). */
+  readonly children: ReactNode;
 }) {
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  const partyName = usePartyName();
-  const { last } = enrollment;
-  const progress = enrollmentProgress(
-    enrollment.sessions,
-    enrollment.summary.sessionCount,
-    enrollment.next,
-  );
+  const teacherName = useTeacherName();
+  const packageName = usePackageName();
+  const { last, summary } = enrollment;
   // The weekly time is the slot's, read on the next session, else the last.
   const weekly = enrollment.next ?? last;
+  // T260 (st135): an ended one keeps only what was done: no weekly time, no bar.
+  const over =
+    enrollment.status !== 'confirmed' && !enrollment.paused && !isAwaitingPayment(enrollment);
   const weeklyLine =
     weekly === undefined ? null : (
       <View style={{ gap: tokens.space['1'] }}>
         {zonesOf(weekly, zone).map((shownIn) => (
-          <Text key={shownIn} variant="callout" tone="muted">
+          <Text key={shownIn} variant="callout">
             {t('student.enrollmentDetail.weekly', {
               weekday: format.weekday(weekdayIn(weekly.startsAt, shownIn)),
               time: format.time(weekly.startsAt, shownIn),
@@ -370,21 +375,32 @@ function Overview({
     );
   return (
     <Card variant="surface">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-        <Avatar initials={initialsOf(avatarNameOf(enrollment.teacher))} size="lg" />
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Text variant="headline">{partyName(enrollment.teacher, 'teacher')}</Text>
-        </View>
-        {complaintNote === undefined ? (
-          <EnrollmentStatusBadge
-            status={enrollment.status}
-            paused={enrollment.paused}
-            pending={pendingBadge}
-          />
-        ) : (
-          <Badge label={t('status.enrollment.ended')} tone="neutral" />
-        )}
-      </View>
+      <PersonHead
+        initials={initialOf(avatarNameOf(enrollment.teacher))}
+        name={teacherName(enrollment.teacher)}
+        line={t('common.format.packageFull', {
+          subject: packageName(summary),
+          count: summary.sessionCount,
+          minutes: summary.sessionDurationMinutes,
+        })}
+        badge={
+          complaintNote === undefined && enrollment.status === 'confirmed' && !enrollment.paused ? (
+            // A running one says its track, as the design draws it; every other, its status.
+            <Badge
+              label={t(TRACK_LABEL[summary.track])}
+              tone={summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
+            />
+          ) : complaintNote === undefined ? (
+            <EnrollmentStatusBadge
+              status={enrollment.status}
+              paused={enrollment.paused}
+              pending={pendingBadge}
+            />
+          ) : (
+            <Badge label={t('status.enrollment.ended')} tone="neutral" pill={false} />
+          )
+        }
+      />
       {complaintNote === undefined ? (
         <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
       ) : enrollment.endedByAdmin === undefined ||
@@ -394,8 +410,7 @@ function Overview({
         </Text>
       )}
       <PayReminder programme={enrollment.programme} zone={zone} />
-      <PackageLine summary={enrollment.summary} />
-      {enrollment.programme === undefined ? (
+      {over ? null : enrollment.programme === undefined ? (
         weeklyLine
       ) : (
         <EnrollmentTimes
@@ -406,20 +421,30 @@ function Overview({
           fallback={weeklyLine}
         />
       )}
-      {progress === null ? null : (
-        <View style={{ gap: tokens.space['2'] }}>
+      <View style={{ gap: tokens.space['2'] }}>
+        <Beside
+          end={
+            last === undefined || enrollment.status !== 'confirmed' ? undefined : (
+              <Text variant="caption" tone="muted">
+                {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
+              </Text>
+            )
+          }
+        >
           <Text variant="caption" tone="muted">
             {t(
               complaintNote === undefined
-                ? 'common.format.progress'
+                ? 'student.enrollments.card.done'
                 : 'student.enrollmentDetail.endedProgress',
-              { done: progress.n, total: progress.m },
+              { done: enrollment.completed, total: summary.sessionCount },
             )}
           </Text>
-          {/* B3: the design's one bar (`prog`), «{n} من {m}» above it. */}
-          <Progress done={progress.n} total={progress.m} segments={false} />
-        </View>
-      )}
+        </Beside>
+        {over ? null : (
+          <Progress done={enrollment.completed} total={summary.sessionCount} segments={false} />
+        )}
+      </View>
+      {children}
     </Card>
   );
 }
@@ -452,7 +477,7 @@ function ProgrammePage({
       weeklyTimes={times === undefined || times.length === 0 ? undefined : times.length}
       person={{
         name: teacherName(enrollment.teacher),
-        initials: initialsOf(avatarNameOf(enrollment.teacher)),
+        initials: initialOf(avatarNameOf(enrollment.teacher)),
         track: t(TRACK_LABEL[enrollment.summary.track]),
       }}
       reserved={(times ?? []).map((time) =>
@@ -474,6 +499,7 @@ function ProgrammePage({
               <SessionRow
                 key={session.sessionId}
                 enrollmentId={enrollment.enrollmentId}
+                next={enrollment.next}
                 session={session}
                 zone={zone}
               />
@@ -545,15 +571,12 @@ function AssessmentNotes({
   if (programme === undefined || notes == null) return null;
   if (programme.state === 'offered' && programme.offer?.assessmentNotes === notes.text) return null;
   return (
-    <Section title={t('programme.student.offer.notes')}>
-      <Text variant="callout">{notes.text}</Text>
-      <Text variant="caption" tone="muted">
-        {t('programme.notes.lastEdit', { date: format.date(notes.editedAt, zone) })}
-      </Text>
-      <Text variant="caption" tone="muted">
-        {t('programme.notes.studentCaption', { gender })}
-      </Text>
-    </Section>
+    <NotesCard
+      title={t('programme.student.offer.notes')}
+      text={notes.text}
+      edited={t('programme.notes.lastEdit', { date: format.date(notes.editedAt, zone) })}
+      note={t('programme.notes.studentCaption', { gender })}
+    />
   );
 }
 
@@ -564,10 +587,13 @@ function AssessmentNotes({
 function SessionRow({
   enrollmentId,
   session,
+  next,
   zone,
 }: {
   readonly enrollmentId: string;
   readonly session: ListedSession;
+  /** The enrollment's next session: the one still to come that says so (002:T258). */
+  readonly next: ListedSession | undefined;
   readonly zone: string;
 }) {
   const t = useT();
@@ -576,7 +602,12 @@ function SessionRow({
     <ListRow
       label={
         <View style={{ gap: tokens.space['1'] }}>
-          <SessionWhen session={session} zone={zone} />
+          <SessionTime
+            instant={session.startsAt}
+            zone={zone}
+            otherZone={session.timezone}
+            next={session.sessionId === next?.sessionId}
+          />
           {session.pendingCancellation ? (
             <Text variant="caption" tone="warning">
               {t('session.cancellation.row.pending')}
@@ -586,7 +617,13 @@ function SessionRow({
           <RemedyStatusLine status={session.remedyStatus} />
         </View>
       }
-      trailing={<Badge label={t(badge.label)} tone={badge.tone} />}
+      trailing={
+        session.status !== 'scheduled' ? (
+          <Badge label={t(badge.label)} tone={badge.tone} pill={false} />
+        ) : session.sessionId === next?.sessionId ? (
+          <Badge label={t('common.enrollmentDetails.upcoming')} tone="success" />
+        ) : null
+      }
       onPress={() =>
         hasPastPage(session, 'student')
           ? router.push({
@@ -660,7 +697,7 @@ export function EnrollmentSessions() {
         sessionCount={of.summary.sessionCount}
         minutes={of.summary.sessionDurationMinutes}
         when={<SessionWhen session={ended} zone={zone} />}
-        badge={<Badge label={t(badge.label)} tone={badge.tone} />}
+        badge={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}
         settling={settling}
         viewer="student"
         onBack={() =>
@@ -700,7 +737,7 @@ export function EnrollmentSessions() {
           zone={zone}
           who={teacherName(enrollment.data.teacher)}
           when={<SessionWhen session={past} zone={zone} />}
-          badge={<Badge label={t(badge.label)} tone={badge.tone} />}
+          badge={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}
           minutes={enrollment.data.summary.sessionDurationMinutes}
           viewer="student"
         >
@@ -724,6 +761,7 @@ export function EnrollmentSessions() {
         <SessionRow
           key={session.sessionId}
           enrollmentId={shown.enrollmentId}
+          next={shown.next}
           session={session}
           zone={zone}
         />

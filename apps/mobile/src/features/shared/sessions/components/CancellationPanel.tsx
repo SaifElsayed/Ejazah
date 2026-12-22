@@ -27,7 +27,7 @@ import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, Sheet, Text } from '../../../../design/primitives';
+import { Button, Card, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -335,11 +335,7 @@ function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
           setOpening({ key: Crypto.randomUUID() });
         }}
       />
-      {unavailable ? (
-        <Text variant="caption" tone="muted">
-          {t('session.cancellation.unavailable')}
-        </Text>
-      ) : null}
+      {unavailable ? <Note>{t('session.cancellation.unavailable')}</Note> : null}
       {opening === null ? null : (
         <Sheet open onClose={close} title={t('session.cancellation.request')}>
           <View style={{ gap: tokens.space['3'] }}>
@@ -360,12 +356,12 @@ function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
               )}
             </Text>
             {options.data === undefined ? null : (
-              <Text variant="caption" tone="muted">
+              <Note>
                 {t('session.cancellation.sheet.rules', {
                   hours: options.data.noticeHours,
                   perWeek: options.data.perWeek,
                 })}
-              </Text>
+              </Note>
             )}
             {failure === undefined ? null : (
               <Text tone="danger">{t(failure.key, failure.values)}</Text>

@@ -508,8 +508,8 @@ so a hosted server sets `STORAGE_DRIVER=s3` with the five `S3_*` values.
 
 **Switch the payment mode to live** (003:T109; SRS DEC-87, ADR 0025 D7) —
 `PAYMENT_MODE` is required, `test` or `live`. In `test`, the closed test's
-mode, only gateway keys without the live marks start, and the phone and the
-console show «نسخة تجريبية». At the contract, which the gateway signs only
+mode, only gateway keys without the live marks start, and the phone (at the
+foot of «حسابي») and the console show «نسخة تجريبية». At the contract, which the gateway signs only
 once the app is in production, set
 `PAYMENT_MODE=live` with the gateway's live keys (`sk_live…`, `pk_live…`) and
 `PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID` from contracting, check that every
@@ -534,7 +534,7 @@ phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
 | 4 | Google's consent screen in «Testing», the owner's address as its support | «In production», with an address that is not personal |
 | 5 | reports marked `closed-test` | `production` in `SENTRY_ENVIRONMENT`, `VITE_SENTRY_ENVIRONMENT` and EAS's `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; the panel built again and a **new** store build, since both carry the value inside |
 | 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown), which is a code change: the mode alone decides it today |
-| 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» on every screen, a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
+| 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» at the foot of «حسابي», a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
 
 T252's limits are not the test's: they stay.
 

@@ -22,6 +22,7 @@ export function HomeGreeting({
   return (
     <HomeTop bell={bell}>
       <PageIntro
+        small
         title={t('student.home.greetingName', { name })}
         lede={format.weekdayDate(new Date().toISOString(), zone)}
       />

@@ -60,7 +60,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { genericErrorKey } from '../../../../lib/error-message';
 import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
-import { initialsOf } from '../../account';
+import { initialOf } from '../../account';
 import { ChatPanel, useChatUnread } from '../../chat';
 import { ReportSheet } from '../../reports';
 import { useRoomEndWarning, useSessionRead } from '../api';
@@ -184,7 +184,7 @@ function Room({
         viewerZone={me.data?.timezone}
         party={{
           name,
-          avatar: party === undefined ? '' : initialsOf(avatarNameOf(party)),
+          avatar: party === undefined ? '' : initialOf(avatarNameOf(party)),
           role: counterpartyRole,
           gender: me.data?.gender === 'female' ? 'female' : 'male',
         }}
@@ -347,7 +347,7 @@ function Body({
             style={{
               flex: 1,
               gap: tokens.space['3'],
-              paddingHorizontal: tokens.layout.gutter,
+              paddingHorizontal: tokens.space['stack-block'],
             }}
           >
             {view?.deviceFailed === true ? (
@@ -389,7 +389,7 @@ function State({
 }) {
   return (
     <View style={{ flex: 1 }}>
-      <View style={{ flex: 1, paddingHorizontal: tokens.layout.gutter }}>
+      <View style={{ flex: 1, paddingHorizontal: tokens.space['stack-block'] }}>
         <StageSurface>
           {hero ? (
             children

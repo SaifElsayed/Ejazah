@@ -189,11 +189,12 @@ describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
         expect(disabled(row)).toBe(shown.state !== 'free');
       });
       for (const [faded, hint] of FADED) {
-        const row = rows()[OPTIONS.indexOf(faded)]!;
+        // T260: the reason stands at the row's end.
+        const row = rows()[OPTIONS.indexOf(faded)]!.parent!.parent!;
         expect(within(row).getByText(said(direction, hint))).toBeTruthy();
       }
       for (const free of [FREE, LATER]) {
-        const row = rows()[OPTIONS.indexOf(free)]!;
+        const row = rows()[OPTIONS.indexOf(free)]!.parent!.parent!;
         for (const [, hint] of FADED) {
           expect(within(row).queryByText(said(direction, hint))).toBeNull();
         }

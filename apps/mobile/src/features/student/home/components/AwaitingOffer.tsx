@@ -27,7 +27,7 @@ export function AwaitingOffer({
   const teacherName = useTeacherName();
   return (
     <Card>
-      <IconTile icon={{ name: 'hourglass' }} tone="warning" size="sm" />
+      <IconTile icon={{ name: 'hourglass', size: 'sm' }} tone="warning" size="sm" />
       <Text variant="title-3">
         {t('student.home.awaitingOffer.title', { teacher: teacherName(awaiting.teacher) })}
       </Text>

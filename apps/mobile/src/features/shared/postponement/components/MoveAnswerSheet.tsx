@@ -8,7 +8,7 @@ import type { MakeupOption, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Field, Sheet, Text } from '../../../../design/primitives';
+import { Button, Field, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -108,16 +108,14 @@ export function MoveAnswerSheet({
         )}
         <View style={{ gap: tokens.space['1'] }}>
           {viewer === 'teacher' && cancellation.requested !== undefined ? (
-            <Text variant="caption" tone="muted">
-              {t('session.cancellation.answer.studentChose', { gender, name })}
-            </Text>
+            <Note>{t('session.cancellation.answer.studentChose', { gender, name })}</Note>
           ) : null}
-          <Text variant="caption" tone="muted">
+          <Note>
             {t('session.cancellation.answerBy', {
               date: format.weekdayDate(cancellation.expiresAt, zone),
               time: format.time(cancellation.expiresAt, zone),
             })}
-          </Text>
+          </Note>
         </View>
         {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}
         <View style={{ gap: tokens.space['2'] }}>

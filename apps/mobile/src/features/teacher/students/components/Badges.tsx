@@ -53,7 +53,7 @@ const PAUSED: { key: MessageKey; tone: StatusTone } = {
 /** 002:T243: «متوقف مؤقتًا» alone, on a row of «طلابي», which draws no other status (FR-506). */
 export function PausedBadge() {
   const t = useT();
-  return <Badge label={t(PAUSED.key)} tone={PAUSED.tone} />;
+  return <Badge label={t(PAUSED.key)} tone={PAUSED.tone} pill={false} />;
 }
 
 /** The enrollment's status, or «متوقف مؤقتًا» when paused. */
@@ -66,7 +66,7 @@ export function EnrollmentStatusBadge({
 }) {
   const t = useT();
   const { key, tone } = paused ? PAUSED : ENROLLMENT[status];
-  return <Badge label={t(key)} tone={tone} />;
+  return <Badge label={t(key)} tone={tone} pill={false} />;
 }
 
 /** The status over its track, at the row's end. */
@@ -106,5 +106,5 @@ export function SessionStatusBadge({
 }) {
   const t = useT();
   const { key, tone } = notHeldAgreed ? NOT_HELD_AGREED : SESSION[status];
-  return <Badge label={t(key)} tone={tone} />;
+  return <Badge label={t(key)} tone={tone} pill={false} />;
 }

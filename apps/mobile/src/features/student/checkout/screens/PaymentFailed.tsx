@@ -128,7 +128,7 @@ function PayWithinRow({
       <ListRow
         label={t('student.checkoutFailed.payWithin')}
         value={
-          <Text variant="body" weight="medium" ltr>
+          <Text variant="body" weight="bold" tone="warning" ltr>
             {format.countdown(seconds)}
           </Text>
         }

@@ -51,7 +51,7 @@ export function CredentialCard({
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text variant="headline">{title}</Text>
         </View>
-        <Badge label={t(status.label)} tone={status.tone} />
+        <Badge label={t(status.label)} tone={status.tone} pill={false} />
       </View>
       {credential.status === 'rejected' && credential.note !== undefined ? (
         <Text>{credential.note}</Text>

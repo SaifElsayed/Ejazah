@@ -351,7 +351,9 @@ describe('«عرض البرنامج» (te27, te29, te31, te34)', () => {
       'عدد الحلقات',
       'إرسال العرض',
     ]);
-    expect(styleOf(screen.getAllByText('تبديل')[0]!)['color']).toBe(colour('light', 'primary'));
+    expect(styleOf(screen.getAllByText('تبديل')[0]!)['color']).toBe(
+      colour('light', 'primary-strong'),
+    );
     expect(styleOf(screen.getAllByText('إزالة')[0]!)['color']).toBe(colour('light', 'danger'));
   });
 

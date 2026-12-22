@@ -280,7 +280,8 @@ describe('Checkout: the one payment summary (FR-358)', () => {
         expect(screen.getByText(said(direction, 'student.checkout.title'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.teacher'))).toBeTruthy();
         expect(screen.getByText(packageValue(direction))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
+        // T260: a package named by its track has no badge saying it again.
+        expect(screen.queryByText(said(direction, 'common.track.recitation'))).toBeNull();
         expect(screen.getByText(said(direction, 'student.checkout.total'))).toBeTruthy();
         expect(screen.getByText(price(direction, 120_000))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
@@ -338,7 +339,7 @@ describe('Checkout: the one payment summary (FR-358)', () => {
     await inBothDirections(
       withQueries(() => <Checkout />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(said(direction, label))).toBeTruthy();
+        expect(await screen.findByText(new RegExp(said(direction, label)))).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(
           1,
         );

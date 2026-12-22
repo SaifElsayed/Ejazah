@@ -49,7 +49,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useTeacherTitle } from '../../../../lib/party';
 import { pricingRefusalKey } from '../../../../lib/play-country';
-import { initialsOf } from '../../../shared/account';
+import { initialOf } from '../../../shared/account';
 import { Chain } from '../../../shared/credentials/components/Chain';
 import { ReportEntry } from '../../../shared/reports';
 import { BookingSheet } from '../../booking';
@@ -179,7 +179,7 @@ function Profile({
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }}>
         <Avatar
-          initials={initialsOf(teacher.displayName)}
+          initials={initialOf(teacher.displayName)}
           size="2xl"
           {...(teacher.photoUrl === undefined ? {} : { imageUri: teacher.photoUrl })}
         />

@@ -74,7 +74,7 @@ import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useDirection } from '../../../../lib/direction';
 import { useFormatters } from '../../../../lib/formatters';
-import { initialsOf } from '../../account';
+import { initialOf } from '../../account';
 import { ReportSheet, type ReportTarget } from '../../reports';
 import { StackScreen } from '../../screen';
 import { LoadError, NotLoaded } from '../../states';
@@ -167,7 +167,7 @@ export function ChatScreen({
           subject: t(TRACK[about.track]),
           sessions: about.sessionCount,
         })}
-        avatar={{ initials: initialsOf(about.avatarName) }}
+        avatar={{ initials: initialOf(about.avatarName) }}
         {...bar}
       />
     );
@@ -275,6 +275,7 @@ function ChatOptions({ options }: { readonly options: readonly ChatOption[] }) {
       <View ref={dots} collapsable={false}>
         <IconButton
           icon={{ name: 'ellipsis-vertical' }}
+          variant="surface"
           accessibilityLabel={t('chat.a11y.options')}
           onPress={open}
         />
@@ -425,7 +426,6 @@ function ChatThread({
           <Button
             label={t('chat.block.action')}
             variant="danger"
-            icon={{ name: 'user-x' }}
             layout="block"
             loading={blocker.busy}
             disabled={blocker.busy}

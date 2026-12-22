@@ -194,7 +194,7 @@ describe('the chat’s pages (T045, FR-491)', () => {
         expect(
           screen.getByText(said(direction, 'chat.subtitle', { subject, sessions: 8 })),
         ).toBeTruthy();
-        expect(screen.getByText('أا')).toBeTruthy();
+        expect(screen.getByText('أ')).toBeTruthy();
         expect(chat.list.query.mock.calls).toEqual([[{ enrollmentId: ENROLLMENT_ID }]]);
         expect(screen.queryByText(said(direction, 'chat.thread.older'))).toBeNull();
       },

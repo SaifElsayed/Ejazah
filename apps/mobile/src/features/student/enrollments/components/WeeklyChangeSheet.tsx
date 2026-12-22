@@ -8,7 +8,16 @@ import type { TimeRequestEnrollmentTime } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, Choice, Field, Sheet, Text } from '../../../../design/primitives';
+import {
+  Banner,
+  Button,
+  Choice,
+  Field,
+  List,
+  Note,
+  Sheet,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -84,7 +93,7 @@ export function WeeklyChangeSheet({
     <Sheet open onClose={onClose} title={t('weeklyTimes.change.title')}>
       <View style={{ gap: tokens.space['4'] }}>
         <Field label={t('weeklyTimes.change.stepOld')}>
-          <View style={{ gap: tokens.space['2'] }}>
+          <List>
             {times.map((time) => (
               <Choice
                 key={time.slotId}
@@ -97,7 +106,7 @@ export function WeeklyChangeSheet({
                 }}
               />
             ))}
-          </View>
+          </List>
         </Field>
         {replaced === null || options.data === undefined ? null : (
           <Field
@@ -107,7 +116,7 @@ export function WeeklyChangeSheet({
             {choosable.length === 0 ? (
               <Text tone="muted">{t('weeklyTimes.request.noOptions')}</Text>
             ) : (
-              <View style={{ gap: tokens.space['2'] }}>
+              <List>
                 {choosable.map((time) => (
                   <Choice
                     key={time.slotId}
@@ -119,26 +128,26 @@ export function WeeklyChangeSheet({
                     }}
                   />
                 ))}
-              </View>
+              </List>
             )}
           </Field>
         )}
         {oldTime === undefined || newTime === undefined ? null : (
           <>
             <TimeSwap old={label(oldTime)} next={label(newTime)} />
-            <Text variant="caption" tone="muted">
+            <Note>
               {t('weeklyTimes.change.note', {
                 gender,
                 old: label(oldTime),
                 new: label(newTime),
               })}
-            </Text>
+            </Note>
           </>
         )}
         {waitUntil === null ? null : (
-          <Text variant="caption" tone="muted">
+          <Note>
             {t('weeklyTimes.request.nextAllowed', { date: format.date(waitUntil, zone) })}
-          </Text>
+          </Note>
         )}
         {failure === null ? null : (
           <Banner icon={{ name: 'alert-circle' }} tone="danger">

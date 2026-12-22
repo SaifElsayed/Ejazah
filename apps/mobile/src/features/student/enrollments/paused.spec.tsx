@@ -172,8 +172,8 @@ describe('the student’s lists draw a paused enrollment as «متوقف مؤق�
 
 describe('the student’s enrollment screen draws a paused enrollment as «متوقف مؤقتًا» (T074, FR-506)', () => {
   it.each<['confirmed' | 'cancelled']>([['confirmed'], ['cancelled']])(
-    // 003:T140: the counts gave way to the bar, drawn only once a session counts.
-    'a paused %s enrollment: the paused word in place of its status’s, no session row, no bar',
+    // 002:T258: the bar counts what was completed, as the paused card's does.
+    'a paused %s enrollment: the paused word in place of its status’s, no session row, its bar kept',
     async (status) => {
       mockApi.api.enrollments.get.query.mockResolvedValue(detailOf(pausedAs(status), []));
       await inBothDirections(within(<EnrollmentDetail />), async (_rendered, direction) => {
@@ -185,16 +185,19 @@ describe('the student’s enrollment screen draws a paused enrollment as «مت�
             name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeNull();
-        expect(screen.queryByRole('progressbar')).toBeNull();
+        expect(screen.getByRole('progressbar').props.accessibilityValue).toMatchObject({
+          now: pausedAs(status).completed,
+        });
       });
     },
   );
 
-  it('an enrollment not paused: its status’s word and its sessions, never the paused word', async () => {
+  it('an enrollment not paused: its track and its sessions, never the paused word', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detailOf(running, SESSIONS));
     await inBothDirections(within(<EnrollmentDetail />), async (_rendered, direction) => {
       expect(await screen.findByText(TEACHER)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       expect(
         screen.getByRole('header', {
           name: said(direction, 'common.enrollmentDetails.upcomingSessions'),

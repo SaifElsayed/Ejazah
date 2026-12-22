@@ -342,7 +342,7 @@ describe('PayoutVerified', () => {
     mockKept.clear();
     await open();
     await fireEvent.press(await screen.findByRole('button', { name: 'مراجعة باقاتي' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages');
+    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/packages');
     await fireEvent.press(screen.getByRole('button', { name: 'إلى صفحة اليوم' }));
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)');
   });

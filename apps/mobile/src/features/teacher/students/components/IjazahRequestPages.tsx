@@ -10,7 +10,7 @@
 import type { IjazahRequestsPreviewOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { Image, ScrollView, useWindowDimensions, View } from 'react-native';
 
-import { Card, List, ListRow, Spinner, Summary, Text } from '../../../../design/primitives';
+import { Card, List, ListRow, Note, Spinner, Summary, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -37,13 +37,13 @@ export function PictureLoading() {
             gap: tokens.space['3'],
           }}
         >
-          <Spinner />
-          <Text tone="muted">{t('teacher.ijazahRequest.previewLoading')}</Text>
+          <Spinner size="sm" />
+          <Text variant="callout" tone="muted">
+            {t('teacher.ijazahRequest.previewLoading')}
+          </Text>
         </View>
       </Card>
-      <Text variant="caption" tone="muted">
-        {t('teacher.ijazahRequest.previewLoadingNote')}
-      </Text>
+      <Note>{t('teacher.ijazahRequest.previewLoadingNote')}</Note>
     </>
   );
 }
@@ -200,9 +200,7 @@ export function RequestChain({
           }),
         }}
       />
-      <Text variant="caption" tone="muted">
-        {t('teacher.ijazahRequest.chainCorrection')}
-      </Text>
+      <Note>{t('teacher.ijazahRequest.chainCorrection')}</Note>
     </>
   );
 }

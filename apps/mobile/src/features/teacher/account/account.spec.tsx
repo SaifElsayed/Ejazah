@@ -92,7 +92,7 @@ describe('TeacherAccount', () => {
       expect(
         screen.getByRole('header', { name: said(direction, 'teacher.account.title') }),
       ).toBeTruthy();
-      expect(screen.getByText('أحمد سالم')).toBeTruthy();
+      expect(screen.getByText(/أحمد سالم/)).toBeTruthy();
       const drawn = JSON.stringify(screen.toJSON());
       const order = [
         'teacher.account.teaching',
@@ -127,10 +127,7 @@ describe('TeacherAccount', () => {
     await renderIn('rtl', withAccount()());
     await fireEvent.press(screen.getByText(translate('ar', 'teacher.packages.title')));
     await fireEvent.press(screen.getByText(translate('ar', 'account.settings.title')));
-    expect(mockPush.mock.calls).toEqual([
-      ['/(teacher)/(tabs)/packages'],
-      ['/(teacher)/account/settings'],
-    ]);
+    expect(mockPush.mock.calls).toEqual([['/(teacher)/packages'], ['/(teacher)/account/settings']]);
   });
 
   it('opens the signature screen from «صورة التوقيع» (005:T019)', async () => {

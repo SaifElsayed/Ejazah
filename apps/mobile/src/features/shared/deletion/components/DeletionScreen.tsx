@@ -25,12 +25,12 @@ import {
   Banner,
   Button,
   Field,
+  InlineLink,
   Input,
   NavHeader,
   StateHero,
   StickyFooter,
   Text,
-  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { isolate, useT } from '../../../../i18n';
@@ -163,22 +163,19 @@ function Confirming({
           )}
         </Text>
         {/* The sentence is one template; the link sits where its placeholder is (R-MOBILE-8). */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+        <Text variant="callout" tone="muted">
           {kept.map((piece, at) =>
             piece === isolate(PRIVACY_LINK) ? (
-              <TextLink
+              <InlineLink
                 key={at}
                 label={t('account.privacy')}
-                variant="strong"
                 onPress={() => router.push('/privacy')}
               />
-            ) : piece === '' ? null : (
-              <Text key={at} variant="callout" tone="muted">
-                {piece}
-              </Text>
+            ) : (
+              piece
             ),
           )}
-        </View>
+        </Text>
       </View>
       <Field label={copy.confirmLabel} hint={copy.confirmHint}>
         <Input value={typed} onChangeText={setTyped} />

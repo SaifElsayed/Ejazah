@@ -160,7 +160,7 @@ describe('Welcome', () => {
       // The animation runs to its end at once; the sign-in must not open before it ends.
       return jest.spyOn(Animated, 'timing').mockImplementation((value, config) => ({
         start: (done) => {
-          expect(mockNavigate).not.toHaveBeenCalled();
+          if (config.toValue === 1) expect(mockNavigate).not.toHaveBeenCalled();
           (value as Animated.Value).setValue(config.toValue as number);
           done?.({ finished: true });
         },
@@ -191,8 +191,9 @@ describe('Welcome', () => {
       });
     });
 
-    it('sets the logo back when the welcome is shown again', async () => {
-      departs(false);
+    // T260: back from the email sign-in it comes in as it left, over the same time.
+    it('brings the logo back as it left when the welcome is shown again', async () => {
+      const timing = departs(false);
       await renderIn('rtl', <Welcome />);
       await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.email') }));
       await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(auth)/email-sign-in'));
@@ -200,6 +201,10 @@ describe('Welcome', () => {
         mockOnFocus();
         await Promise.resolve();
       });
+      expect(timing).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.objectContaining({ toValue: 0, duration: 490, useNativeDriver: true }),
+      );
       expect(styleOf(logo())).toMatchObject({
         opacity: 1,
         transform: [{ translateY: 0 }, { scale: 1 }],
@@ -787,7 +792,11 @@ describe('the one-time code’s wait and errors (T194, T203)', () => {
     });
   /** The six boxes the code is drawn in. */
   const boxes = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
-    nodesOf(rendered).filter((node) => styleOf(node)['width'] === designTokens.size['otp-width']);
+    nodesOf(rendered).filter(
+      (node) =>
+        styleOf(node)['height'] === designTokens.size['otp-height'] &&
+        styleOf(node)['borderWidth'] !== undefined,
+    );
   const tryCode = async (code: string, direction: 'rtl' | 'ltr' = 'rtl') => {
     await fireEvent.changeText(screen.getByTestId('otp-input'), code);
     await fireEvent.press(
@@ -1117,7 +1126,7 @@ describe('the sign-in pages as drawn (T232)', () => {
   };
   /** True when the text `text` sits inside the page's scrolling body, not its footer. */
   const inBody = (text: string) => {
-    let node = screen.getByText(text).parent;
+    let node = screen.getByText(text, { exact: false }).parent;
     while (node !== null && node.type !== 'RCTScrollView') node = node.parent;
     return node !== null;
   };
@@ -1185,12 +1194,10 @@ describe('the sign-in pages as drawn (T232)', () => {
     expect(await screen.findByText(sentence)).toBeTruthy();
     const page = JSON.stringify(rendered.toJSON());
     expect(page.indexOf(sentence)).toBeLessThan(page.indexOf(ar('auth.field.email')));
-    // The banner's own border is the only red one.
-    expect(
-      nodesOf(rendered).filter(
-        (node) => styleOf(node)['borderColor'] === colour('light', 'danger'),
-      ),
-    ).toHaveLength(1);
+    // The banner's own edge, the light red one (T260), is the only red one.
+    const edges = nodesOf(rendered).map((node) => styleOf(node)['borderColor']);
+    expect(edges.filter((edge) => edge === colour('light', 'danger-border'))).toHaveLength(1);
+    expect(edges).not.toContain(colour('light', 'danger'));
   });
 
   it('puts the title in the bar, the lede under it: forgot, recovery code, new password (st7, st8, st11)', async () => {

@@ -227,7 +227,6 @@ describe('«مراجعة الطلب والدفع» and «دفع حلقة الت�
           screen.getByRole('header', { name: said(direction, 'student.checkout.title') }),
         ).toBeTruthy();
         expect(screen.getByText(assessmentPackage(direction))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.weeklyTimes'))).toBeTruthy();
         expect(screen.getByText(timesOf(direction))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.assessment'))).toBeTruthy();

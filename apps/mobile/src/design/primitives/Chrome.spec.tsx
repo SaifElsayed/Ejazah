@@ -26,7 +26,7 @@ import {
   TabBar,
   TabPager,
 } from './index';
-import { KNOCKOUT_PATH, MARK_PATH } from './glyphs';
+import { MARK_PATH } from './glyphs';
 
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({ router: { navigate: (route: string) => mockNavigate(route) } }));
@@ -109,7 +109,10 @@ describe('NavHeader', () => {
       async (rendered, direction) => {
         expect(styleOf(screen.getByText('الوثائق'))['fontSize']).toBe(tokens.text['title-3'].size);
         const button = screen.getByRole('button', { name: direction === 'rtl' ? 'رجوع' : 'Back' });
-        expect(styleOf(button)['marginStart']).toBe(-tokens.space['3']);
+        expect(styleOf(button)).toMatchObject({
+          width: tokens.size['round-button'],
+          backgroundColor: colour('light', 'surface'),
+        });
         const mirrored = nodesOf(rendered).some((node) =>
           JSON.stringify(styleOf(node)['transform'] ?? []).includes('"scaleX":-1'),
         );
@@ -158,10 +161,12 @@ describe('ActionBar', () => {
         const bar = nodesOf(rendered).find(
           (node) => styleOf(node)['paddingBottom'] === tokens.layout['inset-bottom'],
         );
+        // The end of the scroll fades into the page above it: no rule (T258).
         expect(styleOf(bar ?? { props: {} })).toMatchObject({
-          borderTopWidth: tokens.borderWidth.hairline,
-          borderTopColor: colour('light', 'border'),
+          flexDirection: 'row',
+          backgroundColor: colour('light', 'bg'),
         });
+        expect(styleOf(bar ?? { props: {} })['borderTopWidth']).toBeUndefined();
         expect(styleOf(screen.getByText('يمكنك التعديل لاحقًا'))['textAlign']).toBe('center');
       },
     );
@@ -241,7 +246,7 @@ describe('TabBar', () => {
     );
   });
 
-  it('draws home as the mark: grey away from home, the green knockout at home (T199)', async () => {
+  it('draws home as the mark: grey away from home, on its green circle at home (T199, T257)', async () => {
     await inBothDirections(
       () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/account" />,
       () => {
@@ -255,8 +260,8 @@ describe('TabBar', () => {
       () => {
         const at = screen.getByRole('tab', { name: 'الرئيسية' });
         expect(at.props['accessibilityState']).toMatchObject({ selected: true });
-        expect(pathsOf(at)).toEqual([KNOCKOUT_PATH]);
-        expect(svgOf(at)?.props['fill']).toBe(colour('light', 'primary'));
+        expect(pathsOf(at)).toEqual([MARK_PATH]);
+        expect(svgOf(at)?.props['fill']).toBe(colour('light', 'on-primary'));
       },
     );
   });
@@ -586,7 +591,6 @@ describe('TabBar', () => {
       items={items}
       activeRoute={activeRoute}
       pages={pages}
-      lone={() => null}
       onWarm={() => undefined}
     />
   );

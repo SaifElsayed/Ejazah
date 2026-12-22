@@ -324,8 +324,10 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         await fireEvent.press(chainRow(direction));
         expect(screen.getByText('عاصم بن أبي النجود')).toBeTruthy();
         expect(screen.getByText('حفص بن سليمان')).toBeTruthy();
-        const teacherLine = screen.getByText('أحمد سالم');
-        expect(styleOf(teacherLine)['color']).toBe(colour('light', 'accent-text'));
+        expect(screen.getByText('أحمد سالم')).toBeTruthy();
+        // T260: the teacher's number is the chain's gold circle.
+        const number = screen.getByText('3');
+        expect(styleOf(number.parent!)['backgroundColor']).toBe(colour('light', 'accent'));
         expect(
           screen.getByText(said(direction, 'teacher.ijazahRequest.chainHolderNote')),
         ).toBeTruthy();

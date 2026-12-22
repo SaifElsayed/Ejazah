@@ -24,6 +24,8 @@ export interface ProfilePhotoProps {
   readonly onUploading: (uploading: boolean) => void;
   /** The words of a failure; null as another photo is chosen. */
   readonly onFailure: (failure: ErrorMessage | null) => void;
+  /** The student's: the photo at the start and the link beside it; the teacher's is a centred public one. */
+  readonly beside?: boolean;
 }
 
 export function ProfilePhoto({
@@ -34,6 +36,7 @@ export function ProfilePhoto({
   uploading,
   onUploading,
   onFailure,
+  beside = false,
 }: ProfilePhotoProps) {
   const t = useT();
   const [choosing, setChoosing] = useState(false);
@@ -60,15 +63,25 @@ export function ProfilePhoto({
 
   const image = uploaded ?? imageUri;
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }}>
+    <View
+      style={
+        beside
+          ? { flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }
+          : { alignItems: 'center', gap: tokens.space['1'] }
+      }
+    >
       <Avatar initials={initials} size="xl" {...(image === undefined ? {} : { imageUri: image })} />
-      <View style={{ flex: 1, minWidth: 0, alignItems: 'flex-start' }}>
-        {uploading ? (
-          <Spinner />
-        ) : (
-          <TextLink label={label} icon={{ name: 'upload' }} onPress={() => setChoosing(true)} />
-        )}
-      </View>
+      {uploading ? (
+        <Spinner />
+      ) : (
+        <View>
+          <TextLink
+            label={label}
+            {...(beside ? { icon: { name: 'upload', size: 'sm' } } : {})}
+            onPress={() => setChoosing(true)}
+          />
+        </View>
+      )}
       <Sheet open={choosing} onClose={() => setChoosing(false)} title={label}>
         <View style={{ gap: tokens.space['2'] }}>
           <Button

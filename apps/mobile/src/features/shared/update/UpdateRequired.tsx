@@ -10,7 +10,7 @@
 import * as Linking from 'expo-linking';
 import { Platform, View } from 'react-native';
 
-import { ActionBar, Button, IconTile, PageIntro } from '../../../design/primitives';
+import { ActionBar, Button, StateHero } from '../../../design/primitives';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
 import { StackScreen } from '../screen';
@@ -30,7 +30,7 @@ export function UpdateRequired() {
   const t = useT();
   return (
     <StackScreen
-      header={<View style={{ height: tokens.space['6'] }} />}
+      header={<View style={{ height: tokens.space['2'] }} />}
       {...(Platform.OS === 'android'
         ? {
             footer: (
@@ -41,8 +41,13 @@ export function UpdateRequired() {
           }
         : {})}
     >
-      <IconTile icon={{ name: 'download' }} tone="neutral" size="xl" />
-      <PageIntro title={t('common.update.title')} lede={t('common.update.body')} />
+      <StateHero
+        first
+        icon="download"
+        tone="neutral"
+        title={t('common.update.title')}
+        lede={t('common.update.body')}
+      />
     </StackScreen>
   );
 }

@@ -37,12 +37,13 @@ import {
   Badge,
   type BadgeProps,
   Banner,
+  Beside,
   Button,
-  Card,
   Field,
   Input,
   List,
   ListRow,
+  Note,
   Section,
   Sheet,
   Summary,
@@ -61,6 +62,7 @@ import { teacherProgrammeQueryKey, useTeacherProgramme, useTeacherProgrammeActio
 import { offerNotesOf, teacherProgrammeViewOf } from '../gates';
 import { ExpectedShare, OfferForm } from './OfferForm';
 import { StopRequest } from './StopRequest';
+import { NotesCard } from '../../../shared/enrollment-details';
 
 const STATE_BADGE = {
   awaiting_offer: { label: 'programme.teacher.state.awaiting_offer', tone: 'neutral' },
@@ -190,22 +192,15 @@ function Programme({
   const dateOf = useDateOf(enrollment.sessions[0]?.timezone ?? 'UTC');
   const badge = STATE_BADGE[programme.state];
   return (
-    <Card variant="surface">
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['3'],
-        }}
-      >
+    // T260: a part of the page, titled as its others are; its lists are the cards.
+    <View style={{ gap: tokens.space['3'] }}>
+      <Beside end={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}>
         <View accessible accessibilityRole="header">
           <Text variant="headline">
             {t('programme.teacher.title', { track: enrollment.summary.track })}
           </Text>
         </View>
-        <Badge label={t(badge.label)} tone={badge.tone} />
-      </View>
+      </Beside>
       {view.payBlocked ? (
         <Banner icon={{ name: 'hourglass' }} tone="info">
           {t('programme.teacher.payBlocked')}
@@ -241,7 +236,7 @@ function Programme({
         />
       ) : null}
       <StopRequest programme={programme} dateOf={dateOf} onSend={actions.requestStop} />
-    </Card>
+    </View>
   );
 }
 
@@ -262,28 +257,19 @@ function AssessmentNotes({
   const gender = useMe().data?.gender ?? 'male';
   const [editing, setEditing] = useState(false);
   return (
-    <Section title={t('programme.teacher.offer.notes')}>
-      <Text variant="callout">{notes.text}</Text>
-      <Text variant="caption" tone="muted">
-        {t('programme.notes.lastEdit', { date: dateOf(notes.editedAt) })}
-      </Text>
-      {notes.canEdit ? (
-        <Button
-          label={t('programme.notes.edit')}
-          variant="secondary"
-          layout="block"
-          onPress={() => setEditing(true)}
-        />
-      ) : null}
-      <Text variant="caption" tone={notes.hidden ? 'warning' : 'muted'}>
-        {notes.hidden
-          ? t('programme.teacher.offer.notesHidden')
-          : t('programme.notes.teacherCaption', { gender })}
-      </Text>
+    <>
+      <NotesCard
+        title={t('programme.teacher.offer.notes')}
+        text={notes.text}
+        edited={t('programme.notes.lastEdit', { date: dateOf(notes.editedAt) })}
+        onEdit={notes.canEdit ? () => setEditing(true) : undefined}
+        note={t('programme.notes.teacherCaption', { gender })}
+        warning={notes.hidden ? t('programme.teacher.offer.notesHidden') : undefined}
+      />
       {editing ? (
         <NotesSheet notes={notes} onSave={onSave} onClose={() => setEditing(false)} />
       ) : null}
-    </Section>
+    </>
   );
 }
 
@@ -338,30 +324,33 @@ function NotesSheet({
     <Sheet open onClose={onClose} title={t('programme.notes.editTitle')}>
       <Field
         label={t('programme.teacher.offer.notes')}
-        hint={t(
-          notes.track === 'recitation'
-            ? 'programme.teacher.offer.notesHintRecitation'
-            : 'programme.teacher.offer.notesHintIjazah',
-        )}
+        labelHidden
         {...(written === null
           ? { error: t('programme.teacher.offer.textError', { max: PROGRAMME_NOTES_MAX_LENGTH }) }
           : {})}
       >
         <Input value={text} onChangeText={setText} multiline />
       </Field>
-      <Text variant="caption" tone="muted">
+      <Note>
+        {t(
+          notes.track === 'recitation'
+            ? 'programme.teacher.offer.notesHintRecitation'
+            : 'programme.teacher.offer.notesHintIjazah',
+        )}
+      </Note>
+      <Note>
         {t(
           notes.hidden
             ? 'programme.teacher.offer.notesHidden'
             : 'programme.teacher.offer.notesShown',
         )}
-      </Text>
-      <Text variant="caption" tone="muted">
+      </Note>
+      <Note>
         {t('programme.notes.count', {
           count: String(text.trim().length),
           max: String(PROGRAMME_NOTES_MAX_LENGTH),
         })}
-      </Text>
+      </Note>
       {failure === null ? null : (
         <Banner icon={{ name: 'triangle-alert' }} tone="danger">
           {t(failure.key, failure.values)}
@@ -466,9 +455,7 @@ function SentOffer({
       <Text variant="headline">{t('programme.teacher.sent.title')}</Text>
       {/* 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher sent. */}
       {notesBelow ? null : (
-        <Section title={t('programme.teacher.offer.notes')}>
-          <Text variant="callout">{offer.assessmentNotes}</Text>
-        </Section>
+        <NotesCard title={t('programme.teacher.offer.notes')} text={offer.assessmentNotes} />
       )}
       <Summary rows={rows} />
       {share === undefined ? null : <ExpectedShare share_piasters={piasters(share)} />}

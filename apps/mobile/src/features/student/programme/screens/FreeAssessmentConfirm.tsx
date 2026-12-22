@@ -13,13 +13,14 @@ import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Avatar,
   Banner,
   Button,
   Card,
   List,
   ListRow,
   NavHeader,
+  Note,
+  PersonHead,
   StickyFooter,
   Text,
 } from '../../../../design/primitives';
@@ -30,7 +31,7 @@ import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatMoney, useFormatters, weekdayIn } from '../../../../lib/formatters';
 import { useTeacherTitle } from '../../../../lib/party';
-import { initialsOf } from '../../../shared/account';
+import { initialOf } from '../../../shared/account';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useBookFree } from '../../booking';
@@ -141,15 +142,11 @@ export function FreeAssessmentConfirm() {
       }
     >
       <Card variant="surface">
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-          <Avatar initials={initialsOf(summary.teacher.displayName)} size="lg" />
-          <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-            <Text variant="headline">{titled(summary.teacher.displayName)}</Text>
-            <Text variant="caption" tone="muted">
-              {t(TRACK_WORD[summary.track])}
-            </Text>
-          </View>
-        </View>
+        <PersonHead
+          initials={initialOf(summary.teacher.displayName)}
+          name={titled(summary.teacher.displayName)}
+          line={t(TRACK_WORD[summary.track])}
+        />
       </Card>
       <List>
         <ListRow
@@ -186,9 +183,7 @@ export function FreeAssessmentConfirm() {
           }
         />
       </List>
-      <Text variant="caption" tone="muted">
-        {t('programme.student.freeConfirm.note', { gender })}
-      </Text>
+      <Note>{t('programme.student.freeConfirm.note', { gender })}</Note>
       {failure === null ? null : (
         <Banner icon={{ name: 'triangle-alert' }} tone="danger">
           {t(failure.key, failure.values)}

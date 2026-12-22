@@ -97,7 +97,6 @@ import { signOutOfProviders } from '../features/shared/account/hooks';
 import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
 import { TermsNotice } from '../features/shared/terms-notice';
-import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
 import { ENROLLMENT_ROUTE } from '../features/student/enrollments/api';
 import { STUDENT_NOTIFICATIONS_ROUTE } from '../features/student/home/notifications';
@@ -155,7 +154,6 @@ function RootLayout() {
               onAccountPending={() => readAccountAgain(queries)}
             >
               <BuildGate queries={queries} />
-              <TestModeStrip />
             </ApiProvider>
           </QueryClientProvider>
         </CrashBoundary>

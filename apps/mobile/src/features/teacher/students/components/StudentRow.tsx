@@ -15,15 +15,11 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { avatarNameOf, usePartyName } from '../../../../lib/party';
+import { initialOf } from '../../../shared/account';
 import { TrackBadge } from '../../packages';
 import { useInViewerZone } from '../zone';
 import { PausedBadge } from './Badges';
 import { EndedByAdmin } from './EndedByAdmin';
-
-/** The avatar's letter: the name's first (the board's «ن» for «نور سمير»). */
-export function initialOf(name: string): string {
-  return [...name.trim()][0] ?? '';
-}
 
 export function StudentRow({
   item,
@@ -82,7 +78,8 @@ export function StudentRow({
           <EndedByAdmin endedByAdmin={item.endedByAdmin} />
         </View>
       }
-      {...(item.paused ? { trailing: <PausedBadge /> } : {})}
+      // `false` draws nothing in place of the row's chevron: the frame's rows have none.
+      trailing={item.paused ? <PausedBadge /> : false}
       onPress={onPress}
     />
   );

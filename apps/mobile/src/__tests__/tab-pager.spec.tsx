@@ -1,11 +1,10 @@
 // R2 T213 (FR-207): the two tab layouts host every tab root side by side, in the icons' order (the
 // pager), over the real router. Each tab root here is a stand-in that names itself. At launch only
 // the open tab root is drawn, so only its reads run; the first touch on the capsule draws the
-// others, each hidden from the screen reader and the finger until it is the page shown. A route
-// under the tabs that is no tab (the Teacher's «باقاتي», the Student's «إجازاتي») is no page and
-// renders on its own. The Teacher's layout keeps its `ApplicationApproved` redirect (T058). A screen
-// of the role's stack pushed over the tabs leaves the pager as it was (PR #173 r1 Major 1); going
-// back walks the tabs opened, in order (Minor 2).
+// others, each hidden from the screen reader and the finger until it is the page shown. The
+// Teacher's layout keeps its `ApplicationApproved` redirect (T058). A screen of the role's stack
+// pushed over the tabs leaves the pager as it was (PR #173 r1 Major 1); going back walks the tabs
+// opened, in order (Minor 2).
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
@@ -56,7 +55,6 @@ const student = {
   '(student)/(tabs)/index': stand('student home'),
   '(student)/(tabs)/discovery': stand('discovery'),
   '(student)/(tabs)/enrollments': stand('enrollments'),
-  '(student)/(tabs)/credentials': stand('credentials'),
   '(student)/(tabs)/account': stand('student account'),
 };
 const teacher = {
@@ -65,7 +63,6 @@ const teacher = {
   '(teacher)/(tabs)/students': stand('students'),
   '(teacher)/(tabs)/availability': stand('availability'),
   '(teacher)/(tabs)/dues': stand('dues'),
-  '(teacher)/(tabs)/packages': stand('packages'),
   '(teacher)/(tabs)/account': stand('teacher account'),
 };
 
@@ -81,14 +78,8 @@ const touchCapsule = async (name: RegExp) => {
   if (capsule !== null) await fireEvent(capsule, 'touchStart');
 };
 
-const STUDENT_PAGES = [
-  'student home',
-  'discovery',
-  'enrollments',
-  'student account',
-  'credentials',
-];
-const TEACHER_PAGES = ['today', 'students', 'availability', 'dues', 'teacher account', 'packages'];
+const STUDENT_PAGES = ['student home', 'discovery', 'enrollments', 'student account'];
+const TEACHER_PAGES = ['today', 'students', 'availability', 'dues', 'teacher account'];
 
 /** Opens each route in turn (the last pushed), then goes back `backs` times: the page shown each time. */
 const walk = async (routes: readonly string[], backs: number, names: readonly string[]) => {
@@ -141,15 +132,6 @@ describe("the Student's pager", () => {
     expect(drawn(STUDENT_PAGES)).toContain('student home');
   });
 
-  it('renders «إجازاتي» on its own, no page of the pager and no tab selected', async () => {
-    await renderRouter(student, { initialUrl: '/(student)/(tabs)/credentials' });
-    expect(screen.getByText('credentials')).toBeTruthy();
-    expect(drawn(STUDENT_PAGES)).toEqual(['credentials']);
-    expect(
-      screen.getAllByRole('tab').filter((tab) => tab.props['accessibilityState']?.selected),
-    ).toEqual([]);
-  });
-
   it('keeps the open tab root once, the same instance, its tab selected, under a pushed screen', async () => {
     await renderRouter(
       {
@@ -173,11 +155,11 @@ describe("the Student's pager", () => {
   it('walks back through the tabs opened, in order (PR #173 r1 Minor 2)', async () => {
     await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
     const seen = await walk(
-      ['/(student)/(tabs)/discovery', '/(student)/(tabs)/account', '/(student)/(tabs)/credentials'],
-      3,
+      ['/(student)/(tabs)/discovery', '/(student)/(tabs)/account'],
+      2,
       STUDENT_PAGES,
     );
-    expect(seen).toEqual(['credentials', 'student account', 'discovery', 'student home']);
+    expect(seen).toEqual(['student account', 'discovery', 'student home']);
   });
 });
 
@@ -194,13 +176,6 @@ describe("the Teacher's pager", () => {
       'teacher account',
     ]);
     expect(screen.getByText('today')).toBeTruthy();
-  });
-
-  it('renders «باقاتي» on its own under the tabs (T211 reaches it from «حسابي»)', async () => {
-    await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)/packages' });
-    expect(screen.getByText('packages')).toBeTruthy();
-    expect(drawn(TEACHER_PAGES)).toEqual(['packages']);
-    expect(screen.getAllByRole('tab')).toHaveLength(5);
   });
 
   it('keeps the open tab root once, the same instance, its tab selected, under a pushed screen', async () => {
@@ -226,11 +201,11 @@ describe("the Teacher's pager", () => {
   it('walks back through the tabs opened, in order (PR #173 r1 Minor 2)', async () => {
     await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)' });
     const seen = await walk(
-      ['/(teacher)/(tabs)/students', '/(teacher)/(tabs)/account', '/(teacher)/(tabs)/packages'],
-      3,
+      ['/(teacher)/(tabs)/students', '/(teacher)/(tabs)/account'],
+      2,
       TEACHER_PAGES,
     );
-    expect(seen).toEqual(['packages', 'teacher account', 'students', 'today']);
+    expect(seen).toEqual(['teacher account', 'students', 'today']);
   });
 
   it('keeps the redirect to `ApplicationApproved` (T058)', async () => {

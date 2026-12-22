@@ -21,7 +21,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-nati
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
-import { type MessageKey, type MessageValues, translate } from '../../../i18n';
+import { isolate, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatDollars, formatMoney, formatTime } from '../../../lib/formatters';
@@ -386,12 +386,19 @@ describe('«برنامج الإجازة» running and paused (enrp; 006:T050 R2)
       ]);
       expect(screen.queryByText(/يُخصم|charged/i)).toBeNull();
       // PR #173 r1 Major 3: the renewal's state line stays over «إيقاف» (only the charge line went).
-      inOrder([
-        said(direction, 'programme.student.autoRenew.cardLine', { brand: 'Visa', last4: '4242' }),
-        said(direction, 'programme.student.autoRenew.off'),
-      ]);
+      // T260: one sentence, «إيقاف» its link.
+      expect(
+        screen.getByText(
+          said(direction, 'programme.student.autoRenew.cardLine', {
+            brand: 'Visa',
+            last4: '4242',
+            off: 'OFF',
+          }).split(isolate('OFF'))[0] ?? '',
+          { exact: false },
+        ),
+      ).toBeTruthy();
       await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
+        screen.getByRole('link', { name: said(direction, 'programme.student.autoRenew.off') }),
       );
       expect(
         screen.getByText(said(direction, 'programme.student.autoRenew.dialog.text')),

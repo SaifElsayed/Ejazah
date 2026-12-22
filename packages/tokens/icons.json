@@ -6,6 +6,7 @@
   "chevron-right": "<path d=\"m9 6 6 6-6 6\"/>",
   "chevron-left": "<path d=\"m15 6-6 6 6 6\"/>",
   "arrow-left": "<path d=\"M20 12H5M11 6l-6 6 6 6\"/>",
+  "arrow-right": "<path d=\"M4 12h15M13 6l6 6-6 6\"/>",
   "arrow-up": "<path d=\"m5 12 7-7 7 7\"/><path d=\"M12 19V5\"/>",
   "eye": "<path d=\"M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z\"/><circle cx=\"12\" cy=\"12\" r=\"3\"/>",
   "clock": "<circle cx=\"12\" cy=\"12\" r=\"9\"/><path d=\"M12 7v5l3 2\"/>",

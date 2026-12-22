@@ -18,7 +18,7 @@ import type { StudentEnrollmentItem } from '@ijazah/contracts';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Button, Card, Progress, Text } from '../../../../design/primitives';
+import { Badge, Beside, Button, Card, Progress, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -28,15 +28,17 @@ import { useTeacherName } from '../../../../lib/party';
 import { PayReminder } from '../../programme';
 import { ENROLLMENT_STATUS, PAUSED_ENROLLMENT } from '../status';
 import { EndedByAdmin } from './EndedByAdmin';
+import { TrackTag } from '../../discovery/components/TrackTag';
 
 /** The active tab's statuses: an enrollment runs until its last session. */
 const isActive = (status: StudentEnrollmentItem['status']) =>
   status === 'pending_payment' || status === 'confirmed';
 
-export const TRACK_LABEL: Readonly<Record<StudentEnrollmentItem['summary']['track'], MessageKey>> = {
-  recitation: 'common.track.recitation',
-  ijazah_track: 'common.track.ijazahTrack',
-};
+export const TRACK_LABEL: Readonly<Record<StudentEnrollmentItem['summary']['track'], MessageKey>> =
+  {
+    recitation: 'common.track.recitation',
+    ijazah_track: 'common.track.ijazahTrack',
+  };
 
 /** The package line and its track badge. */
 export function PackageLine({ summary }: { readonly summary: StudentEnrollmentItem['summary'] }) {
@@ -58,10 +60,7 @@ export function PackageLine({ summary }: { readonly summary: StudentEnrollmentIt
           minutes: summary.sessionDurationMinutes,
         })}
       </Text>
-      <Badge
-        label={t(TRACK_LABEL[summary.track])}
-        tone={summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
-      />
+      <TrackTag track={summary.track} beside={nameOf(summary)} />
     </View>
   );
 }
@@ -81,10 +80,12 @@ export function EnrollmentStatusBadge({
   readonly pending?: ReactNode;
 }) {
   const t = useT();
-  if (paused) return <Badge label={t(PAUSED_ENROLLMENT.label)} tone={PAUSED_ENROLLMENT.tone} />;
+  if (paused) {
+    return <Badge label={t(PAUSED_ENROLLMENT.label)} tone={PAUSED_ENROLLMENT.tone} pill={false} />;
+  }
   if (status === 'pending_payment') return pending;
   const badge = ENROLLMENT_STATUS[status];
-  return <Badge label={t(badge.label)} tone={badge.tone} />;
+  return <Badge label={t(badge.label)} tone={badge.tone} pill={false} />;
 }
 
 /** «احجز مجددًا مع الشيخ», or «المعلمة» to a student of hers, by the student's own gender (FR-803). */
@@ -137,24 +138,15 @@ export function EnrollmentCard({
     item.paused || (item.status !== 'confirmed' && item.status !== 'completed') ? (
       <EnrollmentStatusBadge status={item.status} paused={item.paused} pending={pendingBadge} />
     ) : null;
-  const card = (
+  return (
     <Card onPress={onPress}>
       <View style={{ gap: tokens.space['1'] }}>
         <PackageLine summary={item.summary} />
-        <View
-          style={{
-            flexDirection: 'row',
-            flexWrap: 'wrap',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: tokens.space['2'],
-          }}
-        >
+        <Beside end={badge}>
           <Text variant="callout" tone="muted">
             {completedOn ?? teacher}
           </Text>
-          {badge}
-        </View>
+        </Beside>
       </View>
       <EndedByAdmin endedByAdmin={item.endedByAdmin} />
       <PayReminder programme={item.programme} zone={zone} />
@@ -169,8 +161,14 @@ export function EnrollmentCard({
         </Text>
       )}
       <View style={{ gap: tokens.space['2'] }}>
-        <View
-          style={{ flexDirection: 'row', justifyContent: 'space-between', gap: tokens.space['2'] }}
+        <Beside
+          end={
+            last === undefined || !active ? undefined : (
+              <Text variant="caption" tone="muted">
+                {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
+              </Text>
+            )
+          }
         >
           <Text variant="caption" tone="muted">
             {t('student.enrollments.card.done', {
@@ -178,21 +176,10 @@ export function EnrollmentCard({
               total: item.summary.sessionCount,
             })}
           </Text>
-          {last === undefined || !active ? null : (
-            <Text variant="caption" tone="muted">
-              {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
-            </Text>
-          )}
-        </View>
+        </Beside>
         <Progress done={item.completed} total={item.summary.sessionCount} segments={false} />
       </View>
+      {onBookAgain === undefined ? null : <BookAgain onPress={onBookAgain} />}
     </Card>
-  );
-  if (onBookAgain === undefined) return card;
-  return (
-    <View style={{ gap: tokens.space['2'] }}>
-      {card}
-      <BookAgain onPress={onBookAgain} />
-    </View>
   );
 }

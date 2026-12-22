@@ -334,6 +334,7 @@ describe('«أنهت الإدارة الاشتراك بعد الشكوى» (st13
       detail([...three, ...cancelled], {
         status: 'terminated_no_show',
         next: undefined,
+        completed: 3,
         endedByAdmin: { reason: NOTE },
       } as Partial<EnrollmentsGetOutput>),
     );

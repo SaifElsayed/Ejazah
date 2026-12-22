@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Banner, Card, Icon, List, ListRow, Text } from '../../../../design/primitives';
+import { Badge, Banner, Icon, List, ListRow, Note, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -40,12 +40,10 @@ export function ComplaintEnded({ note }: { readonly note: string }) {
   const t = useT();
   return (
     <View style={{ gap: tokens.space['2'] }}>
-      <Banner icon={{ name: 'info' }} tone="info">
+      <Banner icon={{ name: 'info' }} tone="neutral">
         {t('student.complaint.ended')}
       </Banner>
-      <Text variant="caption" tone="muted">
-        {t('student.complaint.decided.note', { note })}
-      </Text>
+      <Note>{t('student.complaint.decided.note', { note })}</Note>
     </View>
   );
 }
@@ -58,10 +56,9 @@ function DecisionCard({
 }) {
   const t = useT();
   return (
-    <Card variant="surface">
-      <Text weight="medium">{t('student.complaint.decided.continued')}</Text>
-      <Text tone="muted">{t('student.complaint.decided.note', { note: decision.note })}</Text>
-    </Card>
+    <Banner icon={{ name: 'info' }} tone="neutral" title={t('student.complaint.decided.continued')}>
+      {t('student.complaint.decided.note', { note: decision.note })}
+    </Banner>
   );
 }
 
@@ -71,8 +68,8 @@ export function ComplaintPanel({ enrollment }: { readonly enrollment: Enrollment
   if (decision?.outcome !== 'continued') return action;
   return (
     <View style={{ gap: tokens.space['3'] }}>
-      <DecisionCard decision={decision} />
       {action}
+      <DecisionCard decision={decision} />
     </View>
   );
 }

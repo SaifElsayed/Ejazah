@@ -72,7 +72,6 @@ import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Badge,
   Banner,
   Button,
   DayTiles,
@@ -99,9 +98,9 @@ import { quotedOf } from '../../checkout/api';
 import { useWeeklyTimesLine } from '../../checkout/weekly-times';
 import { useNewBookingsOpen, useTurnedOffWhileBooking } from '../../checkout/new-bookings';
 import { usePublicConfig } from '../../checkout/outcome-api';
-import { TRACK_LABEL } from '../../discovery/tracks';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { useBookAgain, useBookingSlots, useFreeStatus, useHold } from '../api';
+import { TrackTag } from '../../discovery/components/TrackTag';
 
 /** The weekly times chosen, in the order chosen, and the idempotency key their hold is sent with. */
 interface Choice {
@@ -770,10 +769,7 @@ function PackageLine({
             })
           : line}
       </Text>
-      <Badge
-        label={t(TRACK_LABEL[item.track])}
-        tone={item.track === 'ijazah_track' ? 'accent' : 'neutral'}
-      />
+      <TrackTag track={item.track} beside={name} />
     </View>
   );
 }
@@ -874,9 +870,7 @@ function TimeRow({
     <ListRow
       label={
         <View style={{ gap: tokens.space['1'] }}>
-          <Text weight={checked ? 'bold' : 'regular'}>
-            {taken ? t('student.booking.slotBooked', { slot: time }) : time}
-          </Text>
+          <Text>{taken ? t('student.booking.slotBooked', { slot: time }) : time}</Text>
           {otherZone === undefined ? null : (
             <Text variant="caption" tone="muted">
               {t('student.booking.inYourZone', {
@@ -889,9 +883,7 @@ function TimeRow({
           )}
         </View>
       }
-      {...(minutes === undefined
-        ? {}
-        : { value: t('teacher.packages.editor.durationOption', { minutes }) })}
+      {...(minutes === undefined ? {} : { value: t('common.format.duration', { minutes }) })}
       checked={checked}
       disabled={taken}
       accessibilityLabel={taken ? t('student.booking.slotBooked', { slot: label }) : label}

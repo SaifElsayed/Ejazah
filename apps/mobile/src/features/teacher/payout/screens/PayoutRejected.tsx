@@ -17,11 +17,10 @@ import {
   Button,
   Card,
   Icon,
-  IconTile,
   List,
   ListRow,
-  PageIntro,
   Section,
+  StateHero,
   Text,
   TextLink,
 } from '../../../../design/primitives';
@@ -46,7 +45,6 @@ export function PayoutRejected({ payout }: { readonly payout: PayoutGetOutput })
         <ActionBar>
           <Button
             label={t('teacher.payout.rejected.tryAgain')}
-            icon={{ name: 'rotate-ccw' }}
             layout="block"
             onPress={() => router.push(PAYOUT_START_ROUTE)}
           />
@@ -62,8 +60,9 @@ export function PayoutRejected({ payout }: { readonly payout: PayoutGetOutput })
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'circle-x' }} tone="danger" size="xl" />
-      <PageIntro
+      <StateHero
+        icon="circle-x"
+        tone="danger"
         title={t('teacher.payout.rejected.heading')}
         lede={t('teacher.payout.rejected.lede')}
       />

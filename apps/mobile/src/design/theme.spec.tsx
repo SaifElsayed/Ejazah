@@ -1,8 +1,9 @@
 // T031: the theme and direction providers (ADR 0020 D7, R-MOBILE-4/5). Light or dark follows the
 // system; the direction follows the active locale.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { act, renderHook } from '@testing-library/react-native';
+import { act, render, renderHook } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 
 import { setLocale } from '../i18n';
 import { useDirection } from '../lib/direction';
@@ -12,6 +13,7 @@ import {
   DirectionProvider,
   getAppearance,
   navigationTheme,
+  SheetColours,
   ThemeProvider,
   useAppearance,
   useTheme,
@@ -133,7 +135,9 @@ describe('the appearance (T201)', () => {
     kept.clear();
   });
 
-  const themed = ({ children }: { children: ReactNode }) => <ThemeProvider>{children}</ThemeProvider>;
+  const themed = ({ children }: { children: ReactNode }) => (
+    <ThemeProvider>{children}</ThemeProvider>
+  );
 
   it('applies dark without a restart, then follows the device again', async () => {
     const { result } = await renderHook(() => useTheme(), { wrapper: themed });
@@ -180,5 +184,41 @@ describe('the appearance (T201)', () => {
     };
     expect(launch('dark')).toBe('dark');
     expect(launch('sepia')).toBe('device');
+  });
+});
+
+describe('SheetColours (T258)', () => {
+  const inSheet = (scheme: 'light' | 'dark') =>
+    renderHook(() => useTheme(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <ThemeProvider scheme={scheme}>
+          <SheetColours>{children}</SheetColours>
+        </ThemeProvider>
+      ),
+    });
+
+  it('draws what a dark sheet holds a step lighter, and leaves the light look as it is', async () => {
+    const dark = (await inSheet('dark')).result.current.color;
+    expect(dark.bg).toBe(tokens.color.dark.surface);
+    expect(dark.surface).toBe(tokens.color.dark['surface-strong']);
+    expect(dark.text).toBe(tokens.color.dark.text);
+    expect((await inSheet('light')).result.current.color).toEqual(tokens.color.light);
+  });
+});
+
+describe("the phone's own bar (T258)", () => {
+  it.each([
+    ['light', 'dark-content'],
+    ['dark', 'light-content'],
+  ] as const)('is read on the %s look', async (scheme, style) => {
+    const { StatusBar } = jest.requireActual<typeof import('react-native')>('react-native');
+    const props = jest.spyOn(StatusBar, 'pushStackEntry');
+    await render(
+      <ThemeProvider scheme={scheme}>
+        <Text>نص</Text>
+      </ThemeProvider>,
+    );
+    expect(props.mock.calls.at(-1)?.[0]).toMatchObject({ barStyle: style });
+    props.mockRestore();
   });
 });

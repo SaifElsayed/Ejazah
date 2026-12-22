@@ -49,7 +49,6 @@ export function CredentialRow({
           icon={{ name: icon, size: 'sm' }}
           tone={credential.status === 'approved' ? 'accent' : 'default'}
           size="sm"
-          round
         />
       }
       label={
@@ -64,7 +63,7 @@ export function CredentialRow({
       }
       {...(badge === undefined
         ? {}
-        : { value: <Badge label={t(badge.label)} tone={badge.tone} /> })}
+        : { value: <Badge label={t(badge.label)} tone={badge.tone} pill={false} /> })}
       onPress={onPress}
     />
   );

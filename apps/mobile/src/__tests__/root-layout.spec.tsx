@@ -193,17 +193,17 @@ const routes = {
   '(student)/(tabs)/index': require('../app/(student)/(tabs)/index').default,
   '(student)/(tabs)/discovery': require('../app/(student)/(tabs)/discovery').default,
   '(student)/(tabs)/enrollments': require('../app/(student)/(tabs)/enrollments').default,
-  '(student)/(tabs)/credentials': require('../app/(student)/(tabs)/credentials').default,
   '(student)/(tabs)/account': require('../app/(student)/(tabs)/account').default,
   '(teacher)/_layout': require('../app/(teacher)/_layout').default,
   '(teacher)/(tabs)/_layout': require('../app/(teacher)/(tabs)/_layout').default,
   '(teacher)/(tabs)/index': require('../app/(teacher)/(tabs)/index').default,
   '(teacher)/(tabs)/students': require('../app/(teacher)/(tabs)/students').default,
   '(teacher)/(tabs)/availability': require('../app/(teacher)/(tabs)/availability').default,
-  '(teacher)/(tabs)/packages': require('../app/(teacher)/(tabs)/packages').default,
   '(teacher)/(tabs)/account': require('../app/(teacher)/(tabs)/account').default,
   '(teacher)/application/status': stand('application status'),
   '(teacher)/application/subjects': stand('application subjects'),
+  '(student)/certificates/index': require('../app/(student)/certificates/index').default,
+  '(teacher)/packages/index': require('../app/(teacher)/packages/index').default,
   '(student)/account/delete': stand('student deletion'),
   '(teacher)/account/delete': stand('teacher deletion'),
   // R2 T210, T211 (the owner's A2 (أ)): «إعدادات الحساب», pushed from each role's account tab.
@@ -243,35 +243,6 @@ afterEach(() => {
   mockSystemScheme.mockReturnValue('light');
 });
 
-describe('the test-mode strip (003:T109; SRS DEC-87, Q-B3 (a))', () => {
-  it("shows «نسخة تجريبية» over the screen while the server's payment mode is test", async () => {
-    mockPublicConfig = jest.fn(async () => publicConfigIn('test'));
-    setSession({ kind: 'signed-out' });
-    await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText('welcome')).toBeTruthy();
-    expect(await screen.findByText(ar('money.testMode.label'))).toBeTruthy();
-  });
-
-  it('shows it while the launch is still waiting for the session', async () => {
-    mockPublicConfig = jest.fn(async () => publicConfigIn('test'));
-    setSession({ kind: 'restoring' });
-    await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText(ar('money.testMode.label'))).toBeTruthy();
-  });
-
-  it('draws no strip in live mode', async () => {
-    setSession({ kind: 'signed-out' });
-    await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
-    expect(await screen.findByText('welcome')).toBeTruthy();
-    await waitFor(() => expect(mockPublicConfig).toHaveBeenCalled());
-    // The answer has rendered before the strip is looked for.
-    await act(async () => {
-      await mockPublicConfig.mock.results[0]?.value;
-    });
-    expect(screen.queryByText(ar('money.testMode.label'))).toBeNull();
-  });
-});
-
 describe('the country of the prices (006:T064)', () => {
   it('reads every query again when it changes', async () => {
     const again = jest.spyOn(QueryClient.prototype, 'invalidateQueries');
@@ -286,102 +257,19 @@ describe('the country of the prices (006:T064)', () => {
   });
 });
 
-describe('the test-mode strip reads the mode again (003:T115; PR #144 r1, finding 3 (b))', () => {
-  type Listener = (status: AppStateStatus) => void;
-  // React Native's Jest mock of AppState is shared by every case; it is swapped for this block's
-  // and put back, never reset (a reset one would hand the next case no subscription).
-  const addEventListener = AppState.addEventListener;
-  let appStateListeners: Listener[];
-
-  beforeEach(() => {
-    appStateListeners = [];
-    Object.assign(AppState, {
-      addEventListener: (_type: string, listener: Listener) => {
-        appStateListeners.push(listener);
-        return { remove: () => undefined };
-      },
-    });
-  });
-  afterEach(() => {
-    Object.assign(AppState, { addEventListener });
-    // The layout's `followAppState` heard the same changes; the next case starts with no focus set.
-    focusManager.setFocused(undefined);
-  });
-
-  /** Reports a change of the app's state, as AppState does, to every listener added since. */
-  const appStateBecomes = async (status: AppStateStatus) => {
-    await act(async () => {
-      for (const listener of appStateListeners) listener(status);
-    });
-  };
-
-  /** Renders Welcome signed out and waits until the strip's first answer has rendered. */
-  const launch = async () => {
+describe('the root layout', () => {
+  // 002:T260: «نسخة تجريبية» is «حسابي»'s alone.
+  it('draws no trial mark over a screen while the payment mode is test', async () => {
+    mockPublicConfig = jest.fn(async () => publicConfigIn('test'));
     setSession({ kind: 'signed-out' });
     await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
     expect(await screen.findByText('welcome')).toBeTruthy();
-    await waitFor(() => expect(mockPublicConfig).toHaveBeenCalled());
     await act(async () => {
-      await mockPublicConfig.mock.results[0]?.value;
+      await Promise.resolve();
     });
-  };
-
-  it('takes the strip away once the server says live and the app comes back to the foreground', async () => {
-    mockPublicConfig.mockResolvedValue(publicConfigIn('test'));
-    await launch();
-    expect(screen.getByText(ar('money.testMode.label'))).toBeTruthy();
-    mockPublicConfig.mockResolvedValue(publicConfigIn('live'));
-    await appStateBecomes('background');
-    await appStateBecomes('active');
-    await waitFor(() => expect(screen.queryByText(ar('money.testMode.label'))).toBeNull());
-  });
-
-  it('draws the strip once the server says test and the app comes back to the foreground', async () => {
-    await launch();
     expect(screen.queryByText(ar('money.testMode.label'))).toBeNull();
-    mockPublicConfig.mockResolvedValue(publicConfigIn('test'));
-    await appStateBecomes('active');
-    expect(await screen.findByText(ar('money.testMode.label'))).toBeTruthy();
   });
 
-  it('asks nothing while the app goes to the background or the switcher', async () => {
-    mockPublicConfig.mockResolvedValue(publicConfigIn('test'));
-    await launch();
-    const asked = mockPublicConfig.mock.calls.length;
-    await appStateBecomes('inactive');
-    await appStateBecomes('background');
-    expect(mockPublicConfig.mock.calls.length).toBe(asked);
-  });
-
-  it('takes the strip away once the server says live and the connection returns', async () => {
-    mockPublicConfig.mockResolvedValue(publicConfigIn('test'));
-    await launch();
-    expect(screen.getByText(ar('money.testMode.label'))).toBeTruthy();
-    mockPublicConfig.mockResolvedValue(publicConfigIn('live'));
-    await act(async () => {
-      onlineManager.setOnline(false);
-    });
-    await act(async () => {
-      onlineManager.setOnline(true);
-    });
-    await waitFor(() => expect(screen.queryByText(ar('money.testMode.label'))).toBeNull());
-  });
-
-  it('keeps the strip when a read on the way back fails', async () => {
-    mockPublicConfig.mockResolvedValue(publicConfigIn('test'));
-    await launch();
-    const asked = mockPublicConfig.mock.calls.length;
-    mockPublicConfig.mockRejectedValue(new Error('no answer'));
-    await appStateBecomes('active');
-    await waitFor(() => expect(mockPublicConfig.mock.calls.length).toBeGreaterThan(asked));
-    await act(async () => {
-      await Promise.allSettled([mockPublicConfig.mock.results.at(-1)?.value]);
-    });
-    expect(screen.getByText(ar('money.testMode.label'))).toBeTruthy();
-  });
-});
-
-describe('the root layout', () => {
   it('waits, drawing the loading state, while the session is not known', async () => {
     setSession({ kind: 'restoring' });
     await renderRouter(routes, { initialUrl: '/(auth)/welcome' });
@@ -817,7 +705,10 @@ describe('signing out or deleting the account (T103)', () => {
   }
 
   /** Welcome, the first screen of `(auth)`, with no screen behind it and none from before. */
-  async function expectWelcomeWithNothingBehind(rendered: RenderRouterResult, before: string) {
+  async function expectWelcomeWithNothingBehind(
+    rendered: RenderRouterResult,
+    before: string | RegExp,
+  ) {
     await waitFor(() => expect(screen.queryByText(before)).toBeNull());
     expect(rendered.getSegments()).toEqual(['(auth)', 'welcome']);
     expect(screen.getByText('welcome')).toBeTruthy();
@@ -864,9 +755,9 @@ describe('signing out or deleting the account (T103)', () => {
     );
     setSession({ kind: 'signed-in', landing: 'teacher_home' });
     const rendered = await renderRouter(routes, { initialUrl: '/(teacher)/(tabs)/account' });
-    expect(await screen.findByText('أمل')).toBeTruthy();
+    expect(await screen.findByText(/أمل/)).toBeTruthy();
     await signOutThroughTheSheet('common.action.signOut');
-    await expectWelcomeWithNothingBehind(rendered, 'أمل');
+    await expectWelcomeWithNothingBehind(rendered, /أمل/);
   });
 
   it("a teacher signs out while applying, from the application's status", async () => {
@@ -1401,7 +1292,7 @@ describe('«إعدادات الحساب» and the deletion from it (R2 T210, T21
       mockApi.account.me.query.mockResolvedValue(account(landing, extra));
       setSession({ kind: 'signed-in', landing });
       const rendered = await renderRouter(routes, { initialUrl: `/(${role})/(tabs)/account` });
-      expect(await screen.findByText('أمل')).toBeTruthy();
+      expect(await screen.findByText(/أمل/)).toBeTruthy();
       await fireEvent.press(screen.getByText(ar('account.settings.title')));
       expect(
         await screen.findByRole('header', { name: ar('account.settings.title') }),

@@ -8,15 +8,7 @@
 import type { NotificationGroup, NotificationItem } from '@ijazah/contracts';
 import { router } from 'expo-router';
 
-import {
-  Button,
-  EmptyState,
-  List,
-  NavHeader,
-  Section,
-  Text,
-  TextLink,
-} from '../../../../design/primitives';
+import { Button, EmptyState, List, NavHeader, Text, TextLink } from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useOnline } from '../../../../lib/online';
 import { StackScreen } from '../../screen';
@@ -131,20 +123,18 @@ export function NotificationCentre({
         const held = rows.filter(({ item }) => item.group === group);
         if (held.length === 0) return null;
         return (
-          <Section key={group} title={t(title)}>
-            <List>
-              {held.map(({ item, page }) => (
-                <NotificationRow
-                  key={item.notificationId}
-                  item={item}
-                  zone={page.timezone}
-                  answeredAt={page.answeredAt}
-                  now={now}
-                  onPress={open(item)}
-                />
-              ))}
-            </List>
-          </Section>
+          <List key={group} header={t(title)}>
+            {held.map(({ item, page }) => (
+              <NotificationRow
+                key={item.notificationId}
+                item={item}
+                zone={page.timezone}
+                answeredAt={page.answeredAt}
+                now={now}
+                onPress={open(item)}
+              />
+            ))}
+          </List>
         );
       })}
       {list.hasNextPage ? (

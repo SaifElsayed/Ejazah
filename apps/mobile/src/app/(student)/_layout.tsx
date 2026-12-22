@@ -16,6 +16,7 @@ const FRAMED = [
   'account/profile',
   'account/settings',
   'account/delete',
+  'certificates/index',
   'certificates/[ijazahId]',
   'discovery/[teacherId]',
   'enrollments/[id]',

@@ -87,19 +87,21 @@ import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Avatar,
   Badge,
   type BadgeProps,
   Banner,
+  Beside,
   Button,
   Card,
-  Dialog,
   Field,
   Icon,
   IconTile,
+  InlineLink,
   List,
   ListRow,
   NavHeader,
+  Note,
+  PersonHead,
   ResultScreen,
   Section,
   Segmented,
@@ -109,7 +111,7 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useLocale, useT } from '../../../../i18n';
+import { isolate, type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
@@ -133,6 +135,7 @@ import {
 import { AssessmentEnd } from './AssessmentEnd';
 import { AutoRenewConsent, useAutoRenewConsent } from './AutoRenewConsent';
 import { PayReminder } from './PayReminder';
+import { NotesCard } from '../../../shared/enrollment-details';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -222,20 +225,13 @@ function Programme({
   const newBookings = useNewBookingsOpen();
 
   return (
-    <Card variant="surface">
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['3'],
-        }}
-      >
+    // T260: a part of the page, titled as its others are; its lists are the cards.
+    <View style={{ gap: tokens.space['3'] }}>
+      <Beside end={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}>
         <View accessible accessibilityRole="header">
           <Text variant="headline">{t('programme.student.title', { track })}</Text>
         </View>
-        <Badge label={t(badge.label)} tone={badge.tone} />
-      </View>
+      </Beside>
       {view.unavailable ? (
         <Banner icon={{ name: 'user-x' }} tone="warning">
           {t('programme.student.unavailable', { gender })}
@@ -308,7 +304,7 @@ function Programme({
           {t(failure.key, failure.values)}
         </Banner>
       )}
-    </Card>
+    </View>
   );
 }
 
@@ -567,16 +563,18 @@ function OfferPart({
       ) : null}
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
       {offer.notesWithheld === true ? null : (
-        <Section title={t('programme.student.offer.notes')}>
-          <Text variant="callout">{offer.assessmentNotes}</Text>
-        </Section>
+        <NotesCard title={t('programme.student.offer.notes')} text={offer.assessmentNotes} />
       )}
       {swaps.length === 0 && stretched.length === 0 ? null : (
         <Section title={t('programme.student.offer.weekly')}>
           {stretched.length === 0 ? null : (
             <List>
               {(offer.times ?? []).map((time) => (
-                <ListRow key={time.slotId} label={timeLabel(time)} />
+                <ListRow
+                  key={time.slotId}
+                  leading={<Icon name="calendar" size="md" />}
+                  label={timeLabel(time)}
+                />
               ))}
             </List>
           )}
@@ -586,23 +584,19 @@ function OfferPart({
             </Text>
           ))}
           {stretched.length === 0 ? null : (
-            <Text variant="caption" tone="muted">
+            <Note>
               {t('weeklyTimes.studentOffer.stretched', {
                 count: stretched.length,
                 from: stretchedFromOf(stretched),
                 to: `m${offer.durationMinutes}`,
                 assessed: assessed ? 'yes' : 'no',
               })}
-            </Text>
+            </Note>
           )}
         </Section>
       )}
       <Summary rows={rows} />
-      {monthCount === null ? (
-        <Text variant="callout" tone="muted">
-          {t('programme.student.offer.recitationRenews')}
-        </Text>
-      ) : null}
+      {monthCount === null ? <Note>{t('programme.student.offer.recitationRenews')}</Note> : null}
       {view.line === null ? null : (
         <Banner icon={{ name: view.line === 'payBlocked' ? 'hourglass' : 'info' }} tone="info">
           {t(`programme.student.${view.line}`)}
@@ -1067,6 +1061,10 @@ function ChangeCardSheet({
   );
 }
 
+/** Where the link stands in the card's sentence, as `translate` puts it there (between isolates). */
+const OFF_LINK = '\u0000';
+const OFF_MARK = isolate(OFF_LINK);
+
 /**
  * «إيقاف التجديد التلقائي» behind its dialog, its label and confirmation as before the frames, which
  * 006:T051 keeps (R4). Drawn only where `gates.ts` says a card is saved.
@@ -1083,41 +1081,52 @@ function AutoRenewOff({
 }) {
   const t = useT();
   const [asking, setAsking] = useState(false);
+  const off = busy ? (
+    t('programme.student.autoRenew.off')
+  ) : (
+    <InlineLink
+      key="off"
+      label={t('programme.student.autoRenew.off')}
+      onPress={() => setAsking(true)}
+    />
+  );
   return (
-    <View style={{ gap: tokens.space['2'] }}>
-      {card === null ? null : (
-        <Text variant="callout" tone="muted">
-          {t('programme.student.autoRenew.cardLine', { brand: card.brand, last4: card.last4 })}
-        </Text>
-      )}
-      <Button
-        label={t('programme.student.autoRenew.off')}
-        variant="secondary"
-        layout="block"
-        loading={busy}
-        onPress={() => setAsking(true)}
-      />
-      <Dialog
+    <View>
+      <Note>
+        {card === null
+          ? off
+          : t('programme.student.autoRenew.cardLine', {
+              brand: card.brand,
+              last4: card.last4,
+              off: OFF_LINK,
+            })
+              .split(OFF_MARK)
+              .flatMap((piece, at) => (at === 0 ? [piece] : [off, piece]))}
+      </Note>
+      <Sheet
         open={asking}
+        onClose={() => setAsking(false)}
         title={t('programme.student.autoRenew.dialog.title')}
-        actions={[
-          {
-            label: t('programme.student.autoRenew.dialog.keep'),
-            variant: 'secondary',
-            onPress: () => setAsking(false),
-          },
-          {
-            label: t('programme.student.autoRenew.dialog.confirm'),
-            variant: 'danger',
-            onPress: () => {
+      >
+        <Text tone="muted">{t('programme.student.autoRenew.dialog.text')}</Text>
+        <View style={{ gap: tokens.space['2'] }}>
+          <Button
+            label={t('programme.student.autoRenew.dialog.confirm')}
+            variant="danger"
+            layout="block"
+            onPress={() => {
               setAsking(false);
               onTurnOff();
-            },
-          },
-        ]}
-      >
-        {t('programme.student.autoRenew.dialog.text')}
-      </Dialog>
+            }}
+          />
+          <Button
+            label={t('programme.student.autoRenew.dialog.keep')}
+            variant="ghost"
+            layout="block"
+            onPress={() => setAsking(false)}
+          />
+        </View>
+      </Sheet>
     </View>
   );
 }
@@ -1228,16 +1237,7 @@ export function ProgrammeScreen({
 
   const head = (subtitle: string, badge?: ReactNode) => (
     <Card variant="surface">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-        <Avatar initials={person.initials} size="lg" />
-        <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-          <Text variant="headline">{person.name}</Text>
-          <Text variant="caption" tone="muted">
-            {subtitle}
-          </Text>
-        </View>
-        {badge}
-      </View>
+      <PersonHead initials={person.initials} name={person.name} line={subtitle} badge={badge} />
       {/* 006:T019 (FR-708, SRS DEC-114): «ادفع قبل …» under the teacher from `payReminderFrom` on. */}
       {page === 'offer' ? (
         <PayReminder
@@ -1281,22 +1281,22 @@ export function ProgrammeScreen({
             track: person.track,
             again: assessed ? 'no' : 'yes',
           }),
-          <Badge label={t('programme.student.state.awaiting_offer')} tone="neutral" />,
+          <Badge label={t('programme.student.state.awaiting_offer')} tone="neutral" pill={false} />,
         )}
         {reserved.length === 0 ? null : (
           <Section title={t('programme.student.awaiting.reserved')}>
             <List>
               {reserved.map((time) => (
-                <ListRow key={time} label={time} leading={<Icon name="calendar" tone="muted" />} />
+                <ListRow key={time} label={time} leading={<Icon name="calendar" size="md" />} />
               ))}
             </List>
           </Section>
         )}
-        <Text variant="caption" tone="muted">
+        <Note>
           {assessed
             ? t('programme.student.awaiting.held')
             : t('programme.student.awaiting.heldAgain', { gender })}
-        </Text>
+        </Note>
         {more}
       </StackScreen>
     );

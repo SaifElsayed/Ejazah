@@ -202,14 +202,16 @@ function Section({
               {t('weeklyTimes.nextMonth.reduceTitle')}
             </Text>
           ) : null}
-          {section.times.map((time) => (
-            <CheckRow
-              key={time.slotId}
-              label={label(time)}
-              checked={marked.includes(time.slotId)}
-              onChange={() => toggle(time.slotId)}
-            />
-          ))}
+          <List>
+            {section.times.map((time) => (
+              <CheckRow
+                key={time.slotId}
+                label={label(time)}
+                checked={marked.includes(time.slotId)}
+                onChange={() => toggle(time.slotId)}
+              />
+            ))}
+          </List>
           {addLeaving ? (
             <>
               <Text variant="caption" tone="warning">

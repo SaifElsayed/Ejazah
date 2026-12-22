@@ -13,6 +13,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { useFileSize } from '../../documents';
+import { CHAT_TEXT_STEP, useChatTextSize } from '../text-size';
 import type { UnsentMessage } from '../unsent';
 
 type AttachmentMime = NonNullable<ChatMessage['attachment']>['mime'];
@@ -91,7 +92,9 @@ export function UnsentRow({
   return (
     <Side mine>
       {'body' in message ? (
-        <TextBubble mine body={message.body} />
+        <View style={{ alignSelf: 'flex-end' }}>
+          <TextBubble mine body={message.body} />
+        </View>
       ) : (
         <FileBubble
           name={message.file.name}
@@ -140,7 +143,7 @@ function Bubble({ mine, children }: { readonly mine: boolean; readonly children:
   return (
     <View
       style={{
-        paddingHorizontal: tokens.space['3'],
+        paddingHorizontal: tokens.space['card-inline'],
         paddingVertical: tokens.space['2'],
         borderRadius: tokens.radius.xl,
         borderWidth: tokens.borderWidth.hairline,
@@ -154,9 +157,12 @@ function Bubble({ mine, children }: { readonly mine: boolean; readonly children:
 }
 
 function TextBubble({ mine, body }: { readonly mine: boolean; readonly body: string }) {
+  const step = CHAT_TEXT_STEP[useChatTextSize()];
   return (
     <Bubble mine={mine}>
-      <Text tone={mine ? 'on-primary' : 'default'}>{body}</Text>
+      <Text variant={step} tone={mine ? 'on-primary' : 'default'}>
+        {body}
+      </Text>
     </Bubble>
   );
 }

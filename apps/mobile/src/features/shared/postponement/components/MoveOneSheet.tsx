@@ -10,7 +10,7 @@ import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Choice, Field, Sheet, Text } from '../../../../design/primitives';
+import { Button, Choice, Field, List, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -112,7 +112,7 @@ export function MoveOneSheet({
         <Field
           label={t('session.cancellation.sheet.chooseSession', { numbered: picks ? 'yes' : 'no' })}
         >
-          <View style={{ gap: tokens.space['2'] }}>
+          <List>
             {movableOf(sessions, next).map((session) => (
               <Choice
                 key={session.sessionId}
@@ -121,7 +121,7 @@ export function MoveOneSheet({
                 onPress={() => choose(session)}
               />
             ))}
-          </View>
+          </List>
         </Field>
         {picks && chosen !== undefined ? (
           <Field
@@ -145,26 +145,22 @@ export function MoveOneSheet({
           />
         ) : null}
         <View style={{ gap: tokens.space['1'] }}>
-          {picks ? null : (
-            <Text variant="caption" tone="muted">
-              {t('session.cancellation.sheet.studentPicks', { gender })}
-            </Text>
-          )}
-          <Text variant="caption" tone="muted">
+          {picks ? null : <Note>{t('session.cancellation.sheet.studentPicks', { gender })}</Note>}
+          <Note>
             {t(
               picks
                 ? 'session.cancellation.sheet.ifTeacherAgrees'
                 : 'session.cancellation.sheet.ifStudentAgrees',
               { gender },
             )}
-          </Text>
+          </Note>
           {options.data === undefined ? null : (
-            <Text variant="caption" tone="muted">
+            <Note>
               {t('session.cancellation.sheet.rules', {
                 hours: options.data.noticeHours,
                 perWeek: options.data.perWeek,
               })}
-            </Text>
+            </Note>
           )}
         </View>
         {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}

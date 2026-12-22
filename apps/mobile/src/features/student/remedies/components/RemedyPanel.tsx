@@ -18,7 +18,7 @@
 import type { RemedyView, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 
-import { Button, Card, List, ListRow, Text } from '../../../../design/primitives';
+import { Button, Card, List, ListRow, Note, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
@@ -77,14 +77,14 @@ function MakeupChoice({
         </Text>
       </Card>
       <MakeupTimes session={session} viewerZone={viewerZone} />
-      <Text variant="caption" tone="muted">
+      <Note>
         {t('student.makeupTimes.text', {
           date: t('common.format.dateTime', {
             date: format.weekdayDate(closes, viewerZone),
             time: format.time(closes, viewerZone),
           }),
         })}
-      </Text>
+      </Note>
     </>
   );
 }

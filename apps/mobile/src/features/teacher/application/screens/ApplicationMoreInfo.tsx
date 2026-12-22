@@ -18,7 +18,6 @@ import {
   Banner,
   BarHeader,
   Button,
-  Card,
   Section,
   Skeleton,
   Text,

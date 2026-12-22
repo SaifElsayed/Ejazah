@@ -94,7 +94,7 @@ export function IjazahRequestPanel({
               </Text>
             )}
           </View>
-          <Badge label={t(badge.label)} tone={badge.tone} />
+          <Badge label={t(badge.label)} tone={badge.tone} pill={false} />
         </View>
         <Text variant="callout" tone="muted">
           {line[state]()}

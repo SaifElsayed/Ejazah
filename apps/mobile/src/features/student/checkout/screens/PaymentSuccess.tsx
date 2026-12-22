@@ -21,9 +21,9 @@ import {
   Button,
   List,
   ListRow,
+  Note,
   ResultScreen,
   Section,
-  Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -157,12 +157,12 @@ function Sessions({
       </List>
       {last === undefined || sessions.length <= LISTED_SESSIONS ? null : (
         <View style={{ paddingHorizontal: tokens.space['1'] }}>
-          <Text variant="caption" tone="muted">
+          <Note>
             {t('student.checkoutConfirmed.untilSession', {
               n: last.sequenceNumber,
               date: format.date(last.startsAt, zone),
             })}
-          </Text>
+          </Note>
         </View>
       )}
     </Section>

@@ -59,14 +59,14 @@ describe('Sheet', () => {
       async (rendered, direction) => {
         expect(screen.getByText('محتوى')).toBeTruthy();
         expect(styleOf(screen.getByText('اختر المنطقة الزمنية'))['fontSize']).toBe(
-          tokens.text['title-2'].size,
+          tokens.text['title-3'].size,
         );
         const sheet = nodesOf(rendered).find(
-          (node) => styleOf(node)['borderTopStartRadius'] === tokens.radius.xl,
+          (node) => styleOf(node)['borderRadius'] === tokens.radius.sheet,
         );
         expect(styleOf(sheet ?? { props: {} })['backgroundColor']).toBe(colour('light', 'bg'));
         const handle = nodesOf(rendered).find(
-          (node) => styleOf(node)['width'] === tokens.size['handle-width'],
+          (node) => styleOf(node)['height'] === tokens.size['handle-height'],
         );
         expect(handle).toBeUndefined();
         await fireEvent.press(
@@ -110,7 +110,7 @@ describe('Sheet', () => {
       ),
       (rendered) => {
         const sheet = nodesOf(rendered).find(
-          (node) => styleOf(node)['borderTopStartRadius'] === tokens.radius.xl,
+          (node) => styleOf(node)['borderRadius'] === tokens.radius.sheet,
         );
         expect(styleOf(sheet ?? { props: {} })['height']).toBe(
           TALL_SHEET * Dimensions.get('window').height,
@@ -371,7 +371,7 @@ describe('Sheet pull-down (R2 T213)', () => {
   /** The sheet holding `text`, the view the pull moves, and the scrim's. */
   const partsOf = (text: string) => {
     let sheet = screen.getByText(text).parent;
-    while (sheet !== null && styleOf(sheet)['borderTopStartRadius'] !== tokens.radius.xl) {
+    while (sheet !== null && styleOf(sheet)['borderRadius'] !== tokens.radius.sheet) {
       sheet = sheet.parent;
     }
     const moved = sheet?.parent ?? null;

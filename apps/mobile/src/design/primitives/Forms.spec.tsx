@@ -84,7 +84,7 @@ describe('Input', () => {
         expect(email.props['autoCapitalize']).toBe('none');
         const off = screen.getByPlaceholderText('off');
         expect(off.props['editable']).toBe(false);
-        expect(styleOf(off)['backgroundColor']).toBe(colour('light', 'surface'));
+        expect(styleOf(off)['backgroundColor']).toBe(colour('light', 'surface-strong'));
       },
     );
   });
@@ -126,7 +126,7 @@ describe('Input, bare (002:T242)', () => {
         });
         expect(styleOf(screen.getByPlaceholderText('own'))).toMatchObject({
           borderWidth: tokens.borderWidth.hairline,
-          backgroundColor: colour('light', 'bg'),
+          backgroundColor: colour('light', 'surface'),
         });
       },
     );
@@ -153,7 +153,7 @@ describe('InputGroup', () => {
         );
         expect(styleOf(group ?? { props: {} })).toMatchObject({
           flexDirection: 'row',
-          paddingStart: tokens.space['4'],
+          paddingStart: tokens.space['5'],
           paddingEnd: tokens.space['1'],
         });
         await fireEvent.press(screen.getByRole('button', { name: 'إظهار' }));
@@ -171,7 +171,7 @@ describe('Otp', () => {
         const row = nodesOf(rendered).find((node) => styleOf(node)['direction'] === 'ltr');
         expect(row).toBeDefined();
         const cells = nodesOf(rendered).filter(
-          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+          (node) => styleOf(node)['height'] === tokens.size['otp-height'],
         );
         expect(cells).toHaveLength(6);
         expect(styleOf(cells[0] ?? { props: {} })['backgroundColor']).toBe(
@@ -195,7 +195,7 @@ describe('Otp', () => {
         const input = screen.getByLabelText('رمز التحقق');
         expect(input.props['accessibilityValue']).toEqual({ text: '12' });
         expect(
-          nodesOf(rendered).filter((node) => styleOf(node)['width'] === tokens.size['otp-width']),
+          nodesOf(rendered).filter((node) => styleOf(node)['height'] === tokens.size['otp-height']),
         ).toHaveLength(6);
         expect(screen.queryByText('1')).toBeNull();
       },
@@ -216,7 +216,7 @@ describe('Otp', () => {
       async (rendered) => {
         await fireEvent.changeText(screen.getByTestId('otp-input'), '12a34567');
         const cells = nodesOf(rendered).filter(
-          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+          (node) => styleOf(node)['height'] === tokens.size['otp-height'],
         );
         expect(cells).toHaveLength(6);
         for (const cell of cells) {
@@ -235,7 +235,7 @@ describe('the new look (T198)', () => {
       () => <Otp value="12" onChange={() => undefined} />,
       (rendered) => {
         const cells = nodesOf(rendered).filter(
-          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+          (node) => styleOf(node)['height'] === tokens.size['otp-height'],
         );
         for (const index of [0, 1, 3, 4, 5]) {
           expect(styleOf(cells[index] ?? { props: {} })).toMatchObject({

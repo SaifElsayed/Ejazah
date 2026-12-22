@@ -22,6 +22,7 @@ export function UnpublishedBanner({ text }: { readonly text: string }) {
         <TextLink
           label={t('teacher.packages.lockedLink')}
           variant="strong"
+          tight
           onPress={() => router.push(PAYOUT_ROUTE)}
         />
       </View>

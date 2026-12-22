@@ -122,14 +122,20 @@ function MakeupRow({
                 })
               : t('common.format.dateTime', at)}
           </Text>
-          {hint === undefined ? null : (
-            <Text variant="caption" tone="muted">
-              {t(hint)}
-            </Text>
-          )}
+          <Text variant="caption" tone="muted">
+            {t('common.format.duration', { minutes: option.durationMinutes })}
+          </Text>
         </View>
       }
-      value={t('common.format.duration', { minutes: option.durationMinutes })}
+      {...(hint === undefined
+        ? {}
+        : {
+            value: (
+              <Text variant="callout" tone="subtle">
+                {t(hint)}
+              </Text>
+            ),
+          })}
       {...(free ? { onPress: () => onPick(option) } : {})}
     />
   );

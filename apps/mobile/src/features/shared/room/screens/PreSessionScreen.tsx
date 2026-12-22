@@ -40,7 +40,6 @@ import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import {
-  Avatar,
   Badge,
   Banner,
   Button,
@@ -48,6 +47,7 @@ import {
   List,
   ListRow,
   NavHeader,
+  PersonHead,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
@@ -55,7 +55,7 @@ import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf } from '../../../../lib/client';
 import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
-import { initialsOf } from '../../account';
+import { initialOf } from '../../account';
 import { enrollmentProgress } from '../../enrollment-details/progress';
 import { PostponementLine } from '../../postponement';
 import { ReportEntry } from '../../reports';
@@ -203,15 +203,11 @@ function Loaded({
   return (
     <StackScreen header={header} footer={footer}>
       <Card variant="surface">
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-          <Avatar initials={initialsOf(avatarNameOf(party))} size="lg" />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text variant="headline">{name}</Text>
-            {session.counterpartyInRoom ? (
-              <Badge label={t('session.pre.counterpartyInRoom')} tone="success" />
-            ) : null}
-          </View>
-        </View>
+        <PersonHead
+          initials={initialOf(avatarNameOf(party))}
+          name={name}
+          {...(session.counterpartyInRoom ? { now: t('session.pre.counterpartyInRoom') } : {})}
+        />
       </Card>
       {state.unavailable ? (
         <View style={{ gap: tokens.space['2'] }}>
@@ -230,13 +226,12 @@ function Loaded({
         </View>
       ) : null}
       {state.microphone.access === 'blocked' ? (
-        <Banner icon={{ name: 'mic-off' }} tone="warning">
-          <View style={{ gap: tokens.space['1'] }}>
-            <Text variant="caption" weight="bold">
-              {t('session.pre.permission.noAccess')}
-            </Text>
-            <Text variant="caption">{t('session.pre.permission.banner')}</Text>
-          </View>
+        <Banner
+          icon={{ name: 'mic-off' }}
+          tone="warning"
+          title={t('session.pre.permission.noAccess')}
+        >
+          {t('session.pre.permission.banner')}
         </Banner>
       ) : null}
       <List>
@@ -280,7 +275,7 @@ function Loaded({
             }
             value={
               <View style={{ alignItems: 'flex-end', gap: tokens.space['1'] }}>
-                <Badge label={t('session.pre.cameraStatus.off')} tone="neutral" />
+                <Badge label={t('session.pre.cameraStatus.off')} tone="neutral" pill={false} />
                 <Text variant="caption" tone="muted">
                   {t('session.pre.cameraInRoom')}
                 </Text>

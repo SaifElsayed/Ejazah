@@ -21,7 +21,7 @@ import {
   useMemo,
   useSyncExternalStore,
 } from 'react';
-import { StyleSheet, useColorScheme, View } from 'react-native';
+import { StatusBar, StyleSheet, useColorScheme, View } from 'react-native';
 import { vars } from 'nativewind';
 
 import { useFollowDeviceLanguage, useLocale } from '../i18n';
@@ -147,12 +147,39 @@ export function ThemeProvider({
   const theme = useMemo(() => themeOf(chosen), [chosen]);
   return (
     <ThemeContext.Provider value={theme}>
+      {/* T258: the phone's clock and battery are read on the page's own colour, whichever is chosen. */}
+      <StatusBar barStyle={chosen === 'dark' ? 'light-content' : 'dark-content'} />
       <View style={[styles.fill, variablesOf[chosen]]}>{children}</View>
     </ThemeContext.Provider>
   );
 }
 
 const styles = StyleSheet.create({ fill: { flex: 1 } });
+
+/**
+ * T258: the colours of what a sheet, or a dialog, holds. In dark mode the sheet is a step lighter than
+ * the page, so what lies on it is a step lighter too (the mock-up's `.sheet`); in light mode the
+ * page's own.
+ */
+export function SheetColours({ children }: { readonly children: ReactNode }) {
+  const theme = useTheme();
+  const sheet = useMemo(() => {
+    if (theme.scheme === 'light') return theme;
+    const { color } = theme;
+    return {
+      scheme: theme.scheme,
+      color: {
+        ...color,
+        bg: color.surface,
+        surface: color['surface-strong'],
+        'surface-raised': color['border-strong'],
+        border: color['border-strong'],
+        hover: color['border-strong'],
+      },
+    };
+  }, [theme]);
+  return <ThemeContext.Provider value={sheet}>{children}</ThemeContext.Provider>;
+}
 
 /** The theme in force. */
 export function useTheme(): Theme {

@@ -91,6 +91,12 @@
       "light": "فاتح",
       "dark": "داكن"
     },
+    "chatTextSize": {
+      "title": "حجم خط المحادثة",
+      "small": "صغير",
+      "medium": "متوسط",
+      "large": "كبير"
+    },
     "memberSince": "{gender, select, female {طالبة} other {طالب}} · منذ {date}",
     "notifications": "الإشعارات",
     "notificationsOff": "متوقفة · من إعدادات الجهاز",
@@ -967,7 +973,7 @@
   "programme": {
     "student": {
       "autoRenew": {
-        "cardLine": "التجديد التلقائي مفعّل على بطاقة {brand} المنتهية بـ {last4}.",
+        "cardLine": "التجديد التلقائي مفعّل على بطاقة {brand} المنتهية بـ {last4}. {off}",
         "dialog": {
           "confirm": "أوقف التجديد التلقائي",
           "keep": "تراجع",

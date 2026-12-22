@@ -11,7 +11,7 @@ import { Badge, Banner, EmptyState, Skeleton, Spinner, Toast } from './index';
 describe('Badge', () => {
   it('draws each tone from its subtle surface and its text colour', async () => {
     const cases = [
-      ['neutral', 'surface', 'text-muted'],
+      ['neutral', 'surface-strong', 'text-muted'],
       ['success', 'primary-subtle', 'primary-strong'],
       ['warning', 'warning-subtle', 'warning-text'],
       ['danger', 'danger-subtle', 'danger'],
@@ -20,7 +20,7 @@ describe('Badge', () => {
     ] as const;
     for (const [tone, surface, text] of cases) {
       await inBothDirections(
-        () => <Badge label={tone} tone={tone} icon={{ name: 'check' }} />,
+        () => <Badge label={tone} tone={tone} pill icon={{ name: 'check' }} />,
         (rendered) => {
           const label = screen.getByText(tone);
           expect(styleOf(label)['color']).toBe(colour('light', text));
@@ -123,7 +123,7 @@ describe('EmptyState', () => {
       ),
       async () => {
         const title = styleOf(screen.getByText('لا اشتراكات بعد'));
-        expect(title['fontSize']).toBe(tokens.text['title-3'].size);
+        expect(title['fontSize']).toBe(tokens.text['title-2'].size);
         expect(screen.getByText('ستظهر هنا جلساتك بعد أول حجز.')).toBeTruthy();
         await fireEvent.press(screen.getByRole('button', { name: 'استكشف المعلمين' }));
       },
@@ -138,10 +138,10 @@ describe('EmptyState', () => {
       (rendered) => {
         const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
         expect(svg?.props['stroke']).toBe(colour('light', 'text-muted'));
-        const tile = nodesOf(rendered).find(
-          (node) => styleOf(node)['width'] === tokens.media['2xl'],
+        const tile = nodesOf(rendered).find((node) => styleOf(node)['width'] === tokens.media.lg);
+        expect(styleOf(tile ?? { props: {} })['backgroundColor']).toBe(
+          colour('light', 'surface-strong'),
         );
-        expect(styleOf(tile ?? { props: {} })['backgroundColor']).toBe(colour('light', 'surface'));
       },
     );
   });

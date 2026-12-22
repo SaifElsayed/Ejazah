@@ -7,7 +7,7 @@
 // them, in the test payment mode alone.
 import { View } from 'react-native';
 
-import { Icon, List, ListRow, NavHeader, Text } from '../../../../design/primitives';
+import { Icon, List, ListRow, NavHeader, Note } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -66,9 +66,7 @@ export function AccountSettingsScreen({
                 )}
               />
             </List>
-            <Text variant="caption" tone="muted">
-              {t('account.settings.lockedNote')}
-            </Text>
+            <Note>{t('account.settings.lockedNote')}</Note>
           </View>
           <TrialCountry />
           <List>
@@ -76,6 +74,7 @@ export function AccountSettingsScreen({
               label={t('account.deleteAccount')}
               tone="danger"
               leading={<Icon name="trash" tone="danger" />}
+              trailing={false}
               onPress={onDelete}
             />
           </List>

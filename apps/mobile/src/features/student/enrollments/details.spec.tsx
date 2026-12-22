@@ -180,7 +180,10 @@ describe('EnrollmentDetail: the upcoming sessions and «كل الحلقات» (0
             name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
+        // 002:T258: only the next one says so.
+        expect(
+          screen.getAllByText(said(direction, 'common.enrollmentDetails.upcoming')),
+        ).toHaveLength(1);
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
         );
@@ -251,10 +254,10 @@ describe('EnrollmentSessions: «القادمة» and «السابقة» (003:T14
   });
 });
 
-describe('EnrollmentDetail: the bar «{n} من {m}» (Q2 (a))', () => {
-  it('counts the sessions that count before the next by time, never its stored number', async () => {
-    // Session 2 the teacher missed is owed a make-up: the next, stored as number 4, is the third that
-    // counts by time.
+describe('EnrollmentDetail: the bar «تمت {n} من {m}» (Q2 (a); 002:T258)', () => {
+  it('counts what the server says was completed, never a session’s stored number', async () => {
+    // Session 2 the teacher missed is owed a make-up: two of the four are completed, though the next
+    // is stored as number 4.
     const sessions = [
       thursday(1, 'done'),
       thursday(2, 'teacher_no_show'),
@@ -265,6 +268,7 @@ describe('EnrollmentDetail: the bar «{n} من {m}» (Q2 (a))', () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(
       detail(sessions, {
         summary: { ...detail(sessions).summary, sessionCount: 4 },
+        completed: 2,
       }),
     );
     await inBothDirections(
@@ -272,7 +276,7 @@ describe('EnrollmentDetail: the bar «{n} من {m}» (Q2 (a))', () => {
       async (_rendered, direction) => {
         expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 4 })),
+          screen.getByText(said(direction, 'student.enrollments.card.done', { done: 2, total: 4 })),
         ).toBeTruthy();
       },
     );

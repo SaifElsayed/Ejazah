@@ -16,8 +16,9 @@ import {
   CategoryTabs,
   EmptyState,
   List,
+  Note,
   SearchRow,
-  Text,
+  useScrollEnd,
 } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
@@ -65,6 +66,7 @@ export function StudentList({
 }) {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const online = useOnline();
   const viewerZone = useMe().data?.timezone;
   const [typed, setTyped] = useState('');
@@ -119,9 +121,7 @@ export function StudentList({
   ) : list.isFetchNextPageError ? (
     <LoadError error={list.error} onRetry={() => void list.fetchNextPage()} />
   ) : tab === 'ended' && items.length > 0 ? (
-    <Text variant="caption" tone="muted">
-      {t('teacher.students.endedNote')}
-    </Text>
+    <Note>{t('teacher.students.endedNote')}</Note>
   ) : undefined;
 
   return (
@@ -149,10 +149,10 @@ export function StudentList({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
     </View>

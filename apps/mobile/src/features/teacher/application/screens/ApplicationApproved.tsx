@@ -42,7 +42,7 @@ interface Step {
 }
 
 const TABS_ROUTE = '/(teacher)/(tabs)';
-const PACKAGES_ROUTE = '/(teacher)/(tabs)/packages';
+const PACKAGES_ROUTE = '/(teacher)/packages';
 
 const STEPS: readonly Step[] = [
   {
@@ -110,11 +110,8 @@ export function ApplicationApproved() {
     try {
       await actions.markApprovedShown();
       if (router.canDismiss()) router.dismissAll();
-      if (route === PACKAGES_ROUTE) router.replace(route);
-      else {
-        router.replace(TABS_ROUTE);
-        router.push(route);
-      }
+      router.replace(TABS_ROUTE);
+      router.push(route);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {
@@ -167,6 +164,7 @@ export function ApplicationApproved() {
                     )}
                   </View>
                 }
+                trailing={false}
                 {...(route === undefined ? {} : { onPress: () => void leaveFor(route) })}
               />
             ))}

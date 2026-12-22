@@ -24,7 +24,8 @@ export function TeacherStudentsEmpty() {
         text={t('teacher.students.empty.text')}
         action={{
           label: t('teacher.students.empty.packages'),
-          onPress: () => router.navigate('/(teacher)/(tabs)/packages'),
+          variant: 'secondary',
+          onPress: () => router.navigate('/(teacher)/packages'),
         }}
       />
     </TabScreen>

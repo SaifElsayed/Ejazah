@@ -14,9 +14,11 @@ export function TimeSwap({ old, next }: { readonly old: string; readonly next: s
       testID="time-swap"
       style={{
         flexDirection: 'row',
+        flexWrap: 'wrap',
+        justifyContent: 'center',
         alignItems: 'center',
         alignSelf: 'center',
-        gap: tokens.space['2'],
+        gap: tokens.space['stack-block'],
         paddingVertical: tokens.space['2'],
         paddingHorizontal: tokens.space['4'],
         borderRadius: tokens.radius.full,
@@ -28,11 +30,22 @@ export function TimeSwap({ old, next }: { readonly old: string; readonly next: s
       <Text variant="callout" tone="muted">
         {old}
       </Text>
-      {/* Forward is the reading direction's: `chevron-right` mirrors right-to-left (no `arrow-right` glyph). */}
-      <Icon name="chevron-right" size="sm" />
-      <Text variant="callout" weight="bold" tone="primary">
-        {next}
-      </Text>
+      {/* The arrow, the reading direction's own, goes with the new time when the two do not fit one line. */}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: tokens.space['stack-block'],
+          maxWidth: '100%',
+        }}
+      >
+        <Icon name="arrow-right" size="sm" tone="muted" />
+        <View style={{ flexShrink: 1 }}>
+          <Text variant="callout" weight="bold" tone="success">
+            {next}
+          </Text>
+        </View>
+      </View>
     </View>
   );
 }

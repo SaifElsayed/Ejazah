@@ -21,7 +21,7 @@ import * as Crypto from 'expo-crypto';
 import { useRef, useState } from 'react';
 import { Switch, View } from 'react-native';
 
-import { Banner, Text } from '../../../../design/primitives';
+import { Banner, Beside, Note, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
@@ -210,33 +210,28 @@ function RenewalRow({
 
   return (
     <View style={{ gap: tokens.space['2'] }}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['3'],
-        }}
+      <Beside
+        share="fill"
+        end={
+          <View style={shown.pressable ? null : { opacity: tokens.opacity.disabled }}>
+            <Switch
+              accessibilityLabel={t('teacher.programme.renewal.title')}
+              value={enabled}
+              disabled={disabled}
+              onValueChange={(on) => void toggle(on)}
+              trackColor={{ false: color['border-strong'], true: color.primary }}
+              thumbColor={color['surface-raised']}
+            />
+          </View>
+        }
       >
         <Text variant="headline">{t('teacher.programme.renewal.title')}</Text>
-        <View style={shown.pressable ? null : { opacity: tokens.opacity.disabled }}>
-          <Switch
-            accessibilityLabel={t('teacher.programme.renewal.title')}
-            value={enabled}
-            disabled={disabled}
-            onValueChange={(on) => void toggle(on)}
-            trackColor={{ false: color['border-strong'], true: color.primary }}
-            thumbColor={color['surface-raised']}
-          />
-        </View>
-      </View>
+      </Beside>
       {shown.line === undefined ? null : (
         <Text tone="muted">{t(shown.line.key, shown.line.values)}</Text>
       )}
       {shown.caption === undefined ? null : (
-        <Text variant="caption" tone="muted">
-          {t(shown.caption.key, shown.caption.values)}
-        </Text>
+        <Note>{t(shown.caption.key, shown.caption.values)}</Note>
       )}
       {failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">

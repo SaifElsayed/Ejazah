@@ -88,7 +88,7 @@ export function StageSurface({ children }: { readonly children: ReactNode }) {
         flex: 1,
         justifyContent: 'center',
         backgroundColor: color.surface,
-        borderRadius: tokens.radius.lg,
+        borderRadius: tokens.radius.field,
         overflow: 'hidden',
       }}
     >
@@ -172,9 +172,9 @@ function Tile({
     top: tokens.space['3'],
     end: tokens.space['3'],
     width: tokens.size['self-view'],
-    aspectRatio: 3 / 4,
-    borderRadius: tokens.radius.md,
-    borderWidth: 1,
+    height: tokens.size['self-view-height'],
+    borderRadius: tokens.radius.lg,
+    borderWidth: tokens.borderWidth.hairline,
     borderColor: color.border,
     backgroundColor: color['surface-raised'],
     overflow: 'hidden',

@@ -268,7 +268,7 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
         screen.getByRole('button', { name: said(direction, 'teacher.students.empty.packages') }),
       );
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages');
+    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/packages');
   });
 });
 

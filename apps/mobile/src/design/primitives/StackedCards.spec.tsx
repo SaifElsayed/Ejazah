@@ -37,10 +37,7 @@ const DATES = [
 
 describe('StackedCards (upC)', () => {
   it('overlaps each card on the one before, lighter down the pile, in both schemes', async () => {
-    const tones = {
-      light: ['surface-strong', 'surface', 'bg'],
-      dark: ['surface-strong', 'surface-raised', 'surface'],
-    } as const;
+    const tones = ['pile-top', 'pile-middle', 'pile-low'] as const;
     for (const scheme of ['light', 'dark'] as const) {
       await inBothDirections(
         () => <StackedCards cards={DATES} />,
@@ -48,7 +45,7 @@ describe('StackedCards (upC)', () => {
           const cards = cardsOf(rendered);
           expect(cards).toHaveLength(3);
           expect(cards.map((card) => styleOf(card)['backgroundColor'])).toEqual(
-            tones[scheme].map((tone) => colour(scheme, tone)),
+            tones.map((tone) => colour(scheme, tone)),
           );
           expect(cards.map((card) => styleOf(card)['marginTop'] ?? 0)).toEqual([
             0,
@@ -72,7 +69,7 @@ describe('StackedCards (upC)', () => {
       async (rendered) => {
         const tiles = nodesOf(rendered).filter(
           (node) =>
-            styleOf(node)['width'] === tokens.size['date-tile'] &&
+            styleOf(node)['minWidth'] === tokens.size['date-tile'] &&
             styleOf(node)['height'] === tokens.size['date-tile-height'],
         );
         expect(tiles).toHaveLength(3);

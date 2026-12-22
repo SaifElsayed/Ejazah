@@ -118,7 +118,7 @@ export function ApplicationStatus() {
       ) : answer.status === 'rejected' ? (
         <View style={{ gap: tokens.space['5'] }}>
           <Card>
-            <IconTile icon={{ name: 'circle-x', size: 'sm' }} tone="warning" size="sm" round />
+            <IconTile icon={{ name: 'circle-x', size: 'sm' }} tone="warning" size="sm" />
             <Text variant="title-3">{t('teacher.application.rejected.heading')}</Text>
             <Text tone="muted">{t('teacher.application.rejected.lede')}</Text>
           </Card>
@@ -132,7 +132,7 @@ export function ApplicationStatus() {
       ) : (
         <View style={{ gap: tokens.space['5'] }}>
           <Card>
-            <IconTile icon={{ name: 'hourglass', size: 'sm' }} tone="primary" size="sm" round />
+            <IconTile icon={{ name: 'hourglass', size: 'sm' }} size="sm" />
             <Text variant="title-3">{t('teacher.application.status.receivedTitle')}</Text>
             <Text tone="muted">{t('teacher.application.status.receivedText')}</Text>
           </Card>
@@ -140,12 +140,7 @@ export function ApplicationStatus() {
             <List>
               <ListRow
                 leading={
-                  <IconTile
-                    icon={{ name: 'file-text', size: 'sm' }}
-                    tone="warning"
-                    size="sm"
-                    round
-                  />
+                  <IconTile icon={{ name: 'file-text', size: 'sm' }} tone="warning" size="sm" />
                 }
                 label={
                   <View style={{ gap: tokens.space['1'] }}>

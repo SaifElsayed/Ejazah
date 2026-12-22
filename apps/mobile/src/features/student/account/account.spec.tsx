@@ -145,7 +145,7 @@ describe('StudentAccount', () => {
     );
     expect(mockNavigate.mock.calls).toEqual([
       ['/(student)/account/profile'],
-      ['/(student)/(tabs)/credentials'],
+      ['/(student)/certificates'],
       ['/(student)/account/settings'],
     ]);
   });

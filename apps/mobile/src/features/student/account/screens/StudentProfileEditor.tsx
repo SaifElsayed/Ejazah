@@ -86,6 +86,7 @@ export function StudentProfileEditor() {
             </Banner>
           ) : null}
           <ProfilePhoto
+            beside
             label={t('student.profile.changePhoto')}
             initials={initialsOf(typed === '' ? account.displayName : typed)}
             imageUri={account.photoUrl}

@@ -75,7 +75,7 @@ describe('TeacherStudentsEmpty', () => {
         );
       },
     );
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages');
+    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/packages');
   });
 });
 

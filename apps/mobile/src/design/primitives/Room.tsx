@@ -9,7 +9,7 @@ import type { ColorScheme, ColorToken } from '../tokens';
 import { useTheme } from '../theme';
 import { Button } from './Button';
 import { Glyph } from './Icon';
-import { media, opacity, pressed, radius, size, space } from './style';
+import { media, opacity, pressed, radius, size, space, textCap } from './style';
 import { Words } from './Text';
 import type { Press } from './types';
 
@@ -76,7 +76,8 @@ export function CallButton({
       onPress={onPress}
       cssInterop={false}
       style={({ pressed: down }) => [
-        { alignItems: 'center', gap: space['2'], minWidth: size.call },
+        // T259: the bar's buttons share its width, so the last one never leaves the screen.
+        { flexGrow: 1, flexShrink: 1, flexBasis: 0, alignItems: 'center', gap: space['2'] },
         disabled ? { opacity: opacity.disabled } : null,
         down ? pressed : null,
       ]}
@@ -106,7 +107,7 @@ export function CallButton({
           />
         ) : null}
       </View>
-      <Words variant="micro" color="text-muted" align="center" numberOfLines={1}>
+      <Words variant="micro" cap={textCap.fixed} color="text-muted" align="center">
         {label}
       </Words>
     </Pressable>
