@@ -150,6 +150,20 @@ describe('IconButton', () => {
 });
 
 describe('TextLink', () => {
+  // 002:T241: the ended card's «اعتراض على النتيجة».
+  it('writes a small one in the caption, its touch target the same', async () => {
+    await inBothDirections(
+      () => <TextLink size="sm" label="اعتراض على النتيجة" onPress={jest.fn()} />,
+      () => {
+        const link = screen.getByRole('link', { name: 'اعتراض على النتيجة' });
+        expect(styleOf(link)['minHeight']).toBe(tokens.size.touch);
+        expect(styleOf(screen.getByText('اعتراض على النتيجة'))['fontSize']).toBe(
+          tokens.text.caption.size,
+        );
+      },
+    );
+  });
+
   it('is a full touch target in the link colour', async () => {
     const onPress = jest.fn();
     await inBothDirections(

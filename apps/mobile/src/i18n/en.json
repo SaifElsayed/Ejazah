@@ -1314,13 +1314,14 @@
     "ended": {
       "attendance": "Your attendance",
       "backToEnrollment": "Back to the enrollment",
-      "dispute": "Something went wrong in the session? Open a dispute",
-      "disputeUntil": "You can open a dispute until {date} {time}",
       "duration": "Session length",
       "time": "Time",
       "timeValue": "{date} · {start} – {end}",
       "title": "Session ended",
-      "with": "With {teacher} · {subject} · session {n} of {total}"
+      "with": "With {teacher} · {subject} · session {n} of {total}",
+      "settling": "Its result appears within minutes.",
+      "result": "Result",
+      "disputeLink": "Dispute the result · until {date}"
     },
     "pre": {
       "a11y": {
@@ -1439,7 +1440,6 @@
       },
       "connectFailed": "This device could not connect to the session.",
       "counterpartyUnavailable": "The other side's audio and video are unavailable right now.",
-      "endedSettling": "The lesson has ended; its result appears within minutes.",
       "keepAlive": {
         "text": "Tap to return to the lesson",
         "title": "Lesson in progress"

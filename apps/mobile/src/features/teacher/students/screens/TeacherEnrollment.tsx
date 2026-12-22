@@ -57,7 +57,7 @@
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -79,6 +79,7 @@ import { chatReachable } from '../../../shared/chat';
 import {
   AllSessions,
   DetailButtons,
+  EndedSession,
   enrollmentProgress,
   hasPastPage,
   PastSession,
@@ -149,6 +150,8 @@ export function TeacherEnrollment() {
 
 /** 003:T140: «كل الحلقات», and a past session's page with its `session`. */
 export const TEACHER_SESSIONS_ROUTE = '/(teacher)/students/[enrollmentId]/sessions';
+/** 002:T241: the details «العودة إلى الاشتراك» returns to. */
+const TEACHER_ENROLLMENT_ROUTE = '/(teacher)/students/[enrollmentId]';
 
 function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
   const t = useT();
@@ -449,13 +452,31 @@ export function TeacherEnrollmentSessions() {
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
-  if (settling) {
+  // 002:T241: a session opened from its room keeps «انتهت الحلقة» once it settled as «تمت».
+  const fromRoom = useRef(false);
+  if (settling) fromRoom.current = true;
+  const ended = settling || (fromRoom.current && past?.status === 'done') ? listed : undefined;
+  if (enrollment !== undefined && zone !== undefined && ended !== undefined) {
     return (
-      <StackScreen header={header}>
-        <Card>
-          <Text>{t('session.room.endedSettling')}</Text>
-        </Card>
-      </StackScreen>
+      <EndedSession
+        session={ended}
+        sessions={enrollment.sessions}
+        zone={zone}
+        who={partyName(enrollment.student, 'student')}
+        subject={packageName(enrollment.summary)}
+        sessionCount={enrollment.summary.sessionCount}
+        minutes={enrollment.summary.sessionDurationMinutes}
+        when={<ZoneLines instant={ended.startsAt} sessionZone={ended.timezone} viewerZone={zone} />}
+        badge={<SessionStatusBadge status={ended.status} />}
+        settling={settling}
+        viewer="teacher"
+        onBack={() =>
+          router.dismissTo({
+            pathname: TEACHER_ENROLLMENT_ROUTE,
+            params: { enrollmentId },
+          })
+        }
+      />
     );
   }
   if (enrollment === undefined || zone === undefined || (asked !== undefined && !past)) {

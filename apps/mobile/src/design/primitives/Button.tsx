@@ -47,6 +47,8 @@ export interface IconButtonProps extends Required<Accessible> {
 export interface TextLinkProps extends Accessible {
   readonly label: string;
   readonly variant?: 'default' | 'muted' | 'strong';
+  /** 002:T241: `sm` for the caption's small text, in the same touch target. */
+  readonly size?: 'md' | 'sm';
   readonly icon?: IconSpec;
   readonly onPress: Press;
 }
@@ -221,6 +223,7 @@ const linkPaint: Readonly<
 export function TextLink({
   label,
   variant = 'default',
+  size: textSize = 'md',
   icon,
   accessibilityLabel,
   onPress,
@@ -246,7 +249,11 @@ export function TextLink({
         down ? pressed : null,
       ]}
     >
-      <Words weight={paint.weight} color={paint.color}>
+      <Words
+        {...(textSize === 'sm' ? { variant: 'caption' as const } : {})}
+        weight={paint.weight}
+        color={paint.color}
+      >
         {label}
       </Words>
       {icon === undefined ? null : <Glyph size="sm" {...icon} color={paint.color} />}

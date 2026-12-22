@@ -1314,13 +1314,14 @@
     "ended": {
       "attendance": "مدة حضورك",
       "backToEnrollment": "العودة إلى الاشتراك",
-      "dispute": "حدث خلل في الحلقة؟ فتح اعتراض",
-      "disputeUntil": "يمكنك فتح اعتراض حتى {date} {time}",
       "duration": "مدة الحلقة",
       "time": "الموعد",
       "timeValue": "{date} · {start} – {end}",
       "title": "انتهت الحلقة",
-      "with": "مع {teacher} · {subject} · الحلقة {n} من {total}"
+      "with": "مع {teacher} · {subject} · الحلقة {n} من {total}",
+      "settling": "تظهر نتيجتها خلال دقائق.",
+      "result": "النتيجة",
+      "disputeLink": "اعتراض على النتيجة · حتى {date}"
     },
     "pre": {
       "a11y": {
@@ -1439,7 +1440,6 @@
       },
       "connectFailed": "تعذّر الاتصال بالحلقة من هذا الجهاز.",
       "counterpartyUnavailable": "صوت الطرف الآخر وصورته غير متاحين الآن.",
-      "endedSettling": "انتهت الحلقة، وتظهر نتيجتها خلال دقائق.",
       "keepAlive": {
         "text": "اضغط للعودة إلى الحلقة",
         "title": "الحلقة جارية"

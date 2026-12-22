@@ -46,9 +46,9 @@
 // only (`AssessmentNotes`); nothing while there is none or the administration hides it. 006:T050: the
 // lapsed offer's «احجز من جديد» opens this enrollment's teacher's page.
 // `EnrollmentSessions` is «كل الحلقات» and, with a `session`, a past session that took place.
-// 004:T105 (decision 6; M6): one whose room ended before it settled says «انتهت الحلقة، وتظهر نتيجتها
-// خلال دقائق.» while it is read again (`useSettling`); settled as anything but «تمت», or still not
-// after the window, its own page replaces this one.
+// 004:T105 (decision 6; M6), 002:T241: one whose room ended before it settled is «انتهت الحلقة»
+// (`EndedSession`) while it is read again (`useSettling`), and stays so once «تمت»; settled as an absence,
+// its past page; with no result, or still not after the window, its own page replaces this one.
 // 002:T237 (diff B #24–#26, #31): a programme whose state has its own page (`programmePageOf`) opens
 // it in place of the details: awaiting the offer (its held times, the assessment's day, and the link to
 // «كل الحلقات»), the offer (with the pair's notes when edited since), or the offer not paid in time.
@@ -62,7 +62,7 @@
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -84,6 +84,7 @@ import { chatReachable } from '../../../shared/chat';
 import {
   AllSessions,
   DetailButtons,
+  EndedSession,
   enrollmentProgress,
   hasPastPage,
   PastSession,
@@ -115,7 +116,7 @@ import { RemedyStatusLine, StudentRemedyPanel } from '../../remedies';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { useOnline } from '../../../../lib/online';
 import { avatarNameOf, usePartyName, useTeacherName } from '../../../../lib/party';
-import { enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
+import { ENROLLMENT_ROUTE, enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
 import { ComplaintEnded, ComplaintPanel, useComplaintDecision } from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
 import { EnrollmentTimes } from '../components/EnrollmentTimes';
@@ -640,13 +641,33 @@ export function EnrollmentSessions() {
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
-  if (settling) {
+  // 002:T241: a session opened from its room keeps «انتهت الحلقة» once it settled as «تمت».
+  const fromRoom = useRef(false);
+  if (settling) fromRoom.current = true;
+  const ended = settling || (fromRoom.current && past?.status === 'done') ? listed : undefined;
+  if (enrollment.data !== undefined && zone !== undefined && ended !== undefined) {
+    const of = enrollment.data;
+    const badge = SESSION_STATUS[ended.status];
     return (
-      <StackScreen header={header}>
-        <Card>
-          <Text>{t('session.room.endedSettling')}</Text>
-        </Card>
-      </StackScreen>
+      <EndedSession
+        session={ended}
+        sessions={of.sessions}
+        zone={zone}
+        who={teacherName(of.teacher)}
+        subject={packageName(of.summary)}
+        sessionCount={of.summary.sessionCount}
+        minutes={of.summary.sessionDurationMinutes}
+        when={<SessionWhen session={ended} zone={zone} />}
+        badge={<Badge label={t(badge.label)} tone={badge.tone} />}
+        settling={settling}
+        viewer="student"
+        onBack={() =>
+          router.dismissTo({
+            pathname: ENROLLMENT_ROUTE,
+            params: { id: enrollmentId },
+          })
+        }
+      />
     );
   }
   if (enrollment.data === undefined || zone === undefined || (asked !== undefined && !past)) {

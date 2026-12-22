@@ -456,7 +456,7 @@ describe('the «كل الحلقات» route (B2)', () => {
 describe('TeacherEnrollmentSessions: a session not yet settled after its room ended (004:T105)', () => {
   const ending = wednesday(4, 'scheduled');
   const settled = (status: SessionStatus) => wednesday(4, status);
-  const line = (direction: Direction) => said(direction, 'session.room.endedSettling');
+  const line = (direction: Direction) => said(direction, 'session.ended.settling');
   /** Runs the pending effects and the timers of `ms` milliseconds. */
   const advance = async (ms: number) => {
     await act(async () => {
