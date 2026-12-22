@@ -98,3 +98,12 @@ pause, request, decision, close, reopen); no new member.
 > **002:T238 (2026-12-19; frames st81, te46; additive, R-API-9).** `programme.timeRequests.get`: `open` on a `swap` gains `startsFrom: datetime | null`, the first session at the proposed time were it accepted now (the accept's plan with `time_swap_start_hours` as it is, read by the rule of `lastSwap.appliesFrom`); null when the accept would move no session; absent on the other kinds and on every other output.
 
 > **002:T235 (2026-12-19; frame st43; additive, R-API-9).** `booking.slots`: the output gains optional `offerHours` (a positive integer, `programme_offer_hours`), sent only on a programme package, for «… خلال {hours} ساعة» on book-again; absent elsewhere.
+
+**The design-completion batch DC-B (002:T247; 2026-12-22; additive, R-API-9).**
+
+| Procedure | Caller | Input | Output | Notes |
+|---|---|---|---|---|
+| `sessions.assessmentNotHeld.options` (new, 002:T247) | participant, query | `{ sessionId }` | `{ times: [{ makeupTimeId, localDate, startTimeLocal, timezone, startsAt, durationMinutes }], windowDays }` | the teacher's free make-up times from now + `move_request_earliest_lead_hours` to now + `assessment_reschedule_days`, nearest first; empty when none or when a claim would not be admitted; `NOT_FOUND` to a stranger |
+| `sessions.assessmentNotHeld.claim` (changed, 002:T247) | participant | adds optional `makeupTimeId` and `localDate` (both or neither) | as today; `answerBy` is `first_session_lead_hours` before the time when that is earlier | the time is held until the answer; refusals `VALIDATION_FAILED` (`makeupTimeId` `required`), `SLOT_NOT_OFFERED` |
+| `sessions.assessmentNotHeld.answer` (changed, 002:T247) | participant | as today | adds optional `makeup: { makeupSessionId, startsAt }` and `timeUnavailable: true` | an agreement books the time once; no longer free, it stands and the make-up is offered; refusal `MAKEUP_REFUSED` |
+| `sessions.get` (changed, 002:T247) | participant | as today | `notHeldClaim` adds optional `requested: { localDate, startTimeLocal, timezone, startsAt }` | the new time asked for |

@@ -57,3 +57,5 @@ The rules live in the services (`*.service.ts`), the queries in the repositories
 - FR-805, FR-807, FR-808, FR-814 (the hold's country, the frozen quotes of an assessment, an offer and a renewal): `pay.service.ts`, `programme-quotes.service.ts`, `renewals.service.ts`.
 - FR-370 (each enrollment's session length for the time zone re-resolution; R-210, T048): `session-lengths.repository.ts`.
 - FR-400, R-220 (what the admin's payments monitor reads of an order's enrollment: its student and status for a page of orders, and one enrollment's package, status, progress and outcomes; read-only, no lock): `order-enrollments.service.ts`, `order-enrollments.repository.ts`.
+- 002:T245: `slot-bookings.service.ts` (`slotBookingsOf`): the student and the last session's date of each booked slot, for `teacher.slots.list`. 002:T243: `teacherHomeOf` is exported for `teacher.today`.
+- 002:T248 (SRS DEC-163): `createNotificationDetails`: the names and times of a page of the notification centre, from what the reader is a party of, bound by `main.ts` to notifications' `detailsOf`.
