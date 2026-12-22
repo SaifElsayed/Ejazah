@@ -9,7 +9,7 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
-import type { TeacherTodaySession } from '@ijazah/contracts';
+import type { TeacherTodaySession } from '../../packages/contracts/src/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
