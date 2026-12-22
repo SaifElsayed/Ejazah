@@ -222,7 +222,8 @@ describe('TeacherDues («مستحقاتي»)', () => {
       withQueries(() => <TeacherDues />),
       async (_rendered, direction) => {
         const locale = localeOf(direction);
-        expect(await screen.findByText(said(direction, 'money.dues.title'))).toBeTruthy();
+        // The title is drawn before the answer: the card is what says it has come.
+        expect(await screen.findByTestId('dues-amounts')).toBeTruthy();
         const card = wordsIn('dues-amounts');
         expect(card).toEqual([
           said(direction, 'money.dues.coming.title'),

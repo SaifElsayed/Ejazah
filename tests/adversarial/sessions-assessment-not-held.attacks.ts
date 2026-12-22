@@ -243,6 +243,7 @@ function notHeldAttacks(path: string, call: Call): SessionProcedureAttacks {
 // 002:T247 (DC-B; SRS DEC-118 as amended): `sessions.assessmentNotHeld.options`, a read under the same
 // holds. The own programme's claim is already answered, so its own parties are answered with no time.
 const optionsAttacks = notHeldAttacks('sessions.assessmentNotHeld.options', options);
+const optionsDirectCall = optionsAttacks.attacks.directCall;
 
 export const sessionsAssessmentNotHeldAttacks: readonly SessionProcedureAttacks[] = [
   {
@@ -250,7 +251,8 @@ export const sessionsAssessmentNotHeldAttacks: readonly SessionProcedureAttacks[
     attacks: {
       ...optionsAttacks.attacks,
       async directCall(direction) {
-        await optionsAttacks.attacks.directCall(direction);
+        if (typeof optionsDirectCall !== 'function') throw new Error('directCall is not an attack');
+        await optionsDirectCall(direction);
         const { own } = await programmesFor(direction);
         for (const party of [own.programme.student, own.programme.teacher]) {
           expect(await options(party.caller, own.programme.assessmentSessionId)).toEqual({

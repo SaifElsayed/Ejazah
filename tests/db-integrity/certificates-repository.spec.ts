@@ -305,7 +305,7 @@ describe('the riwaya and the certificate’s pictures (002:T240)', { tags: ['dat
       } as unknown as Database,
       storage,
       settings: { read: async (key, schema) => schema.parse(planted.get(key)) },
-      log: { info: () => undefined },
+      log: { info: () => undefined, warn: () => undefined },
     });
     return { ...made, service, linked };
   }
