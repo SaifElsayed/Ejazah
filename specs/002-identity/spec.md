@@ -86,7 +86,7 @@ The people served by this phase are the product's own: a student signing in
 for the first time, a teacher applying and then setting up payout, an admin
 reviewing and deciding, and a person deleting their account. There is no
 team-shaped story here; the data-model pass, the first screens and the proofs
-that close are requirements (FR-101 to FR-111, FR-200 to FR-219), judged by
+that close are requirements (FR-101 to FR-111, FR-200 to FR-220), judged by
 the machines Phase 0 built and by the reviewer, not demonstrated as journeys.
 Each story is independently demonstrable and names the PLAN.md deliverables it
 covers.
@@ -455,6 +455,7 @@ phase's list, an ADR decision, a table or rule in `docs/ERD.md`, a board in
   - **One piece for one thing.** A list's row, a choice of several, the head of a card on a person, a note under a card, an upload, a date picker and a badge are each one piece of `design/primitives` or one shared component; a screen draws none of its own.
   - **The trial mark.** «نسخة تجريبية» stands at the foot of «حسابي» only, over no screen (the owner, 2026-12-22).
 - **FR-219**: A person MUST be able to choose the size of the chat's messages, small, medium (the default, the design's) or large, on «حسابي» beside «المظهر»; it applies at once, is kept on the phone, and changes nothing but the messages (SRS DEC-171; the owner, 2026-12-22). *(Added 2026-12-22, `tasks.md` T261.)*
+- **FR-220**: A person MUST be able to take their profile photo off the account, after one confirmation and only while one is set: the account then holds no photo, the file is removed from storage, and the initials are drawn in its place. A person's own photo in the profile editor, and a teacher's on the page a student already sees it on, MUST open over the whole screen at a press and close by the arrow or the phone's back (SRS DEC-172; the owner, 2026-12-22). *(Added 2026-12-22, `tasks.md` T263.)*
 
 **Rules, proofs and the change the machines judge**
 

@@ -91,6 +91,7 @@ export function StudentProfileEditor() {
             initials={initialsOf(typed === '' ? account.displayName : typed)}
             imageUri={account.photoUrl}
             upload={(photo) => actions.uploadPhoto(photo)}
+            remove={() => actions.removePhoto()}
             uploading={uploading}
             onUploading={setUploading}
             onFailure={setFailure}

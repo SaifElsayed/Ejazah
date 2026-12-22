@@ -11,12 +11,17 @@ import { renderRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
 import { Button } from '../design/primitives';
+import { tokens } from '../design/tokens';
 import { setLocale } from '../i18n';
 import { legalPageUrl } from '../lib/legal-pages';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'opened' }));
+const mockOptions = jest.fn();
 jest.mock('expo-web-browser', () => ({
-  openBrowserAsync: (url: string) => mockOpenBrowser(url),
+  openBrowserAsync: (url: string, options: unknown) => {
+    mockOptions(options);
+    return mockOpenBrowser(url);
+  },
 }));
 
 // The modal page of before (a WebView) says so if it is drawn, so its absence is seen; the
@@ -64,6 +69,11 @@ describe('the legal pages in an in-app browser tab (R1 T208)', () => {
     await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(url));
     expect(mockOpenBrowser).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('web view')).toBeNull();
+    // 002:T264: over the app, in its own task, the bar in the page's colour.
+    expect(mockOptions).toHaveBeenCalledWith({
+      createTask: false,
+      toolbarColor: tokens.color.light.bg,
+    });
   });
 
   it('leaves the route once the tab is open, back where the link was', async () => {

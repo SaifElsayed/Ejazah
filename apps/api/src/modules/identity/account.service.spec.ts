@@ -292,6 +292,28 @@ describe('updateProfile', () => {
   });
 });
 
+describe('removePhoto (T263)', () => {
+  it('takes the photo off the account and removes its file, and nothing the second time', async () => {
+    const { userId } = await createAccount(database);
+    const other = await createAccount(database);
+    await rows().setPhotoKey(userId, 'photos/a/1.jpg');
+    await rows().setPhotoKey(other.userId, 'photos/b/1.jpg');
+    await identity.account.removePhoto(userId);
+    await identity.account.removePhoto(userId);
+    expect((await identity.account.me(userId)).photoUrl).toBeUndefined();
+    expect(identity.storage.removed).toEqual(['photos/a/1.jpg']);
+    expect((await rows().user(other.userId))?.photoKey).toBe('photos/b/1.jpg');
+  });
+
+  it('takes it off the account when storage refuses to remove the file', async () => {
+    const { userId } = await createAccount(database);
+    await rows().setPhotoKey(userId, 'photos/a/2.jpg');
+    identity.storage.fails = true;
+    await expect(identity.account.removePhoto(userId)).resolves.toBeUndefined();
+    expect((await rows().user(userId))?.photoKey).toBeNull();
+  });
+});
+
 describe('setLanguage', () => {
   it('stores the language on the account (FR-131)', async () => {
     const { userId } = await createAccount(database);

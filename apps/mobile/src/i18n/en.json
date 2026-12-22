@@ -103,7 +103,12 @@
     "notificationsOn": "On · from the device settings",
     "photo": {
       "camera": "Take a photo",
-      "gallery": "Photo gallery"
+      "gallery": "Photo gallery",
+      "remove": "Remove photo",
+      "removeBody": "Your initials are shown in its place.",
+      "removeTitle": "Remove your photo?",
+      "view": "View photo",
+      "yours": "Your photo"
     },
     "privacy": "Privacy policy",
     "profile": "Profile",

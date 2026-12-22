@@ -162,6 +162,7 @@ export interface IdentityServices {
     AccountService,
     | 'me'
     | 'updateProfile'
+    | 'removePhoto'
     | 'setLanguage'
     | 'setTimezone'
     | 'reportDeviceTimezone'
@@ -336,7 +337,7 @@ export function createIdentityServices({
       supportEmail,
     }),
     onboarding,
-    account: new AccountService({ ...base, storage }),
+    account: new AccountService({ ...base, storage, log }),
     // T077 of specs/004-sessions (Q-E (a)): the registration's `payout_kept_match` line, where the
     // logger handed in answers `info` (the process's does; a spec's warning log may not).
     payout: new PayoutService({ ...base, payment, idempotency, ...infoLogOf(log) }),

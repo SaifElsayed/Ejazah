@@ -271,7 +271,16 @@ export class SpecEmail implements EmailPort {
 }
 
 /** The storage port's link, as a spec reads it back: the key and the lifetime it was asked for. */
-export class SpecStorage implements Pick<StoragePort, 'temporaryLink'> {
+export class SpecStorage implements Pick<StoragePort, 'remove' | 'temporaryLink'> {
+  /** The keys removed, in order; set `fails` for a storage that refuses. */
+  readonly removed: string[] = [];
+  fails = false;
+
+  async remove(key: string): Promise<void> {
+    if (this.fails) throw new Error('storage refused');
+    this.removed.push(key);
+  }
+
   async temporaryLink(key: string, expiresInSeconds: number): Promise<string> {
     return `https://storage.invalid/${key}?expires=${expiresInSeconds}`;
   }
@@ -370,10 +379,12 @@ export function buildIdentity(
     supportEmail,
     ...(overrides.passwords === undefined ? {} : { passwords: overrides.passwords }),
   });
-  const account = new AccountService({ ...base, storage: new SpecStorage() });
+  const storage = new SpecStorage();
+  const account = new AccountService({ ...base, storage, log });
   const mails = () => recorder.mails;
   return {
     account,
+    storage,
     clock,
     settings,
     encryptionKey,

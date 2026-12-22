@@ -50,6 +50,11 @@ export function useProfileActions() {
         await reread();
         return photoUrl;
       },
+
+      async removePhoto(): Promise<void> {
+        await client.api.account.removePhoto.mutate({});
+        await reread();
+      },
     };
   }, [client, queries]);
 }

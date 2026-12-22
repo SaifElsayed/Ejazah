@@ -63,6 +63,8 @@ export function fakeProcedures() {
       setTimezone: { mutate: procedure() },
       reportDeviceTimezone: { mutate: procedure() },
       updateProfile: { mutate: procedure() },
+      // 002:T263: the photo taken off the account.
+      removePhoto: { mutate: procedure() },
       delete: { mutate: procedure() },
       // 002:T234: the deletion page's pre-check; no answer unless a case plants one.
       deletionCheck: { query: procedure() },

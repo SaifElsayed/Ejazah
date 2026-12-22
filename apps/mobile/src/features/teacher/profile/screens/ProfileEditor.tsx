@@ -159,6 +159,7 @@ export function ProfileEditor() {
             initials={initialsOf(typedName === '' ? current.displayName : typedName)}
             imageUri={current.photoUrl}
             upload={(photo) => actions.uploadPhoto(photo)}
+            remove={() => actions.removePhoto()}
             uploading={uploading}
             onUploading={setUploading}
             onFailure={setFailure}

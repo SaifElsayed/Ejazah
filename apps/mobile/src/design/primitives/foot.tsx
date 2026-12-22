@@ -8,10 +8,11 @@ import { Defs, LinearGradient, Rect, Stop, Svg } from 'react-native-svg';
 import { useTheme } from '../theme';
 import { layout, space } from './style';
 
-/** The phone's own bar's height; 0 where nothing measures it (a spec with no provider). */
-function useInsets(): number {
-  const insets: { readonly bottom: number } | null = useContext(SafeAreaInsetsContext);
-  return insets?.bottom ?? 0;
+/** The height of the phone's own bars; 0 where nothing measures them (a spec with no provider). */
+export function useInsets(): { readonly top: number; readonly bottom: number } {
+  const insets: { readonly top: number; readonly bottom: number } | null =
+    useContext(SafeAreaInsetsContext);
+  return { top: insets?.top ?? 0, bottom: insets?.bottom ?? 0 };
 }
 
 /**
@@ -20,7 +21,7 @@ function useInsets(): number {
  * the edge itself, the tab bar and a sheet; a route's own frame already keeps the phone's bar clear.
  */
 export function useFloor(least: number): number {
-  const bottom = useInsets();
+  const { bottom } = useInsets();
   return Math.max(least, bottom === 0 ? 0 : bottom + space['1']);
 }
 

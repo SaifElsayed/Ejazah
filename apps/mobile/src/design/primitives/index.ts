@@ -16,6 +16,7 @@ export type * from './Containers';
 export type * from './Forms';
 export type * from './Progress';
 export type * from './Overlays';
+export type * from './PhotoViewer';
 export type * from './Chrome';
 export type * from './Logo';
 export type * from './Result';
@@ -51,6 +52,8 @@ export {
 export { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './Forms';
 export { Progress, Steps, Timeline } from './Progress';
 export { Dialog, Menu, Sheet, SheetScrollView } from './Overlays';
+// 002:T263: a person's photo over the whole screen.
+export { PhotoViewer } from './PhotoViewer';
 export {
   ActionBar,
   AppHeader,

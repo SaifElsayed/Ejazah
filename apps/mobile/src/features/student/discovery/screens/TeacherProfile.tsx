@@ -34,7 +34,6 @@ import { View } from 'react-native';
 
 import {
   ActionBar,
-  Avatar,
   Button,
   EmptyState,
   List,
@@ -58,6 +57,7 @@ import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { ProfilePackage } from '../components/ProfilePackage';
 import { usePackageName, useRiwayaName } from '../../../shared/packages';
+import { PersonPhoto } from '../../../shared/photo';
 import { TAB_LABEL } from '../tracks';
 import { isTeacherId, isUnknownTeacher, useDiscoveryTeacher } from '../teacher-api';
 
@@ -178,7 +178,8 @@ function Profile({
   return (
     <>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }}>
-        <Avatar
+        <PersonPhoto
+          title={title(teacher.displayName)}
           initials={initialOf(teacher.displayName)}
           size="2xl"
           {...(teacher.photoUrl === undefined ? {} : { imageUri: teacher.photoUrl })}

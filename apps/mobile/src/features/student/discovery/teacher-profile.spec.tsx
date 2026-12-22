@@ -331,11 +331,26 @@ describe('TeacherProfile', () => {
     expect(mockApi.api.discovery.teacher.query).toHaveBeenCalledWith({ teacherId: TEACHER_ID });
   });
 
+  it('opens the teacher’s photo over the whole screen, and nothing with no photo (002:T263)', async () => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue(full);
+    await renderIn('rtl', profile());
+    await screen.findByText(full.displayName);
+    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'account.photo.view') }));
+    expect(screen.getByRole('image', { name: full.displayName }).props['source']).toEqual({
+      uri: PHOTO,
+    });
+    // The photo is the teacher's: nothing on it changes it.
+    expect(screen.queryByText(said('rtl', 'account.photo.remove'))).toBeNull();
+  });
+
   it('draws the initials for no photo, and no «لا تقييمات بعد» for no review (003:T136 (31))', async () => {
     mockApi.api.discovery.teacher.query.mockResolvedValue(bare);
     await inBothDirections(profile, async (rendered, direction) => {
       expect(await screen.findByText(bare.displayName)).toBeTruthy();
       expect(imagesOf(rendered)).toEqual([]);
+      expect(
+        screen.queryByRole('button', { name: said(direction, 'account.photo.view') }),
+      ).toBeNull();
       expect(screen.getByText('ع')).toBeTruthy();
       expect(screen.queryByText(said(direction, 'student.teacherProfile.noReviews'))).toBeNull();
       expect(screen.queryByText(/4\.9|من \d|from \d/)).toBeNull();

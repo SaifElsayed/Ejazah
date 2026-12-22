@@ -62,6 +62,7 @@ describe('the namespace', () => {
     for (const path of [
       'account.me',
       'account.updateProfile',
+      'account.removePhoto',
       'account.setLanguage',
       'account.setTimezone',
       'account.reportDeviceTimezone',
@@ -151,6 +152,27 @@ describe('account.acceptTerms', () => {
     expect((await rowsOf(database).terms(userId)).map((row) => row.termsVersion)).toEqual([
       TERMS_IN_FORCE,
     ]);
+  });
+});
+
+describe('account.removePhoto (T263)', () => {
+  it('refuses an anonymous caller with UNAUTHENTICATED', async () => {
+    await expect(surface.anonymous().account.removePhoto({})).rejects.toMatchObject(
+      refused('UNAUTHENTICATED'),
+    );
+  });
+
+  it('takes the caller’s own photo off, and refuses a suspended account, as the upload does', async () => {
+    const { userId, caller } = await signedIn('active');
+    await rowsOf(database).setPhotoKey(userId, 'photos/c/1.jpg');
+    await expect(caller.account.removePhoto({})).resolves.toBeUndefined();
+    expect((await rowsOf(database).user(userId))?.photoKey).toBeNull();
+    const suspended = await signedIn('suspended');
+    await rowsOf(database).setPhotoKey(suspended.userId, 'photos/d/1.jpg');
+    await expect(suspended.caller.account.removePhoto({})).rejects.toMatchObject(
+      refused('ACCOUNT_RESTRICTED'),
+    );
+    expect((await rowsOf(database).user(suspended.userId))?.photoKey).toBe('photos/d/1.jpg');
   });
 });
 

@@ -135,12 +135,39 @@ describe('the store build’s updates, icon and opening screen', () => {
       // the app is closed under its own «Miscellaneous» (the phones day, r3 11).
       defaultChannel: DEFAULT_CHANNEL,
     });
-    expect(splash?.[1]).toMatchObject({
-      image: './assets/splash/splash-light.png',
+    // 002:T262: a vector on Android, and no `image` beside it: the plugin would draw that one as a
+    // bitmap of the same name, which a vector is not. iOS keeps the pictures.
+    expect(splash?.[1]).toEqual({
       // Android 12 clips the opening icon to a 192 dp circle: the logo fits it up to 164 (M2).
       imageWidth: 160,
+      resizeMode: 'contain',
       backgroundColor: tokens.palette.neutral['0'],
-      dark: { image: './assets/splash/splash-dark.png', backgroundColor: tokens.color.dark.bg },
+      dark: { backgroundColor: tokens.color.dark.bg },
+      android: {
+        drawable: {
+          icon: './assets/splash/splash-light.xml',
+          darkIcon: './assets/splash/splash-dark.xml',
+        },
+      },
+      ios: {
+        image: './assets/splash/splash-light.png',
+        dark: { image: './assets/splash/splash-dark.png' },
+      },
     });
+  });
+
+  it.each([
+    ['light', tokens.color.light.primary],
+    ['dark', tokens.palette.green['400']],
+  ])('draws the %s opening screen from the logo’s own outline (T262)', (scheme, green) => {
+    const read = (path: string) => readFileSync(join(__dirname, path), 'utf8');
+    const vector = read(`../../assets/splash/splash-${scheme}.xml`);
+    const logo = read('../../../../docs/design/redesign/logo/MushafWordOutline.svg');
+    const all = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].map((m) => m[1]);
+    const shapes = all(vector, /android:pathData="([^"]*)"/g);
+    expect(shapes).toEqual(all(logo, / d="([^"]*)"/g));
+    // The mosque's frame and the five letters.
+    expect(shapes).toHaveLength(6);
+    expect(new Set(all(vector, /android:fillColor="([^"]*)"/g))).toEqual(new Set([green]));
   });
 });

@@ -67,6 +67,17 @@ describe('replacePhotoKey (T024)', () => {
     });
   });
 
+  it('takes the photo off the account, and answers the key it held (T263)', async () => {
+    const { database, updateMany } = clientOf(['photos/u/old.jpg'], [1]);
+    await expect(new UsersRepository(database).replacePhotoKey(USER, null)).resolves.toBe(
+      'photos/u/old.jpg',
+    );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: USER, photoKey: 'photos/u/old.jpg' },
+      data: { photoKey: null },
+    });
+  });
+
   it('refuses a user that does not exist', async () => {
     const findUnique = vi.fn(async () => null);
     const database = { user: { findUnique, updateMany: vi.fn() } } as unknown as Pick<

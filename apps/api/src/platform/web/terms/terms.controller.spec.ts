@@ -247,6 +247,14 @@ describe('GET /terms (T039, FR-127)', () => {
     }
   });
 
+  it('paints the page to its ends, no browser white over or under the text (002:T264)', () => {
+    const components = designAssets().find((asset) => asset.name === 'components.css')?.body ?? '';
+    expect(components).toContain(':root:has(.web-surface) { background: var(--color-bg); }');
+    const surface = /\n\.web-surface \{([^}]*)\}/.exec(components)?.[1] ?? '';
+    expect(surface).toContain('display: flow-root;');
+    expect(surface).toContain('font-family: var(--font-arabic);');
+  });
+
   it('uses only classes the served components.css defines, in both languages (T105)', async () => {
     version = '2026-10';
     const components = designAssets().find((asset) => asset.name === 'components.css');

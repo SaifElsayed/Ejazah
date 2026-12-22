@@ -46,10 +46,10 @@ import {
   useQueryClient,
 } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
-import { openBrowserAsync } from 'expo-web-browser';
 import { useEffect, useState } from 'react';
 
 import { useApi } from '../../../lib/api';
+import { openTab } from '../../../lib/browser-tab';
 import { errorCodeOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny, onChatEvent } from '../../../lib/live-channel';
@@ -428,7 +428,7 @@ export function useOpenAttachment(): ChatAction & { open(messageId: string): Pro
       setError(null);
       try {
         const link = await client.api.chat.attachmentLink.query({ messageId });
-        await openBrowserAsync(link.url);
+        await openTab(link.url);
       } catch (caught: unknown) {
         setError(genericErrorKey(caught, 'common.state.actionError'));
       } finally {

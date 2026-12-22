@@ -26,13 +26,23 @@
       [
         "expo-splash-screen",
         {
-          "image": "./assets/splash/splash-light.png",
           "imageWidth": 160,
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
           "dark": {
-            "image": "./assets/splash/splash-dark.png",
             "backgroundColor": "#141412"
+          },
+          "android": {
+            "drawable": {
+              "icon": "./assets/splash/splash-light.xml",
+              "darkIcon": "./assets/splash/splash-dark.xml"
+            }
+          },
+          "ios": {
+            "image": "./assets/splash/splash-light.png",
+            "dark": {
+              "image": "./assets/splash/splash-dark.png"
+            }
           }
         }
       ],

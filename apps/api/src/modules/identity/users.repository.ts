@@ -57,7 +57,7 @@ export class UsersRepository {
   }
 
   /** Sets `photo_key`; answers the key it replaced, or null when the person had no photo. */
-  async replacePhotoKey(userId: string, key: string): Promise<string | null> {
+  async replacePhotoKey(userId: string, key: string | null): Promise<string | null> {
     for (;;) {
       const before = await this.#database.user.findUnique({
         where: { id: userId },

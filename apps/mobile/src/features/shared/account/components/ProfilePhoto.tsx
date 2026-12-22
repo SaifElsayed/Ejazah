@@ -2,10 +2,22 @@
 // «تغيير الصورة», which opens a sheet, «معرض الصور» and «التقاط صورة», and no avatar to choose; the
 // photo is uploaded at once and shown by the link the upload answers. The editor says the failure and
 // holds «حفظ» while the photo goes up.
+// 002:T263 (SRS DEC-172): with a photo set, the sheet ends with «حذف الصورة», asked once more before it is
+// done, and the photo itself opens over the whole screen, the pencil there opening the same sheet.
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Button, Sheet, Spinner, TextLink } from '../../../../design/primitives';
+import {
+  Avatar,
+  Button,
+  Dialog,
+  IconButton,
+  PhotoViewer,
+  PressArea,
+  Sheet,
+  Spinner,
+  TextLink,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { LocalPhoto } from '../../../../lib/client';
@@ -20,6 +32,9 @@ export interface ProfilePhotoProps {
   readonly imageUri: string | undefined;
   /** Uploads the photo; the link to it. */
   readonly upload: (photo: LocalPhoto) => Promise<string>;
+  /** Takes the photo off the account. */
+  readonly remove: () => Promise<void>;
+  /** While the photo goes up or is taken off. */
   readonly uploading: boolean;
   readonly onUploading: (uploading: boolean) => void;
   /** The words of a failure; null as another photo is chosen. */
@@ -33,23 +48,37 @@ export function ProfilePhoto({
   initials,
   imageUri,
   upload,
+  remove,
   uploading,
   onUploading,
   onFailure,
   beside = false,
 }: ProfilePhotoProps) {
   const t = useT();
-  const [choosing, setChoosing] = useState(false);
-  const [uploaded, setUploaded] = useState<string | undefined>(undefined);
+  const [open, setOpen] = useState<'choices' | 'removal' | 'photo' | null>(null);
+  /** What was done here: the link to a new photo, or null once the photo was taken off. */
+  const [changed, setChanged] = useState<string | null | undefined>(undefined);
 
-  async function change(pick: () => Promise<LocalPhoto | null>): Promise<void> {
-    setChoosing(false);
-    onFailure(null);
-    try {
+  const change = (pick: () => Promise<LocalPhoto | null>) =>
+    act(async () => {
       const picked = await pick();
       if (picked === null) return;
       onUploading(true);
-      setUploaded(await upload(picked));
+      setChanged(await upload(picked));
+    });
+
+  const takeOff = () =>
+    act(async () => {
+      onUploading(true);
+      await remove();
+      setChanged(null);
+    });
+
+  async function act(work: () => Promise<void>): Promise<void> {
+    setOpen(null);
+    onFailure(null);
+    try {
+      await work();
     } catch (caught: unknown) {
       onFailure(
         caught instanceof CameraRefused
@@ -61,7 +90,8 @@ export function ProfilePhoto({
     }
   }
 
-  const image = uploaded ?? imageUri;
+  const image = changed === undefined ? imageUri : (changed ?? undefined);
+  const close = () => setOpen(null);
   return (
     <View
       style={
@@ -70,7 +100,17 @@ export function ProfilePhoto({
           : { alignItems: 'center', gap: tokens.space['1'] }
       }
     >
-      <Avatar initials={initials} size="xl" {...(image === undefined ? {} : { imageUri: image })} />
+      {image === undefined ? (
+        <Avatar initials={initials} size="xl" />
+      ) : (
+        <PressArea
+          label={t('account.photo.view')}
+          style={{ borderRadius: tokens.radius.full }}
+          onPress={() => setOpen('photo')}
+        >
+          <Avatar initials={initials} size="xl" imageUri={image} />
+        </PressArea>
+      )}
       {uploading ? (
         <Spinner />
       ) : (
@@ -78,11 +118,11 @@ export function ProfilePhoto({
           <TextLink
             label={label}
             {...(beside ? { icon: { name: 'upload', size: 'sm' } } : {})}
-            onPress={() => setChoosing(true)}
+            onPress={() => setOpen('choices')}
           />
         </View>
       )}
-      <Sheet open={choosing} onClose={() => setChoosing(false)} title={label}>
+      <Sheet open={open === 'choices'} onClose={close} title={label}>
         <View style={{ gap: tokens.space['2'] }}>
           <Button
             label={t('account.photo.gallery')}
@@ -98,8 +138,44 @@ export function ProfilePhoto({
             layout="block"
             onPress={() => void change(takePhoto)}
           />
+          {image === undefined ? null : (
+            <Button
+              label={t('account.photo.remove')}
+              variant="danger"
+              icon={{ name: 'trash' }}
+              layout="block"
+              onPress={() => setOpen('removal')}
+            />
+          )}
         </View>
       </Sheet>
+      <Dialog
+        open={open === 'removal'}
+        title={t('account.photo.removeTitle')}
+        actions={[
+          { label: t('common.action.cancel'), variant: 'secondary', onPress: close },
+          { label: t('common.action.delete'), variant: 'danger', onPress: () => void takeOff() },
+        ]}
+      >
+        {t('account.photo.removeBody')}
+      </Dialog>
+      {open === 'photo' && image !== undefined ? (
+        <PhotoViewer
+          imageUri={image}
+          title={t('account.photo.yours')}
+          onClose={close}
+          trailing={
+            uploading ? undefined : (
+              <IconButton
+                icon={{ name: 'pencil' }}
+                variant="surface"
+                accessibilityLabel={label}
+                onPress={() => setOpen('choices')}
+              />
+            )
+          }
+        />
+      ) : null}
     </View>
   );
 }

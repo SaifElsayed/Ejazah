@@ -6,13 +6,13 @@
 // and the route opens the tab and leaves itself (`useLegalPageRoute`); a screen that cannot push a
 // route (R1 T205's landing, drawn in place of every route) opens the tab itself (`useOpenLegalPage`).
 import { router } from 'expo-router';
-import { openBrowserAsync } from 'expo-web-browser';
 import { useCallback, useEffect, useRef } from 'react';
 
 import { useTheme } from '../design/theme';
 import type { ColorScheme } from '../design/tokens';
 import { type Locale, useLocale } from '../i18n';
 import { apiOrigin } from './api';
+import { openTab } from './browser-tab';
 import { destinationFor, getSession } from './session';
 
 export type LegalPage = 'terms' | 'privacy';
@@ -28,12 +28,12 @@ export function legalPageUrl(page: LegalPage, locale: Locale, scheme: ColorSchem
  */
 export function useOpenLegalPage(): (page: LegalPage) => Promise<void> {
   const locale = useLocale();
-  const { scheme } = useTheme();
+  const { scheme, color } = useTheme();
   return useCallback(
     async (page: LegalPage) => {
-      await openBrowserAsync(legalPageUrl(page, locale, scheme)).catch(() => undefined);
+      await openTab(legalPageUrl(page, locale, scheme), color.bg).catch(() => undefined);
     },
-    [locale, scheme],
+    [locale, scheme, color.bg],
   );
 }
 
