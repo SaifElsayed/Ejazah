@@ -220,6 +220,9 @@ export function specIdentityToken({
   ].join('.');
 }
 
+/** A domain whose mailboxes the stand-in's Google does not run (002:T254). */
+export const ELSEWHERE_DOMAIN = 'elsewhere.example';
+
 /** The sign-in port over the stand-in's token shape, recording every call. */
 export class SpecSignInPort implements SignInPort {
   readonly calls: SpecCall[] = [];
@@ -240,6 +243,8 @@ export class SpecSignInPort implements SignInPort {
       subject,
       email: email === '-' ? null : email,
       emailVerified: flag === 'verified' && email !== '-',
+      emailAuthoritative:
+        flag === 'verified' && email !== '-' && !email.endsWith(`@${ELSEWHERE_DOMAIN}`),
       displayName: null,
     };
   }

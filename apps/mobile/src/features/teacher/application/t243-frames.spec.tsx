@@ -24,7 +24,7 @@ import {
 import { tokens } from '../../../design/tokens';
 import { translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
-import { fakeApi } from '../../shared/__tests__/api-double';
+import { fakeApi, livePayments } from '../../shared/__tests__/api-double';
 import { getApplication, startApplication, updateApplication } from './draft';
 import {
   ApplicationMoreInfo,
@@ -262,6 +262,7 @@ describe('«طلب المشرف ملفًا آخر» (te12)', () => {
 
 describe('«تم اعتمادك معلمًا» (te13; FR-190)', () => {
   it('the payout first, its number filled, then the profile and the packages', async () => {
+    livePayments(mockApi);
     status({ status: 'approved', callRecorded: true, decidedAt: DECIDED });
     await inBothDirections(
       withQueries(() => <ApplicationStatus />),

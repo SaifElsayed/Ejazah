@@ -30,6 +30,9 @@
 // linked. Apple never links, and an address of a provider account or of an account the lock found
 // changed answers the wrong password's SIGN_IN_FAILED, logged by the account's id. An unverified
 // address is never read (above), so it links nothing and goes to onboarding as any new identity.
+// 002:T254 (SRS DEC-168): only a mailbox Google runs is linked, Gmail and Workspace; an address
+// elsewhere it verified once, whose holder may have changed, answers SIGN_IN_FAILED like the others,
+// and its account signs in by its password. An identity already linked goes on signing in.
 import { addMinutes } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -188,7 +191,7 @@ export class SignInService {
     email: string,
   ): Promise<SessionOutcome> {
     const { log, sessions } = this.#dependencies;
-    if (proven.provider !== 'google' || owner.passwordHash === null) {
+    if (proven.provider !== 'google' || !proven.emailAuthoritative || owner.passwordHash === null) {
       throw this.#addressInUse(owner.userId);
     }
     const linked = await this.#transactions.run(async (tx) => {

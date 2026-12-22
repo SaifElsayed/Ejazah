@@ -28,7 +28,7 @@ import {
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatFullDate, formatNumber } from '../../../lib/formatters';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, livePayments } from '../../shared/__tests__/api-double';
 import { APPLICATION_QUERY_KEY } from './api';
 import { getApplication, startApplication, updateApplication } from './draft';
 import {
@@ -45,12 +45,15 @@ jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 
 const mockNavigate = jest.fn();
 let mockCanGoBack = false;
+let mockCanDismiss = false;
 jest.mock('expo-router', () => ({
   router: {
     push: (route: unknown) => mockNavigate(route),
     replace: (route: unknown) => mockNavigate(route),
     back: () => mockNavigate('back'),
     canGoBack: () => mockCanGoBack,
+    canDismiss: () => mockCanDismiss,
+    dismissAll: () => mockNavigate('dismissAll'),
   },
   Redirect: ({ href }: { href: string }) => {
     mockNavigate(href);
@@ -491,6 +494,7 @@ describe('ApplicationStatus (FR-152)', () => {
   });
 
   it('draws approved once: the three next steps, payout and packages linked, «إعداد حساب الاستلام» marks it shown and opens the payout (T078)', async () => {
+    livePayments(mockApi);
     status({
       status: 'approved',
       submittedAt: SUBMITTED,
@@ -505,7 +509,7 @@ describe('ApplicationStatus (FR-152)', () => {
           await screen.findByText(said(direction, 'teacher.application.approved.title')),
         ).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'teacher.application.approved.payout')),
+          await screen.findByText(said(direction, 'teacher.application.approved.payout')),
         ).toBeTruthy();
         expect(
           screen.getByText(said(direction, 'teacher.application.approved.profile')),
@@ -542,8 +546,61 @@ describe('ApplicationStatus (FR-152)', () => {
     await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
     await fireEvent.press(await screen.findByText(ar('teacher.application.approved.payout')));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout'));
+    const before = mockNavigate.mock.calls.length;
     await fireEvent.press(screen.getByText(ar('teacher.application.approved.profile')));
-    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(mockNavigate).toHaveBeenCalledTimes(before);
+  });
+
+  // T255 (SRS DEC-169): with trial payments no gateway can take an account, so nothing asks for one.
+  it('with trial payments names no payout: the profile first, then the packages', async () => {
+    status({ status: 'approved', submittedAt: SUBMITTED, subjectCount: 2, callRecorded: true });
+    await inBothDirections(
+      withQueries(() => <ApplicationStatus />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByRole('button', {
+            name: said(direction, 'teacher.application.approved.profileFirst'),
+          }),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.application.approved.packages')),
+        ).toBeTruthy();
+        for (const key of ['payout', 'payoutHint', 'packagesHint', 'setupPayout'] as const) {
+          expect(
+            screen.queryByText(said(direction, `teacher.application.approved.${key}`)),
+          ).toBeNull();
+        }
+      },
+    );
+    await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('teacher.application.approved.profileFirst') }),
+    );
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/profile'));
+  });
+
+  // The phones day, 2.17 (2026-12-06): approved with the application's steps still under the screen,
+  // «رجوع» from the payout led to them and stayed there.
+  it('leaves the application behind: what it opens stands over the tabs, whatever was under it', async () => {
+    livePayments(mockApi);
+    mockCanDismiss = true;
+    status({ status: 'approved', submittedAt: SUBMITTED, subjectCount: 2, callRecorded: true });
+    await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('teacher.application.approved.setupPayout') }),
+    );
+    await waitFor(() =>
+      expect(mockNavigate.mock.calls).toEqual([
+        ['dismissAll'],
+        ['/(teacher)/(tabs)'],
+        ['/(teacher)/payout'],
+      ]),
+    );
+    mockCanDismiss = false;
+    mockNavigate.mockReset();
+    await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
+    await fireEvent.press(await screen.findByText(ar('teacher.application.approved.packages')));
+    await waitFor(() => expect(mockNavigate.mock.calls).toEqual([['/(teacher)/(tabs)/packages']]));
   });
 
   it('sends a person with no application to its first step', async () => {

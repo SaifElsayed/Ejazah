@@ -4,3 +4,4 @@ export { PAYOUT_QUERY_KEY, usePayout } from './api';
 export { PAYOUT_ROUTE } from './navigation';
 export { Payout } from './screens/Payout';
 export { PayoutChange } from './screens/PayoutStart';
+export { usePayoutShown } from './shown';

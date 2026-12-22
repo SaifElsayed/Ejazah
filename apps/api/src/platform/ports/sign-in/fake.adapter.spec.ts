@@ -51,6 +51,7 @@ describe('the sign-in port (T022, R-API-5)', () => {
       readonly subject: string;
       readonly email: string | null;
       readonly emailVerified: boolean;
+      readonly emailAuthoritative: boolean;
       readonly displayName: string | null;
     }>();
   });
@@ -66,6 +67,7 @@ describe('the sign-in port (T022, R-API-5)', () => {
       'subject',
       'email',
       'emailVerified',
+      'emailAuthoritative',
       'displayName',
     ];
     for (const name of [...operations, ...fields]) {
@@ -86,6 +88,7 @@ describe('the sign-in stand-in (T022)', () => {
       subject: 'sub-1001',
       email: 'amr.k@example.invalid',
       emailVerified: true,
+      emailAuthoritative: true,
       displayName: null,
     });
   });
@@ -98,6 +101,7 @@ describe('the sign-in stand-in (T022)', () => {
     });
     expect(identity.email).toBe('amr.k@example.invalid');
     expect(identity.emailVerified).toBe(false);
+    expect(identity.emailAuthoritative).toBe(false);
   });
 
   it('reports no email as null and unverified', async () => {

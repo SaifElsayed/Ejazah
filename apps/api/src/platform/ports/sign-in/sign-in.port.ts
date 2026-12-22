@@ -29,6 +29,11 @@ export interface ProviderIdentity {
   readonly email: string | null;
   /** Whether the provider marks the address as verified (FR-121). */
   readonly emailVerified: boolean;
+  /**
+   * Whether the provider runs the address's mailbox (002:T254, SRS DEC-168), so its word says who
+   * holds it today; false for an address elsewhere it only verified once, and for none.
+   */
+  readonly emailAuthoritative: boolean;
   /** A display name the provider offered, when it offered one. */
   readonly displayName: string | null;
 }

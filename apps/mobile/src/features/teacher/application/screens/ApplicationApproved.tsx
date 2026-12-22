@@ -7,6 +7,10 @@
 // marks the screen shown (`markApprovedShown`) before it leaves.
 // 002:T243 (diff D #11; frame te13): the solid mark over the title and its line, the steps numbered in
 // circles. The payout stays first (FR-190), its circle filled; the frame drew the profile first.
+// 002:T255 (SRS DEC-169): with trial payments the payout is left out (`payout/shown.ts`): the profile
+// is first, opened by its row and the button, and the packages name no condition. The screen it opens
+// stands over the tabs: approved with the app open, the application's steps were still under this
+// screen, and «رجوع» led back into them (the phones day, 2.17).
 import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -18,6 +22,7 @@ import {
   IconTile,
   List,
   ListRow,
+  Skeleton,
   Text,
 } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
@@ -26,10 +31,20 @@ import { type MessageKey, useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
-import { PAYOUT_ROUTE } from '../../payout';
+import { PAYOUT_ROUTE, usePayoutShown } from '../../payout';
+import { PROFILE_ROUTE } from '../../profile';
 import { useApplicationActions } from '../api';
 
-const STEPS = [
+interface Step {
+  readonly title: MessageKey;
+  readonly hint?: MessageKey;
+  readonly route?: Href;
+}
+
+const TABS_ROUTE = '/(teacher)/(tabs)';
+const PACKAGES_ROUTE = '/(teacher)/(tabs)/packages';
+
+const STEPS: readonly Step[] = [
   {
     title: 'teacher.application.approved.payout',
     hint: 'teacher.application.approved.payoutHint',
@@ -42,9 +57,19 @@ const STEPS = [
   {
     title: 'teacher.application.approved.packages',
     hint: 'teacher.application.approved.packagesHint',
-    route: '/(teacher)/(tabs)/packages',
+    route: PACKAGES_ROUTE,
   },
-] as const satisfies readonly { title: MessageKey; hint: MessageKey; route?: Href }[];
+];
+
+/** The steps with trial payments: no payout, and nothing that waits for one. */
+const TRIAL_STEPS: readonly Step[] = [
+  {
+    title: 'teacher.application.approved.profile',
+    hint: 'teacher.application.approved.profileHint',
+    route: PROFILE_ROUTE,
+  },
+  { title: 'teacher.application.approved.packages', route: PACKAGES_ROUTE },
+];
 
 /** A step's number in its circle (`.stp-n`), filled on the step to do first. */
 function StepNumber({ number, first }: { readonly number: string; readonly first: boolean }) {
@@ -74,6 +99,8 @@ export function ApplicationApproved() {
   const t = useT();
   const format = useFormatters();
   const actions = useApplicationActions();
+  const payoutShown = usePayoutShown();
+  const steps = payoutShown === false ? TRIAL_STEPS : STEPS;
   const [leaving, setLeaving] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
@@ -82,7 +109,12 @@ export function ApplicationApproved() {
     setFailure(null);
     try {
       await actions.markApprovedShown();
-      router.replace(route);
+      if (router.canDismiss()) router.dismissAll();
+      if (route === PACKAGES_ROUTE) router.replace(route);
+      else {
+        router.replace(TABS_ROUTE);
+        router.push(route);
+      }
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {
@@ -96,11 +128,15 @@ export function ApplicationApproved() {
       footer={
         <ActionBar>
           <Button
-            label={t('teacher.application.approved.setupPayout')}
+            label={t(
+              payoutShown === false
+                ? 'teacher.application.approved.profileFirst'
+                : 'teacher.application.approved.setupPayout',
+            )}
             layout="block"
-            loading={leaving}
-            disabled={leaving}
-            onPress={() => void leaveFor(PAYOUT_ROUTE)}
+            loading={leaving || payoutShown === undefined}
+            disabled={leaving || payoutShown === undefined}
+            onPress={() => void leaveFor(payoutShown === false ? PROFILE_ROUTE : PAYOUT_ROUTE)}
           />
         </ActionBar>
       }
@@ -113,23 +149,29 @@ export function ApplicationApproved() {
         <Text tone="muted">{t('teacher.application.approved.lede')}</Text>
       </View>
       <View accessibilityLabel={t('teacher.application.approved.a11y.steps')}>
-        <List>
-          {STEPS.map((step, index) => (
-            <ListRow
-              key={step.title}
-              leading={<StepNumber number={format.number(index + 1)} first={index === 0} />}
-              label={
-                <View style={{ gap: tokens.space['1'] }}>
-                  <Text weight="medium">{t(step.title)}</Text>
-                  <Text variant="caption" tone="muted">
-                    {t(step.hint)}
-                  </Text>
-                </View>
-              }
-              {...('route' in step ? { onPress: () => void leaveFor(step.route) } : {})}
-            />
-          ))}
-        </List>
+        {payoutShown === undefined ? (
+          <Skeleton shape="block" />
+        ) : (
+          <List>
+            {steps.map(({ route, ...step }, index) => (
+              <ListRow
+                key={step.title}
+                leading={<StepNumber number={format.number(index + 1)} first={index === 0} />}
+                label={
+                  <View style={{ gap: tokens.space['1'] }}>
+                    <Text weight="medium">{t(step.title)}</Text>
+                    {step.hint === undefined ? null : (
+                      <Text variant="caption" tone="muted">
+                        {t(step.hint)}
+                      </Text>
+                    )}
+                  </View>
+                }
+                {...(route === undefined ? {} : { onPress: () => void leaveFor(route) })}
+              />
+            ))}
+          </List>
+        )}
       </View>
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">

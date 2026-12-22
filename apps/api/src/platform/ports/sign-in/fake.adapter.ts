@@ -71,11 +71,14 @@ function parse({ provider, token, nonce }: IdentityTokenRequest): ProviderIdenti
   }
   if (!isSignInProvider(issuer) || issuer !== provider) throw new IdentityTokenError('issuer');
   if (tokenNonce !== nonce) throw new IdentityTokenError('nonce');
+  const emailVerified = flag === VERIFIED && email !== NO_EMAIL;
   return {
     provider,
     subject,
     email: email === NO_EMAIL ? null : email,
-    emailVerified: flag === VERIFIED && email !== NO_EMAIL,
+    emailVerified,
+    // 002:T254: the stand-in runs every mailbox it verifies.
+    emailAuthoritative: emailVerified,
     displayName: null,
   };
 }

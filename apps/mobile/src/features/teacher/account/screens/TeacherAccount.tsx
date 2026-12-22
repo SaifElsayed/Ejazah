@@ -22,6 +22,7 @@
 // teacher «حساب الاستلام» and «صورة التوقيع»; then the shared groups (T210): «الحساب» with
 // «إعدادات الحساب», where the sign-in methods, the gender and the deletion went, «التطبيق»,
 // «المساعدة» with «تواصل مع الدعم», and «تسجيل الخروج». «مستحقاتي» is a tab now (T198), not a row.
+// 002:T255: no payout row with trial payments (`payout/shown.ts`).
 import type { PayoutState } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
@@ -34,7 +35,7 @@ import { AccountLoading, AccountSettings, initialsOf } from '../../../shared/acc
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useCredentials } from '../../credentials';
-import { PAYOUT_ROUTE, usePayout } from '../../payout';
+import { PAYOUT_ROUTE, usePayout, usePayoutShown } from '../../payout';
 import { PROFILE_ROUTE } from '../../profile';
 import { SIGNATURE_ROUTE } from '../../signature';
 import { PACKAGES_ROUTE, TEACHER_ACCOUNT_SETTINGS_ROUTE } from '../navigation';
@@ -70,6 +71,7 @@ export function TeacherAccount() {
   const t = useT();
   const me = useMe();
   const credentials = useCredentials();
+  const payoutShown = usePayoutShown();
   const account = me.data;
   const waiting = (credentials.data ?? []).filter(({ status }) => status === 'pending').length;
   return (
@@ -125,7 +127,7 @@ export function TeacherAccount() {
             />
             {account.teacher?.verificationStatus === 'approved' ? (
               <>
-                <PayoutRow />
+                {payoutShown === true ? <PayoutRow /> : null}
                 <ListRow
                   label={t('teacher.account.signature')}
                   onPress={() => router.push(SIGNATURE_ROUTE)}

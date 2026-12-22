@@ -18,6 +18,7 @@ import {
 import {
   buildIdentity,
   createAccount,
+  ELSEWHERE_DOMAIN,
   type Identity,
   openSpecDatabase,
   rowsNaming,
@@ -301,6 +302,45 @@ describe('an address that has an account (R1 T207)', () => {
     await expect(rowsOf(database).identities(account.userId)).resolves.toEqual([]);
     await expect(rowsNaming([subject])).resolves.toEqual([]);
     await expect(rowsOf(database).sessionCount(account.userId)).resolves.toBe(0);
+  });
+
+  // T254 (SRS DEC-168; the security audit of 2026-12-22): Google verified the address once, and its
+  // holder today may be someone else, so the password account is not opened by it.
+  it('does not link a verified address Google does not run: SIGN_IN_FAILED, nothing linked or mailed', async () => {
+    const email = `spec-${uniqueSubject()}@${ELSEWHERE_DOMAIN}`;
+    const account = await createAccount(database, {
+      email,
+      passwordHash: await hashPassword('correct horse battery'),
+    });
+    const { request, subject } = await token('google', { email });
+    const refusal = (await identity.signIn
+      .signInWithProvider(request)
+      .catch((error: unknown) => error)) as DomainError;
+    const { code, message, details } = refusal;
+    expect({ code, message, details }).toEqual(await wrongPassword());
+    await expect(rowsNaming([subject])).resolves.toEqual([]);
+    await expect(rowsOf(database).sessionCount(account.userId)).resolves.toBe(0);
+    await settled();
+    expect(identity.mails()).toEqual([]);
+  });
+
+  it('still signs up a new person by Google on such an address, its email prefilled', async () => {
+    const email = `spec-${uniqueSubject()}@${ELSEWHERE_DOMAIN}`;
+    const { request } = await token('google', { email });
+    await expect(identity.signIn.signInWithProvider(request)).resolves.toMatchObject({
+      outcome: 'onboarding',
+      prefill: { email, emailVerified: true },
+    });
+  });
+
+  it('still signs in an account made by Google on such an address', async () => {
+    const subject = uniqueSubject();
+    const email = `spec-${uniqueSubject()}@${ELSEWHERE_DOMAIN}`;
+    await createAccount(database, { email, provider: { provider: 'google', subject } });
+    const { request } = await token('google', { subject, email });
+    await expect(identity.signIn.signInWithProvider(request)).resolves.toMatchObject({
+      outcome: 'session',
+    });
   });
 
   it.each([
