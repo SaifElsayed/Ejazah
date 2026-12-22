@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 import { renderHook } from '@testing-library/react-native';
 
 import { setLocale, translate } from '../i18n';
-import { avatarNameOf, usePartyName } from './party';
+import { avatarNameOf, usePartyName, useTitledFor } from './party';
 
 const nameOf = async () => (await renderHook(() => usePartyName())).result.current;
 
@@ -36,5 +36,46 @@ describe('the party’s name (005:T049)', () => {
     );
     expect(avatarNameOf({ displayNameOrNull: 'أمينة', deleted: false })).toBe('أمينة');
     expect(avatarNameOf({ displayNameOrNull: null, deleted: false })).toBe('');
+  });
+});
+
+// 002:T235 (DC-A's follow-up, taken in DC-B): a name a teacher wrote with its title is not titled
+// again, whichever way the title is written.
+describe('the title before a teacher’s name (002:T235)', () => {
+  const MARKS = /[\u2066-\u2069\u200E\u200F]/g;
+  const titled = async (gender: 'female' | 'male', name: string) =>
+    (await renderHook(() => useTitledFor(gender))).result.current(name).replace(MARKS, '');
+
+  it.each([
+    ['female', 'المعلمة هدى سالم'],
+    ['female', 'معلمة هدى سالم'],
+    ['female', 'المعلمه هدى سالم'],
+    ['female', 'الشيخة هدى سالم'],
+    ['female', 'الشيخه هدى سالم'],
+    ['female', 'Muallimah Huda Salem'],
+    ['female', "Mu'allimah Huda Salem"],
+    ['female', 'muallima Huda Salem'],
+    ['female', 'Shaykhah Huda Salem'],
+    ['female', 'Shaykha Huda Salem'],
+    ['female', 'Sheikha Huda Salem'],
+    ['male', 'الشيخ أحمد المصري'],
+    ['male', 'شيخ أحمد المصري'],
+    ['male', 'Shaykh Ahmad'],
+    ['male', 'Sheikh Ahmad'],
+    ['male', 'Shaikh Ahmad'],
+    ['male', 'SHEIKH Ahmad'],
+  ] as const)('%s: «%s» stays as it is, in both languages', async (gender, name) => {
+    for (const locale of ['ar', 'en'] as const) {
+      setLocale(locale);
+      expect(await titled(gender, name)).toBe(name);
+    }
+  });
+
+  it('a first name that only looks like a title is titled', async () => {
+    expect(await titled('female', 'شيخة المنصوري')).toBe('المعلمة شيخة المنصوري');
+    expect(await titled('male', 'الشيخي أحمد')).toBe('الشيخ الشيخي أحمد');
+    setLocale('en');
+    expect(await titled('male', 'Sheikhan Ali')).toBe('Shaykh Sheikhan Ali');
+    expect(await titled('female', 'هدى')).toBe('Muallimah هدى');
   });
 });

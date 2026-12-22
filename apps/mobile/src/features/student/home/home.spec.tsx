@@ -20,7 +20,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-nati
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type Locale, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
@@ -737,6 +737,24 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
     expect(ar('student.home.start.step3', { gender: 'male' })).toContain('الشيخ');
     expect(screen.getByText(ar('student.home.available.title', { gender: 'male' }))).toBeTruthy();
   });
+
+  // 002:T233 (PR #181, F4): a bare name is titled by the student's own gender, not another's.
+  it.each([
+    ['female', 'المعلمة منى فتحي', 'Muallimah منى فتحي'],
+    ['male', 'الشيخ منى فتحي', 'Shaykh منى فتحي'],
+  ] as const)(
+    'a teacher named without a title is titled for a %s student',
+    async (gender, inArabic, inEnglish) => {
+      const untitled = [{ ...AVAILABLE[0]!, displayName: 'منى فتحي' }];
+      await inBothDirections(
+        within(<StudentHomeEmpty student={{ ...student, gender }} available={untitled} />),
+        (_rendered, direction) => {
+          const drawn = screen.getByText(/منى فتحي/).props.children as string;
+          expect(unmarked(drawn)).toBe(direction === 'rtl' ? inArabic : inEnglish);
+        },
+      );
+    },
+  );
 
   it('«معلمون متاحون هذا الأسبوع»: each teacher with the nearest time, opening the page; «عرض الكل» opens Explore; hidden when none', async () => {
     await inBothDirections(
