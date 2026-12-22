@@ -386,11 +386,16 @@ describe('ijazahs.revoke keeps the row and never shows it valid (T010, FR-609, R
   it("the parties' request read says `revoked: true` after it, never its reason (Q-E2 (a))", async () => {
     const w = await world();
     const before = await database.$transaction((tx) => requests.of(tx, [w.enrollmentId]));
-    expect(before.get(w.enrollmentId)).toEqual({ status: 'approved', ijazahId: w.ijazahId });
+    expect(before.get(w.enrollmentId)).toEqual({
+      status: 'approved',
+      riwaya: 'حفص عن عاصم',
+      ijazahId: w.ijazahId,
+    });
     await revoke(w);
     const after = await database.$transaction((tx) => requests.of(tx, [w.enrollmentId]));
     expect(after.get(w.enrollmentId)).toEqual({
       status: 'approved',
+      riwaya: 'حفص عن عاصم',
       ijazahId: w.ijazahId,
       revoked: true,
     });

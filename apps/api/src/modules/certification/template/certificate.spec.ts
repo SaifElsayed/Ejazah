@@ -30,7 +30,7 @@ import {
   compileArguments,
   prepareCertificateFolder,
   renderCertificatePdf,
-  renderCertificatePreview,
+  renderCertificatePages,
   type SignatureImage,
 } from './certificate-case.js';
 
@@ -339,6 +339,30 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
       }
     });
 
+    // 002:T240 (the owner's round 1, 17): «المجيز» or «المجيزة», under it the name, under that the
+    // signature; the certificate and its preview alike, on one page and on a chain that flows.
+    it.each([
+      ['male', 'المُجِيزُ'],
+      ['female', 'المُجِيزَةُ'],
+    ] as const)(
+      'closes with the label, the name, then the signature (%s)',
+      async (gender, label) => {
+        for (const count of [25, 61]) {
+          const issued = caseOf({ teacherGender: gender, generations: chainOf(count) });
+          const { issueDate: _date, certificateNumber: _number, ...preview } = issued;
+          for (const certificate of [issued, preview]) {
+            const compiled = await compile(certificate);
+            expect(compiled.textOf('closing-label')).toEqual([label]);
+            const [top, middle, bottom] = ['closing-label', 'signed-name', 'signature'].map(
+              (at) => compiled.placesOf(at)[0]?.y ?? Number.NaN,
+            );
+            expect(middle).toBeGreaterThan(top ?? Number.NaN);
+            expect(bottom).toBeGreaterThan(middle ?? Number.NaN);
+          }
+        }
+      },
+    );
+
     it('holds no Arabic sentence of its own, no number of men and no image but the signature', async () => {
       const source = await readFile(CERTIFICATE_TEMPLATE_FILE, 'utf8');
       const placed = source.replaceAll(/^\s*\/\/.*$/gmu, '');
@@ -599,7 +623,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
         [25, 1],
         [120, 3],
       ] as const) {
-        const images = await renderCertificatePreview({
+        const images = await renderCertificatePages({
           run: runTypst,
           bin: bin ?? '',
           certificate: previewOf({ generations: chainOf(count) }),
@@ -621,7 +645,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
         (await readdir(tmpdir())).filter((name) => name.startsWith('ijazah-certificate-')).sort();
       const before = await folders();
       await expect(
-        renderCertificatePreview({
+        renderCertificatePages({
           run: () => Promise.reject(new Error('no render')),
           bin: bin ?? '',
           certificate: previewOf(),

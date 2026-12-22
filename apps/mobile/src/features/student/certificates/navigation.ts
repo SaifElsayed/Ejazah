@@ -3,6 +3,9 @@
 // carries the sign-in providers' modules with its index.
 import { router } from 'expo-router';
 
+/** 002:T240 (frame st154): an issued ijazah's own page, by its `ijazahId`. */
+export const CERTIFICATE_ROUTE = '/(student)/certificates/[ijazahId]';
+
 export function leaveToAccount(): void {
   if (router.canGoBack()) router.back();
   else router.replace('/(student)/(tabs)/account');

@@ -17,7 +17,7 @@
 // 004:T083 (FR-514): one an administrator ended says so under the teacher, followed by its reason
 // (`EndedByAdmin`).
 // 005:T020 (FR-602, FR-607, FR-608, FR-623): the enrollment's ijazah request as the student reads it,
-// with the certificate-name sheet while it awaits the name (`IjazahRequestPanel`); and, once the
+// with the way to the name's page while it awaits the name (`IjazahRequestPanel`); and, once the
 // enrollment is read, the push permission asked (`useAskForPush`, never at sign-in).
 // 003:T112 (SRS FR-POSTPONE-1 to FR-POSTPONE-5, DEC-90): on a confirmed enrollment, the postponement
 // of the student's coming week (`PostponePanel`); a postponed session says who postponed it and why
@@ -241,6 +241,8 @@ export function EnrollmentDetail() {
         </>
       ) : null}
       <Buttons enrollment={shown} zone={zone} />
+      {/* 002:T240 (frames st150 to st153): «الإجازة» under the enrollment's card. */}
+      <IjazahRequestPanel enrollment={shown} zone={zone} />
       {postponementOn ? <PostponePanel enrollment={shown} /> : null}
       <AssessmentNotes enrollment={shown} zone={zone} />
       <UpcomingSessions
@@ -261,7 +263,6 @@ export function EnrollmentDetail() {
           router.push({ pathname: STUDENT_SESSIONS_ROUTE, params: { id: shown.enrollmentId } })
         }
       />
-      <IjazahRequestPanel enrollment={shown} />
       <ComplaintPanel enrollment={shown} />
     </StackScreen>
   );

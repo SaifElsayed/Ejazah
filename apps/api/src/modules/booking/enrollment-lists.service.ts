@@ -1023,9 +1023,11 @@ function withoutReason(
   request: EnrollmentIjazahRequest | undefined,
 ): Omit<EnrollmentIjazahRequest, 'reason'> | null {
   if (request === undefined) return null;
-  const { status, ijazahId, revoked } = request;
+  const { status, riwaya, ijazahId, revoked } = request;
   return {
     status,
+    // 002:T240: the riwaya the details name the ijazah by.
+    ...(riwaya === undefined ? {} : { riwaya }),
     ...(ijazahId === undefined ? {} : { ijazahId }),
     ...(revoked === undefined ? {} : { revoked }),
   };
