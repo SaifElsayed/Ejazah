@@ -13,7 +13,7 @@ import type {
 import { type Piasters, piasters } from '@ijazah/money';
 import { View } from 'react-native';
 
-import { List, ListRow, Text } from '../../../../design/primitives';
+import { List, ListRow, StackedCards, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
@@ -105,17 +105,17 @@ export function DueRow({
   );
 }
 
-/** The coming parts as given, each beside its expected date (`zone`, the account's). */
-export function ComingRows({
-  releases,
-  zone,
-}: {
+interface ComingProps {
   readonly releases: readonly ComingRelease[];
+  /** The account's zone. */
   readonly zone: string;
-}) {
+}
+
+/** «متوقّع {date}», or with no date yet when its part falls due. */
+function useDateLine(zone: string): (release: ComingRelease) => string {
   const t = useT();
   const format = useFormatters();
-  const lineOf = (release: ComingRelease): string => {
+  return (release) => {
     if (release.fallsDueAt !== undefined) {
       return t('money.dues.coming.expected', { date: format.date(release.fallsDueAt, zone) });
     }
@@ -123,6 +123,44 @@ export function ComingRows({
       release.part === 'ijazah_half' ? 'money.dues.coming.atHalf' : 'money.dues.coming.atEnd',
     );
   };
+}
+
+/**
+ * 002:T246 (diff E G5; frame te52): the first coming parts as T231's pile: the part and its amount
+ * on one line, its date under them, then an addition and an amount not known yet, each on its line.
+ */
+export function ComingCards({ releases, zone }: ComingProps) {
+  const t = useT();
+  const locale = useLocale();
+  const lineOf = useDateLine(zone);
+  const captionOf = (release: ComingRelease): string => {
+    const addition_piasters = additionIn(release);
+    return [
+      ...(addition_piasters === undefined
+        ? []
+        : [t('money.dues.addition', { amount: formatPounds(addition_piasters, locale) })]),
+      ...(hasAmount(release) ? [] : [t('money.dues.undetermined')]),
+    ].reduce((above, next) => t('money.dues.coming.moreLine', { above, next }), lineOf(release));
+  };
+  return (
+    <View testID="dues-coming">
+      <StackedCards
+        cards={releases.map((release, index) => ({
+          key: `coming-${index}`,
+          title: t(PART[release.part]),
+          caption: captionOf(release),
+          ...(hasAmount(release)
+            ? { trailing: formatPounds(piasters(release.amount_piasters), locale) }
+            : {}),
+        }))}
+      />
+    </View>
+  );
+}
+
+/** Every coming part as given, each beside its expected date. */
+export function ComingRows({ releases, zone }: ComingProps) {
+  const lineOf = useDateLine(zone);
   return (
     <View testID="dues-coming">
       <List>

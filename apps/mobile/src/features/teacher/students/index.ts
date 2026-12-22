@@ -10,6 +10,8 @@ export {
   TeacherEnrollment,
   TeacherEnrollmentSessions,
 } from './screens/TeacherEnrollment';
+// 002:T240: «طلب إجازة», for its route.
+export { IjazahRequest } from './screens/IjazahRequest';
 // 002:T244: «عرض البرنامج», for its route; `openOffer` for the day's «مطلوب منك».
 export { TeacherOffer } from './screens/TeacherOffer';
 export { TeacherStudents } from './screens/TeacherStudents';

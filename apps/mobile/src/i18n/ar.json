@@ -622,7 +622,8 @@
         "nearest": "أقربها {amount} · {date}",
         "expected": "متوقّع {date}",
         "atHalf": "عند منتصف الحلقات",
-        "atEnd": "بعد انتهاء الحلقات"
+        "atEnd": "بعد انتهاء الحلقات",
+        "moreLine": "{above}\n{next}"
       },
       "undetermined": "يُحدَّد المبلغ بعد وصول الدفعة",
       "addition": "إضافة من الإدارة: {amount}",
@@ -632,7 +633,7 @@
         "more": "عرض المزيد"
       },
       "part": {
-        "recitationEnd": "باقة في مسار الحفظ",
+        "recitationEnd": "باقة الحفظ",
         "ijazahHalf": "مسار الإجازة · الدفعة الأولى",
         "ijazahEnd": "مسار الإجازة · باقي المبلغ",
         "teacherDropout": "باقة أُنهيت بانسحابك: الحصص التي تمت",
@@ -710,7 +711,27 @@
         "minutes": "{count, plural, one {منذ دقيقة} two {منذ دقيقتين} few {منذ # دقائق} many {منذ # دقيقة} other {منذ # دقيقة}}",
         "now": "الآن"
       },
-      "unavailable": "صفحة الإشعارات غير متاحة الآن."
+      "unavailable": "صفحة الإشعارات غير متاحة الآن.",
+      "named": {
+        "withName": "{name} · {line}",
+        "when": "{date} {time}",
+        "reminder": {
+          "hours": "{count, plural, one {حلقتك بعد ساعة} two {حلقتك بعد ساعتين} few {حلقتك بعد # ساعات} many {حلقتك بعد # ساعة} other {حلقتك بعد # ساعة}}",
+          "days": "{count, plural, one {حلقتك بعد يوم واحد} two {حلقتك بعد يومين} few {حلقتك بعد # أيام} many {حلقتك بعد # يومًا} other {حلقتك بعد # يوم}}"
+        },
+        "move": {
+          "requested": "طلب نقل من {name}",
+          "requestedUnnamed": "طلب نقل حلقة",
+          "accepted": "قُبل طلب النقل",
+          "declined": "رُفض طلب النقل",
+          "line": "حلقة {from}{picked, select, yes { إلى {to}} other {}}{open, select, yes { · رُدّ قبل {by}} other {}}",
+          "kept": "حلقة {from}{stands, select, yes { باقية في موعدها} other {}}"
+        },
+        "payBefore": "ادفع قبل {by}",
+        "paidFirst": "{package} · أول حلقة {first}",
+        "offer": "{gender, select, female {وصلك عرض المعلمة} other {وصلك عرض الشيخ}}",
+        "certificateName": "اكتب اسمك كما تريده في الشهادة."
+      }
     },
     "channel": {
       "default": "التنبيهات"
@@ -2192,7 +2213,9 @@
       "reviews": "التقييمات",
       "reviewsCount": "{rating} · {count, plural, one {تقييم واحد} two {تقييمان} few {# تقييمات} many {# تقييمًا} other {# تقييم}}",
       "showFullChain": "عرض السند كاملًا",
-      "subjectsSeparator": "، "
+      "subjectsSeparator": "، ",
+      "yearsTeaching": "سنوات التدريس",
+      "yearsTeachingValue": "{count, plural, =0 {أقل من سنة} one {سنة واحدة} two {سنتان} few {# سنوات} many {# سنة} other {# سنة}}"
     },
     "teacherReviews": {
       "a11y": {
@@ -2331,7 +2354,7 @@
         "ijazahTrackHint": "يُسمّع عليك الطالب حتى ينال إجازته بالسند.",
         "label": "ما المسارات التي تدرّسها؟",
         "next": "التالي: الوثائق",
-        "qualificationHint": "نوع الإجازة أو الشهادة، وسنوات التدريس.",
+        "qualificationHint": "نوع الإجازة أو الشهادة.",
         "qualificationLabel": "مؤهلك",
         "recitation": "مسار الحفظ",
         "recitationHint": "يحفظ عليك الطالب ويُسمِّعك ما حفظ.",
@@ -2471,23 +2494,27 @@
         "title": "إضافة إجازة",
         "yourIjazah": "إجازتك في هذه الرواية"
       },
-      "addIjazah": "إضافة إجازة",
       "chainMore": "… {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
       "chainNamesSeparator": "، ",
       "chainRiwaya": "الرواية",
       "chainShowMore": "عرض {count, plural, one {جيلًا واحدًا آخر} two {جيلين آخرين} few {# أجيال أخرى} many {# جيلًا آخر} other {# جيل آخر}}",
       "credential": {
-        "currentFile": "الملف الحالي",
         "heading": "طلب المشرف ملفًا آخر",
         "title": "إجازة {subject}",
-        "uploadAnother": "رفع ملف آخر"
+        "note": "ملاحظة المشرف",
+        "uploadTitle": "ارفع المطلوب",
+        "backToReview": "بعد رفع الملف تعود إجازتك إلى المراجعة."
       },
       "fileName": "إجازة {subject}.pdf",
       "submittedOn": "أُرسلت {date}",
       "tariqLine": "من طريق {tariq}",
       "title": "إجازاتي",
       "tracksTitle": "مساراتك",
-      "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}"
+      "verifiedOn": "وُثّقت {date} · السند {count, plural, one {جيل واحد} two {جيلان} few {# أجيال} many {# جيلًا} other {# جيل}}",
+      "approvedLine": "{tariq} · {verified}",
+      "fab": "إجازة",
+      "needsFile": "مطلوب ملف",
+      "trackAvailable": "متاح"
     },
     "deleteAccount": {
       "confirmHint": "لا يمكن التراجع عن الحذف.",
@@ -2579,10 +2606,8 @@
       "chainHolderNote": "أنت · يُضاف اسمك عند إصدار الإجازة",
       "chainRecipientNote": "تُمنح {gender, select, female {لها} other {له}} الإجازة",
       "completionDate": "تاريخ الإتمام",
-      "enrollmentMeta": "{subject} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · اكتمل {date}",
+      "enrollmentMeta": "{track} · {count, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · اكتمل {date}",
       "issueDate": "تاريخ الإصدار",
-      "language": "لغة الشهادة",
-      "preview": "معاينة الشهادة",
       "previewAlt": "الإجازة كما ستصدر: {student}، {subject} برواية {riwaya}، بإجازة {teacher}",
       "previewLoading": "جارٍ تجهيز المعاينة",
       "previewLoadingNote": "هذه الإجازة كما ستصدر. يُحدَّد تاريخ الإصدار ورقم الإجازة عند اعتماد الطلب.",
@@ -2605,17 +2630,13 @@
           "summary": "الطلب"
         },
         "backToStudents": "العودة إلى طلابي",
-        "completionDate": "تاريخ الإتمام",
-        "language": "لغة الشهادة",
-        "lede": "سنُعلمك عند صدور القرار.",
+        "lede": "يظهر القرار في صفحة الاشتراك عند صدوره.",
         "sentAt": "أُرسل",
-        "sentAtValue": "{date} {time}",
         "status": "الحالة",
         "student": "الطالب",
-        "subject": "المادة",
-        "subjectValue": "{subject} · برواية {riwaya}",
         "title": "أُرسل طلب الإجازة",
-        "track": "المسار"
+        "track": "المسار",
+        "riwaya": "الرواية"
       },
       "steps": {
         "a11y": "الخطوات",
@@ -2624,8 +2645,11 @@
       },
       "student": "اسم الطالب على الشهادة",
       "studentMissing": "يُطلب من الطالب اسمه بعد إرسال الطلب.",
-      "subject": "المادة",
-      "title": "طلب إجازة"
+      "title": "طلب إجازة",
+      "next": "التالي: المعاينة",
+      "detailsNote": "{gender, select, female {الاسم كتبته الطالبة، والرواية والسند من إجازتكِ كما وثّقتها الإدارة. تاريخ الإتمام هو يوم آخر حلقة، ويمكنكِ تغييره.} other {الاسم كتبه الطالب، والرواية والسند من إجازتك كما وثّقتها الإدارة. تاريخ الإتمام هو يوم آخر حلقة، ويمكنك تغييره.}}",
+      "detailsNoteNoName": "الرواية والسند من إجازتك كما وثّقتها الإدارة. تاريخ الإتمام هو يوم آخر حلقة، ويمكنك تغييره.",
+      "chainIntro": "سلسلة القرّاء من النبي ﷺ إلى {teacher}، كما نقلتها الإدارة من إجازتك. ستُطبع على الشهادة كما هي."
     },
     "makeup": {
       "respond": {
@@ -2724,14 +2748,14 @@
         "trackHint": "طلب الإجازة متاح من مسار الإجازة فقط"
       },
       "empty": {
-        "text": "أنشئ باقتك الأولى ليحجزها الطلاب: المادة والمسار وعدد الحلقات ومدتها والسعر.",
+        "text": "أنشئ باقتك الأولى ليحجزها الطلاب: المسار وسعر الحلقة حسب مدتها.",
         "title": "لا باقات بعد"
       },
       "enrollmentsLine": "{count, plural, zero {لا اشتراكات جارية} one {اشتراك واحد جارٍ} two {اشتراكان جاريان} few {# اشتراكات جارية} many {# اشتراكًا جاريًا} other {# اشتراك جارٍ}}",
       "hiddenLine": "لا تظهر للطلاب الجدد",
       "lockedBanner": "لن تظهر باقاتك للطلاب حتى يتم التحقق من حساب الاستلام.",
       "lockedLink": "حساب الاستلام",
-      "new": "باقة جديدة",
+      "new": "باقة",
       "pausedGroup": "مخفية {count}",
       "perSession": "للحلقة",
       "price": "السعر",
@@ -2764,7 +2788,6 @@
         "change": "تغيير الحساب",
         "newBankAccount": "حساب بنكي جديد",
         "note": "لن تظهر للطلاب حتى يتم التحقق، واشتراكاتك الحالية مستمرة.",
-        "title": "تغيير حساب الاستلام",
         "verifyingText": "يصلك إشعار عند انتهاء التحقق.",
         "verifyingTitle": "نتحقق من حسابك الجديد"
       },
@@ -2787,6 +2810,10 @@
         "toToday": "إلى صفحة اليوم",
         "verifiedOn": "وُثّق {date}",
         "weeklySlots": "المواعيد الأساسية"
+      },
+      "settled": {
+        "bankAccount": "حساب بنكي",
+        "verifiedOn": "وُثّق حساب الاستلام في {date}."
       }
     },
     "profile": {
@@ -2800,7 +2827,8 @@
       "subjectWithRiwaya": "{subject} · {riwaya}",
       "subjects": "المواد",
       "title": "الملف العام",
-      "yearsTeaching": "سنوات التدريس"
+      "yearsTeaching": "سنوات التدريس",
+      "yearsTeachingRange": "عدد صحيح من {min} إلى {max}."
     },
     "report": {
       "details": "التفاصيل (اختياري)",
@@ -2857,7 +2885,7 @@
       "title": "صورة التوقيع",
       "upload": "رفع التوقيع",
       "whereText": "أسفل الإجازة، بجانب الختم.",
-      "whereBottom": "أسفل الإجازة، فوق تاريخ تحريرها.",
+      "whereBottom": "أسفل الإجازة، تحت اسمك.",
       "whereTitle": "أين يظهر"
     },
     "students": {

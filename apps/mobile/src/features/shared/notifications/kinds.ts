@@ -1,6 +1,7 @@
 // T029 of specs/005-certification (FR-632, FR-608, FR-619; SRS DEC-142): what a row of the centre says
-// and opens, by its kind. The words are the push's own fixed ones (`notifications.push.*`), so a row
-// carries no name and no text a person wrote. A kind this build does not know, a later release's, says
+// and opens, by its kind. The words are the push's own fixed ones (`notifications.push.*`), for a row
+// that names no one; 002:T248 (the owner's round 1, 16; SRS DEC-163): a row whose other party and times
+// the server answers says them (`named.ts`), and no text a person wrote. A kind this build does not know, a later release's, says
 // one general line and opens nothing. The tint of an unread row is its meaning: the warning's for one
 // that needs the person, the success's for the rest.
 //

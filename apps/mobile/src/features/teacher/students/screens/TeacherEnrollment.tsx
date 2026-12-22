@@ -18,7 +18,7 @@
 // 004:T083 (FR-514): one an administrator ended says so under the student, followed by its reason
 // (`EndedByAdmin`).
 // 005:T019 (FR-603, FR-608): an ijazah-track enrollment draws its ijazah under the chat's entry: the
-// request's status and its sheet (`IjazahRequestCard`), read again on the live channel's signal.
+// request's status and the way to its page (`IjazahRequestCard`), read again on the live channel's signal.
 // 003:T112 (SRS FR-POSTPONE-1 to FR-POSTPONE-5, DEC-90): on a confirmed enrollment, the postponement
 // of the teacher's coming week (`PostponePanel`); a postponed session says who postponed it and why
 // on its row (`PostponementLine`).

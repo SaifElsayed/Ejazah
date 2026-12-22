@@ -13,7 +13,7 @@ import type {
   IjazahRequestsPreviewOutput,
   IjazahRequestsSendOutput,
 } from '@ijazah/contracts';
-import { useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
@@ -65,8 +65,21 @@ export function certificateFailureOf(error: unknown): ErrorMessage {
   return genericErrorKey(error, 'common.state.actionError');
 }
 
+/**
+ * 002:T240: the certificate as it will be filled for a completion date, read again each time the
+ * request opens; another date keeps the last answer in sight until its own comes.
+ */
+export function useIjazahPreview(input: IjazahRequestsPreviewInput) {
+  const { client } = useApi();
+  return useQuery<IjazahRequestsPreviewOutput>({
+    queryKey: ['teacher', 'ijazahRequests', 'preview', input.enrollmentId, input.completionDate],
+    queryFn: () => client.api.teacher.ijazahRequests.preview.query(input),
+    placeholderData: keepPreviousData,
+    gcTime: 0,
+  });
+}
+
 export interface IjazahRequestActions {
-  preview(input: IjazahRequestsPreviewInput): Promise<IjazahRequestsPreviewOutput>;
   /** T036: the certificate's pages as pictures, or null when they could not be drawn in time. */
   previewImage(
     input: IjazahRequestsPreviewInput,
@@ -84,7 +97,6 @@ export function useIjazahRequestActions(enrollmentId: string): IjazahRequestActi
   const key = useReasonKey();
   const readAgain = () => queries.invalidateQueries({ queryKey: enrollmentQueryKey(enrollmentId) });
   return {
-    preview: (input) => client.api.teacher.ijazahRequests.preview.query(input),
     previewImage: (input, signal) =>
       client.api.teacher.ijazahRequests.previewImage.query(input, { signal }),
     async send(input) {

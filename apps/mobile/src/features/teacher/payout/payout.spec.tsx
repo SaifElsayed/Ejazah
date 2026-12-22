@@ -10,7 +10,7 @@
 import { payoutDetails } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
@@ -51,6 +51,18 @@ jest.mock('expo-router', () => ({
 
 const mockOpenUrl = jest.fn(async (_url: string) => true);
 jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpenUrl(url) }));
+
+// The phone's secure store, kept in a map each case starts without.
+const mockKept = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  AFTER_FIRST_UNLOCK: 0,
+  AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY: 0,
+  getItem: (key: string) => mockKept.get(key) ?? null,
+  setItem: (key: string, value: string) => void mockKept.set(key, value),
+  getItemAsync: async (key: string) => mockKept.get(key) ?? null,
+  setItemAsync: async (key: string, value: string) => void mockKept.set(key, value),
+  deleteItemAsync: async (key: string) => void mockKept.delete(key),
+}));
 
 let mockKey = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `payout-key-${++mockKey}` }));
@@ -111,6 +123,7 @@ beforeEach(() => {
   mockOpenUrl.mockClear();
   mockCanGoBack = false;
   mockDevBuild = true;
+  mockKept.clear();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me);
 });
@@ -227,7 +240,8 @@ describe('PayoutSetup', () => {
         expect(
           await screen.findByText(said(direction, 'teacher.payout.setup.verifyingTitle')),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'teacher.payout.setup.title'))).toBeTruthy();
+        // 002:T246 (te60): the page's own name, in place of «تغيير حساب الاستلام».
+        expect(screen.getByText(said(direction, 'teacher.payout.start.title'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'status.payout.verifying'))).toBeTruthy();
         expect(
           screen.getByText(said(direction, 'teacher.payout.honest.setupVerifying')),
@@ -246,7 +260,7 @@ describe('PayoutSetup', () => {
             }),
           ),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'teacher.payout.honest.setupNote'))).toBeTruthy();
+        expect(screen.getByText(said(direction, 'teacher.payout.setup.note'))).toBeTruthy();
         // R2 T211: the hero, then the account's row with its badge, then the note.
         expect(
           screen.getByRole('header', {
@@ -258,74 +272,129 @@ describe('PayoutSetup', () => {
           'teacher.payout.honest.setupVerifying',
           'teacher.payout.setup.newBankAccount',
           'status.payout.verifying',
-          'teacher.payout.honest.setupNote',
-          'teacher.payout.setup.change',
+          'teacher.payout.setup.note',
         ]);
+        // 002:T246 (the owner's Q3; FR-193 as amended): no replacement while it is being verified.
+        expect(
+          screen.queryByRole('button', { name: said(direction, 'teacher.payout.setup.change') }),
+        ).toBeNull();
         // FR-193: the teacher is told they stay hidden until the gateway verifies (B15 review, 1).
-        expect(said(direction, 'teacher.payout.honest.setupNote')).toMatch(
+        expect(said(direction, 'teacher.payout.setup.note')).toMatch(
           direction === 'rtl' ? /لن تظهر للطلاب/ : /not be visible to students/,
         );
       },
     );
-    await renderIn('rtl', withQueries(() => <Payout />)());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.payout.setup.change') }),
-    );
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout/start');
   });
 });
 
+// 002:T246 (diff E G7; frames te61, te63; the owner's Q2): the outcome once, the first time the payout
+// is opened after a verification, kept on the phone per account; the settled page every other time.
 describe('PayoutVerified', () => {
-  it('says the account is verified, when, and leads to «باقاتي» and to today (R2 T211)', async () => {
-    payout({ state: 'verified', configuredAt: CONFIGURED, verifiedAt: VERIFIED });
-    await inBothDirections(
-      withQueries(() => <Payout />),
-      async (_rendered, direction) => {
-        expect(
-          await screen.findByText(said(direction, 'teacher.payout.verified.title')),
-        ).toBeTruthy();
-        expect(
-          screen.getByText(said(direction, 'teacher.payout.honest.verifiedLede')),
-        ).toBeTruthy();
-        expect(
-          screen.getByText(said(direction, 'teacher.payout.verified.payoutAccount')),
-        ).toBeTruthy();
-        expect(
-          screen.getByText(
-            said(direction, 'teacher.payout.verified.verifiedOn', {
-              date: formatDate(VERIFIED, 'Africa/Cairo', direction === 'rtl' ? 'ar' : 'en'),
-            }),
-          ),
-        ).toBeTruthy();
-        expect(screen.queryByText(said(direction, 'teacher.payout.verified.packages'))).toBeNull();
-        expect(
-          screen.queryByText(said(direction, 'teacher.payout.verified.weeklySlots')),
-        ).toBeNull();
-        // «حساب الاستلام» is inside the title too; its row is found above by its date.
-        inOrder(direction, [
-          'teacher.payout.verified.title',
-          'teacher.payout.honest.verifiedLede',
-          {
-            text: said(direction, 'teacher.payout.verified.verifiedOn', {
-              date: formatDate(VERIFIED, 'Africa/Cairo', direction === 'rtl' ? 'ar' : 'en'),
-            }),
-          },
-          'teacher.payout.verified.reviewPackages',
-          'teacher.payout.verified.toToday',
-        ]);
-      },
-    );
+  const slot = (isActive: boolean) => ({ isActive });
+  const open = async () => {
+    await cleanup();
+    queries.clear();
+    queries.setQueryData(ME_QUERY_KEY, me);
     await renderIn('rtl', withQueries(() => <Payout />)());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.payout.verified.reviewPackages') }),
-    );
+  };
+  const outcome = () => screen.findByText('تم التحقق من حساب الاستلام');
+  const settled = () => screen.findByRole('button', { name: 'تغيير الحساب' });
+
+  beforeEach(() => {
+    payout({ state: 'verified', configuredAt: CONFIGURED, verifiedAt: VERIFIED });
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({
+      published: true,
+      packages: [{ isActive: true }, { isActive: true }, { isActive: false }],
+    });
+    mockApi.api.teacher.slots.list.query.mockResolvedValue({
+      timezone: 'Africa/Cairo',
+      published: true,
+      slots: [slot(true), slot(true), slot(true), slot(false)],
+    });
+  });
+
+  it('te61: the result, its day, the packages shown and the weekly times, to «باقاتي» and to today', async () => {
+    const fresh = () => {
+      mockKept.clear();
+      return withQueries(() => <Payout />)();
+    };
+    await inBothDirections(fresh, async (_rendered, direction) => {
+      expect(await screen.findByText(said(direction, 'teacher.payout.verified.lede'))).toBeTruthy();
+      await screen.findByText(said(direction, 'teacher.payout.verified.weeklySlots'));
+      inOrder(direction, [
+        'teacher.payout.verified.title',
+        'teacher.payout.verified.lede',
+        {
+          text: said(direction, 'teacher.payout.verified.verifiedOn', {
+            date: formatDate(VERIFIED, 'Africa/Cairo', direction === 'rtl' ? 'ar' : 'en'),
+          }),
+        },
+        'teacher.payout.verified.packages',
+        { text: said(direction, 'teacher.payout.verified.packagesPublished', { count: 2 }) },
+        'teacher.payout.verified.weeklySlots',
+        'teacher.payout.verified.reviewPackages',
+        'teacher.payout.verified.toToday',
+      ]);
+      expect(
+        screen.queryByRole('button', { name: said(direction, 'teacher.payout.setup.change') }),
+      ).toBeNull();
+    });
+    mockKept.clear();
+    await open();
+    await fireEvent.press(await screen.findByRole('button', { name: 'مراجعة باقاتي' }));
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages');
-    await fireEvent.press(
-      screen.getByRole('button', { name: ar('teacher.payout.verified.toToday') }),
-    );
+    await fireEvent.press(screen.getByRole('button', { name: 'إلى صفحة اليوم' }));
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)');
-    await fireEvent.press(screen.getByText(ar('teacher.payout.verified.payoutAccount')));
+  });
+
+  it('is shown once: the next visit is the settled page (te63), which replaces the account', async () => {
+    await open();
+    expect(await outcome()).toBeTruthy();
+    await open();
+    expect(await settled()).toBeTruthy();
+    expect(screen.queryByText('تم التحقق من حساب الاستلام')).toBeNull();
+    expect(screen.getByText('حساب الاستلام')).toBeTruthy();
+    expect(screen.getByText('حساب بنكي')).toBeTruthy();
+    expect(
+      screen.getByText(
+        ar('teacher.payout.settled.verifiedOn', {
+          date: formatDate(VERIFIED, 'Africa/Cairo', 'ar'),
+        }),
+      ),
+    ).toBeTruthy();
+    expect(await screen.findByText('المواعيد الأساسية')).toBeTruthy();
+    expect(screen.getByText('الباقات')).toBeTruthy();
+    await fireEvent.press(await settled());
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout/start');
+  });
+
+  it('a replaced account’s own verification is a new outcome, and another teacher sees his own', async () => {
+    await open();
+    await outcome();
+    payout({ state: 'verified', configuredAt: CONFIGURED, verifiedAt: '2026-12-01T08:00:00.000Z' });
+    await open();
+    expect(await outcome()).toBeTruthy();
+    await open();
+    expect(await settled()).toBeTruthy();
+
+    await cleanup();
+    const other = { ...me, userId: '0193a6f0-0000-7000-8000-000000000003' };
+    mockApi.api.account.me.query.mockResolvedValue(other);
+    queries.clear();
+    queries.setQueryData(ME_QUERY_KEY, other);
+    await renderIn('rtl', withQueries(() => <Payout />)());
+    expect(await outcome()).toBeTruthy();
+  });
+
+  it('does not say students see him while they do not, and leaves out a count not read', async () => {
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({ published: false, packages: [] });
+    mockApi.api.teacher.slots.list.query.mockRejectedValue(apiError('INTERNAL'));
+    await open();
+    await outcome();
+    expect(await screen.findByText('وُثّق حساب الاستلام.')).toBeTruthy();
+    expect(screen.queryByText(ar('teacher.payout.verified.lede'))).toBeNull();
+    expect(screen.queryByText('الباقات')).toBeNull();
+    expect(screen.queryByText('المواعيد الأساسية')).toBeNull();
   });
 });
 

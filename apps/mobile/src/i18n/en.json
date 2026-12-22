@@ -622,7 +622,8 @@
         "nearest": "Nearest {amount} · {date}",
         "expected": "Expected {date}",
         "atHalf": "At half the sessions",
-        "atEnd": "After the last session"
+        "atEnd": "After the last session",
+        "moreLine": "{above}\n{next}"
       },
       "undetermined": "The amount is set once the payment arrives",
       "addition": "Added by the administration: {amount}",
@@ -710,7 +711,27 @@
         "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
         "now": "Now"
       },
-      "unavailable": "The notifications page is not available now."
+      "unavailable": "The notifications page is not available now.",
+      "named": {
+        "withName": "{name} · {line}",
+        "when": "{date}, {time}",
+        "reminder": {
+          "hours": "{count, plural, one {Your session is in # hour} other {Your session is in # hours}}",
+          "days": "{count, plural, one {Your session is in # day} other {Your session is in # days}}"
+        },
+        "move": {
+          "requested": "A request from {name} to move a session",
+          "requestedUnnamed": "A request to move a session",
+          "accepted": "Your request to move the session was accepted",
+          "declined": "Your request to move the session was declined",
+          "line": "Session of {from}{picked, select, yes { to {to}} other {}}{open, select, yes { · reply before {by}} other {}}",
+          "kept": "Session of {from}{stands, select, yes { stays at its time} other {}}"
+        },
+        "payBefore": "Pay before {by}",
+        "paidFirst": "{package} · first session {first}",
+        "offer": "{gender, select, female {The Muallimah’s offer arrived} other {The Shaykh’s offer arrived}}",
+        "certificateName": "Write your name as you want it on the certificate."
+      }
     },
     "channel": {
       "default": "Notifications"
@@ -2192,7 +2213,9 @@
       "reviews": "Reviews",
       "reviewsCount": "{rating} · {count, plural, one {# review} other {# reviews}}",
       "showFullChain": "Show the full chain",
-      "subjectsSeparator": ", "
+      "subjectsSeparator": ", ",
+      "yearsTeaching": "Years of teaching",
+      "yearsTeachingValue": "{count, plural, =0 {Less than a year} one {# year} other {# years}}"
     },
     "teacherReviews": {
       "a11y": {
@@ -2331,7 +2354,7 @@
         "ijazahTrackHint": "The student recites to you until they earn their ijazah with its chain.",
         "label": "Which tracks do you teach?",
         "next": "Next: Documents",
-        "qualificationHint": "The kind of ijazah or certificate, and your years of teaching.",
+        "qualificationHint": "The kind of ijazah or certificate.",
         "qualificationLabel": "Your qualification",
         "recitation": "Memorisation track",
         "recitationHint": "The student memorises with you and recites to you what they memorised.",
@@ -2471,23 +2494,27 @@
         "title": "Add an ijazah",
         "yourIjazah": "Your ijazah in this riwaya"
       },
-      "addIjazah": "Add an ijazah",
       "chainMore": "… {count, plural, one {# generation} other {# generations}}",
       "chainNamesSeparator": ", ",
       "chainRiwaya": "Riwaya",
       "chainShowMore": "Show {count, plural, one {# more generation} other {# more generations}}",
       "credential": {
-        "currentFile": "Current file",
         "heading": "The reviewer asked for another file",
         "title": "{subject} ijazah",
-        "uploadAnother": "Upload another file"
+        "note": "The reviewer’s note",
+        "uploadTitle": "Upload what was asked",
+        "backToReview": "Once the file is sent, your ijazah goes back to review."
       },
       "fileName": "{subject} ijazah.pdf",
       "submittedOn": "Submitted {date}",
       "tariqLine": "By the tariq of {tariq}",
       "title": "My ijazahs",
       "tracksTitle": "Your tracks",
-      "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}"
+      "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}",
+      "approvedLine": "{tariq} · {verified}",
+      "fab": "Ijazah",
+      "needsFile": "File needed",
+      "trackAvailable": "Available"
     },
     "deleteAccount": {
       "confirmHint": "Deletion cannot be undone.",
@@ -2579,10 +2606,8 @@
       "chainHolderNote": "You · your name is added when the ijazah is issued",
       "chainRecipientNote": "{gender, select, female {She receives} other {He receives}} the ijazah",
       "completionDate": "Completion date",
-      "enrollmentMeta": "{subject} · {count, plural, one {# session} other {# sessions}} · completed {date}",
+      "enrollmentMeta": "{track} · {count, plural, one {# session} other {# sessions}} · completed {date}",
       "issueDate": "Issue date",
-      "language": "Certificate language",
-      "preview": "Preview the certificate",
       "previewAlt": "The ijazah as it will be issued: {student}, {subject} by the riwaya of {riwaya}, under the ijazah of {teacher}",
       "previewLoading": "Preparing the preview",
       "previewLoadingNote": "This is the ijazah as it will be issued. Its issue date and number are set when the request is approved.",
@@ -2605,17 +2630,13 @@
           "summary": "Request"
         },
         "backToStudents": "Back to My students",
-        "completionDate": "Completion date",
-        "language": "Certificate language",
-        "lede": "We will let you know when the decision is made.",
+        "lede": "The decision shows on the enrollment’s page once it is made.",
         "sentAt": "Sent",
-        "sentAtValue": "{date} {time}",
         "status": "Status",
         "student": "Student",
-        "subject": "Subject",
-        "subjectValue": "{subject} · riwaya of {riwaya}",
         "title": "Ijazah request sent",
-        "track": "Track"
+        "track": "Track",
+        "riwaya": "Riwaya"
       },
       "steps": {
         "a11y": "Steps",
@@ -2624,8 +2645,11 @@
       },
       "student": "Student's name on the certificate",
       "studentMissing": "The student is asked for it once the request is sent.",
-      "subject": "Subject",
-      "title": "Ijazah request"
+      "title": "Ijazah request",
+      "next": "Next: preview",
+      "detailsNote": "The student wrote the name; the riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
+      "detailsNoteNoName": "The riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
+      "chainIntro": "The chain of reciters from the Prophet ﷺ to {teacher}, as the administration transcribed it from your ijazah. It is printed on the certificate as it is."
     },
     "makeup": {
       "respond": {
@@ -2724,14 +2748,14 @@
         "trackHint": "An ijazah can be requested from the ijazah track only"
       },
       "empty": {
-        "text": "Create your first package for students to book: the subject, the track, the number of sessions, their length and the price.",
+        "text": "Create your first package for students to book: the track and the price of a session by its length.",
         "title": "No packages yet"
       },
       "enrollmentsLine": "{count, plural, =0 {No ongoing enrollments} one {# ongoing enrollment} other {# ongoing enrollments}}",
       "hiddenLine": "Not shown to new students",
       "lockedBanner": "Your packages will not be visible to students until the payout account is verified.",
       "lockedLink": "Payout account",
-      "new": "New package",
+      "new": "Package",
       "pausedGroup": "Hidden {count}",
       "perSession": "Per session",
       "price": "Price",
@@ -2764,7 +2788,6 @@
         "change": "Change account",
         "newBankAccount": "New bank account",
         "note": "You will not be visible to students until it is verified; your current enrollments continue.",
-        "title": "Change payout account",
         "verifyingText": "You will get a notification when verification ends.",
         "verifyingTitle": "We are verifying your new account"
       },
@@ -2787,6 +2810,10 @@
         "toToday": "Go to Today",
         "verifiedOn": "Verified {date}",
         "weeklySlots": "Weekly slots"
+      },
+      "settled": {
+        "bankAccount": "Bank account",
+        "verifiedOn": "The payout account was verified on {date}."
       }
     },
     "profile": {
@@ -2800,7 +2827,8 @@
       "subjectWithRiwaya": "{subject} · {riwaya}",
       "subjects": "Subjects",
       "title": "Public profile",
-      "yearsTeaching": "Years of teaching"
+      "yearsTeaching": "Years of teaching",
+      "yearsTeachingRange": "A whole number from {min} to {max}."
     },
     "report": {
       "details": "Details (optional)",
@@ -2857,7 +2885,7 @@
       "title": "Signature image",
       "upload": "Upload signature",
       "whereText": "At the bottom of the ijazah, next to the seal.",
-      "whereBottom": "At the bottom of the ijazah, above the date it was issued.",
+      "whereBottom": "At the bottom of the ijazah, under your name.",
       "whereTitle": "Where it appears"
     },
     "students": {

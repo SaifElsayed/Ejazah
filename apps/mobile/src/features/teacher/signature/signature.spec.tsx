@@ -125,6 +125,12 @@ describe('TeacherSignature (FR-601)', () => {
     },
   );
 
+  // 002:T240 (te64; the owner's round 1, 17): the certificate draws the signature under the name.
+  it('says the signature sits under the teacher’s name', async () => {
+    await renderIn('rtl', ui());
+    expect(await screen.findByText('أسفل الإجازة، تحت اسمك.')).toBeTruthy();
+  });
+
   it('draws the one held by its signed link, with «استبدال الصورة»', async () => {
     get.mockResolvedValue({ link: HELD, uploadedAt: '2026-11-01T10:00:00.000Z' });
     await inBothDirections(ui, async (_rendered, direction) => {
