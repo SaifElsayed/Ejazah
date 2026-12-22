@@ -521,6 +521,22 @@ come first. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 
+**Before production: what the closed test changed goes back** (002:T253; the
+owner, 2026-12-22). Done in this order and ticked in T253, each checked on the
+phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
+
+| # | During the closed test | Before production |
+|---|---|---|
+| 1 | bookings open, paid with test cards | «الحجوزات الجديدة» **off** in the panel, tried from the phone, until `PAYMENT_MODE=live`: otherwise anyone books without paying |
+| 2 | testers' accounts, teachers, bookings and chats | a clean database: a backup first, then migrate, seed, the administrators and the reviewer's accounts again |
+| 3 | settings changed for a trial | none carried: the seed's values, then the owner's prices and countries |
+| 4 | Google's consent screen in «Testing», the owner's address as its support | «In production», with an address that is not personal |
+| 5 | reports marked `closed-test` | `production` in `SENTRY_ENVIRONMENT`, `VITE_SENTRY_ENVIRONMENT` and EAS's `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; the panel built again and a **new** store build, since both carry the value inside |
+| 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown) |
+| 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» on every screen, a trial country | at the contract, not before: «Switch the payment mode to live» above; it ends all three, and T251, by itself |
+
+T252's limits are not the test's: they stay.
+
 **Switch on prices in the student's currency** (the country batch, 006:T053 to
 T066; ADR 0031) — in this order, on each database:
 
