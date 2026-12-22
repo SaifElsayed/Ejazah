@@ -20,3 +20,20 @@ describe('the app’s texts never say «برنامج»', () => {
   it('in Arabic', () => expect(saying(/برنامج|برامج/, ar)).toEqual([]));
   it('in English', () => expect(saying(/programme/i, en)).toEqual([]));
 });
+
+// One name for a track wherever it stands: a page had «مسار إجازة» on its badge beside «مسار الإجازة».
+describe('a track has one name', () => {
+  it.each([ar, en])('on a badge, a tab, a package and the enrollment’s card', (catalogue) => {
+    const { track } = catalogue.common;
+    const { tabs } = catalogue.student.discovery;
+    expect([track.ijazah, track.ijazahTrack, track.recitation]).toEqual([
+      tabs.ijazahTrack,
+      tabs.ijazahTrack,
+      tabs.recitation,
+    ]);
+    for (const { title } of [catalogue.programme.student, catalogue.programme.teacher]) {
+      expect(title).toContain(`{${track.recitation}}`);
+      expect(title).toContain(`{${track.ijazahTrack}}`);
+    }
+  });
+});

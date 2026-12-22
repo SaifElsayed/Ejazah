@@ -754,6 +754,20 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     });
   });
 
+  // 002:T256 (the phones day, 2026-12-06): a recitation enrollment was titled by the ijazah.
+  it('is titled by the enrollment’s own track', async () => {
+    mockApi.api.enrollments.get.query.mockResolvedValue({
+      ...detail,
+      summary: { ...detail.summary, track: 'recitation' },
+    });
+    get().mockResolvedValue(programme());
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const title = (track: string) => said(direction, 'programme.student.title', { track });
+      expect(await screen.findByRole('header', { name: title('recitation') })).toBeTruthy();
+      expect(screen.queryByRole('header', { name: title('ijazah_track') })).toBeNull();
+    });
+  });
+
   // 006:T076 (T073): a pause because the student's currency cannot be charged says why, in place of
   // the pause's line; any other pause reads as above.
   it('paused for the currency: why, not the pause’s line', async () => {

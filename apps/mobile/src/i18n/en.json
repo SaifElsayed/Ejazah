@@ -530,7 +530,7 @@
     "track": {
       "ijazah": "Ijazah track",
       "ijazahTrack": "Ijazah track",
-      "recitation": "Recitation"
+      "recitation": "Memorisation track"
     },
     "unit": {
       "generations": "{count, plural, one {# generation} other {# generations}}",
