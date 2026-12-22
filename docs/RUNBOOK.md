@@ -509,7 +509,8 @@ so a hosted server sets `STORAGE_DRIVER=s3` with the five `S3_*` values.
 **Switch the payment mode to live** (003:T109; SRS DEC-87, ADR 0025 D7) —
 `PAYMENT_MODE` is required, `test` or `live`. In `test`, the closed test's
 mode, only gateway keys without the live marks start, and the phone and the
-console show «نسخة تجريبية». At the closed test's end, before launch, set
+console show «نسخة تجريبية». At the contract, which the gateway signs only
+once the app is in production, set
 `PAYMENT_MODE=live` with the gateway's live keys (`sk_live…`, `pk_live…`) and
 `PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID` from contracting, check that every
 teacher's payout account is verified (in `live` a checkout with no payee is
@@ -527,12 +528,12 @@ phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
 
 | # | During the closed test | Before production |
 |---|---|---|
-| 1 | bookings open, paid with test cards | «الحجوزات الجديدة» **off** in the panel, tried from the phone, until `PAYMENT_MODE=live`: otherwise anyone books without paying |
-| 2 | testers' accounts, teachers, bookings and chats | a clean database: a backup first, then migrate, seed, the administrators and the reviewer's accounts again |
-| 3 | settings changed for a trial | none carried: the seed's values, then the owner's prices and countries |
+| 1 | testers' accounts, teachers, bookings and chats | a clean database: a backup first, then migrate, seed, the administrators and the reviewer's accounts again, with the booking the reviewer needs |
+| 2 | settings changed for a trial | none carried: the seed's values, then the owner's prices and countries |
+| 3 | bookings open, paid with test cards | «الحجوزات الجديدة» **off** in the panel until `PAYMENT_MODE=live`: otherwise anyone books without paying. After 1 and 2, since the seed turns bookings on; **tried from the phone last, right before applying** |
 | 4 | Google's consent screen in «Testing», the owner's address as its support | «In production», with an address that is not personal |
 | 5 | reports marked `closed-test` | `production` in `SENTRY_ENVIRONMENT`, `VITE_SENTRY_ENVIRONMENT` and EAS's `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; the panel built again and a **new** store build, since both carry the value inside |
-| 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown) |
+| 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown), which is a code change: the mode alone decides it today |
 | 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» on every screen, a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
 
 T252's limits are not the test's: they stay.
