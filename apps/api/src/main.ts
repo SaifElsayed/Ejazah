@@ -147,6 +147,9 @@ catalog.bindEgpView({
   rates: pricing.ratesInForce,
   discounts: countryDiscounts,
 });
+// 002:T251 (SRS DEC-166): in `test` payment mode an approved teacher is seen and booked with no payout
+// account, which only the gateway's onboarding could verify; in `live` it is required.
+identity.bindPayoutRequirement(config.PAYMENT_MODE);
 
 // Every operational number is read through this reader (FR-034); the process refuses to start
 // without one. It is handed to each kernel part that reads settings as that part arrives (T103's

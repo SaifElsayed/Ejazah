@@ -18,7 +18,7 @@
 // NOTHING IS LEFT BEHIND: every case runs inside one Prisma interactive transaction that always ends
 // by throwing, so its rows roll back, as in `tests/db-integrity/encrypted-columns.spec.ts`.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import { closeDatabase, type Transaction } from '../../platform/db/prisma.repository.js';
@@ -33,6 +33,7 @@ import {
   type SpecTeacher,
   type SpecVerificationStatus,
 } from './__fixtures__/visible-teachers-rows.repository.js';
+import { bindPayoutRequirement } from './payout-requirement.js';
 import {
   isBookablePair,
   type TeacherPageCursor,
@@ -476,5 +477,69 @@ describe.each(DIRECTIONS)('isBookablePair, $name (T010)', ({ own }) => {
         false,
       );
     });
+  });
+});
+
+// 002:T251 (SRS DEC-166): in `test` payment mode no gateway can verify an account, so the payout
+// conjunct alone is not asked; the four others hold as they do in `live`.
+describe('while the payment mode is test', () => {
+  beforeEach(() => bindPayoutRequirement('test'));
+  afterEach(() => bindPayoutRequirement(undefined));
+
+  const seenBy = async (tx: Transaction, gender: SpecGender, teacherId: string) => ({
+    discovered: (
+      await visibleTeachers(tx, requesterOf(gender), {
+        purpose: 'discover',
+        teacherIds: [teacherId],
+      })
+    ).length,
+    paged: (
+      await visibleTeacherPage(tx, requesterOf(gender), {
+        candidateIds: [teacherId],
+        limit: 5,
+      })
+    ).length,
+  });
+
+  it.each(['male', 'female'] as const)(
+    'an approved %s teacher with no payout account is seen and booked, and hidden again in live',
+    async (gender) => {
+      await inRollback(async (tx) => {
+        const teacher = await createTeacher(tx, { gender, payoutVerified: false });
+        const student = await createPerson(tx, { gender });
+        expect(await seenBy(tx, gender, teacher)).toEqual({ discovered: 1, paged: 1 });
+        expect(await isBookablePair(tx, student, teacher)).toBe(true);
+        bindPayoutRequirement('live');
+        expect(await seenBy(tx, gender, teacher)).toEqual({ discovered: 0, paged: 0 });
+        expect(await isBookablePair(tx, student, teacher)).toBe(false);
+      });
+    },
+  );
+
+  it('still hides the other gender, an application not approved, and a suspended account', async () => {
+    await inRollback(async (tx) => {
+      const unverified = { gender: 'male', payoutVerified: false } as const;
+      const other = await createTeacher(tx, { ...unverified, gender: 'female' });
+      const pending = await createTeacher(tx, { ...unverified, verificationStatus: 'pending' });
+      const suspended = await createTeacher(tx, { ...unverified, accountStatus: 'suspended' });
+      for (const teacher of [other, pending, suspended]) {
+        expect(await seenBy(tx, 'male', teacher)).toEqual({ discovered: 0, paged: 0 });
+      }
+    });
+  });
+});
+
+describe('the payout requirement is asked', () => {
+  it.each(['live', undefined] as const)('in %s mode', async (mode) => {
+    bindPayoutRequirement(mode);
+    try {
+      await inRollback(async (tx) => {
+        const teacher = await createTeacher(tx, { gender: 'male', payoutVerified: false });
+        const student = await createPerson(tx, { gender: 'male' });
+        expect(await isBookablePair(tx, student, teacher)).toBe(false);
+      });
+    } finally {
+      bindPayoutRequirement(undefined);
+    }
   });
 });

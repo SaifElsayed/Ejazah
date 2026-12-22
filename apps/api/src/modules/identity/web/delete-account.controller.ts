@@ -76,6 +76,7 @@ const {
   oneTimeCode: ONE_TIME_CODE_LIMIT,
   oneTimeCodeBudget: ONE_TIME_CODE_BUDGET,
   addressOneTimeCode: ADDRESS_ONE_TIME_CODE_LIMIT,
+  addressAuthentication: ADDRESS_AUTHENTICATION_LIMIT,
 } = defaultRateLimits;
 
 /** The status of a step rendered again because what was sent cannot be used. */
@@ -509,13 +510,19 @@ export function deleteAccountRoutes({
     return codeStep(lang, email, false);
   };
 
-  const confirm = async ({ lang, form }: WebRequest): Promise<WebResponse> => {
+  const confirm = async ({ lang, form, clientAddress }: WebRequest): Promise<WebResponse> => {
     const email = emailOf(form);
     // The six cells post six `code` fields; one field holding the whole code reads the same.
     const code = form.getAll('code').join('');
     if (!emailAddress.safeParse(email).success || !oneTimeCode.safeParse(code).success) {
       return codeStep(lang, email, true);
     }
+    // T252 (DEC-167): the client address first, as the app's code steps count it, and no budget.
+    await rateLimiter.check(
+      ADDRESS_AUTHENTICATION_LIMIT,
+      { kind: 'identifier', value: clientAddress },
+      DELETE_ACCOUNT_CONFIRM_PATH,
+    );
     await rateLimiter.check(
       ONE_TIME_CODE_LIMIT,
       { kind: 'identifier', value: normalizeEmail(email) },

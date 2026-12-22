@@ -26,6 +26,7 @@ import type { Prisma } from '@prisma/client';
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Gender, RequesterGender } from '../../platform/guards/requester-gender.js';
+import { payoutRequired } from './payout-requirement.js';
 
 type Client = Pick<Transaction, 'user'>;
 
@@ -73,7 +74,8 @@ export interface TeacherPageQuery {
 /**
  * SRS §3.7.1's five conjuncts over `users` and its `teacher_profiles` row, and for `book` the
  * active account (T143). The only place the predicate is written. R1 T206 (SRS DEC-136): an account
- * whose deletion is pending is closed, out of discovery and booking alike.
+ * whose deletion is pending is closed, out of discovery and booking alike. 002:T251 (DEC-166): the
+ * payout conjunct is asked in `live` payment mode only (`payout-requirement.ts`).
  */
 function teacherClause(gender: Gender, purpose: VisibilityPurpose): Prisma.UserWhereInput {
   return {
@@ -81,7 +83,12 @@ function teacherClause(gender: Gender, purpose: VisibilityPurpose): Prisma.UserW
     deletedAt: null,
     deletionRequestedAt: null,
     accountStatus: purpose === 'book' ? 'active' : { notIn: ['suspended', 'banned'] },
-    teacherProfile: { is: { verificationStatus: 'approved', payoutVerifiedAt: { not: null } } },
+    teacherProfile: {
+      is: {
+        verificationStatus: 'approved',
+        ...(payoutRequired() ? { payoutVerifiedAt: { not: null } } : {}),
+      },
+    },
   };
 }
 

@@ -513,7 +513,11 @@ console show «نسخة تجريبية». At the closed test's end, before launc
 `PAYMENT_MODE=live` with the gateway's live keys (`sk_live…`, `pk_live…`) and
 `PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID` from contracting, check that every
 teacher's payout account is verified (in `live` a checkout with no payee is
-refused), and restart; no code change. A mismatch refuses to start, naming the
+refused), and restart; no code change. **In `test` an approved teacher is shown
+and booked with no payout account (002:T251, SRS DEC-166); from the restart in
+`live` every teacher whose account the gateway has not verified disappears from
+the students' app**, so the onboarding (003:T128) and the teachers' own accounts
+come first. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 

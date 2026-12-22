@@ -166,7 +166,7 @@ export function isAddressKey(name: string): boolean {
 }
 
 /** The eight groups of an IPv6 address, each as written, or null when the text is not one. */
-function ipv6Groups(address: string): string[] | null {
+export function ipv6Groups(address: string): string[] | null {
   const halves = address.split('::');
   if (halves.length > 2) return null;
   const left = halves[0] === '' ? [] : (halves[0] ?? '').split(':');

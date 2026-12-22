@@ -217,7 +217,29 @@ describe('the bearer token and the client address (T016, T017; contracts/kernel.
         { remoteAddress: proxyAddress, headers: { 'x-forwarded-for': '2001:db8::1' } },
         forwardedFor,
       ),
-    ).toBe('2001:db8::1');
+    ).toBe('2001:db8:0:0::');
+  });
+
+  // T252 (DEC-167): one home or one server is handed a whole /64 of IPv6, so a count kept for each
+  // address of it is no count at all.
+  it('is an IPv6 client’s /64, however the address is written, and an IPv4 client’s own address', () => {
+    const from = (hop: string) =>
+      clientAddressOf(
+        { remoteAddress: proxyAddress, headers: { 'x-forwarded-for': hop } },
+        forwardedFor,
+      );
+    const home = '2001:db8:85a3:8d3::';
+    for (const hop of [
+      '2001:db8:85a3:8d3:1319:8a2e:370:7348',
+      '2001:DB8:85A3:08D3::1',
+      '2001:db8:85a3:8d3::',
+    ]) {
+      expect(from(hop), hop).toBe(home);
+    }
+    expect(from('2001:db8:85a3:8d4::1')).not.toBe(home);
+    expect(from('::ffff:203.0.113.9')).toBe('203.0.113.9');
+    expect(from('203.0.113.9')).toBe('203.0.113.9');
+    expect(clientAddressOf({ remoteAddress: '2001:db8:85a3:8d3::9', headers: {} })).toBe(home);
   });
 
   it('is the socket’s peer when the key is set but the header is absent or empty, with nothing to report', () => {
@@ -242,7 +264,13 @@ describe('the bearer token and the client address (T016, T017; contracts/kernel.
   });
 
   it('a last hop that is not an IP address falls back to the socket’s peer (T147)', () => {
-    for (const hop of ['not-an-address', 'unknown', '203.0.113.9:443', '[2001:db8::1]', '_hidden']) {
+    for (const hop of [
+      'not-an-address',
+      'unknown',
+      '203.0.113.9:443',
+      '[2001:db8::1]',
+      '_hidden',
+    ]) {
       const source = {
         remoteAddress: proxyAddress,
         headers: { 'x-forwarded-for': `203.0.113.8, ${hop}` },
@@ -268,13 +296,16 @@ describe('the bearer token and the client address (T016, T017; contracts/kernel.
       ),
     ).toBe(hop);
     expect(clientAddressOf({ remoteAddress: '::ffff:10.0.0.3', headers }, forwardedFor)).toBe(
-      '::ffff:10.0.0.3',
+      '10.0.0.3',
     );
   });
 
   it('logs a header set aside once, at warn, with its reason and nothing of the header (T147)', () => {
     const lines: string[] = [];
-    const sink = createLogger({ level: 'info', destination: { write: (line) => lines.push(line) } });
+    const sink = createLogger({
+      level: 'info',
+      destination: { write: (line) => lines.push(line) },
+    });
     const { log } = createAppContext({ ...appSource, log: sink, clientAddress: socket });
     logProxyFallback(log, undefined);
     expect(lines).toEqual([]);

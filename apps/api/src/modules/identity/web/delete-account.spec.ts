@@ -374,7 +374,11 @@ describe('POST /delete-account/confirm: the code step (FR-141, FR-143, FR-145)',
         .replace('{email}', '<span class="ltr tone-default">someone@example.com</span>')
         .replace('{supportEmail}', `<span class="ltr tone-default">${SUPPORT}</span>`),
     );
-    expect(counted).toEqual([[defaultRateLimits.oneTimeCode, 'someone@example.com']]);
+    // T252 (DEC-167): the client address first, as a sign-in counts it, and no budget.
+    expect(counted).toEqual([
+      [defaultRateLimits.addressAuthentication, expect.stringMatching(/^(::ffff:)?127\.0\.0\.1$/)],
+      [defaultRateLimits.oneTimeCode, 'someone@example.com'],
+    ]);
   });
 
   it('says only what this phase does: the grace lede, no ijazah or records line (decision 4; R1 T206)', async () => {
