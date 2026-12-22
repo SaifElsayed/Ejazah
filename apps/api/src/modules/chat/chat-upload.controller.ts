@@ -38,7 +38,15 @@
 // locks read them, `mine` computed for each, added to the upload's own after-commit list
 // (`AcceptedUpload.live`), which the route sends once this handler resolves and drops when it
 // throws. No log line names the document (R-SEC-2).
-import { randomUUID } from 'node:crypto';
+//
+// 002:T242 (diff C G15; the owner's Q8 (a) and Q9 (a)): the message keeps the stored file's size. With
+// the optional field `idempotencyKey` the upload goes through the kernel's idempotency, its outcome
+// the message's id and its request the enrollment, the name and the file's digest: a key already
+// completed answers its message before step 2, nothing stored; else step 5 is the keyed effect, and
+// when a twin committed first the copy this request stored is removed and the twin's message
+// answered. A message purged since answers `NOT_FOUND`. With no key, as an installed app sends it,
+// every upload is its own message, as before.
+import { createHash, randomUUID } from 'node:crypto';
 
 import { chatUploadFields, type ChatUploadOutput, chatUploadOutput } from '@ijazah/contracts';
 
@@ -46,6 +54,10 @@ import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import type {
+  IdempotencyService,
+  IdempotentRequest,
+} from '../../platform/idempotency/idempotency.service.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import type { NodeHandler } from '../../platform/web/route.js';
@@ -60,6 +72,7 @@ import type { ChatMessageRow } from './chat.repository.js';
 import {
   chatAttachmentsOn,
   type ChatEnrollments,
+  chatMessageOf,
   chatRefusal,
   type ChatStore,
   chatStore,
@@ -69,6 +82,10 @@ import {
 
 /** Where the chat's documents are posted (contracts/app-surface.md, `POST /uploads/chat`). */
 export const CHAT_UPLOAD_PATH = '/uploads/chat';
+
+/** 002:T242: the upload's scope in the kernel's idempotency, and the outcome its key stores. */
+const UPLOAD_SCOPE = 'uploads.chat';
+type StoredUpload = { readonly messageId: string };
 
 export interface ChatUploadDependencies extends UploadRouteDependencies {
   readonly storage: Pick<StoragePort, 'put' | 'remove'>;
@@ -80,8 +97,15 @@ export interface ChatUploadDependencies extends UploadRouteDependencies {
   /** R3 T094: and the chat's standing blocks, read before storing and again under the locks. */
   readonly store?: Pick<
     ChatStore,
-    'partiesOf' | 'lockSender' | 'insertAttachment' | 'standingBlocksOf' | 'lockParties'
+    | 'partiesOf'
+    | 'lockSender'
+    | 'insertAttachment'
+    | 'messageById'
+    | 'standingBlocksOf'
+    | 'lockParties'
   >;
+  /** 002:T242: the kernel's idempotency, for an upload that carries a key. */
+  readonly idempotency: Pick<IdempotencyService<Transaction>, 'run' | 'completed'>;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
 }
@@ -91,6 +115,7 @@ function fieldsOf(fields: ReadonlyMap<string, string>) {
   const parsed = chatUploadFields.safeParse({
     enrollmentId: fields.get('enrollmentId'),
     filename: fields.get('filename'),
+    idempotencyKey: fields.get('idempotencyKey'),
   });
   if (parsed.success) return parsed.data;
   throw new DomainError('VALIDATION_FAILED', undefined, {
@@ -123,6 +148,7 @@ export function createChatUploadRoute({
   transactions,
   enrollments,
   turns,
+  idempotency,
   store = chatStore,
   clock = clockTimestamp,
   ...dependencies
@@ -131,13 +157,44 @@ export function createChatUploadRoute({
   // The handler's refusal lines go to the route's logger: the request's is the hook's alone.
   const log: Logger = dependencies.log;
 
+  const answerOf = (row: ChatMessageRow): ChatUploadOutput =>
+    chatUploadOutput.parse(chatMessageOf(row, row.senderUserId));
+
+  /** 002:T242: the message a completed key stored, as it stands now. */
+  const answerStored = (messageId: string, userId: string): Promise<ChatUploadOutput> =>
+    transactions.run(async (tx) => {
+      const row = await store.messageById(tx, messageId);
+      if (row === null) throw chatRefusal(log, { messageId, userId }, 'NOT_FOUND', 'no_message');
+      if (row.purgedAt !== null) {
+        throw chatRefusal(log, { messageId, userId }, 'NOT_FOUND', 'purged');
+      }
+      return answerOf(row);
+    });
+
   return uploadRoute<'chat'>(dependencies, {
     kindOf: () => 'chat',
     refuses: ['suspended', 'banned'],
     refused: logRefusal,
     handle: async ({ uploader, type, bytes, fields, live }): Promise<ChatUploadOutput> => {
-      const { enrollmentId, filename } = fieldsOf(fields);
+      const { enrollmentId, filename, idempotencyKey } = fieldsOf(fields);
       const ids = { enrollmentId, userId: uploader.userId };
+      const request: IdempotentRequest | undefined =
+        idempotencyKey === undefined
+          ? undefined
+          : {
+              scope: UPLOAD_SCOPE,
+              key: idempotencyKey,
+              actorId: uploader.userId,
+              input: {
+                enrollmentId,
+                filename,
+                digest: createHash('sha256').update(bytes).digest('hex'),
+              },
+            };
+      if (request !== undefined) {
+        const done = await idempotency.completed<StoredUpload>(request);
+        if (done !== undefined) return answerStored(done.messageId, uploader.userId);
+      }
       await transactions.run((tx) => openParticipantOf(tx, ids, log));
       if (!(await chatAttachmentsOn(dependencies.guard.settings))) {
         throw chatRefusal(log, ids, 'CONFLICT', 'feature_off', [
@@ -147,34 +204,46 @@ export function createChatUploadRoute({
       const file = await chatFileOf({ type, bytes, filename }, { turns, log });
       const key = `chat/${randomUUID()}.${file.extension}`;
       await storage.put(key, file.bytes, file.type);
-      let row: ChatMessageRow;
-      try {
-        row = await transactions.run(async (tx) => {
-          const terms = await lockedParticipantOf(tx, ids, log);
-          const sentAt = await clock(tx);
-          const inserted = await store.insertAttachment(tx, {
-            enrollmentId,
-            senderUserId: uploader.userId,
-            attachmentKey: key,
-            attachmentFilename: filename,
-            attachmentMime: file.type,
-            sentAt,
-          });
-          tellParties(live, terms, inserted);
-          return inserted;
-        });
-      } catch (error: unknown) {
-        await storage.remove(key).catch(() => {
+      const removeStored = () =>
+        storage.remove(key).catch(() => {
           // An orphan file: named by the ids alone, never its key (R-SEC-2).
           log.warn(ids, 'A refused chat document could not be removed from storage');
         });
+      const insert = async (tx: Transaction): Promise<ChatMessageRow> => {
+        const terms = await lockedParticipantOf(tx, ids, log);
+        const sentAt = await clock(tx);
+        const inserted = await store.insertAttachment(tx, {
+          enrollmentId,
+          senderUserId: uploader.userId,
+          attachmentKey: key,
+          attachmentFilename: filename,
+          attachmentMime: file.type,
+          attachmentSizeBytes: file.bytes.byteLength || null,
+          sentAt,
+        });
+        tellParties(live, terms, inserted);
+        return inserted;
+      };
+      const written: { row?: ChatMessageRow } = {};
+      let messageId: string;
+      try {
+        if (request === undefined) {
+          written.row = await transactions.run(insert);
+          messageId = written.row.id;
+        } else {
+          ({ messageId } = await idempotency.run<StoredUpload>(request, async (tx) => {
+            written.row = await insert(tx);
+            return { messageId: written.row.id };
+          }));
+        }
+      } catch (error: unknown) {
+        await removeStored();
         throw error;
       }
-      return chatUploadOutput.parse({
-        messageId: row.id,
-        attachment: { filename, mime: file.type },
-        sentAt: row.sentAt.toISOString(),
-      });
+      if (written.row !== undefined) return answerOf(written.row);
+      // 002:T242: a twin under the same key committed first; its message stands, with its file.
+      await removeStored();
+      return answerStored(messageId, uploader.userId);
     },
   });
 }

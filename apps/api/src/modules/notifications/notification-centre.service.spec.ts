@@ -56,6 +56,7 @@ function centreOver(changes: Partial<NotificationCentreStore> = {}, stored: unkn
     markAllReadOf: vi.fn(async () => 0),
     timezoneOf: vi.fn(async (): Promise<string | null> => CAIRO),
     clock: vi.fn(async () => NOW),
+    detailsOf: vi.fn(async (): ReturnType<NotificationCentreStore['detailsOf']> => new Map()),
     ...changes,
   };
   const read = vi.fn(async (key: string, schema: { parse(value: unknown): unknown }) => {
@@ -183,6 +184,57 @@ describe('notifications.list (005:T029)', () => {
         createdAt: '2026-12-01T08:00:00.000Z',
       },
     ]);
+  });
+
+  // 002:T248 (SRS DEC-163): the names and times are the port's, asked once a page.
+  it('asks once for the page’s names and times by its rows’ ids, and answers each row its own', async () => {
+    const person = { role: 'student', displayNameOrNull: 'زياد سامي', deleted: false } as const;
+    const session = { startsAt: '2026-12-15T14:00:00.000Z', scheduled: true };
+    const rows = [
+      rowOf(22),
+      rowOf(21, {
+        kind: 'payment_confirmed',
+        payload: { enrollment_id: ENROLLMENT, student_name: 'أحمد' },
+      }),
+      ...Array.from({ length: 19 }, (_, index) => rowOf(20 - index)),
+    ];
+    const { centre, store } = centreOver({
+      centrePage: vi.fn(async () => rows),
+      detailsOf: vi.fn(async () => new Map([[idOf(22), { person, session }]])),
+    });
+
+    const { items } = await centre.list(caller, {}, log);
+
+    expect(store.detailsOf).toHaveBeenCalledTimes(1);
+    const [, viewer, asked, now] = vi.mocked(store.detailsOf).mock.calls[0] ?? [];
+    expect([viewer, now, asked?.length]).toEqual([USER, NOW, 20]);
+    const createdAt = new Date('2026-12-15T08:00:00.000Z');
+    expect(asked?.slice(0, 2)).toEqual([
+      {
+        notificationId: idOf(22),
+        kind: 'session_reminder',
+        createdAt,
+        enrollmentId: ENROLLMENT,
+        sessionId: SESSION,
+      },
+      {
+        notificationId: idOf(21),
+        kind: 'payment_confirmed',
+        createdAt,
+        enrollmentId: ENROLLMENT,
+        sessionId: undefined,
+      },
+    ]);
+    expect(items[0]).toMatchObject({ notificationId: idOf(22), person, session });
+    expect(items[1]).toEqual({
+      notificationId: idOf(21),
+      kind: 'payment_confirmed',
+      group: 'today',
+      read: false,
+      createdAt: createdAt.toISOString(),
+      enrollmentId: ENROLLMENT,
+    });
+    expect(lines).toEqual([]);
   });
 
   it('refuses an account that is gone', async () => {

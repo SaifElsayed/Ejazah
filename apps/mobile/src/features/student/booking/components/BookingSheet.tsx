@@ -97,6 +97,7 @@ import { usePackageName } from '../../../shared/packages';
 import { NotLoaded } from '../../../shared/states';
 import { quotedOf } from '../../checkout/api';
 import { useWeeklyTimesLine } from '../../checkout/weekly-times';
+import { useNewBookingsOpen, useTurnedOffWhileBooking } from '../../checkout/new-bookings';
 import { usePublicConfig } from '../../checkout/outcome-api';
 import { TRACK_LABEL } from '../../discovery/tracks';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
@@ -245,6 +246,9 @@ function Booking({
     pricing?.payable === false && pricing.cause !== 'country_unknown' ? pricing.cause : undefined;
   const allowance = useFreeStatus(item.track, programme && !again && refusal === undefined).data;
   const bookAgain = useBookAgain();
+  // 002:T250: new bookings turned off, before the sheet or while the student books.
+  const newBookings = useNewBookingsOpen();
+  const turnedOffBy = useTurnedOffWhileBooking();
   const me = useMe().data;
   const timesLine = useWeeklyTimesLine();
   const studentZone = me?.timezone;
@@ -382,7 +386,11 @@ function Booking({
     } catch (caught: unknown) {
       const code = errorCodeOf(caught);
       const refusal = timesRefusalOf(caught);
-      if (code === 'SLOT_TAKEN') {
+      const turnedOff = turnedOffBy(caught);
+      if (turnedOff !== undefined) {
+        setLastTaken(null);
+        setFailure(turnedOff);
+      } else if (code === 'SLOT_TAKEN') {
         const named = errorDetailsOf(caught).find(({ path }) => path === 'slotId')?.code;
         const slotId = named ?? (picked.length === 1 ? picked[0] : undefined);
         const slot = slots.find((one) => one.slotId === slotId);
@@ -460,7 +468,7 @@ function Booking({
       onClose();
       router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
     } catch (caught: unknown) {
-      setFailure(againRefusalOf(caught));
+      setFailure(turnedOffBy(caught) ?? againRefusalOf(caught));
     } finally {
       setBusy(null);
     }
@@ -480,48 +488,51 @@ function Booking({
     );
   }
 
-  const actions =
-    refusal !== undefined ? (
-      <Text variant="callout" align="center">
-        {t(pricingRefusalKey(refusal))}
-      </Text>
-    ) : (
-      <View style={{ gap: tokens.space['2'] }}>
-        {again ? (
-          <Button
-            label={t('student.bookAgain.action')}
-            layout="block"
-            loading={busy === 'again'}
-            disabled={busy !== null || !complete}
-            onPress={() => void proceedAgain()}
-          />
-        ) : null}
-        {freeOpen ? (
-          <Button
-            label={t('student.freeAssessment.bookFree')}
-            layout="block"
-            loading={busy === 'free'}
-            disabled={busy !== null || !complete}
-            onPress={() => void proceedFree()}
-          />
-        ) : null}
-        {again ? null : (
-          <Button
-            // 002:T235: «متابعة إلى دفع التقييم» on a programme package, its assessment paid next.
-            label={t(
-              programme
-                ? 'student.booking.continueToAssessment'
-                : 'student.booking.continueToPayment',
-            )}
-            variant={freeOpen ? 'secondary' : 'primary'}
-            layout="block"
-            loading={busy === 'pay'}
-            disabled={busy !== null || !complete}
-            onPress={() => void proceed()}
-          />
-        )}
-      </View>
-    );
+  const actions = !newBookings ? (
+    <Text variant="callout" align="center">
+      {t('student.booking.newBookings.off')}
+    </Text>
+  ) : refusal !== undefined ? (
+    <Text variant="callout" align="center">
+      {t(pricingRefusalKey(refusal))}
+    </Text>
+  ) : (
+    <View style={{ gap: tokens.space['2'] }}>
+      {again ? (
+        <Button
+          label={t('student.bookAgain.action')}
+          layout="block"
+          loading={busy === 'again'}
+          disabled={busy !== null || !complete}
+          onPress={() => void proceedAgain()}
+        />
+      ) : null}
+      {freeOpen ? (
+        <Button
+          label={t('student.freeAssessment.bookFree')}
+          layout="block"
+          loading={busy === 'free'}
+          disabled={busy !== null || !complete}
+          onPress={() => void proceedFree()}
+        />
+      ) : null}
+      {again ? null : (
+        <Button
+          // 002:T235: «متابعة إلى دفع التقييم» on a programme package, its assessment paid next.
+          label={t(
+            programme
+              ? 'student.booking.continueToAssessment'
+              : 'student.booking.continueToPayment',
+          )}
+          variant={freeOpen ? 'secondary' : 'primary'}
+          layout="block"
+          loading={busy === 'pay'}
+          disabled={busy !== null || !complete}
+          onPress={() => void proceed()}
+        />
+      )}
+    </View>
+  );
   /**
    * The fixed summary (50ب9): how many times a week, then the assessment's day and time (the
    * earliest chosen, FR-770, in the teacher's zone), or on «احجز مجددًا» that nothing is paid now;

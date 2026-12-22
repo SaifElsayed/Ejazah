@@ -42,6 +42,7 @@ import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { CHECKOUT_CURRENT_QUERY_KEY, quotedOf, useCheckoutCurrent, usePay } from '../api';
+import { useTurnedOffWhileBooking } from '../new-bookings';
 import { OrderSummary } from '../components/OrderSummary';
 import { PayWithin } from '../components/PayWithin';
 import { useSecondsLeft } from '../countdown';
@@ -123,6 +124,7 @@ function OpenCheckout({
   const seconds = useSecondsLeft(hold.payBy);
   const pay = usePay(hold.holdId);
   const [refused, setRefused] = useState<'changed' | 'expired' | ErrorMessage | null>(null);
+  const turnedOffBy = useTurnedOffWhileBooking();
   const { summary } = hold;
   const amount = summaryPrice(summary, locale);
   const assessed = hold.assessment !== undefined;
@@ -159,9 +161,11 @@ function OpenCheckout({
         } else {
           const country = pricingRefusalOf(error);
           setRefused(
-            country === undefined
-              ? genericErrorKey(error, 'common.state.actionError')
-              : { key: pricingRefusalKey(country) },
+            // 002:T250: new bookings turned off since the hold.
+            turnedOffBy(error) ??
+              (country === undefined
+                ? genericErrorKey(error, 'common.state.actionError')
+                : { key: pricingRefusalKey(country) }),
           );
         }
       },

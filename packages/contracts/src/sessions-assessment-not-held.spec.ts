@@ -11,10 +11,12 @@ import { describe, expect, it } from 'vitest';
 import { idempotentProcedures, isIdempotentProcedure } from './idempotent-procedures.js';
 import {
   PARTICIPANT_REASON_MAX_LENGTH,
+  sessionNotHeldClaim,
   sessionsAssessmentNotHeldAnswerInput,
   sessionsAssessmentNotHeldAnswerOutput,
   sessionsAssessmentNotHeldClaimInput,
   sessionsAssessmentNotHeldClaimOutput,
+  sessionsAssessmentNotHeldOptionsOutput,
   sessionsAssessmentNotHeldRefusalCause,
   sessionsGetOutput,
   sessionsPostponeRefusalCause,
@@ -64,6 +66,65 @@ describe('sessions.assessmentNotHeld.claim', () => {
     expect(
       sessionsAssessmentNotHeldClaimOutput.safeParse({ ...output, answerBy: '2026-12-04' }).success,
     ).toBe(false);
+  });
+});
+
+// 002:T247 (batch DC-B; SRS DEC-118 as amended): the claim's new time, each field additive, so an
+// installed app's calls and the reads it already knows stand.
+describe('the claim’s new time (002:T247)', () => {
+  const TIME_ID = '0199d0a0-0000-7000-8000-00000000d001';
+  const requested = {
+    localDate: '2026-12-14',
+    startTimeLocal: '20:00',
+    timezone: 'Africa/Cairo',
+    startsAt: '2026-12-14T18:00:00.000Z',
+  };
+
+  it('the claim takes a make-up time and its local date, and stands without them', () => {
+    const named = { ...claimed, makeupTimeId: TIME_ID, localDate: '2026-12-14' };
+    expect(sessionsAssessmentNotHeldClaimInput.parse(named)).toEqual(named);
+    expect(sessionsAssessmentNotHeldClaimInput.parse(claimed)).toEqual(claimed);
+    expect(
+      sessionsAssessmentNotHeldClaimInput.safeParse({ ...named, localDate: '14/12/2026' }).success,
+    ).toBe(false);
+  });
+
+  it('the waiting claim carries it, or nothing', () => {
+    const waiting = {
+      by: 'teacher',
+      reason: 'سبب',
+      claimedAt: '2026-12-12T10:00:00.000Z',
+      answerBy: '2026-12-14T06:00:00.000Z',
+    };
+    expect(sessionNotHeldClaim.parse({ ...waiting, requested })).toEqual({ ...waiting, requested });
+    expect(sessionNotHeldClaim.parse(waiting)).toEqual(waiting);
+  });
+
+  it('an agreement answers the make-up booked, or that the time was no longer free', () => {
+    const agreed = {
+      sessionId: TIME_ID,
+      answer: 'agreed',
+      answeredAt: '2026-12-12T10:00:00.000Z',
+    };
+    const makeup = { makeupSessionId: TIME_ID, startsAt: requested.startsAt };
+    expect(sessionsAssessmentNotHeldAnswerOutput.parse({ ...agreed, makeup })).toEqual({
+      ...agreed,
+      makeup,
+    });
+    expect(
+      sessionsAssessmentNotHeldAnswerOutput.parse({ ...agreed, timeUnavailable: true }),
+    ).toEqual({ ...agreed, timeUnavailable: true });
+  });
+
+  it('the options answer the times and the window’s days', () => {
+    const answer = {
+      times: [{ ...requested, makeupTimeId: TIME_ID, durationMinutes: 45 }],
+      windowDays: 7,
+    };
+    expect(sessionsAssessmentNotHeldOptionsOutput.parse(answer)).toEqual(answer);
+    expect(sessionsAssessmentNotHeldOptionsOutput.parse({ ...answer, times: [] }).times).toEqual(
+      [],
+    );
   });
 });
 

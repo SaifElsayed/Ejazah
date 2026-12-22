@@ -368,6 +368,8 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
     const { s } = real(1);
     const listed = await s.verified().settings.list();
     expect(listed.topSwitches).toEqual([
+      // 002:T250 (rule d; DEC-165): every new booking, the first.
+      'new_bookings_enabled',
       'programme_enabled',
       'recitation_programme_enabled',
       'book_again_enabled',

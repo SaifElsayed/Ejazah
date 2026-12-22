@@ -192,6 +192,7 @@ describe.each(DIRECTIONS)('visibleTeachers, $name (T010)', ({ own }) => {
           photoKey: null,
           bio: 'Spec bio',
           qualificationSummary: 'Spec qualification',
+          yearsTeaching: null,
           averageRating: '4.5',
           reviewCount: 12,
         },

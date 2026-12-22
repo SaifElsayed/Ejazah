@@ -441,8 +441,26 @@ describe('approve issues one ijazah (T007, FR-605, R-402)', () => {
     const { answer } = await approve(w);
     const read = await database.$transaction((tx) => requests.of(tx, [w.enrollmentId]), OPTIONS);
     expect([...read.entries()]).toEqual([
-      [w.enrollmentId, { status: 'approved', ijazahId: answer.answer.ijazahId }],
+      [
+        w.enrollmentId,
+        { status: 'approved', riwaya: 'حفص عن عاصم', ijazahId: answer.answer.ijazahId },
+      ],
     ]);
+  });
+
+  // 002:T240: a correction after the approval re-freezes the ijazah and never its decided request
+  // (005:T032), so the request says the riwaya its certificate prints.
+  it("answers an approved request the riwaya its ijazah prints, not the request's own", async () => {
+    const w = await world();
+    const { answer } = await approve(w);
+    const read = await database.$transaction(async (tx) => {
+      await tx.ijazah.update({
+        where: { id: answer.answer.ijazahId },
+        data: { riwayaPrinted: 'ورش عن نافع' },
+      });
+      return requests.of(tx, [w.enrollmentId]);
+    }, OPTIONS);
+    expect(read.get(w.enrollmentId)?.riwaya).toBe('ورش عن نافع');
   });
 
   // The review's MAJOR on lane C (2026-11-17): the ijazah's insert takes FOR KEY SHARE on the

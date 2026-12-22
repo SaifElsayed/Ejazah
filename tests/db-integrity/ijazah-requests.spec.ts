@@ -692,6 +692,9 @@ describe("the student's deletion and the enrollment reads (T006, Q14 (a), Q4 (a)
       (tx) => requests.of(tx, [first.enrollmentId, second.enrollmentId]),
       OPTIONS,
     );
-    expect([...answer.entries()]).toEqual([[first.enrollmentId, { status: 'pending' }]]);
+    // 002:T240: with the riwaya frozen at the send.
+    expect([...answer.entries()]).toEqual([
+      [first.enrollmentId, { status: 'pending', riwaya: 'حفص عن عاصم' }],
+    ]);
   });
 });

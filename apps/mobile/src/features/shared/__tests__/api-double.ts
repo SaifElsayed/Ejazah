@@ -282,3 +282,17 @@ export function apiError(
 }
 
 export const tokens = { accessToken: 'access-1', refreshToken: 'refresh-1' };
+
+/** 002:T250 (SRS DEC-165): `platform.publicConfig` as a server whose new bookings are turned off. */
+export function newBookingsOff(fake: FakeApi): void {
+  const { publicConfig } = fake.value.client;
+  const on = publicConfig.getMockImplementation();
+  if (on === undefined) throw new Error('no public configuration to turn new bookings off in');
+  publicConfig.mockImplementation(async () => ({ ...(await on()), newBookings: false }));
+}
+
+/** 002:T250: a new booking's refusal while they are off. */
+export const NEW_BOOKINGS_OFF = [
+  { path: 'cause', code: 'feature_off' },
+  { path: 'switch', code: 'new_bookings' },
+] as const;

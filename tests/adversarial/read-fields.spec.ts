@@ -175,6 +175,25 @@ describe.each(directions)(
       }
     });
 
+    // PR #183 r1 M2 (002:T248, SRS DEC-163): the years of teaching on the public page.
+    it('discovery.teacher’s yearsTeaching: read by a student of the teacher’s gender; the other gender reads no profile', async () => {
+      const surface = await discoverySurface();
+      const own = await surface.assessmentProgramme(requester);
+      const theirs = await surface.assessmentProgramme(other);
+      if (database === undefined) throw new Error('no database');
+      await database.teacherProfile.update({
+        where: { userId: own.teacher.userId },
+        data: { yearsTeaching: 12 },
+      });
+      const teacherId = own.teacher.userId;
+      const profile = await own.student.caller.discovery.teacher({ teacherId });
+      expect(profile.yearsTeaching).toBe(12);
+      await expectAnswersAsNonexistent(
+        () => theirs.student.caller.discovery.teacher({ teacherId }),
+        () => theirs.student.caller.discovery.teacher({ teacherId: randomUUID() }),
+      );
+    });
+
     it('discovery.teacher’s bookAgainOpen: true on the ijazah package for the assessed student (006:T046), false for another; the other gender reads no profile', async () => {
       const surface = await discoverySurface();
       const own = await surface.assessmentProgramme(requester);

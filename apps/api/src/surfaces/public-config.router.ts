@@ -45,6 +45,8 @@
 // chat's files are turned on, by chat's own read of `chat_attachments_enabled`. 004:T090 (DEC-132):
 // and whether the move request is, by sessions' own read of `move_request_enabled`. 004:T093 (DEC-144,
 // FR-517): `room_end_warning_minutes`, so the room's timer turns into the warning in its last minutes.
+// 002:T250 (DEC-165): and whether a new booking may start, by booking's own read of
+// `new_bookings_enabled`.
 import {
   checkoutPolling,
   publicConfigOutput,
@@ -52,7 +54,7 @@ import {
   termsVersion,
 } from '@ijazah/contracts';
 import { z } from 'zod';
-import { RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
+import { newBookingsOn, RENEWAL_PAY_DAYS_SETTING } from '../modules/booking/index.js';
 import { switchOnOf } from '../modules/catalog/index.js';
 import { chatAttachmentsOn } from '../modules/chat/index.js';
 import { TEACHER_SHARE_SETTING } from '../modules/payments/index.js';
@@ -118,6 +120,7 @@ export const platformRouter = createAppRouter({
       postponement,
       notificationCentre,
       roomEndWarningMinutes,
+      newBookings,
     ] = await Promise.all([
       settings.read(TERMS_VERSION_SETTING, termsVersion),
       read('confirmationTimeoutSeconds'),
@@ -147,6 +150,8 @@ export const platformRouter = createAppRouter({
       notificationCentreOn(settings),
       // 004:T093: the room's end warning.
       settings.read(ROOM_END_WARNING_SETTING, wholeNonNegative),
+      // 002:T250: new bookings turned on.
+      newBookingsOn(settings),
     ]);
     const { paymentMode } = ctx.services.publicConfig;
     if (paymentMode === undefined) {
@@ -174,6 +179,7 @@ export const platformRouter = createAppRouter({
       postponement,
       notificationCentre,
       roomEndWarningMinutes,
+      newBookings,
     };
   }),
 });

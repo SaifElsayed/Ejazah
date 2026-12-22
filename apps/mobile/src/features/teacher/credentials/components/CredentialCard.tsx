@@ -1,9 +1,9 @@
-// T059 (FR-153, FR-ISNAD-5): one credential on the credentials page. Its subject and its status;
+// T059 (FR-153, FR-ISNAD-5): one credential; 002:T240: drawn on its own page (`Credential`), the list
+// having rows (`CredentialRow`). Its subject and its status;
 // approved, the riwaya and the tariq, when it was verified with the length of its chain, and the
 // chain itself, read-only, with the holder last; otherwise the date it was sent. The PDF row is named
 // after its subject (the file's own name is not stored, owner's decision 2026-10-21) with its size
-// when the upload recorded one; an approved credential's PDF opens through a signed link. A
-// credential waiting on a document opens its request.
+// when the upload recorded one; an approved credential's PDF opens through a signed link.
 // T110: a rejected credential says the reviewer's reason under its subject (spec.md, Edge cases).
 // 002:T209 (FR-153 as amended): an ijazah is named by its riwaya, «إجازة برواية …» (the listed one,
 // else the transcribed one of an old row), the subject only on an old row with neither; approved, the
@@ -31,12 +31,10 @@ const STATUS: Readonly<
 export function CredentialCard({
   credential,
   dated,
-  onOpenRequest,
   onOpenFile,
 }: {
   readonly credential: CredentialSummary;
   readonly dated: (instant: string) => string;
-  readonly onOpenRequest: () => void;
   readonly onOpenFile: () => void;
 }) {
   const t = useT();
@@ -48,10 +46,7 @@ export function CredentialCard({
   const approved = credential.status === 'approved';
   const generations = credential.chain ?? [];
   return (
-    <Card
-      variant={approved ? 'accent' : 'default'}
-      {...(credential.status === 'needs_document' ? { onPress: onOpenRequest } : {})}
-    >
+    <Card variant={approved ? 'accent' : 'default'}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['2'] }}>
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text variant="headline">{title}</Text>

@@ -287,6 +287,8 @@ const SETTINGS: Record<string, unknown> = {
   makeup_past_horizon_days: 14,
   // 004:T093 (SRS DEC-144, §3.14): the room's timer warns 5 minutes before the scheduled end.
   room_end_warning_minutes: 5,
+  // 002:T250 (SRS §3.14, DEC-165): every new booking, on.
+  new_bookings_enabled: 1,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -533,6 +535,6 @@ describe('the seed (T074)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
     // (169 + 6); the two assessment fees now in US cents.
-    expect(counts).toEqual([{ subjects: '5', settings: '175', admins: '1' }]);
+    expect(counts).toEqual([{ subjects: '5', settings: '176', admins: '1' }]);
   });
 });

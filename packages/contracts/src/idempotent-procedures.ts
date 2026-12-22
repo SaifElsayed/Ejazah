@@ -185,6 +185,8 @@ export const idempotentProcedures = [
   'pricingCountries.setEnabled',
   'pricingCountries.setForUser',
   'pricingCountries.liftForUser',
+  // 002:T242 (diff C G15; the owner's Q8 (a)): `POST /uploads/chat`, outside tRPC, under its optional key.
+  'uploads.chat',
 ] as const;
 
 /** A scope the idempotency service accepts: one of the keyed procedures. */

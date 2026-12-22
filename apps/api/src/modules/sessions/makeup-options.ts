@@ -55,6 +55,13 @@
 // request reads its own times through `readingIn`: the window it names (`move-request.ts`), its own
 // request's held time left out.
 //
+// 002:T247 (batch DC-B; SRS DEC-118 as amended): THE NEW TIME A CLAIM HOLDS. A «did not happen» claim
+// still waiting for its answer holds the new time it asks for exactly as a pending move request holds
+// its own, to every reading of this file, until its close (`not-held-deadline.ts`), read from the
+// programme through booking's `heldRedoTimesAmong`. A programme no longer awaiting its offer, an
+// enrollment no longer confirmed or a session no longer claimed holds nothing. The agreement writes
+// its answer before it reads its own time, so its own hold is already gone.
+//
 // 004:T091 of specs/004-sessions (SRS DEC-111's fallback behind its switch; the owner's R6, R7 (a)):
 // THE PLACEMENT AT THE PACKAGE'S END is `makeup_end_placement_enabled`, a top switch, off by default.
 // On, today's rules above. Off, the remedy is never placed on the proposal: with no free occurrence
@@ -86,6 +93,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { keptMakeupTimesOf, type MakeupTimeRow } from '../catalog/index.js';
+import { claimedTimesOf } from './assessment-not-held.repository.js';
 import { type HeldMoveTime, heldMoveTimesAmong } from './cancellation.repository.js';
 import type { EnrollmentSide, ProgrammeState } from './enrollment-side.port.js';
 import {
@@ -95,6 +103,7 @@ import {
 } from './makeup-options.repository.js';
 import { moveRequestLapsesAt } from './move-request-deadline.js';
 import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
+import { answerClosesAtOf, readAnswerHours, redoStartsAt } from './not-held-deadline.js';
 import {
   type ReservationReads,
   type ReservedTime,
@@ -219,6 +228,11 @@ export interface MakeupOptionsStore {
     window: { readonly from: Date; readonly to: Date },
     exceptRequestId?: string,
   ): Promise<readonly HeldMoveTime[]>;
+  /** 002:T247: the claimed sessions' times (`claimedTimesOf`); a store with none reads no claim's. */
+  claimedTimesOf?(
+    tx: Transaction,
+    sessionIds: readonly string[],
+  ): Promise<ReadonlyMap<string, { readonly startsAt: Date; readonly endsAt: Date }>>;
 }
 
 export const makeupOptionsStore: MakeupOptionsStore = {
@@ -227,6 +241,7 @@ export const makeupOptionsStore: MakeupOptionsStore = {
   reservedTimesOf: (tx, userIds, window, reads) => reservedTimesOf(tx, userIds, window, reads),
   postponedAtOf,
   heldMoveTimesAmong,
+  claimedTimesOf,
 };
 
 export interface MakeupOccurrences {
@@ -286,7 +301,9 @@ function heldInstantsOf(
 }
 
 export interface MakeupOccurrencesDependencies {
-  readonly enrollments: Pick<EnrollmentSide, 'enrollmentFor' | 'heldTimesOf' | 'programmeTimesOf'>;
+  /** 002:T247: `heldRedoTimesAmong` absent in a spec's side alone, which then reads no claim's time. */
+  readonly enrollments: Pick<EnrollmentSide, 'enrollmentFor' | 'heldTimesOf' | 'programmeTimesOf'> &
+    Partial<Pick<EnrollmentSide, 'heldRedoTimesAmong'>>;
   readonly settings: SettingsReader;
   readonly store?: MakeupOptionsStore;
 }
@@ -438,6 +455,42 @@ export function createMakeupOccurrences({
     return heldInstantsOf(held, notice, now);
   }
 
+  /** 002:T247: the times waiting claims hold near `reach`, lapsed ones and moved sessions' dropped. */
+  async function redosNear(
+    tx: Transaction,
+    subject: MakeupSubject,
+    reach: { readonly from: Date; readonly to: Date },
+    now: Date,
+  ): Promise<readonly HeldInstant[]> {
+    if (enrollments.heldRedoTimesAmong === undefined || store.claimedTimesOf === undefined) {
+      return [];
+    }
+    const held = await enrollments.heldRedoTimesAmong(tx, subject, reach);
+    if (held.length === 0) return [];
+    const [hours, claimed] = await Promise.all([
+      readAnswerHours(settings),
+      store.claimedTimesOf(
+        tx,
+        held.map(({ sessionId }) => sessionId),
+      ),
+    ]);
+    return held.flatMap(({ sessionId, claimedAt, requested, studentUserId, teacherUserId }) => {
+      const session = claimed.get(sessionId);
+      const closesAt = answerClosesAtOf(claimedAt, requested, hours);
+      if (session === undefined || closesAt.getTime() <= now.getTime()) return [];
+      const startsAt = redoStartsAt(requested);
+      const seconds = unixSeconds(session.endsAt) - unixSeconds(session.startsAt);
+      return [
+        {
+          startsAt,
+          endsAt: new Date(addSeconds(startsAt, seconds)),
+          studentUserId,
+          teacherUserId,
+        },
+      ];
+    });
+  }
+
   /** The occurrences starting in `window` and each one's state (this file's head). */
   async function readIn(
     tx: Transaction,
@@ -470,7 +523,7 @@ export function createMakeupOccurrences({
       to: new Date(Math.max(...candidates.map(({ endsAt }) => endsAt.getTime()))),
     };
     const student = [subject.studentUserId];
-    const [sessions, held, programme, reserved, moves] = await Promise.all([
+    const [sessions, held, programme, reserved, requests, redos] = await Promise.all([
       store.partiedSessionsBetween(tx, subject, reach),
       enrollments.heldTimesOf(tx, student, reach),
       // The student's other active programmes' weekly times (006:T005, N-12).
@@ -478,7 +531,10 @@ export function createMakeupOccurrences({
       store.reservedTimesOf(tx, student, reach, enrollments),
       // 004:T090: the times pending move requests hold.
       heldNear(tx, subject, reach, now, exceptRequestId),
+      // 002:T247: the new times waiting claims hold, treated as those.
+      redosNear(tx, subject, reach, now),
     ]);
+    const moves = [...requests, ...redos];
     const studentsTimes = [
       ...held,
       ...programme,

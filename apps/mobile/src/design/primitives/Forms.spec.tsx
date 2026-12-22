@@ -109,6 +109,30 @@ describe('Input', () => {
   });
 });
 
+describe('Input, bare (002:T242)', () => {
+  it('has no edge and no fill of its own, focused or in error; another field keeps both', async () => {
+    await inBothDirections(
+      () => (
+        <>
+          <Input value="" onChangeText={() => undefined} placeholder="bare" bare error />
+          <Input value="" onChangeText={() => undefined} placeholder="own" />
+        </>
+      ),
+      async () => {
+        await fireEvent(screen.getByPlaceholderText('bare'), 'focus');
+        expect(styleOf(screen.getByPlaceholderText('bare'))).toMatchObject({
+          borderWidth: 0,
+          backgroundColor: 'transparent',
+        });
+        expect(styleOf(screen.getByPlaceholderText('own'))).toMatchObject({
+          borderWidth: tokens.borderWidth.hairline,
+          backgroundColor: colour('light', 'bg'),
+        });
+      },
+    );
+  });
+});
+
 describe('InputGroup', () => {
   it('holds a leading icon, the control and a trailing button in one border', async () => {
     const onPress = jest.fn();

@@ -46,11 +46,17 @@ export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
 export { notHeldAgreedOf } from './assessment-not-held.service.js';
 // 004:T106 (decision 7): a claim still waiting, by the answer's own window and setting, for the
 // student's home's `assessmentClaimWaiting`.
+export { waitingClaimOf } from './assessment-not-held.service.js';
+// 002:T247: the claim's close and its new time, for booking's outcome and its programme's columns.
 export {
+  answerClosesAtOf,
+  NOT_HELD_ANSWER_LEAD_SETTING,
   NOT_HELD_ANSWER_SETTING,
+  type NotHeldAnswerHours,
   readAnswerHours,
-  waitingClaimOf,
-} from './assessment-not-held.service.js';
+  type RedoTime,
+} from './not-held-deadline.js';
+export type { HeldRedoTime } from './assessment-not-held.port.js';
 
 /**
  * T034 (R-209, FR-368, FR-369): an enrollment's sessions, written on the confirmation's
@@ -365,8 +371,21 @@ export {
   type CancellationServices,
   type CancellationStore,
   cancellationStore,
+  requestedStartOf,
 } from './cancellation.service.js';
 export { pendingCancellationsAmong } from './cancellation.repository.js';
+/**
+ * 002:T248 (SRS DEC-163): what the notification centre's rows read of sessions, for booking's
+ * `createNotificationDetails`: the viewer's own sessions, the move requests sent on them, and when an
+ * enrollment's first session stands. No lock, no write.
+ */
+export {
+  firstSessionStartsAmong,
+  moveRequestsAmong,
+  type NotifiedMoveRequestRow,
+  notifiedSessionsOf,
+  type NotifiedSessionRow,
+} from './notified-sessions.repository.js';
 /**
  * T030 of specs/004-sessions (FR-463, FR-465, FR-467; SC-410; Q6 (a)): the one hand-off of a remedy
  * to its enrollment's compensation case, on the caller's transaction under contracts/kernel.md's

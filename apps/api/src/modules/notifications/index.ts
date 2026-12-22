@@ -80,10 +80,13 @@ export {
 // 005:T029 (FR-NOTIF-2, FR-632; SRS DEC-142): the notification centre, `notifications.*` of the user
 // surface (`AppServices.notifications`), mounted by `app.router.ts`; `platform.publicConfig` answers its
 // switch. The account's zone is identity's, handed in by `main.ts` (`accountTimezone`), so this module
-// still imports no other.
+// still imports no other. 002:T248 (SRS DEC-163): so are the rows' names and times (`detailsOf`),
+// booking's `createNotificationDetails`.
 export { notificationsRouter } from './notifications.router.js';
 export {
   type CentreLog,
+  type CentreRowDetails,
+  type CentreRowIds,
   NOTIFICATION_CENTRE_SETTING,
   type NotificationCentre,
   notificationCentreOn,
@@ -94,10 +97,12 @@ export function createNotificationCentre({
   database,
   settings,
   timezoneOf,
+  detailsOf,
 }: {
   readonly database: Database;
   readonly settings: SettingsReader;
   readonly timezoneOf: NotificationCentreStore['timezoneOf'];
+  readonly detailsOf: NotificationCentreStore['detailsOf'];
 }): NotificationCentre {
   return createCentre({
     transactions: transactionsOver(database),
@@ -109,6 +114,7 @@ export function createNotificationCentre({
       markOneRead,
       markAllReadOf,
       timezoneOf,
+      detailsOf,
       clock: clockTimestamp,
     },
   });

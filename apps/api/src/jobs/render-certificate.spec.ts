@@ -51,6 +51,8 @@ interface World {
   readonly lines: { level: string; fields: Record<string, unknown>; message: string }[];
   readonly cases: CertificateCase[];
   readonly runs: TypstRun[];
+  /** 002:T240: the pages' pictures cannot be drawn. */
+  pagesFail?: boolean;
   /** Called inside the stand-in render, after the case is read (a re-render landing mid-render). */
   duringRender?: () => void;
 }
@@ -123,7 +125,7 @@ function stepsOf(world: World): CertificateRenderSteps {
   };
 }
 
-/** The runner's stand-in: reads the case the job wrote, writes a PDF naming the generation read. */
+/** The runner's stand-in: reads the case the job wrote, writes a PDF, or two pages as pictures. */
 function runnerOf(world: World) {
   return async (run: TypstRun): Promise<void> => {
     world.runs.push(run);
@@ -131,8 +133,14 @@ function runnerOf(world: World) {
     world.cases.push(
       JSON.parse(await readFile(join(folder, 'case.json'), 'utf8')) as CertificateCase,
     );
+    const output = run.args.at(-1) ?? '';
+    if (output.endsWith('.png')) {
+      if (world.pagesFail === true) throw new Error('no picture');
+      for (const page of ['1', '2']) await writeFile(output.replace('{p}', page), PNG);
+      return;
+    }
     world.duringRender?.();
-    await writeFile(run.args.at(-1) ?? '', `%PDF-stand-in`);
+    await writeFile(output, `%PDF-stand-in`);
   };
 }
 
@@ -146,6 +154,7 @@ function jobOf(world: World, bin: string | null = TYPST) {
         if (body === undefined) throw new Error('nothing stored there');
         return { body, contentType: 'image/png' };
       },
+      exists: async (key) => world.files.has(key),
       put: async (key, body) => {
         world.files.set(key, body);
       },
@@ -163,6 +172,12 @@ function jobOf(world: World, bin: string | null = TYPST) {
     clock: () => NOW,
   });
 }
+
+/** 002:T240: a generation's PDF and its two pages' pictures. */
+const filesOf = (generation: number): string[] =>
+  ['pdf', 'page-1.png', 'page-2.png'].map(
+    (end) => `certificates/${IJAZAH}/${String(generation)}.${end}`,
+  );
 
 const observe = (world: World) => ({
   row: { ...world.row },
@@ -192,7 +207,7 @@ describe('render-certificate (T008)', () => {
         certificateStorageKey: `certificates/${IJAZAH}/0.pdf`,
         signatureStorageKey: SIGNATURE_KEY,
       },
-      files: [`certificates/${IJAZAH}/0.pdf`, SIGNATURE_KEY].sort(),
+      files: [...filesOf(0), SIGNATURE_KEY].sort(),
       removed: [],
     });
   });
@@ -201,8 +216,10 @@ describe('render-certificate (T008)', () => {
     const world = worldOf();
     const job = jobOf(world);
     await job.handle(renderCertificatePayload(IJAZAH, 0));
+    // The PDF, then its pages' pictures.
+    expect(world.runs).toHaveLength(2);
     await job.handle(renderCertificatePayload(IJAZAH, 0));
-    expect(world.runs).toHaveLength(1);
+    expect(world.runs).toHaveLength(2);
     expect(world.lines.at(-1)?.fields).toEqual({
       ijazahId: IJAZAH,
       generation: 0,
@@ -213,7 +230,9 @@ describe('render-certificate (T008)', () => {
   it('hands the template the ijazah’s printed fields, both genders and both calendars', async () => {
     const world = worldOf();
     await jobOf(world).handle(renderCertificatePayload(IJAZAH, 0));
-    expect(world.cases).toEqual([
+    // 002:T240: the picture is of the certificate itself, so its case is the same.
+    expect(world.cases[1]).toEqual(world.cases[0]);
+    expect(world.cases.slice(0, 1)).toEqual([
       {
         language: 'ar',
         teacherGender: 'male',
@@ -254,7 +273,7 @@ describe('render-certificate (T008)', () => {
   it('still renders an ijazah stored in English in English', async () => {
     const world = worldOf({}, 'en');
     await jobOf(world).handle(renderCertificatePayload(IJAZAH, 0));
-    expect(world.cases).toEqual([
+    expect(world.cases.slice(0, 1)).toEqual([
       expect.objectContaining({
         language: 'en',
         subjectName: 'The Holy Quran',
@@ -328,7 +347,7 @@ describe('render-certificate (T008)', () => {
     };
     await jobOf(world).handle(renderCertificatePayload(IJAZAH, 1));
     expect(world.row.renderedAt).toBeNull();
-    expect(world.removed).toEqual([`certificates/${IJAZAH}/1.pdf`]);
+    expect(world.removed).toEqual(filesOf(1));
     expect(world.files.has(`certificates/${IJAZAH}/0.pdf`)).toBe(false);
   });
 
@@ -337,13 +356,35 @@ describe('render-certificate (T008)', () => {
       renderGeneration: 2,
       certificateStorageKey: `certificates/${IJAZAH}/1.pdf`,
     });
-    world.files.set(`certificates/${IJAZAH}/1.pdf`, PNG);
+    for (const file of filesOf(1)) world.files.set(file, PNG);
     await jobOf(world).handle(renderCertificatePayload(IJAZAH, 2));
     expect(world.row.certificateStorageKey).toBe(`certificates/${IJAZAH}/2.pdf`);
-    expect(world.removed).toEqual([`certificates/${IJAZAH}/1.pdf`]);
+    expect(world.removed).toEqual(filesOf(1));
+    expect([...world.files.keys()].sort()).toEqual([...filesOf(2), SIGNATURE_KEY].sort());
+  });
+
+  // 002:T240: `certificatePageKeys` counts from page 1, so a delivery cut short leaves none counted.
+  it('keeps the pages from the last to the first, after the PDF', async () => {
+    const world = worldOf();
+    await jobOf(world).handle(renderCertificatePayload(IJAZAH, 0));
+    const [pdf, first, second] = filesOf(0);
+    expect([...world.files.keys()]).toEqual([SIGNATURE_KEY, pdf, second, first]);
+  });
+
+  // 002:T240: the certificate is the PDF; a picture that fails leaves the page with the download only.
+  it('still records the PDF when its pages’ pictures cannot be drawn, said by ids', async () => {
+    const world = worldOf();
+    world.pagesFail = true;
+    await jobOf(world).handle(renderCertificatePayload(IJAZAH, 0));
+    expect(world.row.renderedAt).toEqual(NOW);
     expect([...world.files.keys()].sort()).toEqual(
-      [`certificates/${IJAZAH}/2.pdf`, SIGNATURE_KEY].sort(),
+      [`certificates/${IJAZAH}/0.pdf`, SIGNATURE_KEY].sort(),
     );
+    expect(world.lines[0]).toEqual({
+      level: 'warn',
+      fields: { ijazahId: IJAZAH, generation: 0, reason: 'pages_failed', errorName: 'Error' },
+      message: 'A certificate’s pictures could not be kept',
+    });
   });
 
   it('refuses to render without the signature copy: signature_missing, by ids only, nothing written', async () => {

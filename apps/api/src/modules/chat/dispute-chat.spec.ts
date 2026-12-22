@@ -55,6 +55,7 @@ function row(n: number, sender: string, extra: Partial<ChatMessageRow> = {}): Ch
     body: `message ${n}`,
     attachmentFilename: null,
     attachmentMime: null,
+    attachmentSizeBytes: null,
     sentAt: SENT_AT[n] ?? new Date(Number.NaN),
     purgedAt: null,
     ...extra,
@@ -104,6 +105,7 @@ describe('createDisputeChat (FR-475, R-314)', () => {
         body: null,
         attachmentFilename: 'تسميع.pdf',
         attachmentMime: 'application/pdf',
+        attachmentSizeBytes: null,
       }),
     ]);
     expect(await chat.chatPage(tx, ENROLLMENT, undefined)).toEqual({
@@ -144,6 +146,7 @@ describe('createDisputeChat (FR-475, R-314)', () => {
         body: null,
         attachmentFilename: null,
         attachmentMime: null,
+        attachmentSizeBytes: null,
         purgedAt: new Date('2026-12-01T00:00:00.000Z'),
       }),
     ]);

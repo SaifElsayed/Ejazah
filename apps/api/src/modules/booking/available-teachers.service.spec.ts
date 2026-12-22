@@ -55,6 +55,7 @@ const visibleOf = (id: string, displayName: string): VisibleTeacher => ({
   photoKey: null,
   bio: '',
   qualificationSummary: '',
+  yearsTeaching: null,
   averageRating: null,
   reviewCount: 0,
 });

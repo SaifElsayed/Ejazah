@@ -453,7 +453,7 @@ describe("a deleted account's whole record through users.get (T076; T058's follo
     ['never approved', null],
     ['ever approved', '2026-11-01T09:00:00Z'],
   ])(
-    'a deleted teacher %s: no name, no address, the bio and the qualification summary erased',
+    'a deleted teacher %s: no name, no address, the bio, the qualification summary and the years of teaching erased',
     async (_label, approvedAt) => {
       const userId = await makeUser(db, { password_hash: await hashPassword(PASSWORD) });
       await insertRow(db, 'user_roles', { user_id: userId, role: 'teacher', status: 'active' });
@@ -461,6 +461,8 @@ describe("a deleted account's whole record through users.get (T076; T058's follo
         user_id: userId,
         bio: 'سيرة المعلّم',
         qualification_summary: 'إجازة في حفص',
+        // 002:T248.
+        years_teaching: 12,
         verification_status: approvedAt === null ? 'pending' : 'approved',
         ...(approvedAt === null ? {} : { approved_at: approvedAt }),
       });
@@ -477,6 +479,11 @@ describe("a deleted account's whole record through users.get (T076; T058's follo
         isMinor: false,
         verificationStatus: approvedAt === null ? 'pending' : 'approved',
       });
+      const { rows } = await db.query<{ years_teaching: number | null }>(
+        'SELECT years_teaching FROM teacher_profiles WHERE user_id = $1',
+        [userId],
+      );
+      expect(rows).toEqual([{ years_teaching: null }]);
     },
   );
 });

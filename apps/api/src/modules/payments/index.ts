@@ -42,6 +42,7 @@ import type { PaymentPort } from '../../platform/ports/payment/payment.port.js';
 import type { NodeHandler } from '../../platform/web/route.js';
 import {
   type CheckoutPrices,
+  newBookingsOn,
   type PaymentOutcomeNotices,
   type ProgrammeLog,
   recordOrderFailed,
@@ -360,7 +361,9 @@ export function createCheckoutServices({
     payment,
     cipher,
     gateway,
-    steps: checkoutStepsOver(database, cipher, notices, now, log, countries, prices, quotes),
+    steps: checkoutStepsOver(database, cipher, notices, now, log, countries, prices, quotes, () =>
+      newBookingsOn(settings),
+    ),
     ...(now === undefined ? {} : { now }),
     ...(log === undefined ? {} : { log }),
     payee: createProgrammePayee({ paymentMode, cipher }),

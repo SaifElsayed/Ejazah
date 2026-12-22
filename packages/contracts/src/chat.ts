@@ -28,10 +28,12 @@ export const chatAttachmentMime = z.enum([
   'application/octet-stream',
 ]);
 
-/** A message's document as the parties see it: its name and its type, never its key. */
+/** A message's document as the parties see it: its name, its type and its size, never its key. */
 export const chatAttachment = z.object({
   filename: z.string(),
   mime: chatAttachmentMime,
+  /** 002:T242: the stored file's bytes; absent for a file older than the column. */
+  size: z.number().int().positive().optional(),
 });
 
 /** One message of an enrollment's chat (app-surface.md, `chat.list`'s item). */
@@ -91,6 +93,7 @@ export const chatSendOutput = chatMessage;
 // R-SEC-3). The upload is a multipart POST outside tRPC: its two fields precede the file, and its
 // 201 answer is parsed by `chatUploadOutput`. A document is reached only through a signed link that
 // expires; no answer carries its storage key.
+// 002:T242: a third field, the optional `idempotencyKey`; an installed app sends none.
 // ---------------------------------------------------------------------------------------------
 
 /** The longest document name, in characters (the multipart field holds at most 256 bytes). */
@@ -106,6 +109,8 @@ export const chatUploadFields = z.object({
     .max(CHAT_FILENAME_MAX_LENGTH)
     // A name, never a path, and nothing a header or a log would read as a control.
     .regex(/^[^\p{Cc}/\\]+$/u),
+  /** 002:T242: the file's own key, so a second send after a lost answer leaves one message; optional. */
+  idempotencyKey: idempotencyKey.optional(),
 });
 
 /** `POST /uploads/chat`'s 201 answer: the message the document became. */

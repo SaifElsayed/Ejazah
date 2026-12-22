@@ -231,6 +231,11 @@ export {
   type RenderSource,
   renderSourceOf,
 } from './certificate-render.repository.js';
+export {
+  CERTIFICATE_PAGE_TYPE,
+  certificatePageKey,
+  certificatePageKeys,
+} from './certificate-pages.js';
 export { printedDate } from './template/certificate-words.js';
 export {
   type CertificateCase,
@@ -238,8 +243,8 @@ export {
   type CertificateLanguage,
   type PrintedDate,
   renderCertificatePdf,
-  // 005:T036: the same certificate as a picture, before the request is sent.
-  renderCertificatePreview,
+  // 005:T036, 002:T240: the same certificate as pictures, before the request is sent and once issued.
+  renderCertificatePages,
   type SignatureImage,
   UnsupportedSignatureType,
 } from './template/certificate-case.js';
@@ -321,7 +326,7 @@ export const certificatesStore: CertificatesStore = {
 /** What the parties' certificates are built over, bound once by `main.ts`. */
 export interface CertificatesServiceDependencies {
   readonly database: Database;
-  readonly storage: Pick<StoragePort, 'temporaryLink'>;
+  readonly storage: Pick<StoragePort, 'temporaryLink' | 'exists'>;
   readonly settings: SettingsReader;
   readonly log: CertificatesLog;
 }

@@ -31,6 +31,7 @@ import {
 } from './packages.js';
 import { studentPrice, studentPricing } from './pricing.js';
 import { chainGeneration } from './teacher-credentials.js';
+import { yearsTeaching } from './teacher-profile.js';
 import { typedLine } from './text.js';
 
 /** The longest name search, in characters, as the admin console's search (`adminSearch`). */
@@ -245,6 +246,8 @@ export const discoveryTeacherOutput = z.object({
   photoUrl: z.string().optional(),
   bio: z.string(),
   qualificationSummary: z.string(),
+  /** 002:T248 (SRS DEC-163): «سنوات التدريس», absent while the teacher has not stated them. */
+  yearsTeaching: yearsTeaching.optional(),
   /** The subjects with an approved credential. */
   subjects: z.array(subjectSummary),
   rating: rating.optional(),

@@ -326,6 +326,8 @@ export function chatMessageOf(row: ChatMessageRow, userId: string): ChatMessage 
           attachment: {
             filename: row.attachmentFilename,
             mime: row.attachmentMime as ChatAttachmentMime,
+            // 002:T242.
+            ...(row.attachmentSizeBytes === null ? {} : { size: row.attachmentSizeBytes }),
           },
         }),
     purged: false,

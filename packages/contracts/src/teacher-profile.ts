@@ -1,7 +1,8 @@
 // T016: the `teacher.profile` namespace of the user surface (specs/003-booking/contracts/
 // app-surface.md "`teacher.profile` — identity"; FR-310, FR-PROFILE-1, FR-PROFILE-7).
 //
-// `update` writes the bio and the qualification summary only: the display name stays
+// `update` writes the bio, the qualification summary and the years of teaching (002:T248) only: the
+// display name stays
 // `account.updateProfile`'s (T158) and the photo `POST /uploads/photos`'. The gender is shown on
 // `get` and named by no input (R-GENDER-6). `published` is the visibility predicate's answer for
 // this teacher as a same-gender student would get it (FR-315).
@@ -15,6 +16,12 @@ import { typedText } from './text.js';
 /** The longest bio the profile takes, in characters. Empty is allowed: the column holds `''`. */
 export const BIO_MAX_LENGTH = 1000;
 
+/** 002:T248 (SRS DEC-163): the most years of teaching the profile takes; the least is 0 (ERD §15 rule 126). */
+export const YEARS_TEACHING_MAX = 60;
+
+/** «سنوات التدريس»: whole years, as the teacher states them. */
+export const yearsTeaching = z.int().min(0).max(YEARS_TEACHING_MAX);
+
 /** `teacher.profile.get`'s answer. */
 export const teacherProfileGetOutput = z.object({
   displayName: z.string(),
@@ -22,6 +29,8 @@ export const teacherProfileGetOutput = z.object({
   photoUrl: z.string().optional(),
   bio: z.string(),
   qualificationSummary: z.string(),
+  /** 002:T248: absent while the teacher has not stated them. Optional, additive. */
+  yearsTeaching: yearsTeaching.optional(),
   gender,
   published: z.boolean(),
   /**
@@ -36,11 +45,15 @@ export const teacherProfileGetOutput = z.object({
 export const teacherProfileUpdateInput = z.object({
   bio: typedText({ max: BIO_MAX_LENGTH }),
   qualificationSummary: typedText({ min: 1, max: QUALIFICATION_MAX_LENGTH }),
+  /** 002:T248: absent keeps what is stored (an installed app sends none), null clears it. */
+  yearsTeaching: yearsTeaching.nullable().optional(),
 });
 
 export const teacherProfileUpdateOutput = z.object({
   bio: z.string(),
   qualificationSummary: z.string(),
+  /** 002:T248: as stored after the write; absent while there are none. */
+  yearsTeaching: yearsTeaching.optional(),
 });
 
 export type TeacherProfileGetOutput = z.infer<typeof teacherProfileGetOutput>;

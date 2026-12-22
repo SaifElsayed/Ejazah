@@ -520,8 +520,8 @@ export async function readBannedSignIn(
 
 /**
  * The one transaction's writes (ADR 0015 D3): the row soft-deleted with its personal fields erased,
- * the provider identities deleted outright, the push tokens removed, a teacher's bio and
- * qualification summary erased. False, and nothing written, when the row is already deleted. The
+ * the provider identities deleted outright, the push tokens removed, a teacher's bio,
+ * qualification summary and years of teaching erased. False, and nothing written, when the row is already deleted. The
  * photo key stays until its file is gone (`clearDeletedPhotoKey`); the role row, the terms and every
  * history row stay.
  *
@@ -552,7 +552,8 @@ export async function eraseAccount(tx: ErasureWriter, userId: string, at: Date):
   if (count !== 1) return false;
   await tx.authIdentity.deleteMany({ where: { userId } });
   await tx.devicePushToken.deleteMany({ where: { userId } });
-  const erased = { bio: '', qualificationSummary: '', photoKey: null };
+  // 002:T248: the years of teaching go with the bio.
+  const erased = { bio: '', qualificationSummary: '', yearsTeaching: null, photoKey: null };
   const { count: neverApproved } = await tx.teacherProfile.updateMany({
     where: { userId, approvedAt: null },
     data: {

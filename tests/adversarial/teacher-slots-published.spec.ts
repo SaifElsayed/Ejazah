@@ -11,6 +11,10 @@
 // answers `published: true`, so the case cannot pass on a predicate that answers false to everyone.
 // The suspended teacher still sees their own slots: drafting goes on (FR-315).
 //
+// 002:T245 (R-GENDER-1/2; 005:T044): the same answer names the student a booked slot is held by. One
+// the server's records hold as of the other gender is never named: the slot still reads booked, to
+// its date, with no name and not as deleted. Run in both directions, the same student named before.
+//
 // Called through the real `teacher.slots` router over the real catalog services and identity's
 // predicate, against Postgres. NOTHING IS LEFT BEHIND: every case runs inside one Prisma interactive
 // transaction that always ends by throwing, and every transaction the services open is that one, so
@@ -49,6 +53,7 @@ import {
   unusedTeacherProfileServices,
   unusedVerificationServices,
 } from '../../apps/api/src/surfaces/services.fixtures.js';
+import { dateColumnOf, timeColumnOf } from '../../packages/time/src/index.js';
 
 const database = whenDatabaseSpecs(() =>
   openDatabase(specDatabaseUrl('DATABASE_URL'), {
@@ -216,6 +221,97 @@ async function teacherWithSlot(tx: Transaction, gender: Gender) {
   );
   return { teacherId, slotId: slot.id };
 }
+
+/** A student of `gender` with a confirmed enrollment on `slotId`, its one session on 2026-12-20. */
+async function studentOn(tx: Transaction, teacherId: string, slotId: string, gender: Gender) {
+  const { id: studentId } = await tx.user.create({
+    data: {
+      email: `adversarial-${randomUUID()}@example.invalid`,
+      gender,
+      dateOfBirth: new Date('1994-01-01'),
+      displayName: 'نور أحمد',
+      preferredLanguage: 'ar',
+      timezone: 'Africa/Cairo',
+      accountStatus: 'active',
+    },
+    select: { id: true },
+  });
+  const { id: subjectId } = await tx.subject.create({
+    data: { nameAr: 'مادة', nameEn: 'Subject', isActive: true },
+    select: { id: true },
+  });
+  const { id: packageId } = await tx.package.create({
+    data: {
+      teacherUserId: teacherId,
+      subjectId,
+      sessionCount: 1,
+      sessionDurationMinutes: 45,
+      pricePiasters: 100_000n,
+      isActive: true,
+    },
+    select: { id: true },
+  });
+  const { id: enrollmentId } = await tx.enrollment.create({
+    data: {
+      studentUserId: studentId,
+      teacherUserId: teacherId,
+      packageId,
+      slotId,
+      snapshotPricePiasters: 100_000n,
+      snapshotSessionCount: 1,
+      snapshotDurationMinutes: 45,
+      snapshotSubjectId: subjectId,
+      snapshotSlotTimezone: 'Africa/Cairo',
+      snapshotTrack: 'recitation',
+      status: 'confirmed',
+      confirmedAt: new Date('2026-12-01T00:00:00Z'),
+      purchasedAt: new Date('2026-12-01T00:00:00Z'),
+      quotedFirstSessionLocalDate: dateColumnOf('2026-12-20'),
+    },
+    select: { id: true },
+  });
+  await tx.session.create({
+    data: {
+      enrollmentId,
+      teacherUserId: teacherId,
+      studentUserId: studentId,
+      sequenceNumber: 1,
+      scheduledDateLocal: dateColumnOf('2026-12-20'),
+      scheduledStartTimeLocal: timeColumnOf('19:30:00'),
+      timezone: 'Africa/Cairo',
+      scheduledStartAt: new Date('2026-12-20T17:30:00Z'),
+      scheduledEndAt: new Date('2026-12-20T18:15:00Z'),
+      status: 'scheduled',
+    },
+  });
+  return studentId;
+}
+
+describe.each(DIRECTIONS)('002:T245, $name: the student on a booked slot', ({ gender }) => {
+  it('is named while of the teacher’s gender, and never once the records say the other', async () => {
+    await inRollback(async (tx) => {
+      const { teacherId, slotId } = await teacherWithSlot(tx, gender);
+      const studentId = await studentOn(tx, teacherId, slotId, gender);
+      const booking = async () => {
+        const { slots } = await teacherCaller(tx, teacherId, gender).teacher.slots.list();
+        return slots.find(({ id }) => id === slotId)?.booking;
+      };
+      expect(await booking()).toEqual({
+        student: { displayNameOrNull: 'نور أحمد', deleted: false },
+        until: '2026-12-20',
+      });
+
+      await tx.user.update({
+        where: { id: studentId },
+        data: { gender: gender === 'male' ? 'female' : 'male' },
+      });
+      expect(await booking()).toEqual({
+        student: { displayNameOrNull: null, deleted: false },
+        until: '2026-12-20',
+      });
+    });
+  });
+});
 
 describe.each(DIRECTIONS)(
   'T069, $name: a suspended teacher’s slots are not published',

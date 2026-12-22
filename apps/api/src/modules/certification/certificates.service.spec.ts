@@ -33,6 +33,8 @@ const ANOTHERS = '0199d0a0-0000-7000-8000-0000000009b5';
 const MISSING = '0199d0a0-0000-7000-8000-0000000009ff';
 const TTL = 900;
 const TEACHER_NAME = 'فاطمة بنت علي';
+const RIWAYA = 'حفص عن عاصم';
+const NUMBER = '7K3MQ9TD2XWB8HRN';
 
 function row(id: string, change: Partial<CertificateRow> = {}): CertificateRow {
   return {
@@ -41,6 +43,8 @@ function row(id: string, change: Partial<CertificateRow> = {}): CertificateRow {
     teacherUserId: TEACHER,
     subjectId: SUBJECT.id,
     teacherNamePrinted: TEACHER_NAME,
+    riwayaPrinted: RIWAYA,
+    certificateNumber: NUMBER,
     grantedAt: new Date('2026-11-17T10:00:00.000Z'),
     signedOffAt: new Date('2026-11-17T11:00:00.000Z'),
     revokedAt: null,
@@ -62,6 +66,9 @@ const TX = {} as Transaction;
 let lines: { fields: Record<string, unknown>; message: string }[];
 let links: { key: string; seconds: number }[];
 let settingsRead: string[];
+/** 002:T240: the keys stored beside the PDFs. */
+let stored: Set<string>;
+let storageFails: boolean;
 
 /** The store as the repository answers: the caller's rows newest first; a row by its id. */
 const store: CertificatesStore = {
@@ -86,13 +93,20 @@ function service(): CertificatesService {
     transactions: { run: (work) => work(TX) },
     store,
     storage: {
+      exists: async (key) => {
+        if (storageFails) throw new Error('no answer');
+        return stored.has(key);
+      },
       temporaryLink: async (key, seconds) => {
         links.push({ key, seconds });
         return `https://storage.example.invalid/signed?k=${encodeURIComponent(key)}&t=${seconds}`;
       },
     },
     settings,
-    log: { info: (fields, message) => lines.push({ fields: { ...fields }, message }) },
+    log: {
+      info: (fields, message) => lines.push({ fields: { ...fields }, message }),
+      warn: (fields, message) => lines.push({ fields: { ...fields }, message }),
+    },
   });
 }
 
@@ -100,6 +114,8 @@ beforeEach(() => {
   lines = [];
   links = [];
   settingsRead = [];
+  stored = new Set();
+  storageFails = false;
 });
 
 async function refusalOf(call: Promise<unknown>): Promise<DomainError> {
@@ -125,6 +141,8 @@ describe('certificates.list (T009)', () => {
       ijazahId: SIGNED,
       subject: SUBJECT,
       teacherName: TEACHER_NAME,
+      riwaya: RIWAYA,
+      certificateNumber: NUMBER,
       issuedAt: '2026-11-17T10:00:00.000Z',
       revoked: false,
       ready: true,
@@ -169,6 +187,15 @@ describe('certificates.list (T009)', () => {
     expect((await service().list(MISSING)).items).toEqual([]);
   });
 
+  // 002:T240: the riwaya names every row; the number is the certificate's, so a ready one's only.
+  it('answers every row its riwaya, and its number to a ready one alone', async () => {
+    const { items } = await service().list(STUDENT);
+    expect(items.map((item) => item.riwaya)).toEqual([RIWAYA, RIWAYA, RIWAYA, RIWAYA]);
+    expect(
+      items.filter((item) => 'certificateNumber' in item).map((item) => item.ijazahId),
+    ).toEqual([SIGNED]);
+  });
+
   it('never answers a storage key or mints a link', async () => {
     const answer = await service().list(STUDENT);
     expect(JSON.stringify(answer)).not.toContain('certificates/');
@@ -183,6 +210,35 @@ describe('certificates.link (T009)', () => {
     expect(settingsRead).toEqual(['document_link_ttl_seconds']);
     expect(link).toMatch(/^https:\/\/storage\.example\.invalid\/signed\?/);
     expect(link).not.toBe(`certificates/${SIGNED}/0.pdf`);
+  });
+
+  // 002:T240: the pages' pictures, stored under keys derived from the PDF's.
+  it('answers each stored page a signed link, in order, under the same lifetime', async () => {
+    stored = new Set([1, 2].map((page) => `certificates/${SIGNED}/0.page-${page}.png`));
+    const { pages } = await service().link(STUDENT, { ijazahId: SIGNED });
+    expect(links).toEqual([
+      { key: `certificates/${SIGNED}/0.pdf`, seconds: TTL },
+      { key: `certificates/${SIGNED}/0.page-1.png`, seconds: TTL },
+      { key: `certificates/${SIGNED}/0.page-2.png`, seconds: TTL },
+    ]);
+    expect(pages).toHaveLength(2);
+  });
+
+  it('answers no page for a certificate rendered before the pictures were kept', async () => {
+    expect((await service().link(STUDENT, { ijazahId: SIGNED })).pages).toEqual([]);
+  });
+
+  it('still answers the PDF’s link when the pictures cannot be looked for, said by ids', async () => {
+    storageFails = true;
+    const answer = await service().link(STUDENT, { ijazahId: SIGNED });
+    expect(answer.link).toContain(encodeURIComponent(`certificates/${SIGNED}/0.pdf`));
+    expect(answer.pages).toEqual([]);
+    expect(lines[0]?.fields).toEqual({
+      userId: STUDENT,
+      ijazahId: SIGNED,
+      reason: 'pages_failed',
+      errorName: 'Error',
+    });
   });
 
   it('answers the granting teacher a link too', async () => {

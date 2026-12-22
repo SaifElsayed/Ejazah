@@ -36,6 +36,8 @@ import {
   sessionsAssessmentNotHeldAnswerOutput,
   sessionsAssessmentNotHeldClaimInput,
   sessionsAssessmentNotHeldClaimOutput,
+  sessionsAssessmentNotHeldOptionsInput,
+  sessionsAssessmentNotHeldOptionsOutput,
   sessionsAssessmentPostponeOptionsInput,
   sessionsAssessmentPostponeOptionsOutput,
   sessionsCancellationAnswerInput,
@@ -194,6 +196,13 @@ const assessmentNotHeldRouter = createAppRouter({
       ctx.log,
       ctx.live,
     ),
+  ),
+  // 002:T247: the new times the claim may name, to either party; a read, under no limit of its own.
+  options: participantProcedure({
+    input: sessionsAssessmentNotHeldOptionsInput,
+    output: sessionsAssessmentNotHeldOptionsOutput,
+  }).query(({ ctx, input }) =>
+    ctx.services.sessions.assessmentNotHeld.options({ userId: ctx.caller.userId }, input, ctx.log),
   ),
 });
 

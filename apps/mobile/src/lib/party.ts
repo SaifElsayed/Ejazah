@@ -6,7 +6,7 @@
 // withheld after a gender correction) reads «الاسم غير متاح», never «محذوف».
 import type { Gender, ListedPartyName } from '@ijazah/contracts';
 
-import { type Locale, type MessageKey, translate, useT } from '../i18n';
+import { type MessageKey, useT } from '../i18n';
 import { useMe } from './account';
 
 /** Which party the name is of, for the stand-in's role word. */
@@ -41,15 +41,19 @@ export function avatarNameOf(party: NamedParty): string {
 /** The direction marks a translation may carry (T109), left out when comparing a name's start. */
 const MARKS = /[\u2066-\u2069\u200E\u200F]/g;
 
-const LOCALES: readonly Locale[] = ['ar', 'en'];
+/**
+ * How a teacher writes the title in the name itself, as its first word (T235's follow-up, DC-B):
+ * with or without the article, «ه» for «ة», and the English spellings in use. «شيخة» without its
+ * article is left out: it is a woman's first name.
+ */
+const WRITTEN_TITLE: Readonly<Record<Gender, RegExp>> = {
+  female: /^(?:(?:ال)?معلم[ةه]|الشيخ[ةه]|mu['’ʿ]?allima[ht]?|sh(?:ay|ei|ai)khah?)(?:\s|$)/i,
+  male: /^(?:(?:ال)?شيخ|sh(?:ay|ei|ai)kh)(?:\s|$)/i,
+};
 
 /** Whether `name` already opens with the gender's title, in either language, as a whole word. */
 function alreadyTitled(name: string, gender: Gender): boolean {
-  const start = name.replace(MARKS, '').trimStart();
-  return LOCALES.some((locale) => {
-    const title = translate(locale, 'common.party.teacherTitle', { gender }).replace(MARKS, '');
-    return start === title || start.startsWith(`${title} `);
-  });
+  return WRITTEN_TITLE[gender].test(name.replace(MARKS, '').trimStart());
 }
 
 /** A teacher's name with the title before it, by the viewer's gender (the teacher's own). */

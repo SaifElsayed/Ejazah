@@ -90,7 +90,7 @@ export async function latestRequestsAmong(
   const rows = await tx.ijazahRequest.findMany({
     where: { enrollmentId: { in: [...enrollmentIds] } },
     orderBy: { id: 'desc' },
-    select: { id: true, enrollmentId: true, status: true, reason: true },
+    select: { id: true, enrollmentId: true, status: true, reason: true, riwayaPrinted: true },
   });
   const latest = new Map<string, (typeof rows)[number]>();
   for (const row of rows) {
@@ -100,7 +100,8 @@ export async function latestRequestsAmong(
   const ijazahs = await tx.ijazah.findMany({
     where: { requestId: { in: requestIds }, deletedAt: null },
     // 005:T010 (Q-E2 (a)): whether it was revoked, never the reason.
-    select: { id: true, requestId: true, revokedAt: true },
+    // 002:T240: and the riwaya it prints, which a correction after the approval re-freezes (T032).
+    select: { id: true, requestId: true, revokedAt: true, riwayaPrinted: true },
   });
   const ijazahOf = new Map(ijazahs.map((ijazah) => [ijazah.requestId, ijazah]));
   return new Map(
@@ -108,7 +109,12 @@ export async function latestRequestsAmong(
       const ijazah = ijazahOf.get(row.id);
       return [
         enrollmentId,
-        { ...row, ijazahId: ijazah?.id ?? null, revoked: (ijazah?.revokedAt ?? null) !== null },
+        {
+          ...row,
+          riwayaPrinted: ijazah?.riwayaPrinted ?? row.riwayaPrinted,
+          ijazahId: ijazah?.id ?? null,
+          revoked: (ijazah?.revokedAt ?? null) !== null,
+        },
       ];
     }),
   );

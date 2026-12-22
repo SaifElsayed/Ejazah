@@ -18,12 +18,15 @@
 //      in the teacher's account zone (the owner's approved text, point 1), all formatted here.
 //   5. The signature copy is read through the storage port, the PDF rendered through the kernel's
 //      Typst runner under its timeout, and put under the generation's own key,
-//      `certificates/<ijazahId>/<generation>.pdf` (Q6 (a)), before any transaction.
+//      `certificates/<ijazahId>/<generation>.pdf` (Q6 (a)), before any transaction. 002:T240: then
+//      its pages' pictures beside it (`certificate-pages.ts`), which the app's page shows. Pictures
+//      that cannot be drawn or kept are logged by ids and left: the certificate is the PDF.
 //   6. On one transaction, under the ijazah's row lock, certification records the key and
 //      `rendered_at` only when the generation is still the row's (`markRendered`).
 //   7. After the commit: ⚠️ automatic, the previous generation's PDF is removed once a newer one is
-//      recorded; a render that lost to a newer generation removes its own file, never the newer one
-//      the row names. A failed removal is logged by ids and left (the orphan sweep after 11/27).
+//      recorded, its pictures with it; a render that lost to a newer generation removes its own
+//      files, never the newer ones the row names. A failed removal is logged by ids and left (the
+//      orphan sweep after 11/27).
 //
 // IDEMPOTENT (R-API-14): a second delivery finds the generation rendered and does nothing; a
 // redelivery racing the first records once, since the mark compares under the lock.
@@ -36,11 +39,15 @@ import { subjectSummariesOf } from '../modules/catalog/index.js';
 import {
   type CertificateCase,
   type CertificateGender,
+  CERTIFICATE_PAGE_TYPE,
   type CertificateLanguage,
+  certificatePageKey,
+  certificatePageKeys,
   type MarkOutcome,
   markRendered,
   printedDate,
   type RenderedMark,
+  renderCertificatePages,
   renderCertificatePdf,
   type RenderSource,
   renderSourceOf,
@@ -117,7 +124,7 @@ export interface RenderLog {
 
 export interface RenderCertificateOptions {
   readonly steps: CertificateRenderSteps;
-  readonly storage: Pick<StoragePort, 'read' | 'put' | 'remove'>;
+  readonly storage: Pick<StoragePort, 'read' | 'put' | 'remove' | 'exists'>;
   /** `TYPST_BIN`; undefined fails every delivery into its retries. */
   readonly typstBin: string | undefined;
   /** The kernel's runner unless a spec hands in a stand-in. */
@@ -161,7 +168,8 @@ export function renderCertificate({
     reason: string,
   ): Promise<void> {
     try {
-      await storage.remove(key);
+      const pages = await certificatePageKeys(storage, key);
+      for (const file of [key, ...pages]) await storage.remove(file);
     } catch (error: unknown) {
       log.warn(
         {
@@ -171,6 +179,29 @@ export function renderCertificate({
           errorName: error instanceof Error ? error.name : 'unknown',
         },
         'A certificate file could not be removed; left for the orphan sweep',
+      );
+    }
+  }
+
+  /** 002:T240: the pages' pictures beside the PDF, page 1 last, so its being there says they all are. */
+  async function keepPages(
+    ids: { readonly ijazahId: string; readonly generation: number },
+    key: string,
+    draw: () => Promise<readonly Uint8Array[]>,
+  ): Promise<void> {
+    try {
+      const pages = await draw();
+      for (const [index, body] of [...pages.entries()].toReversed()) {
+        await storage.put(certificatePageKey(key, index + 1), body, CERTIFICATE_PAGE_TYPE);
+      }
+    } catch (error: unknown) {
+      log.warn(
+        {
+          ...ids,
+          reason: 'pages_failed',
+          errorName: error instanceof Error ? error.name : 'unknown',
+        },
+        'A certificate’s pictures could not be kept',
       );
     }
   }
@@ -246,6 +277,9 @@ export function renderCertificate({
       const pdf = await renderCertificatePdf({ run, bin: typstBin, certificate, signature });
       const key = certificateKey(ijazahId, generation);
       await storage.put(key, pdf, PDF_TYPE);
+      await keepPages({ ijazahId, generation }, key, () =>
+        renderCertificatePages({ run, bin: typstBin, certificate, signature }),
+      );
 
       const marked = await steps.mark({ ijazahId, generation, storageKey: key, at: clock() });
       switch (marked.outcome) {

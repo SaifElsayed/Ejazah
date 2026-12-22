@@ -55,7 +55,12 @@ const TEACHER_ROW: UserRecordRow = {
   dateOfBirth: ADULT_BIRTH,
   accountStatus: 'active',
   role: 'teacher',
-  teacherProfile: { bio: 'معلمة قرآن', qualification: 'إجازة', verificationStatus: 'approved' },
+  teacherProfile: {
+    bio: 'معلمة قرآن',
+    qualification: 'إجازة',
+    yearsTeaching: null,
+    verificationStatus: 'approved',
+  },
   // R1 T205 (rule d): the record's Terms acceptances, newest first.
   termsAcceptances: [{ termsVersion: '2026-10', acceptedAt: JOINED }],
   // R1 T206 (rule d): no deletion pending.
@@ -582,7 +587,12 @@ describe('users.get: the kept data (T077)', () => {
     email: null,
     deleted: true,
     dateOfBirth: null,
-    teacherProfile: { bio: '', qualification: '', verificationStatus: 'approved' },
+    teacherProfile: {
+      bio: '',
+      qualification: '',
+      yearsTeaching: null,
+      verificationStatus: 'approved',
+    },
   };
 
   it("answers a deleted teacher's kept data, and no payout match", async () => {
@@ -591,6 +601,20 @@ describe('users.get: the kept data (T077)', () => {
     expect(record.keptData).toEqual(KEPT_DATA);
     expect(record).not.toHaveProperty('payoutKeptOnDeletedTeacher');
     expect(keptAsked).toEqual([`kept ${TEACHER}`]);
+  });
+
+  // 002:T248.
+  it("answers a teacher's stated years of teaching", async () => {
+    const { teacherProfile } = TEACHER_ROW;
+    if (teacherProfile === null) throw new Error('the row has a profile');
+    const { directory } = world({
+      records: [{ ...TEACHER_ROW, teacherProfile: { ...teacherProfile, yearsTeaching: 12 } }],
+    });
+    expect((await directory.get(tx, ADMIN, { targetUserId: TEACHER })).profile.teacher).toEqual({
+      bio: 'معلمة قرآن',
+      qualification: 'إجازة',
+      yearsTeaching: 12,
+    });
   });
 
   it("answers a live teacher's payout match, and no kept data", async () => {

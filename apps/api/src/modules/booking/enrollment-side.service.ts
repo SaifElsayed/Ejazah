@@ -101,6 +101,7 @@ import {
 } from './programme-close.service.js';
 import {
   assessmentRowOf,
+  heldRedoTimesAmong,
   markAssessmentPostponed,
   recordNotHeldAnswer,
   recordNotHeldClaim,
@@ -270,6 +271,8 @@ export function createEnrollmentSide({
     markPostponed: (tx, id, party, at) => markAssessmentPostponed(tx, id, party, at),
     recordClaim: (tx, id, claim) => recordNotHeldClaim(tx, id, claim),
     recordAnswer: (tx, id, answer, at) => recordNotHeldAnswer(tx, id, answer, at),
+    // 002:T247: the new times waiting claims ask for, read by the make-up times' one reading.
+    heldRedoTimesAmong: (tx, parties, window) => heldRedoTimesAmong(tx, parties, window),
     // 006:T029 amended (B-FA lane k; FR-756's note): the «agreed» answer's stage, by
     // `programme.offer`'s own rules, under the caller's lock on the programme's row.
     offerStageOver: async (tx, id, at) =>

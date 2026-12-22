@@ -69,6 +69,8 @@ const SETTINGS: Record<string, number> = {
   video_departure_timeout_seconds: 20,
   // B-FA lane x (rule d; Q-p1): the answer's window `notHeldClaim` reads.
   assessment_not_held_answer_hours: 48,
+  // 002:T247 (rule d): the hours before a claim's new time its answer closes.
+  first_session_lead_hours: 12,
   // B-FA lane k (rule d; Q-p10 (a)): the claim's window `notHeldClaimOpen` reads.
   assessment_not_held_claim_hours: 48,
   // 004:T090: a request lapses 12 hours before the earlier of its two times.

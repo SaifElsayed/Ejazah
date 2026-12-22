@@ -111,6 +111,12 @@ export const publicConfigOutput = z.object({
    * Additive (R-API-9).
    */
   roomEndWarningMinutes: z.int().nonnegative().optional(),
+  /**
+   * 002:T250 (SRS §3.14, DEC-165): new bookings turned on, `new_bookings_enabled` 1, so the phone says
+   * they are not available in place of its booking buttons while they are off; the server refuses one as
+   * well (`feature_off`, switch `new_bookings`). Absent reads as on. Additive (R-API-9).
+   */
+  newBookings: z.boolean().optional(),
 });
 
 export type PublicConfig = z.infer<typeof publicConfigOutput>;

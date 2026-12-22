@@ -21,6 +21,8 @@ export const enrollmentQueryKey = (enrollmentId: string) =>
 
 /** The enrollment's detail and its list. */
 export const ENROLLMENT_ROUTE = '/(student)/enrollments/[id]';
+/** 002:T240: the student's name for the ijazah, its own page. */
+export const CERTIFICATE_NAME_ROUTE = '/(student)/enrollments/certificate-name';
 export const ENDED_ENROLLMENTS_ROUTE = '/(student)/enrollments/ended';
 export const ACTIVE_ENROLLMENTS_ROUTE = '/(student)/(tabs)/enrollments';
 

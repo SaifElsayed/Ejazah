@@ -51,10 +51,7 @@ export function enrollmentProgress(
   sessionCount: number,
   next: PlacedSession | undefined,
 ): { readonly n: number; readonly m: number } | null {
-  const n =
-    next === undefined
-      ? sessions.filter(counted).length
-      : sessionPlace(sessions, next);
+  const n = next === undefined ? sessions.filter(counted).length : sessionPlace(sessions, next);
   if (n === 0) return null;
   return { n: Math.min(n, sessionCount), m: sessionCount };
 }
@@ -69,6 +66,36 @@ export function upcomingOf<S extends ListedSession>(
   return sessions
     .filter((one) => one.status === 'scheduled' && startOf(one) >= from)
     .sort((a, b) => startOf(a) - startOf(b));
+}
+
+/** 002:T239: the statuses with a result (or one the administration still decides). */
+const RESULTS: ReadonlySet<SessionStatus> = new Set([
+  'done',
+  'student_no_show',
+  'teacher_no_show',
+  'both_no_show',
+  'under_threshold',
+  'provider_outage',
+  'disputed',
+]);
+
+/** 002:T239: how many of the sessions had a result; a cancelled or a postponed one had none. */
+export function resultCount(sessions: readonly ListedSession[]): number {
+  return sessions.filter(({ status }) => RESULTS.has(status)).length;
+}
+
+/**
+ * 002:T239 (st137 to st142; te75, te76, te78): whether `session` opens its past page. Not one whose
+ * remedy waits for the viewer's own act, whose page keeps it: the student's choice («موعد التعويض»),
+ * the teacher's answer to a counter-proposal; nor an assessment both agreed was not held.
+ */
+export function hasPastPage(session: ListedSession, viewer: 'student' | 'teacher'): boolean {
+  if (session.notHeldAgreed === true || !RESULTS.has(session.status)) return false;
+  if (session.status === 'disputed') return true;
+  const remedy = session.remedyStatus;
+  return viewer === 'teacher'
+    ? remedy !== 'counter_proposed'
+    : remedy !== 'awaiting_choice' && remedy !== 'proposed' && remedy !== 'counter_proposed';
 }
 
 /** Every session not upcoming, the newest first. */

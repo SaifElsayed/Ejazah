@@ -1098,6 +1098,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 002:T250 (SRS §3.14, DEC-165; the owner's «كل الحجوزات الجديدة», 2026-12-22): every new booking, 0
+  // or 1 as the programme's switches, on by default; the first of the top switches (settings 175 → 176).
+  new_bookings_enabled: whole(
+    programmeEnabled,
+    'count',
+    'booking',
+    'New bookings turned on (off: the phone shows no booking button and the server refuses every new booking, the paid assessment, the free assessment and a Package booked again; Packages already booked, their sessions, payments and renewals go on)',
+    1,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   // 006:T037 (B-MW; SRS §3.14's fifteen rows of 2026-12-02, DEC-121 to DEC-125; the owner's §D 26–29
   // and §G 35; settings 133 → 148): the four top switches, 0 or 1 as the programme's, on by default
   // (multiple weekly times; adding, swapping and removing a time); the two caps per track, 1 to 7,

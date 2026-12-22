@@ -57,6 +57,9 @@ export { Logo } from './Logo';
 export { ResultScreen, StateHero, StickyFooter } from './Result';
 export { CallButton, RoomNotice, RoomStateHero, StageTag } from './Room';
 export { DropRow, FoldRow, UploadRow } from './Rows';
+// 002:T241, 002:T242: a pressable area around any content.
+export type * from './PressArea';
+export { PressArea } from './PressArea';
 // 002:T235: the booking sheet's day tiles.
 export type * from './DayTiles';
 export { DayTiles } from './DayTiles';

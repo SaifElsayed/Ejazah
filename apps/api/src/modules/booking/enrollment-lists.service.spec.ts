@@ -1652,7 +1652,12 @@ describe('endedByAdmin (004:T082, FR-513)', () => {
 // 005:T006 (FR-608; contracts/app-surface.md, «Enrollment reads gain»; the note under T006, Q4 (a),
 // Q-A3 (a)): each detail's ijazah request, through booking's port in one call.
 describe("the details' ijazah request (005:T006)", () => {
-  const REJECTED: EnrollmentIjazahRequest = { status: 'rejected', reason: 'سبب الرفض' };
+  const RIWAYA = 'حفص عن عاصم';
+  const REJECTED: EnrollmentIjazahRequest = {
+    status: 'rejected',
+    riwaya: RIWAYA,
+    reason: 'سبب الرفض',
+  };
 
   it('answers the teacher the request with its reason, asked once for the enrollment', async () => {
     const { store, asked } = storeOf({ listed: row(E1), ijazahRequests: { [E1]: REJECTED } });
@@ -1671,7 +1676,8 @@ describe("the details' ijazah request (005:T006)", () => {
       NOW,
       WINDOWS,
     );
-    expect(detail.ijazahRequest).toEqual({ status: 'rejected' });
+    // 002:T240: with its riwaya, as the details print it.
+    expect(detail.ijazahRequest).toEqual({ status: 'rejected', riwaya: RIWAYA });
     expect(asked.ijazahRequests).toEqual([[E1]]);
   });
 
@@ -1921,7 +1927,12 @@ describe('counts (003:T140 B5)', () => {
 describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
   // 004:T106: `assessment_not_held_answer_hours`, the answer's window, at 48 here.
-  const HOME_CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6, notHeldAnswerHours: 48 };
+  const HOME_CLOCK = {
+    now: NOW,
+    joinLeadMinutes: 15,
+    moveNoticeHours: 6,
+    notHeldAnswerHours: { answer: 48, lead: 12 },
+  };
   const at = (iso: string) => new Date(iso);
   const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
   const DONE = session(1, '2026-11-03T12:00:00Z', 'done');
@@ -2406,7 +2417,12 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
 //   - a day with no session: the next session of all, and exactly the 3 after it.
 describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
-  const CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6, notHeldAnswerHours: 48 };
+  const CLOCK = {
+    now: NOW,
+    joinLeadMinutes: 15,
+    moveNoticeHours: 6,
+    notHeldAnswerHours: { answer: 48, lead: 12 },
+  };
   const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
   const NAMES = { [STUDENT]: 'يوسف علي', [OTHER_STUDENT]: 'زياد حسن' };
   // The day, Cairo's 10 November: one done, one under way at NOW (11:30 to 12:30), six later.
@@ -2439,6 +2455,30 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
     });
     expect(today.next).toBeUndefined();
     expect(today.upcoming).toEqual([]);
+  });
+
+  // 002:T243 (diff D, #12): «الحلقة n من m» reads the enrollment's sessions by time and by what
+  // counts, as the student's hero does (003:T140), from the reads the day already makes.
+  it('answers each session of the day, the hero and the next session with what their place is counted from', async () => {
+    const PLACED = DAY.map((one) => ({
+      startsAt: one.startsAt.toISOString(),
+      status: one.status,
+      counts: one.status === 'done',
+    }));
+    const { store } = storeOf({ active: [row(E1)], sessions: { [E1]: DAY }, day: dayOf(DAY) });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(today.sessions.map(({ placed }) => placed)).toEqual(DAY.map(() => PLACED));
+    expect(today.hero?.placed).toEqual(PLACED);
+
+    const empty = storeOf({ active: [row(E2)], sessions: { [E2]: E2_AHEAD }, day: [] });
+    const ahead = await teacherHomeOf(tx, empty.store, TEACHER, CLOCK, WINDOWS);
+    expect(ahead.next?.placed).toEqual(
+      E2_AHEAD.map((one) => ({
+        startsAt: one.startsAt.toISOString(),
+        status: 'scheduled',
+        counts: false,
+      })),
+    );
   });
 
   it('turns the hero to the next of the day once one ends, and answers none when the day is over', async () => {

@@ -102,6 +102,7 @@ export interface SheetProps {
  * 002:T234 (frame st111, the appearance menu `.popover.icn`): an item with `icon` draws the icon alone,
  * 48 by 44, its label its name to a screen reader; the checked one on `primary-subtle` in
  * `primary-strong` (`border` in dark), the others in `text-muted`.
+ * 002:T242 (frame st100, the attach menu): an item with `leadingIcon` draws it before its words.
  */
 export interface MenuProps {
   readonly open: boolean;
@@ -113,6 +114,7 @@ export interface MenuProps {
     readonly disabled?: boolean;
     readonly checked?: boolean;
     readonly icon?: IconName;
+    readonly leadingIcon?: IconName;
   }[];
 }
 
@@ -539,6 +541,7 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
         {items.map((item) => {
           const off = item.disabled === true;
           const choice = item.checked !== undefined;
+          const inRow = choice || item.leadingIcon !== undefined;
           return (
             <Pressable
               key={item.label}
@@ -558,7 +561,7 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
                   ? {
                       minHeight: size.touch,
                       justifyContent: 'center',
-                      ...(choice
+                      ...(inRow
                         ? { flexDirection: 'row', alignItems: 'center', gap: space['2'] }
                         : {}),
                       paddingHorizontal: space['3'],
@@ -594,6 +597,9 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
                   ) : null}
                 </View>
               ) : null}
+              {item.icon !== undefined || item.leadingIcon === undefined ? null : (
+                <Glyph name={item.leadingIcon} color="text-muted" />
+              )}
               {item.icon !== undefined ? null : <Words color="text">{item.label}</Words>}
             </Pressable>
           );

@@ -7,8 +7,8 @@
 // `platform/db/row-lock.ts`'s head); every case opening takes the same lock (`lockCasesOf`), so no
 // case opens while the purge decides (B40's conflict check, F13).
 //
-// THE PURGE (Q2 (a)). One update NULLs each unpurged message's body, attachment name and type and
-// sets `purged_at`; the attachment's key stays until its file is removed after the commit, then is
+// THE PURGE (Q2 (a)). One update NULLs each unpurged message's body, attachment name, type and size
+// (002:T242) and sets `purged_at`; the attachment's key stays until its file is removed after the commit, then is
 // cleared only where the row still holds that key, so a removal that failed is found again by
 // `heldFilesAfter` on the next run. Rules 8 and 47 accept a purged row holding its key alone
 // (migrations `20261007000000_init` and `20261108120000_sessions_pass`).
@@ -62,7 +62,13 @@ export async function purgeMessagesOf(
 ): Promise<PurgedMessages> {
   const rows = await tx.chatMessage.updateManyAndReturn({
     where: { enrollmentId, purgedAt: null },
-    data: { body: null, attachmentFilename: null, attachmentMime: null, purgedAt: at },
+    data: {
+      body: null,
+      attachmentFilename: null,
+      attachmentMime: null,
+      attachmentSizeBytes: null,
+      purgedAt: at,
+    },
     select: { id: true, attachmentKey: true },
   });
   return {

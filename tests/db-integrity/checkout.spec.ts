@@ -41,6 +41,7 @@ import {
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures.js';
+import { lockRows } from '../../apps/api/src/platform/db/row-lock.js';
 import { DomainError } from '../../apps/api/src/platform/errors/domain-error.js';
 import type { RequesterGender } from '../../apps/api/src/platform/guards/requester-gender.js';
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository.js';
@@ -72,8 +73,10 @@ const NO_PUSH = { record: async () => undefined };
 const CAIRO = 'Africa/Cairo';
 const CHECKOUT_URL_COLUMN = 'payments.checkout_url_encrypted';
 
-const SETTINGS: Readonly<Record<string, unknown>> = {
+const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
+  // 002:T250 (SRS DEC-165): new bookings, on as seeded.
+  new_bookings_enabled: 1,
   slot_hold_grace_minutes: 5,
   first_session_lead_hours: 24,
   slot_release_buffer_weeks: 0,
@@ -714,6 +717,79 @@ describe('checkout.pay (FR-354, FR-355, M3; the owner’s decisions of 2026-11-0
       expect(still).toEqual({ enrollmentId: null, releasedAt: null });
     },
   );
+
+  // 002:T250 (SRS DEC-165): the switch of new bookings turned off between the hold and Pay.
+  it('refuses feature_off when new bookings are turned off after the hold: no order created, nothing written, the hold left to run out', async () => {
+    const on = await offer();
+    const student = await person();
+    const held = await holdOn(student, on);
+    const created = calls.create;
+    SETTINGS.new_bookings_enabled = 0;
+    try {
+      const error = await refusal(payOn(student, held));
+      expect(error.code).toBe('CONFLICT');
+      expect(error.details).toEqual([
+        { path: 'cause', code: 'feature_off' },
+        { path: 'switch', code: 'new_bookings' },
+      ]);
+      expect((await refusal(holdOn(await person(), await offer()))).code).toBe('CONFLICT');
+    } finally {
+      SETTINGS.new_bookings_enabled = 1;
+    }
+    expect(calls.create).toBe(created);
+    expect(await enrollmentsOf(student)).toEqual([]);
+    expect(
+      await database.slotHold.findUniqueOrThrow({
+        where: { id: held.holdId },
+        select: { enrollmentId: true, releasedAt: true },
+      }),
+    ).toEqual({ enrollmentId: null, releasedAt: null });
+  });
+
+  it('refuses feature_off when the switch-off commits while Pay waits on the student’s account: the order made meanwhile is cancelled at the gateway', async () => {
+    const on = await offer();
+    const student = await person();
+    const held = await holdOn(student, on);
+    const [created, cancelled] = [calls.create, calls.cancel.length];
+    let letGo: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      letGo = resolve;
+    });
+    let locked: () => void = () => undefined;
+    const holding = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = database.$transaction(
+      async (tx) => {
+        await lockRows(tx, 'users', [student]);
+        locked();
+        await gate;
+      },
+      { timeout: 25_000 },
+    );
+    await holding;
+    let settled = false;
+    const paying = refusal(payOn(student, held)).finally(() => {
+      settled = true;
+    });
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1_000));
+      // The order stands at the gateway, and Pay waits on the account.
+      expect([settled, calls.create]).toEqual([false, created + 1]);
+      SETTINGS.new_bookings_enabled = 0;
+      letGo();
+      await holder;
+      expect((await paying).details).toEqual([
+        { path: 'cause', code: 'feature_off' },
+        { path: 'switch', code: 'new_bookings' },
+      ]);
+    } finally {
+      letGo();
+      SETTINGS.new_bookings_enabled = 1;
+    }
+    expect(calls.cancel).toHaveLength(cancelled + 1);
+    expect(await enrollmentsOf(student)).toEqual([]);
+  });
 
   it('two calls with one key at the same moment end with one enrollment, one address, and the extra order cancelled at the gateway', async () => {
     const on = await offer();

@@ -36,6 +36,7 @@ function visible(values: Partial<VisibleTeacher> = {}): VisibleTeacher {
     photoKey: PHOTO_KEY,
     bio: 'نبذة\nسطر ثان',
     qualificationSummary: 'إجازة في حفص',
+    yearsTeaching: null,
     averageRating: '4.50',
     reviewCount: 12,
     ...values,
@@ -162,6 +163,20 @@ describe('DiscoveryService.teacher (FR-336)', () => {
       { purpose: 'discover', teacherIds: [TEACHER] },
     ]);
     expect(calls).toContainEqual(['temporaryLink', PHOTO_KEY, TTL_SECONDS]);
+  });
+
+  // 002:T248 (SRS DEC-163).
+  it('answers the years of teaching when stated, zero included, and none otherwise', async () => {
+    for (const yearsTeaching of [0, 12]) {
+      const { service } = world([visible({ yearsTeaching })]);
+      expect(await service.teacher(TX, MALE, { teacherId: TEACHER })).toMatchObject({
+        yearsTeaching,
+      });
+    }
+    const { service } = world([visible()]);
+    expect(await service.teacher(TX, MALE, { teacherId: TEACHER })).not.toHaveProperty(
+      'yearsTeaching',
+    );
   });
 
   it('answers no photo and no rating for a teacher with neither, and reads no link', async () => {

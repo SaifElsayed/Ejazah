@@ -4,7 +4,8 @@
 // The update takes the bio and the qualification summary and nothing else: the display name stays
 // `account.updateProfile`'s (T158), the photo stays `POST /uploads/photos`, and the gender is shown
 // on `get`, never written (R-GENDER-6). Both texts have bounded lengths; the qualification has the
-// application form's bound, since it is the same column.
+// application form's bound, since it is the same column. 002:T248 adds «سنوات التدريس», optional on
+// both sides: 0 to 60, whole; a sent null clears it, and an absent one is told apart from it.
 import { describe, expect, it } from 'vitest';
 
 import { QUALIFICATION_MAX_LENGTH } from './teacher-application.js';
@@ -13,6 +14,7 @@ import {
   teacherProfileGetOutput,
   teacherProfileUpdateInput,
   teacherProfileUpdateOutput,
+  YEARS_TEACHING_MAX,
 } from './teacher-profile.js';
 
 const update = {
@@ -30,10 +32,11 @@ const profile = {
 } as const;
 
 describe('the update input', () => {
-  it('is the bio and the qualification summary, nothing else', () => {
+  it('is the bio, the qualification summary and the years of teaching, nothing else', () => {
     expect(Object.keys(teacherProfileUpdateInput.shape).sort()).toEqual([
       'bio',
       'qualificationSummary',
+      'yearsTeaching',
     ]);
     const parsed = teacherProfileUpdateInput.parse({
       ...update,
@@ -114,5 +117,38 @@ describe('the outputs', () => {
 
   it('update answers the two texts as saved', () => {
     expect(teacherProfileUpdateOutput.parse(update)).toEqual(update);
+  });
+});
+
+// 002:T248 (SRS DEC-163, FR-PROFILE-1): «سنوات التدريس». The installed app sends no field and must not
+// clear what is stored, so an absent one stays absent through the schema.
+describe('the years of teaching (T248)', () => {
+  it('takes none, null, and a whole number from 0 to 60, and keeps none apart from null', () => {
+    expect(YEARS_TEACHING_MAX).toBe(60);
+    expect(teacherProfileUpdateInput.parse(update)).not.toHaveProperty('yearsTeaching');
+    for (const yearsTeaching of [null, 0, 12, YEARS_TEACHING_MAX]) {
+      expect(teacherProfileUpdateInput.parse({ ...update, yearsTeaching })).toEqual({
+        ...update,
+        yearsTeaching,
+      });
+    }
+  });
+
+  it('refuses a negative, one above 60, a fraction and a text', () => {
+    for (const yearsTeaching of [-1, YEARS_TEACHING_MAX + 1, 1.5, '12', Number.NaN]) {
+      expect(
+        teacherProfileUpdateInput.safeParse({ ...update, yearsTeaching }).success,
+        String(yearsTeaching),
+      ).toBe(false);
+    }
+  });
+
+  it('is on the two answers, optional', () => {
+    expect(teacherProfileGetOutput.parse({ ...profile, yearsTeaching: 0 }).yearsTeaching).toBe(0);
+    expect(teacherProfileGetOutput.parse(profile)).not.toHaveProperty('yearsTeaching');
+    expect(teacherProfileUpdateOutput.parse({ ...update, yearsTeaching: 12 })).toEqual({
+      ...update,
+      yearsTeaching: 12,
+    });
   });
 });

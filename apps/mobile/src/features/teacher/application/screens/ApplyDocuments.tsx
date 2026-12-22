@@ -4,12 +4,13 @@
 // هويتك», with the note of what it holds and no choice of its type. With مسار الإجازة «التالي: الإجازة»
 // opens the ijazah step; with مسار الحفظ alone that step is skipped and «إرسال الطلب» sends the
 // application from here, with no ijazah.
+// 002:T243 (te5): no title of its own; the document is an upload row (`IdentityRow`).
 import { router } from 'expo-router';
 
-import { ActionBar, Banner, Button, PageIntro } from '../../../../design/primitives';
+import { ActionBar, Banner, Button } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
-import { IdentityDocumentField } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
+import { IdentityRow } from '../components/PdfRow';
 import { StepsHeader } from '../components/StepsHeader';
 import { asksIjazahs, updateApplication, useApplicationDraft } from '../draft';
 import { useSendApplication } from '../send';
@@ -43,13 +44,9 @@ export function ApplyDocuments() {
         </ActionBar>
       }
     >
-      <PageIntro title={t('teacher.application.documents.title')} />
-      <IdentityDocumentField
+      <IdentityRow
+        heading
         file={draft.identity}
-        title={t('teacher.application.documents.identityTitle')}
-        label={t('teacher.application.documents.identityUpload')}
-        hint={t('teacher.application.documents.identityPdf')}
-        note={t('teacher.application.documents.identityNote')}
         onChange={(identity) => updateApplication({ identity })}
       />
       {application.failure !== null ? (

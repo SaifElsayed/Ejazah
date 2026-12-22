@@ -28,7 +28,12 @@ import {
   formatWeekdayDate,
   weekdayIn,
 } from '../../../lib/formatters';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import {
+  apiError,
+  fakeApi,
+  newBookingsOff,
+  NEW_BOOKINGS_OFF,
+} from '../../shared/__tests__/api-double';
 import { CHECKOUT_CURRENT_QUERY_KEY } from '../checkout/keys';
 import { BookingSheet } from './index';
 
@@ -602,6 +607,33 @@ describe('BookingSheet, several weekly times (006:T043)', () => {
     expect(mockApi.api.checkout.hold.mutate).toHaveBeenLastCalledWith(
       expect.objectContaining({ slotIds: [thursday.slotId] }),
     );
+  });
+
+  // 002:T250 (SRS DEC-165): the switch of every new booking.
+  it('new bookings off: the line in place of the button, nothing sent', async () => {
+    newBookingsOff(mockApi);
+    await inBothDirections(sheet, async (_rendered, direction) => {
+      expect(
+        await screen.findByText(said(direction, 'student.booking.newBookings.off')),
+      ).toBeTruthy();
+      expect(
+        screen.queryByRole('button', {
+          name: said(direction, 'student.booking.continueToPayment'),
+        }),
+      ).toBeNull();
+    });
+    expect(mockApi.api.checkout.hold.mutate).not.toHaveBeenCalled();
+  });
+
+  it('new bookings turned off while the student books: said in its words, then the line in place of the button', async () => {
+    mockApi.api.checkout.hold.mutate.mockRejectedValue(apiError('CONFLICT', NEW_BOOKINGS_OFF));
+    await renderIn('rtl', sheet());
+    await pick('rtl', thursday);
+    newBookingsOff(mockApi);
+    await fireEvent.press(continueButton());
+    expect(await screen.findByText(ar('student.booking.newBookings.turnedOff'))).toBeTruthy();
+    expect(await screen.findByText(ar('student.booking.newBookings.off'))).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it('says what is held and what is information, and sends the preferred length alone (§A 3, §H 58)', async () => {

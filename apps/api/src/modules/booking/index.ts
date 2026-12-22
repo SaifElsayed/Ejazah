@@ -15,6 +15,8 @@ import {
   type DiscoveryServices,
 } from './discovery.service.js';
 import { createNearestSlots } from './nearest-slot.service.js';
+// 002:T245: the student and the last date of a booked slot.
+import { slotBookingsOf } from './slot-bookings.service.js';
 import {
   SLOT_RELEASE_BUFFER_SETTING,
   slotInUse,
@@ -78,6 +80,8 @@ export function createCatalogUse({
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
     requestHoldsOf: openRequestHoldsOn,
+    // 002:T245: the student and the last date of each booked slot.
+    bookingsOf: slotBookingsOf,
     // 006:T048: a stretched time's minutes, by the occupancy's own rule.
     stretchHeld: (tx, reaches) => stretchHeld(tx, reaches, release),
   };
@@ -122,6 +126,8 @@ export {
   studentEnrollmentsOf,
   // 002:T233: the student's home, for its probe over the rows (`tests/db-integrity/student-home.spec.ts`).
   studentHomeOf,
+  // 002:T243: the teacher's «اليوم», for its probe (`tests/db-integrity/teacher-today.spec.ts`).
+  teacherHomeOf,
   teacherStudentOf,
   teacherStudentsOf,
   teacherTodayOf,
@@ -656,6 +662,9 @@ export {
   createBookAgainServices,
   heldAnAssessment,
 } from './book-again.service.js';
+// 002:T250 (SRS DEC-165): the switch of every new booking and its refusal, asked by `checkout.hold` and
+// `checkout.pay` (payments) and read by `platform.publicConfig`.
+export { NEW_BOOKINGS_SETTING, newBookingsOff, newBookingsOn } from './new-bookings.js';
 export { offerSessionCountOf } from './programmes.repository.js';
 // 006:T028 (SRS DEC-116, FR-754): the recitation renewal; at the package's end its page (`due`) and its
 // step (`openAtEnd`), run by the `advance-programmes` sweep (PR #165 r1 Major 1, not the close hook).
@@ -696,3 +705,14 @@ export {
 
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
 export { readProgrammeItemQueue } from './programmes.repository.js';
+
+// 002:T248 (SRS DEC-163; FR-NOTIF-2 as amended): the names and the times of the notification centre's
+// rows, read from the ids they carry; `main.ts` binds it to `createNotificationCentre`'s `detailsOf`.
+export {
+  createNotificationDetails,
+  type NotificationDetails,
+  type NotificationDetailsReader,
+  type NotificationDetailsStore,
+  notificationDetailsStore,
+  type NotifiedRow,
+} from './notification-details.service.js';

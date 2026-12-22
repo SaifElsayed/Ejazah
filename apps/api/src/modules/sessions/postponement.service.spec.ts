@@ -22,6 +22,9 @@ import type { LivePublisher } from '../../platform/live/live-publisher.js';
 import { createLogger, type Logger } from '../../platform/logging/logger.js';
 import type { AssessmentFacts, AssessmentSide } from './assessment-not-held.port.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
+import type { NewMakeupRow, RemedyToBook } from './makeup-booking.repository.js';
+import type { MoveBookingStore } from './makeup-booking.service.js';
+import type { MakeupOccurrence } from './makeup-options.js';
 import type { PostponementWeek, WeekSession } from './postponement.repository.js';
 import {
   createPostponement,
@@ -56,6 +59,11 @@ const SETTINGS: Record<string, number> = {
   postponement_interval_weeks: 4,
   // 003:T138: the switch on, so T112's cases run as before; its own cases turn it off.
   postponement_enabled: 1,
+  // 002:T247: the named time's window and the remedy's snapshots.
+  first_session_lead_hours: 12,
+  assessment_reschedule_days: 7,
+  makeup_choice_window_days: 7,
+  makeup_counter_answer_hours: 72,
 };
 
 describe('the week and the interval, pure (Q-1 (a), Q-3 (a))', () => {
@@ -471,6 +479,35 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
   let assessment: AssessmentFacts;
   let marked: string[];
   let assessed: Postponement;
+  // 002:T247 (F1, F2): the named time's fakes: what is free, what is written, what refuses it.
+  let makeups: NewMakeupRow[];
+  let makeupError: Error | null;
+
+  /** Monday 23/11 18:00 UTC, one free occurrence of the teacher's make-up times. */
+  const MONDAY: MakeupOccurrence = {
+    makeupTimeId: '0199d0a0-0000-7000-8000-00000000d001',
+    localDate: '2026-11-23',
+    startTimeLocal: '20:00:00',
+    timezone: 'Africa/Cairo',
+    startsAt: new Date('2026-11-23T18:00:00.000Z'),
+    endsAt: new Date('2026-11-23T18:45:00.000Z'),
+    durationMinutes: 45,
+    state: 'free',
+  };
+  const REMEDY = '0199d0a0-0000-7000-8000-00000000d002';
+  const MAKEUP = '0199d0a0-0000-7000-8000-00000000d003';
+  const moveBooking: MoveBookingStore = {
+    insertRemedy: async () => REMEDY,
+    remedyToBook: async () => ({ programmeMonth: null }) as unknown as RemedyToBook,
+    lastSequenceOf: async () => 1,
+    insertMakeup: async (_tx, row) => {
+      if (makeupError !== null) throw makeupError;
+      makeups.push(row);
+      return MAKEUP;
+    },
+    markBooked: async () => true,
+    recordEvents: async () => undefined,
+  };
 
   const assessmentSide: Pick<AssessmentSide, 'assessmentOf' | 'markPostponed'> = {
     assessmentOf: async () => {
@@ -486,6 +523,10 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
 
   beforeEach(() => {
     marked = [];
+    makeups = [];
+    makeupError = null;
+    // The assessment's week holds session 1 alone.
+    sessions = [{ id: FIRST, startsAt: new Date('2026-11-22T15:00:00.000Z') }];
     assessment = {
       state: 'awaiting_offer',
       kind: 'paid',
@@ -517,13 +558,28 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
       assessments: assessmentSide,
       store,
       clock: async () => NOW,
+      occurrences: {
+        readingIn: async () => ({
+          kept: 1,
+          minimum: 1,
+          occurrences: [MONDAY],
+          postponedAssessment: false,
+        }),
+      },
+      pickStore: {
+        lockSlots: async () => undefined,
+        keptMakeupTimesOf: async () => [],
+        lockMakeupTimes: async () => undefined,
+      },
+      moveBooking,
     });
   });
 
-  const postponeAssessment = (userId: string) =>
+  const PICK = { makeupTimeId: MONDAY.makeupTimeId, localDate: MONDAY.localDate };
+  const postponeAssessment = (userId: string, pick: Partial<typeof PICK> = PICK) =>
     assessed.postpone(
       { userId },
-      { enrollmentId: ENROLLMENT, reason: REASON, idempotencyKey: KEY },
+      { enrollmentId: ENROLLMENT, reason: REASON, ...pick, idempotencyKey: KEY },
       log,
       live,
     );
@@ -570,10 +626,56 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
   it('keeps the interval, and writes nothing on the programme, once the offer is sent', async () => {
     assessment = { ...assessment, state: 'offered' };
     lastAt = new Date('2026-11-18T10:00:00.000Z');
-    const error = await refusalOf(postponeAssessment(TEACHER));
+    const error = await refusalOf(postponeAssessment(TEACHER, {}));
     expect(error.details?.find(({ path }) => path === 'cause')?.code).toBe('interval_not_passed');
     lastAt = null;
-    await postponeAssessment(TEACHER);
+    await postponeAssessment(TEACHER, {});
     expect(marked).toEqual([]);
+  });
+
+  // 002:T247's follow-ups (PR #181): F1, the named time's two refusals; F2, no time named.
+  it('books the make-up on the named time (002:T247)', async () => {
+    const answer = await postponeAssessment(STUDENT);
+    expect(answer.makeup).toEqual({
+      makeupSessionId: MAKEUP,
+      startsAt: MONDAY.startsAt.toISOString(),
+    });
+    expect(makeups.map(({ makeupTimeId }) => makeupTimeId)).toEqual([MONDAY.makeupTimeId]);
+  });
+
+  it('refuses a time named on a postponement that is no assessment’s: time_not_allowed, nothing written (F1)', async () => {
+    assessment = { ...assessment, state: 'offered' };
+    const error = await refusalOf(postponeAssessment(STUDENT));
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.details).toEqual([{ path: 'makeupTimeId', code: 'not_allowed' }]);
+    expect(written).toEqual([]);
+    expect(makeups).toEqual([]);
+    expect(lines.filter(({ reason }) => reason === 'time_not_allowed')).toHaveLength(1);
+  });
+
+  it('answers the database’s exclusion on the make-up MAKEUP_REFUSED, logged once; any other failure as it is (F1)', async () => {
+    makeupError = Object.assign(new Error('exclusion'), {
+      name: 'DriverAdapterError',
+      cause: {
+        originalCode: '23P01',
+        originalMessage:
+          'conflicting key value violates exclusion constraint "sessions_teacher_no_overlap"',
+      },
+    });
+    const error = await refusalOf(postponeAssessment(STUDENT));
+    expect(error.code).toBe('MAKEUP_REFUSED');
+    expect(trace.at(-1)).toBe('rollback');
+    expect(lines.filter(({ reason }) => reason === 'makeup_refused')).toHaveLength(1);
+    makeupError = new Error('another failure');
+    await expect(postponeAssessment(STUDENT)).rejects.toBe(makeupError);
+  });
+
+  it('refuses the assessment’s postponement that names no time: time_required, nothing written (F2)', async () => {
+    const error = await refusalOf(postponeAssessment(TEACHER, {}));
+    expect(error.code).toBe('VALIDATION_FAILED');
+    expect(error.details).toEqual([{ path: 'makeupTimeId', code: 'required' }]);
+    expect(written).toEqual([]);
+    expect(marked).toEqual([]);
+    expect(lines.filter(({ reason }) => reason === 'time_required')).toHaveLength(1);
   });
 });

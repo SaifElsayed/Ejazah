@@ -150,6 +150,52 @@ describe('IconButton', () => {
 });
 
 describe('TextLink', () => {
+  // 002:T241: the ended card's «اعتراض على النتيجة».
+  it('writes a small one in the caption, its touch target the same', async () => {
+    await inBothDirections(
+      () => <TextLink size="sm" label="اعتراض على النتيجة" onPress={jest.fn()} />,
+      () => {
+        const link = screen.getByRole('link', { name: 'اعتراض على النتيجة' });
+        expect(styleOf(link)['minHeight']).toBe(tokens.size.touch);
+        expect(styleOf(screen.getByText('اعتراض على النتيجة'))['fontSize']).toBe(
+          tokens.text.caption.size,
+        );
+      },
+    );
+  });
+
+  // 002:T244: a row's «إزالة»: a button in the danger colour, and nothing pressed while disabled.
+  it('acts in place as a button, in the danger colour, off when disabled', async () => {
+    const onPress = jest.fn();
+    const link = (disabled: boolean) => (
+      <TextLink
+        role="button"
+        variant="danger"
+        label="إزالة"
+        disabled={disabled}
+        onPress={onPress}
+      />
+    );
+    await inBothDirections(
+      () => link(false),
+      async () => {
+        expect(styleOf(screen.getByText('إزالة'))['color']).toBe(colour('light', 'danger'));
+        await fireEvent.press(screen.getByRole('button', { name: 'إزالة' }));
+      },
+    );
+    expect(onPress).toHaveBeenCalledTimes(2);
+    await inBothDirections(
+      () => link(true),
+      async () => {
+        const off = screen.getByRole('button', { name: 'إزالة' });
+        expect(off.props.accessibilityState).toMatchObject({ disabled: true });
+        expect(styleOf(screen.getByText('إزالة'))['color']).toBe(colour('light', 'text-muted'));
+        await fireEvent.press(off);
+      },
+    );
+    expect(onPress).toHaveBeenCalledTimes(2);
+  });
+
   it('is a full touch target in the link colour', async () => {
     const onPress = jest.fn();
     await inBothDirections(

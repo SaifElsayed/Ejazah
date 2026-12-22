@@ -17,3 +17,4 @@ Deliver push outside the queued job (R-API-15). Put personal content in a push p
 ## Requirement ids
 
 FR-NOTIF-1, FR-NOTIF-3, FR-NOTIF-4; Phase 4's FR-619, FR-620, FR-621 (R-405, R-406).
+002:T248 (SRS DEC-163): `createNotificationCentre` takes `detailsOf`, the port that answers a page's names and times by its rows' ids; the push still carries ids only.

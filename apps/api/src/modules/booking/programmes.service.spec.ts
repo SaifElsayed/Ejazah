@@ -1882,7 +1882,9 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
         } as ProgrammeServiceDependencies['idempotency'],
         settings: {
           read: async (key: string, schema: { parse(value: unknown): unknown }) =>
-            schema.parse(key === 'assessment_not_held_answer_hours' ? 48 : undefined),
+            schema.parse(
+              { assessment_not_held_answer_hours: 48, first_session_lead_hours: 12 }[key as string],
+            ),
         } as unknown as ProgrammeServiceDependencies['settings'],
         amounts: programmeOfferAmounts,
         log: { info: () => undefined },
@@ -1944,6 +1946,7 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
       const settingValues: Readonly<Record<string, number>> = {
         programme_offer_hours: 24,
         assessment_not_held_answer_hours: 48,
+        first_session_lead_hours: 12,
       };
       const windows = createProgrammeWindows({
         transactions: { run: async (effect) => effect(tx) } as Parameters<

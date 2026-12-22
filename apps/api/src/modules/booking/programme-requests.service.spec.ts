@@ -1144,7 +1144,11 @@ function noOfferWorld(now: Date) {
     idempotency: {
       runOn: async (keyed, _request, effect) => ({ outcome: await effect(keyed), replayed: false }),
     },
-    settings: settingsOf({ programme_offer_hours: 24, assessment_not_held_answer_hours: 48 }),
+    settings: settingsOf({
+      programme_offer_hours: 24,
+      assessment_not_held_answer_hours: 48,
+      first_session_lead_hours: 12,
+    }),
     deleteProgrammeCard: async () => undefined,
     log: { info: () => undefined },
     clock: async () => now,
@@ -1231,7 +1235,11 @@ describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)
           replayed: false,
         }),
       },
-      settings: settingsOf({ programme_offer_hours: 24, assessment_not_held_answer_hours: 48 }),
+      settings: settingsOf({
+        programme_offer_hours: 24,
+        assessment_not_held_answer_hours: 48,
+        first_session_lead_hours: 12,
+      }),
       deleteProgrammeCard: async () => undefined,
       log: { info: () => undefined },
       clock: async () => now,

@@ -2,10 +2,11 @@
 // name and «متبقي {n} دقيقة», turning into «تنتهي الحلقة بعد {m:ss}» in the warning's tone in the
 // last `room_end_warning_minutes` (`remaining.ts`); the flip beside «⋯» while the camera is on; «⋯»
 // opens the session's options under it: the audio route (Q-C2 (a)) and the problem report.
+// 002:T241 (frame st93): the clock before the warning.
 import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
-import { IconButton, Menu, type MenuProps, Text } from '../../../../design/primitives';
+import { Icon, IconButton, Menu, type MenuProps, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useDirection } from '../../../../lib/direction';
@@ -58,7 +59,7 @@ export function RoomTopBar({
       </View>
       {cameraOn ? (
         <IconButton
-          icon={{ name: 'refresh-cw' }}
+          icon={{ name: 'switch-camera' }}
           variant="surface"
           accessibilityLabel={t('session.room.flipCamera')}
           onPress={onFlip}
@@ -87,9 +88,14 @@ function Remaining({ line }: { readonly line: RemainingLine | undefined }) {
   const format = useFormatters();
   if (line === undefined) return null;
   return line.kind === 'warning' ? (
-    <Text variant="caption" tone="warning">
-      {t('session.room.endsIn', { time: format.countdown(line.seconds) })}
-    </Text>
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['1'] }}>
+      <View testID="room-warning-clock">
+        <Icon name="clock" size="sm" tone="warning" />
+      </View>
+      <Text variant="caption" tone="warning">
+        {t('session.room.endsIn', { time: format.countdown(line.seconds) })}
+      </Text>
+    </View>
   ) : (
     <Text variant="caption" tone="muted">
       {t('session.room.remaining', { minutes: line.minutes })}
