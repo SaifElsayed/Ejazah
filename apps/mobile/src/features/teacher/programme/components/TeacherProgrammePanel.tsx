@@ -14,10 +14,13 @@
 // as `StopRequest` draws it (the line saying when, the button, the row «بانتظار قرار الإدارة»); the
 // sent offer by the student's rows, «مدة الحلقة», «عدد الحلقات», «سعر الحلقة», then the total.
 // 006:T049 (R4; SRS DEC-140; FR-794, FR-801): under the card, «ملاحظات التقييم» of the pair on this track
-// with its last edit and «تعديل الملاحظات» (`tnotes`), in any state; while the offer form is open the
-// form is where they are written, so the section waits. Hidden by the administration, it says so
+// with its last edit and «تعديل الملاحظات» (`tnotes`), in any state; while the offer may be written its
+// page is where they are written, so the section waits. Hidden by the administration, it says so
 // without the reason, and another text may be written. The sent offer leaves out its copy while it is
 // the same text.
+// 002:T244 (diff D #24): the offer is written on its own page, «عرض البرنامج» (`TeacherOffer`); while it
+// may be written the card says until when and opens it. The notes are a section of their own
+// (`TeacherAssessmentNotes`), which the enrollment's page places under the card (te25).
 import type {
   ProgrammeGetOutput,
   ProgrammeNotes,
@@ -27,7 +30,7 @@ import type {
 } from '@ijazah/contracts';
 import { PROGRAMME_NOTES_MAX_LENGTH } from '@ijazah/contracts';
 import { piasters } from '@ijazah/money';
-import { useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -51,8 +54,10 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
-import { LoadError } from '../../../shared/states';
-import { useTeacherProgramme, useTeacherProgrammeActions } from '../api';
+import { StackScreen } from '../../../shared/screen';
+import { LoadError, NotLoaded } from '../../../shared/states';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { teacherProgrammeQueryKey, useTeacherProgramme, useTeacherProgrammeActions } from '../api';
 import { offerNotesOf, teacherProgrammeViewOf } from '../gates';
 import { ExpectedShare, OfferForm } from './OfferForm';
 import { StopRequest } from './StopRequest';
@@ -69,17 +74,85 @@ const STATE_BADGE = {
 
 export function TeacherProgrammePanel({
   enrollment,
+  onWriteOffer,
 }: {
   readonly enrollment: TeacherStudentsGetOutput;
+  /** Opens «عرض البرنامج». */
+  readonly onWriteOffer: () => void;
 }) {
   const marked = enrollment.programme !== undefined;
   const read = useTeacherProgramme(enrollment.enrollmentId, marked);
   if (!marked) return null;
   if (read.data !== undefined) {
-    return <Programme enrollment={enrollment} programme={read.data} />;
+    return <Programme enrollment={enrollment} programme={read.data} onWriteOffer={onWriteOffer} />;
   }
   if (read.isError) return <LoadError error={read.error} onRetry={() => void read.refetch()} />;
   return null;
+}
+
+/** The pair's «ملاحظات التقييم» on this track; the offer's page is where they are written meanwhile. */
+export function TeacherAssessmentNotes({
+  enrollment,
+}: {
+  readonly enrollment: TeacherStudentsGetOutput;
+}) {
+  const programme = useTeacherProgramme(
+    enrollment.enrollmentId,
+    enrollment.programme !== undefined,
+  ).data;
+  const actions = useTeacherProgrammeActions(enrollment.enrollmentId);
+  const dateOf = useDateOf(enrollment.sessions[0]?.timezone ?? 'UTC');
+  if (enrollment.programme === undefined || programme?.notes == null) return null;
+  if (teacherProgrammeViewOf(programme).offerForm) return null;
+  return <AssessmentNotes notes={programme.notes} dateOf={dateOf} onSave={actions.updateNotes} />;
+}
+
+/**
+ * «عرض البرنامج» (te27 to te34), its own page. Once there is no offer to write (sent, or its time
+ * passed), `onDone` leaves it. It decides on what it read since it opened (`states/fresh.ts`).
+ */
+export function ProgrammeOfferPage({
+  enrollment,
+  header,
+  onDone,
+}: {
+  readonly enrollment: TeacherStudentsGetOutput;
+  readonly header: ReactNode;
+  readonly onDone: () => void;
+}) {
+  const { enrollmentId } = enrollment;
+  const read = useTeacherProgramme(enrollmentId, true);
+  const answered = useAnsweredSinceMount(read, teacherProgrammeQueryKey(enrollmentId));
+  const actions = useTeacherProgrammeActions(enrollmentId);
+  const when = useWhen(enrollment.sessions[0]?.timezone ?? 'UTC');
+  const programme = answered ? read.data : undefined;
+  const done = programme !== undefined && !teacherProgrammeViewOf(programme).offerForm;
+  useEffect(() => {
+    if (done) onDone();
+  }, [done]);
+  if (programme === undefined || done) {
+    return (
+      <StackScreen header={header}>
+        <NotLoaded
+          failed={failedSinceMount(read, answered)}
+          error={read.error}
+          onRetry={() => void read.refetch()}
+        />
+      </StackScreen>
+    );
+  }
+  return (
+    <OfferForm
+      header={header}
+      terms={programme.offerTerms}
+      track={enrollment.summary.track}
+      assessmentPaid={programme.assessmentPaid_piasters ?? null}
+      offerDueAt={programme.offerDueAt}
+      when={when}
+      notesHidden={programme.notes?.hidden === true}
+      onSend={actions.offer}
+    />
+  );
 }
 
 /** An instant as a date and a time in the teacher's zone, else the sessions' (`common.format.dateTime`). */
@@ -104,9 +177,11 @@ function useDateOf(fallbackZone: string): (instant: string) => string {
 function Programme({
   enrollment,
   programme,
+  onWriteOffer,
 }: {
   readonly enrollment: TeacherStudentsGetOutput;
   readonly programme: ProgrammeGetOutput;
+  readonly onWriteOffer: () => void;
 }) {
   const t = useT();
   const actions = useTeacherProgrammeActions(enrollment.enrollmentId);
@@ -114,58 +189,55 @@ function Programme({
   const when = useWhen(enrollment.sessions[0]?.timezone ?? 'UTC');
   const dateOf = useDateOf(enrollment.sessions[0]?.timezone ?? 'UTC');
   const badge = STATE_BADGE[programme.state];
-  const { notes } = programme;
   return (
-    <>
-      <Card variant="surface">
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: tokens.space['3'],
-          }}
-        >
-          <Text variant="headline">{t('programme.teacher.title')}</Text>
-          <Badge label={t(badge.label)} tone={badge.tone} />
-        </View>
-        {view.payBlocked ? (
-          <Banner icon={{ name: 'hourglass' }} tone="info">
-            {t('programme.teacher.payBlocked')}
-          </Banner>
-        ) : null}
-        {view.lateSince === null ? null : (
-          <Banner icon={{ name: 'credit-card' }} tone="warning">
-            {t('programme.teacher.lateSince', { date: dateOf(view.lateSince) })}
-          </Banner>
-        )}
-        {view.offerForm ? (
-          <OfferForm
-            terms={programme.offerTerms}
-            track={enrollment.summary.track}
-            assessmentPaid={programme.assessmentPaid_piasters ?? null}
-            offerDueAt={programme.offerDueAt}
-            when={when}
-            notesHidden={programme.notes?.hidden === true}
-            onSend={actions.offer}
-          />
-        ) : null}
-        {view.running ? <Months programme={programme} dateOf={dateOf} /> : null}
-        {view.sentOffer && programme.offer !== null ? (
-          <SentOffer
-            offer={programme.offer}
-            notesBelow={programme.notes?.text === programme.offer.assessmentNotes}
-            monthCount={programme.monthCount}
-            payBy={programme.payBy}
-            when={when}
-          />
-        ) : null}
-        <StopRequest programme={programme} dateOf={dateOf} onSend={actions.requestStop} />
-      </Card>
-      {notes == null || view.offerForm ? null : (
-        <AssessmentNotes notes={notes} dateOf={dateOf} onSave={actions.updateNotes} />
+    <Card variant="surface">
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: tokens.space['3'],
+        }}
+      >
+        <Text variant="headline">{t('programme.teacher.title')}</Text>
+        <Badge label={t(badge.label)} tone={badge.tone} />
+      </View>
+      {view.payBlocked ? (
+        <Banner icon={{ name: 'hourglass' }} tone="info">
+          {t('programme.teacher.payBlocked')}
+        </Banner>
+      ) : null}
+      {view.lateSince === null ? null : (
+        <Banner icon={{ name: 'credit-card' }} tone="warning">
+          {t('programme.teacher.lateSince', { date: dateOf(view.lateSince) })}
+        </Banner>
       )}
-    </>
+      {view.offerForm ? (
+        <>
+          {programme.offerDueAt === null ? null : (
+            <Banner icon={{ name: 'clock' }} tone="warning">
+              {t('programme.teacher.offer.dueBy', { when: when(programme.offerDueAt) })}
+            </Banner>
+          )}
+          <Button
+            label={t('programme.teacher.offer.write')}
+            layout="block"
+            onPress={onWriteOffer}
+          />
+        </>
+      ) : null}
+      {view.running ? <Months programme={programme} dateOf={dateOf} /> : null}
+      {view.sentOffer && programme.offer !== null ? (
+        <SentOffer
+          offer={programme.offer}
+          notesBelow={programme.notes?.text === programme.offer.assessmentNotes}
+          monthCount={programme.monthCount}
+          payBy={programme.payBy}
+          when={when}
+        />
+      ) : null}
+      <StopRequest programme={programme} dateOf={dateOf} onSend={actions.requestStop} />
+    </Card>
   );
 }
 

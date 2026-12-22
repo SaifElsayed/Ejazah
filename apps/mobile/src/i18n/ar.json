@@ -413,7 +413,8 @@
         "badge": "{gender, select, female {لم تحضري} other {لم تحضر}}",
         "student": "{gender, select, female {سُجّلتِ غائبة عن هذه الحلقة، فاحتُسبت من اشتراكك.} other {سُجّلت غائبًا عن هذه الحلقة، فاحتُسبت من اشتراكك.}}",
         "teacher": "{gender, select, female {سُجّلتِ غائبة عن هذه الحلقة، فلا تُحتسب لك، وتُعوَّض الطالبة بحلقة بدلها.} other {سُجّلت غائبًا عن هذه الحلقة، فلا تُحتسب لك، ويُعوَّض الطالب بحلقة بدلها.}}"
-      }
+      },
+      "upcomingSessions": "الحلقات القادمة"
     },
     "file": {
       "pagesAndSize": "{pages, plural, one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}} · {size} م.ب",
@@ -1101,9 +1102,11 @@
           "offer_due_passed": "انتهى موعد إرسال العرض.",
           "length_exceeds_slot": "مدة الحلقة أطول من الموعد الأساسي المحجوز، فاختر مدة أقصر.",
           "teacher_not_active": "حسابك غير نشط الآن، فلا يمكن إرسال العرض.",
-          "recitation_sessions_above_month": "عدد الحصص أكثر من حصص شهر واحد. لم يُرسَل العرض."
+          "recitation_sessions_above_month": "عدد الحلقات أكثر من حلقات شهر واحد. لم يُرسَل العرض."
         },
-        "monthCap": "الحد الأقصى {max} حصص، أي شهر واحد."
+        "monthCap": "الحد الأقصى {max, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}}، أي شهر واحد.",
+        "write": "كتابة العرض",
+        "ledeRecitation": "اكتب للطالب ملاحظات التقييم، واختر مدة الحلقة."
       },
       "sent": {
         "title": "العرض المرسَل",
@@ -2499,7 +2502,7 @@
         "line": "{subject} · {riwaya} · من طريق {tariq} · أُتمّ {date}",
         "number": "رقم الشهادة",
         "prompt": "حين ترى أن {student} أتمّ المقرَّر، اطلب له الإجازة. تراجعها الإدارة وتصدرها على القالب بتوقيعك وسندك.",
-        "request": "طلب إجازة",
+        "request": "طلب إجازة ل{name}",
         "title": "الإجازة بالسند",
         "view": "عرض الإجازة"
       },
@@ -2513,8 +2516,6 @@
       "noShowWarning": "غياب آخر يُنهي هذا الاشتراك وتُفتح قضية تعويض للطالب.",
       "notReviewed": "لم يقيّم الطالب هذا الاشتراك بعد.",
       "requestCancel": "طلب إلغاء حلقة",
-      "schedule": "كل يوم {day} {time} ({city}) · حتى {endDate}",
-      "scheduleEnded": "كان كل يوم {day} {time} · من {startDate} إلى {endDate}",
       "sessions": {
         "adminConfirmed": "اعتمدتها الإدارة بعد المراجعة",
         "cancelPending": "طلبت الإلغاء · بانتظار رد الطالب",
@@ -2534,7 +2535,11 @@
         "teacherNoShow": "غياب المعلم",
         "upcoming": "القادمة"
       },
-      "title": "تفاصيل الاشتراك"
+      "title": "تفاصيل الاشتراك",
+      "done": "تمت {done} من {total}",
+      "until": "حتى {date}",
+      "timesJoin": "{first} و{next}",
+      "ended": "تمت {done} من {total, plural, one {حلقة واحدة} two {حلقتين} few {# حلقات} many {# حلقة} other {# حلقة}} · آخرها {date}"
     },
     "ijazahRequest": {
       "a11y": {
@@ -3105,7 +3110,7 @@
     },
     "offer": {
       "times": "مواعيد الطالب",
-      "remove": "إزالة هذا الموعد",
+      "remove": "إزالة",
       "swap": "تبديل",
       "swapTitle": "تبديل موعد {day} {time}",
       "swapLede": "مواعيدك الفارغة التي تتسع لحلقة {minutes} دقيقة، في أيام ليس فيها موعد آخر لهذا الطالب.",
@@ -3113,8 +3118,8 @@
       "swapStretches": "موعد {minutes} دقيقة، ويمتد {added} دقيقة لأن وقتك بعده فارغ",
       "swapHidden": "لا يظهر هنا موعد لا يتسع لحلقة {minutes} دقيقة{others, select, one {، ولا موعد في يوم {day} لأن فيه موعد الطالب الآخر} more {، ولا موعد في أيام مواعيد الطالب الأخرى} other {}}.",
       "swapConfirm": "تبديل إلى {day} {time}",
-      "swapped": "{new} · بدلًا من {old}",
-      "swappedStretched": "{new} · بدلًا من {old} · يمتد {added} دقيقة",
+      "swapped": "بدلًا من {old}",
+      "swappedStretched": "بدلًا من {old} · يمتد {added} دقيقة، ووقتك بعده فارغ",
       "undo": "تراجع",
       "chooseNew": "اختر موعدًا من مواعيدك المتاحة",
       "stretches": "يمتد {added} دقيقة، ووقتك بعده فارغ",
@@ -3122,9 +3127,9 @@
       "stretchBlocked": "لا يمتد: الوقت بعده غير متاح",
       "lengthBlocked": "لا يمكن {minutes} دقيقة: موعد {day} لا يمتد. اختر مدة أقصر، أو بدّل موعد {day} بموعد آخر فارغ لديك.",
       "stretchHint": "إن اخترت مدة أطول من الموعد المحجوز ({minutes} دقيقة) يمتد الموعد، إن كان وقتك بعده فارغًا.",
-      "stretchNote": "يُحجز الوقت الزائد للطالب، ويراه في العرض قبل الدفع.",
+      "stretchNote": "الموعد المحجوز {reserved} دقيقة، ويمتد إلى {minutes} لأن وقتك بعده فارغ. يُحجز الوقت الزائد للطالب، ويراه في العرض قبل الدفع.",
       "preference": "تفضيل الطالب (للعلم فقط): المدة {minutes} دقيقة",
-      "recitationCount": "عدد الحصص: {count} ({perTime} حصص في الشهر لكل موعد × {times, plural, one {موعد واحد} two {موعدان} few {# مواعيد} many {# موعدًا} other {# موعد}})",
+      "recitationCount": "{count} · {perTime} لكل موعد في الشهر",
       "monthsFull": "{months, plural, one {شهر واحد} two {شهران} few {# أشهر} many {# شهرًا} other {# شهر}}، في كل شهر {sessions, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}}",
       "monthsLast": "ثم شهر أخير فيه {sessions, plural, one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}}",
       "refusal": {
@@ -3134,7 +3139,8 @@
         "weekly_times_same_day": "لا يمكن أن يكون موعدان في اليوم نفسه. لم يُرسَل العرض.",
         "weekly_times_mixed_zones": "هذا الموعد بتوقيت مختلف عن باقي المواعيد، اختر موعدًا آخر. لم يُرسَل العرض.",
         "slotTaken": "حُجز الموعد الجديد للتو، اختر موعدًا آخر. لم يُرسَل العرض."
-      }
+      },
+      "removed": "أُزيل من العرض"
     },
     "studentOffer": {
       "swapped": "تم تبديل {old} بـ {new}",

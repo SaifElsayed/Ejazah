@@ -540,7 +540,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       expect(screen.queryByText(ar('session.cancellation.new'))).toBeNull();
     });
 
-    it('a move opens its session; the offer and a weekly-time change open the enrollment', async () => {
+    it('a move opens its session, the offer its page (002:T244), a weekly-time change the enrollment', async () => {
       today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE] }));
       await renderIn('rtl', home());
       await fireEvent.press(await screen.findByText(ar('teacher.today.required.kind.answer_move')));
@@ -548,13 +548,13 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
         pathname: '/(teacher)/sessions/[id]',
         params: { id: NEXT.sessionId },
       });
-      for (const kind of [
-        'teacher.today.required.kind.write_offer',
-        'teacher.today.required.kind.answer_time_change',
+      for (const [kind, pathname] of [
+        ['teacher.today.required.kind.write_offer', '/(teacher)/students/[enrollmentId]/offer'],
+        ['teacher.today.required.kind.answer_time_change', '/(teacher)/students/[enrollmentId]'],
       ] as const) {
         await fireEvent.press(screen.getByText(ar(kind)));
         expect(mockPush).toHaveBeenLastCalledWith({
-          pathname: '/(teacher)/students/[enrollmentId]',
+          pathname,
           params: { enrollmentId: NEXT.enrollmentId },
         });
       }

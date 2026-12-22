@@ -46,10 +46,14 @@ export interface IconButtonProps extends Required<Accessible> {
  */
 export interface TextLinkProps extends Accessible {
   readonly label: string;
-  readonly variant?: 'default' | 'muted' | 'strong';
+  /** 002:T244: `danger`, a row's «إزالة». */
+  readonly variant?: 'default' | 'muted' | 'strong' | 'danger';
   /** 002:T241: `sm` for the caption's small text, in the same touch target. */
   readonly size?: 'md' | 'sm';
   readonly icon?: IconSpec;
+  /** 002:T244: `button` where it acts in place instead of leading elsewhere. */
+  readonly role?: 'link' | 'button';
+  readonly disabled?: boolean;
   readonly onPress: Press;
 }
 
@@ -218,6 +222,7 @@ const linkPaint: Readonly<
   default: { color: 'primary', weight: 'medium' },
   muted: { color: 'text-muted', weight: 'regular' },
   strong: { color: 'primary', weight: 'bold' },
+  danger: { color: 'danger', weight: 'medium' },
 };
 
 export function TextLink({
@@ -225,14 +230,20 @@ export function TextLink({
   variant = 'default',
   size: textSize = 'md',
   icon,
+  role = 'link',
+  disabled = false,
   accessibilityLabel,
   onPress,
 }: TextLinkProps) {
-  const paint = linkPaint[variant];
+  const paint = disabled
+    ? { ...linkPaint[variant], color: linkPaint.muted.color }
+    : linkPaint[variant];
   return (
     <Pressable
-      accessibilityRole="link"
+      accessibilityRole={role}
       accessibilityLabel={accessibilityLabel ?? label}
+      {...(disabled ? { accessibilityState: { disabled } } : {})}
+      disabled={disabled}
       onPress={onPress}
       cssInterop={false}
       style={({ pressed: down }) => [

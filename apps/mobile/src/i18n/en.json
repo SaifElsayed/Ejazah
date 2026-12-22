@@ -413,7 +413,8 @@
         "badge": "You were absent",
         "student": "You were recorded absent from this session, so it counted towards your enrollment.",
         "teacher": "You were recorded absent from this session, so it does not count for you, and the student gets a make-up session."
-      }
+      },
+      "upcomingSessions": "Upcoming sessions"
     },
     "file": {
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
@@ -1103,7 +1104,9 @@
           "teacher_not_active": "Your account is not active now, so the offer cannot be sent.",
           "recitation_sessions_above_month": "The count is more than one month’s sessions. The offer was not sent."
         },
-        "monthCap": "At most {max} sessions, that is one month."
+        "monthCap": "At most {max, plural, one {# session} other {# sessions}}, that is one month.",
+        "write": "Write the offer",
+        "ledeRecitation": "Write the assessment notes for the student, and choose the session length."
       },
       "sent": {
         "title": "The offer sent",
@@ -2499,7 +2502,7 @@
         "line": "{subject} · {riwaya} · by the tariq of {tariq} · completed {date}",
         "number": "Certificate number",
         "prompt": "When you see that {student} has completed the syllabus, request the ijazah for them. The administration reviews it and issues it on the template with your signature and chain.",
-        "request": "Request an ijazah",
+        "request": "Request an ijazah for {name}",
         "title": "Ijazah with chain",
         "view": "View the ijazah"
       },
@@ -2513,8 +2516,6 @@
       "noShowWarning": "Another absence ends this enrollment and opens a compensation case for the student.",
       "notReviewed": "The student has not reviewed this enrollment yet.",
       "requestCancel": "Request a session cancellation",
-      "schedule": "Every {day} {time} ({city}) · until {endDate}",
-      "scheduleEnded": "Was every {day} {time} · from {startDate} to {endDate}",
       "sessions": {
         "adminConfirmed": "Confirmed by the administration after review",
         "cancelPending": "You requested cancellation · waiting for the student's reply",
@@ -2534,7 +2535,11 @@
         "teacherNoShow": "Teacher absent",
         "upcoming": "Upcoming"
       },
-      "title": "Enrollment details"
+      "title": "Enrollment details",
+      "done": "{done} of {total} held",
+      "until": "until {date}",
+      "timesJoin": "{first} and {next}",
+      "ended": "{done} of {total, plural, one {# session} other {# sessions}} held · the last on {date}"
     },
     "ijazahRequest": {
       "a11y": {
@@ -3105,7 +3110,7 @@
     },
     "offer": {
       "times": "The student's times",
-      "remove": "Remove this time",
+      "remove": "Remove",
       "swap": "Swap",
       "swapTitle": "Swap {day} {time}",
       "swapLede": "Your free times that fit a {minutes}-minute session, on days with no other time of this student.",
@@ -3113,8 +3118,8 @@
       "swapStretches": "A {minutes}-minute time, stretched by {added} minutes because you are free after it",
       "swapHidden": "Times that do not fit a {minutes}-minute session are not shown here{others, select, one {, nor any on {day}, the day of the student's other time} more {, nor any on the days of the student's other times} other {}}.",
       "swapConfirm": "Swap to {day} {time}",
-      "swapped": "{new} · instead of {old}",
-      "swappedStretched": "{new} · instead of {old} · stretched by {added} minutes",
+      "swapped": "Instead of {old}",
+      "swappedStretched": "Instead of {old} · stretches by {added} minutes; you are free after it",
       "undo": "Undo",
       "chooseNew": "Choose one of your free times",
       "stretches": "Stretches by {added} minutes; you are free after it",
@@ -3122,9 +3127,9 @@
       "stretchBlocked": "Cannot stretch: the time after it is not available",
       "lengthBlocked": "{minutes} minutes is not possible: the {day} time cannot stretch. Choose a shorter length, or swap the {day} time for another free time of yours.",
       "stretchHint": "If you choose a length longer than the reserved time ({minutes} minutes), the time stretches, provided you are free after it.",
-      "stretchNote": "The added time is held for the student, who sees it in the offer before paying.",
+      "stretchNote": "The reserved time is {reserved} minutes, and stretches to {minutes} because you are free after it. The added time is held for the student, who sees it in the offer before paying.",
       "preference": "The student's preference (information only): {minutes} minutes",
-      "recitationCount": "Sessions: {count} ({perTime} sessions a month per time × {times, plural, one {one time} other {# times}})",
+      "recitationCount": "{count} · {perTime} a month per time",
       "monthsFull": "{months, plural, one {one month} other {# months}} of {sessions, plural, one {# session} other {# sessions}} each",
       "monthsLast": "then a last month of {sessions, plural, one {# session} other {# sessions}}",
       "refusal": {
@@ -3134,7 +3139,8 @@
         "weekly_times_same_day": "Two times cannot be on the same day. The offer was not sent.",
         "weekly_times_mixed_zones": "This time is in a different time zone from the other times; choose another. The offer was not sent.",
         "slotTaken": "The new time was just booked; choose another. The offer was not sent."
-      }
+      },
+      "removed": "Removed from the offer"
     },
     "studentOffer": {
       "swapped": "{old} was swapped for {new}",

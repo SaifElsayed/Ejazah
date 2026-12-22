@@ -139,26 +139,33 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
+      // 002:T244 (te25): the track's badge alone while it runs, the weekly time, what was held.
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
-      // 003:T140: the tiles gave way to the bar «{n} من {m}».
       expect(
-        screen.getByText(said(direction, 'common.format.progress', { done: 1, total: 5 })),
+        screen.getByText(said(direction, 'teacher.enrollment.done', { done: 0, total: 5 })),
       ).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'teacher.enrollment.schedule', {
-            day: formatWeekday(weekdayIn(SESSIONS[0]!.startsAt, CAIRO), locale),
+          said(direction, 'common.format.weekdayTime', {
+            weekday: formatWeekday(weekdayIn(SESSIONS[0]!.startsAt, CAIRO), locale),
             time: formatWallClock('18:00', locale),
-            city: city(direction),
-            endDate: formatDate(SESSIONS[4]!.startsAt, CAIRO, locale),
+          }),
+        ),
+      ).toBeTruthy();
+      expect(
+        screen.getByText(
+          said(direction, 'teacher.enrollment.until', {
+            date: formatDate(SESSIONS[4]!.startsAt, CAIRO, locale),
           }),
         ),
       ).toBeTruthy();
       // 003:T140: at most 4 upcoming sessions, each its own row by its day (never its stored
-      // number, never a range); the badge «قادمة» and the title «القادمة» are one word in English.
+      // number, never a range); under «الحلقات القادمة» (002:T244).
       expect(
-        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+        screen.getByRole('header', {
+          name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
+        }),
       ).toBeTruthy();
       for (const session of SESSIONS.slice(0, 4)) {
         const day = formatWeekdayDate(session.startsAt, CAIRO, locale);
@@ -167,9 +174,7 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
       const fifth = formatWeekdayDate(SESSIONS[4]!.startsAt, CAIRO, locale);
       expect(screen.queryAllByText(new RegExp(fifth))).toHaveLength(0);
       const upcomingBadge = said(direction, 'status.session.scheduled');
-      expect(screen.getAllByText(upcomingBadge)).toHaveLength(
-        upcomingBadge === said(direction, 'common.enrollmentDetails.upcoming') ? 5 : 4,
-      );
+      expect(screen.getAllByText(upcomingBadge)).toHaveLength(4);
       // Phase 3's and later rows are not drawn: no cancellation, no settlement. The chat's entry is
       // drawn since 004:T045 (features/teacher/chat/chat.spec.tsx).
       expect(screen.queryByText(said(direction, 'teacher.enrollment.requestCancel'))).toBeNull();
@@ -243,7 +248,7 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
     });
   });
 
-  it('says from when to when an ended enrollment ran', async () => {
+  it('says «انتهى», what was held and the last day of an ended enrollment (te36)', async () => {
     const done = SESSIONS.map((one) => ({ ...one, status: 'done' as const }));
     get().mockResolvedValue(
       enrollment({
@@ -258,21 +263,17 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
     );
     await inBothDirections(detail, async (_rendered, direction) => {
       const locale = localeOf(direction);
-      expect(await screen.findByText(said(direction, 'status.enrollment.completed'))).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'status.enrollment.ended'))).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'teacher.enrollment.scheduleEnded', {
-            day: formatWeekday(weekdayIn(SESSIONS[0]!.startsAt, CAIRO), locale),
-            time: formatWallClock('18:00', locale),
-            startDate: formatDate(SESSIONS[0]!.startsAt, CAIRO, locale),
-            endDate: formatDate(SESSIONS[4]!.startsAt, CAIRO, locale),
+          said(direction, 'teacher.enrollment.ended', {
+            done: 5,
+            total: 5,
+            date: formatDate(SESSIONS[4]!.startsAt, CAIRO, locale),
           }),
         ),
       ).toBeTruthy();
-      // 003:T140: the sessions are under «كل الحلقات»; the bar reads the five that counted.
-      expect(
-        screen.getByText(said(direction, 'common.format.progress', { done: 5, total: 5 })),
-      ).toBeTruthy();
+      // 003:T140: the sessions are under «كل الحلقات».
       expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
     });
   });

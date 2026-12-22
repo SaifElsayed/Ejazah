@@ -167,6 +167,18 @@ describe('Stepper (zstp)', () => {
     expect(change.mock.calls).toEqual([[23], [25], [48], [7], [23], [25], [48], [7]]);
   });
 
+  // 002:T244: the Arabic keyboard writes its own digits.
+  it('reads a number typed in Arabic digits', async () => {
+    const change = jest.fn();
+    await inBothDirections(
+      () => <Stepper value={1} min={1} max={48} onChange={change} accessibilityLabel="n" />,
+      async () => {
+        await fireEvent.changeText(screen.getByLabelText('n'), '٢٤');
+      },
+    );
+    expect(change.mock.calls).toEqual([[24], [24]]);
+  });
+
   it('stops each button at its limit', async () => {
     const change = jest.fn();
     await inBothDirections(

@@ -164,6 +164,38 @@ describe('TextLink', () => {
     );
   });
 
+  // 002:T244: a row's «إزالة»: a button in the danger colour, and nothing pressed while disabled.
+  it('acts in place as a button, in the danger colour, off when disabled', async () => {
+    const onPress = jest.fn();
+    const link = (disabled: boolean) => (
+      <TextLink
+        role="button"
+        variant="danger"
+        label="إزالة"
+        disabled={disabled}
+        onPress={onPress}
+      />
+    );
+    await inBothDirections(
+      () => link(false),
+      async () => {
+        expect(styleOf(screen.getByText('إزالة'))['color']).toBe(colour('light', 'danger'));
+        await fireEvent.press(screen.getByRole('button', { name: 'إزالة' }));
+      },
+    );
+    expect(onPress).toHaveBeenCalledTimes(2);
+    await inBothDirections(
+      () => link(true),
+      async () => {
+        const off = screen.getByRole('button', { name: 'إزالة' });
+        expect(off.props.accessibilityState).toMatchObject({ disabled: true });
+        expect(styleOf(screen.getByText('إزالة'))['color']).toBe(colour('light', 'text-muted'));
+        await fireEvent.press(off);
+      },
+    );
+    expect(onPress).toHaveBeenCalledTimes(2);
+  });
+
   it('is a full touch target in the link colour', async () => {
     const onPress = jest.fn();
     await inBothDirections(

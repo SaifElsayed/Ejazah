@@ -155,7 +155,7 @@ afterEach(async () => {
 /** The texts of the screen, in the tree's order. */
 const texts = () => screen.queryAllByText(/./).map((node) => [node.props.children].flat().join(''));
 
-/** In English the status «قادمة» and the title «القادمة» are one word, «Upcoming». */
+/** In English the status «قادمة» and the tab «القادمة» are one word, «Upcoming». */
 const titleAlso = (direction: Direction) =>
   said(direction, 'status.session.scheduled') ===
   said(direction, 'common.enrollmentDetails.upcoming')
@@ -174,12 +174,10 @@ describe('TeacherEnrollment: the upcoming sessions and «كل الحلقات» (
         expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
         expect(
           screen.getByRole('header', {
-            name: said(direction, 'common.enrollmentDetails.upcoming'),
+            name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
-          4 + titleAlso(direction),
-        );
+        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
         );
@@ -205,7 +203,7 @@ describe('TeacherEnrollment: the upcoming sessions and «كل الحلقات» (
         ).toBeTruthy();
         expect(
           screen.queryByRole('header', {
-            name: said(direction, 'common.enrollmentDetails.upcoming'),
+            name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeNull();
       },
@@ -248,10 +246,10 @@ describe('TeacherEnrollmentSessions: «القادمة» and «السابقة» (
   });
 });
 
-describe('TeacherEnrollment: the bar «{n} من {m}» (Q2 (a))', () => {
-  it('counts the sessions that count before the next by time, never its stored number', async () => {
-    // The student missed nothing; the teacher missed session 2, owed a make-up: the next, stored as
-    // number 4, is the third that counts by time, of 4.
+describe('TeacherEnrollment: the bar «تمت {n} من {m}» (002:T244)', () => {
+  it('counts the sessions consumed as the server says, never the next one or its stored number', async () => {
+    // The student missed nothing; the teacher missed session 2, owed a make-up: two of the 4
+    // were consumed, and the next is stored as number 4.
     const sessions = [
       wednesday(1, 'done'),
       wednesday(2, 'teacher_no_show'),
@@ -262,6 +260,7 @@ describe('TeacherEnrollment: the bar «{n} من {m}» (Q2 (a))', () => {
     const read = enrollment(sessions);
     mockApi.api.teacher.students.get.query.mockResolvedValue({
       ...read,
+      completed: 2,
       summary: { ...read.summary, sessionCount: 4 },
     });
     await inBothDirections(
@@ -269,7 +268,7 @@ describe('TeacherEnrollment: the bar «{n} من {m}» (Q2 (a))', () => {
       async (_rendered, direction) => {
         expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
         expect(
-          screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 4 })),
+          screen.getByText(said(direction, 'teacher.enrollment.done', { done: 2, total: 4 })),
         ).toBeTruthy();
       },
     );
@@ -432,7 +431,9 @@ describe('TeacherEnrollment: the postponement behind its switch (003:T138)', () 
         expect(await screen.findByText(said(direction, 'postponement.action'))).toBeTruthy();
         const entry = placeOf(said(direction, 'postponement.action'));
         expect(placeOf(said(direction, 'common.enrollmentDetails.changeTime'))).toBeLessThan(entry);
-        expect(entry).toBeLessThan(placeOf(said(direction, 'common.enrollmentDetails.upcoming')));
+        expect(entry).toBeLessThan(
+          placeOf(said(direction, 'common.enrollmentDetails.upcomingSessions')),
+        );
       },
     );
   });

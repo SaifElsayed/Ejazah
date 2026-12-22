@@ -54,6 +54,11 @@
 // «موعدك كل أسبوع» opens the weekly times (`TeacherTimes`) in their own sheet (st75's row).
 // 002:T239 (diff B #57, #58; D #40): «كل الحلقات» with its caption; a past session opens its page whatever
 // its result (`hasPastPage`), titled by its day.
+// 002:T244 (diff D #22, #33; te25, te35, te36): the card as drawn: the track's badge alone while it runs
+// («متوقف مؤقتًا» while paused), every weekly time, «تمت {n} من {m}» (the sessions consumed, as «طلابي»
+// counts them) with «حتى {date}», the two buttons inside; once ended, «انتهى · تمت … · آخرها …». Under
+// it the panels, the ijazah's row, the notes, «الحلقات القادمة», and the renewal last. The offer has its
+// own page (`TeacherOffer`).
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -62,6 +67,7 @@ import { View } from 'react-native';
 
 import {
   Avatar,
+  Badge,
   Card,
   ListRow,
   NavHeader,
@@ -80,9 +86,9 @@ import {
   AllSessions,
   DetailButtons,
   EndedSession,
-  enrollmentProgress,
   hasPastPage,
   PastSession,
+  resultCount,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
 import { usePackageName } from '../../../shared/packages';
@@ -100,11 +106,12 @@ import { useMoveRequestOn } from '../../../shared/sessions';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { TEACHER_CHAT_ROUTE } from '../../chat';
-import { TeacherProgrammePanel } from '../../programme';
+import { TrackBadge } from '../../packages';
+import { TeacherAssessmentNotes, TeacherProgrammePanel } from '../../programme';
 import { TeacherRemedyStatusLine } from '../../sessions';
 import { TEACHER_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { enrollmentQueryKey, isEnrollmentId, useTeacherEnrollment } from '../api';
-import { EnrollmentBadges, SessionStatusBadge } from '../components/Badges';
+import { EnrollmentStatusBadge, SessionStatusBadge } from '../components/Badges';
 import { DecidedComplaint } from '../components/DecidedComplaint';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { IjazahRequestCard } from '../components/IjazahRequestCard';
@@ -113,6 +120,7 @@ import { RenewalSwitch } from '../components/RenewalSwitch';
 import { initialOf } from '../components/StudentRow';
 import { TeacherTimeRequestCard } from '../components/TeacherTimeRequestCard';
 import { TeacherTimes } from '../components/TeacherTimes';
+import { useTeacherTimeRequest } from '../time-requests';
 import { useInViewerZone } from '../zone';
 
 export function TeacherEnrollment() {
@@ -151,7 +159,12 @@ export function TeacherEnrollment() {
 /** 003:T140: «كل الحلقات», and a past session's page with its `session`. */
 export const TEACHER_SESSIONS_ROUTE = '/(teacher)/students/[enrollmentId]/sessions';
 /** 002:T241: the details «العودة إلى الاشتراك» returns to. */
-const TEACHER_ENROLLMENT_ROUTE = '/(teacher)/students/[enrollmentId]';
+export const TEACHER_ENROLLMENT_ROUTE = '/(teacher)/students/[enrollmentId]';
+
+/** 002:T244: «عرض البرنامج» (`TeacherOffer`). */
+export function openOffer(enrollmentId: string): void {
+  router.push({ pathname: '/(teacher)/students/[enrollmentId]/offer', params: { enrollmentId } });
+}
 
 function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
   const t = useT();
@@ -160,11 +173,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
   const zone = useMe().data?.timezone ?? enrollment.sessions[0]?.timezone ?? 'UTC';
   const subscribed = enrollment.programme !== undefined && enrollment.status === 'confirmed';
   const postponementOn = usePostponementOn();
-  const progress = enrollmentProgress(
-    enrollment.sessions,
-    enrollment.summary.sessionCount,
-    enrollment.next,
-  );
+  const running = enrollment.status === 'confirmed';
   return (
     <>
       <Card>
@@ -180,25 +189,25 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
               })}
             </Text>
           </View>
-          <EnrollmentBadges
-            status={enrollment.status}
-            paused={enrollment.paused}
-            track={enrollment.summary.track}
-          />
+          {enrollment.paused ? (
+            <EnrollmentStatusBadge status={enrollment.status} paused />
+          ) : (
+            <TrackBadge track={enrollment.summary.track} />
+          )}
         </View>
         <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
-        <Schedule enrollment={enrollment} />
-        {progress === null ? null : (
-          <View style={{ gap: tokens.space['2'] }}>
-            <Text variant="caption" tone="muted">
-              {t('common.format.progress', { done: progress.n, total: progress.m })}
-            </Text>
-            {/* B3: the design's one bar (`prog`), «{n} من {m}» above it. */}
-            <Progress done={progress.n} total={progress.m} segments={false} />
-          </View>
+        {running ? (
+          <>
+            <Schedule enrollment={enrollment} subscribed={subscribed} />
+            {enrollment.paused ? null : <Done enrollment={enrollment} />}
+          </>
+        ) : (
+          <Ended enrollment={enrollment} />
         )}
+        <Buttons enrollment={enrollment} zone={zone} subscribed={subscribed} />
       </Card>
-      {enrollment.status === 'confirmed' ? (
+      {postponementOn ? <PostponePanel enrollment={enrollment} /> : null}
+      {running ? (
         <MoveRequestStates
           sessions={enrollment.sessions}
           next={enrollment.next}
@@ -208,7 +217,10 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
       ) : null}
       {/* R3 004:T095 (E10): the student's decided complaint of his absence, with the note. */}
       <DecidedComplaint enrollmentId={enrollment.enrollmentId} />
-      <TeacherProgrammePanel enrollment={enrollment} />
+      <TeacherProgrammePanel
+        enrollment={enrollment}
+        onWriteOffer={() => openOffer(enrollment.enrollmentId)}
+      />
       {subscribed ? (
         <>
           <TeacherTimeRequestCard
@@ -219,10 +231,8 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
           <NextMonthNotice enrollmentId={enrollment.enrollmentId} />
         </>
       ) : null}
-      <RenewalSwitch enrollment={enrollment} />
-      <Buttons enrollment={enrollment} zone={zone} subscribed={subscribed} />
-      {postponementOn ? <PostponePanel enrollment={enrollment} /> : null}
       <IjazahRequestCard enrollment={enrollment} />
+      <TeacherAssessmentNotes enrollment={enrollment} />
       <UpcomingSessions
         sessions={enrollment.sessions}
         next={enrollment.next}
@@ -240,8 +250,67 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
             params: { enrollmentId: enrollment.enrollmentId },
           })
         }
+        {...(running ? {} : { count: resultCount(enrollment.sessions) })}
       />
+      <RenewalSwitch enrollment={enrollment} />
     </>
+  );
+}
+
+/** «تمت {n} من {m}» with «حتى {date}», its last session's, over the bar (`prog`). */
+function Done({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
+  const t = useT();
+  const format = useFormatters();
+  const last = enrollment.sessions.at(-1);
+  const total = enrollment.summary.sessionCount;
+  return (
+    <View style={{ gap: tokens.space['2'] }}>
+      <View
+        style={{ flexDirection: 'row', justifyContent: 'space-between', gap: tokens.space['2'] }}
+      >
+        <Text variant="caption" tone="muted">
+          {t('teacher.enrollment.done', { done: enrollment.completed, total })}
+        </Text>
+        {last === undefined ? null : (
+          <Text variant="caption" tone="muted">
+            {t('teacher.enrollment.until', { date: format.date(last.startsAt, last.timezone) })}
+          </Text>
+        )}
+      </View>
+      <Progress done={enrollment.completed} total={total} segments={false} />
+    </View>
+  );
+}
+
+/** te36: «انتهى» (or what ended it), what was held and the day of the last one held. */
+function Ended({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
+  const t = useT();
+  const format = useFormatters();
+  const last = enrollment.sessions.findLast(({ counts, status }) => counts ?? status === 'done');
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: tokens.space['2'],
+      }}
+    >
+      {enrollment.status === 'completed' ? (
+        <Badge label={t('status.enrollment.ended')} tone="neutral" />
+      ) : enrollment.paused ? null : (
+        <EnrollmentStatusBadge status={enrollment.status} paused={false} />
+      )}
+      {last === undefined ? null : (
+        <Text variant="callout">
+          {t('teacher.enrollment.ended', {
+            done: enrollment.completed,
+            total: enrollment.summary.sessionCount,
+            date: format.date(last.startsAt, last.timezone),
+          })}
+        </Text>
+      )}
+    </View>
   );
 }
 
@@ -315,45 +384,61 @@ function Buttons({
 }
 
 /**
- * «كل {day} {time} ({city}) · حتى {date}» while it runs, «كان كل {day} {time} · من … إلى …» once
- * ended: the slot's weekday and wall-clock time in the sessions' zone. Under it, when the teacher's
- * zone is now another, the next session there.
+ * Every weekly time, «السبت 6:00 م والثلاثاء 8:00 م», as the slot holds it: a programme's from its weekly
+ * times (a replaced one still held is not one of them), another's from its first session. While the
+ * sessions keep another zone than the teacher's, their city and the next session in his.
  */
-function Schedule({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
+function Schedule({
+  enrollment,
+  subscribed,
+}: {
+  readonly enrollment: TeacherStudentsGetOutput;
+  readonly subscribed: boolean;
+}) {
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
   const inViewerZone = useInViewerZone();
   const viewerZone = useMe().data?.timezone;
-  const first = enrollment.sessions[0];
-  const last = enrollment.sessions[enrollment.sessions.length - 1];
+  const weekly = useTeacherTimeRequest(enrollment.enrollmentId, subscribed).data?.times?.filter(
+    ({ heldUntil }) => heldUntil === null,
+  );
+  const [first] = enrollment.sessions;
+  const last = enrollment.sessions.at(-1);
   if (first === undefined || last === undefined) return null;
-  const day = format.weekday(weekdayIn(first.startsAt, first.timezone));
-  const time = format.wallClock(first.startTimeLocal);
-  const endDate = format.date(last.startsAt, last.timezone);
-  const line =
-    enrollment.status === 'confirmed'
-      ? t('teacher.enrollment.schedule', {
-          day,
-          time,
-          city: cityOf(first.timezone, locale) ?? first.timezone,
-          endDate,
-        })
-      : t('teacher.enrollment.scheduleEnded', {
-          day,
-          time,
-          startDate: format.date(first.startsAt, first.timezone),
-          endDate,
-        });
-  const shownElsewhere: ListedSession = enrollment.next ?? last;
-  const elsewhere = inViewerZone(shownElsewhere.startsAt, shownElsewhere.timezone, viewerZone);
+  const times =
+    weekly === undefined || weekly.length === 0
+      ? [
+          {
+            dayOfWeek: weekdayIn(first.startsAt, first.timezone),
+            startTimeLocal: first.startTimeLocal,
+          },
+        ]
+      : weekly;
+  const line = times
+    .map(({ dayOfWeek, startTimeLocal }) =>
+      t('common.format.weekdayTime', {
+        weekday: format.weekday(dayOfWeek),
+        time: format.wallClock(startTimeLocal),
+      }),
+    )
+    .reduce((list, next) => t('teacher.enrollment.timesJoin', { first: list, next }));
+  const shown: ListedSession = enrollment.next ?? last;
+  const elsewhere = inViewerZone(shown.startsAt, shown.timezone, viewerZone);
   return (
     <View style={{ gap: tokens.space['1'] }}>
       <Text variant="callout">{line}</Text>
       {elsewhere === null ? null : (
-        <Text variant="caption" tone="muted">
-          {elsewhere}
-        </Text>
+        <>
+          <Text variant="caption" tone="muted">
+            {t('common.format.timeZone', {
+              city: cityOf(shown.timezone, locale) ?? shown.timezone,
+            })}
+          </Text>
+          <Text variant="caption" tone="muted">
+            {elsewhere}
+          </Text>
+        </>
       )}
     </View>
   );

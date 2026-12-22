@@ -1,5 +1,5 @@
 // 003:T140 (SRS DEC-134; FR-390, FR-391 as amended; the notes items 20, 53, 56): the details' sessions:
-// at most 4 upcoming, the nearest first, under «القادمة», and «كل الحلقات», always, opening the full
+// at most 4 upcoming, the nearest first, under «الحلقات القادمة» (002:T244), and «كل الحلقات», always, opening the full
 // page; with none upcoming, the section hides and the link stays alone. Each role draws its own rows.
 import type { ListedSession } from '@ijazah/contracts';
 import type { ReactNode } from 'react';
@@ -40,7 +40,7 @@ export function UpcomingSessions<S extends ListedSession>({
   }
   return (
     <Section
-      title={t('common.enrollmentDetails.upcoming')}
+      title={t('common.enrollmentDetails.upcomingSessions')}
       action={{ label: t('common.enrollmentDetails.allSessions'), onPress: onAll }}
     >
       <List>{shown.map(renderRow)}</List>

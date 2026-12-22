@@ -48,7 +48,7 @@ import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { TEACHER_PRE_SESSION_ROUTE, TEACHER_ROOM_ROUTE } from '../../sessions';
-import { openEnrollment, useInViewerZone } from '../../students';
+import { openEnrollment, openOffer, useInViewerZone } from '../../students';
 import { TEACHER_TODAY_QUERY_KEY, TRACK_LABEL, useTeacherToday } from '../api';
 import { AgendaRow } from '../components/AgendaRow';
 import { DayHeading } from '../components/DayHeading';
@@ -222,13 +222,17 @@ const ICON: Readonly<Record<TeacherHomeRow['kind'], IconName>> = {
   answer_time_change: 'refresh-cw',
 };
 
-/** Where a row is done: a move on its session, the offer and a weekly-time change on the enrollment. */
+/**
+ * Where a row is done: a move on its session, the offer on its page (002:T244), a weekly-time change on
+ * the enrollment.
+ */
 function openRow(row: TeacherHomeRow): void {
   if (row.session !== undefined) {
     router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
     return;
   }
-  openEnrollment(row.enrollmentId);
+  if (row.kind === 'write_offer') openOffer(row.enrollmentId);
+  else openEnrollment(row.enrollmentId);
 }
 
 /** «مطلوب منك»: the first `NEEDS_YOU_ROWS`, «عرض الكل (n)» opening all; hidden when none. */

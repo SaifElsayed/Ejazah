@@ -176,7 +176,7 @@ describe('the teacher’s enrollment screen draws a paused enrollment as «مت�
         expect(screen.queryByText(said(direction, STATUS_WORD[status]))).toBeNull();
         expect(
           screen.queryByRole('header', {
-            name: said(direction, 'common.enrollmentDetails.upcoming'),
+            name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeNull();
         expect(screen.queryByRole('progressbar')).toBeNull();
@@ -184,13 +184,16 @@ describe('the teacher’s enrollment screen draws a paused enrollment as «مت�
     },
   );
 
-  it('an enrollment not paused: its status’s word and its sessions, never the paused word', async () => {
+  it('an enrollment not paused: its sessions, never the paused word', async () => {
     mockApi.api.teacher.students.get.query.mockResolvedValue(detailOf(running, SESSIONS));
     await inBothDirections(within(<TeacherEnrollment />), async (_rendered, direction) => {
       expect(await screen.findByText(STUDENT)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
+      // 002:T244 (te25): while it runs the card carries the track's badge alone.
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       expect(
-        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+        screen.getByRole('header', {
+          name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
+        }),
       ).toBeTruthy();
       expect(screen.queryByText(said(direction, 'status.enrollment.paused'))).toBeNull();
     });

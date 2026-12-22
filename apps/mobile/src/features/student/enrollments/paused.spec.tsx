@@ -182,7 +182,7 @@ describe('the student’s enrollment screen draws a paused enrollment as «مت�
         expect(screen.queryByText(said(direction, STATUS_WORD[status]))).toBeNull();
         expect(
           screen.queryByRole('header', {
-            name: said(direction, 'common.enrollmentDetails.upcoming'),
+            name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeNull();
         expect(screen.queryByRole('progressbar')).toBeNull();
@@ -196,7 +196,9 @@ describe('the student’s enrollment screen draws a paused enrollment as «مت�
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
       expect(
-        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+        screen.getByRole('header', {
+          name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
+        }),
       ).toBeTruthy();
       expect(screen.queryByText(said(direction, 'status.enrollment.paused'))).toBeNull();
     });

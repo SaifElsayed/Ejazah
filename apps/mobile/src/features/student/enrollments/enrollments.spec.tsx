@@ -640,7 +640,9 @@ describe('EnrollmentDetail', () => {
         screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 8 })),
       ).toBeTruthy();
       expect(
-        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+        screen.getByRole('header', {
+          name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
+        }),
       ).toBeTruthy();
       for (const session of sessions.slice(2, 6)) {
         expect(screen.getAllByText(when(direction, session, TEACHER_ZONE)).length).toBeGreaterThan(
@@ -649,10 +651,7 @@ describe('EnrollmentDetail', () => {
       }
       expect(screen.queryAllByText(when(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
       expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
-      // In English the badge «قادمة» and the title «القادمة» are one word, «Upcoming».
-      expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
-        direction === 'rtl' ? 4 : 4 + 1,
-      );
+      expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
     });
     expect(mockApi.api.enrollments.get.query).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
