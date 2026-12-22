@@ -63,6 +63,8 @@ const VALUES: Record<string, unknown> = {
   programme_pay_rest_hours: 48,
   // T029's `answerHoursOf` reads it on the cancel (B-FA, the integration's rule d fix).
   assessment_not_held_answer_hours: 48,
+  // 002:T247 (rule d): the hours before a claim's new time its answer closes.
+  first_session_lead_hours: 12,
   idempotency_key_ttl_hours: 24,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(VALUES[key]) };

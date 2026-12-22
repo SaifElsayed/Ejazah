@@ -26,6 +26,28 @@ export async function claimedSessionOf(
 }
 
 /**
+ * 002:T247: of `sessionIds`, those a waiting claim still stands on (held, or disputed until its
+ * ruling), each with its times: the length a claim's new time takes. One an administrator corrected
+ * to another outcome is left out, so its claim holds no time. Over the primary key; no lock.
+ */
+export async function claimedTimesOf(
+  tx: Client,
+  sessionIds: readonly string[],
+): Promise<ReadonlyMap<string, { readonly startsAt: Date; readonly endsAt: Date }>> {
+  const rows = await tx.session.findMany({
+    where: {
+      id: { in: [...sessionIds] },
+      deletedAt: null,
+      status: { in: ['done', 'student_no_show', 'disputed'] },
+    },
+    select: { id: true, scheduledStartAt: true, scheduledEndAt: true },
+  });
+  return new Map(
+    rows.map((row) => [row.id, { startsAt: row.scheduledStartAt, endsAt: row.scheduledEndAt }]),
+  );
+}
+
+/**
  * The enrollment's session 1 and its make-ups, as `assessment-outcome.repository.ts` reads them, over
  * the `(enrollment_id, sequence_number)` index; no lock. Bounded by one enrollment's make-ups.
  */

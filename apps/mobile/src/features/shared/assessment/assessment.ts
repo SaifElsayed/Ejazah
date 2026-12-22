@@ -29,6 +29,8 @@
 // hours for the sheet's lines; `sessions.postpone` takes `makeupTimeId` and `localDate` with the
 // reason, keyed per reason and time. A time no longer offered (`SLOT_NOT_OFFERED`, `MAKEUP_REFUSED`) is
 // said in its words and the list read again; the other refusals as today's postponement says them.
+// Batch DC-B (st63): «الحلقة لم تتم» asks for the redo's new time the same way, from
+// `sessions.assessmentNotHeld.options`; with none to pick the request goes without one.
 import type {
   AssessmentPostponeTime,
   SessionsAssessmentPostponeOptionsOutput,
@@ -36,6 +38,7 @@ import type {
   SessionStatus,
   SessionsAssessmentNotHeldAnswerOutput,
   SessionsAssessmentNotHeldClaimOutput,
+  SessionsAssessmentNotHeldOptionsOutput,
   SessionsAssessmentNotHeldRefusalCause,
   SessionsGetOutput,
 } from '@ijazah/contracts';
@@ -131,6 +134,8 @@ function isClaimRefusal(cause: string): cause is keyof typeof CLAIM_REFUSAL {
 
 /** The words for a refused claim, by its `details.cause`; any other failure the generic one. */
 export function notHeldClaimRefusal(error: unknown): ErrorMessage {
+  // 002:T247: the new time picked is no longer offered.
+  if (postponeTimeGone(error)) return { key: 'session.cancellation.refused.taken' };
   const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
   if (errorCodeOf(error) === 'CONFLICT' && cause !== undefined && isClaimRefusal(cause)) {
     return { key: CLAIM_REFUSAL[cause] };
@@ -139,9 +144,29 @@ export function notHeldClaimRefusal(error: unknown): ErrorMessage {
 }
 
 export interface ClaimNotHeld {
-  /** The claim with `text` trimmed; undefined, nothing sent, when it is not a reason. */
-  claim(text: string): Promise<SessionsAssessmentNotHeldClaimOutput | undefined>;
+  /**
+   * The claim with `text` trimmed and, when one was picked, its new `time` (002:T247); undefined,
+   * nothing sent, when it is not a reason.
+   */
+  claim(
+    text: string,
+    time?: AssessmentPostponeTime,
+  ): Promise<SessionsAssessmentNotHeldClaimOutput | undefined>;
 }
+
+/** 002:T247: the new times a claim on `sessionId` may ask for, read again each time the sheet opens. */
+export function useNotHeldOptions(sessionId: string) {
+  const { client } = useApi();
+  return useQuery<SessionsAssessmentNotHeldOptionsOutput>({
+    queryKey: ['sessions', 'assessmentNotHeldOptions', sessionId],
+    queryFn: () => client.api.sessions.assessmentNotHeld.options.query({ sessionId }),
+    refetchOnMount: 'always',
+  });
+}
+
+/** One key per reason and time: a retry of the same sends the same key. */
+const keyedBy = (reason: string, time: AssessmentPostponeTime) =>
+  `${reason}\u0000${time.makeupTimeId}\u0000${time.localDate}`;
 
 /** «الجلسة لم تتم» on `session`, keyed, its screens read again after the server's answer. */
 export function useClaimNotHeld(session: {
@@ -152,7 +177,7 @@ export function useClaimNotHeld(session: {
   const key = useReasonKey();
   const readAgain = useReadSessionAgain(session);
   return {
-    async claim(text) {
+    async claim(text, time) {
       const reason = participantReasonOf(text);
       if (reason === undefined) return undefined;
       let answer: SessionsAssessmentNotHeldClaimOutput;
@@ -160,7 +185,10 @@ export function useClaimNotHeld(session: {
         answer = await client.api.sessions.assessmentNotHeld.claim.mutate({
           sessionId: session.sessionId,
           reason,
-          idempotencyKey: key.keyFor(reason),
+          ...(time === undefined
+            ? {}
+            : { makeupTimeId: time.makeupTimeId, localDate: time.localDate }),
+          idempotencyKey: key.keyFor(time === undefined ? reason : keyedBy(reason, time)),
         });
       } catch (error) {
         if (errorCodeOf(error) !== undefined) await readAgain();
@@ -278,8 +306,7 @@ export function useAssessmentPostpone(enrollmentId: string): AssessmentPostpone 
           reason,
           makeupTimeId: time.makeupTimeId,
           localDate: time.localDate,
-          // One key per reason and time: a retry of the same sends the same key.
-          idempotencyKey: key.keyFor(`${reason}\u0000${time.makeupTimeId}\u0000${time.localDate}`),
+          idempotencyKey: key.keyFor(keyedBy(reason, time)),
         });
       } catch (error) {
         if (errorCodeOf(error) !== undefined) await readAgain([enrollmentId]);

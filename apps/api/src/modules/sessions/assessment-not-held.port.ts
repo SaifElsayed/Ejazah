@@ -10,6 +10,7 @@
 // moved changes nothing and answers `false`.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { ProgrammeState } from './enrollment-side.port.js';
+import type { RedoTime } from './not-held-deadline.js';
 
 /** A party of the assessment, as the programme's columns name it (`role`). */
 export type AssessmentParty = 'student' | 'teacher';
@@ -28,6 +29,17 @@ export interface NotHeldClaim {
   /** The other party's answer and its instant, null while it waits. */
   readonly answer: 'agreed' | 'refused' | null;
   readonly answeredAt: Date | null;
+  /** 002:T247: the new time it asks for (`programmes.not_held_requested_*`); null or absent for none. */
+  readonly requested?: RedoTime | null;
+}
+
+/** 002:T247: a new time a claim still unanswered asks for, with its parties and its session. */
+export interface HeldRedoTime {
+  readonly sessionId: string;
+  readonly claimedAt: Date;
+  readonly requested: RedoTime;
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
 }
 
 /** The programme's assessment, as the postponement and the claim decide on it. */
@@ -54,8 +66,18 @@ export interface AssessmentSide {
   recordClaim(
     tx: Transaction,
     enrollmentId: string,
-    claim: Pick<NotHeldClaim, 'by' | 'at' | 'reason' | 'sessionId'>,
+    claim: Pick<NotHeldClaim, 'by' | 'at' | 'reason' | 'sessionId' | 'requested'>,
   ): Promise<boolean>;
+  /**
+   * 002:T247: the new times the unanswered claims of either party's programmes ask for, whose local
+   * date falls within a day of `window`, each programme awaiting its offer on a confirmed
+   * enrollment; no lock. The caller resolves each and drops a lapsed one (`not-held-deadline.ts`).
+   */
+  heldRedoTimesAmong(
+    tx: Transaction,
+    parties: { readonly studentUserId: string; readonly teacherUserId: string },
+    window: { readonly from: Date; readonly to: Date },
+  ): Promise<readonly HeldRedoTime[]>;
   /**
    * FR-744: the programme's free assessment returned with `reason` at the database's instant, only
    * where the programme is free, awaits its offer (so the session in hand is its assessment) and is

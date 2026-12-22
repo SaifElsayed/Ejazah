@@ -218,6 +218,11 @@ const sessions: SessionsServices = {
       if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
       return { sessionId: SESSION, answer: input.answer, answeredAt: '2026-12-03T09:00:00.000Z' };
     },
+    options: async (caller, input) => {
+      calls.push(['assessmentNotHeld.options', caller, input]);
+      if (input.sessionId !== SESSION) throw new DomainError('NOT_FOUND');
+      return { times: [], windowDays: 7 };
+    },
   },
   // 004:T084.
   encryptionFailed: async (caller, input) => {
@@ -1772,6 +1777,48 @@ describe("'sessions.cancellation.moveOptions' (004:T090)", () => {
       );
     }
     expect(calls).toEqual([]);
+  });
+});
+
+// 002:T247 (batch DC-B; SRS DEC-118 as amended): `sessions.assessmentNotHeld.options`, a read of the
+// participant kind, and the new time `sessions.assessmentNotHeld.claim` carries.
+describe("'sessions.assessmentNotHeld.options' (002:T247)", () => {
+  it('refuses an anonymous caller and a restricted account before the service', async () => {
+    const asked = { sessionId: SESSION };
+    await expect(callerAs(null).sessions.assessmentNotHeld.options(asked)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    await expect(
+      callerAs(sessionOf('banned teacher')).sessions.assessmentNotHeld.options(asked),
+    ).rejects.toEqual(refused('ACCOUNT_RESTRICTED'));
+    expect(calls).toEqual([]);
+  });
+
+  it("hands the service the caller's own account and the session only", async () => {
+    const answered = await callerAs(sessionOf('teacher')).sessions.assessmentNotHeld.options({
+      sessionId: SESSION,
+      userId: OTHER,
+    } as never);
+    expect(answered).toEqual({ times: [], windowDays: 7 });
+    expect(calls).toEqual([
+      ['assessmentNotHeld.options', { userId: CALLER }, { sessionId: SESSION }],
+    ]);
+    expect(metaOf('sessions.assessmentNotHeld.options')).toEqual({
+      surface: 'app',
+      caller: 'participant',
+    });
+  });
+
+  it('hands the claim its new time', async () => {
+    const named = {
+      sessionId: SESSION,
+      reason: 'سبب',
+      makeupTimeId: MOVE_TIME,
+      localDate: '2026-11-10',
+      idempotencyKey: POSTPONE_KEY,
+    };
+    await callerAs(sessionOf('student')).sessions.assessmentNotHeld.claim(named);
+    expect(calls).toEqual([['assessmentNotHeld.claim', { userId: CALLER }, named, 'function']]);
   });
 });
 

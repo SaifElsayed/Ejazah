@@ -24,6 +24,10 @@
 // hours before; «موعدها الجديد» lists the teacher's free make-up times inside the window as the server
 // serves them (`sessions.assessmentPostponeOptions`); none, it says so. «تأجيل الحلقة» is enabled only
 // once a time is picked and a reason written; the time goes with the reason in one request.
+// Batch DC-B (st63; `asredo`): the request «الحلقة لم تتم» asks for the new time with the same field;
+// with none to pick, one line says it is chosen after the agreement and the request goes without one.
+// The other party's card names the time asked for, in the frame's row; an agreement whose time was no
+// longer free says so once, in the panel's own card, the request being gone by then.
 import type { AssessmentPostponeTime, MeOutput, SessionsGetOutput } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { type ReactElement, useState } from 'react';
@@ -36,6 +40,8 @@ import {
   Choice,
   Field,
   Input,
+  List,
+  ListRow,
   Sheet,
   Text,
   TextLink,
@@ -48,7 +54,7 @@ import { useFormatters } from '../../../../lib/formatters';
 import { usePartyName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
-import { ReasonForm } from '../../sessions/components/ReasonForm';
+
 import { participantReasonOf, reasonTooLong } from '../../sessions/reason';
 import {
   assessmentPostponeRefusal,
@@ -63,6 +69,7 @@ import {
   useAssessmentPostpone,
   useAssessmentPostponeOptions,
   useClaimNotHeld,
+  useNotHeldOptions,
   type WaitingClaim,
   waitingClaimOf,
 } from '../assessment';
@@ -90,6 +97,9 @@ export function AssessmentPanel({
   const me = useMe().data;
   const viewerZone = me?.timezone;
   const gender = me?.gender ?? 'male';
+  const t = useT();
+  /** 002:T247: this party agreed, and the new time asked for was no longer free. */
+  const [timeUnavailable, setTimeUnavailable] = useState(false);
   if (read.data === undefined || viewerZone === undefined) return null;
   const session = read.data;
   const postpone = assessmentPostponeShown(session);
@@ -98,9 +108,10 @@ export function AssessmentPanel({
   const waiting = waitingClaimOf(session, viewer);
   const noTime = chatRoute !== undefined && noSuitableTimeShown(session);
   const cancel = noTime && noTimeCancel !== undefined && noTimeCancelShown(session, now);
-  if (!postpone && !claim && waiting === undefined && !noTime) return null;
+  if (!postpone && !claim && waiting === undefined && !noTime && !timeUnavailable) return null;
   return (
     <Card variant="surface">
+      {timeUnavailable ? <Text>{t('session.assessment.notHeld.timeUnavailable')}</Text> : null}
       {noTime ? <NoSuitableTime session={session} chatRoute={chatRoute} gender={gender} /> : null}
       {cancel ? noTimeCancel : null}
       {postpone ? (
@@ -119,9 +130,12 @@ export function AssessmentPanel({
           claim={waiting.claim}
           gender={gender}
           viewerZone={viewerZone}
+          onTimeUnavailable={() => setTimeUnavailable(true)}
         />
       )}
-      {claim ? <ClaimControl session={session} viewerZone={viewerZone} /> : null}
+      {claim ? (
+        <ClaimControl session={session} viewer={viewer} gender={gender} viewerZone={viewerZone} />
+      ) : null}
     </Card>
   );
 }
@@ -184,6 +198,53 @@ function PostponeControl({
   );
 }
 
+/** 002:T247: «موعدها الجديد», every served make-up time as served, one picked. */
+function NewTimeField({
+  times,
+  days,
+  viewer,
+  gender,
+  viewerZone,
+  picked,
+  onPick,
+  noTime,
+}: {
+  readonly times: readonly AssessmentPostponeTime[];
+  readonly days: number;
+  readonly viewer: Viewer;
+  readonly gender: Gender;
+  readonly viewerZone: string;
+  readonly picked: AssessmentPostponeTime | undefined;
+  readonly onPick: (time: AssessmentPostponeTime) => void;
+  /** What is said when none is free. */
+  readonly noTime: string;
+}) {
+  const t = useT();
+  const when = useWeekdayWhen(viewerZone);
+  const idOf = (time: AssessmentPostponeTime) => `${time.makeupTimeId}|${time.localDate}`;
+  return (
+    <Field
+      label={t('session.assessment.postpone.newTime')}
+      hint={t('session.assessment.postpone.fromMakeup', { viewer, gender, days })}
+    >
+      {times.length === 0 ? (
+        <Text tone="muted">{noTime}</Text>
+      ) : (
+        <View style={{ gap: tokens.space['2'] }}>
+          {times.map((time) => (
+            <Choice
+              key={idOf(time)}
+              label={when(time.startsAt)}
+              selected={picked !== undefined && idOf(picked) === idOf(time)}
+              onPress={() => onPick(time)}
+            />
+          ))}
+        </View>
+      )}
+    </Field>
+  );
+}
+
 function PostponeSheet({
   session,
   viewer,
@@ -198,7 +259,6 @@ function PostponeSheet({
   readonly onClose: () => void;
 }) {
   const t = useT();
-  const format = useFormatters();
   const partyName = usePartyName();
   const options = useAssessmentPostponeOptions(session.enrollmentId);
   const postponing = useAssessmentPostpone(session.enrollmentId);
@@ -210,7 +270,6 @@ function PostponeSheet({
   const times = options.data?.times;
   const days = options.data?.windowDays;
   const ready = picked !== undefined && participantReasonOf(text) !== undefined;
-  const idOf = (time: AssessmentPostponeTime) => `${time.makeupTimeId}|${time.localDate}`;
   async function send(): Promise<void> {
     if (picked === undefined) return;
     setBusy(true);
@@ -254,33 +313,19 @@ function PostponeSheet({
           )}
         </View>
         {times === undefined || days === undefined ? null : (
-          <Field
-            label={t('session.assessment.postpone.newTime')}
-            hint={t('session.assessment.postpone.fromMakeup', { viewer, gender, days })}
-          >
-            {times.length === 0 ? (
-              <Text tone="muted">
-                {t('session.assessment.postpone.noTime', { viewer, gender, days })}
-              </Text>
-            ) : (
-              <View style={{ gap: tokens.space['2'] }}>
-                {times.map((time) => (
-                  <Choice
-                    key={idOf(time)}
-                    label={t('common.format.dateTime', {
-                      date: format.weekdayDate(time.startsAt, viewerZone),
-                      time: format.time(time.startsAt, viewerZone),
-                    })}
-                    selected={picked !== undefined && idOf(picked) === idOf(time)}
-                    onPress={() => {
-                      setFailure(undefined);
-                      setPicked(time);
-                    }}
-                  />
-                ))}
-              </View>
-            )}
-          </Field>
+          <NewTimeField
+            times={times}
+            days={days}
+            viewer={viewer}
+            gender={gender}
+            viewerZone={viewerZone}
+            picked={picked}
+            onPick={(time) => {
+              setFailure(undefined);
+              setPicked(time);
+            }}
+            noTime={t('session.assessment.postpone.noTime', { viewer, gender, days })}
+          />
         )}
         <Field
           label={t('session.assessment.postpone.reason')}
@@ -304,36 +349,18 @@ function PostponeSheet({
 
 function ClaimControl({
   session,
+  viewer,
+  gender,
   viewerZone,
 }: {
   readonly session: SessionsGetOutput;
+  readonly viewer: Viewer;
+  readonly gender: Gender;
   readonly viewerZone: string;
 }) {
   const t = useT();
-  const claiming = useClaimNotHeld(session);
   const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
   const [answerBy, setAnswerBy] = useState<string | undefined>(undefined);
-  const close = () => {
-    setOpen(false);
-    setFailure(undefined);
-  };
-  async function send(text: string): Promise<void> {
-    setBusy(true);
-    setFailure(undefined);
-    try {
-      const answer = await claiming.claim(text);
-      if (answer !== undefined) {
-        setAnswerBy(answer.answerBy);
-        setOpen(false);
-      }
-    } catch (caught: unknown) {
-      setFailure(notHeldClaimRefusal(caught));
-    } finally {
-      setBusy(false);
-    }
-  }
   if (answerBy !== undefined) return <WaitingLine answerBy={answerBy} viewerZone={viewerZone} />;
   return (
     <>
@@ -343,24 +370,115 @@ function ClaimControl({
         onPress={() => setOpen(true)}
       />
       {open ? (
-        <Sheet open onClose={close} title={t('session.assessment.notHeld.action')}>
-          <ReasonForm
-            words={{
-              label: t('session.assessment.notHeld.reason'),
-              hint: t('session.assessment.notHeld.text'),
-              send: t('common.action.send'),
-              back: t('postponement.form.back'),
-              tooLong: t('postponement.form.tooLong'),
-            }}
-            busy={busy}
-            failure={failure === undefined ? undefined : t(failure.key, failure.values)}
-            onSend={(text) => void send(text)}
-            onBack={close}
-          />
-        </Sheet>
+        <ClaimSheet
+          session={session}
+          viewer={viewer}
+          gender={gender}
+          viewerZone={viewerZone}
+          onClose={() => setOpen(false)}
+          onSent={setAnswerBy}
+        />
       ) : null}
     </>
   );
+}
+
+/** 002:T247: the request with its new time, as the postponement's sheet asks for one. */
+function ClaimSheet({
+  session,
+  viewer,
+  gender,
+  viewerZone,
+  onClose,
+  onSent,
+}: {
+  readonly session: SessionsGetOutput;
+  readonly viewer: Viewer;
+  readonly gender: Gender;
+  readonly viewerZone: string;
+  readonly onClose: () => void;
+  /** Sent: until when the other party may answer. */
+  readonly onSent: (answerBy: string) => void;
+}) {
+  const t = useT();
+  const options = useNotHeldOptions(session.sessionId);
+  const claiming = useClaimNotHeld(session);
+  const [picked, setPicked] = useState<AssessmentPostponeTime | undefined>(undefined);
+  const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
+  const timeLater = t('session.assessment.notHeld.timeLater');
+  // None to pick, or the times could not be read: the request goes without one, never blocked by it.
+  const withoutTime =
+    options.data === undefined ? options.isError : options.data.times.length === 0;
+  const ready = (picked !== undefined || withoutTime) && participantReasonOf(text) !== undefined;
+  async function send(): Promise<void> {
+    if (!ready) return;
+    setBusy(true);
+    setFailure(undefined);
+    try {
+      const answer = await claiming.claim(text, picked);
+      if (answer !== undefined) {
+        onSent(answer.answerBy);
+        onClose();
+      }
+    } catch (caught: unknown) {
+      setFailure(notHeldClaimRefusal(caught));
+      // The times are read again with the session's screens (`useClaimNotHeld`).
+      if (postponeTimeGone(caught)) setPicked(undefined);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Sheet open onClose={onClose} title={t('session.assessment.notHeld.action')}>
+      <View style={{ gap: tokens.space['4'] }}>
+        {options.data !== undefined ? (
+          <NewTimeField
+            times={options.data.times}
+            days={options.data.windowDays}
+            viewer={viewer}
+            gender={gender}
+            viewerZone={viewerZone}
+            picked={picked}
+            onPick={(time) => {
+              setFailure(undefined);
+              setPicked(time);
+            }}
+            noTime={timeLater}
+          />
+        ) : options.isError ? (
+          <Text tone="muted">{timeLater}</Text>
+        ) : null}
+        <Field
+          label={t('session.assessment.notHeld.reason')}
+          hint={t('session.assessment.notHeld.text')}
+          {...(reasonTooLong(text) ? { error: t('postponement.form.tooLong') } : {})}
+        >
+          <Input value={text} onChangeText={setText} multiline />
+        </Field>
+        {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}
+        <Button
+          label={t('common.action.send')}
+          layout="block"
+          loading={busy}
+          disabled={!ready}
+          onPress={() => void send()}
+        />
+      </View>
+    </Sheet>
+  );
+}
+
+/** An instant as its weekday, date and time in `zone`, as a new time is named. */
+function useWeekdayWhen(zone: string): (instant: string) => string {
+  const t = useT();
+  const format = useFormatters();
+  return (instant) =>
+    t('common.format.dateTime', {
+      date: format.weekdayDate(instant, zone),
+      time: format.time(instant, zone),
+    });
 }
 
 /** An instant as a date and a time in `zone` (`common.format.dateTime`). */
@@ -395,15 +513,19 @@ function IncomingClaim({
   claim,
   gender,
   viewerZone,
+  onTimeUnavailable,
 }: {
   readonly session: SessionsGetOutput;
   readonly claim: WaitingClaim;
   readonly gender: Gender;
   readonly viewerZone: string;
+  /** 002:T247: agreed, and the new time was no longer free. */
+  readonly onTimeUnavailable: () => void;
 }) {
   const t = useT();
   const format = useFormatters();
   const when = useWhen(viewerZone);
+  const weekdayWhen = useWeekdayWhen(viewerZone);
   const answering = useAnswerNotHeld(session);
   const [busy, setBusy] = useState<'agreed' | 'refused' | null>(null);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
@@ -411,7 +533,8 @@ function IncomingClaim({
     setBusy(answer);
     setFailure(undefined);
     try {
-      await answering.answer(answer);
+      const answered = await answering.answer(answer);
+      if (answered.timeUnavailable === true) onTimeUnavailable();
     } catch (caught: unknown) {
       setFailure(notHeldAnswerRefusal(caught));
     } finally {
@@ -431,6 +554,14 @@ function IncomingClaim({
       <Text tone="muted">
         {t('session.assessment.notHeld.incomingReason', { reason: claim.reason })}
       </Text>
+      {claim.requested === undefined ? null : (
+        <List>
+          <ListRow
+            label={t('session.assessment.postpone.newTime')}
+            value={weekdayWhen(claim.requested.startsAt)}
+          />
+        </List>
+      )}
       <Text variant="callout" tone="muted">
         {t('session.assessment.notHeld.ifAgreed', { when: when(claim.answerBy) })}
       </Text>
