@@ -1602,18 +1602,23 @@
         "reason": "Reason: “{reason}”",
         "title": "This ijazah has been revoked"
       },
-      "title": "Ijazah"
+      "title": "Ijazah",
+      "view": {
+        "download": "Download the ijazah",
+        "number": "Ijazah number",
+        "title": "Your ijazah"
+      }
     },
     "certificateName": {
-      "fullName": "Full name",
-      "hint": "Written once; to change it, contact support",
+      "fullName": "Your name on the ijazah",
+      "hint": "Your full name as on your identity card.",
+      "once": "Written once; to change it, contact support",
       "preview": "This is how it appears on the ijazah",
       "refused": {
         "alreadySet": "Your name for the ijazah is already set; to change it, contact support.",
         "invalid": "Write your full name in letters, from 2 to 80 characters."
       },
-      "save": "Save",
-      "title": "Your name as written on the ijazah"
+      "save": "Save the name"
     },
     "checkout": {
       "a11y": {
@@ -2000,7 +2005,13 @@
     "ijazahRequest": {
       "awaitingName": "Awaiting your name",
       "awaitingNameText": "Your teacher requested an ijazah for you. Enter your name as it is written on it.",
-      "enterName": "Enter your name"
+      "enterName": "Enter your name",
+      "issued": "Your ijazah was issued on {date}.",
+      "pending": "{teacher} requested your ijazah, and the administration reviews it before it is issued.",
+      "preparing": "Your ijazah was approved and is being prepared. It appears here and in “My ijazahs” once issued.",
+      "rejected": "The administration did not approve the ijazah request. To learn why, message {teacher}.",
+      "rejectedAlone": "The administration did not approve the ijazah request.",
+      "riwaya": "In the riwaya of {riwaya}"
     },
     "makeupChoice": {
       "legend": "Compensation",

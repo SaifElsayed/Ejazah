@@ -1,8 +1,7 @@
 // T020 of specs/005-certification (FR-607; R-HONEST-6): the student's ijazahs tab, in Arabic and
-// English. Each ijazah by its subject, the granting teacher's name and the day it was issued in the
-// student's zone; a ready one opens through `certificates.link` in the browser; one being prepared
-// reads «قيد الإعداد» and a revoked one «مسحوبة», and neither opens. A link refused `revoked` or
-// `not_ready` says so and reads the list again. With none, the tab's empty state.
+// English. Each ijazah «إجازة برواية …» (002:T240, frames st126, st155), the granting teacher's name and the day it was issued in the
+// student's zone; a ready one opens its own page (`certificate-view.spec.tsx`); one being prepared
+// reads «قيد الإعداد» and a revoked one «مسحوبة», and neither opens. With none, the empty state.
 //
 // R2 T210 (the owner's A1 (أ); frames «إجازاتي», «إجازاتي فارغة», «إجازاتي: إجازة مسحوبة»): «إجازاتي»
 // is a page pushed from «حسابي» now, so its header goes back; a revoked ijazah reads «مسحوبة» in red
@@ -10,7 +9,7 @@
 import type { CertificateItem, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 
 import {
   colour,
@@ -28,24 +27,21 @@ import { Certificates } from './index';
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 const mockNavigate = jest.fn();
+const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
   router: {
     navigate: (route: unknown) => mockNavigate(route),
     replace: (route: unknown) => mockNavigate(route),
-    push: jest.fn(),
+    push: (route: unknown) => mockPush(route),
     back: () => mockNavigate('back'),
     canGoBack: () => false,
   },
 }));
-const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'opened' }));
-jest.mock('expo-web-browser', () => ({
-  openBrowserAsync: (url: string) => mockOpenBrowser(url),
-}));
+jest.mock('expo-web-browser', () => ({ openBrowserAsync: jest.fn() }));
 
 const CAIRO = 'Africa/Cairo';
 const TEACHER = 'الشيخ أحمد المصري';
 const OTHER_TEACHER = 'الشيخ محمود';
-const LINK = 'https://files.ijazah.test/ijazahs/c1.pdf?signature=1';
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };
 const TAJWEED = {
   id: '0193a6f0-0000-7000-8000-0000000000a2',
@@ -61,6 +57,7 @@ const SHATIBIYYA = {
 const READY: CertificateItem = {
   ijazahId: '0193a6f0-0000-7000-8000-0000000000c1',
   subject: QURAN,
+  riwaya: 'حفص عن عاصم',
   teacherName: TEACHER,
   issuedAt: '2026-11-20T10:00:00.000Z',
   revoked: false,
@@ -69,6 +66,7 @@ const READY: CertificateItem = {
 const PREPARING: CertificateItem = {
   ijazahId: '0193a6f0-0000-7000-8000-0000000000c2',
   subject: TAJWEED,
+  riwaya: 'شعبة عن عاصم',
   teacherName: OTHER_TEACHER,
   issuedAt: '2026-11-18T10:00:00.000Z',
   revoked: false,
@@ -77,6 +75,7 @@ const PREPARING: CertificateItem = {
 const REVOKED: CertificateItem = {
   ijazahId: '0193a6f0-0000-7000-8000-0000000000c3',
   subject: SHATIBIYYA,
+  riwaya: 'ورش عن نافع',
   teacherName: TEACHER,
   issuedAt: '2026-10-01T10:00:00.000Z',
   revoked: true,
@@ -102,11 +101,10 @@ beforeEach(() => {
   mockApi = fakeApi();
   list.mockReset();
   link.mockReset();
-  mockOpenBrowser.mockClear();
+  mockPush.mockReset();
   mockNavigate.mockReset();
   Object.assign(mockApi.api, { certificates: { list: { query: list }, link: { query: link } } });
   list.mockResolvedValue({ items: [READY, PREPARING, REVOKED] });
-  link.mockResolvedValue({ link: LINK });
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me);
 });
@@ -119,11 +117,13 @@ afterEach(async () => {
 describe('Certificates (T020, FR-607)', () => {
   it('draws each ijazah: ready, being prepared, revoked', async () => {
     await inBothDirections(ui, async (_rendered, direction) => {
-      const subject = (of: typeof QURAN) => (direction === 'rtl' ? of.nameAr : of.nameEn);
-      expect(await screen.findByText(subject(QURAN))).toBeTruthy();
+      const named = ({ riwaya = '' }: CertificateItem) =>
+        said(direction, 'common.format.ijazahIn', { riwaya });
+      expect(await screen.findByText(named(READY))).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.credentials.title'))).toBeTruthy();
-      expect(screen.getByText(subject(TAJWEED))).toBeTruthy();
-      expect(screen.getByText(subject(SHATIBIYYA))).toBeTruthy();
+      expect(screen.getByText(named(PREPARING))).toBeTruthy();
+      expect(screen.getByText(named(REVOKED))).toBeTruthy();
+      expect(screen.queryByText(QURAN.nameAr)).toBeNull();
       expect(
         screen.getByText(
           said(direction, 'student.credentials.teacherIssued', {
@@ -171,7 +171,33 @@ describe('Certificates (T020, FR-607)', () => {
     });
   });
 
-  it('opens a ready one through its signed link, in the browser', async () => {
+  it('titles the teacher by the student’s gender, never twice (T235’s helper)', async () => {
+    queries.setQueryData(ME_QUERY_KEY, { ...me, gender: 'female' });
+    list.mockResolvedValue({
+      items: [
+        { ...READY, teacherName: 'فاطمة علي' },
+        { ...PREPARING, teacherName: 'المعلمة هدى' },
+      ],
+    });
+    await renderIn('rtl', ui());
+    const line = (teacher: string, at: string) =>
+      said('rtl', 'student.credentials.teacherIssued', {
+        teacher,
+        date: formatDate(at, CAIRO, 'ar'),
+      });
+    const titled = said('rtl', 'common.party.titled', { gender: 'female', name: 'فاطمة علي' });
+    expect(await screen.findByText(line(titled, READY.issuedAt))).toBeTruthy();
+    expect(screen.getByText(line('المعلمة هدى', PREPARING.issuedAt))).toBeTruthy();
+  });
+
+  it('names one by its subject from a server that answers no riwaya', async () => {
+    const { riwaya: _riwaya, ...older } = READY;
+    list.mockResolvedValue({ items: [older] });
+    await renderIn('rtl', ui());
+    expect(await screen.findByText(QURAN.nameAr)).toBeTruthy();
+  });
+
+  it('opens a ready one on its own page, asking for no link here', async () => {
     for (const direction of ['rtl', 'ltr'] as const) {
       await renderIn(direction, ui());
       await fireEvent.press(
@@ -179,8 +205,11 @@ describe('Certificates (T020, FR-607)', () => {
           name: new RegExp(said(direction, 'student.credentials.view')),
         }),
       );
-      await waitFor(() => expect(mockOpenBrowser).toHaveBeenLastCalledWith(LINK));
-      expect(link).toHaveBeenLastCalledWith({ ijazahId: READY.ijazahId });
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/certificates/[ijazahId]',
+        params: { ijazahId: READY.ijazahId },
+      });
+      expect(link).not.toHaveBeenCalled();
       await cleanup();
     }
   });
@@ -188,31 +217,10 @@ describe('Certificates (T020, FR-607)', () => {
   it('never opens a revoked one or one being prepared', async () => {
     await renderIn('rtl', ui());
     await fireEvent.press(await screen.findByText(ar('status.ijazah.revoked')));
-    await fireEvent.press(screen.getByText(SHATIBIYYA.nameAr));
+    await fireEvent.press(screen.getByText(/ورش عن نافع/));
     await fireEvent.press(screen.getByText(ar('student.credentials.preparing')));
-    await fireEvent.press(screen.getByText(TAJWEED.nameAr));
-    expect(link).not.toHaveBeenCalled();
-    expect(mockOpenBrowser).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    ['revoked', 'student.certificate.revoked.title'],
-    ['not_ready', 'student.credentials.refused.notReady'],
-  ] as const)('a link refused `%s` says so and reads the list again', async (code, key) => {
-    link.mockRejectedValue(apiError('CONFLICT', [{ path: 'ijazahId', code }]));
-    for (const direction of ['rtl', 'ltr'] as const) {
-      list.mockClear();
-      await renderIn(direction, ui());
-      await fireEvent.press(
-        await screen.findByRole('button', {
-          name: new RegExp(said(direction, 'student.credentials.view')),
-        }),
-      );
-      expect(await screen.findByText(said(direction, key))).toBeTruthy();
-      await waitFor(() => expect(list).toHaveBeenCalled());
-      expect(mockOpenBrowser).not.toHaveBeenCalled();
-      await cleanup();
-    }
+    await fireEvent.press(screen.getByText(/شعبة عن عاصم/));
+    expect(mockPush).not.toHaveBeenCalled();
   });
 
   it('with none: the empty state under the page’s header, leading to «اشتراكاتي» (R2 T210)', async () => {
