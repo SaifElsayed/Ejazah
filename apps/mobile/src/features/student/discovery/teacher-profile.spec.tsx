@@ -249,6 +249,26 @@ describe('the student’s country on the teacher’s page (006:T059)', () => {
   });
 });
 
+// 002:T248 (the owner's round 1, 19).
+describe('«سنوات التدريس» on the public page (002:T248)', () => {
+  it.each([
+    [0, 'أقل من سنة'],
+    [1, 'سنة واحدة'],
+    [12, '12 سنة'],
+  ])('%i years', async (yearsTeaching, words) => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, yearsTeaching });
+    const rendered = await renderIn('rtl', profile());
+    expect(await screen.findByText('سنوات التدريس')).toBeTruthy();
+    expect(wordsOf(rendered)).toContain(words);
+  });
+
+  it('nothing where none is answered', async () => {
+    await renderIn('rtl', profile());
+    expect(await screen.findByText(full.displayName)).toBeTruthy();
+    expect(screen.queryByText('سنوات التدريس')).toBeNull();
+  });
+});
+
 describe('TeacherProfile', () => {
   it('shows the profile: photo, name, tracks, bio, qualification and each package; no gender, subject or rating (003:T136)', async () => {
     await inBothDirections(profile, async (rendered, direction) => {

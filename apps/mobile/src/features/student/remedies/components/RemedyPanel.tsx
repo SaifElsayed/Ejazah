@@ -12,12 +12,17 @@
 //
 // PR #164 r1 Minor 3: on a `disputed` session an open remedy is one line that it waits for the
 // ruling, with no picker and no button (`studentRemedyShown` reads the session's `status`).
+//
+// 002:T239 (diff B #50; st130): a remedy on the make-up times is «موعد التعويض»'s own content: the session it
+// stands for and why, the times, and by when to choose, in the student's zone.
 import type { RemedyView, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 
 import { Button, Card, List, ListRow, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { useFormatters } from '../../../../lib/formatters';
+import { useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../../shared/room';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
 import { type StudentRemedyShown, studentRemedyShown } from '../remedy';
@@ -32,7 +37,56 @@ export function StudentRemedyPanel({ sessionId }: { readonly sessionId: string }
   if (session === undefined || remedy === undefined || viewerZone === undefined) return null;
   const shown = studentRemedyShown(remedy, session.status);
   if (shown === undefined) return null;
+  if (shown.picksMakeupTime) {
+    return <MakeupChoice session={session} remedy={remedy} viewerZone={viewerZone} />;
+  }
   return <Panel session={session} remedy={remedy} shown={shown} viewerZone={viewerZone} />;
+}
+
+/** 002:T239 (st130): the missed session, the make-up times, and the last day to choose. */
+function MakeupChoice({
+  session,
+  remedy,
+  viewerZone,
+}: {
+  readonly session: SessionsGetOutput;
+  readonly remedy: RemedyView;
+  readonly viewerZone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const teacherName = useTeacherName();
+  const closes = remedy.choiceClosesAt;
+  return (
+    <>
+      <Card variant="surface">
+        <Text variant="headline">
+          {t('student.makeupTimes.instead', {
+            date: format.weekdayDate(session.startsAt, viewerZone),
+          })}
+        </Text>
+        <Text tone="muted">
+          {session.status === 'teacher_no_show'
+            ? t('student.makeupTimes.teacherAbsent', {
+                teacher: teacherName({
+                  displayNameOrNull: session.counterparty.displayName,
+                  deleted: session.counterparty.deleted,
+                }),
+              })
+            : t('student.makeupTimes.notHeld')}
+        </Text>
+      </Card>
+      <MakeupTimes session={session} viewerZone={viewerZone} />
+      <Text variant="caption" tone="muted">
+        {t('student.makeupTimes.text', {
+          date: t('common.format.dateTime', {
+            date: format.weekdayDate(closes, viewerZone),
+            time: format.time(closes, viewerZone),
+          }),
+        })}
+      </Text>
+    </>
+  );
 }
 
 // T111 of specs/003-booking (DEC-84): a make-up only, so no refund's button or sheet.
@@ -107,7 +161,6 @@ function Panel({
           ) : null}
         </List>
       ) : null}
-      {shown.picksMakeupTime ? <MakeupTimes session={session} viewerZone={viewerZone} /> : null}
       {shown.canAccept ? (
         <Button
           label={t('student.remedy.accept')}

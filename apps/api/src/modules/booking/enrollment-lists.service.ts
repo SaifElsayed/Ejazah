@@ -163,7 +163,9 @@ import {
   isDisputed,
   latestEndCaseOf,
   moveRequestLapsesAt,
+  NOT_HELD_ANSWER_LEAD_SETTING,
   NOT_HELD_ANSWER_SETTING,
+  type NotHeldAnswerHours,
   notHeldAgreedOf,
   pendingCancellationsAmong,
   postponementsAmong,
@@ -1023,9 +1025,11 @@ function withoutReason(
   request: EnrollmentIjazahRequest | undefined,
 ): Omit<EnrollmentIjazahRequest, 'reason'> | null {
   if (request === undefined) return null;
-  const { status, ijazahId, revoked } = request;
+  const { status, riwaya, ijazahId, revoked } = request;
   return {
     status,
+    // 002:T240: the riwaya the details name the ijazah by.
+    ...(riwaya === undefined ? {} : { riwaya }),
     ...(ijazahId === undefined ? {} : { ijazahId }),
     ...(revoked === undefined ? {} : { revoked }),
   };
@@ -1174,7 +1178,7 @@ export interface HomeClock {
   /** R3 integration (004:T090): the move request's lapse before the earlier of its two times. */
   readonly moveNoticeHours: number;
   /** 004:T106: `assessment_not_held_answer_hours`, the answer's window after a claim. */
-  readonly notHeldAnswerHours: number;
+  readonly notHeldAnswerHours: NotHeldAnswerHours;
 }
 
 /**
@@ -1737,6 +1741,8 @@ const homeSettingKeys = (): readonly string[] => [
   BAN_RESTORE_WINDOW_SETTING,
   // 004:T106: the answer's window of a claim waiting on the student.
   NOT_HELD_ANSWER_SETTING,
+  // 002:T247: and the hours before the new time it asks for.
+  NOT_HELD_ANSWER_LEAD_SETTING,
 ];
 
 /** The lists' services over the process's client: each call one read transaction (this file's head). */

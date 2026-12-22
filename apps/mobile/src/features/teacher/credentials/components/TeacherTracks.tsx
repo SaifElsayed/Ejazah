@@ -3,6 +3,7 @@
 // مسار الحفظ when chosen, مسار الإجازة only with an approved ijazah). Drawn in the frame's order,
 // مسار الإجازة then مسار الحفظ. With no track, or an older server that sends none, nothing is drawn,
 // the heading included: an empty heading says nothing the teacher can act on. No «مُجاز» (v1.1).
+// 002:T246 (frame te69): «الملف العام» draws it too, with what each track is beside its name.
 import type { PackageTrack } from '@ijazah/contracts';
 
 import { List, ListRow, Section } from '../../../../design/primitives';
@@ -15,8 +16,11 @@ const ORDER: readonly { readonly track: PackageTrack; readonly name: MessageKey 
 
 export function TeacherTracks({
   tracks,
+  values = {},
 }: {
   readonly tracks: readonly PackageTrack[] | undefined;
+  /** What each track says at its row's end; a track without one says nothing. */
+  readonly values?: Readonly<Partial<Record<PackageTrack, string>>>;
 }) {
   const t = useT();
   const shown = ORDER.filter(({ track }) => tracks?.includes(track) === true);
@@ -24,9 +28,12 @@ export function TeacherTracks({
   return (
     <Section title={t('teacher.credentials.tracksTitle')}>
       <List>
-        {shown.map(({ track, name }) => (
-          <ListRow key={track} label={t(name)} />
-        ))}
+        {shown.map(({ track, name }) => {
+          const value = values[track];
+          return (
+            <ListRow key={track} label={t(name)} {...(value === undefined ? {} : { value })} />
+          );
+        })}
       </List>
     </Section>
   );

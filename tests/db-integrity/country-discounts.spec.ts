@@ -70,6 +70,8 @@ const SETTINGS: Record<string, number> = {
   programme_offer_hours: 24,
   programme_pay_rest_hours: 48,
   assessment_not_held_answer_hours: 48,
+  // 002:T247 (rule d): the hours before a claim's new time its answer closes.
+  first_session_lead_hours: 12,
   idempotency_key_ttl_hours: 24,
   admin_list_page_size: 50,
 };

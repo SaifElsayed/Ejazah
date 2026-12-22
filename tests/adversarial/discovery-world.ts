@@ -271,6 +271,8 @@ import type {
   SessionsAssessmentNotHeldAnswerOutput,
   SessionsAssessmentNotHeldClaimInput,
   SessionsAssessmentNotHeldClaimOutput,
+  SessionsAssessmentNotHeldOptionsInput,
+  SessionsAssessmentNotHeldOptionsOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
@@ -845,6 +847,10 @@ export interface AppCaller {
       answer(
         input: SessionsAssessmentNotHeldAnswerInput,
       ): Promise<SessionsAssessmentNotHeldAnswerOutput>;
+      /** 002:T247 (DC-B): the new times the claim may name, attacked in the same file. */
+      options(
+        input: SessionsAssessmentNotHeldOptionsInput,
+      ): Promise<SessionsAssessmentNotHeldOptionsOutput>;
     };
   };
   /** T037 of specs/004-sessions: an enrollment's chat read and written, attacked in `chat.attacks.ts`. */

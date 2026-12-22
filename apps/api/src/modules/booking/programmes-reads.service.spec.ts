@@ -233,7 +233,7 @@ const read = (
     reminderHours: REMINDER_HOURS,
     offerHours: OFFER_HOURS,
     // 006:T029 (rule d; Q-s10 (a)).
-    answerHours: 48,
+    answerHours: { answer: 48, lead: 12 },
     store,
     notesClosed,
   });
@@ -460,7 +460,7 @@ describe('programme.get (006:T018, FR-726)', () => {
         reminderHours: 47,
         offerHours: OFFER_HOURS,
         // 006:T029 (rule d; Q-s10 (a)).
-        answerHours: 48,
+        answerHours: { answer: 48, lead: 12 },
         store,
       });
       expect(answer.payReminderFrom).toBe('2026-11-23T17:00:00.000Z');
@@ -672,6 +672,8 @@ const settings: SettingsReader = {
   read: async (key, schema) => {
     // 006:T029 (rule d; Q-s10 (a)): the answer hours a claim holds the outcome for.
     if (key === 'assessment_not_held_answer_hours') return schema.parse(48);
+    // 002:T247: the hours before a claim's new time its answer closes.
+    if (key === 'first_session_lead_hours') return schema.parse(12);
     if (key !== 'admin_list_page_size') throw new Error(`unexpected setting ${key}`);
     return schema.parse(PAGE_SIZE);
   },
@@ -1385,7 +1387,7 @@ describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
       stopDays: STOP_DAYS,
       reminderHours: REMINDER_HOURS,
       offerHours: OFFER_HOURS,
-      answerHours: 48,
+      answerHours: { answer: 48, lead: 12 },
       occupancy,
       store,
     });
@@ -1717,7 +1719,7 @@ describe('the offer’s stretched times on the reads (006:T048)', () => {
         stopDays: STOP_DAYS,
         reminderHours: REMINDER_HOURS,
         offerHours: OFFER_HOURS,
-        answerHours: 48,
+        answerHours: { answer: 48, lead: 12 },
         occupancy,
         stretch: async () => stretch,
         store,
@@ -1813,7 +1815,7 @@ describe('programme.get’s offerLapsed (006:T050)', () => {
         stopDays: STOP_DAYS,
         reminderHours: REMINDER_HOURS,
         offerHours: OFFER_HOURS,
-        answerHours: 48,
+        answerHours: { answer: 48, lead: 12 },
         store,
         bookAgainOpen,
       } as Parameters<typeof readProgramme>[3])) as { readonly offerLapsed?: unknown };

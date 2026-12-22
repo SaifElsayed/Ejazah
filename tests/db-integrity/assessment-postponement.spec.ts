@@ -192,8 +192,38 @@ async function world(heldHoursAgo?: number) {
   return { enrollmentId, studentId, teacherId: offer.teacherId, assessment, session };
 }
 
-const postpone = (enrollmentId: string, userId: string, idempotencyKey = `probe-${randomUUID()}`) =>
-  services.postpone({ userId }, { enrollmentId, reason: 'سفر طارئ', idempotencyKey }, log, noLive);
+/** 002:T247 (F2): on the nearest time the sheet offers. */
+async function postpone(enrollmentId: string, userId: string): Promise<unknown> {
+  const { times } = await services.assessmentPostponeOptions({ userId }, { enrollmentId }, log);
+  const [time] = times;
+  return services.postpone(
+    { userId },
+    {
+      enrollmentId,
+      reason: 'سفر طارئ',
+      // A refusal before the time's (the party's second) is asked with any time.
+      makeupTimeId: time?.makeupTimeId ?? randomUUID(),
+      localDate: time?.localDate ?? '2026-12-03',
+      idempotencyKey: `probe-${randomUUID()}`,
+    },
+    log,
+    noLive,
+  );
+}
+
+/** 002:T247 (F2): the teacher's make-up times three and five days from now, 60 minutes at 20:00. */
+async function keepTimes(teacherId: string): Promise<void> {
+  for (const days of [3, 5]) {
+    await db.query(
+      `INSERT INTO makeup_times (id, teacher_user_id, day_of_week, start_time_local,
+                                 duration_minutes, timezone, updated_at)
+       SELECT gen_random_uuid(), $1,
+              extract(dow FROM (now() AT TIME ZONE 'Africa/Cairo')::date + $2::int)::int,
+              '20:00:00', 60, 'Africa/Cairo', now()`,
+      [teacherId, days],
+    );
+  }
+}
 
 async function causeOf(call: Promise<unknown>): Promise<string | undefined> {
   try {
@@ -219,6 +249,7 @@ async function postponedAt(enrollmentId: string) {
 describe('the assessment’s postponement over the real tables (006:T029, FR-755)', () => {
   it('writes the teacher’s postponement on the programme', async () => {
     const w = await world();
+    await keepTimes(w.teacherId);
     await postpone(w.enrollmentId, w.teacherId);
     const marked = await postponedAt(w.enrollmentId);
     expect(marked?.teacher).toBeInstanceOf(Date);
@@ -227,8 +258,9 @@ describe('the assessment’s postponement over the real tables (006:T029, FR-755
 
   it('refuses the teacher’s second, on the make-up, assessment_postponed_once; the student’s once is admitted', async () => {
     const w = await world();
+    await keepTimes(w.teacherId);
+    // The make-up is booked with it, on the nearest time.
     await postpone(w.enrollmentId, w.teacherId);
-    await w.session(2, 3 * DAY, w.assessment);
     const before = await postponedAt(w.enrollmentId);
     expect(await causeOf(postpone(w.enrollmentId, w.teacherId))).toBe('assessment_postponed_once');
     expect(await postponedAt(w.enrollmentId)).toEqual(before);
@@ -238,7 +270,7 @@ describe('the assessment’s postponement over the real tables (006:T029, FR-755
 
   it('two postponements by one party at once leave one; the other is assessment_postponed_once', async () => {
     const w = await world();
-    await w.session(2, 3 * DAY, w.assessment);
+    await keepTimes(w.teacherId);
     const outcomes = await Promise.allSettled([
       postpone(w.enrollmentId, w.teacherId),
       postpone(w.enrollmentId, w.teacherId),
@@ -504,9 +536,10 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
     // Thursday: the make-up held; its outcome's 24 h run.
     const makeup = await w.session(2, 72 * 60 * 60 - 30 * 60, w.assessment, 'done');
     const makeupEnds = (
-      await db.query<{ ends: Date }>('SELECT scheduled_end_at AS ends FROM sessions WHERE id = $1', [
-        makeup,
-      ])
+      await db.query<{ ends: Date }>(
+        'SELECT scheduled_end_at AS ends FROM sessions WHERE id = $1',
+        [makeup],
+      )
     ).rows[0]!.ends;
     at = new Date(addMinutes(makeupEnds, 23 * 60));
     expect(await windows.step(w.enrollmentId)).toBe('none');
@@ -544,9 +577,13 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
    * Both orders made certain: the programme's row held by a third transaction while the first call
    * reaches it and the second queues behind the first, then let go.
    */
-  async function inOrder(first: () => Promise<unknown>, second: () => Promise<unknown>, w: {
-    enrollmentId: string;
-  }) {
+  async function inOrder(
+    first: () => Promise<unknown>,
+    second: () => Promise<unknown>,
+    w: {
+      enrollmentId: string;
+    },
+  ) {
     let letGo: () => void = () => undefined;
     const gate = new Promise<void>((resolve) => {
       letGo = resolve;

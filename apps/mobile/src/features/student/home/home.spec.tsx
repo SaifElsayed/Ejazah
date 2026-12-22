@@ -20,7 +20,7 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-nati
 import type { ReactElement } from 'react';
 import { Text } from 'react-native';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { type Locale, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
@@ -183,8 +183,7 @@ const titledTeacher = (direction: Direction) =>
 // The owner's six subject-name lines (a), 003:T135: the package named by its track, «مسار الإجازة».
 const ijazahTrack = (direction: Direction) => said(direction, 'student.discovery.tabs.ijazahTrack');
 /** 002:T233: a line that opens with `start` (an upcoming card's caption adds the teacher's time). */
-const opening = (start: string) =>
-  new RegExp('^' + start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+const opening = (start: string) => new RegExp('^' + start.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
 const HAFS = {
   id: '0193a6f0-0000-7000-8000-0000000000f1',
   nameAr: 'حفص عن عاصم',
@@ -386,34 +385,36 @@ describe('Main (003:T137)', () => {
   });
 
   // 005:T048 (decisions 11, 29; M11): the teacher's request waiting on the student's name
-  // (`certificateNameWanted`, 006:T047) is a row of «مطلوب منك» opening the enrollment, where the
-  // ijazah request's panel takes the name. The teacher is named by the student's own gender, as the
-  // first-time home names them: every pairing is of one gender (SRS §3.7).
+  // (`certificateNameWanted`, 006:T047) is a row of «مطلوب منك» opening the page that takes the
+  // name (002:T240). The teacher is named by the student's own gender, as the first-time home
+  // names them: every pairing is of one gender (SRS §3.7).
   describe('the certificate’s name wanted (005:T048)', () => {
     const certificateNameWanted = { enrollmentId: E2, teacher };
 
     it.each([
       ['female', female],
       ['male', male],
-    ] as const)('draws its row by a %s student’s teachers, opening the enrollment', async (gender, account) => {
-      queries.setQueryData(ME_QUERY_KEY, account);
-      mockApi.api.account.me.query.mockResolvedValue(account);
-      answer(home({ certificateNameWanted }));
-      await inBothDirections(within(<Main />), async (_rendered, direction) => {
-        expect(
-          await screen.findByText(said(direction, 'student.home.required.certificateName', { gender })),
-        ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.home.required.title'))).toBeTruthy();
-      });
-      await renderIn('rtl', within(<Main />)());
-      await fireEvent.press(
-        await screen.findByText(ar('student.home.required.certificateName', { gender })),
-      );
-      expect(mockPush).toHaveBeenLastCalledWith({
-        pathname: '/(student)/enrollments/[id]',
-        params: { id: E2 },
-      });
-    });
+    ] as const)(
+      'draws its row by a %s student’s teachers, opening the name’s page',
+      async (gender, account) => {
+        queries.setQueryData(ME_QUERY_KEY, account);
+        mockApi.api.account.me.query.mockResolvedValue(account);
+        answer(home({ certificateNameWanted }));
+        await inBothDirections(within(<Main />), async (_rendered, direction) => {
+          expect(
+            await screen.findByText(
+              said(direction, 'student.home.required.certificateName', { gender }),
+            ),
+          ).toBeTruthy();
+          expect(screen.getByText(said(direction, 'student.home.required.title'))).toBeTruthy();
+        });
+        await renderIn('rtl', within(<Main />)());
+        await fireEvent.press(
+          await screen.findByText(ar('student.home.required.certificateName', { gender })),
+        );
+        expect(mockPush).toHaveBeenLastCalledWith('/(student)/enrollments/certificate-name');
+      },
+    );
 
     it('draws no such row, and no section, once the field is gone', async () => {
       answer(home());
@@ -432,7 +433,9 @@ describe('Main (003:T137)', () => {
     jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
     const MONTH_DUE = '2026-11-27T18:45:00Z';
     answer(
-      home({ required: [{ kind: 'pay_month', enrollmentId: E2, teacher, summary, dueAt: MONTH_DUE }] }),
+      home({
+        required: [{ kind: 'pay_month', enrollmentId: E2, teacher, summary, dueAt: MONTH_DUE }],
+      }),
     );
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
       expect(
@@ -538,7 +541,11 @@ describe('Main (003:T137)', () => {
         sessionCount: 8,
         placed: [
           { startsAt: '2026-11-12T18:00:00Z', status: 'done' as const, counts: true },
-          { startsAt: '2026-11-19T18:00:00Z', status: 'cancelled_by_agreement' as const, counts: false },
+          {
+            startsAt: '2026-11-19T18:00:00Z',
+            status: 'cancelled_by_agreement' as const,
+            counts: false,
+          },
           { startsAt: '2026-11-21T18:00:00Z', status: 'done' as const, counts: true },
           { startsAt: HERO_START, status: 'scheduled' as const, counts: false },
         ],
@@ -625,7 +632,9 @@ describe('Main (003:T137)', () => {
     mockApi.api.discovery.available.query.mockResolvedValue({ teachers: AVAILABLE_TEACHERS });
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
       expect(
-        await screen.findByText(said(direction, 'student.home.available.title', { gender: 'female' })),
+        await screen.findByText(
+          said(direction, 'student.home.available.title', { gender: 'female' }),
+        ),
       ).toBeTruthy();
       for (const one of AVAILABLE_TEACHERS) {
         expect(screen.getByText(one.displayName)).toBeTruthy();
@@ -737,6 +746,24 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
     expect(ar('student.home.start.step3', { gender: 'male' })).toContain('الشيخ');
     expect(screen.getByText(ar('student.home.available.title', { gender: 'male' }))).toBeTruthy();
   });
+
+  // 002:T233 (PR #181, F4): a bare name is titled by the student's own gender, not another's.
+  it.each([
+    ['female', 'المعلمة منى فتحي', 'Muallimah منى فتحي'],
+    ['male', 'الشيخ منى فتحي', 'Shaykh منى فتحي'],
+  ] as const)(
+    'a teacher named without a title is titled for a %s student',
+    async (gender, inArabic, inEnglish) => {
+      const untitled = [{ ...AVAILABLE[0]!, displayName: 'منى فتحي' }];
+      await inBothDirections(
+        within(<StudentHomeEmpty student={{ ...student, gender }} available={untitled} />),
+        (_rendered, direction) => {
+          const drawn = screen.getByText(/منى فتحي/).props.children as string;
+          expect(unmarked(drawn)).toBe(direction === 'rtl' ? inArabic : inEnglish);
+        },
+      );
+    },
+  );
 
   it('«معلمون متاحون هذا الأسبوع»: each teacher with the nearest time, opening the page; «عرض الكل» opens Explore; hidden when none', async () => {
     await inBothDirections(

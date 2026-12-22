@@ -1,4 +1,4 @@
 // T059: the `(teacher)/credentials/[id]` route.
-import { CredentialNeedsDocument } from '../../../features/teacher/credentials';
+import { Credential } from '../../../features/teacher/credentials';
 
-export default CredentialNeedsDocument;
+export default Credential;

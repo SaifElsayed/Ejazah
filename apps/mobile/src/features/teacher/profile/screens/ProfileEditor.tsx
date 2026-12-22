@@ -8,12 +8,18 @@
 // «نبذة» and «نوع المؤهل» are saved by «حفظ» through `teacher.profile.update`, only when one of
 // them changed; a bio over BIO_MAX_LENGTH characters or an empty qualification keeps «حفظ»
 // disabled, the bio's bound said under it. The gender is shown locked with «للتغيير تواصل مع
-// الدعم.», and no input of it exists. The board's subjects and years of teaching are not in T023's
-// text or the contract, so they are left out (the owner's rule); `published` is not drawn here.
+// الدعم.», and no input of it exists. The board's subjects are not in the contract, so they are left
+// out (the owner's rule); `published` is not drawn here.
+//
+// 002:T248 (frame te69; the owner's round 1, 19): «سنوات التدريس», optional, a whole number the
+// contract bounds; sent only when it changed, and `null` clears it. 002:T246: «مساراتك» under it, read
+// only, the ijazah track beside the riwaya of each approved ijazah.
 import {
   BIO_MAX_LENGTH,
   displayName as displayNameSchema,
   teacherProfileUpdateInput,
+  YEARS_TEACHING_MAX,
+  yearsTeaching,
 } from '@ijazah/contracts';
 import { useState } from 'react';
 
@@ -31,16 +37,38 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { initialsOf, ProfilePhoto } from '../../../shared/account';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
+import { useCredentials } from '../../credentials/api';
+import { TeacherTracks } from '../../credentials/components/TeacherTracks';
+import { useIjazahName } from '../../credentials/ijazahs';
 import { useProfileActions, useTeacherProfile } from '../api';
 import { leaveToAccount } from '../navigation';
+
+const YEARS_TEACHING_MIN = 0;
+
+/** The years typed, in either language's digits: null for an empty field, undefined out of bounds. */
+function yearsOf(typed: string): number | null | undefined {
+  const digits = typed.trim().replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+  if (digits === '') return null;
+  if (!/^\d+$/.test(digits)) return undefined;
+  const parsed = yearsTeaching.safeParse(Number(digits));
+  return parsed.success ? parsed.data : undefined;
+}
 
 export function ProfileEditor() {
   const t = useT();
   const profile = useTeacherProfile();
   const actions = useProfileActions();
+  const credentials = useCredentials();
+  const nameOf = useIjazahName();
+  const approved = (credentials.data ?? [])
+    .filter(({ status }) => status === 'approved')
+    .map(nameOf)
+    .flatMap(({ name: riwaya, byRiwaya }) => (byRiwaya ? [riwaya] : []))
+    .join(t('teacher.credentials.chainNamesSeparator'));
   const [name, setName] = useState<string | null>(null);
   const [bio, setBio] = useState<string | null>(null);
   const [qualification, setQualification] = useState<string | null>(null);
+  const [years, setYears] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
@@ -52,17 +80,29 @@ export function ProfileEditor() {
     bio: typedBio,
     qualificationSummary: typedQualification,
   });
-  const valid = displayNameSchema.safeParse(typedName).success && description.success;
+  const typedYears = years ?? String(current?.yearsTeaching ?? '');
+  const nextYears = yearsOf(typedYears);
+  const valid =
+    displayNameSchema.safeParse(typedName).success &&
+    description.success &&
+    nextYears !== undefined;
   const bioTooLong = typedBio.trim().length > BIO_MAX_LENGTH;
 
   async function save(): Promise<void> {
-    if (current === undefined || !description.success) return;
+    if (current === undefined || !description.success || nextYears === undefined) return;
     const nextName = typedName.trim();
     const next = description.data;
     const writes: Promise<void>[] = [];
     if (nextName !== current.displayName) writes.push(actions.rename(nextName));
-    if (next.bio !== current.bio || next.qualificationSummary !== current.qualificationSummary) {
-      writes.push(actions.describe(next));
+    const yearsChanged = nextYears !== (current.yearsTeaching ?? null);
+    if (
+      next.bio !== current.bio ||
+      next.qualificationSummary !== current.qualificationSummary ||
+      yearsChanged
+    ) {
+      writes.push(
+        actions.describe({ ...next, ...(yearsChanged ? { yearsTeaching: nextYears } : {}) }),
+      );
     }
     if (writes.length === 0) {
       leaveToAccount();
@@ -146,6 +186,23 @@ export function ProfileEditor() {
           <Field label={t('teacher.profile.qualificationType')}>
             <Input value={typedQualification} onChangeText={setQualification} multiline />
           </Field>
+          <Field
+            label={t('teacher.profile.yearsTeaching')}
+            {...(nextYears === undefined
+              ? {
+                  error: t('teacher.profile.yearsTeachingRange', {
+                    min: YEARS_TEACHING_MIN,
+                    max: YEARS_TEACHING_MAX,
+                  }),
+                }
+              : {})}
+          >
+            <Input value={typedYears} onChangeText={setYears} keyboard="numeric" />
+          </Field>
+          <TeacherTracks
+            tracks={current.tracks}
+            values={approved === '' ? {} : { ijazah_track: approved }}
+          />
         </>
       )}
     </StackScreen>

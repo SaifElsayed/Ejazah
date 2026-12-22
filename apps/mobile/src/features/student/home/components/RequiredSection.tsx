@@ -9,8 +9,8 @@
 // 004:T106 (decision 7; M7): the teacher's claim that the assessment did not happen
 // (`assessmentClaimWaiting`, a field of its own) is a row first, opening the session's page.
 // 005:T048 (decisions 11, 29; M11): the teacher's request waiting on the student's name
-// (`certificateNameWanted`, 006:T047) is a row too, after the claim, opening the enrollment's page,
-// where the ijazah request's panel takes the name. The teacher is named by the student's gender, as
+// (`certificateNameWanted`, 006:T047) is a row too, after the claim, opening the page that takes
+// the name (002:T240). The teacher is named by the student's gender, as
 // the first-time home names them: every pairing is of one gender (SRS §3.7).
 // 002:T233 (T235's helper, in the home's own screens): each row's teacher titled «الشيخ» / «المعلمة».
 import type {
@@ -31,7 +31,7 @@ import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
 import { useTeacherName } from '../../../../lib/party';
 import { usePackageName } from '../../../shared/packages';
-import { ENROLLMENT_ROUTE } from '../../enrollments/api';
+import { CERTIFICATE_NAME_ROUTE, ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 
 const KIND: Readonly<Record<StudentHomeRowKind, MessageKey>> = {
@@ -162,7 +162,9 @@ function RequiredRows({
           return (
             <ListRow
               key={`answer_not_held:${claim.sessionId}`}
-              leading={<IconTile icon={{ name: 'calendar', size: 'sm' }} size="sm" tone="warning" />}
+              leading={
+                <IconTile icon={{ name: 'calendar', size: 'sm' }} size="sm" tone="warning" />
+              }
               label={
                 <View style={{ gap: tokens.space['1'], minWidth: 0 }}>
                   <Text weight="medium">{t('student.home.required.kind.answer_not_held')}</Text>
@@ -179,7 +181,10 @@ function RequiredRows({
               }
               onPress={() => {
                 onOpen?.();
-                router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: claim.sessionId } });
+                router.push({
+                  pathname: STUDENT_PRE_SESSION_ROUTE,
+                  params: { id: claim.sessionId },
+                });
               }}
             />
           );
@@ -191,11 +196,13 @@ function RequiredRows({
               key={`certificate_name:${enrollmentId}`}
               leading={<IconTile icon={{ name: 'award', size: 'sm' }} size="sm" tone="warning" />}
               label={
-                <Text weight="medium">{t('student.home.required.certificateName', { gender })}</Text>
+                <Text weight="medium">
+                  {t('student.home.required.certificateName', { gender })}
+                </Text>
               }
               onPress={() => {
                 onOpen?.();
-                router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+                router.push(CERTIFICATE_NAME_ROUTE);
               }}
             />
           );

@@ -5,7 +5,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Field, Input, Text } from '../../../../design/primitives';
+import { Button, Field, Input, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { participantReasonOf, reasonTooLong } from '../reason';
 
@@ -15,6 +15,8 @@ export interface ReasonFormWords {
   readonly send: string;
   readonly back: string;
   readonly tooLong: string;
+  /** 002:T239: what the empty field suggests (`zRs`). */
+  readonly placeholder?: string;
 }
 
 export function ReasonForm({
@@ -23,6 +25,7 @@ export function ReasonForm({
   failure,
   onSend,
   onBack,
+  stacked = false,
 }: {
   readonly words: ReasonFormWords;
   readonly busy: boolean;
@@ -30,6 +33,8 @@ export function ReasonForm({
   readonly failure: string | undefined;
   readonly onSend: (text: string) => void;
   readonly onBack: () => void;
+  /** 002:T239: the two buttons one over the other, as a sheet draws them. */
+  readonly stacked?: boolean;
 }) {
   const [text, setText] = useState('');
   return (
@@ -39,19 +44,44 @@ export function ReasonForm({
         hint={words.hint}
         {...(reasonTooLong(text) ? { error: words.tooLong } : {})}
       >
-        <Input value={text} onChangeText={setText} multiline />
+        <Input
+          value={text}
+          onChangeText={setText}
+          multiline
+          {...(words.placeholder === undefined ? {} : { placeholder: words.placeholder })}
+        />
       </Field>
       {failure === undefined ? null : <Text tone="danger">{failure}</Text>}
-      <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
+      <View style={{ flexDirection: stacked ? 'column' : 'row', gap: tokens.space['2'] }}>
         <Button
           label={words.send}
-          layout="grow"
+          layout={stacked ? 'block' : 'grow'}
           loading={busy}
           disabled={participantReasonOf(text) === undefined}
           onPress={() => onSend(text)}
         />
-        <Button label={words.back} variant="ghost" layout="grow" onPress={onBack} />
+        <Button
+          label={words.back}
+          variant="ghost"
+          layout={stacked ? 'block' : 'grow'}
+          onPress={onBack}
+        />
       </View>
     </View>
+  );
+}
+
+/**
+ * 002:T239 (`zRs`, app.js:156): the reason in its own sheet, its title the act's; the sheet closes on
+ * its back button, and by the caller once the reason went through.
+ */
+export function ReasonSheet({
+  title,
+  ...form
+}: { readonly title: string } & Omit<Parameters<typeof ReasonForm>[0], 'stacked'>) {
+  return (
+    <Sheet open onClose={form.onBack} title={title}>
+      <ReasonForm {...form} stacked />
+    </Sheet>
   );
 }

@@ -32,7 +32,7 @@ export function TeacherPreSession() {
       enrollment={enrollment}
     >
       <CancellationPanel sessionId={sessionId} viewer="teacher" />
-      <DisputePanel sessionId={sessionId} />
+      <DisputePanel sessionId={sessionId} viewer="teacher" />
       <CounterAnswerPanel sessionId={sessionId} />
       <AssessmentPanel sessionId={sessionId} viewer="teacher" />
     </PreSessionScreen>

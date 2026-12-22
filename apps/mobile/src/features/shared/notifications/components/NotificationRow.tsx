@@ -1,7 +1,8 @@
 // T029 of specs/005-certification (FR-632; SRS DEC-142): one row of the centre: its kind's tile,
 // tinted while unread, the kind's words, when it came («منذ ساعة» today, its date before), and a dot,
 // spoken «غير مقروء», while unread. Pressing it opens its screen and turns it read; a row already read
-// that opens nothing is not pressable.
+// that opens nothing is not pressable. 002:T248: the words name the other party and the times when the
+// server answers them (`named.ts`).
 import type { NotificationItem } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { View } from 'react-native';
@@ -12,6 +13,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { wordsOf } from '../kinds';
+import { useRowWords } from '../named';
 
 const SECONDS_PER_MINUTE = 60;
 const MINUTES_PER_HOUR = 60;
@@ -20,17 +22,21 @@ export function NotificationRow({
   item,
   zone,
   answeredAt,
+  now,
   onPress,
 }: {
   readonly item: NotificationItem;
   readonly zone: string;
   /** The server's instant of the page that holds the row, which «منذ» is counted to. */
   readonly answeredAt: string;
+  /** The server's instant now, which the time left and the deadlines are read at. */
+  readonly now: Date;
   readonly onPress?: (() => void) | undefined;
 }) {
   const t = useT();
   const format = useFormatters();
-  const words = wordsOf(item.kind);
+  const { icon, tone } = wordsOf(item.kind);
+  const words = useRowWords(item, zone, now);
   const unread = !item.read;
 
   const when = () => {
@@ -45,16 +51,14 @@ export function NotificationRow({
 
   return (
     <ListRow
-      leading={
-        <IconTile icon={{ name: words.icon }} size="sm" tone={unread ? words.tone : 'default'} />
-      }
+      leading={<IconTile icon={{ name: icon }} size="sm" tone={unread ? tone : 'default'} />}
       label={
         <View style={{ gap: tokens.space['1'] }}>
           <Text variant="body" weight={unread ? 'medium' : 'regular'}>
-            {t(words.title)}
+            {words.title}
           </Text>
           <Text variant="caption" tone="muted">
-            {t(words.body)}
+            {words.body}
           </Text>
           <Text variant="caption" tone="muted">
             {when()}

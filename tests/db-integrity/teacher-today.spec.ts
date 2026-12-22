@@ -9,7 +9,7 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
 
-import type { TeacherTodaySession } from '@ijazah/contracts';
+import type { TeacherTodaySession } from '../../packages/contracts/src/index.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
@@ -61,7 +61,12 @@ async function rolledBack(probe: (tx: Transaction) => Promise<void>): Promise<vo
 const CAIRO = 'Africa/Cairo';
 /** Tuesday 2026-11-10 12:00 in Cairo (+02:00). */
 const NOW = new Date('2026-11-10T10:00:00Z');
-const CLOCK = { now: NOW, joinLeadMinutes: 2, moveNoticeHours: 12, notHeldAnswerHours: 48 };
+const CLOCK = {
+  now: NOW,
+  joinLeadMinutes: 2,
+  moveNoticeHours: 12,
+  notHeldAnswerHours: { answer: 48, lead: 12 },
+};
 const WINDOWS: WindowDays = async () => 14;
 /** The joined entries stand in as student-home.spec.ts' do (none of them is this read's). */
 const store: EnrollmentListsStore = {

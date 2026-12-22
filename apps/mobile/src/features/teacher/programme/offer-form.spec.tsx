@@ -42,6 +42,7 @@ const form = (
   } = {},
 ) => (
   <OfferForm
+    header={null}
     terms={{ ...TERMS, ...over.terms }}
     track={over.track ?? 'ijazah_track'}
     assessmentPaid={over.assessmentPaid ?? null}
@@ -258,6 +259,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     onSend: (sent: OfferTerms) => Promise<unknown> = async () => undefined,
   ) => (
     <OfferForm
+      header={null}
       terms={{ ...TERMS, ...terms }}
       track="ijazah_track"
       assessmentPaid={null}
@@ -287,16 +289,16 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
       () => stretched(),
       async (_rendered, direction) => {
         await fireEvent.press(lengthOf(direction, 45));
-        expect(
-          screen.getByRole('button', { name: label(direction, 6, '10:00', '10:45') }),
-        ).toBeTruthy();
-        expect(
-          screen.getByRole('button', { name: label(direction, 2, '16:00', '16:45') }),
-        ).toBeTruthy();
+        expect(screen.getByText(label(direction, 6, '10:00', '10:45'))).toBeTruthy();
+        expect(screen.getByText(label(direction, 2, '16:00', '16:45'))).toBeTruthy();
         expect(
           screen.getAllByText(said(direction, 'weeklyTimes.offer.stretches', { added: 15 })),
         ).toHaveLength(2);
-        expect(screen.getByText(said(direction, 'weeklyTimes.offer.stretchNote'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'weeklyTimes.offer.stretchNote', { reserved: 30, minutes: 45 }),
+          ),
+        ).toBeTruthy();
       },
     );
     const onSend = jest.fn(async (_sent: OfferTerms) => undefined);
@@ -410,12 +412,12 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
         expect(
           screen.getByText(
             said(direction, 'weeklyTimes.offer.swappedStretched', {
-              new: stretchedWednesday,
               old: label(direction, 2, '16:00'),
               added: 30,
             }),
           ),
         ).toBeTruthy();
+        expect(screen.getByText(stretchedWednesday)).toBeTruthy();
         expect(disabled(direction)).toBe(false);
         await fireEvent.press(sendOf(direction));
         await waitFor(() =>
@@ -465,7 +467,6 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
           screen.queryByText(
             said(direction, 'weeklyTimes.offer.swapped', {
               old: label(direction, 2, '16:00'),
-              new: thursdayLabel,
             }),
           );
         // Nothing selected: the button names no time yet and is off.
@@ -486,6 +487,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
 
         await fireEvent.press(confirmOf(direction, 4, '19:00'));
         expect(swapped()).toBeTruthy();
+        expect(screen.getByText(thursdayLabel)).toBeTruthy();
         expect(
           screen.queryByText(said(direction, 'weeklyTimes.offer.swapLede', { minutes: 60 })),
         ).toBeNull();

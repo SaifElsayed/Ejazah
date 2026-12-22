@@ -23,6 +23,10 @@ export const certificateItem = z
     subject: subjectSummary,
     /** The teacher's name as the certificate prints it (ADR 0019 D1). */
     teacherName: z.string(),
+    /** 002:T240: the riwaya as the certificate prints it, «إجازة برواية …»; additive (R-API-9). */
+    riwaya: z.string().optional(),
+    /** 002:T240: the printed number, once `ready` only; additive (R-API-9). */
+    certificateNumber: z.string().optional(),
     /** When it was issued (`granted_at`). */
     issuedAt: z.iso.datetime(),
     revoked: z.boolean(),
@@ -39,7 +43,14 @@ export const certificatesListOutput = z.object({ items: z.array(certificateItem)
 export const certificatesLinkInput = z.object({ ijazahId: z.uuid() });
 
 /** A signed link to the certificate's PDF, living `document_link_ttl_seconds`. */
-export const certificatesLinkOutput = z.object({ link: z.url() });
+export const certificatesLinkOutput = z.object({
+  link: z.url(),
+  /**
+   * 002:T240: the certificate's pages as pictures, in order, each a signed link living as `link` does;
+   * empty for one rendered before the pictures were kept. Additive (R-API-9).
+   */
+  pages: z.array(z.url()).optional(),
+});
 
 export type CertificateLinkRefusal = z.infer<typeof certificateLinkRefusal>;
 export type CertificateItem = z.infer<typeof certificateItem>;

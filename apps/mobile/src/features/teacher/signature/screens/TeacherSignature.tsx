@@ -10,8 +10,8 @@
 // the empty pad; «أين يظهر» as an info row with its line; the hint; and the action at the foot,
 // «رفع التوقيع» while none is held, else «استبدال الصورة» in the outlined form. Where it appears says
 // what the certificate draws (`certification/template/certificate.typ`'s closing block: the
-// signature over the dated line; there is no seal), so neither the old «بجانب الختم» nor the frame's
-// «فوق اسمك»: «أسفل الإجازة، فوق تاريخ تحريرها.» (`whereBottom`).
+// signature; there is no seal). 002:T240 (the owner's round 1, 17): it sits under the teacher's name, so
+// the line is «أسفل الإجازة، تحت اسمك.» (`whereBottom`), not the frame's «فوق اسمك».
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { Image, View } from 'react-native';

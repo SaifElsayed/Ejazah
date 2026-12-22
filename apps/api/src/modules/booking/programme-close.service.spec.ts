@@ -405,28 +405,63 @@ describe('a claim holds the offer only while it waits (006:T029, Q-s10 (a))', ()
   });
 
   it('holds on Thursday 17:59 Cairo, unanswered', () => {
-    expect(claimHolds(claim(null), new Date('2026-12-03T15:59:59Z'), 48)).toBe(true);
+    expect(
+      claimHolds(claim(null), new Date('2026-12-03T15:59:59Z'), { answer: 48, lead: 12 }),
+    ).toBe(true);
   });
 
   it('no longer holds from Thursday 18:00 Cairo, unanswered', () => {
-    expect(claimHolds(claim(null), new Date('2026-12-03T16:00:00Z'), 48)).toBe(false);
+    expect(
+      claimHolds(claim(null), new Date('2026-12-03T16:00:00Z'), { answer: 48, lead: 12 }),
+    ).toBe(false);
   });
 
   it('stops holding at the answer, whichever it is, and never holds with no claim', () => {
-    expect(claimHolds(claim('refused'), new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
-    expect(claimHolds(claim('agreed'), new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
-    expect(claimHolds(null, new Date('2026-12-02T10:00:00Z'), 48)).toBe(false);
+    expect(
+      claimHolds(claim('refused'), new Date('2026-12-02T10:00:00Z'), { answer: 48, lead: 12 }),
+    ).toBe(false);
+    expect(
+      claimHolds(claim('agreed'), new Date('2026-12-02T10:00:00Z'), { answer: 48, lead: 12 }),
+    ).toBe(false);
+    expect(claimHolds(null, new Date('2026-12-02T10:00:00Z'), { answer: 48, lead: 12 })).toBe(
+      false,
+    );
+  });
+
+  // 002:T247 (DC-B): a claim asking for Thursday 08:00 Cairo stops holding Wednesday 20:00, 12 hours
+  // before it, though its 48 hours run to Thursday 18:00.
+  it('stops holding 12 hours before the new time it asks for, when that is earlier', () => {
+    const asking = {
+      ...claim(null)!,
+      requested: {
+        makeupTimeId: PROGRAMME,
+        localDate: '2026-12-03',
+        startTimeLocal: '08:00:00',
+        timezone: 'Africa/Cairo',
+      },
+    };
+    expect(claimHolds(asking, new Date('2026-12-02T17:59:59Z'), { answer: 48, lead: 12 })).toBe(
+      true,
+    );
+    expect(claimHolds(asking, new Date('2026-12-02T18:00:00Z'), { answer: 48, lead: 12 })).toBe(
+      false,
+    );
   });
 
   it('reads the outcome waiting while the claim holds, and as sessions say once it no longer does', async () => {
     const delivered = { kind: 'delivered' as const, endsAt: new Date('2026-12-01T15:30:00Z') };
     const outcomeAt = (now: string) =>
-      assessmentOutcomeHeld(tx, PROGRAMME, 48, {
-        claimOf: async () => claim(null),
-        clock: async () => new Date(now),
-        outcome: async (_tx, _id, context) =>
-          context?.claimWaiting === true ? { kind: 'waiting' } : delivered,
-      });
+      assessmentOutcomeHeld(
+        tx,
+        PROGRAMME,
+        { answer: 48, lead: 12 },
+        {
+          claimOf: async () => claim(null),
+          clock: async () => new Date(now),
+          outcome: async (_tx, _id, context) =>
+            context?.claimWaiting === true ? { kind: 'waiting' } : delivered,
+        },
+      );
     expect(await outcomeAt('2026-12-03T15:59:59Z')).toEqual({ kind: 'waiting' });
     expect(await outcomeAt('2026-12-03T16:00:00Z')).toEqual(delivered);
   });
@@ -436,14 +471,19 @@ describe('a claim holds the offer only while it waits (006:T029, Q-s10 (a))', ()
   // hands it the claim's session. Red first.
   it('hands sessions the waiting claim’s session, so a claim on a done session holds nothing', async () => {
     const contexts: unknown[] = [];
-    await assessmentOutcomeHeld(tx, PROGRAMME, 48, {
-      claimOf: async () => claim(null),
-      clock: async () => new Date('2026-12-02T10:00:00Z'),
-      outcome: async (_tx, _id, context) => {
-        contexts.push(context);
-        return { kind: 'waiting' };
+    await assessmentOutcomeHeld(
+      tx,
+      PROGRAMME,
+      { answer: 48, lead: 12 },
+      {
+        claimOf: async () => claim(null),
+        clock: async () => new Date('2026-12-02T10:00:00Z'),
+        outcome: async (_tx, _id, context) => {
+          contexts.push(context);
+          return { kind: 'waiting' };
+        },
       },
-    });
+    );
     expect(contexts).toEqual([{ claimWaiting: true, claimSessionId: PROGRAMME }]);
   });
 });
@@ -584,7 +624,7 @@ describe('the read fields agree with the student’s ends (B-FA lane x, Q-p2, Q-
 describe('the «agreed» answer’s offer stage (006:T029 amended, FR-756’s note)', () => {
   const ENDED = new Date('2026-11-30T17:00:00Z');
   const DUE = new Date('2026-12-01T17:00:00Z');
-  const HOURS = { offerHours: 24, answerHours: 48 };
+  const HOURS = { offerHours: 24, answerHours: { answer: 48, lead: 12 } };
   type Facts = NonNullable<Awaited<ReturnType<OfferStageReads['programmeFactsOf']>>>;
   const facts = (state: Facts['state']): Facts =>
     ({

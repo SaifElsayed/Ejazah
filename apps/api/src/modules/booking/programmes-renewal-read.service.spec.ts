@@ -96,7 +96,7 @@ function readWith(view: ProgrammeView, userId: string, renewal: RenewalSwitchVie
     stopDays: 7,
     reminderHours: 12,
     offerHours: 24,
-    answerHours: 48,
+    answerHours: { answer: 48, lead: 12 },
     store: storeOf(view),
     renewalSwitch: async (_tx, enrollmentId) => {
       reads.push(enrollmentId);

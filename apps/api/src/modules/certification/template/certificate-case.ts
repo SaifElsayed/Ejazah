@@ -180,21 +180,22 @@ export async function renderCertificatePdf({
 /** A page's file: its number, so a chain of any length is read back in order. */
 const PREVIEW_PAGE = /^page-(\d+)\.png$/;
 
-export interface RenderCertificatePreview {
+export interface RenderCertificatePages {
   readonly run: TypstRunner;
   /** `TYPST_BIN`. */
   readonly bin: string;
-  readonly certificate: CertificatePreviewCase;
+  /** The request's preview (T036), or an issued certificate for its own page (002:T240). */
+  readonly certificate: CertificatePreviewCase | Omit<CertificateCase, 'signatureFile'>;
   readonly signature: SignatureImage | null;
 }
 
-/** Renders the request's preview and answers its pages, each a PNG, in order. */
-export async function renderCertificatePreview({
+/** Renders the preview, or an issued certificate, and answers its pages, each a PNG, in order. */
+export async function renderCertificatePages({
   run,
   bin,
   certificate,
   signature,
-}: RenderCertificatePreview): Promise<Uint8Array[]> {
+}: RenderCertificatePages): Promise<Uint8Array[]> {
   return inRenderFolder(async (folder) => {
     const template = await prepareCertificateFolder(folder, certificate, signature);
     // At the CLI's own density (144 an inch): the chain reads once the picture is enlarged on a phone.

@@ -11,6 +11,8 @@
 // C1 (أ)). «عليك» only while a deduction stands. The amount card on top (its figure at the hero's
 // day size, 50ب2): «قادم لك»'s total, the nearest with its date, and «وصلك». No words on held
 // money, the administration's payout, the hours or a complaint, and no percent.
+// 002:T246 (diff E G5; frames te52, te53): «قادم لك» as T231's pile of cards (`ComingCards`); the empty
+// page's icon is the tab's own.
 import type { TeacherDuesDeduction } from '@ijazah/contracts';
 import { type Piasters, piasters, sumOf } from '@ijazah/money';
 import { router } from 'expo-router';
@@ -35,7 +37,7 @@ import { formatPounds, useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useTeacherDues, useTeacherDuesPaid } from '../api';
-import { additionIn, ComingRows, comingOf, DueRow, hasAmount } from '../components/DueRows';
+import { additionIn, ComingCards, comingOf, DueRow, hasAmount } from '../components/DueRows';
 import { COMING_DUES_ROUTE } from '../navigation';
 import { reasonKey } from '../words';
 
@@ -96,7 +98,7 @@ export function TeacherDues() {
           <OfflineNotice onRetry={() => void read.refetch()} />
           {dues.releases.length === 0 && coming.length === 0 ? (
             <EmptyState
-              icon={{ name: 'landmark' }}
+              icon={{ name: 'tab-dues' }}
               title={t('money.dues.empty.title')}
               text={t('money.dues.empty.text')}
             />
@@ -146,7 +148,7 @@ export function TeacherDues() {
                       }
                     : {})}
                 >
-                  <ComingRows releases={coming.slice(0, COMING_SHOWN)} zone={zone} />
+                  <ComingCards releases={coming.slice(0, COMING_SHOWN)} zone={zone} />
                 </Section>
               )}
               {paidRead.data === undefined && paidRead.isError ? (

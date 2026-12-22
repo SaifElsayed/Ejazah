@@ -103,6 +103,7 @@ import {
   remedyStatusesAmong,
   type SessionTime,
   windowDaysOf,
+  type NotHeldAnswerHours,
 } from '../sessions/index.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { reopenStoppedEnrollment } from './enrollment-side.repository.js';
@@ -333,7 +334,7 @@ export interface ProgrammeDecisionStore {
   assessmentOutcome(
     tx: Transaction,
     enrollmentId: string,
-    answerHours: number,
+    answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
   writeOfferDue(tx: Transaction, enrollmentId: string, offerDueAt: Date | null): Promise<void>;
   writePayBy(tx: Transaction, enrollmentId: string, payByAt: Date): Promise<boolean>;

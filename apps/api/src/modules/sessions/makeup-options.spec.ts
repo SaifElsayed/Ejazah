@@ -19,6 +19,7 @@ import {
   placementOf,
   postponedAssessment,
 } from './makeup-options.js';
+import type { HeldRedoTime } from './assessment-not-held.port.js';
 import type { ReservedTime } from './reservations.service.js';
 
 const tx = {} as Transaction;
@@ -72,6 +73,9 @@ let reserved: ReservedTime[];
 let postponedAt: Date | null;
 /** 004:T090: the times pending move requests hold. */
 let moves: HeldMoveTime[];
+/** 002:T247: the new times waiting «did not happen» claims hold, and their sessions still claimed. */
+let redos: HeldRedoTime[];
+let claimed: Map<string, { startsAt: Date; endsAt: Date }>;
 /** 006:T029: the enrollment's programme's state; null for an enrollment that is no programme. */
 let programmeState: 'awaiting_offer' | 'offered' | null;
 let subject: MakeupSubject;
@@ -97,7 +101,11 @@ function occurrences() {
         _students: readonly string[],
         window: { from: Date; to: Date },
       ) => overlapping(programme, window),
-    } as unknown as Pick<EnrollmentSide, 'enrollmentFor' | 'heldTimesOf' | 'programmeTimesOf'>,
+      heldRedoTimesAmong: async () => redos,
+    } as unknown as Pick<
+      EnrollmentSide,
+      'enrollmentFor' | 'heldTimesOf' | 'programmeTimesOf' | 'heldRedoTimesAmong'
+    >,
     settings: { read: async (key, schema) => schema.parse(settings[key]) },
     store: {
       keptMakeupTimesOf: async () => kept,
@@ -106,6 +114,7 @@ function occurrences() {
       postponedAtOf: async () => postponedAt,
       heldMoveTimesAmong: async (_tx, _parties, _window, exceptRequestId) =>
         moves.filter(({ requestId }) => requestId !== exceptRequestId),
+      claimedTimesOf: async () => claimed,
     },
   });
 }
@@ -133,6 +142,8 @@ beforeEach(() => {
   reserved = [];
   postponedAt = null;
   moves = [];
+  redos = [];
+  claimed = new Map();
   programmeState = null;
   settings = { ...SETTINGS };
   subject = {
@@ -469,6 +480,67 @@ describe("a move request's held time (004:T090)", () => {
       MOVE,
     );
     expect(shown(reading)).toEqual([['wed', '2026-12-02', 'free']]);
+  });
+});
+
+// 002:T247 (batch DC-B; SRS DEC-118 as amended): the new time a waiting «did not happen» claim asks
+// for is held as a move request's is, until the claim's close: 48 hours after it, or 12 before the
+// time. The example: another student's claim holds the teacher's Wednesday 2 December 20:00 Cairo.
+describe('the new time a waiting claim holds (002:T247)', () => {
+  const OTHER_STUDENT = '0199d0a0-0000-7000-8000-0000000000a9';
+  const redo = (overrides: Partial<HeldRedoTime> = {}): HeldRedoTime => ({
+    sessionId: OTHER_SESSION,
+    claimedAt: SETTLED,
+    requested: {
+      makeupTimeId: WEDNESDAY,
+      localDate: '2026-12-02',
+      startTimeLocal: '20:00:00',
+      timezone: CAIRO,
+    },
+    studentUserId: OTHER_STUDENT,
+    teacherUserId: TEACHER,
+    ...overrides,
+  });
+  const stateAt = async (now: Date) => {
+    const reading = await occurrences().readingIn(
+      tx,
+      subject,
+      { from: SETTLED, to: new Date('2026-12-03T00:00:00Z') },
+      now,
+    );
+    return reading.occurrences[0];
+  };
+
+  beforeEach(() => {
+    settings.first_session_lead_hours = 12;
+    settings.assessment_not_held_answer_hours = 48;
+    claimed = new Map([[OTHER_SESSION, at('2026-11-30T15:00:00Z', 45)]]);
+  });
+
+  it('is taken to the teacher’s other students until 12 hours before it, free from then', async () => {
+    redos = [redo()];
+    expect((await stateAt(SETTLED))?.state).toBe('taken');
+    expect((await stateAt(new Date('2026-12-02T05:59:59.999Z')))?.state).toBe('taken');
+    expect((await stateAt(new Date('2026-12-02T06:00:00Z')))?.state).toBe('free');
+  });
+
+  it('is free from the claim’s 48 hours when they end first', async () => {
+    redos = [redo({ claimedAt: new Date('2026-11-29T10:00:00Z') })];
+    expect((await stateAt(new Date('2026-12-01T09:59:59Z')))?.state).toBe('taken');
+    expect((await stateAt(new Date('2026-12-01T10:00:00Z')))?.state).toBe('free');
+  });
+
+  it('is busy to the claim’s student, with another teacher or this one', async () => {
+    redos = [redo({ studentUserId: STUDENT, teacherUserId: OTHER_TEACHER })];
+    expect(await stateAt(SETTLED)).toMatchObject({ state: 'busy', withOtherTeacher: true });
+    redos = [redo({ studentUserId: STUDENT })];
+    expect(await stateAt(SETTLED)).toMatchObject({ state: 'busy', withOtherTeacher: false });
+  });
+
+  it('is free once the claim’s session is no longer one an agreement could cancel', async () => {
+    redos = [redo()];
+    claimed = new Map();
+    expect((await stateAt(SETTLED))?.state).toBe('free');
   });
 });
 

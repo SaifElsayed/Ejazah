@@ -124,10 +124,10 @@ import {
   createAssessmentNotHeld,
   notHeldAgreedOf,
   notHeldClaimOpenOf,
-  readAnswerHours,
   readClaimHours,
   waitingClaimOf,
 } from './assessment-not-held.service.js';
+import { readAnswerHours } from './not-held-deadline.js';
 import { remedyViewOf } from './remedy-offer.view.js';
 import { heldTimesOf, weeklyTimeOn, weeklyTimesOf } from './remedy-weekly-times.js';
 import { createRemedyServices, type RemedyServices, type RemedyStore } from './remedy.service.js';
@@ -415,6 +415,8 @@ export function createSessionsServices({
     return remedyViewOf(row, { startTimeLocal: slot.startTimeLocal, timezone: terms.timezone });
   };
 
+  // 002:T247: the teacher's make-up occurrences, the postponement's and the claim's new times.
+  const occurrences = createMakeupOccurrences({ enrollments: enrollmentSide, settings });
   // 003:T112: `sessions.postpone` (`postponement.service.ts`), each session's make-up offered on its
   // transaction under its locks by the same offer an accepted cancellation makes. 002:T247: the
   // assessment's new time named in the request, booked on it under the same locks.
@@ -426,7 +428,7 @@ export function createSessionsServices({
     offer: remedyOffer,
     // 006:T029 (Q-s1 (a)): the programme's assessment, once per party, through the side.
     assessments: enrollmentSide,
-    occurrences: createMakeupOccurrences({ enrollments: enrollmentSide, settings }),
+    occurrences,
     clock,
     ...(postponementStore === undefined ? {} : { store: postponementStore }),
   });
@@ -590,6 +592,8 @@ export function createSessionsServices({
       assessments: enrollmentSide,
       settings,
       offer: remedyOffer,
+      transactions,
+      occurrences,
       clock,
     }),
 

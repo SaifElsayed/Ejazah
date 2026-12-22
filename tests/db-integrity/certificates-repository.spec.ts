@@ -26,6 +26,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
 import {
   certificatesStore,
+  createCertificatesService,
   publicCredentialsOf,
 } from '../../apps/api/src/modules/certification/index';
 import {
@@ -35,6 +36,8 @@ import {
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository';
 import { specDatabaseUrl } from '../../apps/api/src/platform/db/spec-database.fixtures';
+import { storageStub } from '../../apps/api/src/surfaces/upload-fixtures';
+import { seededSettings } from '../seed/seeded-settings';
 
 const { ofParty: certificatesOfParty, byId: certificateById } = certificatesStore;
 
@@ -238,6 +241,9 @@ describe('certification’s parties’ reads (T009)', { tags: ['database'] }, ()
         teacherUserId: first.teacherId,
         subjectId,
         teacherNamePrinted: TEACHER_NAME,
+        // 002:T240: the riwaya and the number as printed.
+        riwayaPrinted: 'حفص عن عاصم',
+        certificateNumber: expect.stringMatching(/^probe-/) as unknown as string,
         grantedAt: GRANTED_AT,
         signedOffAt: SIGNED_OFF_AT,
         revokedAt: null,
@@ -275,6 +281,75 @@ describe('certification’s parties’ reads (T009)', { tags: ['database'] }, ()
       expect(await certificateById(tx, ids.unsigned)).toMatchObject({ signedOffAt: null });
       expect(await certificateById(tx, ids.deleted)).toBeNull();
       expect(await certificateById(tx, randomUUID())).toBeNull();
+    });
+  });
+});
+
+// 002:T240: `certificates.list` and `.link` over the real rows, the storage in memory: the riwaya on
+// every row, and the pages' pictures to the two parties of a signed-off, unrevoked ijazah alone.
+describe('the riwaya and the certificate’s pictures (002:T240)', { tags: ['database'] }, () => {
+  /** The service on the probe's own transaction, a picture stored for every ijazah of the world. */
+  async function served(tx: Transaction) {
+    const made = await world(tx);
+    const storage = storageStub();
+    const planted = await seededSettings();
+    for (const state of ['signed', 'unsigned', 'revoked', 'revokedUnsigned', 'deleted']) {
+      const page = `certificates/probe-${state}/0.page-1.png`;
+      await storage.put(page, Uint8Array.from([1]), 'image/png');
+    }
+    const linked = () =>
+      storage.calls.filter((call) => call.operation === 'temporaryLink').map(({ args }) => args[0]);
+    const service = createCertificatesService({
+      database: {
+        $transaction: (work: (on: Transaction) => Promise<unknown>) => work(tx),
+      } as unknown as Database,
+      storage,
+      settings: { read: async (key, schema) => schema.parse(planted.get(key)) },
+      log: { info: () => undefined, warn: () => undefined },
+    });
+    return { ...made, service, linked };
+  }
+
+  it('answers every row the riwaya its certificate prints, the number to a ready one alone', async () => {
+    await rolledBack(async (tx) => {
+      const { service, first, ids } = await served(tx);
+      for (const party of [first.studentId, first.teacherId]) {
+        const { items } = await service.list(party);
+        expect(items.map((item) => item.riwaya)).toEqual(items.map(() => 'حفص عن عاصم'));
+        expect(
+          items.filter((item) => item.certificateNumber !== undefined).map((item) => item.ijazahId),
+        ).toEqual([ids.signed]);
+      }
+    });
+  });
+
+  it('answers each party of a signed-off ijazah its pictures', async () => {
+    await rolledBack(async (tx) => {
+      const { service, first, ids } = await served(tx);
+      for (const party of [first.studentId, first.teacherId]) {
+        const { pages } = await service.link(party, { ijazahId: ids.signed });
+        expect(pages).toHaveLength(1);
+        expect(decodeURIComponent(pages?.[0] ?? '')).toContain('probe-signed/0.page-1.png');
+      }
+    });
+  });
+
+  it('refuses a stranger and another pair’s student, and a revoked, unsigned or deleted one', async () => {
+    await rolledBack(async (tx) => {
+      const { service, first, second, stranger, ids, linked } = await served(tx);
+      for (const [userId, ijazahId, code] of [
+        [stranger, ids.signed, 'NOT_FOUND'],
+        [second.studentId, ids.signed, 'NOT_FOUND'],
+        [first.studentId, ids.revoked, 'CONFLICT'],
+        [first.teacherId, ids.revoked, 'CONFLICT'],
+        [first.studentId, ids.revokedUnsigned, 'CONFLICT'],
+        [first.studentId, ids.unsigned, 'CONFLICT'],
+        [first.studentId, ids.deleted, 'NOT_FOUND'],
+      ] as const) {
+        await expect(service.link(userId, { ijazahId })).rejects.toMatchObject({ code });
+      }
+      // Not one link was minted, of a PDF or of a picture.
+      expect(linked()).toEqual([]);
     });
   });
 });

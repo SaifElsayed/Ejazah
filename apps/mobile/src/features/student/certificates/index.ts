@@ -6,6 +6,7 @@ export {
   certificateStateOf,
   certificatesOfEnrollmentQueryKey,
   useCertificates,
-  useOpenCertificate,
 } from './api';
+export { CERTIFICATE_ROUTE } from './navigation';
 export { Certificates } from './screens/Certificates';
+export { CertificateView } from './screens/CertificateView';

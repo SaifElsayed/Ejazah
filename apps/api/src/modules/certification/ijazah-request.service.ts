@@ -122,6 +122,8 @@ export interface RequestRead {
   readonly id: string;
   readonly enrollmentId: string;
   readonly status: IjazahRequestStatus;
+  /** 002:T240: the riwaya as printed, the ijazah's once there is one. */
+  readonly riwayaPrinted: string;
   readonly reason: string | null;
   readonly ijazahId: string | null;
   /** 005:T010 (Q-E2 (a)): the approved request's ijazah was revoked. */
@@ -780,6 +782,7 @@ function frozenOf(chain: CredentialChain): RequestRefreeze {
 function readOf(read: RequestRead): EnrollmentIjazahRequest {
   return {
     status: read.status,
+    riwaya: read.riwayaPrinted,
     ...(read.reason === null ? {} : { reason: read.reason }),
     ...(read.ijazahId === null ? {} : { ijazahId: read.ijazahId }),
     ...(read.revoked ? { revoked: true as const } : {}),

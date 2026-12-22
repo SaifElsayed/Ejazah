@@ -33,6 +33,7 @@ import {
 import { NotificationRow } from '../components/NotificationRow';
 import { PhoneOffBar } from '../components/PhoneOffBar';
 import { type NotificationTargets, targetOf } from '../kinds';
+import { useServerNow } from '../named';
 import { usePhoneNotifications } from '../phone';
 
 const GROUPS: readonly (readonly [NotificationGroup, MessageKey])[] = [
@@ -63,6 +64,7 @@ export function NotificationCentre({
   const phone = usePhoneNotifications();
 
   const pages = list.data?.pages;
+  const now = useServerNow(pages?.at(-1)?.answeredAt, list.dataUpdatedAt);
   const rows = (pages ?? []).flatMap((page) => page.items.map((item) => ({ item, page })));
   const unread = rows.some(({ item }) => !item.read) || (count.data?.unread ?? 0) > 0;
   const off = !on || isCentreOff(list.error);
@@ -137,6 +139,7 @@ export function NotificationCentre({
                   item={item}
                   zone={page.timezone}
                   answeredAt={page.answeredAt}
+                  now={now}
                   onPress={open(item)}
                 />
               ))}

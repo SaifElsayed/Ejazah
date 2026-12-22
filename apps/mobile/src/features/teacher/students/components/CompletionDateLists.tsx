@@ -1,5 +1,5 @@
 // 005:T019 (FR-603): the request's completion date, chosen in three lists side by side (day, month,
-// year) inside the request's sheet, in the app's language and direction, as the date of birth is
+// year) in a sheet over the request's details, in the app's language and direction, as the date of birth is
 // chosen (T109, `features/shared/onboarding/birth-date.ts`, whose choices this reuses). The lists
 // offer only dates between `earliest` and `latest` (the teacher's today on the device; the server
 // refuses a later one in the teacher's own zone); Done hands the date back.

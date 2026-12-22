@@ -21,7 +21,7 @@ import { z } from 'zod';
 
 import {
   type PreviewSource,
-  renderCertificatePreview as drawPreview,
+  renderCertificatePages as drawPreview,
 } from '../modules/certification/index.js';
 import type { StoragePort } from '../platform/ports/storage/storage.port.js';
 import type {

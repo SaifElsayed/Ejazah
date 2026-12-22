@@ -121,7 +121,6 @@ import type {
 } from '@ijazah/contracts';
 import { MOVE_REQUEST_NO_REASON_TEXT } from '@ijazah/contracts';
 import {
-  addDays,
   addMinutes,
   addSeconds,
   type LocalDate,
@@ -191,12 +190,7 @@ import {
   sendableAt,
   weekOpensAt,
 } from './move-request.js';
-import {
-  MAKEUP_CHOICE_WINDOW_SETTING,
-  MAKEUP_COUNTER_ANSWER_SETTING,
-  offeredLine,
-  type RemedyOffer,
-} from './remedy-offer.service.js';
+import { offeredLine, type RemedyOffer, windowsAt } from './remedy-offer.service.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { lockSessionParties, type PartySessionRow, sessionOfParty } from './sessions.repository.js';
 
@@ -593,20 +587,6 @@ export function createCancellationServices({
     );
   }
 
-  /** 004:T090: the remedy's windows at `at`, as an offer snapshots them (`remedy-offer.service.ts`). */
-  async function windowsAt(at: Date) {
-    const [choiceDays, answerHours, leadHours] = await Promise.all([
-      settings.read(MAKEUP_CHOICE_WINDOW_SETTING, positiveWhole),
-      settings.read(MAKEUP_COUNTER_ANSWER_SETTING, positiveWhole),
-      settings.read(MAKEUP_LEAD_SETTING, wholeHours),
-    ]);
-    return {
-      choiceClosesAt: new Date(addDays(at, choiceDays)),
-      snapshotAnswerWindowHours: answerHours,
-      snapshotFirstSessionLeadHours: leadHours,
-    };
-  }
-
   /** T066: `session` for `to`, the session's other party, read under the call's locks. */
   const tell = (live: LivePublisher, to: string, session: PartySessionRow): void => {
     live.afterCommit([to], {
@@ -697,7 +677,7 @@ export function createCancellationServices({
           teacherUserId: session.teacherUserId,
           occurrence,
           at,
-          windows: await windowsAt(at),
+          windows: await windowsAt(settings, at),
         },
         moveBooking,
       );

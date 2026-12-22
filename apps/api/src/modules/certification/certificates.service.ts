@@ -21,6 +21,10 @@
 // Reads only: no row is written, so no lock is taken (a revocation or a sign-off committed between
 // the read and the answer is the next read's). Every refusal is one info line of ids and its reason,
 // never a name or a key (R-SEC-2).
+//
+// 002:T240 (the owner's round 2, 1): the list names each ijazah by its printed riwaya, and a ready one
+// by its number too; the link brings, after the same refusals and under the same lifetime, a link to
+// each stored page's picture (`certificate-pages.ts`), none for a certificate rendered before them.
 import type {
   CertificateItem,
   CertificateLinkRefusal,
@@ -37,6 +41,7 @@ import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import { DOCUMENT_LINK_TTL_SETTING, documentLinkTtl } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { certificatePageKeys } from './certificate-pages.js';
 
 /** An ijazah as the parties' reads take it. */
 export interface CertificateRow {
@@ -45,6 +50,9 @@ export interface CertificateRow {
   readonly teacherUserId: string;
   readonly subjectId: string;
   readonly teacherNamePrinted: string;
+  /** 002:T240: the riwaya and the number as printed. */
+  readonly riwayaPrinted: string;
+  readonly certificateNumber: string;
   readonly grantedAt: Date;
   readonly signedOffAt: Date | null;
   readonly revokedAt: Date | null;
@@ -67,12 +75,13 @@ export interface CertificatesStore {
 /** The lines the parties' reads write: ids and a reason. */
 export interface CertificatesLog {
   info(fields: Readonly<Record<string, unknown>>, message: string): void;
+  warn(fields: Readonly<Record<string, unknown>>, message: string): void;
 }
 
 export interface CertificatesDependencies {
   readonly transactions: Transactions;
   readonly store: CertificatesStore;
-  readonly storage: Pick<StoragePort, 'temporaryLink'>;
+  readonly storage: Pick<StoragePort, 'temporaryLink' | 'exists'>;
   readonly settings: SettingsReader;
   readonly log: CertificatesLog;
 }
@@ -113,8 +122,31 @@ export class CertificatesService {
       return row.certificateStorageKey;
     });
     const link = await storage.temporaryLink(key, ttl);
+    const pages = await this.#pageLinks(ids, key, ttl);
     log.info({ ...ids, reason: 'link_issued' }, 'A certificate link was issued to a party');
-    return { link };
+    return { link, pages };
+  }
+
+  /** 002:T240: the pictures' links; a fault among them never costs the party the PDF's. */
+  async #pageLinks(ids: LinkIds, key: string, ttl: number): Promise<string[]> {
+    const { storage, log } = this.#dependencies;
+    try {
+      const pages: string[] = [];
+      for (const page of await certificatePageKeys(storage, key)) {
+        pages.push(await storage.temporaryLink(page, ttl));
+      }
+      return pages;
+    } catch (error: unknown) {
+      log.warn(
+        {
+          ...ids,
+          reason: 'pages_failed',
+          errorName: error instanceof Error ? error.name : 'unknown',
+        },
+        'A certificate’s pictures could not be linked',
+      );
+      return [];
+    }
   }
 
   #notFound(ids: LinkIds, reason: 'not_found' | 'not_a_party'): DomainError {
@@ -139,12 +171,15 @@ function itemOf(
   // The FK holds the subject; a missing one is a broken read, never a row to hide.
   if (subject === undefined) throw new Error('certificate: a subject the catalog does not answer');
   const revoked = row.revokedAt !== null;
+  const ready = !revoked && row.signedOffAt !== null;
   return {
     ijazahId: row.id,
     subject,
     teacherName: row.teacherNamePrinted,
+    riwaya: row.riwayaPrinted,
+    ...(ready ? { certificateNumber: row.certificateNumber } : {}),
     issuedAt: row.grantedAt.toISOString(),
     revoked,
-    ready: !revoked && row.signedOffAt !== null,
+    ready,
   };
 }

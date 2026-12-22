@@ -52,6 +52,33 @@ export function certificateLinkRefusal(error: unknown): ErrorMessage {
   return genericErrorKey(error, 'common.state.actionError');
 }
 
+/**
+ * 002:T240: a ready certificate's pages as pictures, each a signed link that expires, so they are asked
+ * for at each opening of its page and never kept; empty when the certificate has none. A refusal reads
+ * the certificates again.
+ */
+export function useCertificatePages(ijazahId: string, enabled: boolean) {
+  const { client } = useApi();
+  const queries = useQueryClient();
+  return useQuery<readonly string[]>({
+    queryKey: ['student', 'certificates', 'pages', ijazahId],
+    queryFn: async () => {
+      try {
+        return (await client.api.certificates.link.query({ ijazahId })).pages ?? [];
+      } catch (caught: unknown) {
+        if (errorCodeOf(caught) === 'CONFLICT') {
+          void queries.invalidateQueries({ queryKey: CERTIFICATES_QUERY_KEY });
+        }
+        throw caught;
+      }
+    },
+    enabled,
+    gcTime: 0,
+    // Coming back from the download would change every link and draw the pages again.
+    refetchOnWindowFocus: false,
+  });
+}
+
 export interface OpenCertificate {
   readonly busy: boolean;
   readonly failure: ErrorMessage | null;

@@ -158,7 +158,7 @@ afterEach(async () => {
 /** The texts of the screen, in the tree's order. */
 const texts = () => screen.queryAllByText(/./).map((node) => [node.props.children].flat().join(''));
 
-/** In English the status «قادمة» and the title «القادمة» are one word, «Upcoming». */
+/** In English the status «قادمة» and the tab «القادمة» are one word, «Upcoming». */
 const titleAlso = (direction: Direction) =>
   said(direction, 'status.session.scheduled') ===
   said(direction, 'common.enrollmentDetails.upcoming')
@@ -177,12 +177,10 @@ describe('EnrollmentDetail: the upcoming sessions and «كل الحلقات» (0
         expect(await screen.findByText('الشيخ أحمد')).toBeTruthy();
         expect(
           screen.getByRole('header', {
-            name: said(direction, 'common.enrollmentDetails.upcoming'),
+            name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
-          4 + titleAlso(direction),
-        );
+        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
         );
@@ -208,7 +206,7 @@ describe('EnrollmentDetail: the upcoming sessions and «كل الحلقات» (0
         ).toBeTruthy();
         expect(
           screen.queryByRole('header', {
-            name: said(direction, 'common.enrollmentDetails.upcoming'),
+            name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeNull();
       },
@@ -438,7 +436,9 @@ describe('EnrollmentDetail: the postponement behind its switch (003:T138)', () =
         expect(await screen.findByText(said(direction, 'postponement.action'))).toBeTruthy();
         const entry = placeOf(said(direction, 'postponement.action'));
         expect(placeOf(said(direction, 'common.enrollmentDetails.changeTime'))).toBeLessThan(entry);
-        expect(entry).toBeLessThan(placeOf(said(direction, 'common.enrollmentDetails.upcoming')));
+        expect(entry).toBeLessThan(
+          placeOf(said(direction, 'common.enrollmentDetails.upcomingSessions')),
+        );
       },
     );
   });
@@ -462,7 +462,7 @@ describe('the «كل الحلقات» route (B2)', () => {
 describe('EnrollmentSessions: a session not yet settled after its room ended (004:T105)', () => {
   const ending = thursday(4, 'scheduled');
   const settled = (status: SessionStatus) => thursday(4, status);
-  const line = (direction: Direction) => said(direction, 'session.room.endedSettling');
+  const line = (direction: Direction) => said(direction, 'session.ended.settling');
   /** Runs the pending effects and the timers of `ms` milliseconds. */
   const advance = async (ms: number) => {
     await act(async () => {
@@ -505,13 +505,13 @@ describe('EnrollmentSessions: a session not yet settled after its room ended (00
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it('opens the session’s own page once it settled as anything else', async () => {
+  it('opens the session’s own page once it settled with no result (002:T239)', async () => {
     jest.useFakeTimers();
     await renderIn('rtl', within(() => <EnrollmentSessions />)());
     expect(await screen.findByText(line('rtl'))).toBeTruthy();
-    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'student_no_show' });
+    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'cancelled_by_admin' });
     mockApi.api.enrollments.get.query.mockResolvedValue(
-      detail([thursday(1, 'done'), settled('student_no_show')]),
+      detail([thursday(1, 'done'), settled('cancelled_by_admin')]),
     );
     await advance(15_000);
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());
