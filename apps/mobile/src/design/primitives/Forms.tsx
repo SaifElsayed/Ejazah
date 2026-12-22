@@ -33,6 +33,8 @@ export interface InputProps extends Accessible {
   readonly onChangeText: (value: string) => void;
   readonly placeholder?: string;
   readonly size?: 'md' | 'lg';
+  /** 002:T242: no edge and no fill of its own, inside a surface that has them (the chat's pill). */
+  readonly bare?: boolean;
   readonly ltr?: boolean;
   readonly multiline?: boolean;
   readonly keyboard?: 'default' | 'email' | 'numeric' | 'phone';
@@ -200,6 +202,7 @@ export function Input(props: InputProps) {
   const [focused, setFocused] = useState(false);
   const {
     size: height = 'lg',
+    bare = false,
     ltr = false,
     multiline = false,
     error = false,
@@ -224,6 +227,7 @@ export function Input(props: InputProps) {
           fontSize: type(height === 'lg' ? 'body-lg' : 'body').fontSize,
         }),
     ...(ltr ? { writingDirection: 'ltr' } : {}),
+    ...(bare ? { borderWidth: 0, backgroundColor: 'transparent' } : {}),
   };
   return (
     <TextInput
