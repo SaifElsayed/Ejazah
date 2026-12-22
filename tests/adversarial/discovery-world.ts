@@ -92,6 +92,7 @@ import {
   createBookAgainServices,
   createFreeAssessmentServices,
   createEnrollmentSide,
+  createNotificationDetails,
   createOngoingEnrollments,
   // 005:T011 (Q-X1): the `Pairings` bodies.
   paired,
@@ -1532,6 +1533,8 @@ async function build(): Promise<Built> {
       database,
       settings,
       timezoneOf: accountTimezone,
+      // 002:T248: its rows' names and times.
+      detailsOf: createNotificationDetails({ settings }).detailsOf,
     }),
   };
   const rateLimiter = new RateLimiter({

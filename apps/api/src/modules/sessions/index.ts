@@ -365,8 +365,21 @@ export {
   type CancellationServices,
   type CancellationStore,
   cancellationStore,
+  requestedStartOf,
 } from './cancellation.service.js';
 export { pendingCancellationsAmong } from './cancellation.repository.js';
+/**
+ * 002:T248 (SRS DEC-163): what the notification centre's rows read of sessions, for booking's
+ * `createNotificationDetails`: the viewer's own sessions, the move requests sent on them, and when an
+ * enrollment's first session stands. No lock, no write.
+ */
+export {
+  firstSessionStartsAmong,
+  moveRequestsAmong,
+  type NotifiedMoveRequestRow,
+  notifiedSessionsOf,
+  type NotifiedSessionRow,
+} from './notified-sessions.repository.js';
 /**
  * T030 of specs/004-sessions (FR-463, FR-465, FR-467; SC-410; Q6 (a)): the one hand-off of a remedy
  * to its enrollment's compensation case, on the caller's transaction under contracts/kernel.md's

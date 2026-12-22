@@ -696,3 +696,14 @@ export {
 
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
 export { readProgrammeItemQueue } from './programmes.repository.js';
+
+// 002:T248 (SRS DEC-163; FR-NOTIF-2 as amended): the names and the times of the notification centre's
+// rows, read from the ids they carry; `main.ts` binds it to `createNotificationCentre`'s `detailsOf`.
+export {
+  createNotificationDetails,
+  type NotificationDetails,
+  type NotificationDetailsReader,
+  type NotificationDetailsStore,
+  notificationDetailsStore,
+  type NotifiedRow,
+} from './notification-details.service.js';

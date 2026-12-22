@@ -29,7 +29,33 @@ describe('the notifications namespace (005:T029)', () => {
     expect(notificationsListOutput.parse(answer).items[0]?.kind).toBe('a_kind_of_v2');
   });
 
-  it('strips a title, a name or a text a row would carry', () => {
+  // 002:T248 (SRS DEC-163).
+  it('carries the person, the times and what is payable, each optional', () => {
+    const told = {
+      ...item,
+      person: { role: 'teacher', displayNameOrNull: 'أحمد المصري', deleted: false, gender: 'male' },
+      track: 'recitation',
+      subject: { id: ID, nameAr: 'التجويد', nameEn: 'Tajweed' },
+      session: { startsAt: '2026-12-16T16:00:00.000Z', scheduled: true },
+      move: { from: '2026-12-16T16:00:00.000Z', to: '2026-12-18T16:00:00.000Z' },
+      payBy: '2026-12-17T16:00:00.000Z',
+      purchase: { sessionCount: 8, weeklyTimes: 1 },
+    };
+    expect(notificationsListOutput.parse({ ...page, items: [told, item] }).items).toEqual([
+      told,
+      item,
+    ]);
+  });
+
+  it('says nothing of a person beside his name, gender and role', () => {
+    const person = { role: 'student', displayNameOrNull: null, deleted: true };
+    const told = { ...item, person: { ...person, email: 'x@example.invalid', userId: ID } };
+    expect(notificationsListOutput.parse({ ...page, items: [told] }).items[0]?.person).toEqual(
+      person,
+    );
+  });
+
+  it('strips a title, a name or a text a row would carry beside them', () => {
     const told = { ...item, title: 'x', studentName: 'أحمد', body: 'كلام' };
     expect(notificationsListOutput.parse({ ...page, items: [told] }).items[0]).toEqual(item);
   });

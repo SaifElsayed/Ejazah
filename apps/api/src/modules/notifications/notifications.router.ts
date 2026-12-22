@@ -1,8 +1,8 @@
 // T029 of specs/005-certification: the user surface's `notifications`, the notification centre
 // (FR-632; SRS DEC-142). Thin (R-API-1): the user kind, so an anonymous caller and a suspended or
 // banned account are refused before the service; the caller's own id from the session, never from the
-// input (R-GENDER-4); one service call; the output parsed by its schema, which holds no title, name or
-// text. The two reads and the two marks are counted under the signed-in default limit. Mounted under
+// input (R-GENDER-4); one service call; the output parsed by its schema, which holds no title or text,
+// and no name but the other party's of the caller's own rows (002:T248; SRS DEC-163). The two reads and the two marks are counted under the signed-in default limit. Mounted under
 // `notifications` by `app.router.ts`; the service is bound by `main.ts`, and a surface built without it
 // fails closed.
 import {

@@ -592,10 +592,12 @@ const services = {
   // 003:T105: `teacher.dues.get`, the service above.
   teacherDues: payouts.teacher,
   // 005:T029 (FR-632; SRS DEC-142): `notifications.*`, the notification centre, in the account's own zone.
+  // 002:T248 (SRS DEC-163): its rows' names and times, read by booking from the caller's own ids.
   notifications: notifications.createNotificationCentre({
     database,
     settings,
     timezoneOf: identity.accountTimezone,
+    detailsOf: booking.createNotificationDetails({ settings }).detailsOf,
   }),
   // 006:T026 of specs/006-programme (B-FA; SRS DEC-115; FR-738 to FR-745; kernel.md's `bookFree`
   // row): `booking.assessment.*`, keyed through the kernel's idempotency; session 1 written by

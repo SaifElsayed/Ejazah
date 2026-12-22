@@ -11,6 +11,10 @@
 // account's row answers `NOT_FOUND` exactly as an id that does not exist, nothing written. Neither
 // mark is keyed: a repeat answers the state it finds. No lock is taken beyond the marked rows' own,
 // which reference nothing else (003:T005's order is untouched).
+//
+// THE NAMES AND TIMES (002:T248; SRS DEC-163) are `detailsOf`'s, a port this file declares and `main.ts`
+// binds to booking's reader: the page's rows with their ids go in, once a page, and what each row says
+// comes back by its id. A row it says nothing of keeps its kind and ids alone.
 import {
   NOTIFICATIONS_DAYS_BEFORE_TODAY,
   NOTIFICATIONS_PAGE_SIZE,
@@ -70,6 +74,21 @@ export interface NotificationCentre {
   markAllRead(caller: CentreCaller, log: CentreLog): Promise<NotificationsMarkAllReadOutput>;
 }
 
+/** 002:T248: what a row says beside its kind and ids. */
+export type CentreRowDetails = Pick<
+  NotificationItem,
+  'person' | 'track' | 'subject' | 'session' | 'move' | 'payBy' | 'purchase'
+>;
+
+/** 002:T248: a row of the page as its details are asked for: its ids, never its stored payload. */
+export interface CentreRowIds {
+  readonly notificationId: string;
+  readonly kind: string;
+  readonly createdAt: Date;
+  readonly enrollmentId?: string | undefined;
+  readonly sessionId?: string | undefined;
+}
+
 /** What the rules read and write, each on the call's transaction. */
 export interface NotificationCentreStore {
   readonly centrePage: typeof centrePage;
@@ -81,6 +100,13 @@ export interface NotificationCentreStore {
   timezoneOf(tx: Transaction, userId: string): Promise<string | null>;
   /** The database's clock. */
   clock(tx: Transaction): Promise<Date>;
+  /** 002:T248: the page's names and times, by notification, of what `viewerId` is a party of. */
+  detailsOf(
+    tx: Transaction,
+    viewerId: string,
+    rows: readonly CentreRowIds[],
+    now: Date,
+  ): Promise<ReadonlyMap<string, CentreRowDetails>>;
 }
 
 export interface NotificationCentreDependencies {
@@ -99,15 +125,34 @@ export function groupOf(createdAt: Date, now: Date, timezone: string): Notificat
   const today = localDateIn(now, timezone);
   const day = localDateIn(createdAt, timezone);
   if (day >= today) return 'today';
-  return day >= calendarDaysBefore(today, NOTIFICATIONS_DAYS_BEFORE_TODAY) ? 'last_7_days' : 'earlier';
+  return day >= calendarDaysBefore(today, NOTIFICATIONS_DAYS_BEFORE_TODAY)
+    ? 'last_7_days'
+    : 'earlier';
 }
 
 /** A payload's identifier; anything that is not one is not told (R-HONEST-5). */
 const identifier = z.uuid().optional().catch(undefined);
 const storedPayload = z.object({ enrollment_id: identifier, session_id: identifier }).catch({});
 
-function itemOf(row: CentreRow, now: Date, timezone: string): NotificationItem {
+/** The identifiers a stored row names. */
+function idsOf(row: CentreRow): CentreRowIds {
   const { enrollment_id: enrollmentId, session_id: sessionId } = storedPayload.parse(row.payload);
+  return {
+    notificationId: row.id,
+    kind: row.kind,
+    createdAt: row.createdAt,
+    enrollmentId,
+    sessionId,
+  };
+}
+
+function itemOf(
+  row: CentreRow,
+  { enrollmentId, sessionId }: CentreRowIds,
+  details: CentreRowDetails | undefined,
+  now: Date,
+  timezone: string,
+): NotificationItem {
   return {
     notificationId: row.id,
     kind: row.kind,
@@ -116,6 +161,7 @@ function itemOf(row: CentreRow, now: Date, timezone: string): NotificationItem {
     createdAt: row.createdAt.toISOString(),
     ...(enrollmentId === undefined ? {} : { enrollmentId }),
     ...(sessionId === undefined ? {} : { sessionId }),
+    ...details,
   };
 }
 
@@ -158,11 +204,19 @@ export function createCentre({
         const take = NOTIFICATIONS_PAGE_SIZE + 1;
         const rows = await store.centrePage(tx, { userId, cursor, take });
         const now = await store.clock(tx);
-        const page = rows.slice(0, NOTIFICATIONS_PAGE_SIZE);
+        const page = rows
+          .slice(0, NOTIFICATIONS_PAGE_SIZE)
+          .map((row) => ({ row, ids: idsOf(row) }));
         const last = page.at(-1);
+        const details = await store.detailsOf(
+          tx,
+          userId,
+          page.map(({ ids }) => ids),
+          now,
+        );
         return {
-          items: page.map((row) => itemOf(row, now, timezone)),
-          ...(rows.length > page.length && last !== undefined ? { nextCursor: last.id } : {}),
+          items: page.map(({ row, ids }) => itemOf(row, ids, details.get(row.id), now, timezone)),
+          ...(rows.length > page.length && last !== undefined ? { nextCursor: last.row.id } : {}),
           timezone,
           answeredAt: now.toISOString(),
         };
