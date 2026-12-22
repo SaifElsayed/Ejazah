@@ -10,6 +10,8 @@ export interface ProfileColumns {
   readonly photoKey: string | null;
   readonly bio: string;
   readonly qualificationSummary: string;
+  /** 002:T248. */
+  readonly yearsTeaching: number | null;
   readonly verificationStatus: string;
   readonly updatedAt: Date;
 }
@@ -27,6 +29,7 @@ export class TeacherProfileRows {
       readonly photoKey?: string;
       readonly bio?: string;
       readonly qualificationSummary?: string;
+      readonly yearsTeaching?: number | null;
       readonly verificationStatus?: 'approved' | 'revoked';
     },
   ): Promise<void> {
@@ -48,6 +51,7 @@ export class TeacherProfileRows {
           select: {
             bio: true,
             qualificationSummary: true,
+            yearsTeaching: true,
             verificationStatus: true,
             updatedAt: true,
           },

@@ -50,6 +50,18 @@ const TEACHER_RECORD = {
   banRestoreWindowDays: 14,
 };
 
+// 002:T248: a teacher's stated years, optional and additive.
+describe('users.get: the years of teaching (T248)', () => {
+  it('answers them beside the bio when stated, and none otherwise', () => {
+    const teacher = { ...TEACHER_RECORD.profile.teacher, yearsTeaching: 12 };
+    const stated = { ...TEACHER_RECORD, profile: { ...TEACHER_RECORD.profile, teacher } };
+    expect(usersGetOutput.parse(stated).profile.teacher).toEqual(teacher);
+    expect(usersGetOutput.parse(TEACHER_RECORD).profile.teacher).not.toHaveProperty(
+      'yearsTeaching',
+    );
+  });
+});
+
 describe('users.list', () => {
   it('takes an optional name, trimmed, and an optional cursor', () => {
     expect(usersListInput.parse({ name: '  سا  ', cursor: USER })).toEqual({

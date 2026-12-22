@@ -275,6 +275,16 @@ describe('GET /privacy (R3 T185)', () => {
     );
   });
 
+  // 002:T248 (the owner's «موافق عالكل» of 2026-12-22, Q3 (a)): what a student reads of a teacher.
+  it('names the teacher’s bio, qualification and years of teaching, in both languages', async () => {
+    expect((await page()).replace(/\s+/g, ' ')).toContain(
+      'ويرى الطالب ملف المعلم المعتمد، وفيه نبذته ومؤهله وسنوات تدريسه.',
+    );
+    expect((await page('?lang=en')).replace(/\s+/g, ' ')).toContain(
+      "The student sees the teacher's approved profile, with their bio, qualification, and years of teaching.",
+    );
+  });
+
   it('names the scheme ?theme= asks for and leaves any other out (T105)', async () => {
     expect(await page('?theme=dark')).toContain('<html lang="ar" dir="rtl" data-theme="dark">');
     expect(await page('?lang=en&theme=light')).toContain(

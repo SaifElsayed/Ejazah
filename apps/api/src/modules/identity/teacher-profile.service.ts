@@ -13,7 +13,9 @@
 //   on «إجازاتي»: the tracks the teacher is shown on, by catalog's one rule (`teacherTracksOf`,
 //   bound as `tracksOf` by `main.ts`; identity never reads catalog's rows): مسار الحفظ when chosen,
 //   مسار الإجازة only with an approved ijazah.
-// - `update` writes the bio and the qualification summary and nothing else: the display name stays
+// - 002:T248 (SRS DEC-163): both answer «سنوات التدريس» once stated. `update` takes them optionally:
+//   absent keeps what is stored (an installed app sends none), null clears them.
+// - `update` writes those three and nothing else: the display name stays
 //   `account.updateProfile`'s (T158), the photo the upload route's, and no input names the gender
 //   (R-GENDER-6). One conditional statement on the approved profile, no lock: no read decides it
 //   (T005's rule 1), and it holds no lock but its own row's, so no order is at stake (rule 2).
@@ -30,7 +32,7 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import { DOCUMENT_LINK_TTL_SETTING, documentLinkTtl } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { TeacherProfileRepository } from './teacher-profile.repository.js';
+import { type OwnProfileRow, TeacherProfileRepository } from './teacher-profile.repository.js';
 import { isPublishedTeacher } from './visible-teachers.repository.js';
 
 /** What the profile is built over. */
@@ -40,6 +42,11 @@ export interface TeacherProfileDependencies {
   readonly storage: Pick<StoragePort, 'temporaryLink'>;
   /** 002:T209: the tracks the teacher is shown on, catalog's `teacherTracksOf`. */
   readonly tracksOf: (teacherUserId: string) => Promise<readonly PackageTrack[]>;
+}
+
+/** The years of teaching once stated, and no field before (002:T248). */
+function yearsOf({ yearsTeaching }: Pick<OwnProfileRow, 'yearsTeaching'>) {
+  return yearsTeaching === null ? {} : { yearsTeaching };
 }
 
 export class TeacherProfileService {
@@ -65,22 +72,27 @@ export class TeacherProfileService {
       ...(photoUrl === undefined ? {} : { photoUrl }),
       bio: row.bio,
       qualificationSummary: row.qualificationSummary,
+      ...yearsOf(row),
       gender: row.gender,
       published,
       tracks: [...tracks],
     };
   }
 
-  /** The bio and the qualification summary; FORBIDDEN, nothing written, without an approved profile. */
+  /** The bio, the qualification summary and the years; FORBIDDEN, nothing written, without an approved profile. */
   async update(
     teacherUserId: string,
     input: TeacherProfileUpdateInput,
   ): Promise<TeacherProfileUpdateOutput> {
-    const texts = { bio: input.bio, qualificationSummary: input.qualificationSummary };
-    if (!(await this.#profiles.writeTexts(teacherUserId, texts))) {
-      throw new DomainError('FORBIDDEN');
-    }
-    return texts;
+    const { bio, qualificationSummary, yearsTeaching } = input;
+    const edit = { bio, qualificationSummary, yearsTeaching };
+    const stored = await this.#profiles.write(teacherUserId, edit);
+    if (stored === null) throw new DomainError('FORBIDDEN');
+    return {
+      bio: stored.bio,
+      qualificationSummary: stored.qualificationSummary,
+      ...yearsOf(stored),
+    };
   }
 
   async #photoUrl(photoKey: string | null): Promise<string | undefined> {

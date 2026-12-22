@@ -4,8 +4,8 @@
 // verification), so an applicant, a student or an anonymous caller is refused before the service is
 // reached and a suspended or banned account is `ACCOUNT_RESTRICTED`; the input validated, one
 // service call on the caller's own profile, the output parsed by its schema (R-API-1). `update`'s
-// schema names the bio and the qualification summary only, so a sent gender is stripped before the
-// service (R-GENDER-6). Mounted under `teacher.profile` by `app.router.ts`.
+// schema names the bio, the qualification summary and the years of teaching only, so a sent gender is
+// stripped before the service (R-GENDER-6). Mounted under `teacher.profile` by `app.router.ts`.
 import {
   teacherProfileGetOutput,
   teacherProfileUpdateInput,

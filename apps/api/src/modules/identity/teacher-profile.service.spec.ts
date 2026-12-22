@@ -168,3 +168,56 @@ describe('update', () => {
     expect(await rows().read(userId)).toEqual(before);
   });
 });
+
+// 002:T248 (SRS DEC-163, FR-PROFILE-1): «سنوات التدريس», stated by the teacher, optional, 0 to 60.
+describe('the years of teaching (T248)', () => {
+  const TEXTS = { bio: 'نبذة', qualificationSummary: 'مؤهل' };
+
+  it('writes them, answers them from both calls, and keeps them when none are sent', async () => {
+    const userId = await approvedTeacher('male', false);
+    expect(await teacher(userId, 'male').get()).not.toHaveProperty('yearsTeaching');
+    for (const yearsTeaching of [0, 60, 12]) {
+      expect(await teacher(userId, 'male').update({ ...TEXTS, yearsTeaching })).toEqual({
+        ...TEXTS,
+        yearsTeaching,
+      });
+      expect(await teacher(userId, 'male').get()).toMatchObject({ yearsTeaching });
+    }
+    // The installed app sends the two texts alone.
+    expect(await teacher(userId, 'male').update({ ...TEXTS, bio: 'نبذة أخرى' })).toEqual({
+      ...TEXTS,
+      bio: 'نبذة أخرى',
+      yearsTeaching: 12,
+    });
+    expect((await rows().read(userId)).yearsTeaching).toBe(12);
+  });
+
+  it('clears them on a null, and answers none', async () => {
+    const userId = await approvedTeacher('female', false);
+    await rows().write(userId, { yearsTeaching: 12 });
+    expect(await teacher(userId, 'female').update({ ...TEXTS, yearsTeaching: null })).toEqual(
+      TEXTS,
+    );
+    expect((await rows().read(userId)).yearsTeaching).toBeNull();
+    expect(await teacher(userId, 'female').get()).not.toHaveProperty('yearsTeaching');
+  });
+
+  it('refuses a number out of bounds VALIDATION_FAILED and writes nothing', async () => {
+    const userId = await approvedTeacher('male', false);
+    await rows().write(userId, { ...TEXTS, yearsTeaching: 12 });
+    const before = await rows().read(userId);
+    for (const yearsTeaching of [-1, 61, 1.5]) {
+      expect(
+        await refusalOf(
+          teacher(userId, 'male').update({
+            bio: 'أخرى',
+            qualificationSummary: 'أخرى',
+            yearsTeaching,
+          }),
+        ),
+        String(yearsTeaching),
+      ).toMatchObject({ code: 'VALIDATION_FAILED', details: [{ path: 'yearsTeaching' }] });
+    }
+    expect(await rows().read(userId)).toEqual(before);
+  });
+});

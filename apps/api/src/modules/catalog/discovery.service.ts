@@ -544,6 +544,8 @@ export class DiscoveryService implements DiscoveryCatalog {
       ...(photoUrl === undefined ? {} : { photoUrl }),
       bio: profile.bio,
       qualificationSummary: profile.qualificationSummary,
+      // 002:T248.
+      ...(profile.yearsTeaching === null ? {} : { yearsTeaching: profile.yearsTeaching }),
       subjects: subjects.map(({ subject }) => subject),
       ...(profile.averageRating === null ? {} : { rating: Number(profile.averageRating) }),
       reviewCount: profile.reviewCount,
