@@ -11,6 +11,7 @@
 // postponement, «الجلسة لم تتم», and, after the teacher postponed it, «لا يوجد موعد مناسب» with the chat.
 // Run 2 (Q-p2 (a)): from `noTimeCancelOpensAt` on, the cancel for no suitable time (`AssessmentEnd`).
 //
+// 002:T241 (frame st82): the enrollment, read as its own screens read it, for «الحلقة».
 // 002:T239 (diff B #50; `mkp`, app.js:171): while a make-up on the teacher's make-up times is to be chosen,
 // the session's page is «موعد التعويض»: nothing is left to join, so only the panels, the choice first.
 import type { SessionsGetOutput } from '@ijazah/contracts';
@@ -21,6 +22,7 @@ import { NavHeader } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useTeacherName } from '../../../../lib/party';
 import { STUDENT_CHAT_ROUTE } from '../../chat/api';
+import { useEnrollment } from '../../enrollments/api';
 import { AssessmentEnd } from '../../programme';
 import { StudentRemedyPanel, studentRemedyShown } from '../../remedies';
 import { AssessmentPanel } from '../../../shared/assessment';
@@ -35,6 +37,7 @@ export function PreSession() {
   const sessionId = typeof id === 'string' ? id : '';
   const session = useSessionRead(sessionId).data;
   const enrollmentId = session?.enrollmentId;
+  const enrollment = useEnrollment(enrollmentId ?? '', false).data;
   const choosing =
     session?.remedy !== undefined &&
     studentRemedyShown(session.remedy, session.status)?.picksMakeupTime === true;
@@ -64,7 +67,11 @@ export function PreSession() {
     );
   }
   return (
-    <PreSessionScreen counterpartyRole="teacher" roomRoute={STUDENT_ROOM_ROUTE}>
+    <PreSessionScreen
+      counterpartyRole="teacher"
+      roomRoute={STUDENT_ROOM_ROUTE}
+      enrollment={enrollment}
+    >
       {panels}
     </PreSessionScreen>
   );

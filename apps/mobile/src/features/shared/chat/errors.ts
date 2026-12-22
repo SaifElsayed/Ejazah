@@ -22,6 +22,33 @@ export function isChatBlocked(error: unknown): boolean {
   );
 }
 
+/** 002:T242: whether the same message could still go: not refused for what it is, nor by the chat. */
+export function canSendAgain(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return !(
+    isRefusedFile(error) ||
+    isFeatureOff(error) ||
+    isChatBlocked(error) ||
+    code === 'CHAT_CLOSED' ||
+    code === 'VALIDATION_FAILED'
+  );
+}
+
+/** 002:T242: a file the server will never take, however often it is sent. */
+export function isRefusedFile(error: unknown): boolean {
+  const code = errorCodeOf(error);
+  return (
+    error instanceof FileTooLarge || code === 'PAYLOAD_TOO_LARGE' || code === 'ATTACHMENT_REFUSED'
+  );
+}
+
+function isFeatureOff(error: unknown): boolean {
+  return (
+    errorCodeOf(error) === 'CONFLICT' &&
+    errorDetailsOf(error).some((detail) => detail.code === 'feature_off')
+  );
+}
+
 export function chatErrorMessage(error: unknown): ErrorMessage {
   const code = errorCodeOf(error);
   if (code === 'CHAT_CLOSED') return { key: 'chat.thread.closed' };
@@ -29,12 +56,7 @@ export function chatErrorMessage(error: unknown): ErrorMessage {
   if (code === 'PAYLOAD_TOO_LARGE' || error instanceof FileTooLarge) {
     return { key: 'chat.thread.tooLarge' };
   }
-  if (
-    code === 'CONFLICT' &&
-    errorDetailsOf(error).some((detail) => detail.code === 'feature_off')
-  ) {
-    return { key: 'chat.thread.attachmentsOff' };
-  }
+  if (isFeatureOff(error)) return { key: 'chat.thread.attachmentsOff' };
   if (error instanceof CameraRefused) return { key: 'common.state.cameraRefused' };
   if (code === 'ATTACHMENT_REFUSED') return { key: 'chat.thread.refused' };
   return genericErrorKey(error, 'common.state.actionError');

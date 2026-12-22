@@ -5,9 +5,10 @@
 // enrollment id is never read: it draws the load error, as the enrollment screen does (T091).
 // 005:T021 (FR-611, FR-614; Q-T4 (a)): the student it read (`student.studentId`) is the one the
 // chat reports.
+// 002:T242: and the header's avatar letter, the track and the count of sessions.
 import { useLocalSearchParams } from 'expo-router';
 
-import { usePartyName } from '../../../../lib/party';
+import { avatarNameOf, usePartyName } from '../../../../lib/party';
 import { ChatScreen } from '../../../shared/chat';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { enrollmentQueryKey, isEnrollmentId, useTeacherEnrollment } from '../../students/api';
@@ -25,6 +26,15 @@ export function TeacherChat() {
     <ChatScreen
       enrollmentId={enrollmentId}
       counterpart={counterpart}
+      about={
+        shown === undefined
+          ? undefined
+          : {
+              avatarName: avatarNameOf(shown.student),
+              track: shown.summary.track,
+              sessionCount: shown.summary.sessionCount,
+            }
+      }
       status={shown?.status}
       failed={!valid || failedSinceMount(query, answered)}
       error={query.error}

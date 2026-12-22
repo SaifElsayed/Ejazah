@@ -110,7 +110,8 @@ describe('TeacherRoom (FR-433)', () => {
         await screen.findByRole('button', { name: translate(locale, 'session.room.a11y.chat') }),
       );
       expect(await screen.findByText(translate(locale, 'chat.empty.title'))).toBeTruthy();
-      expect(screen.getByText(translate(locale, 'chat.thread.title'))).toBeTruthy();
+      // The sheet's title beside the bar's caption (002:T241).
+      expect(screen.getAllByText(translate(locale, 'chat.thread.title'))).toHaveLength(2);
     });
     expect(list).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
     expect(router.push).not.toHaveBeenCalled();
@@ -128,7 +129,8 @@ describe('TeacherRoom (FR-433)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'common.party.deletedStudent'))).toBeTruthy();
+      // In the top bar, and on the stage above the waiting line (002:T241).
+      expect(screen.getAllByText(said(direction, 'common.party.deletedStudent'))).toHaveLength(2);
     });
     expect(mockApi.sessions.join.mutate).toHaveBeenCalledWith({ sessionId: SESSION_ID });
     expect(rooms.at(-1)?.connect).toHaveBeenCalledWith('wss://video.ijazah.test', 'token-1');

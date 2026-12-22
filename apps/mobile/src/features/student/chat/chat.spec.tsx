@@ -177,7 +177,11 @@ describe('StudentChat (T045, FR-488)', () => {
       async (direction) => {
         expect(await screen.findByText('أهلًا بك')).toBeTruthy();
         expect(screen.getByText(TEACHER)).toBeTruthy();
-        expect(screen.getByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        // 002:T242 (002:T211's follow-up A5): the track and the count under the name.
+        const subject = said(direction, 'common.track.recitation');
+        expect(
+          screen.getByText(said(direction, 'chat.subtitle', { subject, sessions: 1 })),
+        ).toBeTruthy();
         expect(screen.getByLabelText(said(direction, 'chat.message'))).toBeTruthy();
         expect(mockApi.api.enrollments.get.query.mock.calls).toEqual([
           [{ enrollmentId: ENROLLMENT_ID }],

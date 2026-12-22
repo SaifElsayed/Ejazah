@@ -37,6 +37,12 @@
 // «⋯» does, `RoomTopBar`) offering «حظر» then «إبلاغ», each opening its flow as before; with
 // `chat_block_enabled` off only «إبلاغ», and with nothing to offer no dots. The room's sheet draws
 // the same dots at the thread's head, with «حظر» alone: the room's own «⋯» carries its report.
+//
+// 002:T242 (diff C G12 to G15; frames st100 to st108): the header is the counterparty's avatar and name
+// over «{track} · n حلقات» (002:T211's follow-up A5); the thread's rows are `Messages.tsx`'s and the
+// message box `Composer.tsx`'s; a message that did not go stays at the thread's foot until sent again
+// (`unsent.ts`), pressed only while the chat takes one; the person's own block is one line, the `ban`
+// mark and «إلغاء الحظر» in it.
 import type { ChatMessage, EnrollmentStatus } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { type ReactNode, useRef, useState } from 'react';
@@ -49,47 +55,60 @@ import {
 } from 'react-native';
 
 import {
-  Banner,
   Button,
-  Card,
   EmptyState,
-  FileRow,
   Icon,
   IconButton,
-  Input,
+  type IconSpec,
   Menu,
   type MenuProps,
   NavHeader,
+  PersonHeader,
   Sheet,
-  Spinner,
   Text,
+  TextLink,
 } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useDirection } from '../../../../lib/direction';
-import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { initialsOf } from '../../account';
 import { ReportSheet, type ReportTarget } from '../../reports';
 import { StackScreen } from '../../screen';
 import { LoadError, NotLoaded } from '../../states';
 import {
   type ChatPages,
-  useChatAttach,
-  useChatAttachmentsOn,
   useChatBlock,
   useChatPages,
-  useChatSend,
+  useChatUnsent,
   useOpenAttachment,
 } from '../api';
 import { chatWritable } from '../messages';
-import type { ChatFileSource } from '../pick';
+import type { UnsentMessage } from '../unsent';
+import { Composer, Failure } from './Composer';
+import { MessageRow, UnsentRow } from './Messages';
+
+/** 002:T242: what the header says of the counterparty beside their name. */
+export interface ChatAbout {
+  /** The name the avatar's letter is taken from, with no title before it (`avatarNameOf`). */
+  readonly avatarName: string;
+  readonly track: 'recitation' | 'ijazah_track';
+  readonly sessionCount: number;
+}
+
+const TRACK: Readonly<Record<ChatAbout['track'], MessageKey>> = {
+  recitation: 'common.track.recitation',
+  ijazah_track: 'common.track.ijazahTrack',
+};
 
 export interface ChatScreenProps {
   readonly enrollmentId: string;
   /** The counterparty's name as the role's screen shows it; undefined until it is read. */
   readonly counterpart: string | undefined;
+  /** 002:T242: the header's avatar and second line; undefined until the enrollment is read. */
+  readonly about: ChatAbout | undefined;
   /** The enrollment's status, which the role's screen reads; undefined until it is read. */
   readonly status: EnrollmentStatus | undefined;
   /** The enrollment's read failed, with its error. */
@@ -103,6 +122,7 @@ export interface ChatScreenProps {
 export function ChatScreen({
   enrollmentId,
   counterpart,
+  about,
   status,
   failed,
   error,
@@ -122,23 +142,33 @@ export function ChatScreen({
         ? []
         : [{ label: t('common.a11y.report'), onPress: () => setReporting(true) }]),
     ];
+    const bar = {
+      back: { kind: 'back' as const, onPress: () => router.back() },
+      ...(options.length === 0
+        ? {}
+        : {
+            trailing: (
+              <>
+                <ChatOptions options={options} />
+                {report === undefined || !reporting ? null : (
+                  <ReportSheet target={report} onClose={() => setReporting(false)} />
+                )}
+              </>
+            ),
+          }),
+    };
+    if (counterpart === undefined || about === undefined) {
+      return <NavHeader title={t('chat.thread.title')} {...bar} />;
+    }
     return (
-      <NavHeader
-        title={t('chat.thread.title')}
-        {...(counterpart === undefined ? {} : { subtitle: counterpart })}
-        back={{ kind: 'back', onPress: () => router.back() }}
-        {...(options.length === 0
-          ? {}
-          : {
-              trailing: (
-                <>
-                  <ChatOptions options={options} />
-                  {report === undefined || !reporting ? null : (
-                    <ReportSheet target={report} onClose={() => setReporting(false)} />
-                  )}
-                </>
-              ),
-            })}
+      <PersonHeader
+        name={counterpart}
+        subtitle={t('chat.subtitle', {
+          subject: t(TRACK[about.track]),
+          sessions: about.sessionCount,
+        })}
+        avatar={{ initials: initialsOf(about.avatarName) }}
+        {...bar}
       />
     );
   };
@@ -281,7 +311,9 @@ function ChatThread({
   readonly zone: string;
 }) {
   const t = useT();
+  const format = useFormatters();
   const pages = useChatPages(enrollmentId);
+  const unsent = useChatUnsent(enrollmentId);
   const opener = useOpenAttachment();
   const blocker = useChatBlock(enrollmentId);
   // PR #174 r1 C nit 1: the pair is of one gender, so the confirmation is said by the viewer's.
@@ -303,10 +335,20 @@ function ChatThread({
   }
   const fill = panel ? { flexShrink: 1 } : { flex: 1 };
   const gutter = panel ? 0 : tokens.layout.gutter;
+  // Newest first, as the list is inverted: what did not go is at the foot, the last one last.
+  const rows: (ChatMessage | UnsentMessage)[] = [...unsent.messages].reverse();
+  rows.push(...pages.messages);
+  const takesMessages = writable && pages.block === undefined;
+  const dayOf = (message: ChatMessage) => format.date(message.sentAt, zone);
+  /** Whether the message is the first of its day among those read. */
+  const opensDay = (message: ChatMessage) => {
+    const before = pages.messages[pages.messages.indexOf(message) + 1];
+    return before === undefined || dayOf(before) !== dayOf(message);
+  };
   return frame(
     blockOption,
     <>
-      {pages.messages.length === 0 ? (
+      {rows.length === 0 ? (
         <View style={{ ...fill, justifyContent: 'center' }}>
           <EmptyState
             icon={{ name: 'message-square' }}
@@ -317,15 +359,23 @@ function ChatThread({
       ) : (
         <FlatList
           inverted
-          data={pages.messages}
-          keyExtractor={(shown) => shown.messageId}
-          renderItem={({ item }) => (
-            <Bubble
-              message={item}
-              zone={zone}
-              onOpen={(messageId) => void opener.open(messageId)}
-            />
-          )}
+          data={rows}
+          keyExtractor={(row) => ('messageId' in row ? row.messageId : row.key)}
+          renderItem={({ item }) =>
+            'messageId' in item ? (
+              <MessageRow
+                message={item}
+                zone={zone}
+                opensDay={opensDay(item)}
+                onOpen={(messageId) => void opener.open(messageId)}
+              />
+            ) : (
+              <UnsentRow
+                message={item}
+                onRetry={takesMessages ? () => void unsent.retry(item.key) : undefined}
+              />
+            )
+          }
           ListFooterComponent={<Older pages={pages} />}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
@@ -344,20 +394,18 @@ function ChatThread({
       >
         <Failure error={opener.error} />
         <Failure error={blocker.error} />
+        <Failure error={unsent.error} />
         {!writable ? (
           <InfoLine words={t('chat.thread.readOnly')} />
         ) : pages.block?.byMe === true ? (
-          <View style={{ gap: tokens.space['2'] }}>
-            <InfoLine words={t('chat.block.byMe')} />
-            <Button
+          <InfoLine icon="ban" words={t('chat.block.byMe')}>
+            <TextLink
               label={t('chat.block.lift')}
-              variant="secondary"
-              layout="block"
-              loading={blocker.busy}
-              disabled={blocker.busy}
-              onPress={() => void blocker.unblock()}
+              onPress={() => {
+                if (!blocker.busy) void blocker.unblock();
+              }}
             />
-          </View>
+          </InfoLine>
         ) : pages.block === undefined ? (
           <Composer enrollmentId={enrollmentId} />
         ) : (
@@ -397,16 +445,31 @@ function ChatThread({
   );
 }
 
-/** A line in the composer's place: the info mark and its words. */
-function InfoLine({ words }: { readonly words: string }) {
+/** A line in the composer's place: the info mark, or the block's, its words, and a link after them. */
+function InfoLine({
+  icon = 'info',
+  words,
+  children,
+}: {
+  readonly icon?: IconSpec['name'];
+  readonly words: string;
+  readonly children?: ReactNode;
+}) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['2'] }}>
-      <Icon name="info" size="sm" tone="muted" />
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: children === undefined ? 'flex-start' : 'center',
+        gap: tokens.space['2'],
+      }}
+    >
+      <Icon name={icon} size="sm" tone="muted" />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text variant="callout" tone="muted">
           {words}
         </Text>
       </View>
+      {children}
     </View>
   );
 }
@@ -425,151 +488,5 @@ function Older({ pages }: { readonly pages: ChatPages }) {
       loading={pages.loadingOlder}
       onPress={pages.loadOlder}
     />
-  );
-}
-
-/** What a file's row says it is (T087): every other type, plain text included, is «ملف». */
-const KIND: Partial<Record<NonNullable<ChatMessage['attachment']>['mime'], MessageKey>> = {
-  'application/pdf': 'chat.pdf',
-  'image/jpeg': 'chat.thread.image',
-  'image/png': 'chat.thread.image',
-};
-
-/** One message on its side: the person's own at the end, the counterparty's at the start. */
-function Bubble({
-  message,
-  zone,
-  onOpen,
-}: {
-  readonly message: ChatMessage;
-  readonly zone: string;
-  readonly onOpen: (messageId: string) => void;
-}) {
-  const t = useT();
-  const format = useFormatters();
-  const { attachment, body, purged } = message;
-  return (
-    <View
-      style={{
-        alignSelf: message.mine ? 'flex-end' : 'flex-start',
-        maxWidth: tokens.size['bubble-max'],
-        gap: tokens.space['1'],
-      }}
-    >
-      <Card variant={message.mine ? 'selected' : 'surface'}>
-        {purged ? (
-          <Text variant="callout" tone="muted">
-            {t('chat.thread.purged')}
-          </Text>
-        ) : null}
-        {purged || body === undefined ? null : <Text>{body}</Text>}
-        {purged || attachment === undefined ? null : (
-          <FileRow
-            name={attachment.filename}
-            meta={t(KIND[attachment.mime] ?? 'chat.thread.file')}
-            action={{
-              icon: { name: 'external-link' },
-              accessibilityLabel: t('chat.thread.openFile'),
-              onPress: () => onOpen(message.messageId),
-            }}
-          />
-        )}
-      </Card>
-      <Text variant="caption" tone="muted" align={message.mine ? 'end' : 'start'}>
-        {t('common.time.dateTime', {
-          date: format.date(message.sentAt, zone),
-          time: format.time(message.sentAt, zone),
-        })}
-      </Text>
-    </View>
-  );
-}
-
-/** A text and a file: the field keeps its text until it has gone. */
-function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
-  const t = useT();
-  const [draft, setDraft] = useState('');
-  const [choosing, setChoosing] = useState(false);
-  const sender = useChatSend(enrollmentId);
-  const attacher = useChatAttach(enrollmentId);
-  const attachmentsOn = useChatAttachmentsOn();
-  const send = async () => {
-    const sent = draft;
-    if (await sender.send(sent)) setDraft((now) => (now === sent ? '' : now));
-  };
-  const attach = (source: ChatFileSource) => {
-    setChoosing(false);
-    void attacher.attach(source);
-  };
-  return (
-    <View style={{ gap: tokens.space['2'] }}>
-      <Failure error={sender.error} />
-      <Failure error={attacher.error} />
-      {attachmentsOn ? null : (
-        <Text variant="caption" tone="muted">
-          {t('chat.thread.attachmentsOffNote')}
-        </Text>
-      )}
-      <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: tokens.space['2'] }}>
-        {attacher.busy ? (
-          <View style={{ minHeight: tokens.size['control-md'], justifyContent: 'center' }}>
-            <Spinner size="sm" />
-          </View>
-        ) : attachmentsOn ? (
-          <IconButton
-            icon={{ name: 'paperclip' }}
-            variant="surface"
-            accessibilityLabel={t('chat.thread.attach')}
-            onPress={() => setChoosing(true)}
-          />
-        ) : null}
-        <View style={{ flex: 1, minWidth: 0 }}>
-          <Input
-            value={draft}
-            onChangeText={setDraft}
-            placeholder={t('chat.placeholder')}
-            accessibilityLabel={t('chat.message')}
-            size="md"
-            multiline
-          />
-        </View>
-        <IconButton
-          icon={{ name: 'arrow-up' }}
-          variant="primary"
-          accessibilityLabel={t('chat.a11y.send')}
-          disabled={sender.busy || !sender.canSend(draft)}
-          onPress={() => void send()}
-        />
-      </View>
-      <Sheet open={choosing} onClose={() => setChoosing(false)} title={t('chat.thread.attach')}>
-        <View style={{ gap: tokens.space['2'] }}>
-          <Button
-            label={t('chat.thread.camera')}
-            variant="secondary"
-            icon={{ name: 'camera' }}
-            layout="block"
-            onPress={() => attach('camera')}
-          />
-          <Button
-            label={t('chat.thread.files')}
-            variant="secondary"
-            icon={{ name: 'file' }}
-            layout="block"
-            onPress={() => attach('files')}
-          />
-        </View>
-      </Sheet>
-    </View>
-  );
-}
-
-/** The words of an action's last failure, or nothing. */
-function Failure({ error }: { readonly error: ErrorMessage | null }) {
-  const t = useT();
-  if (error === null) return null;
-  return (
-    <Banner icon={{ name: 'alert-circle' }} tone="danger">
-      {t(error.key, error.values)}
-    </Banner>
   );
 }

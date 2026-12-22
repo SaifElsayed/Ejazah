@@ -4,7 +4,7 @@
 // zone); before the lead, when joining opens, in both zones (the instant `JOIN_NOT_OPEN` carries as
 // `opensAt`); the microphone granted here, the join waiting for it; the camera off, turned on only in
 // the room. The screen asks the server for no token: the room does (T019).
-import type { MeOutput } from '@ijazah/contracts';
+import type { ListedSession, MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -12,7 +12,13 @@ import { act, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { Linking, PermissionsAndroid, Platform } from 'react-native';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import {
+  colour,
+  inBothDirections,
+  nodesOf,
+  renderIn,
+  styleOf,
+} from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -301,13 +307,13 @@ describe('PreSessionScreen (FR-434, FR-494)', () => {
 // from the video provider's webhooks. A hint only: the join waits for the period and the microphone
 // as before, whatever it says.
 describe('PreSessionScreen: the counterparty in the room (T065, FR-427)', () => {
-  it('says «انضمّ الطرف الآخر» while sessions.get says the counterparty is in the room', async () => {
+  it('says «في انتظارك» while sessions.get says the counterparty is in the room', async () => {
     mockApi.sessions.get.query.mockResolvedValue(session({ counterpartyInRoom: true }));
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
       expect(shown(said(direction, 'session.pre.counterpartyInRoom'))).toBeTruthy();
     });
-    expect(translate('ar', 'session.pre.counterpartyInRoom')).toContain('انضمّ الطرف الآخر');
+    expect(translate('ar', 'session.pre.counterpartyInRoom')).toBe('في انتظارك');
   });
 
   it('says nothing of it while they are not, and decides nothing by it', async () => {
@@ -323,5 +329,128 @@ describe('PreSessionScreen: the counterparty in the room (T065, FR-427)', () => 
     expect(await screen.findByText(said('rtl', 'session.pre.counterpartyInRoom'))).toBeTruthy();
     const join = screen.getByRole('button', { name: said('rtl', 'session.pre.join') });
     expect(join.props.accessibilityState?.disabled).toBe(true);
+  });
+});
+
+// 002:T241 (diff C G1, G2; frames st82, st83, st99, te2): the rows in the frame's order under its
+// labels, the enrollment's track and the session's place first; «في انتظارك» only while the other
+// party is in the room; the microphone's warning in the warning tone under its own title.
+describe('PreSessionScreen as the frames draw it (002:T241)', () => {
+  const place = (of: Partial<ListedSession>): ListedSession =>
+    ({ status: 'done', counts: true, ...of }) as ListedSession;
+  const enrollment = {
+    sessions: [
+      place({ sessionId: 'a', startsAt: '2026-11-04T16:00:00.000Z' }),
+      // Moved: it counts for nothing, so the place is not its sequence number.
+      place({
+        sessionId: 'b',
+        startsAt: '2026-11-08T16:00:00.000Z',
+        status: 'cancelled_by_agreement',
+        counts: false,
+      }),
+      place({
+        sessionId: SESSION_ID,
+        startsAt: '2026-11-11T16:00:00.000Z',
+        status: 'scheduled',
+        counts: false,
+      }),
+    ],
+    summary: { track: 'ijazah_track' as const, sessionCount: 8 },
+  };
+  const withEnrollment = (of: Partial<typeof enrollment> = {}) => (
+    <QueryClientProvider client={queries}>
+      <PreSessionScreen
+        counterpartyRole="teacher"
+        roomRoute={ROOM}
+        enrollment={{ ...enrollment, ...of }}
+      />
+    </QueryClientProvider>
+  );
+  /** Every text of the screen, in the order it is drawn. */
+  const texts = () => {
+    const found: string[] = [];
+    const walk = (node: unknown): void => {
+      if (typeof node === 'string') found.push(node);
+      else if (Array.isArray(node)) node.forEach(walk);
+      else if (node !== null && typeof node === 'object')
+        walk((node as { children?: unknown }).children);
+    };
+    walk(screen.toJSON());
+    return found;
+  };
+
+  it('draws «الحلقة», «الموعد» and «المدة» in that order, the place counted, not the sequence', async () => {
+    mockApi.sessions.get.query.mockResolvedValue(session({ sequenceNumber: 3 }));
+    await inBothDirections(
+      () => withEnrollment(),
+      async (_rendered, direction) => {
+        await screen.findByText('يوسف أحمد');
+        const place = said(direction, 'session.pre.sessionPlace', {
+          track: said(direction, 'common.track.ijazahTrack'),
+          n: 2,
+          total: 8,
+        });
+        const drawn = texts();
+        const at = (
+          [
+            said(direction, 'session.pre.session'),
+            place,
+            said(direction, 'session.pre.startsAt'),
+            said(direction, 'session.pre.duration'),
+          ] as const
+        ).map((text) => drawn.indexOf(text));
+        expect(at).not.toContain(-1);
+        expect([...at].sort((a, b) => a - b)).toEqual(at);
+      },
+    );
+    expect(translate('ar', 'session.pre.session')).toBe('الحلقة');
+    expect(translate('ar', 'session.pre.startsAt')).toBe('الموعد');
+  });
+
+  it('names the track alone when the enrollment does not list the session, and no row without it', async () => {
+    mockApi.sessions.get.query.mockResolvedValue(session());
+    let rendered = await renderIn('rtl', withEnrollment({ sessions: [] }));
+    expect(await screen.findByText(said('rtl', 'common.track.ijazahTrack'))).toBeTruthy();
+    await rendered.unmount();
+    rendered = await renderIn('rtl', ui());
+    await screen.findByText('يوسف أحمد');
+    expect(absent(said('rtl', 'session.pre.session'))).toBeNull();
+  });
+
+  it('titles the teacher by gender, and never a student', async () => {
+    mockApi.sessions.get.query.mockResolvedValue(session());
+    queries.setQueryData(ME_QUERY_KEY, { ...me, gender: 'female' });
+    let rendered = await renderIn('rtl', ui());
+    expect(
+      await screen.findByText(
+        said('rtl', 'common.party.titled', { gender: 'female', name: 'يوسف أحمد' }),
+      ),
+    ).toBeTruthy();
+    await rendered.unmount();
+    rendered = await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <PreSessionScreen counterpartyRole="student" roomRoute={ROOM} />
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
+  });
+
+  it('warns of the microphone in the warning tone, under its title', async () => {
+    check.mockResolvedValue(false);
+    request.mockResolvedValue(PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN);
+    mockApi.sessions.get.query.mockResolvedValue(session());
+    const rendered = await renderIn('rtl', ui());
+    await screen.findByText('يوسف أحمد');
+    await fireEvent.press(
+      screen.getByRole('button', { name: said('rtl', 'session.pre.allowMic') }),
+    );
+    expect(await screen.findByText(said('rtl', 'session.pre.permission.noAccess'))).toBeTruthy();
+    expect(shown(said('rtl', 'session.pre.permission.banner'))).toBeTruthy();
+    expect(
+      nodesOf(rendered).some(
+        (node) => styleOf(node)['backgroundColor'] === colour('light', 'warning-subtle'),
+      ),
+    ).toBe(true);
   });
 });
