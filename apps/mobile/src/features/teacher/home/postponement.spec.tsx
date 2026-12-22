@@ -74,7 +74,9 @@ describe('TeacherHome: a postponed session in the day (T112, FR-POSTPONE-5)', ()
       expect(await screen.findByText(STUDENT)).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.session.postponed'))).toBeTruthy();
       expect(
-        screen.getByText(said(direction, 'postponement.shown.byStudent', { reason: REASON })),
+        screen.getByText(said(direction, 'postponement.shown.byStudent', { reason: REASON }), {
+          exact: false,
+        }),
       ).toBeTruthy();
     });
   });

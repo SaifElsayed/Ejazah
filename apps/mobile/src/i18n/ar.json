@@ -408,6 +408,7 @@
       "weeklyText": "يتغيّر يوم حلقتك أو ساعتها في كل الأسابيع القادمة."
     },
     "file": {
+      "nameAndSize": "{name} · {size}",
       "pagesAndSize": "{pages, plural, one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}} · {size} م.ب",
       "pdf": "\u200FPDF",
       "pdfOnly": "\u200FPDF فقط",
@@ -2234,30 +2235,34 @@
       },
       "ijazahs": {
         "add": "إضافة إجازة",
+        "addAnother": "إضافة إجازة أخرى",
         "item": "إجازة {riwaya}",
         "lede": "ارفع إجازتك. إن كان لك أكثر من إجازة فارفعها كلها، كل إجازة في ملف.",
         "oneForBoth": "إجازة واحدة تكفي للمسارين.",
         "riwaya": "الرواية",
         "submit": "إرسال الطلب",
         "title": "الإجازة",
-        "upload": "رفع إجازة {subject}",
+        "upload": "إجازة {subject}",
         "uploadIn": "إجازتك في هذه الرواية"
       },
       "moreInfo": {
         "heading": "طلب المشرف ملفًا آخر",
         "resubmit": "إعادة إرسال الطلب",
         "title": "طلب الانضمام",
-        "uploadIjazah": "رفع إجازة برواية {riwaya}",
+        "uploadIjazah": "إجازة برواية {riwaya}",
         "uploadTitle": "ارفع المطلوب"
       },
       "rejected": {
         "applyAgain": "التقديم مرة أخرى",
         "heading": "لم يُعتمد طلبك هذه المرة",
+        "lede": "اقرأ ملاحظة المشرف، ثم قدّم مرة أخرى متى شئت.",
         "noteTitle": "ملاحظة المشرف",
+        "support": "تواصل مع الدعم",
         "title": "طلب الانضمام"
       },
       "status": {
         "moreInfoCard": "طلب المشرف ملفًا آخر",
+        "moreInfoOpen": "افتح الطلب وارفع المطلوب",
         "receivedText": "سيصلك إشعار عند أي تحديث.",
         "receivedTitle": "وصلنا طلبك",
         "timeline": {
@@ -2265,7 +2270,7 @@
           "call": "مكالمة التحقق",
           "callMeta": "نتواصل معك لتحديد موعدها",
           "decision": "القرار",
-          "review": "مراجعة الوثائق والإجازات",
+          "review": "مراجعة الوثائق والإجازة",
           "submitted": "أُرسل الطلب",
           "submittedMeta": "{date} · {count, plural, one {إجازة واحدة} two {إجازتان} few {# إجازات} many {# إجازة} other {# إجازة}}"
         },
@@ -2862,7 +2867,17 @@
         "separator": "، "
       },
       "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
-      "heroLine": "{student} · {track}",
+      "hero": {
+        "in": {
+          "days": "{count, plural, one {بعد يوم واحد} two {بعد يومين} few {بعد # أيام} many {بعد # يومًا} other {بعد # يوم}}",
+          "hours": "{count, plural, one {بعد ساعة} two {بعد ساعتين} few {بعد # ساعات} many {بعد # ساعة} other {بعد # ساعة}}",
+          "minutes": "{count, plural, one {بعد دقيقة} two {بعد دقيقتين} few {بعد # دقائق} many {بعد # دقيقة} other {بعد # دقيقة}}"
+        },
+        "joinEarly": "يتاح الدخول قبل الموعد {minutes, plural, one {بدقيقة واحدة} two {بدقيقتين} few {بـ# دقائق} many {بـ# دقيقة} other {بـ# دقيقة}}",
+        "live": "الدخول متاح الآن",
+        "todayDate": "اليوم"
+      },
+      "moreLine": "{above}\n{next}",
       "next": "حلقتك القادمة",
       "required": {
         "all": "عرض الكل ({count})",
@@ -2871,16 +2886,18 @@
           "write": "اكتب قبل {when}"
         },
         "kind": {
-          "answer_move": "الرد على طلب نقل حلقة",
+          "answer_move": "الرد على طلب نقل حلقة واحدة",
           "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
           "write_offer": "اكتب العرض بعد التقييم"
         },
+        "move": "{student} · حلقة {fromDate} {fromTime} إلى {toDate} {toTime}",
         "package": "{student} · {track}",
         "session": "{student} · حلقة {date}",
         "title": "مطلوب منك"
       },
       "rest": "بقية اليوم",
       "rowLine": "{track} · {minutes} د",
+      "rowLinePlaced": "{track} · {place} · {minutes} د",
       "upcoming": "مواعيدك القادمة",
       "a11y": {
         "agenda": "حلقات اليوم",
@@ -2904,7 +2921,8 @@
         "remaining": "متبقية اليوم"
       },
       "summary": "{count, plural, zero {لا حلقات} one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {hours} ساعة · بتوقيت {city}",
-      "title": "اليوم"
+      "title": "اليوم",
+      "upcomingLine": "{track} · {student}"
     }
   },
   "web": {

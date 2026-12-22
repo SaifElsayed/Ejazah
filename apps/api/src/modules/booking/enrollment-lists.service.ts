@@ -109,6 +109,7 @@ import type {
   EnrollmentsListInput,
   EnrollmentsListOutput,
   EnrollmentTerms,
+  HomePlacedSession,
   ListedPartyName,
   ListedSession,
   RiwayaSummary,
@@ -1495,11 +1496,7 @@ export async function studentHomeOf(
       : {
           hero: {
             ...sessionOf(first.row, first.session),
-            placed: (context.sessions.get(first.row.id) ?? []).map((one) => ({
-              startsAt: one.startsAt.toISOString(),
-              status: one.status,
-              counts: sessionConsumed(one),
-            })),
+            placed: placedOf(context, first.row.id),
             join: {
               opensAt: new Date(
                 addMinutes(first.session.startsAt, -clock.joinLeadMinutes),
@@ -1557,6 +1554,25 @@ function teacherSessionOf(
     student: studentOf(context.names, row.studentUserId),
     summary: termsOf(row, context.subjects, context.riwayas),
   };
+}
+
+/**
+ * What a session's place of its enrollment is counted from (003:T140; 002:T243): each session's
+ * start, its status, and whether it counts (`sessionConsumed`), from `context`'s one read.
+ */
+function placedOf(context: ItemContext, enrollmentId: string): HomePlacedSession[] {
+  return (context.sessions.get(enrollmentId) ?? []).map((one) => ({
+    startsAt: one.startsAt.toISOString(),
+    status: one.status,
+    counts: sessionConsumed(one),
+  }));
+}
+
+/** `session` with its `placed`; as it is when its enrollment is not of the active ones read. */
+function withPlaced(context: ItemContext, session: TeacherTodaySession): TeacherTodaySession {
+  return context.sessions.has(session.enrollmentId)
+    ? { ...session, placed: placedOf(context, session.enrollmentId) }
+    : session;
 }
 
 /** «مطلوب منك»: every row waiting on the teacher among `rows` (none paused), the nearest deadline first. */
@@ -1660,11 +1676,13 @@ export async function teacherHomeOf(
   const live = rows.filter(({ id }) => !context.paused.has(id));
   const required = await teacherRequiredOf(tx, store, live, context, clock);
   if (day.sessions.length > 0) {
-    const hero = day.sessions.find(
+    const sessions = day.sessions.map((session) => withPlaced(context, session));
+    const hero = sessions.find(
       ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
     );
     return {
       ...day,
+      sessions,
       required,
       ...(hero === undefined
         ? {}
@@ -1697,7 +1715,7 @@ export async function teacherHomeOf(
   return {
     ...day,
     required,
-    ...(next === undefined ? {} : { next }),
+    ...(next === undefined ? {} : { next: withPlaced(context, next) }),
     upcoming: rest.slice(0, TODAY_NEXT_SESSIONS),
   };
 }

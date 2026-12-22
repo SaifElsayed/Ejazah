@@ -122,6 +122,8 @@ export {
   studentEnrollmentsOf,
   // 002:T233: the student's home, for its probe over the rows (`tests/db-integrity/student-home.spec.ts`).
   studentHomeOf,
+  // 002:T243: the teacher's «اليوم», for its probe (`tests/db-integrity/teacher-today.spec.ts`).
+  teacherHomeOf,
   teacherStudentOf,
   teacherStudentsOf,
   teacherTodayOf,

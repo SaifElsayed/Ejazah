@@ -268,7 +268,9 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
         ).toBeTruthy();
         expect(screen.getByText('notice')).toBeTruthy();
         // The date only: no count, hours or city, no tiles, no page title.
-        expect(screen.queryByText(said(direction, 'teacher.today.title'))).toBeNull();
+        expect(
+          screen.queryByRole('header', { name: said(direction, 'teacher.today.title') }),
+        ).toBeNull();
         expect(screen.queryByText(said(direction, 'teacher.today.stats.remaining'))).toBeNull();
         expect(screen.queryByText(new RegExp(city(direction)))).toBeNull();
       });
@@ -299,18 +301,13 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
         ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'teacher.today.next'))).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'teacher.today.heroLine', {
-            student: NEXT.student.displayName,
-            track: track(direction),
-          }),
-        ),
-      ).toBeTruthy();
-      expect(screen.queryByText(NEXT.student.displayName)).toBeNull();
+      // 002:T243: the hero's student and track; each other session's time in its card's tile.
+      expect(screen.getAllByText(NEXT.student.displayName)).toHaveLength(1);
+      expect(screen.getByText(track(direction))).toBeTruthy();
       for (const one of rest) {
         expect(screen.getByText(one.student.displayName)).toBeTruthy();
-        expect(screen.getByText(formatTime(one.startsAt, CAIRO, localeOf(direction)))).toBeTruthy();
+        const [clock = ''] = formatTime(one.startsAt, CAIRO, localeOf(direction)).split(/\s+/);
+        expect(screen.getByText(clock)).toBeTruthy();
       }
       expect(screen.getAllByText(rowLine(direction, first))).toHaveLength(rest.length);
       // Never the stored sequence number; the finished one is no row of its own.
@@ -385,7 +382,8 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     today().mockResolvedValue(day([NEXT, away], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
       expect(await screen.findByText(away.student.displayName)).toBeTruthy();
-      expect(screen.getByText(formatTime(away.startsAt, DUBAI, localeOf(direction)))).toBeTruthy();
+      const [clock = ''] = formatTime(away.startsAt, DUBAI, localeOf(direction)).split(/\s+/);
+      expect(screen.getByText(clock)).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.students.inViewerZone', {
@@ -393,6 +391,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
             time: formatTime(away.startsAt, CAIRO, localeOf(direction)),
             city: city(direction),
           }),
+          { exact: false },
         ),
       ).toBeTruthy();
     });
@@ -404,14 +403,8 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       today().mockResolvedValue(day([NEXT], { hero: HERO }));
       await inBothDirections(home, async (_rendered, direction) => {
         expect(await screen.findByText(said(direction, 'teacher.today.next'))).toBeTruthy();
-        expect(
-          screen.getByText(
-            said(direction, 'teacher.today.heroLine', {
-              student: NEXT.student.displayName,
-              track: track(direction),
-            }),
-          ),
-        ).toBeTruthy();
+        expect(screen.getByText(NEXT.student.displayName)).toBeTruthy();
+        expect(screen.getByText(track(direction))).toBeTruthy();
         expect(screen.queryByText(said(direction, 'session.pre.join'))).toBeNull();
       });
       await renderIn('rtl', home());
@@ -508,6 +501,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
 
     // R3 integration (004:T090; FR-391's «with its new time»): a student's move request names the new
     // time it chose, in its own zone and the teacher's; a row without one names none.
+    // 002:T243 (te17): on its one line, in the teacher's zone; both zones under it as they differ.
     it('a move row names its new time, in its zone and the teacher’s; none without one', async () => {
       const RIYADH = 'Asia/Riyadh';
       const NEW_AT = '2026-11-12T09:00:00.000Z';
@@ -527,7 +521,17 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
         expect(
           await screen.findByText(said(direction, 'teacher.today.required.kind.answer_move')),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'session.cancellation.new'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.today.required.move', {
+              student: NEXT.student.displayName,
+              fromDate: formatWeekdayDate(NEXT.startsAt, CAIRO, localeOf(direction)),
+              fromTime: formatTime(NEXT.startsAt, CAIRO, localeOf(direction)),
+              toDate: formatWeekdayDate(NEW_AT, CAIRO, localeOf(direction)),
+              toTime: formatTime(NEW_AT, CAIRO, localeOf(direction)),
+            }),
+          ),
+        ).toBeTruthy();
         expect(screen.getByText(timeIn(direction, RIYADH))).toBeTruthy();
         expect(screen.getByText(timeIn(direction, CAIRO))).toBeTruthy();
       });
@@ -537,7 +541,14 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE] }));
       await renderIn('rtl', home());
       expect(await screen.findByText(ar('teacher.today.required.kind.answer_move'))).toBeTruthy();
-      expect(screen.queryByText(ar('session.cancellation.new'))).toBeNull();
+      expect(
+        screen.getByText(
+          ar('teacher.today.required.session', {
+            student: NEXT.student.displayName,
+            date: formatWeekdayDate(NEXT.startsAt, CAIRO, 'ar'),
+          }),
+        ),
+      ).toBeTruthy();
     });
 
     it('a move opens its session; the offer and a weekly-time change open the enrollment', async () => {
@@ -583,22 +594,19 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
         ).toBeTruthy();
         expect(screen.getByText(greeting(direction, male))).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.today.next'))).toBeTruthy();
-        expect(
-          screen.getByText(
-            said(direction, 'teacher.today.heroLine', {
-              student: nextOne.student.displayName,
-              track: track(direction),
-            }),
-          ),
-        ).toBeTruthy();
+        expect(screen.getByText(nextOne.student.displayName)).toBeTruthy();
+        expect(screen.getByText(track(direction))).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.today.upcoming'))).toBeTruthy();
         for (const one of three) {
+          expect(screen.getByText(String(Number(one.localDate.slice(8))))).toBeTruthy();
           expect(
-            screen.getByText(formatWeekdayDate(one.startsAt, CAIRO, localeOf(direction)), {
-              exact: false,
-            }),
+            screen.getByText(
+              said(direction, 'teacher.today.upcomingLine', {
+                track: rowTrack(direction),
+                student: one.student.displayName,
+              }),
+            ),
           ).toBeTruthy();
-          expect(screen.getByText(one.student.displayName)).toBeTruthy();
         }
         expect(screen.getByText('notice')).toBeTruthy();
         expect(

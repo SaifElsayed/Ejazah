@@ -3,19 +3,12 @@
 // 002:T209 (FR-150 as amended, SRS DEC-131; frame «طلب الانضمام: المسارات»): the step asks «ما
 // المسارات التي تدرّسها؟», مسار الإجازة and مسار الحفظ as two check rows, one or both, in place of
 // the admin's subjects. The route and the name stay (`/(teacher)/application/subjects`).
+// 002:T243 (te4): the title is the bar's (`StepsHeader`), said once.
 import { QUALIFICATION_MAX_LENGTH, type PackageTrack } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
-import {
-  ActionBar,
-  Button,
-  CheckRow,
-  Field,
-  Input,
-  PageIntro,
-  Text,
-} from '../../../../design/primitives';
+import { ActionBar, Button, CheckRow, Field, Input, Text } from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
 import { StackScreen } from '../../../shared/screen';
 import { StepsHeader } from '../components/StepsHeader';
@@ -61,7 +54,6 @@ export function ApplySubjects() {
         </ActionBar>
       }
     >
-      <PageIntro title={t('teacher.application.tracks.title')} />
       <Field
         label={t('teacher.application.tracks.label')}
         hint={t('teacher.application.tracks.hint')}

@@ -2441,6 +2441,30 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
     expect(today.upcoming).toEqual([]);
   });
 
+  // 002:T243 (diff D, #12): «الحلقة n من m» reads the enrollment's sessions by time and by what
+  // counts, as the student's hero does (003:T140), from the reads the day already makes.
+  it('answers each session of the day, the hero and the next session with what their place is counted from', async () => {
+    const PLACED = DAY.map((one) => ({
+      startsAt: one.startsAt.toISOString(),
+      status: one.status,
+      counts: one.status === 'done',
+    }));
+    const { store } = storeOf({ active: [row(E1)], sessions: { [E1]: DAY }, day: dayOf(DAY) });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(today.sessions.map(({ placed }) => placed)).toEqual(DAY.map(() => PLACED));
+    expect(today.hero?.placed).toEqual(PLACED);
+
+    const empty = storeOf({ active: [row(E2)], sessions: { [E2]: E2_AHEAD }, day: [] });
+    const ahead = await teacherHomeOf(tx, empty.store, TEACHER, CLOCK, WINDOWS);
+    expect(ahead.next?.placed).toEqual(
+      E2_AHEAD.map((one) => ({
+        startsAt: one.startsAt.toISOString(),
+        status: 'scheduled',
+        counts: false,
+      })),
+    );
+  });
+
   it('turns the hero to the next of the day once one ends, and answers none when the day is over', async () => {
     const { store } = storeOf({ active: [row(E1)], sessions: { [E1]: DAY }, day: dayOf(DAY) });
     const after = await teacherHomeOf(

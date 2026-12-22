@@ -153,11 +153,12 @@ describe('«طلابي» draws a paused enrollment as «متوقف مؤقتًا�
     });
   });
 
-  it('an enrollment not paused: its status’s word and its session line, never the paused word', async () => {
+  // 002:T243 (te22): a row of the list draws no status but the paused one.
+  it('an enrollment not paused: its session line and no status, never the paused word', async () => {
     mockApi.api.teacher.students.list.query.mockResolvedValue({ items: [running] });
     await inBothDirections(within(<TeacherStudents />), async (_rendered, direction) => {
       expect(await screen.findByText(STUDENT)).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       expect(screen.getByText(sessionLine(direction))).toBeTruthy();
       expect(screen.queryByText(said(direction, 'status.enrollment.paused'))).toBeNull();
     });
