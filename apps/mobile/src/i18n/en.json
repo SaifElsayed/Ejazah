@@ -622,7 +622,8 @@
         "nearest": "Nearest {amount} · {date}",
         "expected": "Expected {date}",
         "atHalf": "At half the sessions",
-        "atEnd": "After the last session"
+        "atEnd": "After the last session",
+        "moreLine": "{above}\n{next}"
       },
       "undetermined": "The amount is set once the payment arrives",
       "addition": "Added by the administration: {amount}",
@@ -2744,14 +2745,14 @@
         "trackHint": "An ijazah can be requested from the ijazah track only"
       },
       "empty": {
-        "text": "Create your first package for students to book: the subject, the track, the number of sessions, their length and the price.",
+        "text": "Create your first package for students to book: the track and the price of a session by its length.",
         "title": "No packages yet"
       },
       "enrollmentsLine": "{count, plural, =0 {No ongoing enrollments} one {# ongoing enrollment} other {# ongoing enrollments}}",
       "hiddenLine": "Not shown to new students",
       "lockedBanner": "Your packages will not be visible to students until the payout account is verified.",
       "lockedLink": "Payout account",
-      "new": "New package",
+      "new": "Package",
       "pausedGroup": "Hidden {count}",
       "perSession": "Per session",
       "price": "Price",
@@ -2784,7 +2785,6 @@
         "change": "Change account",
         "newBankAccount": "New bank account",
         "note": "You will not be visible to students until it is verified; your current enrollments continue.",
-        "title": "Change payout account",
         "verifyingText": "You will get a notification when verification ends.",
         "verifyingTitle": "We are verifying your new account"
       },
@@ -2807,6 +2807,10 @@
         "toToday": "Go to Today",
         "verifiedOn": "Verified {date}",
         "weeklySlots": "Weekly slots"
+      },
+      "settled": {
+        "bankAccount": "Bank account",
+        "verifiedOn": "The payout account was verified on {date}."
       }
     },
     "profile": {

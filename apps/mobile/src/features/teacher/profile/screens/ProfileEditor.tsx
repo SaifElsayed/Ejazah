@@ -12,7 +12,8 @@
 // out (the owner's rule); `published` is not drawn here.
 //
 // 002:T248 (frame te69; the owner's round 1, 19): «سنوات التدريس», optional, a whole number the
-// contract bounds; sent only when it changed, and `null` clears it.
+// contract bounds; sent only when it changed, and `null` clears it. 002:T246: «مساراتك» under it, read
+// only, the ijazah track beside the riwaya of each approved ijazah.
 import {
   BIO_MAX_LENGTH,
   displayName as displayNameSchema,
@@ -36,6 +37,9 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { initialsOf, ProfilePhoto } from '../../../shared/account';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
+import { useCredentials } from '../../credentials/api';
+import { TeacherTracks } from '../../credentials/components/TeacherTracks';
+import { useIjazahName } from '../../credentials/ijazahs';
 import { useProfileActions, useTeacherProfile } from '../api';
 import { leaveToAccount } from '../navigation';
 
@@ -54,6 +58,13 @@ export function ProfileEditor() {
   const t = useT();
   const profile = useTeacherProfile();
   const actions = useProfileActions();
+  const credentials = useCredentials();
+  const nameOf = useIjazahName();
+  const approved = (credentials.data ?? [])
+    .filter(({ status }) => status === 'approved')
+    .map(nameOf)
+    .flatMap(({ name: riwaya, byRiwaya }) => (byRiwaya ? [riwaya] : []))
+    .join(t('teacher.credentials.chainNamesSeparator'));
   const [name, setName] = useState<string | null>(null);
   const [bio, setBio] = useState<string | null>(null);
   const [qualification, setQualification] = useState<string | null>(null);
@@ -188,6 +199,10 @@ export function ProfileEditor() {
           >
             <Input value={typedYears} onChangeText={setYears} keyboard="numeric" />
           </Field>
+          <TeacherTracks
+            tracks={current.tracks}
+            values={approved === '' ? {} : { ijazah_track: approved }}
+          />
         </>
       )}
     </StackScreen>

@@ -182,6 +182,36 @@ describe('ProfileEditor', () => {
     );
   });
 
+  // 002:T246 (diff E G9; frame te69): «مساراتك», the ijazah track beside its approved riwayat.
+  it('«مساراتك»: مسار الإجازة with the riwaya of each approved ijazah, then مسار الحفظ', async () => {
+    const riwaya = (id: string, nameAr: string) => ({ id, nameAr, nameEn: id });
+    const ijazah = (id: string, status: string, nameAr: string) => ({
+      credentialId: id,
+      subject: { id: 's', nameAr: 'حفظ القرآن', nameEn: 'Quran' },
+      status,
+      submittedAt: '2026-10-21T09:00:00.000Z',
+      document: {},
+      listedRiwaya: riwaya(id, nameAr),
+    });
+    mockApi.api.teacher.credentials.list.query.mockResolvedValue([
+      ijazah('1', 'approved', 'حفص عن عاصم'),
+      ijazah('2', 'pending', 'ورش عن نافع'),
+      ijazah('3', 'approved', 'شعبة عن عاصم'),
+    ]);
+    await renderIn('rtl', withProfile({ ...profile, tracks: ['recitation', 'ijazah_track'] })());
+    await loaded();
+    expect(screen.getByText('مساراتك')).toBeTruthy();
+    expect(screen.getByText('مسار الإجازة')).toBeTruthy();
+    expect(await screen.findByText('حفص عن عاصم، شعبة عن عاصم')).toBeTruthy();
+    expect(screen.getByText('مسار الحفظ')).toBeTruthy();
+  });
+
+  it('no «مساراتك» where the server answers no track', async () => {
+    await renderIn('rtl', withProfile()());
+    await loaded();
+    expect(screen.queryByText('مساراتك')).toBeNull();
+  });
+
   it.each([
     ['male', 'account.genders.male'],
     ['female', 'account.genders.female'],
