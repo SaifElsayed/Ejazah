@@ -3,6 +3,7 @@
 export { chatFirstPageKey, chatOlderPagesKey, useChatUnread } from './api';
 // 004:T093 (Q-C3 (b)): `ChatPanel`, the thread alone, for the room's sheet over the video.
 export {
+  type ChatAbout,
   ChatPanel,
   type ChatPanelProps,
   ChatScreen,

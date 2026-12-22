@@ -785,6 +785,19 @@ describe('the chat document upload (004:T045)', () => {
     ]);
   });
 
+  // 002:T242: sent again under one key, it is one message; with none the field is not sent (above).
+  it('posts the message’s own key before the file', async () => {
+    const fake = server(() => ({ status: 201, body: answer }));
+    await clientOver(fake.fetch).client.uploadChatDocument(enrollmentId, 'a.txt', text, 'key-1');
+    expect(fake.uploads[0]?.parts.map(([name]) => name)).toEqual([
+      'enrollmentId',
+      'filename',
+      'idempotencyKey',
+      'file',
+    ]);
+    expect(fake.uploads[0]?.parts[2]?.[1]).toBe('key-1');
+  });
+
   it('refreshes once on UNAUTHENTICATED and sends the document again with the new bearer', async () => {
     const fake = server((bearer) =>
       bearer === 'a1' ? refused('UNAUTHENTICATED') : { status: 201, body: answer },

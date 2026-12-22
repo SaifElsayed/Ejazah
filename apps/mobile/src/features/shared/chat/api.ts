@@ -17,14 +17,14 @@
 // while the first page is not read yet, or is being read, reads the page again rather than being
 // placed in an answer about to replace it.
 //
-// THE WRITES. `chat.send` takes a fresh idempotency key per text, the same key when the same text is
-// sent again after a failure, and a new one once it has gone or the text has changed (the kernel
-// refuses a key reused for another request). A failed send keeps its text where the person typed
-// it; there is no «لم تُرسل» retry (the owner's decision of 2026-11-12, Q4). A file goes through
-// `POST /uploads/chat` (lib/client.ts), the server deciding its type by content; T087: its size is
-// compared with `platform.publicConfig`'s `uploadMaxBytes` first, since the upload reads the whole
-// file into memory. A refusal
-// `CHAT_CLOSED` reads the enrollment's screens again, so the screen becomes read-only as the server
+// THE WRITES. A text (`chat.send`) and a file (`POST /uploads/chat`, lib/client.ts, the server
+// deciding its type by content) each go under a fresh idempotency key. T087: a file's size is compared
+// with `platform.publicConfig`'s `uploadMaxBytes` first, since the upload reads the whole file into
+// memory. 002:T242 (the owner's round 1, 12, in place of their decision of 2026-11-12, Q4, which had
+// no retry): a message that did not go stays in the thread under «لم تُرسل · اضغط لإعادة المحاولة»
+// (`unsent.ts`) and is sent again under its own key, once a press, so a lost answer leaves one
+// message; RATE_LIMITED says its wait besides. What cannot go as it is (`canSendAgain`) says its words
+// instead: a text stays in the field, a file is chosen again. A refusal `CHAT_CLOSED` reads the enrollment's screens again, so the screen becomes read-only as the server
 // holds it. A document opens through `chat.attachmentLink`'s signed link in the system's browser.
 //
 // R3 T094 (FR-518): THE BLOCK. `chat.list` says a standing block, whether it is the person's, and
@@ -47,15 +47,22 @@ import {
 } from '@tanstack/react-query';
 import { randomUUID } from 'expo-crypto';
 import { openBrowserAsync } from 'expo-web-browser';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { keyHoldsAny, onChatEvent } from '../../../lib/live-channel';
-import { chatErrorMessage, FileTooLarge, isChatBlocked } from './errors';
+import {
+  canSendAgain,
+  chatErrorMessage,
+  FileTooLarge,
+  isChatBlocked,
+  isRefusedFile,
+} from './errors';
 import { chatMessagesOf, mergeChatMessage, messageOfUpload } from './messages';
 import { type ChatFileSource, pickChatFile } from './pick';
+import { dropUnsent, keepUnsent, type UnsentMessage, unsentOf, useUnsent } from './unsent';
 
 /** The open chat's first page: the channel's (re)start reads it again (lib/live-channel.ts). */
 export const chatFirstPageKey = (enrollmentId: string) =>
@@ -206,19 +213,86 @@ function useClosedReread(enrollmentId: string): (error: unknown) => void {
   };
 }
 
+/** What a message is before it goes: its key, and its text or its file. */
+type Outgoing = UnsentMessage extends infer Kept
+  ? Kept extends UnsentMessage
+    ? Omit<Kept, 'sending'>
+    : never
+  : never;
+
+/** 002:T242: sends a text or a file under its own key; the message it became. */
+function useDeliver(enrollmentId: string): (message: Outgoing) => Promise<ChatMessage> {
+  const { client } = useApi();
+  return async (message) =>
+    'body' in message
+      ? client.api.chat.send.mutate({
+          enrollmentId,
+          body: message.body,
+          idempotencyKey: message.key,
+        })
+      : messageOfUpload(
+          await client.uploadChatDocument(
+            enrollmentId,
+            message.file.name,
+            message.file,
+            message.key,
+          ),
+        );
+}
+
+/** The words of a failure whose message stays in the thread: only a wait the line does not say. */
+function besideTheThread(error: unknown): ErrorMessage | null {
+  return errorCodeOf(error) === 'RATE_LIMITED' ? chatErrorMessage(error) : null;
+}
+
+/** 002:T242: the messages that did not go, and one press's resend of each. */
+export interface ChatUnsent {
+  /** Oldest first. */
+  readonly messages: readonly UnsentMessage[];
+  /** The words of the last resend's failure, when the message's own line does not say them. */
+  readonly error: ErrorMessage | null;
+  /** Sends the message again under its own key, once until it is answered. */
+  retry(key: string): Promise<void>;
+}
+
+export function useChatUnsent(enrollmentId: string): ChatUnsent {
+  const queries = useQueryClient();
+  const closed = useClosedReread(enrollmentId);
+  const deliver = useDeliver(enrollmentId);
+  const [error, setError] = useState<ErrorMessage | null>(null);
+  return {
+    messages: useUnsent(enrollmentId),
+    error,
+    async retry(key) {
+      const kept = unsentOf(queries, enrollmentId, key);
+      if (kept === undefined || kept.sending) return;
+      keepUnsent(queries, enrollmentId, { ...kept, sending: true });
+      setError(null);
+      try {
+        placeMessage(queries, enrollmentId, await deliver(kept));
+        dropUnsent(queries, enrollmentId, key);
+      } catch (caught: unknown) {
+        if (isRefusedFile(caught)) dropUnsent(queries, enrollmentId, key);
+        else keepUnsent(queries, enrollmentId, { ...kept, sending: false });
+        setError(canSendAgain(caught) ? besideTheThread(caught) : chatErrorMessage(caught));
+        closed(caught);
+      }
+    },
+  };
+}
+
 export interface ChatSend extends ChatAction {
   /** Whether `body` can be sent at all: 1 to 2000 characters once trimmed (the contract's). */
   canSend(body: string): boolean;
-  /** Sends `body`; true once it has gone, false when it was refused or never reached the server. */
+  /** Sends `body`; true once it is the thread's, sent or kept there; false when it was refused. */
   send(body: string): Promise<boolean>;
 }
 
-/** `chat.send` on the enrollment, keyed per text. */
+/** `chat.send` on the enrollment, keyed per message. */
 export function useChatSend(enrollmentId: string): ChatSend {
-  const { client } = useApi();
+  const deliver = useDeliver(enrollmentId);
   const queries = useQueryClient();
   const closed = useClosedReread(enrollmentId);
-  const pending = useRef<{ readonly key: string; readonly body: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ErrorMessage | null>(null);
   const canSend = (body: string) => {
@@ -232,23 +306,21 @@ export function useChatSend(enrollmentId: string): ChatSend {
     async send(body) {
       const trimmed = body.trim();
       if (!canSend(trimmed)) return false;
-      if (pending.current?.body !== trimmed) pending.current = { key: randomUUID(), body: trimmed };
-      const { key } = pending.current;
+      const message = { key: randomUUID(), body: trimmed };
       setBusy(true);
       setError(null);
       try {
-        const sent = await client.api.chat.send.mutate({
-          enrollmentId,
-          body: trimmed,
-          idempotencyKey: key,
-        });
-        pending.current = null;
-        placeMessage(queries, enrollmentId, sent);
+        placeMessage(queries, enrollmentId, await deliver(message));
         return true;
       } catch (caught: unknown) {
-        setError(chatErrorMessage(caught));
         closed(caught);
-        return false;
+        if (!canSendAgain(caught)) {
+          setError(chatErrorMessage(caught));
+          return false;
+        }
+        setError(besideTheThread(caught));
+        keepUnsent(queries, enrollmentId, { ...message, sending: false });
+        return true;
       } finally {
         setBusy(false);
       }
@@ -271,6 +343,7 @@ export function useChatAttach(
   enrollmentId: string,
 ): ChatAction & { attach(source: ChatFileSource): Promise<void> } {
   const { client } = useApi();
+  const deliver = useDeliver(enrollmentId);
   const queries = useQueryClient();
   const closed = useClosedReread(enrollmentId);
   const [busy, setBusy] = useState(false);
@@ -289,8 +362,14 @@ export function useChatAttach(
         if (uploadMaxBytes !== undefined && (picked.sizeBytes ?? 0) > uploadMaxBytes) {
           throw new FileTooLarge();
         }
-        const uploaded = await client.uploadChatDocument(enrollmentId, picked.name, picked);
-        placeMessage(queries, enrollmentId, messageOfUpload(uploaded));
+        const message = { key: randomUUID(), file: picked };
+        try {
+          placeMessage(queries, enrollmentId, await deliver(message));
+        } catch (caught: unknown) {
+          if (!canSendAgain(caught)) throw caught;
+          setError(besideTheThread(caught));
+          keepUnsent(queries, enrollmentId, { ...message, sending: false });
+        }
       } catch (caught: unknown) {
         setError(chatErrorMessage(caught));
         closed(caught);

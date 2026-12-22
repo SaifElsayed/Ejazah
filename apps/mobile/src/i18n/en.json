@@ -326,7 +326,8 @@
       "readOnly": "The enrollment has ended: this chat is read-only until its messages are deleted.",
       "refused": "This image could not be read, so it was not sent. Try another image.",
       "title": "Chat",
-      "tooLarge": "The file is larger than allowed."
+      "tooLarge": "The file is larger than allowed, so it was not sent. Choose a smaller file.",
+      "retryUnsent": "Not sent · Tap to try again"
     }
   },
   "common": {
