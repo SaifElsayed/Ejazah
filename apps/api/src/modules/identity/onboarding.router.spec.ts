@@ -64,6 +64,8 @@ describe('the namespace', () => {
       surface: 'app',
       caller: 'public',
       rateLimit: 'rate_limit_authentication',
+      // T252 (DEC-167): it checks the e-mail's code, so it counts the client address too.
+      addressRateLimit: 'rate_limit_address_authentication',
     });
   });
 });
@@ -105,6 +107,7 @@ describe('onboarding.complete', () => {
       landing: 'student_home',
     });
     expect(surface.counts()).toEqual([
+      ['rate_limit_address_authentication', SPEC_CLIENT],
       ['rate_limit_authentication', hashLookupToken(onboardingToken)],
     ]);
     const user = await rowsOf(database).userByEmail(email);

@@ -135,6 +135,7 @@ describe('the live sign-in adapter: Google (002:T148, R-103)', () => {
         subject: SUBJECT,
         email: EMAIL,
         emailVerified: true,
+        emailAuthoritative: EMAIL.endsWith('@gmail.com'),
         displayName: 'Amr K',
       });
       expect(fetch).toHaveBeenCalledTimes(1);
@@ -156,6 +157,24 @@ describe('the live sign-in adapter: Google (002:T148, R-103)', () => {
     await expect(
       verify(adapter, token({ claims: { email: undefined, name: undefined } })),
     ).resolves.toMatchObject({ email: null, emailVerified: false, displayName: null });
+  });
+
+  // T254 (DEC-168): Google runs gmail.com and its Workspace domains (`hd`), so only there does its
+  // word say who holds the mailbox today.
+  it.each([
+    ['a Gmail address', { email: 'someone@gmail.com' }, true],
+    ['a Gmail address, whatever its case', { email: 'Someone@GMail.com' }, true],
+    ['a Workspace address', { email: 'someone@school.example', hd: 'school.example' }, true],
+    ['an address elsewhere', { email: 'someone@yahoo.com' }, false],
+    ['an address elsewhere with an empty hd', { email: 'someone@yahoo.com', hd: '' }, false],
+    ['a domain that only ends like Gmail', { email: 'someone@notgmail.com' }, false],
+    ['an unverified Gmail address', { email: 'someone@gmail.com', email_verified: false }, false],
+    ['no address', { email: undefined }, false],
+  ])('says whether Google runs the mailbox: %s', async (_case, claims, authoritative) => {
+    const { adapter } = adapterWith(keyServer());
+    await expect(verify(adapter, token({ claims }))).resolves.toMatchObject({
+      emailAuthoritative: authoritative,
+    });
   });
 
   it('refuses a token whose signature is not the published key’s, or whose claims were altered (B1-1)', async () => {

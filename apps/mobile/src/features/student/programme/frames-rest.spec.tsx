@@ -109,7 +109,7 @@ const panel =
     };
     return (
       <QueryClientProvider client={queries}>
-        <ProgrammePanel {...props} />
+        <ProgrammePanel track="ijazah_track" {...props} />
       </QueryClientProvider>
     );
   };

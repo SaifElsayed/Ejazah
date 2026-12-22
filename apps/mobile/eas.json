@@ -19,6 +19,13 @@
       "android": {
         "buildType": "app-bundle"
       }
+    },
+    "trial": {
+      "extends": "production",
+      "distribution": "internal",
+      "android": {
+        "buildType": "apk"
+      }
     }
   }
 }

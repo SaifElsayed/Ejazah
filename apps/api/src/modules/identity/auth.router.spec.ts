@@ -56,7 +56,11 @@ describe('the namespace', () => {
     expect(metaOf('auth.email.requestSignUpCode')).toEqual(
       publicWith('rate_limit_one_time_code', codeAddress),
     );
-    expect(metaOf('auth.email.verifySignUpCode')).toEqual(publicWith('rate_limit_one_time_code'));
+    // T252 (DEC-167): a code step counts the client address as a sign-in does, and no budget: one a
+    // stranger could spend would stop everyone's codes.
+    expect(metaOf('auth.email.verifySignUpCode')).toEqual(
+      publicWith('rate_limit_one_time_code', signInAddress),
+    );
     expect(metaOf('auth.email.signIn')).toEqual(
       publicWith('rate_limit_authentication', signInAddress),
     );
@@ -67,7 +71,9 @@ describe('the namespace', () => {
       publicWith('rate_limit_authentication', signInAddress),
     );
     // R1 T202: the code step counts as the sign-up's, the password step as the reset's.
-    expect(metaOf('auth.email.verifyResetCode')).toEqual(publicWith('rate_limit_one_time_code'));
+    expect(metaOf('auth.email.verifyResetCode')).toEqual(
+      publicWith('rate_limit_one_time_code', signInAddress),
+    );
     expect(metaOf('auth.email.setNewPassword')).toEqual(
       publicWith('rate_limit_authentication', signInAddress),
     );
@@ -177,13 +183,16 @@ describe('auth.email', () => {
     expect(identity.mails()).toEqual([]);
   });
 
-  it('verifySignUpCode counts the address alone and answers the onboarding token', async () => {
+  it('verifySignUpCode counts the client address (T252), then the e-mail, and answers the onboarding token', async () => {
     const address = uniqueEmail();
     await identity.emailAuth.requestSignUpCode(address);
     const code = codeMailedTo(identity.mails(), address);
     const answer = await surface.anonymous().auth.email.verifySignUpCode({ email: address, code });
     expect(answer).toEqual({ onboardingToken: expect.any(String) });
-    expect(surface.counts()).toEqual([['rate_limit_one_time_code', address]]);
+    expect(surface.counts()).toEqual([
+      ['rate_limit_address_authentication', SPEC_CLIENT],
+      ['rate_limit_one_time_code', address],
+    ]);
   });
 
   it('signIn counts the client address (T172), the budget, then the e-mail, and signs a password account in', async () => {
@@ -250,14 +259,17 @@ describe('auth.email', () => {
 // builds. The password step's input names no address, so it counts the permit's hash, as
 // `auth.refresh` counts its token's.
 describe('auth.email, the reset in two steps (R1 T202)', () => {
-  it('verifyResetCode counts the address alone and answers the permit', async () => {
+  it('verifyResetCode counts the client address (T252), then the e-mail, and answers the permit', async () => {
     const address = uniqueEmail();
     await createAccount(database, { email: address, passwordHash: await hashPassword(PASSWORD) });
     await identity.emailAuth.requestPasswordReset(address);
     const code = codeMailedTo(identity.mails(), address);
     const answer = await surface.anonymous().auth.email.verifyResetCode({ email: address, code });
     expect(answer).toEqual({ resetToken: expect.stringMatching(/^v1\./) });
-    expect(surface.counts()).toEqual([['rate_limit_one_time_code', address]]);
+    expect(surface.counts()).toEqual([
+      ['rate_limit_address_authentication', SPEC_CLIENT],
+      ['rate_limit_one_time_code', address],
+    ]);
   });
 
   it('setNewPassword counts the client address, the budget, then the permit’s hash, and signs in with the new password', async () => {

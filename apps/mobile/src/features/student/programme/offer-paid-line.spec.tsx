@@ -82,7 +82,12 @@ const ui = () => {
   quoteServed(mockApi.api.programme.get.query);
   return (
     <QueryClientProvider client={queries}>
-      <ProgrammePanel enrollmentId={ENROLLMENT_ID} programme={marker} zone={CAIRO} />
+      <ProgrammePanel
+        track="ijazah_track"
+        enrollmentId={ENROLLMENT_ID}
+        programme={marker}
+        zone={CAIRO}
+      />
     </QueryClientProvider>
   );
 };

@@ -91,9 +91,11 @@ export function TeacherCard({
           </View>
         </View>
       </View>
-      <Text tone="muted" numberOfLines={2}>
-        {t('student.discovery.card.bio', { bio: card.bioExcerpt })}
-      </Text>
+      {card.bioExcerpt === '' ? null : (
+        <Text tone="muted" numberOfLines={2}>
+          {t('student.discovery.card.bio', { bio: card.bioExcerpt })}
+        </Text>
+      )}
       <View
         style={{
           flexDirection: 'row',

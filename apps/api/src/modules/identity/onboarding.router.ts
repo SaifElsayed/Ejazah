@@ -19,7 +19,13 @@ import { defaultRateLimits } from '../../platform/guards/rate-limit.guard.js';
 import { createAppRouter, publicProcedure } from '../../surfaces/procedures.js';
 import { normalizeEmail } from './one-time-codes.js';
 
-const { authentication, oneTimeCode, oneTimeCodeBudget, addressOneTimeCode } = defaultRateLimits;
+const {
+  authentication,
+  oneTimeCode,
+  oneTimeCodeBudget,
+  addressOneTimeCode,
+  addressAuthentication,
+} = defaultRateLimits;
 
 export const onboardingRouter = createAppRouter({
   // T172 (DEC-103): the client address first, so one address cannot spend the code budget.
@@ -39,8 +45,10 @@ export const onboardingRouter = createAppRouter({
   complete: publicProcedure({
     input: onboardingCompleteInput,
     output: onboardingCompleteOutput,
+    // T252 (DEC-167): it checks the e-mail's code, so the client address is counted first.
     rateLimit: {
       key: authentication,
+      addressKey: addressAuthentication,
       subjectOf: ({ input }) => hashLookupToken(input.onboardingToken),
     },
   }).mutation(({ ctx, input }) =>

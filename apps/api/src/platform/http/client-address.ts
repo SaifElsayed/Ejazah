@@ -11,9 +11,14 @@
 // own address (`TRUSTED_PROXY_ADDRESS`), and its last hop only when it is an IP address. It is the
 // subject of the anonymous paths that have no better one, and reaches a log only reduced to its
 // network (R-SEC-2; `platform/logging/logger.ts`).
+//
+// AN IPv6 CLIENT IS ITS /64 (002:T252, SRS DEC-167). A home or a server is handed a whole /64, so a
+// limit counted per IPv6 address would give one client as many counts as it likes; the address
+// answered is the /64's first, a valid address for the log's reduction. An IPv4 client is its own
+// address, IPv4-mapped or not.
 import type { IncomingHttpHeaders } from 'node:http';
 import { isIP } from 'node:net';
-import type { Logger } from '../logging/logger.js';
+import { ipv6Groups, type Logger } from '../logging/logger.js';
 
 /** The bearer token of the `Authorization` header, or null when the header carries none. */
 export function bearerOf(headers: IncomingHttpHeaders): string | null {
@@ -56,6 +61,17 @@ function canonicalAddress(address: string): string {
   return IPV4_MAPPED.exec(lowered)?.[1] ?? lowered;
 }
 
+/** How many of an IPv6 address's eight groups name the /64 a client is handed. */
+const CLIENT_NETWORK_GROUPS = 4;
+
+/** What a client is counted as: an IPv4 address itself, an IPv6 address's /64; other text as it is. */
+function clientOf(address: string): string {
+  const canonical = canonicalAddress(address);
+  if (isIP(canonical) !== 6) return canonical;
+  const groups = ipv6Groups(canonical);
+  return groups === null ? canonical : `${groups.slice(0, CLIENT_NETWORK_GROUPS).join(':')}::`;
+}
+
 /**
  * The client's address, with the reason when the proxy's header was set aside (T147, W8): the
  * header is read only from the proxy's own address, so no other peer can choose the subject, and
@@ -63,7 +79,8 @@ function canonicalAddress(address: string): string {
  * or empty is no reason: the socket's peer, as before.
  */
 export function readClientAddress(source: PeerSource, proxy?: TrustedProxy): ClientAddress {
-  const socket = source.remoteAddress ?? UNKNOWN_CLIENT_ADDRESS;
+  const socket =
+    source.remoteAddress === undefined ? UNKNOWN_CLIENT_ADDRESS : clientOf(source.remoteAddress);
   if (proxy === undefined) return { address: socket };
   const raw = source.headers[proxy.header.toLowerCase()];
   const header = Array.isArray(raw) ? raw.join(',') : raw;
@@ -81,7 +98,7 @@ export function readClientAddress(source: PeerSource, proxy?: TrustedProxy): Cli
     return { address: socket, fallback: 'peer_not_proxy' };
   }
   if (isIP(last) === 0) return { address: socket, fallback: 'hop_not_an_address' };
-  return { address: last };
+  return { address: clientOf(last) };
 }
 
 /**

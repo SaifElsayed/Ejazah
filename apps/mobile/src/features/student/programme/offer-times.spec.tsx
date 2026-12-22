@@ -79,6 +79,7 @@ const panel = (): ReactElement => {
   return (
     <QueryClientProvider client={queries}>
       <ProgrammePanel
+        track="ijazah_track"
         enrollmentId={ENROLLMENT_ID}
         programme={{ state: 'offered', payBy: null, payReminderFrom: null }}
         zone={CAIRO}

@@ -179,7 +179,7 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
   it.each([null, undefined])('no section at all when the server answers %s', async (notes) => {
     mockApi.api.programme.get.query.mockResolvedValue(programme({ notes }));
     await renderIn('rtl', page());
-    expect(await screen.findByText('برنامج الإجازة')).toBeTruthy();
+    expect(await screen.findByRole('header', { name: 'مسار الإجازة' })).toBeTruthy();
     expect(texts()).not.toContain(TITLE[0]);
     expect(texts().some((text) => text.includes('يكتبها الشيخ'))).toBe(false);
   });

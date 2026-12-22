@@ -137,6 +137,20 @@ expo.dev (values there only, never in a file or a message):
 uploaded to EAS (it is ignored), so a value missing from the environment is
 missing from the build.
 
+**The trial on two phones, before the upload (the owner, 2026-12-22).** The
+`trial` profile is the `production` one, its environment, its channel and its
+EAS key included, built as an APK the phones install from a link: `npx eas-cli
+build -p android --profile trial`, from `apps/mobile`. It spends no version
+code, since nothing is uploaded to Play. It is not Play's internal test, whose
+members do not get the closed test until they leave it. Three checks belong to it:
+
+1. Its runtime version on expo.dev equals `npx expo-updates
+   runtimeversion:resolve --platform android` here («A fix without the store»).
+2. An update published to the channel `production` reaches it (T249), before any
+   store build listens on that channel.
+3. It is uninstalled from both phones before the app is installed from Play:
+   Play signs with another key, so Android refuses one over the other.
+
 **The version code.** `app.json`'s `version` is the name people see, semantic
 (`1.0.0`; `1.0.x` a fix, `1.x.0` features). `android.versionCode` is the number
 Play compares, and the one the minimum-build gate (T184) and Sentry's
@@ -495,13 +509,34 @@ so a hosted server sets `STORAGE_DRIVER=s3` with the five `S3_*` values.
 **Switch the payment mode to live** (003:T109; SRS DEC-87, ADR 0025 D7) —
 `PAYMENT_MODE` is required, `test` or `live`. In `test`, the closed test's
 mode, only gateway keys without the live marks start, and the phone and the
-console show «نسخة تجريبية». At the closed test's end, before launch, set
+console show «نسخة تجريبية». At the contract, which the gateway signs only
+once the app is in production, set
 `PAYMENT_MODE=live` with the gateway's live keys (`sk_live…`, `pk_live…`) and
 `PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID` from contracting, check that every
 teacher's payout account is verified (in `live` a checkout with no payee is
-refused), and restart; no code change. A mismatch refuses to start, naming the
+refused), and restart; no code change. **In `test` an approved teacher is shown
+and booked with no payout account (002:T251, SRS DEC-166); from the restart in
+`live` every teacher whose account the gateway has not verified disappears from
+the students' app**, so the onboarding (003:T128) and the teachers' own accounts
+come first. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
+
+**Before production: what the closed test changed goes back** (002:T253; the
+owner, 2026-12-22). Done in this order and ticked in T253, each checked on the
+phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
+
+| # | During the closed test | Before production |
+|---|---|---|
+| 1 | testers' accounts, teachers, bookings and chats | a clean database: a backup first, then migrate, seed, the administrators and the reviewer's accounts again, with the booking the reviewer needs |
+| 2 | settings changed for a trial | none carried: the seed's values, then the owner's prices and countries |
+| 3 | bookings open, paid with test cards | «الحجوزات الجديدة» **off** in the panel until `PAYMENT_MODE=live`: otherwise anyone books without paying. After 1 and 2, since the seed turns bookings on; **tried from the phone last, right before applying** |
+| 4 | Google's consent screen in «Testing», the owner's address as its support | «In production», with an address that is not personal |
+| 5 | reports marked `closed-test` | `production` in `SENTRY_ENVIRONMENT`, `VITE_SENTRY_ENVIRONMENT` and EAS's `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; the panel built again and a **new** store build, since both carry the value inside |
+| 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown), which is a code change: the mode alone decides it today |
+| 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» on every screen, a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
+
+T252's limits are not the test's: they stay.
 
 **Switch on prices in the student's currency** (the country batch, 006:T053 to
 T066; ADR 0031) — in this order, on each database:
@@ -1126,6 +1161,7 @@ Description=Ijazah backup
 Type=oneshot
 WorkingDirectory=<checkout>
 EnvironmentFile=/etc/ijazah/backup.env
+Environment=HOME=/root TMPDIR=/var/tmp
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts dump
 ExecStart=<pnpm> exec tsx scripts/ops/backup.ts copy-documents
 ExecStartPost=/usr/bin/curl -fsS -m 10 --retry 3 -o /dev/null ${BACKUP_HEARTBEAT_URL}
@@ -1168,7 +1204,8 @@ drill below did.
   nothing else (002:T222): a leaked backup token then deletes no dump younger than
   that, and the script's own prune at 14 days still passes. Never on `docs/` or
   `docs-gone/`: an erasure moves and deletes there. After the first run, check that
-  deleting the fresh dump with the backup's own token is refused.
+  deleting the fresh dump with the backup's own token is refused: R2 answers 409,
+  `ObjectLockedByBucketPolicy`.
 - **The region: Cloudflare R2, jurisdiction `eu`, for both buckets** (the owner,
   2026-12-17; research R-19). A jurisdiction bucket has its own endpoint,
   `https://<ACCOUNT_ID>.eu.r2.cloudflarestorage.com`, unreachable from the
@@ -1249,10 +1286,10 @@ tables and 809,798 rows compared, every count equal; one encrypted column
 (`admin_users.mfa_secret_encrypted` of the seeded administrator) read from the
 restored copy with the integrity database's `ENCRYPTION_KEY`. The programs ran
 inside the database container; the upload, the prune and the documents' copy
-are proved against an in-memory S3 (`tests/ops/backup.spec.ts`). Still the
-owner's: the first run against the real buckets once they exist, and PLAN.md's
-drill on the server in Phase 6 (restore a dump
-into a new database, check it as in step 4, and write the date here).
+are proved against an in-memory S3 (`tests/ops/backup.spec.ts`). On the
+server, 2026-12-22: the first run against the real buckets, that dump restored
+into a new database (68 tables, every count equal; dropped after), and the
+lock's refusal.
 
 ## Leaked credential
 

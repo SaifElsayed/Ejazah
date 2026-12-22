@@ -16,10 +16,14 @@
 // `rate_limit_address_one_time_code`; one counter per address per key, across its paths.
 //
 // R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset in two steps beside the one call, which
-// stays for old builds. `email.verifyResetCode` counts as `email.verifySignUpCode` does, the
-// address alone; `email.setNewPassword` counts as `email.resetPassword` does, the client address
+// stays for old builds. `email.verifyResetCode` counts as `email.verifySignUpCode` does;
+// `email.setNewPassword` counts as `email.resetPassword` does, the client address
 // and the budget first, and then, its input naming no address, the SHA-256 of its permit, as
 // `refresh` counts its token's.
+//
+// T252 (SRS NFR-SEC-10, DEC-167): the two code steps count the client address under
+// `rate_limit_address_authentication` before the e-mail, so one client trying codes on made-up
+// addresses is refused. They name no budget: a stranger who spent it would stop everyone's codes.
 import {
   emailSignInInput,
   emptyInput,
@@ -88,7 +92,7 @@ const email = createAppRouter({
   verifySignUpCode: publicProcedure({
     input: verifySignUpCodeInput,
     output: verifySignUpCodeOutput,
-    rateLimit: { key: oneTimeCode, subjectOf: byAddress },
+    rateLimit: { key: oneTimeCode, addressKey: addressAuthentication, subjectOf: byAddress },
   }).mutation(({ ctx, input }) =>
     ctx.services.identity.emailAuth.verifySignUpCode(input.email, input.code),
   ),
@@ -135,7 +139,7 @@ const email = createAppRouter({
   verifyResetCode: publicProcedure({
     input: verifyResetCodeInput,
     output: verifyResetCodeOutput,
-    rateLimit: { key: oneTimeCode, subjectOf: byAddress },
+    rateLimit: { key: oneTimeCode, addressKey: addressAuthentication, subjectOf: byAddress },
   }).mutation(({ ctx, input }) =>
     ctx.services.identity.emailAuth.verifyResetCode(input.email, input.code),
   ),

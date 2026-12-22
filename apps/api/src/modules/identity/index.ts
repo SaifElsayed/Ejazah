@@ -497,6 +497,9 @@ export {
   visibleTeachers,
 } from './visible-teachers.repository.js';
 
+/** 002:T251: the process's payment mode, by which the predicate asks for a payout account. */
+export { bindPayoutRequirement } from './payout-requirement.js';
+
 /** The administrator surface's `teachers` namespace (T068), mounted by `admin.router.ts`. */
 export { teachersRouter } from './teachers.router.js';
 /** The administrator surface's `students` namespace (T005 of specs/004-sessions), mounted there too. */

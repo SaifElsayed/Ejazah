@@ -256,7 +256,11 @@ const opened = async (direction: Direction) =>
 
 /** The panel has drawn: its title. */
 const shown = async (direction: Direction) =>
-  expect(await screen.findByText(said(direction, 'programme.teacher.title'))).toBeTruthy();
+  expect(
+    await screen.findByRole('header', {
+      name: said(direction, 'programme.teacher.title', { track: 'ijazah_track' }),
+    }),
+  ).toBeTruthy();
 
 /** Every word the screen draws or reads out (texts and accessibility labels), its marks taken out. */
 const everyWord = (rendered: Parameters<typeof nodesOf>[0]): string[] =>
@@ -278,7 +282,11 @@ describe('the marker (Q-3 (a))', () => {
     get().mockResolvedValue(programme());
     await renderIn('rtl', ui());
     expect(await screen.findByText(STUDENT)).toBeTruthy();
-    expect(screen.queryByText(ar('programme.teacher.title'))).toBeNull();
+    expect(
+      screen.queryByRole('header', {
+        name: ar('programme.teacher.title', { track: 'ijazah_track' }),
+      }),
+    ).toBeNull();
     expect(get()).not.toHaveBeenCalled();
   });
 });

@@ -177,7 +177,7 @@ Exists only for users holding the teacher role. 1:1 with the role.
 | approved_at | timestamptz, nullable | |
 | payout_account_ref_encrypted | bytea, nullable | The gateway's recipient reference, encrypted (R-DB-8). Never a raw account number. Set by payout setup after approval (FR-PAYG-13) |
 | payout_configured_at | timestamptz, nullable | When the teacher submitted payout setup |
-| payout_verified_at | timestamptz, nullable | When the gateway verified the account. NULL means not discoverable, not bookable, cannot publish (FR-PAYG-14, §3.7.1 predicate) |
+| payout_verified_at | timestamptz, nullable | When the gateway verified the account. NULL means not discoverable, not bookable, cannot publish (FR-PAYG-14, §3.7.1 predicate) *(2026-12-22, DEC-166: the predicate asks it in `live` payment mode only.)* |
 | average_rating | numeric(3,2), nullable | Cached exception #1 — recomputed on every review write |
 | review_count | int, default 0 | Cached with it |
 | application_submitted_at | timestamptz, nullable | The current application's submission; reapplying after a rejection sets it again (Phase 1 pass, migration `20261018000200`; specs/002-identity/data-model.md §3: the application is a state of the profile, not a table) |

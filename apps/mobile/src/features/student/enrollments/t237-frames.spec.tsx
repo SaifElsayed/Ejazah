@@ -241,9 +241,9 @@ describe('«اشتراكاتي»: the cards as drawn (diff B #20, #21)', () => {
       within(() => <Enrollments />),
       async (_rendered, direction) => {
         await waitFor(() =>
-          expect(shown(said(direction, 'student.enrollments.card.done', { done: 3, total: 8 }))).toBe(
-            true,
-          ),
+          expect(
+            shown(said(direction, 'student.enrollments.card.done', { done: 3, total: 8 })),
+          ).toBe(true),
         );
         expect(
           shown(
@@ -275,9 +275,9 @@ describe('«اشتراكاتي»: the cards as drawn (diff B #20, #21)', () => {
       within(() => <EnrollmentsEnded />),
       async (_rendered, direction) => {
         await waitFor(() =>
-          expect(shown(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 }))).toBe(
-            true,
-          ),
+          expect(
+            shown(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 })),
+          ).toBe(true),
         );
         expect(shown(said(direction, 'status.enrollment.completed'))).toBe(false);
         const again = screen.getByRole('button', {
@@ -316,10 +316,18 @@ describe('the details in each programme state open its own page (diff B #24–#2
             }),
           ),
         ).toBe(true);
-        expect(shown(weekly(direction, 6, formatTime('2026-12-12T08:00:00Z', CAIRO, localeOf(direction))))).toBe(true);
-        expect(shown(said(direction, 'programme.student.awaiting.held', { gender: 'male' }))).toBe(true);
+        expect(
+          shown(
+            weekly(direction, 6, formatTime('2026-12-12T08:00:00Z', CAIRO, localeOf(direction))),
+          ),
+        ).toBe(true);
+        expect(shown(said(direction, 'programme.student.awaiting.held', { gender: 'male' }))).toBe(
+          true,
+        );
         // The general panel is not drawn on this page.
-        expect(shown(said(direction, 'programme.student.title'))).toBe(false);
+        expect(shown(said(direction, 'programme.student.title', { track: 'ijazah_track' }))).toBe(
+          false,
+        );
       },
     );
   });
@@ -342,7 +350,9 @@ describe('the details in each programme state open its own page (diff B #24–#2
             ),
           ).toBe(true),
         );
-        expect(shown(said(direction, 'programme.student.awaiting.heldAgain', { gender: 'male' }))).toBe(true);
+        expect(
+          shown(said(direction, 'programme.student.awaiting.heldAgain', { gender: 'male' })),
+        ).toBe(true);
       },
     );
   });
@@ -365,7 +375,9 @@ describe('the details in each programme state open its own page (diff B #24–#2
         ).toBeTruthy();
         expect(shown(said(direction, 'student.enrollmentDetail.title'))).toBe(false);
         expect(
-          shown(said(direction, 'programme.student.offer.deadline', { when: when(direction, PAY_BY) })),
+          shown(
+            said(direction, 'programme.student.offer.deadline', { when: when(direction, PAY_BY) }),
+          ),
         ).toBe(true);
         expect(screen.getByTestId('sticky-footer')).toBeTruthy();
         await fireEvent.press(
@@ -402,7 +414,10 @@ describe('the details in each programme state open its own page (diff B #24–#2
 
   it('«انتهت مهلة دفع العرض»: the result screen, «احجز من جديد» and «اشتراكاتي»', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(
-      detail({ status: 'cancelled', programme: { state: 'closed', payBy: PAY_BY, payReminderFrom: null } }),
+      detail({
+        status: 'cancelled',
+        programme: { state: 'closed', payBy: PAY_BY, payReminderFrom: null },
+      }),
     );
     mockApi.api.programme.get.query.mockResolvedValue(
       programme({ state: 'closed', payBy: PAY_BY, offerLapsed: { bookAgainOpen: true } }),
@@ -411,14 +426,18 @@ describe('the details in each programme state open its own page (diff B #24–#2
       within(() => <EnrollmentDetail />),
       async (_rendered, direction) => {
         expect(
-          await screen.findByRole('header', { name: said(direction, 'programme.student.lapsed.title') }),
+          await screen.findByRole('header', {
+            name: said(direction, 'programme.student.lapsed.title'),
+          }),
         ).toBeTruthy();
         await fireEvent.press(
           screen.getByRole('button', { name: said(direction, 'student.enrollments.title') }),
         );
         expect(mockReplace).toHaveBeenLastCalledWith('/(student)/(tabs)/enrollments');
         await fireEvent.press(
-          screen.getByRole('button', { name: said(direction, 'programme.student.lapsed.bookAgain') }),
+          screen.getByRole('button', {
+            name: said(direction, 'programme.student.lapsed.bookAgain'),
+          }),
         );
         expect(mockPush).toHaveBeenLastCalledWith({
           pathname: '/(student)/discovery/[teacherId]',
@@ -452,17 +471,23 @@ describe('«حجز حلقة التقييم مجانًا» and «تم حجز حل
   it('the confirm page: the rows, the line, and «تأكيد الحجز» books free on the hold, then the result', async () => {
     mockParams = { track: 'recitation' };
     mockApi.api.checkout.current.query.mockResolvedValue(current);
-    mockApi.api.booking.assessment.bookFree.mutate.mockResolvedValue({ enrollmentId: ENROLLMENT_ID });
+    mockApi.api.booking.assessment.bookFree.mutate.mockResolvedValue({
+      enrollmentId: ENROLLMENT_ID,
+    });
     await inBothDirections(
       within(() => <FreeAssessmentConfirm />),
       async (_rendered, direction) => {
         expect(
-          await screen.findByText(said(direction, 'programme.student.freeConfirm.note', { gender: 'male' })),
+          await screen.findByText(
+            said(direction, 'programme.student.freeConfirm.note', { gender: 'male' }),
+          ),
         ).toBeTruthy();
         expect(shown(when(direction, ASSESSED_AT))).toBe(true);
         expect(shown(said(direction, 'programme.student.profile.free'))).toBe(true);
         await fireEvent.press(
-          screen.getByRole('button', { name: said(direction, 'programme.student.freeConfirm.confirm') }),
+          screen.getByRole('button', {
+            name: said(direction, 'programme.student.freeConfirm.confirm'),
+          }),
         );
         await waitFor(() =>
           expect(mockReplace).toHaveBeenLastCalledWith({
@@ -484,7 +509,9 @@ describe('«حجز حلقة التقييم مجانًا» and «تم حجز حل
       within(() => <FreeAssessmentConfirm />),
       async (_rendered, direction) => {
         expect(
-          await screen.findByText(said(direction, 'programme.student.freeConfirm.note', { gender: 'male' })),
+          await screen.findByText(
+            said(direction, 'programme.student.freeConfirm.note', { gender: 'male' }),
+          ),
         ).toBeTruthy();
         expect(mockApi.api.booking.assessment.bookFree.mutate).not.toHaveBeenCalled();
       },
@@ -493,13 +520,18 @@ describe('«حجز حلقة التقييم مجانًا» and «تم حجز حل
 
   it('the result: the title, the rows, «اشتراكاتي» and «الرئيسية»', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(
-      detail({ sessions: [{ ...assessment, status: 'scheduled' }], next: { ...assessment, status: 'scheduled' } }),
+      detail({
+        sessions: [{ ...assessment, status: 'scheduled' }],
+        next: { ...assessment, status: 'scheduled' },
+      }),
     );
     await inBothDirections(
       within(() => <AssessmentBooked />),
       async (_rendered, direction) => {
         expect(
-          await screen.findByRole('header', { name: said(direction, 'programme.student.booked.title') }),
+          await screen.findByRole('header', {
+            name: said(direction, 'programme.student.booked.title'),
+          }),
         ).toBeTruthy();
         expect(shown(when(direction, ASSESSED_AT))).toBe(true);
         expect(shown(TEACHER)).toBe(true);
@@ -507,7 +539,9 @@ describe('«حجز حلقة التقييم مجانًا» and «تم حجز حل
           screen.getByRole('button', { name: said(direction, 'student.enrollments.title') }),
         );
         expect(mockReplace).toHaveBeenLastCalledWith('/(student)/(tabs)/enrollments');
-        await fireEvent.press(screen.getByRole('button', { name: said(direction, 'common.action.home') }));
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.action.home') }),
+        );
         expect(mockReplace).toHaveBeenLastCalledWith('/(student)/(tabs)');
       },
     );

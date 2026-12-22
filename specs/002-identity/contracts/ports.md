@@ -15,7 +15,7 @@ gain the rows.
 
 **Constraints carried by the interface**: the verify operation takes the nonce the server minted (`auth.providerNonce`), and the service consumes its single-use mark before verifying, so a captured token and nonce replay nothing; it returns `emailVerified` as a
 separate boolean, so a caller cannot read an unverified email as an address
-(FR-121); it returns no token, so nothing a provider issued is stored except
+(FR-121), and `emailAuthoritative`, whether the provider runs that mailbox (T254); it returns no token, so nothing a provider issued is stored except
 the refresh token the revoke operation needs.
 
 **Selection**: `SIGN_IN_PROVIDER`, `fake` or `live` (002:T148, B50); `fake` is

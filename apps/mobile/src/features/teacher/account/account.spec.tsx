@@ -25,7 +25,7 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { getSession, setSession } from '../../../lib/session';
-import { fakeApi, tokens } from '../../shared/__tests__/api-double';
+import { fakeApi, livePayments, tokens } from '../../shared/__tests__/api-double';
 import { TeacherAccount, TeacherAccountSettings } from './index';
 
 let mockApi = fakeApi();
@@ -78,6 +78,7 @@ function withAccount(payout = me.teacher.payout) {
 
 beforeEach(async () => {
   mockApi = fakeApi();
+  livePayments(mockApi);
   mockApi.api.account.me.query.mockResolvedValue(me);
   await mockApi.sessions.store.write(tokens);
   mockSignOutProviders.mockReset().mockResolvedValue(undefined);
@@ -86,7 +87,8 @@ beforeEach(async () => {
 
 describe('TeacherAccount', () => {
   it('draws «حسابي» from its frame: the name, «التدريس», then the shared groups and sign-out (R2 T211)', async () => {
-    await inBothDirections(withAccount(), (_rendered, direction) => {
+    await inBothDirections(withAccount(), async (_rendered, direction) => {
+      await screen.findByText(said(direction, 'teacher.account.payout'));
       expect(
         screen.getByRole('header', { name: said(direction, 'teacher.account.title') }),
       ).toBeTruthy();
@@ -192,12 +194,23 @@ describe('TeacherAccount', () => {
   it('lists «حساب الاستلام» under teaching, «موثّق» once verified, and opens the payout (T078)', async () => {
     mockApi.api.teacher.payout.get.query.mockResolvedValue({ state: 'verified' });
     await inBothDirections(withAccount(), async (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'teacher.account.payout'))).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'teacher.account.payout'))).toBeTruthy();
       expect(await screen.findByText(said(direction, 'status.payout.verified'))).toBeTruthy();
     });
     await renderIn('rtl', withAccount()());
-    await fireEvent.press(screen.getByText(translate('ar', 'teacher.account.payout')));
+    await fireEvent.press(await screen.findByText(translate('ar', 'teacher.account.payout')));
     expect(mockPush).toHaveBeenCalledWith('/(teacher)/payout');
+  });
+
+  // T255 (SRS DEC-169): with trial payments no gateway can take an account, so the row is not there.
+  it('has no payout row with trial payments, and never asks for its state', async () => {
+    mockApi = fakeApi();
+    await inBothDirections(withAccount(), async (_rendered, direction) => {
+      await waitFor(() => expect(mockApi.value.client.publicConfig).toHaveBeenCalled());
+      expect(screen.getByText(said(direction, 'teacher.account.signature'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'teacher.account.payout'))).toBeNull();
+    });
+    expect(mockApi.api.teacher.payout.get.query).not.toHaveBeenCalled();
   });
 
   it.each([

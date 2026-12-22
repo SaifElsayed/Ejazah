@@ -1,4 +1,4 @@
-import { Children, Fragment, isValidElement, type ReactNode } from 'react';
+import { Children, cloneElement, Fragment, isValidElement, type ReactNode } from 'react';
 import { Image, Pressable, View, type ViewStyle } from 'react-native';
 
 import type { ColorScheme, ColorToken, MediaSize, TextStyle } from '../tokens';
@@ -228,7 +228,7 @@ export function Section({ title, action, children }: SectionProps) {
 
 export function List({ header, children }: ListProps) {
   const { color } = useTheme();
-  const rows = Children.toArray(flatten(children));
+  const rows = flatten(children);
   return (
     <View
       style={{
@@ -269,13 +269,18 @@ export function List({ header, children }: ListProps) {
   );
 }
 
-/** The rows of a List, through fragments. */
-function flatten(children: ReactNode): ReactNode[] {
-  return Children.toArray(children).flatMap((child) =>
-    isValidElement<{ children?: ReactNode }>(child) && child.type === Fragment
-      ? flatten(child.props.children)
-      : [child],
-  );
+/**
+ * The rows of a List, through fragments. A fragment numbers its rows from 0 as the List does, so each
+ * row's key carries its fragments' keys: two rows never share one.
+ */
+function flatten(children: ReactNode, within = ''): ReactNode[] {
+  return Children.toArray(children).flatMap((child) => {
+    if (!isValidElement<{ children?: ReactNode }>(child)) return [child];
+    const key = `${within}${child.key ?? ''}`;
+    return child.type === Fragment
+      ? flatten(child.props.children, key)
+      : [cloneElement(child, { key })];
+  });
 }
 
 const rowText: Readonly<Record<NonNullable<ListRowProps['tone']>, ColorToken>> = {

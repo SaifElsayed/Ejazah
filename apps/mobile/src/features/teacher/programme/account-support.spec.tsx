@@ -88,7 +88,7 @@ describe('«تواصل مع الدعم» on the teacher’s account (Q-6 (a))', 
   });
 
   it('says so when the address cannot be read', async () => {
-    mockApi.value.client.publicConfig.mockRejectedValueOnce(new Error('offline'));
+    mockApi.value.client.publicConfig.mockRejectedValue(new Error('offline'));
     await renderIn('rtl', ui());
     await fireEvent.press(screen.getByText(translate('ar', 'account.restricted.contactSupport')));
     expect(await screen.findByText(translate('ar', 'common.state.actionError'))).toBeTruthy();

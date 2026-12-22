@@ -146,9 +146,7 @@ describe('the programme package on the tab', () => {
         expect(
           screen.getAllByRole('button', {
             name: said(direction, 'teacher.packages.a11y.options', {
-              package: said(direction, 'programme.teacher.package.short', {
-                subject: said(direction, 'common.track.ijazahTrack'),
-              }),
+              package: said(direction, 'common.track.ijazahTrack'),
             }),
           }),
         ).toHaveLength(2);
@@ -162,9 +160,7 @@ describe('the programme package on the tab', () => {
       (
         await screen.findAllByRole('button', {
           name: ar('teacher.packages.a11y.options', {
-            package: ar('programme.teacher.package.short', {
-              subject: ar('common.track.ijazahTrack'),
-            }),
+            package: ar('common.track.ijazahTrack'),
           }),
         })
       )[0]!,
@@ -175,9 +171,7 @@ describe('the programme package on the tab', () => {
     expect(
       screen.getByText(
         ar('teacher.packages.deactivateSheet.title', {
-          package: ar('programme.teacher.package.short', {
-            subject: ar('common.track.ijazahTrack'),
-          }),
+          package: ar('common.track.ijazahTrack'),
         }),
       ),
     ).toBeTruthy();

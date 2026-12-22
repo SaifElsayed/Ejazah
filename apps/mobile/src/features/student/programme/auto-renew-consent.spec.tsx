@@ -172,6 +172,7 @@ const panel = (state: EnrollmentProgramme['state'], weeklyTimes?: number) => ():
   return (
     <QueryClientProvider client={queries}>
       <ProgrammePanel
+        track="ijazah_track"
         enrollmentId={ENROLLMENT_ID}
         programme={{ state, payBy: null, payReminderFrom: null }}
         zone={CAIRO}

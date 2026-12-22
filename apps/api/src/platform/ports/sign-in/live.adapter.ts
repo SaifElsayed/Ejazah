@@ -137,6 +137,7 @@ const claims = z.object({
   nonce: z.string().optional(),
   email: z.string().min(1).optional(),
   email_verified: z.unknown().optional(),
+  hd: z.unknown().optional(),
   name: z.string().min(1).optional(),
 });
 
@@ -145,6 +146,18 @@ const keySetAnswer = z.object({
     z.object({ kty: z.string(), kid: z.string().min(1), n: z.string(), e: z.string() }),
   ),
 });
+
+const GMAIL = '@gmail.com';
+
+/**
+ * Whether Google runs the mailbox of a verified address: Gmail, or a Workspace domain, which the
+ * token names in `hd` (Google, "Verify the Google ID token on your server side": it is authoritative
+ * for these alone; for any other address the password or another challenge is asked).
+ */
+function googleRuns(email: string, hostedDomain: unknown): boolean {
+  const workspace = typeof hostedDomain === 'string' && hostedDomain !== '';
+  return workspace || email.toLowerCase().endsWith(GMAIL);
+}
 
 export class LiveSignInAdapter implements SignInPort {
   readonly #audiences: ReadonlySet<string>;
@@ -229,11 +242,13 @@ export class LiveSignInAdapter implements SignInPort {
     if (proven.iat > now + TOKEN_CLOCK_SKEW_SECONDS) throw new Refusal('expiry');
     if (proven.nonce === undefined || !sameText(proven.nonce, nonce)) throw new Refusal('nonce');
 
+    const emailVerified = proven.email !== undefined && proven.email_verified === true;
     return {
       provider: 'google',
       subject: proven.sub,
       email: proven.email ?? null,
-      emailVerified: proven.email !== undefined && proven.email_verified === true,
+      emailVerified,
+      emailAuthoritative: emailVerified && googleRuns(proven.email ?? '', proven.hd),
       displayName: proven.name ?? null,
     };
   }

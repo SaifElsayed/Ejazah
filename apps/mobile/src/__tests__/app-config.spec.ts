@@ -11,6 +11,7 @@ import type { ExpoConfig } from 'expo/config';
 
 import app from '../../app.json';
 import { tokens } from '../design/tokens';
+import { DEFAULT_CHANNEL } from '../features/shared/push/binding';
 
 type AppConfig = (context: { readonly config: ExpoConfig }) => ExpoConfig;
 
@@ -82,10 +83,34 @@ describe('the store build’s updates, icon and opening screen', () => {
     expect(ignored).toContain('**/eas-environment-secrets/**');
   });
 
+  // The first release build stopped here (EAS 8dff8597, 2026-12-22): SDK 58 shrinks a release with R8,
+  // which refuses a class the video library names and does not carry. The rule names that class alone.
+  it('lets the release build pass the one class the video library leaves out, and no other', () => {
+    const module = join(__dirname, '../../modules/room-keep-alive/android');
+    const rules = readFileSync(join(module, 'consumer-rules.pro'), 'utf8')
+      .split('\n')
+      .filter((line) => line.trim() !== '' && !line.startsWith('#'));
+    expect(rules).toEqual(['-dontwarn livekit.org.jni_zero.JniZeroJni']);
+    expect(readFileSync(join(module, 'build.gradle'), 'utf8')).toContain(
+      "consumerProguardFiles 'consumer-rules.pro'",
+    );
+  });
+
   it('gives each EAS profile its own update channel', () => {
     const eas = require('../../eas.json') as { build: Record<string, { channel?: string }> };
     expect(eas.build['production']?.channel).toBe('production');
     expect(eas.build['development']?.channel).toBe('development');
+  });
+
+  // The owner's word of 2026-12-22: the two-phone trial runs the store build's own settings, as a
+  // file his phones install without Play. Anything else it set would make the trial prove less.
+  it('has a trial profile that is the production one, as an installable file', () => {
+    const eas = require('../../eas.json') as { build: Record<string, unknown> };
+    expect(eas.build['trial']).toEqual({
+      extends: 'production',
+      distribution: 'internal',
+      android: { buildType: 'apk' },
+    });
   });
 
   it('has one white icon, and an opening screen for light and for dark', () => {
@@ -106,6 +131,9 @@ describe('the store build’s updates, icon and opening screen', () => {
     expect(notifications?.[1]).toEqual({
       icon: './assets/icon/notification-icon.png',
       color: tokens.palette.green['600'],
+      // The channel the app makes («التنبيهات»): without it Android files a push that arrives while
+      // the app is closed under its own «Miscellaneous» (the phones day, r3 11).
+      defaultChannel: DEFAULT_CHANNEL,
     });
     expect(splash?.[1]).toMatchObject({
       image: './assets/splash/splash-light.png',

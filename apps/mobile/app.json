@@ -41,7 +41,8 @@
         "expo-notifications",
         {
           "icon": "./assets/icon/notification-icon.png",
-          "color": "#2f7a56"
+          "color": "#2f7a56",
+          "defaultChannel": "default"
         }
       ],
       "@react-native-google-signin/google-signin",

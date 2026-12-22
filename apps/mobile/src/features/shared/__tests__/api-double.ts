@@ -283,6 +283,14 @@ export function apiError(
 
 export const tokens = { accessToken: 'access-1', refreshToken: 'refresh-1' };
 
+/** 002:T255: `platform.publicConfig` as a server that takes real payments. */
+export function livePayments(fake: FakeApi): void {
+  const { publicConfig } = fake.value.client;
+  const trial = publicConfig.getMockImplementation();
+  if (trial === undefined) throw new Error('no public configuration to set the payment mode in');
+  publicConfig.mockImplementation(async () => ({ ...(await trial()), paymentMode: 'live' }));
+}
+
 /** 002:T250 (SRS DEC-165): `platform.publicConfig` as a server whose new bookings are turned off. */
 export function newBookingsOff(fake: FakeApi): void {
   const { publicConfig } = fake.value.client;

@@ -190,6 +190,9 @@ catalog.bindEgpView({
   rates: pricing.ratesInForce,
   discounts: countryDiscounts,
 });
+// 002:T251 (SRS DEC-166): in `test` payment mode an approved teacher is seen and booked with no payout
+// account, which only the gateway's onboarding could verify; in `live` it is required.
+identity.bindPayoutRequirement(config.PAYMENT_MODE);
 
 // Every operational number a job reads comes through this reader (FR-034); the worker refuses to
 // start without one. No value is read here: the store is filled by the seed (T074), and an empty

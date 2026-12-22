@@ -120,6 +120,43 @@ describe('List', () => {
   });
 });
 
+// The phones days (2.20, B-P4 16, r3 14; 2026-12-06 and 12-07): «حسابي» raised React's «two children
+// with the same key» once for each row a fragment holds, since each fragment numbered its rows from 0.
+describe('List, its rows inside fragments', () => {
+  it('gives every row a key of its own, so none is dropped or drawn twice', async () => {
+    const said = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const rows = (more: boolean) => (
+      <List header="القسم">
+        <ListRow label="الأول" />
+        <ListRow label="الثاني" />
+        <>
+          {more ? <ListRow label="الثالث" /> : null}
+          <>
+            <ListRow label="الرابع" />
+          </>
+        </>
+      </List>
+    );
+    try {
+      await inBothDirections(
+        () => rows(true),
+        async (rendered) => {
+          const labels = ['الأول', 'الثاني', 'الثالث', 'الرابع'];
+          for (const label of labels) expect(screen.getAllByText(label)).toHaveLength(1);
+          await rendered.rerender(rows(false));
+          expect(screen.queryByText('الثالث')).toBeNull();
+          for (const label of ['الأول', 'الثاني', 'الرابع']) {
+            expect(screen.getAllByText(label)).toHaveLength(1);
+          }
+        },
+      );
+      expect(said.mock.calls.filter(([line]) => String(line).includes('same key'))).toEqual([]);
+    } finally {
+      said.mockRestore();
+    }
+  });
+});
+
 describe('Summary', () => {
   it('lists label and value rows; the total is bold, the emphasis highlighted', async () => {
     await inBothDirections(
