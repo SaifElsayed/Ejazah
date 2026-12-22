@@ -385,9 +385,9 @@ describe('Main (003:T137)', () => {
   });
 
   // 005:T048 (decisions 11, 29; M11): the teacher's request waiting on the student's name
-  // (`certificateNameWanted`, 006:T047) is a row of «مطلوب منك» opening the enrollment, where the
-  // ijazah request's panel takes the name. The teacher is named by the student's own gender, as the
-  // first-time home names them: every pairing is of one gender (SRS §3.7).
+  // (`certificateNameWanted`, 006:T047) is a row of «مطلوب منك» opening the page that takes the
+  // name (002:T240). The teacher is named by the student's own gender, as the first-time home
+  // names them: every pairing is of one gender (SRS §3.7).
   describe('the certificate’s name wanted (005:T048)', () => {
     const certificateNameWanted = { enrollmentId: E2, teacher };
 
@@ -395,7 +395,7 @@ describe('Main (003:T137)', () => {
       ['female', female],
       ['male', male],
     ] as const)(
-      'draws its row by a %s student’s teachers, opening the enrollment',
+      'draws its row by a %s student’s teachers, opening the name’s page',
       async (gender, account) => {
         queries.setQueryData(ME_QUERY_KEY, account);
         mockApi.api.account.me.query.mockResolvedValue(account);
@@ -412,10 +412,7 @@ describe('Main (003:T137)', () => {
         await fireEvent.press(
           await screen.findByText(ar('student.home.required.certificateName', { gender })),
         );
-        expect(mockPush).toHaveBeenLastCalledWith({
-          pathname: '/(student)/enrollments/[id]',
-          params: { id: E2 },
-        });
+        expect(mockPush).toHaveBeenLastCalledWith('/(student)/enrollments/certificate-name');
       },
     );
 
