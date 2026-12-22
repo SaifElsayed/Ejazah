@@ -52,6 +52,8 @@
 // session to move (`MoveOneSheet`); the coming sessions' move requests show under the card
 // (`MoveRequestStates`), the student's opening its answer sheet, as his weekly request does.
 // «موعدك كل أسبوع» opens the weekly times (`TeacherTimes`) in their own sheet (st75's row).
+// 002:T239 (diff B #57, #58; D #40): «كل الحلقات» with its caption; a past session opens its page whatever
+// its result (`hasPastPage`), titled by its day.
 import type { ListedSession, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -78,6 +80,7 @@ import {
   AllSessions,
   DetailButtons,
   enrollmentProgress,
+  hasPastPage,
   PastSession,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
@@ -355,7 +358,8 @@ function Schedule({ enrollment }: { readonly enrollment: TeacherStudentsGetOutpu
 
 /**
  * A session by its day and time in the session's zone and the teacher's (never its stored number),
- * its status's badge and its lines; one that took place opens its past page, every other its page.
+ * its status's badge and its lines; one with a result opens its past page (`hasPastPage`), every other
+ * its page.
  */
 function SessionLine({
   enrollmentId,
@@ -386,7 +390,7 @@ function SessionLine({
         <SessionStatusBadge status={session.status} notHeldAgreed={session.notHeldAgreed} />
       }
       onPress={() =>
-        tookPlace(session)
+        hasPastPage(session, 'teacher')
           ? router.push({
               pathname: TEACHER_SESSIONS_ROUTE,
               params: { enrollmentId, session: session.sessionId },
@@ -395,11 +399,6 @@ function SessionLine({
       }
     />
   );
-}
-
-/** A session that took place («تمت»), which opens its past page. */
-function tookPlace(session: ListedSession): boolean {
-  return session.status === 'done' && session.notHeldAgreed !== true;
 }
 
 /**
@@ -414,10 +413,13 @@ export function TeacherEnrollmentSessions() {
   const asked = typeof params.session === 'string' ? params.session : undefined;
   const query = useTeacherEnrollment(enrollmentId);
   const me = useMe();
+  const format = useFormatters();
+  const packageName = usePackageName();
+  const partyName = usePartyName();
   const enrollment = query.data;
   const zone = me.data?.timezone;
   const past = enrollment?.sessions.find(
-    (session) => session.sessionId === asked && tookPlace(session),
+    (session) => session.sessionId === asked && hasPastPage(session, 'teacher'),
   );
   // 004:T105 (decision 6; M6): a session whose room ended before it settled, read again; settled as
   // anything but «تمت», or still not after the window, its own page replaces this one.
@@ -427,7 +429,7 @@ export function TeacherEnrollmentSessions() {
     listed?.status === 'scheduled',
     () => void query.refetch(),
   );
-  const toItsPage = listed !== undefined && !tookPlace(listed) && !settling;
+  const toItsPage = listed !== undefined && !hasPastPage(listed, 'teacher') && !settling;
   useEffect(() => {
     if (toItsPage) {
       router.replace({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: listed.sessionId } });
@@ -435,11 +437,15 @@ export function TeacherEnrollmentSessions() {
   }, [toItsPage]);
   const header = (
     <NavHeader
-      title={t(
-        asked === undefined
-          ? 'common.enrollmentDetails.allSessions'
-          : 'common.enrollmentDetails.pastSession',
-      )}
+      title={
+        past !== undefined && zone !== undefined
+          ? format.weekdayDate(past.startsAt, zone)
+          : t(
+              asked === undefined
+                ? 'common.enrollmentDetails.allSessions'
+                : 'common.enrollmentDetails.pastSession',
+            )
+      }
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
@@ -477,6 +483,7 @@ export function TeacherEnrollmentSessions() {
         <PastSession
           session={past}
           zone={zone}
+          who={partyName(enrollment.student, 'student')}
           when={<ZoneLines instant={past.startsAt} sessionZone={past.timezone} viewerZone={zone} />}
           badge={<SessionStatusBadge status={past.status} />}
           minutes={enrollment.summary.sessionDurationMinutes}
@@ -490,6 +497,11 @@ export function TeacherEnrollmentSessions() {
       header={header}
       sessions={enrollment.sessions}
       next={enrollment.next}
+      caption={{
+        subject: packageName(enrollment.summary),
+        who: partyName(enrollment.student, 'student'),
+        sessions: enrollment.summary.sessionCount,
+      }}
       renderRow={(session) => (
         <SessionLine
           key={session.sessionId}

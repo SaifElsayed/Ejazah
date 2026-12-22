@@ -505,13 +505,13 @@ describe('EnrollmentSessions: a session not yet settled after its room ended (00
     expect(mockReplace).not.toHaveBeenCalled();
   });
 
-  it('opens the session’s own page once it settled as anything else', async () => {
+  it('opens the session’s own page once it settled with no result (002:T239)', async () => {
     jest.useFakeTimers();
     await renderIn('rtl', within(() => <EnrollmentSessions />)());
     expect(await screen.findByText(line('rtl'))).toBeTruthy();
-    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'student_no_show' });
+    mockSessionGet.mockResolvedValue({ sessionId: ending.sessionId, status: 'cancelled_by_admin' });
     mockApi.api.enrollments.get.query.mockResolvedValue(
-      detail([thursday(1, 'done'), settled('student_no_show')]),
+      detail([thursday(1, 'done'), settled('cancelled_by_admin')]),
     );
     await advance(15_000);
     await waitFor(() => expect(mockReplace).toHaveBeenCalled());

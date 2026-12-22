@@ -713,16 +713,16 @@ describe('EnrollmentDetail', () => {
   });
 
   it('opens the pre-session screen from a session (004:T020)', async () => {
-    const pressed = { ...sessions[0]!, status: 'disputed' } as ListedSession;
+    const pressed = { ...sessions[0]!, status: 'cancelled_by_admin' } as ListedSession;
     mockApi.api.enrollments.get.query.mockResolvedValue({
       ...ongoing,
       ijazahRequest: null,
       sessions: [pressed, ...sessions.slice(1)],
     });
-    // 003:T140: a past session opens from «كل الحلقات» › «السابقة»; one not held as «تمت» opens its page.
+    // 003:T140: a past session opens from «كل الحلقات» › «السابقة»; one with no result opens its page (002:T239).
     await renderIn('rtl', within(<EnrollmentSessions />)());
     await fireEvent.press(await screen.findByText(said('rtl', 'common.enrollmentDetails.past')));
-    await fireEvent.press(await screen.findByText(said('rtl', 'status.session.disputed')));
+    await fireEvent.press(await screen.findByText(said('rtl', 'status.session.cancelledByAdmin')));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(student)/sessions/[id]',
       params: { id: pressed.sessionId },

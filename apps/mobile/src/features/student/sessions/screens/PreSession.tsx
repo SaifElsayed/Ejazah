@@ -10,25 +10,39 @@
 // 006:T030 (B-FA; SRS DEC-118; FR-755 to FR-757): the assessment's panel (`AssessmentPanel`): its
 // postponement, «الجلسة لم تتم», and, after the teacher postponed it, «لا يوجد موعد مناسب» with the chat.
 // Run 2 (Q-p2 (a)): from `noTimeCancelOpensAt` on, the cancel for no suitable time (`AssessmentEnd`).
-import { useLocalSearchParams } from 'expo-router';
+//
+// 002:T239 (diff B #50; `mkp`, app.js:171): while a make-up on the teacher's make-up times is to be chosen,
+// the session's page is «موعد التعويض»: nothing is left to join, so only the panels, the choice first.
+import type { SessionsGetOutput } from '@ijazah/contracts';
+import { router, useLocalSearchParams } from 'expo-router';
+import type { ReactNode } from 'react';
 
+import { NavHeader } from '../../../../design/primitives';
+import { useT } from '../../../../i18n';
+import { useTeacherName } from '../../../../lib/party';
 import { STUDENT_CHAT_ROUTE } from '../../chat/api';
 import { AssessmentEnd } from '../../programme';
-import { StudentRemedyPanel } from '../../remedies';
+import { StudentRemedyPanel, studentRemedyShown } from '../../remedies';
 import { AssessmentPanel } from '../../../shared/assessment';
+import { ReportEntry } from '../../../shared/reports';
 import { PreSessionScreen, useSessionRead } from '../../../shared/room';
+import { StackScreen } from '../../../shared/screen';
 import { CancellationPanel, DisputePanel } from '../../../shared/sessions';
 import { STUDENT_ROOM_ROUTE } from '../api';
 
 export function PreSession() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = typeof id === 'string' ? id : '';
-  const enrollmentId = useSessionRead(sessionId).data?.enrollmentId;
-  return (
-    <PreSessionScreen counterpartyRole="teacher" roomRoute={STUDENT_ROOM_ROUTE}>
+  const session = useSessionRead(sessionId).data;
+  const enrollmentId = session?.enrollmentId;
+  const choosing =
+    session?.remedy !== undefined &&
+    studentRemedyShown(session.remedy, session.status)?.picksMakeupTime === true;
+  const panels = (
+    <>
       <CancellationPanel sessionId={sessionId} viewer="student" />
-      <DisputePanel sessionId={sessionId} />
-      <StudentRemedyPanel sessionId={sessionId} />
+      <DisputePanel sessionId={sessionId} viewer="student" />
+      {choosing ? null : <StudentRemedyPanel sessionId={sessionId} />}
       <AssessmentPanel
         sessionId={sessionId}
         viewer="student"
@@ -39,6 +53,55 @@ export function PreSession() {
               noTimeCancel: <AssessmentEnd enrollmentId={enrollmentId} action="noSuitableTime" />,
             })}
       />
+    </>
+  );
+  if (choosing) {
+    return (
+      <MakeupPage session={session}>
+        <StudentRemedyPanel sessionId={sessionId} />
+        {panels}
+      </MakeupPage>
+    );
+  }
+  return (
+    <PreSessionScreen counterpartyRole="teacher" roomRoute={STUDENT_ROOM_ROUTE}>
+      {panels}
     </PreSessionScreen>
+  );
+}
+
+function MakeupPage({
+  session,
+  children,
+}: {
+  readonly session: SessionsGetOutput;
+  readonly children: ReactNode;
+}) {
+  const t = useT();
+  const teacherName = useTeacherName();
+  return (
+    <StackScreen
+      header={
+        <NavHeader
+          title={t('student.makeupTimes.page')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+          trailing={
+            <ReportEntry
+              target={{
+                userId: session.counterparty.userId,
+                role: 'teacher',
+                name: teacherName({
+                  displayNameOrNull: session.counterparty.displayName,
+                  deleted: session.counterparty.deleted,
+                }),
+                place: { context: 'session', sessionId: session.sessionId },
+              }}
+            />
+          }
+        />
+      }
+    >
+      {children}
+    </StackScreen>
   );
 }

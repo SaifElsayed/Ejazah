@@ -56,6 +56,9 @@
 // (`MoveOneSheet`), «موعدك كل أسبوع» the weekly change's sheet (`WeeklyChangeSheet`); the coming
 // sessions' move requests show under the card (`MoveRequestStates`), and the teacher's weekly request
 // opens its answer sheet.
+// 002:T239 (diff B #39, #40, #52, #55, #64): «كل الحلقات» with its caption; a past session opens its page
+// whatever its result (`hasPastPage`), titled by its day; an enrollment ended after a complaint says so
+// in a banner with the note, in place of the administrator's line, and its row counts its sessions.
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
@@ -82,7 +85,9 @@ import {
   AllSessions,
   DetailButtons,
   enrollmentProgress,
+  hasPastPage,
   PastSession,
+  resultCount,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
 import {
@@ -92,6 +97,7 @@ import {
   PostponePanel,
   usePostponementOn,
 } from '../../../shared/postponement';
+import { usePackageName } from '../../../shared/packages';
 import { useAskForPush } from '../../../shared/push';
 import { useSettling } from '../../../shared/room';
 import { StackScreen } from '../../../shared/screen';
@@ -105,12 +111,12 @@ import {
   programmePageOf,
   useProgramme,
 } from '../../programme';
-import { RemedyStatusLine } from '../../remedies';
+import { RemedyStatusLine, StudentRemedyPanel } from '../../remedies';
 import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { useOnline } from '../../../../lib/online';
 import { avatarNameOf, usePartyName, useTeacherName } from '../../../../lib/party';
 import { enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
-import { ComplaintPanel } from '../components/ComplaintPanel';
+import { ComplaintEnded, ComplaintPanel, useComplaintDecision } from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
 import { EnrollmentTimes } from '../components/EnrollmentTimes';
 import { EndedByAdmin } from '../components/EndedByAdmin';
@@ -161,6 +167,7 @@ export function EnrollmentDetail() {
   useAskForPush(read.data !== undefined);
   const programme = useProgramme(enrollmentId, read.data?.programme !== undefined).data;
   const teacherName = useTeacherName();
+  const decision = useComplaintDecision(enrollmentId).data?.decision;
   const header = (
     <NavHeader
       title={t('student.enrollmentDetail.title')}
@@ -182,6 +189,8 @@ export function EnrollmentDetail() {
     );
   }
   const shown = read.data;
+  const complaintNote =
+    decision?.outcome === 'ended' && shown.status !== 'confirmed' ? decision.note : undefined;
   const page =
     shown.programme === undefined || programme === undefined ? null : programmePageOf(programme);
   if (page !== null && programme !== undefined) {
@@ -196,6 +205,7 @@ export function EnrollmentDetail() {
       <Overview
         enrollment={shown}
         zone={zone}
+        complaintNote={complaintNote}
         pendingBadge={
           isAwaitingPayment(shown) ? (
             <PendingOrderBadge
@@ -206,6 +216,7 @@ export function EnrollmentDetail() {
           ) : undefined
         }
       />
+      {complaintNote === undefined ? null : <ComplaintEnded note={complaintNote} />}
       {read.over && isAwaitingPayment(shown) && orders.isConfirming(shown.enrollmentId) ? (
         <ConfirmingNotice enrollmentId={shown.enrollmentId} onCheckAgain={read.retry} />
       ) : null}
@@ -234,6 +245,9 @@ export function EnrollmentDetail() {
       <UpcomingSessions
         sessions={shown.sessions}
         next={shown.next}
+        {...(shown.status === 'confirmed' || isAwaitingPayment(shown)
+          ? {}
+          : { count: resultCount(shown.sessions) })}
         renderRow={(session) => (
           <SessionRow
             key={session.sessionId}
@@ -317,10 +331,13 @@ function Buttons({
 function Overview({
   enrollment,
   zone,
+  complaintNote,
   pendingBadge,
 }: {
   readonly enrollment: EnrollmentsGetOutput;
   readonly zone: string;
+  /** 002:T239 (st135): the note of the complaint that ended it, said by its own banner. */
+  readonly complaintNote: string | undefined;
   readonly pendingBadge: ReactNode;
 }) {
   const t = useT();
@@ -356,13 +373,24 @@ function Overview({
         <View style={{ flex: 1, minWidth: 0 }}>
           <Text variant="headline">{partyName(enrollment.teacher, 'teacher')}</Text>
         </View>
-        <EnrollmentStatusBadge
-          status={enrollment.status}
-          paused={enrollment.paused}
-          pending={pendingBadge}
-        />
+        {complaintNote === undefined ? (
+          <EnrollmentStatusBadge
+            status={enrollment.status}
+            paused={enrollment.paused}
+            pending={pendingBadge}
+          />
+        ) : (
+          <Badge label={t('status.enrollment.ended')} tone="neutral" />
+        )}
       </View>
-      <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
+      {complaintNote === undefined ? (
+        <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
+      ) : enrollment.endedByAdmin === undefined ||
+        enrollment.endedByAdmin.reason === complaintNote ? null : (
+        <Text variant="callout" tone="muted">
+          {enrollment.endedByAdmin.reason}
+        </Text>
+      )}
       <PayReminder programme={enrollment.programme} zone={zone} />
       <PackageLine summary={enrollment.summary} />
       {enrollment.programme === undefined ? (
@@ -379,7 +407,12 @@ function Overview({
       {progress === null ? null : (
         <View style={{ gap: tokens.space['2'] }}>
           <Text variant="caption" tone="muted">
-            {t('common.format.progress', { done: progress.n, total: progress.m })}
+            {t(
+              complaintNote === undefined
+                ? 'common.format.progress'
+                : 'student.enrollmentDetail.endedProgress',
+              { done: progress.n, total: progress.m },
+            )}
           </Text>
           {/* B3: the design's one bar (`prog`), «{n} من {m}» above it. */}
           <Progress done={progress.n} total={progress.m} segments={false} />
@@ -523,7 +556,7 @@ function AssessmentNotes({
 
 /**
  * A session by its day and time in both zones (never its stored number), its status's badge and its
- * lines; one that took place opens its past page, every other its session's page.
+ * lines; one with a result opens its past page (`hasPastPage`), every other its session's page.
  */
 function SessionRow({
   enrollmentId,
@@ -552,7 +585,7 @@ function SessionRow({
       }
       trailing={<Badge label={t(badge.label)} tone={badge.tone} />}
       onPress={() =>
-        tookPlace(session)
+        hasPastPage(session, 'student')
           ? router.push({
               pathname: STUDENT_SESSIONS_ROUTE,
               params: { id: enrollmentId, session: session.sessionId },
@@ -561,11 +594,6 @@ function SessionRow({
       }
     />
   );
-}
-
-/** A session that took place («تمت»), which opens its past page. */
-function tookPlace(session: ListedSession): boolean {
-  return session.status === 'done' && session.notHeldAgreed !== true;
 }
 
 /**
@@ -578,10 +606,13 @@ export function EnrollmentSessions() {
   const params = useLocalSearchParams<{ session?: string }>();
   const me = useMe();
   const enrollment = useEnrollment(enrollmentId, false);
+  const format = useFormatters();
+  const packageName = usePackageName();
+  const teacherName = useTeacherName();
   const zone = me.data?.timezone;
   const asked = typeof params.session === 'string' ? params.session : undefined;
   const past = enrollment.data?.sessions.find(
-    (session) => session.sessionId === asked && tookPlace(session),
+    (session) => session.sessionId === asked && hasPastPage(session, 'student'),
   );
   const listed = enrollment.data?.sessions.find((session) => session.sessionId === asked);
   const settling = useSettling(
@@ -589,7 +620,7 @@ export function EnrollmentSessions() {
     listed?.status === 'scheduled',
     () => void enrollment.refetch(),
   );
-  const toItsPage = listed !== undefined && !tookPlace(listed) && !settling;
+  const toItsPage = listed !== undefined && !hasPastPage(listed, 'student') && !settling;
   useEffect(() => {
     if (toItsPage) {
       router.replace({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: listed.sessionId } });
@@ -597,11 +628,15 @@ export function EnrollmentSessions() {
   }, [toItsPage]);
   const header = (
     <NavHeader
-      title={t(
-        asked === undefined
-          ? 'common.enrollmentDetails.allSessions'
-          : 'common.enrollmentDetails.pastSession',
-      )}
+      title={
+        past !== undefined && zone !== undefined
+          ? format.weekdayDate(past.startsAt, zone)
+          : t(
+              asked === undefined
+                ? 'common.enrollmentDetails.allSessions'
+                : 'common.enrollmentDetails.pastSession',
+            )
+      }
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
@@ -640,11 +675,14 @@ export function EnrollmentSessions() {
         <PastSession
           session={past}
           zone={zone}
+          who={teacherName(enrollment.data.teacher)}
           when={<SessionWhen session={past} zone={zone} />}
           badge={<Badge label={t(badge.label)} tone={badge.tone} />}
           minutes={enrollment.data.summary.sessionDurationMinutes}
           viewer="student"
-        />
+        >
+          <StudentRemedyPanel sessionId={past.sessionId} />
+        </PastSession>
       </StackScreen>
     );
   }
@@ -654,6 +692,11 @@ export function EnrollmentSessions() {
       header={header}
       sessions={shown.sessions}
       next={shown.next}
+      caption={{
+        subject: packageName(shown.summary),
+        who: teacherName(shown.teacher),
+        sessions: shown.summary.sessionCount,
+      }}
       renderRow={(session) => (
         <SessionRow
           key={session.sessionId}

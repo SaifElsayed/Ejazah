@@ -8,9 +8,11 @@ export { PastSession } from './components/PastSession';
 export { UpcomingSessions } from './components/UpcomingSessions';
 export {
   enrollmentProgress,
+  hasPastPage,
   PAST_PAGE,
   pastOf,
   type PlacedSession,
+  resultCount,
   sessionPlace,
   UPCOMING_SHOWN,
   upcomingOf,

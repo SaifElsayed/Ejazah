@@ -279,7 +279,7 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
 
   it('opens the pre-session screen from a session (004:T020)', async () => {
     mockPush.mockClear();
-    const pressed = { ...wednesday(1), status: 'disputed' } as ListedSession;
+    const pressed = { ...wednesday(1), status: 'cancelled_by_admin' } as ListedSession;
     get().mockResolvedValue(
       enrollment({
         summary: {
@@ -300,7 +300,9 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
       await fireEvent.press(
         await screen.findByText(said(direction, 'common.enrollmentDetails.past')),
       );
-      await fireEvent.press(await screen.findByText(said(direction, 'status.session.disputed')));
+      await fireEvent.press(
+        await screen.findByText(said(direction, 'status.session.cancelledByAdmin')),
+      );
       expect(mockPush).toHaveBeenCalledWith({
         pathname: '/(teacher)/sessions/[id]',
         params: { id: pressed.sessionId },
