@@ -11,6 +11,7 @@ import type { ExpoConfig } from 'expo/config';
 
 import app from '../../app.json';
 import { tokens } from '../design/tokens';
+import { DEFAULT_CHANNEL } from '../features/shared/push/binding';
 
 type AppConfig = (context: { readonly config: ExpoConfig }) => ExpoConfig;
 
@@ -117,6 +118,9 @@ describe('the store build’s updates, icon and opening screen', () => {
     expect(notifications?.[1]).toEqual({
       icon: './assets/icon/notification-icon.png',
       color: tokens.palette.green['600'],
+      // The channel the app makes («التنبيهات»): without it Android files a push that arrives while
+      // the app is closed under its own «Miscellaneous» (the phones day, r3 11).
+      defaultChannel: DEFAULT_CHANNEL,
     });
     expect(splash?.[1]).toMatchObject({
       image: './assets/splash/splash-light.png',

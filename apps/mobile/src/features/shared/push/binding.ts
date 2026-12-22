@@ -30,7 +30,7 @@ export interface PushBinding {
 }
 
 /** Android's channel the pushes arrive on. */
-const DEFAULT_CHANNEL = 'default';
+export const DEFAULT_CHANNEL = 'default';
 
 /** The stand-in: nothing to ask on this build, and no token. */
 export const standInPush: PushBinding = {
