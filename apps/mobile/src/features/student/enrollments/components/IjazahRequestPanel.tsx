@@ -8,8 +8,8 @@
 //
 // 002:T240 (diff B #70 to #73; frames st150 to st153): the section «الإجازة», its card naming the
 // ijazah «برواية …» beside the state's badge, and one line for each state: under review it names the
-// teacher who asked, issued it says the day, and not approved it says whom to ask for the reason (a
-// deleted teacher is not one). «عرض الإجازة» opens «إجازتك» and «أدخل اسمك» the name's page.
+// teacher who asked, issued it says the day, and not approved it sends the student to support for
+// the reason, as the chat is closed by then (PR #183 r1 m1). «عرض الإجازة» opens «إجازتك» and «أدخل اسمك» the name's page.
 import type { EnrollmentsGetOutput } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { View } from 'react-native';
@@ -78,10 +78,7 @@ export function IjazahRequestPanel({
       issued === undefined
         ? ''
         : t('student.ijazahRequest.issued', { date: format.date(issued.issuedAt, zone) }),
-    rejected: () =>
-      enrollment.teacher.deleted
-        ? t('student.ijazahRequest.rejectedAlone')
-        : t('student.ijazahRequest.rejected', { teacher }),
+    rejected: () => t('student.ijazahRequest.rejected'),
     revoked: () => t('student.certificate.revoked.title'),
   };
   const badge = BADGE[state];

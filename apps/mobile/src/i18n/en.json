@@ -2045,8 +2045,7 @@
       "issued": "Your ijazah was issued on {date}.",
       "pending": "{teacher} requested your ijazah, and the administration reviews it before it is issued.",
       "preparing": "Your ijazah was approved and is being prepared. It appears here and in “My ijazahs” once issued.",
-      "rejected": "The administration did not approve the ijazah request. To learn why, message {teacher}.",
-      "rejectedAlone": "The administration did not approve the ijazah request.",
+      "rejected": "The administration did not approve the ijazah request. To learn why, contact support.",
       "riwaya": "In the riwaya of {riwaya}"
     },
     "makeupChoice": {
@@ -2385,10 +2384,10 @@
       "daysSeparator": ", ",
       "disableSheet": {
         "booked": "Booked",
-        "bookedLine": "{student} · until {date}",
+        "bookedLine": "{student} · last session {date}",
         "confirm": "Stop booking",
         "contextLine": "{day} · {time}",
-        "text": "No new student can book it. {student} completes the sessions on it until the subscription ends on {date}, and you can open it to booking whenever you wish.",
+        "text": "No new student can book it. {student} completes the sessions on it; the last one booked so far is on {date}. You can open it to booking whenever you wish.",
         "textBooked": "No new student can book it. Sessions booked on it keep their times, and you can open it to booking whenever you wish.",
         "title": "Stop booking on the {day} {time} slot?"
       },

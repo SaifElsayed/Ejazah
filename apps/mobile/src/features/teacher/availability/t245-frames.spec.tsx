@@ -304,8 +304,8 @@ describe('«إيقاف الحجز» on a booked time (te84)', () => {
         'السبت · 6:00 م',
         '45 دقيقة',
         'محجوز',
-        'يوسف أحمد · حتى 26 ديسمبر 2026',
-        'لن يحجزه طالب جديد. يوسف أحمد يكمل حلقاته عليه حتى ينتهي اشتراكه في 26 ديسمبر 2026، ويمكنك فتح الحجز عليه متى شئت.',
+        'يوسف أحمد · آخر حلقة 26 ديسمبر 2026',
+        'لن يحجزه طالب جديد. يوسف أحمد يكمل حلقاته عليه، وآخر حلقة محجوزة عليه الآن في 26 ديسمبر 2026، ويمكنك فتح الحجز عليه متى شئت.',
       ]),
     );
     expect(styleOf(screen.getByRole('button', { name: 'إيقاف الحجز' }))['backgroundColor']).toBe(
@@ -327,7 +327,7 @@ describe('«إيقاف الحجز» on a booked time (te84)', () => {
       booking: { student: { displayNameOrNull: null, deleted: true }, until: '2026-12-26' },
     };
     const texts = textsOf(await renderIn('rtl', sheet(gone)()));
-    expect(texts).toContain('طالب محذوف · حتى 26 ديسمبر 2026');
+    expect(texts).toContain('طالب محذوف · آخر حلقة 26 ديسمبر 2026');
     expect(texts.some((text) => text.includes('يكمل حلقاته'))).toBe(false);
   });
 });

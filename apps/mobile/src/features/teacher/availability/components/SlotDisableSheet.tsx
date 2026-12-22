@@ -2,7 +2,7 @@
 // disabled. It is no longer offered for new holds, the sessions booked on it keep their times, and
 // it can be enabled again. «إلغاء» returns to the editor, as does dismissing the sheet.
 // 002:T245 (diff E G4; te84): the slot and who holds it as two rows, and the text naming the student
-// and the last day (`booking`); the confirm primary, as it can be undone. A slot held by an unpaid
+// and the last session booked on it so far, not an end (`booking`; PR #183 r1 m2); the confirm primary, as it can be undone. A slot held by an unpaid
 // booking alone, a deleted student, or an older server: the text without a name.
 // 006:T028 (B-FA; the owner's «موافق عالكل» of 2026-12-01): a slot a recitation renewal holds keeps its
 // confirm disabled under the caption, should the sheet open on it.

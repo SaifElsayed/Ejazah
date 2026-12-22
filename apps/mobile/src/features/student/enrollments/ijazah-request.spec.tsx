@@ -263,9 +263,7 @@ describe('EnrollmentDetail: the ijazah request (T020, FR-608)', () => {
       expect(screen.getByText(said(direction, 'student.certificate.title'))).toBeTruthy();
       const badge = screen.getByText(said(direction, 'status.ijazah.rejected'));
       expect(styleOf(badge)['color']).not.toBe(colour('light', 'danger'));
-      expect(
-        screen.getByText(said(direction, 'student.ijazahRequest.rejected', { teacher: TEACHER })),
-      ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'student.ijazahRequest.rejected'))).toBeTruthy();
       expect(screen.queryByText(reason)).toBeNull();
       expect(
         screen.queryByRole('button', { name: said(direction, 'student.ijazahRequest.enterName') }),
@@ -277,13 +275,13 @@ describe('EnrollmentDetail: the ijazah request (T020, FR-608)', () => {
     expect(list).not.toHaveBeenCalled();
   });
 
-  it('rejected, the teacher’s account deleted: nobody is named to write to', async () => {
+  it('rejected, the teacher’s account deleted: the same line, support the one to ask', async () => {
     get().mockResolvedValue(
       detail({ status: 'rejected' }, { displayNameOrNull: null, deleted: true }),
     );
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(
-        await screen.findByText(said(direction, 'student.ijazahRequest.rejectedAlone')),
+        await screen.findByText(said(direction, 'student.ijazahRequest.rejected')),
       ).toBeTruthy();
     });
   });
