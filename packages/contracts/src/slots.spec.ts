@@ -133,3 +133,25 @@ describe('the outputs', () => {
     expect(parsed).not.toHaveProperty('teacherUserId');
   });
 });
+
+// 002:T245 (diff E G4): who a booked slot is held by, and until when; an older server says neither.
+describe('teacherSlot’s booking (002:T245)', () => {
+  const booking = {
+    student: { displayNameOrNull: 'يوسف أحمد', deleted: false },
+    until: '2026-12-26',
+  };
+
+  it('takes the student and a calendar date, a deleted student with no name, and none at all', () => {
+    expect(teacherSlot.parse({ ...slot, state: 'booked', booking }).booking).toStrictEqual(booking);
+    const gone = { student: { displayNameOrNull: null, deleted: true }, until: '2026-12-26' };
+    expect(teacherSlot.parse({ ...slot, state: 'booked', booking: gone }).booking).toStrictEqual(
+      gone,
+    );
+    expect(teacherSlot.parse(slot)).not.toHaveProperty('booking');
+  });
+
+  it('refuses an instant as the last day', () => {
+    const until = '2026-12-26T16:00:00.000Z';
+    expect(teacherSlot.safeParse({ ...slot, booking: { ...booking, until } }).success).toBe(false);
+  });
+});

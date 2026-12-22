@@ -43,3 +43,49 @@ export async function packageHasEnrollment(
   });
   return enrollment !== null;
 }
+
+/** A confirmed enrollment meeting on a slot (002:T245). */
+export interface SlotBookingRow {
+  readonly slotId: string;
+  readonly enrollmentId: string;
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+}
+
+/**
+ * 002:T245: of `slotIds`, the confirmed enrollments meeting on each, by the enrollment's own slot or
+ * one of its current weekly times (006:T039), in two statements whatever the slots' number. One whose
+ * time was given back holds nothing (006:T047); an unpaid booking has no session yet, so no end.
+ */
+export async function bookedEnrollmentsOn(
+  tx: Pick<Transaction, 'enrollment' | 'enrollmentSlot'>,
+  slotIds: readonly string[],
+): Promise<SlotBookingRow[]> {
+  if (slotIds.length === 0) return [];
+  const booked = { status: 'confirmed' as const, slotReleasedAt: null };
+  const [own, weekly] = await Promise.all([
+    tx.enrollment.findMany({
+      where: { slotId: { in: [...slotIds] }, ...booked },
+      select: { id: true, slotId: true, studentUserId: true, teacherUserId: true },
+    }),
+    tx.enrollmentSlot.findMany({
+      where: {
+        slotId: { in: [...slotIds] },
+        replacedAt: null,
+        enrollment: { ...booked, deletedAt: null },
+      },
+      select: {
+        slotId: true,
+        enrollment: { select: { id: true, studentUserId: true, teacherUserId: true } },
+      },
+    }),
+  ]);
+  return [
+    ...own.map(({ id, ...row }) => ({ ...row, enrollmentId: id })),
+    ...weekly.map(({ slotId, enrollment: { id, ...parties } }) => ({
+      ...parties,
+      slotId,
+      enrollmentId: id,
+    })),
+  ];
+}

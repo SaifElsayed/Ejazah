@@ -1,9 +1,11 @@
-// T022 (FR-313; components.md DayBlock): a weekday with its slots, today's on the surface colour,
-// and the legend's three swatches. A slot reads «{time} · {minutes} د» in its own zone, labelled
-// for a screen reader with its day, its time and its state; every slot opens the editor, a booked
-// one to be disabled (the owner's decision of 2026-11-02, B26). While the teacher is not published, a
-// day with an active slot carries «غير منشورة» beside its name, as an active package does (T069,
-// FR-315).
+// T022 (FR-313; components.md DayBlock): a weekday with its slots. A slot reads «{time} · {minutes} د»
+// in its own zone, labelled for a screen reader with its day, its time and its state; every slot
+// opens the editor, a booked one to be disabled (the owner's decision of 2026-11-02, B26). While the
+// teacher is not published, a day with an active slot carries «غير منشورة», as an active package does
+// (T069, FR-315).
+// 002:T245 (diff E G1; frame te47, `day2`): the day is a row of the week's list, its name in a column
+// with «اليوم» under today's, its slots beside it; and how many are booked and free, two pills over
+// the week in place of the swatches under it.
 // 006:T028 (B-FA; the owner's addition 2 and «موافق عالكل» of 2026-12-01): a slot a recitation renewal
 // holds says under the day whose renewal and until when (`renewalHold`); it still opens the editor,
 // where its buttons are drawn disabled.
@@ -50,56 +52,65 @@ export function DayBlock({
 }) {
   const t = useT();
   const format = useFormatters();
-  const { color } = useTheme();
   const day = format.weekday(dayOfWeek);
   return (
     <View
       style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
         gap: tokens.space['2'],
-        paddingVertical: tokens.space['3'],
-        // `.day-block` runs to the screen's edges, its content on the gutter.
-        marginHorizontal: -tokens.layout.gutter,
-        paddingHorizontal: tokens.layout.gutter,
-        borderBottomWidth: tokens.borderWidth.hairline,
-        borderColor: color.border,
-        ...(today ? { backgroundColor: color.surface } : {}),
+        paddingVertical: tokens.space['2'],
+        paddingHorizontal: tokens.space['4'],
       }}
     >
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['2'],
-        }}
-      >
+      <View style={{ width: tokens.space['16'], paddingTop: tokens.space['2'] }}>
         <Text variant="callout" weight="bold">
           {day}
         </Text>
-        {unpublished ? <UnpublishedBadge label={t('teacher.availability.unpublished')} /> : null}
+        {today ? (
+          <Text variant="micro" tone="primary">
+            {t('teacher.availability.today')}
+          </Text>
+        ) : null}
       </View>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-        {slots.map((slot) => {
-          const time = format.wallClock(slot.startTimeLocal);
-          return (
-            <Slot
-              key={slot.id}
-              label={t('teacher.availability.slot', { time, minutes: slot.durationMinutes })}
-              state={SLOT_LOOK[slot.state]}
-              accessibilityLabel={t(SLOT_A11Y[slot.state], { day, time })}
-              onPress={() => onOpen(slot)}
-            />
-          );
-        })}
+      <View style={{ flex: 1, minWidth: 0, gap: tokens.space['2'] }}>
+        {unpublished ? (
+          <View style={{ flexDirection: 'row' }}>
+            <UnpublishedBadge label={t('teacher.availability.unpublished')} />
+          </View>
+        ) : null}
+        <View
+          style={{
+            flexDirection: 'row',
+            flexWrap: 'wrap',
+            gap: tokens.space['2'],
+          }}
+        >
+          {slots.map((slot) => {
+            const time = format.wallClock(slot.startTimeLocal);
+            return (
+              <Slot
+                key={slot.id}
+                label={t('teacher.availability.slot', {
+                  time,
+                  minutes: slot.durationMinutes,
+                })}
+                state={SLOT_LOOK[slot.state]}
+                accessibilityLabel={t(SLOT_A11Y[slot.state], { day, time })}
+                onPress={() => onOpen(slot)}
+              />
+            );
+          })}
+        </View>
+        {slots.map((slot) =>
+          slot.renewalHold === undefined ? null : (
+            <RenewalHoldCaption key={slot.id} hold={slot.renewalHold} zone={slot.timezone} />
+          ),
+        )}
+        {slots.map((slot) =>
+          slot.requestHold === undefined ? null : <RequestHoldCaption key={slot.id} slot={slot} />,
+        )}
       </View>
-      {slots.map((slot) =>
-        slot.renewalHold === undefined ? null : (
-          <RenewalHoldCaption key={slot.id} hold={slot.renewalHold} zone={slot.timezone} />
-        ),
-      )}
-      {slots.map((slot) =>
-        slot.requestHold === undefined ? null : <RequestHoldCaption key={slot.id} slot={slot} />,
-      )}
     </View>
   );
 }
@@ -143,47 +154,34 @@ function RequestHoldCaption({ slot }: { readonly slot: TeacherSlot }) {
   );
 }
 
-/** `.legend-swatch` of each state, as the Slot primitive paints it. */
-function Swatch({ state }: { readonly state: SlotState }) {
-  const { color } = useTheme();
-  const booked = state === 'booked';
-  return (
-    <View
-      style={{
-        width: tokens.space['3'],
-        height: tokens.space['3'],
-        borderRadius: tokens.radius.xs,
-        borderWidth: tokens.borderWidth.hairline,
-        borderStyle: state === 'disabled' ? 'dashed' : 'solid',
-        borderColor: booked ? color['primary-subtle'] : color['border-strong'],
-        ...(booked ? { backgroundColor: color['primary-subtle'] } : {}),
-      }}
-    />
-  );
-}
-
-const LEGEND = [
-  { state: 'booked', label: 'teacher.availability.legend.booked' },
-  { state: 'free', label: 'teacher.availability.legend.free' },
-  { state: 'disabled', label: 'teacher.availability.legend.disabled' },
-] as const satisfies readonly { state: SlotState; label: MessageKey }[];
-
-/** The legend under the week: محجوز · متاح · معطّل. */
-export function SlotLegend() {
+/** «محجوز 6» and «متاح 4» over the week (`.lg`), the booked one in a booked slot's colours. */
+export function SlotCounts({ slots }: { readonly slots: readonly TeacherSlot[] }) {
   const t = useT();
+  const { color } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['4'] }}>
-      {LEGEND.map(({ state, label }) => (
-        <View
-          key={state}
-          style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['2'] }}
-        >
-          <Swatch state={state} />
-          <Text variant="micro" tone="muted">
-            {t(label)}
-          </Text>
-        </View>
-      ))}
+    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+      {(['booked', 'free'] as const).map((state) => {
+        const booked = state === 'booked';
+        return (
+          <View
+            key={state}
+            style={{
+              paddingVertical: tokens.space.half,
+              paddingHorizontal: tokens.space['3'],
+              borderRadius: tokens.radius.full,
+              borderWidth: tokens.borderWidth.hairline,
+              borderColor: color[booked ? 'primary-subtle' : 'border-strong'],
+              ...(booked ? { backgroundColor: color['primary-subtle'] } : {}),
+            }}
+          >
+            <Text variant="caption" tone={booked ? 'success' : 'muted'}>
+              {t(`teacher.availability.legend.${state}`, {
+                count: slots.filter((slot) => slot.state === state).length,
+              })}
+            </Text>
+          </View>
+        );
+      })}
     </View>
   );
 }

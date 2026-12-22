@@ -9,6 +9,7 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { PackageTrack } from '@ijazah/contracts';
 
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
+import type { SlotBooking } from './slots.service.js';
 import type {
   NewPackageRow,
   PackageChange,
@@ -266,6 +267,11 @@ export class MemoryPackages implements PackagesStore, CatalogUse {
 
   // B-MW lane h, Q-h1 (rule d): no time request proposes a slot in the packages specs.
   async requestHoldsOf(): Promise<ReadonlyMap<string, { readonly until: Date | null }>> {
+    return new Map();
+  }
+
+  // 002:T245 (rule d): no slot is listed in the packages specs.
+  async bookingsOf(): Promise<ReadonlyMap<string, SlotBooking>> {
     return new Map();
   }
 

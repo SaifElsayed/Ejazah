@@ -9,7 +9,7 @@
 import { z } from 'zod';
 
 import { idempotencyKey } from './idempotency-key.js';
-import { timeZone } from './onboarding.js';
+import { calendarDate, timeZone } from './onboarding.js';
 import { sessionLengthMinutes } from './packages.js';
 
 /** `availability_slots.day_of_week`: 0–6, 0 = Sunday. */
@@ -43,6 +43,18 @@ export const teacherSlot = z.object({
    * schedule's colour «محجوز مؤقتًا – طلب في انتظار الرد». Absent otherwise. Additive.
    */
   requestHold: z.object({ until: z.iso.datetime().nullable() }).exactOptional(),
+  /**
+   * 002:T245 (diff E G4; the owner's yes, round 2, 1): on a `booked` slot a confirmed enrollment
+   * meets on, its student and the date of its last session, for «يكمل {الطالب} حلقاته عليه حتى …». A
+   * deleted student has no name (`deleted`, FR-426). Absent on a free or a disabled slot, on one
+   * held by an unpaid booking alone, and from an older server. Additive (R-API-9).
+   */
+  booking: z
+    .object({
+      student: z.object({ displayNameOrNull: z.string().nullable(), deleted: z.boolean() }),
+      until: calendarDate,
+    })
+    .exactOptional(),
 });
 
 /**
