@@ -36,6 +36,7 @@ import type { SettingsReader } from '../../platform/settings/settings-reader.js'
 import type { ChatMessageRow } from './chat.repository.js';
 import {
   CHAT_PAGE_SIZE_SETTING,
+  chatMessageOf,
   type ChatEnrollments,
   type ChatEnrollmentTerms,
   type ChatServices,
@@ -62,6 +63,7 @@ const message = (n: number, overrides: Partial<ChatMessageRow> = {}): ChatMessag
   body: `رسالة ${n}`,
   attachmentFilename: null,
   attachmentMime: null,
+  attachmentSizeBytes: null,
   sentAt: new Date(addSeconds(SENT, n)),
   purgedAt: null,
   ...overrides,
@@ -168,6 +170,7 @@ const store: ChatStore = {
       body: row.body,
       attachmentFilename: null,
       attachmentMime: null,
+      attachmentSizeBytes: null,
       sentAt: row.sentAt,
       purgedAt: null,
     };
@@ -853,5 +856,34 @@ describe('chat.send’s key holds no body (T175)', () => {
     expect(lines).toMatchObject([
       { messageId: NEW_MESSAGE, userId: STUDENT, errorCode: 'NOT_FOUND', reason: 'no_message' },
     ]);
+  });
+});
+
+// 002:T242 (diff C G15): a message's document carries its size; an older message, whose size was never
+// kept, says none, and a purged one nothing of its document.
+describe('the document’s size (002:T242)', () => {
+  const file = {
+    ...message(1),
+    body: null,
+    attachmentFilename: 'تجويد.pdf',
+    attachmentMime: 'application/pdf',
+  };
+
+  it('answers the size with the name and the type, or none on an older message', () => {
+    expect(chatMessageOf({ ...file, attachmentSizeBytes: 2048 }, STUDENT).attachment).toEqual({
+      filename: 'تجويد.pdf',
+      mime: 'application/pdf',
+      size: 2048,
+    });
+    expect(chatMessageOf({ ...file, attachmentSizeBytes: null }, STUDENT).attachment).toEqual({
+      filename: 'تجويد.pdf',
+      mime: 'application/pdf',
+    });
+  });
+
+  it('answers nothing of a purged document', () => {
+    const purged = chatMessageOf({ ...file, attachmentSizeBytes: 2048, purgedAt: SENT }, STUDENT);
+    expect(purged).toEqual(expect.objectContaining({ purged: true }));
+    expect(purged).not.toHaveProperty('attachment');
   });
 });

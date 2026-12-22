@@ -19,6 +19,8 @@ const COLUMNS = {
   body: true,
   attachmentFilename: true,
   attachmentMime: true,
+  // 002:T242: the document's size.
+  attachmentSizeBytes: true,
   sentAt: true,
   purgedAt: true,
 };

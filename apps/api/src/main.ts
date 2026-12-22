@@ -682,6 +682,8 @@ const routes = {
     transactions: transactionsOver(database),
     enrollments: enrollmentSide,
     turns: imageTurns,
+    // 002:T242: a file sent again under its key leaves one message.
+    idempotency,
   }),
   // T003 of specs/005-certification: `POST /uploads/signature`, an approved teacher's PNG or JPEG
   // signature decided by content (R-SEC-4), one current row, the old file erased after the commit.

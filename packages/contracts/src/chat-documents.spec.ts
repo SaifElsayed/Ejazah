@@ -8,11 +8,13 @@ import { describe, expect, it } from 'vitest';
 
 import {
   CHAT_FILENAME_MAX_LENGTH,
+  chatAttachment,
   chatAttachmentLinkInput,
   chatAttachmentLinkOutput,
   chatUploadFields,
   chatUploadOutput,
 } from './chat.js';
+import { isIdempotentProcedure } from './idempotent-procedures.js';
 
 const ENROLLMENT = '0199d0a0-0000-7000-8000-0000000000e1';
 const MESSAGE = '0199d0a0-0000-7000-8000-0000000000f1';
@@ -54,6 +56,35 @@ describe('POST /uploads/chat', () => {
         attachment: { ...answer.attachment, key: 'chat/x.pdf' },
       }),
     ).toEqual(answer);
+  });
+});
+
+// 002:T242 (diff C G15; the owner's Q8 (a)): additive (R-API-9): the document's size beside its name and
+// type, absent on an older message, and the upload's optional key, which an installed app sends none of.
+describe('the document’s size and the upload’s key (002:T242)', () => {
+  const attachment = { filename: 'تجويد.pdf', mime: 'application/pdf' };
+
+  it('carries the size in bytes, and reads a document without one', () => {
+    expect(chatAttachment.parse({ ...attachment, size: 2048 })).toEqual({
+      ...attachment,
+      size: 2048,
+    });
+    expect(chatAttachment.parse(attachment)).toEqual(attachment);
+    for (const size of [0, -1, 1.5, '2048']) {
+      expect(chatAttachment.safeParse({ ...attachment, size }).success, String(size)).toBe(false);
+    }
+  });
+
+  it('takes the kernel’s key or none, and refuses one the kernel would', () => {
+    const fields = { enrollmentId: ENROLLMENT, filename: 'تجويد.pdf' };
+    const idempotencyKey = '0199d0a0-0000-7000-8000-0000000000a1';
+    expect(chatUploadFields.parse({ ...fields, idempotencyKey })).toEqual({
+      ...fields,
+      idempotencyKey,
+    });
+    expect(chatUploadFields.parse(fields)).toEqual(fields);
+    expect(chatUploadFields.safeParse({ ...fields, idempotencyKey: 'short' }).success).toBe(false);
+    expect(isIdempotentProcedure('uploads.chat')).toBe(true);
   });
 });
 

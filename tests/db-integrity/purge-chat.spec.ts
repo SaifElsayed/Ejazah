@@ -131,6 +131,8 @@ async function chatOf(
     attachment_key: key,
     attachment_filename: 'الدرس.pdf',
     attachment_mime: 'application/pdf',
+    // 002:T242: its size, which the purge NULLs with the name and the type.
+    attachment_size_bytes: 2048,
     sent_at: '2026-09-02T07:01:00Z',
   });
   return { enrollmentId, studentId, teacherId: offer.teacherId, sessionId, textId, fileId, key };
@@ -142,12 +144,14 @@ interface MessageRow {
   readonly attachment_key: string | null;
   readonly attachment_filename: string | null;
   readonly attachment_mime: string | null;
+  readonly attachment_size_bytes: number | null;
   readonly purged: boolean;
 }
 
 async function messagesOf(enrollmentId: string): Promise<MessageRow[]> {
   const { rows } = await db.query<MessageRow>(
     `SELECT id, body, attachment_key, attachment_filename, attachment_mime,
+            attachment_size_bytes,
             purged_at IS NOT NULL AS purged
        FROM chat_messages WHERE enrollment_id = $1 ORDER BY id`,
     [enrollmentId],
@@ -217,6 +221,7 @@ describe('the chat purge over the real tables (T039, FR-492, ERD §15 rules 8 an
           attachment_key: null,
           attachment_filename: null,
           attachment_mime: null,
+          attachment_size_bytes: null,
           purged: true,
         },
         {
@@ -225,6 +230,7 @@ describe('the chat purge over the real tables (T039, FR-492, ERD §15 rules 8 an
           attachment_key: null,
           attachment_filename: null,
           attachment_mime: null,
+          attachment_size_bytes: null,
           purged: true,
         },
       ]);
@@ -245,6 +251,7 @@ describe('the chat purge over the real tables (T039, FR-492, ERD §15 rules 8 an
       attachment_key: probe.key,
       attachment_filename: null,
       attachment_mime: null,
+      attachment_size_bytes: null,
       purged: true,
     });
 
