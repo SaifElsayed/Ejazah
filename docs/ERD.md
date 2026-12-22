@@ -168,6 +168,7 @@ Exists only for users holding the teacher role. 1:1 with the role.
 | bio | text | NOT NULL, so it is written `''` where there is none: the first application creates the profile with an empty bio until the profile editor (Phase 2), and account deletion erases a teacher's bio to `''` (ADR 0015 D3, FR-AUTH-14) |
 | photo_key | text, nullable | Unused since the Phase 1 pass: the photo of either role is `users.photo_key`; the column stays |
 | qualification_summary | text | Years/type, FR-PROFILE-1 |
+| years_teaching | smallint, nullable | «سنوات التدريس» (FR-PROFILE-1), as the teacher states them, 0 to 60; NULL where he has not said, every row before it included (002:T248; §15 rule 126; changelog row 132) |
 | verification_status | enum pending · approved · rejected · suspended · banned · revoked | FR-AUTH-9, FR-VERIFY-8/9. `revoked` (Phase 1 pass, FR-165): a withdrawn approval, the teacher returns only through a new application; `suspended` stays the account-level word and is no longer written here |
 | verification_call_completed_on | date, nullable | Gate on approval, FR-VERIFY-5: the day the verification call took place. A call is known by its day, not its instant (v1.8) |
 | verification_call_outcome | enum suitable · unsuitable, nullable | FR-161 (v1.8). `unsuitable` does not block approval; the reviewer decides |
@@ -534,6 +535,8 @@ One row per programme, keyed by the `ijazah_track` enrollment its assessment cre
 | student_postponed_at / teacher_postponed_at | timestamptz, nullable | The assessment's postponement by each party, once each (SRS DEC-118; changelog row 89) |
 | not_held_by / not_held_at / not_held_reason / not_held_session_id | enum `role` / timestamptz / text / FK → sessions, nullable | «The session did not happen»: the party who said so, when, why (1 to 500 characters) and the session it names (session 1 or its make-up), set together, once per assessment (SRS DEC-118; §15 rule 91; changelog row 89); `not_held_session_id` carries a plain index |
 | not_held_answer / not_held_answered_at | enum `not_held_answer` (agreed · refused) / timestamptz, nullable | The other party's answer to the claim and its instant, set together and only on a claim (§15 rule 91; the owner's Q-d4 (a) of 2026-12-01; changelog row 89). Agreed: the session `cancelled_by_agreement`, shown «ماتمّتش (باتفاق الطرفين)» (SRS DEC-118). *(2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي».)* The label is «لم تتم (باتفاق الطرفين)». Code names stay |
+| not_held_requested_makeup_time_id | FK → makeup_times, nullable | The redo's new time, picked with the claim and held until its answer (002:T247; SRS DEC-118; the owner, 2026-12-19): the make-up-only time; ON DELETE RESTRICT; plain index |
+| not_held_requested_date_local / not_held_requested_start_time_local / not_held_requested_timezone | date / time / text (IANA), nullable | The occurrence's local date and start, in the make-up-only time's zone; the instant is resolved per read through `packages/time` (R-DB-4), never stored. The four are all NULL or all set, only on a claim, and NULL on a claim made before them (§15 rule 127; changelog row 133). Two holders of one occurrence are serialized on the Teacher's `users` row, not by an index, as a move request's |
 | teacher_share_percent / assessment_teacher_percent / half_release_percent | smallint, smallint, smallint nullable | The rates every later order and release of the programme reads, copied at its start: today from the assessment order the confirm step confirms (its share as both, its half); each 0 to 100, the half NULL exactly on a recitation programme (§15 rule 90; SRS DEC-117; the owner's Q-4 (a) and Q-d1; changelog row 88). The rows before B-FA were back-filled from their first processed assessment order only, the migration stopping on any programme without one |
 | track | enum `package_track` | The enrollment's `snapshot_track`, copied and held equal to it by the composite foreign key `(enrollment_id, track)` → `enrollments (id, snapshot_track)` (ON UPDATE CASCADE, ON DELETE RESTRICT), so a recitation programme is held to «in full» with no month count (§15 rule 92; a declared cache, [ADR 0027](adr/0027-programme-track-copied-from-its-enrollment.md); the owner's Q-d2 (b); changelog row 88) |
 | renewal_enabled | boolean, default true | *(2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك», «يبقى شغال ديفولت», «ايوة»; SRS DEC-116's note; 006:T028; §15 rule 93 as amended; changelog row 92.)* The teacher's renewal switch of this enrollment, read on a recitation programme only: on at its end, its renewal opens; turned on after its end, it opens that renewal only within `renewal_late_open_days` of the end and while the weekly time is free. ON for every new programme (a paid booking, `bookAgain`, a free booking: the default); a renewal's programme copies the switch of the one it renews. Not turned off while this enrollment's renewal is open. On an ijazah-track programme the column is `true` by its default and means nothing: the renewal writer and `programme.setRenewal` are recitation-only (the review session, 2026-12-01) |
@@ -804,10 +807,11 @@ Scoped to the enrollment (FR-SESS-6). Persisted; admin-readable only under open 
 | attachment_key | text, nullable | A file of any type (FR-SESS-7 as amended on 2026-12-08), a JPEG or PNG without its metadata (FR-SESS-8) |
 | attachment_filename | text, nullable | |
 | attachment_mime | text, nullable | Decided server-side by content, not trusted from client; `application/pdf`, `image/jpeg`, `image/png` or `application/octet-stream`, and `text/plain` on rows older than 2026-12-08 only (§15 rule 47; SRS FR-SESS-7 and FR-SESS-8 as amended on 2026-12-08) |
+| attachment_size_bytes | integer, nullable | The stored file's size, above zero, only beside `attachment_key`; NULL on a file sent before it (002:T242; §15 rule 128; changelog row 134) |
 | sent_at | timestamptz | |
-| purged_at | timestamptz, nullable | Retention marker; body, `attachment_filename` and `attachment_mime` nulled with it, row kept for counts; `attachment_key` kept until its file is removed after the purge's commit, then cleared, so a failed removal is retried by the next run, as `erase-deleted-files` retries (v1.15, changelog row 35) |
+| purged_at | timestamptz, nullable | Retention marker; body, `attachment_filename`, `attachment_mime` and `attachment_size_bytes` nulled with it, row kept for counts; `attachment_key` kept until its file is removed after the purge's commit, then cleared, so a failed removal is retried by the next run, as `erase-deleted-files` retries (v1.15, changelog row 35) |
 
-Check constraint: at least one of `body` / `attachment_key`, unless `purged_at` is set: the retention purge nulls the body and the attachment's name and type and keeps the row, its key until the file is removed (note under T051; changelog row 35).
+Check constraint: at least one of `body` / `attachment_key`, unless `purged_at` is set: the retention purge nulls the body and the attachment's name, type and size and keeps the row, its key until the file is removed (note under T051; changelog row 35).
 
 ### The chat block
 
@@ -1624,6 +1628,12 @@ Rules that must hold even if application code is buggy — so they live in the s
 
 125. `assessment_notes` and `assessment_note_edits`: rules 109 and 110 hold while `erased_at` is NULL; with it set, `notes`, `new_notes` and `old_notes` are empty and the hide's reason is NULL (changelog row 130).
 
+126. `teacher_profiles`: `years_teaching` NULL or 0 to 60 — check `teacher_profiles_years_teaching_check` (changelog row 132).
+
+127. `programmes`: the four `not_held_requested_*` columns all NULL or all set, set only where `not_held_at` is — check `programmes_not_held_requested_time_check` (changelog row 133).
+
+128. `chat_messages`: `attachment_size_bytes` NULL, or above zero with `attachment_key` set — check `chat_messages_attachment_size_check`; so the purge nulls the size before the key is cleared (changelog row 134).
+
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
 Rule 10 treats `audit_logs` differently on purpose. Every other table on that list holds something a person might legitimately need removed — an account, a purchase, a lesson, a certificate. An audit log holds the record of what administrators did, and its only reader is someone checking whether an administrator acted properly. There is no operational need to remove a row, so the table gets no removal mechanism at all rather than one guarded by convention.
@@ -2186,3 +2196,11 @@ Amended on 2026-12-17 by batch A1's documents commit (SRS DEC-154, DEC-157; ADR 
 | 129 | §7 `payments.shown_currency`, `shown_minor` (nullable, NULL on every existing row); §15 rule 124 | `20261217110100_order_shown_amount` (006:T067) |
 | 130 | §5 `assessment_notes.erased_at`, `assessment_note_edits.erased_at` (nullable); rules 109 and 110 as amended by 125; UPDATE granted to the application role on the edits' two texts and `erased_at`, a trigger admitting an edit's erasure alone, once | `20261217110200_notes_erasure` (005:T045) |
 | 131 | §10 `notifications.type` gains `certificate_name_requested` (ADR 0019 D1's name) and `programme_offer_received`, at the end | `20261217110300_notification_kinds` (005:T047) |
+
+Amended on 2026-12-22 by batch DC-B's migrations commit (`specs/002-identity/tasks.md` T242, T247, T248). Every column is nullable and NULL on every existing row.
+
+| # | Change | Migration |
+|---|---|---|
+| 132 | §2 `teacher_profiles.years_teaching`; §15 rule 126 | `20261222100000_years_teaching` (T248) |
+| 133 | §5 `programmes.not_held_requested_makeup_time_id` (FK `makeup_times` RESTRICT, plain index), `not_held_requested_date_local`, `not_held_requested_start_time_local`, `not_held_requested_timezone`; §15 rule 127 | `20261222100100_redo_held_time` (T247) |
+| 134 | §6 `chat_messages.attachment_size_bytes`, nulled by the purge; §15 rule 128 | `20261222100200_chat_attachment_size` (T242) |

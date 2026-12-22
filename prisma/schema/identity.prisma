@@ -238,6 +238,8 @@ model TeacherProfile {
   // Storage key, served only through a signed URL.
   photoKey                    String?                   @map("photo_key")
   qualificationSummary        String                    @map("qualification_summary")
+  // 002:T248 (ERD changelog row 132, §15 rule 126): «سنوات التدريس», 0 to 60; NULL: he has not said.
+  yearsTeaching               Int?                      @map("years_teaching") @db.SmallInt
   verificationStatus          TeacherVerificationStatus @map("verification_status")
   // The gate on approval (FR-VERIFY-5): the day the verification call took place, known by its day
   // and not its instant (Phase 1, T068, owner's decision 2026-10-22), and its outcome (FR-161).
