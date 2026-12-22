@@ -7,12 +7,17 @@
 // The bio and the qualification are saved through `teacher.profile.update`, and only they; a bio
 // longer than BIO_MAX_LENGTH or an empty qualification cannot be sent. The photo is picked from the
 // gallery or the camera (T193) and uploaded at once through `POST /uploads/photos`. The gender is shown with the
-// support hint and no input of it is editable or ever sent. The board's subjects and years of
-// teaching are not in the task or the contract, so nothing of them is drawn.
-import { BIO_MAX_LENGTH, type TeacherProfileGetOutput } from '@ijazah/contracts';
+// support hint and no input of it is editable or ever sent. The board's subjects are not drawn.
+// 002:T248 (frame te69; the owner's round 1, 19): «سنوات التدريس», a whole number from 0 to 60,
+// optional: sent only when it changed, cleared when emptied, refused beyond its bounds.
+import {
+  BIO_MAX_LENGTH,
+  type TeacherProfileGetOutput,
+  YEARS_TEACHING_MAX,
+} from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, nodesOf, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
@@ -105,10 +110,76 @@ describe('ProfileEditor', () => {
             node.type === 'Image' && (node.props['source'] as { uri?: string }).uri === PHOTO,
         ),
       ).toBe(true);
-      // Not in T023's text or the contract (the owner's rule).
+      // Not in the contract (the owner's rule).
       expect(screen.queryByText(said(direction, 'teacher.profile.subjects'))).toBeNull();
-      expect(screen.queryByText(said(direction, 'teacher.profile.yearsTeaching'))).toBeNull();
+      // 002:T248: empty while none is stored.
+      const years = screen.getByLabelText(said(direction, 'teacher.profile.yearsTeaching'));
+      expect(years.props.value).toBe('');
+      expect(years.props.editable).not.toBe(false);
     });
+  });
+
+  // 002:T248 (te69; the owner's round 1, 19).
+  describe('«سنوات التدريس» (002:T248)', () => {
+    const YEARS = 'teacher.profile.yearsTeaching';
+    const kept = { bio: profile.bio, qualificationSummary: profile.qualificationSummary };
+    const saved = async (typed: string, answer: TeacherProfileGetOutput = profile) => {
+      await renderIn('rtl', withProfile(answer)());
+      await loaded();
+      await fireEvent.changeText(field(YEARS), typed);
+      await fireEvent.press(save());
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
+      return mockApi.api.teacher.profile.update.mutate.mock.calls;
+    };
+
+    it('shows the stored years, and saves the new ones', async () => {
+      await renderIn('rtl', withProfile({ ...profile, yearsTeaching: 12 })());
+      await loaded();
+      expect(field(YEARS).props.value).toBe('12');
+      await fireEvent.changeText(field(YEARS), '13');
+      await fireEvent.press(save());
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('back'));
+      expect(mockApi.api.teacher.profile.update.mutate).toHaveBeenCalledWith({
+        ...kept,
+        yearsTeaching: 13,
+      });
+    });
+
+    it.each([
+      ['0', 0],
+      [String(YEARS_TEACHING_MAX), YEARS_TEACHING_MAX],
+      ['١٢', 12],
+      [' 7 ', 7],
+    ])('takes «%s»', async (typed, years) => {
+      expect(await saved(typed)).toEqual([[{ ...kept, yearsTeaching: years }]]);
+    });
+
+    it('an emptied field clears them; one left empty sends nothing', async () => {
+      expect(await saved('', { ...profile, yearsTeaching: 12 })).toEqual([
+        [{ ...kept, yearsTeaching: null }],
+      ]);
+      mockApi.api.teacher.profile.update.mutate.mockClear();
+      await cleanup();
+      expect(await saved('')).toEqual([]);
+    });
+
+    it.each([String(YEARS_TEACHING_MAX + 1), '-1', '3.5', 'عشر', '1e1'])(
+      'refuses «%s» and says the bounds',
+      async (typed) => {
+        await renderIn('rtl', withProfile()());
+        await loaded();
+        await fireEvent.changeText(field(YEARS), typed);
+        expect(save().props.accessibilityState).toMatchObject({ disabled: true });
+        expect(
+          screen.getByText(
+            translate('ar', 'teacher.profile.yearsTeachingRange', {
+              min: 0,
+              max: YEARS_TEACHING_MAX,
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
   });
 
   it.each([

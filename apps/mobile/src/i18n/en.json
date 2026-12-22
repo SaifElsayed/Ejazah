@@ -710,7 +710,27 @@
         "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
         "now": "Now"
       },
-      "unavailable": "The notifications page is not available now."
+      "unavailable": "The notifications page is not available now.",
+      "named": {
+        "withName": "{name} · {line}",
+        "when": "{date}, {time}",
+        "reminder": {
+          "hours": "{count, plural, one {Your session is in # hour} other {Your session is in # hours}}",
+          "days": "{count, plural, one {Your session is in # day} other {Your session is in # days}}"
+        },
+        "move": {
+          "requested": "A request from {name} to move a session",
+          "requestedUnnamed": "A request to move a session",
+          "accepted": "Your request to move the session was accepted",
+          "declined": "Your request to move the session was declined",
+          "line": "Session of {from}{picked, select, yes { to {to}} other {}}{open, select, yes { · reply before {by}} other {}}",
+          "kept": "Session of {from}{stands, select, yes { stays at its time} other {}}"
+        },
+        "payBefore": "Pay before {by}",
+        "paidFirst": "{package} · first session {first}",
+        "offer": "{gender, select, female {The Muallimah’s offer arrived} other {The Shaykh’s offer arrived}}",
+        "certificateName": "Write your name as you want it on the certificate."
+      }
     },
     "channel": {
       "default": "Notifications"
@@ -2190,7 +2210,9 @@
       "reviews": "Reviews",
       "reviewsCount": "{rating} · {count, plural, one {# review} other {# reviews}}",
       "showFullChain": "Show the full chain",
-      "subjectsSeparator": ", "
+      "subjectsSeparator": ", ",
+      "yearsTeaching": "Years of teaching",
+      "yearsTeachingValue": "{count, plural, =0 {Less than a year} one {# year} other {# years}}"
     },
     "teacherReviews": {
       "a11y": {
@@ -2329,7 +2351,7 @@
         "ijazahTrackHint": "The student recites to you until they earn their ijazah with its chain.",
         "label": "Which tracks do you teach?",
         "next": "Next: Documents",
-        "qualificationHint": "The kind of ijazah or certificate, and your years of teaching.",
+        "qualificationHint": "The kind of ijazah or certificate.",
         "qualificationLabel": "Your qualification",
         "recitation": "Memorisation track",
         "recitationHint": "The student memorises with you and recites to you what they memorised.",
@@ -2798,7 +2820,8 @@
       "subjectWithRiwaya": "{subject} · {riwaya}",
       "subjects": "Subjects",
       "title": "Public profile",
-      "yearsTeaching": "Years of teaching"
+      "yearsTeaching": "Years of teaching",
+      "yearsTeachingRange": "A whole number from {min} to {max}."
     },
     "report": {
       "details": "Details (optional)",

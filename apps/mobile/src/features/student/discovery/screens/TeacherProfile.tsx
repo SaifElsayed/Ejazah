@@ -22,6 +22,7 @@
 // 006:T059 (FR-805, FR-807): above the packages, the discount's own text where the server explains it,
 // or why nothing can be paid from the student's country, which the booking sheet says too in place
 // of its buttons; the teacher and the times stay open to read.
+// 002:T248 (the owner's round 1, 19): «سنوات التدريس» under the qualification, when answered.
 import type {
   DiscoveryTeacherIjazah,
   DiscoveryTeacherOutput,
@@ -180,6 +181,13 @@ function Profile({
       <Section title={t('student.teacherProfile.qualification')}>
         <Text variant="callout">{teacher.qualificationSummary}</Text>
       </Section>
+      {teacher.yearsTeaching === undefined ? null : (
+        <Section title={t('student.teacherProfile.yearsTeaching')}>
+          <Text variant="callout">
+            {t('student.teacherProfile.yearsTeachingValue', { count: teacher.yearsTeaching })}
+          </Text>
+        </Section>
+      )}
       <Isnad teacher={teacher} />
       {teacher.packages.length === 0 ? null : (
         <Section title={t('student.teacherProfile.packages')}>
