@@ -1652,7 +1652,12 @@ describe('endedByAdmin (004:T082, FR-513)', () => {
 // 005:T006 (FR-608; contracts/app-surface.md, «Enrollment reads gain»; the note under T006, Q4 (a),
 // Q-A3 (a)): each detail's ijazah request, through booking's port in one call.
 describe("the details' ijazah request (005:T006)", () => {
-  const REJECTED: EnrollmentIjazahRequest = { status: 'rejected', reason: 'سبب الرفض' };
+  const RIWAYA = 'حفص عن عاصم';
+  const REJECTED: EnrollmentIjazahRequest = {
+    status: 'rejected',
+    riwaya: RIWAYA,
+    reason: 'سبب الرفض',
+  };
 
   it('answers the teacher the request with its reason, asked once for the enrollment', async () => {
     const { store, asked } = storeOf({ listed: row(E1), ijazahRequests: { [E1]: REJECTED } });
@@ -1671,7 +1676,8 @@ describe("the details' ijazah request (005:T006)", () => {
       NOW,
       WINDOWS,
     );
-    expect(detail.ijazahRequest).toEqual({ status: 'rejected' });
+    // 002:T240: with its riwaya, as the details print it.
+    expect(detail.ijazahRequest).toEqual({ status: 'rejected', riwaya: RIWAYA });
     expect(asked.ijazahRequests).toEqual([[E1]]);
   });
 

@@ -168,6 +168,7 @@ class MemoryStore implements IjazahRequestStore {
         id: one.id,
         enrollmentId: one.enrollmentId,
         status: one.status,
+        riwayaPrinted: one.riwayaPrinted,
         reason: one.reason,
         ijazahId: one.ijazahId,
         // 005:T010 (Q-E2 (a)): the revoked flag is the DB spec's (tests/db-integrity/ijazahs.spec.ts).
@@ -691,7 +692,7 @@ describe('preview and get (T006)', () => {
     expect(await w.service.get(TEACHER, { enrollmentId: ENROLLMENT })).toEqual({ request: null });
     await send(w);
     expect(await w.service.get(TEACHER, { enrollmentId: ENROLLMENT })).toEqual({
-      request: { requestId: REQUEST, status: 'pending' },
+      request: { requestId: REQUEST, status: 'pending', riwaya: 'حفص عن عاصم' },
     });
   });
 
@@ -699,7 +700,12 @@ describe('preview and get (T006)', () => {
     const w = world();
     w.store.requests.push({ ...openRow(), status: 'rejected', reason: 'سبب', ijazahId: null });
     expect(await w.service.get(TEACHER, { enrollmentId: ENROLLMENT })).toEqual({
-      request: { requestId: openRow().id, status: 'rejected', reason: 'سبب' },
+      request: {
+        requestId: openRow().id,
+        status: 'rejected',
+        riwaya: openRow().riwayaPrinted,
+        reason: 'سبب',
+      },
     });
   });
 });
@@ -716,7 +722,14 @@ describe('the ports (T006)', () => {
     });
     const answer = await w.service.of(TX, [ENROLLMENT, other]);
     expect([...answer.entries()]).toEqual([
-      [ENROLLMENT, { status: 'approved', ijazahId: '0199d0a0-0000-7000-8000-0000000000b1' }],
+      [
+        ENROLLMENT,
+        {
+          status: 'approved',
+          riwaya: openRow().riwayaPrinted,
+          ijazahId: '0199d0a0-0000-7000-8000-0000000000b1',
+        },
+      ],
     ]);
     expect(w.store.calls.filter((call) => call.startsWith('read latest'))).toEqual([
       `read latest ${ENROLLMENT},${other}`,
