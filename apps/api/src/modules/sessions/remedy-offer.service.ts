@@ -360,6 +360,29 @@ export interface RemedyOfferDependencies {
   readonly cases?: Pick<RemedyCase, 'handOff'>;
 }
 
+/**
+ * The windows an offer snapshots on its row at `now`: its choice window's close, A and L (this
+ * file's head, THE OFFER). 002:T247 (F3): the one reading of them, a move's and an assessment's
+ * booked at once (`bookMoveOn`) included.
+ */
+export async function windowsAt(
+  settings: SettingsReader,
+  now: Date,
+): Promise<
+  Pick<OfferedRow, 'choiceClosesAt' | 'snapshotAnswerWindowHours' | 'snapshotFirstSessionLeadHours'>
+> {
+  const [days, answerHours, leadHours] = await Promise.all([
+    settings.read(MAKEUP_CHOICE_WINDOW_SETTING, positiveWhole),
+    settings.read(MAKEUP_COUNTER_ANSWER_SETTING, positiveWhole),
+    settings.read(FIRST_SESSION_LEAD_SETTING, wholeHours),
+  ]);
+  return {
+    choiceClosesAt: new Date(addDays(now, days)),
+    snapshotAnswerWindowHours: answerHours,
+    snapshotFirstSessionLeadHours: leadHours,
+  };
+}
+
 export function createRemedyOffer({
   enrollments,
   settings,
@@ -466,22 +489,6 @@ export function createRemedyOffer({
     return null;
   }
 
-  /** The settings an offer snapshots, and its choice window's close from `now`. */
-  async function windowsAt(now: Date) {
-    const [days, answerHours, leadHours] = await Promise.all([
-      settings.read(MAKEUP_CHOICE_WINDOW_SETTING, positiveWhole),
-      settings.read(MAKEUP_COUNTER_ANSWER_SETTING, positiveWhole),
-      settings.read(FIRST_SESSION_LEAD_SETTING, wholeHours),
-    ]);
-    const choiceClosesAt = new Date(addDays(now, days));
-    return {
-      choiceClosesAt,
-      answerHours,
-      leadHours,
-      bound: new Date(addHours(choiceClosesAt, answerHours + leadHours)),
-    };
-  }
-
   /** The proposal's row for `reason` (THE PROPOSAL), or null when no week is free (logged). */
   async function proposalRow(
     tx: Transaction,
@@ -490,8 +497,14 @@ export function createRemedyOffer({
     now: Date,
     reason: FallbackReason,
   ): Promise<{ readonly row: OfferedRow; readonly proposedDate: LocalDate } | null> {
-    const windows = await windowsAt(now);
-    const proposedDate = await proposalOf(tx, session, terms, windows.bound);
+    const windows = await windowsAt(settings, now);
+    const bound = new Date(
+      addHours(
+        windows.choiceClosesAt,
+        windows.snapshotAnswerWindowHours + windows.snapshotFirstSessionLeadHours,
+      ),
+    );
+    const proposedDate = await proposalOf(tx, session, terms, bound);
     if (proposedDate === null) {
       // Nothing written: the next run of `advance-remedies` tries again (the decision under T028).
       log?.warn(
@@ -506,9 +519,7 @@ export function createRemedyOffer({
         status: 'proposed',
         proposedDate: dateColumnOf(proposedDate),
         offeredAt: now,
-        choiceClosesAt: windows.choiceClosesAt,
-        snapshotAnswerWindowHours: windows.answerHours,
-        snapshotFirstSessionLeadHours: windows.leadHours,
+        ...windows,
         placement: 'proposal',
         fallbackReason: reason,
       },
@@ -605,16 +616,13 @@ export function createRemedyOffer({
     const toCase = noMakeupTime && cleared;
     let written: { readonly row: OfferedRow; readonly proposedDate: LocalDate | null } | null;
     if (placement.placement === 'makeup_times') {
-      const windows = await windowsAt(now);
       written = {
         proposedDate: null,
         row: {
           status: 'proposed',
           proposedDate: null,
           offeredAt: now,
-          choiceClosesAt: windows.choiceClosesAt,
-          snapshotAnswerWindowHours: windows.answerHours,
-          snapshotFirstSessionLeadHours: windows.leadHours,
+          ...(await windowsAt(settings, now)),
           placement: 'makeup_times',
           fallbackReason: null,
         },
@@ -623,16 +631,13 @@ export function createRemedyOffer({
       // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show, recorded
       // against the teacher and handed at once to a case for the administrator (below). T097: a
       // cleared suspension's is handed the same way, recorded against nobody.
-      const windows = await windowsAt(now);
       written = {
         proposedDate: null,
         row: {
           status: 'proposed',
           proposedDate: null,
           offeredAt: now,
-          choiceClosesAt: windows.choiceClosesAt,
-          snapshotAnswerWindowHours: windows.answerHours,
-          snapshotFirstSessionLeadHours: windows.leadHours,
+          ...(await windowsAt(settings, now)),
           placement: 'makeup_times',
           fallbackReason: toCase ? null : 'teacher_absent_none_free',
         },

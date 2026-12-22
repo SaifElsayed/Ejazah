@@ -17,7 +17,7 @@
 //     is on the make-up times.
 // Written before the fix, run red first on the cut's code. Every connection is the application role.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
-import { randomBytes, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -26,11 +26,7 @@ import {
   createProgrammeServices,
 } from '../../apps/api/src/modules/booking/index.js';
 import { programmeOfferAmountsOf } from '../../apps/api/src/modules/payments/index.js';
-import {
-  createSessionsServices,
-  type SessionsServices,
-  sessionsStore,
-} from '../../apps/api/src/modules/sessions/index.js';
+import { createRemedyOffer } from '../../apps/api/src/modules/sessions/index.js';
 import {
   closeDatabase,
   type Database,
@@ -42,8 +38,6 @@ import { transactionsOver } from '../../apps/api/src/platform/db/transaction.rep
 import { IdempotencyRepository } from '../../apps/api/src/platform/idempotency/idempotency.repository.js';
 import { IdempotencyService } from '../../apps/api/src/platform/idempotency/idempotency.service.js';
 import type { LivePublisher } from '../../apps/api/src/platform/live/live-publisher.js';
-import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
-import { createVideoPort } from '../../apps/api/src/platform/ports/video/index.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import { addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import {
@@ -56,7 +50,7 @@ import {
 } from './harness';
 
 const CAIRO = 'Africa/Cairo';
-const NO_PUSH = { record: async () => undefined };
+
 const HOUR = 60 * 60;
 
 /** The seeded values (`prisma/seed.ts`), read through a fixed reader. */
@@ -83,12 +77,11 @@ const SEEDED: Record<string, unknown> = {
   repeated_absence_flag_count: 5,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
-const log = createLogger({ level: 'fatal' });
+
 const noLive: LivePublisher = { afterCommit: () => undefined };
 
 let db: Db;
 let database: Database;
-let services: SessionsServices;
 
 beforeAll(async () => {
   db = await connectAsApplication();
@@ -96,21 +89,6 @@ beforeAll(async () => {
     poolMax: 4,
     statementTimeoutMs: 30_000,
     idleInTransactionTimeoutMs: 60_000,
-  });
-  services = createSessionsServices({
-    notifications: NO_PUSH,
-    transactions: transactionsOver(database),
-    settings,
-    video: createVideoPort({
-      VIDEO_PROVIDER: 'fake',
-      ENCRYPTION_KEY: randomBytes(32).toString('base64'),
-    }),
-    enrollmentSide: createEnrollmentSide({ settings }),
-    store: sessionsStore,
-    idempotency: new IdempotencyService<Transaction>({
-      store: new IdempotencyRepository(database),
-      settings,
-    }),
   });
 });
 
@@ -203,13 +181,31 @@ async function world(times: readonly { readonly days: number; readonly minutes: 
   return { enrollmentId, studentId, teacherId: offer.teacherId, assessment };
 }
 
-const teacherPostpones = (w: { enrollmentId: string; teacherId: string }) =>
-  services.postpone(
-    { userId: w.teacherId },
-    { enrollmentId: w.enrollmentId, reason: 'سفر طارئ', idempotencyKey: `probe-${randomUUID()}` },
-    log,
-    noLive,
-  );
+/**
+ * The teacher's postponement as one before 002:T247 left it: the assessment `postponed` with no new
+ * time, its make-up then offered. The service refuses it now (`time_required`, 002:T247's F2), and
+ * rows of before keep their rules, which these cases read.
+ */
+async function teacherPostpones(w: {
+  enrollmentId: string;
+  teacherId: string;
+  assessment: string;
+}): Promise<void> {
+  const postponementId = await insertRow(db, 'session_postponements', {
+    enrollment_id: w.enrollmentId,
+    requested_by_user_id: w.teacherId,
+    reason: 'سفر طارئ',
+  });
+  await db.query(`UPDATE sessions SET status = 'postponed', postponement_id = $2 WHERE id = $1`, [
+    w.assessment,
+    postponementId,
+  ]);
+  await db.query(`UPDATE programmes SET teacher_postponed_at = now() WHERE enrollment_id = $1`, [
+    w.enrollmentId,
+  ]);
+  const offers = createRemedyOffer({ enrollments: createEnrollmentSide({ settings }), settings });
+  await transactionsOver(database).run((tx) => offers.offer(tx, w.assessment));
+}
 
 async function remediesOf(sessionId: string) {
   const { rows } = await db.query<{ placement: string; reason: string | null }>(
