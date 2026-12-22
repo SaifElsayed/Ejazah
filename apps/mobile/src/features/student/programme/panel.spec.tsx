@@ -279,7 +279,9 @@ const payButton = (direction: Direction, amount: number) =>
 const shown = async (direction: Direction) =>
   waitFor(() =>
     expect(
-      screen.queryAllByText(said(direction, 'programme.student.title')).length +
+      screen.queryAllByRole('header', {
+        name: said(direction, 'programme.student.title', { track: 'ijazah_track' }),
+      }).length +
         screen.queryAllByRole('header', {
           name: said(direction, 'programme.student.offer.title', { gender: 'male' }),
         }).length,
@@ -792,7 +794,11 @@ describe('an enrollment that is not a programme', () => {
     get().mockResolvedValue(programme());
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(TEACHER)).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'programme.student.title'))).toBeNull();
+      expect(
+        screen.queryByRole('header', {
+          name: said(direction, 'programme.student.title', { track: 'ijazah_track' }),
+        }),
+      ).toBeNull();
     });
     expect(get()).not.toHaveBeenCalled();
   });

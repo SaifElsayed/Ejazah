@@ -257,6 +257,17 @@ describe('the card’s price in the student’s currency (006:T059)', () => {
 });
 
 describe('Discovery by track (003:T135, FR-332, FR-335)', () => {
+  // The phones day, 2026-12-06: a teacher who wrote no bio showed «» on the card.
+  it('leaves the bio’s line out for a teacher who wrote none', async () => {
+    browse().mockResolvedValue({ cards: [{ ...ahmed, bioExcerpt: '' }] });
+    await inBothDirections(discovery, async (_rendered, direction) => {
+      expect(await screen.findByText(ahmed.displayName)).toBeTruthy();
+      expect(
+        screen.queryByText(said(direction, 'student.discovery.card.bio', { bio: '' })),
+      ).toBeNull();
+    });
+  });
+
   it('draws the track tabs with their counts and each card: photo, riwayat, tracks, no subject, no rating', async () => {
     await inBothDirections(discovery, async (rendered, direction) => {
       expect(await screen.findByText(ahmed.displayName)).toBeTruthy();

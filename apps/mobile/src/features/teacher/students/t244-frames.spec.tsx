@@ -254,7 +254,8 @@ describe('«تفاصيل الاشتراك» while it runs (te25, te35)', () => {
     await renderIn('rtl', within(<TeacherEnrollment />));
     await screen.findByText(STUDENT);
     expect(texts()).toContain('متوقف مؤقتًا');
-    expect(texts()).not.toContain('مسار الحفظ');
+    // 002:T256: the programme's card alone is titled by the track.
+    expect(texts().filter((text) => text === 'مسار الحفظ')).toHaveLength(1);
     expect(texts().some((text) => text.startsWith('تمت '))).toBe(false);
   });
 });
@@ -335,9 +336,9 @@ describe('«عرض البرنامج» (te27, te29, te31, te34)', () => {
 
   it('is titled, with the deadline in the warning tone and each time a row of its length', async () => {
     await page();
-    expect(screen.getByRole('header', { name: 'عرض البرنامج' })).toBeTruthy();
+    expect(screen.getByRole('header', { name: 'عرض الاشتراك' })).toBeTruthy();
     inOrder([
-      'عرض البرنامج',
+      'عرض الاشتراك',
       'اكتب للطالب ملاحظات التقييم، واختر مدة الحلقة وعدد الحلقات.',
       'أرسل العرض قبل 13 ديسمبر · 10:00 ص',
       'مواعيد الطالب',

@@ -69,7 +69,7 @@ export function usePackageName(): (item: TeacherPackage) => string {
   const titleOf = usePackageTitle();
   return (item) =>
     item.isProgramme === true
-      ? t('programme.teacher.package.short', { subject: titleOf(item) })
+      ? titleOf(item)
       : t('common.format.packageShort', {
           subject: titleOf(item),
           count: item.sessionCount,

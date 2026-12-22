@@ -141,6 +141,7 @@ const panel = (marker: EnrollmentProgramme, weeklyTimes?: number) => (): ReactEl
   return (
     <QueryClientProvider client={queries}>
       <ProgrammePanel
+        track="ijazah_track"
         enrollmentId={ENROLLMENT_ID}
         programme={marker}
         zone={CAIRO}

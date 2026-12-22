@@ -199,7 +199,11 @@ function Programme({
           gap: tokens.space['3'],
         }}
       >
-        <Text variant="headline">{t('programme.teacher.title')}</Text>
+        <View accessible accessibilityRole="header">
+          <Text variant="headline">
+            {t('programme.teacher.title', { track: enrollment.summary.track })}
+          </Text>
+        </View>
         <Badge label={t(badge.label)} tone={badge.tone} />
       </View>
       {view.payBlocked ? (

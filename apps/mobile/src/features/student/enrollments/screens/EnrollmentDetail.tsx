@@ -513,6 +513,7 @@ function ProgrammePart({
     <ProgrammePanel
       enrollmentId={enrollment.enrollmentId}
       programme={enrollment.programme}
+      track={enrollment.summary.track}
       zone={zone}
       weeklyTimes={weeklyTimes === 0 ? undefined : weeklyTimes}
       onBookAgain={() =>

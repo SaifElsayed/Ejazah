@@ -69,7 +69,12 @@ const within = (ui: ReactElement) => () => (
 );
 const noTime = within(<AssessmentEnd enrollmentId={ENROLLMENT_ID} action="noSuitableTime" />);
 const panel = within(
-  <ProgrammePanel enrollmentId={ENROLLMENT_ID} programme={MARKER} zone={CAIRO} />,
+  <ProgrammePanel
+    track="ijazah_track"
+    enrollmentId={ENROLLMENT_ID}
+    programme={MARKER}
+    zone={CAIRO}
+  />,
 );
 
 beforeEach(() => {
@@ -204,7 +209,11 @@ describe('the refund request after the teacher’s second absence (FR-758, Q-p3)
     ]) {
       mockApi.api.programme.get.query.mockResolvedValue(read);
       await renderIn('rtl', panel());
-      expect(await screen.findByText(ar('programme.student.title'))).toBeTruthy();
+      expect(
+        await screen.findByRole('header', {
+          name: ar('programme.student.title', { track: 'ijazah_track' }),
+        }),
+      ).toBeTruthy();
       expect(buttonOf('rtl', LABEL.paid)).toBeNull();
       expect(buttonOf('rtl', LABEL.free)).toBeNull();
       await cleanup();

@@ -64,6 +64,7 @@ import {
   type EnrollmentProgramme,
   laterMonthFollows,
   type MoneyAmount,
+  type PackageTrack,
   type ProgrammeCard,
   type ProgrammeCheckoutOutput,
   type ProgrammeConsents,
@@ -159,11 +160,14 @@ type Busy = 'pay' | RenewalButton | 'cancel' | 'autoRenewOff' | null;
 export function ProgrammePanel({
   enrollmentId,
   programme,
+  track,
   zone,
   weeklyTimes,
   onBookAgain,
 }: {
   readonly enrollmentId: string;
+  /** The enrollment's track, which names the card (002:T256). */
+  readonly track: PackageTrack;
   /** The enrollment's marker (Q-3 (a)); absent on an enrollment that is no programme. */
   readonly programme: EnrollmentProgramme | undefined;
   /** The student's zone, every date and time is shown in. */
@@ -180,6 +184,7 @@ export function ProgrammePanel({
       <Programme
         enrollmentId={enrollmentId}
         programme={read.data}
+        track={track}
         zone={zone}
         weeklyTimes={weeklyTimes}
         onBookAgain={onBookAgain}
@@ -193,12 +198,14 @@ export function ProgrammePanel({
 function Programme({
   enrollmentId,
   programme,
+  track,
   zone,
   weeklyTimes,
   onBookAgain,
 }: {
   readonly enrollmentId: string;
   readonly programme: ProgrammeGetOutput;
+  readonly track: PackageTrack;
   readonly zone: string;
   readonly weeklyTimes: number | undefined;
   readonly onBookAgain: (() => void) | undefined;
@@ -224,7 +231,9 @@ function Programme({
           gap: tokens.space['3'],
         }}
       >
-        <Text variant="headline">{t('programme.student.title')}</Text>
+        <View accessible accessibilityRole="header">
+          <Text variant="headline">{t('programme.student.title', { track })}</Text>
+        </View>
         <Badge label={t(badge.label)} tone={badge.tone} />
       </View>
       {view.unavailable ? (

@@ -81,12 +81,10 @@ const withQueries = (ui: () => ReactElement) => () => (
 // 003:T135 (rule d): a package is named by its track, so each card's «⋯» has a name of its own.
 const optionsName = (direction: 'rtl' | 'ltr', track: 'recitation' | 'ijazah_track') =>
   translate(direction === 'rtl' ? 'ar' : 'en', 'teacher.packages.a11y.options', {
-    package: translate(direction === 'rtl' ? 'ar' : 'en', 'programme.teacher.package.short', {
-      subject: said(
-        direction,
-        track === 'recitation' ? 'common.track.recitation' : 'common.track.ijazahTrack',
-      ),
-    }),
+    package: said(
+      direction,
+      track === 'recitation' ? 'common.track.recitation' : 'common.track.ijazahTrack',
+    ),
   });
 const disabledOf = (node: { props: { accessibilityState?: { disabled?: boolean } } }) =>
   node.props.accessibilityState?.disabled === true;
