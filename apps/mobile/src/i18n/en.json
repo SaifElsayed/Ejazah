@@ -1175,7 +1175,9 @@
         },
         "redo": "Repeat the assessment session",
         "incomingReason": "Reason: {reason}",
-        "ifAgreed": "If you agree, the session is recorded “Did not happen (both sides agreed)” and is repeated once. Answer before {when}."
+        "ifAgreed": "If you agree, the session is recorded “Did not happen (both sides agreed)” and is repeated once. Answer before {when}.",
+        "timeLater": "No time can be chosen now, so its new time is chosen after the request is agreed to.",
+        "timeUnavailable": "You agreed, but the new time asked for is no longer free, so another time is chosen for the session."
       },
       "postpone": {
         "action": "Postpone the assessment",
