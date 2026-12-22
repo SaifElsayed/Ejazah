@@ -399,13 +399,22 @@
       "changeTime": "Change the time",
       "disputeClosed": "The time to object to this session ended on {date}.",
       "moveOneText": "One session moves to another day or hour; the others stay at their times",
-      "noPast": "No past sessions",
+      "noPast": "No past sessions yet",
       "noUpcoming": "No upcoming sessions",
       "past": "Past",
       "pastSession": "Past session",
       "upcoming": "Upcoming",
       "weekly": "Your weekly time",
-      "weeklyText": "Your session's day or hour changes in every week to come."
+      "weeklyText": "Your session's day or hour changes in every week to come.",
+      "noPastText": "Your sessions appear here once they are held, with your attendance and their result.",
+      "caption": "{subject} · {who} · {sessions, plural, one {# session} other {# sessions}}",
+      "timeWith": "{start} – {end} · {who}",
+      "absent": {
+        "badge": "You were absent",
+        "student": "You were recorded absent from this session, so it counted towards your enrollment.",
+        "teacher": "You were recorded absent from this session, so it does not count for you, and the student gets a make-up session."
+      },
+      "upcomingSessions": "Upcoming sessions"
     },
     "file": {
       "nameAndSize": "{name} · {size}",
@@ -473,7 +482,8 @@
         "openExists": "This is already under review, so there is no need to send it again.",
         "self": "You cannot report yourself."
       },
-      "tooLong": "The details are longer than allowed."
+      "tooLong": "The details are longer than allowed.",
+      "received": "Administration will review it."
     },
     "reviewTeam": {
       "from": "From the review team",
@@ -1095,7 +1105,9 @@
           "teacher_not_active": "Your account is not active now, so the offer cannot be sent.",
           "recitation_sessions_above_month": "The count is more than one month’s sessions. The offer was not sent."
         },
-        "monthCap": "At most {max} sessions, that is one month."
+        "monthCap": "At most {max, plural, one {# session} other {# sessions}}, that is one month.",
+        "write": "Write the offer",
+        "ledeRecitation": "Write the assessment notes for the student, and choose the session length."
       },
       "sent": {
         "title": "The offer sent",
@@ -1268,16 +1280,16 @@
       }
     },
     "dispute": {
-      "closesAt": "This session can be disputed until",
       "form": {
         "back": "Not now",
-        "hint": "Administration reviews the session and decides its outcome; the outcome stays frozen until it decides.",
+        "hint": "Administration reviews the session and decides its result; the result stays on hold until it decides.",
         "reason": "Reason for the dispute",
         "send": "Send dispute",
-        "tooLong": "The reason is too long."
+        "tooLong": "The reason is too long.",
+        "title": "Dispute the session’s result",
+        "placeholder": "Write what happened in this session"
       },
-      "note": "Administration's note: {note}",
-      "raise": "Dispute this session",
+      "raise": "Dispute the result",
       "refused": {
         "notDisputable": "A cancelled session cannot be disputed.",
         "open": "This session already has an open dispute under Administration's review.",
@@ -1288,21 +1300,32 @@
         "accepted": "Your dispute was accepted",
         "dismissed": "Administration dismissed the dispute on this session.",
         "notAccepted": "Your dispute was not accepted",
-        "openMine": "You disputed this session; Administration is reviewing it.",
+        "openMine": "You disputed this session’s result; Administration is reviewing it now. The result stays on hold until it decides.",
         "openTheirs": "The other party disputed this session; Administration is reviewing it.",
         "resolved": "Administration has resolved the dispute on this session."
+      },
+      "wrongResult": "Is the result wrong?",
+      "until": "You can dispute it until {date}; Administration reviews the session and decides its result.",
+      "noteTitle": "Administration’s note",
+      "support": "Questions? Contact support",
+      "ruled": {
+        "accepted": "Administration accepted your dispute of this session’s result.",
+        "acceptedMakeup": "Administration accepted your dispute, so this session did not count towards your enrollment, and you get the time of a make-up session to choose.",
+        "notAccepted": "Administration did not accept your dispute, so the session’s result stands.",
+        "notAcceptedAbsent": "Administration did not accept your dispute, so the result stands: you were absent, and the session counted towards your enrollment."
       }
     },
     "ended": {
       "attendance": "Your attendance",
       "backToEnrollment": "Back to the enrollment",
-      "dispute": "Something went wrong in the session? Open a dispute",
-      "disputeUntil": "You can open a dispute until {date} {time}",
       "duration": "Session length",
       "time": "Time",
       "timeValue": "{date} · {start} – {end}",
       "title": "Session ended",
-      "with": "With {teacher} · {subject} · session {n} of {total}"
+      "with": "With {teacher} · {subject} · session {n} of {total}",
+      "settling": "Its result appears within minutes.",
+      "result": "Result",
+      "disputeLink": "Dispute the result · until {date}"
     },
     "pre": {
       "a11y": {
@@ -1421,7 +1444,6 @@
       },
       "connectFailed": "This device could not connect to the session.",
       "counterpartyUnavailable": "The other side's audio and video are unavailable right now.",
-      "endedSettling": "The lesson has ended; its result appears within minutes.",
       "keepAlive": {
         "text": "Tap to return to the lesson",
         "title": "Lesson in progress"
@@ -1449,7 +1471,8 @@
       "endedByAdmin": "The administration ended this enrollment",
       "paused": "Paused",
       "pendingPayment": "Awaiting payment",
-      "terminatedNoShow": "Ended for teacher absence"
+      "terminatedNoShow": "Ended for teacher absence",
+      "ended": "Ended"
     },
     "ijazah": {
       "issued": "Issued",
@@ -1672,7 +1695,6 @@
     "complaint": {
       "decided": {
         "continued": "Administration closed your complaint, and the enrollment continues",
-        "ended": "Administration ended the enrollment after your complaint",
         "note": "Administration's note: {note}"
       },
       "form": {
@@ -1680,15 +1702,17 @@
         "hint": "Your complaint goes to Administration, which reviews it and decides.",
         "reason": "Reason for the complaint",
         "send": "Send complaint",
-        "tooLong": "The reason is too long."
+        "tooLong": "The reason is too long.",
+        "placeholder": "Write what happened"
       },
-      "open": "Your complaint is under review",
+      "open": "Under review",
       "raise": "{gender, select, female {Report the Muallimah's absence} other {Report the Shaykh's absence}}",
       "refused": {
         "open": "You already have an open complaint on this enrollment, under review.",
         "rateLimited": "You have sent too many complaints in a short time. Wait a little and try again.",
         "rateLimitedIn": "You have sent too many complaints in a short time. Try again in {count, plural, one {# minute} other {# minutes}}."
-      }
+      },
+      "ended": "Administration ended this enrollment after reviewing your complaint, and its coming sessions were cancelled. It is considering what is due to you for the sessions that were not held."
     },
     "credentials": {
       "a11y": {
@@ -1819,7 +1843,8 @@
         "willContact": "We will contact you about the sessions that did not take place."
       },
       "title": "Enrollment details",
-      "weekly": "Every {weekday} {time} ({city})"
+      "weekly": "Every {weekday} {time} ({city})",
+      "endedProgress": "{done} of {total, plural, one {# session} other {# sessions}} held"
     },
     "enrollments": {
       "a11y": {
@@ -2008,16 +2033,20 @@
       "empty": "No make-up times are open right now.",
       "held": "The make-up is on hold until the administration rules on this session’s dispute.",
       "hint": {
-        "busy": "Booked for you",
+        "busy": "You have a session at this time",
         "busyWithOtherTeacher": "Booked for you with another teacher",
         "taken": "Booked"
       },
       "refused": {
         "taken": "This time is no longer free; choose another."
       },
-      "text": "Choose one of the teacher’s make-up times and the make-up session is booked there at once. If you have not chosen by the deadline, the nearest free time is booked.",
-      "title": "The teacher’s make-up times",
-      "waitingRuling": "This session is under dispute; you can choose the make-up time after the administration's decision."
+      "text": "The session is booked at once at the time you choose. Choose before {date}, or we book the nearest free time for you.",
+      "title": "{gender, select, female {The Muallimah’s make-up times} other {The Shaykh’s make-up times}}",
+      "waitingRuling": "This session is under dispute; you can choose the make-up time after the administration's decision.",
+      "page": "Make-up time",
+      "instead": "You have a session in place of the one on {date}",
+      "teacherAbsent": "It was not held because {teacher} was absent, and it does not count towards your enrollment.",
+      "notHeld": "It was not held at its time, and it does not count towards your enrollment."
     },
     "profile": {
       "birthDate": "Date of birth",
@@ -2484,7 +2513,7 @@
         "line": "{subject} · {riwaya} · by the tariq of {tariq} · completed {date}",
         "number": "Certificate number",
         "prompt": "When you see that {student} has completed the syllabus, request the ijazah for them. The administration reviews it and issues it on the template with your signature and chain.",
-        "request": "Request an ijazah",
+        "request": "Request an ijazah for {name}",
         "title": "Ijazah with chain",
         "view": "View the ijazah"
       },
@@ -2498,8 +2527,6 @@
       "noShowWarning": "Another absence ends this enrollment and opens a compensation case for the student.",
       "notReviewed": "The student has not reviewed this enrollment yet.",
       "requestCancel": "Request a session cancellation",
-      "schedule": "Every {day} {time} ({city}) · until {endDate}",
-      "scheduleEnded": "Was every {day} {time} · from {startDate} to {endDate}",
       "sessions": {
         "adminConfirmed": "Confirmed by the administration after review",
         "cancelPending": "You requested cancellation · waiting for the student's reply",
@@ -2519,7 +2546,11 @@
         "teacherNoShow": "Teacher absent",
         "upcoming": "Upcoming"
       },
-      "title": "Enrollment details"
+      "title": "Enrollment details",
+      "done": "{done} of {total} held",
+      "until": "until {date}",
+      "timesJoin": "{first} and {next}",
+      "ended": "{done} of {total, plural, one {# session} other {# sessions}} held · the last on {date}"
     },
     "ijazahRequest": {
       "a11y": {
@@ -3098,7 +3129,7 @@
     },
     "offer": {
       "times": "The student's times",
-      "remove": "Remove this time",
+      "remove": "Remove",
       "swap": "Swap",
       "swapTitle": "Swap {day} {time}",
       "swapLede": "Your free times that fit a {minutes}-minute session, on days with no other time of this student.",
@@ -3106,8 +3137,8 @@
       "swapStretches": "A {minutes}-minute time, stretched by {added} minutes because you are free after it",
       "swapHidden": "Times that do not fit a {minutes}-minute session are not shown here{others, select, one {, nor any on {day}, the day of the student's other time} more {, nor any on the days of the student's other times} other {}}.",
       "swapConfirm": "Swap to {day} {time}",
-      "swapped": "{new} · instead of {old}",
-      "swappedStretched": "{new} · instead of {old} · stretched by {added} minutes",
+      "swapped": "Instead of {old}",
+      "swappedStretched": "Instead of {old} · stretches by {added} minutes; you are free after it",
       "undo": "Undo",
       "chooseNew": "Choose one of your free times",
       "stretches": "Stretches by {added} minutes; you are free after it",
@@ -3115,9 +3146,9 @@
       "stretchBlocked": "Cannot stretch: the time after it is not available",
       "lengthBlocked": "{minutes} minutes is not possible: the {day} time cannot stretch. Choose a shorter length, or swap the {day} time for another free time of yours.",
       "stretchHint": "If you choose a length longer than the reserved time ({minutes} minutes), the time stretches, provided you are free after it.",
-      "stretchNote": "The added time is held for the student, who sees it in the offer before paying.",
+      "stretchNote": "The reserved time is {reserved} minutes, and stretches to {minutes} because you are free after it. The added time is held for the student, who sees it in the offer before paying.",
       "preference": "The student's preference (information only): {minutes} minutes",
-      "recitationCount": "Sessions: {count} ({perTime} sessions a month per time × {times, plural, one {one time} other {# times}})",
+      "recitationCount": "{count} · {perTime} a month per time",
       "monthsFull": "{months, plural, one {one month} other {# months}} of {sessions, plural, one {# session} other {# sessions}} each",
       "monthsLast": "then a last month of {sessions, plural, one {# session} other {# sessions}}",
       "refusal": {
@@ -3127,7 +3158,8 @@
         "weekly_times_same_day": "Two times cannot be on the same day. The offer was not sent.",
         "weekly_times_mixed_zones": "This time is in a different time zone from the other times; choose another. The offer was not sent.",
         "slotTaken": "The new time was just booked; choose another. The offer was not sent."
-      }
+      },
+      "removed": "Removed from the offer"
     },
     "studentOffer": {
       "swapped": "{old} was swapped for {new}",

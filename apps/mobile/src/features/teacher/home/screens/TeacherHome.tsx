@@ -39,7 +39,7 @@ import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { TEACHER_PRE_SESSION_ROUTE } from '../../sessions';
-import { openEnrollment } from '../../students';
+import { openEnrollment, openOffer } from '../../students';
 import { TEACHER_TODAY_QUERY_KEY, TRACK_LABEL, useTeacherToday } from '../api';
 import { DayHeading } from '../components/DayHeading';
 import { RestOfDay } from '../components/SessionCards';
@@ -143,13 +143,17 @@ const ICON: Readonly<Record<TeacherHomeRow['kind'], IconName>> = {
   answer_time_change: 'refresh-cw',
 };
 
-/** Where a row is done: a move on its session, the offer and a weekly-time change on the enrollment. */
+/**
+ * Where a row is done: a move on its session, the offer on its page (002:T244), a weekly-time change on
+ * the enrollment.
+ */
 function openRow(row: TeacherHomeRow): void {
   if (row.session !== undefined) {
     router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
     return;
   }
-  openEnrollment(row.enrollmentId);
+  if (row.kind === 'write_offer') openOffer(row.enrollmentId);
+  else openEnrollment(row.enrollmentId);
 }
 
 /** «مطلوب منك»: the first `NEEDS_YOU_ROWS`, «عرض الكل (n)» opening all; hidden when none. */

@@ -162,18 +162,17 @@ describe('EnrollmentDetail: the complaint of the teacher’s absence (T042, FR-4
     });
   });
 
-  it('reads «شكوتك قيد المراجعة» while complaintOpen is true, the button sending nothing', async () => {
+  it('reads «قيد المراجعة» on the row while complaintOpen is true, the row no button (T239)', async () => {
     get().mockResolvedValue(detail({ complaintOpen: true }));
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(TEACHER)).toBeTruthy();
-      const open = button(direction, 'student.complaint.open');
-      expect(open.props.accessibilityState?.disabled).toBe(true);
-      await fireEvent.press(open);
+      await fireEvent.press(screen.getByText(said(direction, 'student.complaint.open')));
+      expect(screen.getByText(said(direction, 'student.complaint.raise', RAISE))).toBeTruthy();
       expect(
         screen.queryByRole('button', { name: said(direction, 'student.complaint.raise', RAISE) }),
       ).toBeNull();
     });
-    expect(said('rtl', 'student.complaint.open')).toBe('شكوتك قيد المراجعة');
+    expect(said('rtl', 'student.complaint.open')).toBe('قيد المراجعة');
     expect(mockRaise).not.toHaveBeenCalled();
   });
 
@@ -190,9 +189,7 @@ describe('EnrollmentDetail: the complaint of the teacher’s absence (T042, FR-4
         expect(
           screen.queryByRole('button', { name: said(direction, 'student.complaint.raise', RAISE) }),
         ).toBeNull();
-        expect(
-          screen.queryByRole('button', { name: said(direction, 'student.complaint.open') }),
-        ).toBeNull();
+        expect(screen.queryByText(said(direction, 'student.complaint.open'))).toBeNull();
       });
     }
   });
@@ -220,7 +217,7 @@ describe('EnrollmentDetail: the complaint of the teacher’s absence (T042, FR-4
       await fireEvent.press(button('rtl', 'student.complaint.form.send'));
     });
     expect(await screen.findByText(said('rtl', 'student.complaint.refused.open'))).toBeTruthy();
-    expect(button('rtl', 'student.complaint.open')).toBeTruthy();
+    expect(screen.getByText(said('rtl', 'student.complaint.open'))).toBeTruthy();
   });
 
   it('says RATE_LIMITED in the complaint’s own words, with the time when given and without it otherwise', async () => {
@@ -308,9 +305,7 @@ describe('EnrollmentDetail: the decided complaint (R3 T095)', () => {
     get().mockResolvedValue(detail({ status: 'terminated_no_show' }));
     mockDecision.mockResolvedValue(decided('ended'));
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(
-        await screen.findByText(said(direction, 'student.complaint.decided.ended')),
-      ).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'student.complaint.ended'))).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'student.complaint.decided.note', { note: NOTE })),
       ).toBeTruthy();
@@ -325,7 +320,7 @@ describe('EnrollmentDetail: the decided complaint (R3 T095)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       expect(screen.queryByText(said(direction, 'student.complaint.decided.continued'))).toBeNull();
-      expect(screen.queryByText(said(direction, 'student.complaint.decided.ended'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'student.complaint.ended'))).toBeNull();
     });
   });
 

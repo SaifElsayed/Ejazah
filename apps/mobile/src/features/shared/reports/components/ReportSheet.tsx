@@ -2,7 +2,8 @@
 // and flag sheet, both roles (R-MOBILE-3). The person reported is named in the title; the reasons of
 // the reporter's role, one chosen; the details, optional, bounded so the text sent stays within the
 // contract's (`reasons.ts`). Sent, the sheet says «received» and nothing else (spec.md:305:
-// `common.toast.reportSent`); a refusal is said in place and the sheet stays.
+// `common.toast.reportSent`); 002:T239 (st144, app.js:341): the sent sheet takes that title, says the
+// administration reviews it, and closes on «تم»; a refusal is said in place and the sheet stays.
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -65,18 +66,13 @@ export function ReportSheet({
   }
 
   return (
-    <Sheet open onClose={onClose} title={title}>
+    <Sheet open onClose={onClose} title={received ? t('common.toast.reportSent') : title}>
       {received ? (
-        <View style={{ gap: tokens.space['3'] }}>
-          <Banner icon={{ name: 'check' }} tone="success">
-            {t('common.toast.reportSent')}
-          </Banner>
-          <Button
-            label={t('common.action.close')}
-            variant="secondary"
-            layout="block"
-            onPress={onClose}
-          />
+        <View style={{ gap: tokens.space['4'] }}>
+          <Text variant="callout" tone="muted">
+            {t('common.report.received')}
+          </Text>
+          <Button label={t('common.action.done')} layout="block" onPress={onClose} />
         </View>
       ) : (
         <>

@@ -23,7 +23,7 @@ export function TeacherPreSession() {
   return (
     <PreSessionScreen counterpartyRole="student" roomRoute={TEACHER_ROOM_ROUTE}>
       <CancellationPanel sessionId={sessionId} viewer="teacher" />
-      <DisputePanel sessionId={sessionId} />
+      <DisputePanel sessionId={sessionId} viewer="teacher" />
       <CounterAnswerPanel sessionId={sessionId} />
       <AssessmentPanel sessionId={sessionId} viewer="teacher" />
     </PreSessionScreen>

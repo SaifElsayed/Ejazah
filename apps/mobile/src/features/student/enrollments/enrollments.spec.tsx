@@ -640,7 +640,9 @@ describe('EnrollmentDetail', () => {
         screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 8 })),
       ).toBeTruthy();
       expect(
-        screen.getByRole('header', { name: said(direction, 'common.enrollmentDetails.upcoming') }),
+        screen.getByRole('header', {
+          name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
+        }),
       ).toBeTruthy();
       for (const session of sessions.slice(2, 6)) {
         expect(screen.getAllByText(when(direction, session, TEACHER_ZONE)).length).toBeGreaterThan(
@@ -649,10 +651,7 @@ describe('EnrollmentDetail', () => {
       }
       expect(screen.queryAllByText(when(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
       expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
-      // In English the badge «قادمة» and the title «القادمة» are one word, «Upcoming».
-      expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(
-        direction === 'rtl' ? 4 : 4 + 1,
-      );
+      expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
     });
     expect(mockApi.api.enrollments.get.query).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,
@@ -713,16 +712,16 @@ describe('EnrollmentDetail', () => {
   });
 
   it('opens the pre-session screen from a session (004:T020)', async () => {
-    const pressed = { ...sessions[0]!, status: 'disputed' } as ListedSession;
+    const pressed = { ...sessions[0]!, status: 'cancelled_by_admin' } as ListedSession;
     mockApi.api.enrollments.get.query.mockResolvedValue({
       ...ongoing,
       ijazahRequest: null,
       sessions: [pressed, ...sessions.slice(1)],
     });
-    // 003:T140: a past session opens from «كل الحلقات» › «السابقة»; one not held as «تمت» opens its page.
+    // 003:T140: a past session opens from «كل الحلقات» › «السابقة»; one with no result opens its page (002:T239).
     await renderIn('rtl', within(<EnrollmentSessions />)());
     await fireEvent.press(await screen.findByText(said('rtl', 'common.enrollmentDetails.past')));
-    await fireEvent.press(await screen.findByText(said('rtl', 'status.session.disputed')));
+    await fireEvent.press(await screen.findByText(said('rtl', 'status.session.cancelledByAdmin')));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(student)/sessions/[id]',
       params: { id: pressed.sessionId },

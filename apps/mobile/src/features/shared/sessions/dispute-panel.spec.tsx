@@ -59,7 +59,7 @@ const disputable = (of: Partial<SessionsGetOutput> = {}) =>
 let queries: QueryClient;
 const ui = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <DisputePanel sessionId={SESSION_ID} />
+    <DisputePanel sessionId={SESSION_ID} viewer="student" />
   </QueryClientProvider>
 );
 
@@ -99,7 +99,7 @@ describe('DisputePanel: the control (T042, FR-473)', () => {
       status: 'open',
     });
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(screen.getByText(said(direction, 'session.dispute.closesAt'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'session.dispute.wrongResult'))).toBeTruthy();
       expect(screen.getByText(lineIn(direction, CLOSES, CAIRO))).toBeTruthy();
       expect(screen.getByText(lineIn(direction, CLOSES, DUBAI))).toBeTruthy();
       await writeReason(direction, '  انقطع الصوت  ');
@@ -125,7 +125,7 @@ describe('DisputePanel: the control (T042, FR-473)', () => {
         expect(
           screen.queryByRole('button', { name: said(direction, 'session.dispute.raise') }),
         ).toBeNull();
-        expect(screen.queryByText(said(direction, 'session.dispute.closesAt'))).toBeNull();
+        expect(screen.queryByText(said(direction, 'session.dispute.wrongResult'))).toBeNull();
       });
     }
   });
@@ -195,17 +195,16 @@ describe('DisputePanel: the ruling and the administration’s note (R3 T095)', (
 
   it('tells the raiser an accepted or a not accepted dispute, with the note', async () => {
     for (const [outcome, key] of [
-      ['accepted', 'session.dispute.state.accepted'],
-      ['not_accepted', 'session.dispute.state.notAccepted'],
+      ['accepted', 'session.dispute.ruled.accepted'],
+      ['not_accepted', 'session.dispute.ruled.notAccepted'],
     ] as const) {
       answering(
         ruled({ status: 'resolved', raisedByMe: true, closesAt: CLOSES, outcome, note: NOTE }),
       );
       await inBothDirections(ui, (_rendered, direction) => {
         expect(screen.getByText(said(direction, key))).toBeTruthy();
-        expect(
-          screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
-        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'session.dispute.noteTitle'))).toBeTruthy();
+        expect(screen.getByText(NOTE)).toBeTruthy();
         expect(screen.queryByText(said(direction, 'session.dispute.state.resolved'))).toBeNull();
       });
     }
@@ -225,10 +224,9 @@ describe('DisputePanel: the ruling and the administration’s note (R3 T095)', (
     );
     await inBothDirections(ui, (_rendered, direction) => {
       expect(screen.getByText(said(direction, 'session.dispute.state.resolved'))).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
-      ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'session.dispute.state.accepted'))).toBeNull();
+      expect(screen.getByText(said(direction, 'session.dispute.noteTitle'))).toBeTruthy();
+      expect(screen.getByText(NOTE)).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.dispute.ruled.accepted'))).toBeNull();
     });
   });
 
@@ -247,6 +245,7 @@ describe('DisputePanel: the ruling and the administration’s note (R3 T095)', (
   });
 });
 
+// 002:T239: a ruling is a sentence of its own, the badge's words staying on the past page's card.
 // The owner's E9 (ج) of 2026-12-14: a ruling on a party's standing (`party_*`) is served with its note
 // and no outcome, so the raiser reads the closed state and the note, never «قُبل» or «لم يُقبل».
 describe('DisputePanel: a ruling on a party’s standing (R3 T095, E9 (ج))', () => {
@@ -260,11 +259,10 @@ describe('DisputePanel: a ruling on a party’s standing (R3 T095, E9 (ج))', ()
     );
     await inBothDirections(ui, (_rendered, direction) => {
       expect(screen.getByText(said(direction, 'session.dispute.state.resolved'))).toBeTruthy();
-      expect(
-        screen.getByText(said(direction, 'session.dispute.note', { note: NOTE })),
-      ).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'session.dispute.state.accepted'))).toBeNull();
-      expect(screen.queryByText(said(direction, 'session.dispute.state.notAccepted'))).toBeNull();
+      expect(screen.getByText(said(direction, 'session.dispute.noteTitle'))).toBeTruthy();
+      expect(screen.getByText(NOTE)).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'session.dispute.ruled.accepted'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'session.dispute.ruled.notAccepted'))).toBeNull();
     });
   });
 });

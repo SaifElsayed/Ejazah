@@ -510,7 +510,9 @@ export function Stepper({ value, min, max, onChange, accessibilityLabel }: Stepp
       <TextInput
         value={String(value)}
         onChangeText={(typed) => {
-          const next = Number.parseInt(typed.replace(/[^0-9]/g, ''), 10);
+          // 002:T244: an Arabic keyboard's digits count too.
+          const latin = typed.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
+          const next = Number.parseInt(latin.replace(/[^0-9]/g, ''), 10);
           if (!Number.isNaN(next)) onChange(held(next));
         }}
         accessibilityLabel={accessibilityLabel}

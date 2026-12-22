@@ -2,24 +2,29 @@
 // §2.6, the owner's Q-6 (a) of 2026-11-29): the occurrences of the teacher's make-up times on the
 // student's remedy panel, as `sessions.remedy.makeupOptions` answers them and in its order, nearest
 // first; the phone hides none itself (the server leaves out those inside the lead and a postponement's
-// week). Each row is `Picker`'s option, its time in the time's own zone: a free one pressable, a faded
-// one disabled with its hint (`makeupOptionHint`); 004:T090 shares the list (`MakeupOptionPicker`)
-// with the move request. A tap opens the confirm sheet under a key minted
+// week). Each row has its time in the time's own zone: a free one pressable, a faded
+// one disabled with its hint (`makeupOptionHint`). A tap opens the confirm sheet under a key minted
 // for that opening (FR-106's rule, as the counter sheet keys a counter-proposal); a refusal that the
 // time is no longer free closes it and says so over the options, which are read again.
+//
+// 002:T239 (st130): the student's own rows, «{date} · {time}» with the length, in the time's zone and named
+// by its city only when the student's differs; a faded one is no button and says why under it.
 import type { MakeupOption, SessionsGetOutput } from '@ijazah/contracts';
+import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Text } from '../../../../design/primitives';
+import { List, ListRow, Section, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { useLocale, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
-import { MakeupOptionPicker } from '../../../shared/sessions';
+import { useFormatters } from '../../../../lib/formatters';
+import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { NotLoaded } from '../../../shared/states';
 import { useMakeupOptions } from '../api';
-import { makeupOptionHint } from '../remedy';
+import { isPickable, makeupOptionHint } from '../remedy';
 import { Failure } from './Failure';
 import { MakeupConfirmSheet } from './MakeupConfirmSheet';
 
@@ -38,6 +43,7 @@ export function MakeupTimes({
   readonly viewerZone: string;
 }) {
   const t = useT();
+  const gender = useMe().data?.gender ?? 'male';
   const options = useMakeupOptions(session.sessionId);
   const [chosen, setChosen] = useState<Chosen | null>(null);
   const [notice, setNotice] = useState<ErrorMessage | null>(null);
@@ -49,8 +55,7 @@ export function MakeupTimes({
   }
 
   return (
-    <View style={{ gap: tokens.space['2'] }}>
-      <Text variant="headline">{t('student.makeupTimes.title')}</Text>
+    <Section title={t('student.makeupTimes.title', { gender })}>
       <Failure failure={notice} />
       {listed === undefined ? (
         <NotLoaded
@@ -61,7 +66,16 @@ export function MakeupTimes({
       ) : listed.length === 0 ? (
         <Text tone="muted">{t('student.makeupTimes.empty')}</Text>
       ) : (
-        <MakeupOptionPicker options={listed} onPick={choose} hintOf={makeupOptionHint} />
+        <List>
+          {listed.map((option) => (
+            <MakeupRow
+              key={`${option.makeupTimeId}-${option.startsAt}`}
+              option={option}
+              viewerZone={viewerZone}
+              onPick={choose}
+            />
+          ))}
+        </List>
       )}
       {chosen === null ? null : (
         <MakeupConfirmSheet
@@ -73,6 +87,50 @@ export function MakeupTimes({
           onClose={() => setChosen(null)}
         />
       )}
-    </View>
+    </Section>
+  );
+}
+
+function MakeupRow({
+  option,
+  viewerZone,
+  onPick,
+}: {
+  readonly option: MakeupOption;
+  readonly viewerZone: string;
+  readonly onPick: (option: MakeupOption) => void;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const format = useFormatters();
+  const free = isPickable(option);
+  const hint = makeupOptionHint(option);
+  const at = {
+    date: format.weekdayDate(option.startsAt, option.timezone),
+    time: format.time(option.startsAt, option.timezone),
+  };
+  const differ = zonesShown(option.startsAt, option.timezone, viewerZone).length > 1;
+  return (
+    <ListRow
+      label={
+        <View style={{ gap: tokens.space['1'] }}>
+          <Text tone={free ? 'default' : 'subtle'}>
+            {differ
+              ? t('session.pre.timeIn', {
+                  ...at,
+                  city: cityOf(option.timezone, locale) ?? option.timezone,
+                })
+              : t('common.format.dateTime', at)}
+          </Text>
+          {hint === undefined ? null : (
+            <Text variant="caption" tone="muted">
+              {t(hint)}
+            </Text>
+          )}
+        </View>
+      }
+      value={t('common.format.duration', { minutes: option.durationMinutes })}
+      {...(free ? { onPress: () => onPick(option) } : {})}
+    />
   );
 }

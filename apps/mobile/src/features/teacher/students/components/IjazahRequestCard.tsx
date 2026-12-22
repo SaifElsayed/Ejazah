@@ -123,7 +123,9 @@ export function IjazahRequestCard({
             leading={<IconTile icon={{ name: 'award', size: 'sm' }} tone="accent" size="sm" />}
             label={
               <View style={{ gap: tokens.space['1'] }}>
-                <Text weight="medium">{t('teacher.enrollment.ijazah.request')}</Text>
+                <Text weight="medium">
+                  {t('teacher.enrollment.ijazah.request', { name: student })}
+                </Text>
                 <Text variant="caption" tone="muted">
                   {t('teacher.enrollment.ijazahRequest.endedNote', { gender })}
                 </Text>

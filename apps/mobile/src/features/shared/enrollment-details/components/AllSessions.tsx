@@ -2,11 +2,13 @@
 // the same page for both roles: «القادمة», the nearest first, and «السابقة», the newest first, 20 a
 // load as the list reaches its end, each session with its own status (the role's row). An empty tab
 // shows its empty state: «لا حلقات سابقة», «لا حلقات قادمة».
+// 002:T239 (st72, st73, te43; `sessall`, app.js:304): under the list, the package's name, the other party
+// and its count of sessions; the empty past says what will be there.
 import type { ListedSession } from '@ijazah/contracts';
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { EmptyState, List, Segmented } from '../../../../design/primitives';
+import { EmptyState, List, Segmented, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -19,12 +21,15 @@ export function AllSessions<S extends ListedSession>({
   sessions,
   next,
   renderRow,
+  caption,
 }: {
   /** The page's nav header. */
   readonly header: ReactNode;
   readonly sessions: readonly S[];
   readonly next: ListedSession | undefined;
   readonly renderRow: (session: S) => ReactElement;
+  /** 002:T239: the caption's package name, the other party's name and the package's sessions. */
+  readonly caption: { readonly subject: string; readonly who: string; readonly sessions: number };
 }) {
   const t = useT();
   const { color } = useTheme();
@@ -63,7 +68,13 @@ export function AllSessions<S extends ListedSession>({
                 ? 'common.enrollmentDetails.noPast'
                 : 'common.enrollmentDetails.noUpcoming',
             )}
+            {...(tab === 'past' ? { text: t('common.enrollmentDetails.noPastText') } : {})}
           />
+        }
+        ListFooterComponent={
+          <Text variant="caption" tone="muted">
+            {t('common.enrollmentDetails.caption', caption)}
+          </Text>
         }
         onEndReached={more}
         contentContainerStyle={{

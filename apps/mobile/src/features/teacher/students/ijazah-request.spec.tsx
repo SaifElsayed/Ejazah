@@ -153,11 +153,13 @@ beforeEach(() => {
   });
 });
 
+/** 002:T244 (te36): the row names the student. */
+const requestRow = (direction: Direction) =>
+  said(direction, 'teacher.enrollment.ijazah.request', { name: 'يوسف أحمد' });
+
 /** Opens the sheet from the enrollment and asks for the preview. */
 async function openPreview(direction: Direction): Promise<void> {
-  await fireEvent.press(
-    await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
-  );
+  await fireEvent.press(await screen.findByText(requestRow(direction)));
   await fireEvent.press(screen.getByText(said(direction, 'teacher.ijazahRequest.preview')));
 }
 
@@ -167,9 +169,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
   it('asks for the request on an ended ijazah-track enrollment with none', async () => {
     get().mockResolvedValue(enrollment());
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(
-        await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
-      ).toBeTruthy();
+      expect(await screen.findByText(requestRow(direction))).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.enrollment.ijazahRequest.endedNote', { gender: 'male' }),
@@ -199,7 +199,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'teacher.enrollment.title'))).toBeTruthy();
       expect((await screen.findAllByText('يوسف أحمد')).length).toBeGreaterThan(0);
-      expect(screen.queryByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeNull();
+      expect(screen.queryByText(requestRow(direction))).toBeNull();
       // With nothing to say, no empty section stands in its place.
       expect(
         screen.queryAllByText(said(direction, 'teacher.enrollment.ijazah.title')),
@@ -215,9 +215,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         .mockResolvedValueOnce(enrollment())
         .mockResolvedValue(enrollment({ ijazahRequest: { status: 'pending' } }));
       await renderIn(direction, ui());
-      await fireEvent.press(
-        await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
-      );
+      await fireEvent.press(await screen.findByText(requestRow(direction)));
       expect(screen.getByText(formatCalendarDate(today, localeOf(direction)))).toBeTruthy();
       // T038 (SRS DEC-141; FR-LOC-4 as amended): no language choice, the certificate is Arabic.
       expect(screen.queryByText(said(direction, 'account.languages.ar'))).toBeNull();
@@ -357,9 +355,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
   it('takes another completion date from the lists', async () => {
     get().mockResolvedValue(enrollment());
     await renderIn('rtl', ui());
-    await fireEvent.press(
-      await screen.findByText(said('rtl', 'teacher.enrollment.ijazah.request')),
-    );
+    await fireEvent.press(await screen.findByText(requestRow('rtl')));
     await fireEvent.press(screen.getByText(formatCalendarDate(TODAY, 'ar')));
     // The lists start at the first session's day: the 11th, the last match being the sheet's.
     await fireEvent.press(screen.getAllByText(formatNumber(11, 'ar')).at(-1)!);
@@ -666,7 +662,7 @@ describe('the ijazah request’s status on TeacherEnrollment (FR-608)', () => {
     get().mockResolvedValue(enrollment({ ijazahRequest: { status } }));
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(statusLine(direction, word))).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeNull();
+      expect(screen.queryByText(requestRow(direction))).toBeNull();
     });
   });
 
@@ -714,7 +710,7 @@ describe('the ijazah request’s status on TeacherEnrollment (FR-608)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeTruthy();
+      expect(screen.getByText(requestRow(direction))).toBeTruthy();
     });
   });
 
