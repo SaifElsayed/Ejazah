@@ -62,17 +62,16 @@ export async function bookedEnrollmentsOn(
   slotIds: readonly string[],
 ): Promise<SlotBookingRow[]> {
   if (slotIds.length === 0) return [];
-  const booked = { status: 'confirmed' as const, slotReleasedAt: null };
   const [own, weekly] = await Promise.all([
     tx.enrollment.findMany({
-      where: { slotId: { in: [...slotIds] }, ...booked },
+      where: { slotId: { in: [...slotIds] }, status: 'confirmed', slotReleasedAt: null },
       select: { id: true, slotId: true, studentUserId: true, teacherUserId: true },
     }),
     tx.enrollmentSlot.findMany({
       where: {
         slotId: { in: [...slotIds] },
         replacedAt: null,
-        enrollment: { ...booked, deletedAt: null },
+        enrollment: { status: 'confirmed', slotReleasedAt: null, deletedAt: null },
       },
       select: {
         slotId: true,
