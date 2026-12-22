@@ -183,6 +183,7 @@ import {
   type HeldTime,
   sessionsOfEnrollments,
   windowDaysOf,
+  type NotHeldAnswerHours,
 } from '../sessions/index.js';
 import { type BookAgainPair, bookAgainOpenAmong } from './book-again.service.js';
 import { ownActiveHold, studentEnrollment } from './checkout-holds.repository.js';
@@ -771,7 +772,7 @@ export interface ProgrammeOfferStore extends PairNotesStore {
   assessmentOutcome(
     tx: Transaction,
     enrollmentId: string,
-    answerHours: number,
+    answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
   /** 006:T008: the latest `extended` `no_offer` item's decision instant. */
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
@@ -1826,7 +1827,7 @@ export interface ProgrammeCancelStore {
   assessmentOutcome(
     tx: Transaction,
     enrollmentId: string,
-    answerHours: number,
+    answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
 }
 
@@ -1929,7 +1930,7 @@ export interface ProgrammeWindowStore {
   assessmentOutcome(
     tx: Transaction,
     enrollmentId: string,
-    answerHours: number,
+    answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   openRequestExists(tx: Transaction, enrollmentId: string, kind: ItemKind): Promise<boolean>;
@@ -3029,7 +3030,7 @@ export interface ProgrammeReadStore {
   assessmentOutcome(
     tx: Transaction,
     enrollmentId: string,
-    answerHours: number,
+    answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
   /** B-P4 round 2 (Q-B2 (a)): the latest `no_offer` extension's instant, as the offer reads it. */
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
@@ -3589,7 +3590,7 @@ export async function readProgramme(
     /** B-P4 round 2 (Q-B2 (a)): `programme_offer_hours` (24), read before the transaction. */
     readonly offerHours: number;
     /** 006:T029 (Q-s10 (a)): `assessment_not_held_answer_hours`. */
-    readonly answerHours: number;
+    readonly answerHours: NotHeldAnswerHours;
     /** 006:T040 (§H 45): the occupancy's settings the offer form's free times read; none unbound. */
     readonly occupancy?: OccupancyReads;
     /** 006:T048: the first session's lead while the stretch is on, null while it is off; none unbound. */
@@ -3856,7 +3857,7 @@ async function offerOpen(
   offerHours: number,
   store: ProgrammeReadStore,
   /** 006:T029 (Q-s10 (a)): a claim holds the offer for at most these hours. */
-  answerHours: number,
+  answerHours: NotHeldAnswerHours,
 ): Promise<boolean> {
   if (view.state !== 'awaiting_offer' || view.status !== 'confirmed') return false;
   const window = offerWindowOf(
@@ -3918,7 +3919,7 @@ export interface ProgrammeAdminReadStore {
   assessmentOutcome(
     tx: Transaction,
     enrollmentId: string,
-    answerHours: number,
+    answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;

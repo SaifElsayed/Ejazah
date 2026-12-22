@@ -46,11 +46,17 @@ export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
 export { notHeldAgreedOf } from './assessment-not-held.service.js';
 // 004:T106 (decision 7): a claim still waiting, by the answer's own window and setting, for the
 // student's home's `assessmentClaimWaiting`.
+export { waitingClaimOf } from './assessment-not-held.service.js';
+// 002:T247: the claim's close and its new time, for booking's outcome and its programme's columns.
 export {
+  answerClosesAtOf,
+  NOT_HELD_ANSWER_LEAD_SETTING,
   NOT_HELD_ANSWER_SETTING,
+  type NotHeldAnswerHours,
   readAnswerHours,
-  waitingClaimOf,
-} from './assessment-not-held.service.js';
+  type RedoTime,
+} from './not-held-deadline.js';
+export type { HeldRedoTime } from './assessment-not-held.port.js';
 
 /**
  * T034 (R-209, FR-368, FR-369): an enrollment's sessions, written on the confirmation's

@@ -42,6 +42,25 @@
 // database's clock. Two claims at once, or a claim and a dispute's raising, serialize on the session
 // row (tests/db-integrity/assessment-not-held.spec.ts).
 //
+// THE NEW TIME (002:T247, batch DC-B; SRS DEC-118 as amended; the owner's answers of 2026-12-19 and
+// 2026-12-22). A claim may name one free occurrence of the teacher's make-up times (`makeupTimeId`,
+// `localDate`, both or neither, else `VALIDATION_FAILED`, `time_required`), from
+// `move_request_earliest_lead_hours` (24) ahead of it, inside `assessment_reschedule_days` (7), its
+// answer still open after it (`redoTimesOf`, `options`' own list): read under the locks, no longer
+// free `SLOT_NOT_OFFERED`, nothing written. It is held on the programme until the answer, for every
+// reading of the make-up times (`makeup-options.ts`); the answer closes 12 hours before it when that
+// is earlier (`not-held-deadline.ts`), and from the close, a refusal, or the end of the programme or
+// of the claim nobody holds it, with no write. `agreed` books the make-up on it in the same
+// transaction, as an accepted move's (`bookMoveOn`; the database's exclusion `MAKEUP_REFUSED`, all
+// rolled back); a time stopped or taken meanwhile leaves the agreement standing: the make-up is
+// offered as for a claim without one, the answer says `timeUnavailable`, one line `time_unavailable`.
+//
+// ITS LOCKS. A claim naming a time and an agreement take, in `bookOnTime`'s order between the key and
+// the programme, the enrollment's weekly slots and the teacher's kept make-up times. Two claims, a
+// claim and a move request, or a claim and a booking on one occurrence meet on the teacher's `users`
+// row, taken first; the one after reads the hold or the session
+// (tests/db-integrity/assessment-redo-time.spec.ts).
+//
 // Keyed by the kernel's idempotency, so a retry with the same key answers the first outcome and
 // writes nothing; `rate_limit_assessment_not_held` is the router's. No push: the other party is told
 // on the live channel, `session` and `enrollment`, inside the keyed effect.
@@ -54,15 +73,22 @@ import type {
   SessionsAssessmentNotHeldAnswerOutput,
   SessionsAssessmentNotHeldClaimInput,
   SessionsAssessmentNotHeldClaimOutput,
+  SessionsAssessmentNotHeldOptionsInput,
+  SessionsAssessmentNotHeldOptionsOutput,
   SessionsAssessmentNotHeldRefusalCause,
   SessionsGetOutput,
 } from '@ijazah/contracts';
-import { addHours } from '@ijazah/time';
+import { addHours, addSeconds } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { DomainError, type ErrorCode } from '../../platform/errors/domain-error.js';
+import type { Transactions } from '../../platform/db/transaction.repository.js';
+import {
+  DomainError,
+  type ErrorCode,
+  type FieldIssue,
+} from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import type { LivePublisher } from '../../platform/live/live-publisher.js';
@@ -84,19 +110,51 @@ import {
 } from './assessment-not-held.repository.js';
 import { assessmentChainOf, type ChainSession } from './assessment-outcome.js';
 import { lockRemediesOf, lockSessions, lockTeacherSlots } from './cancellation.repository.js';
-import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
-import { type Offered, offeredLine, type RemedyOffer } from './remedy-offer.service.js';
+import {
+  type EnrollmentSide,
+  type EnrollmentTerms,
+  weeklySlotIdsOf,
+} from './enrollment-side.port.js';
+import {
+  bookMoveOn,
+  type MakeupBooked,
+  makeupRefusalOf,
+  type MoveBookingStore,
+  moveBookingStore,
+} from './makeup-booking.service.js';
+import {
+  ASSESSMENT_RESCHEDULE_SETTING,
+  assessmentWindowOf,
+  type MakeupOccurrence,
+  type MakeupSubject,
+  type MoveOccurrences,
+} from './makeup-options.js';
+import { MOVE_REQUEST_EARLIEST_LEAD_SETTING, moveRequestHours } from './move-request.js';
+import {
+  answerClosesAtOf,
+  type NotHeldAnswerHours,
+  readAnswerHours,
+  redoStartsAt,
+  type RedoTime,
+} from './not-held-deadline.js';
+import {
+  HOURS_AND_MINUTES,
+  type PostponementPickStore,
+  postponementPickStore,
+  timeOf,
+} from './postponement.service.js';
+import { type Offered, offeredLine, type RemedyOffer, windowsAt } from './remedy-offer.service.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { lockSessionParties } from './sessions.repository.js';
 import type { PartyStanding } from './sessions.service.js';
 
 /** Hours after the session's end a party may claim it did not happen (SRS §3.14, 48). */
 export const NOT_HELD_CLAIM_SETTING = 'assessment_not_held_claim_hours';
-/** Hours after the claim the other party may answer it (SRS §3.14, 48). */
-export const NOT_HELD_ANSWER_SETTING = 'assessment_not_held_answer_hours';
 
-/** Both settings' read-site schema: whole hours, at least 1 (the registry bounds them, 1 to 72). */
+/** The claim hours' read-site schema: whole hours, at least 1 (the registry bounds them, 1 to 72). */
 const windowHours = z.int().positive();
+/** 002:T247: the reschedule days' read-site schema (the registry bounds them, 1 to 28). */
+const rescheduleDays = z.int().positive();
 
 /** The held statuses a claim may name: a teacher's or both parties' absence is owed already. */
 const CLAIMABLE: ReadonlySet<string> = new Set(['done', 'student_no_show']);
@@ -153,6 +211,12 @@ export interface AssessmentNotHeld {
     log: Logger,
     live: LivePublisher,
   ): Promise<SessionsAssessmentNotHeldAnswerOutput>;
+  /** 002:T247: `sessions.assessmentNotHeld.options`, the new times the claim may name. */
+  options(
+    caller: NotHeldCaller,
+    input: SessionsAssessmentNotHeldOptionsInput,
+    log: Logger,
+  ): Promise<SessionsAssessmentNotHeldOptionsOutput>;
 }
 
 export interface AssessmentNotHeldDependencies {
@@ -166,6 +230,14 @@ export interface AssessmentNotHeldDependencies {
   readonly settings: SettingsReader;
   /** T028: the agreed session's make-up, offered under the answer's locks. */
   readonly offer: Pick<RemedyOffer, 'offerLocked'>;
+  /** 002:T247: the times' read, outside the keyed effects. */
+  readonly transactions: Transactions;
+  /** 002:T247: the teacher's make-up occurrences in a window (`makeup-options.ts`' `readingIn`). */
+  readonly occurrences: MoveOccurrences;
+  /** 002:T247: the slots' and the make-up times' locks a new time takes; faked in a spec. */
+  readonly pickStore?: PostponementPickStore;
+  /** 002:T247: the make-up booked on the new time (`bookMoveOn`'s writes); faked in a spec. */
+  readonly moveBooking?: MoveBookingStore;
   readonly store?: AssessmentNotHeldStore;
   /** The database's clock on a transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
@@ -181,6 +253,10 @@ type RefusalReason =
   | 'no_claim'
   | 'offer_sent'
   | 'session_moved'
+  // 002:T247: the new time.
+  | 'time_required'
+  | 'not_offered'
+  | 'makeup_refused'
   | SessionsAssessmentNotHeldRefusalCause;
 
 interface Ids {
@@ -192,9 +268,15 @@ interface Ids {
 const REFUSED = 'An assessment «did not happen» call was refused';
 
 /** Logs the refusal with ids and its reason only; the error to throw, marked «logged». */
-function refusal(log: Logger, ids: Ids, errorCode: ErrorCode, reason: RefusalReason): DomainError {
+function refusal(
+  log: Logger,
+  ids: Ids,
+  errorCode: ErrorCode,
+  reason: RefusalReason,
+  details?: { readonly details: readonly FieldIssue[] },
+): DomainError {
   log.info({ ...ids, errorCode, reason }, REFUSED);
-  return markRefusalLogged(new DomainError(errorCode));
+  return markRefusalLogged(new DomainError(errorCode, undefined, details));
 }
 
 /** `CONFLICT` with `details.cause` `cause`, logged under `reason` (the cause by default). */
@@ -232,21 +314,121 @@ function tell(live: LivePublisher, locked: Locked): void {
   live.afterCommit([locked.counterpartyId], { type: 'enrollment', enrollmentId });
 }
 
+/** 002:T247: what a claim's new time is read for. */
+interface RedoSubject {
+  readonly terms: EnrollmentTerms;
+  readonly sessionId: string;
+  readonly at: Date;
+}
+
+const subjectOf = ({ terms, sessionId }: Omit<RedoSubject, 'at'>): MakeupSubject => ({
+  sessionId,
+  enrollmentId: terms.id,
+  studentUserId: terms.studentUserId,
+  teacherUserId: terms.teacherUserId,
+  lengthMinutes: terms.durationMinutes,
+});
+
+/** 002:T247: an occurrence as the programme's columns hold it. */
+const requestedOf = (time: MakeupOccurrence): RedoTime => ({
+  makeupTimeId: time.makeupTimeId,
+  localDate: time.localDate,
+  startTimeLocal: time.startTimeLocal,
+  timezone: time.timezone,
+});
+
 export function createAssessmentNotHeld({
   idempotency,
   enrollments,
   assessments,
   settings,
   offer,
+  transactions,
+  occurrences,
+  pickStore = postponementPickStore,
+  moveBooking = moveBookingStore,
   store = assessmentNotHeldStore,
   clock = clockTimestamp,
 }: AssessmentNotHeldDependencies): AssessmentNotHeld {
+  /**
+   * 002:T247: the new times a claim made at `at` may name (this file's head, THE NEW TIME), nearest
+   * first; on the caller's transaction, under its locks when it holds them.
+   */
+  async function redoTimesOf(
+    tx: Transaction,
+    subject: RedoSubject,
+  ): Promise<readonly MakeupOccurrence[]> {
+    const { at } = subject;
+    const [leadHours, days, hours] = await Promise.all([
+      settings.read(MOVE_REQUEST_EARLIEST_LEAD_SETTING, moveRequestHours),
+      settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays),
+      readAnswerHours(settings),
+    ]);
+    const window = assessmentWindowOf(at, at, { leadHours, days });
+    const { occurrences: read } = await occurrences.readingIn(tx, subjectOf(subject), window, at);
+    return read.filter(
+      (time) => time.state === 'free' && answerClosesAtOf(at, requestedOf(time), hours) > at,
+    );
+  }
+
+  /**
+   * 002:T247: the time an agreed claim holds, read again free under the locks, else undefined: taken,
+   * stopped, or its make-up time changed since. Its own hold ended with the answer, written before.
+   */
+  async function stillFree(
+    tx: Transaction,
+    subject: RedoSubject,
+    requested: RedoTime,
+  ): Promise<MakeupOccurrence | undefined> {
+    const from = redoStartsAt(requested);
+    const window = { from, to: new Date(addSeconds(from, 1)) };
+    const reading = await occurrences.readingIn(tx, subjectOf(subject), window, subject.at);
+    return reading.occurrences.find(
+      (time) =>
+        time.state === 'free' &&
+        time.makeupTimeId === requested.makeupTimeId &&
+        time.localDate === requested.localDate &&
+        time.startTimeLocal === requested.startTimeLocal &&
+        time.timezone === requested.timezone,
+    );
+  }
+
+  /** 002:T247: books the agreed session's make-up on `occurrence`, as an accepted move's. */
+  async function bookRedo(
+    tx: Transaction,
+    log: Logger,
+    ids: Ids,
+    { terms, sessionId, at }: RedoSubject,
+    occurrence: MakeupOccurrence,
+  ): Promise<MakeupBooked> {
+    try {
+      return await bookMoveOn(
+        tx,
+        {
+          sessionId,
+          enrollmentId: terms.id,
+          studentUserId: terms.studentUserId,
+          teacherUserId: terms.teacherUserId,
+          occurrence,
+          at,
+          windows: await windowsAt(settings, at),
+        },
+        moveBooking,
+      );
+    } catch (error: unknown) {
+      if (makeupRefusalOf(error) === null) throw error;
+      throw refusal(log, ids, 'MAKEUP_REFUSED', 'makeup_refused');
+    }
+  }
+
   /** The session's parties, the locks in kernel.md's order, and everything read again under them. */
   async function lockedOf(
     tx: Transaction,
     log: Logger,
     userId: string,
     sessionId: string,
+    /** 002:T247: also the weekly slots and the make-up times, for a new time (ITS LOCKS). */
+    withTimes: boolean,
   ): Promise<Locked> {
     const asked = { sessionId, userId };
     const seen = await store.sessionOf(tx, sessionId);
@@ -257,6 +439,14 @@ export function createAssessmentNotHeld({
     const parties = [known.studentUserId, known.teacherUserId].sort();
     await store.lockAccounts(tx, parties);
     await store.lockTeacherSlots(tx, known.teacherUserId);
+    if (withTimes) {
+      // The slots and the times read again under the key, which every write of either takes first.
+      const slotted = await enrollments.enrollmentFor(tx, known.id);
+      if (slotted === null) throw new Error('not-held: a seen enrollment vanished');
+      await pickStore.lockSlots(tx, [...new Set(weeklySlotIdsOf(slotted))].sort());
+      const kept = await pickStore.keptMakeupTimesOf(tx, known.teacherUserId);
+      await pickStore.lockMakeupTimes(tx, kept.map(({ id }) => id).sort());
+    }
     await enrollments.lockEnrollments(tx, [known.id]);
     await store.lockSessions(tx, [sessionId]);
     await store.lockRemediesOf(tx, sessionId);
@@ -296,11 +486,23 @@ export function createAssessmentNotHeld({
 
   return {
     claim: async ({ userId }, { idempotencyKey, ...asked }, log, live) => {
-      const [claimLimit, answerLimit] = await Promise.all([
+      const [claimLimit, answerHours] = await Promise.all([
         settings.read(NOT_HELD_CLAIM_SETTING, windowHours),
-        settings.read(NOT_HELD_ANSWER_SETTING, windowHours),
+        readAnswerHours(settings),
       ]);
-      const done: { ids?: Ids } = {};
+      // 002:T247: one field without the other, refused before anything is read.
+      const { makeupTimeId, localDate } = asked;
+      if ((makeupTimeId === undefined) !== (localDate === undefined)) {
+        throw refusal(
+          log,
+          { sessionId: asked.sessionId, userId },
+          'VALIDATION_FAILED',
+          'time_required',
+          { details: [{ path: 'makeupTimeId', code: 'required' }] },
+        );
+      }
+      const withTime = makeupTimeId !== undefined;
+      const done: { ids?: Ids; makeupTimeId?: string } = {};
       const output = await idempotency.run(
         {
           scope: 'sessions.assessmentNotHeld.claim',
@@ -309,7 +511,7 @@ export function createAssessmentNotHeld({
           input: asked,
         },
         async (tx) => {
-          const locked = await lockedOf(tx, log, userId, asked.sessionId);
+          const locked = await lockedOf(tx, log, userId, asked.sessionId, withTime);
           const { ids, facts, session, at } = locked;
           // B-FA lane k (Q-p10 (a)): the one rule `sessions.get`'s `notHeldClaimOpen` reads too.
           const refused = await claimRefusalOf({
@@ -326,32 +528,58 @@ export function createAssessmentNotHeld({
             throw conflict(log, ids, 'not_held_window_passed', 'offer_sent');
           }
           if (refused !== null) throw conflict(log, ids, refused);
-          const claim: Pick<NotHeldClaim, 'by' | 'at' | 'reason' | 'sessionId'> = {
+          // 002:T247: the new time, read free under the locks before anything is written.
+          let requested: RedoTime | null = null;
+          if (withTime) {
+            const { terms } = locked;
+            const time = (await redoTimesOf(tx, { terms, sessionId: session.id, at })).find(
+              (free) => free.makeupTimeId === makeupTimeId && free.localDate === localDate,
+            );
+            if (time === undefined) throw refusal(log, ids, 'SLOT_NOT_OFFERED', 'not_offered');
+            requested = requestedOf(time);
+          }
+          const claim: Parameters<AssessmentSide['recordClaim']>[2] = {
             by: locked.party,
             at,
             reason: asked.reason,
             sessionId: session.id,
+            requested,
           };
           if (!(await assessments.recordClaim(tx, locked.terms.id, claim))) {
             throw new Error('not-held: a claim read absent under its lock was not written');
           }
           tell(live, locked);
           done.ids = ids;
+          if (requested !== null) done.makeupTimeId = requested.makeupTimeId;
           return {
             sessionId: session.id,
             claimedAt: at.toISOString(),
-            answerBy: new Date(addHours(at, answerLimit)).toISOString(),
+            answerBy: answerClosesAtOf(at, requested, answerHours).toISOString(),
           };
         },
       );
-      if (done.ids !== undefined)
-        log.info(done.ids, 'An assessment was claimed not to have happened');
+      if (done.ids !== undefined) {
+        log.info(
+          {
+            ...done.ids,
+            ...(done.makeupTimeId === undefined ? {} : { makeupTimeId: done.makeupTimeId }),
+          },
+          'An assessment was claimed not to have happened',
+        );
+      }
       return output;
     },
 
     answer: async ({ userId }, { idempotencyKey, ...asked }, log, live) => {
-      const answerLimit = await settings.read(NOT_HELD_ANSWER_SETTING, windowHours);
-      const done: { ids?: Ids; offered?: Offered | null } = {};
+      const answerHours = await readAnswerHours(settings);
+      const done: {
+        ids?: Ids;
+        offered?: Offered | null;
+        /** 002:T247: the make-up an agreement booked. */
+        makeupSessionId?: string;
+        /** 002:T247: the make-up time of a claim's new time, no longer free at the agreement. */
+        unavailable?: string;
+      } = {};
       const output = await idempotency.run(
         {
           scope: 'sessions.assessmentNotHeld.answer',
@@ -360,7 +588,9 @@ export function createAssessmentNotHeld({
           input: asked,
         },
         async (tx) => {
-          const locked = await lockedOf(tx, log, userId, asked.sessionId);
+          // 002:T247: an agreement may book the claim's new time.
+          const agreed = asked.answer === 'agreed';
+          const locked = await lockedOf(tx, log, userId, asked.sessionId, agreed);
           const { ids, at } = locked;
           const { claim } = locked.facts;
           if (claim === null || claim.sessionId !== asked.sessionId) {
@@ -368,10 +598,10 @@ export function createAssessmentNotHeld({
           }
           if (claim.by === locked.party) throw conflict(log, ids, 'not_held_not_yours');
           if (claim.answer !== null) throw conflict(log, ids, 'not_held_once');
-          const closesAt = answerClosesAtOf(claim.at, answerLimit);
+          const closesAt = answerClosesAtOf(claim.at, claim.requested, answerHours);
           if (at.getTime() >= closesAt.getTime())
             throw conflict(log, ids, 'not_held_window_passed');
-          if (asked.answer === 'agreed') {
+          if (agreed) {
             // 006:T029 amended (SRS DEC-118's note; FR-756's note): only while the programme still
             // awaits its offer and its 24 h run, asked under the programme's lock at the clock's
             // instant; past them the complaint is the route, nothing written.
@@ -390,36 +620,105 @@ export function createAssessmentNotHeld({
                 occurredAt: at,
               },
             ]);
-            done.offered = await offer.offerLocked(tx, asked.sessionId);
           }
           if (!(await assessments.recordAnswer(tx, locked.terms.id, asked.answer, at))) {
             throw new Error('not-held: a claim read waiting under its lock was not answered');
           }
+          const answered = {
+            sessionId: asked.sessionId,
+            answer: asked.answer,
+            answeredAt: at.toISOString(),
+          };
           tell(live, locked);
           done.ids = ids;
-          return { sessionId: asked.sessionId, answer: asked.answer, answeredAt: at.toISOString() };
+          if (!agreed) return answered;
+          // 002:T247: the make-up on the claim's new time while it is still free, after the answer,
+          // which ends the claim's own hold; else offered as for a claim naming none.
+          const requested = claim.requested ?? null;
+          const subject = { terms: locked.terms, sessionId: asked.sessionId, at };
+          const time = requested === null ? undefined : await stillFree(tx, subject, requested);
+          if (time !== undefined) {
+            const booked = await bookRedo(tx, log, ids, subject, time);
+            const { makeupSessionId, startsAt } = booked;
+            done.makeupSessionId = makeupSessionId;
+            return { ...answered, makeup: { makeupSessionId, startsAt: startsAt.toISOString() } };
+          }
+          done.offered = await offer.offerLocked(tx, asked.sessionId);
+          if (requested === null) return answered;
+          done.unavailable = requested.makeupTimeId;
+          return { ...answered, timeUnavailable: true as const };
         },
       );
       if (done.ids !== undefined) {
         log.info(
-          { ...done.ids, answer: output.answer },
+          {
+            ...done.ids,
+            answer: output.answer,
+            ...(done.makeupSessionId === undefined
+              ? {}
+              : { makeupSessionId: done.makeupSessionId }),
+          },
           'An assessment «did not happen» claim was answered',
         );
+        if (done.unavailable !== undefined) {
+          log.info(
+            { ...done.ids, makeupTimeId: done.unavailable, reason: 'time_unavailable' },
+            "An agreed claim's new time was no longer free; its make-up is offered instead",
+          );
+        }
         if (done.offered !== undefined && done.offered !== null) offeredLine(log, done.offered);
       }
       return output;
     },
+
+    // 002:T247 (this file's head, THE NEW TIME): no lock, no write.
+    options: async ({ userId }, { sessionId }, log) =>
+      transactions.run(async (tx) => {
+        const ids = { sessionId, userId };
+        const session = await store.sessionOf(tx, sessionId);
+        const terms =
+          session === null ? null : await enrollments.enrollmentFor(tx, session.enrollmentId);
+        if (
+          session === null ||
+          terms === null ||
+          (terms.studentUserId !== userId && terms.teacherUserId !== userId)
+        ) {
+          throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+        }
+        const counterpartyId =
+          terms.studentUserId === userId ? terms.teacherUserId : terms.studentUserId;
+        const standings = await store.partiesOf(tx, [terms.studentUserId, terms.teacherUserId]);
+        const own = standings.get(userId);
+        const counterparty = standings.get(counterpartyId);
+        if (own === undefined) throw refusal(log, ids, 'NOT_FOUND', 'not_a_party');
+        if (counterparty !== undefined && counterparty.gender !== own.gender) {
+          throw refusal(log, ids, 'NOT_FOUND', 'gender_differs');
+        }
+        const [windowDays, claimHours] = await Promise.all([
+          settings.read(ASSESSMENT_RESCHEDULE_SETTING, rescheduleDays),
+          readClaimHours(settings),
+        ]);
+        const at = await clock(tx);
+        const open = await notHeldClaimOpenOf(
+          tx,
+          {
+            session,
+            facts: await assessments.assessmentOf(tx, terms.id),
+            partiesActive:
+              own.accountStatus === 'active' && counterparty?.accountStatus === 'active',
+          },
+          { store, at, claimHours },
+        );
+        if (!open) return { times: [], windowDays };
+        const times = await redoTimesOf(tx, { terms, sessionId, at });
+        return { times: times.map(timeOf), windowDays };
+      }),
   };
 }
 
 // ---------------------------------------------------------------------------------------------
 // B-FA lane x (T030, T031; Q-p1, Q-a1, the owner's «موافق», 2026-12-01): the claim as the reads show
 // it, each by the rule the answer enforces, so a read and the answer never disagree.
-
-/** The answer's window's end, the claim + `assessment_not_held_answer_hours`: the answer's own. */
-export function answerClosesAtOf(claimAt: Date, answerHours: number): Date {
-  return new Date(addHours(claimAt, answerHours));
-}
 
 /** An agreed claim on `sessionId`, the label's data (Q-10 (a)); null on any other session. */
 export function notHeldAgreedOf(
@@ -440,22 +739,29 @@ export function waitingClaimOf(
   claim: NotHeldClaim | null,
   sessionId: string,
   at: Date,
-  answerHours: number,
+  answerHours: NotHeldAnswerHours,
 ): NonNullable<SessionsGetOutput['notHeldClaim']> | null {
   if (claim?.sessionId !== sessionId || claim.answer !== null) return null;
-  const answerBy = answerClosesAtOf(claim.at, answerHours);
+  const answerBy = answerClosesAtOf(claim.at, claim.requested, answerHours);
   if (at.getTime() >= answerBy.getTime()) return null;
+  const { requested } = claim;
   return {
     by: claim.by,
     reason: claim.reason,
     claimedAt: claim.at.toISOString(),
     answerBy: answerBy.toISOString(),
+    // 002:T247: the new time it asks for.
+    ...(requested === null || requested === undefined
+      ? {}
+      : {
+          requested: {
+            localDate: requested.localDate,
+            startTimeLocal: requested.startTimeLocal.slice(0, HOURS_AND_MINUTES),
+            timezone: requested.timezone,
+            startsAt: redoStartsAt(requested).toISOString(),
+          },
+        }),
   };
-}
-
-/** `assessment_not_held_answer_hours` as the reads read it (the answer's own setting and schema). */
-export function readAnswerHours(settings: SettingsReader): Promise<number> {
-  return settings.read(NOT_HELD_ANSWER_SETTING, windowHours);
 }
 
 // ---------------------------------------------------------------------------------------------

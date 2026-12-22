@@ -1921,7 +1921,12 @@ describe('counts (003:T140 B5)', () => {
 describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
   // 004:T106: `assessment_not_held_answer_hours`, the answer's window, at 48 here.
-  const HOME_CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6, notHeldAnswerHours: 48 };
+  const HOME_CLOCK = {
+    now: NOW,
+    joinLeadMinutes: 15,
+    moveNoticeHours: 6,
+    notHeldAnswerHours: { answer: 48, lead: 12 },
+  };
   const at = (iso: string) => new Date(iso);
   const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
   const DONE = session(1, '2026-11-03T12:00:00Z', 'done');
@@ -2406,7 +2411,12 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
 //   - a day with no session: the next session of all, and exactly the 3 after it.
 describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
-  const CLOCK = { now: NOW, joinLeadMinutes: 15, moveNoticeHours: 6, notHeldAnswerHours: 48 };
+  const CLOCK = {
+    now: NOW,
+    joinLeadMinutes: 15,
+    moveNoticeHours: 6,
+    notHeldAnswerHours: { answer: 48, lead: 12 },
+  };
   const hoursFromNow = (hours: number) => new Date(addMinutes(NOW, hours * 60));
   const NAMES = { [STUDENT]: 'يوسف علي', [OTHER_STUDENT]: 'زياد حسن' };
   // The day, Cairo's 10 November: one done, one under way at NOW (11:30 to 12:30), six later.

@@ -350,6 +350,8 @@ describe(
               sessionId: sessions.done,
               answer: null,
               answeredAt: null,
+              // 002:T247: the new time it asks for, none here.
+              requested: null,
             },
           },
         ]);
@@ -399,7 +401,7 @@ describe(
         now: NOW,
         joinLeadMinutes: 2,
         moveNoticeHours: 12,
-        notHeldAnswerHours: 48,
+        notHeldAnswerHours: { answer: 48, lead: 12 },
       };
 
       it('answers the awaiting programme and the instant its offer is due by', async () => {

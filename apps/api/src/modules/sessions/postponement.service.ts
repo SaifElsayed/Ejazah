@@ -247,7 +247,7 @@ const rescheduleDays = z.int().positive();
 const wholeHours = z.int().nonnegative();
 
 /** 002:T247: `HH:MM`, as the contracts carry a local start (`slotStartTimeLocal`). */
-const HOURS_AND_MINUTES = '00:00'.length;
+export const HOURS_AND_MINUTES = '00:00'.length;
 
 /** The person asking, from the server-held session. */
 export interface PostponementCaller {
@@ -361,7 +361,7 @@ function namedTimeOf(asked: {
 }
 
 /** 002:T247: an occurrence as the sheet reads it (`assessmentPostponeTime`). */
-const timeOf = (occurrence: MakeupOccurrence) => ({
+export const timeOf = (occurrence: MakeupOccurrence) => ({
   makeupTimeId: occurrence.makeupTimeId,
   localDate: occurrence.localDate,
   startTimeLocal: occurrence.startTimeLocal.slice(0, HOURS_AND_MINUTES),
