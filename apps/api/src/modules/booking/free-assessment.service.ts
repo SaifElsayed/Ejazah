@@ -85,6 +85,7 @@ import { bookedOnTrackBetween, countedOf } from './free-assessment.repository.js
 import { type FreeOfferRow, openOfferOf } from './free-offers.repository.js';
 import { FREE_ASSESSMENT_ZONE, freeNumbersOf } from './free-offers.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
+import { newBookingsOn } from './new-bookings.js';
 import { enrollOnHold, type PayStore, payStoreOver, payTargetOf, quotedOf } from './pay.service.js';
 import { type ProgrammeRates, startProgramme } from './programmes.service.js';
 
@@ -336,7 +337,7 @@ export function createFreeAssessmentServices({
   now = () => new Date(),
 }: FreeAssessmentDependencies): FreeAssessmentServices {
   const transactions = transactionsOver(database);
-  const payStore = payStoreOver(programmeOrders, quotes);
+  const payStore = payStoreOver(programmeOrders, () => newBookingsOn(settings), quotes);
 
   const bookFreeOn = async (
     tx: Transaction,

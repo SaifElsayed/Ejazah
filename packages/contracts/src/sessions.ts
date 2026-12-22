@@ -123,6 +123,18 @@ export const sessionNotHeldClaim = z.object({
   reason: z.string().trim().min(1).max(500),
   claimedAt: z.iso.datetime(),
   answerBy: z.iso.datetime(),
+  /**
+   * 002:T247 (batch DC-B; SRS DEC-118 as amended): the new time the claim asks for, held for it until
+   * `answerBy`; absent on a claim that names none. Additive (R-API-9).
+   */
+  requested: z
+    .object({
+      localDate: calendarDate,
+      startTimeLocal: slotStartTimeLocal,
+      timezone: timeZone,
+      startsAt: z.iso.datetime(),
+    })
+    .optional(),
 });
 
 // ---------------------------------------------------------------------------------------------
@@ -244,8 +256,9 @@ export const sessionsGetOutput = z.object({
   /**
    * B-FA lane x (T030; Q-p1): the «did not happen» claim on this session still waiting for its
    * answer, to both parties: who made it, the reason, when, and the answer's deadline (`answerBy`,
-   * the claim + `assessment_not_held_answer_hours`, the answer's own window); null once answered or
-   * from `answerBy`, and on any other session. Additive (R-API-9).
+   * the claim + `assessment_not_held_answer_hours`, or 002:T247 `first_session_lead_hours` before the
+   * new time it asks for when that is earlier: the answer's own window); null once answered or from
+   * `answerBy`, and on any other session. Additive (R-API-9).
    */
   notHeldClaim: sessionNotHeldClaim.nullable().optional(),
   /**
@@ -646,11 +659,23 @@ export type SessionsAssessmentPostponeOptionsOutput = z.infer<
 // caller names the session and nothing of who asks (R-GENDER-4); a session that is no assessment of
 // the caller's answers `NOT_FOUND`. Refused `CONFLICT` with `details.cause` one of
 // `sessionsAssessmentNotHeldRefusalCause`, each writing nothing.
+//
+// 002:T247 (batch DC-B; SRS DEC-118 as amended; the owner's answers of 2026-12-19 and 2026-12-22): THE
+// NEW TIME. The claim may name one free occurrence of the teacher's make-up times from
+// `sessions.assessmentNotHeld.options` (`makeupTimeId`, `localDate`, both or neither, else
+// `VALIDATION_FAILED`; no longer free `SLOT_NOT_OFFERED`), held for it until the answer, whose window
+// then ends `first_session_lead_hours` before that time when that is earlier. Agreed, the make-up is
+// booked on it at once (`makeup`); a time taken or stopped meanwhile leaves the agreement standing
+// and the make-up offered as without one (`timeUnavailable`). A claim without a time (an installed
+// app's, or none free) is taken as before.
 
 /** The session said not to have happened, the party's reason and the client's idempotency key. */
 export const sessionsAssessmentNotHeldClaimInput = z.object({
   sessionId: z.uuid(),
   reason: typedText({ min: 1, max: PARTICIPANT_REASON_MAX_LENGTH }),
+  /** 002:T247: the new time asked for, a make-up time and its local date (both or neither). */
+  makeupTimeId: z.uuid().optional(),
+  localDate: calendarDate.optional(),
   idempotencyKey,
 });
 
@@ -673,7 +698,30 @@ export const sessionsAssessmentNotHeldAnswerOutput = z.object({
   sessionId: z.uuid(),
   answer: z.enum(['agreed', 'refused']),
   answeredAt: z.iso.datetime(),
+  /** 002:T247: the make-up booked on the claim's new time by an agreement. */
+  makeup: z.object({ makeupSessionId: z.uuid(), startsAt: z.iso.datetime() }).optional(),
+  /** 002:T247: agreed, and the claim's new time was no longer free: the time is chosen as without one. */
+  timeUnavailable: z.literal(true).optional(),
 });
+
+/**
+ * 002:T247: `sessions.assessmentNotHeld.options`, the new times a claim on the session may name, to
+ * either party: the free occurrences of the teacher's make-up times long enough for the session, from
+ * now + `move_request_earliest_lead_hours` to now + `assessment_reschedule_days` (`windowDays`),
+ * nearest first; empty when none is free or when a claim would not be admitted now. A stranger, the
+ * other gender and a session that does not exist answer `NOT_FOUND` (R-GENDER-2).
+ */
+export const sessionsAssessmentNotHeldOptionsInput = z.object({ sessionId: z.uuid() });
+export const sessionsAssessmentNotHeldOptionsOutput = z.object({
+  times: z.array(assessmentPostponeTime),
+  windowDays: z.int().positive(),
+});
+export type SessionsAssessmentNotHeldOptionsInput = z.infer<
+  typeof sessionsAssessmentNotHeldOptionsInput
+>;
+export type SessionsAssessmentNotHeldOptionsOutput = z.infer<
+  typeof sessionsAssessmentNotHeldOptionsOutput
+>;
 
 /**
  * Why a claim or an answer was refused, as `CONFLICT`'s `details.cause`: past its window (the claim's

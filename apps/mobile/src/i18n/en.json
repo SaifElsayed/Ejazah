@@ -326,7 +326,8 @@
       "readOnly": "The enrollment has ended: this chat is read-only until its messages are deleted.",
       "refused": "This image could not be read, so it was not sent. Try another image.",
       "title": "Chat",
-      "tooLarge": "The file is larger than allowed."
+      "tooLarge": "The file is larger than allowed, so it was not sent. Choose a smaller file.",
+      "retryUnsent": "Not sent · Tap to try again"
     }
   },
   "common": {
@@ -399,15 +400,25 @@
       "changeTime": "Change the time",
       "disputeClosed": "The time to object to this session ended on {date}.",
       "moveOneText": "One session moves to another day or hour; the others stay at their times",
-      "noPast": "No past sessions",
+      "noPast": "No past sessions yet",
       "noUpcoming": "No upcoming sessions",
       "past": "Past",
       "pastSession": "Past session",
       "upcoming": "Upcoming",
       "weekly": "Your weekly time",
-      "weeklyText": "Your session's day or hour changes in every week to come."
+      "weeklyText": "Your session's day or hour changes in every week to come.",
+      "noPastText": "Your sessions appear here once they are held, with your attendance and their result.",
+      "caption": "{subject} · {who} · {sessions, plural, one {# session} other {# sessions}}",
+      "timeWith": "{start} – {end} · {who}",
+      "absent": {
+        "badge": "You were absent",
+        "student": "You were recorded absent from this session, so it counted towards your enrollment.",
+        "teacher": "You were recorded absent from this session, so it does not count for you, and the student gets a make-up session."
+      },
+      "upcomingSessions": "Upcoming sessions"
     },
     "file": {
+      "nameAndSize": "{name} · {size}",
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
       "pdf": "PDF",
       "pdfOnly": "PDF only",
@@ -472,7 +483,8 @@
         "openExists": "This is already under review, so there is no need to send it again.",
         "self": "You cannot report yourself."
       },
-      "tooLong": "The details are longer than allowed."
+      "tooLong": "The details are longer than allowed.",
+      "received": "Administration will review it."
     },
     "reviewTeam": {
       "from": "From the review team",
@@ -611,7 +623,8 @@
         "nearest": "Nearest {amount} · {date}",
         "expected": "Expected {date}",
         "atHalf": "At half the sessions",
-        "atEnd": "After the last session"
+        "atEnd": "After the last session",
+        "moreLine": "{above}\n{next}"
       },
       "undetermined": "The amount is set once the payment arrives",
       "addition": "Added by the administration: {amount}",
@@ -699,7 +712,27 @@
         "minutes": "{count, plural, one {# minute ago} other {# minutes ago}}",
         "now": "Now"
       },
-      "unavailable": "The notifications page is not available now."
+      "unavailable": "The notifications page is not available now.",
+      "named": {
+        "withName": "{name} · {line}",
+        "when": "{date}, {time}",
+        "reminder": {
+          "hours": "{count, plural, one {Your session is in # hour} other {Your session is in # hours}}",
+          "days": "{count, plural, one {Your session is in # day} other {Your session is in # days}}"
+        },
+        "move": {
+          "requested": "A request from {name} to move a session",
+          "requestedUnnamed": "A request to move a session",
+          "accepted": "Your request to move the session was accepted",
+          "declined": "Your request to move the session was declined",
+          "line": "Session of {from}{picked, select, yes { to {to}} other {}}{open, select, yes { · reply before {by}} other {}}",
+          "kept": "Session of {from}{stands, select, yes { stays at its time} other {}}"
+        },
+        "payBefore": "Pay before {by}",
+        "paidFirst": "{package} · first session {first}",
+        "offer": "{gender, select, female {The Muallimah’s offer arrived} other {The Shaykh’s offer arrived}}",
+        "certificateName": "Write your name as you want it on the certificate."
+      }
     },
     "channel": {
       "default": "Notifications"
@@ -1094,7 +1127,9 @@
           "teacher_not_active": "Your account is not active now, so the offer cannot be sent.",
           "recitation_sessions_above_month": "The count is more than one month’s sessions. The offer was not sent."
         },
-        "monthCap": "At most {max} sessions, that is one month."
+        "monthCap": "At most {max, plural, one {# session} other {# sessions}}, that is one month.",
+        "write": "Write the offer",
+        "ledeRecitation": "Write the assessment notes for the student, and choose the session length."
       },
       "sent": {
         "title": "The offer sent",
@@ -1175,7 +1210,9 @@
         },
         "redo": "Repeat the assessment session",
         "incomingReason": "Reason: {reason}",
-        "ifAgreed": "If you agree, the session is recorded “Did not happen (both sides agreed)” and is repeated once. Answer before {when}."
+        "ifAgreed": "If you agree, the session is recorded “Did not happen (both sides agreed)” and is repeated once. Answer before {when}.",
+        "timeLater": "No time can be chosen now, so its new time is chosen after the request is agreed to.",
+        "timeUnavailable": "You agreed, but the new time asked for is no longer free, so another time is chosen for the session."
       },
       "postpone": {
         "action": "Postpone the assessment",
@@ -1267,16 +1304,16 @@
       }
     },
     "dispute": {
-      "closesAt": "This session can be disputed until",
       "form": {
         "back": "Not now",
-        "hint": "Administration reviews the session and decides its outcome; the outcome stays frozen until it decides.",
+        "hint": "Administration reviews the session and decides its result; the result stays on hold until it decides.",
         "reason": "Reason for the dispute",
         "send": "Send dispute",
-        "tooLong": "The reason is too long."
+        "tooLong": "The reason is too long.",
+        "title": "Dispute the session’s result",
+        "placeholder": "Write what happened in this session"
       },
-      "note": "Administration's note: {note}",
-      "raise": "Dispute this session",
+      "raise": "Dispute the result",
       "refused": {
         "notDisputable": "A cancelled session cannot be disputed.",
         "open": "This session already has an open dispute under Administration's review.",
@@ -1287,21 +1324,32 @@
         "accepted": "Your dispute was accepted",
         "dismissed": "Administration dismissed the dispute on this session.",
         "notAccepted": "Your dispute was not accepted",
-        "openMine": "You disputed this session; Administration is reviewing it.",
+        "openMine": "You disputed this session’s result; Administration is reviewing it now. The result stays on hold until it decides.",
         "openTheirs": "The other party disputed this session; Administration is reviewing it.",
         "resolved": "Administration has resolved the dispute on this session."
+      },
+      "wrongResult": "Is the result wrong?",
+      "until": "You can dispute it until {date}; Administration reviews the session and decides its result.",
+      "noteTitle": "Administration’s note",
+      "support": "Questions? Contact support",
+      "ruled": {
+        "accepted": "Administration accepted your dispute of this session’s result.",
+        "acceptedMakeup": "Administration accepted your dispute, so this session did not count towards your enrollment, and you get the time of a make-up session to choose.",
+        "notAccepted": "Administration did not accept your dispute, so the session’s result stands.",
+        "notAcceptedAbsent": "Administration did not accept your dispute, so the result stands: you were absent, and the session counted towards your enrollment."
       }
     },
     "ended": {
       "attendance": "Your attendance",
       "backToEnrollment": "Back to the enrollment",
-      "dispute": "Something went wrong in the session? Open a dispute",
-      "disputeUntil": "You can open a dispute until {date} {time}",
       "duration": "Session length",
       "time": "Time",
       "timeValue": "{date} · {start} – {end}",
       "title": "Session ended",
-      "with": "With {teacher} · {subject} · session {n} of {total}"
+      "with": "With {teacher} · {subject} · session {n} of {total}",
+      "settling": "Its result appears within minutes.",
+      "result": "Result",
+      "disputeLink": "Dispute the result · until {date}"
     },
     "pre": {
       "a11y": {
@@ -1315,7 +1363,7 @@
       "cameraStatus": {
         "off": "Off"
       },
-      "counterpartyInRoom": "The other party has joined",
+      "counterpartyInRoom": "Waiting for you",
       "duration": "Duration",
       "join": "Join session",
       "mic": "Microphone",
@@ -1334,7 +1382,7 @@
         "openSettings": "Open Settings"
       },
       "sessionOf": "{subject} · session {n} of {total}",
-      "startsAt": "Starts",
+      "startsAt": "Time",
       "teacher": {
         "a11y": {
           "cameraPreview": "Camera preview",
@@ -1356,7 +1404,9 @@
       },
       "timeIn": "{date} · {time} · {city} time",
       "title": "Before the session",
-      "unavailable": "This session cannot be joined now."
+      "unavailable": "This session cannot be joined now.",
+      "session": "Session",
+      "sessionPlace": "{track} · {n} of {total}"
     },
     "room": {
       "a11y": {
@@ -1371,12 +1421,9 @@
       "audioOnCameraOff": "Audio on · camera off",
       "audioOnly": "Audio only",
       "cameraDenied": "The app was not allowed to use the camera.",
-      "cameraOff": "Turn the camera off",
       "cameraOffSpeaking": "Camera off · speaking now",
-      "cameraOn": "Turn the camera on",
       "connecting": "Joining the session…",
       "ended": "The session's time is over.",
-      "leave": "Leave the session",
       "notJoined": "{name} · not joined yet",
       "reconnecting": "Reconnecting…",
       "screenShare": {
@@ -1387,7 +1434,6 @@
       },
       "shareScreen": "Share the screen",
       "sharing": "You are sharing your screen",
-      "stopShare": "Stop sharing the screen",
       "subtitle": "{subject} · session {n} of {total}",
       "timer": "{elapsed} / {total}",
       "waitingFor": "Waiting for {name} to join…",
@@ -1399,8 +1445,6 @@
       "youAreSharing": "You are sharing your screen",
       "stopSharing": "Stop sharing",
       "waitingForCounterparty": "Waiting for {role, select, teacher {the teacher} other {the student}} to join…",
-      "micOff": "Mute the microphone",
-      "micOn": "Turn the microphone on",
       "flipCamera": "Switch between the front and back cameras",
       "more": "Session options",
       "swap": "Swap the two pictures",
@@ -1415,16 +1459,27 @@
         "force_speaker": "Audio · Speaker"
       },
       "anotherDevice": {
-        "message": "You joined this session from another device.",
-        "action": "Join from this device"
+        "message": "You joined this session from another device",
+        "action": "Join from this device",
+        "line": "The session goes on there; joining from here takes you out of it."
       },
-      "connectFailed": "This device could not connect to the session.",
+      "connectFailed": "This device could not connect to the session",
       "counterpartyUnavailable": "The other side's audio and video are unavailable right now.",
-      "endedSettling": "The lesson has ended; its result appears within minutes.",
       "keepAlive": {
         "text": "Tap to return to the lesson",
         "title": "Lesson in progress"
-      }
+      },
+      "bar": {
+        "microphone": "Microphone",
+        "muted": "Muted",
+        "camera": "Camera",
+        "cameraOff": "Camera off",
+        "leave": "Leave"
+      },
+      "counterpartyCameraOff": "Camera off",
+      "sharedWith": "{role, select, teacher {{gender, select, female {The Muallimah sees} other {The Shaykh sees}}} other {The student sees}} everything on your screen, notifications included.",
+      "counterpartyShares": "{role, select, teacher {{gender, select, female {The Muallimah is sharing her screen} other {The Shaykh is sharing his screen}}} other {{gender, select, female {The student is sharing her screen} other {The student is sharing his screen}}}}",
+      "connectFailedLine": "Check your internet connection, then try again."
     }
   },
   "status": {
@@ -1448,7 +1503,8 @@
       "endedByAdmin": "The administration ended this enrollment",
       "paused": "Paused",
       "pendingPayment": "Awaiting payment",
-      "terminatedNoShow": "Ended for teacher absence"
+      "terminatedNoShow": "Ended for teacher absence",
+      "ended": "Ended"
     },
     "ijazah": {
       "issued": "Issued",
@@ -1500,6 +1556,10 @@
       "availableSlots": "Available slots",
       "continueToPayment": "Continue to payment",
       "inYourZone": "{slot} in your time",
+      "newBookings": {
+        "off": "Booking is not available at the moment. You can browse the teachers and packages.",
+        "turnedOff": "Booking is not available now. Nothing was booked."
+      },
       "noSlots": {
         "action": "Choose another package",
         "text": "Every slot of the teacher with this length is booked.",
@@ -1578,18 +1638,23 @@
         "reason": "Reason: “{reason}”",
         "title": "This ijazah has been revoked"
       },
-      "title": "Ijazah"
+      "title": "Ijazah",
+      "view": {
+        "download": "Download the ijazah",
+        "number": "Ijazah number",
+        "title": "Your ijazah"
+      }
     },
     "certificateName": {
-      "fullName": "Full name",
-      "hint": "Written once; to change it, contact support",
+      "fullName": "Your name on the ijazah",
+      "hint": "Your full name as on your identity card.",
+      "once": "Written once; to change it, contact support",
       "preview": "This is how it appears on the ijazah",
       "refused": {
         "alreadySet": "Your name for the ijazah is already set; to change it, contact support.",
         "invalid": "Write your full name in letters, from 2 to 80 characters."
       },
-      "save": "Save",
-      "title": "Your name as written on the ijazah"
+      "save": "Save the name"
     },
     "checkout": {
       "a11y": {
@@ -1671,7 +1736,6 @@
     "complaint": {
       "decided": {
         "continued": "Administration closed your complaint, and the enrollment continues",
-        "ended": "Administration ended the enrollment after your complaint",
         "note": "Administration's note: {note}"
       },
       "form": {
@@ -1679,15 +1743,17 @@
         "hint": "Your complaint goes to Administration, which reviews it and decides.",
         "reason": "Reason for the complaint",
         "send": "Send complaint",
-        "tooLong": "The reason is too long."
+        "tooLong": "The reason is too long.",
+        "placeholder": "Write what happened"
       },
-      "open": "Your complaint is under review",
+      "open": "Under review",
       "raise": "{gender, select, female {Report the Muallimah's absence} other {Report the Shaykh's absence}}",
       "refused": {
         "open": "You already have an open complaint on this enrollment, under review.",
         "rateLimited": "You have sent too many complaints in a short time. Wait a little and try again.",
         "rateLimitedIn": "You have sent too many complaints in a short time. Try again in {count, plural, one {# minute} other {# minutes}}."
-      }
+      },
+      "ended": "Administration ended this enrollment after reviewing your complaint, and its coming sessions were cancelled. It is considering what is due to you for the sessions that were not held."
     },
     "credentials": {
       "a11y": {
@@ -1818,7 +1884,8 @@
         "willContact": "We will contact you about the sessions that did not take place."
       },
       "title": "Enrollment details",
-      "weekly": "Every {weekday} {time} ({city})"
+      "weekly": "Every {weekday} {time} ({city})",
+      "endedProgress": "{done} of {total, plural, one {# session} other {# sessions}} held"
     },
     "enrollments": {
       "a11y": {
@@ -1974,7 +2041,12 @@
     "ijazahRequest": {
       "awaitingName": "Awaiting your name",
       "awaitingNameText": "Your teacher requested an ijazah for you. Enter your name as it is written on it.",
-      "enterName": "Enter your name"
+      "enterName": "Enter your name",
+      "issued": "Your ijazah was issued on {date}.",
+      "pending": "{teacher} requested your ijazah, and the administration reviews it before it is issued.",
+      "preparing": "Your ijazah was approved and is being prepared. It appears here and in “My ijazahs” once issued.",
+      "rejected": "The administration did not approve the ijazah request. To learn why, contact support.",
+      "riwaya": "In the riwaya of {riwaya}"
     },
     "makeupChoice": {
       "legend": "Compensation",
@@ -2007,16 +2079,20 @@
       "empty": "No make-up times are open right now.",
       "held": "The make-up is on hold until the administration rules on this session’s dispute.",
       "hint": {
-        "busy": "Booked for you",
+        "busy": "You have a session at this time",
         "busyWithOtherTeacher": "Booked for you with another teacher",
         "taken": "Booked"
       },
       "refused": {
         "taken": "This time is no longer free; choose another."
       },
-      "text": "Choose one of the teacher’s make-up times and the make-up session is booked there at once. If you have not chosen by the deadline, the nearest free time is booked.",
-      "title": "The teacher’s make-up times",
-      "waitingRuling": "This session is under dispute; you can choose the make-up time after the administration's decision."
+      "text": "The session is booked at once at the time you choose. Choose before {date}, or we book the nearest free time for you.",
+      "title": "{gender, select, female {The Muallimah’s make-up times} other {The Shaykh’s make-up times}}",
+      "waitingRuling": "This session is under dispute; you can choose the make-up time after the administration's decision.",
+      "page": "Make-up time",
+      "instead": "You have a session in place of the one on {date}",
+      "teacherAbsent": "It was not held because {teacher} was absent, and it does not count towards your enrollment.",
+      "notHeld": "It was not held at its time, and it does not count towards your enrollment."
     },
     "profile": {
       "birthDate": "Date of birth",
@@ -2149,7 +2225,9 @@
       "reviews": "Reviews",
       "reviewsCount": "{rating} · {count, plural, one {# review} other {# reviews}}",
       "showFullChain": "Show the full chain",
-      "subjectsSeparator": ", "
+      "subjectsSeparator": ", ",
+      "yearsTeaching": "Years of teaching",
+      "yearsTeachingValue": "{count, plural, =0 {Less than a year} one {# year} other {# years}}"
     },
     "teacherReviews": {
       "a11y": {
@@ -2234,30 +2312,34 @@
       },
       "ijazahs": {
         "add": "Add an ijazah",
+        "addAnother": "Add another ijazah",
         "item": "{riwaya} ijazah",
         "lede": "Upload your ijazah. If you hold more than one, upload them all, each in its own file.",
         "oneForBoth": "One ijazah is enough for both tracks.",
         "riwaya": "Riwaya",
         "submit": "Submit the application",
         "title": "Ijazah",
-        "upload": "Upload the {subject} ijazah",
+        "upload": "{subject} ijazah",
         "uploadIn": "Your ijazah in this riwaya"
       },
       "moreInfo": {
         "heading": "The reviewer asked for another file",
         "resubmit": "Resubmit the application",
         "title": "Application",
-        "uploadIjazah": "Upload the ijazah in the {riwaya} riwaya",
+        "uploadIjazah": "Ijazah in the {riwaya} riwaya",
         "uploadTitle": "Upload what was asked for"
       },
       "rejected": {
         "applyAgain": "Apply again",
         "heading": "Your application was not approved this time",
+        "lede": "Read the reviewer's note, then apply again whenever you like.",
         "noteTitle": "Reviewer's note",
+        "support": "Contact support",
         "title": "Application"
       },
       "status": {
         "moreInfoCard": "The reviewer asked for another file",
+        "moreInfoOpen": "Open the request and upload what was asked for",
         "receivedText": "You will get a notification at every update.",
         "receivedTitle": "We received your application",
         "timeline": {
@@ -2265,7 +2347,7 @@
           "call": "Verification call",
           "callMeta": "We will contact you to set a time",
           "decision": "Decision",
-          "review": "Review of documents and ijazahs",
+          "review": "Review of the documents and the ijazah",
           "submitted": "Application submitted",
           "submittedMeta": "{date} · {count, plural, one {# ijazah} other {# ijazahs}}"
         },
@@ -2284,7 +2366,7 @@
         "ijazahTrackHint": "The student recites to you until they earn their ijazah with its chain.",
         "label": "Which tracks do you teach?",
         "next": "Next: Documents",
-        "qualificationHint": "The kind of ijazah or certificate, and your years of teaching.",
+        "qualificationHint": "The kind of ijazah or certificate.",
         "qualificationLabel": "Your qualification",
         "recitation": "Memorisation track",
         "recitationHint": "The student memorises with you and recites to you what they memorised.",
@@ -2295,23 +2377,24 @@
       "a11y": {
         "editSlot": "Edit the {day} {time} slot",
         "editSlotBooked": "Edit the {day} {time} slot, booked",
-        "editSlotDisabled": "Edit the {day} {time} slot, closed to booking"
+        "editSlotDisabled": "Edit the {day} {time} slot, closed to booking",
+        "tabs": "Kind of slots"
       },
       "addSlot": "Slot",
       "daysSeparator": ", ",
       "disableSheet": {
-        "bookedLine": "Booked: {student} · {subject} · until {date}",
+        "booked": "Booked",
+        "bookedLine": "{student} · last session {date}",
         "confirm": "Stop booking",
-        "contextLine": "{day} · {time} · {minutes} minutes · your time zone: {city}",
-        "text": "It is no longer offered for new bookings. Sessions booked on it keep their times until {student}'s enrollment ends on {date}, and you can enable it whenever you wish.",
-        "textBooked": "It is no longer offered for new bookings. Sessions booked on it keep their times, and you can enable it whenever you wish.",
-        "textMany": "It is no longer offered for new bookings. Sessions already booked on it keep their times until the last enrollment ends on {date}, and you can enable it whenever you like.",
+        "contextLine": "{day} · {time}",
+        "text": "No new student can book it. {student} completes the sessions on it; the last one booked so far is on {date}. You can open it to booking whenever you wish.",
+        "textBooked": "No new student can book it. Sessions booked on it keep their times, and you can open it to booking whenever you wish.",
         "title": "Stop booking on the {day} {time} slot?"
       },
       "editor": {
+        "add": "Add slot",
         "day": "Day",
-        "disable": "Stop booking on this slot",
-        "disableNote": "Sessions already booked on this slot stay as they are.",
+        "disable": "Stop booking",
         "duration": "Length",
         "durationOption": "{minutes} min",
         "enable": "Enable the slot",
@@ -2320,10 +2403,10 @@
           "overlap": "This slot overlaps another of your slots.",
           "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
         },
+        "kind": "Kind of slot",
         "newTitle": "New slot",
-        "save": "Save slot",
+        "save": "Save",
         "starts": "Starts",
-        "timeZoneHint": "Your time zone: {city}",
         "title": "Edit slot"
       },
       "empty": {
@@ -2331,15 +2414,20 @@
         "title": "No slots yet"
       },
       "legend": {
-        "booked": "Booked",
-        "disabled": "Closed to booking",
-        "free": "Free"
+        "booked": "Booked {count}",
+        "free": "Free {count}"
       },
       "lockedBanner": "Your slots will not be visible to students until the payout account is verified",
       "noSlotsOn": "{days}: no slots",
       "slot": "{time} · {minutes} min",
-      "subtitle": "Your time zone: {city} · repeats every week",
+      "stopped": "Slots closed to booking",
+      "subtitle": "Repeats every week",
+      "tabs": {
+        "makeup": "Make-up",
+        "weekly": "Weekly"
+      },
       "title": "My slots",
+      "today": "Today",
       "unpublished": "Not published"
     },
     "cancel": {
@@ -2418,23 +2506,27 @@
         "title": "Add an ijazah",
         "yourIjazah": "Your ijazah in this riwaya"
       },
-      "addIjazah": "Add an ijazah",
       "chainMore": "… {count, plural, one {# generation} other {# generations}}",
       "chainNamesSeparator": ", ",
       "chainRiwaya": "Riwaya",
       "chainShowMore": "Show {count, plural, one {# more generation} other {# more generations}}",
       "credential": {
-        "currentFile": "Current file",
         "heading": "The reviewer asked for another file",
         "title": "{subject} ijazah",
-        "uploadAnother": "Upload another file"
+        "note": "The reviewer’s note",
+        "uploadTitle": "Upload what was asked",
+        "backToReview": "Once the file is sent, your ijazah goes back to review."
       },
       "fileName": "{subject} ijazah.pdf",
       "submittedOn": "Submitted {date}",
       "tariqLine": "By the tariq of {tariq}",
       "title": "My ijazahs",
       "tracksTitle": "Your tracks",
-      "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}"
+      "verifiedOn": "Verified {date} · chain of {count, plural, one {# generation} other {# generations}}",
+      "approvedLine": "{tariq} · {verified}",
+      "fab": "Ijazah",
+      "needsFile": "File needed",
+      "trackAvailable": "Available"
     },
     "deleteAccount": {
       "confirmHint": "Deletion cannot be undone.",
@@ -2473,7 +2565,7 @@
         "line": "{subject} · {riwaya} · by the tariq of {tariq} · completed {date}",
         "number": "Certificate number",
         "prompt": "When you see that {student} has completed the syllabus, request the ijazah for them. The administration reviews it and issues it on the template with your signature and chain.",
-        "request": "Request an ijazah",
+        "request": "Request an ijazah for {name}",
         "title": "Ijazah with chain",
         "view": "View the ijazah"
       },
@@ -2487,8 +2579,6 @@
       "noShowWarning": "Another absence ends this enrollment and opens a compensation case for the student.",
       "notReviewed": "The student has not reviewed this enrollment yet.",
       "requestCancel": "Request a session cancellation",
-      "schedule": "Every {day} {time} ({city}) · until {endDate}",
-      "scheduleEnded": "Was every {day} {time} · from {startDate} to {endDate}",
       "sessions": {
         "adminConfirmed": "Confirmed by the administration after review",
         "cancelPending": "You requested cancellation · waiting for the student's reply",
@@ -2508,7 +2598,11 @@
         "teacherNoShow": "Teacher absent",
         "upcoming": "Upcoming"
       },
-      "title": "Enrollment details"
+      "title": "Enrollment details",
+      "done": "{done} of {total} held",
+      "until": "until {date}",
+      "timesJoin": "{first} and {next}",
+      "ended": "{done} of {total, plural, one {# session} other {# sessions}} held · the last on {date}"
     },
     "ijazahRequest": {
       "a11y": {
@@ -2524,10 +2618,8 @@
       "chainHolderNote": "You · your name is added when the ijazah is issued",
       "chainRecipientNote": "{gender, select, female {She receives} other {He receives}} the ijazah",
       "completionDate": "Completion date",
-      "enrollmentMeta": "{subject} · {count, plural, one {# session} other {# sessions}} · completed {date}",
+      "enrollmentMeta": "{track} · {count, plural, one {# session} other {# sessions}} · completed {date}",
       "issueDate": "Issue date",
-      "language": "Certificate language",
-      "preview": "Preview the certificate",
       "previewAlt": "The ijazah as it will be issued: {student}, {subject} by the riwaya of {riwaya}, under the ijazah of {teacher}",
       "previewLoading": "Preparing the preview",
       "previewLoadingNote": "This is the ijazah as it will be issued. Its issue date and number are set when the request is approved.",
@@ -2550,17 +2642,13 @@
           "summary": "Request"
         },
         "backToStudents": "Back to My students",
-        "completionDate": "Completion date",
-        "language": "Certificate language",
-        "lede": "We will let you know when the decision is made.",
+        "lede": "The decision shows on the enrollment’s page once it is made.",
         "sentAt": "Sent",
-        "sentAtValue": "{date} {time}",
         "status": "Status",
         "student": "Student",
-        "subject": "Subject",
-        "subjectValue": "{subject} · riwaya of {riwaya}",
         "title": "Ijazah request sent",
-        "track": "Track"
+        "track": "Track",
+        "riwaya": "Riwaya"
       },
       "steps": {
         "a11y": "Steps",
@@ -2569,8 +2657,11 @@
       },
       "student": "Student's name on the certificate",
       "studentMissing": "The student is asked for it once the request is sent.",
-      "subject": "Subject",
-      "title": "Ijazah request"
+      "title": "Ijazah request",
+      "next": "Next: preview",
+      "detailsNote": "The student wrote the name; the riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
+      "detailsNoteNoName": "The riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
+      "chainIntro": "The chain of reciters from the Prophet ﷺ to {teacher}, as the administration transcribed it from your ijazah. It is printed on the certificate as it is."
     },
     "makeup": {
       "respond": {
@@ -2590,7 +2681,6 @@
       "a11y": {
         "delete": "Delete the {day} {time} make-up time"
       },
-      "add": "Add",
       "bookedOn": "Booked on {date}",
       "deleteSheet": {
         "confirm": "Delete the time",
@@ -2601,13 +2691,11 @@
         "error": {
           "overlap": "This time overlaps one of your slots or another make-up time.",
           "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
-        },
-        "newTitle": "New make-up time",
-        "save": "Save the make-up time"
+        }
       },
       "empty": "No make-up times yet.",
       "homeWarning": "Add {count, plural, one {# make-up time} other {# make-up times}} on the Slots page so you can add package slots.",
-      "line": "You need at least {count, plural, one {# make-up time} other {# make-up times}} before package slots. They never appear in package booking; your students book make-up sessions on them.",
+      "line": "Your students book make-up sessions from these. Add at least {count, plural, one {# time} other {# times}}.",
       "refused": {
         "booked": "A make-up session is booked on it, so it cannot be deleted now.",
         "minimum": "It cannot be deleted: you need at least {count, plural, one {# make-up time} other {# make-up times}}. Add another first.",
@@ -2617,8 +2705,6 @@
         "text": "A weekly slot cannot be added until you have the make-up times needed.",
         "title": "Add your make-up times first"
       },
-      "time": "{day} · {time} · {minutes} min",
-      "title": "Make-up times",
       "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
     },
     "packages": {
@@ -2674,14 +2760,14 @@
         "trackHint": "An ijazah can be requested from the ijazah track only"
       },
       "empty": {
-        "text": "Create your first package for students to book: the subject, the track, the number of sessions, their length and the price.",
+        "text": "Create your first package for students to book: the track and the price of a session by its length.",
         "title": "No packages yet"
       },
       "enrollmentsLine": "{count, plural, =0 {No ongoing enrollments} one {# ongoing enrollment} other {# ongoing enrollments}}",
       "hiddenLine": "Not shown to new students",
       "lockedBanner": "Your packages will not be visible to students until the payout account is verified.",
       "lockedLink": "Payout account",
-      "new": "New package",
+      "new": "Package",
       "pausedGroup": "Hidden {count}",
       "perSession": "Per session",
       "price": "Price",
@@ -2714,7 +2800,6 @@
         "change": "Change account",
         "newBankAccount": "New bank account",
         "note": "You will not be visible to students until it is verified; your current enrollments continue.",
-        "title": "Change payout account",
         "verifyingText": "You will get a notification when verification ends.",
         "verifyingTitle": "We are verifying your new account"
       },
@@ -2737,6 +2822,10 @@
         "toToday": "Go to Today",
         "verifiedOn": "Verified {date}",
         "weeklySlots": "Weekly slots"
+      },
+      "settled": {
+        "bankAccount": "Bank account",
+        "verifiedOn": "The payout account was verified on {date}."
       }
     },
     "profile": {
@@ -2750,7 +2839,8 @@
       "subjectWithRiwaya": "{subject} · {riwaya}",
       "subjects": "Subjects",
       "title": "Public profile",
-      "yearsTeaching": "Years of teaching"
+      "yearsTeaching": "Years of teaching",
+      "yearsTeachingRange": "A whole number from {min} to {max}."
     },
     "report": {
       "details": "Details (optional)",
@@ -2807,7 +2897,7 @@
       "title": "Signature image",
       "upload": "Upload signature",
       "whereText": "At the bottom of the ijazah, next to the seal.",
-      "whereBottom": "At the bottom of the ijazah, above the date it was issued.",
+      "whereBottom": "At the bottom of the ijazah, under your name.",
       "whereTitle": "Where it appears"
     },
     "students": {
@@ -2862,7 +2952,17 @@
         "separator": ", "
       },
       "greeting": "{gender, select, female {Peace be upon you, Muallimah {name}} other {Peace be upon you, Shaykh {name}}}",
-      "heroLine": "{student} · {track}",
+      "hero": {
+        "in": {
+          "days": "{count, plural, one {in # day} other {in # days}}",
+          "hours": "{count, plural, one {in # hour} other {in # hours}}",
+          "minutes": "{count, plural, one {in # minute} other {in # minutes}}"
+        },
+        "joinEarly": "You can join {minutes, plural, one {# minute} other {# minutes}} before the start",
+        "live": "You can join now",
+        "todayDate": "Today"
+      },
+      "moreLine": "{above}\n{next}",
       "next": "Your next session",
       "required": {
         "all": "See all ({count})",
@@ -2871,16 +2971,18 @@
           "write": "Write by {when}"
         },
         "kind": {
-          "answer_move": "Answer the request to move a session",
+          "answer_move": "Answer a request to move one session",
           "answer_time_change": "Answer the request to change the weekly time",
           "write_offer": "Write the offer after the assessment"
         },
+        "move": "{student} · session of {fromDate} {fromTime} to {toDate} {toTime}",
         "package": "{student} · {track}",
         "session": "{student} · the session of {date}",
         "title": "Needs you"
       },
       "rest": "Rest of the day",
       "rowLine": "{track} · {minutes} min",
+      "rowLinePlaced": "{track} · {place} · {minutes} min",
       "upcoming": "Your upcoming sessions",
       "a11y": {
         "agenda": "Today's sessions",
@@ -2904,7 +3006,8 @@
         "remaining": "Left today"
       },
       "summary": "{count, plural, =0 {No sessions} one {# session} other {# sessions}} · {hours} hours · {city} time",
-      "title": "Today"
+      "title": "Today",
+      "upcomingLine": "{track} · {student}"
     }
   },
   "web": {
@@ -3079,7 +3182,7 @@
     },
     "offer": {
       "times": "The student's times",
-      "remove": "Remove this time",
+      "remove": "Remove",
       "swap": "Swap",
       "swapTitle": "Swap {day} {time}",
       "swapLede": "Your free times that fit a {minutes}-minute session, on days with no other time of this student.",
@@ -3087,8 +3190,8 @@
       "swapStretches": "A {minutes}-minute time, stretched by {added} minutes because you are free after it",
       "swapHidden": "Times that do not fit a {minutes}-minute session are not shown here{others, select, one {, nor any on {day}, the day of the student's other time} more {, nor any on the days of the student's other times} other {}}.",
       "swapConfirm": "Swap to {day} {time}",
-      "swapped": "{new} · instead of {old}",
-      "swappedStretched": "{new} · instead of {old} · stretched by {added} minutes",
+      "swapped": "Instead of {old}",
+      "swappedStretched": "Instead of {old} · stretches by {added} minutes; you are free after it",
       "undo": "Undo",
       "chooseNew": "Choose one of your free times",
       "stretches": "Stretches by {added} minutes; you are free after it",
@@ -3096,9 +3199,9 @@
       "stretchBlocked": "Cannot stretch: the time after it is not available",
       "lengthBlocked": "{minutes} minutes is not possible: the {day} time cannot stretch. Choose a shorter length, or swap the {day} time for another free time of yours.",
       "stretchHint": "If you choose a length longer than the reserved time ({minutes} minutes), the time stretches, provided you are free after it.",
-      "stretchNote": "The added time is held for the student, who sees it in the offer before paying.",
+      "stretchNote": "The reserved time is {reserved} minutes, and stretches to {minutes} because you are free after it. The added time is held for the student, who sees it in the offer before paying.",
       "preference": "The student's preference (information only): {minutes} minutes",
-      "recitationCount": "Sessions: {count} ({perTime} sessions a month per time × {times, plural, one {one time} other {# times}})",
+      "recitationCount": "{count} · {perTime} a month per time",
       "monthsFull": "{months, plural, one {one month} other {# months}} of {sessions, plural, one {# session} other {# sessions}} each",
       "monthsLast": "then a last month of {sessions, plural, one {# session} other {# sessions}}",
       "refusal": {
@@ -3108,7 +3211,8 @@
         "weekly_times_same_day": "Two times cannot be on the same day. The offer was not sent.",
         "weekly_times_mixed_zones": "This time is in a different time zone from the other times; choose another. The offer was not sent.",
         "slotTaken": "The new time was just booked; choose another. The offer was not sent."
-      }
+      },
+      "removed": "Removed from the offer"
     },
     "studentOffer": {
       "swapped": "{old} was swapped for {new}",

@@ -16,7 +16,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, styleOf } from '../../../design/primitives/__tests__/harness';
+import { tokens } from '../../../design/tokens';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { formatPoundAmount, formatPounds } from '../../../lib/formatters';
 import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
@@ -32,6 +33,7 @@ jest.mock('expo-router', () => ({
     push: (route: unknown) => mockNavigate(route),
     replace: (route: unknown) => mockNavigate(route),
     back: () => mockNavigate('back'),
+    canGoBack: () => true,
   },
   useLocalSearchParams: () => mockParams,
 }));
@@ -178,6 +180,37 @@ beforeEach(() => {
   mockParams = {};
   mockKey = 0;
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+});
+
+// 002:T246 (diff E G6; frames te55, te58, te88).
+describe('te55, te58, te88 (002:T246)', () => {
+  it('a back arrow beside «باقاتي», and «باقة» floating at the bottom end', async () => {
+    await inBothDirections(
+      withQueries(() => <Packages />),
+      async (_rendered, direction) => {
+        const add = await screen.findByRole('button', {
+          name: direction === 'rtl' ? 'باقة' : 'Package',
+        });
+        expect(styleOf(add)).toMatchObject({
+          position: 'absolute',
+          end: tokens.space['4'],
+          bottom: tokens.space['4'],
+        });
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.a11y.back') }),
+        );
+        expect(mockNavigate).toHaveBeenLastCalledWith('back');
+      },
+    );
+  });
+
+  it('empty: the track and the price by length, no subject and no count', async () => {
+    mockApi.api.teacher.packages.list.query.mockResolvedValue({ published: true, packages: [] });
+    await renderIn('rtl', withQueries(() => <Packages />)());
+    expect(
+      await screen.findByText('أنشئ باقتك الأولى ليحجزها الطلاب: المسار وسعر الحلقة حسب مدتها.'),
+    ).toBeTruthy();
+  });
 });
 
 describe('Packages', () => {
@@ -345,7 +378,7 @@ describe('Packages', () => {
     expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout');
   });
 
-  it('draws the empty state with the header’s «باقة جديدة» as its one action', async () => {
+  it('draws the empty state with the floating «باقة» as its one action', async () => {
     mockApi.api.teacher.packages.list.query.mockResolvedValue({ published: true, packages: [] });
     await inBothDirections(
       withQueries(() => <Packages />),
@@ -354,7 +387,8 @@ describe('Packages', () => {
           await screen.findByText(said(direction, 'teacher.packages.empty.title')),
         ).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.packages.empty.text'))).toBeTruthy();
-        expect(screen.getAllByRole('button')).toHaveLength(1);
+        // The back arrow and the floating button.
+        expect(screen.getAllByRole('button')).toHaveLength(2);
         expect(screen.queryByText(said(direction, 'teacher.packages.lockedBanner'))).toBeNull();
       },
     );
@@ -659,9 +693,7 @@ describe('PackageEditor', () => {
     mockParams = { id: 'new' };
     await renderIn('rtl', withQueries(() => <PackageEditor />)());
     expect(
-      await screen.findByText(
-        ar('money.packageEditor.averageDollars', { amount: '4.31' }),
-      ),
+      await screen.findByText(ar('money.packageEditor.averageDollars', { amount: '4.31' })),
     ).toBeTruthy();
     expect(mockApi.api.teacher.packages.averagePrice.query).toHaveBeenCalledWith({
       track: 'recitation',
@@ -859,9 +891,7 @@ describe('PackageEditor', () => {
     await inBothDirections(
       withQueries(() => <PackageEditor />),
       async (_rendered, direction) => {
-        expect(
-          await screen.findByText(said(direction, 'common.track.ijazahTrack')),
-        ).toBeTruthy();
+        expect(await screen.findByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
         expect(
           screen.queryByRole('radio', { name: said(direction, 'common.track.recitation') }),
         ).toBeNull();

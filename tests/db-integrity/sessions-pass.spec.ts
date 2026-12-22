@@ -1114,6 +1114,8 @@ describe('ERD §15 rule 47: a chat attachment is a PDF or plain text, its three 
     expect(await constraintsOf('chat_messages', 'c')).toEqual([
       'chat_messages_attachment_check',
       'chat_messages_attachment_mime_check',
+      // 002:T242 (20261222100200_chat_attachment_size).
+      'chat_messages_attachment_size_check',
       'chat_messages_body_or_attachment_check',
     ]);
   });

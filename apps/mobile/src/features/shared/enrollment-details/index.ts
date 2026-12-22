@@ -4,13 +4,17 @@
 // page and a past session's.
 export { AllSessions } from './components/AllSessions';
 export { type ChangeTimeOptions, DetailButtons } from './components/DetailButtons';
+// 002:T241: the session's page right after its room, for both roles.
+export { EndedSession } from './components/EndedSession';
 export { PastSession } from './components/PastSession';
 export { UpcomingSessions } from './components/UpcomingSessions';
 export {
   enrollmentProgress,
+  hasPastPage,
   PAST_PAGE,
   pastOf,
   type PlacedSession,
+  resultCount,
   sessionPlace,
   UPCOMING_SHOWN,
   upcomingOf,

@@ -35,6 +35,7 @@ import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useBookFree } from '../../booking';
 import { quotedOf, useCheckoutCurrent } from '../../checkout/api';
+import { useTurnedOffWhileBooking } from '../../checkout/new-bookings';
 
 /** «تم حجز حلقة التقييم», with the enrollment's id. */
 export const ASSESSMENT_BOOKED_ROUTE = '/(student)/programme/assessment-booked';
@@ -83,6 +84,7 @@ export function FreeAssessmentConfirm() {
   const titled = useTeacherTitle();
   const current = useCheckoutCurrent();
   const bookFree = useBookFree(track);
+  const turnedOffBy = useTurnedOffWhileBooking();
   const key = useRef(Crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
@@ -118,7 +120,7 @@ export function FreeAssessmentConfirm() {
       });
       router.replace({ pathname: ASSESSMENT_BOOKED_ROUTE, params: { id: enrollmentId } });
     } catch (caught: unknown) {
-      setFailure(refusalOf(caught, format.calendarDate));
+      setFailure(turnedOffBy(caught) ?? refusalOf(caught, format.calendarDate));
     } finally {
       setBusy(false);
     }

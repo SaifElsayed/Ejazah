@@ -53,6 +53,20 @@ export function overlapsTimeInUse(error: unknown): boolean {
   return errorCodeOf(error) === 'SLOT_OVERLAP' && causeOf(error) === 'overlaps_time_in_use';
 }
 
+/** The weekly slot's refusals said in place; any other is the generic failure. */
+const SLOT_WORDS: Readonly<Record<string, MessageKey>> = {
+  SLOT_OVERLAP: 'teacher.availability.editor.error.overlap',
+  SLOT_IN_USE: 'teacher.availability.editor.error.inUse',
+};
+
+/** The words for a refused weekly slot, new or edited (T022; 003:T132; 006:T077). */
+export function slotRefusal(error: unknown): ErrorMessage {
+  if (makeupTimesRequired(error)) return { key: 'teacher.makeupTimes.required.text' };
+  if (overlapsTimeInUse(error)) return { key: 'teacher.availability.editor.error.timeInUse' };
+  const said = SLOT_WORDS[errorCodeOf(error) ?? ''];
+  return said === undefined ? genericErrorKey(error, 'common.state.actionError') : { key: said };
+}
+
 /** The words for a refused create. */
 export function makeupCreateRefusal(error: unknown): ErrorMessage {
   if (overlapsTimeInUse(error)) return { key: 'teacher.makeupTimes.editor.error.timeInUse' };

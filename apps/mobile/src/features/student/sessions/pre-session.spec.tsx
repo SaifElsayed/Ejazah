@@ -12,7 +12,13 @@ import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { CAIRO, roomApi, SESSION_ID, session } from '../../shared/room/__tests__/room-api';
+import {
+  CAIRO,
+  ENROLLMENT_ID,
+  roomApi,
+  SESSION_ID,
+  session,
+} from '../../shared/room/__tests__/room-api';
 import { PreSession, STUDENT_ROOM_ROUTE } from './index';
 
 jest.mock('livekit-client', () => require('../../shared/room/__tests__/fake-room'));
@@ -120,5 +126,31 @@ describe('the report from the session (005:T021, FR-611)', () => {
       });
     });
     expect(raise).not.toHaveBeenCalled();
+  });
+});
+
+// 002:T241 (frame st82): «الحلقة» names the enrollment's track and the session's place in it, read
+// from the student's own read of the enrollment (`sessions.get` answers neither).
+describe('the session’s place (002:T241)', () => {
+  it('names the track and «n من m» from the enrollment', async () => {
+    mockApi.sessions.get.query.mockResolvedValue(session());
+    const get = jest.fn(async (_input: unknown) => ({
+      summary: { track: 'recitation', sessionCount: 4 },
+      sessions: [{ sessionId: SESSION_ID, startsAt: session().startsAt, status: 'scheduled' }],
+    }));
+    Object.assign(mockApi.api, { enrollments: { get: { query: get } } });
+    await inBothDirections(ui, async (_rendered, direction) => {
+      const locale = direction === 'rtl' ? 'ar' : 'en';
+      expect(
+        await screen.findByText(
+          translate(locale, 'session.pre.sessionPlace', {
+            track: translate(locale, 'common.track.recitation'),
+            n: 1,
+            total: 4,
+          }),
+        ),
+      ).toBeTruthy();
+    });
+    expect(get).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
   });
 });

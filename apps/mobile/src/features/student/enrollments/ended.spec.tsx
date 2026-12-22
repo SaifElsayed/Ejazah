@@ -8,7 +8,7 @@
 import type { MeOutput, StudentEnrollmentItem } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 
@@ -17,7 +17,7 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -189,6 +189,17 @@ describe('«احجز مجددًا مع الشيخ» under an ended enrollment (0
       expect(await screen.findAllByText(TEACHER, { exact: false })).toHaveLength(3);
       expect(screen.getAllByRole('button', { name: bookAgain(direction, 'female') })).toHaveLength(
         1,
+      );
+    });
+  });
+
+  it('hidden while new bookings are off, the card still there (002:T250)', async () => {
+    newBookingsOff(mockApi);
+    list().mockResolvedValue({ items: [bookable(true, 'e1')] });
+    await inBothDirections(ended, async (_rendered, direction) => {
+      expect(await screen.findByText(TEACHER, { exact: false })).toBeTruthy();
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: bookAgain(direction, 'female') })).toBeNull(),
       );
     });
   });

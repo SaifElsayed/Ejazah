@@ -5,11 +5,13 @@
 // FR-629), rejected with the reason, or revoked. T035 (SRS DEC-141; FR-603 as amended; frames «…جارٍ،
 // بلا طلب إجازة», «…انتهى، طلب إجازة»): once the enrollment has ended (completed) and no request is
 // open or issued (none, rejected, closed, or an issued one revoked), the row «طلب إجازة» opens the
-// request's sheet (FR-603's `already_issued` is one ijazah until a revocation); a running enrollment
+// request's page (FR-603's `already_issued` is one ijazah until a revocation); a running enrollment
 // with no request draws nothing here. The live channel's signal of the enrollment reads it again (`lib/live-channel.ts`), so the status
-// follows each decision while the screen is open.
+// follows each decision while the screen is open. 002:T240: the request is a page (`IjazahRequest`), and
+// the status names the riwaya once the server says it.
 import type { EnrollmentIjazahRequest, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -29,7 +31,6 @@ import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { usePartyName } from '../../../../lib/party';
 import { certificateFailureOf, useIjazahRequestActions } from '../ijazah-request';
-import { IjazahRequestSheet } from './IjazahRequestSheet';
 
 /** The status's words, or null for a request that is no longer one (closed). */
 function statusWordOf(request: EnrollmentIjazahRequest): MessageKey | null {
@@ -62,7 +63,6 @@ export function IjazahRequestCard({
   const t = useT();
   const partyName = usePartyName();
   const actions = useIjazahRequestActions(enrollment.enrollmentId);
-  const [requesting, setRequesting] = useState(false);
   const [opening, setOpening] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   // The student's gender is the teacher's own (ADR 0006).
@@ -95,6 +95,11 @@ export function IjazahRequestCard({
             <Text weight="medium">
               {t('teacher.enrollment.ijazahRequest.status', { status: t(word) })}
             </Text>
+            {request?.riwaya === undefined ? null : (
+              <Text variant="callout">
+                {t('common.format.ijazahIn', { riwaya: request.riwaya })}
+              </Text>
+            )}
             {request?.status === 'rejected' && request.reason !== undefined ? (
               <Text variant="callout" tone="muted">
                 {t('teacher.enrollment.ijazahRequest.rejectedReason', { reason: request.reason })}
@@ -123,24 +128,22 @@ export function IjazahRequestCard({
             leading={<IconTile icon={{ name: 'award', size: 'sm' }} tone="accent" size="sm" />}
             label={
               <View style={{ gap: tokens.space['1'] }}>
-                <Text weight="medium">{t('teacher.enrollment.ijazah.request')}</Text>
+                <Text weight="medium">
+                  {t('teacher.enrollment.ijazah.request', { name: student })}
+                </Text>
                 <Text variant="caption" tone="muted">
                   {t('teacher.enrollment.ijazahRequest.endedNote', { gender })}
                 </Text>
               </View>
             }
-            onPress={() => setRequesting(true)}
+            onPress={() =>
+              router.push({
+                pathname: '/(teacher)/students/[enrollmentId]/ijazah-request',
+                params: { enrollmentId: enrollment.enrollmentId },
+              })
+            }
           />
         </List>
-      ) : null}
-      {requesting ? (
-        <IjazahRequestSheet
-          enrollmentId={enrollment.enrollmentId}
-          studentName={student}
-          subject={enrollment.summary.subject}
-          earliest={enrollment.sessions[0]?.localDate}
-          onClose={() => setRequesting(false)}
-        />
       ) : null}
     </>
   );

@@ -3,35 +3,33 @@
 // onboarding, with none), and the step indicator.
 // 002:T209: the steps are المسارات, الوثائق and الإجازة; with مسار الحفظ alone the ijazah step is
 // skipped, so the indicator has two.
+// 002:T243 (diff D #1–#3; frames te4–te6, `apst`): «طلب الانضمام كمعلم» in the bar, then «الخطوة n من
+// 3» over the named segments (T231's step header).
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
-import { Steps } from '../../../../design/primitives';
-import { tokens } from '../../../../design/tokens';
+import { AppHeader, BarHeader, StepHeader } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
-import { BackBar } from '../../../shared/screen';
 import { asksIjazahs, useApplicationDraft } from '../draft';
 
 export function StepsHeader({ current }: { readonly current: 0 | 1 | 2 }) {
   const t = useT();
   const draft = useApplicationDraft();
+  const title = t('teacher.application.tracks.title');
   const steps = [
     t('teacher.application.steps.tracks'),
     t('teacher.application.steps.documents'),
     ...(asksIjazahs(draft) || current === 2 ? [t('teacher.application.steps.ijazahs')] : []),
   ];
   return (
-    <View style={{ gap: tokens.space['3'], paddingBottom: tokens.space['2'] }}>
+    <View>
       {router.canGoBack() ? (
-        <BackBar onPress={() => router.back()} />
+        <BarHeader title={title} back={{ kind: 'back', onPress: () => router.back() }} />
       ) : (
-        <View style={{ height: tokens.space['4'] }} />
+        <AppHeader title={title} />
       )}
-      <View
-        accessibilityLabel={t('teacher.application.steps.a11y')}
-        style={{ paddingHorizontal: tokens.layout.gutter }}
-      >
-        <Steps steps={steps} current={current} />
+      <View accessibilityLabel={t('teacher.application.steps.a11y')}>
+        <StepHeader steps={steps} current={current + 1} />
       </View>
     </View>
   );

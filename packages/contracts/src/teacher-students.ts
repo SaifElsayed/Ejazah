@@ -18,6 +18,7 @@ import {
   enrollmentListTab,
   enrollmentProgress,
   enrollmentTerms,
+  homePlacedSession,
   listedPartyName,
   listedSession,
   sessionJoinPeriod,
@@ -85,6 +86,12 @@ export const teacherTodaySession = listedSession.extend({
   enrollmentId: z.uuid(),
   student: listedStudent,
   summary: enrollmentTerms,
+  /**
+   * 002:T243 (diff D, #12): the enrollment's sessions, what «الحلقة n من m» is counted from (003:T140's
+   * `enrollmentProgress`; never the stored sequence number), as the student's hero answers them.
+   * Absent from an older server, and on «مواعيدك القادمة», which draws no place (R-API-9).
+   */
+  placed: z.array(homePlacedSession).optional(),
 });
 
 // 003:T139 (SRS DEC-134; FR-391, FR-415 as amended and new; the notes items 16, 17, 50ح, 55): «اليوم»'s

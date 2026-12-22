@@ -15,11 +15,11 @@
 // the terms its gate checked, and with none nothing can be sent.
 // 006:T035 (B-FA; FR-765; the owner's «موافق» on the lines, 2026-12-02): the count is at most
 // `offerTerms.maxSessionCount` (a recitation month, 4 for one weekly time); below the ijazah track's 200
-// the field says so before any press («الحد الأقصى {max} حصص، أي شهر واحد.»), a count above it is the
+// the field says so before any press («الحد الأقصى {max} حلقات، أي شهر واحد.»), a count above it is the
 // field's error and nothing is sent; `recitation_sessions_above_month` in a race is said in its words.
 // Absent, today's 1 to 200.
 // 006:T044 (B-MW lane f; SRS DEC-121, DEC-122; FR-771, FR-772; owner-decisions §A 2, §H 45, §H 54
-// to §H 58): the student's weekly times (`offerTerms.times`), each kept, removed («إزالة هذا الموعد»,
+// to §H 58): the student's weekly times (`offerTerms.times`), each kept, removed («إزالة»,
 // at least one kept) or swapped to one of the teacher's free regular times (`offerTerms.freeTimes`,
 // on a day no other kept time has, the teacher's zone); sent as `removedSlotIds` and
 // `swappedTimes`. The student's preference shown is the length alone, information only. A recitation
@@ -44,6 +44,9 @@
 // 006:T060 (FR-808; ADR 0031 D3): where the server answers the teacher's expected shares
 // (`expectedShares`), the form shows «نصيبك المتوقع» for the length and the count, and no total, month
 // or amount of the student's: the teacher reads neither the student's price nor the country.
+// 002:T244 (diff D #24, #26, #28; te27 to te34): the page «عرض البرنامج», «إرسال العرض» at its foot. Each
+// of the student's times is a row: its length, that it stretches or what is in the way, then «تبديل»
+// and «إزالة». The count is the `Stepper`, from a month of his times; a recitation's a row.
 import type {
   PackageTrack,
   ProgrammeOfferTerms,
@@ -64,27 +67,33 @@ import {
   programmeSplitsByMonth,
   shareLeft,
 } from '@ijazah/money';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import {
   Banner,
   Button,
   Field,
+  Icon,
   Input,
+  List,
+  ListRow,
   Picker,
+  Section,
   Segmented,
   Sheet,
-  Slot,
+  Stepper,
+  StickyFooter,
   Summary,
   Text,
+  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatPoundAmount, formatPounds, useFormatters } from '../../../../lib/formatters';
-import { offerCountOf } from '../../packages';
+import { StackScreen } from '../../../shared/screen';
 import { type OfferTerms } from '../api';
 import { expectedShareOf, offerLengthsOf, offerNotesOf, offerPriceOf } from '../gates';
 import {
@@ -230,6 +239,7 @@ function OfferNotes({
 }
 
 export function OfferForm({
+  header,
   terms,
   track,
   assessmentPaid,
@@ -238,6 +248,8 @@ export function OfferForm({
   notesHidden = false,
   onSend,
 }: {
+  /** The page's bar. */
+  readonly header: ReactNode;
   /** The offer's terms the server answers: the weekly time's length and the package's prices. */
   readonly terms: ProgrammeOfferTerms | null;
   /** 006:T044: the enrollment's track; a recitation offer's count is 4 × N, not chosen. */
@@ -258,12 +270,15 @@ export function OfferForm({
   // 006:T046 (FR-796): a programme booked again opens on the pair's last notes, editable.
   const [notes, setNotes] = useState(terms?.lastNotes ?? '');
   const [minutes, setMinutes] = useState<SessionLengthMinutes>(SESSION_LENGTHS_MINUTES[0]);
-  const [countText, setCountText] = useState('');
   const [choice, setChoice] = useState<OfferTimesChoice>({ removed: [], swaps: [] });
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
 
   const times = terms?.times ?? [];
+  const maxCount = terms?.maxSessionCount ?? MAX_PROGRAMME_SESSION_COUNT;
+  const [count, setCount] = useState(() =>
+    Math.min(maxCount, recitationCountOf(Math.max(1, times.length))),
+  );
   const freeTimes = terms?.freeTimes ?? [];
   const kept = keptTimesOf(times, freeTimes, choice);
   // 006:T048: the lengths a time can stretch to are answered only while the switch is on.
@@ -277,26 +292,17 @@ export function OfferForm({
   const weeklyTimes = times.length === 0 ? 1 : kept.length;
   const recitation = track === 'recitation';
   const notesText = offerNotesOf(notes);
-  const maxCount = terms?.maxSessionCount ?? MAX_PROGRAMME_SESSION_COUNT;
   const monthCapped = !recitation && maxCount < MAX_PROGRAMME_SESSION_COUNT;
-  const typedCount = offerCountOf(countText);
-  const sessionCount = recitation
-    ? recitationCountOf(weeklyTimes)
-    : typedCount !== null && typedCount <= maxCount
-      ? typedCount
-      : null;
-  const countWrong = !recitation && countText.trim() !== '' && sessionCount === null;
+  const sessionCount = recitation ? recitationCountOf(weeklyTimes) : count;
   const lengths =
     terms === null ? [] : stretching ? SESSION_LENGTHS_MINUTES : offerLengthsOf(terms);
   const shares = terms?.expectedShares;
   const expected_piasters =
-    shares === undefined || sessionCount === null
-      ? null
-      : expectedShareOf(shares, minutes, sessionCount);
+    shares === undefined ? null : expectedShareOf(shares, minutes, sessionCount);
   const price_piasters =
     terms === null || !lengths.includes(minutes) ? undefined : offerPriceOf(terms, minutes);
   const amounts =
-    price_piasters !== undefined && sessionCount !== null
+    price_piasters !== undefined
       ? programmeOfferAmounts(price_piasters, sessionCount, weeklyTimes)
       : undefined;
   // What the checkout takes: the total less the assessment as paid; null while either is unknown.
@@ -306,19 +312,16 @@ export function OfferForm({
       : shareLeft(amounts.total_piasters, [], piasters(assessmentPaid));
   // 006:T051: a rest too small to split by months is paid in full only.
   const byMonths =
-    sessionCount === null ||
-    rest_piasters === null ||
-    programmeSplitsByMonth(rest_piasters, sessionCount, weeklyTimes);
+    rest_piasters === null || programmeSplitsByMonth(rest_piasters, sessionCount, weeklyTimes);
   const ready =
     notesText !== null &&
-    sessionCount !== null &&
     weeklyTimes > 0 &&
     lengths.includes(minutes) &&
     blocked === undefined &&
     !sending;
 
   async function send(): Promise<void> {
-    if (notesText === null || sessionCount === null) return;
+    if (notesText === null) return;
     setSending(true);
     setFailure(null);
     try {
@@ -349,8 +352,10 @@ export function OfferForm({
       const { key, values } = lengthBlocked(blocked);
       return { error: t(key, values) };
     }
-    if (kept.some((time) => fitOf(time, minutes).kind === 'stretches')) {
-      return { hint: t('weeklyTimes.offer.stretchNote') };
+    const stretched = kept.filter((time) => fitOf(time, minutes).kind === 'stretches');
+    if (stretched.length > 0) {
+      const reserved = Math.min(...stretched.map(({ durationMinutes }) => durationMinutes));
+      return { hint: t('weeklyTimes.offer.stretchNote', { reserved, minutes }) };
     }
     const shortest = Math.min(...kept.map(({ durationMinutes }) => durationMinutes));
     return {
@@ -362,11 +367,25 @@ export function OfferForm({
   }
 
   return (
-    <View style={{ gap: tokens.space['3'] }}>
-      <Text variant="headline">{t('programme.teacher.offer.title')}</Text>
-      <Text tone="muted">{t('programme.teacher.offer.lede')}</Text>
+    <StackScreen
+      header={header}
+      footer={
+        <StickyFooter>
+          <Button
+            label={t('programme.teacher.offer.send')}
+            layout="block"
+            loading={sending}
+            disabled={!ready}
+            onPress={() => void send()}
+          />
+        </StickyFooter>
+      }
+    >
+      <Text tone="muted">
+        {t(recitation ? 'programme.teacher.offer.ledeRecitation' : 'programme.teacher.offer.lede')}
+      </Text>
       {offerDueAt === null ? null : (
-        <Banner icon={{ name: 'clock' }} tone="info">
+        <Banner icon={{ name: 'clock' }} tone="warning">
           {t('programme.teacher.offer.dueBy', { when: when(offerDueAt) })}
         </Banner>
       )}
@@ -383,7 +402,7 @@ export function OfferForm({
         />
       )}
       {terms?.preferences?.durationMinutes == null ? null : (
-        <Text variant="callout" tone="muted">
+        <Text variant="caption" tone="muted">
           {t('weeklyTimes.offer.preference', { minutes: terms.preferences.durationMinutes })}
         </Text>
       )}
@@ -408,32 +427,32 @@ export function OfferForm({
         />
       </Field>
       {recitation ? (
-        <Text variant="callout">
-          {t('weeklyTimes.offer.recitationCount', {
-            count: recitationCountOf(weeklyTimes),
-            times: weeklyTimes,
-            perTime: RECITATION_SESSIONS_PER_WEEKLY_TIME,
-          })}
-        </Text>
+        <List>
+          <ListRow
+            label={t('programme.teacher.offer.sessionCount')}
+            value={t('weeklyTimes.offer.recitationCount', {
+              count: sessionCount,
+              perTime: RECITATION_SESSIONS_PER_WEEKLY_TIME,
+            })}
+          />
+        </List>
       ) : (
         <Field
           label={t('programme.teacher.offer.sessionCount')}
           {...(monthCapped
             ? { hint: t('programme.teacher.offer.monthCap', { max: maxCount }) }
             : {})}
-          {...(countWrong
-            ? {
-                error: t('programme.teacher.offer.countError', {
-                  min: MIN_OFFER_SESSIONS,
-                  max: maxCount,
-                }),
-              }
-            : {})}
         >
-          <Input value={countText} onChangeText={setCountText} keyboard="numeric" />
+          <Stepper
+            value={count}
+            min={MIN_OFFER_SESSIONS}
+            max={maxCount}
+            onChange={setCount}
+            accessibilityLabel={t('programme.teacher.offer.sessionCount')}
+          />
         </Field>
       )}
-      {recitation || sessionCount === null || !byMonths ? null : (
+      {recitation || !byMonths ? null : (
         <MonthsLines
           sessionCount={sessionCount}
           weeklyTimes={weeklyTimes}
@@ -469,14 +488,7 @@ export function OfferForm({
           {t(failure.key, failure.values)}
         </Banner>
       )}
-      <Button
-        label={t('programme.teacher.offer.send')}
-        layout="block"
-        loading={sending}
-        disabled={!ready}
-        onPress={() => void send()}
-      />
-    </View>
+    </StackScreen>
   );
 }
 
@@ -558,10 +570,9 @@ function MonthLine({ line, amount }: { readonly line: string; readonly amount: s
 }
 
 /**
- * 006:T044 (FR-771; §A 2, §H 45): the student's times, each with «إزالة هذا الموعد» and «تبديل»; a
- * removed or swapped time says so with «تراجع». The last kept time cannot be removed. Swapping
- * lists the teacher's free times that pass the day rule. 006:T048 (FR-799, FR-800): in a sheet,
- * those that hold the length alone, confirmed by its button; and each kept time says whether it does.
+ * 006:T044 (FR-771; §A 2, §H 45): the student's times, each with «تبديل» and «إزالة»; a removed or
+ * swapped time says so with «تراجع». The last kept time cannot be removed. Swapping lists the
+ * teacher's free times that pass the day rule. 006:T048 (FR-799, FR-800): in a sheet, those that hold the length alone, confirmed by its button; and each kept time says whether it does.
  */
 function OfferTimes({
   times,
@@ -587,67 +598,79 @@ function OfferTimes({
       swaps: choice.swaps.filter(({ fromSlotId }) => fromSlotId !== slotId),
     });
   return (
-    <View style={{ gap: tokens.space['2'] }}>
-      <Text variant="callout" weight="medium">
-        {t('weeklyTimes.offer.times')}
-      </Text>
-      {times.map((time) => {
-        const removed = choice.removed.includes(time.slotId);
-        const swap = choice.swaps.find(({ fromSlotId }) => fromSlotId === time.slotId);
-        const swappedTo = freeTimes.find(({ slotId }) => slotId === swap?.toSlotId);
-        const kept = swappedTo ?? time;
-        const fit = fitOf(kept, minutes);
-        const stretched = fit.kind === 'stretches';
-        return (
-          <View key={time.slotId} style={{ gap: tokens.space['2'] }}>
-            {removed ? (
-              <Slot label={label(time, false)} state="disabled" />
-            ) : swappedTo !== undefined ? (
-              <Text variant="callout">
-                {fit.kind === 'stretches'
-                  ? t('weeklyTimes.offer.swappedStretched', {
-                      old: label(time, false),
-                      new: label(swappedTo, true),
-                      added: fit.added,
-                    })
-                  : t('weeklyTimes.offer.swapped', {
-                      old: label(time, false),
-                      new: label(swappedTo, false),
-                    })}
-              </Text>
-            ) : (
-              <Slot label={label(time, stretched)} state="selected" />
-            )}
-            {removed || (stretched && swappedTo !== undefined) ? null : <FitLine fit={fit} />}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
-              {removed || swappedTo !== undefined ? (
-                <Button
-                  label={t('weeklyTimes.offer.undo')}
-                  variant="ghost"
-                  onPress={() => undo(time.slotId)}
-                />
-              ) : (
-                <>
-                  <Button
-                    label={t('weeklyTimes.offer.remove')}
-                    variant="ghost"
-                    disabled={keptCount <= 1}
-                    onPress={() => {
-                      setSwapping(null);
-                      onChange({ ...choice, removed: [...choice.removed, time.slotId] });
-                    }}
-                  />
-                  <Button
-                    label={t('weeklyTimes.offer.swap')}
-                    variant="ghost"
-                    onPress={() => setSwapping(time)}
-                  />
-                </>
-              )}
-            </View>
-          </View>
-        );
-      })}
+    <>
+      <Section title={t('weeklyTimes.offer.times')}>
+        <List>
+          {times.map((time) => {
+            const removed = choice.removed.includes(time.slotId);
+            const swap = choice.swaps.find(({ fromSlotId }) => fromSlotId === time.slotId);
+            const swappedTo = freeTimes.find(({ slotId }) => slotId === swap?.toSlotId);
+            const kept = swappedTo ?? time;
+            const fit = fitOf(kept, minutes);
+            const old = swappedTo === undefined ? null : label(time, false);
+            return (
+              <ListRow
+                key={time.slotId}
+                leading={<Icon name="calendar" size="md" tone="muted" />}
+                label={
+                  <View style={{ gap: tokens.space['1'] }}>
+                    <Text tone={removed ? 'muted' : 'default'}>
+                      {label(kept, !removed && fit.kind === 'stretches')}
+                    </Text>
+                    {removed ? (
+                      <Text variant="caption" tone="muted">
+                        {t('weeklyTimes.offer.removed')}
+                      </Text>
+                    ) : (
+                      <>
+                        {old === null ? null : (
+                          <Text variant="caption" tone="muted">
+                            {fit.kind === 'stretches'
+                              ? t('weeklyTimes.offer.swappedStretched', { old, added: fit.added })
+                              : t('weeklyTimes.offer.swapped', { old })}
+                          </Text>
+                        )}
+                        {old !== null && fit.kind !== 'blocked' ? null : (
+                          <FitLine fit={fit} own={kept.durationMinutes} />
+                        )}
+                      </>
+                    )}
+                  </View>
+                }
+                trailing={
+                  <View style={{ flexDirection: 'row' }}>
+                    {removed || swappedTo !== undefined ? (
+                      <TextLink
+                        label={t('weeklyTimes.offer.undo')}
+                        role="button"
+                        onPress={() => undo(time.slotId)}
+                      />
+                    ) : (
+                      <>
+                        <TextLink
+                          label={t('weeklyTimes.offer.swap')}
+                          role="button"
+                          onPress={() => setSwapping(time)}
+                        />
+                        <TextLink
+                          label={t('weeklyTimes.offer.remove')}
+                          variant="danger"
+                          role="button"
+                          disabled={keptCount <= 1}
+                          onPress={() => {
+                            setSwapping(null);
+                            onChange({ ...choice, removed: [...choice.removed, time.slotId] });
+                          }}
+                        />
+                      </>
+                    )}
+                  </View>
+                }
+              />
+            );
+          })}
+        </List>
+      </Section>
       {swapping === null ? null : (
         <SwapSheet
           time={swapping}
@@ -671,19 +694,20 @@ function OfferTimes({
           }}
         />
       )}
-    </View>
+    </>
   );
 }
 
-/** 006:T048 (FR-799): under a time shorter than the length, that it stretches or what is in the way. */
-function FitLine({ fit }: { readonly fit: Fit }) {
+/** 006:T048 (FR-799): under a time, its own length, that it stretches or what is in the way. */
+function FitLine({ fit, own }: { readonly fit: Fit; readonly own: number }) {
   const t = useT();
   const format = useFormatters();
-  if (fit.kind === 'holds') return null;
-  if (fit.kind === 'stretches') {
+  if (fit.kind !== 'blocked') {
     return (
       <Text variant="caption" tone="muted">
-        {t('weeklyTimes.offer.stretches', { added: fit.added })}
+        {fit.kind === 'holds'
+          ? t('common.format.duration', { minutes: own })
+          : t('weeklyTimes.offer.stretches', { added: fit.added })}
       </Text>
     );
   }

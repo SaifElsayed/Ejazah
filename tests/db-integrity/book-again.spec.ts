@@ -83,6 +83,8 @@ const FEE = 30_000;
 
 const SETTINGS: Record<string, unknown> = {
   slot_hold_ttl_minutes: 10,
+  // 002:T250 (SRS DEC-165): new bookings, on as seeded.
+  new_bookings_enabled: 1,
   slot_hold_grace_minutes: 5,
   // 006:T048 (rule d): the offer's stretch, seeded on.
   offer_stretch_enabled: 1,
@@ -778,6 +780,40 @@ describe('booking.programme.bookAgain behind book_again_enabled (006:T033, FR-76
       teacherUserId: on.teacherId,
       cause: 'feature_off',
     });
+  });
+
+  // 002:T250 (SRS DEC-165): the switch of every new booking, turned off after the hold.
+  it('refuses feature_off while new bookings are off, the track’s own switch on: nothing written, the hold untouched', async () => {
+    const on = await teacher();
+    const student = await person();
+    await assessedBefore(on, student);
+    const asked = await hold(student, on);
+    SETTINGS.new_bookings_enabled = 0;
+    try {
+      await expect(
+        services().bookAgain(studentOf(student), {
+          ...asked,
+          idempotencyKey: `again-${randomUUID()}`,
+        }),
+      ).rejects.toMatchObject({
+        code: 'CONFLICT',
+        details: [
+          { path: 'cause', code: 'feature_off' },
+          { path: 'switch', code: 'new_bookings' },
+        ],
+      });
+    } finally {
+      SETTINGS.new_bookings_enabled = 1;
+    }
+    expect(
+      await database.enrollment.count({ where: { studentUserId: student, status: 'confirmed' } }),
+    ).toBe(0);
+    expect(
+      await database.slotHold.findUniqueOrThrow({
+        where: { id: asked.holdId },
+        select: { releasedAt: true, enrollmentId: true },
+      }),
+    ).toEqual({ releasedAt: null, enrollmentId: null });
   });
 
   it('books as today while it is on', async () => {

@@ -408,7 +408,14 @@ export function createUserDirectoryService({
           ...(teacherProfile === null
             ? {}
             : {
-                teacher: { bio: teacherProfile.bio, qualification: teacherProfile.qualification },
+                teacher: {
+                  bio: teacherProfile.bio,
+                  qualification: teacherProfile.qualification,
+                  // 002:T248.
+                  ...(teacherProfile.yearsTeaching === null
+                    ? {}
+                    : { yearsTeaching: teacherProfile.yearsTeaching }),
+                },
               }),
         },
         role: record.role,

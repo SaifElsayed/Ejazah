@@ -21,7 +21,7 @@ import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatWallClock, formatWeekday } from '../../../lib/formatters';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, NEW_BOOKINGS_OFF } from '../../shared/__tests__/api-double';
 import { BookingSheet } from './index';
 
 let mockApi = fakeApi();
@@ -185,6 +185,18 @@ describe('«احجز مجددًا» (FR-761)', () => {
       ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
     );
     expect(keys[1]).toBe(keys[0]);
+  });
+
+  it('refused because every new booking was turned off (002:T250): its own words, not the switch’s of booking again', async () => {
+    bookAgain().mockRejectedValue(apiError('CONFLICT', NEW_BOOKINGS_OFF));
+    await chosen('rtl');
+    await fireEvent.press(
+      screen.getByRole('button', { name: said('rtl', 'student.bookAgain.action') }),
+    );
+    expect(
+      await screen.findByText(said('rtl', 'student.booking.newBookings.turnedOff')),
+    ).toBeTruthy();
+    expect(screen.queryByText(said('rtl', 'student.bookAgain.refused.off'))).toBeNull();
   });
 
   it.each([

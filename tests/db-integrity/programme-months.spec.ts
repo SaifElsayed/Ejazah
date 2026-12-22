@@ -936,7 +936,7 @@ describe('programme.pay against another checkout of the student (006:T009, FR-BO
         },
       ),
     );
-    const store = payStoreOver(payableProgrammeOrderAmong);
+    const store = payStoreOver(payableProgrammeOrderAmong, async () => true);
     const quoted = {
       price_piasters: piasters(100_000),
       sessionCount: 4,

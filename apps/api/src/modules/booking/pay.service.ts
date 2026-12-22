@@ -94,6 +94,7 @@ import {
   refusedStart,
 } from './programmes.service.js';
 import { insertEnrollmentTimes, type NewEnrollmentTime } from './enrollment-slots.repository.js';
+import { newBookingsOff } from './new-bookings.js';
 import {
   type GroupHold,
   groupHoldsOf,
@@ -252,6 +253,8 @@ export interface PayStore {
     studentUserId: string,
     at: Date,
   ): Promise<{ readonly enrollmentId: string; readonly expiresAt: Date } | null>;
+  /** 002:T250 (DEC-165): whether a new booking may start now (`new-bookings.ts`). */
+  newBookingsOn(): Promise<boolean>;
   /** 006:T060: pricing's quotes; none bound, nothing is priced in a country. */
   readonly quotes?: Pick<Quotes, 'feeNow' | 'freezeFee'>;
 }
@@ -259,14 +262,17 @@ export interface PayStore {
 /**
  * Pay's store over booking's rows and catalog's and identity's entries; 006:T009 (Q-C5 (a)):
  * `programmeOrders`, payments' read of a payable programme order, handed in by the caller
- * (booking imports nothing of payments, R-208).
+ * (booking imports nothing of payments, R-208). 002:T250: `newBookings`, the switch read at the
+ * decision.
  */
 export function payStoreOver(
   programmeOrders: PayableProgrammeOrderOf,
+  newBookings: PayStore['newBookingsOn'],
   quotes?: PayStore['quotes'],
 ): PayStore {
   return {
     ...(quotes === undefined ? {} : { quotes }),
+    newBookingsOn: newBookings,
     programmeOrderOf: async (tx, studentUserId, at) => {
       const programmes = await activeProgrammeSlotsOf(tx, [studentUserId]);
       if (programmes.length === 0) return null;
@@ -517,6 +523,8 @@ export async function enrollOnHold(
   const { student, at } = enrolment;
   const { hold, teacherUserId, packageId } = target;
   await store.lockRows(tx, 'users', [...new Set([student.userId, teacherUserId])].sort());
+  // 002:T250 (DEC-165): read under the accounts, so a switch turned off since the hold is honoured.
+  if (!(await store.newBookingsOn())) throw newBookingsOff();
   // 006:T009 (Q-C5 (a)): read again under the student's account, which `programme.pay` takes first.
   await refuseOverProgrammeOrder(tx, store, student.userId, at);
   // 006:T039 (kernel.md): every time of the checkout in one call, then every hold of its group in

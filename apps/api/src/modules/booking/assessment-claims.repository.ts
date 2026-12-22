@@ -4,9 +4,34 @@
 // lock: the caller holds the programme's row (`EnrollmentSide.lockEnrollments` takes `programmes`
 // first) and reads it again under it. Each write is one conditional UPDATE on the state read, so a
 // row that moved changes nothing and answers `false`.
+import { addDays, calendarDateOf, dateColumnOf, localTimeOf, timeColumnOf } from '@ijazah/time';
+
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { HeldRedoTime, RedoTime } from '../sessions/index.js';
 
 type Client = Pick<Transaction, 'programme'>;
+
+/** 002:T247: the new time of the stored columns; null unless all four are set (their check). */
+function requestedOf(row: {
+  readonly notHeldRequestedMakeupTimeId: string | null;
+  readonly notHeldRequestedDateLocal: Date | null;
+  readonly notHeldRequestedStartTimeLocal: Date | null;
+  readonly notHeldRequestedTimezone: string | null;
+}): RedoTime | null {
+  const {
+    notHeldRequestedMakeupTimeId: makeupTimeId,
+    notHeldRequestedDateLocal: date,
+    notHeldRequestedStartTimeLocal: start,
+    notHeldRequestedTimezone: timezone,
+  } = row;
+  if (makeupTimeId === null || date === null || start === null || timezone === null) return null;
+  return {
+    makeupTimeId,
+    localDate: calendarDateOf(date),
+    startTimeLocal: localTimeOf(start),
+    timezone,
+  };
+}
 
 /** A party, as `programmes.not_held_by` holds it. */
 export type ClaimParty = 'student' | 'teacher';
@@ -24,6 +49,8 @@ export interface AssessmentRow {
     readonly sessionId: string;
     readonly answer: 'agreed' | 'refused' | null;
     readonly answeredAt: Date | null;
+    /** 002:T247: the new time it asks for; absent where a read needs none (an agreed claim's label). */
+    readonly requested?: RedoTime | null;
   } | null;
 }
 
@@ -45,6 +72,10 @@ export async function assessmentRowOf(
       notHeldSessionId: true,
       notHeldAnswer: true,
       notHeldAnsweredAt: true,
+      notHeldRequestedMakeupTimeId: true,
+      notHeldRequestedDateLocal: true,
+      notHeldRequestedStartTimeLocal: true,
+      notHeldRequestedTimezone: true,
     },
   });
   if (row === null) return null;
@@ -61,6 +92,7 @@ export async function assessmentRowOf(
           sessionId: row.notHeldSessionId,
           answer: row.notHeldAnswer,
           answeredAt: row.notHeldAnsweredAt,
+          requested: requestedOf(row),
         }
       : null;
   return {
@@ -98,8 +130,11 @@ export async function recordNotHeldClaim(
     readonly at: Date;
     readonly reason: string;
     readonly sessionId: string;
+    /** 002:T247: the new time it holds until the answer. */
+    readonly requested?: RedoTime | null | undefined;
   },
 ): Promise<boolean> {
+  const { requested } = claim;
   const { count } = await tx.programme.updateMany({
     where: { enrollmentId, notHeldAt: null },
     data: {
@@ -107,9 +142,74 @@ export async function recordNotHeldClaim(
       notHeldAt: claim.at,
       notHeldReason: claim.reason,
       notHeldSessionId: claim.sessionId,
+      ...(requested === null || requested === undefined
+        ? {}
+        : {
+            notHeldRequestedMakeupTimeId: requested.makeupTimeId,
+            notHeldRequestedDateLocal: dateColumnOf(requested.localDate),
+            notHeldRequestedStartTimeLocal: timeColumnOf(requested.startTimeLocal),
+            notHeldRequestedTimezone: requested.timezone,
+          }),
     },
   });
   return count === 1;
+}
+
+/** The UTC date column `days` from `at`'s: every zone's local date of `at` lies within a day of it. */
+function dateColumnAround(at: Date, days: number): Date {
+  return new Date(addDays(dateColumnOf(calendarDateOf(at)), days));
+}
+
+/**
+ * 002:T247 (batch DC-B; SRS DEC-118 as amended): the new times the unanswered claims of either
+ * party's programmes ask for (sessions' `heldRedoTimesAmong`), as `heldMoveTimesAmong` reads the move
+ * requests'; no lock. Over the `not_held_requested_makeup_time_id` index's rows and the enrollments'
+ * parties, bounded by the window's dates.
+ */
+export async function heldRedoTimesAmong(
+  tx: Client,
+  parties: { readonly studentUserId: string; readonly teacherUserId: string },
+  window: { readonly from: Date; readonly to: Date },
+): Promise<readonly HeldRedoTime[]> {
+  const rows = await tx.programme.findMany({
+    where: {
+      state: 'awaiting_offer',
+      notHeldAnswer: null,
+      notHeldRequestedMakeupTimeId: { not: null },
+      notHeldRequestedDateLocal: {
+        gte: dateColumnAround(window.from, -1),
+        lte: dateColumnAround(window.to, 1),
+      },
+      enrollment: {
+        deletedAt: null,
+        status: 'confirmed',
+        OR: [{ studentUserId: parties.studentUserId }, { teacherUserId: parties.teacherUserId }],
+      },
+    },
+    orderBy: { enrollmentId: 'asc' },
+    select: {
+      notHeldAt: true,
+      notHeldSessionId: true,
+      notHeldRequestedMakeupTimeId: true,
+      notHeldRequestedDateLocal: true,
+      notHeldRequestedStartTimeLocal: true,
+      notHeldRequestedTimezone: true,
+      enrollment: { select: { studentUserId: true, teacherUserId: true } },
+    },
+  });
+  return rows.flatMap((row) => {
+    const requested = requestedOf(row);
+    return requested === null || row.notHeldAt === null || row.notHeldSessionId === null
+      ? []
+      : [
+          {
+            sessionId: row.notHeldSessionId,
+            claimedAt: row.notHeldAt,
+            requested,
+            ...row.enrollment,
+          },
+        ];
+  });
 }
 
 /** The answer at `at`, only where a claim waits; whether it wrote. */
@@ -180,7 +280,9 @@ export async function agreedClaimsAmong(
 export async function teacherClaimsWaitingAmong(
   tx: Client,
   enrollmentIds: readonly string[],
-): Promise<{ readonly enrollmentId: string; readonly claim: NonNullable<AssessmentRow['claim']> }[]> {
+): Promise<
+  { readonly enrollmentId: string; readonly claim: NonNullable<AssessmentRow['claim']> }[]
+> {
   if (enrollmentIds.length === 0) return [];
   const rows = await tx.programme.findMany({
     where: { enrollmentId: { in: [...enrollmentIds] }, notHeldBy: 'teacher', notHeldAnswer: null },
@@ -189,6 +291,11 @@ export async function teacherClaimsWaitingAmong(
       notHeldAt: true,
       notHeldReason: true,
       notHeldSessionId: true,
+      // 002:T247: the new time, which the answer's close reads.
+      notHeldRequestedMakeupTimeId: true,
+      notHeldRequestedDateLocal: true,
+      notHeldRequestedStartTimeLocal: true,
+      notHeldRequestedTimezone: true,
     },
   });
   return rows.flatMap((row) =>
@@ -204,6 +311,7 @@ export async function teacherClaimsWaitingAmong(
               sessionId: row.notHeldSessionId,
               answer: null,
               answeredAt: null,
+              requested: requestedOf(row),
             },
           },
         ],

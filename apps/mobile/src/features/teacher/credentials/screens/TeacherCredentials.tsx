@@ -1,108 +1,91 @@
-// T059 (FR-153, FR-ISNAD-1, FR-ISNAD-5, ADR 0017 D1): «إجازاتي». One card per credential, oldest
-// first, as `teacher.credentials.list` answers them; a credential waiting on a document opens its
-// request; «إضافة مادة» adds a subject (FR-PROFILE-11). Dates are in the account's zone.
-// 002:T209 (FR-153 as amended): each ijazah named by its riwaya; «إضافة إجازة» once the cap is read
+// T059 (FR-153, FR-ISNAD-1, FR-ISNAD-5, ADR 0017 D1): «إجازاتي», the credentials oldest first, as
+// `teacher.credentials.list` answers them. Dates are in the account's zone.
+// 002:T209 (FR-153 as amended): each ijazah named by its riwaya; the add action once the cap is read
 // and only while the held ijazahs are under it (`teacher_ijazahs_max`; hidden at it).
 // 002:T209 (the owner's «Approve all six», 1): «مساراتك» under the ijazahs, from the profile's read
 // (`teacher.profile.get`'s `tracks`, through the profile editor's own hook).
+// 002:T240 (diff E G8; frames te66, te67): one list of rows, each opening its ijazah's page
+// (`Credential`) with the chain and the PDF; the tracks «متاح»; «إجازة» floating at the bottom end.
 import { router } from 'expo-router';
-import * as Linking from 'expo-linking';
-import { useState } from 'react';
+import { View } from 'react-native';
 
-import { Banner, Button, NavHeader, Skeleton } from '../../../../design/primitives';
+import { Fab, List, NavHeader, Skeleton } from '../../../../design/primitives';
+import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
-import { useMe } from '../../../../lib/account';
-import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useTeacherProfile } from '../../profile/api';
-import { useCredentialActions, useCredentials, useRiwayat } from '../api';
-import { CredentialCard } from '../components/CredentialCard';
+import { useCredentials, useRiwayat } from '../api';
+import { CredentialRow } from '../components/CredentialRow';
 import { TeacherTracks } from '../components/TeacherTracks';
+import { useCredentialDate } from '../date';
 import { canAddIjazah, heldIjazahs } from '../ijazahs';
-
-/** An instant as the credentials date it: the full date in the account's zone. */
-export function useCredentialDate(): (instant: string) => string {
-  const me = useMe();
-  const format = useFormatters();
-  return (instant) => format.fullDate(instant, me.data?.timezone ?? 'UTC');
-}
 
 export function TeacherCredentials() {
   const t = useT();
   const credentials = useCredentials();
   const riwayat = useRiwayat();
   const profile = useTeacherProfile();
-  const actions = useCredentialActions();
   const dated = useCredentialDate();
-  const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const ijazahsMax = riwayat.data?.ijazahsMax;
   const addable =
     credentials.data !== undefined &&
     ijazahsMax !== undefined &&
     canAddIjazah(heldIjazahs(credentials.data), ijazahsMax);
-
-  async function openFile(credentialId: string): Promise<void> {
-    setFailure(null);
-    try {
-      const { url } = await actions.documentLink(credentialId);
-      await Linking.openURL(url);
-    } catch (caught: unknown) {
-      setFailure(genericErrorKey(caught, 'common.state.actionError'));
-    }
-  }
+  const available = t('teacher.credentials.trackAvailable');
 
   return (
-    <StackScreen
-      header={
-        <NavHeader
-          title={t('teacher.credentials.title')}
-          back={{ kind: 'back', onPress: () => router.back() }}
-        />
-      }
-    >
-      {credentials.data === undefined ? (
-        <NotLoaded
-          failed={credentials.isError}
-          error={credentials.error}
-          onRetry={() => void credentials.refetch()}
-          loading={<Skeleton shape="block" />}
-        />
-      ) : (
-        <>
-          <OfflineNotice onRetry={() => void credentials.refetch()} />
-          {credentials.data.map((credential) => (
-            <CredentialCard
-              key={credential.credentialId}
-              credential={credential}
-              dated={dated}
-              onOpenRequest={() =>
-                router.push({
-                  pathname: '/(teacher)/credentials/[id]',
-                  params: { id: credential.credentialId },
-                })
-              }
-              onOpenFile={() => void openFile(credential.credentialId)}
+    <View style={{ flex: 1 }}>
+      <StackScreen
+        header={
+          <NavHeader
+            title={t('teacher.credentials.title')}
+            back={{ kind: 'back', onPress: () => router.back() }}
+          />
+        }
+      >
+        {credentials.data === undefined ? (
+          <NotLoaded
+            failed={credentials.isError}
+            error={credentials.error}
+            onRetry={() => void credentials.refetch()}
+            loading={<Skeleton shape="block" />}
+          />
+        ) : (
+          <>
+            <OfflineNotice onRetry={() => void credentials.refetch()} />
+            {credentials.data.length === 0 ? null : (
+              <List>
+                {credentials.data.map((credential) => (
+                  <CredentialRow
+                    key={credential.credentialId}
+                    credential={credential}
+                    dated={dated}
+                    onPress={() =>
+                      router.push({
+                        pathname: '/(teacher)/credentials/[id]',
+                        params: { id: credential.credentialId },
+                      })
+                    }
+                  />
+                ))}
+              </List>
+            )}
+            <TeacherTracks
+              tracks={profile.data?.tracks}
+              values={{ ijazah_track: available, recitation: available }}
             />
-          ))}
-          <TeacherTracks tracks={profile.data?.tracks} />
-          {failure !== null ? (
-            <Banner icon={{ name: 'alert-circle' }} tone="danger">
-              {t(failure.key, failure.values)}
-            </Banner>
-          ) : null}
-          {addable ? (
-            <Button
-              label={t('teacher.credentials.addIjazah')}
-              variant="add"
-              icon={{ name: 'plus' }}
-              layout="block"
-              onPress={() => router.push('/(teacher)/credentials/add')}
-            />
-          ) : null}
-        </>
-      )}
-    </StackScreen>
+            {/* The last row scrolls clear of the floating button. */}
+            {addable ? <View style={{ height: tokens.size.button }} /> : null}
+          </>
+        )}
+      </StackScreen>
+      {addable ? (
+        <Fab
+          label={t('teacher.credentials.fab')}
+          onPress={() => router.push('/(teacher)/credentials/add')}
+        />
+      ) : null}
+    </View>
   );
 }

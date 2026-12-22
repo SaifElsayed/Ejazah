@@ -71,6 +71,10 @@ const answer = (caller: AppCaller, sessionId: string, extra: object = {}) =>
     ...extra,
   } as SessionsAssessmentNotHeldAnswerInput);
 
+/** 002:T247 (DC-B): the new times a claim on `sessionId` may name. */
+const options = (caller: AppCaller, sessionId: string, extra: object = {}) =>
+  caller.sessions.assessmentNotHeld.options({ sessionId, ...extra });
+
 type Call = (caller: AppCaller, sessionId: string, extra?: object) => Promise<unknown>;
 
 /** The code and the cause tRPC carries a refusal with. */
@@ -236,7 +240,51 @@ function notHeldAttacks(path: string, call: Call): SessionProcedureAttacks {
   };
 }
 
+// 002:T247 (DC-B; SRS DEC-118 as amended): `sessions.assessmentNotHeld.options`, a read under the same
+// holds. The own programme's claim is already answered, so its own parties are answered with no time.
+const optionsAttacks = notHeldAttacks('sessions.assessmentNotHeld.options', options);
+const optionsDirectCall = optionsAttacks.attacks.directCall;
+
 export const sessionsAssessmentNotHeldAttacks: readonly SessionProcedureAttacks[] = [
+  {
+    ...optionsAttacks,
+    attacks: {
+      ...optionsAttacks.attacks,
+      async directCall(direction) {
+        if (typeof optionsDirectCall !== 'function') throw new Error('directCall is not an attack');
+        await optionsDirectCall(direction);
+        const { own } = await programmesFor(direction);
+        for (const party of [own.programme.student, own.programme.teacher]) {
+          expect(await options(party.caller, own.programme.assessmentSessionId)).toEqual({
+            times: [],
+            windowDays: 7,
+          });
+        }
+        // A claim naming another teacher's make-up time is refused, and the programme stays unclaimed.
+        const surface = await discoverySurface();
+        const [fresh, other] = await Promise.all([
+          surface.assessmentProgramme(direction.requester),
+          surface.movePair(direction.requester),
+        ]);
+        const { options: times } = await other.student.caller.sessions.cancellation.moveOptions({
+          sessionId: other.sessions.later,
+        });
+        const [foreign] = times;
+        if (foreign === undefined) throw new Error('the other teacher offers no make-up time');
+        const { makeupTimeId, localDate } = foreign;
+        const { assessmentSessionId, student } = fresh;
+        expect(
+          await refusalOf(() =>
+            claim(student.caller, assessmentSessionId, { makeupTimeId, localDate }),
+          ),
+        ).toEqual({ code: 'SLOT_NOT_OFFERED', cause: undefined });
+        const { notHeldClaim } = await student.caller.sessions.get({
+          sessionId: assessmentSessionId,
+        });
+        expect(notHeldClaim).toBeNull();
+      },
+    },
+  },
   notHeldAttacks('sessions.assessmentNotHeld.claim', claim),
   notHeldAttacks('sessions.assessmentNotHeld.answer', answer),
 ];

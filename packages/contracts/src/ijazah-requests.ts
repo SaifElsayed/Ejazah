@@ -97,6 +97,8 @@ export const ijazahRequestsSendOutput = z.object({
 /** A request as a party reads it on the enrollment (FR-608). */
 export const enrollmentIjazahRequest = z.object({
   status: ijazahRequestStatus,
+  /** 002:T240: the riwaya printed on the certificate, «برواية …»; additive (R-API-9). */
+  riwaya: z.string().optional(),
   /** The rejection's reason; the teacher's read only (FR-608). */
   reason: z.string().optional(),
   /** Once approved. */

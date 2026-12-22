@@ -12,6 +12,8 @@ visibility predicate first (research R-201, R-202).
 | `teacher.profile.get`    | teacher(approved) | `{}`                            | `{ displayName, photoUrl?, bio, qualificationSummary, gender, published }` | `published` is the predicate's answer for this teacher as a same-gender student would get it (FR-315)                                                                          |
 | `teacher.profile.update` | teacher(approved) | `{ bio, qualificationSummary }` | `{ bio, qualificationSummary }`                                            | Bounded lengths in the schema. The display name stays `account.updateProfile`'s; T158 adds the teacher's entry to it. The photo stays `POST /uploads/photos`, stripped by T145 |
 
+_(2026-12-22, `002:T248`, SRS DEC-163)_ Additive: `get` answers `yearsTeaching?` (whole, 0 to 60; absent while none is stored); `update` takes `yearsTeaching?` (absent keeps the stored value, `null` clears it) and answers the value stored after the write.
+
 ## `teacher.packages` — catalog (FR-311 to FR-315)
 
 | Procedure                 | Kind                          | Input                                                                                                                  | Output                                                                                                                                                                  | Notes                                                                                                                                                                                                                                 |

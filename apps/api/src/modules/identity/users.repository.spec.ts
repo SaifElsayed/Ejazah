@@ -177,6 +177,7 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       teacherProfile: {
         bio: 'معلمة',
         qualificationSummary: 'إجازة',
+        yearsTeaching: 12,
         verificationStatus: 'approved',
       },
       // R1 T205 (rule d): the acceptances' field, none here.
@@ -199,7 +200,12 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       dateOfBirth: BORN,
       accountStatus: 'active',
       role: 'teacher',
-      teacherProfile: { bio: 'معلمة', qualification: 'إجازة', verificationStatus: 'approved' },
+      teacherProfile: {
+        bio: 'معلمة',
+        qualification: 'إجازة',
+        yearsTeaching: 12,
+        verificationStatus: 'approved',
+      },
       termsAcceptances: [],
       deletionRequestedAt: null,
       // R1 T205 as amended (rule d): no notice mailed.
@@ -220,7 +226,13 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         accountStatus: true,
         roles: { select: { role: true } },
         teacherProfile: {
-          select: { bio: true, qualificationSummary: true, verificationStatus: true },
+          select: {
+            bio: true,
+            qualificationSummary: true,
+            // 002:T248.
+            yearsTeaching: true,
+            verificationStatus: true,
+          },
         },
         // R1 T205: each Terms acceptance, newest first.
         termsAcceptances: {

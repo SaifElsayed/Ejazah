@@ -17,6 +17,7 @@ import { useMe } from '../../../../lib/account';
 import { useOnline } from '../../../../lib/online';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { ENDED_ENROLLMENTS_QUERY_KEY, useEndedEnrollments } from '../api';
 import { EnrollmentCard } from '../components/EnrollmentCard';
 import { EnrollmentTabs, openEnrollment } from '../components/EnrollmentTabs';
@@ -32,6 +33,7 @@ export function EnrollmentsEnded() {
   const { color } = useTheme();
   const online = useOnline();
   const zone = useMe().data?.timezone;
+  const newBookings = useNewBookingsOpen();
   const ended = useEndedEnrollments();
   const answered = useAnsweredSinceMount(ended, ENDED_ENROLLMENTS_QUERY_KEY);
   const pages = answered || !online ? ended.data?.pages : undefined;
@@ -79,7 +81,9 @@ export function EnrollmentsEnded() {
               zone={zone}
               onPress={() => openEnrollment(item)}
               onBookAgain={
-                item.bookAgainOpen === true ? () => openTeacher(item.teacher.teacherId) : undefined
+                newBookings && item.bookAgainOpen === true
+                  ? () => openTeacher(item.teacher.teacherId)
+                  : undefined
               }
             />
           )

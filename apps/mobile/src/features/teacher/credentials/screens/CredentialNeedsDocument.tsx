@@ -1,59 +1,53 @@
-// T059 (FR-153, FR-ADMIN-19, ADR 0017 D2): a credential the reviewer asked another PDF for. Its
-// subject, the reviewer's note and when it was written, the current file; «رفع ملف آخر» opens the
-// picker, uploads the new PDF and sends it (`teacher.credentials.replaceDocument`), and the
-// credential waits for review again on the credentials page.
+// T059 (FR-153, FR-ADMIN-19, ADR 0017 D2): a credential the reviewer asked another PDF for.
+// 002:T240 (diff E #43; frame te89): «طلب المشرف ملفًا آخر» over the ijazah's name, the reviewer's note,
+// then «ارفع المطلوب»: the PDF is uploaded as it is picked, and «إرسال للمراجعة» sends it
+// (`teacher.credentials.replaceDocument`), after which the credential waits for review again.
 // R3 integration, the owner's «Approve all six» item 5 (002:T209, FR-153 as amended): the ijazah is
-// named by its riwaya, «إجازة برواية …» (the listed one, else the transcribed one of an old row), and
-// its file the same way, as «إجازاتي»'s card names it; the subject only on an old row with neither.
-import { router, useLocalSearchParams } from 'expo-router';
+// named by its riwaya, «إجازة برواية …» (the listed one, else the transcribed one of an old row); the
+// subject only on an old row with neither.
+import type { CredentialSummary } from '@ijazah/contracts';
+import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  ActionBar,
-  Badge,
   Banner,
   Button,
   Card,
-  FileRow,
   NavHeader,
   Section,
-  Skeleton,
+  StickyFooter,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
-import { useApi } from '../../../../lib/api';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { pickPdf } from '../../../../lib/files';
-import { useFileSize } from '../../../shared/documents';
+import type { UploadedPdf } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
-import { NotLoaded } from '../../../shared/states';
-import { useCredentialActions, useCredentials } from '../api';
+import { PdfRow } from '../../application/components/PdfRow';
+import { useCredentialActions } from '../api';
 import { useIjazahName } from '../ijazahs';
-import { useCredentialDate } from './TeacherCredentials';
 
-export function CredentialNeedsDocument() {
+export function CredentialNeedsDocument({
+  credential,
+}: {
+  readonly credential: CredentialSummary;
+}) {
   const t = useT();
-  const { id } = useLocalSearchParams<{ id: string }>();
-  const { client } = useApi();
-  const credentials = useCredentials();
   const actions = useCredentialActions();
-  const nameOf = useIjazahName();
-  const size = useFileSize();
-  const dated = useCredentialDate();
+  const { name, byRiwaya } = useIjazahName()(credential);
+  const [file, setFile] = useState<UploadedPdf | undefined>(undefined);
   const [sending, setSending] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
-  const credential = credentials.data?.find(({ credentialId }) => credentialId === id);
+  const title = byRiwaya
+    ? t('common.format.ijazahIn', { riwaya: name })
+    : t('teacher.credentials.credential.title', { subject: name });
 
-  async function replace(credentialId: string): Promise<void> {
-    const picked = await pickPdf();
-    if (picked === null) return;
+  async function send({ documentId }: UploadedPdf): Promise<void> {
     setSending(true);
     setFailure(null);
     try {
-      const documentId = await client.uploadDocument('credential', picked);
-      await actions.replaceDocument(credentialId, documentId);
+      await actions.replaceDocument(credential.credentialId, documentId);
       router.back();
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
@@ -62,66 +56,55 @@ export function CredentialNeedsDocument() {
     }
   }
 
-  const named = credential === undefined ? undefined : nameOf(credential);
-  const subject = named?.name ?? '';
-  const title =
-    named?.byRiwaya === true
-      ? t('common.format.ijazahIn', { riwaya: named.name })
-      : t('teacher.credentials.credential.title', { subject });
   return (
     <StackScreen
-      header={<NavHeader title={title} back={{ kind: 'back', onPress: () => router.back() }} />}
+      header={
+        <NavHeader
+          title={t('teacher.credentials.title')}
+          back={{ kind: 'back', onPress: () => router.back() }}
+        />
+      }
       footer={
-        credential === undefined ? undefined : (
-          <ActionBar>
-            <Button
-              label={t('teacher.credentials.credential.uploadAnother')}
-              layout="block"
-              icon={{ name: 'upload' }}
-              loading={sending}
-              disabled={sending || credential.status !== 'needs_document'}
-              onPress={() => void replace(credential.credentialId)}
-            />
-          </ActionBar>
-        )
+        <StickyFooter>
+          <Button
+            label={t('teacher.credentials.add.submit')}
+            layout="block"
+            loading={sending}
+            disabled={sending || file === undefined}
+            onPress={() => {
+              if (file !== undefined) void send(file);
+            }}
+          />
+        </StickyFooter>
       }
     >
-      {credential === undefined ? (
-        <NotLoaded
-          // T154: a list that was read and does not hold the id (an old link) is said too.
-          failed={credentials.isError || (credentials.isSuccess && !credentials.isFetching)}
-          error={credentials.error}
-          onRetry={() => void credentials.refetch()}
-          loading={<Skeleton shape="block" />}
-        />
-      ) : (
-        <View style={{ gap: tokens.space['5'] }}>
-          <Card variant="warning">
-            <View style={{ alignSelf: 'flex-start' }}>
-              <Badge label={t('status.credential.needsDocument')} tone="warning" />
-            </View>
-            <Text variant="title-3">{t('teacher.credentials.credential.heading')}</Text>
-            {credential.note === undefined ? null : <Text>{credential.note}</Text>}
-            <Text variant="caption" tone="muted">
-              {credential.reviewedAt === undefined
-                ? t('common.reviewTeam.from')
-                : t('common.reviewTeam.fromOn', { date: dated(credential.reviewedAt) })}
-            </Text>
+      <View style={{ gap: tokens.space['2'] }}>
+        <Text variant="title-3">{t('teacher.credentials.credential.heading')}</Text>
+        <Text tone="muted">{title}</Text>
+      </View>
+      {credential.note === undefined ? null : (
+        <Section title={t('teacher.credentials.credential.note')}>
+          <Card>
+            <Text variant="callout">{credential.note}</Text>
           </Card>
-          <Section title={t('teacher.credentials.credential.currentFile')}>
-            <FileRow
-              name={t('teacher.credentials.fileName', { subject })}
-              {...(credential.document.sizeBytes === undefined
-                ? {}
-                : { meta: size(credential.document.sizeBytes) })}
-            />
-          </Section>
-          {failure !== null ? (
-            <Banner icon={{ name: 'alert-circle' }} tone="danger">
-              {t(failure.key, failure.values)}
-            </Banner>
-          ) : null}
-        </View>
+        </Section>
+      )}
+      <Section title={t('teacher.credentials.credential.uploadTitle')}>
+        <PdfRow
+          kind="credential"
+          file={file}
+          title={title}
+          hint={t('teacher.credentials.add.pdfOnly')}
+          onChange={setFile}
+        />
+      </Section>
+      <Text variant="caption" tone="muted">
+        {t('teacher.credentials.credential.backToReview')}
+      </Text>
+      {failure === null ? null : (
+        <Banner icon={{ name: 'alert-circle' }} tone="danger">
+          {t(failure.key, failure.values)}
+        </Banner>
       )}
     </StackScreen>
   );

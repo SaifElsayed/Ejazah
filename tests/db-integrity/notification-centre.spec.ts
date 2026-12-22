@@ -22,6 +22,7 @@ import { runInNewContext } from 'node:vm';
 import ts from 'typescript';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import * as booking from '../../apps/api/src/modules/booking/index.js';
 import * as identity from '../../apps/api/src/modules/identity/index.js';
 import * as notifications from '../../apps/api/src/modules/notifications/index.js';
 import type { RateLimiter } from '../../apps/api/src/platform/guards/rate-limit.guard.js';
@@ -71,6 +72,8 @@ beforeAll(async () => {
       },
     },
     timezoneOf: identity.accountTimezone,
+    // 002:T248: the names and times are notification-details.spec.ts'.
+    detailsOf: async () => new Map(),
   });
 });
 
@@ -293,8 +296,14 @@ describe('the centre as main.ts binds it (005:T029)', () => {
     const settings = { read: async () => 1 };
     const services = {
       settings,
-      // The names the expression uses are main.ts's own: the two modules, the client and the settings.
-      notifications: runInNewContext(`(${bound})`, { notifications, identity, database, settings }),
+      // The names the expression uses are main.ts's own: the three modules, the client and the settings.
+      notifications: runInNewContext(`(${bound})`, {
+        notifications,
+        identity,
+        booking,
+        database,
+        settings,
+      }),
     } as unknown as AppServices;
     const callerOf = createAppCallerFactory(appRouter);
     for (const [owner, role] of [

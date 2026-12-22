@@ -5,8 +5,10 @@
 // `uploadMaxBytes` before it is read; `POST /uploads/chat`, the server deciding its type by content;
 // no clip while `chatAttachments` is off); a document opened through its signed link; read-only once the enrollment has ended
 // (FR-488). `CHAT_CLOSED`, `ATTACHMENT_REFUSED` and `RATE_LIMITED` in plain words, every other
-// failure the generic words (`genericErrorKey`); a failed send keeps its text and offers no
-// «لم تُرسل» retry. A purged message keeps its side and its time, never its body (FR-492). Each
+// failure the generic words (`genericErrorKey`). 002:T242 (frames st100 to st108; the owner's round 1,
+// 11 and 12): the header's avatar, name and «{track} · n حلقات»; a day's label once, the time alone
+// under a message; a file's tile and size; the clip's small menu; a message or a file that did not go
+// kept in the thread and sent again once by a press, under its own key. A purged message keeps its side and its time, never its body (FR-492). Each
 // `chat` event of the live channel is merged into the open chat's first page by `messageId`, a
 // message already there not added twice, one out of order placed by its time; a (re)start of the
 // channel reads the first page again, and a signal of the enrollment does not.
@@ -31,15 +33,16 @@ import type { TestInstance } from 'test-renderer';
 import { renderIn, styleOf } from '../../../design/primitives/__tests__/harness';
 import type { IconName } from '../../../design/icons';
 import { Icon } from '../../../design/primitives';
+import { tokens } from '../../../design/tokens';
 import { type Locale, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime } from '../../../lib/formatters';
+import { formatNumber, formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { CameraRefused } from '../../../lib/files';
 import { handChatEvent, Rereads } from '../../../lib/live-channel';
 import { apiError, CHECKOUT_POLLING, fakeApi, type Procedure } from '../__tests__/api-double';
 import type { ReportTarget } from '../reports';
-import { ChatScreen } from './index';
+import { type ChatAbout, ChatScreen } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -62,6 +65,7 @@ const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
 const OTHER_ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e2';
 const ZONE = 'Asia/Riyadh';
 const TEACHER = 'الشيخ أحمد المصري';
+const ABOUT: ChatAbout = { avatarName: 'أحمد المصري', track: 'recitation', sessionCount: 8 };
 const me = { userId: '0193a6f0-0000-7000-8000-000000000002', timezone: ZONE };
 
 const id = (n: number) => `0193a6f0-0000-7000-8000-0000000000${String(n).padStart(2, '0')}`;
@@ -77,11 +81,10 @@ const page = (messages: ChatMessage[], nextCursor?: string): ChatListOutput =>
 const localeOf = (direction: Direction): Locale => (direction === 'rtl' ? 'ar' : 'en');
 const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(localeOf(direction), key, values);
-const sentAtText = (direction: Direction, instant: string) =>
-  said(direction, 'common.time.dateTime', {
-    date: formatDate(instant, ZONE, localeOf(direction)),
-    time: formatTime(instant, ZONE, localeOf(direction)),
-  });
+const timeText = (direction: Direction, instant: string) =>
+  formatTime(instant, ZONE, localeOf(direction));
+const dayText = (direction: Direction, instant: string) =>
+  formatWeekdayDate(instant, ZONE, localeOf(direction));
 
 /** The chat's procedures, added beside the double's (T037, T038). */
 function chatProcedures() {
@@ -94,7 +97,7 @@ function chatProcedures() {
     unblock: { mutate: jest.fn(async () => ({ blockedByMe: false })) as Procedure },
   };
   const uploadChatDocument = jest.fn(
-    async (_enrollmentId: string, _filename: string, _file: { uri: string }) =>
+    async (_enrollmentId: string, _filename: string, _file: { uri: string }, _key?: string) =>
       ({
         messageId: id(50),
         attachment: { filename: 'x', mime: 'text/plain' },
@@ -130,6 +133,7 @@ function ui(
       <ChatScreen
         enrollmentId={enrollmentId}
         counterpart={TEACHER}
+        about={ABOUT}
         status={status}
         failed={false}
         error={undefined}
@@ -182,11 +186,54 @@ describe('the chat’s pages (T045, FR-491)', () => {
         const theirs = await screen.findByText('رسالة 11');
         expect(sideOf(theirs)).toBe('theirs');
         expect(sideOf(screen.getByText('رسالة 12'))).toBe('mine');
-        expect(screen.getByText(sentAtText(direction, at(11)))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        expect(screen.getByText(timeText(direction, at(11)))).toBeTruthy();
+        // 002:T242: the header is the person, not the word «المحادثة».
+        expect(screen.queryByText(said(direction, 'chat.thread.title'))).toBeNull();
         expect(screen.getByText(TEACHER)).toBeTruthy();
+        const subject = said(direction, 'common.track.recitation');
+        expect(
+          screen.getByText(said(direction, 'chat.subtitle', { subject, sessions: 8 })),
+        ).toBeTruthy();
+        expect(screen.getByText('أا')).toBeTruthy();
         expect(chat.list.query.mock.calls).toEqual([[{ enrollmentId: ENROLLMENT_ID }]]);
         expect(screen.queryByText(said(direction, 'chat.thread.older'))).toBeNull();
+      },
+      () => chat.list.query.mockResolvedValue(page([message(12, { mine: true }), message(11)])),
+    );
+  });
+
+  // 002:T242 (G12): the zone is Riyadh's, so 21:30 UTC is the next day's.
+  it('labels each day once, by the viewer’s zone', async () => {
+    const [monday, late] = ['2026-11-09T09:00:00.000Z', '2026-11-09T21:30:00.000Z'];
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 13');
+        expect(screen.getAllByText(dayText(direction, monday))).toHaveLength(1);
+        expect(screen.getAllByText(dayText(direction, late))).toHaveLength(1);
+        expect(screen.getByText(timeText(direction, late))).toBeTruthy();
+      },
+      () =>
+        chat.list.query.mockResolvedValue(
+          page([
+            message(13, { sentAt: '2026-11-10T08:00:00.000Z' }),
+            message(12, { sentAt: late }),
+            message(11, { sentAt: monday }),
+          ]),
+        ),
+    );
+  });
+
+  // 002:T242 (the owner's round 1, 11): the end is the left in Arabic and the right in English.
+  it('draws the person’s own at the end in both languages, in the primary colour', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        const mine = await screen.findByText('رسالة 12');
+        const theirs = screen.getByText('رسالة 11');
+        expect([sideOf(mine), sideOf(theirs)]).toEqual(['mine', 'theirs']);
+        expect(styleOf(mine)['color']).toBe(tokens.color.light['on-primary']);
+        expect(styleOf(theirs)['color']).toBe(tokens.color.light.text);
       },
       () => chat.list.query.mockResolvedValue(page([message(12, { mine: true }), message(11)])),
     );
@@ -252,7 +299,7 @@ describe('the chat’s pages (T045, FR-491)', () => {
         await renderIn(direction, ui());
         const purged = await screen.findByText(said(direction, 'chat.thread.purged'));
         expect(sideOf(purged)).toBe('mine');
-        expect(screen.getByText(sentAtText(direction, at(11)))).toBeTruthy();
+        expect(screen.getByText(timeText(direction, at(11)))).toBeTruthy();
         expect(bodies()).toEqual([]);
         expect(screen.queryByLabelText(said(direction, 'chat.thread.openFile'))).toBeNull();
       },
@@ -294,6 +341,39 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
         chat.list.query.mockResolvedValue(page([message(11)]));
         chat.send.mutate.mockReturnValue(new Promise(() => undefined));
       },
+    );
+  });
+
+  // 002:T242 (st100): one rounded pill, the send at its start and the clip at its end.
+  it('holds the send, the field and the clip in one pill, in the frame’s order', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        const pill = screen.getByTestId('chat-composer');
+        expect(styleOf(pill)).toMatchObject({
+          flexDirection: 'row',
+          backgroundColor: tokens.color.light['surface-raised'],
+        });
+        expect(styleOf(field(direction))['borderWidth']).toBe(0);
+        const names = (node: TestInstance): string[] =>
+          node.children.flatMap((child) =>
+            typeof child === 'string'
+              ? []
+              : [
+                  ...(typeof child.props['accessibilityLabel'] === 'string'
+                    ? [child.props['accessibilityLabel']]
+                    : []),
+                  ...names(child),
+                ],
+          );
+        expect(names(pill)).toEqual([
+          said(direction, 'chat.a11y.send'),
+          said(direction, 'chat.message'),
+          said(direction, 'chat.thread.attach'),
+        ]);
+      },
+      () => chat.list.query.mockResolvedValue(page([message(11)])),
     );
   });
 
@@ -352,28 +432,81 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
     );
   });
 
-  it('keeps the text after a failure, says it, and sends it again on the same key; a changed text takes a new one', async () => {
+  // 002:T242 (st102; the owner's round 1, 12): in place of «no retry» (2026-11-12, Q4).
+  const retryLine = (direction: Direction) =>
+    screen.queryByText(said(direction, 'chat.thread.retryUnsent'));
+
+  it('keeps a message that did not go in the thread, and sends it again once by a press, on its own key', async () => {
+    const body = 'متى الحلقة القادمة؟';
     await inEach(
       async (direction) => {
-        await renderIn(direction, ui());
+        const view = await renderIn(direction, ui());
         await screen.findByText('رسالة 11');
-        await fireEvent.changeText(field(direction), 'متى الجلسة القادمة؟');
+        await fireEvent.changeText(field(direction), body);
         await send(direction);
-        expect(await screen.findByText(said(direction, 'common.state.actionError'))).toBeTruthy();
-        expect(field(direction).props.value).toBe('متى الجلسة القادمة؟');
-        expect(screen.queryByText(said(direction, 'chat.notSent'))).toBeNull();
-        await send(direction);
-        expect(
-          await screen.findByText(said(direction, 'common.state.rateLimitedIn', { count: 1 })),
-        ).toBeTruthy();
-        await fireEvent.changeText(field(direction), 'متى الجلسة القادمة يا شيخ؟');
-        await send(direction);
-        await waitFor(() => expect(chat.send.mutate).toHaveBeenCalledTimes(3));
+        await waitFor(() => expect(retryLine(direction)).not.toBeNull());
+        expect(sideOf(screen.getByText(body))).toBe('mine');
+        expect(field(direction).props.value).toBe('');
+        // The line says it: no banner beside it.
+        expect(screen.queryByText(said(direction, 'common.state.actionError'))).toBeNull();
+        // It outlasts the screen while the app is open.
+        await view.unmount();
+        await renderIn(direction, ui());
+        await waitFor(() => expect(retryLine(direction)).not.toBeNull());
+        let answer: (sent: ChatMessage) => void = () => undefined;
+        chat.send.mutate.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+        // Two presses before the line is drawn again: one resend.
+        let pressed = retryLine(direction);
+        while (pressed !== null && pressed.props['onClick'] === undefined) pressed = pressed.parent;
+        const press = pressed?.props['onClick'] as (event: object) => void;
+        await act(async () => {
+          press({});
+          press({});
+        });
+        expect(chat.send.mutate).toHaveBeenCalledTimes(2);
+        await waitFor(() => expect(retryLine(direction)).toBeNull());
+        // The lost first answer's own event, then the resend's: the same message.
+        const sent = message(20, { mine: true, body });
+        await act(async () => {
+          handChatEvent({ type: 'chat', enrollmentId: ENROLLMENT_ID, message: sent });
+          answer(sent);
+        });
+        expect(await screen.findByText(timeText(direction, at(20)))).toBeTruthy();
+        await waitFor(() => expect(screen.getAllByText(body)).toHaveLength(1));
+        expect(retryLine(direction)).toBeNull();
         expect(
           chat.send.mutate.mock.calls.map(
             ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
           ),
-        ).toEqual(['chat-key-1', 'chat-key-1', 'chat-key-2']);
+        ).toEqual(['chat-key-1', 'chat-key-1']);
+      },
+      () => {
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        chat.send.mutate.mockRejectedValueOnce(new TypeError('Network request failed'));
+      },
+    );
+  });
+
+  it('keeps it when the resend fails too, saying a wait, and nothing of it after a sign-out', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await fireEvent.changeText(field(direction), 'هل نبدأ؟');
+        await send(direction);
+        await waitFor(() => expect(retryLine(direction)).not.toBeNull());
+        await fireEvent.press(retryLine(direction) as TestInstance);
+        expect(
+          await screen.findByText(said(direction, 'common.state.rateLimitedIn', { count: 1 })),
+        ).toBeTruthy();
+        expect(retryLine(direction)).not.toBeNull();
+        expect(chat.send.mutate).toHaveBeenCalledTimes(2);
+        await cleanup();
+        queries.clear();
+        queries.setQueryData(ME_QUERY_KEY, me);
+        await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        expect(screen.queryByText('هل نبدأ؟')).toBeNull();
       },
       () => {
         chat.list.query.mockResolvedValue(page([message(11)]));
@@ -381,8 +514,41 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
           .mockRejectedValueOnce(new TypeError('Network request failed'))
           .mockRejectedValueOnce(
             apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: '30' }]),
-          )
-          .mockReturnValueOnce(new Promise(() => undefined));
+          );
+      },
+    );
+  });
+
+  it('leaves nothing of a message whose failure comes after a sign-out', async () => {
+    chat.list.query.mockResolvedValue(page([message(11)]));
+    let fail: (error: unknown) => void = () => undefined;
+    chat.send.mutate.mockReturnValueOnce(new Promise((_, reject) => (fail = reject)));
+    await renderIn('rtl', ui());
+    await screen.findByText('رسالة 11');
+    await fireEvent.changeText(field('rtl'), 'هل نبدأ؟');
+    await send('rtl');
+    await cleanup();
+    queries.clear();
+    await act(async () => fail(new TypeError('Network request failed')));
+    expect(queries.getQueryCache().findAll({ queryKey: ['chat', 'unsent'] })).toEqual([]);
+  });
+
+  it('offers no resend once the chat takes no message, and still says it did not go', async () => {
+    await inEach(
+      async (direction) => {
+        const view = await renderIn(direction, ui());
+        await screen.findByText('رسالة 11');
+        await fireEvent.changeText(field(direction), 'هل نبدأ؟');
+        await send(direction);
+        await waitFor(() => expect(retryLine(direction)).not.toBeNull());
+        await view.unmount();
+        await renderIn(direction, ui('completed'));
+        expect(await screen.findByText(said(direction, 'chat.notSent'))).toBeTruthy();
+        expect(retryLine(direction)).toBeNull();
+      },
+      () => {
+        chat.list.query.mockResolvedValue(page([message(11)]));
+        chat.send.mutate.mockRejectedValueOnce(new TypeError('Network request failed'));
       },
     );
   });
@@ -408,7 +574,10 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
           expect(await screen.findByText(said(direction, key))).toBeTruthy();
           await act(async () => undefined);
           await waitFor(() => expect(reads).toHaveBeenCalledTimes(readsAfter));
-          expect(field(direction).props.value).toBe('هل نبدأ؟');
+          // 002:T242: what the closed chat refused stays typed; what may still go is the thread's.
+          const closed = code === 'CHAT_CLOSED';
+          expect(field(direction).props.value).toBe(closed ? 'هل نبدأ؟' : '');
+          expect(retryLine(direction) === null).toBe(closed);
           stop();
         },
         () => {
@@ -444,7 +613,8 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
     await fireEvent.press(screen.getByText(said(direction, `chat.thread.${source}`)));
   };
 
-  it('opens the sheet, «الكاميرا» and «الملفات», and picks nothing until one is chosen', async () => {
+  it('opens the small menu, «الكاميرا» and «الملفات», and picks nothing until one is chosen', async () => {
+    const camera = await drawingOf('camera');
     await inEach(
       async (direction) => {
         await renderIn(direction, ui());
@@ -453,6 +623,10 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
         await fireEvent.press(screen.getByLabelText(said(direction, 'chat.thread.attach')));
         expect(option(direction, 'camera')).toBeTruthy();
         expect(option(direction, 'files')).toBeTruthy();
+        expect(
+          screen.getAllByRole('menuitem').map((item) => item.props.accessibilityLabel as string),
+        ).toEqual([said(direction, 'chat.thread.camera'), said(direction, 'chat.thread.files')]);
+        expect(timesDrawn(camera)).toBe(1);
         expect(mockPick).not.toHaveBeenCalled();
       },
       () => {
@@ -481,7 +655,7 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
           expect(mockPick.mock.calls).toEqual([[source]]);
           expect(option(direction, 'camera')).toBeNull();
           expect(chat.uploadChatDocument.mock.calls).toEqual([
-            [ENROLLMENT_ID, picked.name, picked],
+            [ENROLLMENT_ID, picked.name, picked, 'chat-key-1'],
           ]);
           expect(screen.getByText(said(direction, kind))).toBeTruthy();
           expect(sideOf(screen.getByText(picked.name))).toBe('mine');
@@ -593,13 +767,11 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
 
   const featureOff = [{ path: 'cause', code: 'feature_off' }];
   it.each([
+    // 002:T242: none of these would go as it is, so the thread keeps none.
     ['ATTACHMENT_REFUSED', apiError('ATTACHMENT_REFUSED'), 'chat.thread.refused'],
     ['PAYLOAD_TOO_LARGE', apiError('PAYLOAD_TOO_LARGE'), 'chat.thread.tooLarge'],
     ['CONFLICT, feature_off', apiError('CONFLICT', featureOff), 'chat.thread.attachmentsOff'],
-    ['CONFLICT, no cause', apiError('CONFLICT'), 'common.state.actionError'],
     ['CHAT_CLOSED', apiError('CHAT_CLOSED'), 'chat.thread.closed'],
-    ['RATE_LIMITED', apiError('RATE_LIMITED'), 'common.state.rateLimited'],
-    ['no answer', new TypeError('Network request failed'), 'common.state.actionError'],
   ] as const)('says a refused file (%s) in plain words', async (_name, error, key) => {
     await inEach(
       async (direction) => {
@@ -607,11 +779,89 @@ describe('a file attached and opened (T045, T087; FR-489, FR-490)', () => {
         await screen.findByText('رسالة 11');
         await attach(direction);
         expect(await screen.findByText(said(direction, key))).toBeTruthy();
+        expect(screen.queryByText(NOTES.name)).toBeNull();
       },
       () => {
         chat.list.query.mockResolvedValue(page([message(11)]));
         mockPick.mockResolvedValue(NOTES);
         chat.uploadChatDocument.mockRejectedValue(error);
+      },
+    );
+  });
+
+  // 002:T242 (st102; Q8 (a)): the same key, so the server keeps one message and one file.
+  it.each([
+    ['no answer', new TypeError('Network request failed'), undefined],
+    ['CONFLICT, no cause', apiError('CONFLICT'), undefined],
+    ['RATE_LIMITED', apiError('RATE_LIMITED'), 'common.state.rateLimited'],
+  ] as const)(
+    'keeps a file that did not go (%s) and sends it again on its own key',
+    async (_name, error, beside) => {
+      await inEach(
+        async (direction) => {
+          await renderIn(direction, ui());
+          await screen.findByText('رسالة 11');
+          await attach(direction);
+          const retry = await screen.findByText(said(direction, 'chat.thread.retryUnsent'));
+          expect(sideOf(screen.getByText(NOTES.name))).toBe('mine');
+          expect(screen.queryByLabelText(said(direction, 'chat.thread.openFile'))).toBeNull();
+          if (beside !== undefined) expect(screen.getByText(said(direction, beside))).toBeTruthy();
+          await fireEvent.press(retry);
+          expect(
+            await screen.findByLabelText(said(direction, 'chat.thread.openFile')),
+          ).toBeTruthy();
+          expect(screen.getAllByText(NOTES.name)).toHaveLength(1);
+          expect(screen.queryByText(said(direction, 'chat.thread.retryUnsent'))).toBeNull();
+          expect(chat.uploadChatDocument.mock.calls.map((call) => call[3])).toEqual([
+            'chat-key-1',
+            'chat-key-1',
+          ]);
+          expect(mockPick).toHaveBeenCalledTimes(1);
+        },
+        () => {
+          configured();
+          chat.list.query.mockResolvedValue(page([message(11)]));
+          mockPick.mockResolvedValue(NOTES);
+          chat.uploadChatDocument.mockRejectedValueOnce(error).mockResolvedValue({
+            messageId: id(30),
+            attachment: { filename: NOTES.name, mime: 'application/octet-stream', size: LIMIT },
+            sentAt: at(22),
+          });
+        },
+      );
+    },
+  );
+
+  // 002:T242 (st100): 84 KB as the frame has it; an older message has none.
+  it('says a file’s size, and none on an older one', async () => {
+    await inEach(
+      async (direction) => {
+        await renderIn(direction, ui());
+        expect(await screen.findByText('جديد.pdf')).toBeTruthy();
+        const size = formatNumber(84, localeOf(direction));
+        expect(
+          screen.getAllByText(said(direction, 'common.unit.kilobytes', { size })),
+        ).toHaveLength(1);
+        expect(screen.getAllByText(said(direction, 'chat.pdf'))).toHaveLength(2);
+        // The whole row opens it, its name and size read after «فتح الملف».
+        const rows = screen.getAllByRole('button', {
+          name: said(direction, 'chat.thread.openFile'),
+        });
+        expect(
+          rows.map((row) => (row.props['accessibilityValue'] as { text: string }).text),
+        ).toEqual([`جديد.pdf, ${said(direction, 'common.unit.kilobytes', { size })}`, 'قديم.pdf']);
+      },
+      () => {
+        const mime = 'application/pdf' as const;
+        chat.list.query.mockResolvedValue(
+          page([
+            message(12, {
+              body: undefined,
+              attachment: { filename: 'جديد.pdf', mime, size: 84 * 1024 },
+            }),
+            message(11, { body: undefined, attachment: { filename: 'قديم.pdf', mime } }),
+          ]),
+        );
       },
     );
   });
@@ -971,13 +1221,11 @@ describe('the chat’s block (R3 T094, FR-518)', () => {
         expect(chat.list.query).toHaveBeenCalledTimes(2);
       },
       () =>
-        chat.list.query
-          .mockResolvedValueOnce(open)
-          .mockResolvedValue({
-            messages: [message(11)],
-            block: { byMe: true },
-            blockEnabled: false,
-          }),
+        chat.list.query.mockResolvedValueOnce(open).mockResolvedValue({
+          messages: [message(11)],
+          block: { byMe: true },
+          blockEnabled: false,
+        }),
     );
   });
 
@@ -995,10 +1243,14 @@ describe('the chat’s block (R3 T094, FR-518)', () => {
   });
 
   it('the blocker sees their line and «إلغاء الحظر» in place of the composer; the lift brings it back', async () => {
+    const [ban, info] = [await drawingOf('ban'), await drawingOf('info')];
     await inEach(
       async (direction) => {
         await renderIn(direction, ui());
         expect(await screen.findByText(said(direction, 'chat.block.byMe'))).toBeTruthy();
+        // 002:T242 (G15, st107): the block's mark, and the lift a link on the line.
+        expect([timesDrawn(ban), timesDrawn(info)]).toEqual([1, 0]);
+        expect(screen.getByRole('link', { name: said(direction, 'chat.block.lift') })).toBeTruthy();
         expect(field(direction)).toBeNull();
         // The blocker's own block stands: «حظر» is offered nowhere, so no three dots.
         expect(optionsButton(direction)).toBeNull();

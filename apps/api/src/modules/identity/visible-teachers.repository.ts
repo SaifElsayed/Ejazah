@@ -40,6 +40,8 @@ export interface VisibleTeacher {
   readonly photoKey: string | null;
   readonly bio: string;
   readonly qualificationSummary: string;
+  /** 002:T248: null while not stated. */
+  readonly yearsTeaching: number | null;
   /** `numeric(3,2)` as text; null for a teacher with no review. */
   readonly averageRating: string | null;
   readonly reviewCount: number;
@@ -128,7 +130,13 @@ async function readVisible(
       gender: true,
       photoKey: true,
       teacherProfile: {
-        select: { bio: true, qualificationSummary: true, averageRating: true, reviewCount: true },
+        select: {
+          bio: true,
+          qualificationSummary: true,
+          yearsTeaching: true,
+          averageRating: true,
+          reviewCount: true,
+        },
       },
     },
   });
@@ -144,6 +152,7 @@ async function readVisible(
             photoKey: row.photoKey,
             bio: profile.bio,
             qualificationSummary: profile.qualificationSummary,
+            yearsTeaching: profile.yearsTeaching,
             averageRating: profile.averageRating === null ? null : profile.averageRating.toString(),
             reviewCount: profile.reviewCount,
           },

@@ -25,6 +25,7 @@ import { packageTrack, riwayaSummary } from '../packages.js';
 import { termsVersion } from '../platform.js';
 import { remedyFallbackReason } from '../sessions.js';
 import { credentialStatus } from '../teacher-credentials.js';
+import { yearsTeaching } from '../teacher-profile.js';
 import { adminReason, adminSearch, freshCode } from './admins.js';
 import { monitorParty } from './sessions.js';
 
@@ -63,8 +64,17 @@ export const userProfile = z.object({
   /** The account's sign-up instant (`users.created_at`). */
   joinedAt: z.iso.datetime(),
   deleted: z.boolean(),
-  /** A teacher's bio and qualification summary, for an account with a teacher profile. */
-  teacher: z.object({ bio: z.string(), qualification: z.string() }).optional(),
+  /**
+   * A teacher's bio, qualification summary and, once stated (002:T248), years of teaching, for an
+   * account with a teacher profile.
+   */
+  teacher: z
+    .object({
+      bio: z.string(),
+      qualification: z.string(),
+      yearsTeaching: yearsTeaching.optional(),
+    })
+    .optional(),
 });
 
 /** An enrollment of the teacher's that FR-451 marks, with its student, its status and its count. */

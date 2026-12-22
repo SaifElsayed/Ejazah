@@ -136,12 +136,13 @@ export interface ApiClient {
   uploadPhoto(file: LocalPhoto): Promise<string>;
   /**
    * Sends a file the person picked to an enrollment's chat, under the name the chat shows; the
-   * message it became (004:T045, T087).
+   * message it became (004:T045, T087). 002:T242: sent again under one key, it is one message.
    */
   uploadChatDocument(
     enrollmentId: string,
     filename: string,
     file: LocalChatFile,
+    idempotencyKey?: string,
   ): Promise<ChatUploadOutput>;
   /** Uploads the teacher's signature image the person picked; when it was uploaded (005:T019). */
   uploadSignature(file: LocalPhoto): Promise<SignatureUploadOutput>;
@@ -321,13 +322,14 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
       if (!response.ok) throw new ApiRefusal(answer);
       return photoUrlOf(answer);
     },
-    async uploadChatDocument(enrollmentId, filename, file) {
+    async uploadChatDocument(enrollmentId, filename, file, idempotencyKey) {
       const target = options.chatUploadUrl;
       if (target === undefined) throw new Error('uploadChatDocument: no chat upload URL');
-      // The two fields precede the file (contracts/app-surface.md, `POST /uploads/chat`).
+      // The fields precede the file (contracts/app-surface.md, `POST /uploads/chat`).
       const body = new FormData();
       body.append('enrollmentId', enrollmentId);
       body.append('filename', filename);
+      if (idempotencyKey !== undefined) body.append('idempotencyKey', idempotencyKey);
       body.append('file', chatPart(file) as unknown as Blob);
       const response = await uploadFetch(target, { method: 'POST', body });
       const answer: unknown = await response.json().catch(() => null);

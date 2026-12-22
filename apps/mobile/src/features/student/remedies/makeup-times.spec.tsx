@@ -151,10 +151,11 @@ const ui = () => (
 
 const button = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
-const rows = () => screen.getAllByRole('radio');
+// 002:T239: list rows; each is found by its time, a free one a button and a faded one none.
+const ROW_TIME = /بتوقيت|\u2069 time$/;
+const rows = () => screen.getAllByText(ROW_TIME).map((time) => time.parent!);
 const disabled = (row: ReturnType<typeof rows>[number]) =>
-  (row.props as { accessibilityState?: { disabled?: boolean } }).accessibilityState?.disabled ===
-  true;
+  row.parent?.parent?.props['accessibilityRole'] !== 'button';
 const pick = async (picked: MakeupOption, direction: Direction = 'rtl') =>
   fireEvent.press(screen.getAllByText(timeIn(direction, picked.startsAt, CAIRO))[0]!);
 
@@ -178,7 +179,9 @@ afterEach(async () => {
 describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
   it('lists `makeupOptions` in the order answered, each in its time’s zone: the free ones pressable, the faded ones disabled with their hint', async () => {
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'student.makeupTimes.title'))).toBeTruthy();
+      expect(
+        await screen.findByText(said(direction, 'student.makeupTimes.title', { gender: 'male' })),
+      ).toBeTruthy();
       await waitFor(() => expect(rows()).toHaveLength(OPTIONS.length));
       rows().forEach((row, index) => {
         const shown = OPTIONS[index]!;
@@ -323,15 +326,20 @@ describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
 
   it('offers no proposal to accept and no counter-proposal; says how it works and by when to choose', async () => {
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'student.makeupTimes.text'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.remedy.choiceClosesAt'))).toBeTruthy();
-      expect(screen.getAllByText(timeIn(direction, CHOICE_CLOSES, CAIRO)).length).toBeGreaterThan(
-        0,
-      );
+      const locale = localeOf(direction);
+      const closes = said(direction, 'common.format.dateTime', {
+        date: formatWeekdayDate(CHOICE_CLOSES, DUBAI, locale),
+        time: formatTime(CHOICE_CLOSES, DUBAI, locale),
+      });
+      expect(
+        await screen.findByText(said(direction, 'student.makeupTimes.text', { date: closes })),
+      ).toBeTruthy();
+      await waitFor(() => expect(rows()).toHaveLength(OPTIONS.length));
       expect(screen.queryByText(said(direction, 'student.remedy.text.proposed'))).toBeNull();
       expect(button(direction, 'student.remedy.accept')).toBeNull();
       expect(button(direction, 'student.remedy.proposeOther')).toBeNull();
-      expect(screen.queryAllByRole('button')).toHaveLength(0);
+      // Only the two free times are pressed.
+      expect(screen.queryAllByRole('button')).toHaveLength(2);
     });
     expect(mockApi.remedy.counterOptions.query).not.toHaveBeenCalled();
   });
@@ -340,7 +348,7 @@ describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
     mockApi.remedy.makeupOptions.query.mockResolvedValue({ options: [] });
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'student.makeupTimes.empty'))).toBeTruthy();
-      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(screen.queryAllByText(ROW_TIME)).toHaveLength(0);
     });
   });
 });
@@ -365,9 +373,10 @@ describe('the other remedies', () => {
         ).toBeTruthy();
         expect(button(direction, 'student.remedy.accept')).toBeTruthy();
         expect(button(direction, 'student.remedy.proposeOther')).toBeTruthy();
-        expect(screen.queryByText(said(direction, 'student.makeupTimes.title'))).toBeNull();
-        expect(screen.queryByText(said(direction, 'student.makeupTimes.text'))).toBeNull();
-        expect(screen.queryAllByRole('radio')).toHaveLength(0);
+        expect(
+          screen.queryByText(said(direction, 'student.makeupTimes.title', { gender: 'male' })),
+        ).toBeNull();
+        expect(mockApi.remedy.makeupOptions.query).not.toHaveBeenCalled();
       });
       queries.removeQueries({ queryKey: ['sessions'] });
     }
@@ -378,9 +387,11 @@ describe('the other remedies', () => {
     mockApi.sessions.get.query.mockResolvedValue(read({ status: 'held' }));
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'student.makeupTimes.held'))).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'student.makeupTimes.title'))).toBeNull();
+      expect(
+        screen.queryByText(said(direction, 'student.makeupTimes.title', { gender: 'male' })),
+      ).toBeNull();
       expect(screen.queryAllByRole('button')).toHaveLength(0);
-      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(screen.queryAllByText(ROW_TIME)).toHaveLength(0);
     });
     expect(mockApi.remedy.makeupOptions.query).not.toHaveBeenCalled();
   });
@@ -391,7 +402,7 @@ describe('the other remedies', () => {
     );
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'student.remedy.booked'))).toBeTruthy();
-      expect(screen.queryAllByRole('radio')).toHaveLength(0);
+      expect(screen.queryAllByText(ROW_TIME)).toHaveLength(0);
     });
     expect(mockApi.remedy.makeupOptions.query).not.toHaveBeenCalled();
   });
@@ -418,13 +429,17 @@ describe('a disputed session’s open remedy waits for the ruling (PR #164 r1 Mi
         expect(
           await screen.findByText(said(direction, 'student.makeupTimes.waitingRuling')),
         ).toBeTruthy();
-        expect(screen.queryByText(said(direction, 'student.makeupTimes.text'))).toBeNull();
-        expect(screen.queryByText(said(direction, 'student.makeupTimes.title'))).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'student.makeupTimes.title', { gender: 'male' })),
+        ).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'student.makeupTimes.title', { gender: 'male' })),
+        ).toBeNull();
         expect(screen.queryByText(said(direction, 'student.remedy.choiceClosesAt'))).toBeNull();
         expect(screen.queryByText(said(direction, 'common.state.loadError'))).toBeNull();
         expect(button(direction, 'common.action.retry')).toBeNull();
         expect(screen.queryAllByRole('button')).toHaveLength(0);
-        expect(screen.queryAllByRole('radio')).toHaveLength(0);
+        expect(screen.queryAllByText(ROW_TIME)).toHaveLength(0);
       });
       queries.removeQueries({ queryKey: ['sessions'] });
     }
@@ -476,7 +491,9 @@ describe('a disputed session’s open remedy waits for the ruling (PR #164 r1 Mi
       mockApi.sessions.get.query.mockResolvedValue(session({ status, remedy: remedy({}) }));
       await inBothDirections(ui, async (_rendered, direction) => {
         await waitFor(() => expect(rows()).toHaveLength(OPTIONS.length));
-        expect(screen.getByText(said(direction, 'student.makeupTimes.text'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.makeupTimes.title', { gender: 'male' })),
+        ).toBeTruthy();
         expect(screen.queryByText(said(direction, 'student.makeupTimes.waitingRuling'))).toBeNull();
       });
       queries.removeQueries({ queryKey: ['sessions'] });

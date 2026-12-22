@@ -19,6 +19,7 @@ import {
   fireGestureHandler,
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
+import type { TestInstance } from 'test-renderer';
 
 import { tokens } from '../tokens';
 import {
@@ -191,6 +192,40 @@ describe('Dialog', () => {
     expect(confirm).toHaveBeenCalledTimes(2);
   });
 });
+
+describe('Menu, an icon before the label (002:T242)', () => {
+  it('draws the icon and the words, named by the words; an item without one has none', async () => {
+    await inBothDirections(
+      () => (
+        <Menu
+          open
+          onClose={() => undefined}
+          anchor={{ top: 0, end: 0 }}
+          items={[
+            { label: 'الكاميرا', leadingIcon: 'camera', onPress: () => undefined },
+            { label: 'حظر', onPress: () => undefined },
+          ]}
+        />
+      ),
+      async () => {
+        const [camera, block] = screen.getAllByRole('menuitem');
+        if (camera === undefined || block === undefined) throw new Error('no items');
+        expect(camera.props['accessibilityLabel']).toBe('الكاميرا');
+        expect(screen.getByText('الكاميرا')).toBeTruthy();
+        expect(styleOf(camera)).toMatchObject({ flexDirection: 'row', alignItems: 'center' });
+        expect(JSON.stringify(drawnIn(camera))).toContain('RNSVG');
+        expect(JSON.stringify(drawnIn(block))).not.toContain('RNSVG');
+      },
+    );
+  });
+});
+
+/** The types of every host node inside `node`. */
+function drawnIn(node: TestInstance): string[] {
+  return node.children.flatMap((child) =>
+    typeof child === 'string' ? [] : [String(child.type), ...drawnIn(child)],
+  );
+}
 
 describe('Menu', () => {
   const ANCHOR = { top: 120, end: 20 } as const;

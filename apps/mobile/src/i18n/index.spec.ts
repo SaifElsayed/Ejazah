@@ -166,7 +166,6 @@ describe('t: an Arabic template made only of values (T123)', () => {
     'student.teacherReviews.reviewMeta',
     'teacher.cancel.picker.option',
     'teacher.enrollment.sessions.row',
-    'teacher.ijazahRequest.sent.sentAtValue',
     'teacher.profile.subjectWithRiwaya',
     'web.verify.issuedValue',
   ];

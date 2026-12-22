@@ -2,8 +2,8 @@
 // the screen addition of 2026-12-01): the assessment's panel on its session screen, the same for both
 // roles, in Arabic and English, from `sessions.get`. The postponement only while
 // `assessmentPostponeOpen` is true, in one sheet (002:T247): the once-per-party rule, the new time from
-// `sessions.assessmentPostponeOptions` and the reason, sent keyed with the time (`sessions.postpone`); its refusal in its
-// words. «الجلسة لم تتم» on an assessment session past its end, never on one already agreed, keyed
+// `sessions.assessmentPostponeOptions` and the reason, sent keyed with the time (`sessions.postpone`);
+// its refusal in its words. «الجلسة لم تتم» on an assessment session past its end, never on one already agreed, keyed
 // (`sessions.assessmentNotHeld.claim`), the other party's deadline said once sent, each refusal in its
 // words. The student's line after the teacher postponed with no new time booked: «لا يوجد موعد
 // مناسب؟ تواصل مع المعلم ليضيف موعدًا» with the chat at hand; not to the teacher.
@@ -39,6 +39,8 @@ jest.mock('../../../lib/api', () => ({
             query: () => Promise.resolve({ times: [NEW_TIME], windowDays: 7, noticeHours: 12 }),
           },
           assessmentNotHeld: {
+            // 002:T247 (rule d): none free, so the request goes without a new time.
+            options: { query: () => Promise.resolve({ times: [], windowDays: 7 }) },
             claim: { mutate: mockClaim },
             answer: { mutate: mockAnswer },
           },
@@ -220,6 +222,7 @@ describe('«الجلسة لم تتم؟», the small link (FR-756; the owner’s 
       expect(link).toBeTruthy();
       if (link !== null) await fireEvent.press(link);
       expect(screen.getByText(said(direction, 'session.assessment.notHeld.text'))).toBeTruthy();
+      await screen.findByText(said(direction, 'session.assessment.notHeld.timeLater'));
       await fireEvent.changeText(
         screen.getByLabelText(said(direction, 'session.assessment.notHeld.reason')),
         REASON,
@@ -278,6 +281,7 @@ describe('«الجلسة لم تتم؟», the small link (FR-756; the owner’s 
       await renderIn(direction, panel()());
       const link = linkOf(direction);
       if (link !== null) await fireEvent.press(link);
+      await screen.findByText(said(direction, 'session.assessment.notHeld.timeLater'));
       await fireEvent.changeText(
         screen.getByLabelText(said(direction, 'session.assessment.notHeld.reason')),
         REASON,

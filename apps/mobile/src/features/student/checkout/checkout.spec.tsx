@@ -27,7 +27,7 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatCalendarDate, formatDollars, formatMoney } from '../../../lib/formatters';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, NEW_BOOKINGS_OFF } from '../../shared/__tests__/api-double';
 import {
   Checkout,
   CHECKOUT_CURRENT_QUERY_KEY,
@@ -561,6 +561,17 @@ describe('Checkout: Pay sends the summary the screen shows (the owner, 2026-11-0
     );
     expect(keys).toHaveLength(2);
     expect(keys[0]).toBe(keys[1]);
+  });
+
+  it('says new bookings were turned off since the hold (002:T250), opening nothing', async () => {
+    mockApi.api.checkout.current.query.mockResolvedValue(hold());
+    mockApi.api.checkout.pay.mutate.mockRejectedValue(apiError('CONFLICT', NEW_BOOKINGS_OFF));
+    await renderAr(<Checkout />);
+    await pressPay();
+    expect(
+      await screen.findByText(said('rtl', 'student.booking.newBookings.turnedOff')),
+    ).toBeTruthy();
+    expect(mockOpenAuthSession).not.toHaveBeenCalled();
   });
 
   it('falls to CheckoutExpired on HOLD_EXPIRED, opening nothing', async () => {

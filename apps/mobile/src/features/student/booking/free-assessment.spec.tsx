@@ -30,7 +30,7 @@ import {
   formatWeekday,
 } from '../../../lib/formatters';
 import { playCountry } from '../../../lib/play-country';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, NEW_BOOKINGS_OFF } from '../../shared/__tests__/api-double';
 import { FreeAssessmentConfirm } from '../programme/screens/FreeAssessmentConfirm';
 import { BookingSheet } from './index';
 
@@ -356,6 +356,18 @@ describe('booking free (FR-743)', () => {
     });
     expect(bookFree()).not.toHaveBeenCalled();
     expect(mockApi.api.checkout.pay.mutate).not.toHaveBeenCalled();
+  });
+
+  it('«تأكيد الحجز» refused because new bookings were turned off meanwhile (002:T250): said, the page kept', async () => {
+    bookFree().mockRejectedValue(apiError('CONFLICT', NEW_BOOKINGS_OFF));
+    for (const direction of ['rtl', 'ltr'] as const) {
+      await confirmPage(direction);
+      await fireEvent.press(confirmButton(direction));
+      expect(
+        await screen.findByText(said(direction, 'student.booking.newBookings.turnedOff')),
+      ).toBeTruthy();
+      await cleanup();
+    }
   });
 
   it('«تأكيد الحجز» books free on the hold with its summary, calls no gateway, and opens the result', async () => {

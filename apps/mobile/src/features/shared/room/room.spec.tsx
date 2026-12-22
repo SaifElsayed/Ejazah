@@ -285,7 +285,7 @@ describe('RoomScreen: joining (FR-433, FR-436)', () => {
       return made;
     });
     await renderIn('rtl', ui());
-    expect(await screen.findByText(said('rtl', 'common.state.actionError'))).toBeTruthy();
+    expect(await screen.findByText(said('rtl', 'session.room.connectFailed'))).toBeTruthy();
     expect(room().disconnect).toHaveBeenCalledTimes(1);
     expect(room().listenerCount()).toBe(0);
     await advance(10 * 60_000);
@@ -316,10 +316,10 @@ describe('RoomScreen: the camera and the screen share are the participant’s ow
   it('turns the camera on and off, asking Android for the camera and the API for nothing', async () => {
     await inBothAppearances(ui, async (direction) => {
       await screen.findByText(waiting(direction));
-      await press(direction, 'session.room.cameraOn');
+      await press(direction, 'session.room.bar.cameraOff');
       expect(room().localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(true);
       expect(await screen.findByTestId('video:me:camera')).toBeTruthy();
-      await press(direction, 'session.room.cameraOff');
+      await press(direction, 'session.room.bar.camera');
       expect(room().localParticipant.setCameraEnabled).toHaveBeenLastCalledWith(false);
     });
     expect(request).toHaveBeenCalledWith(PermissionsAndroid.PERMISSIONS.CAMERA);
@@ -332,7 +332,7 @@ describe('RoomScreen: the camera and the screen share are the participant’s ow
     request.mockResolvedValue(PermissionsAndroid.RESULTS.DENIED);
     await renderIn('rtl', ui());
     await screen.findByText(waiting('rtl'));
-    await press('rtl', 'session.room.cameraOn');
+    await press('rtl', 'session.room.bar.cameraOff');
     expect(await screen.findByText(said('rtl', 'session.room.cameraDenied'))).toBeTruthy();
     expect(room().localParticipant.setCameraEnabled).not.toHaveBeenCalled();
   });
@@ -358,7 +358,7 @@ describe('RoomScreen: the camera and the screen share are the participant’s ow
         room().localParticipant.screenTrack,
       );
       // Stopping asks nothing.
-      await press(direction, 'session.room.stopShare');
+      await press(direction, 'session.room.stopSharing');
       expect(stop).toHaveBeenLastCalledWith(false);
       expect(screen.queryByText(said(direction, 'session.room.screenShare.warning'))).toBeNull();
     });
@@ -433,7 +433,7 @@ describe('RoomScreen: a dropped connection and a lost room (FR-435)', () => {
   it('turns the camera back on in the room made again when it was on', async () => {
     await renderIn('rtl', ui());
     await screen.findByText(waiting('rtl'));
-    await press('rtl', 'session.room.cameraOn');
+    await press('rtl', 'session.room.bar.cameraOff');
     await advance(0);
     await lose();
     await advance(2_000);
@@ -518,7 +518,7 @@ describe('RoomScreen: leaving the room', () => {
     await inBothAppearances(ui, async (direction) => {
       await screen.findByText(waiting(direction));
       const left = room();
-      await press(direction, 'session.room.leave');
+      await press(direction, 'session.room.bar.leave');
       expect(left.disconnect).toHaveBeenCalledTimes(1);
       expect(stopAudio.mock.invocationCallOrder.at(-1)).toBeGreaterThan(
         left.disconnect.mock.invocationCallOrder[0] ?? 0,
@@ -550,7 +550,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
     await screen.findByText(waiting('rtl'));
   };
   const cameraOn = async () => {
-    await press('rtl', 'session.room.cameraOn');
+    await press('rtl', 'session.room.bar.cameraOff');
     await advance(0);
   };
   const share = async () => {
@@ -563,9 +563,9 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
     await inRoom();
     const pending = deferred<void>();
     room().disconnect.mockReturnValueOnce(pending.promise);
-    await press('rtl', 'session.room.leave');
-    await press('rtl', 'session.room.leave');
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
+    await press('rtl', 'session.room.bar.leave');
+    await press('rtl', 'session.room.bar.leave');
     pending.resolve();
     await advance(0);
     expect(mockBack).toHaveBeenCalledTimes(1);
@@ -585,7 +585,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
     await inRoom();
     await cameraOn();
     room().localParticipant.setCameraEnabled.mockRejectedValueOnce(new Error('busy'));
-    await press('rtl', 'session.room.cameraOff');
+    await press('rtl', 'session.room.bar.camera');
     await advance(0);
     await lose();
     await advance(2_000);
@@ -624,7 +624,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
     await inRoom();
     room().disconnect.mockRejectedValueOnce(new Error('gone'));
     stopAudio.mockImplementationOnce(() => Promise.reject(new Error('no session')));
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(stopAudio).toHaveBeenCalledTimes(1);
     expect(mockBack).toHaveBeenCalledTimes(1);
@@ -633,7 +633,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
   it('stops the audio and goes back when the disconnect never answers, after a bounded wait', async () => {
     await inRoom();
     room().disconnect.mockReturnValueOnce(new Promise<void>(() => undefined));
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(4_999);
     expect(mockBack).not.toHaveBeenCalled();
     await advance(1);
@@ -678,7 +678,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
     await inRoom();
     await share();
     const { release } = room().localParticipant.screenTrack.mediaStreamTrack;
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     expect(release).toHaveBeenCalledTimes(1);
   });
@@ -688,7 +688,7 @@ describe('RoomScreen: what the review at 3a14fc7 and the device check found (the
     await share();
     const left = room();
     const { release } = left.localParticipant.screenTrack.mediaStreamTrack;
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(release).toHaveBeenCalledTimes(1);
     expect(release.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -743,7 +743,7 @@ describe('RoomScreen: the screen kept on and the lesson kept alive from the join
 
   it('stops both on leaving, once', async () => {
     await inRoom();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(stopKeepAlive).toHaveBeenCalledTimes(1);
     expect(letSleep).toHaveBeenCalledTimes(1);
@@ -773,7 +773,7 @@ describe('RoomScreen: the screen kept on and the lesson kept alive from the join
     await inRoom();
     await askShare();
     expect(room().localParticipant.publishTrack).toHaveBeenCalledTimes(1);
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     expect(startKeepAlive).toHaveBeenCalledTimes(1);
     expect(stopKeepAlive).not.toHaveBeenCalled();
@@ -846,7 +846,7 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
   it('stops when the share is stopped, and not before', async () => {
     await inRoom();
     await askShare();
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     expect(stopKeepAlive).toHaveBeenCalledTimes(1);
   });
@@ -855,7 +855,7 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
     await inRoom();
     await askShare();
     const left = room();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(stopKeepAlive).toHaveBeenCalledTimes(1);
     expect(stopKeepAlive.mock.invocationCallOrder[0]).toBeGreaterThan(
@@ -895,7 +895,7 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
     const left = room();
     left.localParticipant.createScreenTracks.mockReturnValueOnce(prompt.promise);
     await askShare();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     prompt.resolve([left.localParticipant.screenTrack]);
     await advance(0);
@@ -918,7 +918,7 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
       startKeepAlive.mock.invocationCallOrder[0] ?? 0,
     );
     await askShare();
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     await askShare();
     expect(askedNotifications()).toHaveLength(1);
@@ -946,7 +946,7 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
     startKeepAlive.mockReturnValueOnce(starting.promise);
     const left = room();
     await askShare();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     const before = stopKeepAlive.mock.calls.length;
     starting.resolve();
@@ -973,9 +973,9 @@ describe('RoomScreen: the service that keeps the room alive while sharing (the o
   // 004:T104: the lesson's service, started at the join, is the only one; a camera starts none.
   it('starts no service for a camera', async () => {
     await inRoom();
-    await press('rtl', 'session.room.cameraOn');
+    await press('rtl', 'session.room.bar.cameraOff');
     await advance(0);
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(startKeepAlive).not.toHaveBeenCalled();
     expect(stopKeepAlive).not.toHaveBeenCalled();
@@ -1006,7 +1006,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
     expect(local().createScreenTracks).toHaveBeenCalledTimes(1);
     expect(startKeepAlive).toHaveBeenCalledTimes(1);
     const { release } = local().screenTrack.mediaStreamTrack;
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(release).toHaveBeenCalledTimes(1);
     expect(stopKeepAlive).toHaveBeenCalledTimes(1);
@@ -1046,7 +1046,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
     await askShare();
     expect(local().publishTrack).toHaveBeenCalledTimes(1);
     expect(
-      screen.getByRole('button', { name: said('rtl', 'session.room.stopShare') }),
+      screen.getByRole('button', { name: said('rtl', 'session.room.stopSharing') }),
     ).toBeTruthy();
   });
 
@@ -1056,7 +1056,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
     local().publishTrack.mockReturnValueOnce(publishing.promise);
     const left = room();
     await askShare();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     publishing.resolve({});
     await advance(0);
@@ -1068,7 +1068,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
     await inRoom();
     await askShare();
     local().setScreenShareEnabled.mockRejectedValueOnce(new Error('negotiation'));
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     expect(local().screenTrack.mediaStreamTrack.release).toHaveBeenCalledTimes(1);
     expect(stopKeepAlive).toHaveBeenCalledTimes(1);
@@ -1078,7 +1078,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
     await inRoom();
     await askShare();
     local().setScreenShareEnabled.mockReturnValueOnce(new Promise<undefined>(() => undefined));
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(4_999);
     expect(local().screenTrack.mediaStreamTrack.release).not.toHaveBeenCalled();
     expect(stopKeepAlive).not.toHaveBeenCalled();
@@ -1101,7 +1101,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
       current.emit(RoomEvent.LocalTrackUnpublished);
       return negotiating.promise;
     });
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     // The person tries to share again: «مشاركة الشاشة», then «متابعة» if it is offered.
     await fireEvent.press(shareButton());
@@ -1119,7 +1119,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
     await askShare();
     const second = participant.screenTrack;
     expect(second).not.toBe(first);
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(first.mediaStreamTrack.release).toHaveBeenCalledTimes(1);
     expect(second.mediaStreamTrack.release).toHaveBeenCalledTimes(1);
@@ -1136,7 +1136,7 @@ describe('RoomScreen: a share while one starts, and a stop that fails (PR #130�
       current.emit(RoomEvent.LocalTrackUnpublished);
       return deferred<undefined>().promise;
     });
-    await press('rtl', 'session.room.stopShare');
+    await press('rtl', 'session.room.stopSharing');
     await advance(0);
     expect(shareButton().props.accessibilityState?.disabled).toBe(true);
   });
@@ -1202,7 +1202,7 @@ describe('RoomScreen: leaving by the system’s back (T019 follow-up (a), B40a)'
     const disconnecting = deferred<void>();
     room().disconnect.mockReturnValueOnce(disconnecting.promise);
     const repeat = jest.fn();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await systemBack(repeat);
     await act(async () => {
       disconnecting.resolve(undefined);
@@ -1305,7 +1305,7 @@ describe('RoomScreen: the generic error after RATE_LIMITED (T065)', () => {
     await screen.unmount();
     join().mockRejectedValue(new Error('offline'));
     await renderIn('rtl', ui());
-    expect(await screen.findByText(said('rtl', 'common.state.actionError'))).toBeTruthy();
+    expect(await screen.findByText(said('rtl', 'session.room.connectFailed'))).toBeTruthy();
   });
 });
 
@@ -1369,9 +1369,7 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
   it('does not join when the key cannot be set: says it could not connect, in Arabic and English, and tells the server once', async () => {
     everyKeyProvider((made) => made.setSharedKey.mockRejectedValue(new Error('no frame cryptor')));
     await inBothAppearances(ui, async (direction) => {
-      expect(
-        await screen.findByText(said(direction, 'session.room.connectFailed')),
-      ).toBeTruthy();
+      expect(await screen.findByText(said(direction, 'session.room.connectFailed'))).toBeTruthy();
       expect(screen.queryByText(waiting(direction))).toBeNull();
       expect(screen.queryAllByText(NAMES_ENCRYPTION)).toEqual([]);
     });
@@ -1570,7 +1568,7 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
     expect(second.keys).toEqual([KEY_BYTES]);
     expect(watchers.size).toBe(1);
     const left = room();
-    await press('rtl', 'session.room.leave');
+    await press('rtl', 'session.room.bar.leave');
     await advance(0);
     expect(second.dispose).toHaveBeenCalledTimes(1);
     expect(firstCall(second.dispose)).toBeGreaterThan(firstCall(left.disconnect));
@@ -1663,7 +1661,7 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     expect(
       within(screen.getByTestId('room-stage')).getByTestId('video:teacher-1:camera'),
     ).toBeTruthy();
-    await press('rtl', 'session.room.cameraOn');
+    await press('rtl', 'session.room.bar.cameraOff');
     await advance(0);
     const tile = () => within(screen.getByTestId('room-self-tile'));
     const stage = () => within(screen.getByTestId('room-stage'));
@@ -1676,7 +1674,7 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     expect(tile().getByTestId('video:me:camera')).toBeTruthy();
     // Swapped, then the camera off: the tile goes and the counterparty is in the middle again.
     await press('rtl', 'session.room.swap');
-    await press('rtl', 'session.room.cameraOff');
+    await press('rtl', 'session.room.bar.camera');
     await advance(0);
     expect(screen.queryByTestId('room-self-tile')).toBeNull();
     expect(screen.queryByTestId('video:me:camera')).toBeNull();
@@ -1688,7 +1686,7 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     await screen.findByText(waiting('ltr'));
     const flip = said('ltr', 'session.room.flipCamera');
     expect(screen.queryByRole('button', { name: flip })).toBeNull();
-    await press('ltr', 'session.room.cameraOn');
+    await press('ltr', 'session.room.bar.cameraOff');
     await advance(0);
     const restart = room().localParticipant.cameraTrack.restartTrack;
     await press('ltr', 'session.room.flipCamera');
@@ -1697,7 +1695,7 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     await press('ltr', 'session.room.flipCamera');
     await advance(0);
     expect(restart).toHaveBeenLastCalledWith({ facingMode: 'user' });
-    await press('ltr', 'session.room.cameraOff');
+    await press('ltr', 'session.room.bar.camera');
     await advance(0);
     expect(screen.queryByRole('button', { name: flip })).toBeNull();
   });
@@ -1706,10 +1704,10 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     await renderIn('rtl', ui());
     await screen.findByText(waiting('rtl'));
     const microphone = room().localParticipant.setMicrophoneEnabled;
-    await press('rtl', 'session.room.micOff');
+    await press('rtl', 'session.room.bar.microphone');
     await advance(0);
     expect(microphone).toHaveBeenLastCalledWith(false);
-    await press('rtl', 'session.room.micOn');
+    await press('rtl', 'session.room.bar.muted');
     await advance(0);
     expect(microphone).toHaveBeenLastCalledWith(true);
     expect(join()).toHaveBeenCalledTimes(1);
@@ -1757,7 +1755,8 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
         await advance(0);
         expect(await screen.findByText(MESSAGE)).toBeTruthy();
         expect(chatList).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
-        expect(screen.getByText(said(direction, 'chat.thread.title'))).toBeTruthy();
+        // The sheet's title beside the bar's caption (002:T241).
+        expect(screen.getAllByText(said(direction, 'chat.thread.title'))).toHaveLength(2);
         expect(screen.getByLabelText(said(direction, 'chat.message'))).toBeTruthy();
         expect(
           screen.queryByRole('button', { name: said(direction, 'chat.block.action') }),
@@ -1852,7 +1851,7 @@ describe('RoomScreen: the new look (004:T093, FR-517)', () => {
     const openSettings = jest.spyOn(Linking, 'openSettings').mockResolvedValue(undefined);
     rendered = await renderIn('ltr', ui(), 'light');
     await screen.findByText(waiting('ltr'));
-    await press('ltr', 'session.room.cameraOn');
+    await press('ltr', 'session.room.bar.cameraOff');
     expect(await screen.findByText(said('ltr', 'session.room.cameraDenied'))).toBeTruthy();
     expectTokenColours(rendered, 'dark');
     await press('ltr', 'session.pre.permission.openSettings');
@@ -1901,7 +1900,7 @@ describe('RoomScreen: the connection quality, the audio route and the end (004:T
   it('says the connection is weak while this side’s quality is poor, and changes nothing of the camera', async () => {
     await renderIn('rtl', ui());
     await screen.findByText(waiting('rtl'));
-    await press('rtl', 'session.room.cameraOn');
+    await press('rtl', 'session.room.bar.cameraOff');
     await advance(0);
     const notice = said('rtl', 'session.room.poorConnection');
     await quality(ConnectionQuality.Poor, room().localParticipant);

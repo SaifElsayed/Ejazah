@@ -53,6 +53,8 @@ const RECITATION = 'recitation_programme_enabled';
 const BOOK_AGAIN = 'book_again_enabled';
 // 006:T046 (FR-793; the owner's A3): the ijazah track's own bookAgain switch.
 const IJAZAH_BOOK_AGAIN = 'ijazah_book_again_enabled';
+/** 002:T250 (SRS DEC-165): every new booking. */
+const NEW_BOOKINGS = 'new_bookings_enabled';
 const TOP = [IJAZAH, RECITATION, BOOK_AGAIN, IJAZAH_BOOK_AGAIN];
 
 /** Ijazah creation on, recitation creation off, both bookAgain switches on, beside four other settings. */
@@ -381,6 +383,18 @@ describe('turning a top switch on or off in three steps (006:T033, FR-763)', () 
       confirmation: 'إيقاف',
       idempotencyKey: expect.stringMatching(KEY),
     });
+  });
+
+  it('new bookings (002:T250): off says the buttons hide and what is booked goes on; on says they show again', async () => {
+    const first = open(fakeApi([switchOf(NEW_BOOKINGS, 1), ...ITEMS], [NEW_BOOKINGS, ...TOP]));
+    let dialog = await toLastStep(NEW_BOOKINGS, 'off');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.newBookingsHide'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.settings.switch.effects.newBookingsKept'))).toBeTruthy();
+    first.view.unmount();
+    const second = open(fakeApi([switchOf(NEW_BOOKINGS, 0), ...ITEMS], [NEW_BOOKINGS, ...TOP]));
+    dialog = await toLastStep(NEW_BOOKINGS, 'on');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.newBookingsShow'))).toBeTruthy();
+    second.view.unmount();
   });
 
   it('book again: off says the button hides and a booking made before stays payable; on says it shows again', async () => {

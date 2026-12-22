@@ -92,6 +92,7 @@ import {
   createBookAgainServices,
   createFreeAssessmentServices,
   createEnrollmentSide,
+  createNotificationDetails,
   createOngoingEnrollments,
   // 005:T011 (Q-X1): the `Pairings` bodies.
   paired,
@@ -270,6 +271,8 @@ import type {
   SessionsAssessmentNotHeldAnswerOutput,
   SessionsAssessmentNotHeldClaimInput,
   SessionsAssessmentNotHeldClaimOutput,
+  SessionsAssessmentNotHeldOptionsInput,
+  SessionsAssessmentNotHeldOptionsOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetInput,
   ProgrammeGetOutput,
@@ -576,6 +579,8 @@ const SETTINGS: Record<string, unknown> = {
   // 004:T084 (DEC-106): `sessions.encryptionFailed` declares its own limit.
   rate_limit_encryption_failure: { limit: 5, window_seconds: 60 },
   slot_hold_ttl_minutes: 10,
+  // 002:T250 (SRS DEC-165): new bookings, on as seeded.
+  new_bookings_enabled: 1,
   slot_hold_grace_minutes: 5,
   first_session_lead_hours: 24,
   slot_release_buffer_weeks: 0,
@@ -844,6 +849,10 @@ export interface AppCaller {
       answer(
         input: SessionsAssessmentNotHeldAnswerInput,
       ): Promise<SessionsAssessmentNotHeldAnswerOutput>;
+      /** 002:T247 (DC-B): the new times the claim may name, attacked in the same file. */
+      options(
+        input: SessionsAssessmentNotHeldOptionsInput,
+      ): Promise<SessionsAssessmentNotHeldOptionsOutput>;
     };
   };
   /** T037 of specs/004-sessions: an enrollment's chat read and written, attacked in `chat.attacks.ts`. */
@@ -1532,6 +1541,8 @@ async function build(): Promise<Built> {
       database,
       settings,
       timezoneOf: accountTimezone,
+      // 002:T248: its rows' names and times.
+      detailsOf: createNotificationDetails({ settings }).detailsOf,
     }),
   };
   const rateLimiter = new RateLimiter({
@@ -1550,6 +1561,7 @@ async function build(): Promise<Built> {
     enrollments: createEnrollmentSide({ settings }),
     // T086 of specs/004-sessions (rule d): the image line, as `main.ts` hands it.
     turns: new PhotoTurns({ atOnce: 1, waitMs: 5000, waitingMax: 10 }),
+    idempotency,
   });
   const bearing = async (accessToken: string): Promise<AppCaller> =>
     callerFactory(

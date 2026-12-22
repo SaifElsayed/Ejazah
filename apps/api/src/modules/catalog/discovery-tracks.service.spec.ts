@@ -101,6 +101,7 @@ function teacher(id: string): VisibleTeacher {
     photoKey: id === B ? null : `photos/${id}.webp`,
     bio: 'نبذة',
     qualificationSummary: 'إجازة',
+    yearsTeaching: null,
     averageRating: null,
     reviewCount: 0,
   };

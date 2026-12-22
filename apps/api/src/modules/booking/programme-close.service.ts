@@ -40,7 +40,7 @@ import type {
   ProgrammeAssessmentEndOutput,
   ProgrammeAssessmentEndRefusal,
 } from '@ijazah/contracts';
-import { addHours, localDateIn, startOfLocalDay } from '@ijazah/time';
+import { localDateIn, startOfLocalDay } from '@ijazah/time';
 import { calendarDaysBefore } from '@ijazah/time/calendar';
 import { z } from 'zod';
 
@@ -59,11 +59,14 @@ import {
 } from '../moderation/index.js';
 import { giveBackDiscountUses, type PaidAdditions } from '../pricing/index.js';
 import {
+  answerClosesAtOf,
   type AssessmentOutcome,
   assessmentChainRowsOf,
   assessmentOutcome,
   cancelRemainingSessions,
   newTimeBookedAfterPostponement,
+  type NotHeldAnswerHours,
+  readAnswerHours,
   teacherAbsentTwice,
 } from '../sessions/index.js';
 import { type AssessmentRow, assessmentRowOf } from './assessment-claims.repository.js';
@@ -589,20 +592,23 @@ export async function refundRequestOpenOf(
 // it is unanswered and for at most `assessment_not_held_answer_hours` (48) from the claim, by the
 // database's clock: a claim 47:59 old holds, at 48:00 it no longer does, and an answer ends it at once.
 // Every reader of session 1's outcome in booking reads it through `assessmentOutcomeHeld`, passing the
-// hours its factory read, so a lapsed claim never stalls a programme.
+// hours its factory read, so a lapsed claim never stalls a programme. 002:T247: a claim asking for a
+// new time closes 12 hours before it when that is earlier, by sessions' one rule (`answerClosesAtOf`),
+// so the hold and the answer never disagree.
 
-/** `assessment_not_held_answer_hours` (SRS §3.14, 48). */
-export const NOT_HELD_ANSWER_HOURS_SETTING = 'assessment_not_held_answer_hours';
-
-/** The answer hours as a reader reads them (whole hours, at least 1; the registry bounds them). */
-export function answerHoursOf(settings: SettingsReader): Promise<number> {
-  return settings.read(NOT_HELD_ANSWER_HOURS_SETTING, z.int().positive());
+/** The answer's hours as every reader reads them: sessions' own (`readAnswerHours`). */
+export function answerHoursOf(settings: SettingsReader): Promise<NotHeldAnswerHours> {
+  return readAnswerHours(settings);
 }
 
 /** Whether `claim` holds the offer at `at` (this block's head). Pure. */
-export function claimHolds(claim: AssessmentRow['claim'], at: Date, answerHours: number): boolean {
+export function claimHolds(
+  claim: AssessmentRow['claim'],
+  at: Date,
+  answerHours: NotHeldAnswerHours,
+): boolean {
   if (claim === null || claim.answer !== null) return false;
-  return at.getTime() < Date.parse(addHours(claim.at, answerHours));
+  return at.getTime() < answerClosesAtOf(claim.at, claim.requested, answerHours).getTime();
 }
 
 /** What `assessmentOutcomeHeld` reads; faked in a spec. */
@@ -626,7 +632,7 @@ export const heldOutcomeReads: HeldOutcomeReads = {
 export async function assessmentOutcomeHeld(
   tx: Transaction,
   enrollmentId: string,
-  answerHours: number,
+  answerHours: NotHeldAnswerHours,
   reads: HeldOutcomeReads = heldOutcomeReads,
 ): Promise<AssessmentOutcome> {
   const claim = await reads.claimOf(tx, enrollmentId);
@@ -651,14 +657,18 @@ export async function assessmentOutcomeHeld(
 /** The offer's and the answer's hours, read before the transaction (SRS §3.14: 24 and 48). */
 export interface OfferStageHours {
   readonly offerHours: number;
-  readonly answerHours: number;
+  readonly answerHours: NotHeldAnswerHours;
 }
 
 /** What `offerStageOverAt` reads; faked in a spec. */
 export interface OfferStageReads {
   programmeFactsOf: typeof programmeFactsOf;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
-  outcome(tx: Transaction, enrollmentId: string, answerHours: number): Promise<AssessmentOutcome>;
+  outcome(
+    tx: Transaction,
+    enrollmentId: string,
+    answerHours: NotHeldAnswerHours,
+  ): Promise<AssessmentOutcome>;
 }
 
 export const offerStageReads: OfferStageReads = {

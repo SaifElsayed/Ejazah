@@ -66,6 +66,8 @@ const VALUES: Record<string, unknown> = {
   programme_pay_rest_hours: 48,
   // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
   assessment_not_held_answer_hours: 48,
+  // 002:T247 (rule d): the hours before a claim's new time its answer closes.
+  first_session_lead_hours: 12,
   // The lists' page size (`LIST_PAGE_SIZE_SETTING`), read by the enrollment lists.
   discovery_page_size: 20,
   admin_list_page_size: 100,

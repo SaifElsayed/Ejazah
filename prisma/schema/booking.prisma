@@ -263,6 +263,15 @@ model Programme {
   // The other party's answer and its instant, set together, only on a claim (rule 91; Q-d4 (a)).
   notHeldAnswer      NotHeldAnswer?    @map("not_held_answer")
   notHeldAnsweredAt  DateTime?         @map("not_held_answered_at") @db.Timestamptz(6)
+  // 002:T247 (SRS DEC-118; ERD changelog row 133, §15 rule 127): the redo's new time, one occurrence
+  // of the teacher's make-up-only times, held until the answer: the time (a foreign key to
+  // `makeup_times`, RESTRICT, written in the migration, since its back-relation is catalog's model),
+  // its local date and start, in the time's own zone. All four NULL or all set, only on a claim;
+  // NULL on a claim made before it. The instant is resolved when read (`packages/time`, R-DB-4).
+  notHeldRequestedMakeupTimeId   String?   @map("not_held_requested_makeup_time_id") @db.Uuid
+  notHeldRequestedDateLocal      DateTime? @map("not_held_requested_date_local") @db.Date
+  notHeldRequestedStartTimeLocal DateTime? @map("not_held_requested_start_time_local") @db.Time(0)
+  notHeldRequestedTimezone       String?   @map("not_held_requested_timezone")
   // 006:T024 (SRS DEC-117; the owner's Q-4 (a) and Q-d1 of 2026-12-01; ERD changelog row 88, §15
   // rule 90): the rates every later order and release of the programme reads, copied at its start
   // from the assessment order the confirm step confirms; each 0 to 100; the half NULL exactly on a
@@ -293,6 +302,8 @@ model Programme {
   @@index([state, nextDueAt])
   @@index([freeOfferId])
   @@index([notHeldSessionId])
+  // The redo's held time: the foreign key's plain index (ERD §14, FR-035).
+  @@index([notHeldRequestedMakeupTimeId])
   @@map("programmes")
 }
 

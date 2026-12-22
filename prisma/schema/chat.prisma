@@ -20,6 +20,9 @@ model ChatMessage {
   attachmentFilename String?   @map("attachment_filename")
   // Verified server-side, never trusted from the client.
   attachmentMime     String?   @map("attachment_mime")
+  // 002:T242 (ERD changelog row 134, §15 rule 128): the stored file's size; NULL on a file sent
+  // before it. The purge NULLs it with the name and the type: the check admits it only beside the key.
+  attachmentSizeBytes Int?     @map("attachment_size_bytes")
   sentAt             DateTime  @map("sent_at") @db.Timestamptz(6)
   // Retention marker: body and attachment nulled, the row kept for counts.
   purgedAt           DateTime? @map("purged_at") @db.Timestamptz(6)

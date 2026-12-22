@@ -22,6 +22,8 @@ export interface ChatMessageRow {
   readonly body: string | null;
   readonly attachmentFilename: string | null;
   readonly attachmentMime: string | null;
+  /** 002:T242: the stored file's bytes; null for text, a file older than the column, and once purged. */
+  readonly attachmentSizeBytes: number | null;
   readonly sentAt: Date;
   readonly purgedAt: Date | null;
 }
@@ -56,6 +58,7 @@ export async function messagePage(
       body: true,
       attachmentFilename: true,
       attachmentMime: true,
+      attachmentSizeBytes: true,
       sentAt: true,
       purgedAt: true,
     },
@@ -75,6 +78,7 @@ export async function insertMessage(
       body: true,
       attachmentFilename: true,
       attachmentMime: true,
+      attachmentSizeBytes: true,
       sentAt: true,
       purgedAt: true,
     },
@@ -94,6 +98,7 @@ export async function messageById(
       body: true,
       attachmentFilename: true,
       attachmentMime: true,
+      attachmentSizeBytes: true,
       sentAt: true,
       purgedAt: true,
     },
@@ -114,6 +119,8 @@ export interface NewChatAttachment {
   readonly attachmentKey: string;
   readonly attachmentFilename: string;
   readonly attachmentMime: ChatFileType;
+  /** 002:T242: the stored file's bytes; null for an empty one (the column holds 1 or more). */
+  readonly attachmentSizeBytes: number | null;
   readonly sentAt: Date;
 }
 
@@ -141,6 +148,7 @@ export async function insertAttachment(
       body: true,
       attachmentFilename: true,
       attachmentMime: true,
+      attachmentSizeBytes: true,
       sentAt: true,
       purgedAt: true,
     },

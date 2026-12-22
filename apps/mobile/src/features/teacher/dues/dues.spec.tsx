@@ -23,7 +23,14 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, screen, within } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn, styleOf } from '../../../design/primitives/__tests__/harness';
+import { Icon } from '../../../design/primitives';
+import {
+  inBothDirections,
+  nodesOf,
+  renderIn,
+  styleOf,
+  unmarked,
+} from '../../../design/primitives/__tests__/harness';
 import { tokens } from '../../../design/tokens';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
@@ -156,6 +163,33 @@ beforeEach(() => {
   queries.setQueryData(ME_QUERY_KEY, me);
 });
 
+// 002:T246 (diff E G5; frames te52, te53).
+describe('te52, te53 (002:T246)', () => {
+  it('«قادم لك» is a pile of overlapping cards, each its name and amount over its date', async () => {
+    const rendered = await renderIn('rtl', withQueries(() => <TeacherDues />)());
+    await screen.findByTestId('dues-coming');
+    expect(screen.getByText('باقة الحفظ')).toBeTruthy();
+    const overlapping = nodesOf(rendered).filter(
+      (node) => styleOf(node)['marginTop'] === -tokens.space['5'],
+    );
+    expect(overlapping).toHaveLength(2);
+  });
+
+  it('empty: the dues tab’s own icon', async () => {
+    get.mockResolvedValue({ ...dues, releases: [], paid_piasters: 0, deductions: [] });
+    paidPages.mockResolvedValue({ items: [] });
+    const rendered = await renderIn('rtl', withQueries(() => <TeacherDues />)());
+    expect(await screen.findByText('لا مستحقات بعد')).toBeTruthy();
+    const drawn = JSON.stringify(rendered.toJSON());
+    const wanted = await renderIn('rtl', <Icon name="tab-dues" size="md" />);
+    const shape = nodesOf(wanted).flatMap((node) =>
+      typeof node.props['d'] === 'string' ? [JSON.stringify(node.props['d'])] : [],
+    );
+    expect(shape.length).toBeGreaterThan(0);
+    for (const d of shape) expect(drawn).toContain(d);
+  });
+});
+
 describe('TeacherDues («مستحقاتي»)', () => {
   /** The words drawn inside `testID`, in their order on the screen. */
   const wordsIn = (testID: string): string[] =>
@@ -188,7 +222,8 @@ describe('TeacherDues («مستحقاتي»)', () => {
       withQueries(() => <TeacherDues />),
       async (_rendered, direction) => {
         const locale = localeOf(direction);
-        expect(await screen.findByText(said(direction, 'money.dues.title'))).toBeTruthy();
+        // The title is drawn before the answer: the card is what says it has come.
+        expect(await screen.findByTestId('dues-amounts')).toBeTruthy();
         const card = wordsIn('dues-amounts');
         expect(card).toEqual([
           said(direction, 'money.dues.coming.title'),
@@ -216,16 +251,16 @@ describe('TeacherDues («مستحقاتي»)', () => {
         ).toBeTruthy();
         expect(wordsIn('dues-coming')).toEqual([
           said(direction, 'money.dues.part.recitationEnd'),
-          said(direction, 'money.dues.coming.expected', { date: formatDate(DUE_AT, ZONE, locale) }),
           pounds(direction, piasters(490_000)),
+          said(direction, 'money.dues.coming.expected', { date: formatDate(DUE_AT, ZONE, locale) }),
           said(direction, 'money.dues.part.ijazahHalf'),
+          pounds(direction, piasters(175_000)),
           said(direction, 'money.dues.coming.expected', {
             date: formatDate(HELD_AT, ZONE, locale),
           }),
-          pounds(direction, piasters(175_000)),
           said(direction, 'money.dues.part.ijazahEnd'),
-          said(direction, 'money.dues.coming.atEnd'),
           pounds(direction, piasters(525_000)),
+          said(direction, 'money.dues.coming.atEnd'),
         ]);
       },
     );
@@ -250,12 +285,15 @@ describe('TeacherDues («مستحقاتي»)', () => {
         expect(wordsIn('dues-amounts')).toEqual(
           expect.arrayContaining([pounds(direction, piasters(175_000)), words]),
         );
-        expect(wordsIn('dues-coming')).toEqual(
+        const drawn = unmarked(wordsIn('dues-coming').join('\n')).split('\n');
+        expect(drawn).toEqual(
           expect.arrayContaining([
-            words,
-            said(direction, 'money.dues.addition', {
-              amount: pounds(direction, piasters(87_500)),
-            }),
+            unmarked(words),
+            unmarked(
+              said(direction, 'money.dues.addition', {
+                amount: pounds(direction, piasters(87_500)),
+              }),
+            ),
           ]),
         );
         expect(screen.queryAllByText(pounds(direction, piasters(0)))).toEqual([]);

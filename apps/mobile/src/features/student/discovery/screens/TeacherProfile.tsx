@@ -22,6 +22,7 @@
 // 006:T059 (FR-805, FR-807): above the packages, the discount's own text where the server explains it,
 // or why nothing can be paid from the student's country, which the booking sheet says too in place
 // of its buttons; the teacher and the times stay open to read.
+// 002:T248 (the owner's round 1, 19): «سنوات التدريس» under the qualification, when answered.
 import type {
   DiscoveryTeacherIjazah,
   DiscoveryTeacherOutput,
@@ -53,6 +54,7 @@ import { Chain } from '../../../shared/credentials/components/Chain';
 import { ReportEntry } from '../../../shared/reports';
 import { BookingSheet } from '../../booking';
 import { BackBar, StackScreen } from '../../../shared/screen';
+import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { ProfilePackage } from '../components/ProfilePackage';
 import { usePackageName, useRiwayaName } from '../../../shared/packages';
@@ -126,6 +128,16 @@ function ChooseSlot({
   const packageNameOf = usePackageName();
   // R3 integration, the owner's six subject-name lines (a): the programme's package by its name too.
   const named = packageNameOf({ track: item.track, riwaya: item.ijazah?.riwaya });
+  // 002:T250: new bookings turned off, the line in place of the button.
+  if (!useNewBookingsOpen()) {
+    return (
+      <ActionBar>
+        <Text variant="callout" align="center">
+          {t('student.booking.newBookings.off')}
+        </Text>
+      </ActionBar>
+    );
+  }
   return (
     <ActionBar>
       <Button
@@ -180,6 +192,13 @@ function Profile({
       <Section title={t('student.teacherProfile.qualification')}>
         <Text variant="callout">{teacher.qualificationSummary}</Text>
       </Section>
+      {teacher.yearsTeaching === undefined ? null : (
+        <Section title={t('student.teacherProfile.yearsTeaching')}>
+          <Text variant="callout">
+            {t('student.teacherProfile.yearsTeachingValue', { count: teacher.yearsTeaching })}
+          </Text>
+        </Section>
+      )}
       <Isnad teacher={teacher} />
       {teacher.packages.length === 0 ? null : (
         <Section title={t('student.teacherProfile.packages')}>

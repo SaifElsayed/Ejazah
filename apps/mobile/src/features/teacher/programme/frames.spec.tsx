@@ -106,7 +106,7 @@ function inOrder(wanted: readonly string[]): void {
 let queries: QueryClient;
 const ui = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <TeacherProgrammePanel enrollment={enrollment} />
+    <TeacherProgrammePanel enrollment={enrollment} onWriteOffer={jest.fn()} />
   </QueryClientProvider>
 );
 

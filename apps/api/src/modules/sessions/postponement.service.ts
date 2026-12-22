@@ -70,8 +70,8 @@
 // whole request back, `MAKEUP_REFUSED`. Two requests on one occurrence meet on the teacher's `users`
 // row, taken first: the second reads the first's make-up there, `taken`, and is refused. One field
 // without the other `VALIDATION_FAILED` (`time_required`), before anything is read; a time on a
-// postponement that is no assessment's `VALIDATION_FAILED` (`time_not_allowed`). Without a time (an
-// app before T247) the make-up is offered as before.
+// postponement that is no assessment's `VALIDATION_FAILED` (`time_not_allowed`), and an assessment's
+// that names none `VALIDATION_FAILED` (`time_required`; DEC-118 as amended, PR #181's follow-up F2).
 // THE SHEET'S TIMES (`options`, `sessions.assessmentPostponeOptions`): the same free occurrences for
 // the week's session, read with no lock at the database's clock, to either party, the free ones only
 // (never a state: no teacher-reachable output carries the student's other times); none when the
@@ -83,7 +83,7 @@ import type {
   SessionsPostponeInput,
   SessionsPostponeOutput,
 } from '@ijazah/contracts';
-import { addDays, addHours, addWeeks, type LocalDate } from '@ijazah/time';
+import { addHours, addWeeks, type LocalDate } from '@ijazah/time';
 import { z } from 'zod';
 
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -128,13 +128,7 @@ import {
   type WeekSession,
   weekSessionsOf,
 } from './postponement.repository.js';
-import {
-  MAKEUP_CHOICE_WINDOW_SETTING,
-  MAKEUP_COUNTER_ANSWER_SETTING,
-  type Offered,
-  offeredLine,
-  type RemedyOffer,
-} from './remedy-offer.service.js';
+import { type Offered, offeredLine, type RemedyOffer, windowsAt } from './remedy-offer.service.js';
 import { recordSessionEvents, type SessionEventRecord } from './session-events.repository.js';
 import { lockSessionParties } from './sessions.repository.js';
 import type { PartyStanding } from './sessions.service.js';
@@ -253,7 +247,7 @@ const rescheduleDays = z.int().positive();
 const wholeHours = z.int().nonnegative();
 
 /** 002:T247: `HH:MM`, as the contracts carry a local start (`slotStartTimeLocal`). */
-const HOURS_AND_MINUTES = '00:00'.length;
+export const HOURS_AND_MINUTES = '00:00'.length;
 
 /** The person asking, from the server-held session. */
 export interface PostponementCaller {
@@ -367,7 +361,7 @@ function namedTimeOf(asked: {
 }
 
 /** 002:T247: an occurrence as the sheet reads it (`assessmentPostponeTime`). */
-const timeOf = (occurrence: MakeupOccurrence) => ({
+export const timeOf = (occurrence: MakeupOccurrence) => ({
   makeupTimeId: occurrence.makeupTimeId,
   localDate: occurrence.localDate,
   startTimeLocal: occurrence.startTimeLocal.slice(0, HOURS_AND_MINUTES),
@@ -425,20 +419,6 @@ export function createPostponement({
       at,
     );
     return reading.occurrences.filter(({ state }) => state === 'free');
-  }
-
-  /** 002:T247: the remedy's windows at `at`, as an offer snapshots them (`bookMoveOn`'s input). */
-  async function windowsAt(at: Date) {
-    const [choiceDays, answerHours, leadHours] = await Promise.all([
-      settings.read(MAKEUP_CHOICE_WINDOW_SETTING, atLeastOne),
-      settings.read(MAKEUP_COUNTER_ANSWER_SETTING, atLeastOne),
-      settings.read(MAKEUP_LEAD_SETTING, wholeHours),
-    ]);
-    return {
-      choiceClosesAt: new Date(addDays(at, choiceDays)),
-      snapshotAnswerWindowHours: answerHours,
-      snapshotFirstSessionLeadHours: leadHours,
-    };
   }
 
   return {
@@ -530,6 +510,12 @@ export function createPostponement({
               details: [{ path: 'makeupTimeId', code: 'not_allowed' }],
             });
           }
+          // 002:T247 (F2): and the assessment is never postponed without one.
+          if (named === null && onAssessment) {
+            throw refusal(log, ids, 'VALIDATION_FAILED', 'time_required', {
+              details: [{ path: 'makeupTimeId', code: 'required' }],
+            });
+          }
 
           // The week's sessions, locked, then read again under their locks.
           const week = postponementWeek(at, noticeHours);
@@ -610,7 +596,7 @@ export function createPostponement({
                   teacherUserId: terms.teacherUserId,
                   occurrence: chosen,
                   at,
-                  windows: await windowsAt(at),
+                  windows: await windowsAt(settings, at),
                 },
                 moveBooking,
               );

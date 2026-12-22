@@ -24,6 +24,7 @@ import {
 } from './assessment-not-held.service.js';
 import type { ChainSession } from './assessment-outcome.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
+import type { MakeupOccurrence } from './makeup-options.js';
 import type { Offered } from './remedy-offer.service.js';
 import type { SessionEventRecord } from './session-events.repository.js';
 import type { PartyStanding } from './sessions.service.js';
@@ -45,7 +46,28 @@ const CLAIM_AT = new Date('2026-12-01T22:00:00.000Z');
 const SETTINGS: Record<string, number> = {
   assessment_not_held_claim_hours: 48,
   assessment_not_held_answer_hours: 48,
+  // 002:T247: the claim's new time: its window, its close and the remedy's snapshots.
+  move_request_earliest_lead_hours: 24,
+  assessment_reschedule_days: 7,
+  first_session_lead_hours: 12,
+  makeup_choice_window_days: 7,
+  makeup_counter_answer_hours: 72,
 };
+
+/** 002:T247: Thursday 3 December 20:00 Cairo, a free occurrence of the teacher's make-up times. */
+const THURSDAY: MakeupOccurrence = {
+  makeupTimeId: '0199d0a0-0000-7000-8000-00000000d001',
+  localDate: '2026-12-03',
+  startTimeLocal: '20:00:00',
+  timezone: 'Africa/Cairo',
+  startsAt: new Date('2026-12-03T18:00:00.000Z'),
+  endsAt: new Date('2026-12-03T18:30:00.000Z'),
+  durationMinutes: 30,
+  state: 'free',
+};
+const PICK = { makeupTimeId: THURSDAY.makeupTimeId, localDate: THURSDAY.localDate };
+const REQUESTED = { ...PICK, startTimeLocal: '20:00:00', timezone: 'Africa/Cairo' };
+const REDO = '0199d0a0-0000-7000-8000-00000000d003';
 
 let trace: string[];
 let now: Date;
@@ -64,6 +86,10 @@ let published: { to: readonly string[]; event: unknown }[];
 let offeredFor: string[];
 let log: Logger;
 let service: AssessmentNotHeld;
+let free: MakeupOccurrence[];
+let windows: { from: Date; to: Date }[];
+let recorded: unknown[];
+let makeupError: Error | null;
 
 const tx = {} as Transaction;
 
@@ -154,6 +180,7 @@ const assessments: Pick<
   recordClaim: async (_tx, enrollmentId, written_) => {
     trace.push(`write claim by ${written_.by} on ${written_.sessionId}`);
     written.push(`claim ${enrollmentId} ${written_.by} ${written_.sessionId}`);
+    recorded.push(written_.requested);
     return facts?.claim === null;
   },
   // 006:T029 amended (B-FA lane k; FR-756's note): the offer's stage at the answer's instant.
@@ -199,6 +226,10 @@ beforeEach(() => {
   lines = [];
   published = [];
   offeredFor = [];
+  free = [THURSDAY];
+  windows = [];
+  recorded = [];
+  makeupError = null;
   log = createLogger({
     level: 'info',
     destination: new Writable({
@@ -254,6 +285,41 @@ beforeEach(() => {
     clock: async () => {
       trace.push('clock');
       return now;
+    },
+    transactions: { run: (work) => work(tx) },
+    occurrences: {
+      readingIn: async (_tx, _subject, window) => {
+        trace.push('read times');
+        windows.push(window);
+        return {
+          kept: 1,
+          minimum: 2,
+          postponedAssessment: false,
+          occurrences: free.filter(
+            ({ startsAt }) => startsAt >= window.from && startsAt < window.to,
+          ),
+        };
+      },
+    },
+    pickStore: {
+      lockSlots: async (_tx, ids) => void trace.push(`lock slots ${ids.join(',')}`),
+      keptMakeupTimesOf: async () => [{ id: THURSDAY.makeupTimeId }] as never,
+      lockMakeupTimes: async (_tx, ids) => void trace.push(`lock makeup times ${ids.join(',')}`),
+    },
+    moveBooking: {
+      insertRemedy: async () => {
+        written.push('remedy');
+        return '0199d0a0-0000-7000-8000-00000000d002';
+      },
+      remedyToBook: async () => ({ programmeMonth: null }) as never,
+      lastSequenceOf: async () => 1,
+      insertMakeup: async (_tx, row) => {
+        if (makeupError !== null) throw makeupError;
+        written.push(`make-up at ${row.scheduledStartAt.toISOString()}`);
+        return REDO;
+      },
+      markBooked: async () => true,
+      recordEvents: async () => undefined,
     },
   });
 });
@@ -385,6 +451,167 @@ describe('sessions.assessmentNotHeld.claim (FR-756)', () => {
     };
     chain = [chainSession(FIRST, 'teacher_no_show')];
     await expect(refused(claimOf(STUDENT))).resolves.toEqual({ code: 'NOT_FOUND' });
+  });
+});
+
+// 002:T247 (batch DC-B; SRS DEC-118 as amended): the claim's new time, held until the answer. The
+// example: the claim Wednesday 2 December 00:00 Cairo asks for Thursday 20:00; the answer closes
+// Thursday 08:00, before the claim's 48 hours.
+describe('the claim’s new time (002:T247)', () => {
+  const claimAt = (userId: string, time: Partial<typeof PICK>) =>
+    service.claim(
+      { userId },
+      { sessionId: FIRST, reason: REASON, ...time, idempotencyKey: KEY },
+      log,
+      live,
+    );
+
+  it('is read free under the locks, in bookOnTime’s order, and written with the claim', async () => {
+    await expect(claimAt(STUDENT, PICK)).resolves.toStrictEqual({
+      sessionId: FIRST,
+      claimedAt: '2026-12-01T22:00:00.000Z',
+      answerBy: '2026-12-03T06:00:00.000Z',
+    });
+    expect(recorded).toEqual([REQUESTED]);
+    // From 24 hours after the claim to its 7th day.
+    expect(windows).toEqual([
+      { from: new Date('2026-12-02T22:00:00.000Z'), to: new Date('2026-12-08T22:00:00.000Z') },
+    ]);
+    const order = [
+      `lock users ${[STUDENT, TEACHER].sort().join(',')}`,
+      `lock key teacher-slots ${TEACHER}`,
+      `lock slots ${SLOT}`,
+      `lock makeup times ${THURSDAY.makeupTimeId}`,
+      `lock programmes+enrollments ${ENROLLMENT}`,
+      `lock sessions ${FIRST}`,
+      `lock remedies of ${FIRST}`,
+      'read times',
+      `write claim by student on ${FIRST}`,
+    ];
+    expect(trace.filter((step) => order.includes(step))).toEqual(order);
+  });
+
+  it('refuses one field alone, and a time that is not free: nothing written', async () => {
+    const { localDate, makeupTimeId } = PICK;
+    for (const half of [{ localDate }, { makeupTimeId }]) {
+      const error = (await claimAt(STUDENT, half).catch(
+        (caught: unknown) => caught,
+      )) as DomainError;
+      expect(error.code).toBe('VALIDATION_FAILED');
+      expect(error.details).toEqual([{ path: 'makeupTimeId', code: 'required' }]);
+    }
+    expect(lines.map(({ reason }) => reason)).toEqual(['time_required', 'time_required']);
+    lines = [];
+    free = [];
+    await expect(refused(claimAt(STUDENT, PICK))).resolves.toEqual({ code: 'SLOT_NOT_OFFERED' });
+  });
+
+  it('never offers a time whose answer would already be closed', async () => {
+    const lead = SETTINGS.first_session_lead_hours;
+    SETTINGS.first_session_lead_hours = 44;
+    try {
+      const asked = service.options({ userId: STUDENT }, { sessionId: FIRST }, log);
+      await expect(asked).resolves.toEqual({ times: [], windowDays: 7 });
+      await expect(refused(claimAt(STUDENT, PICK))).resolves.toEqual({ code: 'SLOT_NOT_OFFERED' });
+    } finally {
+      SETTINGS.first_session_lead_hours = lead!;
+    }
+  });
+
+  it('offers the free times to either party of an admitted claim, and none otherwise', async () => {
+    const optionsOf = (userId: string) => service.options({ userId }, { sessionId: FIRST }, log);
+    const times = [
+      {
+        ...PICK,
+        startTimeLocal: '20:00',
+        timezone: 'Africa/Cairo',
+        startsAt: THURSDAY.startsAt.toISOString(),
+        durationMinutes: 30,
+      },
+    ];
+    for (const userId of [STUDENT, TEACHER]) {
+      await expect(optionsOf(userId)).resolves.toEqual({ times, windowDays: 7 });
+    }
+    facts = { ...facts!, state: 'offered' };
+    await expect(optionsOf(STUDENT)).resolves.toEqual({ times: [], windowDays: 7 });
+    await expect(optionsOf(STRANGER)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    standings.set(TEACHER, standing('male'));
+    await expect(optionsOf(STUDENT)).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(trace.some((step) => step.startsWith('lock'))).toBe(false);
+  });
+
+  describe('answered', () => {
+    beforeEach(() => {
+      facts = { ...facts!, claim: claim({ requested: REQUESTED }) };
+      now = new Date('2026-12-02T09:00:00.000Z');
+    });
+
+    it('agreed: booked on it, no remedy offered for a choice, and the answer says it', async () => {
+      await expect(answerOf(TEACHER)).resolves.toStrictEqual({
+        sessionId: FIRST,
+        answer: 'agreed',
+        answeredAt: '2026-12-02T09:00:00.000Z',
+        makeup: { makeupSessionId: REDO, startsAt: THURSDAY.startsAt.toISOString() },
+      });
+      expect(offeredFor).toEqual([]);
+      // The answer first: the claim's own hold is then none to the reading of its time.
+      expect(written).toEqual([
+        `session ${FIRST} cancelled_by_agreement`,
+        `answer ${ENROLLMENT} agreed`,
+        'remedy',
+        `make-up at ${THURSDAY.startsAt.toISOString()}`,
+      ]);
+    });
+
+    it('agreed with the time no longer free: offered as without one, said and logged', async () => {
+      free = [];
+      await expect(answerOf(TEACHER)).resolves.toStrictEqual({
+        sessionId: FIRST,
+        answer: 'agreed',
+        answeredAt: '2026-12-02T09:00:00.000Z',
+        timeUnavailable: true,
+      });
+      expect(offeredFor).toEqual([FIRST]);
+      expect(lines.filter(({ reason }) => reason === 'time_unavailable')).toEqual([
+        expect.objectContaining({
+          sessionId: FIRST,
+          enrollmentId: ENROLLMENT,
+          makeupTimeId: THURSDAY.makeupTimeId,
+        }),
+      ]);
+    });
+
+    it('a time whose start was edited since is not the one held', async () => {
+      free = [{ ...THURSDAY, startTimeLocal: '20:30:00' }];
+      await expect(answerOf(TEACHER)).resolves.toMatchObject({ timeUnavailable: true });
+    });
+
+    it('refuses the answer from 12 hours before the time: not_held_window_passed', async () => {
+      now = new Date('2026-12-03T06:00:00.000Z');
+      await expect(refused(answerOf(TEACHER))).resolves.toEqual({
+        code: 'CONFLICT',
+        cause: 'not_held_window_passed',
+      });
+      now = new Date('2026-12-03T05:59:59.999Z');
+      await expect(answerOf(TEACHER, 'refused')).resolves.toMatchObject({ answer: 'refused' });
+    });
+
+    it('answers the database’s exclusion MAKEUP_REFUSED, rolled back, logged once', async () => {
+      makeupError = Object.assign(new Error('exclusion'), {
+        name: 'DriverAdapterError',
+        cause: {
+          originalCode: '23P01',
+          originalMessage:
+            'conflicting key value violates exclusion constraint "sessions_teacher_no_overlap"',
+        },
+      });
+      const error = (await answerOf(TEACHER).catch((caught: unknown) => caught)) as DomainError;
+      expect(error.code).toBe('MAKEUP_REFUSED');
+      expect(trace.at(-1)).toBe('rollback');
+      expect(lines.filter(({ reason }) => reason === 'makeup_refused')).toHaveLength(1);
+      makeupError = new Error('another failure');
+      await expect(answerOf(TEACHER)).rejects.toBe(makeupError);
+    });
   });
 });
 

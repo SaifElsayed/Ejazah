@@ -7,17 +7,18 @@
 // R3 integration, the owner's «Approve all six» item 5 (002:T209, FR-153 as amended): an asked ijazah
 // is named by its riwaya, «رفع إجازة برواية …» (the listed one, else the transcribed one of an old
 // row); the subject only on an old row with neither.
+// 002:T243 (diff D #10; frame te12): the title, «ملاحظة المشرف» over the note, and «ارفع المطلوب» over an
+// upload row for each ijazah, named alone («إجازة برواية …»), its «رفع» at the row's end.
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
   ActionBar,
-  Badge,
   Banner,
+  BarHeader,
   Button,
   Card,
-  NavHeader,
   Section,
   Skeleton,
   Text,
@@ -25,13 +26,14 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { IdentityDocumentField, PdfField, type UploadedPdf } from '../../../shared/documents';
+import type { UploadedPdf } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useCredentials } from '../../credentials/api';
 import { useIjazahName } from '../../credentials/ijazahs';
 import { useApplicationActions, useApplicationStatus } from '../api';
-import { DeleteAccountAction, useApplicationDate } from './ApplicationStatus';
+import { IdentityRow, PdfRow } from '../components/PdfRow';
+import { DeleteAccountAction, ReviewerNote, useApplicationDate } from './ApplicationStatus';
 
 export function ApplicationMoreInfo() {
   const t = useT();
@@ -79,7 +81,7 @@ export function ApplicationMoreInfo() {
   return (
     <StackScreen
       header={
-        <NavHeader
+        <BarHeader
           title={t('teacher.application.moreInfo.title')}
           back={{
             kind: 'back',
@@ -114,46 +116,26 @@ export function ApplicationMoreInfo() {
         />
       ) : (
         <View style={{ gap: tokens.space['5'] }}>
-          <Card variant="warning">
-            <View style={{ alignSelf: 'flex-start' }}>
-              <Badge label={t('status.application.needsDocument')} tone="warning" />
-            </View>
-            <Text variant="title-3">{t('teacher.application.moreInfo.heading')}</Text>
-            {answer.note === undefined ? null : <Text>{answer.note}</Text>}
-            <Text variant="caption" tone="muted">
-              {dated(answer.decidedAt) === undefined
-                ? t('common.reviewTeam.from')
-                : t('common.reviewTeam.fromOn', { date: dated(answer.decidedAt) ?? '' })}
-            </Text>
-          </Card>
+          <Text variant="title-3">{t('teacher.application.moreInfo.heading')}</Text>
+          <ReviewerNote note={answer.note} decidedOn={dated(answer.decidedAt)} />
           <Section title={t('teacher.application.moreInfo.uploadTitle')}>
             <View style={{ gap: tokens.space['3'] }}>
               {asked.map((credential) => (
                 <View key={credential.credentialId} style={{ gap: tokens.space['2'] }}>
-                  <PdfField
+                  <PdfRow
                     kind="credential"
                     file={replaced[credential.credentialId]}
-                    label={uploadLabel(nameOf(credential))}
+                    title={uploadLabel(nameOf(credential))}
                     hint={t('common.file.pdfOnly')}
-                    replaceOnly
-                    onChange={(file) => {
-                      if (file !== undefined) {
-                        setReplaced((current) => ({ ...current, [credential.credentialId]: file }));
-                      }
-                    }}
+                    onChange={(file) =>
+                      setReplaced((current) => ({ ...current, [credential.credentialId]: file }))
+                    }
                   />
                   {credential.note === undefined ? null : <Text>{credential.note}</Text>}
                 </View>
               ))}
               {/* PR #174 r1 C2 (002:T209): the one upload «وثيقة هويتك» with its note, as applying. */}
-              <IdentityDocumentField
-                file={identity}
-                title={t('teacher.application.documents.identityTitle')}
-                label={t('teacher.application.documents.identityUpload')}
-                hint={t('teacher.application.documents.identityPdf')}
-                note={t('teacher.application.documents.identityNote')}
-                onChange={setIdentity}
-              />
+              <IdentityRow file={identity} onChange={setIdentity} />
             </View>
           </Section>
           {failure !== null ? (

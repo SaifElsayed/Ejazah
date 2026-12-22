@@ -42,6 +42,7 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'idempotency_key_ttl_hours',
     'programme_enabled',
     'recitation_programme_enabled',
+    'new_bookings_enabled',
     'book_again_enabled',
     'ijazah_book_again_enabled',
     'offer_stretch_enabled',

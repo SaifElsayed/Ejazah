@@ -888,7 +888,7 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
-    expect(registryKeys).toHaveLength(175);
+    expect(registryKeys).toHaveLength(176);
   });
 });
 
@@ -948,7 +948,7 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(175);
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(176);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1265,4 +1265,30 @@ describe('the rules between settings, over the defaults (002:T220)', () => {
       for (const key of keys) expect(breaks(defaults, defaults[key]), key).toBe(false);
     },
   );
+});
+
+// 002:T250 (SRS §3.14's row of 2026-12-22, DEC-165): every new booking, the first top switch, 0 or 1,
+// default 1 (on), planted last (175 → 176).
+describe('new_bookings_enabled (002:T250)', () => {
+  const KEY = 'new_bookings_enabled';
+
+  it('is 0 or 1, default 1, on the booking page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'booking',
+      default: 1,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        'New bookings turned on (off: the phone shows no booking button and the server refuses every new booking, the paid assessment, the free assessment and a Package booked again; Packages already booked, their sessions, payments and renewals go on)',
+    });
+    expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).toBe('invalid');
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
 });

@@ -84,6 +84,8 @@ interface World {
   readonly visible?: boolean;
   readonly bookable?: boolean;
   readonly studentActive?: boolean;
+  /** 002:T250 (DEC-165): the switch of new bookings; on by default. */
+  readonly newBookings?: boolean;
   /** 006:T009 (Q-C5 (a)): the student's payable programme order; none by default. */
   readonly programmeOrder?: { readonly enrollmentId: string; readonly expiresAt: Date };
   /** 006:T039: the hold's group (the hold alone by default) and the slots by id. */
@@ -114,6 +116,10 @@ function setUp(world: World = {}) {
     visible: async (_tx, _requester, _teacher, purpose) =>
       purpose === 'discover' ? (world.visible ?? true) : (world.bookable ?? true),
     studentActive: async () => world.studentActive ?? true,
+    newBookingsOn: async () => {
+      if (world.newBookings === false) log.push(['switch read off']);
+      return world.newBookings ?? true;
+    },
     insertEnrollment: async (_tx, enrollment) => {
       log.push(['insert enrollment', enrollment.id]);
       written.push(enrollment);
@@ -332,6 +338,20 @@ describe('enrollOnHold: under the locks (FR-354, T005)', () => {
     const { store, written } = setUp(world);
     const error = await refusal(enrol(store));
     expect(error.code).toBe(code);
+    expect(written).toEqual([]);
+  });
+
+  // 002:T250 (SRS DEC-165): a switch turned off between the hold and Pay is honoured, read under the
+  // accounts' locks and before any other.
+  it('refuses feature_off, the switch new_bookings, while new bookings are off: read right after the accounts, nothing else locked or written', async () => {
+    const { store, written, log } = setUp({ newBookings: false });
+    const error = await refusal(enrol(store));
+    expect(error.code).toBe('CONFLICT');
+    expect(error.details).toEqual([
+      { path: 'cause', code: 'feature_off' },
+      { path: 'switch', code: 'new_bookings' },
+    ]);
+    expect(log).toEqual([['lock', 'users', [STUDENT, TEACHER]], ['switch read off']]);
     expect(written).toEqual([]);
   });
 

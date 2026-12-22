@@ -7,11 +7,14 @@
 // status: waiting for the student's name, pending, issued with its certificate (opened by its signed
 // link, «being prepared» until signed off), rejected with the reason; a live signal of the enrollment
 // reads it again.
+// 002:T240 (diff D #34 to #39; frames te37 to te42; rule d on the sheet's cases): the request is a page of
+// its own, opened from the enrollment's row: the details, the chain, the preview, then a result.
 import type { TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
+import { BackHandler } from 'react-native';
 
 import {
   colour,
@@ -23,10 +26,10 @@ import {
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatCalendarDate, formatNumber } from '../../../lib/formatters';
+import { formatCalendarDate, formatDate, formatNumber } from '../../../lib/formatters';
 import { Rereads } from '../../../lib/live-channel';
 import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-double';
-import { TeacherEnrollment } from './index';
+import { IjazahRequest, TeacherEnrollment } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -36,14 +39,19 @@ const IJAZAH_ID = '0193a6f0-0000-7000-8000-0000000000f1';
 const REQUEST_ID = '0193a6f0-0000-7000-8000-0000000000f2';
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), push: (route: unknown) => mockPush(route) },
+  router: {
+    back: () => mockPush('back'),
+    push: (route: unknown) => mockPush(route),
+    replace: (route: unknown) => mockPush(route),
+    navigate: (route: unknown) => mockPush(route),
+  },
   useLocalSearchParams: () => ({ enrollmentId: ENROLLMENT_ID }),
 }));
 const mockOpen = jest.fn<(url: string) => Promise<void>>();
 jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpen(url) }));
 let mockKey = 0;
 jest.mock('expo-crypto', () => ({ randomUUID: () => `request-key-${String(++mockKey)}` }));
-// The teacher's today on the device, fixed: the completion date's default and its latest choice.
+// The teacher's today on the device, fixed: the completion date's latest choice.
 const TODAY = '2026-11-18';
 jest.mock('@ijazah/time/calendar', () => ({
   ...jest.requireActual<object>('@ijazah/time/calendar'),
@@ -125,6 +133,11 @@ const ui = (): ReactElement => (
     <TeacherEnrollment />
   </QueryClientProvider>
 );
+const request = (): ReactElement => (
+  <QueryClientProvider client={queries}>
+    <IjazahRequest />
+  </QueryClientProvider>
+);
 const get = () => mockApi.api.teacher.students.get.query;
 
 beforeEach(() => {
@@ -153,12 +166,25 @@ beforeEach(() => {
   });
 });
 
-/** Opens the sheet from the enrollment and asks for the preview. */
+/** 002:T244 (te36): the row names the student. */
+const requestRow = (direction: Direction) =>
+  said(direction, 'teacher.enrollment.ijazah.request', { name: 'يوسف أحمد' });
+
+/** «التالي: المعاينة», once the details are read. */
+const nextButton = (direction: Direction) =>
+  screen.findByRole('button', {
+    name: said(direction, 'teacher.ijazahRequest.next'),
+    disabled: false,
+  });
+/** The default completion date: the day of the last session held. */
+const LAST_DAY = SESSION.localDate;
+/** The page's own arrow. */
+const back = (direction: Direction) =>
+  fireEvent.press(screen.getByRole('button', { name: said(direction, 'common.a11y.back') }));
+
+/** From the request's details to its preview. */
 async function openPreview(direction: Direction): Promise<void> {
-  await fireEvent.press(
-    await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
-  );
-  await fireEvent.press(screen.getByText(said(direction, 'teacher.ijazahRequest.preview')));
+  await fireEvent.press(await nextButton(direction));
 }
 
 describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
@@ -167,9 +193,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
   it('asks for the request on an ended ijazah-track enrollment with none', async () => {
     get().mockResolvedValue(enrollment());
     await inBothDirections(ui, async (_rendered, direction) => {
-      expect(
-        await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
-      ).toBeTruthy();
+      expect(await screen.findByText(requestRow(direction))).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.enrollment.ijazahRequest.endedNote', { gender: 'male' }),
@@ -199,7 +223,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'teacher.enrollment.title'))).toBeTruthy();
       expect((await screen.findAllByText('يوسف أحمد')).length).toBeGreaterThan(0);
-      expect(screen.queryByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeNull();
+      expect(screen.queryByText(requestRow(direction))).toBeNull();
       // With nothing to say, no empty section stands in its place.
       expect(
         screen.queryAllByText(said(direction, 'teacher.enrollment.ijazah.title')),
@@ -210,19 +234,17 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
   it.each(['rtl', 'ltr'] as const)(
     'previews the certificate as it will be filled, sends it keyed and reads the enrollment again (%s)',
     async (direction) => {
-      const today = TODAY;
+      const today = LAST_DAY;
       get()
         .mockResolvedValueOnce(enrollment())
         .mockResolvedValue(enrollment({ ijazahRequest: { status: 'pending' } }));
-      await renderIn(direction, ui());
-      await fireEvent.press(
-        await screen.findByText(said(direction, 'teacher.enrollment.ijazah.request')),
-      );
+      await renderIn(direction, request());
+      await nextButton(direction);
       expect(screen.getByText(formatCalendarDate(today, localeOf(direction)))).toBeTruthy();
       // T038 (SRS DEC-141; FR-LOC-4 as amended): no language choice, the certificate is Arabic.
       expect(screen.queryByText(said(direction, 'account.languages.ar'))).toBeNull();
       expect(screen.queryByText(said(direction, 'account.languages.en'))).toBeNull();
-      await fireEvent.press(screen.getByText(said(direction, 'teacher.ijazahRequest.preview')));
+      await openPreview(direction);
       // 003:T136 (rule d): the chain sits behind its row «السند · {n} جيلًا» (the next cases).
       expect(
         await screen.findByText(said(direction, 'common.unit.generations', { count: 3 })),
@@ -249,14 +271,39 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
           idempotencyKey: 'request-key-1',
         }),
       );
-      expect(await screen.findByText(statusLine(direction, 'status.ijazah.pending'))).toBeTruthy();
+      // te41: the result, with what was sent.
+      expect(
+        await screen.findByText(said(direction, 'teacher.ijazahRequest.sent.title')),
+      ).toBeTruthy();
+      expect(screen.getByText(said(direction, 'teacher.ijazahRequest.sent.lede'))).toBeTruthy();
+      expect(screen.getByText('يوسف أحمد')).toBeTruthy();
+      expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
+      expect(screen.getByText('حفص')).toBeTruthy();
+      expect(screen.getByText(said(direction, 'status.ijazah.pending'))).toBeTruthy();
       expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.send'))).toBeNull();
+      await fireEvent.press(
+        screen.getByRole('button', {
+          name: said(direction, 'teacher.ijazahRequest.sent.backToStudents'),
+        }),
+      );
+      expect(mockPush).toHaveBeenCalledWith('/(teacher)/(tabs)/students');
       expect(get()).toHaveBeenCalledTimes(2);
     },
   );
 
+  it('says a request that waits for the student’s name so on the result', async () => {
+    get().mockResolvedValue(enrollment());
+    send.mockResolvedValue({ requestId: REQUEST_ID, status: 'awaiting_student_name' });
+    await renderIn('rtl', request());
+    await openPreview('rtl');
+    await fireEvent.press(await screen.findByText(said('rtl', 'teacher.ijazahRequest.send')));
+    expect(
+      await screen.findByText(said('rtl', 'teacher.enrollment.ijazahRequest.awaitingName')),
+    ).toBeTruthy();
+  });
+
   // 003:T136 (50ب8; frames «طلب إجازة: البيانات», «السند»): the preview's row «السند · {n} جيلًا»
-  // (the teacher appended, FR-ISNAD-7) opens the chain page in the sheet: the riwaya and its tariq
+  // (the teacher appended, FR-ISNAD-7) opens the chain page: the riwaya and its tariq
   // first, the chain from its origin, the teacher's line in the accent tone with «أنت · يُضاف اسمك
   // عند إصدار الإجازة», the student's with «تُمنح له الإجازة» (لها for a woman teacher's student, the
   // same gender), then the correction line; «رجوع» goes back to the preview.
@@ -268,7 +315,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
 
     it('opens the chain from «السند · {n} جيلًا», ending with the teacher and the student, then the correction line', async () => {
       get().mockResolvedValue(enrollment());
-      await inBothDirections(ui, async (_rendered, direction) => {
+      await inBothDirections(request, async (_rendered, direction) => {
         await openPreview(direction);
         expect(
           await screen.findByText(said(direction, 'common.unit.generations', { count: 3 })),
@@ -291,12 +338,15 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         expect(
           screen.getByText(said(direction, 'teacher.ijazahRequest.chainCorrection')),
         ).toBeTruthy();
-        // The certificate's rows wait behind the page; «رجوع» brings them back.
+        // te38: the page's name and where the chain comes from.
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.ijazahRequest.chainIntro', { teacher: 'أحمد سالم' }),
+          ),
+        ).toBeTruthy();
+        // The certificate's rows wait behind the page; its arrow brings them back.
         expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.send'))).toBeNull();
-        // The page's own «رجوع», the sheet's last (the screen under it has one too).
-        await fireEvent.press(
-          screen.getAllByRole('button', { name: said(direction, 'common.action.back') }).at(-1)!,
-        );
+        await back(direction);
         expect(screen.getByText(said(direction, 'teacher.ijazahRequest.send'))).toBeTruthy();
         expect(screen.queryByText('عاصم بن أبي النجود')).toBeNull();
       });
@@ -304,7 +354,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
 
     it('words the correction line exactly, and puts the riwaya and its tariq before the chain', async () => {
       get().mockResolvedValue(enrollment());
-      const rendered = await renderIn('rtl', ui());
+      const rendered = await renderIn('rtl', request());
       await openPreview('rtl');
       await fireEvent.press(
         await screen.findByRole('button', {
@@ -325,8 +375,8 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
       expect(texts.indexOf(JSON.stringify(riwaya).slice(1, -1))).toBeLessThan(
         texts.indexOf('عاصم بن أبي النجود'),
       );
-      expect(texts.indexOf('عاصم بن أبي النجود')).toBeLessThan(texts.indexOf('أحمد سالم'));
-      expect(texts.indexOf('أحمد سالم')).toBeLessThan(texts.indexOf('يوسف أحمد علي'));
+      expect(texts.indexOf('عاصم بن أبي النجود')).toBeLessThan(texts.lastIndexOf('أحمد سالم'));
+      expect(texts.lastIndexOf('أحمد سالم')).toBeLessThan(texts.indexOf('يوسف أحمد علي'));
     });
 
     it("says «تُمنح لها الإجازة» for a woman teacher's student", async () => {
@@ -336,7 +386,7 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         timezone: CAIRO,
         gender: 'female',
       });
-      await renderIn('rtl', ui());
+      await renderIn('rtl', request());
       await openPreview('rtl');
       await fireEvent.press(
         await screen.findByRole('button', {
@@ -356,19 +406,19 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
 
   it('takes another completion date from the lists', async () => {
     get().mockResolvedValue(enrollment());
-    await renderIn('rtl', ui());
-    await fireEvent.press(
-      await screen.findByText(said('rtl', 'teacher.enrollment.ijazah.request')),
-    );
-    await fireEvent.press(screen.getByText(formatCalendarDate(TODAY, 'ar')));
-    // The lists start at the first session's day: the 11th, the last match being the sheet's.
-    await fireEvent.press(screen.getAllByText(formatNumber(11, 'ar')).at(-1)!);
+    await renderIn('rtl', request());
+    await nextButton('rtl');
+    await fireEvent.press(screen.getByText(formatCalendarDate(LAST_DAY, 'ar')));
+    // Up to the teacher's today, the 18th.
+    await fireEvent.press(screen.getAllByText(formatNumber(18, 'ar')).at(-1)!);
+    expect(screen.queryByText(formatNumber(19, 'ar'))).toBeNull();
     await fireEvent.press(screen.getByText(said('rtl', 'common.action.done')));
-    await fireEvent.press(screen.getByText(said('rtl', 'teacher.ijazahRequest.preview')));
+    expect(await screen.findByText(formatCalendarDate(TODAY, 'ar'))).toBeTruthy();
+    await openPreview('rtl');
     await waitFor(() =>
       expect(preview).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
-        completionDate: '2026-11-11',
+        completionDate: TODAY,
       }),
     );
   });
@@ -389,47 +439,183 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
         { path: code === 'CONFLICT' ? 'enrollmentId' : 'completionDate', code: reason },
       ]),
     );
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothDirections(request, async (_rendered, direction) => {
       await openPreview(direction);
       await fireEvent.press(await screen.findByText(said(direction, 'teacher.ijazahRequest.send')));
       expect(await screen.findByText(said(direction, key))).toBeTruthy();
     });
   });
 
-  it('says a preview refused in its own words', async () => {
+  // te37: the details page's read is the preview's own.
+  it('says a preview refused in its own words, with no way on', async () => {
     get().mockResolvedValue(enrollment());
     preview.mockRejectedValue(
       apiError('CONFLICT', [{ path: 'enrollmentId', code: 'no_credential' }]),
     );
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await openPreview(direction);
+    await inBothDirections(request, async (_rendered, direction) => {
       expect(
         await screen.findByText(said(direction, 'teacher.ijazahRequest.refused.noCredential')),
       ).toBeTruthy();
+      expect(
+        screen.getByRole('button', {
+          name: said(direction, 'teacher.ijazahRequest.next'),
+          disabled: true,
+        }),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'common.action.retry'))).toBeNull();
       expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.send'))).toBeNull();
     });
   });
 
-  it('says a missing signature with the way to upload one', async () => {
-    get().mockResolvedValue(enrollment());
-    send.mockRejectedValue(apiError('CONFLICT', [{ path: 'enrollmentId', code: 'no_signature' }]));
-    await inBothDirections(ui, async (_rendered, direction) => {
-      await openPreview(direction);
-      await fireEvent.press(await screen.findByText(said(direction, 'teacher.ijazahRequest.send')));
-      expect(
-        await screen.findByText(said(direction, 'teacher.ijazahRequest.blocked.title')),
-      ).toBeTruthy();
-      expect(
-        screen.getByText(
-          said(direction, 'teacher.ijazahRequest.blocked.text', { student: 'يوسف أحمد' }),
-        ),
-      ).toBeTruthy();
-      mockPush.mockClear();
-      await fireEvent.press(
-        screen.getByText(said(direction, 'teacher.ijazahRequest.blocked.upload')),
+  it.each(['preview', 'send'] as const)(
+    'says a signature missing at the %s as a result of its own, with the way to upload one (te42)',
+    async (at) => {
+      get().mockResolvedValue(enrollment());
+      (at === 'send' ? send : preview).mockRejectedValue(
+        apiError('CONFLICT', [{ path: 'enrollmentId', code: 'no_signature' }]),
       );
-      expect(mockPush).toHaveBeenCalledWith('/(teacher)/account/signature');
+      await inBothDirections(request, async (_rendered, direction) => {
+        if (at === 'send') {
+          await openPreview(direction);
+          await fireEvent.press(
+            await screen.findByText(said(direction, 'teacher.ijazahRequest.send')),
+          );
+        }
+        expect(
+          await screen.findByText(said(direction, 'teacher.ijazahRequest.blocked.title')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'teacher.ijazahRequest.blocked.text', { student: 'يوسف أحمد' }),
+          ),
+        ).toBeTruthy();
+        mockPush.mockClear();
+        await fireEvent.press(
+          screen.getByText(said(direction, 'teacher.ijazahRequest.blocked.upload')),
+        );
+        expect(mockPush).toHaveBeenCalledWith('/(teacher)/account/signature');
+        expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.send'))).toBeNull();
+      });
+    },
+  );
+
+  // te37 (diff D #34): the page's own details.
+  describe('the details (te37)', () => {
+    it('draws the student, what is printed and where each comes from, on step 1 of 2', async () => {
+      get().mockResolvedValue(
+        enrollment({ summary: { ...enrollment().summary, sessionCount: 24 } }),
+      );
+      await inBothDirections(request, async (_rendered, direction) => {
+        const locale = localeOf(direction);
+        await nextButton(direction);
+        const words = [
+          said(direction, 'teacher.ijazahRequest.title'),
+          said(direction, 'common.a11y.step', { step: 1, total: 2 }),
+          'يوسف أحمد',
+          said(direction, 'teacher.ijazahRequest.enrollmentMeta', {
+            track: said(direction, 'common.track.ijazahTrack'),
+            count: 24,
+            date: formatDate(SESSION.startsAt, CAIRO, locale),
+          }),
+          'يوسف أحمد علي',
+          said(direction, 'common.unit.generations', { count: 3 }),
+          said(direction, 'teacher.ijazahRequest.detailsNote', { gender: 'male' }),
+        ];
+        for (const word of words) {
+          expect(screen.getAllByText(word).length).toBeGreaterThan(0);
+        }
+      });
     });
+
+    it('opens the chain and comes back to the details', async () => {
+      get().mockResolvedValue(enrollment());
+      await renderIn('rtl', request());
+      await nextButton('rtl');
+      await fireEvent.press(
+        screen.getByRole('button', {
+          name: new RegExp(said('rtl', 'teacher.ijazahRequest.chain')),
+        }),
+      );
+      expect(screen.getByText('حفص بن سليمان')).toBeTruthy();
+      await back('rtl');
+      expect(await nextButton('rtl')).toBeTruthy();
+      expect(previewImage).not.toHaveBeenCalled();
+    });
+
+    it('says a name not written yet, and never that the student wrote it', async () => {
+      get().mockResolvedValue(enrollment());
+      preview.mockResolvedValue({ ...PREVIEW, studentName: null });
+      await renderIn('rtl', request());
+      await nextButton('rtl');
+      expect(screen.getByText(said('rtl', 'teacher.ijazahRequest.studentMissing'))).toBeTruthy();
+      expect(screen.queryByText(/الاسم كتبه الطالب/u)).toBeNull();
+    });
+
+    it('keeps the completion date at the last session held, not one that was not', async () => {
+      const missed = {
+        ...SESSION,
+        sessionId: '0193a6f0-0000-7000-8000-000000000502',
+        sequenceNumber: 2,
+        localDate: '2026-11-13',
+        startsAt: '2026-11-13T16:00:00.000Z',
+        endsAt: '2026-11-13T16:45:00.000Z',
+        status: 'cancelled_by_agreement' as const,
+      };
+      get().mockResolvedValue(enrollment({ sessions: [SESSION, missed] }));
+      await renderIn('rtl', request());
+      await nextButton('rtl');
+      expect(preview).toHaveBeenCalledWith({
+        enrollmentId: ENROLLMENT_ID,
+        completionDate: LAST_DAY,
+      });
+    });
+
+    it('a read that failed offers a retry, which reads it', async () => {
+      get().mockResolvedValue(enrollment());
+      preview.mockRejectedValueOnce(new Error('network'));
+      await renderIn('rtl', request());
+      await fireEvent.press(await screen.findByText(said('rtl', 'common.action.retry')));
+      expect(await nextButton('rtl')).toBeTruthy();
+    });
+
+    it('is opened from the enrollment’s row', async () => {
+      get().mockResolvedValue(enrollment());
+      await renderIn('rtl', ui());
+      await fireEvent.press(await screen.findByText(requestRow('rtl')));
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(teacher)/students/[enrollmentId]/ijazah-request',
+        params: { enrollmentId: ENROLLMENT_ID },
+      });
+    });
+  });
+
+  // The pages are one route's, so the phone's own back goes a page back, not out of the request.
+  it('the phone’s back goes one page back, and leaves from the details', async () => {
+    const listeners = new Set<Parameters<typeof BackHandler.addEventListener>[1]>();
+    const listen = jest
+      .spyOn(BackHandler, 'addEventListener')
+      .mockImplementation((_event, handler) => {
+        listeners.add(handler);
+        return { remove: () => void listeners.delete(handler) };
+      });
+    const phoneBack = async () => {
+      let handled = false;
+      await act(async () => {
+        handled = [...listeners].some((handler) => handler({} as never) === true);
+      });
+      return handled;
+    };
+    get().mockResolvedValue(enrollment());
+    await renderIn('rtl', request());
+    await nextButton('rtl');
+    expect(await phoneBack()).toBe(false);
+    await openPreview('rtl');
+    await screen.findByText(said('rtl', 'teacher.ijazahRequest.send'));
+    expect(await phoneBack()).toBe(true);
+    expect(await nextButton('rtl')).toBeTruthy();
+    expect(await phoneBack()).toBe(false);
+    await cleanup();
+    listen.mockRestore();
   });
 });
 
@@ -466,11 +652,6 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
     screen.queryByRole('button', { name: said(direction, 'teacher.ijazahRequest.chain') });
   const corrections = (direction: Direction) =>
     screen.queryAllByText(said(direction, 'teacher.ijazahRequest.chainCorrection'));
-  /** «رجوع» of the sheet, its last (the screen under it has one too). */
-  const back = (direction: Direction) =>
-    fireEvent.press(
-      screen.getAllByRole('button', { name: said(direction, 'common.action.back') }).at(-1)!,
-    );
   function expectNoText(direction: Direction): void {
     expect(screen.queryByText(said(direction, 'teacher.ijazahRequest.riwaya'))).toBeNull();
     expect(screen.queryByText(said(direction, 'common.unit.generations', { count: 3 }))).toBeNull();
@@ -480,15 +661,19 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
 
   it('loads with no text and no send, then shows the picture alone and sends', async () => {
     get().mockResolvedValue(enrollment());
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothDirections(request, async (_rendered, direction) => {
       const image = held();
       previewImage.mockReturnValueOnce(image.promise);
       await openPreview(direction);
       expect(await screen.findByText(loading(direction))).toBeTruthy();
       expect(previewImage.mock.lastCall?.[0]).toEqual({
         enrollmentId: ENROLLMENT_ID,
-        completionDate: TODAY,
+        completionDate: LAST_DAY,
       });
+      // te39: step 2 of 2.
+      expect(
+        screen.getByText(said(direction, 'common.a11y.step', { step: 2, total: 2 })),
+      ).toBeTruthy();
       expectNoText(direction);
       expect(sendButton(direction, true)).toBeTruthy();
       await act(async () => image.answer({ pages: [PAGE, 'cGFnZS0y'] }));
@@ -510,15 +695,13 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
   it('opens the picture larger and comes back to it', async () => {
     get().mockResolvedValue(enrollment());
     previewImage.mockResolvedValue({ pages: [PAGE] });
-    await renderIn('rtl', ui());
+    await renderIn('rtl', request());
     await openPreview('rtl');
     await fireEvent.press(await screen.findByLabelText(picture('rtl')));
     const large = screen.getByLabelText(picture('rtl'));
     expect(Number(styleOf(large)['width'])).toBeGreaterThan(750);
     expect(screen.queryByText(said('rtl', 'teacher.ijazahRequest.send'))).toBeNull();
-    await fireEvent.press(
-      screen.getAllByRole('button', { name: said('rtl', 'common.action.back') }).at(-1)!,
-    );
+    await back('rtl');
     expect(screen.getByLabelText(picture('rtl'))).toBeTruthy();
     expect(sendButton('rtl')).toBeTruthy();
     expect(previewImage).toHaveBeenCalledTimes(1);
@@ -527,7 +710,7 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
   // The owner's answer of 2026-12-15: the correction line under the picture, with a link to «السند».
   it('says under the picture where a wrong name is corrected, and opens «السند» and comes back to the same picture', async () => {
     get().mockResolvedValue(enrollment());
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothDirections(request, async (_rendered, direction) => {
       const image = held();
       previewImage.mockClear();
       previewImage.mockReturnValueOnce(image.promise);
@@ -555,7 +738,7 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
     previewImage.mockResolvedValue({ pages: [PAGE] });
     send.mockClear();
     send.mockReturnValueOnce(held().promise);
-    await renderIn('rtl', ui());
+    await renderIn('rtl', request());
     await openPreview('rtl');
     await screen.findByLabelText(picture('rtl'));
     await fireEvent.press(sendButton('rtl'));
@@ -569,7 +752,7 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
 
   it('shows the text with the certificate’s sentences when it was not drawn, with the send open', async () => {
     get().mockResolvedValue(enrollment());
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothDirections(request, async (_rendered, direction) => {
       await openPreview(direction);
       expect(await screen.findByText(closing)).toBeTruthy();
       expect(screen.getByText(PREVIEW.words.chainLine)).toBeTruthy();
@@ -588,7 +771,7 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
 
   it('loads the picture again on the retry, and the picture takes the text’s place', async () => {
     get().mockResolvedValue(enrollment());
-    await inBothDirections(ui, async (_rendered, direction) => {
+    await inBothDirections(request, async (_rendered, direction) => {
       const image = held();
       previewImage.mockRejectedValueOnce(new Error('network')).mockReturnValueOnce(image.promise);
       await openPreview(direction);
@@ -606,12 +789,12 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
   it('says the picture’s refusal in its own words, with no retry', async () => {
     get().mockResolvedValue(enrollment());
     previewImage.mockRejectedValue(
-      apiError('CONFLICT', [{ path: 'enrollmentId', code: 'no_signature' }]),
+      apiError('CONFLICT', [{ path: 'enrollmentId', code: 'student_barred' }]),
     );
-    await renderIn('rtl', ui());
+    await renderIn('rtl', request());
     await openPreview('rtl');
     expect(
-      await screen.findByText(said('rtl', 'teacher.ijazahRequest.blocked.title')),
+      await screen.findByText(said('rtl', 'teacher.ijazahRequest.refused.studentBarred')),
     ).toBeTruthy();
     expect(screen.queryByText(said('rtl', 'common.action.retry'))).toBeNull();
     expect(screen.getByText(closing)).toBeTruthy();
@@ -620,7 +803,7 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
   it('leaves a blank where the student has set no name', async () => {
     get().mockResolvedValue(enrollment());
     preview.mockResolvedValue({ ...PREVIEW, studentName: null });
-    await renderIn('rtl', ui());
+    await renderIn('rtl', request());
     await openPreview('rtl');
     expect(
       await screen.findByText(`${PREVIEW.words.beforeName}……${PREVIEW.words.afterName}`),
@@ -631,16 +814,14 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
     get().mockResolvedValue(enrollment());
     const image = held();
     previewImage.mockReturnValueOnce(image.promise);
-    await renderIn('rtl', ui());
+    await renderIn('rtl', request());
     await openPreview('rtl');
     await screen.findByText(loading('rtl'));
-    await fireEvent.press(
-      screen.getAllByRole('button', { name: said('rtl', 'common.action.back') }).at(-1)!,
-    );
+    await back('rtl');
     expect(previewImage.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
     // Another look, its own picture still loading, keeps loading when the first answers.
     previewImage.mockReturnValueOnce(held().promise);
-    await fireEvent.press(screen.getByText(said('rtl', 'teacher.ijazahRequest.preview')));
+    await openPreview('rtl');
     await screen.findByText(loading('rtl'));
     await act(async () => image.answer({ pages: [PAGE] }));
     expect(screen.queryByLabelText(picture('rtl'))).toBeNull();
@@ -650,7 +831,7 @@ describe('the certificate’s picture before the request is sent (T036)', () => 
   it('stops waiting when the screen closes', async () => {
     get().mockResolvedValue(enrollment());
     previewImage.mockReturnValueOnce(held().promise);
-    const { unmount } = await renderIn('rtl', ui());
+    const { unmount } = await renderIn('rtl', request());
     await openPreview('rtl');
     await screen.findByText(loading('rtl'));
     await unmount();
@@ -666,8 +847,18 @@ describe('the ijazah request’s status on TeacherEnrollment (FR-608)', () => {
     get().mockResolvedValue(enrollment({ ijazahRequest: { status } }));
     await inBothDirections(ui, async (_rendered, direction) => {
       expect(await screen.findByText(statusLine(direction, word))).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeNull();
+      expect(screen.queryByText(requestRow(direction))).toBeNull();
     });
+  });
+
+  it('names the riwaya of the request once the server says it (002:T240)', async () => {
+    get().mockResolvedValue(
+      enrollment({ ijazahRequest: { status: 'pending', riwaya: 'حفص عن عاصم' } }),
+    );
+    await renderIn('rtl', ui());
+    expect(
+      await screen.findByText(said('rtl', 'common.format.ijazahIn', { riwaya: 'حفص عن عاصم' })),
+    ).toBeTruthy();
   });
 
   it('draws an issued request with its certificate, opened by its signed link', async () => {
@@ -714,7 +905,7 @@ describe('the ijazah request’s status on TeacherEnrollment (FR-608)', () => {
           }),
         ),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.enrollment.ijazah.request'))).toBeTruthy();
+      expect(screen.getByText(requestRow(direction))).toBeTruthy();
     });
   });
 

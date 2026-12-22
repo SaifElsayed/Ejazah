@@ -2,7 +2,7 @@
 // the frame «تعديل ملاحظات التقييم», in Arabic and English: the text, «آخر تعديل», «تعديل الملاحظات»
 // in any state, and its sheet, 1 to 1,000 characters and not blank, saved through
 // `programme.notes.update` under one key. Hidden by the administration, the teacher is told so with
-// no reason, and may write another. While the offer form is open the form is where they are written.
+// no reason, and may write another. While the offer may be written its page (002:T244) is where they are.
 import type { MeOutput, ProgrammeGetOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -14,7 +14,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
-import { TeacherProgrammePanel } from './index';
+import { ProgrammeOfferPage, TeacherAssessmentNotes, TeacherProgrammePanel } from './index';
 
 let mockApi = fakeApi();
 let mockKeys = 0;
@@ -130,7 +130,8 @@ let queries: QueryClient;
 let update: jest.Mock<(input: unknown) => Promise<unknown>>;
 const panel = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <TeacherProgrammePanel enrollment={enrollment} />
+    <TeacherProgrammePanel enrollment={enrollment} onWriteOffer={jest.fn()} />
+    <TeacherAssessmentNotes enrollment={enrollment} />
   </QueryClientProvider>
 );
 const teacherOf = (gender: 'male' | 'female') =>
@@ -331,10 +332,16 @@ describe('«تعديل ملاحظات التقييم» (tnotes)', () => {
   });
 });
 
-describe('the offer form (006:T049)', () => {
+describe('the offer’s page (006:T049; 002:T244)', () => {
+  const page = (): ReactElement => (
+    <QueryClientProvider client={queries}>
+      <ProgrammeOfferPage enrollment={enrollment} header={null} onDone={jest.fn()} />
+    </QueryClientProvider>
+  );
+
   it('is told the notes are hidden, and is the one place they are written while it is open', async () => {
     serve({ ...AWAITING, notes: notesOf({ hidden: true }) });
-    await renderIn('rtl', panel());
+    await renderIn('rtl', page());
     expect(await screen.findByText('إرسال العرض')).toBeTruthy();
     expect(texts().filter((text) => text === HIDDEN[0])).toHaveLength(1);
     expect(screen.queryByText(EDIT[0])).toBeNull();
@@ -342,9 +349,16 @@ describe('the offer form (006:T049)', () => {
     queries.clear();
     teacherOf('male');
     serve(AWAITING);
-    await renderIn('rtl', panel());
+    await renderIn('rtl', page());
     expect(await screen.findByText('إرسال العرض')).toBeTruthy();
     expect(texts()).not.toContain(HIDDEN[0]);
+    expect(screen.queryByText(EDIT[0])).toBeNull();
+    await cleanup();
+    queries.clear();
+    teacherOf('male');
+    serve({ ...AWAITING, notes: notesOf() });
+    await renderIn('rtl', panel());
+    expect(await screen.findByText('كتابة العرض')).toBeTruthy();
     expect(screen.queryByText(EDIT[0])).toBeNull();
   });
 });

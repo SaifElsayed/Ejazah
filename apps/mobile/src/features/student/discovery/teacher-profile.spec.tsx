@@ -30,7 +30,7 @@ import {
 } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { formatPounds } from '../../../lib/formatters';
-import { apiError, fakeApi } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { TeacherProfile } from './index';
 
 let mockApi = fakeApi();
@@ -246,6 +246,26 @@ describe('the student’s country on the teacher’s page (006:T059)', () => {
     expect(await screen.findByText(full.displayName)).toBeTruthy();
     expect(screen.queryByText(ar('pricing.unavailable'))).toBeNull();
     expect(screen.queryByText(ar('pricing.tryAgain'))).toBeNull();
+  });
+});
+
+// 002:T248 (the owner's round 1, 19).
+describe('«سنوات التدريس» on the public page (002:T248)', () => {
+  it.each([
+    [0, 'أقل من سنة'],
+    [1, 'سنة واحدة'],
+    [12, '12 سنة'],
+  ])('%i years', async (yearsTeaching, words) => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, yearsTeaching });
+    const rendered = await renderIn('rtl', profile());
+    expect(await screen.findByText('سنوات التدريس')).toBeTruthy();
+    expect(wordsOf(rendered)).toContain(words);
+  });
+
+  it('nothing where none is answered', async () => {
+    await renderIn('rtl', profile());
+    expect(await screen.findByText(full.displayName)).toBeTruthy();
+    expect(screen.queryByText('سنوات التدريس')).toBeNull();
   });
 });
 
@@ -648,6 +668,19 @@ describe('TeacherProfile', () => {
         );
         expect(
           screen.getByRole('button', { name: chooseSlot(direction, ijazahTrack) }),
+        ).toBeTruthy();
+        expect(
+          screen.queryByRole('button', { name: chooseSlot(direction, recitation) }),
+        ).toBeNull();
+      });
+    });
+
+    // 002:T250 (SRS DEC-165): browsing stays, the booking button gives way to the line.
+    it('new bookings off: the line in place of the button, the packages still shown', async () => {
+      newBookingsOff(mockApi);
+      await inBothDirections(profile, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.booking.newBookings.off')),
         ).toBeTruthy();
         expect(
           screen.queryByRole('button', { name: chooseSlot(direction, recitation) }),

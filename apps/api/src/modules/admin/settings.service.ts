@@ -33,7 +33,11 @@ import {
   type SettingSwitchWord,
 } from '@ijazah/contracts/admin';
 
-import { BOOK_AGAIN_SETTING, IJAZAH_BOOK_AGAIN_SETTING } from '../booking/index.js';
+import {
+  BOOK_AGAIN_SETTING,
+  IJAZAH_BOOK_AGAIN_SETTING,
+  NEW_BOOKINGS_SETTING,
+} from '../booking/index.js';
 import { PROGRAMME_ENABLED_SETTINGS } from '../catalog/index.js';
 import type { TermsNoticeView } from './terms-notice-view.js';
 
@@ -192,6 +196,8 @@ function switchTrackOf(key: string): PackageTrack | null {
  * the panel draws them above the divider, each turned on and off with the typed word of its action.
  */
 export const TOP_SWITCHES: readonly string[] = [
+  // 002:T250 (SRS §3.14, DEC-165): every new booking, read by booking's `new-bookings.ts`.
+  NEW_BOOKINGS_SETTING,
   PROGRAMME_ENABLED_SETTINGS.ijazah_track,
   PROGRAMME_ENABLED_SETTINGS.recitation,
   BOOK_AGAIN_SETTING,

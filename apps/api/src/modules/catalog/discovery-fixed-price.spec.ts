@@ -43,6 +43,7 @@ function teacher(id: string): VisibleTeacher {
     photoKey: null,
     bio: 'نبذة',
     qualificationSummary: 'إجازة',
+    yearsTeaching: null,
     averageRating: null,
     reviewCount: 0,
   };

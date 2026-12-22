@@ -78,6 +78,8 @@ describe('programme.get through the programme services (006:T018)', () => {
       'setting programme_offer_hours',
       // 006:T029 (rule d; Q-s10 (a)): a claim holds the offer for at most these hours.
       'setting assessment_not_held_answer_hours',
+      // 002:T247: and before the new time it asks for.
+      'setting first_session_lead_hours',
       'transaction',
       'read the programme',
     ]);

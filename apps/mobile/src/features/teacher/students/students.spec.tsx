@@ -130,7 +130,8 @@ const ar = (key: MessageKey, values?: Record<string, string | number>) =>
 const nextLine = (direction: Direction, of: TeacherStudentItem) => {
   const next = of.next!;
   return said(direction, 'teacher.students.sessionOn', {
-    n: next.sequenceNumber,
+    // 002:T243: the place by what counted, never the stored number.
+    n: of.completed + 1,
     total: of.summary.sessionCount,
     date: formatWeekdayDate(next.startsAt, next.timezone, localeOf(direction)),
     time: formatTime(next.startsAt, next.timezone, localeOf(direction)),
@@ -160,7 +161,7 @@ beforeEach(() => {
 afterEach(() => onlineManager.setOnline(true));
 
 describe('TeacherStudents (FR-391, FR-393)', () => {
-  it('lists the active enrollments with the initial, the next session, the status and the track', async () => {
+  it('lists the active enrollments with the initial, the next session and the track, no status', async () => {
     answering(() => ({ items: [NOOR, HASSAN] }));
     await inBothDirections(active, async (_rendered, direction) => {
       expect(await screen.findByText(NOOR.student.displayName)).toBeTruthy();
@@ -171,7 +172,7 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
       expect(screen.getByText('ح')).toBeTruthy();
       expect(screen.getByText(nextLine(direction, NOOR))).toBeTruthy();
       expect(screen.getByText(nextLine(direction, HASSAN))).toBeTruthy();
-      expect(screen.getAllByText(said(direction, 'status.enrollment.confirmed'))).toHaveLength(2);
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
     });
@@ -256,13 +257,13 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
     });
   });
 
-  it('is TeacherStudentsEmpty with no student yet, leading to the packages and the ended tab', async () => {
+  it('is TeacherStudentsEmpty with no student yet, leading to the packages, with no tabs', async () => {
     answering(() => ({ items: [] }));
     await inBothDirections(active, async (_rendered, direction) => {
       expect(await screen.findByText(said(direction, 'teacher.students.empty.title'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'teacher.students.empty.text'))).toBeTruthy();
       expect(screen.queryByPlaceholderText(said(direction, 'teacher.students.search'))).toBeNull();
-      expect(screen.getAllByRole('tab')).toHaveLength(2);
+      expect(screen.queryAllByRole('tab')).toHaveLength(0);
       await fireEvent.press(
         screen.getByRole('button', { name: said(direction, 'teacher.students.empty.packages') }),
       );
@@ -272,7 +273,7 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
 });
 
 describe('TeacherStudentsEnded (FR-391)', () => {
-  it('lists what ended with what was done of the package, the status and the note', async () => {
+  it('lists what ended with what was done of the package and the note, no status', async () => {
     answering(() => ({ items: [SAEED, YOUSSEF] }));
     await inBothDirections(ended, async (_rendered, direction) => {
       expect(await screen.findByText(SAEED.student.displayName)).toBeTruthy();
@@ -284,8 +285,8 @@ describe('TeacherStudentsEnded (FR-391)', () => {
       expect(
         screen.getByText(said(direction, 'common.format.progress', { done: 2, total: 8 })),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.completed'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.terminatedNoShow'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'status.enrollment.terminatedNoShow'))).toBeNull();
       expect(screen.getByText(said(direction, 'teacher.students.endedNote'))).toBeTruthy();
     });
     expect(listedWith()).toContainEqual({ tab: 'ended' });

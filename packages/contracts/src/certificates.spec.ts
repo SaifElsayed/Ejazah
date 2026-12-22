@@ -43,6 +43,11 @@ describe('certificates.list output (T009)', () => {
     expect(parsed).toEqual(ITEM);
   });
 
+  it('answers the printed riwaya and number, both additive (002:T240, R-API-9)', () => {
+    const full = { ...ITEM, riwaya: 'حفص عن عاصم', certificateNumber: '7K3MQ9TD2XWB8HRN' };
+    expect(certificateItem.parse(full)).toEqual(full);
+  });
+
   it('refuses a revoked item marked ready: a revoked ijazah is never shown valid (R-HONEST-6)', () => {
     expect(certificateItem.safeParse({ ...ITEM, revoked: true, ready: true }).success).toBe(false);
     expect(certificateItem.safeParse({ ...ITEM, revoked: true, ready: false }).success).toBe(true);
@@ -79,6 +84,18 @@ describe('certificates.link (T009)', () => {
       false,
     );
     expect(certificatesLinkOutput.safeParse({ link: null }).success).toBe(false);
+  });
+
+  // 002:T240: the certificate's pictures beside its PDF, links too.
+  it('answers the pages’ links, or none from a server that has not learnt them', () => {
+    const link = 'https://storage.example.invalid/certificates/x.pdf?sig=abc';
+    const pages = ['https://storage.example.invalid/certificates/x.page-1.png?sig=abc'];
+    expect(certificatesLinkOutput.parse({ link, pages })).toEqual({ link, pages });
+    expect(certificatesLinkOutput.parse({ link, pages: [] })).toEqual({ link, pages: [] });
+    expect(
+      certificatesLinkOutput.safeParse({ link, pages: [`certificates/${IJAZAH}/0.page-1.png`] })
+        .success,
+    ).toBe(false);
   });
 
   it('names its two refusals and no other', () => {

@@ -592,16 +592,17 @@
   [#body-text <body>]
 })
 
-// The Arabic closing: the blessing in the middle; at the right the label, the signature and the name.
+// The Arabic closing: the blessing in the middle; at the right the label, under it
+// the name, under that the signature (002:T240, the owner's round 1, 17).
 #let closing-block(size) = block(width: 100%, breakable: false, if ar {
   block(width: 100%, align(center, text(size: size, fill: green, [#words.blessing <blessing>])))
   v(1mm, weak: true)
   [#block(align(center, {
-    text(size: size * 0.95, fill: green, words.grantorLabel)
-    v(0.4mm, weak: true)
-    signature
+    [#text(size: size * 0.95, fill: green, words.grantorLabel)<closing-label>]
     v(0.4mm, weak: true)
     [#text(size: size, weight: "bold", fill: green, case.teacherName)<signed-name>]
+    v(0.4mm, weak: true)
+    [#signature<signature>]
   })) <closing>]
 } else {
   block(text(size: size, fill: green, [#closing <closing>]))

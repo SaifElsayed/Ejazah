@@ -74,6 +74,7 @@ import {
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
+import { newBookingsOn } from './new-bookings.js';
 import { enrollOnHold, type PayStore, payStoreOver, payTargetOf, quotedOf } from './pay.service.js';
 import { type ProgrammeRates, startProgramme } from './programmes.service.js';
 
@@ -387,7 +388,7 @@ export function createBookAgainServices({
   heldAssessment = assessmentOutcome,
   now = () => new Date(),
 }: BookAgainDependencies): BookAgainServices {
-  const payStore = payStoreOver(programmeOrders, quotes);
+  const payStore = payStoreOver(programmeOrders, () => newBookingsOn(settings), quotes);
   // The track's own fee and length (lane r's Q-r2: bound here per track; 006:T034: no switch).
   const programme = (track?: PackageTrack) => programmeAvailabilityOf(settings, track);
 
