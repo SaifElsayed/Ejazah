@@ -15,24 +15,16 @@
 // green with «دخول الحلقة» only at join time, read again when it ends; «بقية اليوم», every other
 // session of the day that has not taken place, however many; and one grey line «تمت اليوم: …» for
 // the day's finished sessions. A day with no session is `TeacherHomeEmpty`.
-import type { TeacherHomeRow, TeacherTodayHero, TeacherTodayOutput } from '@ijazah/contracts';
+// 002:T243 (diff D #12–#14; frames te15–te18): the hero with its countdown, range and place
+// (`TodayHero`), «بقية اليوم» as stacked cards (`RestOfDay`), and a move request on one line, from its
+// time to the new one, both in the teacher's zone; the session's zone under it when it differs.
+import type { TeacherHomeRow, TeacherTodayOutput } from '@ijazah/contracts';
 import { router } from 'expo-router';
-import { type ReactNode, useCallback, useEffect, useState } from 'react';
+import { type ReactNode, useCallback, useState } from 'react';
 import { View } from 'react-native';
 
-import {
-  Button,
-  Card,
-  IconTile,
-  List,
-  ListRow,
-  Section,
-  Sheet,
-  Text,
-} from '../../../../design/primitives';
+import { IconTile, List, ListRow, Section, Sheet, Text } from '../../../../design/primitives';
 import type { IconName } from '../../../../design/primitives';
-import { shadow } from '../../../../design/primitives/style';
-import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -42,16 +34,16 @@ import { useOnline } from '../../../../lib/online';
 import { usePartyName } from '../../../../lib/party';
 import { NotificationBell } from '../../../shared/notifications';
 import { useAskForPush } from '../../../shared/push';
-import { ZoneLines } from '../../../shared/room/components/ZoneLines';
-import { useJoinWindow } from '../../../shared/room/join-window';
+import { ZoneLines, zonesShown } from '../../../shared/room/components/ZoneLines';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
-import { TEACHER_PRE_SESSION_ROUTE, TEACHER_ROOM_ROUTE } from '../../sessions';
-import { openEnrollment, useInViewerZone } from '../../students';
+import { TEACHER_PRE_SESSION_ROUTE } from '../../sessions';
+import { openEnrollment } from '../../students';
 import { TEACHER_TODAY_QUERY_KEY, TRACK_LABEL, useTeacherToday } from '../api';
-import { AgendaRow } from '../components/AgendaRow';
 import { DayHeading } from '../components/DayHeading';
+import { RestOfDay } from '../components/SessionCards';
+import { TodayHero } from '../components/SessionHero';
 import { TEACHER_NOTIFICATIONS_ROUTE } from '../notifications';
 import { TeacherHomeEmpty } from './TeacherHomeEmpty';
 
@@ -101,14 +93,10 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
       {lead}
       <DayHeading day={day} teacher={teacher} bell={bell} />
       {required}
-      {hero === undefined ? null : <Hero hero={hero} zone={day.timezone} onEnded={retry} />}
+      {hero === undefined ? null : <TodayHero hero={hero} zone={day.timezone} onEnded={retry} />}
       {rest.length === 0 ? null : (
         <Section title={t('teacher.today.rest')}>
-          <List>
-            {rest.map((session) => (
-              <AgendaRow key={session.sessionId} session={session} viewerZone={day.timezone} />
-            ))}
-          </List>
+          <RestOfDay sessions={rest} viewerZone={day.timezone} />
         </Section>
       )}
       <DoneLine day={day} done={done} />
@@ -140,73 +128,6 @@ function DoneLine({
     <Text variant="caption" tone="muted">
       {t('teacher.today.done.line', { sessions })}
     </Text>
-  );
-}
-
-/**
- * The hero: «حلقتك القادمة», its time in its zone and the teacher's, the student and the track.
- * Tapping it opens the session; at join time it carries the soft green shadow and «دخول الحلقة»,
- * which opens the room. When it ends the day is read again, so the hero turns to the next.
- */
-function Hero({
-  hero,
-  zone,
-  onEnded,
-}: {
-  readonly hero: TeacherTodayHero;
-  /** The teacher's zone now. */
-  readonly zone: string;
-  readonly onEnded: () => void;
-}) {
-  const t = useT();
-  const format = useFormatters();
-  const partyName = usePartyName();
-  const { color } = useTheme();
-  const window = useJoinWindow(hero.join);
-  useEffect(() => {
-    if (window === 'closed') onEnded();
-  }, [window, onEnded]);
-  const live = window === 'open';
-  const elsewhere = useInViewerZone()(hero.startsAt, hero.timezone, zone);
-  return (
-    <View
-      style={{
-        borderRadius: tokens.radius.xl,
-        boxShadow: live ? shadow('speaking', color) : [],
-      }}
-    >
-      <Card
-        variant="hero"
-        onPress={() =>
-          router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: hero.sessionId } })
-        }
-      >
-        <Text variant="callout" tone="muted">
-          {t('teacher.today.next')}
-        </Text>
-        <Text variant="hero-day">{format.time(hero.startsAt, hero.timezone)}</Text>
-        {elsewhere === null ? null : (
-          <Text variant="caption" tone="muted">
-            {elsewhere}
-          </Text>
-        )}
-        <Text variant="card-body">
-          {t('teacher.today.heroLine', {
-            student: partyName(hero.student, 'student'),
-            track: t(TRACK_LABEL[hero.summary.track]),
-          })}
-        </Text>
-        {live ? (
-          <Button
-            label={t('session.pre.join')}
-            layout="block"
-            onPress={() =>
-              router.push({ pathname: TEACHER_ROOM_ROUTE, params: { id: hero.sessionId } })
-            }
-          />
-        ) : null}
-      </Card>
-    </View>
   );
 }
 
@@ -286,19 +207,28 @@ function RequiredRows({
     <List>
       {rows.map((row) => {
         const student = partyName(row.student, 'student');
+        const { session, requested } = row;
         const about =
-          row.session === undefined
+          session === undefined
             ? t('teacher.today.required.package', {
                 student,
                 track: t(TRACK_LABEL[row.summary.track]),
               })
-            : t('teacher.today.required.session', {
-                student,
-                date: format.weekdayDate(row.session.startsAt, zone),
-              });
+            : requested === undefined
+              ? t('teacher.today.required.session', {
+                  student,
+                  date: format.weekdayDate(session.startsAt, zone),
+                })
+              : t('teacher.today.required.move', {
+                  student,
+                  fromDate: format.weekdayDate(session.startsAt, zone),
+                  fromTime: format.time(session.startsAt, zone),
+                  toDate: format.weekdayDate(requested.startsAt, zone),
+                  toTime: format.time(requested.startsAt, zone),
+                });
         return (
           <ListRow
-            key={`${row.kind}:${row.session?.sessionId ?? row.enrollmentId}`}
+            key={`${row.kind}:${session?.sessionId ?? row.enrollmentId}`}
             leading={
               <IconTile icon={{ name: ICON[row.kind], size: 'sm' }} size="sm" tone="warning" />
             }
@@ -308,19 +238,14 @@ function RequiredRows({
                 <Text variant="caption" tone="muted">
                   {about}
                 </Text>
-                {row.requested === undefined ? null : (
-                  // R3 integration (004:T090; FR-391): the move request's new time, in its zone and
-                  // the teacher's (FR-494).
-                  <View style={{ gap: tokens.space['1'] }}>
-                    <Text variant="caption" weight="medium">
-                      {t('session.cancellation.new')}
-                    </Text>
-                    <ZoneLines
-                      instant={row.requested.startsAt}
-                      sessionZone={row.requested.timezone}
-                      viewerZone={zone}
-                    />
-                  </View>
+                {requested === undefined ||
+                zonesShown(requested.startsAt, requested.timezone, zone).length === 1 ? null : (
+                  // The new time in its zone and the teacher's, when the two differ (FR-494).
+                  <ZoneLines
+                    instant={requested.startsAt}
+                    sessionZone={requested.timezone}
+                    viewerZone={zone}
+                  />
                 )}
                 <Text variant="caption" weight="medium" tone="warning">
                   {t(

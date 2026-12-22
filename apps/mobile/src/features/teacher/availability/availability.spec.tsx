@@ -1,6 +1,6 @@
 // T022 (FR-313, FR-317, FR-318; screens.md §13): the teacher's availability against its boards, in
-// both languages. The slots by weekday, Saturday first, in their three states with the legend and
-// the days without slots; the empty state; the editor creating and editing a slot of 30, 45 or 60
+// both languages. The slots by weekday, Saturday first, in their three states with the counts,
+// the stopped one folded (002:T245), and the days without slots; the empty state; the editor creating and editing a slot of 30, 45 or 60
 // minutes, keyed on create; `SLOT_OVERLAP` and `SLOT_IN_USE` said in place; a free slot disabled
 // at once and a disabled one enabled again; a booked slot opens the editor with its day, start and
 // length fixed (FR-318) and is disabled through `SlotDisableSheet` (FR-PROFILE-9; the owner's
@@ -8,7 +8,7 @@
 // or the account suspended), the warning leads to the payout and each day with an active slot
 // carries «غير منشورة», over the week and over the empty state alike (T069, FR-315). 003:T132: the
 // screen reads the make-up times beside the slots; here the teacher keeps the minimum, so the weekly
-// times behave as before (the section's own cases: makeup-times-screen.spec.tsx).
+// times behave as before (their own cases: makeup-times-screen.spec.tsx).
 import type { TeacherSlot } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -122,18 +122,15 @@ beforeEach(() => {
 });
 
 describe('Availability', () => {
-  it('lists the slots by weekday, Saturday first, in their three states with the legend', async () => {
+  it('lists the slots by weekday, Saturday first, in their three states with the counts, the stopped one folded (002:T245)', async () => {
     listed(SLOTS);
     await inBothDirections(
       withQueries(() => <Availability />),
       async (rendered, direction) => {
         expect(
-          await screen.findByText(
-            said(direction, 'teacher.availability.subtitle', {
-              city: direction === 'rtl' ? 'القاهرة' : 'Cairo',
-            }),
-          ),
+          await screen.findByText(said(direction, 'teacher.availability.subtitle')),
         ).toBeTruthy();
+        await fireEvent.press(screen.getByText(said(direction, 'teacher.availability.stopped')));
         expect(screen.getByText(said(direction, 'teacher.availability.title'))).toBeTruthy();
         for (const listedSlot of SLOTS) {
           expect(
@@ -146,7 +143,7 @@ describe('Availability', () => {
           ).toBeTruthy();
           expect(slotButton(direction, listedSlot)).toBeTruthy();
         }
-        // Saturday, then Sunday, then Tuesday; each day's slots by their start.
+        // Saturday, then Sunday, then the stopped Tuesday; each day's slots by their start.
         const drawn = JSON.stringify(rendered.toJSON());
         const at = (text: string) => drawn.indexOf(text);
         expect(at(day(direction, 6))).toBeLessThan(at(day(direction, 0)));
@@ -155,17 +152,18 @@ describe('Availability', () => {
         expect(
           screen.getByText(
             said(direction, 'teacher.availability.noSlotsOn', {
-              days: [1, 3, 4, 5]
+              days: [1, 2, 3, 4, 5]
                 .map((dayOfWeek) => day(direction, dayOfWeek))
                 .join(said(direction, 'teacher.availability.daysSeparator')),
             }),
           ),
         ).toBeTruthy();
-        for (const legend of ['booked', 'free', 'disabled'] as const) {
-          expect(
-            screen.getByText(said(direction, `teacher.availability.legend.${legend}`)),
-          ).toBeTruthy();
-        }
+        expect(
+          screen.getByText(said(direction, 'teacher.availability.legend.booked', { count: 1 })),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'teacher.availability.legend.free', { count: 2 })),
+        ).toBeTruthy();
         expect(
           screen.getByRole('button', { name: said(direction, 'teacher.availability.addSlot') }),
         ).toBeTruthy();
@@ -194,6 +192,7 @@ describe('Availability', () => {
         expect(
           screen.getByRole('button', { name: said(direction, 'teacher.availability.addSlot') }),
         ).toBeTruthy();
+        await fireEvent.press(screen.getByText(said(direction, 'teacher.availability.stopped')));
         expect(slotButton(direction, TUE_DISABLED)).toBeTruthy();
       },
     );
@@ -281,7 +280,9 @@ describe('Availability', () => {
         expect(
           screen.getByRole('button', { name: said(direction, 'teacher.availability.addSlot') }),
         ).toBeTruthy();
-        expect(screen.queryByText(said(direction, 'teacher.availability.legend.free'))).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'teacher.availability.legend.free', { count: 0 })),
+        ).toBeNull();
         expect(screen.queryByText(said(direction, 'teacher.availability.lockedBanner'))).toBeNull();
       },
     );
@@ -337,10 +338,10 @@ describe('SlotEditor', () => {
     start: string,
     minutes: number,
   ) {
-    await fireEvent.press(screen.getByRole('button', { name: day(direction, dayOfWeek) }));
-    await fireEvent.press(
-      screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.starts') }),
-    );
+    // 002:T245 (te49): the day and the start are rows, each opening its choices.
+    await fireEvent.press(screen.getByText(said(direction, 'teacher.availability.editor.day')));
+    await fireEvent.press(await screen.findByText(day(direction, dayOfWeek)));
+    await fireEvent.press(screen.getByText(said(direction, 'teacher.availability.editor.starts')));
     await fireEvent.press(await screen.findByText(time(direction, start)));
     await fireEvent.press(
       await screen.findByRole('radio', {
@@ -351,20 +352,19 @@ describe('SlotEditor', () => {
 
   const save = (direction: Direction) =>
     screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.save') });
+  const add = (direction: Direction) =>
+    screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.add') });
 
   it('creates a slot of a day, a start and 30 minutes, keyed, then reads the slots again', async () => {
     listed([]);
     await openNew('rtl');
     // No disable button for a new slot, and nothing to save before the three are chosen.
     expect(screen.queryByText(ar('teacher.availability.editor.disable'))).toBeNull();
-    expect(save('rtl').props['accessibilityState']).toMatchObject({ disabled: true });
-    expect(
-      screen.getByText(ar('teacher.availability.editor.timeZoneHint', { city: 'القاهرة' })),
-    ).toBeTruthy();
+    expect(add('rtl').props['accessibilityState']).toMatchObject({ disabled: true });
     await chooseNew('rtl', 0, '17:00', 30);
     mockApi.api.teacher.slots.create.mutate.mockResolvedValue(SUN_FREE);
     listed([SUN_FREE]);
-    await fireEvent.press(save('rtl'));
+    await fireEvent.press(add('rtl'));
     await waitFor(() =>
       expect(mockApi.api.teacher.slots.create.mutate).toHaveBeenCalledWith({
         dayOfWeek: 0,
@@ -422,7 +422,7 @@ describe('SlotEditor', () => {
       mockApi.api.teacher.slots.create.mutate.mockRejectedValue(apiError('SLOT_OVERLAP'));
       await openNew(direction);
       await chooseNew(direction, 0, '19:00', 60);
-      await fireEvent.press(save(direction));
+      await fireEvent.press(add(direction));
       expect(
         await screen.findByText(said(direction, 'teacher.availability.editor.error.overlap')),
       ).toBeTruthy();
@@ -459,7 +459,7 @@ describe('SlotEditor', () => {
     mockApi.api.teacher.slots.create.mutate.mockRejectedValue(apiError('INTERNAL'));
     await openNew('rtl');
     await chooseNew('rtl', 3, '08:00', 45);
-    await fireEvent.press(save('rtl'));
+    await fireEvent.press(add('rtl'));
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
   });
 
@@ -474,7 +474,7 @@ describe('SlotEditor', () => {
     await screen.findByText(ar('teacher.availability.title'));
     await waitFor(() => expect(slotButton('rtl', SAT_FREE)).toBeTruthy());
     await fireEvent.press(slotButton('rtl', SAT_FREE));
-    expect(await screen.findByText(ar('teacher.availability.editor.disableNote'))).toBeTruthy();
+    expect(await screen.findByText(ar('teacher.availability.editor.title'))).toBeTruthy();
     await fireEvent.press(
       screen.getByRole('button', { name: ar('teacher.availability.editor.disable') }),
     );
@@ -496,7 +496,7 @@ describe('SlotEditor', () => {
       );
       await openNew(direction);
       await chooseNew(direction, 0, '19:00', 60);
-      await fireEvent.press(save(direction));
+      await fireEvent.press(add(direction));
       expect(
         await screen.findByText(said(direction, 'teacher.availability.editor.error.timeInUse')),
       ).toBeTruthy();
@@ -511,7 +511,8 @@ describe('SlotEditor', () => {
     listed([TUE_DISABLED]);
     await renderIn('rtl', withQueries(() => <Availability />)());
     await screen.findByText(ar('teacher.availability.title'));
-    await waitFor(() => expect(slotButton('rtl', TUE_DISABLED)).toBeTruthy());
+    await fireEvent.press(await screen.findByText(ar('teacher.availability.stopped')));
+    expect(slotButton('rtl', TUE_DISABLED)).toBeTruthy();
     await fireEvent.press(slotButton('rtl', TUE_DISABLED));
     expect(await screen.findByText(ar('teacher.availability.editor.title'))).toBeTruthy();
     expect(screen.queryByText(ar('teacher.availability.editor.disable'))).toBeNull();
@@ -550,7 +551,7 @@ describe('SlotDisableSheet', () => {
       });
       await renderIn(
         direction,
-        withQueries(() => <SlotEditor slot={SAT_BOOKED} timezone={ZONE} onClose={closed} />)(),
+        withQueries(() => <SlotEditor slot={SAT_BOOKED} onClose={closed} />)(),
       );
       const title = said(direction, 'teacher.availability.disableSheet.title', {
         day: day(direction, 6),
@@ -621,7 +622,7 @@ describe('A slot a recitation renewal holds (`renewalHold`)', () => {
 
   it('draws a held free slot’s save and disable disabled, with the caption, and sends nothing', async () => {
     await inBothDirections(
-      withQueries(() => <SlotEditor slot={held(SAT_FREE)} timezone={ZONE} onClose={jest.fn()} />),
+      withQueries(() => <SlotEditor slot={held(SAT_FREE)} onClose={jest.fn()} />),
       async (_rendered, direction) => {
         expect(screen.getByText(caption(direction))).toBeTruthy();
         const save = buttonOf(direction, 'teacher.availability.editor.save');
@@ -636,7 +637,7 @@ describe('A slot a recitation renewal holds (`renewalHold`)', () => {
 
   it('draws a held booked slot’s disable disabled, with the caption, and opens no sheet', async () => {
     await inBothDirections(
-      withQueries(() => <SlotEditor slot={held(SAT_BOOKED)} timezone={ZONE} onClose={jest.fn()} />),
+      withQueries(() => <SlotEditor slot={held(SAT_BOOKED)} onClose={jest.fn()} />),
       async (_rendered, direction) => {
         expect(screen.getByText(caption(direction))).toBeTruthy();
         const disable = buttonOf(direction, 'teacher.availability.editor.disable');

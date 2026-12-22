@@ -109,6 +109,7 @@ import type {
   EnrollmentsListInput,
   EnrollmentsListOutput,
   EnrollmentTerms,
+  HomePlacedSession,
   ListedPartyName,
   ListedSession,
   RiwayaSummary,
@@ -625,8 +626,11 @@ function termsOf(
 /** The parties' names; null for one of the other gender (005:T044), absent for a deleted one. */
 type PartyNames = ReadonlyMap<string, string | null>;
 
+/** An enrollment's two parties, all their names' read takes. */
+type Parties = Pick<ListedEnrollmentRow, 'studentUserId' | 'teacherUserId'>;
+
 /** A party as the lists name them: one absent from identity's names was deleted (this file's head). */
-function partyNameOf(names: PartyNames, userId: string): ListedPartyName {
+export function partyNameOf(names: PartyNames, userId: string): ListedPartyName {
   const name = names.get(userId);
   if (name === null) return { displayName: '', displayNameOrNull: null, deleted: false };
   return name === undefined
@@ -676,11 +680,11 @@ interface ItemContext {
  * 005:T044: the other parties' names over `rows`, one account's own: null for each of the other
  * gender. A deleted one stays absent.
  */
-async function partyNamesOf(
+export async function partyNamesOf(
   tx: Transaction,
   store: Pick<EnrollmentListsStore, 'namesOf' | 'otherGenderAmong'>,
-  rows: readonly ListedEnrollmentRow[],
-  otherParty: (row: ListedEnrollmentRow) => string,
+  rows: readonly Parties[],
+  otherParty: (row: Parties) => string,
 ): Promise<PartyNames> {
   const [first] = rows;
   if (first === undefined) return new Map();
@@ -695,7 +699,7 @@ async function contextOf(
   tx: Transaction,
   store: EnrollmentListsStore,
   rows: readonly ListedEnrollmentRow[],
-  otherParty: (row: ListedEnrollmentRow) => string,
+  otherParty: (row: Parties) => string,
   now: Date,
   windowDays: WindowDays,
 ): Promise<ItemContext> {
@@ -829,8 +833,8 @@ function cutPage<T extends { readonly enrollmentId: string }>(
     : { items: page };
 }
 
-const ofTeacher = (row: ListedEnrollmentRow) => row.teacherUserId;
-const ofStudent = (row: ListedEnrollmentRow) => row.studentUserId;
+const ofTeacher = (row: Parties) => row.teacherUserId;
+const ofStudent = (row: Parties) => row.studentUserId;
 
 /**
  * 006:T052 (FR-803): the rule «احجز مجددًا مع الشيخ» is drawn by (`bookAgainOpenAmong`), over the
@@ -1495,11 +1499,7 @@ export async function studentHomeOf(
       : {
           hero: {
             ...sessionOf(first.row, first.session),
-            placed: (context.sessions.get(first.row.id) ?? []).map((one) => ({
-              startsAt: one.startsAt.toISOString(),
-              status: one.status,
-              counts: sessionConsumed(one),
-            })),
+            placed: placedOf(context, first.row.id),
             join: {
               opensAt: new Date(
                 addMinutes(first.session.startsAt, -clock.joinLeadMinutes),
@@ -1557,6 +1557,25 @@ function teacherSessionOf(
     student: studentOf(context.names, row.studentUserId),
     summary: termsOf(row, context.subjects, context.riwayas),
   };
+}
+
+/**
+ * What a session's place of its enrollment is counted from (003:T140; 002:T243): each session's
+ * start, its status, and whether it counts (`sessionConsumed`), from `context`'s one read.
+ */
+function placedOf(context: ItemContext, enrollmentId: string): HomePlacedSession[] {
+  return (context.sessions.get(enrollmentId) ?? []).map((one) => ({
+    startsAt: one.startsAt.toISOString(),
+    status: one.status,
+    counts: sessionConsumed(one),
+  }));
+}
+
+/** `session` with its `placed`; as it is when its enrollment is not of the active ones read. */
+function withPlaced(context: ItemContext, session: TeacherTodaySession): TeacherTodaySession {
+  return context.sessions.has(session.enrollmentId)
+    ? { ...session, placed: placedOf(context, session.enrollmentId) }
+    : session;
 }
 
 /** «مطلوب منك»: every row waiting on the teacher among `rows` (none paused), the nearest deadline first. */
@@ -1660,11 +1679,13 @@ export async function teacherHomeOf(
   const live = rows.filter(({ id }) => !context.paused.has(id));
   const required = await teacherRequiredOf(tx, store, live, context, clock);
   if (day.sessions.length > 0) {
-    const hero = day.sessions.find(
+    const sessions = day.sessions.map((session) => withPlaced(context, session));
+    const hero = sessions.find(
       ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
     );
     return {
       ...day,
+      sessions,
       required,
       ...(hero === undefined
         ? {}
@@ -1697,7 +1718,7 @@ export async function teacherHomeOf(
   return {
     ...day,
     required,
-    ...(next === undefined ? {} : { next }),
+    ...(next === undefined ? {} : { next: withPlaced(context, next) }),
     upcoming: rest.slice(0, TODAY_NEXT_SESSIONS),
   };
 }

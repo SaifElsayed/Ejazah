@@ -50,6 +50,12 @@ const PAUSED: { key: MessageKey; tone: StatusTone } = {
   tone: 'warning',
 };
 
+/** 002:T243: «متوقف مؤقتًا» alone, on a row of «طلابي», which draws no other status (FR-506). */
+export function PausedBadge() {
+  const t = useT();
+  return <Badge label={t(PAUSED.key)} tone={PAUSED.tone} />;
+}
+
 /** The enrollment's status, or «متوقف مؤقتًا» when paused, over its track, at the row's end. */
 export function EnrollmentBadges({
   status,
@@ -68,6 +74,12 @@ export function EnrollmentBadges({
       <TrackBadge track={track} />
     </View>
   );
+}
+
+/** 002:T243: a session's status in its word alone, for a card that draws no badge («بقية اليوم»). */
+export function useSessionStatusWord(): (status: SessionStatus) => string {
+  const t = useT();
+  return (status) => t(SESSION[status].key);
 }
 
 /**

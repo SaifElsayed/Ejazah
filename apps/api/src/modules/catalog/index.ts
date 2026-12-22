@@ -389,7 +389,7 @@ export { readSlot } from './slots.repository.js';
  * (T041, R-219), taken after the account's lock and before the holds' (T005).
  */
 export { lockTeacherSlots, slotsOf as teacherSlotsOf } from './slots.repository.js';
-export type { SlotRow } from './slots.service.js';
+export type { SlotBooking, SlotRow } from './slots.service.js';
 /**
  * 006:T048 (SRS DEC-139; FR-799): which weekly times a longer lesson on another of the teacher's
  * times reaches, read by booking's occupancy (a stretched time holds them) and by its free-minutes

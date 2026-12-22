@@ -24,6 +24,7 @@ import type { MakeupTimeRow } from './makeup-times.service.js';
 import {
   type NewSlot,
   reachesInto,
+  type SlotBooking,
   type SlotReach,
   type SlotRow,
   SlotsService,
@@ -106,6 +107,8 @@ function world(
     readonly minimum?: number;
     /** Q-h1 (§H 66 (1)): the time requests awaiting an answer that propose a slot, by slot. */
     readonly requestHolds?: ReadonlyMap<string, { readonly until: Date | null }>;
+    /** 002:T245: booking's answer, by the slot. */
+    readonly bookings?: ReadonlyMap<string, SlotBooking>;
     /** 006:T048: the weekly times whose lesson an offer stretched, each with the lesson's length. */
     readonly lessons?: Readonly<Record<string, number>>;
   } = {},
@@ -204,6 +207,11 @@ function world(
       return new Map(
         [...(options.requestHolds ?? new Map())].filter(([slotId]) => slotIds.includes(slotId)),
       );
+    },
+    // 002:T245: one question for the list's slots too.
+    bookingsOf: async (_tx, slotIds) => {
+      events.push(`bookings? ${slotIds.join(',')}`);
+      return options.bookings ?? new Map();
     },
   };
   // 006:T048: booking's answer: a lesson on the slot at least as long as the reach asks.
@@ -677,6 +685,31 @@ describe('teacher.slots.list (FR-313, R-207)', () => {
         'is published? female',
       ]);
     }
+  });
+
+  // 002:T245 (diff E G4): only a booked slot names its student and last day.
+  it('answers the student and the last day of a booked slot, none on a free or a disabled one', async () => {
+    const booked = stored({ dayOfWeek: 1, startTimeLocal: '09:00:00' });
+    const unpaid = stored({ dayOfWeek: 2, startTimeLocal: '09:00:00' });
+    const free = stored({ dayOfWeek: 3, startTimeLocal: '09:00:00' });
+    const disabled = stored({ dayOfWeek: 4, startTimeLocal: '09:00:00', isActive: false });
+    const booking = {
+      student: { displayNameOrNull: 'يوسف أحمد', deleted: false },
+      until: '2026-12-26',
+    };
+    const { service, events } = world({
+      slots: [booked, unpaid, free, disabled],
+      inUse: [booked.id, unpaid.id, disabled.id],
+      bookings: new Map([booked, free, disabled].map(({ id }) => [id, booking])),
+    });
+    const { slots } = await service.list(TEACHER, REQUESTER);
+    expect(slots.map(({ id, state, booking: held }) => [id, state, held])).toEqual([
+      [booked.id, 'booked', booking],
+      [unpaid.id, 'booked', undefined],
+      [free.id, 'free', undefined],
+      [disabled.id, 'disabled', undefined],
+    ]);
+    expect(events.filter((event) => event.startsWith('bookings?'))).toHaveLength(1);
   });
 
   it('answers `published` with no slot at all, so the empty week shows it too', async () => {

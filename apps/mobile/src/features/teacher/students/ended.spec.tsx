@@ -1,6 +1,6 @@
 // T046 (FR-495; contracts/app-surface.md, "Phase 2's lists, widened additively"): the teacher's ended
-// tab, the `(teacher)/students/ended` route, in both languages. It draws each status the ended tab
-// holds as its badge: `completed`, `terminated_no_show`, and `cancelled`, which is how an enrollment
+// tab, the `(teacher)/students/ended` route, in both languages. It lists each status the ended tab
+// holds: `completed`, `terminated_no_show`, and `cancelled`, which is how an enrollment
 // the administration, the teacher's suspension or an account's deletion ended reads (the lists
 // answer no `cancellationReason`; the note under T046, Q9 (a)). A failed read says its words through
 // `genericErrorKey` (T065): a `RATE_LIMITED` refusal reads «طلبات كثيرة…», on opening and on the next
@@ -93,7 +93,8 @@ afterEach(() => {
   queries.clear();
 });
 
-describe('the teacher’s ended tab draws each status as its badge (T046, FR-495)', () => {
+// 002:T243 (te23): a past row says what was done and the track; its status is on the enrollment's screen.
+describe('the teacher’s ended tab lists each status, with no status badge (T046; 002:T243)', () => {
   it.each<[string, EndedStatus, MessageKey]>([
     ['completed', 'completed', 'status.enrollment.completed'],
     ['terminated_no_show', 'terminated_no_show', 'status.enrollment.terminatedNoShow'],
@@ -106,7 +107,10 @@ describe('the teacher’s ended tab draws each status as its badge (T046, FR-495
     list().mockResolvedValue({ items: [endedAs(status)] });
     await inBothDirections(ended, async (_rendered, direction) => {
       expect(await screen.findByText(STUDENT)).toBeTruthy();
-      expect(screen.getByText(said(direction, badge))).toBeTruthy();
+      expect(
+        screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 8 })),
+      ).toBeTruthy();
+      expect(screen.queryByText(said(direction, badge))).toBeNull();
     });
     expect(listedWith()).toContainEqual({ tab: 'ended' });
   });

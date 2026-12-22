@@ -1,6 +1,5 @@
-// T034 (FR-202): the availability tab before the first slot (`AvailabilityEmpty`). T022 (FR-313):
-// the header gains the teacher's city and «موعد», which opens the slot editor, and the offline
-// notice sits above the empty state while there is no connection.
+// T034 (FR-202): the availability tab before the first slot (`AvailabilityEmpty`), under the tabs and
+// the notices (`notice`). 002:T245 (te51): the calendar over it; «موعد» floats over the screen.
 import type { ReactNode } from 'react';
 
 import { EmptyState } from '../../../../design/primitives';
@@ -8,28 +7,13 @@ import { useT } from '../../../../i18n';
 import { TabScreen } from '../../../shared/screen';
 import { AvailabilityHeader } from '../components/AvailabilityHeader';
 
-export function AvailabilityEmpty({
-  city,
-  onAdd,
-  notice,
-}: {
-  readonly city?: string;
-  readonly onAdd?: () => void;
-  readonly notice?: ReactNode;
-}) {
+export function AvailabilityEmpty({ notice }: { readonly notice?: ReactNode }) {
   const t = useT();
   return (
-    <TabScreen
-      header={
-        <AvailabilityHeader
-          {...(city === undefined ? {} : { city })}
-          {...(onAdd === undefined ? {} : { onAdd })}
-        />
-      }
-    >
+    <TabScreen header={<AvailabilityHeader />}>
       {notice}
       <EmptyState
-        icon={{ name: 'clock' }}
+        icon={{ name: 'calendar' }}
         title={t('teacher.availability.empty.title')}
         text={t('teacher.availability.empty.text')}
       />

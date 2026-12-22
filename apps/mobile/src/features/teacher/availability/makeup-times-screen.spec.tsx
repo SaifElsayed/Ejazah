@@ -1,5 +1,5 @@
 // 003:T132 (SRS DEC-111, FR-PROFILE-4 as amended; B-MK's conflict check §2.5, Q-7 (a), Q-11 (a);
-// phones-day.md steps 1 to 5): the «مواعيد التعويض» section of the availability, above the weekly
+// phones-day.md steps 1 to 5): the availability's «تعويض» tab (002:T245), beside the weekly
 // times, in both languages. Each kept time listed (day, start, length), Saturday first; the line that
 // the minimum is needed before package times; the warning while fewer than the minimum, gone once it
 // is met, and on home's empty day too, leading to the availability; add (day, start, 30/45/60) keyed;
@@ -85,11 +85,28 @@ const day = (direction: Direction, dayOfWeek: number) =>
   formatWeekday(dayOfWeek, localeOf(direction));
 const time = (direction: Direction, start: string) => formatWallClock(start, localeOf(direction));
 const line = (direction: Direction, of: MakeupTime) =>
-  said(direction, 'teacher.makeupTimes.time', {
-    day: day(direction, of.dayOfWeek),
+  said(direction, 'common.format.weekdayTime', {
+    weekday: day(direction, of.dayOfWeek),
     time: time(direction, of.startTimeLocal),
-    minutes: of.durationMinutes,
   });
+/** 002:T245: the make-up times are under the second tab, «تعويض». */
+const openTab = async (direction: Direction) =>
+  fireEvent.press(await screen.findByText(said(direction, 'teacher.availability.tabs.makeup')));
+/** «موعد», then «تعويض» for the kind. */
+async function openNew(direction: Direction) {
+  await openTab(direction);
+  await fireEvent.press(
+    screen.getByRole('button', { name: said(direction, 'teacher.availability.addSlot') }),
+  );
+  expect(await screen.findByText(said(direction, 'teacher.availability.editor.kind'))).toBeTruthy();
+}
+/** The sheet's day and start, each a row that opens its choices. */
+async function pickTime(direction: Direction, dayOfWeek: number, start: string) {
+  await fireEvent.press(screen.getByText(said(direction, 'teacher.availability.editor.day')));
+  await fireEvent.press(await screen.findByText(day(direction, dayOfWeek)));
+  await fireEvent.press(screen.getByText(said(direction, 'teacher.availability.editor.starts')));
+  await fireEvent.press(await screen.findByText(time(direction, start)));
+}
 const deleteName = (direction: Direction, of: MakeupTime) =>
   said(direction, 'teacher.makeupTimes.a11y.delete', {
     day: day(direction, of.dayOfWeek),
@@ -125,14 +142,14 @@ beforeEach(() => {
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 });
 
-describe('The make-up times section', () => {
-  it('lists each kept time above the weekly times, Saturday first, with the line of the minimum', async () => {
+describe('The make-up times', () => {
+  it('lists each kept time under its own tab, Saturday first, with the line of the minimum', async () => {
     listed([SAT_FREE]);
     kept([WED20, SAT16, SUN18]);
     await inBothDirections(
       withQueries(() => <Availability />),
       async (rendered, direction) => {
-        expect(await screen.findByText(said(direction, 'teacher.makeupTimes.title'))).toBeTruthy();
+        await openTab(direction);
         for (const of of [WED20, SAT16, SUN18])
           expect(screen.getByText(line(direction, of))).toBeTruthy();
         expect(
@@ -140,16 +157,14 @@ describe('The make-up times section', () => {
         ).toBeTruthy();
         const drawn = JSON.stringify(rendered.toJSON());
         const at = (text: string) => drawn.indexOf(text);
-        // Saturday, Sunday, Wednesday; the section before the week's first day block.
+        // Saturday, Sunday, Wednesday; no weekly time under this tab.
         expect(at(line(direction, SAT16))).toBeLessThan(at(line(direction, SUN18)));
         expect(at(line(direction, SUN18))).toBeLessThan(at(line(direction, WED20)));
         const weekly = said(direction, 'teacher.availability.slot', {
           time: time(direction, SAT_FREE.startTimeLocal),
           minutes: SAT_FREE.durationMinutes,
         });
-        expect(at(weekly)).toBeGreaterThan(-1);
-        expect(at(said(direction, 'teacher.makeupTimes.title'))).toBeLessThan(at(weekly));
-        expect(at(line(direction, WED20))).toBeLessThan(at(weekly));
+        expect(at(weekly)).toBe(-1);
       },
     );
   });
@@ -160,6 +175,7 @@ describe('The make-up times section', () => {
       kept([WED20, SUN18]);
       queries.clear();
       await renderIn(direction, withQueries(() => <Availability />)());
+      await openTab(direction);
       expect(await screen.findByText(line(direction, WED20))).toBeTruthy();
       expect(screen.getByText(line(direction, SUN18))).toBeTruthy();
       expect(screen.queryByRole('button', { name: deleteName(direction, WED20) })).toBeNull();
@@ -169,6 +185,7 @@ describe('The make-up times section', () => {
       kept([WED20, SAT16, SUN18]);
       queries.clear();
       await renderIn(direction, withQueries(() => <Availability />)());
+      await openTab(direction);
       expect(await screen.findByText(line(direction, WED20))).toBeTruthy();
       expect(screen.getByRole('button', { name: deleteName(direction, WED20) })).toBeTruthy();
       expect(screen.getByRole('button', { name: deleteName(direction, SUN18) })).toBeTruthy();
@@ -181,6 +198,7 @@ describe('The make-up times section', () => {
     listed([SAT_FREE]);
     kept([WED20, SAT16, SUN18], 3);
     await renderIn('rtl', withQueries(() => <Availability />)());
+    await openTab('rtl');
     expect(await screen.findByText(line('rtl', WED20))).toBeTruthy();
     expect(screen.queryByRole('button', { name: deleteName('rtl', WED20) })).toBeNull();
     expect(screen.queryByRole('button', { name: deleteName('rtl', SUN18) })).toBeNull();
@@ -192,6 +210,7 @@ describe('The make-up times section', () => {
     await inBothDirections(
       withQueries(() => <Availability />),
       async (_rendered, direction) => {
+        await openTab(direction);
         expect(await screen.findByText(line(direction, SAT16))).toBeTruthy();
         expect(
           screen.getByText(
@@ -206,23 +225,25 @@ describe('The make-up times section', () => {
     );
   });
 
-  it('draws the section, its empty line and the warning above the empty week of a new teacher', async () => {
+  it('warns a new teacher over the empty week, and says there is none under their tab', async () => {
     listed([]);
     kept([]);
     await inBothDirections(
       withQueries(() => <Availability />),
-      async (rendered, direction) => {
+      async (_rendered, direction) => {
         expect(
           await screen.findByText(said(direction, 'teacher.makeupTimes.warning', { count: 2 })),
+        ).toBeTruthy();
+        expect(screen.getByText(said(direction, 'teacher.availability.empty.title'))).toBeTruthy();
+        await openTab(direction);
+        expect(
+          screen.getByText(said(direction, 'teacher.makeupTimes.warning', { count: 2 })),
         ).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.makeupTimes.empty'))).toBeTruthy();
         expect(
           screen.getByText(said(direction, 'teacher.makeupTimes.line', { count: 2 })),
         ).toBeTruthy();
-        const drawn = JSON.stringify(rendered.toJSON());
-        expect(drawn.indexOf(said(direction, 'teacher.makeupTimes.title'))).toBeLessThan(
-          drawn.indexOf(said(direction, 'teacher.availability.empty.title')),
-        );
+        expect(screen.queryByText(said(direction, 'teacher.availability.empty.title'))).toBeNull();
       },
     );
   });
@@ -237,6 +258,7 @@ describe('The make-up times section', () => {
       listed([SAT_FREE]);
       kept(times, minimum);
       await renderIn('rtl', withQueries(() => <Availability />)());
+      await openTab('rtl');
       expect(await screen.findByText(line('rtl', WED20))).toBeTruthy();
       const warning = ar('teacher.makeupTimes.warning', { count: missing });
       if (missing === 0) {
@@ -256,20 +278,11 @@ describe('The make-up times section', () => {
       listed([]);
       kept([]);
       await renderIn(direction, withQueries(() => <Availability />)());
-      await fireEvent.press(
-        await screen.findByRole('link', { name: said(direction, 'teacher.makeupTimes.add') }),
-      );
-      expect(
-        await screen.findByText(said(direction, 'teacher.makeupTimes.editor.newTitle')),
-      ).toBeTruthy();
+      await openNew(direction);
       const save = () =>
-        screen.getByRole('button', { name: said(direction, 'teacher.makeupTimes.editor.save') });
+        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.add') });
       expect(save().props['accessibilityState']).toMatchObject({ disabled: true });
-      await fireEvent.press(screen.getByRole('button', { name: day(direction, 3) }));
-      await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.starts') }),
-      );
-      await fireEvent.press(await screen.findByText(time(direction, '20:00')));
+      await pickTime(direction, 3, '20:00');
       for (const minutes of [30, 45, 60]) {
         expect(
           screen.getByRole('radio', {
@@ -294,7 +307,7 @@ describe('The make-up times section', () => {
         }),
       );
       expect(await screen.findByText(line(direction, WED20))).toBeTruthy();
-      expect(screen.queryByText(said(direction, 'teacher.makeupTimes.editor.newTitle'))).toBeNull();
+      expect(screen.queryByText(said(direction, 'teacher.availability.editor.kind'))).toBeNull();
       expect(mockApi.api.teacher.makeupTimes.list.query).toHaveBeenCalledTimes(2);
       expect(mockApi.api.teacher.slots.create.mutate).not.toHaveBeenCalled();
       await screen.unmount();
@@ -308,26 +321,20 @@ describe('The make-up times section', () => {
       kept([]);
       mockApi.api.teacher.makeupTimes.create.mutate.mockRejectedValue(apiError('SLOT_OVERLAP'));
       await renderIn(direction, withQueries(() => <Availability />)());
-      await fireEvent.press(
-        await screen.findByRole('link', { name: said(direction, 'teacher.makeupTimes.add') }),
-      );
-      await fireEvent.press(await screen.findByRole('button', { name: day(direction, 6) }));
-      await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.starts') }),
-      );
-      await fireEvent.press(await screen.findByText(time(direction, '11:00')));
+      await openNew(direction);
+      await pickTime(direction, 6, '11:00');
       await fireEvent.press(
         screen.getByRole('radio', {
           name: said(direction, 'teacher.availability.editor.durationOption', { minutes: 30 }),
         }),
       );
       await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'teacher.makeupTimes.editor.save') }),
+        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.add') }),
       );
       expect(
         await screen.findByText(said(direction, 'teacher.makeupTimes.editor.error.overlap')),
       ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'teacher.makeupTimes.editor.newTitle'))).toBeTruthy();
+      expect(screen.getByText(said(direction, 'teacher.availability.editor.kind'))).toBeTruthy();
       await screen.unmount();
     }
   });
@@ -340,6 +347,7 @@ describe('The make-up times section', () => {
       kept([WED20, SAT16, SUN18]);
       mockApi.api.teacher.makeupTimes.delete.mutate.mockResolvedValue({});
       await renderIn(direction, withQueries(() => <Availability />)());
+      await openTab(direction);
       const title = said(direction, 'teacher.makeupTimes.deleteSheet.title', {
         day: day(direction, 3),
         time: time(direction, '20:00'),
@@ -397,6 +405,7 @@ describe('The make-up times section', () => {
         kept([WED20, SAT16, SUN18]);
         mockApi.api.teacher.makeupTimes.delete.mutate.mockRejectedValue(refusal);
         await renderIn(direction, withQueries(() => <Availability />)());
+        await openTab(direction);
         await fireEvent.press(
           await screen.findByRole('button', { name: deleteName(direction, WED20) }),
         );
@@ -417,6 +426,7 @@ describe('The make-up times section', () => {
     kept([WED20, SAT16, SUN18]);
     mockApi.api.teacher.makeupTimes.delete.mutate.mockRejectedValue(apiError('INTERNAL'));
     await renderIn('rtl', withQueries(() => <Availability />)());
+    await openTab('rtl');
     await fireEvent.press(await screen.findByRole('button', { name: deleteName('rtl', WED20) }));
     await fireEvent.press(
       await screen.findByRole('button', { name: ar('teacher.makeupTimes.deleteSheet.confirm') }),
@@ -489,11 +499,10 @@ describe('The weekly «موعد» and the minimum', () => {
           name: said(direction, 'teacher.availability.addSlot'),
         }),
       );
-      await fireEvent.press(await screen.findByRole('button', { name: day(direction, 1) }));
-      await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.starts') }),
-      );
-      await fireEvent.press(await screen.findByText(time(direction, '09:00')));
+      expect(
+        await screen.findByText(said(direction, 'teacher.availability.editor.kind')),
+      ).toBeTruthy();
+      await pickTime(direction, 1, '09:00');
       await fireEvent.press(
         screen.getByRole('radio', {
           name: said(direction, 'teacher.availability.editor.durationOption', { minutes: 60 }),
@@ -501,7 +510,7 @@ describe('The weekly «موعد» and the minimum', () => {
       );
       kept([WED20]);
       await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.save') }),
+        screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.add') }),
       );
       expect(
         await screen.findAllByText(said(direction, 'teacher.makeupTimes.required.text')),

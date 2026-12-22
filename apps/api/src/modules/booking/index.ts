@@ -15,6 +15,8 @@ import {
   type DiscoveryServices,
 } from './discovery.service.js';
 import { createNearestSlots } from './nearest-slot.service.js';
+// 002:T245: the student and the last date of a booked slot.
+import { slotBookingsOf } from './slot-bookings.service.js';
 import {
   SLOT_RELEASE_BUFFER_SETTING,
   slotInUse,
@@ -78,6 +80,8 @@ export function createCatalogUse({
       return open === null ? null : { studentUserId: open.studentUserId, until: open.payByAt };
     },
     requestHoldsOf: openRequestHoldsOn,
+    // 002:T245: the student and the last date of each booked slot.
+    bookingsOf: slotBookingsOf,
     // 006:T048: a stretched time's minutes, by the occupancy's own rule.
     stretchHeld: (tx, reaches) => stretchHeld(tx, reaches, release),
   };
@@ -122,6 +126,8 @@ export {
   studentEnrollmentsOf,
   // 002:T233: the student's home, for its probe over the rows (`tests/db-integrity/student-home.spec.ts`).
   studentHomeOf,
+  // 002:T243: the teacher's «اليوم», for its probe (`tests/db-integrity/teacher-today.spec.ts`).
+  teacherHomeOf,
   teacherStudentOf,
   teacherStudentsOf,
   teacherTodayOf,

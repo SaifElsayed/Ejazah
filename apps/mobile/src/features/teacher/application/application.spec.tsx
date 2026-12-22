@@ -222,9 +222,14 @@ describe('ApplyDocuments', () => {
     mockPick.mockResolvedValue(pdf('national-id.pdf'));
     await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
     await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityUpload')));
-    expect(await screen.findByText('national-id.pdf')).toBeTruthy();
+    // 002:T243 (te5): the file's name and size on the row's one line.
     expect(
-      screen.getByText(ar('common.file.sizeMb', { size: formatNumber(2.4, 'ar') })),
+      await screen.findByText(
+        ar('common.file.nameAndSize', {
+          name: 'national-id.pdf',
+          size: ar('common.file.sizeMb', { size: formatNumber(2.4, 'ar') }),
+        }),
+      ),
     ).toBeTruthy();
     expect(mockApi.value.client.uploadDocument).toHaveBeenCalledWith(
       'identity',
@@ -246,7 +251,7 @@ describe('ApplyDocuments', () => {
       screen.queryByRole('button', { name: ar('teacher.application.documents.next') }),
     ).toBeNull();
     await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityUpload')));
-    await screen.findByText('id.pdf');
+    await screen.findByText('id.pdf', { exact: false });
     await fireEvent.press(
       screen.getByRole('button', { name: ar('teacher.application.ijazahs.submit') }),
     );
@@ -368,9 +373,7 @@ describe('ApplyIjazah (002:T209: the ijazahs by riwaya, up to the cap)', () => {
       screen.queryByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
     ).toBeNull();
 
-    await fireEvent.press(
-      screen.getAllByRole('button', { name: ar('common.a11y.deleteFile') })[0]!,
-    );
+    await fireEvent.press(screen.getAllByRole('button', { name: ar('common.action.delete') })[0]!);
     expect(getApplication().ijazahs).toHaveLength(2);
     expect(
       await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
@@ -424,7 +427,8 @@ describe('ApplicationStatus (FR-152)', () => {
         expect(
           await screen.findByText(said(direction, 'teacher.application.status.receivedTitle')),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'status.application.pending'))).toBeTruthy();
+        // 002:T243 (te9): the title and its line, no badge.
+        expect(screen.queryByText(said(direction, 'status.application.pending'))).toBeNull();
         expect(
           screen.getByText(
             said(direction, 'teacher.application.status.timeline.submittedMeta', {
@@ -445,7 +449,7 @@ describe('ApplicationStatus (FR-152)', () => {
     );
   });
 
-  it('shows a document asked for as a card that opens the request', async () => {
+  it('shows a document asked for as a row that opens the request', async () => {
     status({
       status: 'needs_document',
       submittedAt: SUBMITTED,
@@ -729,7 +733,7 @@ describe('ApplicationMoreInfo (FR-152)', () => {
     await fireEvent.press(
       screen.getByText(ar('teacher.application.ijazahs.upload', { subject: QURAN.nameAr })),
     );
-    await screen.findByText('hifz-clear.pdf');
+    await screen.findByText('hifz-clear.pdf', { exact: false });
     await fireEvent.press(resubmit());
     await waitFor(() =>
       expect(mockApi.api.teacher.application.resubmit.mutate).toHaveBeenCalledWith({
@@ -777,7 +781,7 @@ describe('ApplicationMoreInfo (FR-152)', () => {
     await fireEvent.press(
       await screen.findByText(ar('teacher.application.ijazahs.upload', { subject: QURAN.nameAr })),
     );
-    await screen.findByText('hifz-clear.pdf');
+    await screen.findByText('hifz-clear.pdf', { exact: false });
     expect(screen.getByText(hifz.note)).toBeTruthy();
     expect(screen.getByText(tajweed.note)).toBeTruthy();
   });

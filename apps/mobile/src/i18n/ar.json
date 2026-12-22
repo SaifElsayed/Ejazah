@@ -408,6 +408,7 @@
       "weeklyText": "يتغيّر يوم حلقتك أو ساعتها في كل الأسابيع القادمة."
     },
     "file": {
+      "nameAndSize": "{name} · {size}",
       "pagesAndSize": "{pages, plural, one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}} · {size} م.ب",
       "pdf": "\u200FPDF",
       "pdfOnly": "\u200FPDF فقط",
@@ -2234,30 +2235,34 @@
       },
       "ijazahs": {
         "add": "إضافة إجازة",
+        "addAnother": "إضافة إجازة أخرى",
         "item": "إجازة {riwaya}",
         "lede": "ارفع إجازتك. إن كان لك أكثر من إجازة فارفعها كلها، كل إجازة في ملف.",
         "oneForBoth": "إجازة واحدة تكفي للمسارين.",
         "riwaya": "الرواية",
         "submit": "إرسال الطلب",
         "title": "الإجازة",
-        "upload": "رفع إجازة {subject}",
+        "upload": "إجازة {subject}",
         "uploadIn": "إجازتك في هذه الرواية"
       },
       "moreInfo": {
         "heading": "طلب المشرف ملفًا آخر",
         "resubmit": "إعادة إرسال الطلب",
         "title": "طلب الانضمام",
-        "uploadIjazah": "رفع إجازة برواية {riwaya}",
+        "uploadIjazah": "إجازة برواية {riwaya}",
         "uploadTitle": "ارفع المطلوب"
       },
       "rejected": {
         "applyAgain": "التقديم مرة أخرى",
         "heading": "لم يُعتمد طلبك هذه المرة",
+        "lede": "اقرأ ملاحظة المشرف، ثم قدّم مرة أخرى متى شئت.",
         "noteTitle": "ملاحظة المشرف",
+        "support": "تواصل مع الدعم",
         "title": "طلب الانضمام"
       },
       "status": {
         "moreInfoCard": "طلب المشرف ملفًا آخر",
+        "moreInfoOpen": "افتح الطلب وارفع المطلوب",
         "receivedText": "سيصلك إشعار عند أي تحديث.",
         "receivedTitle": "وصلنا طلبك",
         "timeline": {
@@ -2265,7 +2270,7 @@
           "call": "مكالمة التحقق",
           "callMeta": "نتواصل معك لتحديد موعدها",
           "decision": "القرار",
-          "review": "مراجعة الوثائق والإجازات",
+          "review": "مراجعة الوثائق والإجازة",
           "submitted": "أُرسل الطلب",
           "submittedMeta": "{date} · {count, plural, one {إجازة واحدة} two {إجازتان} few {# إجازات} many {# إجازة} other {# إجازة}}"
         },
@@ -2295,23 +2300,24 @@
       "a11y": {
         "editSlot": "تعديل موعد {day} {time}",
         "editSlotBooked": "تعديل موعد {day} {time}، محجوز",
-        "editSlotDisabled": "تعديل موعد {day} {time}، موقوف حجزه"
+        "editSlotDisabled": "تعديل موعد {day} {time}، موقوف حجزه",
+        "tabs": "نوع المواعيد"
       },
       "addSlot": "موعد",
       "daysSeparator": "، ",
       "disableSheet": {
-        "bookedLine": "محجوز: {student} · {subject} · حتى {date}",
+        "booked": "محجوز",
+        "bookedLine": "{student} · حتى {date}",
         "confirm": "إيقاف الحجز",
-        "contextLine": "{day} · {time} · {minutes} دقيقة · بتوقيتك: {city}",
-        "text": "لا يُعرض للحجز الجديد. الحلقات المحجوزة عليه تبقى في مواعيدها حتى ينتهي اشتراك {student} في {date}، ويمكنك تفعيله متى شئت.",
-        "textBooked": "لا يُعرض للحجز الجديد. الحلقات المحجوزة عليه تبقى في مواعيدها، ويمكنك تفعيله متى شئت.",
-        "textMany": "لا يُعرض للحجز الجديد. الحلقات المحجوزة عليه تبقى في مواعيدها حتى ينتهي آخر اشتراك في {date}، ويمكنك تفعيله متى شئت.",
+        "contextLine": "{day} · {time}",
+        "text": "لن يحجزه طالب جديد. {student} يكمل حلقاته عليه حتى ينتهي اشتراكه في {date}، ويمكنك فتح الحجز عليه متى شئت.",
+        "textBooked": "لن يحجزه طالب جديد. الحلقات المحجوزة عليه تبقى في مواعيدها، ويمكنك فتح الحجز عليه متى شئت.",
         "title": "إيقاف الحجز على موعد {day} {time}؟"
       },
       "editor": {
+        "add": "إضافة الموعد",
         "day": "اليوم",
-        "disable": "إيقاف الحجز على هذا الموعد",
-        "disableNote": "تبقى الحلقات المحجوزة على هذا الموعد كما هي.",
+        "disable": "إيقاف الحجز",
         "duration": "المدة",
         "durationOption": "{minutes} د",
         "enable": "تفعيل الموعد",
@@ -2320,10 +2326,10 @@
           "overlap": "يتداخل هذا الموعد مع موعد آخر من مواعيدك.",
           "timeInUse": "هذا الوقت ما زال محجوزًا لطالب في موعد أغلقته. يمكنك فتحه بعد أن يتحرر."
         },
+        "kind": "نوع الموعد",
         "newTitle": "موعد جديد",
-        "save": "حفظ الموعد",
+        "save": "حفظ",
         "starts": "يبدأ",
-        "timeZoneHint": "بتوقيتك: {city}",
         "title": "تعديل الموعد"
       },
       "empty": {
@@ -2331,15 +2337,20 @@
         "title": "لا مواعيد بعد"
       },
       "legend": {
-        "booked": "محجوز",
-        "disabled": "موقوف حجزه",
-        "free": "متاح"
+        "booked": "محجوز {count}",
+        "free": "متاح {count}"
       },
       "lockedBanner": "‏لن تظهر مواعيدك للطلاب حتى يتم التحقق من حساب الاستلام",
       "noSlotsOn": "{days}: لا مواعيد",
       "slot": "{time} · {minutes} د",
-      "subtitle": "بتوقيتك: {city} · تتكرر كل أسبوع",
+      "stopped": "مواعيد موقوف حجزها",
+      "subtitle": "تتكرر كل أسبوع",
+      "tabs": {
+        "makeup": "تعويض",
+        "weekly": "أساسي"
+      },
       "title": "مواعيدي",
+      "today": "اليوم",
       "unpublished": "‏غير منشورة"
     },
     "cancel": {
@@ -2590,7 +2601,6 @@
       "a11y": {
         "delete": "حذف موعد التعويض {day} {time}"
       },
-      "add": "إضافة",
       "bookedOn": "محجوز في {date}",
       "deleteSheet": {
         "confirm": "حذف الموعد",
@@ -2601,13 +2611,11 @@
         "error": {
           "overlap": "يتداخل هذا الموعد مع موعد أساسي أو موعد تعويض آخر من مواعيدك.",
           "timeInUse": "هذا الوقت ما زال محجوزًا لطالب في موعد أغلقته. يمكنك فتحه بعد أن يتحرر."
-        },
-        "newTitle": "موعد تعويض جديد",
-        "save": "حفظ موعد التعويض"
+        }
       },
       "empty": "لا مواعيد تعويض بعد.",
       "homeWarning": "أضف {count, plural, one {موعد تعويض واحدًا} two {موعدَي تعويض} few {# مواعيد تعويض} many {# موعدًا للتعويض} other {# موعد تعويض}} من صفحة المواعيد حتى تستطيع إضافة مواعيد الباقات.",
-      "line": "يلزمك {count, plural, one {موعد تعويض واحد} two {موعدا تعويض} few {# مواعيد تعويض} many {# موعدًا للتعويض} other {# موعد تعويض}} على الأقل قبل مواعيد الباقات. لا تظهر في حجز الباقات، ويحجز عليها طلابك حلقات التعويض.",
+      "line": "يحجز منها طلابك حلقات التعويض. أضف {count, plural, one {موعدًا واحدًا} two {موعدين} few {# مواعيد} many {# موعدًا} other {# موعد}} على الأقل.",
       "refused": {
         "booked": "عليه حلقة تعويض محجوزة، فلا يُحذف الآن.",
         "minimum": "لا يُحذف: يلزمك {count, plural, one {موعد تعويض واحد} two {موعدا تعويض} few {# مواعيد تعويض} many {# موعدًا للتعويض} other {# موعد تعويض}} على الأقل. أضف غيره أولًا.",
@@ -2617,8 +2625,6 @@
         "text": "لا يُضاف موعد أساسي قبل أن يكون لديك العدد المطلوب من مواعيد التعويض.",
         "title": "أضف مواعيد التعويض أولًا"
       },
-      "time": "{day} · {time} · {minutes} د",
-      "title": "مواعيد التعويض",
       "warning": "أضف {count, plural, one {موعد تعويض واحدًا} two {موعدَي تعويض} few {# مواعيد تعويض} many {# موعدًا للتعويض} other {# موعد تعويض}} حتى تستطيع إضافة مواعيد الباقات."
     },
     "packages": {
@@ -2862,7 +2868,17 @@
         "separator": "، "
       },
       "greeting": "{gender, select, female {السلام عليكم يا معلمة {name}} other {السلام عليكم يا شيخ {name}}}",
-      "heroLine": "{student} · {track}",
+      "hero": {
+        "in": {
+          "days": "{count, plural, one {بعد يوم واحد} two {بعد يومين} few {بعد # أيام} many {بعد # يومًا} other {بعد # يوم}}",
+          "hours": "{count, plural, one {بعد ساعة} two {بعد ساعتين} few {بعد # ساعات} many {بعد # ساعة} other {بعد # ساعة}}",
+          "minutes": "{count, plural, one {بعد دقيقة} two {بعد دقيقتين} few {بعد # دقائق} many {بعد # دقيقة} other {بعد # دقيقة}}"
+        },
+        "joinEarly": "يتاح الدخول قبل الموعد {minutes, plural, one {بدقيقة واحدة} two {بدقيقتين} few {بـ# دقائق} many {بـ# دقيقة} other {بـ# دقيقة}}",
+        "live": "الدخول متاح الآن",
+        "todayDate": "اليوم"
+      },
+      "moreLine": "{above}\n{next}",
       "next": "حلقتك القادمة",
       "required": {
         "all": "عرض الكل ({count})",
@@ -2871,16 +2887,18 @@
           "write": "اكتب قبل {when}"
         },
         "kind": {
-          "answer_move": "الرد على طلب نقل حلقة",
+          "answer_move": "الرد على طلب نقل حلقة واحدة",
           "answer_time_change": "الرد على طلب تغيير الموعد الأسبوعي",
           "write_offer": "اكتب العرض بعد التقييم"
         },
+        "move": "{student} · حلقة {fromDate} {fromTime} إلى {toDate} {toTime}",
         "package": "{student} · {track}",
         "session": "{student} · حلقة {date}",
         "title": "مطلوب منك"
       },
       "rest": "بقية اليوم",
       "rowLine": "{track} · {minutes} د",
+      "rowLinePlaced": "{track} · {place} · {minutes} د",
       "upcoming": "مواعيدك القادمة",
       "a11y": {
         "agenda": "حلقات اليوم",
@@ -2904,7 +2922,8 @@
         "remaining": "متبقية اليوم"
       },
       "summary": "{count, plural, zero {لا حلقات} one {حلقة واحدة} two {حلقتان} few {# حلقات} many {# حلقة} other {# حلقة}} · {hours} ساعة · بتوقيت {city}",
-      "title": "اليوم"
+      "title": "اليوم",
+      "upcomingLine": "{track} · {student}"
     }
   },
   "web": {

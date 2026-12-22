@@ -315,6 +315,19 @@ describe('003:T139: «اليوم»’s rows, hero and next sessions', () => {
     expect(teacherTodayOutput.parse(answer)).toEqual(answer);
   });
 
+  // 002:T243 (diff D, the API flag of #12): what T140's count reads for «الحلقة n من m», optional.
+  it('answers a session its enrollment’s placed sessions, and still parses without them', () => {
+    const placed = [{ startsAt: session.startsAt, status: 'scheduled', counts: false }];
+    const answer = {
+      ...day,
+      sessions: [{ ...today, placed }],
+      hero: { ...today, placed, join },
+      next: { ...today, placed },
+    };
+    expect(teacherTodayOutput.parse(answer)).toEqual(answer);
+    expect(teacherTodaySession.parse(today)).not.toHaveProperty('placed');
+  });
+
   it('parses an empty day with the next session and exactly 3 more, refusing a 4th', () => {
     const later = (n: number) => ({
       ...today,

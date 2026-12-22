@@ -5,6 +5,8 @@
 // (T078, FR-190) the payout step and the primary «إعداد حساب الاستلام» open the payout, which
 // immediately follows the approval; the ghost «إكمال الملف العام أولًا» waits for its screen. Each
 // marks the screen shown (`markApprovedShown`) before it leaves.
+// 002:T243 (diff D #11; frame te13): the solid mark over the title and its line, the steps numbered in
+// circles. The payout stays first (FR-190), its circle filled; the frame drew the profile first.
 import { type Href, router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -16,9 +18,9 @@ import {
   IconTile,
   List,
   ListRow,
-  PageIntro,
   Text,
 } from '../../../../design/primitives';
+import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
@@ -43,6 +45,30 @@ const STEPS = [
     route: '/(teacher)/(tabs)/packages',
   },
 ] as const satisfies readonly { title: MessageKey; hint: MessageKey; route?: Href }[];
+
+/** A step's number in its circle (`.stp-n`), filled on the step to do first. */
+function StepNumber({ number, first }: { readonly number: string; readonly first: boolean }) {
+  const { color } = useTheme();
+  return (
+    <View
+      testID="step-circle"
+      style={{
+        width: tokens.media.xs,
+        height: tokens.media.xs,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: tokens.radius.full,
+        borderWidth: tokens.borderWidth.hairline,
+        borderColor: color[first ? 'primary' : 'border-strong'],
+        backgroundColor: first ? color.primary : 'transparent',
+      }}
+    >
+      <Text variant="caption" weight="bold" tone={first ? 'on-primary' : 'muted'}>
+        {number}
+      </Text>
+    </View>
+  );
+}
 
 export function ApplicationApproved() {
   const t = useT();
@@ -79,24 +105,22 @@ export function ApplicationApproved() {
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'circle-check' }} tone="success" size="xl" round />
-      <PageIntro
-        title={t('teacher.application.approved.title')}
-        lede={t('teacher.application.approved.lede')}
-      />
+      <View style={{ gap: tokens.space['2'] }}>
+        <IconTile icon={{ name: 'circle-check', size: 'lg' }} tone="primary" size="xl" />
+        <View accessible accessibilityRole="header">
+          <Text variant="title-2">{t('teacher.application.approved.title')}</Text>
+        </View>
+        <Text tone="muted">{t('teacher.application.approved.lede')}</Text>
+      </View>
       <View accessibilityLabel={t('teacher.application.approved.a11y.steps')}>
         <List>
           {STEPS.map((step, index) => (
             <ListRow
               key={step.title}
-              leading={
-                <Text variant="headline" tone="primary">
-                  {format.number(index + 1)}
-                </Text>
-              }
+              leading={<StepNumber number={format.number(index + 1)} first={index === 0} />}
               label={
                 <View style={{ gap: tokens.space['1'] }}>
-                  <Text variant="headline">{t(step.title)}</Text>
+                  <Text weight="medium">{t(step.title)}</Text>
                   <Text variant="caption" tone="muted">
                     {t(step.hint)}
                   </Text>

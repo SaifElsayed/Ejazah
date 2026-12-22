@@ -408,6 +408,7 @@
       "weeklyText": "Your session's day or hour changes in every week to come."
     },
     "file": {
+      "nameAndSize": "{name} · {size}",
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
       "pdf": "PDF",
       "pdfOnly": "PDF only",
@@ -2234,30 +2235,34 @@
       },
       "ijazahs": {
         "add": "Add an ijazah",
+        "addAnother": "Add another ijazah",
         "item": "{riwaya} ijazah",
         "lede": "Upload your ijazah. If you hold more than one, upload them all, each in its own file.",
         "oneForBoth": "One ijazah is enough for both tracks.",
         "riwaya": "Riwaya",
         "submit": "Submit the application",
         "title": "Ijazah",
-        "upload": "Upload the {subject} ijazah",
+        "upload": "{subject} ijazah",
         "uploadIn": "Your ijazah in this riwaya"
       },
       "moreInfo": {
         "heading": "The reviewer asked for another file",
         "resubmit": "Resubmit the application",
         "title": "Application",
-        "uploadIjazah": "Upload the ijazah in the {riwaya} riwaya",
+        "uploadIjazah": "Ijazah in the {riwaya} riwaya",
         "uploadTitle": "Upload what was asked for"
       },
       "rejected": {
         "applyAgain": "Apply again",
         "heading": "Your application was not approved this time",
+        "lede": "Read the reviewer's note, then apply again whenever you like.",
         "noteTitle": "Reviewer's note",
+        "support": "Contact support",
         "title": "Application"
       },
       "status": {
         "moreInfoCard": "The reviewer asked for another file",
+        "moreInfoOpen": "Open the request and upload what was asked for",
         "receivedText": "You will get a notification at every update.",
         "receivedTitle": "We received your application",
         "timeline": {
@@ -2265,7 +2270,7 @@
           "call": "Verification call",
           "callMeta": "We will contact you to set a time",
           "decision": "Decision",
-          "review": "Review of documents and ijazahs",
+          "review": "Review of the documents and the ijazah",
           "submitted": "Application submitted",
           "submittedMeta": "{date} · {count, plural, one {# ijazah} other {# ijazahs}}"
         },
@@ -2295,23 +2300,24 @@
       "a11y": {
         "editSlot": "Edit the {day} {time} slot",
         "editSlotBooked": "Edit the {day} {time} slot, booked",
-        "editSlotDisabled": "Edit the {day} {time} slot, closed to booking"
+        "editSlotDisabled": "Edit the {day} {time} slot, closed to booking",
+        "tabs": "Kind of slots"
       },
       "addSlot": "Slot",
       "daysSeparator": ", ",
       "disableSheet": {
-        "bookedLine": "Booked: {student} · {subject} · until {date}",
+        "booked": "Booked",
+        "bookedLine": "{student} · until {date}",
         "confirm": "Stop booking",
-        "contextLine": "{day} · {time} · {minutes} minutes · your time zone: {city}",
-        "text": "It is no longer offered for new bookings. Sessions booked on it keep their times until {student}'s enrollment ends on {date}, and you can enable it whenever you wish.",
-        "textBooked": "It is no longer offered for new bookings. Sessions booked on it keep their times, and you can enable it whenever you wish.",
-        "textMany": "It is no longer offered for new bookings. Sessions already booked on it keep their times until the last enrollment ends on {date}, and you can enable it whenever you like.",
+        "contextLine": "{day} · {time}",
+        "text": "No new student can book it. {student} completes the sessions on it until the subscription ends on {date}, and you can open it to booking whenever you wish.",
+        "textBooked": "No new student can book it. Sessions booked on it keep their times, and you can open it to booking whenever you wish.",
         "title": "Stop booking on the {day} {time} slot?"
       },
       "editor": {
+        "add": "Add slot",
         "day": "Day",
-        "disable": "Stop booking on this slot",
-        "disableNote": "Sessions already booked on this slot stay as they are.",
+        "disable": "Stop booking",
         "duration": "Length",
         "durationOption": "{minutes} min",
         "enable": "Enable the slot",
@@ -2320,10 +2326,10 @@
           "overlap": "This slot overlaps another of your slots.",
           "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
         },
+        "kind": "Kind of slot",
         "newTitle": "New slot",
-        "save": "Save slot",
+        "save": "Save",
         "starts": "Starts",
-        "timeZoneHint": "Your time zone: {city}",
         "title": "Edit slot"
       },
       "empty": {
@@ -2331,15 +2337,20 @@
         "title": "No slots yet"
       },
       "legend": {
-        "booked": "Booked",
-        "disabled": "Closed to booking",
-        "free": "Free"
+        "booked": "Booked {count}",
+        "free": "Free {count}"
       },
       "lockedBanner": "Your slots will not be visible to students until the payout account is verified",
       "noSlotsOn": "{days}: no slots",
       "slot": "{time} · {minutes} min",
-      "subtitle": "Your time zone: {city} · repeats every week",
+      "stopped": "Slots closed to booking",
+      "subtitle": "Repeats every week",
+      "tabs": {
+        "makeup": "Make-up",
+        "weekly": "Weekly"
+      },
       "title": "My slots",
+      "today": "Today",
       "unpublished": "Not published"
     },
     "cancel": {
@@ -2590,7 +2601,6 @@
       "a11y": {
         "delete": "Delete the {day} {time} make-up time"
       },
-      "add": "Add",
       "bookedOn": "Booked on {date}",
       "deleteSheet": {
         "confirm": "Delete the time",
@@ -2601,13 +2611,11 @@
         "error": {
           "overlap": "This time overlaps one of your slots or another make-up time.",
           "timeInUse": "This time is still held for a student in a time you closed. You can open it once it is free."
-        },
-        "newTitle": "New make-up time",
-        "save": "Save the make-up time"
+        }
       },
       "empty": "No make-up times yet.",
       "homeWarning": "Add {count, plural, one {# make-up time} other {# make-up times}} on the Slots page so you can add package slots.",
-      "line": "You need at least {count, plural, one {# make-up time} other {# make-up times}} before package slots. They never appear in package booking; your students book make-up sessions on them.",
+      "line": "Your students book make-up sessions from these. Add at least {count, plural, one {# time} other {# times}}.",
       "refused": {
         "booked": "A make-up session is booked on it, so it cannot be deleted now.",
         "minimum": "It cannot be deleted: you need at least {count, plural, one {# make-up time} other {# make-up times}}. Add another first.",
@@ -2617,8 +2625,6 @@
         "text": "A weekly slot cannot be added until you have the make-up times needed.",
         "title": "Add your make-up times first"
       },
-      "time": "{day} · {time} · {minutes} min",
-      "title": "Make-up times",
       "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
     },
     "packages": {
@@ -2862,7 +2868,17 @@
         "separator": ", "
       },
       "greeting": "{gender, select, female {Peace be upon you, Muallimah {name}} other {Peace be upon you, Shaykh {name}}}",
-      "heroLine": "{student} · {track}",
+      "hero": {
+        "in": {
+          "days": "{count, plural, one {in # day} other {in # days}}",
+          "hours": "{count, plural, one {in # hour} other {in # hours}}",
+          "minutes": "{count, plural, one {in # minute} other {in # minutes}}"
+        },
+        "joinEarly": "You can join {minutes, plural, one {# minute} other {# minutes}} before the start",
+        "live": "You can join now",
+        "todayDate": "Today"
+      },
+      "moreLine": "{above}\n{next}",
       "next": "Your next session",
       "required": {
         "all": "See all ({count})",
@@ -2871,16 +2887,18 @@
           "write": "Write by {when}"
         },
         "kind": {
-          "answer_move": "Answer the request to move a session",
+          "answer_move": "Answer a request to move one session",
           "answer_time_change": "Answer the request to change the weekly time",
           "write_offer": "Write the offer after the assessment"
         },
+        "move": "{student} · session of {fromDate} {fromTime} to {toDate} {toTime}",
         "package": "{student} · {track}",
         "session": "{student} · the session of {date}",
         "title": "Needs you"
       },
       "rest": "Rest of the day",
       "rowLine": "{track} · {minutes} min",
+      "rowLinePlaced": "{track} · {place} · {minutes} min",
       "upcoming": "Your upcoming sessions",
       "a11y": {
         "agenda": "Today's sessions",
@@ -2904,7 +2922,8 @@
         "remaining": "Left today"
       },
       "summary": "{count, plural, =0 {No sessions} one {# session} other {# sessions}} · {hours} hours · {city} time",
-      "title": "Today"
+      "title": "Today",
+      "upcomingLine": "{track} · {student}"
     }
   },
   "web": {

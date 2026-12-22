@@ -5,26 +5,27 @@
 // the seeded list (`RiwayaPicker`) and one PDF, the target for the PDF drawn only once a riwaya is
 // chosen; several may be added, two in the same riwaya too, and the add is hidden once they reach
 // `teacher_ijazahs_max` (the server refuses past it). «إرسال الطلب» waits for at least one.
+// 002:T243 (te6): the lede with no title; the ijazahs as upload rows, «PDF · {الحجم}» with «حذف».
 import { useState } from 'react';
 
 import {
   ActionBar,
   Banner,
   Button,
-  FileRow,
-  PageIntro,
+  List,
   Section,
   Select,
   Skeleton,
   Text,
+  UploadRow,
 } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
-import { PdfField, useFileSize } from '../../../shared/documents';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
 import { useRiwayat } from '../../credentials/api';
 import { RiwayaPicker } from '../../credentials/components/RiwayaPicker';
 import { canAddIjazah, useRiwayaName } from '../../credentials/ijazahs';
+import { PdfRow, useFileLine } from '../components/PdfRow';
 import { StepsHeader } from '../components/StepsHeader';
 import { getApplication, ijazahsComplete, updateApplication, useApplicationDraft } from '../draft';
 import { useSendApplication } from '../send';
@@ -34,7 +35,7 @@ export function ApplyIjazah() {
   const draft = useApplicationDraft();
   const riwayat = useRiwayat();
   const nameOf = useRiwayaName();
-  const size = useFileSize();
+  const fileLine = useFileLine();
   const application = useSendApplication();
   const [riwayaId, setRiwayaId] = useState<string | undefined>(undefined);
   const [picking, setPicking] = useState(false);
@@ -63,25 +64,27 @@ export function ApplyIjazah() {
         </ActionBar>
       }
     >
-      <PageIntro
-        title={t('teacher.application.ijazahs.title')}
-        lede={t('teacher.application.ijazahs.lede')}
-      />
-      {draft.ijazahs.map((ijazah, index) => (
-        <FileRow
-          key={ijazah.file.documentId}
-          name={t('teacher.application.ijazahs.item', { riwaya: riwayaName(ijazah.riwayaId) })}
-          meta={size(ijazah.file.sizeBytes)}
-          action={{
-            icon: { name: 'x' },
-            accessibilityLabel: t('common.a11y.deleteFile'),
-            onPress: () =>
-              updateApplication({
-                ijazahs: getApplication().ijazahs.filter((_held, at) => at !== index),
-              }),
-          }}
-        />
-      ))}
+      <Text tone="muted">{t('teacher.application.ijazahs.lede')}</Text>
+      {draft.ijazahs.length === 0 ? null : (
+        <List>
+          {draft.ijazahs.map((ijazah, index) => (
+            <UploadRow
+              key={ijazah.file.documentId}
+              title={t('teacher.application.ijazahs.item', {
+                riwaya: riwayaName(ijazah.riwayaId),
+              })}
+              hint={t('common.file.pdfOnly')}
+              file={fileLine(t('common.file.pdf'), ijazah.file.sizeBytes)}
+              onUpload={() => undefined}
+              onRemove={() =>
+                updateApplication({
+                  ijazahs: getApplication().ijazahs.filter((_held, at) => at !== index),
+                })
+              }
+            />
+          ))}
+        </List>
+      )}
       {riwayat.data === undefined ? (
         <NotLoaded
           failed={riwayat.isError}
@@ -90,7 +93,13 @@ export function ApplyIjazah() {
           loading={<Skeleton shape="block" />}
         />
       ) : canAddIjazah(draft.ijazahs.length, riwayat.data.ijazahsMax) ? (
-        <Section title={t('teacher.application.ijazahs.add')}>
+        <Section
+          title={t(
+            draft.ijazahs.length === 0
+              ? 'teacher.application.ijazahs.add'
+              : 'teacher.application.ijazahs.addAnother',
+          )}
+        >
           <Select
             label={t('teacher.application.ijazahs.riwaya')}
             placeholder={t('teacher.credentials.add.picker.placeholder')}
@@ -98,14 +107,13 @@ export function ApplyIjazah() {
             onPress={() => setPicking(true)}
           />
           {chosen === undefined ? null : (
-            <PdfField
+            <PdfRow
               key={chosen.id}
               kind="credential"
               file={undefined}
-              label={t('teacher.application.ijazahs.uploadIn')}
+              title={t('teacher.application.ijazahs.uploadIn')}
               hint={t('common.file.pdfOnly')}
               onChange={(file) => {
-                if (file === undefined) return;
                 // Read now, not at render: another upload may have landed meanwhile.
                 updateApplication({
                   ijazahs: [...getApplication().ijazahs, { riwayaId: chosen.id, file }],

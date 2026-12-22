@@ -19,6 +19,12 @@ jest.mock('./packages/api', () => ({
   usePackageCreation: () => undefined,
 }));
 
+// 002:T243 (te24): the empty «طلابي» asks whether anyone is past; nobody here.
+jest.mock('./students/api', () => ({
+  ...jest.requireActual<typeof import('./students/api')>('./students/api'),
+  useTeacherStudents: () => ({ isError: false, data: { pages: [{ items: [] }] } }),
+}));
+
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
   router: {

@@ -10,18 +10,26 @@
 // T098 (App Store 5.1.1(v)): with the tabs closed, «حذف الحساب» at the foot of each answered state
 // (in review, a document asked for, rejected), the outlined danger button, opens the teacher's
 // deletion (T084); the approved screen leads to the tabs, whose account has its own.
+//
+// 002:T243 (diff D #8–#11; frames te9–te11, te14): received, a card with its glyph and no badge; the
+// timeline under «مراحل الطلب»; a document asked for, a row that opens the request. Rejected: a card
+// with its lede, «ملاحظة المشرف» over the note, and at the foot «التقديم مرة أخرى» and «تواصل مع الدعم».
 import { Redirect, router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
 import {
   AppHeader,
-  Badge,
+  Banner,
   Button,
   Card,
   IconButton,
   IconTile,
+  List,
+  ListRow,
+  Section,
   Skeleton,
+  StickyFooter,
   Text,
   Timeline,
 } from '../../../../design/primitives';
@@ -30,7 +38,8 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { IdentityRequestCard, SignOutSheet } from '../../../shared/account';
-import { TabScreen } from '../../../shared/screen';
+import { useWriteToSupport } from '../../../shared/account/support';
+import { StackScreen, TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { DELETE_ACCOUNT_TEACHER_ROUTE } from '../../account/navigation';
 import { useApplicationStatus } from '../api';
@@ -46,34 +55,57 @@ export function useApplicationDate(): (instant: string | undefined) => string | 
     instant === undefined || zone === undefined ? undefined : format.fullDate(instant, zone);
 }
 
+/** «ملاحظة المشرف»: the reviewer's words, and under them who wrote and when. */
+export function ReviewerNote({
+  note,
+  decidedOn,
+}: {
+  readonly note: string | undefined;
+  readonly decidedOn: string | undefined;
+}) {
+  const t = useT();
+  return (
+    <Section title={t('teacher.application.rejected.noteTitle')}>
+      <Card>
+        {note === undefined ? null : <Text variant="callout">{note}</Text>}
+        <Text variant="caption" tone="muted">
+          {decidedOn === undefined
+            ? t('common.reviewTeam.from')
+            : t('common.reviewTeam.fromOn', { date: decidedOn })}
+        </Text>
+      </Card>
+    </Section>
+  );
+}
+
 export function ApplicationStatus() {
   const t = useT();
   const me = useMe();
   const application = useApplicationStatus();
   const dated = useApplicationDate();
+  const support = useWriteToSupport();
   const [signingOut, setSigningOut] = useState(false);
   const answer = application.data;
 
   if (answer?.status === 'not_started') return <Redirect href="/(teacher)/application/subjects" />;
   if (answer?.status === 'approved') return <ApplicationApproved />;
 
-  return (
-    <TabScreen
-      header={
-        <AppHeader
-          title={t('teacher.application.status.title')}
-          actions={
-            me.data === undefined ? undefined : (
-              <IconButton
-                icon={{ name: 'log-out' }}
-                accessibilityLabel={t('common.action.signOut')}
-                onPress={() => setSigningOut(true)}
-              />
-            )
-          }
-        />
+  const header = (
+    <AppHeader
+      title={t('teacher.application.status.title')}
+      actions={
+        me.data === undefined ? undefined : (
+          <IconButton
+            icon={{ name: 'log-out' }}
+            accessibilityLabel={t('common.action.signOut')}
+            onPress={() => setSigningOut(true)}
+          />
+        )
       }
-    >
+    />
+  );
+  const body = (
+    <>
       {answer === undefined ? null : <OfflineNotice onRetry={() => void application.refetch()} />}
       <IdentityRequestCard />
       {answer === undefined ? (
@@ -85,48 +117,49 @@ export function ApplicationStatus() {
         />
       ) : answer.status === 'rejected' ? (
         <View style={{ gap: tokens.space['5'] }}>
-          <Card variant="hero">
-            <IconTile icon={{ name: 'circle-x' }} tone="danger" size="lg" />
-            <Text variant="title-2">{t('teacher.application.rejected.heading')}</Text>
-          </Card>
           <Card>
-            <Text variant="headline">{t('teacher.application.rejected.noteTitle')}</Text>
-            {answer.note === undefined ? null : <Text>{answer.note}</Text>}
-            <Text variant="caption" tone="muted">
-              {dated(answer.decidedAt) === undefined
-                ? t('common.reviewTeam.from')
-                : t('common.reviewTeam.fromOn', { date: dated(answer.decidedAt) ?? '' })}
-            </Text>
+            <IconTile icon={{ name: 'circle-x', size: 'sm' }} tone="warning" size="sm" round />
+            <Text variant="title-3">{t('teacher.application.rejected.heading')}</Text>
+            <Text tone="muted">{t('teacher.application.rejected.lede')}</Text>
           </Card>
-          <Button
-            label={t('teacher.application.rejected.applyAgain')}
-            layout="block"
-            onPress={() => {
-              startApplication('reapply');
-              router.push('/(teacher)/application/subjects');
-            }}
-          />
+          <ReviewerNote note={answer.note} decidedOn={dated(answer.decidedAt)} />
+          {support.failure === null ? null : (
+            <Banner icon={{ name: 'alert-circle' }} tone="danger">
+              {t(support.failure.key, support.failure.values)}
+            </Banner>
+          )}
         </View>
       ) : (
         <View style={{ gap: tokens.space['5'] }}>
-          <Card variant="hero">
-            <View style={{ alignSelf: 'flex-start' }}>
-              <Badge label={t('status.application.pending')} tone="neutral" />
-            </View>
-            <Text variant="title-2">{t('teacher.application.status.receivedTitle')}</Text>
+          <Card>
+            <IconTile icon={{ name: 'hourglass', size: 'sm' }} tone="primary" size="sm" round />
+            <Text variant="title-3">{t('teacher.application.status.receivedTitle')}</Text>
             <Text tone="muted">{t('teacher.application.status.receivedText')}</Text>
           </Card>
           {answer.status === 'needs_document' ? (
-            <Card variant="warning" onPress={() => router.push('/(teacher)/application/more-info')}>
-              <Text variant="headline">{t('teacher.application.status.moreInfoCard')}</Text>
-              {dated(answer.decidedAt) === undefined ? null : (
-                <Text variant="caption" tone="muted">
-                  {t('common.reviewTeam.fromOn', { date: dated(answer.decidedAt) ?? '' })}
-                </Text>
-              )}
-            </Card>
+            <List>
+              <ListRow
+                leading={
+                  <IconTile
+                    icon={{ name: 'file-text', size: 'sm' }}
+                    tone="warning"
+                    size="sm"
+                    round
+                  />
+                }
+                label={
+                  <View style={{ gap: tokens.space['1'] }}>
+                    <Text weight="medium">{t('teacher.application.status.moreInfoCard')}</Text>
+                    <Text variant="caption" tone="muted">
+                      {t('teacher.application.status.moreInfoOpen')}
+                    </Text>
+                  </View>
+                }
+                onPress={() => router.push('/(teacher)/application/more-info')}
+              />
+            </List>
           ) : null}
-          <View accessibilityLabel={t('teacher.application.status.timeline.a11y')}>
+          <Section title={t('teacher.application.status.timeline.a11y')}>
             <Timeline
               items={[
                 {
@@ -158,7 +191,7 @@ export function ApplicationStatus() {
                 },
               ]}
             />
-          </View>
+          </Section>
         </View>
       )}
       {answer === undefined ? null : <DeleteAccountAction />}
@@ -169,7 +202,34 @@ export function ApplicationStatus() {
           onClose={() => setSigningOut(false)}
         />
       )}
-    </TabScreen>
+    </>
+  );
+  // Rejected, its two ways on sit at the foot of the screen; every other state is one scroll.
+  if (answer?.status !== 'rejected') return <TabScreen header={header}>{body}</TabScreen>;
+  return (
+    <StackScreen
+      header={header}
+      footer={
+        <StickyFooter>
+          <Button
+            label={t('teacher.application.rejected.applyAgain')}
+            layout="block"
+            onPress={() => {
+              startApplication('reapply');
+              router.push('/(teacher)/application/subjects');
+            }}
+          />
+          <Button
+            label={t('teacher.application.rejected.support')}
+            variant="ghost"
+            layout="block"
+            onPress={support.write}
+          />
+        </StickyFooter>
+      }
+    >
+      {body}
+    </StackScreen>
   );
 }
 

@@ -86,6 +86,9 @@ export interface NewSlot {
   readonly isActive: boolean;
 }
 
+/** 002:T245: the student a slot is booked by, as the lists name it, and the last session's date. */
+export type SlotBooking = NonNullable<TeacherSlot['booking']>;
+
 /** What an update writes; the zone is never among it. */
 export type SlotChange = Partial<
   Pick<SlotRow, 'dayOfWeek' | 'startTimeLocal' | 'durationMinutes' | 'isActive'>
@@ -300,8 +303,11 @@ function slotOf(
   renewalHold?: { readonly studentName: string; readonly until: Date },
   // Q-h1 (§H 66 (1)): a time request awaiting its answer that proposes it, and its window's end.
   requestHold?: { readonly until: Date | null },
+  // 002:T245: the student a booked slot is held by, and the last date.
+  booking?: SlotBooking,
 ): TeacherSlot {
   return {
+    ...(booking === undefined ? {} : { booking }),
     ...(requestHold === undefined
       ? {}
       : { requestHold: { until: requestHold.until?.toISOString() ?? null } }),
@@ -354,24 +360,26 @@ export class SlotsService implements TeacherSlots {
       const timezone = await this.#zoneOf(tx, teacherUserId);
       const rows = await this.#store.slotsOf(tx, teacherUserId);
       // Q-h1 (§H 66 (1)): the time requests awaiting an answer on the slots, in one question.
-      const requestHolds = await this.#use.requestHoldsOf(
-        tx,
-        rows.map(({ id }) => id),
-      );
+      const slotIds = rows.map(({ id }) => id);
+      const requestHolds = await this.#use.requestHoldsOf(tx, slotIds);
+      // 002:T245: who each booked slot is held by, and until when, in one question too.
+      const bookings = await this.#use.bookingsOf(tx, slotIds);
       const slots: TeacherSlot[] = [];
       for (const row of rows) {
         // 006:T028 (the owner's addition 2): a renewal's hold shown, the slot's controls disabled.
         const hold = await this.#use.openRenewalOnSlot(tx, row.id);
         const names =
           hold === null ? null : await this.#store.displayNamesOf(tx, [hold.studentUserId]);
+        const state = await this.#stateOf(tx, row);
         slots.push(
           slotOf(
             row,
-            await this.#stateOf(tx, row),
+            state,
             hold === null
               ? undefined
               : { studentName: names?.get(hold.studentUserId) ?? '', until: hold.until },
             requestHolds.get(row.id),
+            state === 'booked' ? bookings.get(row.id) : undefined,
           ),
         );
       }
