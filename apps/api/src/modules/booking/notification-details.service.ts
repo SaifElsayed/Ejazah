@@ -109,9 +109,6 @@ const TOLD_KINDS: ReadonlySet<string> = new Set([
   // 006:T079 (SRS DEC-183): the teacher's two of an awaited offer, naming the student.
   'programme_offer_requested',
   'programme_offer_late',
-  // 005:T052 (SRS DEC-192): who waits, or waited, in the session.
-  'session_teacher_waiting',
-  'session_student_waiting',
 ]);
 
 const wholeHours = z.int().positive();

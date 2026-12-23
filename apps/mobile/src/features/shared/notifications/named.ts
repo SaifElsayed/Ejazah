@@ -5,8 +5,7 @@
 //
 // What a time makes false is not said (R-HONEST): the reminder counts the time left while the session
 // is ahead and still planned, then reads «تذكير بحلقتك» with its date; «رُدّ قبل…» and «ادفع قبل…» show
-// while served and still ahead of `now`, the server's instant carried on while the page stays open;
-// a push that the other party waits is said as what stays true, who entered first.
+// while served and still ahead of `now`, the server's instant carried on while the page stays open.
 import type { NotificationItem } from '@ijazah/contracts';
 import { addSeconds, localDateIn } from '@ijazah/time';
 import { calendarDaysBefore, secondsUntil } from '@ijazah/time/calendar';
@@ -127,15 +126,6 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
                 subject,
                 time: coming && today ? format.time(startsAt, zone) : dated(startsAt),
               }),
-      };
-    }
-    case 'session_teacher_waiting':
-    case 'session_student_waiting': {
-      if (session === undefined) return fixed;
-      const gender = person.gender ?? 'other';
-      return {
-        title: named ? t('notifications.centre.named.entered', { name, gender }) : fixed.title,
-        body: dated(session.startsAt),
       };
     }
     case 'cancellation_requested': {

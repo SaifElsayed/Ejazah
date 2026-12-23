@@ -146,35 +146,6 @@ describe('the reminder (002:T248)', () => {
   });
 });
 
-// 005:T052 (SRS DEC-192).
-describe('the other party waits in the session (005:T052)', () => {
-  const session = (scheduled: boolean) => ({
-    session: { startsAt: '2026-12-10T14:00:00.000Z', scheduled },
-  });
-
-  it.each([true, false])('who entered first and when, true for ever (on: %s)', async (on) => {
-    const day = 'الخميس، 10 ديسمبر · 4:00 م';
-    expect(
-      await read(item('session_teacher_waiting', { person: TEACHER, ...session(on) })),
-    ).toEqual(['دخل الشيخ أحمد المصري الحلقة قبلك', day]);
-    expect(
-      await read(
-        item('session_student_waiting', {
-          person: { ...STUDENT, displayNameOrNull: 'سارة علي', gender: 'female' },
-          ...session(on),
-        }),
-      ),
-    ).toEqual(['دخلت سارة علي الحلقة قبلك', day]);
-  });
-
-  it('with no name or no session it says no more than it knows', async () => {
-    expect(await read(item('session_teacher_waiting', {}))).toEqual([
-      'بدأت حلقتك',
-      'دخل الطرف الآخر الحلقة قبلك.',
-    ]);
-  });
-});
-
 describe('a move request (002:T248)', () => {
   const from = '2026-12-10T19:00:00.000Z';
   const to = '2026-12-14T18:00:00.000Z';

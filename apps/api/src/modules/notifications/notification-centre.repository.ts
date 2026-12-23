@@ -7,10 +7,15 @@
 // before the cursor and move nothing, and no instant is rounded to the client's milliseconds. A
 // cursor that names no row of the account's answers an empty page.
 //
-// THE INDEX is `(user_id, read_at)` (ERD §14): the count is read from it alone, and the page finds the
+// WHAT IS NOT LISTED (005:T052; the owner, 2026-12-24, «ما تخلي الاشعار يتشال وخلاص»): that the other party
+// waits in a session is true for minutes, so it is a push on the phone and never a row here: no page
+// holds it, and it is neither counted nor marked.
+//
+// THE INDEX is `(user_id, read_at)` (ERD §14): the count finds its rows by it, and the page finds the
 // account's rows by its first column and sorts them. `created_at` leads the order rather than `id`
 // so that the primary key can never be walked backwards over everyone's rows to find one account's.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { NotificationKind } from './notification-writer.js';
 
 /** A row as the list shows it; the payload as stored. */
 export interface CentreRow {
@@ -28,6 +33,12 @@ export interface CentrePage {
   readonly take: number;
 }
 
+/** 005:T052: the kinds that are a push on the phone and no row of the centre (the head). */
+const PUSH_ONLY: NotificationKind[] = ['session_teacher_waiting', 'session_student_waiting'];
+
+/** The account's rows the centre lists. */
+const listedOf = (userId: string) => ({ userId, type: { notIn: PUSH_ONLY } });
+
 /** A stored row as the list's: the column `type` is the kind. */
 function centreRowOf({
   type,
@@ -43,7 +54,7 @@ export async function centrePage(
 ): Promise<readonly CentreRow[]> {
   if (cursor === undefined) {
     const rows = await tx.notification.findMany({
-      where: { userId },
+      where: listedOf(userId),
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take,
       select: { id: true, type: true, payload: true, readAt: true, createdAt: true },
@@ -51,12 +62,12 @@ export async function centrePage(
     return rows.map(centreRowOf);
   }
   const own = await tx.notification.findFirst({
-    where: { id: cursor, userId },
+    where: { id: cursor, ...listedOf(userId) },
     select: { id: true },
   });
   if (own === null) return [];
   const rows = await tx.notification.findMany({
-    where: { userId },
+    where: listedOf(userId),
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     // The cursor's own row is the first answered, so it is passed over.
     cursor: { id: cursor },
@@ -69,7 +80,7 @@ export async function centrePage(
 
 /** How many of the account's notifications are unread. */
 export function unreadOf(tx: Pick<Transaction, 'notification'>, userId: string): Promise<number> {
-  return tx.notification.count({ where: { userId, readAt: null } });
+  return tx.notification.count({ where: { ...listedOf(userId), readAt: null } });
 }
 
 /** When the account's own notification was read: null while unread, undefined when it has no such row. */
@@ -105,7 +116,7 @@ export async function markAllReadOf(
   at: Date,
 ): Promise<number> {
   const { count } = await tx.notification.updateMany({
-    where: { userId, readAt: null },
+    where: { ...listedOf(userId), readAt: null },
     data: { readAt: at },
   });
   return count;

@@ -8,6 +8,7 @@
 //   - the count falls when a row is read, and a second reading keeps the first instant;
 //   - «تعليم الكل كمقروء» zeroes the count and leaves the other account's rows untouched;
 //   - another account's row answers the mark as an id that does not exist, nothing written;
+//   - that the other party waits in a session (005:T052) is neither listed, counted nor marked;
 //   - the switch off refuses the four calls while the one writer still records;
 //   - the expression `main.ts` binds as the surface's `notifications`, run as it is written there, answers
 //     the four calls through the whole user surface, none of them INTERNAL.
@@ -89,12 +90,17 @@ beforeEach(async () => {
 });
 
 /** One stored row of `owner`'s at `createdAt` (a Postgres timestamptz literal). */
-function stored(owner: string, createdAt: string, readAt: string | null = null): Promise<string> {
+function stored(
+  owner: string,
+  createdAt: string,
+  readAt: string | null = null,
+  type = 'session_reminder',
+): Promise<string> {
   return insertRow(db, 'notifications', {
     user_id: owner,
-    type: 'session_reminder',
-    title_key: 'notifications.push.session_reminder.title',
-    body_key: 'notifications.push.session_reminder.body',
+    type,
+    title_key: `notifications.push.${type}.title`,
+    body_key: `notifications.push.${type}.body`,
     payload: JSON.stringify({ session_id: randomUUID() }),
     created_at: createdAt,
     read_at: readAt,
@@ -236,6 +242,18 @@ describe('the notification centre over the real table (005:T029)', () => {
     expect((await readAtsOf(userId))[0]).toBe(before);
     expect(await readAtsOf(otherId)).toEqual([null]);
     await expect(centre.markAllRead({ userId }, log)).resolves.toEqual({ marked: 0 });
+  });
+
+  // 005:T052 (SRS DEC-192): on the phone only.
+  it('neither lists, counts nor marks that the other party waits in a session', async () => {
+    const waiting = await stored(userId, '2026-12-03T10:00:00Z', null, 'session_teacher_waiting');
+    await stored(userId, '2026-12-03T11:00:00Z', null, 'session_student_waiting');
+    const reminder = await stored(userId, `${BASE}Z`);
+
+    expect(await listed(userId)).toEqual({ ids: [reminder], next: undefined });
+    expect(await listed(userId, waiting)).toEqual({ ids: [], next: undefined });
+    await expect(centre.unreadCount({ userId }, log)).resolves.toEqual({ unread: 1 });
+    await expect(centre.markAllRead({ userId }, log)).resolves.toEqual({ marked: 1 });
   });
 
   it('off refuses the four calls, writes nothing, and the writer still records', async () => {

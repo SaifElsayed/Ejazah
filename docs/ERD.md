@@ -1168,7 +1168,7 @@ Backs both push delivery and the notification centre (FR-NOTIF-1/2).
 
 **Re-pointed 2026-11-17 (Phase 4, `specs/005-certification` R-406; SRS DEC-70, DEC-71; changelog row 50).** v1.0 sends seven kinds, all already in `type`: `session_reminder`, `cancellation_requested`, `cancellation_request_accepted`, `cancellation_request_declined`, `payment_confirmed`, `payment_failed`, `payment_expired`. So v1.0 runs no enum migration. The twelve members of ADR 0021 and the fourteen of Phase 3 named above (changelog rows 2, 22, 27 and 30) are named here only; their enum migration moves to v1.1 with the notification centre (`specs/005-certification/tasks.md` T029).
 
-**Amended 2026-12-24 (005:T052; SRS DEC-192; changelog row 138).** `type` gains, at its end, `session_teacher_waiting` (to the student) and `session_student_waiting` (to the teacher): the other party waits in the session's room, told once a session.
+**Amended 2026-12-24 (005:T052; SRS DEC-192; changelog row 138).** `type` gains, at its end, `session_teacher_waiting` (to the student) and `session_student_waiting` (to the teacher): the other party waits in the session's room, told once a session. A push only: the notification centre's queries leave both out.
 
 ### `session_reminders`
 

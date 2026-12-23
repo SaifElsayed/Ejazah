@@ -1,8 +1,9 @@
 // 002:T226 (decision 13; M13): a tapped push opens its screen. One listener for a warm start
 // (`addNotificationResponseReceivedListener`) and the last response for a cold start
 // (`getLastNotificationResponseAsync`); the push carries the notification's ids only (R-HONEST-5),
-// so its kind is read from the centre's list and its screen from `targetOf`. A kind the app does
-// not know, or a notification not found, opens the notification centre. A response is opened once.
+// so its kind is read from the centre's list and its screen from `targetOf`. A push not listed opens the
+// session it names; a kind the app does not know, or one that names no session, opens the notification
+// centre. A response is opened once.
 import type { NotificationItem } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -124,17 +125,16 @@ describe('usePushTaps (002:T226)', () => {
   });
 
   // 005:T052 (SRS DEC-192).
-  it('the push that the teacher waits opens the session', async () => {
-    const waiting = tapOf('session_teacher_waiting', { sessionId: SESSION });
-    listing(waiting.item);
+  it('the push that the teacher waits, which the centre never lists, opens the session', async () => {
+    const session = { pathname: '/(student)/sessions/[id]', params: { id: SESSION } };
+    listing();
     await renderHook(() => usePushTaps(STUDENT), { wrapper });
-    await tap(waiting.response);
-    await waitFor(() =>
-      expect(mockPush).toHaveBeenLastCalledWith({
-        pathname: '/(student)/sessions/[id]',
-        params: { id: SESSION },
-      }),
-    );
+    await tap(tapOf('session_teacher_waiting', { sessionId: SESSION }).response);
+    await waitFor(() => expect(mockPush).toHaveBeenLastCalledWith(session));
+    mockPush.mockReset();
+    mockApi.api.notifications.list.query.mockRejectedValue(new Error('unread'));
+    await tap(tapOf('session_teacher_waiting', { sessionId: SESSION }).response);
+    await waitFor(() => expect(mockPush).toHaveBeenLastCalledWith(session));
   });
 
   // 006:T079 (SRS DEC-183).
@@ -186,9 +186,9 @@ describe('usePushTaps (002:T226)', () => {
     );
   });
 
-  it('opens the notification centre for a kind it does not know, or one not listed', async () => {
+  it('opens the notification centre for a kind it does not know, or one not listed with no session', async () => {
     const later = tapOf('a_later_kind', { sessionId: SESSION });
-    const unlisted = tapOf('session_reminder', { sessionId: SESSION });
+    const unlisted = tapOf('payment_confirmed', { enrollmentId: ENROLLMENT });
     listing(later.item);
     await renderHook(() => usePushTaps(STUDENT), { wrapper });
     await tap(later.response);
