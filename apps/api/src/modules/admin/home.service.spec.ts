@@ -110,6 +110,20 @@ describe('home.summary', () => {
     });
   });
 
+  // 002:T284 (SRS DEC-188).
+  it('says whether one device at a time is on, as its switch stands', async () => {
+    await rolledBack(database, async (tx) => {
+      expect((await home(quietQueues).summary(tx)).oneDevice).toBe(false);
+      const on = new HomeService({
+        settings: settingsOf({ ...SEEDED_ADMIN_SETTINGS, one_device_enabled: 1 }),
+        audit: { latest: async () => [] },
+        queues: quietQueues,
+        paymentMode: 'test',
+      });
+      expect((await on.summary(tx)).oneDevice).toBe(true);
+    });
+  });
+
   // 006:T055 (SRS DEC-149).
   it('shows the exchange rates’ counts read on the call’s transaction, and none when unwired', async () => {
     const counts = { waiting: 1, stale: 2, oldestStaleHours: 49 };

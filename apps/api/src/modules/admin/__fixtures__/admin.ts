@@ -44,6 +44,8 @@ export const SEEDED_ADMIN_SETTINGS: Readonly<Record<string, unknown>> = {
   admin_recovery_code_count: 10,
   admin_list_page_size: 25,
   admin_home_latest_actions: 7,
+  // 002:T284 (SRS §3.14, DEC-188): several devices at once, as seeded.
+  one_device_enabled: 0,
 };
 
 /** A settings reader over `values`, failing closed as the real one does. */

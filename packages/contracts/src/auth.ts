@@ -117,6 +117,14 @@ export const refreshOutput = z.object({
   refreshToken: platformToken,
 });
 
+/**
+ * 002:T284 (SRS DEC-188; FR-135 as amended): why a refused `auth.refresh` says the session ended, in
+ * its `details` under `session`, and only for this: the account was signed in on another device while
+ * the one-device switch was on. Every other refusal still says nothing of why.
+ */
+export const sessionEnd = z.enum(['signed_in_elsewhere']);
+export type SessionEnd = z.infer<typeof sessionEnd>;
+
 export type AuthProvider = z.infer<typeof authProvider>;
 export type Landing = z.infer<typeof landing>;
 export type SessionOutput = z.infer<typeof sessionOutput>;

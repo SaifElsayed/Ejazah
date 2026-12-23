@@ -291,6 +291,8 @@ const SETTINGS: Record<string, unknown> = {
   room_end_warning_minutes: 5,
   // 002:T250 (SRS §3.14, DEC-165): every new booking, on.
   new_bookings_enabled: 1,
+  // 002:T284 (SRS §3.14, DEC-188): one device at a time, off.
+  one_device_enabled: 0,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -538,6 +540,6 @@ describe('the seed (T074)', () => {
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
     // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
     // programme_offer_quiet_days (176 + 2).
-    expect(counts).toEqual([{ subjects: '5', settings: '178', admins: '1' }]);
+    expect(counts).toEqual([{ subjects: '5', settings: '179', admins: '1' }]);
   });
 });

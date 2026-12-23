@@ -574,6 +574,16 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Refresh token validity (days)',
     30,
   ),
+  // 002:T284 (SRS §3.14, DEC-188; the owner, 2026-12-23): one device at a time, 0 or 1 as the
+  // programme's switches, OFF by default (settings 178 → 179); one of the top switches.
+  one_device_enabled: whole(
+    programmeEnabled,
+    'count',
+    'accounts',
+    "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, and the device it left says so)",
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
   session_refresh_grace_seconds: whole(
     positiveWhole,
     'seconds',

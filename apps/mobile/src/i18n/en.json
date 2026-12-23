@@ -285,6 +285,7 @@
     "welcome": {
       "apple": "Continue with Apple",
       "devSignIn": "Development sign-in",
+      "elsewhere": "Your account was signed in on another device, and it works on one device only.",
       "email": "Continue with email",
       "failed": "Sign-in did not go through. Try again.",
       "feature": {

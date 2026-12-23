@@ -74,9 +74,10 @@ export function ApiProvider({
       signatureUploadUrl: `${apiOrigin()}/uploads/signature`,
       sessions,
       // A refused refresh has already cleared the tokens; the guard lands the person on welcome.
-      onSignedOut: () => {
+      // T284: with why, when the refusal says so.
+      onSignedOut: (because) => {
         onSignedOut?.();
-        setSession({ kind: 'signed-out' });
+        setSession({ kind: 'signed-out', ...(because === undefined ? {} : { because }) });
       },
     });
     return { client, sessions };

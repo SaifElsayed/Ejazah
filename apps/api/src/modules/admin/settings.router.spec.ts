@@ -370,6 +370,8 @@ describe('settings.update of a top switch with its typed word (006:T033, FR-763)
     expect(listed.topSwitches).toEqual([
       // 002:T250 (rule d; DEC-165): every new booking, the first.
       'new_bookings_enabled',
+      // 002:T284 (DEC-188): one device at a time.
+      'one_device_enabled',
       'programme_enabled',
       'recitation_programme_enabled',
       'book_again_enabled',

@@ -126,7 +126,7 @@ A device's session: its refresh token as a hash, rotation, revocation (FR-AUTH-7
 | refreshed_at | timestamptz, nullable | The last rotation |
 | expires_at | timestamptz | Absolute: issue plus `session_refresh_ttl_days`; never extended |
 | revoked_at | timestamptz, nullable | |
-| revoked_reason | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action, nullable | |
+| revoked_reason | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action · signed_in_elsewhere, nullable | `signed_in_elsewhere`: ended by a sign-in on another device while `one_device_enabled` is on (002:T284) |
 | created_at / updated_at | timestamptz | |
 
 No `deleted_at`: a session is a credential, destroyed, not a record kept from view; the application role keeps DELETE. Rows are purged by `purge-expired-sessions`: an expired row at once, a revoked row after `session_purge_after_days`, kept that long for reuse detection (research R-118 of Phase 1).
@@ -2214,3 +2214,4 @@ Amended on 2026-12-22 by batch DC-B's migrations commit (`specs/002-identity/tas
 | 134 | §6 `chat_messages.attachment_size_bytes`, nulled by the purge; §15 rule 128 | `20261222100200_chat_attachment_size` (T242) |
 | 135 | §5 `programmes.offer_closes_at`, `offer_asked_at`, `offer_reminded_at`; `programme_requests.reported_at`; §10 `notifications.type` gains `programme_offer_requested` and `programme_offer_late`, at the end; §15 rule 129. Every column nullable and NULL on every existing row | `20261223100000_open_offer` (006:T079) |
 | 136 | §5 `programmes.fee_from_enrollment_id`, nullable and NULL on every existing row, its foreign key and index; §15 rule 130 | `20261223200000_fee_carried` (006:T080) |
+| 137 | §2 `user_sessions.revoked_reason` gains `signed_in_elsewhere`, at the end; no row rewritten | `20261223210000_signed_in_elsewhere` (002:T284) |

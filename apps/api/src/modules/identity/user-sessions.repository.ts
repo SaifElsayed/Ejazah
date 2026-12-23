@@ -20,7 +20,8 @@ export type SessionRevokedReason =
   | 'account_deleted'
   | 'account_suspended'
   | 'account_banned'
-  | 'admin_action';
+  | 'admin_action'
+  | 'signed_in_elsewhere';
 
 /** What a refresh reads of the row its token names. */
 export interface RefreshRow {
@@ -138,6 +139,15 @@ export class UserSessionsRepository {
       select: { sessionId: true },
     });
     return row?.sessionId ?? null;
+  }
+
+  /** T284: why the session `id` was ended; null when it was not, or its row is gone. */
+  async revokedReasonOf(id: string): Promise<SessionRevokedReason | null> {
+    const row = await this.#database.userSession.findUnique({
+      where: { id },
+      select: { revokedReason: true },
+    });
+    return row?.revokedReason ?? null;
   }
 
   /** Revokes one live row. */

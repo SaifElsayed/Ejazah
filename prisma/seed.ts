@@ -390,6 +390,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['room_end_warning_minutes', 5],
   // 002:T250 (SRS §3.14, DEC-165): every new booking, on (175 → 176).
   ['new_bookings_enabled', 1],
+  // 002:T284 (SRS §3.14, DEC-188): one device at a time, off (178 → 179).
+  ['one_device_enabled', 0],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

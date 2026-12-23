@@ -616,6 +616,8 @@ const SETTINGS: Record<string, unknown> = {
   ban_restore_window_days: 14,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
+  // 002:T284 (SRS §3.14, DEC-188): several devices at once, as seeded.
+  one_device_enabled: 0,
   session_refresh_grace_seconds: 30,
   otp_code_ttl_minutes: 10,
   otp_max_attempts: 5,

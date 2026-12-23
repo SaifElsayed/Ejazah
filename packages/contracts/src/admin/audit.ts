@@ -144,6 +144,11 @@ export const homeSummaryOutput = z.object({
       payouts: homeQueue,
     })
     .optional(),
+  /**
+   * 002:T284 (SRS DEC-188): whether an account is held to one device at a time; while it is not, the
+   * home says so above everything, since the switch is off only until Google Play's review is over.
+   */
+  oneDevice: z.boolean().optional(),
   /** 003:T109 (SRS DEC-87): the server's payment mode; the console shows «نسخة تجريبية» in `test`. */
   paymentMode,
 });

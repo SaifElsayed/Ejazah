@@ -159,6 +159,7 @@ enum SessionRevokedReason {
   account_suspended
   account_banned
   admin_action
+  signed_in_elsewhere
 
   @@map("session_revoked_reason")
 }

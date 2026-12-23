@@ -55,6 +55,8 @@ const BOOK_AGAIN = 'book_again_enabled';
 const IJAZAH_BOOK_AGAIN = 'ijazah_book_again_enabled';
 /** 002:T250 (SRS DEC-165): every new booking. */
 const NEW_BOOKINGS = 'new_bookings_enabled';
+/** 002:T284 (SRS DEC-188): one device per account. */
+const ONE_DEVICE = 'one_device_enabled';
 const TOP = [IJAZAH, RECITATION, BOOK_AGAIN, IJAZAH_BOOK_AGAIN];
 
 /** Ijazah creation on, recitation creation off, both bookAgain switches on, beside four other settings. */
@@ -394,6 +396,18 @@ describe('turning a top switch on or off in three steps (006:T033, FR-763)', () 
     const second = open(fakeApi([switchOf(NEW_BOOKINGS, 0), ...ITEMS], [NEW_BOOKINGS, ...TOP]));
     dialog = await toLastStep(NEW_BOOKINGS, 'on');
     expect(dialog.getByText(ar('admin.settings.switch.effects.newBookingsShow'))).toBeTruthy();
+    second.view.unmount();
+  });
+
+  it('one device (002:T284): on says who is signed out and that nobody is now; off says several work', async () => {
+    const first = open(fakeApi([switchOf(ONE_DEVICE, 0), ...ITEMS], [ONE_DEVICE, ...TOP]));
+    let dialog = await toLastStep(ONE_DEVICE, 'on');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.oneDeviceStart'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.settings.switch.effects.oneDeviceNobodyNow'))).toBeTruthy();
+    first.view.unmount();
+    const second = open(fakeApi([switchOf(ONE_DEVICE, 1), ...ITEMS], [ONE_DEVICE, ...TOP]));
+    dialog = await toLastStep(ONE_DEVICE, 'off');
+    expect(dialog.getByText(ar('admin.settings.switch.effects.oneDeviceStop'))).toBeTruthy();
     second.view.unmount();
   });
 

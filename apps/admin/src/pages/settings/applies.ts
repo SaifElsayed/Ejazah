@@ -43,6 +43,7 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'programme_enabled',
     'recitation_programme_enabled',
     'new_bookings_enabled',
+    'one_device_enabled',
     'book_again_enabled',
     'ijazah_book_again_enabled',
     'offer_stretch_enabled',

@@ -6,7 +6,7 @@
 // `.remove` write, and the user's devices and language `deliver-notification` reads through identity's
 // `PushRecipients` store (`DeviceTokensRepository`). A row is found by its token's hash, never by the
 // token, which is stored only encrypted (R-DB-7, R-DB-8).
-import type { Database } from '../../platform/db/prisma.repository.js';
+import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { drawRowId } from '../../platform/db/row-id.js';
 
 type Client = Pick<Database, 'devicePushToken'>;
@@ -48,6 +48,14 @@ export interface DeviceTokenRegistration {
 }
 
 type DeviceClient = Pick<Database, 'devicePushToken' | 'user' | '$queryRaw'>;
+
+/** T284: every push token of `userId`, removed inside the sign-in's transaction. */
+export async function removePushTokensOf(
+  tx: Pick<Transaction, 'devicePushToken'>,
+  userId: string,
+): Promise<void> {
+  await tx.devicePushToken.deleteMany({ where: { userId } });
+}
 
 export class DeviceTokensRepository {
   readonly #database: DeviceClient;

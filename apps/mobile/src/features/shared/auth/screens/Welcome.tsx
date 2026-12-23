@@ -15,6 +15,8 @@
 // the mark with the word) centred at 150 and drawn in each time the welcome opens (nothing moves
 // with reduce-motion on), the tagline centred at title-3, and three lines: the isnad (its icon
 // gold), the gender and the two tracks (theirs grey).
+// 002:T284 (SRS DEC-188): a phone left because its account was signed in on another device says so here,
+// until a sign-in is tried.
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, Platform, View } from 'react-native';
@@ -25,6 +27,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { openPage } from '../../../../lib/navigate';
+import { useSession } from '../../../../lib/session';
 import { BANNED_ROUTE, ONBOARDING_RESTART_PROBLEM, type SignInProvider, useAuthApi } from '../api';
 import { devSignInEnabled } from '../dev-sign-in';
 
@@ -36,6 +39,10 @@ export function Welcome() {
   const [failure, setFailure] = useState<ErrorMessage | null>(null);
   const departure = useDeparture();
   const { problem } = useLocalSearchParams<{ problem?: string }>();
+  const session = useSession();
+  const [tried, setTried] = useState(false);
+  const elsewhere =
+    !tried && session.kind === 'signed-out' && session.because === 'signed_in_elsewhere';
 
   useEffect(() => {
     if (problem === ONBOARDING_RESTART_PROBLEM) setFailure({ key: 'onboarding.restart' });
@@ -43,6 +50,7 @@ export function Welcome() {
 
   const signIn = async (provider: SignInProvider) => {
     setFailure(null);
+    setTried(true);
     setBusy(provider);
     try {
       const outcome = await auth.withProvider(provider);
@@ -87,6 +95,12 @@ export function Welcome() {
           <View style={{ paddingBottom: tokens.layout.fade }}>
             <Banner icon={{ name: 'alert-circle' }} tone="danger">
               {t(failure.key, failure.values)}
+            </Banner>
+          </View>
+        ) : elsewhere ? (
+          <View style={{ paddingBottom: tokens.layout.fade }}>
+            <Banner icon={{ name: 'smartphone' }} tone="warning">
+              {t('auth.welcome.elsewhere')}
             </Banner>
           </View>
         ) : null}

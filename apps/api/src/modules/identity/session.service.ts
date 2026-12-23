@@ -27,8 +27,20 @@
 //
 // Sign-out revokes the device's row; `revokeAll` revokes every live row of the person, but the one
 // a password reset just issued, for deletion, ban, suspension, a reset and an administrator action.
+//
+// T284 (SRS DEC-188; FR-135 as amended; the owner, 2026-12-23): ONE DEVICE AT A TIME, while the
+// panel's switch `one_device_enabled` is on (off at first, for Google Play's reviewers, who share one
+// test account). A sign-in then locks the account (`lockAccount`, so of two at one instant the later
+// ends the earlier's), revokes every other live session (`signed_in_elsewhere`) and removes the
+// account's push tokens, in the transaction that writes its own; the device signing in registers its
+// token again from its home. The device left is refused from its next call on, and its refresh token,
+// it alone, is told why: `details` `session` `signed_in_elsewhere`. Its live channel is closed after
+// the commit, so it reads that at once; where the caller holds the transaction (a Google identity
+// linked at the sign-in, a password reset) the channel ends with its access token, as before. Turning
+// the switch on signs nobody out: the rule starts at each account's next sign-in.
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
+import { sessionEnd } from '@ijazah/contracts';
 import { addDays, addMinutes, addSeconds } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -38,14 +50,21 @@ import type { Database, Transaction } from '../../platform/db/prisma.repository.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { generateSecretToken } from '../../platform/guards/identifiers.js';
+import type { LiveBus } from '../../platform/live/live-bus.js';
+import { programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { AccountsRepository, type AccountStanding } from './identity.repository.js';
+import type { WarningLog } from './one-time-codes.js';
 import { DELETION_GRACE_SETTING, erasesAtOf } from './pending-deletion.repository.js';
+import { removePushTokensOf } from './push-tokens.repository.js';
+import { lockAccount } from './standing.repository.js';
 import { type SessionRevokedReason, UserSessionsRepository } from './user-sessions.repository.js';
 
 export const ACCESS_TTL_SETTING = 'session_access_ttl_minutes';
 export const REFRESH_TTL_SETTING = 'session_refresh_ttl_days';
 export const REFRESH_GRACE_SETTING = 'session_refresh_grace_seconds';
+/** T284 (SRS §3.14, DEC-188): 0 or 1, off by default; one of the panel's top switches. */
+export const ONE_DEVICE_SETTING = 'one_device_enabled';
 
 const positiveWhole = z.int().positive();
 const ACCESS_VERSION = 'v1';
@@ -56,6 +75,17 @@ export interface IdentityDependencies {
   readonly settings: SettingsReader;
   readonly encryptionKey: string;
   readonly now?: () => Date;
+}
+
+/** T284: what the sessions add: the live bus, and where a hint that could not be sent is logged. */
+export interface SessionDependencies extends IdentityDependencies {
+  readonly live?: Pick<LiveBus, 'publish'> | undefined;
+  readonly log?: WarningLog | undefined;
+}
+
+/** T284: whether one account is held to one device at a time; no lock, as every settings read. */
+export async function oneDeviceOn(settings: SettingsReader): Promise<boolean> {
+  return (await settings.read(ONE_DEVICE_SETTING, programmeEnabled)) === 1;
 }
 
 /** Where the app lands after a sign-in (FR-130, FR-137; `landing` in packages/contracts). */
@@ -117,6 +147,13 @@ function refused(): DomainError {
   return new DomainError('UNAUTHENTICATED');
 }
 
+/** T284: the one refusal that says why, to the device the account was signed in away from. */
+function refusedElsewhere(): DomainError {
+  return new DomainError('UNAUTHENTICATED', undefined, {
+    details: [{ path: 'session', code: sessionEnd.enum.signed_in_elsewhere }],
+  });
+}
+
 export class SessionService {
   readonly #sessions: UserSessionsRepository;
   readonly #accounts: AccountsRepository;
@@ -124,19 +161,27 @@ export class SessionService {
   readonly #settings: SettingsReader;
   readonly #key: Buffer;
   readonly #now: () => Date;
+  readonly #live: SessionDependencies['live'];
+  readonly #log: SessionDependencies['log'];
 
-  constructor(dependencies: IdentityDependencies) {
+  constructor(dependencies: SessionDependencies) {
     this.#sessions = new UserSessionsRepository(dependencies.database);
     this.#accounts = new AccountsRepository(dependencies.database);
     this.#transactions = transactionsOver(dependencies.database);
     this.#settings = dependencies.settings;
     this.#key = deriveSubkey(dependencies.encryptionKey, ACCESS_TOKEN_LABEL);
     this.#now = dependencies.now ?? (() => new Date());
+    this.#live = dependencies.live;
+    this.#log = dependencies.log;
   }
 
-  /** A new session for `userId`, written inside `tx` when one is given. */
+  /**
+   * A new session for `userId`, written inside `tx` when one is given; the account's others end first
+   * while `one_device_enabled` is on (T284).
+   */
   async issue(userId: string, tx?: Transaction): Promise<SessionTokens> {
     const days = await this.#settings.read(REFRESH_TTL_SETTING, positiveWhole);
+    const oneDevice = await oneDeviceOn(this.#settings);
     const now = this.#now();
     const refreshToken = generateSecretToken();
     const row = {
@@ -145,11 +190,37 @@ export class SessionService {
       issuedAt: now,
       expiresAt: new Date(addDays(now, days)),
     };
-    const sessionId =
-      tx === undefined
-        ? await this.#transactions.run((own) => this.#sessions.insert(own, row))
-        : await this.#sessions.insert(tx, row);
+    let left = 0;
+    const write = async (own: Transaction): Promise<string> => {
+      left = oneDevice ? await this.#leaveOthers(own, userId, now) : 0;
+      return this.#sessions.insert(own, row);
+    };
+    const sessionId = tx === undefined ? await this.#transactions.run(write) : await write(tx);
+    if (tx === undefined && left > 0) this.#endLiveStreams(userId);
     return { accessToken: await this.#accessToken(sessionId), refreshToken };
+  }
+
+  /** T284: ends every live session of `userId` and removes its push tokens; how many ended. */
+  async #leaveOthers(tx: Transaction, userId: string, at: Date): Promise<number> {
+    await lockAccount(tx, userId);
+    const left = await this.#sessions.revokeAll(tx, userId, 'signed_in_elsewhere', { at });
+    await removePushTokensOf(tx, userId);
+    return left;
+  }
+
+  /**
+   * T284: the devices left are told by `account` on their live channel, after the commit; the session
+   * just written has opened none yet. A publish that fails loses a hint only, never retried.
+   */
+  #endLiveStreams(userId: string): void {
+    try {
+      this.#live?.publish({ to: [userId], event: { type: 'account' } });
+    } catch (error: unknown) {
+      this.#log?.warn(
+        { eventType: 'account', errorName: error instanceof Error ? error.name : 'unknown' },
+        'A live event could not be published; it is not retried',
+      );
+    }
   }
 
   /** Where `userId` lands now, read inside `tx` when one is given. */
@@ -159,7 +230,10 @@ export class SessionService {
     return landingFor(standing);
   }
 
-  /** Rotates the refresh token (research R-101); UNAUTHENTICATED for anything it refuses. */
+  /**
+   * Rotates the refresh token (research R-101); UNAUTHENTICATED for anything it refuses, and why only
+   * to the current token of a session a sign-in on another device ended (T284).
+   */
   async refresh(refreshToken: string): Promise<SessionTokens> {
     const now = this.#now();
     const presented = hashLookupToken(refreshToken);
@@ -185,7 +259,10 @@ export class SessionService {
     const rotated = await this.#transactions.run((tx) =>
       this.#sessions.rotate(tx, id, from, { to, at: now }),
     );
-    if (!rotated) throw refused();
+    if (!rotated) {
+      const ended = await this.#sessions.revokedReasonOf(id);
+      throw ended === 'signed_in_elsewhere' ? refusedElsewhere() : refused();
+    }
     return { accessToken: await this.#accessToken(id), refreshToken };
   }
 

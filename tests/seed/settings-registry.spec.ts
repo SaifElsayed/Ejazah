@@ -898,7 +898,7 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
-    expect(registryKeys).toHaveLength(178);
+    expect(registryKeys).toHaveLength(179);
   });
 });
 
@@ -959,7 +959,7 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(178);
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(179);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1293,6 +1293,32 @@ describe('new_bookings_enabled (002:T250)', () => {
         'New bookings turned on (off: the phone shows no booking button and the server refuses every new booking, the paid assessment, the free assessment and a Package booked again; Packages already booked, their sessions, payments and renewals go on)',
     });
     expect(seeded.get(KEY)).toBe(1);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).toBe('invalid');
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+});
+
+// 002:T284 (SRS §3.14's row of 2026-12-23, DEC-188): one device at a time, a top switch, 0 or 1, default
+// 0 (off), planted last (178 → 179).
+describe('one_device_enabled (002:T284)', () => {
+  const KEY = 'one_device_enabled';
+
+  it('is 0 or 1, default 0, on the accounts page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'accounts',
+      default: 0,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, and the device it left says so)",
+    });
+    expect(seeded.get(KEY)).toBe(0);
   });
 
   it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {

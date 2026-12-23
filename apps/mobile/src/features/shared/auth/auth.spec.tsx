@@ -122,6 +122,21 @@ beforeEach(() => {
 });
 
 describe('Welcome', () => {
+  // 002:T284 (SRS DEC-188).
+  it('says the account was signed in on another device, until a sign-in is tried', async () => {
+    setSession({ kind: 'signed-out', because: 'signed_in_elsewhere' });
+    mockIdentity.mockRejectedValue(new Error('cancelled'));
+    await renderIn('rtl', <Welcome />);
+    expect(screen.getByText(ar('auth.welcome.elsewhere'))).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
+    await waitFor(() => expect(screen.queryByText(ar('auth.welcome.elsewhere'))).toBeNull());
+  });
+
+  it('says nothing of another device after an ordinary sign-out', async () => {
+    await renderIn('rtl', <Welcome />);
+    expect(screen.queryByText(ar('auth.welcome.elsewhere'))).toBeNull();
+  });
+
   it('draws the brand, the two feature lines and the three ways in', async () => {
     await inBothDirections(
       () => <Welcome />,

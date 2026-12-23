@@ -62,6 +62,8 @@ function administration(before: unknown) {
 const TOP = [
   // 002:T250 (SRS §3.14, DEC-165): every new booking, the first.
   'new_bookings_enabled',
+  // 002:T284 (SRS §3.14, DEC-188): one device at a time.
+  'one_device_enabled',
   'programme_enabled',
   'recitation_programme_enabled',
   'book_again_enabled',

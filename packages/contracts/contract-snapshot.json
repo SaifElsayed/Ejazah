@@ -205,6 +205,7 @@
       "reportContext": ["chat", "profile", "session"],
       "reportCreateRefusal": ["open_exists", "self"],
       "role": ["student", "teacher"],
+      "sessionEnd": ["signed_in_elsewhere"],
       "sessionLengthMinutes": ["30", "45", "60"],
       "sessionStatus": [
         "both_no_show",
@@ -495,7 +496,8 @@
         "admin_action",
         "password_reset",
         "reuse_detected",
-        "sign_out"
+        "sign_out",
+        "signed_in_elsewhere"
       ],
       "SessionStatus": [
         "both_no_show",
@@ -3240,6 +3242,7 @@
               "verification_request"
             ]
           },
+          "$.oneDevice": { "type": "boolean" },
           "$.paymentMode": { "required": true, "type": "string", "values": ["live", "test"] },
           "$.paymentsAwaitingEgp": { "type": "integer" },
           "$.queues": { "required": true, "type": "object" },

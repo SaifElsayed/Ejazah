@@ -54,6 +54,35 @@ function open(api = fakeApi(), { strict = false } = {}) {
 }
 
 describe('AdminHome (FR-176)', () => {
+  // 002:T284 (SRS DEC-188): off only until Google Play's review is over.
+  it('reminds, above everything, that one device per account is off, and says nothing once it is on', async () => {
+    const summary = (oneDevice?: boolean) => ({
+      queues: {
+        applications: { open: 0, waitingOnApplicant: 0 },
+        credentials: { open: 0, addedSubjects: 0 },
+      },
+      latestActions: [],
+      ...(oneDevice === undefined ? {} : { oneDevice }),
+    });
+    await inBothLocales(
+      () => open(fakeApi(summary(false))),
+      async (t) => {
+        const title = await screen.findByText(t('admin.home.oneDeviceOff.title'));
+        expect(screen.getByText(t('admin.home.oneDeviceOff.text'))).toBeTruthy();
+        const queues = screen.getByText(t('admin.home.openQueues'));
+        expect(title.compareDocumentPosition(queues)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+        fireEvent.click(screen.getByText(t('admin.home.oneDeviceOff.open')));
+        await waitFor(() => expect(currentPath()).toBe('/settings'));
+      },
+    );
+    for (const said of [true, undefined]) {
+      const { view } = open(fakeApi(summary(said)));
+      await screen.findByText(ar('admin.home.openQueues'));
+      expect(screen.queryByText(ar('admin.home.oneDeviceOff.title'))).toBeNull();
+      view.unmount();
+    }
+  });
+
   // 006:T065 (FR-809, FR-817): the exchange rates' card, on a summary that carries them.
   it('counts the rates that wait and the late currencies, and leads to the rates', async () => {
     const summary = (exchangeRates?: object) => ({

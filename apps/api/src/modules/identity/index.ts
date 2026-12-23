@@ -70,6 +70,9 @@ import { type SessionRevokedReason, UserSessionsRepository } from './user-sessio
  * R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): an administrator's removal of a linked sign-in
  * (`users.removeSignInIdentity`), bound by the admin module on the kind's transaction.
  */
+/** 002:T284 (SRS DEC-188): one device at a time, read by the panel's settings and its home. */
+export { ONE_DEVICE_SETTING, oneDeviceOn } from './session.service.js';
+
 export {
   createSignInIdentityRemoval,
   type RemovedSignInIdentity,
@@ -305,7 +308,8 @@ export function createIdentityServices({
   supportEmail,
   ...base
 }: IdentityServiceDependencies): Omit<IdentityServices, 'certificateName'> {
-  const sessions = new SessionService(base);
+  // T284: the bus, so a device left by a sign-in elsewhere hears it at once.
+  const sessions = new SessionService({ ...base, live, log });
   const codes = new OneTimeCodes({
     ...base,
     email,

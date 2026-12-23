@@ -53,6 +53,8 @@ const SEEDED: Readonly<Record<string, unknown>> = {
   onboarding_token_ttl_minutes: 15,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
+  // 002:T284 (SRS §3.14, DEC-188): several devices at once, as seeded.
+  one_device_enabled: 0,
   session_refresh_grace_seconds: 30,
   provider_nonce_ttl_minutes: 10,
   terms_version: '2026-10',
