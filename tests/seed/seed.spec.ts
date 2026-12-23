@@ -50,6 +50,7 @@ const SUBJECTS = [
 const SETTINGS: Record<string, unknown> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
+  attendance_wait_minutes: 5,
   minimum_connection_seconds: 60,
   early_join_lead_minutes: 2,
   dispute_window_hours: 72,
@@ -95,7 +96,8 @@ const SETTINGS: Record<string, unknown> = {
   push_token_stale_days: 90,
   // 002:T208 (SRS DEC-143): the Terms of 2026-12-12 on a new database.
   // 002:T247 (DC-A): the Terms' assessment-fee line (was 2026-12-18).
-  terms_version: '2026-12-19',
+  // 004:T109 and 006:T080: the attendance lines and the fee's (was 2026-12-19).
+  terms_version: '2026-12-23',
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch and cap.
   terms_notice_days: 14,
   terms_notice_mail_enabled: 1,
@@ -540,6 +542,6 @@ describe('the seed (T074)', () => {
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
     // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
     // programme_offer_quiet_days (176 + 2).
-    expect(counts).toEqual([{ subjects: '5', settings: '179', admins: '1' }]);
+    expect(counts).toEqual([{ subjects: '5', settings: '180', admins: '1' }]);
   });
 });

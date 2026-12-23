@@ -65,6 +65,7 @@ const SEEDED: Record<string, unknown> = {
   // Round 2 (Q-C1-2 (a)): the attendance rules the dispute's telemetry reads.
   join_window_minutes: 15,
   minimum_connection_seconds: 300,
+  attendance_wait_minutes: 5,
   attendance_threshold_pct: 80,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };

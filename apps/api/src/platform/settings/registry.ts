@@ -385,6 +385,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     10,
     { min: 0 },
   ),
+  // 004:T109 (SRS DEC-189).
+  attendance_wait_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Wait after the join window for a party who is alone (minutes)',
+    5,
+    { min: 0 },
+  ),
   minimum_connection_seconds: whole(
     wholeNonNegative,
     'seconds',
@@ -629,7 +638,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     // 002:T229 (batch B): the Terms of 2026-12-18; was 2026-12 (002:T208), 2026-10 before it.
     // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the assessment fee's line, dated
     // the merge day; was 2026-12-18.
-    default: '2026-12-19',
+    // 004:T109 and 006:T080 (the owner, 2026-12-23): the attendance lines and the fee's; was 2026-12-19.
+    default: '2026-12-23',
   },
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements of 2026-12-13): a
   // raised `terms_version` takes effect this many days after its row's `updated_at`; before then

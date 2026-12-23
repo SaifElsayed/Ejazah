@@ -510,6 +510,28 @@ describe('the swap accepted over the real tables (006:T041, FR-774 to FR-786, §
     expect(await holds()).toEqual({});
   });
 
+  // 003:T155 (SRS DEC-191; the owner, 2026-12-23): a request nobody answered is not counted against its
+  // sender: both of the two are still theirs after one lapses.
+  it('gives a request nobody answered back to its sender’s count at the end of its window', async () => {
+    const world = await subscription();
+    const left = async () =>
+      (await requests.get(world.studentId, { enrollmentId: world.enrollmentId })).requests;
+    const all = await left();
+    const { request } = await requests.send(world.studentId, sendOf(world), noSignal);
+    expect((await left()).left).toBe(all.left - 1);
+    await database.enrollmentTimeRequest.update({
+      where: { id: request.id },
+      data: { answerDueAt: NOW },
+    });
+    expect(await requests.step(request.id)).toBe('expired');
+    expect((await rowsOf(world.enrollmentId)).requests[0]).toMatchObject({
+      state: 'expired',
+      closeCause: 'expired',
+      isCounted: false,
+    });
+    expect(await left()).toEqual(all);
+  });
+
   // Round 3 of B-MW lane h (the reviewer's ruling on Q-h3 (b)): `get`'s last swap applies from the
   // first session at the new time, over the real sessions and slots; an administrator's later change
   // of `time_swap_start_hours` moves nothing shown.

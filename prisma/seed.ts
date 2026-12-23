@@ -100,6 +100,8 @@ const SUBJECTS = [
 const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['attendance_threshold_pct', 70],
   ['join_window_minutes', 10],
+  // 004:T109 (SRS DEC-189).
+  ['attendance_wait_minutes', 5],
   ['minimum_connection_seconds', 60],
   ['early_join_lead_minutes', 2],
   ['dispute_window_hours', 72],
@@ -139,7 +141,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T229 (batch B): the Terms of 2026-12-18 on a new database (was 2026-12).
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the Terms' assessment-fee line,
   // dated the merge day (was 2026-12-18).
-  ['terms_version', '2026-12-19'],
+  // 004:T109 and 006:T080: the attendance lines and the fee's, dated 2026-12-23.
+  ['terms_version', '2026-12-23'],
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch (on) and
   // its daily cap; new keys, so a seeded database gains them too (ON CONFLICT DO NOTHING).
   ['terms_notice_days', 14],

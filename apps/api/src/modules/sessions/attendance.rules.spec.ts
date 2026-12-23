@@ -1,3 +1,4 @@
+// T109 (SRS DEC-189): the owner's cases of 2026-12-23, at the file's end.
 // T013 (FR-442, FR-443, FR-444; R-SESS-4; research R-305): the attendance rules, one example per
 // rule of the task and per row of SRS §3.7.5's table, R-SESS-4's CI test (SC-402), and the session
 // joined in its last second and after its end evaluated as usual with no error. Every instant is a
@@ -12,6 +13,7 @@ import {
   type AttendanceEvent,
   type AttendanceSettings,
   type AttendanceWindow,
+  attendanceStandingOf,
   connectedIntervals,
   evaluateAttendance,
 } from './attendance.rules.js';
@@ -23,6 +25,7 @@ const STUDENT = '0190a000-0000-7000-8000-000000000002';
 
 const SETTINGS: AttendanceSettings = {
   joinWindowMinutes: 10,
+  waitAfterWindowMinutes: 5,
   minimumConnectionSeconds: 60,
   attendanceThresholdPct: 70,
   earlyJoinLeadMinutes: 15,
@@ -78,24 +81,25 @@ describe('evaluateAttendance: SRS §3.7.5 table (FR-444)', () => {
     });
   });
 
-  it('Done at exactly ⌈threshold × length⌉ seconds together, Under-Threshold one second below', () => {
-    const atThreshold = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 0, 2_520)];
+  it('Done at exactly ⌈threshold × length⌉ seconds together, even for one who entered late; an absence one second below', () => {
+    const atThreshold = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 1_080, LENGTH)];
     expect(evaluateAttendance(atThreshold, window(), SETTINGS)).toMatchObject({
       outcome: 'done',
       simultaneousSeconds: 2_520,
     });
-    const below = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 0, 2_519)];
+    const below = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 1_081, LENGTH)];
     expect(evaluateAttendance(below, window(), SETTINGS)).toMatchObject({
-      outcome: 'under_threshold',
+      outcome: 'student_no_show',
       simultaneousSeconds: 2_519,
     });
   });
 
   it('rounds the threshold up: 70 % of 3601 seconds needs 2521', () => {
     const longer: AttendanceWindow = { ...window(), endsAt: at(3_601) };
-    const events = [...connection(TEACHER, 't1', 0, 3_601), ...connection(STUDENT, 's1', 0, 2_520)];
-    expect(evaluateAttendance(events, longer, SETTINGS).outcome).toBe('under_threshold');
-    const enough = [...connection(TEACHER, 't1', 0, 3_601), ...connection(STUDENT, 's1', 0, 2_521)];
+    const late = (seconds: number) => connection(STUDENT, 's1', 3_601 - seconds, 3_601);
+    const events = [...connection(TEACHER, 't1', 0, 3_601), ...late(2_520)];
+    expect(evaluateAttendance(events, longer, SETTINGS).outcome).toBe('student_no_show');
+    const enough = [...connection(TEACHER, 't1', 0, 3_601), ...late(2_521)];
     expect(evaluateAttendance(enough, longer, SETTINGS).outcome).toBe('done');
   });
 
@@ -126,13 +130,13 @@ describe('evaluateAttendance: SRS §3.7.5 table (FR-444)', () => {
     });
   });
 
-  it('Under-Threshold: both joined, together below the threshold', () => {
+  it('Done, not a review, when both entered in time and were together below the threshold (T109)', () => {
     const events = [
       ...connection(TEACHER, 't1', 0, 1_800),
       ...connection(STUDENT, 's1', 0, LENGTH),
     ];
     expect(evaluateAttendance(events, window(), SETTINGS)).toEqual({
-      outcome: 'under_threshold',
+      outcome: 'done',
       simultaneousSeconds: 1_800,
       teacherJoined: true,
       studentJoined: true,
@@ -172,11 +176,11 @@ describe('evaluateAttendance: joined (FR-442)', () => {
   it('joined with a connection begun at the join window’s last second, not one second later', () => {
     const inWindow = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 600, LENGTH)];
     expect(evaluateAttendance(inWindow, window(), SETTINGS).studentJoined).toBe(true);
-    const late = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 601, LENGTH)];
+    const late = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 601, 3_000)];
     expect(evaluateAttendance(late, window(), SETTINGS)).toMatchObject({
       outcome: 'student_no_show',
       studentJoined: false,
-      simultaneousSeconds: 2_999,
+      simultaneousSeconds: 2_399,
     });
   });
 
@@ -195,8 +199,9 @@ describe('evaluateAttendance: joined (FR-442)', () => {
       ...connection(TEACHER, 't1', -120, -60),
       ...connection(STUDENT, 's1', -120, -60),
     ];
+    // T109: neither was there at minute 15; the student had joined, so it is not theirs.
     expect(evaluateAttendance(early, window(), SETTINGS)).toEqual({
-      outcome: 'under_threshold',
+      outcome: 'teacher_no_show',
       simultaneousSeconds: 0,
       teacherJoined: true,
       studentJoined: true,
@@ -512,12 +517,180 @@ describe('evaluateAttendance at the default early-join lead (004:T092)', () => {
       ...connection(STUDENT, 's1', -120, -60),
     ];
     const expected = {
-      outcome: 'under_threshold',
+      outcome: 'teacher_no_show',
       simultaneousSeconds: 0,
       teacherJoined: true,
       studentJoined: true,
     };
     expect(evaluateAttendance(early, window(), atDefault)).toEqual(expected);
     expect(evaluateAttendance(early, window(), SETTINGS)).toEqual(expected);
+  });
+});
+
+// T109 (SRS DEC-189; the owner, 2026-12-23): who is counted when the two did not have the session
+// together. Minutes after the start; the join window 10, the wait 5, the minimum 60 seconds.
+describe('evaluateAttendance: the owner’s cases (T109)', () => {
+  const minutes = (value: number) => Math.round(value * 60);
+  type Stay = readonly [from: number, to: number];
+  const outcome = (length: number, teacher: readonly Stay[], student: readonly Stay[]) => {
+    const spans = (userId: string, stays: readonly Stay[]) =>
+      stays.flatMap(([from, to], index) =>
+        connection(userId, `${userId}-${String(index)}`, minutes(from), minutes(to)),
+      );
+    return evaluateAttendance(
+      [...spans(TEACHER, teacher), ...spans(STUDENT, student)],
+      { ...window(), endsAt: at(minutes(length)) },
+      SETTINGS,
+    ).outcome;
+  };
+
+  it.each([
+    // Together for the threshold, whenever each entered.
+    ['the student late, together 49 of 60', 60, [[0, 60]], [[11, 60]], 'done'],
+    ['the teacher late, together 49 of 60', 60, [[11, 60]], [[0, 60]], 'done'],
+    ['both late, together 48 of 60', 60, [[12, 60]], [[12, 60]], 'done'],
+    ['the latest teacher of 60 who counts', 60, [[18, 60]], [[0, 60]], 'done'],
+    ['a teacher later than that', 60, [[19, 60]], [[0, 60]], 'teacher_no_show'],
+    ['the latest teacher of 45 who counts', 45, [[13.5, 45]], [[0, 45]], 'done'],
+    ['a teacher later than that', 45, [[14, 45]], [[0, 45]], 'teacher_no_show'],
+    ['a teacher at 11 of 30', 30, [[11, 30]], [[0, 30]], 'teacher_no_show'],
+    ['a student late, below the threshold', 60, [[0, 60]], [[20, 60]], 'student_no_show'],
+    // Both in time and met: the session counts, however short.
+    ['both in time, 25 of 60 together', 60, [[0, 60]], [[2, 27]], 'done'],
+    ['both in time, the teacher gone first', 60, [[0, 30]], [[0, 60]], 'done'],
+    ['the last entry in time of a 30-minute session', 30, [[0, 30]], [[10, 30]], 'done'],
+    ['both in time, together one minute', 60, [[0, 9]], [[8, 60]], 'done'],
+    [
+      'in time, together less than a minute, the teacher gone',
+      60,
+      [[0, 8.5]],
+      [[8, 60]],
+      'teacher_no_show',
+    ],
+    [
+      'in time, together less than a minute, the student gone',
+      60,
+      [[0, 60]],
+      [[8, 8.5]],
+      'student_no_show',
+    ],
+    // The teacher alone.
+    ['the teacher waits to 15', 60, [[0, 15]], [], 'student_no_show'],
+    ['the teacher enters at 9 and waits to 15', 60, [[9, 15]], [], 'student_no_show'],
+    ['the teacher leaves at 14', 60, [[0, 14]], [], 'both_no_show'],
+    ['the teacher for the first minute only', 60, [[0, 1]], [], 'both_no_show'],
+    ['the teacher before the start only', 60, [[-2, -1]], [], 'both_no_show'],
+    ['the teacher enters at 11, the student never', 60, [[11, 60]], [], 'both_no_show'],
+    [
+      'a cut over minute 15, back in 50 seconds',
+      60,
+      [
+        [0, 14.6],
+        [15.4, 20],
+      ],
+      [],
+      'student_no_show',
+    ],
+    [
+      'away over minute 15 for two minutes',
+      60,
+      [
+        [0, 14],
+        [16, 20],
+      ],
+      [],
+      'both_no_show',
+    ],
+    [
+      'a cut before minute 15',
+      60,
+      [
+        [0, 5],
+        [8, 60],
+      ],
+      [],
+      'student_no_show',
+    ],
+    ['the teacher gone at 14, the student after him', 60, [[0, 14]], [[14.5, 60]], 'both_no_show'],
+    // The student alone loses nothing, however early they leave.
+    ['the student waits, the teacher never', 60, [], [[0, 15]], 'teacher_no_show'],
+    ['the student leaves at 12, the teacher never', 60, [], [[0, 12]], 'teacher_no_show'],
+    ['the student leaves at 5, the teacher at 13', 60, [[13, 60]], [[0, 5]], 'teacher_no_show'],
+    ['the teacher gone at 5, the student after him', 60, [[0, 5]], [[8, 14]], 'teacher_no_show'],
+    [
+      'the student gone at 5, the teacher in time after them',
+      60,
+      [[8, 60]],
+      [[0, 5]],
+      'student_no_show',
+    ],
+    ['nobody', 60, [], [], 'both_no_show'],
+  ] as const)('%s (%i minutes): %s, %s → %s', (_case, length, teacher, student, expected) => {
+    expect(outcome(length, teacher, student)).toBe(expected);
+  });
+
+  it('a wait as long as the session asks for its last second, never past it', () => {
+    const settings = { ...SETTINGS, waitAfterWindowMinutes: 90 };
+    expect(evaluateAttendance(TEACHER_WHOLE, window(), settings).outcome).toBe('student_no_show');
+    const early = connection(TEACHER, 't1', 0, LENGTH - 120);
+    expect(evaluateAttendance(early, window(), settings).outcome).toBe('both_no_show');
+  });
+
+  it('with the wait at 0, the end of the join window is the moment', () => {
+    const settings = { ...SETTINGS, waitAfterWindowMinutes: 0 };
+    const until = (second: number) =>
+      evaluateAttendance(connection(TEACHER, 't1', 0, second), window(), settings).outcome;
+    expect(until(600)).toBe('student_no_show');
+    expect(until(599)).toBe('both_no_show');
+  });
+
+  it('two who never overlapped have not met, even with no minimum connection', () => {
+    const settings = { ...SETTINGS, minimumConnectionSeconds: 0 };
+    const events = [...connection(TEACHER, 't1', 0, 60), ...connection(STUDENT, 's1', 120, 180)];
+    expect(evaluateAttendance(events, window(), settings).outcome).toBe('teacher_no_show');
+  });
+});
+
+describe('attendanceStandingOf: what the room says (T109)', () => {
+  const standing = (events: AttendanceEvent[], userId: string, second: number) => {
+    const { outages: _outages, ...plain } = window();
+    return attendanceStandingOf(events, plain, SETTINGS, userId, at(second));
+  };
+
+  it('names the two instants, and nothing done before anyone entered', () => {
+    expect(standing([], TEACHER, -60)).toEqual({
+      entryUntil: at(600),
+      stayUntil: at(900),
+      enteredInTime: false,
+      stayed: false,
+      met: false,
+    });
+  });
+
+  it('a party alone: in time from the entry, stayed only once minute 15 has come', () => {
+    const events = [joined(TEACHER, 't1', 100)];
+    expect(standing(events, TEACHER, 200)).toMatchObject({ enteredInTime: true, stayed: false });
+    expect(standing(events, TEACHER, 899)).toMatchObject({ stayed: false });
+    expect(standing(events, TEACHER, 900)).toMatchObject({ stayed: true, met: false });
+    expect(standing(events, STUDENT, 900)).toMatchObject({ enteredInTime: false, stayed: false });
+  });
+
+  it('left before minute 15 and back after it: in time, not stayed', () => {
+    const events = [...connection(TEACHER, 't1', 0, 300), joined(TEACHER, 't2', 1_000)];
+    expect(standing(events, TEACHER, 1_200)).toMatchObject({ enteredInTime: true, stayed: false });
+  });
+
+  it('entered after the window: not in time', () => {
+    expect(standing([joined(TEACHER, 't1', 601)], TEACHER, 1_000)).toMatchObject({
+      enteredInTime: false,
+      stayed: false,
+    });
+  });
+
+  it('met once the two have been together for the minimum, to both, and for good', () => {
+    const events = [joined(TEACHER, 't1', 0), ...connection(STUDENT, 's1', 100, 160)];
+    expect(standing(events, TEACHER, 130).met).toBe(false);
+    expect(standing(events, TEACHER, 160).met).toBe(true);
+    expect(standing(events, STUDENT, 2_000).met).toBe(true);
   });
 });

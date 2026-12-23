@@ -92,6 +92,7 @@ import { readSlot } from '../catalog/index.js';
 import { sessionPartiesOf } from '../identity/index.js';
 import { type AbsenceComplaint, createAbsenceComplaint } from './absence-complaint.service.js';
 import { type CancellationRequestRow, latestRequestOf } from './cancellation.repository.js';
+import { attendanceStandingOf } from './attendance.rules.js';
 import {
   type CancellationNotices,
   type CancellationServices,
@@ -106,6 +107,8 @@ import {
 } from './dispute-raise.service.js';
 import { createDisputeView, type DisputeView } from './dispute-view.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
+import { attendanceEventsOf } from './evaluation.repository.js';
+import { attendanceSettingsOf } from './evaluation.service.js';
 import { createMakeupOccurrences, type MoveOccurrences } from './makeup-options.js';
 import { MOVE_REQUEST_NOTICE_SETTING, moveRequestHours } from './move-request.js';
 import { inRoomOf } from './participant-events.repository.js';
@@ -282,6 +285,8 @@ export interface SessionsDependencies {
    * fakes it.
    */
   readonly inRoom?: (tx: Transaction, sessionId: string, userId: string) => Promise<boolean>;
+  /** T109: the session's recorded events, as the evaluation reads them, unless a spec fakes them. */
+  readonly attendanceEvents?: typeof attendanceEventsOf;
   /** 003:T112: the postponement's store; `postponementStore` unless a spec fakes it. */
   readonly postponementStore?: PostponementStore;
   /**
@@ -379,6 +384,7 @@ export function createSessionsServices({
   }),
   remedyStore,
   inRoom = inRoomOf,
+  attendanceEvents = attendanceEventsOf,
   postponementStore,
   notHeldReads = assessmentNotHeldStore,
 }: SessionsDependencies): SessionsServices {
@@ -465,6 +471,17 @@ export function createSessionsServices({
         const remedy = await remedyOf(tx, session.id, terms);
         // T065: the counterparty's, never the caller's; a hint from the recorded events.
         const counterpartyInRoom = await inRoom(tx, session.id, counterpartyId);
+        // T109 (DEC-189): what the room tells a party who is alone in it, while it may still be held.
+        const attendance =
+          session.status === 'scheduled'
+            ? attendanceStandingOf(
+                await attendanceEvents(tx, session.id),
+                session,
+                await attendanceSettingsOf(settings),
+                userId,
+                now(),
+              )
+            : undefined;
         // 003:T112 (FR-POSTPONE-5): the postponement that moved it, to both parties.
         const postponement = (await store.postponementsOf(tx, [session.id])).get(session.id);
         // 006:T029 (Q-10 (a)): an agreed «did not happen» on this session, the label's data.
@@ -568,6 +585,15 @@ export function createSessionsServices({
           ...disputes.get(session.id),
           ...(remedy === undefined ? {} : { remedy }),
           counterpartyInRoom,
+          ...(attendance === undefined
+            ? {}
+            : {
+                attendance: {
+                  ...attendance,
+                  entryUntil: attendance.entryUntil.toISOString(),
+                  stayUntil: attendance.stayUntil.toISOString(),
+                },
+              }),
           ...(postponement === undefined ? {} : { postponement }),
           ...(notHeldAgreed === null ? {} : { notHeldAgreed }),
           ...(assessmentPostponeOpen === undefined ? {} : { assessmentPostponeOpen }),

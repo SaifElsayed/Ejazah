@@ -105,15 +105,31 @@ export const ROOM_CLOSE_GRACE_SETTING = 'room_close_grace_minutes';
 export const ROOM_CLOSE_RETRY_SETTING = 'room_close_retry_minutes';
 
 /**
- * The four attendance settings (SRS §3.14, FR-442 to FR-444), by the rules' names; T033's telemetry
- * reads the same four (the owner's decision of 2026-11-11 on lane A's questions, item 4).
+ * The five attendance settings (SRS §3.14, FR-442 to FR-444; T109's wait), by the rules' names;
+ * T033's telemetry reads the same (the owner's decision of 2026-11-11 on lane A's questions, item 4).
  */
 export const ATTENDANCE_SETTINGS = {
   joinWindowMinutes: 'join_window_minutes',
+  waitAfterWindowMinutes: 'attendance_wait_minutes',
   minimumConnectionSeconds: 'minimum_connection_seconds',
   attendanceThresholdPct: 'attendance_threshold_pct',
   earlyJoinLeadMinutes: 'early_join_lead_minutes',
 } as const satisfies Record<keyof AttendanceSettings, string>;
+
+/** The five, read now: the evaluation, the telemetry and the room's words (T109) read them alike. */
+export async function attendanceSettingsOf(settings: SettingsReader): Promise<AttendanceSettings> {
+  const whole = (key: string) => settings.read(key, wholeNonNegative);
+  return {
+    joinWindowMinutes: await whole(ATTENDANCE_SETTINGS.joinWindowMinutes),
+    waitAfterWindowMinutes: await whole(ATTENDANCE_SETTINGS.waitAfterWindowMinutes),
+    minimumConnectionSeconds: await whole(ATTENDANCE_SETTINGS.minimumConnectionSeconds),
+    attendanceThresholdPct: await settings.read(
+      ATTENDANCE_SETTINGS.attendanceThresholdPct,
+      positive,
+    ),
+    earlyJoinLeadMinutes: await whole(ATTENDANCE_SETTINGS.earlyJoinLeadMinutes),
+  };
+}
 
 /** The video provider's events are not arriving (002:T222). */
 export class VideoEventsMissingError extends Error {
@@ -243,22 +259,6 @@ export function createEvaluation({
 }): Evaluation {
   const dueByOf = (at: Date, delayMinutes: number): Date => new Date(addMinutes(at, -delayMinutes));
 
-  const attendanceSettings = async (): Promise<AttendanceSettings> => ({
-    joinWindowMinutes: await settings.read(ATTENDANCE_SETTINGS.joinWindowMinutes, wholeNonNegative),
-    minimumConnectionSeconds: await settings.read(
-      ATTENDANCE_SETTINGS.minimumConnectionSeconds,
-      wholeNonNegative,
-    ),
-    attendanceThresholdPct: await settings.read(
-      ATTENDANCE_SETTINGS.attendanceThresholdPct,
-      positive,
-    ),
-    earlyJoinLeadMinutes: await settings.read(
-      ATTENDANCE_SETTINGS.earlyJoinLeadMinutes,
-      wholeNonNegative,
-    ),
-  });
-
   /** One session on its own transaction; what it wrote, or undefined when it wrote nothing. */
   const settleOne = (
     due: DueSession,
@@ -357,7 +357,7 @@ export function createEvaluation({
   return {
     settleDue: async () => {
       const delayMinutes = await settings.read(EVALUATION_DELAY_SETTING, wholeNonNegative);
-      const rules = await attendanceSettings();
+      const rules = await attendanceSettingsOf(settings);
       const dueBy = dueByOf(await transactions.run((tx) => clock(tx)), delayMinutes);
       const settled: string[] = [];
       const failed: string[] = [];

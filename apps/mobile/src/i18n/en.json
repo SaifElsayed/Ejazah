@@ -1497,6 +1497,16 @@
         "default": "Audio · Default",
         "force_speaker": "Audio · Speaker"
       },
+      "alone": {
+        "stay": "Stay until {time} for your attendance to count if {role, select, teacher {{gender, select, female {the Muallimah does not join} other {the Shaykh does not join}}} other {the student does not join}}.",
+        "counted": "Your attendance has been counted; you may leave.",
+        "late": "The time to join ended at {time}, so your attendance will not count if {role, select, teacher {{gender, select, female {the Muallimah does not join} other {the Shaykh does not join}}} other {the student does not join}}.",
+        "leave": {
+          "title": "Leave now?",
+          "line": "{role, select, teacher {{gender, select, female {If you leave before {time} and the Muallimah then joins, you will be counted absent from this session.} other {If you leave before {time} and the Shaykh then joins, you will be counted absent from this session.}}} other {If you leave before {time} and the student does not join, your attendance will not count.}}",
+          "stay": "Stay in the session"
+        }
+      },
       "anotherDevice": {
         "message": "You joined this session from another device",
         "action": "Join from this device",

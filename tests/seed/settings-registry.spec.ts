@@ -103,10 +103,10 @@ describe('the settings registry (T002, R-410)', () => {
   // NOTHING, R1's conflict check, item 1).
   // 002:T229 (batch B): raised to 2026-12-18 with the Terms' new sections.
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): raised to 2026-12-19 with the
-  // assessment fee's line (§7).
-  it('plants the Terms version 2026-12-19 by default, in the registry and the seed', () => {
-    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-19');
-    expect(seeded.get('terms_version')).toBe('2026-12-19');
+  // assessment fee's line (§7). 004:T109 and 006:T080: 2026-12-23, the attendance lines and the fee's.
+  it('plants the Terms version 2026-12-23 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-23');
+    expect(seeded.get('terms_version')).toBe('2026-12-23');
   });
 
   // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days
@@ -898,7 +898,7 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
-    expect(registryKeys).toHaveLength(179);
+    expect(registryKeys).toHaveLength(180);
   });
 });
 
@@ -959,7 +959,7 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(179);
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(180);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1327,5 +1327,27 @@ describe('one_device_enabled (002:T284)', () => {
     expect(settingRefusal(KEY, 2)).toBe('invalid');
     expect(settingRefusal(KEY, -1)).toBe('invalid');
     expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+});
+
+// 004:T109 (SRS §3.14's row of 2026-12-23, DEC-189): how long a party who is alone stays after the join
+// window, 0 or more whole minutes, default 5, planted last (179 → 180).
+describe('attendance_wait_minutes (004:T109)', () => {
+  const KEY = 'attendance_wait_minutes';
+
+  it('is whole minutes, default 5, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'minutes',
+      group: SETTINGS_REGISTRY['join_window_minutes']?.group,
+      default: 5,
+      srsRow: 'Wait after the join window for a party who is alone (minutes)',
+    });
+    expect(seeded.get(KEY)).toBe(5);
+  });
+
+  it('refuses -1 and a fraction, and takes 0', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 2.5)).toBe('invalid');
   });
 });

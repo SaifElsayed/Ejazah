@@ -22,6 +22,7 @@ const SEEDED: Readonly<Record<string, unknown>> = {
   join_window_minutes: 10,
   attendance_threshold_pct: 70,
   minimum_connection_seconds: 60,
+  attendance_wait_minutes: 5,
   move_request_notice_hours: 12,
   move_request_earliest_lead_hours: 24,
   first_session_lead_hours: 12,
@@ -124,6 +125,15 @@ const REFUSED: readonly Row[] = [
   ['pair_requeue_window', {}, 'notification_requeue_after_minutes', 29, 30],
   ['pair_requeue_window', {}, 'notification_requeue_max_age_minutes', 6, 5],
   ['pair_postponement_week', {}, 'postponement_notice_hours', 167, 168],
+  // 004:T109: 10 + 19 ends a minute before a 30-minute lesson does.
+  ['pair_wait_shortest_lesson', {}, 'attendance_wait_minutes', 19, 20],
+  [
+    'pair_wait_shortest_lesson',
+    { attendance_wait_minutes: 21, join_window_minutes: 5 },
+    'join_window_minutes',
+    8,
+    9,
+  ],
   ['pair_connection_threshold', {}, 'minimum_connection_seconds', 1260, 1261],
   [
     'pair_connection_threshold',

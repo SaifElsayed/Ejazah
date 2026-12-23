@@ -155,7 +155,8 @@ export async function openTimeRequestOf(
 
 /**
  * When each of the party's counted requests on the enrollment was sent, oldest first (FR-783): not
- * withdrawn within the grace minutes (`is_counted`), not returned by an administrator. Over
+ * withdrawn within the grace minutes nor closed with nobody's answer (`is_counted`), not returned by
+ * an administrator. Over
  * `enrollment_time_requests_enrollment_id_idx`, bounded by the enrollment's requests.
  */
 export async function countedRequestTimes(

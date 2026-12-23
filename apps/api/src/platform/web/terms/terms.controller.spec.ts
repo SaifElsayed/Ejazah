@@ -179,18 +179,34 @@ describe('GET /terms (T039, FR-127)', () => {
 
   // 002:T247 (batch DC-A; the owner's round 2, 9, of 2026-12-19): the assessment fee is kept once the
   // session takes place, and a student who goes on pays the package's full price, the fee counted in
-  // it (§7), in both languages, the pages dated that day.
+  // it (§7), in both languages. 006:T080 (2026-12-23): and what happens to it when they do not go on, or
+  // the teacher sends no offer.
   it('states the assessment fee’s rule in §7, in both languages', async () => {
     version = '2026-12';
     const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
     expect(arabic).toContain(
-      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم.',
+      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم. وإن لم تكمل ثم حجزت مع المعلم نفسه في المسار نفسه، خُصم ما دفعته من ثمن الباقة. وإن لم يرسل المعلم عرضه وأغلقت الإدارة الطلب، رُد المبلغ كاملًا.',
     );
-    expect(arabic).toContain('آخر تحديث: 2026-12-19');
+    expect(arabic).toContain('آخر تحديث: 2026-12-23');
     const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
     expect(english).toContain(
-      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it.",
+      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it. If you do not continue and later book the same teacher on the same track, what you paid is taken off the package's price. If the teacher does not send their offer and the administration closes the request, the amount is refunded in full.",
     );
+  });
+
+  // 004:T109 (SRS DEC-189; the owner, 2026-12-23): when attendance counts, with no number: the numbers
+  // are settings, and the room says the clock time.
+  it('says when attendance counts, and that a short session may be disputed (§5), in both languages', async () => {
+    const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
+    expect(arabic).toContain(
+      'يُحتسب حضورك إذا دخلت الحلقة خلال مهلة الدخول من بدايتها. وإن كنت وحدك، فابقَ حتى الوقت الذي يظهر لك في الحلقة.',
+    );
+    expect(arabic).toContain(
+      'إذا دخل الطرفان خلال مهلة الدخول واجتمعا، احتُسبت الحلقة وإن انتهت قبل موعدها. ويحق لك الاعتراض عليها خلال المدة المحددة في التطبيق.',
+    );
+    const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
+    expect(english).toContain('If you are alone, stay until the time shown to you in the session.');
+    expect(english).toContain('the session counts even if it ends early.');
   });
 
   it('renders the English fragment for ?lang=en, left to right', async () => {

@@ -209,6 +209,13 @@ export class FakeRoom {
     this.remoteParticipants.set(identity, remote);
     this.emit(RoomEvent.ParticipantConnected, remote);
   }
+
+  /** 004:T109: the counterparty leaves. */
+  leave(identity: string): void {
+    const remote = this.remoteParticipants.get(identity);
+    this.remoteParticipants.delete(identity);
+    this.emit(RoomEvent.ParticipantDisconnected, remote);
+  }
 }
 
 /** Every room the code under test made, in order. */

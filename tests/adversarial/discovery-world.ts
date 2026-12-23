@@ -625,6 +625,11 @@ const SETTINGS: Record<string, unknown> = {
   provider_nonce_ttl_minutes: 10,
   idempotency_key_ttl_hours: 24,
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   // T026: `sessions.dispute.raise`'s window.

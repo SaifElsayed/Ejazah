@@ -7,8 +7,9 @@
 // module's store, booking's `createEnrollmentSide`, T015's `createCompletion`, the video port's
 // stand-in and a real logger whose lines are read back.
 //
-//   - Student-No-Show, Teacher-No-Show and Both-No-Show, Done, Under-Threshold, a reconnection and a
-//     lost final leave, each reached from signed events alone (SC-404), with the simultaneous
+//   - Student-No-Show, Teacher-No-Show and Both-No-Show, Done, a short session of two who entered in
+//     time (T109, DEC-189: Done), a teacher alone gone before minute 15, a reconnection and a lost
+//     final leave, each reached from signed events alone (SC-404), with the simultaneous
 //     seconds, `evaluated_at` and one `settled` row; Provider-Outage from an outage window recorded
 //     over the session;
 //   - R-SESS-2's CI test (SC-403): a session whose final webhook never arrives is settled by the
@@ -101,6 +102,7 @@ const SETTINGS: Readonly<Record<string, number>> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
   minimum_connection_seconds: 60,
+  attendance_wait_minutes: 5,
   early_join_lead_minutes: LEAD_MINUTES,
   room_close_grace_minutes: GRACE_MINUTES,
   room_close_retry_minutes: RETRY_MINUTES,
@@ -348,8 +350,8 @@ describe(
       ['student_no_show', 'student_no_show', 0],
       ['teacher_no_show', 'teacher_no_show', 0],
       ['both_no_show', 'both_no_show', 0],
-      // The student left one second short of 70 % of the hour (2 520 s).
-      ['under_threshold', 'under_threshold', 2519],
+      // T109: the student left one second short of 70 % of the hour (2 520 s); both entered in time.
+      ['short_session', 'done', 2519],
       // The student dropped a third in and rejoined a minute later: the sum of the overlaps (SC-402).
       ['reconnection', 'done', 3540],
     ] as const)('%s → %s', async (scenario, outcome, seconds) => {
@@ -362,6 +364,20 @@ describe(
       expect(reported).toEqual([]);
       const line = parsed().find((one) => one.sessionId === session.sessionId);
       expect(line).toMatchObject({ level: 'info', msg: 'Session settled', outcome });
+    });
+
+    it('T109: a teacher alone who left before minute 15: nobody’s session', async () => {
+      const session = await endedWorld();
+      const at = (minutes: number) => ({ at: new Date(addMinutes(session.startAt, minutes)) });
+      const statuses = await stand.deliverInOrder([
+        stand.joined(session.sessionId, session.teacherUserId, at(0)),
+        stand.left(session.sessionId, session.teacherUserId, at(14)),
+      ]);
+      expect(statuses).toEqual([200, 200]);
+
+      await run();
+
+      expect(await read(session)).toEqual(settled('both_no_show', 0));
     });
 
     it('an outage window recorded over the session: provider_outage, whatever the events say', async () => {
@@ -556,7 +572,10 @@ describe(
         enrollments,
         completion: failingCompletion,
         video: roomsOf().port,
-        log: createLogger({ level: 'info', destination: { write: (line) => void lines.push(line) } }),
+        log: createLogger({
+          level: 'info',
+          destination: { write: (line) => void lines.push(line) },
+        }),
         report: (error) => void reported.push(error),
         store: ownStore,
       }).handle({});

@@ -26,7 +26,7 @@
 // 70, `join_window_minutes` 10, `minimum_connection_seconds` 60). Every join is at the scheduled
 // start, inside the join window. `done`: both from the start to the end, then the room ends.
 // `student_no_show` and `teacher_no_show`: the other one alone. `both_no_show`: no event, since
-// nobody opened the room. `under_threshold`: both joined, the student leaving one second before the
+// nobody opened the room. `short_session` (T109: `done`): both joined, the student leaving one second before the
 // threshold's share of the session. `reconnection`: the student drops a third of the way in and
 // rejoins a minimum connection's length later on a new connection, together still over the
 // threshold. `lost_final_leave`: both join, the teacher leaves at the end, and the student's leave and
@@ -82,7 +82,7 @@ export const VIDEO_SCENARIOS = [
   'student_no_show',
   'teacher_no_show',
   'both_no_show',
-  'under_threshold',
+  'short_session',
   'reconnection',
   'lost_final_leave',
 ] as const;
@@ -257,7 +257,7 @@ function scenarioEvents(
       return [joined(id, student, start), left(id, student, end), roomEnded(id, end)];
     case 'both_no_show':
       return [];
-    case 'under_threshold':
+    case 'short_session':
       return [
         joined(id, teacher, start),
         joined(id, student, start),

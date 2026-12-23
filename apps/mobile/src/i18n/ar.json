@@ -1497,6 +1497,16 @@
         "default": "الصوت · الافتراضي",
         "force_speaker": "الصوت · مكبّر الصوت"
       },
+      "alone": {
+        "stay": "{you, select, female {ابقي} other {ابقَ}} حتى {time} ليُحتسب حضورك إن لم {role, select, teacher {{gender, select, female {تنضم المعلمة} other {ينضم الشيخ}}} other {{gender, select, female {تنضم الطالبة} other {ينضم الطالب}}}}.",
+        "counted": "{you, select, female {احتُسب حضورك، ويمكنكِ المغادرة.} other {احتُسب حضورك، ويمكنك المغادرة.}}",
+        "late": "انتهت مهلة الدخول الساعة {time}، فلن يُحتسب حضورك إن لم {role, select, teacher {{gender, select, female {تنضم المعلمة} other {ينضم الشيخ}}} other {{gender, select, female {تنضم الطالبة} other {ينضم الطالب}}}}.",
+        "leave": {
+          "title": "{you, select, female {هل تريدين المغادرة الآن؟} other {هل تريد المغادرة الآن؟}}",
+          "line": "{role, select, teacher {{gender, select, female {إن غادرتِ قبل {time} ثم انضمت المعلمة، فستُحتسبين غائبة عن هذه الحلقة.} other {إن غادرت قبل {time} ثم انضم الشيخ، فستُحتسب غائبًا عن هذه الحلقة.}}} other {{gender, select, female {إن غادرتِ قبل {time} ولم تنضم الطالبة، فلن يُحتسب حضورك.} other {إن غادرت قبل {time} ولم ينضم الطالب، فلن يُحتسب حضورك.}}}}",
+          "stay": "البقاء في الحلقة"
+        }
+      },
       "anotherDevice": {
         "message": "دخلت إلى هذه الحلقة من جهاز آخر",
         "action": "الدخول من هذا الجهاز",

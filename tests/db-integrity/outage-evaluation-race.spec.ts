@@ -81,6 +81,7 @@ const SETTINGS: Readonly<Record<string, number>> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
   minimum_connection_seconds: 60,
+  attendance_wait_minutes: 5,
   early_join_lead_minutes: 15,
   dispute_window_hours: 72,
   slot_release_buffer_weeks: 0,

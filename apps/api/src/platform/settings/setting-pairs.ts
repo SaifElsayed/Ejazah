@@ -113,6 +113,12 @@ export const SETTING_PAIRS: readonly SettingPair[] = [
     const limitHours = number(v, 'programme_offer_limit_hours');
     return limitHours > 0 && limitHours < number(v, 'programme_offer_hours');
   }),
+  // 004:T109 (SRS DEC-189): whoever is alone must still be there before a lesson ends.
+  refuse(
+    'pair_wait_shortest_lesson',
+    (v) =>
+      number(v, 'join_window_minutes') + number(v, 'attendance_wait_minutes') >= LESSON_MINUTES,
+  ),
   warn(
     'warn_code_wait',
     (v) =>

@@ -11,29 +11,24 @@
 // - The simultaneous seconds: the figure the evaluation recorded and decided the outcome on
 //   (`sessions.simultaneous_connected_seconds`, ADR 0022), never recomputed, so the administrator
 //   reads the number the outcome was decided on; 0 for a session never evaluated.
-// - Who joined, by FR-442 (T013's `evaluateAttendance`, the four attendance settings read now).
+// - Who joined, by FR-442 (T013's `evaluateAttendance`, the attendance settings read now).
 // - The outage windows overlapping the session (FR-445).
 // - 004:T084 (SRS DEC-105; the owner's Q-C1-2 (a)): the session's encryption failures, oldest first,
 //   each the side whose phone could not encrypt and when (`session_events` `encryption_failed`).
 import type { Telemetry, TelemetryEvent } from '@ijazah/contracts/admin';
 import type { Interval } from '@ijazah/time';
-import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   type AttendanceEvent,
-  type AttendanceSettings,
   connectedIntervals,
   evaluateAttendance,
 } from './attendance.rules.js';
 import { attendanceEventsOf } from './evaluation.repository.js';
-import { ATTENDANCE_SETTINGS } from './evaluation.service.js';
+import { attendanceSettingsOf } from './evaluation.service.js';
 import { outagesOver, type RecordedOutage, type TelemetrySession } from './review.repository.js';
 import { type EncryptionFailureRow, encryptionFailuresOf } from './session-events.repository.js';
-
-const wholeNonNegative = z.int().nonnegative();
-const positive = z.number().positive();
 
 /** The seconds a `time` column's local time carries, which the contract's `HH:MM` leaves out. */
 const SECONDS = ':00';
@@ -92,22 +87,6 @@ export function createTelemetryReader({
   readonly settings: SettingsReader;
   readonly store?: TelemetryStore;
 }): TelemetryReader {
-  const attendanceSettings = async (): Promise<AttendanceSettings> => ({
-    joinWindowMinutes: await settings.read(ATTENDANCE_SETTINGS.joinWindowMinutes, wholeNonNegative),
-    minimumConnectionSeconds: await settings.read(
-      ATTENDANCE_SETTINGS.minimumConnectionSeconds,
-      wholeNonNegative,
-    ),
-    attendanceThresholdPct: await settings.read(
-      ATTENDANCE_SETTINGS.attendanceThresholdPct,
-      positive,
-    ),
-    earlyJoinLeadMinutes: await settings.read(
-      ATTENDANCE_SETTINGS.earlyJoinLeadMinutes,
-      wholeNonNegative,
-    ),
-  });
-
   return {
     of: async (tx, session) => {
       const window: Interval = { startsAt: session.startsAt, endsAt: session.endsAt };
@@ -115,7 +94,7 @@ export function createTelemetryReader({
       const events = await store.attendanceEventsOf(tx, session.id);
       const outages = await store.outagesOver(tx, window);
       const failures = await store.encryptionFailuresOf(tx, session.id);
-      const rules = await attendanceSettings();
+      const rules = await attendanceSettingsOf(settings);
       const attendanceWindow = {
         ...window,
         teacherUserId: session.teacherUserId,

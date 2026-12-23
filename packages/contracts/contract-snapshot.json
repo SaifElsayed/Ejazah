@@ -11123,6 +11123,12 @@
         "output": {
           "$": { "type": "object" },
           "$.assessmentPostponeOpen": { "type": "boolean" },
+          "$.attendance": { "type": "object" },
+          "$.attendance.enteredInTime": { "required": true, "type": "boolean" },
+          "$.attendance.entryUntil": { "required": true, "type": "string" },
+          "$.attendance.met": { "required": true, "type": "boolean" },
+          "$.attendance.stayUntil": { "required": true, "type": "string" },
+          "$.attendance.stayed": { "required": true, "type": "boolean" },
           "$.canRaiseDispute": { "type": "boolean" },
           "$.cancellation": { "type": "object" },
           "$.cancellation.expiresAt": { "required": true, "type": "string" },

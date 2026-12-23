@@ -57,6 +57,7 @@ const SETTINGS: Readonly<Record<string, number>> = {
   session_evaluation_delay_minutes: DELAY_MINUTES,
   join_window_minutes: 10,
   minimum_connection_seconds: 60,
+  attendance_wait_minutes: 5,
   attendance_threshold_pct: 70,
   early_join_lead_minutes: LEAD_MINUTES,
   room_close_grace_minutes: GRACE_MINUTES,

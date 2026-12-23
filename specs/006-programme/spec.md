@@ -1094,6 +1094,7 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   sender edits or withdraws it uncounted; after, a withdrawal counts (DEC-125).
 - **FR-783**: Each party MUST have its own count per enrollment: after 2 counted requests of any outcome (§3.14) it
   waits 7 days (§3.14) from the second, the button faded with «يمكنك إرسال طلب جديد بعد [التاريخ]» (DEC-125).
+  *(Amended 2026-12-23, `003:T155`, SRS DEC-191: a request nobody answered in its window is not counted.)*
 - **FR-784**: A request MUST close automatically as refused, the held time freed, when the enrollment ends, on a final
   ban after the restore window, when the renewal switch is turned off (next-month requests), or when the teacher
   deactivates the proposed time («الموعد لم يعد متاحًا»); a suspension pauses the window, which restarts in full on the

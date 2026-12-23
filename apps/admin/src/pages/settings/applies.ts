@@ -32,6 +32,7 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
   ...entries({ when: 'now', note: 'settled' }, [
     'attendance_threshold_pct',
     'join_window_minutes',
+    'attendance_wait_minutes',
     'minimum_connection_seconds',
     'early_join_lead_minutes',
     'session_evaluation_delay_minutes',

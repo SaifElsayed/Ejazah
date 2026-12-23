@@ -968,6 +968,8 @@ describe('006:T041 the sweep (DEC-125; §C3 24)', () => {
     expect(world.calls.find(([kind]) => kind === 'closeRequest')?.[2]).toMatchObject({
       state: 'expired',
       cause: 'expired',
+      // 003:T155 (SRS DEC-191): nobody answered, so it is not counted against its sender.
+      isCounted: false,
     });
   });
 

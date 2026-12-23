@@ -325,7 +325,7 @@ describe('the harness builds a scenario (T010, SC-402 to SC-404)', () => {
       'student_no_show',
       'teacher_no_show',
       'both_no_show',
-      'under_threshold',
+      'short_session',
       'reconnection',
       'lost_final_leave',
     ]);
@@ -364,8 +364,8 @@ describe('the harness builds a scenario (T010, SC-402 to SC-404)', () => {
     expect(stand.scenario(session, 'both_no_show')).toEqual([]);
   });
 
-  it('under_threshold: both joined, together one second short of the threshold', async () => {
-    const rows = await delivered(stand.scenario(session, 'under_threshold'));
+  it('short_session: both joined, together one second short of the threshold', async () => {
+    const rows = await delivered(stand.scenario(session, 'short_session'));
 
     expect(rows).toEqual([
       ['joined', TEACHER, teacherOnly, '2026-11-08T17:00:00.000Z'],
