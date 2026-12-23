@@ -91,7 +91,12 @@ export function TeacherProfile() {
       ) : (
         <>
           <OfflineNotice onRetry={retry} />
-          <Profile teacher={profile.data} chosenId={chosen?.packageId} onChoose={setChosenId} />
+          <Profile
+            teacher={profile.data}
+            chosenId={chosen?.packageId}
+            onChoose={setChosenId}
+            refresh={retry}
+          />
           {booking && chosen !== undefined ? (
             <BookingSheet
               item={chosen}
@@ -168,10 +173,13 @@ function Profile({
   teacher,
   chosenId,
   onChoose,
+  refresh,
 }: {
   readonly teacher: DiscoveryTeacherOutput;
   readonly chosenId: string | undefined;
   readonly onChoose: (packageId: string) => void;
+  /** Reads the teacher again, for a fresh link to the photo. */
+  readonly refresh: () => void;
 }) {
   const t = useT();
   const title = useTeacherTitle();
@@ -182,6 +190,7 @@ function Profile({
           title={title(teacher.displayName)}
           initials={initialOf(teacher.displayName)}
           size="2xl"
+          refresh={refresh}
           {...(teacher.photoUrl === undefined ? {} : { imageUri: teacher.photoUrl })}
         />
         <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>

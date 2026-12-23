@@ -32,6 +32,8 @@ export interface ProfilePhotoProps {
   readonly imageUri: string | undefined;
   /** Uploads the photo; the link to it. */
   readonly upload: (photo: LocalPhoto) => Promise<string>;
+  /** Reads the account again, for a fresh link to its photo. */
+  readonly refresh: () => void;
   /** Takes the photo off the account. */
   readonly remove: () => Promise<void>;
   /** While the photo goes up or is taken off. */
@@ -47,6 +49,7 @@ export function ProfilePhoto({
   label,
   initials,
   imageUri,
+  refresh,
   upload,
   remove,
   uploading,
@@ -164,6 +167,7 @@ export function ProfilePhoto({
           imageUri={image}
           title={t('account.photo.yours')}
           onClose={close}
+          onRetry={refresh}
           trailing={
             uploading ? undefined : (
               <IconButton

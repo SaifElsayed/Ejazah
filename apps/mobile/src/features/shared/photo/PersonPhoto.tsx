@@ -9,9 +9,11 @@ import { useT } from '../../../i18n';
 export interface PersonPhotoProps extends Pick<AvatarProps, 'initials' | 'imageUri' | 'size'> {
   /** Whose photo it is, the viewer's header. */
   readonly title: string;
+  /** Reads the person again, for a fresh link to the photo. */
+  readonly refresh: () => void;
 }
 
-export function PersonPhoto({ title, ...avatar }: PersonPhotoProps) {
+export function PersonPhoto({ title, refresh, ...avatar }: PersonPhotoProps) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const { imageUri } = avatar;
@@ -26,7 +28,12 @@ export function PersonPhoto({ title, ...avatar }: PersonPhotoProps) {
         <Avatar {...avatar} />
       </PressArea>
       {open ? (
-        <PhotoViewer imageUri={imageUri} title={title} onClose={() => setOpen(false)} />
+        <PhotoViewer
+          imageUri={imageUri}
+          title={title}
+          onClose={() => setOpen(false)}
+          onRetry={refresh}
+        />
       ) : null}
     </>
   );

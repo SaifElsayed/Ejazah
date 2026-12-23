@@ -250,7 +250,9 @@ describe('«مراجعة الطلب والدفع» and «دفع حلقة الت�
     mockApi.api.checkout.current.query.mockResolvedValue(hold());
     await renderIn('rtl', within(() => <Checkout />)());
     expect(await screen.findByText(titled('rtl'))).toBeTruthy();
-    expect(screen.getByText(said('rtl', 'student.checkout.note.remedy'))).toBeTruthy();
+    expect(
+      screen.getByText(said('rtl', 'student.checkout.note.remedy', { gender: 'male' })),
+    ).toBeTruthy();
     expect(screen.queryByText(/بطاقتك/u)).toBeNull();
   });
 });

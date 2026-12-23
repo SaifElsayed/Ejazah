@@ -2,7 +2,7 @@
 // row in the home's order, from the same `enrollments.home` answer; back returns to the home.
 import { router } from 'expo-router';
 
-import { NavHeader } from '../../../../design/primitives';
+import { EmptyState, NavHeader } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { StackScreen } from '../../../shared/screen';
@@ -45,7 +45,12 @@ export function RequiredAll() {
       ) : (
         <>
           <OfflineNotice onRetry={retry} />
-          <RequiredRows rows={items} gender={me.data.gender} zone={me.data.timezone} />
+          {items.length === 0 ? (
+            // T269: the last one was done from here.
+            <EmptyState icon={{ name: 'check' }} title={t('student.home.required.none')} />
+          ) : (
+            <RequiredRows rows={items} gender={me.data.gender} zone={me.data.timezone} />
+          )}
         </>
       )}
     </StackScreen>

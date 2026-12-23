@@ -229,7 +229,7 @@ function OpenCheckout({
         {assessment || assessed ? (
           <Note>{t('student.checkout.note.assessment', { gender })}</Note>
         ) : null}
-        <Note>{t('student.checkout.note.remedy')}</Note>
+        <Note>{t('student.checkout.note.remedy', { gender })}</Note>
       </View>
     </StackScreen>
   );

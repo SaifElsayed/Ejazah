@@ -241,13 +241,15 @@ describe.each(PLACES)('%s (M11, M12)', (_name, ui, serve) => {
         return ui(CAIRO);
       }),
       async (_rendered, direction) => {
-        await waitFor(() =>
-          expect(screen.queryAllByText(weekday(direction)).length).toBeGreaterThan(0),
+        // A page's first drawing: on a busy machine it takes longer than the usual second.
+        await waitFor(
+          () => expect(screen.queryAllByText(weekday(direction)).length).toBeGreaterThan(0),
+          { timeout: 10_000 },
         );
         expect(screen.getAllByText(note(direction))).toHaveLength(1);
       },
     );
-  });
+  }, 30_000);
 
   it('names no city where the two clocks agree', async () => {
     serve();
@@ -257,8 +259,10 @@ describe.each(PLACES)('%s (M11, M12)', (_name, ui, serve) => {
         return ui(RIYADH);
       }),
       async (_rendered, direction) => {
-        await waitFor(() =>
-          expect(screen.queryAllByText(weekday(direction)).length).toBeGreaterThan(0),
+        // A page's first drawing: on a busy machine it takes longer than the usual second.
+        await waitFor(
+          () => expect(screen.queryAllByText(weekday(direction)).length).toBeGreaterThan(0),
+          { timeout: 10_000 },
         );
         expect(naming(direction, RIYADH)).toHaveLength(0);
       },

@@ -242,29 +242,32 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const fieldTouched = useCallback(() => {
     onField.value = true;
   }, [onField]);
-  // What it holds reports its own scroll (`SheetScrollView`): the list the touch starts on decides.
-  // A touch reaches the sheet first (capture), as on no list; a list it starts on reports after.
-  const scrolling = useRef<string | null>(null);
+  // What it holds reports its own scroll (`SheetScrollView`). A touch reaches the sheet first
+  // (capture), as on no list; the list it starts on reports after, then any scroll round that list,
+  // the sheet's own too. The pull is the sheet's only when every one of them is at its top (T269).
+  const scrolling = useRef(new Map<string, number>());
   const scrollReport = useMemo<SheetScrollReport>(
     () => ({
       touched: (view, offset) => {
-        scrolling.current = view;
-        scrolled.value = offset;
+        scrolling.current.set(view, offset);
+        scrolled.value = Math.max(...scrolling.current.values());
       },
       scrolled: (view, offset) => {
-        if (scrolling.current === view) scrolled.value = offset;
+        if (!scrolling.current.has(view)) return;
+        scrolling.current.set(view, offset);
+        scrolled.value = Math.max(...scrolling.current.values());
       },
     }),
     [scrolled],
   );
   const touchStarts = useCallback(() => {
-    scrolling.current = null;
+    scrolling.current.clear();
     scrolled.value = 0;
   }, [scrolled]);
   useEffect(() => {
     pull.value = 0;
     scrolled.value = 0;
-    scrolling.current = null;
+    scrolling.current.clear();
   }, [open, pull, scrolled]);
   const pan = useMemo(() => {
     const close = () => {

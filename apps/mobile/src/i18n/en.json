@@ -103,6 +103,7 @@
     "notificationsOn": "On · from the device settings",
     "photo": {
       "camera": "Take a photo",
+      "failed": "The photo could not be shown",
       "gallery": "Photo gallery",
       "remove": "Remove photo",
       "removeBody": "Your initials are shown in its place.",
@@ -1678,7 +1679,7 @@
       "firstSession": "First session",
       "lastSession": "Last session",
       "note": {
-        "remedy": "If the teacher misses a session, it is made up with a make-up session.",
+        "remedy": "{gender, select, female {If the Muallimah misses a session, it is made up with a make-up session.} other {If the Shaykh misses a session, it is made up with a make-up session.}}",
         "assessment": "{gender, select, female {Your times stay held until the Muallimah's offer reaches you.} other {Your times stay held until the Shaykh's offer reaches you.}}"
       },
       "orderNumber": "Order number",
@@ -2001,6 +2002,7 @@
           "pick_makeup": "Choose the make-up time"
         },
         "missed": "The session of {date} did not take place · {teacher}",
+        "none": "Nothing needs you right now",
         "package": "{track} · {teacher}",
         "session": "The session of {date} · {teacher}",
         "title": "Needs you"
@@ -2991,6 +2993,7 @@
           "write_offer": "Write the offer after the assessment"
         },
         "move": "{student} · session of {fromDate} {fromTime} to {toDate} {toTime}",
+        "none": "Nothing needs you right now",
         "package": "{student} · {track}",
         "session": "{student} · the session of {date}",
         "title": "Needs you"
@@ -3076,7 +3079,7 @@
         "newAccount": "You can create a new account with the same email, unless the account was banned."
       },
       "info": "Your personal data is deleted and your upcoming sessions are cancelled. Your ijazahs stay valid, and payment records are kept without your data as the law requires.",
-      "lede": "From the app: Account, then Delete account. If you no longer have the app, request the deletion here.",
+      "lede": "From the app: Account, then Account settings, then Delete account. If you no longer have the app, request the deletion here.",
       "refused": {
         "activeEnrollments": "You cannot delete your account now because you have ongoing enrollments. You can delete it once they end, or contact support to end them.",
         "pendingIjazahRequests": "You cannot delete your account now because you have ijazah requests still in progress. You can delete it once Administration has finished them, or contact support."

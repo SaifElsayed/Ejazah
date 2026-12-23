@@ -2,7 +2,7 @@
 // row in the day's order, from the same `teacher.today` answer; back returns to the day.
 import { router } from 'expo-router';
 
-import { NavHeader } from '../../../../design/primitives';
+import { EmptyState, NavHeader } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
@@ -13,6 +13,7 @@ export function RequiredAll() {
   const t = useT();
   const read = useTeacherToday();
   const day = read.data;
+  const required = day?.required ?? [];
   const retry = () => void read.refetch();
   return (
     <StackScreen
@@ -28,7 +29,12 @@ export function RequiredAll() {
       ) : (
         <>
           <OfflineNotice onRetry={retry} />
-          <RequiredRows rows={day.required ?? []} zone={day.timezone} />
+          {required.length === 0 ? (
+            // T269: the last one was done from here.
+            <EmptyState icon={{ name: 'check' }} title={t('teacher.today.required.none')} />
+          ) : (
+            <RequiredRows rows={required} zone={day.timezone} />
+          )}
         </>
       )}
     </StackScreen>

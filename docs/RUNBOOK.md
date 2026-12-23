@@ -841,7 +841,7 @@ needs no change to it. The steps of 12/1, on the host:
    e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: the
    Terms, the privacy policy and the deletion page answer there too, and
    nothing else of the API's; its DNS record comes first, or Caddy cannot get
-   its certificate) and `API_UPSTREAM` (the API's own address, as Caddy
+   its certificate; unset, that site alone answers nobody) and `API_UPSTREAM` (the API's own address, as Caddy
    reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.

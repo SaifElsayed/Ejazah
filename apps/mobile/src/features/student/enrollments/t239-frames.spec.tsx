@@ -351,6 +351,8 @@ describe('«أنهت الإدارة الاشتراك بعد الشكوى» (st13
     expect(texts()).not.toContain('انتهى لغياب المعلم');
     expect(texts()).not.toContain('أنهت الإدارة هذا الاشتراك');
     expect(texts()).toContain('تمت 3 من 8 حلقات');
+    // PR #185 r1 m4: over, so no bar of what is left.
+    expect(screen.queryByRole('progressbar')).toBeNull();
     expect(texts()).toContain(`ملاحظة الإدارة: ${NOTE}`);
     const all = texts().indexOf('كل الحلقات');
     expect(texts()[all + 1]).toBe('3');

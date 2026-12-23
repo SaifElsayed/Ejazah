@@ -527,6 +527,20 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       });
     });
 
+    it('the page once the last one is done: nothing is left, in words (T269)', async () => {
+      today().mockResolvedValue(day([NEXT], { hero: HERO, required: [] }));
+      const page = () => (
+        <QueryClientProvider client={queries}>
+          <RequiredAll />
+        </QueryClientProvider>
+      );
+      await inBothDirections(page, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'teacher.today.required.none')),
+        ).toBeTruthy();
+      });
+    });
+
     it('3 rows or fewer: no «عرض الكل»; none: no section', async () => {
       today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE] }));
       await renderIn('rtl', home());

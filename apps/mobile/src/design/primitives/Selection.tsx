@@ -7,6 +7,7 @@ import type { ColorScheme, ColorToken } from '../tokens';
 import { List, ListRow } from './Containers';
 import { InputGroup } from './Forms';
 import { Glyph } from './Icon';
+import { SheetScrollView } from './Overlays';
 import { border, opacity, pressed, radius, shadow, size, space, textCap } from './style';
 import { Words } from './Text';
 import type { Accessible, Content, IconName, IconSpec, Press } from './types';
@@ -554,8 +555,9 @@ export function Picker<Value extends string = string>({
       )}
       {/* T137: the options scroll past the list's height; a tap with the search's keyboard open
           chooses rather than only closing the keyboard. T267: in a page or a sheet that scrolls
-          too, a finger on the list moves the list. */}
-      <ScrollView
+          too, a finger on the list moves the list; T269: a pull on it, scrolled down, never the
+          sheet it stands in. */}
+      <SheetScrollView
         nestedScrollEnabled
         style={{ maxHeight: size['media-preview'] }}
         keyboardShouldPersistTaps="handled"
@@ -574,7 +576,7 @@ export function Picker<Value extends string = string>({
             ))}
           </List>
         )}
-      </ScrollView>
+      </SheetScrollView>
     </View>
   );
 }

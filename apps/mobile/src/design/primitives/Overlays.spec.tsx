@@ -31,7 +31,7 @@ import {
   renderIn,
   styleOf,
 } from './__tests__/harness';
-import { Button, Card, Dialog, Input, Menu, Sheet, SheetScrollView, Text } from './index';
+import { Button, Card, Dialog, Input, Menu, Picker, Sheet, SheetScrollView, Text } from './index';
 import { TALL_SHEET } from './Overlays';
 import { shadow } from './style';
 
@@ -574,6 +574,17 @@ describe('Sheet pull-down (R2 T213)', () => {
   const touchOutside = async (text: string) => {
     await fireEvent(screen.getByText(text), 'touchStartCapture');
   };
+  /** A touch that starts on `text`: the sheet sees it going in, then each scroll round it, coming out. */
+  const touchOn = async (text: string) => {
+    await touchOutside(text);
+    let scrolls = 0;
+    for (let node = screen.getByText(text).parent; node !== null; node = node.parent) {
+      if (node.type !== 'RCTScrollView') continue;
+      scrolls += 1;
+      await fireEvent(node, 'touchStart');
+    }
+    return scrolls;
+  };
   const shapes = [
     [
       'fixed',
@@ -660,7 +671,7 @@ describe('Sheet pull-down (R2 T213)', () => {
         expect(sheetY('اليوم')).toBeCloseTo(0);
         expect(onClose).not.toHaveBeenCalled();
         // The day's list is at its top: a pull that starts on it is the sheet's.
-        await fireEvent(scrollOf('اليوم'), 'touchStart');
+        await touchOn('اليوم');
         await pull(400);
         await flush(400);
         expect(onClose).toHaveBeenCalledTimes(1);
@@ -695,6 +706,59 @@ describe('Sheet pull-down (R2 T213)', () => {
       },
     );
   });
+
+  // 002:T269 (PR #185 r2 M1): a list inside a sheet stands inside the sheet's own scroll, which hears
+  // the same touch after it. A pull that brings a list back up closed the sheet and lost the choices.
+  const lists = [
+    [
+      'a Picker',
+      <Picker key="picker" options={[{ value: '8', label: '8:00' }]} onChange={() => undefined} />,
+    ],
+    [
+      'a list of its own',
+      <SheetScrollView key="list">
+        <Text>8:00</Text>
+      </SheetScrollView>,
+    ],
+  ] as const;
+  for (const [name, list] of lists) {
+    it(`leaves a pull on ${name} scrolled down to it, inside the sheet's own scroll`, async () => {
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+      const onClose = jest.fn();
+      await inBothDirections(
+        () => (
+          <Sheet open title="أضف موعدًا" onClose={onClose}>
+            <Text>يبدأ</Text>
+            {list}
+          </Sheet>
+        ),
+        async () => {
+          await opened('8:00');
+          // A phone sends a scroll to its own view alone; the library would pass it to the outer one.
+          expect(scrollOf('8:00').props['onScroll']).toBeInstanceOf(Function);
+          await scrollTo('8:00', 1200);
+          expect(await touchOn('8:00')).toBe(2);
+          await pull(60, 700);
+          await flush(400);
+          expect(onClose).not.toHaveBeenCalled();
+          // The sheet's own scroll down and the list at its top: the pull is still what it holds's.
+          await scrollTo('8:00', 0);
+          await scrollTo('يبدأ', 200);
+          await touchOn('8:00');
+          await pull(400);
+          await flush(400);
+          expect(onClose).not.toHaveBeenCalled();
+          // Both at their top: the sheet's.
+          await scrollTo('يبدأ', 0);
+          await touchOn('8:00');
+          await pull(400);
+          await flush(400);
+          expect(onClose).toHaveBeenCalledTimes(1);
+          onClose.mockReset();
+        },
+      );
+    });
+  }
 
   // Q3 (ب), the owner's word of 2026-12-13: a pull that starts on a text field is the field's (a
   // reason typed over several lines scrolls or selects); a pull elsewhere still closes the sheet.

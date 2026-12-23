@@ -284,7 +284,9 @@ describe('Checkout: the one payment summary (FR-358)', () => {
         expect(screen.queryByText(said(direction, 'common.track.recitation'))).toBeNull();
         expect(screen.getByText(said(direction, 'student.checkout.total'))).toBeTruthy();
         expect(screen.getByText(price(direction, 120_000))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.checkout.note.remedy', { gender: 'male' })),
+        ).toBeTruthy();
         // 002:T236 (round 1, 8): no gateway line.
         expect(screen.queryByText(/بطاقتك|card details/u)).toBeNull();
         expect(
@@ -340,9 +342,9 @@ describe('Checkout: the one payment summary (FR-358)', () => {
       withQueries(() => <Checkout />),
       async (_rendered, direction) => {
         expect(await screen.findByText(new RegExp(said(direction, label)))).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(
-          1,
-        );
+        expect(
+          screen.getAllByText(said(direction, 'student.checkout.note.remedy', { gender: 'male' })),
+        ).toHaveLength(1);
         expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Memorisation package:/)).toBeNull();
       },
     );
@@ -979,7 +981,9 @@ describe('Checkout: the paid assessment’s line (003:T141)', () => {
             said(direction, 'student.checkout.note.assessment', { gender: 'female' }),
           ),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.checkout.note.remedy', { gender: 'female' })),
+        ).toBeTruthy();
       },
     );
   });
@@ -996,6 +1000,10 @@ describe('Checkout: the paid assessment’s line (003:T141)', () => {
         `تبقى مواعيدك محجوزة حتى يصلك عرض ${gender === 'female' ? 'المعلمة' : 'الشيخ'}.`,
       );
       expect(await screen.findByText(line)).toBeTruthy();
+      // 002:T269: the make-up's line too.
+      const makeUp = said('rtl', 'student.checkout.note.remedy', { gender });
+      expect(makeUp).toContain(gender === 'female' ? 'إن غابت المعلمة' : 'إن غاب الشيخ');
+      expect(screen.getByText(makeUp)).toBeTruthy();
       expect(screen.queryByText(/يُخصم|يُسترد/u)).toBeNull();
       await cleanup();
     }

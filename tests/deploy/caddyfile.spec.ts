@@ -123,7 +123,7 @@ describe('the API’s host behind Cloudflare, deploy/Caddyfile (T188)', () => {
 
 // 002:T267: the legal pages on the domain itself.
 describe('the public site, deploy/Caddyfile (T267)', () => {
-  const webSite = blockAfter(joinedLines, '{$WEB_SITE} {');
+  const webSite = blockAfter(joinedLines, '{$WEB_SITE:web-site-unset.invalid:80} {');
 
   it('proxies the legal pages, their stylesheets and nothing else of the API’s', () => {
     const [pages = '', ...more] = webSite.filter((line) => line.startsWith('@pages '));
@@ -141,6 +141,12 @@ describe('the public site, deploy/Caddyfile (T267)', () => {
     expect(blockAfter(handled, 'reverse_proxy {$API_UPSTREAM} {')).toEqual([
       'header_up X-Forwarded-For {client_ip}',
     ]);
+  });
+
+  // T269 (PR #185 r2): a site with no name makes Caddy refuse the whole file, the API and the panel too.
+  it('has a name that answers nobody while WEB_SITE is unset, with no certificate to ask for', () => {
+    expect(webSite).not.toEqual([]);
+    expect(caddyfile).not.toContain('{$WEB_SITE} {');
   });
 
   it('opens the policy at the bare address and answers 404 elsewhere', () => {

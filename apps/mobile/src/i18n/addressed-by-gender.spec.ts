@@ -18,13 +18,17 @@ const NOT_AFTER_SIGN_IN: readonly { readonly at: string; readonly why: string }[
   { at: 'onboarding.role.', why: 'the choice of the role, before the gender is asked' },
   { at: 'onboarding.profile.', why: 'the screen that asks the gender' },
   { at: 'onboarding.restart', why: 'an onboarding that could not end' },
-  { at: 'common.update.', why: 'the update screen, which may open before account.me answers' },
   { at: 'session.assessment.end.refundFree', why: 'the student’s own words, said to the platform' },
 ];
 
 /** Commands to a man, each with the pronouns it takes («حدّثها»), «و» or «ف» before it («وادفع»). */
 const COMMANDS =
   'اختر اكتب ادفع أضف ارفع احجز أكمل جرّب حاول اضغط ابحث انتظر راجع تواصل سجّل ثبّت ابدأ استخدم أوقف أرسل افتح اقرأ عد حدّث عدّل صف صوّر اطلب اسحب اسمح أغلق أدخل راسل اقبل بدّل أبقِ رُدّ جدّد تأكد تحقق ألغِ قدّم أنشئ أبلغ اطّلع أعد ارفض وافق اترك'.split(
+    ' ',
+  );
+/** The same commands to a woman (T269): none may reach a man. */
+const HER_COMMANDS =
+  'اختاري اكتبي ادفعي أضيفي ارفعي احجزي أكملي جرّبي حاولي اضغطي ابحثي انتظري راجعي تواصلي سجّلي ثبّتي ابدئي استخدمي أوقفي أرسلي افتحي اقرئي عودي حدّثي عدّلي صفي صوّري اطلبي اسحبي اسمحي أغلقي أدخلي راسلي اقبلي بدّلي أبقي رُدّي جدّدي تأكدي تحققي ألغي قدّمي أنشئي أبلغي اطّلعي أعيدي ارفضي وافقي اتركي'.split(
     ' ',
   );
 /** What a man is told he does, where no third person says the same word in these lines. */
@@ -35,6 +39,10 @@ const command = new RegExp(
   `(?<!${LETTER})(?:[وف]?(?:${COMMANDS.join('|')})(?:ها|ه|هما)?|[وف]?(?:${ADDRESSES.join('|')}))(?!${LETTER})`,
   'u',
 );
+const herCommand = new RegExp(
+  `(?<!${LETTER})(?:[وف]?(?:${HER_COMMANDS.join('|')})(?:ها|ه|هما)?|أنتِ|[وف]?(?:تريدين|تستطيعين|ستستمرين|تزالين|تجدينها|لتحجزي|لتكملي))(?!${LETTER})`,
+  'u',
+);
 /** Lines that hold one of the words in another sense: a passive or a statement, read by a person. */
 const ANOTHER_SENSE: Partial<Record<string, string>> = {
   'money.dues.deductionsLede': 'رُدّ: the amount was refunded',
@@ -42,7 +50,7 @@ const ANOTHER_SENSE: Partial<Record<string, string>> = {
 };
 
 /** Every value a template may ask for; a selector it names takes each of its branches in turn. */
-function renderings(key: MessageKey): string[] {
+function renderings(key: MessageKey, reader: 'female' | 'male' = 'female'): string[] {
   const template = templateOf(key);
   const branches = [...template.matchAll(/\{(\w+), select,/gu)].map(([, name]) => name as string);
   const selectors = [...new Set(branches)].filter((name) => name !== 'you' && name !== 'gender');
@@ -62,7 +70,7 @@ function renderings(key: MessageKey): string[] {
           has: () => true,
           get: (held, name) =>
             name === 'you' || name === 'gender'
-              ? 'female'
+              ? reader
               : (held[String(name)] ?? held['count'] ?? 0),
         }),
       ),
@@ -123,6 +131,23 @@ describe('a woman is never addressed as a man (002:T265)', () => {
     for (const line of ['اختاري يومًا', 'راجعي الملخص وادفعي', 'أنتِ تشاركين', 'تراجع الإدارة']) {
       expect(command.test(line)).toBe(false);
     }
+    for (const line of ['اختاري يومًا', 'راجعي الملخص وادفعي', 'أنتِ تشاركين', 'حدّثيها الآن']) {
+      expect(herCommand.test(line)).toBe(true);
+    }
+    for (const line of ['اختر يومًا', 'راجع الملخص وادفع', 'أنت تشارك', 'أُلغي الموعد']) {
+      expect(herCommand.test(line)).toBe(false);
+    }
+  });
+});
+
+describe('a man is never addressed as a woman (002:T269)', () => {
+  it('in any line the app uses, in any of its branches', () => {
+    const wrong = usedKeys().flatMap((key) =>
+      [...new Set(renderings(key, 'male'))]
+        .filter((line) => herCommand.test(line))
+        .map((line) => `${key}: ${line}`),
+    );
+    expect(wrong).toEqual([]);
   });
 });
 

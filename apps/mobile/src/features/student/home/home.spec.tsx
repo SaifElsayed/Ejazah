@@ -361,6 +361,13 @@ describe('Main (003:T137)', () => {
       expect(titles()).toEqual(wanted);
     });
 
+    it('the page once the last one is done: nothing is left, in words (T269)', async () => {
+      answer(home({ required: [] }));
+      await inBothDirections(within(<RequiredAll />), async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'student.home.required.none'))).toBeTruthy();
+      });
+    });
+
     it('the page of a failed read: the usual error with its retry', async () => {
       mockApi.api.enrollments.home.query.mockRejectedValue(new Error('down'));
       await renderIn('rtl', within(<RequiredAll />)());

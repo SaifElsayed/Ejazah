@@ -108,6 +108,8 @@ async function touchScrolled(text: string, y?: number) {
       },
     });
   }
+  // The sheet sees the touch on its way in, before the list does.
+  await fireEvent(list, 'touchStartCapture');
   await fireEvent(list, 'touchStart');
 }
 

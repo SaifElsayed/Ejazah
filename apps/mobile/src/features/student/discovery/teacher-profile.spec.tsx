@@ -274,6 +274,10 @@ describe('TeacherProfile', () => {
     await inBothDirections(profile, async (rendered, direction) => {
       expect(await screen.findByText(full.displayName)).toBeTruthy();
       expect(imagesOf(rendered)).toEqual([PHOTO]);
+      // PR #185 r1 m24: the photo stands at the top of the name and the tracks, not in their middle.
+      let row = screen.getByRole('button', { name: said(direction, 'account.photo.view') }).parent;
+      while (row !== null && styleOf(row)['flexDirection'] !== 'row') row = row.parent;
+      expect(styleOf(row!)['alignItems']).toBe('flex-start');
       // (36): no «ذكر»; (50ب): the tracks in place of the subjects.
       expect(screen.queryByText(said(direction, 'common.gender.male'))).toBeNull();
       expect(

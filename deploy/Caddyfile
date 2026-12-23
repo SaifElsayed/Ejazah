@@ -11,7 +11,9 @@
 #   API_ORIGIN        the API's origin, which the panel calls
 #   STORAGE_ORIGIN    the object storage's origin, which its signed links name
 #   API_SITE          the API's own address, e.g. api.<domain>
-#   WEB_SITE          the public site's address: <domain> itself
+#   WEB_SITE          the public site's address: <domain> itself. Unset, that site answers nobody
+#                     and the other two go on (T269): without the name, Caddy refuses the whole
+#                     file, and a restart would take the API and the panel down with it
 #   SENTRY_ORIGIN     the origin the panel's crash reports go to; the one that may be unset
 #   API_UPSTREAM      where Caddy reaches the API: 127.0.0.1:<PORT> on the same host, the API
 #                     container's name and port on a Docker network
@@ -48,7 +50,7 @@
 # the Terms, the privacy policy and the account's deletion, with the stylesheets they load, all the
 # API's own. Nothing else of the API answers here: no call, no upload, no webhook. The bare address
 # opens the privacy policy until the site has a home page.
-{$WEB_SITE} {
+{$WEB_SITE:web-site-unset.invalid:80} {
 	@pages path /terms /privacy /delete-account /delete-account/confirm /public/design/*
 	handle @pages {
 		reverse_proxy {$API_UPSTREAM} {

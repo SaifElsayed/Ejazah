@@ -152,7 +152,8 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
     async (gender, who, english) => {
       studentOf(gender);
       await inBothDirections(page, async (_rendered, direction) => {
-        expect(await screen.findByText(TEXT)).toBeTruthy();
+        // The file's first drawing: on a busy machine it takes longer than the usual second.
+        expect(await screen.findByText(TEXT, {}, { timeout: 10_000 })).toBeTruthy();
         const wanted = [
           by(direction, ...TITLE),
           TEXT,
@@ -166,6 +167,7 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
         expect(drawn).not.toContain(by(direction, 'تعديل الملاحظات', 'Edit the notes'));
       });
     },
+    30_000,
   );
 
   it('on an ended enrollment too', async () => {

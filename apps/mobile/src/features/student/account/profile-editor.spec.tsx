@@ -283,6 +283,25 @@ describe('StudentProfileEditor', () => {
       });
     });
 
+    it('one that cannot be read says so; the retry reads its link again (T269)', async () => {
+      await inBothDirections(withPhoto, async (_rendered, direction) => {
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'account.photo.view') }),
+        );
+        const photo = () =>
+          screen.queryByRole('image', { name: said(direction, 'account.photo.yours') });
+        await fireEvent(photo()!, 'error');
+        expect(photo()).toBeNull();
+        expect(screen.getByText(said(direction, 'account.photo.failed'))).toBeTruthy();
+        mockApi.api.account.me.query.mockClear();
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.action.retry') }),
+        );
+        expect(photo()).not.toBeNull();
+        expect(mockApi.api.account.me.query).toHaveBeenCalled();
+      });
+    });
+
     it('its pencil opens the same sheet', async () => {
       await renderIn('rtl', withPhoto());
       await fireEvent.press(button('account.photo.view'));
