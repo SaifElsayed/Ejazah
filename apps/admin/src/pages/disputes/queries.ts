@@ -8,6 +8,7 @@ import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tansta
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 export type DisputesPage = Awaited<ReturnType<Api['disputes']['list']['query']>>;
@@ -53,10 +54,13 @@ export function useDisputeChat(disputeId: string) {
   });
 }
 
-/** Reads the queue and the disputes again after a ruling or a revision. */
+/** Reads the queue, the disputes and the side list's counts (L7-4) again after a ruling or a revision. */
 function useReread() {
   const queries = useQueryClient();
-  return () => queries.invalidateQueries({ queryKey: DISPUTES });
+  return () => {
+    void queries.invalidateQueries({ queryKey: HOME });
+    return queries.invalidateQueries({ queryKey: DISPUTES });
+  };
 }
 
 export function useResolve() {

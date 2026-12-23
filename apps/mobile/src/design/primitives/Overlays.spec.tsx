@@ -121,6 +121,9 @@ describe('Sheet', () => {
           while (node !== null && node.type !== 'RCTScrollView') node = node.parent;
           return node !== null;
         };
+        // 002:T283: it scrolls to the sheet's own edges, so a chosen day's shadow is not cut at its side.
+        const body = nodesOf(rendered).find((node) => node.type === 'RCTScrollView');
+        expect(styleOf(body ?? { props: {} })['marginHorizontal']).toBe(-tokens.layout.gutter);
         expect(scrolls('الأيام')).toBe(true);
         expect(scrolls('اختر موعدك')).toBe(false);
         expect(scrolls('مرتان أسبوعيًا')).toBe(false);
@@ -328,6 +331,109 @@ describe('Menu', () => {
       },
       'dark',
     );
+  });
+
+  // The board's `.popover button` (st100): the choices' words start on one line, not each centred.
+  it('starts the words of its choices on one line, checked or not', async () => {
+    await inBothDirections(
+      () => (
+        <Menu
+          open
+          onClose={() => undefined}
+          anchor={{ top: 100, end: 20 }}
+          items={[
+            { label: 'الكل', onPress: () => undefined, checked: true },
+            { label: 'حفص عن عاصم', onPress: () => undefined, checked: false },
+          ]}
+        />
+      ),
+      () => {
+        for (const row of screen.getAllByRole('menuitem')) {
+          expect(styleOf(row)).toMatchObject({ flexDirection: 'row' });
+          expect(styleOf(row)['justifyContent']).toBeUndefined();
+        }
+      },
+    );
+  });
+
+  // L10-4 (deep review 3): the filter's riwaya menu ran off the screen's foot, Hafs with it.
+  describe('with little room under its row', () => {
+    const window = Dimensions.get('window');
+    const BARS = { top: 24, bottom: 48 };
+    const LINE = tokens.size.touch;
+    const EDGES = 2 * tokens.space['2'] + 2 * tokens.borderWidth.menu;
+    const FLOOR = window.height - BARS.bottom - tokens.space['1'];
+    const lines = (count: number) =>
+      Array.from({ length: count }, (_, index) => ({
+        label: `سطر ${String(index)}`,
+        onPress: () => undefined,
+      }));
+    const at = (count: number, top: number, over?: number, insets = BARS as EdgeInsets) => (
+      <SafeAreaInsetsContext.Provider value={insets}>
+        <Menu
+          open
+          onClose={() => undefined}
+          anchor={{ top, end: 20, ...(over === undefined ? {} : { over }) }}
+          items={lines(count)}
+        />
+      </SafeAreaInsetsContext.Provider>
+    );
+    const scrollsIn = (rendered: Parameters<typeof nodesOf>[0]) =>
+      nodesOf(rendered).find((node) => node.type === 'RCTScrollView')?.props['scrollEnabled'];
+
+    it('fits under it: there, with nothing to scroll', async () => {
+      const top = FLOOR - (3 * LINE + EDGES);
+      await inBothDirections(
+        () => at(3, top, top - LINE),
+        (rendered) => {
+          expect(styleOf(panelOf(rendered))).toMatchObject({ top, end: 20 });
+          expect(scrollsIn(rendered)).toBe(false);
+        },
+      );
+    });
+
+    it('one more line than fits: up from the row’s own top, all of it in sight', async () => {
+      const top = FLOOR - (3 * LINE + EDGES);
+      await inBothDirections(
+        () => at(4, top, top - LINE),
+        (rendered) => {
+          expect(styleOf(panelOf(rendered))['top']).toBe(top - LINE - (4 * LINE + EDGES));
+          expect(scrollsIn(rendered)).toBe(false);
+        },
+      );
+    });
+
+    it('taller than either side: the side with more room, to the phone’s bar, and it scrolls', async () => {
+      const top = FLOOR - LINE;
+      const over = top - LINE;
+      await inBothDirections(
+        () => at(40, top, over),
+        (rendered) => {
+          const first = BARS.top + tokens.space['1'];
+          expect(styleOf(panelOf(rendered))).toMatchObject({ top: first, maxHeight: over - first });
+          expect(scrollsIn(rendered)).toBe(true);
+        },
+      );
+      await inBothDirections(
+        () => at(40, 200, 200 - LINE),
+        (rendered) => {
+          expect(styleOf(panelOf(rendered))).toMatchObject({ top: 200, maxHeight: FLOOR - 200 });
+          expect(scrollsIn(rendered)).toBe(true);
+        },
+      );
+    });
+
+    it('larger text: what it holds is measured, and turns it up', async () => {
+      const top = FLOOR - (3 * LINE + EDGES);
+      const rendered = await renderIn('rtl', at(3, top, top - LINE));
+      expect(styleOf(panelOf(rendered))['top']).toBe(top);
+      const content = 3 * LINE + 2 * tokens.space['2'] + 30;
+      await fireEvent(screen.getAllByRole('menuitem')[0]!, 'contentSizeChange', 200, content);
+      expect(styleOf(panelOf(rendered))['top']).toBe(
+        top - LINE - content - 2 * tokens.borderWidth.menu,
+      );
+      await rendered.unmount();
+    });
   });
 
   it('appears at once, with no animation (T198)', async () => {

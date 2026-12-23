@@ -315,6 +315,27 @@ describe('003:T139: «اليوم»’s rows, hero and next sessions', () => {
     expect(teacherTodayOutput.parse(answer)).toEqual(answer);
   });
 
+  // Review 3, L2-1: a field of its own, so an installed app, which does not know it, keeps the day.
+  it('answers the students’ claims waiting on the teacher, left out by an older app', () => {
+    const assessmentClaimsWaiting = [
+      {
+        enrollmentId: ids.enrollment,
+        sessionId: session.sessionId,
+        startsAt: session.startsAt,
+        student: today.student,
+        answerBy: '2026-11-09T15:45:00.000Z',
+      },
+    ];
+    const answer = { ...day, sessions: [today] };
+    expect(teacherTodayOutput.parse({ ...answer, assessmentClaimsWaiting })).toEqual({
+      ...answer,
+      assessmentClaimsWaiting,
+    });
+    expect(teacherTodayOutput.parse(answer)).not.toHaveProperty('assessmentClaimsWaiting');
+    const known = teacherTodayOutput.omit({ assessmentClaimsWaiting: true });
+    expect(known.parse({ ...answer, assessmentClaimsWaiting })).toEqual(known.parse(answer));
+  });
+
   // 002:T243 (diff D, the API flag of #12): what T140's count reads for «الحلقة n من m», optional.
   it('answers a session its enrollment’s placed sessions, and still parses without them', () => {
     const placed = [{ startsAt: session.startsAt, status: 'scheduled', counts: false }];

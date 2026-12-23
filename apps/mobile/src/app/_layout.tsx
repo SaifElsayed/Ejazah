@@ -102,6 +102,7 @@ import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
 import { TermsNotice } from '../features/shared/terms-notice';
 import { UpdateRequired } from '../features/shared/update';
+import { CHECKOUT_FAILED_ROUTE } from '../features/student/checkout/outcome';
 import { ENROLLMENT_ROUTE } from '../features/student/enrollments/api';
 import { STUDENT_NOTIFICATIONS_ROUTE } from '../features/student/home/notifications';
 import { STUDENT_PRE_SESSION_ROUTE } from '../features/student/sessions/api';
@@ -224,7 +225,11 @@ function pushTapsOf(session: SessionState): PushTaps | undefined {
   if (session.kind !== 'signed-in') return undefined;
   if (session.landing === 'student_home') {
     return {
-      targets: { session: STUDENT_PRE_SESSION_ROUTE, enrollment: ENROLLMENT_ROUTE },
+      targets: {
+        session: STUDENT_PRE_SESSION_ROUTE,
+        enrollment: ENROLLMENT_ROUTE,
+        failedPayment: CHECKOUT_FAILED_ROUTE,
+      },
       centre: STUDENT_NOTIFICATIONS_ROUTE,
     };
   }

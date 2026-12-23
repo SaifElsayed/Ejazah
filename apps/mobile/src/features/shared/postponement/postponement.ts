@@ -29,7 +29,7 @@ import type { MessageKey } from '../../../i18n';
 import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { useReasonKey } from '../sessions/keyed-reason';
 import { participantReasonOf } from '../sessions/reason';
 
@@ -86,8 +86,7 @@ export function usePostpone(enrollmentId: string): Postpone {
   const { client } = useApi();
   const key = useReasonKey();
   const queries = useQueryClient();
-  const readAgain = (ids: readonly string[]) =>
-    queries.invalidateQueries({ predicate: (query) => keyHoldsAny(query.queryKey, ids) });
+  const readAgain = (ids: readonly string[]) => readAgainAfterAct(queries, ids);
   return {
     async postpone(text) {
       const reason = participantReasonOf(text);

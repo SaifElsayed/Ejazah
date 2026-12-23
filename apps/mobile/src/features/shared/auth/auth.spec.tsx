@@ -12,7 +12,8 @@
 // beneath it draws React Navigation's light default.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { addSeconds } from '@ijazah/time';
-import { act, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
+import { secondsUntil } from '@ijazah/time/calendar';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react-native';
 import { AccessibilityInfo, Animated, Easing, Platform } from 'react-native';
 
 import {
@@ -899,6 +900,97 @@ describe('the one-time code’s wait and errors (T194, T203)', () => {
     await fireEvent.press(screen.getByRole('link', { name: ar('auth.otp.resend') }));
     expect(await screen.findByText(waitingLine('rtl', 110))).toBeTruthy();
     expect(screen.queryByRole('link', { name: ar('auth.otp.resend') })).toBeNull();
+  });
+});
+
+// Deep review 3, L6-6: a code request refused for the wait between two codes opens the code's page
+// all the same, with that wait; no other refusal does.
+describe('a code sent a moment ago (L6-6)', () => {
+  const NOW = new Date('2026-12-23T10:00:00.000Z');
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW, advanceTimers: true });
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const EMAIL = 'amal@example.com';
+  const PASSWORD = 'a long secret';
+  const seconds = { path: 'retryAfterSeconds', code: '75' };
+  const refusal = (cause?: string) =>
+    apiError(
+      'RATE_LIMITED',
+      cause === undefined ? [seconds] : [seconds, { path: 'cause', code: cause }],
+    );
+  const askSignUp = async () => {
+    await renderIn('rtl', <EmailSignUp />);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.email')), EMAIL);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.password')), PASSWORD);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.confirmPassword')), PASSWORD);
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.emailSignUp.sendCode') }));
+  };
+  const askReset = async () => {
+    await renderIn('rtl', <ForgotPassword />);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.email')), EMAIL);
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.forgotPassword.sendCode') }));
+  };
+  const cases = [
+    [
+      'the sign-up',
+      askSignUp,
+      () => mockApi.api.auth.email.requestSignUpCode.mutate,
+      '/(auth)/otp',
+      PASSWORD,
+    ],
+    [
+      'the forgotten password',
+      askReset,
+      () => mockApi.api.auth.email.requestPasswordReset.mutate,
+      '/(auth)/reset-password',
+      undefined,
+    ],
+  ] as const;
+
+  it.each(cases)(
+    '%s opens the code’s page with the wait left',
+    async (...[, ask, request, route, password]) => {
+      clearPendingEmail();
+      request().mockRejectedValue(refusal('resend_wait'));
+      await ask();
+      await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith(route));
+      const pending = getPendingEmail();
+      expect(pending).toMatchObject({ email: EMAIL });
+      expect(pending?.password).toBe(password);
+      const left = secondsUntil(pending?.nextCodeAt ?? '', NOW);
+      expect(left).toBeGreaterThanOrEqual(75);
+      expect(left).toBeLessThan(80);
+      expect(
+        screen.queryByText(said('rtl', 'common.state.rateLimitedIn', { count: 2 })),
+      ).toBeNull();
+    },
+  );
+
+  it.each(cases)('%s stays for a rate limit, a lockout or a cap', async (...[, ask, request]) => {
+    for (const cause of [undefined, 'lockout', 'daily_cap']) {
+      clearPendingEmail();
+      request().mockRejectedValue(refusal(cause));
+      await ask();
+      expect(
+        await screen.findByText(said('rtl', 'common.state.rateLimitedIn', { count: 2 })),
+      ).toBeTruthy();
+      expect(mockNavigate).not.toHaveBeenCalled();
+      expect(getPendingEmail()).toBeNull();
+      await cleanup();
+    }
+  });
+
+  it('the sign-in says a mistyped address under its field, and sends nothing', async () => {
+    await renderIn('rtl', <EmailSignIn />);
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.email')), 'amal@example');
+    await fireEvent.changeText(screen.getByLabelText(ar('auth.field.password')), PASSWORD);
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.emailSignIn.signIn') }));
+    expect(await screen.findByText(ar('auth.field.emailInvalid'))).toBeTruthy();
+    expect(mockApi.api.auth.email.signIn.mutate).not.toHaveBeenCalled();
   });
 });
 

@@ -14,9 +14,10 @@
 // T098 (App Store 5.1.1(v)): with the tabs closed, an applicant deletes from the status (in review,
 // a document asked for, rejected) and from the request for a document: «حذف الحساب» at the foot
 // opens the teacher's deletion; the approved screen leads to the tabs, whose account has its own.
+import { QUALIFICATION_MAX_LENGTH } from '@ijazah/contracts';
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import {
@@ -179,6 +180,25 @@ describe('ApplySubjects, the tracks step (002:T209)', () => {
     );
   });
 
+  // Deep review 3, L7-11.
+  it('says the qualification’s limit under it once it is passed, spaces around it aside', async () => {
+    const said500 = ar('teacher.profile.qualificationTooLong', { max: QUALIFICATION_MAX_LENGTH });
+    updateApplication({
+      tracks: ['recitation'],
+      qualification: ` ${'أ'.repeat(QUALIFICATION_MAX_LENGTH)} `,
+    });
+    await renderIn('rtl', withQueries(() => <ApplySubjects />)());
+    expect(screen.queryByText(said500)).toBeNull();
+    await act(async () =>
+      updateApplication({ qualification: 'أ'.repeat(QUALIFICATION_MAX_LENGTH + 1) }),
+    );
+    expect(screen.getByText(said500)).toBeTruthy();
+    expect(
+      screen.getByRole('button', { name: ar('teacher.application.tracks.next') }).props
+        .accessibilityState,
+    ).toMatchObject({ disabled: true });
+  });
+
   it('goes on only once a track is chosen and the qualification written, holding the tracks in order', async () => {
     await renderIn('rtl', withQueries(() => <ApplySubjects />)());
     const next = () => screen.getByRole('button', { name: ar('teacher.application.tracks.next') });
@@ -277,10 +297,46 @@ describe('ApplyDocuments', () => {
     expect(mockNavigate).not.toHaveBeenCalledWith('/(teacher)/application/ijazahs');
   });
 
+  // Deep review 3, L7-1: the limit is the setting's, named on the row and checked before the upload.
+  it('names the limit, and refuses a larger PDF before sending it', async () => {
+    const limit = 5 * 1024 * 1024;
+    const config = await mockApi.value.client.publicConfig();
+    mockApi.value.client.publicConfig.mockResolvedValue({ ...config, uploadMaxBytes: limit });
+    chosen(['ijazah_track']);
+    mockPick.mockResolvedValue(pdf('id.pdf', limit + 1));
+    await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
+    const hint = ar('common.file.pdfUpTo', {
+      size: ar('common.file.sizeMb', { size: formatNumber(5, 'ar') }),
+    });
+    expect(await screen.findByText(hint)).toBeTruthy();
+    const upload = () => screen.getByText(ar('teacher.application.documents.identityUpload'));
+    await fireEvent.press(upload());
+    expect(await screen.findByText(ar('chat.thread.tooLarge'))).toBeTruthy();
+    expect(mockApi.value.client.uploadDocument).not.toHaveBeenCalled();
+    expect(getApplication().identity).toBeUndefined();
+
+    mockPick.mockResolvedValue(pdf('id.pdf', limit));
+    await fireEvent.press(upload());
+    await waitFor(() => expect(getApplication().identity).toBeDefined());
+  });
+
+  it.each([
+    ['PAYLOAD_TOO_LARGE', 'chat.thread.tooLarge'],
+    ['VALIDATION_FAILED', 'common.file.notPdf'],
+  ] as const)('says the server’s %s in its own words (L7-1)', async (code, key) => {
+    chosen(['ijazah_track']);
+    mockPick.mockResolvedValue(pdf('id.pdf'));
+    mockApi.value.client.uploadDocument.mockRejectedValueOnce(apiError(code));
+    await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
+    await fireEvent.press(screen.getByText(ar('teacher.application.documents.identityUpload')));
+    expect(await screen.findByText(ar(key))).toBeTruthy();
+    expect(getApplication().identity).toBeUndefined();
+  });
+
   it('waits for the identity PDF, and says so in place when the upload is refused', async () => {
     chosen(['ijazah_track']);
     mockPick.mockResolvedValue(pdf('id.pdf'));
-    mockApi.value.client.uploadDocument.mockRejectedValueOnce(apiError('PAYLOAD_TOO_LARGE'));
+    mockApi.value.client.uploadDocument.mockRejectedValueOnce(apiError('INTERNAL'));
     await renderIn('rtl', withQueries(() => <ApplyDocuments />)());
     await fireEvent.press(
       screen.getByRole('button', { name: ar('teacher.application.documents.next') }),

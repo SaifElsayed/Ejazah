@@ -5,7 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 import { Text } from 'react-native';
 
-import { inBothDirections } from '../../design/primitives/__tests__/harness';
+import { pageInBothDirections as inBothDirections } from '../../design/primitives/__tests__/harness';
 import { translate } from '../../i18n';
 import { AvailabilityEmpty } from './availability';
 import { TeacherHomeEmpty } from './home';

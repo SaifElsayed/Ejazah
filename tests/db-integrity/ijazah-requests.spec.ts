@@ -657,6 +657,25 @@ async function seenWaitingOnLock(): Promise<void> {
   throw new Error('no backend waited on a lock');
 }
 
+// Review 3, L3-1 (the owner, 2026-12-23): the request stays open to the teacher, with no name.
+describe('a gender corrected after the programme', () => {
+  it('previews no name and says so; the send is taken, and the name stays the certificate’s own', async () => {
+    const w = await world();
+    const input = { enrollmentId: w.enrollmentId, completionDate: '2026-11-01' };
+    expect(await requests.preview(w.teacherId, input)).toMatchObject({
+      studentName: 'مريم بنت أحمد',
+    });
+    await db.query(`UPDATE users SET gender = 'female' WHERE id = $1`, [w.studentId]);
+    expect(await requests.preview(w.teacherId, input)).toMatchObject({
+      studentName: null,
+      studentNameWithheld: true,
+    });
+    const sent = await send(w);
+    expect(Object.keys(sent).sort()).toEqual(['requestId', 'status']);
+    expect(sent.status).toBe('pending');
+  });
+});
+
 describe("the student's deletion and the enrollment reads (T006, Q14 (a), Q4 (a))", () => {
   it('closes the open request, clears its key on the transaction, removes the file after the commit', async () => {
     const w = await world();

@@ -25,6 +25,7 @@ import { inBothDirections, renderIn, unmarked } from '../../../design/primitives
 import { type Locale, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
+import { firstNameOf } from '../../../lib/party';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import type { PushBinding } from '../../shared/push';
 import { STUDENT_HOME_QUERY_KEY } from './api';
@@ -231,7 +232,7 @@ describe('Main (003:T137)', () => {
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
       expect(
         await screen.findByText(
-          said(direction, 'student.home.greetingName', { name: female.displayName }),
+          said(direction, 'student.home.greetingName', { name: firstNameOf(female.displayName) }),
         ),
       ).toBeTruthy();
       expect(
@@ -704,7 +705,9 @@ describe('Main (003:T137)', () => {
     answer({ enrolled: true, required: [], upcoming: [] });
     await renderIn('rtl', within(<Main />)());
     expect(
-      await screen.findByText(ar('student.home.greetingName', { name: female.displayName })),
+      await screen.findByText(
+        ar('student.home.greetingName', { name: firstNameOf(female.displayName) }),
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(ar('student.home.start.title'))).toBeNull();
     expect(screen.queryByText(ar('student.home.nextSession'))).toBeNull();
@@ -794,7 +797,9 @@ describe('StudentHomeEmpty (003:T137, FR-416)', () => {
       within(<StudentHomeEmpty student={student} />),
       (_rendered, direction) => {
         expect(
-          screen.getByText(said(direction, 'student.home.greetingName', { name: student.name })),
+          screen.getByText(
+            said(direction, 'student.home.greetingName', { name: firstNameOf(student.name) }),
+          ),
         ).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.home.start.title'))).toBeTruthy();
         for (const step of ['step1', 'step2', 'step3'] as const) {

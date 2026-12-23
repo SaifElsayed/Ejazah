@@ -194,14 +194,6 @@ function TeacherPayoutsPanel({ detail }: { readonly detail: PayoutsDetail }) {
             </span>
           </span>
         )}
-        {/* 003:T149 (DEC-162): beside the amount, not in it. */}
-        {release.absences_piasters === undefined ? null : (
-          <span>
-            {t('admin.money.payouts.ending.absences', {
-              amount: pounds(piasters(release.absences_piasters)),
-            })}
-          </span>
-        )}
         {release.orders.length > 1 || only?.charged === undefined ? null : (
           <span>
             {t('admin.money.payouts.detail.charged', {

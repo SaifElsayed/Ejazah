@@ -87,7 +87,8 @@ mode does not: a lighter red reaching at least 4.5:1 on the dark surfaces. Nothi
 
 `duration.fast` (120ms) for state changes, `duration.base` (200ms) for entering surfaces (scrim,
 dialog, admin detail panel), `duration.slow` (280ms) for a sheet. Easings: standard, enter, exit.
-A press gives slightly (`motion.press-scale`). Motion confirms; it does not perform. Respect
+The tab bar's
+pages turn in 300 ms (FR-207). A press gives slightly (`motion.press-scale`). Motion confirms; it does not perform. Respect
 reduce-motion: everything stops.
 
 ## States

@@ -7,7 +7,7 @@
 // before approval; the teacher's standing with its reason. Approve once with a key; reject with a
 // trimmed reason; each refusal in its own words. The bar and its lift on the request's student, with
 // `already_barred` and `not_barred` in their own words. The sidebar's two entries.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
@@ -236,6 +236,23 @@ describe("a request's detail (FR-604, Q-P1 (a))", () => {
         expect(openPdf).not.toHaveBeenCalled();
       },
     );
+  });
+
+  // Review 3, L3-1 (the owner, 2026-12-23): the administrator decides knowing it.
+  it('says a party’s gender was corrected after the track, in both languages, and nothing otherwise', async () => {
+    const api = fakeApi();
+    api.ijazahRequests.get.query.mockResolvedValue({ ...detail, genderCorrected: true });
+    await inBothLocales(
+      () => open(api, `/ijazah-requests?request=${R1}`),
+      async (t) => {
+        const panel = await detailPanel(t);
+        expect(panel.getByText(t('admin.ijazahRequests.detail.genderCorrected'))).toBeTruthy();
+      },
+    );
+    cleanup();
+    open(fakeApi(), `/ijazah-requests?request=${R1}`);
+    const panel = await detailPanel(ar);
+    expect(panel.queryByText(ar('admin.ijazahRequests.detail.genderCorrected'))).toBeNull();
   });
 
   it('says the student has not given a name yet, and that an erased signature is gone', async () => {

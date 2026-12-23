@@ -10,7 +10,8 @@
 //   that have none (`generateMonths`), both or neither.
 // - `DecideComplaintDialog`: a complaint of a teacher's absence decided three ways, each with what
 //   it does; the answer said in place, with the new case's link when the answer names one.
-// Neither says a closing is final (Q1 (a)); neither names an amount (R-MONEY-6).
+// Neither says a closing is final (Q1 (a)), but what ends or cancels the enrollment says that it cannot
+// be undone (L7-3 of the third review: nothing reopens it); neither names an amount (R-MONEY-6).
 import {
   adminReason,
   type CaseDetail,

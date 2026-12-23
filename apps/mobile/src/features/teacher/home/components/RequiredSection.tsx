@@ -2,13 +2,17 @@
 // each with its real deadline and opening where it is done.
 // 002:T266 (PR #185 r1 M21; P66): taken out of `TeacherHome`; «عرض الكل (n)» opens the page of them all
 // (`RequiredAll`) in the same order.
-import type { TeacherHomeRow } from '@ijazah/contracts';
+// Review 3, L2-1: a student's claim that the assessment did not happen (`assessmentClaimsWaiting`, a
+// field of its own) is a row too, at its deadline's place and counted with the rest; its button opens
+// the lesson's page, where it is answered.
+import type { TeacherHomeRow, TeacherTodayOutput } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { IconTile, List, ListRow, Section, Text } from '../../../../design/primitives';
+import { Button, IconTile, List, ListRow, Section, Text } from '../../../../design/primitives';
 import type { IconName } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
+import { useMe } from '../../../../lib/account';
 import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
 import { openPage } from '../../../../lib/navigate';
@@ -43,6 +47,24 @@ function openRow(row: TeacherHomeRow): void {
   else openEnrollment(row.enrollmentId);
 }
 
+/** A student's claim that the assessment did not happen, waiting on the teacher. */
+type ClaimWaiting = NonNullable<TeacherTodayOutput['assessmentClaimsWaiting']>[number];
+
+/** A row of the list: one of the server's, or a claim waiting on the teacher. */
+export type RequiredItem = { readonly row: TeacherHomeRow } | { readonly claim: ClaimWaiting };
+
+/** The day's rows and claims, the nearest deadline first, a row before a claim due with it. */
+export function requiredItems(
+  day: Pick<TeacherTodayOutput, 'required' | 'assessmentClaimsWaiting'> | undefined,
+): readonly RequiredItem[] {
+  const dueOf = (item: RequiredItem) =>
+    Date.parse('claim' in item ? item.claim.answerBy : item.row.dueAt);
+  return [
+    ...(day?.required ?? []).map((row) => ({ row })),
+    ...(day?.assessmentClaimsWaiting ?? []).map((claim) => ({ claim })),
+  ].sort((a, b) => dueOf(a) - dueOf(b));
+}
+
 /** 002:T266: the page of every row, `RequiredAll`. */
 const REQUIRED_ROUTE = '/(teacher)/required';
 
@@ -51,7 +73,7 @@ export function RequiredSection({
   rows,
   zone,
 }: {
-  readonly rows: readonly TeacherHomeRow[];
+  readonly rows: readonly RequiredItem[];
   readonly zone: string;
 }) {
   const t = useT();
@@ -79,7 +101,7 @@ export function RequiredRows({
   rows,
   zone,
 }: {
-  readonly rows: readonly TeacherHomeRow[];
+  readonly rows: readonly RequiredItem[];
   readonly zone: string;
 }) {
   const t = useT();
@@ -92,7 +114,11 @@ export function RequiredRows({
     });
   return (
     <List>
-      {rows.map((row) => {
+      {rows.map((item) => {
+        if ('claim' in item) {
+          return <ClaimRow key={`claim:${item.claim.sessionId}`} claim={item.claim} when={when} />;
+        }
+        const { row } = item;
         const student = partyName(row.student, 'student');
         const { session, requested } = row;
         const about =
@@ -149,5 +175,49 @@ export function RequiredRows({
         );
       })}
     </List>
+  );
+}
+
+/** «يقول {الاسم} إن حلقة التقييم لم تتم», until when to answer, and the button to the lesson's page. */
+function ClaimRow({
+  claim,
+  when,
+}: {
+  readonly claim: ClaimWaiting;
+  readonly when: (instant: string) => string;
+}) {
+  const t = useT();
+  const partyName = usePartyName();
+  // The student's gender is the teacher's own (ADR 0006).
+  const gender = useMe().data?.gender ?? 'male';
+  return (
+    <ListRow
+      leading={<IconTile icon={{ name: 'calendar', size: 'sm' }} size="sm" tone="warning" />}
+      label={
+        <View style={{ gap: tokens.space['1'], minWidth: 0 }}>
+          <Text weight="medium">
+            {t('teacher.today.required.notHeld.title', {
+              gender,
+              name: partyName(claim.student, 'student'),
+            })}
+          </Text>
+          <Text variant="caption" weight="medium" tone="warning">
+            {t('teacher.today.required.due.answer', { when: when(claim.answerBy) })}
+          </Text>
+          <View style={{ flexDirection: 'row', marginTop: tokens.space['1'] }}>
+            <Button
+              label={t('teacher.today.required.notHeld.answer')}
+              variant="secondary"
+              onPress={() =>
+                openPage({
+                  pathname: TEACHER_PRE_SESSION_ROUTE,
+                  params: { id: claim.sessionId },
+                })
+              }
+            />
+          </View>
+        </View>
+      }
+    />
   );
 }

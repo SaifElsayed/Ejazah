@@ -351,27 +351,27 @@ export interface OpenTimeRequestRow {
 
 /**
  * Of `enrollmentIds`, the open requests `sentBy` sent that wait on an answer: not paused (a paused
- * request's window is stopped, `answer_due_at` empty), over `enrollment_id`'s index. At most one
+ * request's window is stopped, `answer_due_at` empty), over `enrollment_id`'s index. A request about
+ * the next month has no answer time of its own (DEC-124): its `answerDueAt` is null. At most one
  * open per enrollment (`enrollment_time_requests_one_open_key`), so bounded by the caller's own enrollments.
  */
 export async function openTimeRequestsAmong(
   tx: Pick<Transaction, 'enrollmentTimeRequest'>,
   enrollmentIds: readonly string[],
   sentBy: 'student' | 'teacher',
-): Promise<readonly OpenTimeRequestRow[]> {
+): Promise<
+  readonly (Omit<OpenTimeRequestRow, 'answerDueAt'> & { readonly answerDueAt: Date | null })[]
+> {
   if (enrollmentIds.length === 0) return [];
-  const rows = await tx.enrollmentTimeRequest.findMany({
+  return tx.enrollmentTimeRequest.findMany({
     where: {
       enrollmentId: { in: [...enrollmentIds] },
       sentBy,
       state: 'open',
       pausedAt: null,
-      answerDueAt: { not: null },
+      OR: [{ answerDueAt: { not: null } }, { kind: { not: 'swap' } }],
     },
     orderBy: { id: 'asc' },
     select: { id: true, enrollmentId: true, answerDueAt: true },
   });
-  return rows.flatMap(({ answerDueAt, ...row }) =>
-    answerDueAt === null ? [] : [{ ...row, answerDueAt }],
-  );
 }

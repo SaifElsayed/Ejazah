@@ -6,7 +6,7 @@
 import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
-import { Icon, ListRow, Menu } from '../../../../design/primitives';
+import { Icon, ListRow, Menu, type MenuAnchor } from '../../../../design/primitives';
 import type { IconName } from '../../../../design/icons';
 import { type AppearanceChoice, chooseAppearance, useAppearance } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
@@ -36,7 +36,7 @@ export function AppearanceRow() {
   const row = useRef<ViewInstance>(null);
   const [open, setOpen] = useState(false);
   // The menu opens under the row, at its end; measured on the press, as `DropRow` does.
-  const [anchor, setAnchor] = useState<{ top: number; end: number }>({
+  const [anchor, setAnchor] = useState<MenuAnchor>({
     top: 0,
     end: tokens.layout.gutter,
   });
@@ -56,7 +56,7 @@ export function AppearanceRow() {
         onPress={() => {
           setOpen(true);
           row.current?.measureInWindow((x, y, width, height) => {
-            setAnchor({ top: y + height, end: isRTL ? x : screen.width - x - width });
+            setAnchor({ top: y + height, end: isRTL ? x : screen.width - x - width, over: y });
           });
         }}
       />

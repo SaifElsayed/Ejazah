@@ -75,10 +75,10 @@ describe('the logo mark', () => {
 const MOCK_UP = {
   split:
     '<path d="M12 21v-7"/><path d="M12 14C12 10 8.5 8.5 4.6 4.6"/><path d="M12 14C12 10 15.5 8.5 19.4 4.6"/><path d="M4 10V4h6"/><path d="M20 10V4h-6"/>',
-  // 001:T181 (design note 60): «طلابي» redrawn after Material Symbols `groups` (Apache 2.0): three
-  // outlined people, the middle one larger, each a closed part that fills.
+  // 001:T181 (design note 60), redrawn 002:T281 after the picture the owner sent: three outlined
+  // people, the middle one larger and in front, each a closed part that fills.
   users3:
-    '<circle class="f" cx="12" cy="8" r="3"/><path class="f" d="M7 19v-1.55c0-1.25.75-2.35 1.9-2.85A8.9 8.9 0 0 1 15.1 14.6c1.15.5 1.9 1.6 1.9 2.85V19z"/><circle class="f" cx="20.5" cy="10.5" r="2"/><path class="f" d="M19.25 19H23v-1.6c0-.85-.5-1.6-1.25-1.95A6.4 6.4 0 0 0 19.25 15z"/><circle class="f" cx="3.5" cy="10.5" r="2"/><path class="f" d="M4.75 19H1v-1.6c0-.85.5-1.6 1.25-1.95A6.4 6.4 0 0 1 4.75 15z"/>',
+    '<path class="f" d="M0.9 18.2v-1.6C0.9 15.5 2.4 14.6 4.5 14.6S8.1 15.5 8.1 16.6v1.6z"/><path class="f" d="M15.9 18.2v-1.6C15.9 15.5 17.4 14.6 19.5 14.6S23.1 15.5 23.1 16.6v1.6z"/><path class="cg" stroke-width="5.2" d="M6.75 18.2v-2.05c0-1.15 2.25-2.4 5.25-2.4s5.25 1.25 5.25 2.4v2.05z"/><path class="f" d="M6.75 18.2v-2.05c0-1.15 2.25-2.4 5.25-2.4s5.25 1.25 5.25 2.4v2.05z"/><circle class="f" cx="12" cy="8.45" r="2.65"/><circle class="f" cx="4.5" cy="10.25" r="1.8"/><circle class="f" cx="19.5" cy="10.25" r="1.8"/>',
   cards:
     '<g transform="rotate(-20 12 20)"><rect class="cg" x="7.25" y="5" width="9.5" height="14" rx="2"/><rect class="cc" x="7.25" y="5" width="9.5" height="14" rx="2"/></g><g transform="rotate(0 12 20)"><rect class="cg" x="7.25" y="5" width="9.5" height="14" rx="2"/><rect class="cc" x="7.25" y="5" width="9.5" height="14" rx="2"/></g><g transform="rotate(20 12 20)"><rect class="cg" x="7.25" y="5" width="9.5" height="14" rx="2"/><rect class="cc" x="7.25" y="5" width="9.5" height="14" rx="2"/><path class="ln" d="M9.75 9h4.5M9.75 12.5h2.5"/></g>',
 } as const;
@@ -110,7 +110,15 @@ describe('the drawn icons (T198)', () => {
         const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
         expect(svg?.props).toMatchObject({ stroke: colour('light', 'text-muted'), fill: 'none' });
         expect(nodesOf(rendered).filter((node) => node.type === 'RNSVGCircle')).toHaveLength(3);
-        expect(nodesOf(rendered).filter((node) => node.type === 'RNSVGPath')).toHaveLength(3);
+        // The three bodies in the icon's stroke, and the gap round the middle one, in the surface behind.
+        const bodies = nodesOf(rendered).filter((node) => node.type === 'RNSVGPath');
+        expect(bodies.map((node) => node.props['strokeWidth'])).toEqual([
+          undefined,
+          undefined,
+          5.2,
+          undefined,
+        ]);
+        expect(bodies[2]?.props['stroke']).toEqual(brush(colour('light', 'surface-raised')));
       },
     );
   });
@@ -298,8 +306,10 @@ describe("«طلابي»'s icon (001:T181)", () => {
         const parts = nodesOf(rendered).filter(
           (node) => node.type === 'RNSVGCircle' || node.type === 'RNSVGPath',
         );
-        expect(parts).toHaveLength(6);
-        for (const part of parts) {
+        expect(parts).toHaveLength(7);
+        const people = parts.filter((part) => part.props['strokeWidth'] !== 5.2);
+        expect(people).toHaveLength(6);
+        for (const part of people) {
           expect(part.props['fill']).toEqual(brush(colour('light', 'primary')));
         }
       },

@@ -84,6 +84,12 @@ export const adminIjazahRequestsGetOutput = adminIjazahRequestsListItem.extend({
   decidedAt: z.iso.datetime().optional(),
   /** Once approved. */
   ijazahId: z.uuid().optional(),
+  /**
+   * Review 3, L3-1: the two parties' genders differ now, so one was corrected after the programme (a
+   * programme is within one gender, and a correction while it runs closes it); absent otherwise.
+   * Additive (R-API-9).
+   */
+  genderCorrected: z.literal(true).optional(),
 });
 
 export const adminIjazahRequestsApproveInput = z.strictObject({

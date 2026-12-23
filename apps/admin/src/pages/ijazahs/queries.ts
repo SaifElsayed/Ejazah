@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 export type IjazahsPage = Awaited<ReturnType<Api['ijazahs']['list']['query']>>;
@@ -60,6 +61,8 @@ export function useIjazahActions() {
   const reread = () => {
     void queries.invalidateQueries({ queryKey: IJAZAHS });
     void queries.invalidateQueries({ queryKey: IJAZAH_REQUESTS });
+    // The home's queues and the side list's counts (deep review 3, L7-4).
+    void queries.invalidateQueries({ queryKey: HOME });
   };
   const then = async (write: Promise<unknown>) => {
     await write;

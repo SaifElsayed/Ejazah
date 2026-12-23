@@ -381,6 +381,26 @@ describe('Enrollments', () => {
     );
   });
 
+  // L2-5 (deep review 3): the page that pays again; an order that only expired may still be confirmed
+  // on its hold, so its card opens the details as before.
+  it.each([
+    [
+      'failed',
+      { pathname: '/(student)/checkout/failed', params: { enrollmentId: SECOND_ENROLLMENT_ID } },
+    ],
+    ['expired', { pathname: '/(student)/enrollments/[id]', params: { id: SECOND_ENROLLMENT_ID } }],
+  ] as const)('the card of one whose order %s opens its page', async (status, page) => {
+    mockApi.api.enrollments.list.query.mockResolvedValue(list(confirming));
+    mockApi.api.checkout.status.query.mockResolvedValue({
+      ...statusOf,
+      lastOrder: { status, reference: REFERENCE },
+    });
+    await renderIn('rtl', within(<Enrollments />)());
+    await screen.findByText(ar('status.enrollment.pendingPayment'));
+    await fireEvent.press(screen.getByText('الشيخ يوسف'));
+    expect(mockPush).toHaveBeenCalledWith(page);
+  });
+
   it('a Confirming enrollment: its badge, read every confirmingPollSeconds, until it is confirmed', async () => {
     jest.useFakeTimers();
     mockApi.api.enrollments.list.query.mockResolvedValue(list(ongoing, confirming));

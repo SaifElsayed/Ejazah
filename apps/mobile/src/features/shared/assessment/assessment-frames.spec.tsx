@@ -123,17 +123,23 @@ describe('«تأجيل حلقة التقييم» (aspost)', () => {
   const FROM: Readonly<Record<Viewer, Readonly<Record<Gender, readonly [string, string]>>>> = {
     student: {
       male: [
-        'من مواعيد التعويض عند الشيخ، خلال 7 أيام',
-        "From the Shaykh's make-up times, within 7 days",
+        'من مواعيد التعويض عند الشيخ، بعد موعدها الحالي وخلال 7 أيام منه',
+        "From the Shaykh's make-up times, after its current time and within 7 days of it",
       ],
       female: [
-        'من مواعيد التعويض عند المعلمة، خلال 7 أيام',
-        "From the Muallimah's make-up times, within 7 days",
+        'من مواعيد التعويض عند المعلمة، بعد موعدها الحالي وخلال 7 أيام منه',
+        "From the Muallimah's make-up times, after its current time and within 7 days of it",
       ],
     },
     teacher: {
-      male: ['من مواعيد التعويض عندك، خلال 7 أيام', 'From your make-up times, within 7 days'],
-      female: ['من مواعيد التعويض عندك، خلال 7 أيام', 'From your make-up times, within 7 days'],
+      male: [
+        'من مواعيد التعويض عندك، بعد موعدها الحالي وخلال 7 أيام منه',
+        'From your make-up times, after its current time and within 7 days of it',
+      ],
+      female: [
+        'من مواعيد التعويض عندك، بعد موعدها الحالي وخلال 7 أيام منه',
+        'From your make-up times, after its current time and within 7 days of it',
+      ],
     },
   };
   // PR #185 r1, M16: the student reads the teacher's title before the name.

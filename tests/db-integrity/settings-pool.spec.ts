@@ -4,17 +4,29 @@
 // below failed so. The reader has its own small pool, and the homes and explore read their settings
 // before their transaction, so either alone is enough.
 //
+// L4-1 (the third deep review, 2026-12-23): the pounds view of an assessment's fee is the same shape, read
+// by the booking sheet and by a hold inside their transactions; bound to the calls' own pool, ten sheets
+// at once stopped the API for five seconds. It is bound to the reader's pool.
+//
 // The calls meet on a barrier inside their transactions, so both connections are taken before either
 // reads on. The student's programme is committed (two connections must see it) and deleted at the end.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { createEnrollmentListServices } from '../../apps/api/src/modules/booking/index.js';
 import {
+  createBookingServices,
+  createEnrollmentListServices,
+  placeHold,
+  readHoldTerms,
+} from '../../apps/api/src/modules/booking/index.js';
+import {
+  bindEgpView,
   createDiscoveryCatalog,
   createDiscoveryReads,
 } from '../../apps/api/src/modules/catalog/index.js';
+import { orderStandingsOf } from '../../apps/api/src/modules/payments/index.js';
+import { createCountryDiscounts, ratesInForce } from '../../apps/api/src/modules/pricing/index.js';
 import { clockTimestamp } from '../../apps/api/src/platform/db/db-clock.js';
 import {
   closeDatabase,
@@ -36,6 +48,7 @@ import {
   makeOffer,
   makeUser,
 } from './harness.js';
+import { programmeWorld } from './programme-world.js';
 
 const requested = process.env['IJAZAH_DB_SPECS'] === '1';
 const open = (poolMax: number): Database =>
@@ -206,5 +219,84 @@ describe.skipIf(!requested)('002:T217: two reads at once on a pool of two', () =
       transactions.run((tx) => discovery.browse(tx, 'male' as RequesterGender, input));
     const pages = await Promise.allSettled([browse(), browse()]);
     expect(pages.map(({ status }) => status)).toEqual(bothAnswered);
+  });
+});
+
+describe.skipIf(!requested)('L4-1: the pounds view inside two transactions at once', () => {
+  let calls: Database;
+  let own: Database;
+  let world: Awaited<ReturnType<typeof programmeWorld>>;
+
+  beforeAll(async () => {
+    world = await programmeWorld();
+    calls = open(2);
+    own = open(2);
+    // As `main.ts` binds it, after the world's own.
+    bindEgpView({ database: own, rates: ratesInForce, discounts: createCountryDiscounts() });
+  });
+  afterAll(async () => {
+    await closeDatabase(calls);
+    await closeDatabase(own);
+    await world.close();
+  });
+
+  /** The world's settings, two calls met where each asks the fee: each then holds its connection. */
+  function meetingAtFee(): SettingsReader {
+    const met = barrierOf(2);
+    return {
+      read: async (key, schema) => {
+        if (key === 'recitation_assessment_price_usd_cents') await met();
+        return world.settings.read(key, schema);
+      },
+    };
+  }
+
+  /** Two pairs, so neither waits for the other's rows. */
+  const pairs = () =>
+    Promise.all(
+      [0, 1].map(async () => ({
+        student: await world.student(),
+        on: await world.teacher('male', 'recitation'),
+      })),
+    );
+  const outcomes = (settled: readonly PromiseSettledResult<unknown>[]) =>
+    settled.map((one) => (one.status === 'fulfilled' ? 'answered' : String(one.reason)));
+
+  it('two booking sheets answer', async () => {
+    const booking = createBookingServices({
+      database: calls,
+      settings: meetingAtFee(),
+    } as unknown as Parameters<typeof createBookingServices>[0]);
+    const sheets = await Promise.allSettled(
+      (await pairs()).map(({ student, on }) =>
+        booking.slots(
+          { userId: student.userId, gender: 'male' as RequesterGender },
+          { packageId: on.packageId },
+        ),
+      ),
+    );
+    expect(outcomes(sheets)).toEqual(['answered', 'answered']);
+  });
+
+  it('two holds are placed', async () => {
+    const settings = meetingAtFee();
+    const holds = await Promise.allSettled(
+      (await pairs()).map(async ({ student, on }) => {
+        const terms = await readHoldTerms(settings, new Date());
+        return transactionsOver(calls).run((tx) =>
+          placeHold(
+            tx,
+            { userId: student.userId, gender: 'male' as RequesterGender },
+            { packageId: on.packageId, slotIds: [on.slotId] },
+            {
+              terms,
+              orders: orderStandingsOf,
+              notices: { record: async () => undefined },
+            },
+          ),
+        );
+      }),
+    );
+    expect(outcomes(holds)).toEqual(['answered', 'answered']);
   });
 });

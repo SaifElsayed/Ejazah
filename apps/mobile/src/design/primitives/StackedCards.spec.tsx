@@ -5,7 +5,7 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
 
 import { tokens } from '../tokens';
-import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
+import { colour, inBothDirections, nodesOf, renderIn, styleOf } from './__tests__/harness';
 import { StackedCards } from './index';
 
 type Rendered = Parameters<typeof nodesOf>[0];
@@ -89,6 +89,55 @@ describe('StackedCards (upC)', () => {
       },
     );
     expect(open).toHaveBeenCalledTimes(2);
+  });
+
+  // 002:T273 (the owner's choice أ of 2026-12-23): on the homes, one session alone is a white card.
+  it('draws one card alone white, as the app’s cards, only where asked', async () => {
+    const [only] = DATES;
+    if (only === undefined) throw new Error('no card');
+    for (const scheme of ['light', 'dark'] as const) {
+      await inBothDirections(
+        () => <StackedCards whiteAlone cards={[only]} />,
+        (rendered) => {
+          const [card, ...others] = cardsOf(rendered);
+          expect(others).toHaveLength(0);
+          expect(styleOf(card ?? { props: {} })).toMatchObject({
+            backgroundColor: colour(scheme, 'surface'),
+            borderWidth: tokens.borderWidth.hairline,
+            borderColor: colour(scheme, 'border'),
+            borderRadius: tokens.radius.xl,
+            paddingTop: tokens.space['card-block'],
+            paddingBottom: tokens.space['card-block'],
+            paddingHorizontal: tokens.space['card-inline'],
+          });
+        },
+        scheme,
+      );
+      // «قادم لك» of the dues does not ask for it.
+      await inBothDirections(
+        () => <StackedCards cards={[only]} />,
+        (rendered) =>
+          expect(styleOf(cardsOf(rendered)[0] ?? { props: {} })['backgroundColor']).toBe(
+            colour(scheme, 'pile-top'),
+          ),
+        scheme,
+      );
+    }
+  });
+
+  it('two or more keep the pile, each card as without the asking', async () => {
+    const stylesOf = async (white: boolean, count: number) => {
+      const rendered = await renderIn(
+        'rtl',
+        <StackedCards whiteAlone={white} cards={DATES.slice(0, count)} />,
+      );
+      const styles = cardsOf(rendered).map(styleOf);
+      await rendered.unmount();
+      return styles;
+    };
+    for (const count of [2, 3]) {
+      expect(await stylesOf(true, count)).toEqual(await stylesOf(false, count));
+    }
   });
 
   it('takes a card with no tile and a trailing amount («قادم لك»)', async () => {

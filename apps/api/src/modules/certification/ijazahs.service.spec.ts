@@ -104,8 +104,14 @@ class MemoryStore implements IjazahsStore {
   ijazahs: HeldIjazah[] = [{ ...ijazahRow(), revokedByAdminId: null, deleted: false }];
   bars: HeldBar[] = [];
   parties = new Map<string, DecisionParty>([
-    [TEACHER, { displayName: 'عمر', accountStatus: 'active', teacherApproved: true }],
-    [STUDENT, { displayName: 'مريم', accountStatus: 'active', teacherApproved: false }],
+    [
+      TEACHER,
+      { gender: 'female', displayName: 'عمر', accountStatus: 'active', teacherApproved: true },
+    ],
+    [
+      STUDENT,
+      { gender: 'female', displayName: 'مريم', accountStatus: 'active', teacherApproved: false },
+    ],
   ]);
 
   async ijazahOf(_tx: Transaction, ijazahId: string) {

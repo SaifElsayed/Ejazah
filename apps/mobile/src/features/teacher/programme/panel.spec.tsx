@@ -427,6 +427,55 @@ describe('the offer (FR-705)', () => {
     });
   });
 
+  // Deep review 3, L10-2: while the field is empty the form still holds the number before it.
+  it('«إرسال العرض» is off while the count is empty, and on again once it is written or left', async () => {
+    get().mockResolvedValue(programme());
+    await renderIn('rtl', page());
+    await opened('rtl');
+    await typeIn('rtl', 'programme.teacher.offer.notes', OFFER.assessmentNotes);
+    const field = () => screen.getByLabelText(ar('programme.teacher.offer.sessionCount'));
+    const off = () =>
+      button('rtl', 'programme.teacher.offer.send')?.props.accessibilityState?.disabled === true;
+    expect(off()).toBe(false);
+    await fireEvent.changeText(field(), '');
+    expect(field().props.value).toBe('');
+    expect(off()).toBe(true);
+    await fireEvent.changeText(field(), '2');
+    expect(off()).toBe(false);
+    await fireEvent.changeText(field(), '24');
+    expect(field().props.value).toBe('24');
+    await fireEvent.changeText(field(), '');
+    await fireEvent(field(), 'blur');
+    expect(field().props.value).toBe('24');
+    expect(off()).toBe(false);
+  });
+
+  // Deep review 3, L7-7.
+  it('the deadline passed: one line in place of the form, that the administration decides', async () => {
+    get().mockResolvedValue(programme({ offerTerms: null }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await shown(direction);
+      expect(screen.getByText(said(direction, 'programme.teacher.offer.late'))).toBeTruthy();
+      expect(button(direction, 'programme.teacher.offer.write')).toBeNull();
+    });
+  });
+
+  it('no such line while the offer may be written, before the assessment, or once it is sent', async () => {
+    for (const read of [
+      programme(),
+      programme({ offerDueAt: null, offerTerms: null }),
+      programme({ offerDueAt: FUTURE, offerTerms: null }),
+      offered(),
+    ]) {
+      get().mockResolvedValue(read);
+      const rendered = await renderIn('rtl', ui());
+      await shown('rtl');
+      expect(screen.queryByText(ar('programme.teacher.offer.late'))).toBeNull();
+      await rendered.unmount();
+      queries.removeQueries({ queryKey: ['teacher'] });
+    }
+  });
+
   it('no offer form while the server answers no terms (the deadline passed)', async () => {
     get().mockResolvedValue(programme({ offerTerms: null }));
     await inBothDirections(ui, async (_rendered, direction) => {

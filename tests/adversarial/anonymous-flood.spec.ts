@@ -134,6 +134,7 @@ function platform() {
       // R1 T206 (rule d): the waited request’s turn, and no closure on a wrong code.
       requestWebCode: async () => ({ retryAfterSeconds: 120 }),
       confirmWebDeletion: async () => null,
+      graceDays: async () => 30,
     },
     supportEmail: 'support@ijazah.invalid',
     rateLimiter,

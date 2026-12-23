@@ -123,6 +123,7 @@ export interface RequestPageQuery {
 
 /** A party as identity reads it (`sessionPartiesOf`): absent once deleted. */
 export interface DecisionParty {
+  readonly gender: 'male' | 'female';
   readonly displayName: string;
   readonly accountStatus: string;
   readonly teacherApproved: boolean;
@@ -268,6 +269,8 @@ export class IjazahDecisionService {
             request.signatureStorageKey,
             await settings.read(DOCUMENT_LINK_TTL_SETTING, documentLinkTtl),
           );
+    const teacher = parties.get(request.teacherUserId);
+    const student = parties.get(request.studentUserId);
     return {
       ...rowOf(request, parties, subjects),
       teacherUserId: request.teacherUserId,
@@ -282,6 +285,10 @@ export class IjazahDecisionService {
       ...(request.reason === null ? {} : { reason: request.reason }),
       ...(request.decidedAt === null ? {} : { decidedAt: request.decidedAt.toISOString() }),
       ...(ijazahId === null ? {} : { ijazahId }),
+      // Review 3, L3-1: today's genders; no correction's date is read.
+      ...(teacher === undefined || student === undefined || teacher.gender === student.gender
+        ? {}
+        : { genderCorrected: true as const }),
     };
   }
 

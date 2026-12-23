@@ -202,18 +202,15 @@ function PostponeControl({
 /** 002:T247: «موعدها الجديد», every served make-up time as served, one picked. */
 function NewTimeField({
   times,
-  days,
-  viewer,
-  gender,
+  hint,
   viewerZone,
   picked,
   onPick,
   noTime,
 }: {
   readonly times: readonly AssessmentPostponeTime[];
-  readonly days: number;
-  readonly viewer: Viewer;
-  readonly gender: Gender;
+  /** Whose times they are, and the window they are in. */
+  readonly hint: string;
   readonly viewerZone: string;
   readonly picked: AssessmentPostponeTime | undefined;
   readonly onPick: (time: AssessmentPostponeTime) => void;
@@ -224,10 +221,7 @@ function NewTimeField({
   const when = useWeekdayWhen(viewerZone);
   const idOf = (time: AssessmentPostponeTime) => `${time.makeupTimeId}|${time.localDate}`;
   return (
-    <Field
-      label={t('session.assessment.postpone.newTime')}
-      hint={t('session.assessment.postpone.fromMakeup', { viewer, gender, days })}
-    >
+    <Field label={t('session.assessment.postpone.newTime')} hint={hint}>
       {times.length === 0 ? (
         <Text tone="muted">{noTime}</Text>
       ) : (
@@ -321,9 +315,8 @@ function PostponeSheet({
         ) : (
           <NewTimeField
             times={times}
-            days={days}
-            viewer={viewer}
-            gender={gender}
+            // Review 3, L2-2: only times after the booked one, the window's days counted from it.
+            hint={t('session.assessment.postpone.fromMakeupAfter', { viewer, gender, days })}
             viewerZone={viewerZone}
             picked={picked}
             onPick={(time) => {
@@ -445,9 +438,11 @@ function ClaimSheet({
         {options.data !== undefined ? (
           <NewTimeField
             times={options.data.times}
-            days={options.data.windowDays}
-            viewer={viewer}
-            gender={gender}
+            hint={t('session.assessment.postpone.fromMakeup', {
+              viewer,
+              gender,
+              days: options.data.windowDays,
+            })}
             viewerZone={viewerZone}
             picked={picked}
             onPick={(time) => {

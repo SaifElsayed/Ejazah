@@ -143,6 +143,35 @@ export function payReminderOf(
  */
 export type ProgrammePage = 'awaiting' | 'offer' | 'lapsed';
 
+/** The programme's assessment as the student's sessions tell it: its start, held or missed by the student. */
+export interface AssessmentTaken {
+  readonly startsAt: string;
+  readonly missed: boolean;
+}
+
+/**
+ * What the page awaiting the offer says (deep review 3, L2-4): the teacher is `late` once the due
+ * instant has passed, whatever came before; else booked `again` with no assessment, the assessment
+ * `missed` by the student, or `held`; `plain` where no session says how it ended (a dispute, a review).
+ */
+export type AwaitingLine = 'late' | 'again' | 'missed' | 'held' | 'plain';
+
+export function awaitingLineOf(
+  {
+    offerDueAt,
+    assessmentKind,
+  }: Pick<ProgrammeGetOutput, 'assessmentKind'> & {
+    readonly offerDueAt: string;
+  },
+  assessment: AssessmentTaken | null,
+  now: Date,
+): AwaitingLine {
+  if (secondsUntil(offerDueAt, now) === 0) return 'late';
+  if (assessmentKind === 'none') return 'again';
+  if (assessment === null) return 'plain';
+  return assessment.missed ? 'missed' : 'held';
+}
+
 export function programmePageOf(programme: ProgrammeGetOutput): ProgrammePage | null {
   if (programme.offerLapsed !== undefined && programme.payBy !== null) return 'lapsed';
   if (programme.state === 'offered' && programme.offer !== null) return 'offer';

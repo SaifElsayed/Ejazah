@@ -3302,6 +3302,7 @@
           "$.completionDate": { "required": true, "type": "string" },
           "$.decidedAt": { "type": "string" },
           "$.enrollmentId": { "required": true, "type": "string" },
+          "$.genderCorrected": { "type": "boolean", "values": ["true"] },
           "$.ijazahId": { "type": "string" },
           "$.language": { "required": true, "type": "string", "values": ["ar", "en"] },
           "$.reason": { "type": "string" },
@@ -6389,6 +6390,7 @@
           "$.profile.deleted": { "required": true, "type": "boolean" },
           "$.profile.displayName": { "required": true, "type": "null|string" },
           "$.profile.email": { "required": true, "type": "null|string" },
+          "$.profile.hasPhoto": { "type": "boolean" },
           "$.profile.joinedAt": { "required": true, "type": "string" },
           "$.profile.teacher": { "type": "object" },
           "$.profile.teacher.bio": { "required": true, "type": "string" },
@@ -6467,6 +6469,30 @@
           "$.items[].userId": { "required": true, "type": "string" },
           "$.nextCursor": { "type": "string" }
         }
+      },
+      "users.photoLink": {
+        "input": {
+          "$": { "type": "object" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.expiresAt": { "required": true, "type": "string" },
+          "$.pageCount": { "type": "integer" },
+          "$.url": { "required": true, "type": "string" }
+        }
+      },
+      "users.removePhoto": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
       },
       "users.removeSignInIdentity": {
         "input": {
@@ -11723,6 +11749,7 @@
           "$.dates.issueDate": { "required": true, "type": "string" },
           "$.riwaya": { "required": true, "type": "string" },
           "$.studentName": { "required": true, "type": "null|string" },
+          "$.studentNameWithheld": { "type": "boolean", "values": ["true"] },
           "$.tariq": { "required": true, "type": "null|string" },
           "$.teacherName": { "required": true, "type": "string" },
           "$.words": { "required": true, "type": "object" },
@@ -12919,6 +12946,20 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.assessmentClaimsWaiting": { "type": "array" },
+          "$.assessmentClaimsWaiting[]": { "type": "object" },
+          "$.assessmentClaimsWaiting[].answerBy": { "required": true, "type": "string" },
+          "$.assessmentClaimsWaiting[].enrollmentId": { "required": true, "type": "string" },
+          "$.assessmentClaimsWaiting[].sessionId": { "required": true, "type": "string" },
+          "$.assessmentClaimsWaiting[].startsAt": { "required": true, "type": "string" },
+          "$.assessmentClaimsWaiting[].student": { "required": true, "type": "object" },
+          "$.assessmentClaimsWaiting[].student.deleted": { "required": true, "type": "boolean" },
+          "$.assessmentClaimsWaiting[].student.displayName": { "required": true, "type": "string" },
+          "$.assessmentClaimsWaiting[].student.displayNameOrNull": {
+            "required": true,
+            "type": "null|string"
+          },
+          "$.assessmentClaimsWaiting[].student.studentId": { "required": true, "type": "string" },
           "$.hero": { "type": "object" },
           "$.hero.attendedSeconds": { "type": "integer" },
           "$.hero.counts": { "type": "boolean" },

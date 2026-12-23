@@ -10,6 +10,8 @@
       "border-strong": "#dcdcd8",
       "border-code": "#a6a69f",
       "border-menu": "#ededeb",
+      "border-bar": "#dcdcd8",
+      "border-bar-lit": "#25613f",
       "text": "#1c1c1a",
       "text-muted": "#6b6b66",
       "text-subtle": "#8a8a85",
@@ -77,6 +79,8 @@
       "border-strong": "#3a3a36",
       "border-code": "#6b6b66",
       "border-menu": "#3a3a36",
+      "border-bar": "#4f4f4a",
+      "border-bar-lit": "#84d2aa",
       "text": "#f2f2ef",
       "text-muted": "#a6a69f",
       "text-subtle": "#8a8a85",
@@ -164,6 +168,7 @@
     "field": "24px",
     "sheet": "32px",
     "code": "14px",
+    "tile": "18px",
     "full": "999px"
   },
   "borderWidth": {
@@ -303,6 +308,7 @@
     "list-row": "46px",
     "check": "20px",
     "dot": "8px",
+    "time-dot": "5px",
     "steps-bar": "4px",
     "progress": "6px",
     "handle-width": "40px",
@@ -365,6 +371,7 @@
     "focus": "0 0 0 3px var(--color-focus-ring)",
     "menu": "0 6px 18px rgba(28, 28, 26, 0.12)",
     "float": "0 8px 30px var(--color-shadow-float), 0 0 1px var(--color-shadow-edge)",
+    "bar": "0 8px 30px var(--color-shadow-float)",
     "round": "0 1px 8px var(--color-shadow-round), 0 0 1px var(--color-shadow-edge)",
     "chosen": "0 8px 16px -4px var(--color-shadow-chosen)",
     "live": "0 6px 26px var(--color-shadow-live)"

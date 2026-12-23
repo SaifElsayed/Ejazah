@@ -7,11 +7,11 @@
 // اليوم» (`DayHeading`), «مطلوب منك» as the home draws it, the «حلقتك القادمة» card of the next session
 // and «مواعيدك القادمة», the 3 after it, with no link; «مواعيدي المتاحة» is gone (the tab is below).
 // 002:T243 (diff D #16; frame te19): the next session as the home's hero, with its day, and the 3 after it
-// as stacked cards with a date tile.
+// as stacked cards with a date tile; since 002:T282 a day with sessions draws the same two.
 import type { MeOutput, TeacherTodayOutput } from '@ijazah/contracts';
 import type { ReactNode } from 'react';
 
-import { EmptyState, Section } from '../../../../design/primitives';
+import { EmptyState } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { TabScreen } from '../../../shared/screen';
 import { MakeupTimesWarning } from '../../availability';
@@ -38,25 +38,20 @@ export function TeacherHomeEmpty({
   const t = useT();
   if (day === undefined) {
     return (
-      <TabScreen header={null}>
+      <TabScreen pull header={null}>
         {notice}
         <EmptyState icon={{ name: 'calendar' }} title={t('teacher.today.empty.title')} />
       </TabScreen>
     );
   }
-  const upcoming = day.upcoming ?? [];
   return (
-    <TabScreen header={null}>
+    <TabScreen pull header={null}>
       {notice}
       <DayHeading day={day} teacher={teacher} bell={bell} />
       <MakeupTimesWarning />
       {required}
       {day.next === undefined ? null : <SessionHero session={day.next} zone={day.timezone} />}
-      {upcoming.length === 0 ? null : (
-        <Section title={t('teacher.today.upcoming')}>
-          <UpcomingSessions sessions={upcoming} viewerZone={day.timezone} />
-        </Section>
-      )}
+      <UpcomingSessions sessions={day.upcoming ?? []} viewerZone={day.timezone} />
     </TabScreen>
   );
 }

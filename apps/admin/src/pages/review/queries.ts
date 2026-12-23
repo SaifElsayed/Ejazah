@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 export type ReviewPage = Awaited<ReturnType<Api['sessions']['review']['list']['query']>>;
@@ -40,11 +41,12 @@ export function useTelemetry(sessionId: string) {
 /**
  * Reads the queue and every connection record again, and `/sessions`' monitor (its key `sessions`),
  * whose sessions show the outcome a resolution or a correction just changed (B42's integration, the
- * note under T048).
+ * note under T048), and the side list's counts (L7-4).
  */
 export function useRereadReview() {
   const queries = useQueryClient();
   return async () => {
+    void queries.invalidateQueries({ queryKey: HOME });
     await Promise.all([
       queries.invalidateQueries({ queryKey: REVIEW }),
       queries.invalidateQueries({ queryKey: ['sessions'] }),

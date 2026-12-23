@@ -12,6 +12,7 @@ import { EmptyState, List, Note, Segmented, useScrollEnd } from '../../../../des
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { usePullDown } from '../../screen';
 import { PAST_PAGE, pastOf, upcomingOf } from '../progress';
 
 type Tab = 'upcoming' | 'past';
@@ -33,6 +34,7 @@ export function AllSessions<S extends ListedSession>({
 }) {
   const t = useT();
   const { color } = useTheme();
+  const pull = usePullDown();
   const end = useScrollEnd(tokens.space['4']);
   const [tab, setTab] = useState<Tab>('upcoming');
   const [loaded, setLoaded] = useState(PAST_PAGE);
@@ -47,6 +49,7 @@ export function AllSessions<S extends ListedSession>({
       {/* One item, the tab's rows in one list with its dividers; the scroll's end loads 20 more. */}
       <FlatList<Tab>
         testID="all-sessions"
+        refreshControl={pull.control}
         data={shown.length === 0 ? [] : [tab]}
         keyExtractor={(key) => key}
         renderItem={() => <List>{shown.map(renderRow)}</List>}
@@ -82,6 +85,7 @@ export function AllSessions<S extends ListedSession>({
           paddingBottom: end,
         }}
       />
+      {pull.said}
     </View>
   );
 }

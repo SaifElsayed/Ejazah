@@ -46,15 +46,23 @@ import { ReceivedSection } from './ReceivedSection';
 /**
  * 006:T021 (the owner's review of B-P4 part (A), 2026-11-25, Reading 1 changed): an order's amount as
  * the gateway reported it, in pounds, for another page's sentence (the programme's assessment fee);
- * undefined while it is read or when the read fails; 006:T065: in the student's currency first, where
+ * L7-5: with whether the read failed and what reads it again, so the page says so; 006:T065: in the student's currency first, where
  * that is another. Read here, through the monitor's audited
  * `payments.get`, because the gateway's amounts are named only in this folder (R-MONEY-6).
  */
-export function usePaidAmountText(paymentId: string): string | undefined {
+export function usePaidAmountText(paymentId: string): {
+  readonly text: string | undefined;
+  readonly failed: boolean;
+  readonly retry: () => void;
+} {
   const locale = useLocale();
   const t = useT();
   const read = usePayment(paymentId);
-  return read.data === undefined ? undefined : chargeText(read.data, locale, t);
+  return {
+    text: read.data === undefined ? undefined : chargeText(read.data, locale, t),
+    failed: read.isError && !read.isFetching,
+    retry: () => void read.refetch(),
+  };
 }
 
 /** Each status's word and tone, as the table and the panel draw it. */

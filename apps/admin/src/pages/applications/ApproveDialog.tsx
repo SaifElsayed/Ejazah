@@ -9,12 +9,19 @@ import type { IconName } from '../../design/icons';
 import { type MessageKey, useT } from '../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../lib/client';
 import { type ErrorMessage, errorMessageKey } from '../../lib/error-message';
+import { useHomeSummary } from '../home/queries';
 import { BLOCKED_TEXT, isBlockedReason } from './decisions';
 import { type ApplicationDetail, useApplicationActions } from './queries';
 
-const EFFECTS: readonly (readonly [IconName, MessageKey])[] = [
+/** L7-6: in the payment's test mode a teacher is shown before the payout account is verified. */
+const effectsOf = (testMode: boolean): readonly (readonly [IconName, MessageKey])[] => [
   ['user-check', 'admin.dialogs.confirm.approveApplication.effects.approved'],
-  ['landmark', 'admin.dialogs.confirm.approveApplication.effects.payout'],
+  [
+    'landmark',
+    testMode
+      ? 'admin.dialogs.confirm.approveApplication.effects.payoutTest'
+      : 'admin.dialogs.confirm.approveApplication.effects.payout',
+  ],
   ['bell', 'admin.dialogs.confirm.approveApplication.effects.notified'],
 ];
 
@@ -27,6 +34,7 @@ export function ApproveDialog({
 }) {
   const t = useT();
   const { approve } = useApplicationActions();
+  const effects = effectsOf(useHomeSummary().data?.paymentMode === 'test');
   const [note, setNote] = useState('');
   const [refused, setRefused] = useState<readonly ErrorMessage[] | null>(null);
 
@@ -76,7 +84,7 @@ export function ApproveDialog({
       <section className="section">
         <h3 className="group-label">{t('admin.dialogs.confirm.common.effectsTitle')}</h3>
         <ul className="stack gap-2 text-callout">
-          {EFFECTS.map(([icon, effect]) => (
+          {effects.map(([icon, effect]) => (
             <li key={effect} className="row row--top gap-2">
               <Icon name={icon} size="sm" />
               <span>{t(effect, { name: detail.displayName })}</span>

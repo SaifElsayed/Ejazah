@@ -231,6 +231,11 @@ function Programme({
           />
         </>
       ) : null}
+      {view.offerLate ? (
+        <Banner icon={{ name: 'hourglass' }} tone="info">
+          {t('programme.teacher.offer.late')}
+        </Banner>
+      ) : null}
       {view.running ? <Months programme={programme} dateOf={dateOf} /> : null}
       {view.sentOffer && programme.offer !== null ? (
         <SentOffer

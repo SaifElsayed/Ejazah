@@ -7,7 +7,8 @@
 // 002:T236 (st49): on T231's result screen, the red `circle-x`; the row «أكمل الدفع خلال» counting to
 // the hold's `payBy` (`checkout.current`, while the hold is this enrollment's; at zero the checkout
 // is over, `CheckoutExpired`); Retry as «ادفع {amount}»; «اختر موعدًا آخر» as ghost; no package row.
-import { router } from 'expo-router';
+// L2-5 (deep review 3): the failed payment's notification and the enrollment's card open it too.
+import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
 
 import { Banner, Button, List, ListRow, ResultScreen, Text } from '../../../../design/primitives';
@@ -16,11 +17,14 @@ import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { openPage } from '../../../../lib/navigate';
+import { FROM_NOTIFICATION } from '../../../shared/notifications/kinds';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
+import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { useCheckoutCurrent } from '../api';
 import { OutcomeLoading, useEnrollmentParam, useLeaveFor } from '../components/OutcomeParts';
 import { useSecondsLeft } from '../countdown';
 import { outcomeOf, outcomeRoute } from '../outcome';
-import { useCheckoutStatus, useRetryCheckout } from '../outcome-api';
+import { checkoutStatusQueryKey, useCheckoutStatus, useRetryCheckout } from '../outcome-api';
 import { summaryPrice } from '../price';
 
 export function PaymentFailed() {
@@ -34,19 +38,28 @@ export function PaymentFailed() {
   const payBy = held?.enrollmentId === enrollmentId ? held.payBy : undefined;
   const [retrying, setRetrying] = useState(false);
   const [refused, setRefused] = useState<ErrorMessage | null>(null);
-  const outcome = status.data === undefined ? undefined : outcomeOf(status.data);
-  useLeaveFor(outcome, 'failed', enrollmentId);
+  // From a notification only an answer read since the page opened decides; paid or over by then, the
+  // enrollment's own page says so (a programme's month too, whose enrollment stays confirmed).
+  const noticed = useLocalSearchParams<{ from?: string }>().from === FROM_NOTIFICATION;
+  const answered = useAnsweredSinceMount(status, checkoutStatusQueryKey(enrollmentId));
+  const read = noticed && !answered ? undefined : status.data;
+  const outcome = read === undefined ? undefined : outcomeOf(read);
+  const settled = noticed && (outcome === 'confirmed' || outcome === 'ended');
+  useLeaveFor(settled ? undefined : outcome, 'failed', enrollmentId);
+  useEffect(() => {
+    if (settled) router.replace({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+  }, [settled, enrollmentId]);
 
-  if (status.data === undefined || outcome !== 'failed') {
+  if (read === undefined || outcome !== 'failed') {
     return (
       <OutcomeLoading
-        failed={status.isError}
+        failed={noticed ? failedSinceMount(status, answered) : status.isError}
         error={status.error}
         onRetry={() => void status.refetch()}
       />
     );
   }
-  const { summary } = status.data;
+  const { summary } = read;
   const amount = summaryPrice(summary, locale);
 
   async function retry(): Promise<void> {

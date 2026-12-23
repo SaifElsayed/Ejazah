@@ -3,6 +3,10 @@
 // `nonce` claim is that value and the server compares it as given. Resolves { idToken, email },
 // null when the person closes the sheet, and rejects with a code otherwise; neither the token nor
 // the address is ever put in an error. No permission is needed.
+// Deep review 3, L6-2: asked by the button's own flow (`GetSignInWithGoogleOption`), never the bottom
+// sheet's (`GetGoogleIdOption`): Google shows no sheet to a person who turned its sign-in prompts
+// off, or whose accounts on the phone must be signed in again, and neither touches the button. Both
+// answer the same credential type (Google's reference, GoogleIdTokenCredential).
 package com.ijazah.googleid
 
 import androidx.credentials.ClearCredentialStateRequest
@@ -14,7 +18,7 @@ import androidx.credentials.GetCredentialResponse
 import androidx.credentials.exceptions.ClearCredentialException
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import expo.modules.kotlin.Promise
@@ -36,11 +40,7 @@ class GoogleIdModule : Module() {
         promise.reject(ERR_NO_ACTIVITY, "No activity to show the sign-in on.", null)
         return@AsyncFunction
       }
-      val option = GetGoogleIdOption.Builder()
-        .setServerClientId(webClientId)
-        .setNonce(nonce)
-        .setFilterByAuthorizedAccounts(false)
-        .build()
+      val option = GetSignInWithGoogleOption.Builder(webClientId).setNonce(nonce).build()
       val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
       CredentialManager.create(activity).getCredentialAsync(
         activity,

@@ -122,6 +122,11 @@ function RequestRecord({ request }: { readonly request: RequestDetail }) {
               },
             ]}
           />
+          {request.genderCorrected === true ? (
+            <Banner icon={{ name: 'alert-circle' }} tone="warning">
+              {t('admin.ijazahRequests.detail.genderCorrected')}
+            </Banner>
+          ) : null}
           {request.status === 'rejected' && request.reason !== undefined ? (
             <Banner icon={{ name: 'circle-x' }} tone="danger">
               {t('admin.ijazahRequests.detail.rejectionReason', { reason: request.reason })}

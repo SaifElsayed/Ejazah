@@ -8,6 +8,7 @@ import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
 import { FRESH_MS, REPORTS } from '../gender/queries';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 export type ReportsPage = Awaited<ReturnType<Api['reports']['list']['query']>>;
@@ -57,7 +58,8 @@ export function useReportChat(reportId: string, enrollmentId: string) {
   });
 }
 
-/** The report's resolution, with the dialog's key; the reports read again after it. */
+/** The report's resolution, with the dialog's key; the reports and the side list's counts (L7-4)
+ *  read again after it. */
 export function useReportActions() {
   const { client } = useAdmin();
   const queries = useQueryClient();
@@ -70,6 +72,7 @@ export function useReportActions() {
     ) => {
       await client.api.reports.resolve.mutate({ reportId, outcome, note, idempotencyKey });
       void queries.invalidateQueries({ queryKey: REPORTS });
+      void queries.invalidateQueries({ queryKey: HOME });
     },
   };
 }

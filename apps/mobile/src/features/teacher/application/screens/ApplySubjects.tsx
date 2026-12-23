@@ -37,10 +37,8 @@ export function ApplySubjects() {
   const t = useT();
   const draft = useApplicationDraft();
   const qualification = draft.qualification.trim();
-  const ready =
-    draft.tracks.length > 0 &&
-    qualification.length > 0 &&
-    qualification.length <= QUALIFICATION_MAX_LENGTH;
+  const tooLong = qualification.length > QUALIFICATION_MAX_LENGTH;
+  const ready = draft.tracks.length > 0 && qualification.length > 0 && !tooLong;
 
   function toggle(track: PackageTrack, on: boolean): void {
     updateApplication({
@@ -86,7 +84,9 @@ export function ApplySubjects() {
       </Field>
       <Field
         label={t('teacher.application.tracks.qualificationLabel')}
-        hint={t('teacher.application.tracks.qualificationHint')}
+        {...(tooLong
+          ? { error: t('teacher.profile.qualificationTooLong', { max: QUALIFICATION_MAX_LENGTH }) }
+          : { hint: t('teacher.application.tracks.qualificationHint') })}
       >
         <Input
           value={draft.qualification}

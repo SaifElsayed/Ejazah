@@ -79,8 +79,14 @@ class MemoryStore implements IjazahDecisionStore {
   requests: HeldRequest[] = [{ ...requestRow(), decidedByAdminId: null }];
   readonly ijazahs: NewIjazah[] = [];
   parties = new Map<string, DecisionParty>([
-    [TEACHER, { displayName: 'عمر', accountStatus: 'active', teacherApproved: true }],
-    [STUDENT, { displayName: 'مريم', accountStatus: 'active', teacherApproved: false }],
+    [
+      TEACHER,
+      { gender: 'female', displayName: 'عمر', accountStatus: 'active', teacherApproved: true },
+    ],
+    [
+      STUDENT,
+      { gender: 'female', displayName: 'مريم', accountStatus: 'active', teacherApproved: false },
+    ],
   ]);
   certificateName: string | null = STUDENT_NAME;
   barred = false;
@@ -631,6 +637,21 @@ describe('ijazahRequests.get, certification half (FR-604, FR-628)', () => {
     expect(w.state.links).toEqual([[COPY_KEY, 300]]);
     expect(detail).not.toHaveProperty('reason');
     expect(detail).not.toHaveProperty('ijazahId');
+    expect(detail).not.toHaveProperty('genderCorrected');
+  });
+
+  // Review 3, L3-1 (the owner, 2026-12-23): the decision is made knowing it; the name stays real.
+  it('says a party’s gender was corrected when the two differ, never for a deleted party', async () => {
+    const student = w.store.parties.get(STUDENT)!;
+    w.store.parties.set(STUDENT, { ...student, gender: 'male' });
+    expect(await w.service.detail(w.tx, ADMIN, { requestId: REQUEST })).toMatchObject({
+      genderCorrected: true,
+      studentName: STUDENT_NAME,
+    });
+    w.store.parties.delete(STUDENT);
+    expect(await w.service.detail(w.tx, ADMIN, { requestId: REQUEST })).not.toHaveProperty(
+      'genderCorrected',
+    );
   });
 
   it('answers a rejected request with its reason and no link', async () => {
@@ -666,7 +687,7 @@ describe('ijazahRequests.get, certification half (FR-604, FR-628)', () => {
     [{ accountStatus: 'active', teacherApproved: false }, 'revoked'],
     [{ accountStatus: 'banned', teacherApproved: false }, 'banned'],
   ])('reads the standing %o as %s', async (party, status) => {
-    w.store.parties.set(TEACHER, { displayName: 'عمر', ...party });
+    w.store.parties.set(TEACHER, { gender: 'female', displayName: 'عمر', ...party });
     const detail = await w.service.detail(w.tx, ADMIN, { requestId: REQUEST });
     expect(detail.teacherStanding).toEqual({ status });
   });

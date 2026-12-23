@@ -63,6 +63,10 @@
 // 002:T266 (PR #185 r1): the weekly times name the teacher's city once while the student's clock differs
 // (M11); a date with a time says its day (m20); the panel's heading stands only over something of its
 // own, never over another heading (m7).
+// Deep review 3 (the owner's word of 2026-12-23): a refusal on the offer's page is said in its pinned
+// foot, over the button (L6-3); the pages awaiting the offer and of the offer have «المحادثة» in the
+// head card, the details' own (L10-1); the page awaiting the offer says whether the assessment was
+// held or missed, or that the offer is late (L2-4).
 import {
   type EnrollmentProgramme,
   laterMonthFollows,
@@ -129,6 +133,8 @@ import { openProgrammeCheckout } from '../../checkout/hosted';
 import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { useProgramme, useProgrammeActions } from '../api';
 import {
+  type AssessmentTaken,
+  awaitingLineOf,
   type OfferView,
   payInputOf,
   type ProgrammePage,
@@ -140,7 +146,7 @@ import {
 import { AssessmentEnd } from './AssessmentEnd';
 import { AutoRenewConsent, useAutoRenewConsent } from './AutoRenewConsent';
 import { PayReminder } from './PayReminder';
-import { NotesCard } from '../../../shared/enrollment-details';
+import { DetailButtons, NotesCard } from '../../../shared/enrollment-details';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -1173,8 +1179,7 @@ export interface ProgrammePerson {
 /**
  * 002:T237 (diff B #24–#26, #31): a programme state's own page, in place of the details
  * (`programmePageOf`). «الاشتراك بانتظار العرض» and «احجز مجددًا: بانتظار العرض» (`enrw`): the head
- * card with «بانتظار العرض», the lede (the assessment's day and the offer's due instant, or the book
- * again's sentence), «مواعيدك المحجوزة», and the closing line; under it the page's `more` (the link to
+ * card with «بانتظار العرض», the lede (`awaitingLineOf`), «المحادثة», «مواعيدك المحجوزة», and the closing line; under it the page's `more` (the link to
  * «كل الحلقات», where the assessment's own page keeps its requests). «عرض الشيخ بعد التقييم»
  * (`soffer`, st68–st71): titled in the bar, the head card «{track} · بعد حلقة التقييم», the offer as
  * the panel draws it, the deadline's banner last, and «ادفع …» / «رفض العرض» pinned under the page;
@@ -1191,8 +1196,9 @@ export function ProgrammeScreen({
   weeklyTimes,
   person,
   reserved,
-  assessedAt,
+  assessment,
   clock,
+  onChat,
   more,
   onBack,
   onBookAgain,
@@ -1205,10 +1211,12 @@ export function ProgrammeScreen({
   readonly person: ProgrammePerson;
   /** The weekly times held, each as its row says it. */
   readonly reserved: readonly string[];
-  /** When the assessment took place; null when there was none. */
-  readonly assessedAt: string | null;
+  /** The assessment as it was held or missed; null when no session says so. */
+  readonly assessment: AssessmentTaken | null;
   /** A session of the enrollment, which carries the teacher's zone the weekly times are in. */
   readonly clock?: TeacherClock | undefined;
+  /** Opens the chat, as the details do; absent while it cannot be reached. */
+  readonly onChat: (() => void) | undefined;
   readonly more?: ReactNode;
   readonly onBack: () => void;
   readonly onBookAgain: () => void;
@@ -1268,6 +1276,37 @@ export function ProgrammeScreen({
     );
   }
 
+  const due = programme.offerDueAt;
+  const line =
+    page !== 'awaiting' || due === null
+      ? null
+      : awaitingLineOf({ ...programme, offerDueAt: due }, assessment, new Date());
+  /** The state's sentence; none ever names a missing or a past date. */
+  function lede(offerDueAt: string): string {
+    switch (line) {
+      case 'late':
+        return t('programme.student.awaiting.ledeLate', { gender });
+      case 'again':
+        return t('programme.student.awaiting.ledeAgain', { gender, when: when(offerDueAt) });
+      case 'missed':
+        return t('programme.student.awaiting.ledeMissed', {
+          gender,
+          when: when(offerDueAt),
+        });
+      case 'held':
+        return t('programme.student.awaiting.lede', {
+          gender,
+          date: assessment === null ? '' : format.weekdayDate(assessment.startsAt, zone),
+          when: when(offerDueAt),
+        });
+      default:
+        return t('student.home.awaitingOffer.text', {
+          gender,
+          when: when(offerDueAt),
+        });
+    }
+  }
+
   const head = (subtitle: string, badge?: ReactNode) => (
     <Card variant="surface">
       <PersonHead initials={person.initials} name={person.name} line={subtitle} badge={badge} />
@@ -1282,26 +1321,15 @@ export function ProgrammeScreen({
           zone={zone}
         />
       ) : null}
-      {page === 'awaiting' ? (
-        <Text variant="callout">
-          {assessed
-            ? t('programme.student.awaiting.lede', {
-                gender,
-                date: assessedAt === null ? '' : format.weekdayDate(assessedAt, zone),
-                when: programme.offerDueAt === null ? '' : when(programme.offerDueAt),
-              })
-            : t('programme.student.awaiting.ledeAgain', {
-                gender,
-                when: programme.offerDueAt === null ? '' : when(programme.offerDueAt),
-              })}
-        </Text>
-      ) : null}
+      {line === null || due === null ? null : <Text variant="callout">{lede(due)}</Text>}
+      <DetailButtons onChat={onChat} change={{}} />
     </Card>
   );
 
   if (page === 'awaiting') {
     return (
       <StackScreen
+        pull
         header={
           <NavHeader
             title={t('student.enrollmentDetail.title')}
@@ -1327,7 +1355,8 @@ export function ProgrammeScreen({
           </Section>
         )}
         <Note>
-          {assessed
+          {/* Once late, no «if it is not sent in time»: the administration follows it. */}
+          {assessed || line === 'late'
             ? t('programme.student.awaiting.held')
             : t('programme.student.awaiting.heldAgain', { gender })}
         </Note>
@@ -1337,6 +1366,12 @@ export function ProgrammeScreen({
   }
 
   if (programme.offer === null || view.offer === null) return null;
+  const refusal =
+    failure === null ? null : (
+      <Banner icon={{ name: 'triangle-alert' }} tone="danger">
+        {t(failure.key, failure.values)}
+      </Banner>
+    );
   return (
     <OfferPart
       offer={programme.offer}
@@ -1367,7 +1402,11 @@ export function ProgrammeScreen({
           footer={
             footer === null ? undefined : (
               <View testID="sticky-footer">
-                <StickyFooter>{footer}</StickyFooter>
+                {/* Over the pinned button, where the student pressed. */}
+                <StickyFooter>
+                  {refusal}
+                  {footer}
+                </StickyFooter>
               </View>
             )
           }
@@ -1385,11 +1424,7 @@ export function ProgrammeScreen({
           ) : null}
           {body}
           {more}
-          {failure === null ? null : (
-            <Banner icon={{ name: 'triangle-alert' }} tone="danger">
-              {t(failure.key, failure.values)}
-            </Banner>
-          )}
+          {footer === null ? refusal : null}
         </StackScreen>
       )}
     />

@@ -553,6 +553,52 @@ describe('approval (FR-161)', () => {
   });
 });
 
+// L7-6 of the third review: in the payment's test mode an approved teacher is shown to students before a
+// payout account is verified (DEC-166, DEC-169), so the page and the approval say that, not that they wait.
+describe('the approval’s words by the payment’s mode (L7-6)', () => {
+  it.each([
+    ['test', 'ledeTest', 'payoutTest', 'lede', 'payout'],
+    ['live', 'lede', 'payout', 'ledeTest', 'payoutTest'],
+  ] as const)('in %s', async (paymentMode, lede, payout, otherLede, otherPayout) => {
+    const fake = () => {
+      const api = fakeApi();
+      api.home.summary.query.mockResolvedValue({ ...summary, paymentMode });
+      const ready = detailOf(rowB, { call: { completedOn: '2026-10-13', outcome: 'suitable' } });
+      ready.credentials = [{ ...(ready.credentials[0] as object), status: 'approved' }] as never;
+      api.applications.get.query.mockResolvedValue(ready);
+      return api;
+    };
+    await inBothLocales(
+      () => open(fake()),
+      async (t) => {
+        expect(await screen.findByText(t(`admin.applications.${lede}`, { count: 3 }))).toBeTruthy();
+        expect(screen.queryByText(t(`admin.applications.${otherLede}`, { count: 3 }))).toBeNull();
+        const detail = within(await select(rowB.displayName));
+        const approve = await detail.findByRole('button', {
+          name: t('admin.applications.detail.approve'),
+        });
+        await waitFor(() => expect(approve).toHaveProperty('disabled', false));
+        fireEvent.click(approve);
+        const box = within(await screen.findByRole('dialog'));
+        const effects = 'admin.dialogs.confirm.approveApplication.effects' as const;
+        expect(box.getByText(t(`${effects}.${payout}`))).toBeTruthy();
+        expect(box.queryByText(t(`${effects}.${otherPayout}`))).toBeNull();
+      },
+    );
+  });
+
+  it('says it of an empty queue too', async () => {
+    const api = fakeApi();
+    api.home.summary.query.mockResolvedValue({
+      ...summary,
+      queues: { ...summary.queues, applications: { open: 0, waitingOnApplicant: 0 } },
+      paymentMode: 'test',
+    });
+    open(api);
+    expect(await screen.findByText(ar('admin.applications.ledeEmptyTest'))).toBeTruthy();
+  });
+});
+
 describe('the decision dialog (FR-162)', () => {
   async function decide(action: MessageKey) {
     const opened = open();

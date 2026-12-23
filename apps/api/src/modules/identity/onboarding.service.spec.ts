@@ -697,7 +697,10 @@ describe('the onboarding code before the wait (T194)', () => {
     identity.clock.advance(5);
     const refused = {
       code: 'RATE_LIMITED',
-      details: [{ path: 'retryAfterSeconds', code: '115' }],
+      details: [
+        { path: 'retryAfterSeconds', code: '115' },
+        { path: 'cause', code: 'resend_wait' },
+      ],
     };
     await expect(
       identity.onboarding.requestEmailCode(onboardingToken, address),

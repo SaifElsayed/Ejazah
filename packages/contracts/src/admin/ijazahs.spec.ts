@@ -105,6 +105,14 @@ describe('ijazahRequests.get (FR-604, FR-628)', () => {
     expect(detail).not.toHaveProperty('signatureStorageKey');
   });
 
+  it('says a party’s gender was corrected, absent otherwise (review 3, L3-1)', () => {
+    expect(adminIjazahRequestsGetOutput.parse({ ...DETAIL, genderCorrected: true })).toHaveProperty(
+      'genderCorrected',
+      true,
+    );
+    expect(adminIjazahRequestsGetOutput.parse(DETAIL)).not.toHaveProperty('genderCorrected');
+  });
+
   it('answers a decided request with its reason or its ijazah', () => {
     const rejected = adminIjazahRequestsGetOutput.parse({
       ...DETAIL,

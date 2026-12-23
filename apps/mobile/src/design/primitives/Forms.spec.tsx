@@ -7,7 +7,7 @@ import { fireEvent, screen } from '@testing-library/react-native';
 
 import { fontFamily } from '../fonts';
 import { tokens } from '../tokens';
-import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
+import { colour, inBothDirections, nodesOf, renderIn, styleOf } from './__tests__/harness';
 import { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './index';
 
 describe('Field', () => {
@@ -227,6 +227,18 @@ describe('Otp', () => {
     );
     expect(onChange).toHaveBeenLastCalledWith('123456');
   });
+
+  // Deep review 3, L6-5: an Arabic or a Persian keyboard's digits, typed, pasted or filled whole.
+  it.each([
+    ['Arabic', '٤٨٢٠١٩'],
+    ['Persian', '۴۸۲۰۱۹'],
+    ['a mixed paste', ' ٤٨٢-019 '],
+  ])('takes %s digits as 0-9', async (_name, typed) => {
+    const onChange = jest.fn();
+    await renderIn('rtl', <Otp value="" onChange={onChange} />);
+    await fireEvent.changeText(screen.getByTestId('otp-input'), typed);
+    expect(onChange).toHaveBeenLastCalledWith('482019');
+  });
 });
 
 describe('the new look (T198)', () => {
@@ -363,7 +375,14 @@ describe('a number written in a low field', () => {
   it('is not cut by the field: the stepper’s has no padding above or below it', async () => {
     await inBothDirections(
       () => (
-        <Stepper value={8} min={1} max={20} onChange={() => undefined} accessibilityLabel="العدد" />
+        <Stepper
+          value={8}
+          min={1}
+          max={20}
+          onChange={() => undefined}
+          onEmpty={() => undefined}
+          accessibilityLabel="العدد"
+        />
       ),
       () => {
         expect(styleOf(screen.getByLabelText('العدد'))).toMatchObject({

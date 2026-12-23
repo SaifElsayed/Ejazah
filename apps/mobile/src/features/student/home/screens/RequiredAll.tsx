@@ -29,6 +29,7 @@ export function RequiredAll() {
         });
   return (
     <StackScreen
+      pull
       header={
         <NavHeader
           title={t('student.home.required.title')}

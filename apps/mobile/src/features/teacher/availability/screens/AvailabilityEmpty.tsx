@@ -10,7 +10,7 @@ import { AvailabilityHeader } from '../components/AvailabilityHeader';
 export function AvailabilityEmpty({ notice }: { readonly notice?: ReactNode }) {
   const t = useT();
   return (
-    <TabScreen header={<AvailabilityHeader />}>
+    <TabScreen pull header={<AvailabilityHeader />}>
       {notice}
       <EmptyState
         icon={{ name: 'calendar' }}

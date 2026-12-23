@@ -67,6 +67,33 @@ export function untitledName(name: string, gender: Gender): string {
   return bare === '' ? name : bare;
 }
 
+/**
+ * First names of more than one word: «عبد الرحمن», «عبد رب النبي», «أبو بكر», «سيف الدين», «عطا الله»,
+ * «فاطمة الزهراء», and the English spellings («Abd El Rahman», «Abu Bakr», «Nour El-Din»).
+ */
+const COMPOUND = [
+  /^(?:عبد\s+رب|عبد|[أا]بو|[أا]م|[أا]مة|ابن)\s+\S+/,
+  /^\S+\s+(?:الدين|الله|ال[إا]سلام|الرحمن|الحق|الزهراء)(?=\s|$)/,
+  /^(?:abd|abdul|abdel|abu|abou|umm?|ibn)\s+(?:(?:al|el|ar|er|ul|ur)\s+)?\S+/i,
+  /^\S+\s+(?:(?:al|el|ed|ud)[\s-]?)?(?:din|deen|allah)(?=\s|$)/i,
+];
+/** What some write before the name itself: «د. أحمد», «دكتور أحمد», «Dr Ahmad». */
+const HONORIFIC =
+  /^(?:(?:ال)?(?:دكتور|[أا]ستاذ)[ةه]?\s+|[دأام]\s*[./]\s*|(?:dr|prof|mrs?|ms)(?:\s*\.\s*|\s+))(?=\S)/i;
+
+/**
+ * T272 (the owner, 2026-12-23): the first name alone, as the greeting of both homes calls a person,
+ * whatever the length of the full name.
+ */
+export function firstNameOf(name: string): string {
+  const bare = name.replace(MARKS, '').trim().replace(HONORIFIC, '');
+  for (const compound of COMPOUND) {
+    const found = compound.exec(bare);
+    if (found !== null) return found[0];
+  }
+  return bare.split(/\s+/)[0] ?? bare;
+}
+
 /** A teacher's name with the title before it, by the viewer's gender (the teacher's own). */
 export function useTeacherTitle(): (name: string) => string {
   return useTitledFor(useMe().data?.gender);

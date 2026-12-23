@@ -8,7 +8,7 @@
 // again after one is done. None of the board-only behaviour (the note under T058, Q2); no word calls
 // a ban final (Q1 (a)). `RATE_LIMITED` says when to try again.
 import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
 import { dayMonthYear, timeOfDay } from '../../lib/format';
@@ -154,7 +154,7 @@ const teacherRecord = {
 
 function fakeApi(studentStatus: AccountStatus = 'active') {
   const api = {
-    users: { list: query(), get: query() },
+    users: { list: query(), get: query(), photoLink: mutation(), removePhoto: mutation() },
     students: { suspend: mutation(), ban: mutation(), reinstate: mutation() },
     home: { summary: query() },
     auth: { me: query() },
@@ -245,6 +245,32 @@ describe('AdminUsers: the list (FR-481)', () => {
     expect(api.users.list.query).toHaveBeenLastCalledWith({ cursor: U4 });
     expect(row.getByText(ar('admin.users.directory.noRole'))).toBeTruthy();
     expect(row.getByText(ar('admin.status.account.banned'))).toBeTruthy();
+  });
+
+  // The owner's choice of 2026-12-23: the same field finds a person by the start of the address too.
+  it('sends the start of an address from the same field, and says so, in both languages', async () => {
+    await inBothLocales(
+      () => open(),
+      async (t) => {
+        expect(t('admin.users.directory.searchPlaceholder')).toMatch(/البريد|email/);
+        expect(t('admin.users.directory.lede')).toMatch(/البريد|email/);
+        await rowOf(student.displayName);
+        fireEvent.change(
+          screen.getByPlaceholderText(t('admin.users.directory.searchPlaceholder')),
+          { target: { value: 'Abdullah@ex' } },
+        );
+        // The list shows no address: the record does.
+        expect(screen.queryByText(/example\.test/)).toBeNull();
+      },
+    );
+    const { api } = open();
+    await rowOf(student.displayName);
+    fireEvent.change(screen.getByPlaceholderText(ar('admin.users.directory.searchPlaceholder')), {
+      target: { value: 'Abdullah@ex' },
+    });
+    await waitFor(() =>
+      expect(api.users.list.query).toHaveBeenLastCalledWith({ name: 'Abdullah@ex' }),
+    );
   });
 
   it('sends the start of a name once the typing stops', async () => {
@@ -359,6 +385,34 @@ describe('AdminUsers: a user’s record (SRS FR-ADMIN-4)', () => {
     const gone = await record(ar);
     expect(await gone.findByText(ar('admin.users.record.deleted'))).toBeTruthy();
     expect(minorValue(gone)).toBe(ar('admin.payments.dash'));
+  });
+
+  // L7-8 of the third review: a reported teacher's record offered no way to act on the account.
+  it('a teacher’s record leads to his page of /applications, where his standing is changed, in both languages', async () => {
+    await inBothLocales(
+      () => open(fakeApi(), `/users?user=${U2}`),
+      async (t) => {
+        const panel = await record(t);
+        expect(await panel.findByText(t('admin.users.record.teacherPageNote'))).toBeTruthy();
+        const link = panel.getByRole('link', { name: t('admin.users.record.teacherPageLink') });
+        expect(link.getAttribute('href')).toBe(`/applications?teacher=${U2}`);
+      },
+    );
+  });
+
+  it('leads nowhere from a student’s record, or a deleted teacher’s', async () => {
+    const student = open(fakeApi(), `/users?user=${U1}`);
+    expect(await (await record(ar)).findByText('abdullah@example.test')).toBeTruthy();
+    expect(screen.queryByText(ar('admin.users.record.teacherPageNote'))).toBeNull();
+    student.view.unmount();
+    const api = fakeApi();
+    api.users.get.query.mockResolvedValue({
+      ...teacherRecord,
+      profile: { ...teacherRecord.profile, displayName: null, email: null, deleted: true },
+    });
+    open(api, `/users?user=${U2}`);
+    expect(await (await record(ar)).findByText(ar('admin.users.record.deleted'))).toBeTruthy();
+    expect(screen.queryByText(ar('admin.users.record.teacherPageNote'))).toBeNull();
   });
 
   it('a teacher’s record has no student standing button', async () => {
@@ -908,6 +962,142 @@ describe('AdminUsers: the record’s linked sign-ins (R1 T207)', () => {
       ([input]) => (input as { idempotencyKey: string }).idempotencyKey,
     );
     expect(second).toBe(first);
+  });
+});
+
+// L3-2 of the third review (the owner's choice of 2026-12-23): the record says that an account has a
+// profile photo and never draws it; «عرض» opens one short-lived link after a written reason, «إزالة»
+// takes the photo off after one, and says what the person sees.
+describe('AdminUsers: a profile photo (L3-2)', () => {
+  const LINK = 'https://storage.ijazah.test/signed-photo';
+
+  /** `null` for an answer that does not say, from an API of before (R-API-9). */
+  function photoApi(hasPhoto: boolean | null = true) {
+    const api = fakeApi();
+    api.users.get.query.mockImplementation(async (input) => {
+      const { targetUserId } = input as { targetUserId: string };
+      const base = targetUserId === U2 ? teacherRecord : studentRecord();
+      return {
+        ...base,
+        profile: { ...base.profile, ...(hasPhoto === null ? {} : { hasPhoto }) },
+      };
+    });
+    api.users.photoLink.mutate.mockResolvedValue({
+      url: LINK,
+      expiresAt: '2026-12-23T10:05:00.000Z',
+    });
+    api.users.removePhoto.mutate.mockResolvedValue(undefined);
+    return api;
+  }
+
+  type Act = 'view' | 'remove';
+  /** Presses the act on the record and answers its dialog, with its confirm. */
+  async function dialogOf(act: Act, t: Translate = ar) {
+    const panel = await record(t);
+    fireEvent.click(
+      await panel.findByRole('button', { name: t(`admin.users.record.photo.${act}.a11y`) }),
+    );
+    const box = within(await screen.findByRole('dialog'));
+    const confirm = box.getByRole('button', {
+      name: t(`admin.users.record.photo.${act}.confirm`),
+    });
+    return { box, confirm };
+  }
+
+  const opened = vi.spyOn(window, 'open');
+  beforeEach(() => {
+    opened.mockReset();
+    opened.mockReturnValue(null);
+  });
+
+  it.each([U1, U2])('offers both acts on %s with a photo, and draws none', async (userId) => {
+    await inBothLocales(
+      () => open(photoApi(), `/users?user=${userId}`),
+      async (t) => {
+        const panel = await record(t);
+        const section = within(
+          await panel.findByRole('region', { name: t('admin.users.record.photo.title') }),
+        );
+        expect(section.getByText(t('admin.users.record.photo.note'))).toBeTruthy();
+        expect(section.getAllByRole('button')).toHaveLength(2);
+        expect(screen.queryAllByRole('img').filter((img) => img.tagName === 'IMG')).toEqual([]);
+      },
+    );
+  });
+
+  it.each([false, null])('offers nothing where the record answers %s', async (hasPhoto) => {
+    open(photoApi(hasPhoto), `/users?user=${U1}`);
+    expect(await (await record(ar)).findByText('abdullah@example.test')).toBeTruthy();
+    expect(screen.queryByText(ar('admin.users.record.photo.title'))).toBeNull();
+  });
+
+  it('opens the photo in its own tab only after a written reason, in both languages', async () => {
+    let api = photoApi();
+    await inBothLocales(
+      () => open((api = photoApi()), `/users?user=${U1}`),
+      async (t) => {
+        opened.mockClear();
+        const { box, confirm } = await dialogOf('view', t);
+        expect(box.getByText(t('admin.users.record.photo.view.effect'))).toBeTruthy();
+        expect(confirm).toHaveProperty('disabled', true);
+        fireEvent.click(confirm);
+        expect(api.users.photoLink.mutate).not.toHaveBeenCalled();
+        fireEvent.change(box.getByLabelText(t('admin.users.record.photo.view.reasonLabel')), {
+          target: { value: ' بلاغ عن الصورة ' },
+        });
+        fireEvent.click(confirm);
+        expect(await screen.findByText(t('admin.users.record.photo.view.done'))).toBeTruthy();
+        expect(api.users.photoLink.mutate).toHaveBeenCalledExactlyOnceWith({
+          targetUserId: U1,
+          reason: 'بلاغ عن الصورة',
+        });
+        expect(opened).toHaveBeenCalledExactlyOnceWith(LINK, '_blank', 'noopener,noreferrer');
+        // The link is not left on the page.
+        expect(document.body.innerHTML).not.toContain(LINK);
+      },
+    );
+  });
+
+  it('removes it after a written reason, once with a key, and reads the record again, in both languages', async () => {
+    let api = photoApi();
+    await inBothLocales(
+      () => open((api = photoApi()), `/users?user=${U2}`),
+      async (t) => {
+        const { box, confirm } = await dialogOf('remove', t);
+        expect(box.getByText(t('admin.users.record.photo.remove.effect'))).toBeTruthy();
+        expect(confirm).toHaveProperty('disabled', true);
+        fireEvent.change(box.getByLabelText(t('admin.users.record.photo.remove.reasonLabel')), {
+          target: { value: ' صورة لا تليق ' },
+        });
+        const reads = api.users.get.query.mock.calls.length;
+        fireEvent.click(confirm);
+        expect(await screen.findByText(t('admin.users.record.photo.remove.done'))).toBeTruthy();
+        expect(api.users.removePhoto.mutate).toHaveBeenCalledExactlyOnceWith({
+          targetUserId: U2,
+          reason: 'صورة لا تليق',
+          idempotencyKey: expect.stringMatching(/^[A-Za-z0-9_-]{16,128}$/),
+        });
+        await waitFor(() => expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads));
+        expect(opened).not.toHaveBeenCalled();
+      },
+    );
+  });
+
+  it.each([
+    ['view', refusal('CONFLICT', [{ path: 'photo', code: 'no_photo' }]), 'none'],
+    ['remove', refusal('CONFLICT', [{ path: 'photo', code: 'no_photo' }]), 'none'],
+    ['remove', refusal('NOT_FOUND'), 'notFound'],
+  ] as const)('says in place why %s was refused', async (act, error, words) => {
+    const api = photoApi();
+    api.users[act === 'view' ? 'photoLink' : 'removePhoto'].mutate.mockRejectedValue(error);
+    open(api, `/users?user=${U1}`);
+    const { box, confirm } = await dialogOf(act);
+    fireEvent.change(box.getByLabelText(ar(`admin.users.record.photo.${act}.reasonLabel`)), {
+      target: { value: 'سبب' },
+    });
+    fireEvent.click(confirm);
+    expect(await box.findByText(ar(`admin.users.record.photo.${words}`))).toBeTruthy();
+    expect(opened).not.toHaveBeenCalled();
   });
 });
 

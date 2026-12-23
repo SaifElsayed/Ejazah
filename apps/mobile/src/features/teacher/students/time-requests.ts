@@ -21,7 +21,7 @@ import { useMemo, useRef } from 'react';
 import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { PUBLIC_CONFIG_QUERY_KEY } from '../packages/api';
 
 /** `programme.timeRequests.get` on the enrollment; idle until `enabled`. */
@@ -86,10 +86,7 @@ export function useTeacherSwapSend(
   const queries = useQueryClient();
   const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
   return useMemo(() => {
-    const readAgain = () =>
-      queries.invalidateQueries({
-        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
-      });
+    const readAgain = () => readAgainAfterAct(queries, [enrollmentId]);
     return async (replacedSlotId, proposedSlotId) => {
       const written = `send:${replacedSlotId}:${proposedSlotId}`;
       if (keyed.current?.input !== written) {
@@ -124,10 +121,7 @@ export function useTeacherTimeRequestActions(
   const queries = useQueryClient();
   const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
   return useMemo(() => {
-    const readAgain = () =>
-      queries.invalidateQueries({
-        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
-      });
+    const readAgain = () => readAgainAfterAct(queries, [enrollmentId]);
     return async (action, requestId) => {
       const written = `${action}:${requestId}`;
       if (keyed.current?.input !== written) {

@@ -297,6 +297,8 @@ let assessmentFacts: Awaited<ReturnType<EnrollmentSide['assessmentOf']>> = null;
 let assessmentClaim: NonNullable<Awaited<ReturnType<EnrollmentSide['assessmentOf']>>>['claim'] =
   null;
 
+let offerCloses: Date | null = null;
+
 const enrollmentSide = {
   enrollmentFor: async (_tx: Transaction, id: string) =>
     id === ENROLLMENT
@@ -308,6 +310,8 @@ const enrollmentSide = {
       : null,
   // B-FA lane x (rule d; Q-p2): no cancel's instant unless a case sets one.
   noTimeCancelOpensAt: async () => null,
+  // Review 3, L2-3: no offer window unless a case sets one.
+  offerWindowClosesAt: async () => offerCloses,
   // 006:T029: no programme unless a case sets a claim or the facts.
   assessmentOf: async () =>
     assessmentFacts ??
@@ -325,6 +329,7 @@ const enrollmentSide = {
 beforeEach(() => {
   assessmentClaim = null;
   assessmentFacts = null;
+  offerCloses = null;
   notHeldChainStatus = 'done';
   notHeldDisputeOpen = false;
   trace = [];
@@ -1346,6 +1351,19 @@ describe('sessions.get: the waiting «did not happen» claim (B-FA lane x, Q-p1)
     expect((await claimOf(STUDENT))?.answerBy).toBe(ANSWER_BY);
   });
 
+  // Review 3, L2-3: the claim is answered inside the offer's window only.
+  it('says the offer’s window’s end when it is earlier, and is null from it and once the offer is sent', async () => {
+    assessmentFacts = waiting();
+    offerCloses = new Date('2026-11-09T15:45:00.000Z');
+    databaseNow = new Date('2026-11-09T15:44:59.000Z');
+    expect((await claimOf(STUDENT))?.answerBy).toBe('2026-11-09T15:45:00.000Z');
+    databaseNow = offerCloses;
+    expect(await claimOf(STUDENT)).toBeNull();
+    offerCloses = null;
+    assessmentFacts = { ...waiting(), state: 'offered' };
+    expect(await claimOf(STUDENT)).toBeNull();
+  });
+
   it('is null for a claim on another session', async () => {
     assessmentFacts = waiting({ sessionId: '0199d0a0-0000-7000-8000-0000000000ff' });
     expect(await claimOf(STUDENT)).toBeNull();
@@ -1437,6 +1455,12 @@ describe('sessions.get: notHeldClaimOpen (B-FA lane k, Q-p10 (a))', () => {
     };
     expect(await openOf(STUDENT)).toBe(false);
     assessmentFacts = { ...awaiting, state: 'offered' };
+    expect(await openOf(STUDENT)).toBe(false);
+  });
+
+  it('is false from the offer’s window’s end (review 3, L2-3)', async () => {
+    assessmentFacts = awaiting;
+    offerCloses = databaseNow;
     expect(await openOf(STUDENT)).toBe(false);
   });
 

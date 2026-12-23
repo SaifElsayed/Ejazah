@@ -30,6 +30,7 @@ import { errorMessageKey } from '../../lib/error-message';
 import { dayMonth } from '../../lib/format';
 import { keepPageWithin } from '../../lib/page-within';
 import { panelTimeZone } from '../../lib/zone';
+import { useHomeSummary } from '../home/queries';
 import { ApplicationPanel } from './ApplicationPanel';
 import { initialsOf } from './initials';
 import {
@@ -61,6 +62,8 @@ export function AdminApplications() {
   const [selected, setSelected] = useState<string | null>(params.get('teacher'));
   const list = useApplicationsPage(tab, search, page);
   const counts = useQueueCounts();
+  // L7-6: who is shown to students depends on the payment's mode (the same one read as the counts).
+  const testMode = useHomeSummary().data?.paymentMode === 'test';
 
   const inReview = counts.data?.open;
   const waiting = counts.data?.waitingOnApplicant;
@@ -112,8 +115,10 @@ export function AdminApplications() {
         pending === undefined
           ? undefined
           : pending === 0
-            ? t('admin.applications.ledeEmpty')
-            : t('admin.applications.lede', { count: pending })
+            ? t(testMode ? 'admin.applications.ledeEmptyTest' : 'admin.applications.ledeEmpty')
+            : t(testMode ? 'admin.applications.ledeTest' : 'admin.applications.lede', {
+                count: pending,
+              })
       }
     >
       <Toolbar

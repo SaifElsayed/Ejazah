@@ -1381,6 +1381,18 @@ describe('RoomScreen: the session’s media encrypted end to end (004:T084, NFR-
     for (const call of reported().mock.calls) expect(call).toEqual([{ sessionId: SESSION_ID }]);
   });
 
+  // L8-6: the native side can answer `false` and throw nothing.
+  it('does not join when the phone answers that the key was not set', async () => {
+    everyKeyProvider((made) => made.setSharedKey.mockResolvedValue(false));
+    await renderIn('rtl', ui());
+    expect(await screen.findByText(said('rtl', 'session.room.connectFailed'))).toBeTruthy();
+    await advance(10 * 60_000);
+    expect(connects()).toBe(0);
+    expect(keyProviders).toHaveLength(1);
+    expect(lastKeyProvider().dispose).toHaveBeenCalledTimes(1);
+    expect(reported()).toHaveBeenCalledTimes(1);
+  });
+
   it('does not join a phone whose build has no frame cryptor, and tries no more', async () => {
     RNKeyProvider.mockImplementationOnce(() => {
       throw new TypeError('WebRTCModule.frameCryptorFactoryCreateKeyProvider is not a function');

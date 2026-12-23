@@ -35,8 +35,9 @@ import { useTeacherTitle } from '../../../../lib/party';
 import { initialOf } from '../../../shared/account';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
+import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { useBookFree } from '../../booking';
-import { quotedOf, useCheckoutCurrent } from '../../checkout/api';
+import { CHECKOUT_CURRENT_QUERY_KEY, quotedOf, useCheckoutCurrent } from '../../checkout/api';
 import { useTurnedOffWhileBooking } from '../../checkout/new-bookings';
 import { useDateTimeLine, useWeeklyTimesLine } from '../../checkout/weekly-times';
 
@@ -99,12 +100,16 @@ export function FreeAssessmentConfirm() {
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
-  const hold = current.data?.hold;
+  // L10-3 (deep review 3): only an answer read since this page opened, as `Checkout`: the cache may
+  // hold the time chosen before.
+  const answered = useAnsweredSinceMount(current, CHECKOUT_CURRENT_QUERY_KEY);
+  const fresh = answered ? current.data : undefined;
+  const hold = fresh?.hold;
   if (hold === undefined || zone === undefined) {
     return (
       <StackScreen header={header}>
         <NotLoaded
-          failed={current.isError || me.isError || current.data !== undefined}
+          failed={failedSinceMount(current, answered) || me.isError || fresh !== undefined}
           error={current.error ?? me.error}
           onRetry={() => void current.refetch()}
         />

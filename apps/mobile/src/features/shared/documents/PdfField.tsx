@@ -4,6 +4,9 @@
 // with an action to remove it, or to replace it where a document is required. An upload in flight
 // shows a spinner; a refused one says so in place, and the person picks again. The name and the
 // size stay on the device: the server knows the document by its id.
+// Deep review 3, L7-1 (as the chat's files, 004:T086, T087): a file over `uploadMaxBytes` is refused
+// before it is read, the hint names that limit, and what the server refuses is said in its own words.
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -11,10 +14,11 @@ import { Banner, List, Spinner, UploadRow } from '../../../design/primitives';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
 import { useApi } from '../../../lib/api';
-import type { DocumentKind } from '../../../lib/client';
+import { type DocumentKind, errorCodeOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
-import { pickPdf } from '../../../lib/files';
+import { type PickedFile, pickPdf } from '../../../lib/files';
 import { useFormatters } from '../../../lib/formatters';
+import { FileTooLarge } from '../chat/errors';
 
 /** A PDF the person picked and uploaded: the server's id, and what the row shows. */
 export interface UploadedPdf {
@@ -42,6 +46,41 @@ export function useFileSize(): (sizeBytes: number) => string {
         });
 }
 
+/** One document's upload: what its row says before a file, and the file sent within the limit. */
+export function useDocumentUpload(kind: DocumentKind, plainHint: string) {
+  const t = useT();
+  const { client } = useApi();
+  const size = useFileSize();
+  const config = useQuery({
+    queryKey: ['platform', 'publicConfig'],
+    queryFn: () => client.publicConfig(),
+  });
+  const limit = config.data?.uploadMaxBytes;
+  return {
+    /** «PDF فقط، حتى {size}»; the row's own hint while the limit is not known. */
+    hint: limit === undefined ? plainHint : t('common.file.pdfUpTo', { size: size(limit) }),
+    /** The uploaded document's id. */
+    async send(picked: PickedFile): Promise<string> {
+      // Before the upload reads the file: one over the limit could take the phone's whole memory.
+      const { uploadMaxBytes } = await client.publicConfig();
+      if (uploadMaxBytes !== undefined && picked.sizeBytes > uploadMaxBytes) {
+        throw new FileTooLarge();
+      }
+      return client.uploadDocument(kind, picked);
+    },
+  };
+}
+
+/** The words of a failed document: over the limit, not a PDF by its content, or any other failure. */
+export function documentErrorMessage(error: unknown): ErrorMessage {
+  const code = errorCodeOf(error);
+  if (error instanceof FileTooLarge || code === 'PAYLOAD_TOO_LARGE') {
+    return { key: 'chat.thread.tooLarge' };
+  }
+  if (code === 'VALIDATION_FAILED') return { key: 'common.file.notPdf' };
+  return genericErrorKey(error, 'common.state.actionError');
+}
+
 export function PdfField({
   kind,
   file,
@@ -58,7 +97,7 @@ export function PdfField({
   readonly onChange: (file: UploadedPdf | undefined) => void;
 }) {
   const t = useT();
-  const { client } = useApi();
+  const upload = useDocumentUpload(kind, hint);
   const size = useFileSize();
   const [state, setState] = useState<'idle' | 'uploading' | ErrorMessage>('idle');
 
@@ -67,11 +106,11 @@ export function PdfField({
     if (picked === null) return;
     setState('uploading');
     try {
-      const documentId = await client.uploadDocument(kind, picked);
+      const documentId = await upload.send(picked);
       setState('idle');
       onChange({ documentId, name: picked.name, sizeBytes: picked.sizeBytes });
     } catch (caught: unknown) {
-      setState(genericErrorKey(caught, 'common.state.actionError'));
+      setState(documentErrorMessage(caught));
     }
   }
 
@@ -89,7 +128,7 @@ export function PdfField({
         <List>
           <UploadRow
             title={label}
-            hint={hint}
+            hint={upload.hint}
             {...(file === undefined
               ? {}
               : {

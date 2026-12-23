@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 import { renderHook } from '@testing-library/react-native';
 
 import { setLocale, translate } from '../i18n';
-import { avatarNameOf, untitledName, usePartyName, useTitledFor } from './party';
+import { avatarNameOf, firstNameOf, untitledName, usePartyName, useTitledFor } from './party';
 
 const nameOf = async () => (await renderHook(() => usePartyName())).result.current;
 
@@ -89,5 +89,46 @@ describe('a teacher’s name without its written title (002:T265)', () => {
     expect(untitledName('شيخة سالم', 'female')).toBe('شيخة سالم');
     expect(untitledName('هدى سالم', 'female')).toBe('هدى سالم');
     expect(untitledName('الشيخ', 'male')).toBe('الشيخ');
+  });
+});
+
+// T272 (the owner, 2026-12-23, on «السلام عليكم يا شيخ أحمد المصري» over two lines).
+describe('the first name alone', () => {
+  it.each([
+    ['أحمد المصري', 'أحمد'],
+    ['أحمد محمد علي محمد إبراهيم أحمد المصري', 'أحمد'],
+    ['  هدى   سالم ', 'هدى'],
+    ['مريم', 'مريم'],
+    ['Ahmad El Masry', 'Ahmad'],
+    ['', ''],
+  ])('takes the first word of «%s»', (name, first) => {
+    expect(firstNameOf(name)).toBe(first);
+  });
+
+  it.each([
+    ['عبد الرحمن محمد علي', 'عبد الرحمن'],
+    ['عبدالله سالم', 'عبدالله'],
+    ['عبد رب النبي حسن', 'عبد رب النبي'],
+    ['أبو بكر الصديق أحمد', 'أبو بكر'],
+    ['أم كلثوم إبراهيم', 'أم كلثوم'],
+    ['سيف الدين محمد', 'سيف الدين'],
+    ['عطا الله', 'عطا الله'],
+    ['فاطمة الزهراء علي', 'فاطمة الزهراء'],
+    ['Abd El Rahman Ali', 'Abd El Rahman'],
+    ['Abdul Rahman Ali', 'Abdul Rahman'],
+    ['Abu Bakr Hassan', 'Abu Bakr'],
+    ['Nour El-Din Ali', 'Nour El-Din'],
+  ])('keeps a first name of more than one word whole: «%s»', (name, first) => {
+    expect(firstNameOf(name)).toBe(first);
+  });
+
+  it.each([
+    ['د. أحمد المصري', 'أحمد'],
+    ['د/أحمد المصري', 'أحمد'],
+    ['الدكتورة هدى سالم', 'هدى'],
+    ['Dr. Ahmad Ali', 'Ahmad'],
+    ['د.', 'د.'],
+  ])('leaves out what is written before the name: «%s»', (name, first) => {
+    expect(firstNameOf(name)).toBe(first);
   });
 });

@@ -14,6 +14,8 @@ import {
   usersGetOutput,
   usersListInput,
   usersListOutput,
+  usersPhotoLinkInput,
+  usersRemovePhotoInput,
   usersRemoveSignInIdentityInput,
 } from './users.js';
 
@@ -408,6 +410,34 @@ describe('users.get and users.removeSignInIdentity: the linked sign-ins (R1 T207
       { ...input, extra: true },
     ]) {
       expect(usersRemoveSignInIdentityInput.safeParse(broken).success).toBe(false);
+    }
+  });
+});
+
+// L3-2 of the third review: the record says whether there is a profile photo, absent in a fixture of
+// before (R-API-9); its link and its removal each take a written reason, the removal a key too.
+describe('users.photoLink and users.removePhoto: the profile photo (L3-2)', () => {
+  const input = { targetUserId: USER, reason: 'بلاغ عن الصورة' };
+
+  it('carries whether there is one, and never its key', () => {
+    const { profile } = TEACHER_RECORD;
+    const parsed = usersGetOutput.parse({
+      ...TEACHER_RECORD,
+      profile: { ...profile, hasPhoto: true, photoKey: 'photos/x.jpg' },
+    });
+    expect(parsed.profile.hasPhoto).toBe(true);
+    expect(parsed.profile).not.toHaveProperty('photoKey');
+    expect(usersGetOutput.parse(TEACHER_RECORD).profile).not.toHaveProperty('hasPhoto');
+  });
+
+  it('takes the person and a reason, with a key for the removal, and nothing else', () => {
+    const keyed = { ...input, idempotencyKey: 'users-remove-photo-key-0001' };
+    expect(usersPhotoLinkInput.parse(input)).toEqual(input);
+    expect(usersRemovePhotoInput.parse(keyed)).toEqual(keyed);
+    expect(usersRemovePhotoInput.safeParse(input).success).toBe(false);
+    for (const broken of [{ reason: '  ' }, { targetUserId: 'x' }, { extra: true }]) {
+      expect(usersPhotoLinkInput.safeParse({ ...input, ...broken }).success).toBe(false);
+      expect(usersRemovePhotoInput.safeParse({ ...keyed, ...broken }).success).toBe(false);
     }
   });
 });

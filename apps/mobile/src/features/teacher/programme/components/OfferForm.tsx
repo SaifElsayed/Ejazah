@@ -278,6 +278,8 @@ export function OfferForm({
   const [count, setCount] = useState(() =>
     Math.min(maxCount, recitationCountOf(Math.max(1, times.length))),
   );
+  // Deep review 3 (L10-2): the count's field stands empty, `count` still the number before it.
+  const [countEmpty, setCountEmpty] = useState(false);
   const freeTimes = terms?.freeTimes ?? [];
   const kept = keptTimesOf(times, freeTimes, choice);
   // 006:T048: the lengths a time can stretch to are answered only while the switch is on.
@@ -317,6 +319,7 @@ export function OfferForm({
     weeklyTimes > 0 &&
     lengths.includes(minutes) &&
     blocked === undefined &&
+    !countEmpty &&
     !sending;
 
   async function send(): Promise<void> {
@@ -447,6 +450,7 @@ export function OfferForm({
             min={MIN_OFFER_SESSIONS}
             max={maxCount}
             onChange={setCount}
+            onEmpty={setCountEmpty}
             accessibilityLabel={t('programme.teacher.offer.sessionCount')}
           />
         </Field>

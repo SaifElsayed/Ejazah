@@ -12,6 +12,7 @@
 // optional: sent only when it changed, cleared when emptied, refused beyond its bounds.
 import {
   BIO_MAX_LENGTH,
+  QUALIFICATION_MAX_LENGTH,
   type TeacherProfileGetOutput,
   YEARS_TEACHING_MAX,
 } from '@ijazah/contracts';
@@ -354,6 +355,53 @@ describe('ProfileEditor', () => {
     );
     expect(mockApi.api.account.removePhoto.mutate).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole('button', { name: ar('account.photo.view') })).toBeNull();
+  });
+
+  // Deep review 3, L7-11.
+  it('says the qualification’s limit under it once it is passed', async () => {
+    const limit = translate('ar', 'teacher.profile.qualificationTooLong', {
+      max: QUALIFICATION_MAX_LENGTH,
+    });
+    await renderIn('rtl', withProfile()());
+    await loaded();
+    const typed = async (length: number) =>
+      fireEvent.changeText(field('teacher.profile.qualificationType'), 'أ'.repeat(length));
+    await typed(QUALIFICATION_MAX_LENGTH);
+    expect(screen.queryByText(limit)).toBeNull();
+    await typed(QUALIFICATION_MAX_LENGTH + 1);
+    expect(screen.getByText(limit)).toBeTruthy();
+    expect(save().props.accessibilityState).toMatchObject({ disabled: true });
+  });
+
+  // PR #185 r3: a signed link ends with time, the one an upload answered too.
+  const viewed = () => screen.queryByRole('image', { name: ar('account.photo.yours') });
+  const failAndRetry = async () => {
+    await fireEvent(viewed()!, 'error');
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.retry') }));
+  };
+
+  it('a photo that cannot be read: the retry reads the profile again and shows its new link', async () => {
+    await renderIn('rtl', withProfile()());
+    await loaded();
+    await fireEvent.press(screen.getByRole('button', { name: ar('account.photo.view') }));
+    const before = mockApi.api.teacher.profile.get.query.mock.calls.length;
+    mockApi.api.teacher.profile.get.query.mockResolvedValue({ ...profile, photoUrl: NEW_PHOTO });
+    await failAndRetry();
+    expect(mockApi.api.teacher.profile.get.query.mock.calls.length).toBe(before + 1);
+    await waitFor(() => expect(viewed()?.props['source']).toEqual({ uri: NEW_PHOTO }));
+  });
+
+  it('after an upload on the same visit, the retry leaves the upload’s dead link', async () => {
+    const fresh = 'https://files.ijazah.test/photos/new.jpg?signature=2';
+    await renderIn('rtl', withProfile()());
+    await loaded();
+    await choose('gallery');
+    await waitFor(() => expect(save().props.accessibilityState).toMatchObject({ disabled: false }));
+    await fireEvent.press(screen.getByRole('button', { name: ar('account.photo.view') }));
+    expect(viewed()?.props['source']).toEqual({ uri: NEW_PHOTO });
+    mockApi.api.teacher.profile.get.query.mockResolvedValue({ ...profile, photoUrl: fresh });
+    await failAndRetry();
+    await waitFor(() => expect(viewed()?.props['source']).toEqual({ uri: fresh }));
   });
 
   // T193: «تغيير الصورة» opens a sheet, «معرض الصور» and «التقاط صورة».

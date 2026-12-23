@@ -11,10 +11,12 @@ import { Outlet } from 'react-router';
 
 import { Badge, Brand, Console, LanguageSwitch } from '../../design/components';
 import { useLocale, useT } from '../../i18n';
-import { useHomeSummary } from '../home/queries';
+import { useHomeReread, useHomeSummary } from '../home/queries';
 import { AdminNav } from './AdminNav';
 
 export function ConsoleLayout() {
+  // L7-4: the side list's counts keep up on a panel left open.
+  useHomeReread();
   return (
     <Console>
       <AdminNav />

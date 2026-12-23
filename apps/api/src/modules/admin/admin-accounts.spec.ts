@@ -201,6 +201,14 @@ describe('reinvite (DEC-159)', () => {
     });
     expect(await world.rows.recoveryCodes(target.adminId)).toEqual(codes);
     expect(await world.sessions.resolve(sessionToken)).toBeNull();
+    // L8-6: ended themselves, not only shut out while there is no password: the same session, with a
+    // password back in the row, still answers nothing.
+    const ended = await world.rows.sessions(target.adminId);
+    expect(ended.map(({ revokedAt }) => revokedAt)).toEqual([world.clock.now()]);
+    const { passwordHash, passwordSetAt } = before;
+    await world.rows.setAdministrator(target.adminId, { passwordHash, passwordSetAt });
+    expect(await world.sessions.resolve(sessionToken)).toBeNull();
+    await world.rows.setAdministrator(target.adminId, { passwordHash: null, passwordSetAt: null });
     expect((await refusal(world.auth.signIn(target.email, target.password))).code).toBe(
       'ADMIN_SIGN_IN_FAILED',
     );

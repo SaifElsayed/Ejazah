@@ -426,7 +426,14 @@ describe("a deleted account's whole record through users.get (T076; T058's follo
     await remove(userId);
     expect(await recordOf(userId)).toEqual({
       userId,
-      profile: { displayName: null, email: null, joinedAt: expect.any(String), deleted: true },
+      profile: {
+        displayName: null,
+        email: null,
+        joinedAt: expect.any(String),
+        deleted: true,
+        // L3-2 (rule d): no photo of an erased account.
+        hasPhoto: false,
+      },
       role: 'student',
       gender: 'female',
       isMinor: false,

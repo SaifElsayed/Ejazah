@@ -62,12 +62,10 @@
 // free assessment holds and releases nothing, its session 1 valued by no order; a recitation
 // programme's end releases its paid shares and its teacher's dropout the sessions taken, each by its
 // own order.
-// 003:T149 (SRS DEC-162; the owner, 2026-11-30 and 2026-12-17): the student who stopped attending. The
-// releases at an end (`recitation_end`, `ijazah_end`, `programme_stopped`) leave with the platform the
-// student's absences after the last session delivered (`trailingAbsences`), each valued as a close
-// values a session; the absences before it stay the teacher's. 8 × 200 EGP at 70 %, held to the fifth:
-// 700, not 1,120. Never off the half, which counts sessions delivered, nor below nothing, so a half paid
-// is not asked back; the due dates do not move. The platform's addition goes by the same rule.
+// 003:T154 (SRS DEC-187; the owner, 2026-12-23; replacing T149's and T153's rule): a session the student
+// missed and the teacher attended (`student_no_show`) is the teacher's, wherever it falls: an end takes
+// nothing off for the last ones, whether the student renewed or not. 4 lessons at 140, the fourth
+// missed: 560. One the teacher missed too is none (`both_no_show`, made up as the teacher's own absence is).
 // 006:T071 (FR-703): `ijazah_end` of a programme paid by months has no date until its last month exists.
 import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
 import {
@@ -228,11 +226,6 @@ export interface PlannedRelease {
    * its row; nothing on every other release.
    */
   readonly refundTakenOff_piasters: Piasters;
-  /**
-   * 003:T149 (DEC-162): what an end leaves with the platform for the student's absences after the last
-   * session delivered, the addition's part in it; nothing on every other release.
-   */
-  readonly absences_piasters: Piasters;
 }
 
 /** One part of a planned release. */
@@ -620,21 +613,6 @@ export function assessmentHeld(sessions: readonly ReleaseSession[]): boolean {
 }
 
 /**
- * 003:T149 (DEC-162): the sessions the student missed (`student_no_show`) that end after the last one
- * delivered; every one missed where none was delivered. The end is read, never the number, as
- * `lastToEnd` does.
- */
-export function trailingAbsences(sessions: readonly ReleaseSession[]): ReleaseSession[] {
-  const held = lastToEnd(
-    sessions.filter(({ outcome }) => outcome !== undefined && DELIVERED.has(outcome)),
-  );
-  return sessions.filter(
-    ({ outcome, endsAt }) =>
-      outcome === 'student_no_show' && (held === undefined || endsAt > held.endsAt),
-  );
-}
-
-/**
  * The share of the sessions `taken`, each once: a programme's by its own order (`programmePlaces`,
  * R-512, G-3), a package's by its first order ÷ the count.
  */
@@ -768,12 +746,7 @@ export function plannedReleases(facts: ReleaseFacts, at: PlanAt): readonly Plann
       top.refundTakenOff_piasters === part.refundTakenOff_piasters;
     const amount_piasters = known ? sumOf([part.amount_piasters, topup_piasters]) : null;
     if (amount_piasters === 0) return [];
-    const absences_piasters = known
-      ? sumOf([part.absences_piasters, other(added, part).absences_piasters])
-      : piasters(0);
-    return [
-      { ...part, amount_piasters, topup_piasters, absences_piasters, due: part.due && known },
-    ];
+    return [{ ...part, amount_piasters, topup_piasters, due: part.due && known }];
   });
 }
 
@@ -790,7 +763,6 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     dueAt: Date | undefined,
     ready: boolean,
     refundTakenOff_piasters: Piasters = piasters(0),
-    absences_piasters: Piasters = piasters(0),
   ): void => {
     if (written.has(milestone)) return;
     const due = ready && !caseOpen && dueAt !== undefined && dueAt.getTime() <= now.getTime();
@@ -801,23 +773,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
       due,
       waitsForCase: caseOpen,
       refundTakenOff_piasters,
-      absences_piasters,
     });
-  };
-  // 003:T149: an end's release, `left_piasters` less the absences after the last session delivered, which
-  // are known only once the enrollment ended.
-  const oweEnd = (
-    milestone: ShareReleaseMilestone,
-    left_piasters: Piasters,
-    dueAt: Date | undefined,
-    ended: boolean,
-    refundTakenOff_piasters: Piasters,
-  ): void => {
-    const absences_piasters = ended
-      ? lowest([shareOfTaken(facts, trailingAbsences(sessions)), left_piasters])
-      : piasters(0);
-    const amount_piasters = shareLeft(left_piasters, [absences_piasters], piasters(0));
-    owe(milestone, amount_piasters, dueAt, ended, refundTakenOff_piasters, absences_piasters);
   };
   const sequencesOf = (kept: ReadonlySet<string>): ReleaseSession[] =>
     sessions.filter(({ outcome }) => outcome !== undefined && kept.has(outcome));
@@ -833,7 +789,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     // assessment's and the rest's, less the refunds' share.
     const takenOff_piasters =
       programme === undefined ? order.refundShare_piasters : programme.refund_piasters;
-    oweEnd(
+    owe(
       'recitation_end',
       shareLeft(
         programme === undefined ? order.share_piasters : programme.paidShares_piasters,
@@ -881,7 +837,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     const whole =
       programme === undefined ||
       sessions.filter((one) => one.madeUpSequence === undefined).length >= enrollment.sessionCount;
-    oweEnd(
+    owe(
       'ijazah_end',
       programme === undefined
         ? shareLeft(order.share_piasters, before, endTakenOff_piasters)
@@ -909,7 +865,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     if (programme.continued && reason === 'programme_stopped') {
       // FR-725, Q-5 (a): the shares paid less every release written and the refund's share, after
       // the last consumed session's window (done or a student's no-show; FU-E2 (a), the owner).
-      oweEnd(
+      owe(
         'programme_stopped',
         shareLeft(programme.paidShares_piasters, [...written.values()], programme.refund_piasters),
         after(lastToEnd(sequencesOf(CONSUMED)), windowHours),

@@ -553,6 +553,16 @@ describe('the ijazah request on TeacherEnrollment (FR-603)', () => {
       expect(screen.queryByText(/الاسم كتبه الطالب/u)).toBeNull();
     });
 
+    // Review 3, L3-1: a gender corrected after the track: true words, never that a name is awaited.
+    it('says a name is not shown to the teacher when the API withholds it, on the text too', async () => {
+      get().mockResolvedValue(enrollment());
+      preview.mockResolvedValue({ ...PREVIEW, studentName: null, studentNameWithheld: true });
+      await renderIn('rtl', request());
+      await nextButton('rtl');
+      expect(screen.getByText(said('rtl', 'teacher.ijazahRequest.studentWithheld'))).toBeTruthy();
+      expect(screen.queryByText(said('rtl', 'teacher.ijazahRequest.studentMissing'))).toBeNull();
+    });
+
     it('keeps the completion date at the last session held, not one that was not', async () => {
       const missed = {
         ...SESSION,

@@ -2290,6 +2290,7 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
 - [x] T077 The words of T048 (3)'s refusal (`SLOT_OVERLAP`, `overlaps_time_in_use`) in the weekly times and the make-up times: «هذا الوقت ما زال محجوزًا لطالب في موعد أغلقته. يمكنك فتحه بعد أن يتحرر.». Acceptance: unit.
   - Batch: B, lane H.
   > **Done (batch B, lane H, 2026-12-18).** `makeup-times.ts` reads `SLOT_OVERLAP` with the cause `overlaps_time_in_use` (`overlapsTimeInUse`): the make-up times' create says `teacher.makeupTimes.editor.error.timeInUse`, the weekly times' editor (`SlotEditor`, create and update) `teacher.availability.editor.error.timeInUse`; any other overlap as before. Specs: `makeup-times.spec.ts`, `availability.spec.tsx`.
+- [x] T078 The programme's pages from the assessment to the payment (the third deep review of 2026-12-23 on `develop`: L6-3, L10-1, L10-2, L7-7, L2-4, L10-5; SRS DEC-179). «المحادثة» is back on the page that waits for the offer and on the offer. A refused payment says why over «ادفع», not under the page. The offer's count stays empty until a digit is typed, and «إرسال العرض» is off meanwhile: 24 used to become 200. The teacher whose time to offer has passed reads that the decision is the Administration's. The waiting sentences are true for a missed assessment and for a late offer.
 
 ## Dependencies and Execution Order
 

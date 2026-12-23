@@ -207,10 +207,19 @@ export class OneTimeCodes {
     return { turn, code, minutes };
   }
 
-  /** A refused request, logged here with the code's id and the reason only (NFR-SEC-10). */
+  /**
+   * A refused request, logged here with the code's id and the reason only (NFR-SEC-10). L6-6: the wait
+   * between two codes names itself (`cause: resend_wait`), so the phone opens the code's page, a code
+   * having been asked for a moment ago; the row is written for every address, so it tells nothing of
+   * an account. The lockout and the cap name nothing.
+   */
   #refused(purpose: CodeMailPurpose, codeId: string | undefined, wait: Wait): DomainError {
     this.#log.warn({ purpose, codeId, reason: wait.reason }, 'A one-time code request was refused');
-    return markRefusalLogged(new DomainError('RATE_LIMITED', undefined, waitDetails(wait.seconds)));
+    const details = [
+      ...(waitDetails(wait.seconds).details ?? []),
+      ...(wait.reason === 'resend_wait' ? [{ path: 'cause', code: 'resend_wait' }] : []),
+    ];
+    return markRefusalLogged(new DomainError('RATE_LIMITED', undefined, { details }));
   }
 
   /**

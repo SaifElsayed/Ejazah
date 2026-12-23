@@ -13,6 +13,9 @@
 // `certificate_name_requested` and `programme_offer_received`, name the enrollment only and open
 // its page, where the ijazah request's name and the programme's offer are answered. Their push words
 // say «open the app», so the centre says them in words of its own (`notifications.centre.kind.*`).
+//
+// L2-5 (deep review 3): `payment_failed` says the payment may be tried again, so it opens the page
+// that does it (`PaymentFailed`), which leaves for the enrollment when it is paid or over by then.
 import type { NotificationItem } from '@ijazah/contracts';
 
 import type { IconName } from '../../../design/primitives';
@@ -23,7 +26,7 @@ export interface KindWords {
   readonly body: MessageKey;
   readonly icon: IconName;
   readonly tone: 'success' | 'warning';
-  readonly opens: 'session' | 'enrollment' | 'nothing';
+  readonly opens: 'session' | 'enrollment' | 'failedPayment' | 'nothing';
 }
 
 const KINDS: Readonly<Record<string, KindWords>> = {
@@ -67,7 +70,7 @@ const KINDS: Readonly<Record<string, KindWords>> = {
     body: 'notifications.push.payment_failed.body',
     icon: 'credit-card',
     tone: 'warning',
-    opens: 'enrollment',
+    opens: 'failedPayment',
   },
   payment_expired: {
     title: 'notifications.push.payment_expired.title',
@@ -109,19 +112,34 @@ export interface NotificationTargets {
   readonly session: string;
   /** The student's: a teacher's rows name no payment. */
   readonly enrollment?: string;
+  /** The student's: the page of a payment that failed, taking `enrollmentId` and `from`. */
+  readonly failedPayment?: string;
 }
+
+/** `from` on the failed payment's page: opened from a notification, maybe long after. */
+export const FROM_NOTIFICATION = 'notification';
 
 /** The screen `item` opens, or undefined when it opens nothing. */
 export function targetOf(
   item: NotificationItem,
   targets: NotificationTargets,
-): { readonly pathname: string; readonly params: { readonly id: string } } | undefined {
+): { readonly pathname: string; readonly params: Readonly<Record<string, string>> } | undefined {
   const { opens } = wordsOf(item.kind);
   if (opens === 'session' && item.sessionId !== undefined) {
     return { pathname: targets.session, params: { id: item.sessionId } };
   }
   if (
-    opens === 'enrollment' &&
+    opens === 'failedPayment' &&
+    item.enrollmentId !== undefined &&
+    targets.failedPayment !== undefined
+  ) {
+    return {
+      pathname: targets.failedPayment,
+      params: { enrollmentId: item.enrollmentId, from: FROM_NOTIFICATION },
+    };
+  }
+  if (
+    (opens === 'enrollment' || opens === 'failedPayment') &&
     item.enrollmentId !== undefined &&
     targets.enrollment !== undefined
   ) {

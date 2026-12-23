@@ -6,6 +6,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 export type CasesFilter = Omit<Parameters<Api['cases']['list']['query']>[0], 'cursor'>;
@@ -38,8 +39,11 @@ export function useCase(caseId: string) {
   });
 }
 
-/** Reads the queue and the open case again, after a write. */
+/** Reads the queue, the open case and the side list's counts (L7-4) again, after a write. */
 export function useCasesRefresh(): () => void {
   const queries = useQueryClient();
-  return () => void queries.invalidateQueries({ queryKey: CASES });
+  return () => {
+    void queries.invalidateQueries({ queryKey: CASES });
+    void queries.invalidateQueries({ queryKey: HOME });
+  };
 }

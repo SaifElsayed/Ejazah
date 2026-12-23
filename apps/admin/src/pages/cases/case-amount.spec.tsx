@@ -10,12 +10,12 @@
 // owed to the student, the 375 the administration's decision (refunded only if it decides so), and
 // the 350 released to the teacher at a 70 % share; never the «refund» label.
 import { piasters } from '@ijazah/money';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { setLocale, translate } from '../../i18n';
 import { formatPounds } from '../../lib/format';
-import { inBothLocales, mutation, query, renderApp } from '../../test/app-harness';
+import { inBothLocales, mutation, query, refusal, renderApp } from '../../test/app-harness';
 
 afterEach(() => setLocale('ar'));
 
@@ -191,6 +191,119 @@ describe('the case’s amount (003:T110)', () => {
       },
     );
     expect(api.payments.caseAmount.query).not.toHaveBeenCalled();
+  });
+});
+
+// L7-5 of the third review: an amount still on its way, or a read that failed, looked like a case that
+// owes nothing, and the case could be closed. Now the section says which, a failure is tried again
+// from it, and the case is neither resolved nor dismissed before its amount is read.
+describe('an amount not read yet (L7-5)', () => {
+  const closing = (name: 'resolve' | 'dismiss') =>
+    screen.getByRole('button', { name: translate('ar', `admin.cases.action.${name}`) });
+  const held = () => (['resolve', 'dismiss'] as const).map((name) => closing(name));
+
+  it('says that it is being read, and holds both closings until it is', async () => {
+    const api = fakeApi({ amount: RECITATION });
+    let answer: (value: unknown) => void = () => undefined;
+    api.payments.caseAmount.query.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+    open(api);
+    const section = await screen.findByRole('region', {
+      name: translate('ar', 'admin.money.caseAmount.title'),
+    });
+    expect(
+      within(section).getByText(translate('ar', 'admin.money.caseAmount.loading')),
+    ).toBeTruthy();
+    for (const button of held()) expect(button).toHaveProperty('disabled', true);
+    answer({ amount: RECITATION });
+    await waitFor(() => {
+      for (const button of held()) expect(button).toHaveProperty('disabled', false);
+    });
+    expect(screen.queryByText(translate('ar', 'admin.money.caseAmount.loading'))).toBeNull();
+  });
+
+  it('says a failed read, in both languages, holds the closings, and reads again on the press', async () => {
+    let api = fakeApi({ amount: RECITATION });
+    await inBothLocales(
+      () => {
+        api = fakeApi({ amount: RECITATION });
+        api.payments.caseAmount.query.mockRejectedValueOnce(refusal('INTERNAL_SERVER_ERROR'));
+        return open(api);
+      },
+      async (t) => {
+        expect(await screen.findByText(t('admin.money.caseAmount.failed'))).toBeTruthy();
+        const dismiss = screen.getByRole('button', { name: t('admin.cases.action.dismiss') });
+        expect(dismiss).toHaveProperty('disabled', true);
+        fireEvent.click(screen.getByRole('button', { name: t('admin.common.action.retry') }));
+        expect(await screen.findByText(t('admin.money.caseAmount.refund'))).toBeTruthy();
+        expect(screen.queryByText(t('admin.money.caseAmount.failed'))).toBeNull();
+        expect(dismiss).toHaveProperty('disabled', false);
+        expect(api.payments.caseAmount.query).toHaveBeenCalledTimes(2);
+      },
+    );
+  });
+
+  it('never holds a complaint’s decision, whose amount is never asked for', async () => {
+    const api = fakeApi({}, 'teacher_ended');
+    open(api, COMPLAINT);
+    expect(
+      await screen.findByRole('button', { name: translate('ar', 'admin.cases.action.decide') }),
+    ).toHaveProperty('disabled', false);
+    expect(api.payments.caseAmount.query).not.toHaveBeenCalled();
+  });
+});
+
+// L7-4: the side list counted a case that was just closed until the panel was reloaded.
+describe('the side list’s count after a closing (L7-4)', () => {
+  it('goes with the last open case', async () => {
+    const api = fakeApi({ amount: RECITATION });
+    let open_ = 1;
+    const queue = (count: number) => ({
+      open: count,
+      oldestAt: count === 0 ? null : '2026-12-20T09:00:00Z',
+    });
+    api.home.summary.query.mockImplementation(async () => ({
+      queues: {
+        applications: { open: 0, waitingOnApplicant: 0 },
+        credentials: { open: 0, addedSubjects: 0 },
+      },
+      waiting: {
+        cases: queue(open_),
+        disputes: queue(0),
+        reviews: queue(0),
+        reports: queue(0),
+        genderFlags: queue(0),
+        ijazahRequests: queue(0),
+        programmes: queue(0),
+        payouts: queue(0),
+      },
+      latestActions: [],
+    }));
+    api.cases.dismiss.mutate.mockImplementation(async () => {
+      open_ = 0;
+      return { caseId: CASE, status: 'dismissed' };
+    });
+    open(api);
+    const cases = () =>
+      screen.getByRole('link', { name: new RegExp(translate('ar', 'admin.nav.items.cases')) });
+    await waitFor(() => expect(cases().textContent).toContain('1'));
+    const name = translate('ar', 'admin.cases.action.dismiss');
+    const dismiss = await screen.findByRole('button', { name });
+    await waitFor(() => expect(dismiss).toHaveProperty('disabled', false));
+    fireEvent.click(dismiss);
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: translate('ar', 'admin.cases.close.dismiss.title'),
+    });
+    const dialog = within(heading.closest('section.dialog') as HTMLElement);
+    fireEvent.change(dialog.getByLabelText(translate('ar', 'admin.cases.close.noteLabel')), {
+      target: { value: 'تم' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name }));
+    await waitFor(() => expect(cases().textContent).not.toContain('1'));
   });
 });
 

@@ -483,7 +483,19 @@ export function createSessionsServices({
           assessment === null
             ? undefined
             : claim?.sessionId === session.id && claim.answer === null
-              ? waitingClaimOf(claim, session.id, await clock(tx), await readAnswerHours(settings))
+              ? waitingClaimOf(
+                  claim,
+                  session.id,
+                  await clock(tx),
+                  await readAnswerHours(settings),
+                  {
+                    state: assessment.state,
+                    offerWindowClosesAt: await enrollmentSide.offerWindowClosesAt(
+                      tx,
+                      session.enrollmentId,
+                    ),
+                  },
+                )
               : null;
         // B-FA lane k (006:T029; Q-p10 (a)): whether the caller's claim would be admitted now, by the
         // claim's own rule (`notHeldClaimOpenOf`); on a programme's session only.
@@ -507,6 +519,8 @@ export function createSessionsServices({
                   store: notHeldReads,
                   at: await clock(tx),
                   claimHours: await readClaimHours(settings),
+                  offerWindowClosesAt: () =>
+                    enrollmentSide.offerWindowClosesAt(tx, session.enrollmentId),
                 },
               );
         // B-FA lane x (Q-p2): the student's cancel's instant, booking's own rule; null to the teacher.

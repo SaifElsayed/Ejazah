@@ -250,6 +250,14 @@ const refusedIn = (seconds: number) => ({
   code: 'RATE_LIMITED',
   details: [{ path: 'retryAfterSeconds', code: String(seconds) }],
 });
+/** L6-6: the wait between two codes, the one refusal that names its cause. */
+const waitIn = (seconds: number) => ({
+  code: 'RATE_LIMITED',
+  details: [
+    { path: 'retryAfterSeconds', code: String(seconds) },
+    { path: 'cause', code: 'resend_wait' },
+  ],
+});
 
 describe('a new code waits the setting’s seconds after the last one (T194)', () => {
   it('answers the seeded 120 s, and reads it from the setting', async () => {
@@ -270,9 +278,9 @@ describe('a new code waits the setting’s seconds after the last one (T194)', (
     await identity.codes.request(address, 'signup');
     const rows = await rowsOf(database).codes(address);
     identity.clock.advance(30);
-    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(90));
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(waitIn(90));
     identity.clock.advance(89);
-    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(1));
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(waitIn(1));
     await expect(rowsOf(database).codes(address)).resolves.toEqual(rows);
     expect(mailsTo(identity, address)).toBe(1);
   });
@@ -314,10 +322,10 @@ describe('a new code waits the setting’s seconds after the last one (T194)', (
     await expect(rowsOf(database).codes(address)).resolves.toHaveLength(1);
     identity.clock.advance(20);
     await expect(identity.codes.requestUnmailed(address, 'password_reset')).rejects.toMatchObject(
-      refusedIn(100),
+      waitIn(100),
     );
     await expect(identity.codes.request(address, 'password_reset')).rejects.toMatchObject(
-      refusedIn(100),
+      waitIn(100),
     );
   });
 
@@ -339,7 +347,7 @@ describe('a new code waits the setting’s seconds after the last one (T194)', (
     const address = uniqueEmail();
     await identity.codes.request(address, 'signup');
     const [row] = await rowsOf(database).codes(address);
-    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(refusedIn(120));
+    await expect(identity.codes.request(address, 'signup')).rejects.toMatchObject(waitIn(120));
     expect(identity.warnings).toEqual([
       expect.objectContaining({ purpose: 'signup', codeId: row?.id, reason: 'resend_wait' }),
     ]);
@@ -545,7 +553,7 @@ describe('two code requests at the same instant pass the wait once (T194; PR #17
         { status: 'fulfilled', value: { retryAfterSeconds: 120 } },
       ]);
       const refused = pair.find((result) => result.status === 'rejected');
-      expect(refused?.reason).toMatchObject(refusedIn(120));
+      expect(refused?.reason).toMatchObject(waitIn(120));
       expect(mailsTo(identity, address)).toBe(1);
       await expect(rowsOf(database).codes(address)).resolves.toHaveLength(1);
     }

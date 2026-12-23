@@ -39,6 +39,9 @@ import {
   // R1 T207: the administrator's removal of a linked sign-in.
   createSignInIdentityRemoval,
   type SignInIdentityRemoval,
+  // L3-2: the administrator's link to a profile photo and its removal.
+  createProfilePhotoAdministration,
+  type ProfilePhotoAdministration,
 } from '../identity/index.js';
 import { createPaymentsMonitorService } from '../payments/index.js';
 import {
@@ -275,6 +278,9 @@ export interface AdminServices {
     readonly cancelDeletion: AdministratorDeletion['cancelByAdministrator'];
     /** R1 T207: identity's removal of a linked sign-in. */
     readonly removeSignInIdentity: SignInIdentityRemoval['removeByAdministrator'];
+    /** L3-2: identity's link to the person's profile photo, and its removal. */
+    readonly photoLink: ProfilePhotoAdministration['link'];
+    readonly removePhoto: ProfilePhotoAdministration['remove'];
   };
   /** T070 of specs/004-sessions: booking's release of a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: HeldSlotRelease;
@@ -443,6 +449,13 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     idempotency: dependencies.idempotency,
     log: dependencies.log,
   });
+  // L3-2: identity's acts on a person's profile photo, on the kind's transaction.
+  const profilePhotos = createProfilePhotoAdministration({
+    storage: dependencies.storage,
+    settings: dependencies.settings,
+    idempotency: dependencies.idempotency,
+    log: dependencies.log,
+  });
   // One registry for every action that ends an account (FR-142); Phase 2 and 3 subscribe to it.
   const standing = new StandingService({
     store: standingStoreOver(dependencies.database),
@@ -603,6 +616,9 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       // the call's transaction by this module's idempotency service.
       removeSignInIdentity: (tx, adminId, input) =>
         signInIdentityRemoval.removeByAdministrator(tx, adminId, input),
+      // L3-2: `users.photoLink` and `users.removePhoto`, identity's.
+      photoLink: (tx, adminId, input) => profilePhotos.link(tx, adminId, input),
+      removePhoto: (tx, adminId, input) => profilePhotos.remove(tx, adminId, input),
     },
     // T070: the release of a held slot, keyed through `runOn` on the call's transaction.
     enrollments: createHeldSlotRelease({

@@ -5,6 +5,7 @@
 // red first. What the database refuses or serializes is tests/db-integrity/assessment-not-held.spec.ts'.
 import { Writable } from 'node:stream';
 
+import { addSeconds } from '@ijazah/time';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -75,8 +76,8 @@ let session: ClaimedSession | null;
 let chain: ChainSession[];
 let facts: AssessmentFacts | null;
 let disputeOpen: boolean;
-/** 006:T029 amended (B-FA lane k): booking's answer to «is the offer's stage over», under the locks. */
-let stageOver: boolean;
+/** 006:T029 amended (B-FA lane k): when booking's window of the awaited offer closes; null for none. */
+let offerCloses: Date | null;
 let standings: Map<string, PartyStanding>;
 let written: string[];
 let events: SessionEventRecord[];
@@ -171,7 +172,7 @@ const store: AssessmentNotHeldStore = {
 
 const assessments: Pick<
   AssessmentSide,
-  'assessmentOf' | 'recordClaim' | 'recordAnswer' | 'offerStageOver'
+  'assessmentOf' | 'recordClaim' | 'recordAnswer' | 'offerWindowClosesAt'
 > = {
   assessmentOf: async () => {
     trace.push('read assessment');
@@ -183,10 +184,10 @@ const assessments: Pick<
     recorded.push(written_.requested);
     return facts?.claim === null;
   },
-  // 006:T029 amended (B-FA lane k; FR-756's note): the offer's stage at the answer's instant.
-  offerStageOver: async (_tx, enrollmentId, at) => {
-    trace.push(`read offer stage of ${enrollmentId} at ${at.toISOString()}`);
-    return stageOver;
+  // 006:T029 amended (B-FA lane k; FR-756's note; review 3, L2-3): the awaited offer's window.
+  offerWindowClosesAt: async (_tx, enrollmentId) => {
+    trace.push(`read offer window of ${enrollmentId}`);
+    return offerCloses;
   },
   recordAnswer: async (_tx, enrollmentId, answer) => {
     trace.push(`write answer ${answer}`);
@@ -214,7 +215,7 @@ beforeEach(() => {
     claim: null,
   };
   disputeOpen = false;
-  stageOver = false;
+  offerCloses = null;
   standings = new Map([
     [STUDENT, standing()],
     [TEACHER, standing()],
@@ -424,6 +425,29 @@ describe('sessions.assessmentNotHeld.claim (FR-756)', () => {
       code: 'CONFLICT',
       cause: 'not_held_window_passed',
     });
+  });
+
+  // Review 3, L2-3. The example: the lesson ended Monday 18:00 in Cairo and the offer's 24 hours end
+  // Tuesday 18:00; a claim Wednesday 00:00 could never be agreed to, and one made an hour before the
+  // window's end may be answered for that hour, not for 48.
+  it('refuses a claim from the offer’s window’s end: not_held_window_passed, nothing written', async () => {
+    offerCloses = now;
+    await expect(refused(claimOf(STUDENT))).resolves.toEqual({
+      code: 'CONFLICT',
+      cause: 'not_held_window_passed',
+    });
+    expect(lines[0]).toMatchObject({ reason: 'offer_window_passed' });
+  });
+
+  it('answers the offer’s window’s end as the answer’s, when it is before the 48 hours', async () => {
+    offerCloses = new Date('2026-12-01T23:00:00.000Z');
+    await expect(claimOf(STUDENT)).resolves.toMatchObject({
+      answerBy: '2026-12-01T23:00:00.000Z',
+    });
+    // Read again after the claim: one on a `student_no_show` holds the outcome, so no window runs.
+    expect(trace.lastIndexOf(`read offer window of ${ENROLLMENT}`)).toBeGreaterThan(
+      trace.indexOf(`write claim by student on ${FIRST}`),
+    );
   });
 
   it('answers NOT_FOUND to a stranger, the other gender, a session of no assessment, or none', async () => {
@@ -688,10 +712,11 @@ describe('sessions.assessmentNotHeld.answer (FR-756, Q-10 (a))', () => {
 
 // 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; the
 // review session's rule; FR-756's note; kernel.md's row): an «agreed» answer is admitted only while
-// the programme still awaits its offer and its 24 h have not passed (booking's `offerStageOver`,
-// asked under the locks at the database's instant); once the offer is sent, the programme closed or
-// the 24 h passed it is refused `not_held_offer_sent` and nothing is written. A «refused» answer
-// stays allowed. The example: claimed Monday 20:00, the offer sent Tuesday 10:00, a later «موافق»
+// the programme still awaits its offer and its 24 h have not passed (booking's `offerWindowClosesAt`,
+// asked under the locks); once the offer is sent it is refused `not_held_offer_sent`, once the
+// programme closed or the 24 h passed `not_held_window_passed` (review 3, L2-3: «sent» only of an
+// offer that was), and nothing is written. A «refused» answer stays allowed once it is sent. The
+// example: claimed Monday 20:00, the offer sent Tuesday 10:00, a later «موافق»
 // changes nothing. Written before the rule, run red first.
 describe('sessions.assessmentNotHeld.answer past the offer’s stage (006:T029 amended)', () => {
   beforeEach(() => {
@@ -701,7 +726,6 @@ describe('sessions.assessmentNotHeld.answer past the offer’s stage (006:T029 a
 
   it('refuses an agreement once the offer is sent: not_held_offer_sent, nothing written', async () => {
     facts = { ...facts!, state: 'offered' };
-    stageOver = true;
     await expect(refused(answerOf(TEACHER))).resolves.toEqual({
       code: 'CONFLICT',
       cause: 'not_held_offer_sent',
@@ -710,17 +734,30 @@ describe('sessions.assessmentNotHeld.answer past the offer’s stage (006:T029 a
     expect(events).toEqual([]);
   });
 
-  it('refuses an agreement once the offer’s 24 h passed, still awaiting it: not_held_offer_sent', async () => {
-    stageOver = true;
+  it('refuses either answer once the offer’s 24 h passed with none sent: not_held_window_passed', async () => {
+    offerCloses = now;
+    for (const answer of ['agreed', 'refused'] as const) {
+      lines = [];
+      await expect(refused(answerOf(TEACHER, answer))).resolves.toEqual({
+        code: 'CONFLICT',
+        cause: 'not_held_window_passed',
+      });
+    }
+    offerCloses = new Date(addSeconds(now, 1));
+    await expect(answerOf(TEACHER)).resolves.toMatchObject({ answer: 'agreed' });
+  });
+
+  it('refuses an agreement once the programme closed: not_held_window_passed, never «sent»', async () => {
+    facts = { ...facts!, state: 'closed' };
     await expect(refused(answerOf(TEACHER))).resolves.toEqual({
       code: 'CONFLICT',
-      cause: 'not_held_offer_sent',
+      cause: 'not_held_window_passed',
     });
   });
 
-  it('asks the offer’s stage under the locks, at the database’s instant, before any write', async () => {
+  it('asks the offer’s window under the locks, before any write', async () => {
     await answerOf(TEACHER);
-    const asked = trace.indexOf(`read offer stage of ${ENROLLMENT} at 2026-12-02T09:00:00.000Z`);
+    const asked = trace.indexOf(`read offer window of ${ENROLLMENT}`);
     expect(asked).toBeGreaterThan(trace.indexOf(`lock programmes+enrollments ${ENROLLMENT}`));
     expect(asked).toBeGreaterThan(trace.indexOf('clock'));
     expect(asked).toBeLessThan(trace.indexOf(`cancel by agreement ${FIRST}`));
@@ -728,7 +765,6 @@ describe('sessions.assessmentNotHeld.answer past the offer’s stage (006:T029 a
 
   it('still takes a refusal once the offer is sent', async () => {
     facts = { ...facts!, state: 'offered' };
-    stageOver = true;
     await answerOf(TEACHER, 'refused');
     expect(written).toEqual([`answer ${ENROLLMENT} refused`]);
   });
@@ -745,7 +781,7 @@ describe('notHeldClaimOpen agrees with the claim (006:T029, Q-p10 (a))', () => {
     notHeldClaimOpenOf(
       tx,
       { session: session!, facts, partiesActive: true },
-      { store, at: now, claimHours: 48 },
+      { store, at: now, claimHours: 48, offerWindowClosesAt: async () => offerCloses },
     );
   /** Whether the claim is admitted now: the procedure's own answer, its writes rolled back here. */
   const admitted = async () => {
@@ -785,6 +821,13 @@ describe('notHeldClaimOpen agrees with the claim (006:T029, Q-p10 (a))', () => {
     }
   });
 
+  it('is false from the offer’s window’s end (review 3, L2-3)', async () => {
+    offerCloses = new Date(addSeconds(now, 1));
+    expect(await agree()).toBe(true);
+    offerCloses = now;
+    expect(await agree()).toBe(false);
+  });
+
   it('is false once the offer is sent', async () => {
     facts = { ...facts!, state: 'offered' };
     expect(await agree()).toBe(false);
@@ -811,7 +854,7 @@ describe('notHeldClaimOpen agrees with the claim (006:T029, Q-p10 (a))', () => {
       await notHeldClaimOpenOf(
         tx,
         { session: session!, facts, partiesActive: false },
-        { store, at: now, claimHours: 48 },
+        { store, at: now, claimHours: 48, offerWindowClosesAt: async () => offerCloses },
       ),
     ).toBe(false);
   });

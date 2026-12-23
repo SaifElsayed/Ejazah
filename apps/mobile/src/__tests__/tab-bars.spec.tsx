@@ -19,10 +19,11 @@ jest.mock('expo-router', () => ({
     useContext: () => ({
       state: { index: 0, routes: [{ key: mockOpen, name: mockOpen }] },
       descriptors: {},
-      navigation: {},
+      navigation: { preload: () => undefined },
     }),
   }),
   TabRouter: {},
+  useIsFocused: () => true,
   router: { navigate: (route: string) => mockNavigate(route) },
 }));
 // The tab layouts read the device's insets; none here (the physical keys are the library's).
@@ -32,6 +33,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: mockNone, bottom: mockNone, left: mockNone, right: mockNone }),
 }));
 jest.mock('../features/teacher/application', () => ({ ApprovedOnce: () => null }));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual<object>('@tanstack/react-query'),
+  useQueryClient: () => null,
+}));
 
 const named = () =>
   screen.getAllByRole('tab').map((tab) => unmarked(String(tab.props['accessibilityLabel'])));
@@ -64,11 +69,21 @@ describe('the tab bars', () => {
     readonly props: Record<string, unknown>;
     readonly children: readonly (Element | string)[];
   }
+  /** T270: a tab holds both its looks, the one it has not faded out. */
+  const hidden = (node: Element) => {
+    const { value } = (node.props['jestAnimatedStyle'] ?? {}) as {
+      readonly value?: { readonly opacity?: number | { readonly current: number } };
+    };
+    const opacity = value?.opacity;
+    return (typeof opacity === 'object' ? opacity.current : opacity) === 0;
+  };
   const under = (tab: unknown): Element[] => {
     const element = tab as Element;
     return [
       element,
-      ...element.children.flatMap((child) => (typeof child === 'string' ? [] : under(child))),
+      ...element.children.flatMap((child) =>
+        typeof child === 'string' || hidden(child) ? [] : under(child),
+      ),
     ];
   };
   const part = (tab: unknown, type: string, d?: string) =>

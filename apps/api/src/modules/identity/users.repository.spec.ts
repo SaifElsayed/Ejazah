@@ -174,6 +174,32 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
     expect(findMany).toHaveBeenCalledWith(expect.objectContaining({ where: {}, take: 3 }));
   });
 
+  // L3-2 of the third review: the record says whether a live account has a photo, never its key.
+  it.each([
+    ['a live account with one', null, 'photos/u/one.jpg', true],
+    ['a live account with none', null, null, false],
+    [
+      'a deleted account whose photo is still kept',
+      new Date('2026-10-01'),
+      'photos/u/one.jpg',
+      false,
+    ],
+  ])('says of %s whether it has a photo (L3-2)', async (_case, deletedAt, photoKey, hasPhoto) => {
+    const findUnique = vi.fn(async () => ({
+      id: USER,
+      deletedAt,
+      photoKey,
+      roles: [],
+      teacherProfile: null,
+      authIdentities: [],
+      termsNoticeVersion: null,
+      termsNoticeMailedAt: null,
+    }));
+    const record = await userRecordOf(deletedClient({ findUnique }), USER);
+    expect(record?.hasPhoto).toBe(hasPhoto);
+    expect(JSON.stringify(record)).not.toContain('photos/');
+  });
+
   it("reads a user's record past the filter: name, email, sign-up instant, gender, date of birth, role, status, a teacher's profile", async () => {
     const findUnique = vi.fn(async () => ({
       id: USER,
@@ -200,6 +226,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       termsNoticeMailedAt: null,
       // R1 T207 (rule d): no linked sign-in.
       authIdentities: [],
+      // L3-2 (rule d): no photo.
+      photoKey: null,
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), USER)).toEqual({
       id: USER,
@@ -207,6 +235,7 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       email: 'sara@example.test',
       createdAt: JOINED,
       deleted: false,
+      hasPhoto: false,
       gender: 'female',
       dateOfBirth: BORN,
       accountStatus: 'active',
@@ -257,6 +286,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
         termsNoticeMailedAt: true,
         // 005:T042 (rule d): the name on the ijazah.
         certificateName: true,
+        // L3-2: only whether there is one is answered.
+        photoKey: true,
         // R1 T207: each linked sign-in, oldest first.
         authIdentities: {
           select: { id: true, provider: true, createdAt: true },
@@ -287,6 +318,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       termsNoticeMailedAt: null,
       // R1 T207 (rule d): no linked sign-in.
       authIdentities: [],
+      // L3-2 (rule d): no photo.
+      photoKey: null,
     }));
     expect(await userRecordOf(deletedClient({ findUnique }), DELETED)).toEqual({
       id: DELETED,
@@ -294,6 +327,7 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       email: null,
       createdAt: JOINED,
       deleted: true,
+      hasPhoto: false,
       gender: 'male',
       dateOfBirth: null,
       accountStatus: 'active',
@@ -330,6 +364,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       ],
       // R1 T207 (rule d): no linked sign-in.
       authIdentities: [],
+      // L3-2 (rule d): no photo.
+      photoKey: null,
     }));
     expect((await userRecordOf(deletedClient({ findUnique }), USER))?.termsAcceptances).toEqual([
       { termsVersion: '2026-12', acceptedAt: accepted },
@@ -366,6 +402,8 @@ describe('userDirectoryPage and userRecordOf (T058 of specs/004-sessions)', () =
       deletionRequestedAt: requested,
       // R1 T207 (rule d): no linked sign-in.
       authIdentities: [],
+      // L3-2 (rule d): no photo.
+      photoKey: null,
     }));
     expect((await userRecordOf(deletedClient({ findUnique }), USER))?.deletionRequestedAt).toEqual(
       requested,

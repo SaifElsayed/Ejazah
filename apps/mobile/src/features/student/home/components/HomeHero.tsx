@@ -120,7 +120,10 @@ export function HomeHero({
     secondsUntil(hero.startsAt, new Date(hero.join.opensAt)) / SECONDS_PER_MINUTE,
   );
   return (
+    // Never flattened: Android would drop the plain wrapper and, once live, draw it anew from the
+    // shadow alone, its corners square.
     <View
+      collapsable={false}
       style={{
         borderRadius: tokens.radius.xl,
         boxShadow: live ? shadow('live', color) : [],

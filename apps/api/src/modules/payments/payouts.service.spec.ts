@@ -1404,14 +1404,13 @@ describe('teacher.dues.paid: «وصلك», 20 a load (003:T142)', () => {
   });
 });
 
-// 003:T149 (DEC-162), 003:T120 (DEC-85): E2's written, unmarked 7,000 read on each surface while a case
+// 003:T120 (DEC-85): E2's written, unmarked 7,000 read on each surface while a case
 // is open on its enrollment or after the teacher left its ijazah programme, and its mark.
 describe('003:T120 a written release that is not to be paid now, on each surface', () => {
   const over = (
     change: {
       readonly open?: true;
       readonly left?: true;
-      readonly missed?: number;
     },
     extra: Partial<PayoutsStore> = {},
   ): Partial<PayoutsStore> => {
@@ -1446,19 +1445,6 @@ describe('003:T120 a written release that is not to be paid now, on each surface
                   ],
                 ]
               : [],
-          ),
-        sessionsAmong: async (on, ids) =>
-          new Map(
-            [...(await reads.sessionsAmong(on, ids))].map(([enrollmentId, among]) => [
-              enrollmentId,
-              enrollmentId === id(102)
-                ? among.map((one) =>
-                    one.sequenceNumber > 10 - (change.missed ?? 0)
-                      ? { ...one, status: 'student_no_show' as const }
-                      : one,
-                  )
-                : among,
-            ]),
           ),
       },
       ...extra,
@@ -1519,33 +1505,4 @@ describe('003:T120 a written release that is not to be paid now, on each surface
       ]);
     },
   );
-
-  it('the absences a written end left out show where the rules still give its amount (003:T149)', async () => {
-    // Held to the seventh of ten: 4,900 written, 2,100 the platform's.
-    const amounted = (amount: number, change: Parameters<typeof over>[0]) => {
-      const base = over(change);
-      return {
-        ...base,
-        reads: {
-          ...(base.reads as PayoutsStore['reads']),
-          releasesOf: async (_tx: Transaction, ids: readonly string[]) =>
-            written
-              .filter(({ enrollmentId }) => ids.includes(enrollmentId))
-              .map((row) =>
-                row.id === id(502) ? { ...row, amount_piasters: piasters(amount) } : row,
-              ),
-        },
-      };
-    };
-    const read = async (amount: number) => {
-      const { service } = payouts(amounted(amount, { missed: 3 }));
-      const row = ofE2((await service.get(tx, ADMIN, T1)).releases);
-      const dues = (await service.teacherDues(tx, T1)).releases[1];
-      expect(dues?.absences_piasters).toBe(row?.absences_piasters);
-      return row?.absences_piasters;
-    };
-    expect(await read(490_000)).toBe(210_000);
-    // Written whole, before the rule: its amount is not explained by the absences.
-    expect(await read(700_000)).toBeUndefined();
-  });
 });

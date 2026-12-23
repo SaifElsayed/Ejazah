@@ -13,6 +13,7 @@
 // R1 T205 (SRS DEC-135, DEC-143; FR-AUTH-11 as amended): `readOwn` says, in the same statement,
 // whether the person accepted the Terms' version in force, and `recordTermsAcceptance` writes an
 // acceptance as onboarding does (`identity.repository.ts`): the version and the instant.
+import { likeLiteral } from '../../platform/db/like-literal.js';
 import type { Database, Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 
@@ -235,6 +236,40 @@ export async function accountCreatedAt(
   return user?.createdAt ?? null;
 }
 
+/**
+ * The live account's `photo_key`, null when it has no photo; undefined for an unknown or deleted account,
+ * which the client's extension leaves out (FR-141). L3-2: an administrator's link to the photo.
+ */
+export async function photoKeyOf(
+  tx: Pick<Transaction, 'user'>,
+  userId: string,
+): Promise<string | null | undefined> {
+  const user = await tx.user.findFirst({ where: { id: userId }, select: { photoKey: true } });
+  return user?.photoKey;
+}
+
+/**
+ * The ids among `candidateIds` whose e-mail address begins with `typed`, whatever its letters' case
+ * (`users.email` is `citext`; the owner's choice of 2026-12-23: the user directory finds a person by
+ * the address too). What was typed is text, never a pattern (`like-literal.ts`). The ids are the page's
+ * already read, so the match goes by the primary key. A deleted account keeps no address.
+ */
+export async function idsWithEmailPrefix(
+  tx: Pick<Transaction, 'user'>,
+  candidateIds: readonly string[],
+  typed: string,
+): Promise<string[]> {
+  if (candidateIds.length === 0) return [];
+  const rows = await tx.user.findMany({
+    where: {
+      id: { in: [...candidateIds] },
+      email: { startsWith: likeLiteral(typed), mode: 'insensitive' },
+    },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
+}
+
 /** What a session's party is, by identity's records (T011 of specs/004-sessions, FR-432). */
 export interface SessionPartyRecord {
   readonly gender: 'male' | 'female';
@@ -382,6 +417,8 @@ export interface UserRecordRow {
   }[];
   /** 005:T042: the name on the ijazah (`certificate_name`); null while none is held, or erased. */
   readonly certificateName: string | null;
+  /** L3-2: whether a live account has a profile photo; never its key, and false once deleted. */
+  readonly hasPhoto: boolean;
 }
 
 /**
@@ -422,6 +459,8 @@ export async function userRecordOf(
       termsNoticeMailedAt: true,
       // 005:T042.
       certificateName: true,
+      // L3-2: only whether there is one leaves this function.
+      photoKey: true,
       // R1 T207: each linked sign-in, oldest first.
       authIdentities: {
         select: { id: true, provider: true, createdAt: true },
@@ -439,6 +478,7 @@ export async function userRecordOf(
     termsNoticeVersion,
     termsNoticeMailedAt,
     authIdentities,
+    photoKey,
     ...account
   } = user;
   return {
@@ -455,6 +495,7 @@ export async function userRecordOf(
     displayName: deletedAt === null ? displayName : null,
     deletionRequestedAt: deletedAt === null ? deletionRequestedAt : null,
     deleted: deletedAt !== null,
+    hasPhoto: deletedAt === null && photoKey !== null,
     role: roles[0]?.role ?? null,
     teacherProfile:
       teacherProfile === null

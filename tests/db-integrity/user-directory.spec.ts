@@ -153,6 +153,30 @@ describe('users.list (T058, FR-481, R-203)', () => {
     });
   });
 
+  // The owner's choice of 2026-12-23: the same field finds a person by the start of the address.
+  it('finds a person by the start of the e-mail address, whatever its case, text and never a pattern', async () => {
+    const typed = `s${randomInt(1e12).toString(36)}`;
+    const withEmail = async (email: string) => {
+      const id = await withRole(await makeUser(db), 'student');
+      await db.query('UPDATE users SET email = $2 WHERE id = $1', [id, email]);
+      return id;
+    };
+    const found = await withEmail(`${typed}_One@example.invalid`);
+    const other = await withEmail(`${typed}xone@example.invalid`);
+    await withEmail(`a.${typed}_one@example.invalid`);
+    const idsOf = async (name: string) => (await list({ name })).items.map(({ userId }) => userId);
+    expect(await idsOf(typed)).toEqual([other, found]);
+    expect(await idsOf(`${typed.toUpperCase()}_ONE@EXAMPLE.invalid`)).toEqual([found]);
+    // `_` and `%` match themselves alone.
+    expect(await idsOf(`${typed}_o`)).toEqual([found]);
+    expect(await idsOf(`${typed}%`)).toEqual([]);
+    // Neither the list nor its page answers the address.
+    expect(JSON.stringify(await list({ name: typed }))).not.toContain('@');
+    // An erased account keeps no address (`eraseAccount`), so it is not found by one.
+    await db.query('UPDATE users SET deleted_at = now(), email = NULL WHERE id = $1', [found]);
+    expect(await idsOf(typed)).toEqual([other]);
+  });
+
   it('lists a deleted user without its name', async () => {
     const deleted = await withRole(await makeUser(db, { display_name: 'محذوف' }), 'student');
     await db.query('UPDATE users SET deleted_at = now() WHERE id = $1', [deleted]);
@@ -328,6 +352,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
         email: expect.any(String),
         joinedAt: expect.any(String),
         deleted: false,
+        // L3-2: no photo.
+        hasPhoto: false,
       },
       role: 'student',
       gender: 'female',

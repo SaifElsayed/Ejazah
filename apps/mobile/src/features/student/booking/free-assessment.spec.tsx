@@ -17,7 +17,7 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
@@ -336,6 +336,30 @@ async function confirmPage(
 }
 const confirmButton = (direction: Direction) =>
   screen.getByRole('button', { name: said(direction, 'programme.student.freeConfirm.confirm') });
+
+// L10-3 (deep review 3): back, another time: the page opened on the time chosen before, its button on.
+it('waits for the hold as it is now, never drawing the one chosen before', async () => {
+  planted({ state: 'available', remaining: 1, until: null });
+  await confirmPage('rtl');
+  await cleanup();
+  let answer: (value: unknown) => void = () => undefined;
+  mockApi.api.checkout.current.query.mockReturnValueOnce(
+    new Promise((resolve) => {
+      answer = resolve;
+    }),
+  );
+  await renderIn(
+    'rtl',
+    <QueryClientProvider client={queries}>
+      <FreeAssessmentConfirm />
+    </QueryClientProvider>,
+  );
+  const button = () =>
+    screen.queryByRole('button', { name: ar('programme.student.freeConfirm.confirm') });
+  expect(button()).toBeNull();
+  await act(async () => answer({ hold: { ...held, enrollmentId: ENROLLMENT_ID } }));
+  await waitFor(() => expect(button()).not.toBeNull());
+});
 
 describe('booking free (FR-743)', () => {
   it('holds the time keyed, then opens the confirm page; nothing is booked on the sheet', async () => {

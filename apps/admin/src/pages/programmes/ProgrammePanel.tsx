@@ -404,15 +404,32 @@ function OrderLink({ order }: { readonly order: ProgrammeDetail['orders'][number
   );
 }
 
-/** The assessment fee's amount, as its order holds it; nothing while unread or when the read fails. */
+/** The assessment fee's amount, as its order holds it; L7-5: a line while it is read, and the words and a
+ *  retry when the read fails. */
 function AssessmentFee({ paymentId }: { readonly paymentId: string }) {
   const t = useT();
-  const amount = usePaidAmountText(paymentId);
-  if (amount === undefined) return null;
+  const { text: amount, failed, retry } = usePaidAmountText(paymentId);
+  if (amount !== undefined) {
+    return (
+      <p className="text-callout text-medium">
+        {t('admin.programme.compensation.feeAmount', { amount })}
+      </p>
+    );
+  }
+  if (!failed) {
+    return (
+      <p className="text-callout tone-muted">{t('admin.programme.compensation.feeLoading')}</p>
+    );
+  }
   return (
-    <p className="text-callout text-medium">
-      {t('admin.programme.compensation.feeAmount', { amount })}
-    </p>
+    <>
+      <Banner icon={{ name: 'alert-circle' }} tone="danger">
+        {t('admin.programme.compensation.feeFailed')}
+      </Banner>
+      <span className="self-start">
+        <Button label={t('admin.common.action.retry')} variant="secondary" onPress={retry} />
+      </span>
+    </>
   );
 }
 

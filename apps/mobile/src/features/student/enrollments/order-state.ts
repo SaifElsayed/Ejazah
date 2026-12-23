@@ -18,6 +18,8 @@ export type OrderState = 'unknown' | 'confirming' | 'awaitingPayment';
 
 export interface OrderReport {
   readonly state: OrderState;
+  /** The server reports the order failed: it may be paid again on its hold (L2-5, deep review 3). */
+  readonly orderFailed: boolean;
   /** The order's last read failed: the screen draws its retry state. */
   readonly failed: boolean;
   /** The failed read's error while `failed`, else null (T065 of specs/004-sessions). */
@@ -51,6 +53,7 @@ export function usePendingOrder(enrollmentId: string, everyMs: number | false): 
   const read = answered ? status.data : undefined;
   return {
     state: read === undefined ? 'unknown' : orderStateOf(read.lastOrder.status),
+    orderFailed: read?.lastOrder.status === 'failed',
     failed: status.isError,
     error: status.isError ? status.error : null,
   };
@@ -63,7 +66,10 @@ export function useOrderStates() {
   const report = useCallback((enrollmentId: string, next: OrderReport) => {
     setReports((before) => {
       const was = before[enrollmentId];
-      return was?.state === next.state && was.failed === next.failed && was.error === next.error
+      return was?.state === next.state &&
+        was.orderFailed === next.orderFailed &&
+        was.failed === next.failed &&
+        was.error === next.error
         ? before
         : { ...before, [enrollmentId]: next };
     });
@@ -72,6 +78,7 @@ export function useOrderStates() {
   return {
     report,
     stateOf,
+    orderFailed: (enrollmentId: string) => reports[enrollmentId]?.orderFailed === true,
     isConfirming: (enrollmentId: string) => stateOf(enrollmentId) === 'confirming',
     failed: (enrollmentIds: readonly string[]) =>
       enrollmentIds.some((id) => reports[id]?.failed === true),

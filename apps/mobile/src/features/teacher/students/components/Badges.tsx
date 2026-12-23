@@ -87,12 +87,6 @@ export function EnrollmentBadges({
   );
 }
 
-/** 002:T243: a session's status in its word alone, for a card that draws no badge («بقية اليوم»). */
-export function useSessionStatusWord(): (status: SessionStatus) => string {
-  const t = useT();
-  return (status) => t(SESSION[status].key);
-}
-
 /**
  * A session's status; 006:T030 (B-FA; the owner's Q-p9 (a), Q-10 (a)): «لم تتم (باتفاق الطرفين)» in place
  * of it on a session whose «did not happen» request both parties agreed.

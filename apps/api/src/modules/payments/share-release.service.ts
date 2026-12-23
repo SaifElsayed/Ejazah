@@ -23,6 +23,7 @@ import type { Piasters } from '@ijazah/money';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { READ_PAGE_SIZE } from '../../platform/db/read-page.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
@@ -51,6 +52,7 @@ import {
   type ShareOrderRow,
   shareOrdersAfter,
   shareOrdersOf,
+  unmarkedReleasesAfter,
 } from './share-release.repository.js';
 import {
   type PlannedRelease,
@@ -60,6 +62,7 @@ import {
   type ReleaseFacts,
   type ReleaseSession,
   SUSPENSION_COVERING_END,
+  withheldBy,
 } from './share-release.rules.js';
 
 /** What the releases are computed from, each read on the caller's transaction; faked in a spec. */
@@ -300,6 +303,38 @@ export async function releasesAmong(
       },
     ];
   });
+}
+
+/**
+ * 004:T102 (L10-7, the third deep review): the admin home's card of the payouts: the written releases
+ * neither marked nor cancelled (rule 94) that `payouts.mark` would pay now, by its own rule
+ * (`withheldBy`), and when the oldest fell due. One withdrawn, or waiting for an open case, is no work
+ * here: the case has its own count. No lock.
+ */
+export async function readPayableReleaseQueue(
+  tx: Transaction,
+  reads: ReleaseReads = releaseReads,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  let open = 0;
+  let oldestAt: Date | null = null;
+  let after: string | undefined;
+  for (;;) {
+    const rows = await unmarkedReleasesAfter(tx, after, READ_PAGE_SIZE);
+    const among = await releasesAmong(
+      tx,
+      rows.map(({ enrollmentId }) => enrollmentId),
+      reads,
+    );
+    const factsOf = new Map(among.map(({ facts }) => [facts.enrollment.enrollmentId, facts]));
+    for (const { enrollmentId, milestone, dueAt } of rows) {
+      const facts = factsOf.get(enrollmentId);
+      if (facts !== undefined && withheldBy(facts, milestone) !== undefined) continue;
+      open += 1;
+      if (oldestAt === null || dueAt < oldestAt) oldestAt = dueAt;
+    }
+    if (rows.length < READ_PAGE_SIZE) return { open, oldestAt };
+    after = rows.at(-1)?.id;
+  }
 }
 
 /** The dispute window (SRS §3.14, 72 hours by default), read with sessions' own rule. */

@@ -18,7 +18,7 @@ import { useMemo, useRef } from 'react';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 
 export const teacherProgrammeQueryKey = (enrollmentId: string) =>
   ['teacher', 'programme', enrollmentId] as const;
@@ -50,10 +50,7 @@ export function useTeacherProgrammeActions(enrollmentId: string): TeacherProgram
   const queries = useQueryClient();
   const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
   return useMemo(() => {
-    const readAgain = () =>
-      queries.invalidateQueries({
-        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
-      });
+    const readAgain = () => readAgainAfterAct(queries, [enrollmentId]);
     async function run<Answer>(input: object, send: (key: string) => Promise<Answer>) {
       const written = JSON.stringify(input);
       if (keyed.current?.input !== written) {

@@ -2,10 +2,13 @@ import { router } from 'expo-router';
 import {
   type ComponentType,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
+  useRef,
   useState,
 } from 'react';
 import {
@@ -23,18 +26,14 @@ import {
   State,
 } from 'react-native-gesture-handler';
 import Reanimated, {
-  Easing,
-  FadeIn,
-  FadeOut,
-  LayoutAnimationConfig,
   type SharedValue,
-  useAnimatedReaction,
   useAnimatedStyle,
+  useDerivedValue,
   useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { useT } from '../../i18n';
 import { useDirection } from '../../lib/direction';
@@ -53,17 +52,24 @@ import { border, duration, layout, pressed, radius, shadow, size, space, textCap
 import {
   activeTab,
   type Capsule,
-  GLIDE_BACK,
-  GLIDE_MS,
-  gapOf,
-  homeCentre,
+  DRAG_FROM,
+  HOME,
   nearestTab,
-  pageOffset,
+  NONE,
+  pageShift,
   PILL_INSET,
   pillCentre,
   pillLeft,
-  settle,
 } from './tab-drag';
+import {
+  carryTo,
+  grab,
+  pagesNow,
+  restAt,
+  type TabMotion,
+  turnTo,
+  useTabMotion,
+} from './tab-motion';
 import { Words } from './Text';
 import type { Content, IconSpec, Press } from './types';
 
@@ -134,15 +140,23 @@ export interface TabBarProps {
  * TabPager: R2 T213 (FR-207): the tab roots side by side in the icons' order, home first, under
  * the role's TabBar. The open one is shown; each other page sits a screen away on its own side and
  * is hidden from the screen reader and the finger. Home is no page while a tab is open. At launch
- * only the open root is drawn, so only its reads run; the first touch on the capsule draws every
- * other root, and a root once drawn stays. The bar floats over the pages, so a page ends its scroll
- * above it (`TabFoot`, T258). Design: `.pgr` in the mock-up's pill block.
+ * only the open root is drawn; the others follow by themselves, one at a time, once it has settled
+ * (T271), and a root once drawn stays. A finger that comes down before that has its own tab's root
+ * drawn first and the rest at once after it. The bar floats over the pages, so a page ends its
+ * scroll above it (`TabFoot`, T258). Design: `.pgr` in the mock-up's pill block.
  */
 export interface TabPagerProps extends TabBarProps {
   /** Each tab root by its route, home's included. */
   readonly pages: Readonly<Record<string, () => Content>>;
-  /** Called once, on the first touch on the capsule: the layout loads every other tab root. */
-  readonly onWarm: () => void;
+  /** Called once for each root about to be drawn before it is opened: the layout loads it. */
+  readonly onDraw: (route: string) => void;
+  /** Whether the tabs are the screen in front: under a pushed screen nothing is drawn ahead. */
+  readonly inFront: boolean;
+  /**
+   * What was read ahead may be old by now: called on the first touch on the bar, and as each root
+   * opens for the first time, whatever opened it (a page's own button too).
+   */
+  readonly onMayBeOld: () => void;
 }
 
 /**
@@ -286,27 +300,22 @@ export function ActionBar({ layout: arrangement = 'column', note, children }: Ac
   );
 }
 
-/**
- * One tab: a press goes to its route unless it is the one shown. R2 T213 (FR-207): no tap
- * highlight; the pill under the finger is the answer to a touch. A touch on the capsule is the
- * drag's (it opens the tab on release); the press stays for the screen reader.
- */
+/** One tab. R2 T213 (FR-207): no tap highlight; the pill's own move is the answer to a touch. */
 function Tab({
-  route,
   label,
   active,
   style,
   onLayout,
-  onPressed,
+  onTouch,
+  onPress,
   children,
 }: {
-  readonly route: string;
   readonly label: string;
   readonly active: boolean;
   readonly style: ViewStyle;
   readonly onLayout?: (event: LayoutChangeEvent) => void;
-  /** Called before the press goes anywhere. */
-  readonly onPressed?: () => void;
+  readonly onTouch?: () => void;
+  readonly onPress: () => void;
   readonly children: Content;
 }) {
   return (
@@ -314,11 +323,9 @@ function Tab({
       accessibilityRole="tab"
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
-      onPress={() => {
-        onPressed?.();
-        if (!active) router.navigate(route as never);
-      }}
+      onPress={onPress}
       onLayout={onLayout}
+      onTouchStart={onTouch}
       style={style}
     >
       {children}
@@ -326,35 +333,14 @@ function Tab({
   );
 }
 
-/**
- * R2 T213 (FR-207): a look that changes in place, the old one fading out over the new one fading
- * in (0.2 s, the icons' pace); `look` names it, so a new look is a new view.
- */
-function Fading({ look, children }: { readonly look: string; readonly children: Content }) {
-  return (
-    <Reanimated.View
-      key={look}
-      entering={FadeIn.duration(duration.base)}
-      exiting={FadeOut.duration(duration.base)}
-    >
-      {children}
-    </Reanimated.View>
-  );
-}
-
 const FILL = { position: 'absolute', top: 0, bottom: 0, start: 0, end: 0 } as const;
 
-// R2 T213: Gesture Handler's and Reanimated's declarations name React's types from their own
-// folders, where pnpm's strict layout puts no `@types/react`, so these two lose their children's
-// type; each is the component it is, typed with the props it takes.
+// R2 T213: Gesture Handler's declarations name React's types from their own folder, where pnpm's
+// strict layout puts no `@types/react`, so this one loses its children's type; it is the component it
+// is, typed with the props it takes.
 const GestureRoot = GestureHandlerRootView as unknown as ComponentType<
   ViewProps & { readonly children: ReactNode }
 >;
-const SkipEntering = LayoutAnimationConfig as unknown as ComponentType<{
-  readonly skipEntering: boolean;
-  readonly children: ReactNode;
-}>;
-
 /** R2 T213 (FR-207; the design note 50ب11): the pill's fill (the mock-up's `--track`) and its edge. */
 function pillColours(scheme: ColorScheme): {
   readonly fill: ColorToken;
@@ -363,6 +349,38 @@ function pillColours(scheme: ColorScheme): {
   return scheme === 'light'
     ? { fill: 'surface-strong', edge: 'border-strong' }
     : { fill: 'border-strong', edge: 'border-code' };
+}
+
+/**
+ * R2 T213 (FR-207): a slot's two looks, one over the other: when `lit` comes to `slot` the lit one
+ * fades in as the other fades out (0.2 s). T270: the screen's own thread fades them, so a pressed icon
+ * lights as the pill leaves for it, also while the app is busy with the pages.
+ */
+function Looks({
+  lit,
+  slot,
+  off,
+  on,
+}: {
+  readonly lit: SharedValue<number>;
+  readonly slot: number;
+  readonly off: Content;
+  readonly on: Content;
+}) {
+  const offStyle = useAnimatedStyle(
+    () => ({ opacity: withTiming(lit.value === slot ? 0 : 1, { duration: duration.base }) }),
+    [lit, slot],
+  );
+  const onStyle = useAnimatedStyle(
+    () => ({ opacity: withTiming(lit.value === slot ? 1 : 0, { duration: duration.base }) }),
+    [lit, slot],
+  );
+  return (
+    <View>
+      <Reanimated.View style={offStyle}>{off}</Reanimated.View>
+      <Reanimated.View style={[FILL, onStyle]}>{on}</Reanimated.View>
+    </View>
+  );
 }
 
 interface Measured {
@@ -382,46 +400,70 @@ function capsuleOf(width: number, tabs: readonly (Measured | undefined)[], count
   return capsule;
 }
 
-/**
- * R2 T213 (FR-207): what the pill, the icons and the pages share. The capsule as measured, and one
- * gesture value, `finger`: the pill's centre before the stretch, in the capsule's frame. At rest
- * it is the open tab's centre, or home's place (one gap beyond the first tab) on home and on a
- * route that is no tab, where the pill is hidden.
- */
+/** R2 T213 (FR-207): what the pill, the icons and the pages share. */
 interface Drag {
+  /** As measured. */
   readonly capsule: Capsule | null;
   /** The pill is drawn once the values are at rest on the measured capsule. */
   readonly ready: boolean;
   readonly onCapsuleLayout: (event: LayoutChangeEvent) => void;
   readonly onTabLayout: (index: number) => (event: LayoutChangeEvent) => void;
-  readonly finger: SharedValue<number>;
-  /** Where the finger is: the glide's goal, and on release the pill's. */
-  readonly touch: SharedValue<number>;
-  /** The pill's opacity. */
-  readonly shown: SharedValue<number>;
-  /** No touch since the last settle: the pages sit at `finger` itself, home's place included. */
-  readonly rested: SharedValue<boolean>;
+  readonly motion: TabMotion;
+  /** Opens `slot` by `navigate`, unless it is the one open or on its way to it. */
+  readonly ask: (slot: number, navigate: () => void) => void;
+  /** The slot open, or the one the app is on its way to. */
+  readonly current: () => number;
 }
 
+/** How long an opening the bar asked for is waited for, while the app draws the page. */
+const ASKED_MS = 2000;
+
+/** `open` is the open slot: a tab's index, or `HOME` on home and on a route that is no tab. */
 function useDrag(count: number, open: number): Drag {
   const [width, setWidth] = useState(0);
   const [tabs, setTabs] = useState<readonly (Measured | undefined)[]>([]);
   const [ready, setReady] = useState(false);
   const capsule = useMemo(() => capsuleOf(width, tabs, count), [width, tabs, count]);
-  const finger = useSharedValue(0);
-  const touch = useSharedValue(0);
-  const shown = useSharedValue(0);
-  const rested = useSharedValue(true);
-  // The open tab settles the values: after a release opens it, and when it changes otherwise.
+  const reduced = useReducedMotion();
+  const motion = useTabMotion(open);
+  const placedOn = useRef<Capsule | null>(null);
+  const openNow = useRef(open);
+  // What the bar asked the app to open and is not open yet, in order.
+  const asked = useRef({ slots: [] as readonly number[], at: 0 });
+  const waited = useCallback(
+    () => (performance.now() - asked.current.at < ASKED_MS ? asked.current.slots : []),
+    [],
+  );
+  const current = useCallback(() => waited().at(-1) ?? openNow.current, [waited]);
+  const ask = useCallback(
+    (slot: number, navigate: () => void) => {
+      if (slot === openNow.current && waited().length === 0) return;
+      asked.current = { slots: [...waited(), slot], at: performance.now() };
+      navigate();
+    },
+    [waited],
+  );
+  // T270: a newly measured capsule takes the open tab with no motion; after that an opening from
+  // elsewhere moves the bar to it. One the bar asked for finds it there, or already on its way to a
+  // later press, which it must not call back.
   useEffect(() => {
-    if (capsule === null) return;
-    const place = open < 0 ? homeCentre(capsule.centres) : (capsule.centres[open] ?? 0);
-    finger.value = place;
-    touch.value = place;
-    shown.value = open < 0 ? 0 : 1;
-    rested.value = true;
-    setReady(true);
-  }, [capsule, open, finger, touch, shown, rested]);
+    const own = waited().indexOf(open);
+    if (openNow.current !== open) {
+      asked.current = { ...asked.current, slots: own < 0 ? [] : waited().slice(own + 1) };
+    }
+    openNow.current = open;
+    if (capsule === null) {
+      motion.at.value = open;
+      return;
+    }
+    if (placedOn.current !== capsule) {
+      placedOn.current = capsule;
+      restAt(motion, capsule, open);
+      setReady(true);
+      return;
+    }
+    if (own < 0) scheduleOnUI(turnTo, motion, capsule, reduced, open);
+  }, [capsule, open, reduced, motion, waited]);
   return {
     capsule,
     ready,
@@ -434,17 +476,10 @@ function useDrag(count: number, open: number): Drag {
         return next;
       });
     },
-    finger,
-    touch,
-    shown,
-    rested,
+    motion,
+    ask,
+    current,
   };
-}
-
-/** Where the pages sit: at rest `finger` itself; in a drag, the pill's centre (FR-207). */
-function pagerPlace(capsule: Capsule, rested: boolean, finger: number): number {
-  'worklet';
-  return rested ? finger : pillCentre(capsule, finger);
 }
 
 /** The tab bar: home's circle, then the capsule of the other tabs; a press navigates. */
@@ -457,10 +492,10 @@ export function TabBar(props: TabBarProps) {
 /**
  * The bar itself. R2 T213 (FR-207): the pill sits under the open tab inside the capsule, in the
  * capsule's own frame (laid out left to right, the frame of the drag), hidden on home and on a
- * route that is no tab. A touch on the capsule glides it to the finger (and on home fades it in
- * while the circle's green fades out); it follows the finger, stretched past either end; on
- * release it glides to the nearest tab, which opens. An icon takes its active look while the pill's
- * centre is within half a gap of it, the cut lines in the pill's colour.
+ * route that is no tab. T270: a press moves it to its tab in 0.3 s, and only that tab's icon lights;
+ * a finger that drags takes it along, stretched past either end, the icon it is on lit; on release
+ * the nearest tab opens. The cut lines of a lit icon are in the pill's colour. A light line runs
+ * round the capsule and the home circle.
  */
 function Bar({
   home,
@@ -468,12 +503,13 @@ function Bar({
   activeRoute,
   drag,
   floor,
-  onCapsuleTouch,
+  onTouch,
 }: TabBarProps & {
   readonly drag: Drag;
   /** How far the bar stands from the screen's bottom edge (`useFloor`). */
   readonly floor: number;
-  readonly onCapsuleTouch?: () => void;
+  /** A finger came down on the tab of `route`. */
+  readonly onTouch?: (route: string) => void;
 }) {
   const { scheme, color } = useTheme();
   const reduced = useReducedMotion();
@@ -482,111 +518,112 @@ function Bar({
     height: capsuleSize,
     borderRadius: radius.full,
     backgroundColor: color['surface-raised'],
-    boxShadow: shadow('float', color),
+    boxShadow: shadow('bar', color),
   };
-  const atHome = home.route === activeRoute;
   const open = items.findIndex((item) => item.route === activeRoute);
   const pill = pillColours(scheme);
-  const { capsule, finger, touch, shown, rested } = drag;
-  // The icon with the active look, while the pill moves; the open tab's at rest.
-  const [lit, setLit] = useState({ route: activeRoute, index: open });
-  const litIndex = lit.route === activeRoute ? lit.index : open;
-  // The home route a touch on the capsule left: its circle loses its green.
-  const [left, setLeft] = useState<string | null>(null);
-  const homeLit = atHome && left !== activeRoute;
-  // Another tab is open: home has its green again when it next is.
-  useEffect(() => {
-    if (!atHome) setLeft(null);
-  }, [atHome]);
+  const { capsule, motion, ask, current } = drag;
+  // Where the finger came down.
+  const touch = useSharedValue(0);
+  // The slot with the active look: the tab pressed or open, home's circle, or the one under a drag.
+  const lit = useDerivedValue(() => {
+    if (capsule === null || !motion.held.value) return motion.at.value;
+    const under = activeTab(capsule.centres, pillCentre(capsule, motion.goal.value));
+    return under < 0 ? NONE : under;
+  });
   const go = useCallback(
-    (index: number) => {
-      const item = items[index];
-      if (item !== undefined && index !== open) router.navigate(item.route as never);
+    (slot: number) => {
+      const item = slot === HOME ? home : items[slot];
+      if (item !== undefined) ask(slot, () => router.navigate(item.route as never));
     },
-    [items, open],
+    [home, items, ask],
   );
-  useAnimatedReaction(
+  // A drag the system took away: back to the page that is open.
+  const goBack = useCallback(() => {
+    if (capsule !== null) scheduleOnUI(carryTo, motion, capsule, reduced, current());
+  }, [capsule, motion, reduced, current]);
+  // A press on home, or a screen reader's on a tab. Every opening is asked for when its pages have
+  // turned, so the last press is the last one asked for, however busy the app was in between.
+  const press = (slot: number) => {
+    if (capsule === null) {
+      go(slot);
+      return;
+    }
+    const done = () => {
+      'worklet';
+      scheduleOnRN(go, slot);
+    };
+    scheduleOnUI(turnTo, motion, capsule, reduced, slot, done);
+  };
+  // A finger's touch on the capsule is the gesture's, which opens the tab when the pages have turned.
+  const finger = useRef(false);
+  const pan = useMemo(
     () =>
-      capsule === null || rested.value
-        ? open
-        : activeTab(capsule.centres, pillCentre(capsule, finger.value)),
-    (now, before) => {
-      if (now !== before) scheduleOnRN(setLit, { route: activeRoute, index: now });
-    },
-    [capsule, open, activeRoute],
-  );
-  const pan = useMemo(() => {
-    const glide = { duration: GLIDE_MS, easing: Easing.out(Easing.back(GLIDE_BACK)) };
-    const fade = { duration: duration.base };
-    return (
       Gesture.Pan()
         .withTestId('tab-drag')
-        // T257: the first move takes the touch, however small. (Activating it on the touch itself
-        // never held on Android: the finger's down reaches `onTouchesDown` before the gesture
-        // begins, so no drag ever started.)
-        .minDistance(0)
+        // T270: less than this is a finger's own tremble in a press. (Activating on the touch itself
+        // never held on Android: the finger's down reaches `onTouchesDown` before the gesture begins.)
+        .minDistance(DRAG_FROM)
         .onBegin((event) => {
-          if (capsule === null) return;
-          if (rested.value && open < 0) scheduleOnRN(setLeft, activeRoute);
-          rested.value = false;
           touch.value = event.x;
-          shown.value = settle(reduced, 1, (to) => withTiming(to, fade));
-          finger.value = settle(reduced, event.x, (to) => withTiming(to, glide));
+        })
+        .onStart((event) => {
+          if (capsule !== null) grab(motion, reduced, event.x);
         })
         .onUpdate((event) => {
-          if (capsule === null) return;
-          // A move stops the glide at once: the pill is where the finger is.
-          touch.value = event.x;
-          finger.value = event.x;
+          if (capsule !== null) motion.goal.value = event.x;
         })
         .onFinalize((event, success) => {
           if (capsule === null) return;
-          // A finger that lifts without a move ends the gesture unstarted: it is a tap, and opens
-          // the tab it is on as a release does. Taken away by the system, it opens nothing.
-          const tapped = !success && event.state === State.FAILED;
-          if (!success && !tapped) {
-            const place = open < 0 ? homeCentre(capsule.centres) : (capsule.centres[open] ?? 0);
-            if (open < 0) {
-              shown.value = settle(reduced, 0, (to) => withTiming(to, fade));
-              scheduleOnRN(setLeft, null);
-            }
-            rested.value = true;
-            finger.value = settle(reduced, place, (to) => withTiming(to, glide));
+          const dragged = motion.held.value;
+          // A finger that lifts before it drags ends the gesture unstarted: a press. Taken away by
+          // the system, it opens nothing.
+          if (!success && event.state !== State.FAILED) {
+            if (dragged) scheduleOnRN(goBack);
             return;
           }
-          const target = nearestTab(capsule.centres, pillCentre(capsule, touch.value));
-          const place = capsule.centres[target] ?? 0;
+          const place = pillCentre(capsule, dragged ? motion.goal.value : touch.value);
+          const target = nearestTab(capsule.centres, place);
           const done = () => {
             'worklet';
-            if (target === open) rested.value = true;
-            else scheduleOnRN(go, target);
+            scheduleOnRN(go, target);
           };
-          if (reduced) {
-            finger.value = place;
-            done();
-            return;
-          }
-          finger.value = withTiming(place, glide, (finished) => {
-            if (finished === true) done();
-          });
-        })
-    );
-  }, [capsule, reduced, open, activeRoute, go, finger, touch, shown, rested]);
-  // A press on home while the pill still glides to a tab: the later press wins, so the glide ends
-  // here and the tab it was going to never opens.
-  const dropGlide = () => {
-    if (capsule === null || rested.value) return;
-    rested.value = true;
-    finger.value = open < 0 ? homeCentre(capsule.centres) : (capsule.centres[open] ?? 0);
-    shown.value = open < 0 ? 0 : 1;
-    setLeft(null);
-  };
+          if (dragged) carryTo(motion, capsule, reduced, target, done);
+          else turnTo(motion, capsule, reduced, target, done);
+        }),
+    [capsule, reduced, go, goBack, motion, touch],
+  );
   const pillStyle = useAnimatedStyle(
     () => ({
-      opacity: shown.value,
-      transform: [{ translateX: capsule === null ? 0 : pillLeft(capsule, finger.value) }],
+      opacity: motion.shown.value,
+      transform: [
+        {
+          translateX:
+            capsule === null ? 0 : pillLeft(capsule, motion.goal.value + motion.lag.value),
+        },
+      ],
     }),
-    [capsule],
+    [capsule, motion],
+  );
+  const circle = (on: boolean) => (
+    <View
+      style={{
+        width: capsuleSize,
+        height: capsuleSize,
+        alignItems: 'center',
+        justifyContent: 'center',
+        borderRadius: radius.full,
+        borderWidth: border.hairline,
+        borderColor: color[on ? 'border-bar-lit' : 'border-bar'],
+        backgroundColor: on ? color.active : 'transparent',
+      }}
+    >
+      <MarkGlyph
+        knockout={false}
+        size={capsuleSize}
+        color={on ? (scheme === 'light' ? 'on-primary' : 'bg') : 'text-muted'}
+      />
+    </View>
   );
   return (
     <GestureRoot
@@ -602,158 +639,184 @@ function Bar({
         paddingHorizontal: layout.gutter,
       }}
     >
-      <SkipEntering skipEntering>
-        <Tab
-          route={home.route}
-          label={home.label}
-          active={atHome}
-          onPressed={dropGlide}
+      <Tab
+        label={home.label}
+        active={home.route === activeRoute}
+        onTouch={() => onTouch?.(home.route)}
+        onPress={() => press(HOME)}
+        style={{
+          ...floating,
+          width: capsuleSize,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+      >
+        <Looks lit={lit} slot={HOME} off={circle(false)} on={circle(true)} />
+      </Tab>
+      <GestureDetector gesture={pan}>
+        <View
+          onLayout={drag.onCapsuleLayout}
+          onTouchStart={() => {
+            finger.current = true;
+          }}
+          onTouchEnd={() => {
+            finger.current = false;
+          }}
+          onTouchCancel={() => {
+            finger.current = false;
+          }}
           style={{
             ...floating,
-            width: capsuleSize,
-            alignItems: 'center',
-            justifyContent: 'center',
+            flex: 1,
+            flexDirection: 'row',
+            padding: space['1'],
+            overflow: 'hidden',
           }}
         >
-          <Fading look={homeLit ? 'lit' : 'unlit'}>
-            <View
-              style={{
-                width: capsuleSize,
-                height: capsuleSize,
-                alignItems: 'center',
-                justifyContent: 'center',
-                borderRadius: radius.full,
-                backgroundColor: homeLit ? color.active : 'transparent',
-              }}
-            >
-              <MarkGlyph
-                knockout={false}
-                size={capsuleSize}
-                color={homeLit ? (scheme === 'light' ? 'on-primary' : 'bg') : 'text-muted'}
+          {capsule === null || !drag.ready ? null : (
+            <View pointerEvents="none" style={{ ...FILL, direction: 'ltr' }}>
+              <Reanimated.View
+                style={[
+                  {
+                    position: 'absolute',
+                    top: PILL_INSET,
+                    bottom: PILL_INSET,
+                    start: 0,
+                    width: capsule.tabWidth,
+                    borderRadius: radius.full,
+                    borderWidth: border.hairline,
+                    borderColor: color[pill.edge],
+                    backgroundColor: color[pill.fill],
+                  },
+                  pillStyle,
+                ]}
               />
             </View>
-          </Fading>
-        </Tab>
-        <GestureDetector gesture={pan}>
+          )}
+          {items.map((item, index) => {
+            const icon = (on: boolean) => (
+              <Glyph
+                {...item.icon}
+                size="bar"
+                fill={on ? 'filled' : 'none'}
+                color={on ? 'active' : 'text-muted'}
+                knock={on ? pill.fill : 'surface-raised'}
+              />
+            );
+            return (
+              <Tab
+                key={item.route}
+                label={item.label}
+                active={index === open}
+                onPress={() => {
+                  if (!finger.current || capsule === null) press(index);
+                }}
+                onTouch={() => onTouch?.(item.route)}
+                onLayout={drag.onTabLayout(index)}
+                style={{
+                  flex: 1,
+                  minHeight: size.touch,
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                }}
+              >
+                <Looks lit={lit} slot={index} off={icon(false)} on={icon(true)} />
+              </Tab>
+            );
+          })}
+          {/* Over the tabs, not the capsule's own border, which would move the pill's frame. */}
           <View
-            onLayout={drag.onCapsuleLayout}
-            onTouchStart={onCapsuleTouch}
+            pointerEvents="none"
             style={{
-              ...floating,
-              flex: 1,
-              flexDirection: 'row',
-              padding: space['1'],
-              overflow: 'hidden',
+              ...FILL,
+              borderRadius: radius.full,
+              borderWidth: border.hairline,
+              borderColor: color['border-bar'],
             }}
-          >
-            {capsule === null || !drag.ready ? null : (
-              <View pointerEvents="none" style={{ ...FILL, direction: 'ltr' }}>
-                <Reanimated.View
-                  style={[
-                    {
-                      position: 'absolute',
-                      top: PILL_INSET,
-                      bottom: PILL_INSET,
-                      start: 0,
-                      width: capsule.tabWidth,
-                      borderRadius: radius.full,
-                      borderWidth: border.hairline,
-                      borderColor: color[pill.edge],
-                      backgroundColor: color[pill.fill],
-                    },
-                    pillStyle,
-                  ]}
-                />
-              </View>
-            )}
-            {items.map((item, index) => {
-              const shines = index === litIndex;
-              return (
-                <Tab
-                  key={item.route}
-                  route={item.route}
-                  label={item.label}
-                  active={index === open}
-                  onLayout={drag.onTabLayout(index)}
-                  style={{
-                    flex: 1,
-                    minHeight: size.touch,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <Fading look={shines ? 'lit' : 'unlit'}>
-                    <Glyph
-                      {...item.icon}
-                      size="bar"
-                      fill={shines ? 'filled' : 'none'}
-                      color={shines ? 'active' : 'text-muted'}
-                      knock={shines ? pill.fill : 'surface-raised'}
-                    />
-                  </Fading>
-                </Tab>
-              );
-            })}
-          </View>
-        </GestureDetector>
-      </SkipEntering>
+          />
+        </View>
+      </GestureDetector>
     </GestureRoot>
   );
 }
 
 /**
- * One page of the pager, at `(its centre − the pager's place) × screen ÷ gap` (FR-207); before the
- * capsule is measured, `fallback` screens away. `slot` is its tab's index, or -1 for home's place.
+ * One page of the pager, where `pageShift` puts it (FR-207); before the capsule is measured, the open
+ * page in its place and the others `fallback` away. `slot` is its tab's index, or `HOME`.
  */
 function Page({
   drag,
   slot,
   fallback,
   shown,
-  visible,
   children,
 }: {
   readonly drag: Drag;
   readonly slot: number;
   readonly fallback: number;
   readonly shown: boolean;
-  readonly visible: boolean;
   readonly children: Content;
 }) {
   const screen = useWindowDimensions().width;
-  const { capsule, ready, rested, finger } = drag;
+  const { capsule, ready, motion } = drag;
   const style = useAnimatedStyle(() => {
-    if (capsule === null || !ready) return { transform: [{ translateX: fallback }] };
-    const centre = slot < 0 ? homeCentre(capsule.centres) : (capsule.centres[slot] ?? 0);
-    const place = pagerPlace(capsule, rested.value, finger.value);
+    if (capsule === null || !ready) {
+      return { opacity: fallback === 0 ? 1 : 0, transform: [{ translateX: fallback }] };
+    }
+    const shift = pageShift(capsule.centres, slot, pagesNow(motion, capsule));
     return {
-      transform: [{ translateX: pageOffset(centre, place, screen, gapOf(capsule.centres)) }],
+      opacity: shift === null ? 0 : 1,
+      transform: [{ translateX: (shift ?? 1) * screen }],
     };
-  }, [capsule, ready, slot, fallback, screen]);
+  }, [capsule, ready, motion, slot, fallback, screen]);
   return (
     <Reanimated.View
       pointerEvents={shown ? 'auto' : 'none'}
       accessibilityElementsHidden={!shown}
       importantForAccessibility={shown ? 'auto' : 'no-hide-descendants'}
-      style={[{ ...FILL, opacity: visible ? 1 : 0 }, style]}
+      style={[FILL, style]}
     >
       {children}
     </Reanimated.View>
   );
 }
 
-export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
+/** T271: how long the open root has to itself after it is drawn, before the others are drawn ahead. */
+const AHEAD_AFTER_MS = 1000;
+/** The pause between two roots drawn ahead, in which a press or a scroll gets its turn. */
+const AHEAD_EACH_MS = 150;
+
+export function TabPager({ pages, onDraw, inFront, onMayBeOld, ...bar }: TabPagerProps) {
   const { color } = useTheme();
   const { isRTL } = useDirection();
   const screen = useWindowDimensions().width;
-  const [warm, setWarm] = useState(false);
-  const [opened, setOpened] = useState<readonly string[]>([bar.activeRoute]);
+  const [touched, setTouched] = useState(false);
+  const [drawn, setDrawn] = useState<readonly string[]>([bar.activeRoute]);
   // A root once drawn stays drawn: the open route joins the list as it opens.
-  if (!opened.includes(bar.activeRoute)) setOpened([...opened, bar.activeRoute]);
+  if (!drawn.includes(bar.activeRoute)) setDrawn([...drawn, bar.activeRoute]);
   const order = [bar.home.route, ...bar.items.map((item) => item.route)];
+  const draw = (route: string) => {
+    onDraw(route);
+    setDrawn((now) => (now.includes(route) ? now : [...now, route]));
+  };
+  // Drawn as a transition, which gives way to a press.
+  const drawAhead = useEffectEvent((route: string) => startTransition(() => draw(route)));
+  const ahead = inFront ? order.find((route) => !drawn.includes(route)) : undefined;
+  const wait = touched ? 0 : drawn.length === 1 ? AHEAD_AFTER_MS : AHEAD_EACH_MS;
+  useEffect(() => {
+    if (ahead === undefined) return undefined;
+    const timer = setTimeout(() => drawAhead(ahead), wait);
+    return () => clearTimeout(timer);
+  }, [ahead, wait]);
+  const opened = useRef(new Set([bar.activeRoute]));
+  const openedNow = useEffectEvent((route: string) => {
+    if (opened.current.has(route)) return;
+    opened.current.add(route);
+    onMayBeOld();
+  });
+  useEffect(() => openedNow(bar.activeRoute), [bar.activeRoute]);
   const open = order.indexOf(bar.activeRoute);
-  const drag = useDrag(bar.items.length, open - 1);
-  const atHome = open === 0;
+  const drag = useDrag(bar.items.length, Math.max(open - 1, HOME));
   const floor = useFloor(layout['inset-bottom']);
   // Before the capsule is measured, each page is whole screens away; right to left, the next
   // tab's page is to the left.
@@ -762,7 +825,7 @@ export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
     <TabFoot.Provider value={floor + layout['tabbar-capsule']}>
       <View style={{ flex: 1, overflow: 'hidden', backgroundColor: color.bg }}>
         {order.map((route, index) => {
-          if (!warm && !opened.includes(route)) return null;
+          if (!drawn.includes(route)) return null;
           return (
             <Page
               key={route}
@@ -770,8 +833,6 @@ export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
               slot={index - 1}
               fallback={(index - open) * screen * side}
               shown={index === open}
-              // Home is a page only while it is open (FR-207: past an end, the page colour).
-              visible={index > 0 || atHome}
             >
               {pages[route]?.()}
             </Page>
@@ -782,10 +843,11 @@ export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
         {...bar}
         drag={drag}
         floor={floor}
-        onCapsuleTouch={() => {
-          if (warm) return;
-          setWarm(true);
-          onWarm();
+        onTouch={(route) => {
+          if (!drawn.includes(route)) draw(route);
+          if (touched) return;
+          setTouched(true);
+          onMayBeOld();
         }}
       />
     </TabFoot.Provider>

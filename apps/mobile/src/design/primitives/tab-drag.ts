@@ -11,6 +11,11 @@ export const PILL_INSET = space['1'];
 export const STRETCH_SHARE = 0.35;
 export const STRETCH_MAX = 18;
 
+/** Home's slot in the pager; a tab's slot is its index in the icons' order. */
+export const HOME = -1;
+/** No slot: no page is on its way out, no icon is lit. */
+export const NONE = -2;
+
 /** The capsule as measured: its width, one tab's width, and each tab's centre in the icons' order. */
 export interface Capsule {
   readonly width: number;
@@ -64,12 +69,6 @@ export function activeTab(centres: readonly number[], pill: number): number {
   return -1;
 }
 
-/** Where a page sits: `(its tab centre − the pill centre) × screen width ÷ gap` (FR-207). */
-export function pageOffset(page: number, pill: number, screen: number, gap: number): number {
-  'worklet';
-  return ((page - pill) * screen) / gap;
-}
-
 /** Home's place: one gap beyond «استكشف», the first tab, on the home circle's side. */
 export function homeCentre(centres: readonly number[]): number {
   'worklet';
@@ -77,10 +76,73 @@ export function homeCentre(centres: readonly number[]): number {
   return first - ((centres[1] ?? first) - first);
 }
 
-/** Home is a page of the pager only when the drag starts on home; otherwise none (null). */
-export function homePage(centres: readonly number[], startsOnHome: boolean): number | null {
+/** A slot's place in the pager: its tab's centre, or home's place. */
+export function centreAt(centres: readonly number[], slot: number): number {
   'worklet';
-  return startsOnHome ? homeCentre(centres) : null;
+  return slot === HOME ? homeCentre(centres) : (centres[slot] ?? 0);
+}
+
+/**
+ * The place the pages sit at under a drag: the pill's centre; on home, home's place; `away` is how
+ * much of the way back to home there is (1 on home, 0 on the capsule).
+ */
+export function pagesPlace(capsule: Capsule, pill: number, away: number): number {
+  'worklet';
+  const centre = pillCentre(capsule, pill);
+  return centre + (homeCentre(capsule.centres) - centre) * away;
+}
+
+/** What the pages are drawn from. */
+export interface PagesAt {
+  /** `pagesPlace` now, and its `away`. */
+  readonly place: number;
+  readonly away: number;
+  /** The slot that is open, or on its way in. */
+  readonly at: number;
+  /** The slot a press is leaving, or `NONE` at rest and under a drag. */
+  readonly leaving: number;
+  /** How much of that way is done, 0 to 1. */
+  readonly turn: number;
+}
+
+/** The side of the screen `to`'s page comes from when `from`'s is the open one: 1 right, -1 left. */
+function sideOf(centres: readonly number[], from: number, to: number): number {
+  'worklet';
+  return Math.sign(centreAt(centres, to) - centreAt(centres, from));
+}
+
+/**
+ * How far a page stands from its place, in screens to the right, or null while it is out of sight.
+ * Under a drag: `(its tab centre − the pages' place) ÷ gap` (FR-207). After a press (T270): the page
+ * left goes out by one screen as the new one comes in beside it, whatever lies between their tabs.
+ */
+export function pageShift(centres: readonly number[], slot: number, now: PagesAt): number | null {
+  'worklet';
+  if (now.leaving === NONE) {
+    if (slot === HOME && now.at !== HOME && now.away === 0) return null;
+    return (centreAt(centres, slot) - now.place) / gapOf(centres);
+  }
+  const side = sideOf(centres, now.leaving, now.at);
+  if (slot === now.at) return side * (1 - now.turn);
+  return slot === now.leaving ? -side * now.turn : null;
+}
+
+/**
+ * The page a press on `next` leaves, and how much of the way is behind it: the open page from its
+ * place; during another press, the page that shows the most from where it is (T270).
+ */
+export function startTurn(
+  centres: readonly number[],
+  now: PagesAt,
+  next: number,
+): { readonly leaving: number; readonly turn: number } {
+  'worklet';
+  if (now.leaving === NONE) return { leaving: now.at, turn: 0 };
+  const leaving = next === now.leaving || now.turn >= 0.5 ? now.at : now.leaving;
+  return {
+    leaving,
+    turn: -sideOf(centres, leaving, next) * (pageShift(centres, leaving, now) ?? 0),
+  };
 }
 
 /** Under reduced motion the value jumps to `target`; otherwise it moves there by `animate`. */
@@ -93,7 +155,12 @@ export function settle<T>(
   return reduced ? target : animate(target);
 }
 
-/** The pill's glide to the finger and, on release, to the nearest tab (FR-207: about 340 ms). */
-export const GLIDE_MS = 340;
-/** The glide's back ease: the mock-up's overshoot of 1.2 (`Easing.out(Easing.back(1.2))`). */
-export const GLIDE_BACK = 1.2;
+/**
+ * T270 (the owner, 2026-12-23: «الانتقال بين الصفحات اللي فالناف بار او الازرار يكون 0.3»): a move
+ * between two pages, by a press or by a release, and the pill's to a finger that starts a drag.
+ */
+export const GLIDE_MS = 300;
+/** A press moves at an even pace: slow, quick, slow. */
+export const PRESS_CURVE = [0.4, 0, 0.2, 1] as const;
+/** A finger that moves this far drags the pill; one that lifts before it pressed the tab. */
+export const DRAG_FROM = space['2'];

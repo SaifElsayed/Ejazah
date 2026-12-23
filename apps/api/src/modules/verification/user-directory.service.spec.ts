@@ -43,6 +43,10 @@ const USERS: DirectoryUser[] = Array.from({ length: 10 }, (_unused, index) => {
   };
 });
 
+/** The user the start of `ADDRESS` finds. */
+const ADDRESSED = '0199d0a0-0000-7000-8000-000000000107';
+const ADDRESS = 'found@example.test';
+
 const TEACHER_ROW: UserRecordRow = {
   // 005:T042: the name on the certificate.
   certificateName: null,
@@ -69,11 +73,14 @@ const TEACHER_ROW: UserRecordRow = {
   termsNotice: null,
   // R1 T207 (rule d): no linked sign-in.
   signInIdentities: [],
+  // L3-2: a photo, answered as whether there is one.
+  hasPhoto: true,
 };
 
 const STUDENT_ROW: UserRecordRow = {
   // 005:T042: the name on the certificate.
   certificateName: 'مريم بنت أحمد',
+  hasPhoto: false,
   id: STUDENT,
   displayName: 'مريم',
   email: null,
@@ -148,6 +155,7 @@ function world({
   const keptAsked: string[] = [];
   const pages: [string | undefined, number][] = [];
   const matched: string[][] = [];
+  const emailed: string[][] = [];
   const settingsRead: string[] = [];
   const marksAsked: string[] = [];
   const countsAsked: string[] = [];
@@ -167,6 +175,13 @@ function world({
       matched.push([...ids]);
       return USERS.filter(
         ({ id, displayName }) => ids.includes(id) && (displayName?.startsWith(typed) ?? false),
+      ).map(({ id }) => id);
+    },
+    // The owner's choice of 2026-12-23: the start of the e-mail address, u7's here.
+    emailPrefixMatches: async (_tx, ids, typed) => {
+      emailed.push([...ids]);
+      return USERS.filter(
+        ({ id }) => ids.includes(id) && id === ADDRESSED && ADDRESS.startsWith(typed),
       ).map(({ id }) => id);
     },
     namesOf: async (_tx, ids) =>
@@ -262,6 +277,7 @@ function world({
     directory,
     pages,
     matched,
+    emailed,
     settingsRead,
     marksAsked,
     countsAsked,
@@ -315,6 +331,16 @@ describe('users.list (T058, FR-481)', () => {
     ]);
   });
 
+  // The owner's choice of 2026-12-23: the same text finds a person by the start of the address too.
+  it('finds a user by the start of the e-mail address, over the same batches, and answers no address', async () => {
+    const { directory, matched, emailed, lines } = world();
+    const page = await directory.list(tx, ADMIN, { name: 'found@ex' });
+    expect(page).toEqual({ items: [item(USERS.find(({ id }) => id === ADDRESSED)!)] });
+    expect(emailed).toEqual(matched);
+    expect(JSON.stringify(page)).not.toContain('@');
+    expect(lines).toEqual([]);
+  });
+
   it('stops at the end of the users with a short page and no cursor', async () => {
     const { directory, pages } = world();
     expect(await directory.list(tx, ADMIN, { name: 'لا أحد' })).toEqual({ items: [] });
@@ -333,6 +359,8 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
         joinedAt: JOINED.toISOString(),
         deleted: false,
         teacher: { bio: 'معلمة قرآن', qualification: 'إجازة' },
+        // L3-2: whether there is a photo.
+        hasPhoto: true,
       },
       role: 'teacher',
       gender: 'female',
@@ -385,7 +413,13 @@ describe('users.get (T058, SRS FR-ADMIN-4)', () => {
     expect(isMinorOn('2012-03-04', '2026-11-12')).toBe(true);
     expect(answer).toEqual({
       userId: STUDENT,
-      profile: { displayName: 'مريم', email: null, joinedAt: JOINED.toISOString(), deleted: false },
+      profile: {
+        displayName: 'مريم',
+        email: null,
+        joinedAt: JOINED.toISOString(),
+        deleted: false,
+        hasPhoto: false,
+      },
       role: 'student',
       gender: 'female',
       isMinor: true,

@@ -300,6 +300,7 @@ describe('account.delete', () => {
         },
         requestWebCode: unusedIdentityServices.deletion.requestWebCode,
         confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
+        graceDays: unusedIdentityServices.deletion.graceDays,
         // T081 of specs/004-sessions (rule d): the administrator's deletion, never reached here.
         deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
         // R1 T206 (rule d): the cancels and the sweep's erasure, never reached here.
@@ -376,6 +377,7 @@ describe('account.cancelDeletion', () => {
         deleteAccount: unusedIdentityServices.deletion.deleteAccount,
         requestWebCode: unusedIdentityServices.deletion.requestWebCode,
         confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
+        graceDays: unusedIdentityServices.deletion.graceDays,
         deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
         cancelOwn: async (userId: string) => {
           calls.push(userId);
@@ -426,6 +428,7 @@ describe('account.deletionCheck', () => {
         deleteAccount: unusedIdentityServices.deletion.deleteAccount,
         requestWebCode: unusedIdentityServices.deletion.requestWebCode,
         confirmWebDeletion: unusedIdentityServices.deletion.confirmWebDeletion,
+        graceDays: unusedIdentityServices.deletion.graceDays,
         deleteByAdministrator: unusedIdentityServices.deletion.deleteByAdministrator,
         cancelOwn: unusedIdentityServices.deletion.cancelOwn,
         cancelByAdministrator: unusedIdentityServices.deletion.cancelByAdministrator,

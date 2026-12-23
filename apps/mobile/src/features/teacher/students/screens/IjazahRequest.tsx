@@ -43,6 +43,7 @@ import { enrollmentQueryKey, isEnrollmentId, useTeacherEnrollment } from '../api
 import { DateSheet } from '../../../shared/onboarding/components/DateSheet';
 import {
   LargePicture,
+  missingNameKey,
   PagePicture,
   PictureLoading,
   PreviewText,
@@ -431,7 +432,7 @@ function CertificateRows({
     <List>
       <ListRow
         label={t('teacher.ijazahRequest.student')}
-        value={certificate.studentName ?? t('teacher.ijazahRequest.studentMissing')}
+        value={certificate.studentName ?? t(missingNameKey(certificate))}
       />
       <ListRow label={t('teacher.ijazahRequest.riwaya')} value={riwaya} />
       <ListRow

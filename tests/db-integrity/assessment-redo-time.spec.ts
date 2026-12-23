@@ -312,6 +312,16 @@ async function raceOnTeacher(
   }
 }
 
+/** 24 hours after the assessment's end: when the awaited offer's window closes (FR-743). */
+async function offerWindowEndOf(sessionId: string): Promise<string | undefined> {
+  const { rows } = await db.query<{ ends: Date }>(
+    'SELECT scheduled_end_at AS ends FROM sessions WHERE id = $1',
+    [sessionId],
+  );
+  const ends = rows[0]?.ends;
+  return ends === undefined ? undefined : new Date(addHours(ends, 24)).toISOString();
+}
+
 /** The answer's close for a claim on a time starting at `startsAt`, when the time closes it. */
 const closeOf = (startsAt: string) => new Date(addHours(new Date(startsAt), -LEAD_HOURS));
 
@@ -363,11 +373,20 @@ describe('the claim holds its new time until the answer (002:T247)', () => {
     }
   });
 
-  it('48 hours after the claim when the time is further', async () => {
+  it('48 hours after the claim when the time is further and no offer is awaited', async () => {
     const { offer } = await teacherWith(100);
-    const party = await heldAssessment(offer);
+    // The student's absence: the claim holds the outcome, so no offer window runs.
+    const party = await heldAssessment(offer, 2, 'student_no_show');
     const done = await claim(party.studentId, party.sessionId, await pickFor(party));
     expect(done.answerBy).toBe(new Date(addHours(new Date(done.claimedAt), 48)).toISOString());
+  });
+
+  // Review 3, L2-3 (the owner, 2026-12-23): 24 hours after a held assessment's end, here the nearest.
+  it('the end of the offer’s 24 hours when it comes first', async () => {
+    const { offer } = await teacherWith(100);
+    const party = await heldAssessment(offer);
+    const { answerBy } = await claim(party.studentId, party.sessionId, await pickFor(party));
+    expect(answerBy).toBe(await offerWindowEndOf(party.sessionId));
   });
 
   it('a time not offered (another week’s, or one field alone) is refused, nothing written', async () => {
@@ -482,16 +501,17 @@ describe('the claim holds its new time until the answer (002:T247)', () => {
   });
 
   it('holds until its close, then nothing: the answer refused and the time offered again', async () => {
-    const { offer } = await teacherWith(30);
+    const { offer } = await teacherWith(100);
     // Absent, so the outcome waits on the claim and an agreement is admitted past the offer's 24 h.
     const party = await heldAssessment(offer, 2, 'student_no_show');
+    // Another assessment, postponed to a time after its own (review 3, L2-2): 75 hours ahead.
     const other = await enrolled(offer, {
-      startsAt: new Date(addHours(new Date(), 100)),
+      startsAt: new Date(addHours(new Date(), 75)),
       status: 'scheduled',
       programme: true,
     });
     const time = await pickFor(party);
-    await claim(party.studentId, party.sessionId, time);
+    const { answerBy } = await claim(party.studentId, party.sessionId, time);
     const offeredAt = async (at: Date) =>
       (
         await servicesAt(at).assessmentPostponeOptions(
@@ -500,9 +520,9 @@ describe('the claim holds its new time until the answer (002:T247)', () => {
           log,
         )
       ).times.map(({ startsAt }) => startsAt);
-    const close = closeOf(time.startsAt);
+    // 48 hours after the claim, the time being further.
+    const close = new Date(answerBy);
     const before = new Date(addSeconds(close, -1));
-    // The postponement's own lead is the 12 hours too, so the time is in its window until the close.
     expect(await offeredAt(before)).not.toContain(time.startsAt);
     expect(await offeredAt(close)).toContain(time.startsAt);
     expect(
@@ -596,8 +616,8 @@ describe('the agreement books the new time (002:T247)', () => {
   it('a claim naming no time is agreed to as before: the make-up offered, nothing said of a time', async () => {
     const { offer } = await teacherWith(30, 80);
     const party = await heldAssessment(offer);
-    const { answerBy, claimedAt } = await claim(party.teacherId, party.sessionId);
-    expect(answerBy).toBe(new Date(addHours(new Date(claimedAt), 48)).toISOString());
+    const { answerBy } = await claim(party.teacherId, party.sessionId);
+    expect(answerBy).toBe(await offerWindowEndOf(party.sessionId));
     const agreed = await answer(party.studentId, party.sessionId);
     expect(Object.keys(agreed).sort()).toEqual(['answer', 'answeredAt', 'sessionId']);
     expect(await redoneOf(party.sessionId)).toEqual({ makeups: [], remedies: ['proposed'] });

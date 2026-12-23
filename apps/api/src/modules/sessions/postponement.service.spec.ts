@@ -482,6 +482,9 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
   // 002:T247 (F1, F2): the named time's fakes: what is free, what is written, what refuses it.
   let makeups: NewMakeupRow[];
   let makeupError: Error | null;
+  /** Review 3, L2-2: the teacher's free occurrences, and the window they were read in. */
+  let free: MakeupOccurrence[];
+  let read: { readonly from: Date; readonly to: Date }[];
 
   /** Monday 23/11 18:00 UTC, one free occurrence of the teacher's make-up times. */
   const MONDAY: MakeupOccurrence = {
@@ -525,6 +528,8 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
     marked = [];
     makeups = [];
     makeupError = null;
+    free = [MONDAY];
+    read = [];
     // The assessment's week holds session 1 alone.
     sessions = [{ id: FIRST, startsAt: new Date('2026-11-22T15:00:00.000Z') }];
     assessment = {
@@ -559,12 +564,10 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
       store,
       clock: async () => NOW,
       occurrences: {
-        readingIn: async () => ({
-          kept: 1,
-          minimum: 1,
-          occurrences: [MONDAY],
-          postponedAssessment: false,
-        }),
+        readingIn: async (_tx, _subject, window) => {
+          read.push(window);
+          return { kept: 1, minimum: 1, occurrences: free, postponedAssessment: false };
+        },
       },
       pickStore: {
         lockSlots: async () => undefined,
@@ -572,6 +575,7 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
         lockMakeupTimes: async () => undefined,
       },
       moveBooking,
+      transactions: { run: (work) => work(tx) },
     });
   });
 
@@ -641,6 +645,35 @@ describe('sessions.postpone: the assessment, once per party (006:T029, FR-755)',
       startsAt: MONDAY.startsAt.toISOString(),
     });
     expect(makeups.map(({ makeupTimeId }) => makeupTimeId)).toEqual([MONDAY.makeupTimeId]);
+  });
+
+  // Review 3, L2-2 (the owner, 2026-12-23). The example: the assessment stands Sunday 22/11 15:00 UTC,
+  // asked Thursday 19/11: Friday's time and the booked one itself are never offered nor taken, by
+  // either party; Monday's is, and the 7 days end the next Sunday 15:00.
+  it('offers and takes only a time after the booked start, the days counted from it', async () => {
+    const at = (iso: string, id: string): MakeupOccurrence => ({
+      ...MONDAY,
+      makeupTimeId: id,
+      localDate: iso.slice(0, 10),
+      startsAt: new Date(iso),
+    });
+    const friday = at('2026-11-20T15:00:00.000Z', '0199d0a0-0000-7000-8000-00000000d011');
+    const booked = at('2026-11-22T15:00:00.000Z', '0199d0a0-0000-7000-8000-00000000d012');
+    free = [friday, booked, MONDAY];
+    for (const userId of [TEACHER, STUDENT]) {
+      const { times } = await assessed.options({ userId }, { enrollmentId: ENROLLMENT }, log);
+      expect(times.map(({ makeupTimeId }) => makeupTimeId)).toEqual([MONDAY.makeupTimeId]);
+      for (const { makeupTimeId, localDate } of [friday, booked]) {
+        const error = await refusalOf(postponeAssessment(userId, { makeupTimeId, localDate }));
+        expect(error.code).toBe('SLOT_NOT_OFFERED');
+      }
+    }
+    expect(written).toEqual([]);
+    expect(makeups).toEqual([]);
+    // From now + the 12 hours' notice, to the booked start + 7 days.
+    expect(
+      new Set(read.map(({ from, to }) => `${from.toISOString()} ${to.toISOString()}`)),
+    ).toEqual(new Set(['2026-11-19T22:00:00.000Z 2026-11-29T15:00:00.000Z']));
   });
 
   it('refuses a time named on a postponement that is no assessment’s: time_not_allowed, nothing written (F1)', async () => {

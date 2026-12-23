@@ -864,8 +864,8 @@ describe('«إلغاء الصرف بعذر» (006:T032, FR-762)', () => {
   });
 });
 
-// 003:T149 (SRS DEC-162), 003:T120 (DEC-85), 006:T071 (FR-703): an end's two parts, a written release
-// that is not to be paid, and a programme's releases with no date yet.
+// 003:T120 (DEC-85), 006:T071 (FR-703): a written release that is not to be paid, and a programme's
+// releases with no date yet.
 describe('the ends of a package and of a programme (batch A1)', () => {
   const [written, half, end] = detail.releases;
   function withReleases(...releases: readonly unknown[]) {
@@ -873,23 +873,6 @@ describe('the ends of a package and of a programme (batch A1)', () => {
     api.payouts.get.query.mockResolvedValue({ ...detail, releases });
     return api;
   }
-
-  it('says what the end left with the platform for the absences, beside the amount', async () => {
-    await inBothLocales(
-      () =>
-        open(
-          withReleases({ ...written, amount_piasters: 70_000, absences_piasters: 42_000 }),
-          `/payouts?teacher=${T1}`,
-        ),
-      async (t) => {
-        const panel = await detailPanel(t);
-        const row = within(releaseRow(panel, t('admin.money.payouts.part.recitationEnd')));
-        expect(
-          row.getByText(t('admin.money.payouts.ending.absences', { amount: amount(t, '420.00') })),
-        ).toBeTruthy();
-      },
-    );
-  });
 
   it('a written release waiting for its case, or withdrawn, says why and offers no «تم الصرف»', async () => {
     await inBothLocales(

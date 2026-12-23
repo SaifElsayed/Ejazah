@@ -14,7 +14,10 @@
 // `timeout`, one that never reached Resend with `unreachable`. Resend's answer quotes what it was
 // sent, so it is cancelled unread, and nothing of the mail, the address or the key enters an error.
 // The adapter logs nothing; its callers keep their own handling (the invite job retries through the
-// queue, a code mail logs one warn line). The port has no idempotency key, so none is sent.
+// queue, a code mail logs one warn line). L5-1: it notes the status of each failure to the alarm of
+// refused mails (`refusal-alarm.ts`: reported at once, then one an hour with the count), so a spent
+// quota, a revoked key or a lost domain is told whichever mail met it. The port has no idempotency key, so none is sent.
+import { RefusalAlarm, type RefusalNotes } from '../../errors/refusal-alarm.js';
 import { assertMail, type EmailPort, type Mail } from './email.port.js';
 
 const SEND_URL = 'https://api.resend.com/emails';
@@ -53,6 +56,8 @@ export interface ResendEmailOptions {
   /** `SUPPORT_EMAIL`: where a reply goes. */
   readonly replyTo: string;
   readonly fetch?: typeof fetch;
+  /** L5-1: the alarm of refused mails; the process's own when absent. */
+  readonly refusals?: RefusalNotes;
 }
 
 export class ResendEmailAdapter implements EmailPort {
@@ -60,6 +65,7 @@ export class ResendEmailAdapter implements EmailPort {
   readonly #from: string;
   readonly #replyTo: string;
   readonly #fetch: typeof fetch;
+  readonly #refusals: RefusalNotes;
 
   constructor(options: ResendEmailOptions) {
     this.#apiKey = options.apiKey;
@@ -67,6 +73,7 @@ export class ResendEmailAdapter implements EmailPort {
     this.#replyTo = options.replyTo;
     // Called as a plain function, never as a method of this adapter.
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.#refusals = options.refusals ?? new RefusalAlarm('mail');
   }
 
   async deliver(mail: Mail): Promise<void> {
@@ -92,12 +99,18 @@ export class ResendEmailAdapter implements EmailPort {
       });
     } catch (error: unknown) {
       const timedOut = error instanceof DOMException && error.name === 'TimeoutError';
-      throw new EmailRequestError(timedOut ? 'timeout' : 'unreachable');
+      throw this.#refused(timedOut ? 'timeout' : 'unreachable');
     }
     // Neither answer is read: a success's id is not kept, and a refusal may quote the mail.
     await response.body?.cancel();
     if (!response.ok) {
-      throw new EmailRequestError(response.status);
+      throw this.#refused(response.status);
     }
+  }
+
+  /** The failure of one mail, noted to the alarm by its status alone. */
+  #refused(status: EmailRequestStatus): EmailRequestError {
+    this.#refusals.note(String(status));
+    return new EmailRequestError(status);
   }
 }

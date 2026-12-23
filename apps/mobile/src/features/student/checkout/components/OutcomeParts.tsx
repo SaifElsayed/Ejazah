@@ -5,6 +5,7 @@
 // DC-A integration (002:T237): on `confirmed` the enrollment is read (`enrollments.get`) first; a
 // programme's goes to «تم حجز حلقة التقييم»; an unread one to the receipt as before.
 import type { CheckoutSummary } from '@ijazah/contracts';
+import { useQueryClient } from '@tanstack/react-query';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
@@ -12,6 +13,7 @@ import { View } from 'react-native';
 import { Skeleton, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { readAgainAfterAct } from '../../../../lib/live-channel';
 import { usePackageName } from '../../../shared/packages';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded } from '../../../shared/states';
@@ -24,7 +26,11 @@ export function useEnrollmentParam(): string {
   return typeof params.enrollmentId === 'string' ? params.enrollmentId : '';
 }
 
-/** Replaces the screen with the outcome's own once the server reports one that is not `own`. */
+/**
+ * Replaces the screen with the outcome's own once the server reports one that is not `own`. L6-1
+ * (deep review 3): no live signal tells of a payment, so the home and the enrollments' lists, open
+ * under the checkout, are read again then.
+ */
 export function useLeaveFor(
   outcome: CheckoutOutcome | undefined,
   own: CheckoutOutcome,
@@ -35,10 +41,12 @@ export function useLeaveFor(
   const read = useEnrollment(confirming ? enrollmentId : '', false);
   const programme = read.data?.programme !== undefined;
   const waiting = confirming && read.data === undefined && !read.isError;
+  const queries = useQueryClient();
   useEffect(() => {
     if (outcome === undefined || outcome === own || waiting) return;
+    void readAgainAfterAct(queries, []);
     router.replace(outcomeRoute(outcome, enrollmentId, programme));
-  }, [outcome, own, enrollmentId, waiting, programme]);
+  }, [outcome, own, enrollmentId, waiting, programme, queries]);
 }
 
 /** «{subject} · N sessions». */

@@ -16,7 +16,7 @@ import { useFormatters } from '../../lib/formatters';
 import { useTheme } from '../theme';
 import { Beside } from './Beside';
 import { Glyph } from './Icon';
-import { Menu } from './Overlays';
+import { Menu, type MenuAnchor } from './Overlays';
 import { layout, pressed, radius, size, space } from './style';
 import { Words } from './Text';
 import type { Press } from './types';
@@ -100,8 +100,8 @@ export function DropRow({ label, value, options, onChange }: DropRowProps) {
   const { isRTL } = useDirection();
   const row = useRef<ViewInstance>(null);
   const [open, setOpen] = useState(false);
-  // The menu opens under the row, at its end; measured on the press.
-  const [anchor, setAnchor] = useState<{ top: number; end: number }>({
+  // The menu opens under the row, at its end, or over it with no room there; measured on the press.
+  const [anchor, setAnchor] = useState<MenuAnchor>({
     top: 0,
     end: layout.gutter,
   });
@@ -115,7 +115,7 @@ export function DropRow({ label, value, options, onChange }: DropRowProps) {
         onPress={() => {
           setOpen(true);
           row.current?.measureInWindow((x, y, width, height) => {
-            setAnchor({ top: y + height, end: isRTL ? x : screen.width - x - width });
+            setAnchor({ top: y + height, end: isRTL ? x : screen.width - x - width, over: y });
           });
         }}
         cssInterop={false}

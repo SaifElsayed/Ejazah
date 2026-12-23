@@ -5,6 +5,10 @@
 // by time: the place is never the stored sequence number, a cancelled session counts for none, and
 // another student's sessions are never in it.
 //
+// Review 3: a student's «did not happen» claim waiting on the teacher (L2-1, ended with the offer's
+// window, L2-3), a request about the next month, due at the month's end (L2-6), and no name of a
+// student whose gender was corrected (L3-1), each through the same rows.
+//
 // Every probe writes its rows on one transaction and rolls back (as student-home.spec.ts).
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomUUID } from 'node:crypto';
@@ -84,6 +88,7 @@ type Planned = readonly [sequenceNumber: number, startsAt: string, status?: Sess
 async function world(
   tx: Transaction,
   plans: readonly (readonly Planned[])[],
+  track: 'recitation' | 'ijazah_track' = 'recitation',
 ): Promise<{ readonly teacher: string; readonly enrollments: readonly string[] }> {
   async function person(displayName: string): Promise<string> {
     const { id } = await tx.user.create({
@@ -151,7 +156,7 @@ async function world(
         snapshotDurationMinutes: 45,
         snapshotSubjectId: subjectId,
         snapshotSlotTimezone: CAIRO,
-        snapshotTrack: 'recitation',
+        snapshotTrack: track,
         status: 'confirmed',
         confirmedAt: new Date('2026-10-01T00:00:00Z'),
         purchasedAt: new Date('2026-10-01T00:00:00Z'),
@@ -228,6 +233,112 @@ describe('teacher.today’s place of each session (002:T243)', { tags: ['databas
       const today = await teacherHomeOf(tx, store, teacher, CLOCK, WINDOWS);
       expect(today.sessions).toEqual([]);
       expect(today.next && placeOf(today.next)).toBe(2);
+    });
+  });
+});
+
+describe('what waits on the teacher, over the real rows (review 3)', { tags: ['database'] }, () => {
+  it('answers a student’s claim that the assessment did not happen, until the offer’s window ends', async () => {
+    await rolledBack(async (tx) => {
+      // The assessment ended Monday 14:45 in Cairo; its student claimed at 20:00.
+      const { teacher, enrollments } = await world(
+        tx,
+        [[[1, '2026-11-09T12:00:00Z', 'done']]],
+        'ijazah_track',
+      );
+      const enrollmentId = enrollments[0]!;
+      const { id: sessionId, studentUserId } = await tx.session.findFirstOrThrow({
+        where: { enrollmentId },
+        select: { id: true, studentUserId: true },
+      });
+      await tx.programme.create({
+        data: {
+          enrollmentId,
+          track: 'ijazah_track',
+          teacherSharePercent: 70,
+          assessmentTeacherPercent: 70,
+          halfReleasePercent: 25,
+          state: 'awaiting_offer',
+          offerDueAt: new Date('2026-11-10T12:45:00Z'),
+          notHeldBy: 'student',
+          notHeldAt: new Date('2026-11-09T18:00:00Z'),
+          notHeldReason: 'لم يدخل المعلم',
+          notHeldSessionId: sessionId,
+        },
+      });
+      const waiting = async (now = NOW) =>
+        (await teacherHomeOf(tx, store, teacher, { ...CLOCK, now }, WINDOWS))
+          .assessmentClaimsWaiting;
+      expect(await waiting()).toEqual([
+        {
+          enrollmentId,
+          sessionId,
+          startsAt: '2026-11-09T12:00:00.000Z',
+          student: {
+            studentId: studentUserId,
+            displayName: 'طالب 1',
+            displayNameOrNull: 'طالب 1',
+            deleted: false,
+          },
+          answerBy: '2026-11-10T12:45:00.000Z',
+        },
+      ]);
+      expect(await waiting(new Date('2026-11-10T12:45:00Z'))).toBeUndefined();
+      await tx.programme.update({
+        where: { enrollmentId },
+        data: { notHeldAnswer: 'refused', notHeldAnsweredAt: NOW },
+      });
+      expect(await waiting()).toBeUndefined();
+    });
+  });
+
+  it('answers a student’s request about the next month, due at the end of the month’s last session', async () => {
+    await rolledBack(async (tx) => {
+      const { teacher, enrollments } = await world(tx, [
+        [
+          [1, '2026-11-03T12:00:00Z', 'done'],
+          [2, '2026-11-12T12:00:00Z'],
+        ],
+      ]);
+      const enrollmentId = enrollments[0]!;
+      const { slotId } = await tx.enrollment.findUniqueOrThrow({
+        where: { id: enrollmentId },
+        select: { slotId: true },
+      });
+      await tx.enrollmentTimeRequest.create({
+        data: {
+          enrollmentId,
+          sentBy: 'student',
+          kind: 'next_add',
+          proposedSlotId: slotId,
+          state: 'open',
+          answerDueAt: null,
+        },
+      });
+      const rowsAt = async (now: Date) =>
+        (await teacherHomeOf(tx, store, teacher, { ...CLOCK, now }, WINDOWS)).required?.map(
+          ({ kind, dueAt }) => [kind, dueAt],
+        );
+      expect(await rowsAt(NOW)).toEqual([['answer_time_change', '2026-11-12T12:45:00.000Z']]);
+      expect(await rowsAt(new Date('2026-11-12T12:45:00Z'))).toEqual([]);
+    });
+  });
+
+  it('names no student whose gender an administrator corrected, on the day', async () => {
+    await rolledBack(async (tx) => {
+      const { teacher, enrollments } = await world(tx, [[[1, '2026-11-10T08:00:00Z', 'done']]]);
+      const { studentUserId } = await tx.enrollment.findUniqueOrThrow({
+        where: { id: enrollments[0]! },
+        select: { studentUserId: true },
+      });
+      const names = async () =>
+        (await teacherHomeOf(tx, store, teacher, CLOCK, WINDOWS)).sessions.map(
+          ({ student }) => student.displayNameOrNull,
+        );
+      expect(await names()).toEqual(['طالب 1']);
+      await tx.enrollment.update({ where: { id: enrollments[0]! }, data: { status: 'completed' } });
+      await tx.user.update({ where: { id: studentUserId }, data: { gender: 'female' } });
+      expect(await names()).toEqual([null]);
     });
   });
 });

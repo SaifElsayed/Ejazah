@@ -398,6 +398,7 @@ read «ماتمّتش (باتفاق الطرفين)» and offers a make-up; the 
    > *(Note 2026-12-02, PR #165's review, round 1, Major 2; SRS DEC-118's note, the owner's Q-s3 (b) of 2026-12-01;
    > FR-755's note.)* The postponed assessment's new time comes from the teacher's make-up times only, within the 7
    > days; the free weekly times are not offered.
+   > *(Note 2026-12-23; SRS DEC-178; FR-755's note.)* After the booked start only, the 7 days counted from it.
 2. **Given** the teacher's postponement and no suitable time, **When** the student taps «مفيش ميعاد مناسب», **Then** the
    programme closes `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count
    returns.
@@ -872,6 +873,9 @@ the refusal while the recitation path stays open.
   > *(Note 2026-12-01, the owner's Q-s3 (b) on B-FA lane s, `ejazah-tools\track2\b-fa\owner-answers.md`; SRS
   > DEC-118's note.)* The options are the teacher's make-up times only, within the 7 days; the free weekly times are
   > not offered. A make-up time the teacher adds later is offered only when it falls within them.
+  > *(Note 2026-12-23, the third deep review, L2-2; SRS DEC-178.)* A party alone moves it later only: the options are
+  > after the booked start, and the `assessment_reschedule_days` are counted from that start, not from the request. An
+  > earlier time goes by the move request (DEC-132).
 - **FR-756**: Either party MAY claim «الجلسة ماتمّتش» within `assessment_not_held_claim_hours` (48) of the session's
   end, with a reason, once per assessment, refused while a dispute is open; the other party MAY agree within
   `assessment_not_held_answer_hours` (48). Agreed, the session MUST become Cancelled-By-Agreement with a make-up offered,
@@ -891,6 +895,11 @@ the refusal while the recitation path stays open.
   > *(Note 2026-12-02, the owner, typed in B-FA's implementing session 2026-12-01: «خلي كل النصوص عربي».)* In the app
   > and the panel the claim reads «الجلسة لم تتم» (was «الجلسة ماتمّتش») and an agreed one «لم تتم (باتفاق الطرفين)»
   > (was «ماتمّتش (باتفاق الطرفين)»); this section's heading keeps the old word as history. Code names stay.
+  > *(Note 2026-12-23, the third deep review, L2-1 and L2-3; SRS DEC-179.)* The claim is on the other party's home,
+  > the teacher's too (`assessmentClaimsWaiting` of `teacher.today`). While the offer is awaited, a claim and any answer
+  > to it, a «refused» one included, close at the offer's deadline when it is earlier than their own hours, refused
+  > `not_held_window_passed`; `answerBy` is that instant everywhere. `not_held_offer_sent` is said only of an offer that
+  > was sent.
 - **FR-757**: After the teacher's postponement, the student's «مفيش ميعاد مناسب» (or no free option) MUST close the
   programme `assessment_not_suitable`: paid, an `assessment_refund_request` case for the fee; free, the count returned.
   > *(Note 2026-12-01, the owner's Q-s8 on B-FA lane s, «ب وافتراضي بعد ٣ أيام، ومجرد ما يتفقوا على موعد خلاص ميقدرش

@@ -185,8 +185,8 @@ describe('the booking sheet as drawn (002:T235, st40, st41)', () => {
         `${formatWeekday(6, localeOf(direction))} 12`,
       );
       // Saturday one dot, Tuesday two, Monday none and disabled.
-      expect(within(tiles[0]!).getByText('•')).toBeTruthy();
-      expect(within(tile(direction, 2)).getByText('••')).toBeTruthy();
+      expect(within(tiles[0]!).getByTestId('day-tile-dot')).toBeTruthy();
+      expect(within(tile(direction, 2)).getAllByTestId('day-tile-dot')).toHaveLength(2);
       expect(tile(direction, 1).props.accessibilityState).toMatchObject({ disabled: true });
     });
   });

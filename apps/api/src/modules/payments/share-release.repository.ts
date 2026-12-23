@@ -660,17 +660,20 @@ export async function cancelExcusedRelease(
   return count === 1;
 }
 
-/**
- * 004:T102: the admin home's card of the payouts, the written releases neither marked nor cancelled
- * (rule 94) and when the oldest fell due; no lock.
- */
-export async function readUnmarkedReleaseQueue(
+/** 004:T102: a page of the releases neither marked nor cancelled (rule 94), after `after` in id order. */
+export async function unmarkedReleasesAfter(
   tx: Client,
-): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
-  const { _count, _min } = await tx.teacherShareRelease.aggregate({
-    where: { markedAt: null, cancelledAt: null },
-    _count: { _all: true },
-    _min: { dueAt: true },
+  after: string | undefined,
+  take: number,
+): Promise<readonly Pick<ReleaseRow, 'id' | 'enrollmentId' | 'milestone' | 'dueAt'>[]> {
+  return tx.teacherShareRelease.findMany({
+    where: {
+      markedAt: null,
+      cancelledAt: null,
+      ...(after === undefined ? {} : { id: { gt: after } }),
+    },
+    orderBy: { id: 'asc' },
+    take,
+    select: { id: true, enrollmentId: true, milestone: true, dueAt: true },
   });
-  return { open: _count._all, oldestAt: _min.dueAt };
 }

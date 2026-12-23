@@ -102,6 +102,9 @@ export const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'user.deletion_cancelled_by_admin': 'admin.audit.actions.userDeletionCancelledByAdmin',
   // R1 T207: an administrator removes a linked sign-in.
   'user.sign_in_identity_removed': 'admin.audit.actions.userSignInIdentityRemoved',
+  // L3-2 of the third review: an administrator opens a profile photo, or takes it off.
+  'user.photo_viewed': 'admin.audit.actions.userPhotoViewed',
+  'user.photo_removed': 'admin.audit.actions.userPhotoRemoved',
   // 002:T219: an administrator corrects the name the ijazah prints.
   'user.certificate_name_set': 'admin.audit.actions.certificateNameSet',
   // 005:T007 of B46 (Q-C3 (a)): the administrators' review of an ijazah request.

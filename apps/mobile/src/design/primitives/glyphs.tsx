@@ -306,7 +306,13 @@ export type DrawnName = (typeof drawnIcons)[number];
 
 type Role = 'f' | 'cg' | 'cc' | 'ln' | 'cut' | 'edge' | 'cutf' | 'dot';
 type Part =
-  | { readonly kind: 'path'; readonly d: string; readonly role?: Role }
+  | {
+      readonly kind: 'path';
+      readonly d: string;
+      readonly role?: Role;
+      /** The gap's own width, where it is not a card's (`cg`). */
+      readonly gap?: number;
+    }
   | {
       readonly kind: 'circle';
       readonly cx: number;
@@ -335,6 +341,8 @@ const card = (rotate: number, lines: readonly Part[] = []): Part => ({
   parts: [{ ...CARD, role: 'cg' }, { ...CARD, role: 'cc' }, ...lines],
 });
 const FAN = 20;
+/** The body of the middle one of «طلابي»'s three people. */
+const STUDENT = 'M6.75 18.2v-2.05c0-1.15 2.25-2.4 5.25-2.4s5.25 1.25 5.25 2.4v2.05z';
 
 /** The parts, then each filled one again as its edge, drawn last (the mock-up's `FIc`). */
 const withEdges = (parts: readonly Part[]): readonly Part[] => [
@@ -352,24 +360,26 @@ const drawings: Readonly<Record<DrawnName, readonly Part[]>> = {
     { kind: 'path', d: 'M4 10V4h6' },
     { kind: 'path', d: 'M20 10V4h-6' },
   ],
-  // 001:T181 (design note 60): «طلابي» as three outlined people, the middle one larger, after the
-  // shape of Material Symbols `groups` (Google, Apache License 2.0), drawn here by hand in Lucide's
-  // stroke on the 24 grid, as the bar's other icons; each person a closed part that fills when active.
+  // 001:T181 (design note 60), redrawn 002:T281 after the picture the owner sent: «طلابي» as three
+  // outlined people, the middle one larger and in front; each side one's body runs behind it and is cut
+  // by a gap along its outline. By hand in Lucide's stroke on the 24 grid, as the bar's other icons;
+  // each person fills when active, and the gap stays.
   users3: [
-    { kind: 'circle', cx: 12, cy: 8, r: 3, role: 'f' },
     {
       kind: 'path',
-      d: 'M7 19v-1.55c0-1.25.75-2.35 1.9-2.85A8.9 8.9 0 0 1 15.1 14.6c1.15.5 1.9 1.6 1.9 2.85V19z',
+      d: 'M0.9 18.2v-1.6C0.9 15.5 2.4 14.6 4.5 14.6S8.1 15.5 8.1 16.6v1.6z',
       role: 'f',
     },
-    { kind: 'circle', cx: 20.5, cy: 10.5, r: 2, role: 'f' },
     {
       kind: 'path',
-      d: 'M19.25 19H23v-1.6c0-.85-.5-1.6-1.25-1.95A6.4 6.4 0 0 0 19.25 15z',
+      d: 'M15.9 18.2v-1.6C15.9 15.5 17.4 14.6 19.5 14.6S23.1 15.5 23.1 16.6v1.6z',
       role: 'f',
     },
-    { kind: 'circle', cx: 3.5, cy: 10.5, r: 2, role: 'f' },
-    { kind: 'path', d: 'M4.75 19H1v-1.6c0-.85.5-1.6 1.25-1.95A6.4 6.4 0 0 1 4.75 15z', role: 'f' },
+    { kind: 'path', d: STUDENT, role: 'cg', gap: 5.2 },
+    { kind: 'path', d: STUDENT, role: 'f' },
+    { kind: 'circle', cx: 12, cy: 8.45, r: 2.65, role: 'f' },
+    { kind: 'circle', cx: 4.5, cy: 10.25, r: 1.8, role: 'f' },
+    { kind: 'circle', cx: 19.5, cy: 10.25, r: 1.8, role: 'f' },
   ],
   cards: [
     card(-FAN),
@@ -405,7 +415,7 @@ const classOf = (role: Role | undefined) => (role === undefined ? '' : ` class="
 function markupOf(part: Part): string {
   switch (part.kind) {
     case 'path':
-      return `<path${classOf(part.role)} d="${part.d}"/>`;
+      return `<path${classOf(part.role)}${part.gap === undefined ? '' : ` stroke-width="${part.gap}"`} d="${part.d}"/>`;
     case 'circle':
       return `<circle${classOf(part.role)} cx="${part.cx}" cy="${part.cy}" r="${part.r}"/>`;
     case 'rect':
@@ -451,7 +461,13 @@ function paintOf(role: Role | undefined, paint: Paint) {
 function PartGlyph({ part, paint }: { readonly part: Part; readonly paint: Paint }) {
   switch (part.kind) {
     case 'path':
-      return <Path d={part.d} {...paintOf(part.role, paint)} />;
+      return (
+        <Path
+          d={part.d}
+          {...paintOf(part.role, paint)}
+          {...(part.gap === undefined ? {} : { strokeWidth: part.gap })}
+        />
+      );
     case 'circle':
       return <Circle cx={part.cx} cy={part.cy} r={part.r} {...paintOf(part.role, paint)} />;
     case 'rect':

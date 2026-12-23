@@ -79,6 +79,8 @@ describe('«إعدادات الحساب» (R2 T210)', () => {
       expect(screen.getByText(said(direction, 'account.gender'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'account.genders.male'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'account.settings.lockedNote'))).toBeTruthy();
+      // Deep review 3, L7-10: support cannot change the birth date, so the line does not say it can.
+      expect(said(direction, 'account.settings.lockedNote')).not.toMatch(/الميلاد|birth/);
       expect(
         screen.getByRole('button', { name: new RegExp(said(direction, 'account.deleteAccount')) }),
       ).toBeTruthy();

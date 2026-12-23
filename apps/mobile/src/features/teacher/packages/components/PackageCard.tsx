@@ -22,7 +22,14 @@ import { piasters, usdCents } from '@ijazah/money';
 import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
-import { Badge, Card, IconButton, Menu, Text } from '../../../../design/primitives';
+import {
+  Badge,
+  Card,
+  IconButton,
+  Menu,
+  type MenuAnchor,
+  Text,
+} from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
@@ -102,13 +109,13 @@ export function PackageCard({
   const { isRTL } = useDirection();
   const window = useWindowDimensions();
   const options = useRef<ViewInstance>(null);
-  const [menuAt, setMenuAt] = useState<{ top: number; end: number } | null>(null);
+  const [menuAt, setMenuAt] = useState<MenuAnchor | null>(null);
 
   // The menu opens under «⋯», at its end; the place is read from the screen when it is pressed.
   const openMenu = () => {
     setMenuAt({ top: 0, end: 0 });
     options.current?.measureInWindow((x, y, width, height) =>
-      setMenuAt({ top: y + height, end: isRTL ? x : window.width - x - width }),
+      setMenuAt({ top: y + height, end: isRTL ? x : window.width - x - width, over: y }),
     );
   };
 

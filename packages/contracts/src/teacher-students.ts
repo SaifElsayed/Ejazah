@@ -98,9 +98,10 @@ export const teacherTodaySession = listedSession.extend({
 // additions, each optional (R-API-9: an older server answers none). «مطلوب منك»: every row waiting on
 // the teacher, the nearest deadline first: a student's move request, a student's weekly-time change,
 // and the offer to write after the assessment. The hero: the session under way or the nearest today,
-// with its join period. On a day with no session, the next session and the 3 after it.
+// with its join period; with none left today, the next session. Then the 3 after it, on every day,
+// today's or later days' (SRS DEC-185, 002:T282; before, on a day with no session only).
 
-/** «مواعيدك القادمة» on a day with no session: the 3 after the next (the notes item 53; a code constant). */
+/** «مواعيدك القادمة»: the 3 after the hero or the next session (the notes item 53; a code constant). */
 export const TODAY_NEXT_SESSIONS = 3;
 
 /** What a row of the teacher's «مطلوب منك» asks of them. */
@@ -130,6 +131,22 @@ export const teacherTodayOutput = z.object({
   timezone: timeZone,
   sessions: z.array(teacherTodaySession),
   required: z.array(teacherHomeRow).optional(),
+  /**
+   * Review 3, L2-1: the students' claims that the assessment did not happen, each waiting on the
+   * teacher's answer until `answerBy`, the nearest first; absent for none. A field of its own, as the
+   * student's `assessmentClaimWaiting`, never a row kind. Additive (R-API-9).
+   */
+  assessmentClaimsWaiting: z
+    .array(
+      z.object({
+        enrollmentId: z.uuid(),
+        sessionId: z.uuid(),
+        startsAt: z.iso.datetime(),
+        student: listedStudent,
+        answerBy: z.iso.datetime(),
+      }),
+    )
+    .optional(),
   hero: teacherTodayHero.optional(),
   next: teacherTodaySession.optional(),
   upcoming: z.array(teacherTodaySession).max(TODAY_NEXT_SESSIONS).optional(),
