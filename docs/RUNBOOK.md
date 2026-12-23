@@ -1795,6 +1795,14 @@ postgresql ijazah-api ijazah-worker`. Above 80 % on an ordinary day, do the same
 | Google's button fails | the phone's Google account asks to sign in again | the phone's settings, Google; or the e-mail and a new password |
 
 **A student cancels within 14 days** (the Terms, §7: the lessons not held are refunded
-within 7 days) — he writes to support. In the panel: the subscription, «فتح قضية على هذا
-الاشتراك», the reason; in the case, the decision that ends it and refunds the lessons not
-held; then the refund itself in the gateway's dashboard, and its mark on the case.
+within 7 days) — he writes to support. In the panel, in this order:
+
+1. «الاشتراكات والحلقات», the subscription, «إنهاء الاشتراك»; the cause «الطالب قرر التوقف», the
+   reason (both parties read it), «إنهاء الاشتراك». It cancels the lessons left, opens
+   the compensation case by itself, and offers the weekly time to others at once.
+2. In the case: «الأمر باسترداد» the amount it proposes, the lessons not held.
+3. The refund itself, of that amount, in the gateway's dashboard. The gateway then says so, and
+   the payment's page shows it.
+
+Never «فتح قضية على هذا الاشتراك» for this: a case opened by hand ends no subscription, so its
+lessons stay booked (PR #186's review, m3).
