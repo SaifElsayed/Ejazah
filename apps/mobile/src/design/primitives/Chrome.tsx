@@ -152,8 +152,11 @@ export interface TabPagerProps extends TabBarProps {
   readonly onDraw: (route: string) => void;
   /** Whether the tabs are the screen in front: under a pushed screen nothing is drawn ahead. */
   readonly inFront: boolean;
-  /** Called on the first touch on the bar: what was read ahead may be old by now. */
-  readonly onFirstTouch: () => void;
+  /**
+   * What was read ahead may be old by now: called on the first touch on the bar, and as each root
+   * opens for the first time, whatever opened it (a page's own button too).
+   */
+  readonly onMayBeOld: () => void;
 }
 
 /**
@@ -783,7 +786,7 @@ const AHEAD_AFTER_MS = 1000;
 /** The pause between two roots drawn ahead, in which a press or a scroll gets its turn. */
 const AHEAD_EACH_MS = 150;
 
-export function TabPager({ pages, onDraw, inFront, onFirstTouch, ...bar }: TabPagerProps) {
+export function TabPager({ pages, onDraw, inFront, onMayBeOld, ...bar }: TabPagerProps) {
   const { color } = useTheme();
   const { isRTL } = useDirection();
   const screen = useWindowDimensions().width;
@@ -805,6 +808,13 @@ export function TabPager({ pages, onDraw, inFront, onFirstTouch, ...bar }: TabPa
     const timer = setTimeout(() => drawAhead(ahead), wait);
     return () => clearTimeout(timer);
   }, [ahead, wait]);
+  const opened = useRef(new Set([bar.activeRoute]));
+  const openedNow = useEffectEvent((route: string) => {
+    if (opened.current.has(route)) return;
+    opened.current.add(route);
+    onMayBeOld();
+  });
+  useEffect(() => openedNow(bar.activeRoute), [bar.activeRoute]);
   const open = order.indexOf(bar.activeRoute);
   const drag = useDrag(bar.items.length, Math.max(open - 1, HOME));
   const floor = useFloor(layout['inset-bottom']);
@@ -837,7 +847,7 @@ export function TabPager({ pages, onDraw, inFront, onFirstTouch, ...bar }: TabPa
           if (!drawn.includes(route)) draw(route);
           if (touched) return;
           setTouched(true);
-          onFirstTouch();
+          onMayBeOld();
         }}
       />
     </TabFoot.Provider>

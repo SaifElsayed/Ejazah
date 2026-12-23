@@ -823,7 +823,7 @@ describe('TabBar', () => {
     return move.translateX;
   };
   const onDraw = jest.fn<(route: string) => void>();
-  const onFirstTouch = jest.fn();
+  const onMayBeOld = jest.fn();
   const pager = (activeRoute: string, inFront = true) => (
     <TabPager
       home={home}
@@ -831,7 +831,7 @@ describe('TabBar', () => {
       activeRoute={activeRoute}
       pages={pages}
       onDraw={onDraw}
-      onFirstTouch={onFirstTouch}
+      onMayBeOld={onMayBeOld}
       inFront={inFront}
     />
   );
@@ -872,7 +872,7 @@ describe('TabBar', () => {
   it('draws the pressed page first when the press comes before that, then the rest at once', async () => {
     fakeClock();
     onDraw.mockReset();
-    onFirstTouch.mockReset();
+    onMayBeOld.mockReset();
     await renderIn('rtl', pager(home.route));
     await flush(300);
     await fireEvent(screen.getByRole('tab', { name: 'حسابي' }), 'touchStart');
@@ -882,8 +882,30 @@ describe('TabBar', () => {
     expect(drawnPages()).toEqual(['الرئيسية', 'استكشف', 'اشتراكاتي', 'حسابي']);
     expect(onDraw.mock.calls).toEqual([[ACCOUNT], [DISCOVERY], [ENROLLMENTS]]);
     await fireEvent(screen.getByRole('tab', { name: 'استكشف' }), 'touchStart');
-    expect(onFirstTouch).toHaveBeenCalledTimes(1);
+    expect(onMayBeOld).toHaveBeenCalledTimes(1);
     expect(onDraw).toHaveBeenCalledTimes(3);
+  });
+
+  // PR #186 r1 m2: «عرض الكل» on the home opens the search with no touch on the bar.
+  it('says that a page drawn ahead may be old as it opens for the first time, by any button, once', async () => {
+    fakeClock();
+    onMayBeOld.mockReset();
+    let open: (route: string) => void = () => undefined;
+    function Opened() {
+      const [route, setRoute] = useState(home.route);
+      open = setRoute;
+      return pager(route);
+    }
+    await renderIn('rtl', <Opened />);
+    await warm();
+    expect(onMayBeOld).not.toHaveBeenCalled();
+    await act(() => open(DISCOVERY));
+    expect(onMayBeOld).toHaveBeenCalledTimes(1);
+    await act(() => open(home.route));
+    await act(() => open(DISCOVERY));
+    expect(onMayBeOld).toHaveBeenCalledTimes(1);
+    await act(() => open(ACCOUNT));
+    expect(onMayBeOld).toHaveBeenCalledTimes(2);
   });
 
   it('draws nothing ahead under a pushed screen, and waits anew when the tabs are back', async () => {
