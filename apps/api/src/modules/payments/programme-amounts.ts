@@ -135,10 +135,10 @@ export function sameOrderAmount(one: OrderAmount, other: OrderAmount): boolean {
   );
 }
 
-/** An enrollment's frozen offer, and its assessment's where that was paid. */
+/** An enrollment's frozen offer, and the paid assessment's taken off it (`feeToward`), or none. */
 export interface QuotedOffer {
   readonly offer: Quote;
-  readonly paid: Quote | null;
+  readonly paid: PricedAmounts | null;
 }
 
 /** The rest in full: the offer's total less the assessment's fee as paid, no instalment fee. */

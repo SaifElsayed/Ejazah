@@ -439,6 +439,12 @@ export const programmeGetOutput = z.object({
    */
   offerLapsed: z.object({ bookAgainOpen: z.boolean() }).optional(),
   /**
+   * 006:T080 (SRS DEC-186): whether the assessment's fee taken off this offer comes off the next package
+   * the student books with this teacher on the track, should this one go unpaid (`offered`) or as it did
+   * (`offerLapsed`); the student's alone, absent elsewhere. Additive (R-API-9).
+   */
+  feeCarries: z.boolean().optional(),
+  /**
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
    * months split read it; 0 when the assessment was free or there was none. Additive (R-API-9).

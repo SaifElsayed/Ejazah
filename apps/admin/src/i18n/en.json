@@ -2529,6 +2529,7 @@
         "refundedSoFar": "Refunded so far",
         "note": "An administrator decides the case and executes the amount by hand in the gateway’s dashboard; nothing here moves money.",
         "instalmentFee": "Instalment fees in it",
+        "earlierAssessment": "An earlier assessment’s fee taken off the package’s price (paid on an earlier enrollment, refunded on top of the total)",
         "releaseAddition": "The administration’s addition in it",
         "additionReleased": "The administration’s addition already paid to the teacher",
         "additionStopped": "The administration’s addition stopped by this close",
@@ -3165,6 +3166,10 @@
           "free": "Free",
           "none": "No assessment (a later recitation package with the same teacher)"
         },
+        "carriedLabel": "An earlier assessment’s fee",
+        "carried": "Taken off this package’s price: the student paid it with the same teacher on an earlier enrollment they did not go on from.",
+        "takenLabel": "This assessment’s fee",
+        "taken": "Taken off a later package’s price with the same teacher, so it is not refunded besides.",
         "allowanceLabel": "The free assessment",
         "allowanceCounted": "Counted against the student",
         "allowanceReturned": "Returned to the student on {date}: {reason}",

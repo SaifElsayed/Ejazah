@@ -419,8 +419,10 @@ export function createPaymentsMonitorService(dependencies: {
 // teacher his own. The platform's code makes no release call (N1).
 export { payoutsAdminRouter } from './payouts-admin.router.js';
 export { teacherDuesRouter } from './teacher-dues.router.js';
+// 006:T080: `releasesAmong` for the shares over two enrollments (`tests/db-integrity/carried-fee.spec.ts`).
 export {
   createShareReleaseSweep,
+  releasesAmong,
   type ReleaseReads,
   type ShareReleaseRun,
   type ShareReleaseSweep,
@@ -588,6 +590,12 @@ export async function assessmentPaidOf(
     throw new Error(`Assessment order ${processed.id} has no pounds and no quote`);
   return worthOf(quote);
 }
+
+/**
+ * 006:T080 (SRS DEC-186; FR-748): whether an assessment's fee was paid and none of it refunded, so a
+ * later package of the pair may have it taken off; bound by `main.ts` into booking's services.
+ */
+export { assessmentFeeKeptOf } from './checkout.repository.js';
 
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
 export { readPayableReleaseQueue } from './share-release.service.js';

@@ -99,6 +99,7 @@ import { useWeeklyTimesLine } from '../../checkout/weekly-times';
 import { useNewBookingsOpen, useTurnedOffWhileBooking } from '../../checkout/new-bookings';
 import { usePublicConfig } from '../../checkout/outcome-api';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
+import { useAgainLine } from '../again-line';
 import { useBookAgain, useBookingSlots, useFreeStatus, useHold } from '../api';
 import { TrackTag } from '../../discovery/components/TrackTag';
 
@@ -239,6 +240,7 @@ function Booking({
   const hold = useHold();
   const programme = item.isProgramme === true;
   const again = item.isProgramme === true && item.bookAgainOpen === true;
+  const againLine = useAgainLine();
   // An unknown country keeps the buttons (the owner's decision, T064): the tap is what asks again, and
   // a hold still refused says its line.
   const refusal =
@@ -562,7 +564,7 @@ function Booking({
       <PackageLine item={item} teacherZone={teacherZone} studentZone={studentZone} />
       {again ? (
         <Banner icon={{ name: 'circle-check' }} tone="success">
-          {t('student.booking.againLine', { gender })}
+          {againLine(gender, item.carriedFee)}
         </Banner>
       ) : null}
       {programme && !again ? (

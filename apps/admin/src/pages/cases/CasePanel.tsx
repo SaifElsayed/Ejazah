@@ -440,6 +440,15 @@ function partsOf(amount: CaseAmount, { pounds, both, money }: Writers): readonly
         { label: 'admin.money.caseAmount.released', value: pounds(amount.released_piasters) },
         ...addition('admin.money.caseAmount.additionReleased', amount.additionReleased_piasters),
         ...addition('admin.money.caseAmount.additionStopped', amount.additionStopped_piasters),
+        // 006:T080 (SRS DEC-186): paid on the earlier enrollment, in none of the parts above.
+        ...(amount.earlierAssessment === undefined
+          ? []
+          : [
+              {
+                label: 'admin.money.caseAmount.earlierAssessment' as const,
+                value: both(amount.earlierAssessment, amount.earlierAssessment_piasters ?? 0),
+              },
+            ]),
       ];
     case 'student_fault_close':
       return [

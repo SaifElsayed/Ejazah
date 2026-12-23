@@ -16,6 +16,7 @@ import { priceOf, type PriceTerms } from './price-terms.js';
 import {
   additionOf,
   expectedShareOf,
+  feeToward,
   isAsQuoted,
   monthAdditionOf,
   monthChargeOf,
@@ -168,5 +169,21 @@ describe('the platform’s addition on what is left of an offer (006:T062)', () 
   it('adds nothing on a month of a discount both bear', () => {
     const shared = quote('EGP', 'offer', SHARED);
     expect(monthAdditionOf(shared, fee, { month: 1, weeklyTimes: 1 }, 70)).toBe(0);
+  });
+});
+
+describe('the assessment’s fee as part of an offer (006:T080, SRS DEC-186)', () => {
+  it('is what was paid, in the offer’s own currency, or nothing where none was', () => {
+    const paid = quote('EGP', 'assessment');
+    expect(feeToward(quote('EGP', 'offer'), paid)).toBe(paid);
+    expect(feeToward(quote('EGP', 'offer'), null)).toBeNull();
+  });
+
+  it('paid in pounds, an offer in riyals takes its worth off: 150 EGP is 11.25, so 12 SAR', () => {
+    const offer = quote('SAR', 'offer');
+    const fee = feeToward(offer, quote('EGP', 'assessment'));
+    expect(fee).toMatchObject({ currency: 'SAR', rate: offer.rate, total: money('SAR', 1_200) });
+    // 760 less the 12, as one who paid the assessment in riyals.
+    expect(restOf(offer, fee)).toEqual(money('SAR', 74_800));
   });
 });

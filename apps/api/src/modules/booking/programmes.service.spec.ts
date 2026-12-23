@@ -1674,6 +1674,8 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
       total_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the target carries the programme's kind and rates (here a free one).
       assessmentKind: 'free',
+      // 006:T080: no earlier assessment's fee is carried.
+      feeFrom: null,
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     expect(calls).toEqual([

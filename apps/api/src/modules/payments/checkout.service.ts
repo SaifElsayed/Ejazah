@@ -183,6 +183,7 @@ import {
   payTargetOf,
   type QuotedSummary,
   quotedOf,
+  feeEnrollmentOf,
   feeInCountry,
   type HeldOrdersOf,
   type HoldTerms,
@@ -207,6 +208,7 @@ import {
 import { payoutRecipientOf } from '../identity/index.js';
 import {
   type CountryClaim,
+  feeToward,
   type PayableCountries,
   type PricedAmounts,
   quoteOf,
@@ -1541,21 +1543,19 @@ export class CheckoutService {
   }
 
   /**
-   * 006:T061 (FR-807, FR-811): the programme's frozen quotes, the assessment's only where it was paid;
-   * with none, the fee as paid, in pounds as before the country batch.
+   * 006:T061 (FR-807, FR-811): the programme's frozen quotes, the assessment's only where it was paid,
+   * 006:T080 (SRS DEC-186) by this enrollment or by the earlier one whose fee it carries; with none, the fee as paid, in pounds as before the country batch.
    */
   async #priceOf(
     tx: Transaction,
-    target: Pick<ProgrammePayTarget, 'enrollmentId' | 'assessmentKind'>,
+    target: Pick<ProgrammePayTarget, 'enrollmentId' | 'assessmentKind' | 'feeFrom'>,
   ): Promise<ProgrammePrice> {
-    const { enrollmentId, assessmentKind } = target;
-    const offer = (await this.#steps.quoteOf?.(tx, enrollmentId, 'offer')) ?? null;
+    const offer = (await this.#steps.quoteOf?.(tx, target.enrollmentId, 'offer')) ?? null;
     if (offer === null) return { fee_piasters: await this.#feeOf(tx, target) };
+    const feeOf = feeEnrollmentOf(target);
     const paid =
-      assessmentKind === 'paid'
-        ? ((await this.#steps.quoteOf?.(tx, enrollmentId, 'assessment')) ?? null)
-        : null;
-    return { offer, paid };
+      feeOf === null ? null : ((await this.#steps.quoteOf?.(tx, feeOf, 'assessment')) ?? null);
+    return { offer, paid: feeToward(offer, paid) };
   }
 
   /**
@@ -1566,10 +1566,11 @@ export class CheckoutService {
    */
   async #feeOf(
     tx: Transaction,
-    target: Pick<ProgrammePayTarget, 'enrollmentId' | 'assessmentKind'>,
+    target: Pick<ProgrammePayTarget, 'enrollmentId' | 'assessmentKind' | 'feeFrom'>,
   ): Promise<Piasters> {
-    if (target.assessmentKind !== 'paid') return piasters(0);
-    return (await this.#steps.assessmentOrderOf(tx, target.enrollmentId)).gross_piasters;
+    const feeOf = feeEnrollmentOf(target);
+    if (feeOf === null) return piasters(0);
+    return (await this.#steps.assessmentOrderOf(tx, feeOf)).gross_piasters;
   }
 
   /** 006:T016: T008's «unverified in live mode» for the teacher, false where none is bound. */

@@ -289,6 +289,7 @@ describe('DiscoveryService.teacher’s bookAgainOpen, per track (B-FA lane x, Q-
     packages: unknown[],
     held: Readonly<Record<Track, boolean>> = BOTH,
     switches: Readonly<Record<Track, boolean>> = BOTH,
+    carriedFee?: (...of: [string, string, Track]) => Promise<unknown>,
   ) {
     const asked: unknown[][] = [];
     const catalog: DiscoveryCatalog = {
@@ -307,6 +308,7 @@ describe('DiscoveryService.teacher’s bookAgainOpen, per track (B-FA lane x, Q-
           return held[track];
         },
         switchOn: async (track: Track) => switches[track],
+        ...(carriedFee === undefined ? {} : { carriedFee }),
       },
     } as ConstructorParameters<typeof DiscoveryService>[0]);
     const read = async () =>
@@ -380,6 +382,35 @@ describe('DiscoveryService.teacher’s bookAgainOpen, per track (B-FA lane x, Q-
     );
     expect(await open()).toEqual([true, false]);
     expect(asked).toEqual([[STUDENT, FIRST, 'ijazah_track']]);
+  });
+
+  // 006:T080 (SRS DEC-186).
+  it('names the fee an earlier assessment left on its track’s package alone, where booking again is open', async () => {
+    const FEE = { currency: 'EGP', amount_minor: 50_000 };
+    const asked: unknown[][] = [];
+    const feeOn =
+      (track: Track) =>
+      async (...of: [string, string, Track]) => {
+        asked.push(of);
+        return of[2] === track ? FEE : null;
+      };
+    const packages = [programmePackage('ijazah_track', 2), programmePackage('recitation', 1)];
+    const [ijazah, recitation] = await bookAgainWorld(
+      packages,
+      BOTH,
+      BOTH,
+      feeOn('recitation'),
+    ).read();
+    expect(ijazah).not.toHaveProperty('carriedFee');
+    expect(recitation).toMatchObject({ bookAgainOpen: true, carriedFee: FEE });
+    expect(asked).toEqual([
+      [STUDENT, FIRST, 'ijazah_track'],
+      [STUDENT, FIRST, 'recitation'],
+    ]);
+    // Never where he cannot book again, and never asked for.
+    const closed = await bookAgainWorld(packages, NONE, BOTH, feeOn('recitation')).read();
+    expect(closed.some((one) => 'carriedFee' in one)).toBe(false);
+    expect(asked).toHaveLength(2);
   });
 
   it('leaves a fixed package as it is and reads nothing with no programme package', async () => {

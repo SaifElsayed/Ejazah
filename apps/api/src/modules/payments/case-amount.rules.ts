@@ -119,6 +119,11 @@ export interface CaseAmountFacts {
    * such order.
    */
   readonly programme: boolean;
+  /**
+   * 006:T080 (SRS DEC-186): the paid assessment of the earlier enrollment whose fee was taken off this
+   * one's offer, its own order there; none on any other.
+   */
+  readonly carriedFee?: CaseOrder | undefined;
 }
 
 export type CaseAmount =
@@ -134,6 +139,9 @@ export type CaseAmount =
       /** 006:T063 (FR-814): the platform's addition, in none of the parts above. */
       readonly additionReleased_piasters?: Piasters;
       readonly additionStopped_piasters?: Piasters;
+      /** 006:T080: an earlier assessment's fee this package carries, in none of the parts above. */
+      readonly earlierAssessment?: Money;
+      readonly earlierAssessment_piasters?: Piasters | null;
     })
   | (Refunds &
       TeacherRelease & {
@@ -317,6 +325,7 @@ function ijazahDropout(
   orders: readonly CaseOrder[],
   currency: Currency,
   marked: readonly CaseRelease[],
+  carried: CaseOrder | undefined,
 ): CaseAmount {
   const released = marked.map(shareIn);
   const known = orders.flatMap(({ paid_piasters, share_piasters }) =>
@@ -350,6 +359,10 @@ function ijazahDropout(
           additionReleased_piasters: sumOf(additions),
           additionStopped_piasters: shareLeft(addition_piasters, additions, piasters(0)),
         }),
+    // 006:T080 (SRS DEC-186): it was a part of this package's price, paid on another order.
+    ...(carried === undefined
+      ? {}
+      : { earlierAssessment: carried.charged, earlierAssessment_piasters: carried.paid_piasters }),
     ...refundsOf(orders, currency),
   };
 }
@@ -372,6 +385,7 @@ export function caseAmountOf(facts: CaseAmountFacts): CaseAmount | undefined {
       facts.orders,
       currency,
       releases.filter(({ marked }) => marked),
+      facts.carriedFee,
     );
   }
   if (cause === undefined) return undefined;

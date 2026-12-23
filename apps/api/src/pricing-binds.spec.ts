@@ -78,6 +78,20 @@ describe('the frozen quotes reach every service that prices (006:T060)', () => {
   });
 });
 
+// 006:T080 (SRS DEC-186): left out of one, a fee would be carried and not said, or said and not taken off.
+describe('an earlier assessment’s fee reaches every service that carries it (006:T080)', () => {
+  it.each([
+    ['booking.createDiscoveryServices', 'assessmentFeeKept'],
+    ['booking.createBookingServices', 'assessmentFeeKept'],
+    ['booking.createBookAgainServices', 'feeKept'],
+  ])('main.ts hands payments’ answer to %s', (callee, name) => {
+    const [call, ...more] = callsOf('main.ts', callee);
+    expect(more).toEqual([]);
+    expect(call?.get(name)).toBe('payments.assessmentFeeKeptOf');
+    expect(call?.get('quotes')).toBe('quotes');
+  });
+});
+
 describe('the checkout prices in the hold’s country and settles an order of 0 (006:T059, T061)', () => {
   it('main.ts binds both', () => {
     const [call] = callsOf('main.ts', 'payments.createCheckoutServices');

@@ -50,6 +50,8 @@ const OFFERED_ROW = {
   closedAt: null,
   // 006:T028 (rule d): how the assessment was taken, and the booking.
   assessmentKind: 'paid',
+  // 006:T080 (rule d): an earlier assessment's fee it carries; none here.
+  feeFromEnrollmentId: null,
   // B-FA lane x (rule d): the programme's track (the teacher's renewal fields read it).
   track: 'ijazah_track',
   // 006:T060 (rule d): the teacher's rate, his expected share's.
@@ -94,6 +96,7 @@ describe('programmeViewOf (006:T018)', () => {
       pausedAt: null,
       closedAt: null,
       assessmentKind: 'paid',
+      feeFrom: null,
       bookedAt: AT,
       track: 'ijazah_track',
       // 006:T060 (rule d): an offer after an assessment is no renewal.

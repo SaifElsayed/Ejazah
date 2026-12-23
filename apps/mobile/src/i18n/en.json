@@ -1008,6 +1008,7 @@
         "ledeMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer before {when}.} other {You missed the assessment session. The Shaykh may still send you his offer before {when}.}}",
         "open": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}} after the assessment session. We will tell you when it arrives.",
         "openAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price. We will tell you when it arrives, and you pay after that.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price. We will tell you when it arrives, and you pay after that.}}",
+        "feeOff": "The assessment session's fee you paid before comes off the package's price.",
         "openMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer, and we will tell you when it arrives.} other {You missed the assessment session. The Shaykh may still send you his offer, and we will tell you when it arrives.}}",
         "notYet": "{gender, select, female {The Muallimah's offer has not arrived yet.} other {The Shaykh's offer has not arrived yet.}}",
         "report": "Report the late offer",
@@ -1108,6 +1109,7 @@
         "feeValue": "{amount}, not refunded",
         "bookAgain": "Book again"
       },
+      "feeCarries": "If you book {gender, select, female {the Muallimah} other {the Shaykh}} again on this track, the assessment session's fee comes off the package's price.",
       "pausedCurrency": "Payment has stopped because paying is not available in your country now. Contact support if you need help.",
       "freeConfirm": {
         "title": "Confirm booking",
@@ -1619,6 +1621,7 @@
       "againOfferHours": "Your times are held now; {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price within {hours, plural, one {# hour} other {# hours}}, and you pay nothing before it.",
       "offerAfter": "After the assessment session, {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price.",
       "againLine": "You have studied with {gender, select, female {the Muallimah} other {the Shaykh}} on this track, so you need no assessment session.",
+      "againLineWithFee": "You have studied with {gender, select, female {the Muallimah} other {the Shaykh}} on this track, so you need no assessment session. The assessment session's fee you paid ({amount}) comes off the package's price.",
       "summary": {
         "perWeek": "{count, plural, one {One session a week} other {# sessions a week}}",
         "assessment": "{perWeek} · assessment {date} · {time}",

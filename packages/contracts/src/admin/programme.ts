@@ -197,6 +197,16 @@ export const programmesGetOutput = z.object({
    * panel offers the return and the re-count on a `free` one only. Additive (R-API-9).
    */
   assessmentKind: assessmentKind.optional(),
+  /**
+   * 006:T080 (SRS DEC-186): on a package booked again, the earlier programme whose assessment's fee was
+   * taken off its price; absent where none was. Additive (R-API-9).
+   */
+  feeFromEnrollmentId: z.uuid().optional(),
+  /**
+   * 006:T080: on the earlier programme, the open or paid package this one's assessment's fee was taken
+   * off, so the fee is not refunded besides; absent where none took it. Additive (R-API-9).
+   */
+  feeTakenByEnrollmentId: z.uuid().optional(),
   /** B-FA lane x (Q-a1): a free assessment given back, its instant and why (rule 89); else null. */
   freeReturn: z
     .object({ returnedAt: z.iso.datetime(), reason: freeReturnReason })

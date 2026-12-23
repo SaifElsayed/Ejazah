@@ -464,6 +464,9 @@ const services = {
     }),
     database,
     settings,
+    // 006:T080 (SRS DEC-186): the earlier assessment's fee the package booked now would carry.
+    assessmentFeeKept: payments.assessmentFeeKeptOf,
+    quotes,
   }),
   // `booking` (T032): the booking sheet's slots, over catalog's, identity's and sessions' entries.
   // T006 of specs/005-certification (Q4 (a)): the enrollment details' `ijazahRequest`, through
@@ -489,6 +492,8 @@ const services = {
     // 006:T057 (FR-814): and gives back the enrollment's use of a limited discount.
     paidAdditions: payments.paidAdditionsOf,
     quotes,
+    // 006:T080 (SRS DEC-186): an earlier assessment's fee, taken off the package booked again.
+    assessmentFeeKept: payments.assessmentFeeKeptOf,
     // 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): `programme.cancel` refuses `payment_processing`
     // while a programme order is payable or paid and not yet processed.
     programmeOrders: payments.checkoutOrdersAmong,
@@ -634,6 +639,7 @@ const services = {
     programmeOrders: payments.payableProgrammeOrderAmong,
     countries: payableCountries,
     quotes,
+    feeKept: payments.assessmentFeeKeptOf,
   }),
 };
 

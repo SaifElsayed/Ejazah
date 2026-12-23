@@ -470,6 +470,21 @@ describe('the details in each programme state open its own page (diff B #24–#2
       expect(screen.queryByRole('button', { name: REPORT })).toBeNull();
     });
 
+    // 006:T080 (SRS DEC-186).
+    it.each([
+      ['male', 'وتُخصم رسوم حلقة التقييم التي دفعتها من قبل من ثمن الباقة.'],
+      ['female', 'وتُخصم رسوم حلقة التقييم التي دفعتِها من قبل من ثمن الباقة.'],
+    ] as const)('booked again with a fee paid before: it comes off (%s)', async (gender, line) => {
+      const carrying = { assessmentKind: 'none', assessmentPaid_piasters: 50_000 } as const;
+      const again = { sessions: [], last: undefined };
+      expect(await open(WAITING, awaited(null, carrying), gender, again)).toContain(line);
+    });
+
+    it('after his own assessment nothing is said of its fee before the offer', async () => {
+      const drawn = await open(WAITING, awaited(null, { assessmentPaid_piasters: 50_000 }));
+      expect(drawn.some((text) => text.includes('تُخصم رسوم'))).toBe(false);
+    });
+
     it.each([
       ['male', 'لم يصلك عرض الشيخ بعد.', 'وصل بلاغك إلى الإدارة، وذكّرنا الشيخ بإرسال العرض.'],
       [

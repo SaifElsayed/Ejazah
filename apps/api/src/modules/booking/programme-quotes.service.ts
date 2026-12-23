@@ -39,6 +39,7 @@ import {
   additionOf,
   type CountryClaim,
   expectedShareOf,
+  feeToward,
   isAsQuoted,
   monthChargeOf,
   type PricedAmounts,
@@ -49,6 +50,7 @@ import {
 } from '../pricing/index.js';
 import {
   type AssessmentKind,
+  feeEnrollmentOf,
   heldCountryOf,
   type ProgrammeRates,
 } from './programmes.repository.js';
@@ -76,13 +78,17 @@ export type WriteTotal = (
   total_piasters: Piasters,
 ) => Promise<void>;
 
-/** The assessment's quote where the student paid it: its fee is taken off the offer (FR-748). */
+/**
+ * The assessment's quote where the student paid it: its fee is taken off the offer (FR-748). 006:T080
+ * (SRS DEC-186): its own, or the earlier enrollment's a package booked again carries.
+ */
 async function paidAssessmentOf(
   tx: Transaction,
   quotes: Pick<ProgrammeQuotes, 'quoteOf'>,
-  { enrollmentId, assessmentKind }: PricedProgramme,
+  programme: PricedProgramme,
 ): Promise<Quote | null> {
-  return assessmentKind === 'paid' ? quotes.quoteOf(tx, enrollmentId, 'assessment') : null;
+  const feeOf = feeEnrollmentOf(programme);
+  return feeOf === null ? null : quotes.quoteOf(tx, feeOf, 'assessment');
 }
 
 /** 006:T073: the paid assessment has a quote: the teacher reads no fee of it, in any state. */
@@ -98,6 +104,8 @@ export async function assessmentQuoted(
 export interface PricedProgramme {
   readonly enrollmentId: string;
   readonly assessmentKind: AssessmentKind;
+  /** 006:T080: the earlier enrollment whose fee it carries (`feeEnrollmentOf`). */
+  readonly feeFrom?: string | null;
 }
 
 /** What an offer is frozen from. */
@@ -119,9 +127,10 @@ interface OfferPricing {
 async function offerPricingOf(
   tx: Transaction,
   quotes: ProgrammeQuotes,
-  { enrollmentId, assessmentKind, rates, usdPrices }: OfferToFreeze,
+  programme: OfferToFreeze,
   countryOfHold: typeof heldCountryOf,
 ): Promise<OfferPricing | null> {
+  const { enrollmentId, assessmentKind, rates, usdPrices } = programme;
   if (usdPrices == null) return null;
   const assessment = await quotes.quoteOf(tx, enrollmentId, 'assessment');
   // An assessment with no quote was booked before the country batch: its programme goes on in pounds.
@@ -129,7 +138,8 @@ async function offerPricingOf(
     assessment?.country ??
     (assessmentKind === 'none' ? await countryOfHold(tx, enrollmentId) : null);
   if (country === null) return null;
-  const paid = assessmentKind === 'paid' ? assessment : null;
+  const paid =
+    assessmentKind === 'paid' ? assessment : await paidAssessmentOf(tx, quotes, programme);
   return {
     country,
     paid,
@@ -176,7 +186,7 @@ export async function freezeOffer(
   });
   return {
     total_piasters: worthOf(quote),
-    expectedShare_piasters: expectedShareOf(quote, paid, ratePercent),
+    expectedShare_piasters: expectedShareOf(quote, feeToward(quote, paid), ratePercent),
   };
 }
 
@@ -248,7 +258,7 @@ export interface OfferedProgramme extends PricedProgramme {
 /** The quoted offer by months (FR-811), each month's fee inside it; null where it does not split. */
 function monthsOf(
   quote: Quote,
-  paid: Quote | null,
+  paid: PricedAmounts | null,
   weeklyTimes: number,
 ): StudentOfferPrice['months'] | null {
   if (!moneySplitsByMonth(restOf(quote, paid), quote.unitCount, weeklyTimes)) return null;
@@ -276,7 +286,7 @@ export async function studentOfferOf(
   const shown: PricedAmounts = programme.openRenewal
     ? await quotes.renewalNow(tx, payer, { quote, ratePercent })
     : quote;
-  const paid = await paidAssessmentOf(tx, quotes, programme);
+  const paid = feeToward(shown, await paidAssessmentOf(tx, quotes, programme));
   const { monthlyTimes, openRenewal } = programme;
   const months = monthlyTimes === null || openRenewal ? null : monthsOf(quote, paid, monthlyTimes);
   return {
@@ -304,7 +314,7 @@ export async function teacherOfferOf(
   if (quotes === undefined || quote === null) return null;
   const expectedShare_piasters = expectedShareOf(
     quote,
-    await paidAssessmentOf(tx, quotes, programme),
+    feeToward(quote, await paidAssessmentOf(tx, quotes, programme)),
     programme.teacherSharePercent,
   );
   return {

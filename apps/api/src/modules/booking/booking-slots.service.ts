@@ -319,6 +319,7 @@ export function createBookingServices({
   programmeAmounts,
   deleteProgrammeCard,
   paidAdditions,
+  assessmentFeeKept,
   quotes,
   chatBlocks,
   offerNotices,
@@ -349,6 +350,8 @@ export function createBookingServices({
   readonly deleteProgrammeCard?: ProgrammeServiceDependencies['deleteProgrammeCard'];
   /** 006:T057: payments' `paidAdditionsOf`, for the same close; unbound, a discount's use is kept. */
   readonly paidAdditions?: ProgrammeServiceDependencies['paidAdditions'];
+  /** 006:T080: payments' `assessmentFeeKeptOf`, for the offer of a package booked again. */
+  readonly assessmentFeeKept?: ProgrammeServiceDependencies['feeKept'];
   /** 006:T060 (FR-808): pricing's quotes, for the offer, its reads and the next month. */
   readonly quotes?: ProgrammeServiceDependencies['quotes'];
   /** 005:T043, 004:T099: chat's `enrollmentChatBlocks`, which `main.ts` hands in (R-208). */
@@ -417,6 +420,7 @@ export function createBookingServices({
       log,
       ...(deleteProgrammeCard === undefined ? {} : { deleteProgrammeCard }),
       paidAdditions,
+      ...(assessmentFeeKept === undefined ? {} : { feeKept: assessmentFeeKept }),
       ...(quotes === undefined ? {} : { quotes }),
       ...(chatBlocks === undefined ? {} : { chatBlocks }),
       ...(offerNotices === undefined ? {} : { offerNotices }),

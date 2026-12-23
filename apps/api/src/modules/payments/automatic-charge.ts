@@ -53,9 +53,9 @@ import {
   type PaymentPort,
 } from '../../platform/ports/payment/payment.port.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { readHoldTerms } from '../booking/index.js';
+import { feeEnrollmentOf, readHoldTerms } from '../booking/index.js';
 import { payoutRecipientOf } from '../identity/index.js';
-import { quoteOf } from '../pricing/index.js';
+import { feeToward, quoteOf } from '../pricing/index.js';
 import { assessmentOrderOf } from './checkout.repository.js';
 import type { OrderEventsService } from './order-events.service.js';
 import {
@@ -97,6 +97,8 @@ export interface AutomaticChargeRequest {
    * deducted only where `paid`) and the programme's rates, every month's.
    */
   readonly assessmentKind: 'paid' | 'free' | 'none';
+  /** 006:T080 (SRS DEC-186): the earlier enrollment whose assessment's fee it carries, or none. */
+  readonly feeFrom?: string | null;
   readonly rates: {
     readonly teacherSharePercent: number;
     readonly assessmentTeacherPercent: number;
@@ -342,10 +344,11 @@ function settledOutcomeOf(order: {
  */
 async function feeOf(
   tx: Transaction,
-  request: Pick<AutomaticChargeRequest, 'enrollmentId' | 'assessmentKind'>,
+  request: Pick<AutomaticChargeRequest, 'enrollmentId' | 'assessmentKind' | 'feeFrom'>,
 ): Promise<Piasters> {
-  if (request.assessmentKind !== 'paid') return piasters(0);
-  return (await assessmentOrderOf(tx, request.enrollmentId)).gross_piasters;
+  const feeEnrollmentId = feeEnrollmentOf(request);
+  if (feeEnrollmentId === null) return piasters(0);
+  return (await assessmentOrderOf(tx, feeEnrollmentId)).gross_piasters;
 }
 
 /**
@@ -359,9 +362,9 @@ async function monthAmountOf(
   const { enrollmentId, instalmentMonth, weeklyTimes } = request;
   const offer = await quoteOf(tx, enrollmentId, 'offer');
   if (offer === null) return poundsOrder(monthGrossOf(request, await feeOf(tx, request)));
-  const paid =
-    request.assessmentKind === 'paid' ? await quoteOf(tx, enrollmentId, 'assessment') : null;
-  const amount = quotedMonth({ offer, paid }, instalmentMonth, weeklyTimes);
+  const feeEnrollmentId = feeEnrollmentOf(request);
+  const paid = feeEnrollmentId === null ? null : await quoteOf(tx, feeEnrollmentId, 'assessment');
+  const amount = quotedMonth({ offer, paid: feeToward(offer, paid) }, instalmentMonth, weeklyTimes);
   if (amount === null) throw new Error(`Enrollment ${enrollmentId} does not split by months`);
   return amount;
 }

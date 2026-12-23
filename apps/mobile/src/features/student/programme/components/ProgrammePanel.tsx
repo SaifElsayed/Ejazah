@@ -290,6 +290,7 @@ function Programme({
           payBy={when(programme.payBy)}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
           charged={programme.offer?.price?.assessmentPaid}
+          feeCarries={programme.feeCarries === true}
           gender={gender}
           onBookAgain={newBookings && programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
         />
@@ -303,6 +304,7 @@ function Programme({
           monthCount={programme.monthCount}
           weeklyTimes={weeklyTimes}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
+          feeCarries={programme.feeCarries === true}
           view={view.offer}
           zone={zone}
           clock={clock}
@@ -409,13 +411,15 @@ function useWhen(zone: string): (instant: string) => string {
 
 /**
  * «انتهت مهلة دفع العرض» (`soexp`): the programme closed because the offer was not paid in time, which
- * frees the weekly times; the assessment's fee as paid is not refunded. Drawn only while the server
- * says so (`offerLapsed`): it names no other reason.
+ * frees the weekly times; the assessment's fee as paid is not refunded, and comes off the next package
+ * with the teacher on the track (`feeCarries`, 006:T080). Drawn only while the server says so
+ * (`offerLapsed`): it names no other reason.
  */
 function OfferLapsed({
   payBy,
   assessmentPaid,
   charged,
+  feeCarries,
   gender,
   onBookAgain,
 }: {
@@ -425,6 +429,7 @@ function OfferLapsed({
   readonly assessmentPaid: number | null;
   /** The same in the currency the student paid in, where the offer was quoted in one. */
   readonly charged: MoneyAmount | undefined;
+  readonly feeCarries: boolean;
   readonly gender: 'female' | 'male';
   /** Absent while the teacher cannot be booked again. */
   readonly onBookAgain: (() => void) | undefined;
@@ -446,6 +451,7 @@ function OfferLapsed({
           />
         </List>
       )}
+      {feeCarries ? <Note>{t('programme.student.feeCarries', { gender })}</Note> : null}
       {onBookAgain === undefined ? null : (
         <Button
           label={t('programme.student.lapsed.bookAgain')}
@@ -465,6 +471,7 @@ function OfferPart({
   monthCount,
   weeklyTimes,
   assessmentPaid,
+  feeCarries,
   view,
   zone,
   clock,
@@ -483,6 +490,8 @@ function OfferPart({
   readonly weeklyTimes: number | undefined;
   /** The assessment's fee as paid; null while unknown. */
   readonly assessmentPaid: number | null;
+  /** 006:T080 (SRS DEC-186): declined, the fee comes off the next package with the teacher. */
+  readonly feeCarries: boolean;
   readonly view: OfferView;
   readonly zone: string;
   readonly clock: TeacherClock | undefined;
@@ -647,6 +656,9 @@ function OfferPart({
           title={t('programme.student.cancel.dialog.title')}
         >
           <Text tone="muted">{t('programme.student.cancel.dialog.text')}</Text>
+          {feeCarries ? (
+            <Text tone="muted">{t('programme.student.feeCarries', { gender })}</Text>
+          ) : null}
           <Button
             label={t('programme.student.cancel.dialog.confirm')}
             variant="danger"
@@ -1273,6 +1285,9 @@ export function ProgrammeScreen({
             />
           </List>
         )}
+        {programme.feeCarries === true ? (
+          <Note>{t('programme.student.feeCarries', { gender })}</Note>
+        ) : null}
       </ResultScreen>
     );
   }
@@ -1339,6 +1354,10 @@ export function ProgrammeScreen({
         />
       ) : null}
       {line === null ? null : <Text variant="callout">{lede(programme.offerClosesAt)}</Text>}
+      {line === 'again' && (programme.assessmentPaid_piasters ?? 0) > 0 ? (
+        // 006:T080 (SRS DEC-186): the fee of an earlier assessment, taken off the offer to come.
+        <Text variant="callout">{t('programme.student.awaiting.feeOff', { gender })}</Text>
+      ) : null}
       {line === 'late' ? (
         <Button
           label={t('programme.student.awaiting.report')}
@@ -1410,6 +1429,7 @@ export function ProgrammeScreen({
       monthCount={programme.monthCount}
       weeklyTimes={weeklyTimes}
       assessmentPaid={programme.assessmentPaid_piasters ?? null}
+      feeCarries={programme.feeCarries === true}
       view={view.offer}
       zone={zone}
       clock={clock}

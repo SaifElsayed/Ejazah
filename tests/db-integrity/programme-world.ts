@@ -21,6 +21,7 @@ import { enrollmentChatBlocks } from '../../apps/api/src/modules/chat/index.js';
 import { programmeSweepOver } from '../../apps/api/src/jobs/advance-programmes.js';
 import {
   createBookingServices,
+  createDiscoveryServices,
   createCatalogUse,
   createEnrollmentSide,
   createProgrammeAdminReads,
@@ -31,6 +32,7 @@ import {
 import {
   bindEgpView,
   createCatalogServices,
+  createDiscoveryReads,
   revokeSubjects,
 } from '../../apps/api/src/modules/catalog/index.js';
 import {
@@ -46,6 +48,7 @@ import {
 } from '../../apps/api/src/modules/sessions/index.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import {
+  assessmentFeeKeptOf,
   assessmentPaidOf,
   checkoutOrdersAmong,
   createProgrammeCharges,
@@ -303,6 +306,8 @@ export async function programmeWorld() {
       programmeAmounts: programmeOfferAmountsOf,
       deleteProgrammeCard,
       paidAdditions: paidAdditionsOf,
+      // 006:T080: the fee a package booked again carries, as `main.ts` binds it.
+      assessmentFeeKept: assessmentFeeKeptOf,
       chatBlocks: enrollmentChatBlocks,
       // 005:T047: the one writer, its queue `pushed`.
       offerNotices: createNotificationWriter({
@@ -355,7 +360,27 @@ export async function programmeWorld() {
       notifications: notices as never,
       log,
     });
-    return { booking, checkout, sessions, catalog, settings } as unknown as AppServices;
+    // 006:T080: a teacher's page, as `main.ts` composes it; no photograph is asked for here.
+    const discovery = createDiscoveryServices({
+      catalog: createDiscoveryReads({
+        transactions: transactionsOver(database),
+        settings,
+        storage: { temporaryLink: () => Promise.reject(new Error('no file in this world')) },
+        pricing: { rates: ratesInForce, countries, discounts },
+      }),
+      database,
+      settings,
+      assessmentFeeKept: assessmentFeeKeptOf,
+      quotes,
+    });
+    return {
+      booking,
+      checkout,
+      sessions,
+      catalog,
+      discovery,
+      settings,
+    } as unknown as AppServices;
   }
   const services = { test: servicesIn('test'), live: servicesIn('live') };
 

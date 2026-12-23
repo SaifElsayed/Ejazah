@@ -29,7 +29,7 @@ import {
   riwayaSummary,
   sessionLengthMinutes,
 } from './packages.js';
-import { studentPrice, studentPricing } from './pricing.js';
+import { moneyAmount, studentPrice, studentPricing } from './pricing.js';
 import { chainGeneration } from './teacher-credentials.js';
 import { yearsTeaching } from './teacher-profile.js';
 import { typedLine } from './text.js';
@@ -224,6 +224,12 @@ export const discoveryProgrammePackage = z.object({
    * completes the profile with it. Additive (R-API-9).
    */
   bookAgainOpen: z.boolean().optional(),
+  /**
+   * 006:T080 (SRS DEC-186): with `bookAgainOpen`, the fee the student paid this teacher for an assessment
+   * on the track and went on from no package: it is taken off the offer of the one booked now. Absent
+   * where there is none. Additive (R-API-9).
+   */
+  carriedFee: moneyAmount.optional(),
   /** 003:T135 (FR-358 as amended; Q5 (a)): the approved ijazah an ijazah-track package names. */
   ijazah: packageIjazah.optional(),
 });

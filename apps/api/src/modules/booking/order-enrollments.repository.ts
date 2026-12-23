@@ -47,6 +47,8 @@ export interface OrderEnrollmentProgramme {
   readonly state: ProgrammeState;
   /** 006:T026 (B-FA; W-1 (b)): how its assessment was taken (`paid`, `free`, `none`). */
   readonly assessmentKind: 'paid' | 'free' | 'none';
+  /** 006:T080 (SRS DEC-186): the earlier programme whose assessment's fee it carries; none, absent. */
+  readonly feeFrom?: string;
   readonly total_piasters: Piasters;
   readonly payByAt: Date | null;
   readonly closedAt: Date | null;
@@ -89,7 +91,13 @@ export async function enrollmentsAmong(
       // 006:T011: the programme's terms for payments' releases (R-512, FR-706b).
       snapshotPricePiasters: true,
       programme: {
-        select: { state: true, payByAt: true, closedAt: true, assessmentKind: true },
+        select: {
+          state: true,
+          payByAt: true,
+          closedAt: true,
+          assessmentKind: true,
+          feeFromEnrollmentId: true,
+        },
       },
       programmeRequests: {
         where: { kind: 'pay_blocked', status: 'open' },
@@ -105,6 +113,9 @@ export async function enrollmentsAmong(
         : {
             state: programme.state,
             assessmentKind: programme.assessmentKind,
+            ...(programme.feeFromEnrollmentId === null
+              ? {}
+              : { feeFrom: programme.feeFromEnrollmentId }),
             total_piasters: piasters(Number(snapshotPricePiasters)),
             payByAt: programme.payByAt,
             closedAt: programme.closedAt,

@@ -284,6 +284,22 @@ describe('«عرض الشيخ بعد التقييم» (soffer; 006:T050 R2)', ()
     });
   });
 
+  // 006:T080 (SRS DEC-186).
+  it('says beside the fee not refunded that it comes off the next package, where the server says so', async () => {
+    for (const feeCarries of [true, false]) {
+      mockApi.api.programme.get.query.mockResolvedValue(programme({ feeCarries }));
+      await inBothDirections(panel(offeredMarker), async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'programme.student.cancel.action')),
+        );
+        const line = screen.queryByText(
+          said(direction, 'programme.student.feeCarries', { gender: 'male' }),
+        );
+        expect(line === null).toBe(!feeCarries);
+      });
+    }
+  });
+
   it('declines from «رفض العرض»’s sheet, «نعم، ارفض العرض»', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(programme());
     await inBothDirections(panel(offeredMarker), async (_rendered, direction) => {

@@ -607,6 +607,8 @@ the refusal while the recitation path stays open.
 - **FR-706**: The package's weekly time MUST stay reserved from the assessment until the student cancels, or until
   48 hours (§3.14) after the offer is sent pass with the rest unpaid («ال 48 ساعة دي بتبدأ من وقت عرض الباقة», DEC-94);
   then it is offered to anyone again, and the fee is kept (FR-BOOK-15, research R-505).
+  *(Amended 2026-12-23, SRS DEC-186; T080: the fee is kept, and comes off the next package the student books with the
+  teacher on the track, FR-748.)*
 - **FR-706a**: The teacher MUST send the offer within 24 hours (§3.14) of the assessment session's end as delivered (a
   make-up of it moves them). With no offer by then, the programme MUST become an Administrator item, never lapse on its
   own, and the weekly time stays reserved; the Administrator decides a refusal (FR-709) or §3.14's offer hours more,
@@ -832,6 +834,11 @@ the refusal while the recitation path stays open.
   and 476.00). With a free assessment or none the fee is 0.
   *(Amended 2026-12-15, the owner's «موافق على الكل» on T051's questions: a session's share is rounded up to the piaster, where it was rounded half up, so no month is above month 1, the amount agreed to: 8,500 over 36 is 8 × 944.48, then 944.16; the two examples above are unchanged. A rest whose last month would be nothing or less (384.16 over 197 sessions) is paid in full only, `in_full_only` (`006:` T051).)*
   *(Amended 2026-12-15, SRS DEC-148, DEC-151: the rounding is up to the currency's pay step, the piaster in Egypt, so its numbers are unchanged; the month's charge adds the instalment fee's part, FR-807, FR-811.)*
+  *(Amended 2026-12-23, SRS DEC-186, the owner: «انا مقلتش عليه ان الخصم يتشال»; T080: a package booked again with no
+  assessment (FR-761, FR-791) deducts the fee of an earlier paid assessment of the pair on the track that the student
+  did not go on from, the offer declined or lapsed: 500 and an offer of 5,000 leave 4,500, whenever they come back. One
+  open or paid package carries a fee; one closed before any payment leaves it to the next; a fee refunded, or settled by
+  an administrator, is not carried. Paid in another currency, its worth at the two frozen rates, up to the price step.)*
 - **FR-749**: The 25 % release MUST be of the teacher's share of the offer's total in both plans (10,000 at 70 %:
   1,750), at half the offer's N sessions delivered, the assessment never counted (40: at 20).
 - **FR-750**: A free assessment MUST hold and release nothing. Continued, the student pays the offer's whole total and
@@ -958,6 +965,8 @@ the refusal while the recitation path stays open.
   > `book_again_enabled` governs this recitation path only.
   *(Amended 2026-12-12, SRS DEC-146, the owner's decision of 2026-12-11 (notes item 50أ3, «في المكانين»): «احجز مجددًا مع الشيخ» also stands under each ended card of «اشتراكاتي ← المنتهية», opening the teacher's page, while this rule and its switch still admit the booking (FR-803; `006:` T052).)*
   *(Amended 2026-12-17, SRS DEC-161; `006:` T070: after an administrator closed a programme at the teacher's wish, refused `assessment_needed` until a newer assessment is held.)*
+  *(Amended 2026-12-23, SRS DEC-186; T080: it carries an earlier assessment’s fee, found at the booking or as the offer is
+  sent (`programmes.fee_from_enrollment_id`), and `discovery.teacher` says so beside `bookAgainOpen` (`carriedFee`).)*
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 
@@ -1118,6 +1127,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   session 1, or its make-up, was delivered); otherwise `CONFLICT` `assessment_needed`, nothing written (DEC-127 A1).
   The recitation path keeps FR-761's rule unchanged.
   *(Amended 2026-12-12, SRS DEC-146 (notes item 50أ3): the ended card's entry of FR-803 reads this rule on the ijazah track (`006:` T052).)*
+  *(Amended 2026-12-23, SRS DEC-186; T080: an ijazah-track assessment’s fee is carried the same way, in full and by months.)*
 - **FR-792**: The offer of an ijazah package booked again MUST allow both plans, in full or by months. With no
   assessment fee to deduct, by months the total is spread by FR-772's rule with the fee 0: 40 sessions × 250 =
   10,000 EGP, N = 2 → ⌈40 ÷ 8⌉ = 5 months of 2,000; in full, 10,000. The releases follow today's rules for a `none`

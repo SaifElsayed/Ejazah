@@ -307,6 +307,21 @@ export async function assessmentOrdersOf(
   }));
 }
 
+/** 006:T080: the enrollment's assessment order was processed, is paid, and nothing of it is refunded. */
+export async function assessmentFeeKeptOf(tx: Client, enrollmentId: string): Promise<boolean> {
+  const row = await tx.payment.findFirst({
+    where: {
+      enrollmentId,
+      kind: 'assessment',
+      status: 'paid',
+      confirmedAt: { not: null },
+      refundedMinor: 0n,
+    },
+    select: { id: true },
+  });
+  return row !== null;
+}
+
 /** The kinds that pay for a programme's rest (R-502). */
 const PROGRAMME_ORDER_KINDS: ReadonlySet<string> = new Set(['rest_in_full', 'instalment']);
 

@@ -71,6 +71,7 @@ import {
   pairProgrammesOf,
   wishedClosesAmong,
 } from './book-again.repository.js';
+import { type AssessmentFeeKeptOf, carriedFeeOf } from './carried-fee.service.js';
 import type { PayableProgrammeOrderOf } from './checkout-holds.service.js';
 import { confirmFreeEnrollment } from './confirmation.service.js';
 import { payByOf, readHoldTerms } from './holds.service.js';
@@ -143,6 +144,8 @@ export interface BookAgainDependencies {
   readonly countries?: PayableCountries;
   /** 006:T060 (FR-808): pricing's quotes; none bound, nothing is priced in the hold's country. */
   readonly quotes?: PayStore['quotes'];
+  /** 006:T080: payments' `assessmentFeeKeptOf`; none bound, no earlier fee is carried. */
+  readonly feeKept?: AssessmentFeeKeptOf;
   /** Sessions' session-1 chain of an enrollment; sessions' own unless a spec sets one. */
   readonly heldAssessment?: (tx: Transaction, enrollmentId: string) => Promise<AssessmentOutcome>;
   /** The clock before the transaction; the system's unless a spec sets one. */
@@ -385,6 +388,7 @@ export function createBookAgainServices({
   programmeOrders,
   countries,
   quotes,
+  feeKept,
   heldAssessment = assessmentOutcome,
   now = () => new Date(),
 }: BookAgainDependencies): BookAgainServices {
@@ -471,13 +475,20 @@ export function createBookAgainServices({
     if ((await confirmFreeEnrollment(tx, { enrollmentId, at })) !== 'confirmed') {
       throw new DomainError('HOLD_EXPIRED');
     }
-    await startProgramme(tx, enrollmentId, read.rates, { kind: 'none' });
+    // 006:T080 (SRS DEC-186): an assessment's fee the student paid him and no package took, carried.
+    const feeFrom = await carriedFeeOf(
+      tx,
+      { studentUserId: student.userId, teacherUserId: target.teacherUserId, track },
+      feeKept,
+    );
+    await startProgramme(tx, enrollmentId, read.rates, { kind: 'none', feeFrom });
     log.info(
       {
         studentUserId: student.userId,
         teacherUserId: target.teacherUserId,
         enrollmentId,
         track,
+        feeFrom,
         action: 'booked_again',
       },
       'A later package was booked with no assessment',

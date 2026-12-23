@@ -168,8 +168,12 @@ export async function insertAwaitingOffer(
   tx: Pick<Transaction, 'programme' | 'enrollment' | 'slotHold'>,
   enrollmentId: string,
   rates: ProgrammeRates,
-  // 006:T028 (B-FA; SRS DEC-116, FR-761): `none` for a later package with no assessment.
-  assessmentKind: 'paid' | 'none' = 'paid',
+  // 006:T028 (B-FA; SRS DEC-116, FR-761): `none` for a later package with no assessment; 006:T080
+  // (SRS DEC-186): with the earlier programme whose fee it carries.
+  assessment:
+    { readonly kind: 'paid' } | { readonly kind: 'none'; readonly feeFrom?: string | null } = {
+    kind: 'paid',
+  },
 ): Promise<void> {
   const { snapshotTrack } = await tx.enrollment.findUniqueOrThrow({
     where: { id: enrollmentId },
@@ -187,7 +191,9 @@ export async function insertAwaitingOffer(
         enrollmentId,
         state: 'awaiting_offer',
         // The column's default is `paid`.
-        ...(assessmentKind === 'none' ? { assessmentKind } : {}),
+        ...(assessment.kind === 'none'
+          ? { assessmentKind: assessment.kind, feeFromEnrollmentId: assessment.feeFrom ?? null }
+          : {}),
         track: snapshotTrack,
         teacherSharePercent: rates.teacherSharePercent,
         assessmentTeacherPercent: rates.assessmentTeacherPercent,
@@ -199,6 +205,18 @@ export async function insertAwaitingOffer(
     ],
     skipDuplicates: true,
   });
+}
+
+/**
+ * 006:T080 (SRS DEC-186; FR-748): the enrollment whose assessment's fee is taken off a programme's offer:
+ * its own where the student paid it, else the earlier one's it carries, or null for none.
+ */
+export function feeEnrollmentOf(programme: {
+  readonly enrollmentId: string;
+  readonly assessmentKind: AssessmentKind;
+  readonly feeFrom?: string | null | undefined;
+}): string | null {
+  return programme.assessmentKind === 'paid' ? programme.enrollmentId : (programme.feeFrom ?? null);
 }
 
 /** `programme_state`, or null for an enrollment that is no programme. */
@@ -237,6 +255,8 @@ export interface OfferEnrollment {
    */
   readonly track: 'recitation' | 'ijazah_track';
   readonly assessmentKind: AssessmentKind;
+  /** 006:T080 (SRS DEC-186): the earlier enrollment whose assessment's fee it carries, or none. */
+  readonly feeFrom?: string | null;
   readonly bookedAt: Date | null;
   /** 006:T060: the programme's rates, which the teacher's expected share is at. */
   readonly rates?: ProgrammeRates;
@@ -302,6 +322,7 @@ export async function offerEnrollmentOf(
       // 006:T028: the track, the assessment's kind and the booking.
       track: true,
       assessmentKind: true,
+      feeFromEnrollmentId: true,
       teacherSharePercent: true,
       assessmentTeacherPercent: true,
       halfReleasePercent: true,
@@ -329,6 +350,7 @@ export async function offerEnrollmentOf(
     state: row.state,
     track: row.track,
     assessmentKind: row.assessmentKind,
+    feeFrom: row.feeFromEnrollmentId,
     bookedAt: row.enrollment.confirmedAt,
     rates: ratesOf(row),
     bookedPrices: bookedPricesOf(row.enrollment),
@@ -588,6 +610,8 @@ export interface PayEnrollment {
   readonly track: 'recitation' | 'ijazah_track';
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
   readonly assessmentKind: AssessmentKind;
+  /** 006:T080 (SRS DEC-186): the earlier enrollment whose assessment's fee it carries, or none. */
+  readonly feeFrom?: string | null;
   readonly rates: ProgrammeRates;
   /**
    * 006:T056 (FR-805, FR-806): whether it is a renewal, its payment priced in the student's country
@@ -617,6 +641,7 @@ export async function payEnrollmentOf(
       offeredAt: true,
       // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
       assessmentKind: true,
+      feeFromEnrollmentId: true,
       teacherSharePercent: true,
       assessmentTeacherPercent: true,
       halfReleasePercent: true,
@@ -650,6 +675,7 @@ export async function payEnrollmentOf(
     total_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     track: enrollment.snapshotTrack,
     assessmentKind: row.assessmentKind,
+    feeFrom: row.feeFromEnrollmentId,
     rates: ratesOf(row),
     isRenewal: isRenewalOf(row.assessmentKind, row.offeredAt, enrollment.purchasedAt),
   };
@@ -1076,6 +1102,8 @@ export interface ProgrammeMonthRow {
   readonly offerTotal_piasters: Piasters;
   /** 006:T026 (W-1 (b)): how its assessment was taken, and the rates it keeps (FR-746). */
   readonly assessmentKind: AssessmentKind;
+  /** 006:T080 (SRS DEC-186): the earlier enrollment whose assessment's fee it carries, or none. */
+  readonly feeFrom?: string | null;
   readonly rates: ProgrammeRates;
 }
 
@@ -1119,6 +1147,7 @@ export async function programmeMonthOf(
       retriesDone: true,
       // 006:T026 (W-1 (b)): the assessment's kind and the programme's rates, for payments.
       assessmentKind: true,
+      feeFromEnrollmentId: true,
       teacherSharePercent: true,
       assessmentTeacherPercent: true,
       halfReleasePercent: true,
@@ -1160,6 +1189,7 @@ export async function programmeMonthOf(
     weeklyTimes: weeklyTimesOf(enrollment._count.weeklyTimes),
     offerTotal_piasters: piasters(Number(enrollment.snapshotPricePiasters)),
     assessmentKind: row.assessmentKind,
+    feeFrom: row.feeFromEnrollmentId,
     rates: ratesOf(row),
   };
 }
@@ -1282,6 +1312,8 @@ export interface ProgrammeView {
   /** 006:T028 (FR-761): how the assessment was taken, and the booking a `none` one counts from. */
   readonly assessmentKind: AssessmentKind;
   readonly bookedAt: Date | null;
+  /** 006:T080: the earlier enrollment whose assessment's fee it carries (`feeEnrollmentOf`). */
+  readonly feeFrom?: string | null;
   /** B-FA lane x: the programme's track (rule 92's copy), which the renewal fields read. */
   readonly track: 'recitation' | 'ijazah_track';
   /** 006:T060: the teacher's rate, and whether it is a renewal (`PayEnrollment.isRenewal`). */
@@ -1311,6 +1343,7 @@ export async function programmeViewOf(
       closedAt: true,
       // 006:T028: a programme with no assessment has no session 1 (`offerSessionCountOf`).
       assessmentKind: true,
+      feeFromEnrollmentId: true,
       // B-FA lane x: the programme's track.
       track: true,
       teacherSharePercent: true,
@@ -1359,6 +1392,7 @@ export async function programmeViewOf(
     pausedAt: row.pausedAt,
     closedAt: row.closedAt,
     assessmentKind: row.assessmentKind,
+    feeFrom: row.feeFromEnrollmentId,
     bookedAt: enrollment.confirmedAt,
     track: row.track,
     teacherSharePercent: row.teacherSharePercent,

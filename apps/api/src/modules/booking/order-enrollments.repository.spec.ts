@@ -128,7 +128,14 @@ describe('enrollmentsAmong: the programme (006:T011)', () => {
         select: expect.objectContaining({
           snapshotPricePiasters: true,
           programme: {
-            select: { state: true, payByAt: true, closedAt: true, assessmentKind: true },
+            select: {
+              state: true,
+              payByAt: true,
+              closedAt: true,
+              assessmentKind: true,
+              // 006:T080: the earlier programme whose fee it carries.
+              feeFromEnrollmentId: true,
+            },
           },
           programmeRequests: {
             where: { kind: 'pay_blocked', status: 'open' },

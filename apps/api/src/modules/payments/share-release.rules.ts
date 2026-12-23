@@ -162,6 +162,8 @@ export interface ReleaseProgramme {
   readonly closedAt: Date | null;
   /** Whether a `pay_blocked` item is open (FR-706b). */
   readonly payBlockedOpen: boolean;
+  /** 006:T080 (SRS DEC-186): the earlier programme whose fee it carries; a case's amount reads it. */
+  readonly feeFrom?: string;
 }
 
 /** A release already written for the enrollment; 006:T062: its amount, the platform's addition in it. */
