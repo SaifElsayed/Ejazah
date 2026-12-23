@@ -21,7 +21,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useLinkedParam } from '../../../../lib/linked-param';
 import { openPage } from '../../../../lib/navigate';
-import { PullDown } from '../../../shared/screen';
+import { usePullDown } from '../../../shared/screen';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useDiscoveryBrowse } from '../api';
 import { DiscoveryFilter } from '../components/DiscoveryFilter';
@@ -53,6 +53,7 @@ function openTeacher(teacherId: string): void {
 export function Discovery() {
   const t = useT();
   const { color } = useTheme();
+  const pull = usePullDown();
   const end = useScrollEnd(tokens.space['4']);
   const me = useMe();
   const linked = useLocalSearchParams<{ track?: string }>().track;
@@ -145,7 +146,7 @@ export function Discovery() {
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <AppHeader title={t('student.discovery.title')} />
       <FlatList<DiscoveryCard>
-        refreshControl={<PullDown />}
+        refreshControl={pull.control}
         data={view === 'cards' ? cards : []}
         keyExtractor={(card) => card.teacherId}
         renderItem={({ item }) => (
@@ -168,6 +169,7 @@ export function Discovery() {
           paddingBottom: end,
         }}
       />
+      {pull.said}
       {filtering ? (
         <DiscoveryFilter
           applied={applied}

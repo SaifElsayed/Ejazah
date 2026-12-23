@@ -515,7 +515,8 @@
       "loadError": "{you, select, female {تعذّر تحميل البيانات. حاولي مرة أخرى.} other {تعذّر تحميل البيانات. حاول مرة أخرى.}}",
       "offline": "لا يوجد اتصال بالإنترنت",
       "rateLimited": "{you, select, female {طلبات كثيرة. انتظري قليلًا ثم حاولي مرة أخرى.} other {طلبات كثيرة. انتظر قليلًا ثم حاول مرة أخرى.}}",
-      "rateLimitedIn": "{you, select, female {طلبات كثيرة. حاولي مرة أخرى بعد {count, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.} other {طلبات كثيرة. حاول مرة أخرى بعد {count, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.}}"
+      "rateLimitedIn": "{you, select, female {طلبات كثيرة. حاولي مرة أخرى بعد {count, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.} other {طلبات كثيرة. حاول مرة أخرى بعد {count, plural, one {دقيقة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}}.}}",
+      "refreshFailed": "{you, select, female {تعذّر التحديث. حاولي مرة أخرى.} other {تعذّر التحديث. حاول مرة أخرى.}}"
     },
     "tabs": {
       "student": {

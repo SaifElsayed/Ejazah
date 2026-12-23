@@ -76,7 +76,11 @@ async function admin(): Promise<string> {
 const renewals =
   (renewed: boolean): ReleaseReads['renewedAmong'] =>
   async (_tx, ids) =>
-    new Map(renewed ? ids.map((id) => [id, new Date('2026-10-04T12:00:00Z')] as const) : []);
+    new Map(
+      renewed
+        ? ids.map((id) => [id, { renewedAt: new Date('2026-10-04T12:00:00Z') }] as const)
+        : [],
+    );
 
 /** A completed package and its order of 76.00 in `currency`: the rows real, the rest handed in. */
 async function sold({

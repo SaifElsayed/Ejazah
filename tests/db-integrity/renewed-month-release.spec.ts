@@ -1,7 +1,7 @@
 // 003:T149 as amended (SRS DEC-162; the owner, 2026-12-23), from the renewal to the release, over the real
 // tables and the real reads of every module: a recitation month of 4 lessons, the fourth missed. The
-// student who went on with the same teacher on this track, on any of his packages, and paid within the
-// 72 hours after the last lesson takes nothing off the teacher's end; the one who did not, who paid
+// student who went on with the same teacher on this track, on any of his packages, whenever he booked,
+// and paid no later than 72 hours after the last lesson takes nothing off the teacher's end; the one who did not, who paid
 // later, whose renewal waits for its payment, was cancelled before it began or was refunded whole, or
 // who moved to the teacher's ijazah track (a subscription with an account of its own), leaves the
 // missed lesson with the platform, as before. The dues say so before the release as the release then
@@ -25,6 +25,8 @@ const requested = process.env['IJAZAH_DB_SPECS'] === '1';
 const ENDED_MINUTES_AGO = 80 * 60;
 /** Paid then, the renewal is 70 hours after the end: in time. Paid now, it is 80: late. */
 const IN_TIME_HOURS_AGO = 10;
+/** The month itself was written 40 days ago, well before its last lesson. */
+const MONTH_WRITTEN_HOURS_AGO = 40 * 24;
 /** The month's whole share, and the missed fourth lesson's part of it. */
 const WHOLE = 35_000;
 const MISSED = 7_439;
@@ -70,13 +72,26 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
     return { one, renewal: { ...one, id: renewal.id } };
   }
 
-  /** The enrollment's offer paid `hoursAgo`, by the confirm step's instant on its order. */
+  /**
+   * The gateway's word that the enrollment's offer was paid, come `hoursAgo`. The confirm step's own
+   * instant stays now, 80 hours after the end, as of a worker that was away (PR #186 r2 m1).
+   */
   async function paidAgo(enrollmentId: string, hoursAgo: number) {
-    const { count } = await world.database.payment.updateMany({
-      where: { enrollmentId, kind: 'rest_in_full', status: 'paid', confirmedAt: { not: null } },
-      data: { confirmedAt: new Date(addHours(new Date(), -hoursAgo)) },
+    const { id: paymentId } = await world.database.payment.findFirstOrThrow({
+      where: { enrollmentId, kind: 'rest_in_full', status: 'paid' },
+      select: { id: true },
     });
-    expect(count).toBe(1);
+    const at = new Date(addHours(new Date(), -hoursAgo));
+    await world.database.paymentEvent.create({
+      data: {
+        paymentId,
+        eventType: 'paid',
+        providerEventId: key(),
+        payloadHash: key(),
+        signatureVerifiedAt: at,
+        receivedAt: at,
+      },
+    });
   }
 
   async function paid(renewal: One, hoursAgo = IN_TIME_HOURS_AGO) {
@@ -85,6 +100,19 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
       await act.paidAct(renewal.id)
     )();
     await paidAgo(renewal.id, hoursAgo);
+  }
+
+  /** When the month and a later subscription of the pair were written, hours ago. */
+  async function writtenAgo(month: One, later: string, hoursAgo: number) {
+    for (const [id, hours] of [
+      [month.id, MONTH_WRITTEN_HOURS_AGO],
+      [later, hoursAgo],
+    ] as const) {
+      await world.database.enrollment.update({
+        where: { id },
+        data: { createdAt: new Date(addHours(new Date(), -hours)) },
+      });
+    }
   }
 
   /** Another subscription of the student's, assessed and paid in time: its enrollment. */
@@ -246,6 +274,55 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
     expect(await shown(one)).toEqual([['due', WHOLE, 0]]);
     await sweep(one);
     expect(await written(one)).toEqual([WHOLE]);
+  });
+
+  // PR #186 r2 M1: booked while the month still ran.
+  it('a month booked the day before the last lesson and paid in time after it: the whole share', async () => {
+    const { one } = await missedLast(3);
+    const later = await booked(one.s, await another(one.on, 'recitation'), 4);
+    await writtenAgo(one, later, 104);
+    expect(await shown(one)).toEqual([['due', WHOLE, 0]]);
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE]);
+  });
+
+  it('another subscription of the pair, over before the month’s last lesson: not one he went on to', async () => {
+    const { one } = await missedLast(0);
+    const other = await booked(one.s, await another(one.on, 'recitation'), 4);
+    await writtenAgo(one, other, 20 * 24);
+    await world.database.programme.update({
+      where: { enrollmentId: other },
+      data: { state: 'closed', closedAt: new Date(addHours(new Date(), -90)) },
+    });
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE - MISSED]);
+  });
+
+  // PR #186 r2 m1.
+  it('the renewal paid in time and not yet confirmed: the release waits, then pays the whole share', async () => {
+    const { one, renewal } = await missedLast(1);
+    await act.pay(renewal, 'in_full')();
+    const {
+      steps: [reported, confirmed],
+    } = await act.paidAct(renewal.id);
+    await reported();
+    await paidAgo(renewal.id, IN_TIME_HOURS_AGO);
+    await sweep(one);
+    expect(await written(one)).toEqual([]);
+    await confirmed();
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE]);
+  });
+
+  it('the renewal paid late and not yet confirmed: nothing waits for it', async () => {
+    const { one, renewal } = await missedLast(2);
+    await act.pay(renewal, 'in_full')();
+    const {
+      steps: [reported],
+    } = await act.paidAct(renewal.id);
+    await reported();
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE - MISSED]);
   });
 
   it('the same teacher’s ijazah track is another subscription and does not count', async () => {

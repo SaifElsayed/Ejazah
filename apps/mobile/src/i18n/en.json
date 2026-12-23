@@ -515,7 +515,8 @@
       "loadError": "Could not load the data. Try again.",
       "offline": "No internet connection",
       "rateLimited": "Too many requests. Wait a little and try again.",
-      "rateLimitedIn": "Too many requests. Try again in {count, plural, one {# minute} other {# minutes}}."
+      "rateLimitedIn": "Too many requests. Try again in {count, plural, one {# minute} other {# minutes}}.",
+      "refreshFailed": "Could not refresh. Try again."
     },
     "tabs": {
       "student": {

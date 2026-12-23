@@ -5,11 +5,12 @@ import type { EnrollmentStatus } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 
-/** A recitation month with its two parties. */
+/** A recitation month with its two parties, and when it was written. */
 interface PairMonth {
   readonly enrollmentId: string;
   readonly studentUserId: string;
   readonly teacherUserId: string;
+  readonly createdAt: Date;
 }
 
 /** Of `enrollmentIds`, the recitation programmes' months, each with its parties. */
@@ -20,7 +21,7 @@ export async function recitationMonthsAmong(
   if (enrollmentIds.length === 0) return [];
   const rows = await tx.enrollment.findMany({
     where: { id: { in: [...enrollmentIds] }, programme: { track: 'recitation' } },
-    select: { id: true, studentUserId: true, teacherUserId: true },
+    select: { id: true, studentUserId: true, teacherUserId: true, createdAt: true },
   });
   return rows.map(({ id, ...pair }) => ({ enrollmentId: id, ...pair }));
 }
@@ -37,19 +38,20 @@ export interface LaterMonth {
 }
 
 /**
- * The recitation enrollments of those Students with those Teachers, on any package, written at or
- * after `since`. Over `enrollments_student_user_id_idx`, as `notRenewedAmong` reads them.
+ * The recitation enrollments of those Students with those Teachers, on any package, written after the
+ * first of `months`. Over `enrollments_student_user_id_idx`, as `notRenewedAmong` reads them.
  */
-export async function laterMonthsSince(
+export async function laterMonthsOf(
   tx: Pick<Transaction, 'enrollment'>,
   months: readonly PairMonth[],
-  since: Date,
 ): Promise<readonly LaterMonth[]> {
+  if (months.length === 0) return [];
+  const first = new Date(Math.min(...months.map(({ createdAt }) => createdAt.getTime())));
   const rows = await tx.enrollment.findMany({
     where: {
       studentUserId: { in: [...new Set(months.map(({ studentUserId }) => studentUserId))] },
       teacherUserId: { in: [...new Set(months.map(({ teacherUserId }) => teacherUserId))] },
-      createdAt: { gte: since },
+      createdAt: { gt: first },
       programme: { track: 'recitation' },
     },
     select: {

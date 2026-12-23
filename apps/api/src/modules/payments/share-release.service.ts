@@ -47,7 +47,7 @@ import {
   type DueRelease,
   insertDueReleases,
   lockForExcuse,
-  offersPaidAtAmong,
+  offersPaidAmong,
   type ReleaseRow,
   releasesOf,
   type ShareOrderRow,
@@ -63,6 +63,7 @@ import {
   type ReleaseEnrollment,
   type ReleaseFacts,
   type ReleaseSession,
+  type RenewalPaid,
   SUSPENSION_COVERING_END,
   withheldBy,
 } from './share-release.rules.js';
@@ -108,7 +109,7 @@ export interface ReleaseReads {
   renewedAmong(
     tx: Transaction,
     enrollmentIds: readonly string[],
-  ): Promise<ReadonlyMap<string, Date>>;
+  ): Promise<ReadonlyMap<string, RenewalPaid>>;
   /** 003:T125: moderation's, a case by its id, any kind, or null (the covered suspension). */
   caseRecordOf(tx: Transaction, caseId: string): Promise<CaseRecord | null>;
   /** 006:T062: pricing's, each enrollment's offer as frozen; asked only where the platform adds. */
@@ -182,18 +183,30 @@ async function enrollmentsThroughBooking(
 /**
  * 003:T149 as amended (SRS DEC-182): of the recitation months, each one the student went on from with
  * the same teacher (booking's `laterMonthsWithTeacherAmong`), with when the first of the later months
- * was paid (`offersPaidAtAmong`).
+ * was paid (`offersPaidAmong`), and since when one is paid that the confirm step has not settled yet.
  */
 async function renewalsPaidAmong(
   tx: Transaction,
   enrollmentIds: readonly string[],
-): Promise<ReadonlyMap<string, Date>> {
+): Promise<ReadonlyMap<string, RenewalPaid>> {
   const later = await laterMonthsWithTeacherAmong(tx, enrollmentIds);
-  const paidAt = await offersPaidAtAmong(tx, [...new Set([...later.values()].flat())]);
+  const paid = await offersPaidAmong(tx, [...new Set([...later.values()].flat())]);
+  const firstOf = (months: readonly string[], settled: boolean): Date | undefined =>
+    paid
+      .filter((one) => one.settled === settled && months.includes(one.enrollmentId))
+      .map(({ paidAt }) => paidAt)
+      .toSorted((a, b) => a.getTime() - b.getTime())[0];
   return new Map(
-    [...later].flatMap(([enrollmentId, months]) => {
-      const paid = months.flatMap((id) => paidAt.get(id)?.getTime() ?? []);
-      return paid.length === 0 ? [] : [[enrollmentId, new Date(Math.min(...paid))] as const];
+    [...later].map(([enrollmentId, months]) => {
+      const renewedAt = firstOf(months, true);
+      const renewalUnsettledAt = firstOf(months, false);
+      return [
+        enrollmentId,
+        {
+          ...(renewedAt === undefined ? {} : { renewedAt }),
+          ...(renewalUnsettledAt === undefined ? {} : { renewalUnsettledAt }),
+        },
+      ] as const;
     }),
   );
 }
@@ -341,10 +354,10 @@ export async function releasesAmong(
     tx,
     asked.map(({ facts }) => facts.enrollment.enrollmentId),
   );
-  return among.map((one) => {
-    const renewedAt = renewed.get(one.facts.enrollment.enrollmentId);
-    return renewedAt === undefined ? one : { ...one, facts: { ...one.facts, renewedAt } };
-  });
+  return among.map((one) => ({
+    ...one,
+    facts: { ...one.facts, ...renewed.get(one.facts.enrollment.enrollmentId) },
+  }));
 }
 
 /**

@@ -1800,9 +1800,11 @@ within 7 days) — he writes to support. In the panel, in this order:
 1. «الاشتراكات والحلقات», the subscription, «إنهاء الاشتراك»; the cause «الطالب قرر التوقف», the
    reason (both parties read it), «إنهاء الاشتراك». It cancels the lessons left, opens
    the compensation case by itself, and offers the weekly time to others at once.
-2. In the case: «الأمر باسترداد» the amount it proposes, the lessons not held.
-3. The refund itself, of that amount, in the gateway's dashboard. The gateway then says so, and
-   the payment's page shows it.
+2. In the case, read the amount beside «يُرد للطالب»: the lessons not held. Refund that amount in
+   the gateway's dashboard; no button of the panel moves money. The gateway then says so, and the
+   payment's page shows it.
+3. Back in the case, «حسم القضية» with a note of what was refunded. Never «رفض القضية»: that says
+   nothing is owed.
 
 Never «فتح قضية على هذا الاشتراك» for this: a case opened by hand ends no subscription, so its
 lessons stay booked (PR #186's review, m3).

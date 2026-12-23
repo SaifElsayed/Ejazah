@@ -2341,6 +2341,18 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
       ]);
     });
 
+    // PR #186 r2 m1: the gateway's word came, the confirm step has not run.
+    it('paid in time and not yet settled: the end waits; paid late, or another settled in time: not', () => {
+      const unsettled = { renewalUnsettledAt: renewed.renewedAt };
+      expect(plan(four([4], unsettled))).toMatchObject([{ due: false }]);
+      const paidLate = four([4], { renewalUnsettledAt: late.renewedAt });
+      expect(plan(paidLate)).toMatchObject([{ due: true }]);
+      expect(amounts(paidLate)).toEqual([['recitation_end', 42_000, 14_000]]);
+      const both = four([4], { ...unsettled, ...renewed });
+      expect(plan(both)).toMatchObject([{ due: true }]);
+      expect(amounts(both)).toEqual([['recitation_end', 56_000, 0]]);
+    });
+
     it('a refund still comes off, and never more than without the renewal (L1-1’s case)', () => {
       // 400 of 8 lessons at 200, the seventh and eighth missed: 280 of his share refunded.
       const order = { ...EIGHT, refund: refundInPounds(piasters(40_000), piasters(160_000)) };

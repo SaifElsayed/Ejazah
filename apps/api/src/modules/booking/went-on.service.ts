@@ -3,16 +3,17 @@
 // where one was paid in time, nothing is taken off for the absences after the last lesson delivered.
 //
 // THE RULE. Another recitation enrollment of the same Student with the same Teacher, on any of his
-// packages, written at or after the month's end (`monthEndsAmong`, 006:T047's one rule), a renewal or a
-// new booking of the pair, and not cancelled before it began. The Teacher's ijazah track is another
-// subscription with an account of its own and is none (the owner, 2026-12-23). Whether its month was
-// paid, and when, is payments' to say (`renewalsPaidAmong`).
+// packages, written after this month's own, a renewal or a new booking of the pair, that was not over
+// by the month's end (`monthEndsAmong`, 006:T047's one rule) and not cancelled before it began. One
+// booked before the last lesson counts as one booked after it does (PR #186 r2 M1): he stayed. The
+// Teacher's ijazah track is another subscription with an account of its own and is none (the owner,
+// 2026-12-23). Whether its month was paid, and when, is payments' to say (`renewalsPaidAmong`).
 // Cancelled before it began: ended as cancelled or for absences, its programme closed before its first
 // session's scheduled start.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { sessionsOfEnrollments } from '../sessions/index.js';
 import { monthEndsAmong } from './renewals.service.js';
-import { type LaterMonth, laterMonthsSince, recitationMonthsAmong } from './went-on.repository.js';
+import { type LaterMonth, laterMonthsOf, recitationMonthsAmong } from './went-on.repository.js';
 
 /** Of `months`, the ids of those that did not end before their first session began. */
 async function begunOrRunning(
@@ -60,9 +61,7 @@ export async function laterMonthsWithTeacherAmong(
     const endedAt = ends.get(month.enrollmentId);
     return endedAt === undefined ? [] : [{ ...month, endedAt }];
   });
-  if (ended.length === 0) return new Map();
-  const since = new Date(Math.min(...ended.map(({ endedAt }) => endedAt.getTime())));
-  const found = await laterMonthsSince(tx, ended, since);
+  const found = await laterMonthsOf(tx, ended);
   const standing = await begunOrRunning(tx, found);
   return new Map(
     ended.flatMap((month) => {
@@ -72,7 +71,8 @@ export async function laterMonthsWithTeacherAmong(
           next.id !== month.enrollmentId &&
           next.studentUserId === month.studentUserId &&
           next.teacherUserId === month.teacherUserId &&
-          next.createdAt.getTime() >= month.endedAt.getTime(),
+          next.createdAt.getTime() > month.createdAt.getTime() &&
+          (next.closedAt === null || next.closedAt.getTime() >= month.endedAt.getTime()),
       );
       return later.length === 0 ? [] : [[month.enrollmentId, later.map(({ id }) => id)] as const];
     }),

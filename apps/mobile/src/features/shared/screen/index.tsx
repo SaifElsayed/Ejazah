@@ -7,9 +7,9 @@ import { IconButton, UNDER_FOOT, useScrollEnd } from '../../../design/primitives
 import { useTheme } from '../../../design/theme';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
-import { PullDown } from './pull';
+import { usePullDown } from './pull';
 
-export { PullDown };
+export { usePullDown };
 
 /** 002:T280: whether pulling the page down reads it again. */
 interface Pulled {
@@ -25,13 +25,14 @@ export function TabScreen({
   readonly children: ReactNode;
 }) {
   const { color } = useTheme();
+  const { control, said } = usePullDown();
   // The tab bar floats over the page: the scroll ends above it (T258).
   const end = useScrollEnd(tokens.space['4']);
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       {header}
       <ScrollView
-        {...(pull ? { refreshControl: <PullDown /> } : {})}
+        {...(pull ? { refreshControl: control } : {})}
         contentContainerStyle={{
           flexGrow: 1,
           gap: tokens.space['4'],
@@ -42,6 +43,7 @@ export function TabScreen({
       >
         {children}
       </ScrollView>
+      {said}
     </View>
   );
 }
@@ -62,13 +64,14 @@ export function StackScreen({
   readonly footer?: ReactNode;
 }) {
   const { color } = useTheme();
+  const { control, said } = usePullDown();
   const end = useScrollEnd(tokens.space['4']);
   return (
     // T114: padding on Android too; under edge-to-edge the window no longer shrinks for the keyboard.
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.bg }}>
       {header}
       <ScrollView
-        {...(pull ? { refreshControl: <PullDown /> } : {})}
+        {...(pull ? { refreshControl: control } : {})}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
@@ -81,6 +84,7 @@ export function StackScreen({
       >
         {children}
       </ScrollView>
+      {said}
       {footer}
     </KeyboardAvoidingView>
   );

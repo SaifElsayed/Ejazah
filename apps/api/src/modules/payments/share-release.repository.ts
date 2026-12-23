@@ -246,33 +246,46 @@ export async function shareOrdersOf(
   return byEnrollment;
 }
 
+/** A paid order of an offer: when the payment came, and whether the confirm step has settled it. */
+export interface OfferPaid {
+  readonly enrollmentId: string;
+  readonly paidAt: Date;
+  readonly settled: boolean;
+}
+
 /**
- * 003:T149 as amended (SRS DEC-182): of `enrollmentIds`, those whose offer was paid, each with when the
- * confirm step processed its first such order (an order of 0 at a 100 % discount among them). One the
- * gateway refunded whole was paid back and is none, though its subscription was not ended. Over
- * `payments_enrollment_id_idx`.
+ * 003:T149 as amended (SRS DEC-182): the paid orders of the offers of `enrollmentIds`, each with when
+ * the gateway's word that it was paid arrived (`payment_events.received_at`), so a worker that was away
+ * makes no payment late (PR #186 r2 m1); an order of 0, at a 100 % discount, has no such event and was
+ * paid as it was confirmed. One the gateway refunded whole was paid back and is none, though its
+ * subscription was not ended. Over `payments_enrollment_id_idx`.
  */
-export async function offersPaidAtAmong(
+export async function offersPaidAmong(
   tx: Client,
   enrollmentIds: readonly string[],
-): Promise<ReadonlyMap<string, Date>> {
-  if (enrollmentIds.length === 0) return new Map();
+): Promise<readonly OfferPaid[]> {
+  if (enrollmentIds.length === 0) return [];
   const rows = await tx.payment.findMany({
     where: {
       enrollmentId: { in: [...enrollmentIds] },
       kind: { in: ['rest_in_full', 'instalment'] },
       status: 'paid',
-      confirmedAt: { not: null },
     },
-    // The earliest is set last.
-    orderBy: { confirmedAt: 'desc' },
-    select: { enrollmentId: true, confirmedAt: true },
+    select: {
+      enrollmentId: true,
+      confirmedAt: true,
+      events: {
+        where: { eventType: 'paid' },
+        orderBy: { receivedAt: 'asc' },
+        take: 1,
+        select: { receivedAt: true },
+      },
+    },
   });
-  return new Map(
-    rows.flatMap(({ enrollmentId, confirmedAt }) =>
-      confirmedAt === null ? [] : [[enrollmentId, confirmedAt] as const],
-    ),
-  );
+  return rows.flatMap(({ enrollmentId, confirmedAt, events }) => {
+    const paidAt = events[0]?.receivedAt ?? confirmedAt;
+    return paidAt === null ? [] : [{ enrollmentId, paidAt, settled: confirmedAt !== null }];
+  });
 }
 
 /** A page of the orders with a refund recorded and a share, after `after` in id order. */

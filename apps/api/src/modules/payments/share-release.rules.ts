@@ -194,6 +194,11 @@ export interface ReleaseFacts {
    */
   readonly renewedAt?: Date;
   /**
+   * PR #186 r2 m1: since when a later month is paid that the confirm step has not settled yet. The end
+   * waits for that step, which may still refuse the order.
+   */
+  readonly renewalUnsettledAt?: Date;
+  /**
    * 006:T062 (FR-814): the platform's addition on the whole offer at the frozen rates, the half's base
    * of it; absent where no order has one.
    */
@@ -212,7 +217,13 @@ interface PartOrder extends Omit<ReleaseOrder, 'share_piasters'> {
 
 interface PartFacts extends Pick<
   ReleaseFacts,
-  'enrollment' | 'sessions' | 'caseReasons' | 'caseOpen' | 'coversSuspension' | 'renewedAt'
+  | 'enrollment'
+  | 'sessions'
+  | 'caseReasons'
+  | 'caseOpen'
+  | 'coversSuspension'
+  | 'renewedAt'
+  | 'renewalUnsettledAt'
 > {
   readonly order: PartOrder;
   readonly orders: readonly PartOrder[];
@@ -647,6 +658,9 @@ export function trailingAbsences(sessions: readonly ReleaseSession[]): ReleaseSe
   );
 }
 
+/** 003:T149 as amended: what the later months' payments say of one (`ReleaseFacts`). */
+export type RenewalPaid = Pick<ReleaseFacts, 'renewedAt' | 'renewalUnsettledAt'>;
+
 /**
  * 003:T149 as amended: whether the release at this enrollment's end rests on the student having gone on
  * with the teacher: a recitation month completed, its end not released, with absences after the last
@@ -845,18 +859,19 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     ended: boolean,
     refundTakenOff_piasters: Piasters,
   ): void => {
-    const { renewedAt } = facts;
-    const wentOn =
+    const inTime = (paidAt: Date | undefined): boolean =>
       milestone === 'recitation_end' &&
-      renewedAt !== undefined &&
+      paidAt !== undefined &&
       dueAt !== undefined &&
-      renewedAt.getTime() <= dueAt.getTime();
+      paidAt.getTime() <= dueAt.getTime();
+    const wentOn = inTime(facts.renewedAt);
+    const ready = ended && (wentOn || !inTime(facts.renewalUnsettledAt));
     const absences_piasters =
       ended && !wentOn
         ? lowest([shareOfTaken(facts, trailingAbsences(sessions)), left_piasters])
         : piasters(0);
     const amount_piasters = shareLeft(left_piasters, [absences_piasters], piasters(0));
-    owe(milestone, amount_piasters, dueAt, ended, refundTakenOff_piasters, absences_piasters);
+    owe(milestone, amount_piasters, dueAt, ready, refundTakenOff_piasters, absences_piasters);
   };
   const sequencesOf = (kept: ReadonlySet<string>): ReleaseSession[] =>
     sessions.filter(({ outcome }) => outcome !== undefined && kept.has(outcome));
