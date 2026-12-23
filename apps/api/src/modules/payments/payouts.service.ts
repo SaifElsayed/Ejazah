@@ -175,8 +175,6 @@ export interface ReleaseLine {
   /** 003:T120 (DEC-85): never to be paid: the teacher left the ijazah programme before it was. */
   readonly withdrawn?: true;
   readonly paidAt?: Date;
-  /** 003:T149 (DEC-162): what an end left with the platform for the absences after the last lesson. */
-  readonly absences_piasters: Piasters;
   /** 006:T018 (FU-E1): the paid orders it draws from, in the order drawn, with the amount from each. */
   readonly orders: readonly ReleaseDraw[];
 }
@@ -246,27 +244,6 @@ function drawnInOrder(
 }
 
 /**
- * 003:T149 (DEC-162): the absences a written end left out, where the rules still give the amount
- * written; nothing on one written otherwise (before this rule, or a refund or an outcome since), whose
- * amount this would not explain.
- */
-function absencesOf(
-  facts: EnrollmentReleases['facts'],
-  row: ReleaseRow,
-  at: { readonly windowHours: number; readonly now: Date },
-): Piasters {
-  if (!END_RELEASES.has(row.milestone)) return piasters(0);
-  const written = facts.written.filter(({ milestone }) => milestone !== row.milestone);
-  const again = plannedReleases({ ...facts, written }, at).find(
-    ({ milestone }) => milestone === row.milestone,
-  );
-  return again?.amount_piasters === row.amount_piasters &&
-    again.topup_piasters === row.topup_piasters
-    ? again.absences_piasters
-    : piasters(0);
-}
-
-/**
  * Every release of `one`: the written ones, then the owed ones the rules plan. 003:T120: a written one
  * not paid reads `held` while `payouts.mark` would refuse it (`withheldBy`); a paid one never changes.
  */
@@ -292,7 +269,6 @@ export function releaseLinesOf(
       part: row.milestone,
       amount_piasters: row.amount_piasters,
       topup_piasters: row.topup_piasters,
-      absences_piasters: absencesOf(one.facts, row, { windowHours, now }),
       state: row.markedAt !== null ? 'paid' : withheld === undefined ? 'due' : 'held',
       fallsDueAt: row.dueAt,
       waitsForCase: withheld !== undefined,
@@ -306,7 +282,6 @@ export function releaseLinesOf(
     part: release.milestone,
     amount_piasters: release.amount_piasters,
     topup_piasters: release.topup_piasters,
-    absences_piasters: release.absences_piasters,
     state: release.due ? 'due' : 'held',
     ...(release.dueAt === undefined ? {} : { fallsDueAt: release.dueAt }),
     waitsForCase: release.waitsForCase,
@@ -339,14 +314,9 @@ const amountsIn = (lines: readonly ReleaseLine[], state: ShareReleaseState): Pia
 const additionIn = ({ topup_piasters }: { readonly topup_piasters: Piasters }) =>
   topup_piasters === 0 ? {} : { addition_piasters: toPlainNumber(topup_piasters) };
 
-/** 003:T149, 003:T120: the absences an end left out and a release withdrawn, each only where it is so. */
-const endingIn = ({
-  absences_piasters,
-  withdrawn,
-}: Pick<ReleaseLine, 'absences_piasters' | 'withdrawn'>) => ({
-  ...(absences_piasters === 0 ? {} : { absences_piasters: toPlainNumber(absences_piasters) }),
-  ...(withdrawn === undefined ? {} : { withdrawn }),
-});
+/** 003:T120: a release withdrawn, only where it is so. */
+const endingIn = ({ withdrawn }: Pick<ReleaseLine, 'withdrawn'>) =>
+  withdrawn === undefined ? {} : { withdrawn };
 
 /** 003:T127: the share an enrollment's end releases took off, or undefined while none is written. */
 function endTakenOffOf(written: readonly ReleaseRow[]): Piasters | undefined {
@@ -809,7 +779,6 @@ export function createPayouts({
             part: row.milestone,
             amount_piasters: row.amount_piasters,
             topup_piasters: row.topup_piasters,
-            absences_piasters: piasters(0),
             state: row.markedAt === null ? 'due' : 'paid',
             fallsDueAt: row.dueAt,
             waitsForCase: false,

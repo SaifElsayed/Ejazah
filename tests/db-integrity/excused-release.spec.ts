@@ -140,7 +140,6 @@ async function dropout({ paidPercent = 100 }: { readonly paidPercent?: number } 
     openMattersAmong: async () => new Set(),
     caseRecordOf: async () => null,
     offerQuotesOf: async () => new Map(),
-    renewedAmong: async () => new Map(),
     makeupsAmong: async () => new Map(),
   };
   return { ...w, reads };

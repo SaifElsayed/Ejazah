@@ -2504,8 +2504,7 @@
         "ending": {
           "atHalf": "At half the sessions",
           "atProgrammeEnd": "When the programme is complete",
-          "withdrawn": "Not paid: the teacher left the ijazah programme before it was paid",
-          "absences": "The student’s absences after the last session: {amount} for the platform, not in the amount"
+          "withdrawn": "Not paid: the teacher left the ijazah programme before it was paid"
         }
       },
       "caseAmount": {

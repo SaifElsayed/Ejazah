@@ -132,7 +132,6 @@ async function sweepOne({
     makeupsAmong: async () => new Map(),
     caseRecordOf: async () => null,
     offerQuotesOf: async () => new Map(),
-    renewedAmong: async () => new Map(),
   };
   const reported: Error[] = [];
   const run = await createShareReleaseSweep({

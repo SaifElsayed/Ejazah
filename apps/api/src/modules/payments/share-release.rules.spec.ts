@@ -8,7 +8,6 @@ import { describe, expect, it } from 'vitest';
 
 import { refundInPounds } from './share-release.fixtures.js';
 import {
-  asksRenewal,
   complaintCloseAmount,
   excusedAddOf,
   excusedCapOf,
@@ -392,14 +391,14 @@ describe('the ijazah track (ADR 0025 D2: 25% at half the sessions, the rest at t
     ]);
   });
 
-  it('owes no half when the package completed short of it: the end alone, the 3 delivered (003:T149)', () => {
+  it('owes no half when the package completed short of it: the end alone, the whole share', () => {
     const sessions = sessionsWith(10).map((one) =>
       one.sequenceNumber > 3 ? { ...one, outcome: 'student_no_show' } : one,
     );
     expect(plan(facts({ track: 'ijazah_track', sessions }))).toEqual([
       {
         milestone: 'ijazah_end',
-        amount: 210_000,
+        amount: 700_000,
         dueAt: windowAfter(10),
         due: true,
         waitsForCase: false,
@@ -695,7 +694,7 @@ function programmeFacts({
   };
 }
 
-/** 003:T149: the sessions after the assessment in their months, 4 each, as the job writes them. */
+/** The sessions after the assessment in their months, 4 each, as the job writes them. */
 const inMonths = (sessions: readonly ReleaseSession[]): ReleaseSession[] =>
   sessions.map((one) =>
     one.sequenceNumber === 1
@@ -1421,11 +1420,11 @@ describe('006:T011 `ijazah_end` and `programme_stopped` (U-4; Q-5 (a): − every
         one.sequenceNumber === 13 ? { ...one, outcome: 'student_no_show' } : one,
       ),
     };
-    // 003:T149: session 13, month 3's, stays with the platform: 315,000 − 17,500.
+    // 003:T154: session 13, month 3's, is the teacher's as the others are.
     expect(plan(input)).toEqual([
       {
         milestone: 'programme_stopped',
-        amount: 297_500,
+        amount: 315_000,
         dueAt: windowAfter(13),
         due: true,
         waitsForCase: false,
@@ -2207,203 +2206,56 @@ describe('006:T063 a refund in the order’s currency, its effect on the teacher
 });
 
 // ---------------------------------------------------------------------------------------------
-// 003:T149 (SRS DEC-162; the owner, 2026-11-30 and 2026-12-17): the student who stopped attending. The
-// owner's example: 8 lessons of 200 EGP at 70 %, 140 a lesson.
-describe('003:T149 the absences after the last lesson delivered stay with the platform', () => {
+// 003:T154 (SRS DEC-187; the owner, 2026-12-23): a lesson the student missed and the teacher attended is
+// the teacher's, the last ones included, whether the student renewed or not (replacing DEC-162 and
+// DEC-182). 8 lessons of 200 EGP at 70 %, 140 a lesson.
+describe('003:T154 every lesson the student missed is paid to the teacher', () => {
   const EIGHT: ReleaseOrder = {
     ...facts().order,
     paid_piasters: piasters(160_000),
     share_piasters: piasters(112_000),
   };
-  /** Eight sessions, `missed` by the student, the rest delivered. */
-  const held = (missed: readonly number[]): ReleaseSession[] =>
-    Array.from({ length: 8 }, (_, index) =>
-      at(index + 1, missed.includes(index + 1) ? 'student_no_show' : 'done'),
-    );
   const ended = (missed: readonly number[], order: ReleaseOrder = EIGHT) =>
-    facts({ count: 8, order, orders: [order], sessions: held(missed) });
+    facts({
+      count: 8,
+      order,
+      orders: [order],
+      sessions: Array.from({ length: 8 }, (_, index) =>
+        at(index + 1, missed.includes(index + 1) ? 'student_no_show' : 'done'),
+      ),
+    });
   const amounts = (input: ReleaseFacts) =>
-    plannedReleases(input, { windowHours: WINDOW, now: LATER }).map(
-      ({ milestone, amount_piasters, absences_piasters }) => [
-        milestone,
-        amount_piasters,
-        absences_piasters,
-      ],
-    );
+    plan(input).map(({ milestone, amount }) => [milestone, amount]);
 
-  it('held to the fifth, absent for 6 to 8: 700 to the teacher, not 1,120, at today’s date', () => {
-    const input = ended([6, 7, 8]);
-    expect(amounts(input)).toEqual([['recitation_end', 70_000, 42_000]]);
+  it.each([
+    ['the last three', [6, 7, 8]],
+    ['two in between', [3, 4]],
+    ['one in between and the last', [3, 8]],
+    ['every one', [1, 2, 3, 4, 5, 6, 7, 8]],
+  ])('missed %s of 8: the whole 1,120, 72 hours after the last', (_, missed) => {
+    const input = ended(missed);
+    expect(amounts(input)).toEqual([['recitation_end', 112_000]]);
     expect(plan(input)).toMatchObject([{ dueAt: windowAfter(8), due: true }]);
   });
 
-  it('absent for 3 and 4, held to 8: the whole 1,120', () => {
-    expect(amounts(ended([3, 4]))).toEqual([['recitation_end', 112_000, 0]]);
-  });
-
-  it('absent for 3 and for 7 and 8: the third is paid, the last two are not', () => {
-    expect(amounts(ended([3, 7, 8]))).toEqual([['recitation_end', 84_000, 28_000]]);
-  });
-
-  it('absent for every lesson: nothing is owed', () => {
-    expect(amounts(ended([1, 2, 3, 4, 5, 6, 7, 8]))).toEqual([]);
-  });
-
-  it('a make-up delivered after the absences, whatever its number, brings them back in', () => {
-    const sessions: ReleaseSession[] = [
-      ...held([7, 8]).map((one) =>
-        one.sequenceNumber === 2 ? { ...one, outcome: 'teacher_no_show' } : one,
-      ),
-      { sequenceNumber: 9, endsAt: endOf(9), outcome: 'done', madeUpSequence: 2 },
-    ];
-    expect(amounts({ ...ended([]), sessions })).toEqual([['recitation_end', 112_000, 0]]);
-  });
-
-  it('an absence corrected to a lesson delivered before the release is written counts again', () => {
-    expect(amounts(ended([6, 7]))).toEqual([['recitation_end', 112_000, 0]]);
-  });
-
-  it('says nothing of them while the package runs', () => {
-    const running = { ...ended([6, 7, 8]) };
-    expect(
-      amounts({ ...running, enrollment: { ...running.enrollment, status: 'confirmed' } }),
-    ).toEqual([['recitation_end', 112_000, 0]]);
-  });
-
-  it('takes the platform’s addition by the same rule: the discount of 50 % changes nothing', () => {
+  it('the platform’s addition is released whole with the share', () => {
     const half = {
       ...EIGHT,
       paid_piasters: piasters(80_000),
       share_piasters: piasters(56_000),
       topup_piasters: piasters(56_000),
     };
-    const [release] = plannedReleases(ended([6, 7, 8], half), { windowHours: WINDOW, now: LATER });
-    expect(release).toMatchObject({
-      amount_piasters: 70_000,
-      topup_piasters: 35_000,
-      absences_piasters: 42_000,
-    });
+    expect(
+      plannedReleases(ended([6, 7, 8], half), { windowHours: WINDOW, now: LATER }),
+    ).toMatchObject([{ amount_piasters: 112_000, topup_piasters: 56_000 }]);
   });
 
-  it('a refund and the absences both come off, never below nothing', () => {
-    const refunded = (amount: number) => ({
+  it('a refund alone comes off, 14,000 of 20,000 at 70 %', () => {
+    const refunded = {
       ...EIGHT,
-      refund: refundInPounds(piasters(amount), piasters(160_000)),
-    });
-    // 20,000 refunded: 14,000 of his share.
-    expect(amounts(ended([6, 7, 8], refunded(20_000)))).toEqual([
-      ['recitation_end', 56_000, 42_000],
-    ]);
-    expect(amounts(ended([6, 7, 8], refunded(120_000)))).toEqual([]);
-  });
-
-  // As amended (the owner, 2026-12-23): the student who went on with the same teacher.
-  describe('the next month renewed and paid', () => {
-    const FOUR: ReleaseOrder = {
-      ...facts().order,
-      paid_piasters: piasters(80_000),
-      share_piasters: piasters(56_000),
+      refund: refundInPounds(piasters(20_000), piasters(160_000)),
     };
-    const four = (missed: readonly number[], change: Partial<ReleaseFacts> = {}) => ({
-      ...facts({
-        count: 4,
-        order: FOUR,
-        orders: [FOUR],
-        sessions: held(missed).slice(0, 4),
-      }),
-      ...change,
-    });
-    /** Paid at the very end of the 72 hours. */
-    const renewed = { renewedAt: new Date(windowAfter(4)) };
-    const late = { renewedAt: new Date(addMinutes(new Date(windowAfter(4)), 1)) };
-
-    it('the owner’s example: 3 of 4 held, the fourth missed: 560 renewed, 420 not', () => {
-      expect(amounts(four([4], renewed))).toEqual([['recitation_end', 56_000, 0]]);
-      expect(amounts(four([4], late))).toEqual([['recitation_end', 42_000, 14_000]]);
-      expect(amounts(four([4]))).toEqual([['recitation_end', 42_000, 14_000]]);
-      // Due at the same moment either way.
-      expect(plan(four([4], renewed))).toMatchObject([{ dueAt: windowAfter(4), due: true }]);
-    });
-
-    it('two absences at the end: 560 renewed, 280 not; every lesson missed: 560, and nothing', () => {
-      expect(amounts(four([3, 4], renewed))).toEqual([['recitation_end', 56_000, 0]]);
-      expect(amounts(four([3, 4]))).toEqual([['recitation_end', 28_000, 28_000]]);
-      expect(amounts(four([1, 2, 3, 4], renewed))).toEqual([['recitation_end', 56_000, 0]]);
-      expect(amounts(four([1, 2, 3, 4]))).toEqual([]);
-    });
-
-    // PR #186 r1 m1: with nothing owed no release marks the month as judged, so it is judged again.
-    it('paid after the 72 hours changes nothing, however late, a case or nothing owed in between', () => {
-      expect(amounts(four([1, 2, 3, 4], late))).toEqual([]);
-      expect(amounts(four([1, 2, 3, 4], { renewedAt: LATER }))).toEqual([]);
-      expect(amounts(four([4], { ...late, caseOpen: true }))).toEqual([
-        ['recitation_end', 42_000, 14_000],
-      ]);
-    });
-
-    // PR #186 r2 m1: the gateway's word came, the confirm step has not run.
-    it('paid in time and not yet settled: the end waits; paid late, or another settled in time: not', () => {
-      const unsettled = { renewalUnsettledAt: renewed.renewedAt };
-      expect(plan(four([4], unsettled))).toMatchObject([{ due: false }]);
-      const paidLate = four([4], { renewalUnsettledAt: late.renewedAt });
-      expect(plan(paidLate)).toMatchObject([{ due: true }]);
-      expect(amounts(paidLate)).toEqual([['recitation_end', 42_000, 14_000]]);
-      const both = four([4], { ...unsettled, ...renewed });
-      expect(plan(both)).toMatchObject([{ due: true }]);
-      expect(amounts(both)).toEqual([['recitation_end', 56_000, 0]]);
-    });
-
-    it('a refund still comes off, and never more than without the renewal (L1-1’s case)', () => {
-      // 400 of 8 lessons at 200, the seventh and eighth missed: 280 of his share refunded.
-      const order = { ...EIGHT, refund: refundInPounds(piasters(40_000), piasters(160_000)) };
-      expect(amounts({ ...ended([7, 8], order), renewedAt: new Date(windowAfter(8)) })).toEqual([
-        ['recitation_end', 84_000, 0],
-      ]);
-      expect(amounts(ended([7, 8], order))).toEqual([['recitation_end', 56_000, 28_000]]);
-    });
-
-    it('the platform’s addition is released whole with the share', () => {
-      const half = {
-        ...FOUR,
-        paid_piasters: piasters(40_000),
-        share_piasters: piasters(28_000),
-        topup_piasters: piasters(28_000),
-      };
-      const input = four([4], { order: half, orders: [half], ...renewed });
-      expect(plannedReleases(input, { windowHours: WINDOW, now: LATER })).toMatchObject([
-        { amount_piasters: 56_000, topup_piasters: 28_000, absences_piasters: 0 },
-      ]);
-    });
-
-    it('an ijazah programme has no next month: its end is as before', () => {
-      const input = facts({
-        track: 'ijazah_track',
-        sessions: sessionsWith(10).map((one) =>
-          one.sequenceNumber > 6 ? { ...one, outcome: 'student_no_show' } : one,
-        ),
-      });
-      expect(amounts({ ...input, ...renewed })).toEqual(amounts(input));
-      expect(asksRenewal(input)).toBe(false);
-    });
-
-    it('is asked only where it decides: ended, the end not written, absences at its end', () => {
-      const written = [
-        {
-          milestone: 'recitation_end' as const,
-          amount_piasters: piasters(42_000),
-          topup_piasters: piasters(0),
-        },
-      ];
-      const running = four([4]);
-      expect(asksRenewal(four([4]))).toBe(true);
-      expect(asksRenewal(four([3]))).toBe(false);
-      expect(asksRenewal(four([4], { written }))).toBe(false);
-      expect(
-        asksRenewal({ ...running, enrollment: { ...running.enrollment, status: 'confirmed' } }),
-      ).toBe(false);
-      // One written is planned no more, whatever came after it.
-      expect(amounts(four([4], { written, ...renewed }))).toEqual([]);
-    });
+    expect(amounts(ended([6, 7, 8], refunded))).toEqual([['recitation_end', 98_000]]);
   });
 
   describe('on the ijazah track', () => {
@@ -2421,19 +2273,15 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
         written,
       });
 
-    it('the half is not touched, the end is: held to the sixth of 10, 1,750 then 4,200 − 1,750', () => {
+    it('held to the sixth of 10: 1,750 at the half, and the rest, 5,250, at the end', () => {
       expect(amounts(tenHeld(6))).toEqual([
-        ['ijazah_half', 175_000, 0],
-        ['ijazah_end', 245_000, 280_000],
+        ['ijazah_half', 175_000],
+        ['ijazah_end', 525_000],
       ]);
-      expect(amounts(tenHeld(6, [HALF]))).toEqual([['ijazah_end', 245_000, 280_000]]);
+      expect(amounts(tenHeld(6, [HALF]))).toEqual([['ijazah_end', 525_000]]);
     });
 
-    it('a half paid is not asked back: lessons worth less than it end at nothing', () => {
-      expect(amounts(tenHeld(2, [HALF]))).toEqual([]);
-    });
-
-    it('each month’s absences by its own order: 40 sessions, the last 4 missed, 4 × 166.25', () => {
+    it('by months, 40 sessions, the last 4 missed: nothing comes off', () => {
       const input = programmeFacts({
         orders: [ASSESSMENT, ...monthsAfterFee(10)],
         status: 'completed',
@@ -2443,8 +2291,8 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
         one.sequenceNumber > 37 ? { ...one, outcome: 'student_no_show' } : one,
       );
       expect(amounts({ ...input, sessions })).toEqual([
-        ['ijazah_half', 175_000, 0],
-        ['ijazah_end', 525_000 - 66_500, 66_500],
+        ['ijazah_half', 175_000],
+        ['ijazah_end', 525_000],
       ]);
     });
   });
