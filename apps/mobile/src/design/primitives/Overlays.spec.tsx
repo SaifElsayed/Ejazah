@@ -121,6 +121,9 @@ describe('Sheet', () => {
           while (node !== null && node.type !== 'RCTScrollView') node = node.parent;
           return node !== null;
         };
+        // 002:T283: it scrolls to the sheet's own edges, so a chosen day's shadow is not cut at its side.
+        const body = nodesOf(rendered).find((node) => node.type === 'RCTScrollView');
+        expect(styleOf(body ?? { props: {} })['marginHorizontal']).toBe(-tokens.layout.gutter);
         expect(scrolls('الأيام')).toBe(true);
         expect(scrolls('اختر موعدك')).toBe(false);
         expect(scrolls('مرتان أسبوعيًا')).toBe(false);

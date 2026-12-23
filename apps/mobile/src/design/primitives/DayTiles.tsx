@@ -4,8 +4,8 @@
 // disabled. A row that scrolls sideways when the screen is narrow. No motion: the lift is a place,
 // not an animation, so reduce-motion has nothing to stop.
 // T283 (the owner, on the tiles beside the design's): the name bold, the date on the design's own line,
-// the dots drawn rather than typed, so they stand full and near the date and the three sit in the
-// middle of the tile, its corner 18 and its green shadow whole; the date follows the phone's text size.
+// the dots drawn rather than typed, so they stand full, each part at the height the frame gives it,
+// the tile's corner 18 and its green shadow whole; the date follows the phone's text size.
 import { Pressable, ScrollView, View } from 'react-native';
 
 import { useTheme } from '../theme';
@@ -32,6 +32,8 @@ export interface DayTilesProps extends Required<Accessible> {
 const TILE_WIDTH = space['12'] + space['2'];
 /** The frame's 74: a 64 step and a 10 one. */
 const TILE_HEIGHT = space['16'] + space['stack-block'];
+/** The line the day's name stands on, 18: the frame's 11 by 1.7. */
+const NAME_LINE = space['4'] + space.half;
 /** Many dots go to a second line, never widening the tile. */
 const DOTS_WIDTH = TILE_WIDTH - space['4'];
 /** What the chosen tile's shadow needs around the strip (`.dtl`'s padding), given back outside it. */
@@ -88,7 +90,13 @@ export function DayTiles({ days, accessibilityLabel }: DayTilesProps) {
                 down ? pressed : null,
               ]}
             >
-              <Words variant="micro" weight="bold" color={ink} numberOfLines={1}>
+              <Words
+                variant="micro"
+                weight="bold"
+                color={ink}
+                numberOfLines={1}
+                style={{ lineHeight: NAME_LINE }}
+              >
                 {tile.day}
               </Words>
               <Words
@@ -107,6 +115,8 @@ export function DayTiles({ days, accessibilityLabel }: DayTilesProps) {
                   flexWrap: 'wrap',
                   justifyContent: 'center',
                   alignItems: 'center',
+                  // A row that may wrap keeps its one line at the top unless told.
+                  alignContent: 'center',
                   gap: border.hairline + space.half,
                   minHeight: space['stack-block'],
                   maxWidth: DOTS_WIDTH,

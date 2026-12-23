@@ -469,8 +469,12 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                         <>
                           <SheetScroll.Provider value={scrollReport}>
                             <SheetScrollView
-                              style={{ flex: 1 }}
-                              contentContainerStyle={{ gap: space['4'] }}
+                              // To the sheet's own edges, as above (T283: the chosen day's shadow).
+                              style={{ flex: 1, marginHorizontal: -layout.gutter }}
+                              contentContainerStyle={{
+                                gap: space['4'],
+                                paddingHorizontal: layout.gutter,
+                              }}
                               keyboardShouldPersistTaps="handled"
                             >
                               {children}

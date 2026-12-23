@@ -44,6 +44,12 @@ describe('DayTiles (002:T235)', () => {
             expect(styleOf(dot)['backgroundColor']).toBe(colour(scheme, 'primary'));
           }
           expect(styleOf(chosen)).toMatchObject({ borderRadius: 18, minWidth: 56, minHeight: 74 });
+          // Its one line of dots stands in the middle of its place, not at the top against the date.
+          expect(styleOf(dotsOf('السبت 12')[0]!.parent!)).toMatchObject({
+            minHeight: 10,
+            alignContent: 'center',
+          });
+          expect(styleOf(screen.getByText('السبت'))['lineHeight']).toBe(18);
           expect(chosen.props.accessibilityState).toMatchObject({ selected: true });
           expect(styleOf(chosen)['backgroundColor']).toBe(colour(scheme, 'primary'));
           const other = screen.getByRole('button', { name: 'الأحد 13' });
