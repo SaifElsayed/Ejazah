@@ -63,6 +63,7 @@ import {
   REQUEUE_AFTER_SETTING,
   REQUEUE_MAX_AGE_SETTING,
   sendReminder,
+  WAITING_PUSH_SETTING,
 } from '../../apps/api/src/jobs/send-reminder.js';
 import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
 import { createPushRecipients } from '../../apps/api/src/modules/identity/index.js';
@@ -147,6 +148,9 @@ const PLANNED: Readonly<Record<NotificationKind, number>> = {
   // 006:T079's two too.
   programme_offer_requested: 0,
   programme_offer_late: 0,
+  // 005:T052's two too: `send-reminder.spec.ts` holds them.
+  session_teacher_waiting: 0,
+  session_student_waiting: 0,
 };
 const MILLISECONDS_PER_SECOND = 1000;
 const PUSH_TOKEN_COLUMN = 'device_push_tokens.token_encrypted';
@@ -175,6 +179,7 @@ const SEEDED: Record<string, unknown> = {
   [REMINDER_OFFSETS_SETTING]: [1440, 15],
   [REQUEUE_AFTER_SETTING]: 5,
   [REQUEUE_MAX_AGE_SETTING]: 30,
+  [WAITING_PUSH_SETTING]: 2,
   // 004:T090: the move request's notice, lead, week and switch.
   ...MOVE_REQUEST_SEEDED,
 };
@@ -599,6 +604,7 @@ beforeAll(async () => {
     recipients: createPushRecipients({ database, cipher }),
     push,
     render: pushCopyRenderer({ ar: copyOf('ar'), en: copyOf('en') }),
+    settings: seeded,
     log: SILENT,
     clock,
   });

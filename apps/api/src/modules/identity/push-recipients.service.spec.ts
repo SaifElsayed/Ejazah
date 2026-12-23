@@ -57,6 +57,8 @@ describe('PushRecipients.targetsOf', () => {
     const recipient = await recipients.targetsOf(userId);
 
     expect(recipient?.language).toBe('en');
+    // 005:T052: the title of the waiting push is written by it.
+    expect(recipient?.gender).toBe('female');
     expect(
       [...(recipient?.targets ?? [])].sort((a, b) => a.platform.localeCompare(b.platform)),
     ).toEqual([
@@ -67,7 +69,11 @@ describe('PushRecipients.targetsOf', () => {
 
   it('gives a live user with no device no target, in the user’s language', async () => {
     const { userId } = await createAccount(database);
-    await expect(recipients.targetsOf(userId)).resolves.toEqual({ language: 'ar', targets: [] });
+    await expect(recipients.targetsOf(userId)).resolves.toEqual({
+      language: 'ar',
+      gender: 'female',
+      targets: [],
+    });
   });
 
   it('gives nothing for a deleted user', async () => {

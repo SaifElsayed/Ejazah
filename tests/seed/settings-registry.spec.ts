@@ -899,8 +899,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
-    // 004:T109: + attendance_wait_minutes (181 + 1).
-    expect(registryKeys).toHaveLength(184);
+    // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
+    expect(registryKeys).toHaveLength(185);
   });
 });
 
@@ -962,8 +962,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
-    // 004:T109: + attendance_wait_minutes (181 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(184);
+    // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(185);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1353,6 +1353,28 @@ describe('attendance_wait_minutes (004:T109)', () => {
     expect(settingRefusal(KEY, 0)).toBeUndefined();
     expect(settingRefusal(KEY, -1)).toBe('invalid');
     expect(settingRefusal(KEY, 2.5)).toBe('invalid');
+  });
+});
+
+// 005:T052 (SRS §3.14's row of 2026-12-24, DEC-192): the push that the other party waits, 0 (none) or
+// more whole minutes after the start, default 2 (184 → 185).
+describe('session_waiting_push_minutes (005:T052)', () => {
+  const KEY = 'session_waiting_push_minutes';
+
+  it('is whole minutes, default 2, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'minutes',
+      group: SETTINGS_REGISTRY['join_window_minutes']?.group,
+      default: 2,
+      srsRow: 'Push to a party who has not entered while the other waits (minutes after start)',
+    });
+    expect(seeded.get(KEY)).toBe(2);
+  });
+
+  it('takes 0, which sends none, and refuses -1 and a fraction', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
   });
 });
 

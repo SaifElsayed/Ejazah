@@ -421,6 +421,8 @@
         "programme_offer_received",
         "programme_offer_requested",
         "session_reminder",
+        "session_student_waiting",
+        "session_teacher_waiting",
         "teacher_application_status_changed"
       ],
       "OrderKind": ["assessment", "instalment", "package", "rest_in_full"],

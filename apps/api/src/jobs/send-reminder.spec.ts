@@ -8,7 +8,10 @@
 //      only, and its row, on one transaction that binds its own after-commit list, so the push is
 //      queued only after the commit and a refused row rolls its notification back. The sessions are
 //      read a page at a time, bounded by `now < scheduled_end_at <= now + maxOffset + maxLength`.
-//   2. THE RE-SEND (Q-N4 (a)). Every notification with `pushed_at` NULL created in
+//   2. THE PUSH THAT THE OTHER PARTY WAITS (005:T052; SRS DEC-192): from `session_waiting_push_minutes`
+//      after the start and before the join window ends, once a session, to whoever never entered while
+//      the other is in the room.
+//   3. THE RE-SEND (Q-N4 (a)). Every notification with `pushed_at` NULL created in
 //      `[now − notification_requeue_max_age_minutes, now − notification_requeue_after_minutes)` is
 //      queued again under its own id, a page at a time, one info line per page. An empty window
 //      (`after >= max_age`) queues nothing, says so once, and never throws.
@@ -26,12 +29,15 @@ import type { Transaction } from '../platform/db/prisma.repository.js';
 import { SettingError, type SettingsReader } from '../platform/settings/settings-reader.js';
 import { runOnceAndTwice } from './double-run.js';
 import {
+  JOIN_WINDOW_SETTING,
   REMINDER_OFFSETS_SETTING,
   type ReminderSteps,
   REQUEUE_AFTER_SETTING,
   REQUEUE_MAX_AGE_SETTING,
   SEND_REMINDER,
   sendReminder,
+  WAITING_OFFSET,
+  WAITING_PUSH_SETTING,
 } from './send-reminder.js';
 
 const NOW = new Date('2026-11-18T08:00:00.000Z');
@@ -116,12 +122,16 @@ interface Settings {
   readonly offsets?: unknown;
   readonly after?: unknown;
   readonly maxAge?: unknown;
+  readonly waiting?: unknown;
+  readonly joinWindow?: unknown;
 }
 
 function settingsOf({
   offsets = [1440, 15],
   after = 5,
   maxAge = 30,
+  waiting = 2,
+  joinWindow = 10,
 }: Settings = {}): SettingsReader & {
   keys: string[];
 } {
@@ -129,6 +139,8 @@ function settingsOf({
     [REMINDER_OFFSETS_SETTING]: offsets,
     [REQUEUE_AFTER_SETTING]: after,
     [REQUEUE_MAX_AGE_SETTING]: maxAge,
+    [WAITING_PUSH_SETTING]: waiting,
+    [JOIN_WINDOW_SETTING]: joinWindow,
   };
   return {
     keys: [],
@@ -148,6 +160,8 @@ interface WorldRows {
   readonly reminders?: Reminder[];
   readonly settings?: Settings;
   readonly pageSize?: number;
+  /** 005:T052: who never entered while the other is in the room, by session. */
+  readonly awaited?: ReadonlyMap<string, string>;
   /** Runs inside `insertReminder` before it reads the key: another run committing meanwhile. */
   readonly beforeInsert?: (row: Reminder, committed: Reminder[]) => void;
 }
@@ -158,12 +172,17 @@ function sweepWorld({
   reminders = [],
   settings = {},
   pageSize = 100,
+  awaited = new Map(),
   beforeInsert,
 }: WorldRows = {}) {
   /** The queue, by job id: a second add of one id is the same job. */
   const queued: string[] = [];
   const logs: { level: 'info' | 'warn'; fields: Record<string, unknown>; message: string }[] = [];
-  const asked: { sessions: unknown[]; resend: unknown[] } = { sessions: [], resend: [] };
+  const asked: { sessions: unknown[]; resend: unknown[]; awaited: string[][] } = {
+    sessions: [],
+    resend: [],
+    awaited: [],
+  };
   const committed = { notifications, reminders };
   let transactions = 0;
   let enqueuedDuringTransaction = 0;
@@ -222,6 +241,10 @@ function sweepWorld({
       committed.reminders
         .filter((row) => sessionIds.includes(row.sessionId))
         .map(({ sessionId, userId, offsetMinutes }) => ({ sessionId, userId, offsetMinutes })),
+    awaitedPartiesOf: async (_tx, page) => {
+      asked.awaited.push(page.map(({ id }) => id));
+      return new Map([...awaited].filter(([id]) => page.some((one) => one.id === id)));
+    },
     insertReminder: async (tx, row) => {
       beforeInsert?.(row, committed.reminders);
       const staged = stagedOf(tx);
@@ -505,12 +528,14 @@ describe('send-reminder (005:T017)', () => {
 
     expect(world.asked.sessions).toEqual([
       { after: NOW, upTo: at((1440 + 60) * MINUTE), cursor: undefined },
+      // 005:T052: then the sessions begun two minutes ago or more, still on.
+      { after: NOW, upTo: at((60 - 2) * MINUTE), cursor: undefined },
     ]);
   });
 
   it('reads the sessions a page at a time, in id order after the last one read', async () => {
     const sessions = [session(at(20 * MINUTE)), session(at(30 * MINUTE)), session(at(40 * MINUTE))];
-    const world = sweepWorld({ sessions, settings: { offsets: [1440] }, pageSize: 2 });
+    const world = sweepWorld({ sessions, settings: { offsets: [1440], waiting: 0 }, pageSize: 2 });
 
     await run(world);
 
@@ -522,7 +547,10 @@ describe('send-reminder (005:T017)', () => {
   });
 
   it('reads no session when no offset is set, and says so', async () => {
-    const world = sweepWorld({ sessions: [session(at(10 * MINUTE))], settings: { offsets: [] } });
+    const world = sweepWorld({
+      sessions: [session(at(10 * MINUTE))],
+      settings: { offsets: [], waiting: 0 },
+    });
 
     await run(world);
 
@@ -656,14 +684,84 @@ describe('send-reminder: the re-send of a lost enqueue (005:T017, Q-N4 (a), SRS 
     },
   );
 
-  it('reads its three settings on every run', async () => {
+  it('reads its five settings on every run', async () => {
     const world = sweepWorld();
 
     await run(world);
 
     expect([...world.settings.keys].sort()).toEqual(
-      [REMINDER_OFFSETS_SETTING, REQUEUE_AFTER_SETTING, REQUEUE_MAX_AGE_SETTING].sort(),
+      [
+        REMINDER_OFFSETS_SETTING,
+        REQUEUE_AFTER_SETTING,
+        REQUEUE_MAX_AGE_SETTING,
+        WAITING_PUSH_SETTING,
+        JOIN_WINDOW_SETTING,
+      ].sort(),
     );
+  });
+});
+
+// 005:T052 (SRS DEC-192; the owner, 2026-12-24): «الشيخ في انتظارك».
+describe('send-reminder: the push that the other party waits (005:T052)', () => {
+  const begun = (seconds: number) => session(at(-seconds));
+  const waitingOf = (world: World) =>
+    world.committed.notifications
+      .filter(({ type }) => type !== 'session_reminder')
+      .map(({ userId, type, payload }) => ({ userId, type, payload }));
+
+  it.each([
+    [STUDENT, 'session_teacher_waiting'],
+    [TEACHER, 'session_student_waiting'],
+  ])('tells %s, who never entered, of the one who waits: %s, ids only', async (userId, type) => {
+    const s = begun(2 * MINUTE);
+    const world = sweepWorld({ sessions: [s], awaited: new Map([[s.id, userId]]) });
+    await run(world);
+    const payload = { sessionId: s.id, enrollmentId: s.enrollmentId };
+    expect(waitingOf(world)).toEqual([{ userId, type, payload }]);
+    expect(remindersOf(world)).toEqual([`${s.id} ${userId} ${String(WAITING_OFFSET)}`]);
+    expect(world.queued).toEqual(world.committed.notifications.map(({ id }) => id));
+    expect(world.traces).toEqual([
+      [`key share ${[TEACHER, STUDENT].sort().join(' ')}`, `notification ${userId}`],
+    ]);
+  });
+
+  it('tells once a session, whatever the minutes become', async () => {
+    const s = begun(3 * MINUTE);
+    const reminders: Reminder[] = [];
+    const awaited = new Map([[s.id, STUDENT]]);
+    const first = sweepWorld({ sessions: [s], awaited, reminders });
+    await run(first);
+    const second = sweepWorld({ sessions: [s], awaited, reminders, settings: { waiting: 1 } });
+    await run(second);
+    expect([waitingOf(first).length, waitingOf(second).length]).toEqual([1, 0]);
+    expect(second.asked.awaited).toEqual([[]]);
+  });
+
+  it('asks only of sessions begun that long ago whose join window is still open', async () => {
+    const [early, due, last, closed] = [
+      begun(2 * MINUTE - SECOND),
+      begun(2 * MINUTE),
+      begun(10 * MINUTE - SECOND),
+      begun(10 * MINUTE),
+    ];
+    const world = sweepWorld({ sessions: [early, due, last, closed] });
+    await run(world);
+    expect(world.asked.awaited).toEqual([[due.id, last.id]]);
+  });
+
+  it('tells nobody when nobody waits, and asks nothing with the setting at 0', async () => {
+    const s = begun(2 * MINUTE);
+    const none = sweepWorld({ sessions: [s] });
+    await run(none);
+    expect(none.committed.notifications).toEqual([]);
+    const off = sweepWorld({
+      sessions: [s],
+      awaited: new Map([[s.id, STUDENT]]),
+      settings: { waiting: 0 },
+    });
+    await run(off);
+    expect(off.asked.awaited).toEqual([]);
+    expect(off.committed.notifications).toEqual([]);
   });
 });
 

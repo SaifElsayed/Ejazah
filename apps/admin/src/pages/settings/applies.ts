@@ -92,6 +92,7 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'dispute_window_hours',
     'slot_release_buffer_weeks',
     'reminder_offsets_minutes',
+    'session_waiting_push_minutes',
     'terms_notice_days',
     'enrollment_restore_window_days',
     'ban_restore_window_days',

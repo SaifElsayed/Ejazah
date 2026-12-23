@@ -42,6 +42,10 @@ export const NOTIFICATION_KINDS = [
   // 006:T079 (SRS DEC-183): the teacher asked to write the offer, then told it is late.
   'programme_offer_requested',
   'programme_offer_late',
+  // 005:T052 (SRS DEC-192): the other party waits in the session's room, told to the student, and to
+  // the teacher.
+  'session_teacher_waiting',
+  'session_student_waiting',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

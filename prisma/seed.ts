@@ -102,6 +102,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['join_window_minutes', 10],
   // 004:T109 (SRS DEC-189).
   ['attendance_wait_minutes', 5],
+  // 005:T052 (SRS DEC-192).
+  ['session_waiting_push_minutes', 2],
   ['minimum_connection_seconds', 60],
   ['early_join_lead_minutes', 2],
   ['dispute_window_hours', 72],

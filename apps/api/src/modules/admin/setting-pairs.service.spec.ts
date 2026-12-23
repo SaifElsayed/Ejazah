@@ -23,6 +23,7 @@ const SEEDED: Readonly<Record<string, unknown>> = {
   attendance_threshold_pct: 70,
   minimum_connection_seconds: 60,
   attendance_wait_minutes: 5,
+  session_waiting_push_minutes: 2,
   move_request_notice_hours: 12,
   move_request_earliest_lead_hours: 24,
   first_session_lead_hours: 12,
@@ -134,6 +135,9 @@ const REFUSED: readonly Row[] = [
     8,
     9,
   ],
+  // 005:T052: sent a minute before the join window ends at the latest.
+  ['pair_waiting_push_window', {}, 'session_waiting_push_minutes', 9, 10],
+  ['pair_waiting_push_window', {}, 'join_window_minutes', 3, 2],
   ['pair_connection_threshold', {}, 'minimum_connection_seconds', 1260, 1261],
   [
     'pair_connection_threshold',

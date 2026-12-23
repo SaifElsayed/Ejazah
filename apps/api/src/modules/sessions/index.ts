@@ -762,6 +762,8 @@ export async function partyOfSession(
 // the scheduled sessions ending in a window, through ERD §14's partial index on scheduled sessions;
 // no lock (the sweep reads the committed instants, so a recomputed start is honoured).
 export { scheduledEndingWithin, type SessionToRemind } from './sessions.repository.js';
+// 005:T052 (SRS DEC-192): and whom a session that began still waits for, from the recorded events.
+export { awaitedPartiesOf } from './participant-events.repository.js';
 
 // 003:T129 (SRS DEC-111; the owner's «موافق (أ)» of 2026-11-29): catalog's `MakeupTimeBookings`
 // port's answer, the earliest scheduled make-up booked on each make-up time, bound by `main.ts`.

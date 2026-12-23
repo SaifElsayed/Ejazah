@@ -1168,6 +1168,8 @@ Backs both push delivery and the notification centre (FR-NOTIF-1/2).
 
 **Re-pointed 2026-11-17 (Phase 4, `specs/005-certification` R-406; SRS DEC-70, DEC-71; changelog row 50).** v1.0 sends seven kinds, all already in `type`: `session_reminder`, `cancellation_requested`, `cancellation_request_accepted`, `cancellation_request_declined`, `payment_confirmed`, `payment_failed`, `payment_expired`. So v1.0 runs no enum migration. The twelve members of ADR 0021 and the fourteen of Phase 3 named above (changelog rows 2, 22, 27 and 30) are named here only; their enum migration moves to v1.1 with the notification centre (`specs/005-certification/tasks.md` T029).
 
+**Amended 2026-12-24 (005:T052; SRS DEC-192; changelog row 138).** `type` gains, at its end, `session_teacher_waiting` (to the student) and `session_student_waiting` (to the teacher): the other party waits in the session's room, told once a session.
+
 ### `session_reminders`
 
 Phase 4 (2026-11-17, `specs/005-certification/data-model.md`; R-407; changelog row 48). The reminder sweep's record: each (session, user, offset) is reminded once, and a run after downtime catches up. Owned by `notifications`. The sweep reads `sessions` through §14's `sessions (scheduled_end_at) WHERE status = 'scheduled'` index, so this table adds no index beyond its key and its foreign keys'.
@@ -1176,8 +1178,8 @@ Phase 4 (2026-11-17, `specs/005-certification/data-model.md`; R-407; changelog r
 |---|---|---|
 | session_id | FK → sessions | Primary key (`session_id`, `user_id`, `offset_minutes`) |
 | user_id | FK → users | |
-| offset_minutes | int | One of the setting `reminder_offsets_minutes` |
-| notification_id | FK → notifications | The `session_reminder` notification it recorded |
+| offset_minutes | int | One of the setting `reminder_offsets_minutes`; 0 for the one push that the other party waits in the session (005:T052, changelog row 138) |
+| notification_id | FK → notifications | The `session_reminder` notification it recorded, or the waiting push's (offset 0) |
 | created_at | timestamptz | |
 
 ## 12. Admin and platform kernel
@@ -2215,3 +2217,4 @@ Amended on 2026-12-22 by batch DC-B's migrations commit (`specs/002-identity/tas
 | 135 | §5 `programmes.offer_closes_at`, `offer_asked_at`, `offer_reminded_at`; `programme_requests.reported_at`; §10 `notifications.type` gains `programme_offer_requested` and `programme_offer_late`, at the end; §15 rule 129. Every column nullable and NULL on every existing row | `20261223100000_open_offer` (006:T079) |
 | 136 | §5 `programmes.fee_from_enrollment_id`, nullable and NULL on every existing row, its foreign key and index; §15 rule 130 | `20261223200000_fee_carried` (006:T080) |
 | 137 | §2 `user_sessions.revoked_reason` gains `signed_in_elsewhere`, at the end; no row rewritten | `20261223210000_signed_in_elsewhere` (002:T284) |
+| 138 | §11 `notifications.type` gains `session_teacher_waiting` and `session_student_waiting`, at the end; `session_reminders.offset_minutes` may be 0, the push that the other party waits. No row rewritten | `20261224100000_party_waiting` (005:T052) |

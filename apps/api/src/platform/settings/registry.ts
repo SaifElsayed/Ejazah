@@ -410,6 +410,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     5,
     { min: 0 },
   ),
+  // 005:T052 (SRS DEC-192): 0 sends none.
+  session_waiting_push_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Push to a party who has not entered while the other waits (minutes after start)',
+    2,
+    { min: 0 },
+  ),
   minimum_connection_seconds: whole(
     wholeNonNegative,
     'seconds',

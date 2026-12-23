@@ -19,6 +19,9 @@
 //
 // 006:T079 (SRS DEC-183): the teacher's two of an awaited offer open the offer's page, which leaves for
 // the enrollment once there is no offer to write.
+//
+// 005:T052 (SRS DEC-192): the push that the other party waits is true for minutes, a row stays: its words
+// are of what stays true, that the other entered first (`notifications.centre.kind.sessionBegan`).
 import type { NotificationItem } from '@ijazah/contracts';
 
 import type { IconName } from '../../../design/primitives';
@@ -31,6 +34,14 @@ export interface KindWords {
   readonly tone: 'success' | 'warning';
   readonly opens: 'session' | 'enrollment' | 'failedPayment' | 'offer' | 'nothing';
 }
+
+const SESSION_BEGAN: KindWords = {
+  title: 'notifications.centre.kind.sessionBegan.title',
+  body: 'notifications.centre.kind.sessionBegan.body',
+  icon: 'clock',
+  tone: 'warning',
+  opens: 'session',
+};
 
 const KINDS: Readonly<Record<string, KindWords>> = {
   session_reminder: {
@@ -110,6 +121,8 @@ const KINDS: Readonly<Record<string, KindWords>> = {
     tone: 'warning',
     opens: 'offer',
   },
+  session_teacher_waiting: SESSION_BEGAN,
+  session_student_waiting: SESSION_BEGAN,
 };
 
 const OTHER: KindWords = {

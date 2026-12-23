@@ -117,12 +117,13 @@ export class DeviceTokensRepository {
   /** A live account's `preferred_language` and its devices, by id; null for a deleted or unknown one. */
   async recipientOf(userId: string): Promise<{
     readonly language: 'ar' | 'en';
+    readonly gender: 'male' | 'female';
     readonly devices: readonly DeviceTokenRow[];
   } | null> {
     const [user, devices] = await Promise.all([
       this.#database.user.findUnique({
         where: { id: userId },
-        select: { preferredLanguage: true },
+        select: { preferredLanguage: true, gender: true },
       }),
       this.#database.devicePushToken.findMany({
         where: { userId },
@@ -131,6 +132,6 @@ export class DeviceTokensRepository {
       }),
     ]);
     if (user === null) return null;
-    return { language: user.preferredLanguage, devices };
+    return { language: user.preferredLanguage, gender: user.gender, devices };
   }
 }

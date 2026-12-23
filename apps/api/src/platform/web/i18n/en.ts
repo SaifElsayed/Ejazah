@@ -95,6 +95,16 @@ export const en = {
         body: 'Open the app to see the offer before its time runs out.',
         title: 'Your enrollment offer arrived',
       },
+      session_teacher_waiting: {
+        body: 'Your session has started. Open the app to join.',
+        title: 'The Shaykh is waiting for you',
+        titleFemale: 'The Muallimah is waiting for you',
+      },
+      session_student_waiting: {
+        body: 'Your session has started. Open the app to join.',
+        title: 'Your student is waiting for you',
+        titleFemale: 'Your student is waiting for you',
+      },
       programme_offer_requested: {
         body: 'One of your students is waiting for your enrollment offer. Open the app for the details.',
         title: 'Time to send the offer',

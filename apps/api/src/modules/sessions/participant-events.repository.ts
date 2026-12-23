@@ -13,6 +13,9 @@
 // it. A tie to the second ends the connection, as the attendance rules read one
 // (`attendance.rules.ts`, `connectionSpans`), the provider's instants being whole seconds (R-304).
 //
+// 005:T052 (SRS DEC-192): whom each of some sessions still waits for, `awaitedPartiesOf`: the party who
+// never entered while the other is in the room, by the same rule.
+//
 // 002:T285 (SRS DEC-190): the lessons a person's room is open for now, `openRoomSessionsOf`, which
 // `lesson-presence.ts` asks `inRoomOf` of.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -56,6 +59,16 @@ export async function inRoomOf(
     where: { sessionId, OR: [{ userId }, { eventType: 'room_ended' }] },
     select: { eventType: true, userId: true, connectionRef: true, occurredAt: true },
   });
+  return isInRoom(rows, userId);
+}
+
+type PresenceRow = Pick<
+  ParticipantEventRow,
+  'eventType' | 'userId' | 'connectionRef' | 'occurredAt'
+>;
+
+/** R-304's per-connection rule over one session's rows (the head). */
+function isInRoom(rows: readonly PresenceRow[], userId: string): boolean {
   const ended = rows.filter((row) => row.eventType === 'room_ended');
   const left = rows.filter((row) => row.eventType === 'left' && row.userId === userId);
   const endedFrom = (joinedAt: Date, among: readonly { readonly occurredAt: Date }[]) =>
@@ -70,6 +83,41 @@ export async function inRoomOf(
         left.filter(({ connectionRef }) => connectionRef === joined.connectionRef),
       ),
   );
+}
+
+/**
+ * 005:T052 (SRS DEC-192): of `sessions`, the ones where a party is alone in the room and the other has
+ * never entered it, by session: the id of who is awaited. One statement for them all, no lock, over the
+ * `session_id` index; a hint from what the video provider reported, as `inRoomOf` is.
+ */
+export async function awaitedPartiesOf(
+  tx: Pick<Transaction, 'sessionParticipantEvent'>,
+  sessions: readonly {
+    readonly id: string;
+    readonly teacherUserId: string;
+    readonly studentUserId: string;
+  }[],
+): Promise<ReadonlyMap<string, string>> {
+  if (sessions.length === 0) return new Map();
+  const events = await tx.sessionParticipantEvent.findMany({
+    where: { sessionId: { in: sessions.map(({ id }) => id) } },
+    select: {
+      sessionId: true,
+      eventType: true,
+      userId: true,
+      connectionRef: true,
+      occurredAt: true,
+    },
+  });
+  const awaited = new Map<string, string>();
+  for (const { id, teacherUserId, studentUserId } of sessions) {
+    const rows = events.filter(({ sessionId }) => sessionId === id);
+    const entered = (userId: string) =>
+      rows.some((row) => row.eventType === 'joined' && row.userId === userId);
+    if (!entered(studentUserId) && isInRoom(rows, teacherUserId)) awaited.set(id, studentUserId);
+    if (!entered(teacherUserId) && isInRoom(rows, studentUserId)) awaited.set(id, teacherUserId);
+  }
+  return awaited;
 }
 
 /**

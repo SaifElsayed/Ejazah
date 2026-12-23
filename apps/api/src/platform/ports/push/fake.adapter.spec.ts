@@ -41,8 +41,8 @@ describe('the push port (T119, contracts/ports.md)', () => {
     expect(withText).toBeDefined();
   });
 
-  it('takes the fixed title and body apart from the payload (T005, Q5 (a))', () => {
-    expectTypeOf<keyof PushMessage>().toEqualTypeOf<'title' | 'body'>();
+  it('takes the fixed title and body, and how long they are true, apart from the payload (T005, Q5 (a); T052)', () => {
+    expectTypeOf<keyof PushMessage>().toEqualTypeOf<'title' | 'body' | 'validForSeconds'>();
     expectTypeOf<PushPort['deliver']>().parameters.toEqualTypeOf<
       [PushTarget, PushPayload, PushMessage]
     >();

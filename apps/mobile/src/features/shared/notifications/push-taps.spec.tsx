@@ -123,6 +123,20 @@ describe('usePushTaps (002:T226)', () => {
     );
   });
 
+  // 005:T052 (SRS DEC-192).
+  it('the push that the teacher waits opens the session', async () => {
+    const waiting = tapOf('session_teacher_waiting', { sessionId: SESSION });
+    listing(waiting.item);
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await tap(waiting.response);
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/sessions/[id]',
+        params: { id: SESSION },
+      }),
+    );
+  });
+
   // 006:T079 (SRS DEC-183).
   it('the teacher’s two of an awaited offer open its page', async () => {
     const teacher: PushTaps = {

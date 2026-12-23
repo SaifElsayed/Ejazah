@@ -11,6 +11,8 @@
 //   - a cancelled session is reminded never;
 //   - the re-send's window over `notifications.created_at`: `[now − 30, now − 5)` minutes, edges
 //     included and excluded as written, a pushed row never;
+//   - THE PUSH THAT THE OTHER PARTY WAITS (005:T052; SRS DEC-192), over the recorded attendance events:
+//     to whoever never entered while the other is in the room, once a session;
 //   - THE LOCK ORDER (#148 Saif r1, Major 1; kernel.md's `send-reminder` row): a path holding the
 //     student's account `FOR UPDATE` and then asking for the teacher's account, or for the session,
 //     never deadlocks with a reminder, because each reminder's transaction key-shares both parties
@@ -31,12 +33,14 @@ import {
   TZDATA_RERESOLVE_SCOPE,
 } from '../../apps/api/src/jobs/reresolve-session-instants.js';
 import {
+  JOIN_WINDOW_SETTING,
   REMINDER_OFFSETS_SETTING,
   reminderSteps,
   type ReminderSteps,
   REQUEUE_AFTER_SETTING,
   REQUEUE_MAX_AGE_SETTING,
   sendReminder,
+  WAITING_PUSH_SETTING,
 } from '../../apps/api/src/jobs/send-reminder.js';
 import { createNotificationWriter } from '../../apps/api/src/modules/notifications/index.js';
 import {
@@ -104,6 +108,11 @@ afterAll(async () => {
     ]);
     await owner.query('DELETE FROM "session_reminders" WHERE user_id = ANY($1)', [users]);
     await owner.query('DELETE FROM "notifications" WHERE user_id = ANY($1)', [users]);
+    await owner.query(
+      `DELETE FROM "session_participant_events" WHERE session_id IN (
+         SELECT id FROM "sessions" WHERE teacher_user_id = ANY($1) OR student_user_id = ANY($1))`,
+      [users],
+    );
     await owner.query(
       `DELETE FROM "session_events" WHERE enrollment_id IN (
          SELECT id FROM "enrollments" WHERE teacher_user_id = ANY($1) OR student_user_id = ANY($1))`,
@@ -186,6 +195,8 @@ const settings: SettingsReader = {
       [REMINDER_OFFSETS_SETTING]: [1440, 15],
       [REQUEUE_AFTER_SETTING]: 5,
       [REQUEUE_MAX_AGE_SETTING]: 30,
+      [WAITING_PUSH_SETTING]: 2,
+      [JOIN_WINDOW_SETTING]: 10,
       idempotency_key_ttl_hours: 24,
     };
     if (!(key in values)) throw new Error(`unexpected setting ${key}`);
@@ -493,6 +504,113 @@ describe('send-reminder against a path holding the student first (#148 Saif r1, 
 
     expect(settled).toEqual({ reminder: { ok: true }, other: { ok: true } });
     expect(await remindersOf(sessionId, enrollment)).toEqual(bothOffsets(sessionId, enrollment.id));
+  });
+});
+
+// 005:T052 (SRS DEC-192; the owner, 2026-12-24): «الشيخ في انتظارك», over the events the video provider's
+// webhook writes.
+describe('send-reminder: the push that the other party waits, over the recorded events (005:T052)', () => {
+  /** A session that began at 08:00Z, its events as `[kind, who, minute after the start]`. */
+  async function begunSession(
+    events: readonly (readonly ['joined' | 'left' | 'room_ended', 'teacher' | 'student', number])[],
+  ) {
+    const enrollment = await committedEnrollment();
+    const sessionId = await committedSession(enrollment, {
+      day: '2062-04-03',
+      startLocal: '10:00:00',
+      startsAt: '2062-04-03T08:00:00Z',
+      endsAt: '2062-04-03T09:00:00Z',
+    });
+    for (const [kind, who, minute] of events) {
+      const ended = kind === 'room_ended';
+      await insertRow(setup, 'session_participant_events', {
+        session_id: sessionId,
+        user_id: ended ? null : who === 'teacher' ? enrollment.teacherId : enrollment.studentId,
+        event_type: kind,
+        connection_ref: ended ? null : `${who}-1`,
+        occurred_at: `2062-04-03T08:0${String(minute)}:00Z`,
+        provider_event_id: `spec_t052_${randomUUID()}`,
+      });
+    }
+    return { enrollment, sessionId };
+  }
+  const toldOf = async ({ teacherId, studentId }: Enrollment) => {
+    const { rows } = await setup.query<{ user_id: string; type: string }>(
+      `SELECT user_id, type::text AS type FROM "notifications"
+        WHERE user_id = ANY($1) AND type::text LIKE 'session_%_waiting'`,
+      [[teacherId, studentId]],
+    );
+    return rows.map(({ user_id, type }) => [user_id === teacherId ? 'teacher' : 'student', type]);
+  };
+
+  it.each([
+    ['the teacher', 'teacher', 'student', 'session_teacher_waiting'],
+    ['the student', 'student', 'teacher', 'session_student_waiting'],
+  ] as const)(
+    '%s inside: the other is told, once over three runs',
+    async (_n, inside, other, type) => {
+      const { enrollment, sessionId } = await begunSession([['joined', inside, 0]]);
+
+      const early = sweepAt('2062-04-03T08:01:59Z');
+      await early.run();
+      expect(await toldOf(enrollment)).toEqual([]);
+
+      for (const minute of ['02', '03', '09']) await sweepAt(`2062-04-03T08:${minute}:00Z`).run();
+      expect(await toldOf(enrollment)).toEqual([[other, type]]);
+      expect(
+        (await remindersOf(sessionId, enrollment)).filter(({ offset }) => offset === 0),
+      ).toEqual([
+        {
+          user: other,
+          offset: 0,
+          notificationOfSameUser: true,
+          payload: { session_id: sessionId, enrollment_id: enrollment.id },
+        },
+      ]);
+    },
+  );
+
+  it.each([
+    [
+      'both are inside',
+      [
+        ['joined', 'teacher', 0],
+        ['joined', 'student', 1],
+      ],
+    ],
+    [
+      'the one who entered left',
+      [
+        ['joined', 'teacher', 0],
+        ['left', 'teacher', 1],
+      ],
+    ],
+    [
+      'the other entered and left',
+      [
+        ['joined', 'teacher', 0],
+        ['joined', 'student', 0],
+        ['left', 'student', 1],
+      ],
+    ],
+    [
+      'the room ended',
+      [
+        ['joined', 'teacher', 0],
+        ['room_ended', 'teacher', 1],
+      ],
+    ],
+    ['nobody entered', []],
+  ] as const)('tells nobody when %s', async (_case, events) => {
+    const { enrollment } = await begunSession(events);
+    await sweepAt('2062-04-03T08:03:00Z').run();
+    expect(await toldOf(enrollment)).toEqual([]);
+  });
+
+  it('tells nobody once the join window ended', async () => {
+    const { enrollment } = await begunSession([['joined', 'teacher', 9]]);
+    await sweepAt('2062-04-03T08:10:00Z').run();
+    expect(await toldOf(enrollment)).toEqual([]);
   });
 });
 

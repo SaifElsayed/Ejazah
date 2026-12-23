@@ -852,6 +852,9 @@ enum NotificationType {
   // 006:T079: the teacher asked to write the offer, then told it is late.
   programme_offer_requested
   programme_offer_late
+  // 005:T052: the other party waits in the session's room: told to the student, then to the teacher.
+  session_teacher_waiting
+  session_student_waiting
 
   @@map("notification_type")
 }

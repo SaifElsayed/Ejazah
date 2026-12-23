@@ -135,9 +135,17 @@ export class ExpoPushAdapter implements PushPort {
   async deliver(target: PushTarget, payload: PushPayload, message: PushMessage): Promise<void> {
     assertPushTarget(target);
     assertPushPayload(payload);
+    const { title, body, validForSeconds } = message;
     const answer = ticketAnswer.safeParse(
       await this.#post(SEND_URL, [
-        { to: target.token, title: message.title, body: message.body, data: payload },
+        {
+          to: target.token,
+          title,
+          body,
+          data: payload,
+          // 005:T052: Expo's default is `normal` on Android, which a sleeping phone may hold back.
+          ...(validForSeconds === undefined ? {} : { priority: 'high', ttl: validForSeconds }),
+        },
       ]),
     );
     if (!answer.success) throw new PushRequestError('unreadable');

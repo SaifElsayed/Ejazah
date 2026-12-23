@@ -726,6 +726,10 @@
     "centre": {
       "emptyTeacher": "We will tell you here about anything new in your sessions and your students’ requests.",
       "kind": {
+        "sessionBegan": {
+          "body": "The other party joined the session before you.",
+          "title": "Your session began"
+        },
         "certificate_name_requested": {
           "body": "{you, select, female {The Muallimah asked to issue your ijazah. Write your name as you want it on the certificate.} male {The Shaykh asked to issue your ijazah. Write your name as you want it on the certificate.} other {Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.}}",
           "title": "Your name on the certificate"
@@ -769,6 +773,7 @@
         "payBefore": "Pay before {by}",
         "paidFirst": "{package} · first session {first}",
         "offer": "{gender, select, female {The Muallimah’s offer arrived} other {The Shaykh’s offer arrived}}",
+        "entered": "{name} joined the session before you",
         "writeOffer": "Write the offer and send it.",
         "certificateName": "Write your name as you want it on the certificate."
       }
@@ -829,6 +834,16 @@
       "programme_offer_received": {
         "body": "Open the app to see the offer before its time runs out.",
         "title": "Your enrollment offer arrived"
+      },
+      "session_teacher_waiting": {
+        "body": "Your session has started. Open the app to join.",
+        "title": "The Shaykh is waiting for you",
+        "titleFemale": "The Muallimah is waiting for you"
+      },
+      "session_student_waiting": {
+        "body": "Your session has started. Open the app to join.",
+        "title": "Your student is waiting for you",
+        "titleFemale": "Your student is waiting for you"
       },
       "programme_offer_requested": {
         "body": "One of your students is waiting for your enrollment offer. Open the app for the details.",

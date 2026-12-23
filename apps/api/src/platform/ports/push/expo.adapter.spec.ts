@@ -70,6 +70,19 @@ describe('the Expo push adapter: the request (T005, R-405)', () => {
     expect(sent[0]?.init.signal).toBeInstanceOf(AbortSignal);
   });
 
+  it('a push true for a while wakes the phone, and is dropped once that passes (005:T052)', async () => {
+    const { fetch, sent } = fakeFetch(ok('receipt-1'));
+
+    await new ExpoPushAdapter({ fetch }).deliver(phone, payload, {
+      ...message,
+      validForSeconds: 420,
+    });
+
+    expect(bodyOf(sent[0] as Sent)).toEqual([
+      { to: phone.token, ...message, data: payload, priority: 'high', ttl: 420 },
+    ]);
+  });
+
   it('sends EXPO_ACCESS_TOKEN as a bearer when it is set', async () => {
     const { fetch, sent } = fakeFetch(ok('receipt-1'));
 

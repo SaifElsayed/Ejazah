@@ -51,6 +51,7 @@ const SETTINGS: Record<string, unknown> = {
   attendance_threshold_pct: 70,
   join_window_minutes: 10,
   attendance_wait_minutes: 5,
+  session_waiting_push_minutes: 2,
   minimum_connection_seconds: 60,
   early_join_lead_minutes: 2,
   dispute_window_hours: 72,
@@ -546,7 +547,7 @@ describe('the seed (T074)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
     // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
-    // programme_offer_quiet_days (176 + 2).
-    expect(counts).toEqual([{ subjects: '5', settings: '184', admins: '1' }]);
+    // programme_offer_quiet_days (176 + 2). 005:T052: + session_waiting_push_minutes (184 + 1).
+    expect(counts).toEqual([{ subjects: '5', settings: '185', admins: '1' }]);
   });
 });

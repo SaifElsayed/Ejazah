@@ -294,6 +294,16 @@ describe('what each kind says (002:T248)', () => {
   });
 
   // 006:T079 (SRS DEC-183): the teacher's two name the student, and say nothing of a report.
+  // 005:T052 (SRS DEC-192): who waits, and whether the session is still on.
+  it.each([
+    ['session_teacher_waiting', STUDENT, TEACHER_PERSON],
+    ['session_student_waiting', TEACHER, STUDENT_PERSON],
+  ])('%s: the one who waits and the session', async (kind, viewer, person) => {
+    const { one } = readerOver({});
+    const said = await one(viewer, row(kind, { sessionId: SESSION }));
+    expect(said).toMatchObject({ person, session: { scheduled: true } });
+  });
+
   it.each(['programme_offer_requested', 'programme_offer_late'])(
     '%s: the student and the subject only, to the teacher',
     async (kind) => {
