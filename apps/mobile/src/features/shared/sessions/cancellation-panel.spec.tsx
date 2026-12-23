@@ -570,6 +570,20 @@ describe('CancellationPanel: a pending request (T090, FR-458, FR-494)', () => {
     ]);
   });
 
+  // PR #185 r1, M16: the student reads their teacher's title before the name, once.
+  it('names the teacher who asks by their title', async () => {
+    answering(session({ cancellation: pending() }));
+    await inBothDirections(ui('student'), (_rendered, direction) => {
+      expect(
+        screen.getByText(
+          said(direction, 'session.cancellation.pending.theirs', {
+            name: said(direction, 'common.party.titled', { gender: 'male', name: 'يوسف أحمد' }),
+          }),
+        ),
+      ).toBeTruthy();
+    });
+  });
+
   it('names a deleted requester by the role’s stand-in', async () => {
     answering(
       session({

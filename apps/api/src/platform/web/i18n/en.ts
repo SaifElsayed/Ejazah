@@ -86,24 +86,24 @@ export const en = {
   notifications: {
     push: {
       certificate_name_requested: {
-        body: 'Your teacher asked for your ijazah. Open the app and write your name as it should appear on the certificate.',
+        body: 'An ijazah was requested for you, and your name is needed as it will appear on the certificate. Open the app for the details.',
         title: 'Your name on the certificate',
       },
       programme_offer_received: {
         body: 'Open the app to see the offer before its time runs out.',
-        title: "Your teacher's offer arrived",
+        title: 'Your enrollment offer arrived',
       },
       cancellation_request_accepted: {
-        body: 'The session is cancelled by agreement. Open the app for the details.',
-        title: 'Your cancellation request was accepted',
+        body: 'The session moved to its new time. Open the app for the details.',
+        title: 'Your move request was accepted',
       },
       cancellation_request_declined: {
-        body: 'The session stands at its scheduled time.',
-        title: 'Your cancellation request was declined',
+        body: 'The session stays at its time.',
+        title: 'Your move request was declined',
       },
       cancellation_requested: {
-        body: 'A cancellation was requested for one of your sessions. Accept or decline before it starts.',
-        title: 'Cancellation request',
+        body: 'You are asked to move one of your sessions to another time. Open the app for the details and the time to answer.',
+        title: 'A request to move a session',
       },
       payment_confirmed: {
         body: 'Your payment is confirmed. Open the app to see your enrollment.',

@@ -1,6 +1,6 @@
 // 006:T030 of specs/006-programme (B-FA; the owner's Q-p9 (a), «موافق», 2026-12-01; Q-10 (a)): the
 // student's enrollment list of sessions reads «لم تتم (باتفاق الطرفين)» on the session whose «did not
-// happen» request both parties agreed (`listedSession.notHeldAgreed`), in place of «أُلغيت بالاتفاق»;
+// happen» request both parties agreed (`listedSession.notHeldAgreed`), in place of «نُقلت إلى موعد آخر»;
 // a plain cancellation by agreement keeps its words. In Arabic and English.
 import type { EnrollmentsGetOutput, ListedSession, MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
@@ -96,7 +96,7 @@ afterEach(async () => {
 });
 
 describe('EnrollmentDetail: an agreed «did not happen» on the list (Q-p9 (a))', () => {
-  it('the agreed session reads «لم تتم (باتفاق الطرفين)», the plain one «أُلغيت بالاتفاق»', async () => {
+  it('the agreed session reads «لم تتم (باتفاق الطرفين)», the plain one «نُقلت إلى موعد آخر»', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail);
     // 003:T140: the past sessions moved from the details to «كل الحلقات», under «السابقة».
     await inBothDirections(ui, async (_rendered, direction) => {

@@ -56,6 +56,17 @@ function alreadyTitled(name: string, gender: Gender): boolean {
   return WRITTEN_TITLE[gender].test(name.replace(MARKS, '').trimStart());
 }
 
+/**
+ * A teacher's name without the title written in it, for the greeting, which says the title itself
+ * after «يا»: «يا شيخ أحمد», never «يا شيخ الشيخ أحمد» (PR #185 r1, M16). A name that is a title alone
+ * stays as it is.
+ */
+export function untitledName(name: string, gender: Gender): string {
+  if (!alreadyTitled(name, gender)) return name;
+  const bare = name.replace(MARKS, '').trimStart().replace(WRITTEN_TITLE[gender], '').trimStart();
+  return bare === '' ? name : bare;
+}
+
 /** A teacher's name with the title before it, by the viewer's gender (the teacher's own). */
 export function useTeacherTitle(): (name: string) => string {
   return useTitledFor(useMe().data?.gender);

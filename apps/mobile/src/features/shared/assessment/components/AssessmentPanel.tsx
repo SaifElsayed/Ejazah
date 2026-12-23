@@ -51,7 +51,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { usePartyName } from '../../../../lib/party';
+import { usePartyName, useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
 import { participantReasonOf, reasonTooLong } from '../../sessions/reason';
@@ -259,6 +259,11 @@ function PostponeSheet({
 }) {
   const t = useT();
   const partyName = usePartyName();
+  const teacherName = useTeacherName();
+  const party = {
+    displayNameOrNull: session.counterparty.displayName,
+    deleted: session.counterparty.deleted,
+  };
   const options = useAssessmentPostponeOptions(session.enrollmentId);
   const postponing = useAssessmentPostpone(session.enrollmentId);
   const [picked, setPicked] = useState<AssessmentPostponeTime | undefined>(undefined);
@@ -291,13 +296,7 @@ function PostponeSheet({
         <View style={{ gap: tokens.space['1'] }}>
           <Text variant="callout" tone="muted">
             {t('session.assessment.postpone.with', {
-              name: partyName(
-                {
-                  displayNameOrNull: session.counterparty.displayName,
-                  deleted: session.counterparty.deleted,
-                },
-                viewer === 'student' ? 'teacher' : 'student',
-              ),
+              name: viewer === 'student' ? teacherName(party) : partyName(party, 'student'),
             })}
           </Text>
           <ZoneLines

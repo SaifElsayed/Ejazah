@@ -31,6 +31,7 @@ import { AppHeader, Avatar, Badge, Card, List, ListRow, Text } from '../../../..
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { useTitledFor } from '../../../../lib/party';
 import { AccountLoading, AccountSettings, initialOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
@@ -73,6 +74,7 @@ export function TeacherAccount() {
   const credentials = useCredentials();
   const payoutShown = usePayoutShown();
   const account = me.data;
+  const titled = useTitledFor(account?.gender);
   const waiting = (credentials.data ?? []).filter(({ status }) => status === 'pending').length;
   return (
     <TabScreen header={<AppHeader title={t('teacher.account.title')} />}>
@@ -98,9 +100,7 @@ export function TeacherAccount() {
               {...(account.photoUrl === undefined ? {} : { imageUri: account.photoUrl })}
             />
             <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-              <Text variant="headline">
-                {t('common.party.titled', { gender: account.gender, name: account.displayName })}
-              </Text>
+              <Text variant="headline">{titled(account.displayName)}</Text>
             </View>
           </Card>
           <List header={t('teacher.account.teaching')}>

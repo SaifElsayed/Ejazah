@@ -79,12 +79,14 @@ describe('the teacher’s expected share (006:T060, FR-808)', () => {
           screen.getByText(said(direction, 'programme.teacher.offer.expectedShareNote')),
         ).toBeTruthy();
         expect(screen.queryByText(said(direction, 'programme.teacher.offer.total'))).toBeNull();
-        expect(screen.queryByText(/ج\.م/)).toBeNull();
+        // The one amount drawn is the share itself (its unit «ج.م» as elsewhere, 002:T265).
+        expect(screen.queryAllByText(/ج\.م/)).toHaveLength(direction === 'rtl' ? 1 : 0);
+        expect(screen.queryAllByText(/EGP/)).toHaveLength(direction === 'rtl' ? 0 : 1);
       },
     );
     expect(
       unmarked(translate('ar', 'programme.teacher.offer.expectedShare', { amount: '700' })),
-    ).toBe('نصيبك المتوقع: 700 جنيه');
+    ).toBe('نصيبك المتوقع: 700 ج.م');
     expect(unmarked(translate('ar', 'programme.teacher.offer.expectedShareNote'))).toBe(
       'قد يختلف قليلًا حسب المبلغ الذي يصل',
     );

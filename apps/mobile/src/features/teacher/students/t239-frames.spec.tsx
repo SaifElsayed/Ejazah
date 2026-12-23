@@ -210,7 +210,9 @@ describe('the teacher’s past session as drawn (te75, te76, te78; 002:T239)', (
     });
     await renderIn('rtl', sessions());
     await waitFor(() =>
-      expect(texts()).toContain('فتح الطرف الآخر اعتراضًا على هذه الحلقة، وهو قيد مراجعة الإدارة.'),
+      expect(texts()).toContain(
+        'اعترض الطالب على نتيجة هذه الحلقة، وتراجعها الإدارة الآن. تبقى النتيجة معلّقة حتى قرارها.',
+      ),
     );
     expect(texts()).toContain('قيد مراجعة الإدارة');
   });

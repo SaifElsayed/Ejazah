@@ -132,7 +132,7 @@ export function PastSession({
           />
           {session.attendedSeconds === undefined ? null : (
             <ListRow
-              label={t('common.enrollmentDetails.attended')}
+              label={t('common.enrollmentDetails.attended', { viewer, gender })}
               value={t('common.format.duration', {
                 minutes: Math.floor(session.attendedSeconds / MINUTE_SECONDS),
               })}

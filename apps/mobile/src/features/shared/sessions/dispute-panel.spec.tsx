@@ -11,7 +11,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -180,8 +180,37 @@ describe('DisputePanel: the state after raising (T042, FR-474, FR-495)', () => {
         }),
       );
       await inBothDirections(ui, (_rendered, direction) => {
-        expect(screen.getByText(said(direction, key))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, key, { viewer: 'student', gender: 'male' })),
+        ).toBeTruthy();
       });
+    }
+  });
+
+  // PR #185 r1, m22: who disputed is named by the role and the gender; two people of one gender.
+  it('names who disputed as the other party is to the reader', async () => {
+    answering(
+      disputable({
+        status: 'disputed',
+        canRaiseDispute: false,
+        dispute: { status: 'open', raisedByMe: false, closesAt: CLOSES },
+      }),
+    );
+    for (const [viewer, gender, who] of [
+      ['teacher', 'male', 'اعترض الطالب'],
+      ['teacher', 'female', 'اعترضت الطالبة'],
+      ['student', 'male', 'اعترض الشيخ'],
+      ['student', 'female', 'اعترضت المعلمة'],
+    ] as const) {
+      queries.setQueryData(ME_QUERY_KEY, { ...me, gender });
+      await renderIn(
+        'rtl',
+        <QueryClientProvider client={queries}>
+          <DisputePanel sessionId={SESSION_ID} viewer={viewer} />
+        </QueryClientProvider>,
+      );
+      expect(screen.getByText(new RegExp(`^${who} على نتيجة هذه الحلقة`, 'u'))).toBeTruthy();
+      await cleanup();
     }
   });
 });

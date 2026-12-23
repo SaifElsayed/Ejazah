@@ -19,7 +19,7 @@
 // «تسجيل الخروج» at the foot. «مستحقاتي» is a tab now, not a row.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
@@ -121,6 +121,19 @@ describe('TeacherAccount', () => {
         screen.getAllByRole('button', { name: said(direction, 'common.action.signOut') }),
       ).toHaveLength(1);
     });
+  });
+
+  // PR #185 r1, M16.
+  it('titles the name once, whether or not it is written with its title', async () => {
+    for (const displayName of ['أحمد سالم', 'الشيخ أحمد سالم']) {
+      const Account = withAccount();
+      const client = mockApi.api.account.me.query;
+      client.mockResolvedValue({ ...me, displayName });
+      await renderIn('rtl', Account());
+      expect(await screen.findByText(/^\W*الشيخ \W*أحمد سالم\W*$/u)).toBeTruthy();
+      expect(screen.queryByText(/الشيخ \W*الشيخ/u)).toBeNull();
+      await cleanup();
+    }
   });
 
   it('opens «باقاتي» and «إعدادات الحساب» (R2 T211)', async () => {

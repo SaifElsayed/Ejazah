@@ -149,10 +149,10 @@ describe('«عرض الشيخ: الموعد امتدّ إلى ساعة» (soffer
         ),
         by(direction, '60 دقيقة', '60 minutes'),
         by(direction, '40 حلقة', '40 sessions'),
-        by(direction, '300 ج.م', '300 Egyptian pounds'),
-        by(direction, '− 500 ج.م', '− 500 Egyptian pounds'),
-        by(direction, '11,500 ج.م', '11,500 Egyptian pounds'),
-        by(direction, 'ادفع 11,500 ج.م', 'Pay 11,500 Egyptian pounds'),
+        by(direction, '300 ج.م', '300 EGP'),
+        by(direction, '− 500 ج.م', '− 500 EGP'),
+        by(direction, '11,500 ج.م', '11,500 EGP'),
+        by(direction, 'ادفع 11,500 ج.م', 'Pay 11,500 EGP'),
       ];
       const drawn = texts();
       const places = wanted.map((text) => drawn.indexOf(text));

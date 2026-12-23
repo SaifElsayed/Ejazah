@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it } from '@jest/globals';
 import { renderHook } from '@testing-library/react-native';
 
 import { setLocale, translate } from '../i18n';
-import { avatarNameOf, usePartyName, useTitledFor } from './party';
+import { avatarNameOf, untitledName, usePartyName, useTitledFor } from './party';
 
 const nameOf = async () => (await renderHook(() => usePartyName())).result.current;
 
@@ -77,5 +77,17 @@ describe('the title before a teacher’s name (002:T235)', () => {
     setLocale('en');
     expect(await titled('male', 'Sheikhan Ali')).toBe('Shaykh Sheikhan Ali');
     expect(await titled('female', 'هدى')).toBe('Muallimah هدى');
+  });
+});
+
+// PR #185 r1, M16: the greeting says the title after «يا», so a title written in the name is left out.
+describe('a teacher’s name without its written title (002:T265)', () => {
+  it('leaves the title out, and any other name as it is', () => {
+    expect(untitledName('المعلمة هدى سالم', 'female')).toBe('هدى سالم');
+    expect(untitledName('الشيخ أحمد', 'male')).toBe('أحمد');
+    expect(untitledName('Shaykh Ahmad', 'male')).toBe('Ahmad');
+    expect(untitledName('شيخة سالم', 'female')).toBe('شيخة سالم');
+    expect(untitledName('هدى سالم', 'female')).toBe('هدى سالم');
+    expect(untitledName('الشيخ', 'male')).toBe('الشيخ');
   });
 });

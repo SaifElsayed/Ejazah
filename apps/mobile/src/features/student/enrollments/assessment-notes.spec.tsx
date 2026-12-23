@@ -145,11 +145,11 @@ afterEach(async () => {
 
 describe('«ملاحظات التقييم» on the student’s details', () => {
   it.each([
-    ['male', 'يكتبها الشيخ ويحدّثها متى شاء.'],
-    ['female', 'تكتبها المعلمة وتحدّثها متى شاءت.'],
+    ['male', 'يكتبها الشيخ ويحدّثها متى شاء.', 'Shaykh'],
+    ['female', 'تكتبها المعلمة وتحدّثها متى شاءت.', 'Muallimah'],
   ] as const)(
     'to a %s student: the text, its last edit, who writes it, no edit',
-    async (gender, who) => {
+    async (gender, who, english) => {
       studentOf(gender);
       await inBothDirections(page, async (_rendered, direction) => {
         expect(await screen.findByText(TEXT)).toBeTruthy();
@@ -157,7 +157,7 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
           by(direction, ...TITLE),
           TEXT,
           lastEdit(direction),
-          by(direction, who, 'The teacher writes them and updates them at any time.'),
+          by(direction, who, `The ${english} writes them and updates them at any time.`),
         ];
         const drawn = texts();
         const places = wanted.map((text) => drawn.indexOf(text));
