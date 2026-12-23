@@ -57,7 +57,7 @@ export const en = {
           'You can create a new account with the same email, unless the account was banned.',
       },
       info: 'Your personal data is deleted and your upcoming sessions are cancelled. Your ijazahs stay valid, and payment records are kept without your data as the law requires.',
-      lede: 'From the app: Account, then Delete account. If you no longer have the app, request the deletion here.',
+      lede: 'From the app: Account, then Account settings, then Delete account. If you no longer have the app, request the deletion here.',
       refused: {
         activeEnrollments:
           'You cannot delete your account now because you have ongoing enrollments. You can delete it once they end, or contact support to end them.',
@@ -86,24 +86,24 @@ export const en = {
   notifications: {
     push: {
       certificate_name_requested: {
-        body: 'Your teacher asked for your ijazah. Open the app and write your name as it should appear on the certificate.',
+        body: 'An ijazah was requested for you, and your name is needed as it will appear on the certificate. Open the app for the details.',
         title: 'Your name on the certificate',
       },
       programme_offer_received: {
         body: 'Open the app to see the offer before its time runs out.',
-        title: "Your teacher's offer arrived",
+        title: 'Your enrollment offer arrived',
       },
       cancellation_request_accepted: {
-        body: 'The session is cancelled by agreement. Open the app for the details.',
-        title: 'Your cancellation request was accepted',
+        body: 'The session moved to its new time. Open the app for the details.',
+        title: 'Your move request was accepted',
       },
       cancellation_request_declined: {
-        body: 'The session stands at its scheduled time.',
-        title: 'Your cancellation request was declined',
+        body: 'The session stays at its time.',
+        title: 'Your move request was declined',
       },
       cancellation_requested: {
-        body: 'A cancellation was requested for one of your sessions. Accept or decline before it starts.',
-        title: 'Cancellation request',
+        body: 'You are asked to move one of your sessions to another time. Open the app for the details and the time to answer.',
+        title: 'A request to move a session',
       },
       payment_confirmed: {
         body: 'Your payment is confirmed. Open the app to see your enrollment.',

@@ -33,9 +33,10 @@ import Reanimated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useT } from '../../i18n';
-import { useTheme } from '../theme';
+import { SheetColours, useTheme } from '../theme';
 import { tokens } from '../tokens';
 import { Button, PressableIcon } from './Button';
+import { useFloor, useInsets } from './foot';
 import { Glyph } from './Icon';
 import {
   border,
@@ -61,7 +62,7 @@ import {
   sheetOffset,
 } from './sheet-drag';
 import { settle } from './tab-drag';
-import { Words } from './Text';
+import { InCard, Words } from './Text';
 import type { Content, IconName, Press } from './types';
 
 /**
@@ -218,8 +219,11 @@ const GestureRoot = GestureHandlerRootView as unknown as ComponentType<
 export const TALL_SHEET = 0.92;
 
 export function Sheet({ open, onClose, title, snapPoints, fixed, children }: SheetProps) {
-  const { color } = useTheme();
+  const { scheme, color } = useTheme();
   const t = useT();
+  // T258: a sheet stands off the screen's edges, above the phone's own bar (`.sheet`).
+  const floor = useFloor(layout['sheet-gap']);
+  const { top } = useInsets();
   const entrance = useEntrance(open, duration.slow);
   const reduced = useReducedMotion();
   const screen = Dimensions.get('window').height;
@@ -238,29 +242,32 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const fieldTouched = useCallback(() => {
     onField.value = true;
   }, [onField]);
-  // What it holds reports its own scroll (`SheetScrollView`): the list the touch starts on decides.
-  // A touch reaches the sheet first (capture), as on no list; a list it starts on reports after.
-  const scrolling = useRef<string | null>(null);
+  // What it holds reports its own scroll (`SheetScrollView`). A touch reaches the sheet first
+  // (capture), as on no list; the list it starts on reports after, then any scroll round that list,
+  // the sheet's own too. The pull is the sheet's only when every one of them is at its top (T269).
+  const scrolling = useRef(new Map<string, number>());
   const scrollReport = useMemo<SheetScrollReport>(
     () => ({
       touched: (view, offset) => {
-        scrolling.current = view;
-        scrolled.value = offset;
+        scrolling.current.set(view, offset);
+        scrolled.value = Math.max(...scrolling.current.values());
       },
       scrolled: (view, offset) => {
-        if (scrolling.current === view) scrolled.value = offset;
+        if (!scrolling.current.has(view)) return;
+        scrolling.current.set(view, offset);
+        scrolled.value = Math.max(...scrolling.current.values());
       },
     }),
     [scrolled],
   );
   const touchStarts = useCallback(() => {
-    scrolling.current = null;
+    scrolling.current.clear();
     scrolled.value = 0;
   }, [scrolled]);
   useEffect(() => {
     pull.value = 0;
     scrolled.value = 0;
-    scrolling.current = null;
+    scrolling.current.clear();
   }, [open, pull, scrolled]);
   const pan = useMemo(() => {
     const close = () => {
@@ -346,7 +353,20 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
             />
           </Reanimated.View>
           <GestureDetector gesture={pan}>
-            <Reanimated.View style={pulled}>
+            <Reanimated.View
+              pointerEvents="box-none"
+              style={[
+                {
+                  // As tall as what it holds, up to the phone's top bar, the keyboard's lift counted:
+                  // the sheet gives way and what it holds scrolls; its title and ✕ stay in sight.
+                  flexShrink: 1,
+                  marginTop: top + space['1'],
+                  paddingHorizontal: layout['sheet-gap'],
+                  paddingBottom: floor,
+                },
+                pulled,
+              ]}
+            >
               {/* The sheet's own size, measured beside what it holds. */}
               <View
                 pointerEvents="none"
@@ -356,77 +376,106 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                 style={FILL}
               />
               <SheetFieldTouch.Provider value={fieldTouched}>
-                <Animated.View
-                  accessibilityViewIsModal
-                  onTouchStartCapture={touchStarts}
-                  style={{
-                    gap: space['4'],
-                    paddingTop: space['4'],
-                    paddingHorizontal: layout.gutter,
-                    paddingBottom: layout['inset-bottom'],
-                    borderTopStartRadius: radius.xl,
-                    borderTopEndRadius: radius.xl,
-                    backgroundColor: color.bg,
-                    boxShadow: shadow('sheet', color),
-                    ...(fixed !== undefined
-                      ? { height: TALL_SHEET * screen }
-                      : tallest === undefined
-                        ? {}
-                        : { maxHeight: tallest * screen }),
-                    transform: [
-                      {
-                        translateY: entrance.interpolate({
-                          inputRange: [0, 1],
-                          outputRange: [screen, 0],
-                        }),
-                      },
-                    ],
-                  }}
-                >
-                  <View
-                    style={{
-                      flexDirection: 'row',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: space['3'],
-                    }}
-                  >
-                    <View accessible accessibilityRole="header" style={{ flex: 1, minWidth: 0 }}>
-                      {title === undefined ? null : (
-                        <Words variant="title-2" color="text">
-                          {title}
-                        </Words>
-                      )}
-                    </View>
-                    <PressableIcon
-                      icon={{ name: 'x' }}
-                      accessibilityLabel={t('common.a11y.close')}
-                      onPress={onClose}
-                    />
-                  </View>
-                  {fixed === undefined ? (
-                    // A sheet that is not fixed scrolls what it holds in its own SheetScrollView.
-                    <SheetScroll.Provider value={scrollReport}>{children}</SheetScroll.Provider>
-                  ) : (
-                    <>
-                      <SheetScroll.Provider value={scrollReport}>
-                        <SheetScrollView
-                          style={{ flex: 1 }}
-                          contentContainerStyle={{ gap: space['4'] }}
-                          keyboardShouldPersistTaps="handled"
+                {/* Opened from inside a card, it is no part of it: its words keep their size. */}
+                <InCard.Provider value={false}>
+                  <SheetColours>
+                    <Animated.View
+                      accessibilityViewIsModal
+                      onTouchStartCapture={touchStarts}
+                      style={{
+                        gap: space['card-inline'],
+                        paddingTop: space['2'],
+                        paddingHorizontal: layout.gutter,
+                        paddingBottom: space['4'],
+                        borderRadius: radius.sheet,
+                        backgroundColor: color[scheme === 'light' ? 'bg' : 'surface'],
+                        boxShadow: shadow('sheet', color),
+                        flexShrink: 1,
+                        ...(fixed !== undefined
+                          ? { height: TALL_SHEET * screen }
+                          : { maxHeight: (tallest ?? TALL_SHEET) * screen }),
+                        transform: [
+                          {
+                            translateY: entrance.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [screen, 0],
+                            }),
+                          },
+                        ],
+                      }}
+                    >
+                      <View
+                        style={{
+                          flexDirection: 'row',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: space['3'],
+                        }}
+                      >
+                        <View
+                          accessible
+                          accessibilityRole="header"
+                          style={{ flex: 1, minWidth: 0 }}
                         >
-                          {children}
-                        </SheetScrollView>
-                      </SheetScroll.Provider>
-                      {fixed.summary === undefined ? null : (
-                        <Words variant="callout" color="text-muted" align="center">
-                          {fixed.summary}
-                        </Words>
+                          {title === undefined ? null : (
+                            <Words variant="title-3" color="text">
+                              {title}
+                            </Words>
+                          )}
+                        </View>
+                        <PressableIcon
+                          icon={{ name: 'x' }}
+                          variant="quiet"
+                          accessibilityLabel={t('common.a11y.close')}
+                          onPress={onClose}
+                        />
+                      </View>
+                      {fixed === undefined ? (
+                        <SheetScroll.Provider value={scrollReport}>
+                          {tallest === undefined ? (
+                            <SheetScrollView
+                              // To the sheet's own edges, so a shadow or a press is not cut at its side.
+                              style={{
+                                flexGrow: 0,
+                                flexShrink: 1,
+                                marginHorizontal: -layout.gutter,
+                              }}
+                              contentContainerStyle={{
+                                gap: space['card-inline'],
+                                paddingHorizontal: layout.gutter,
+                                paddingBottom: space['1'],
+                              }}
+                              keyboardShouldPersistTaps="handled"
+                            >
+                              {children}
+                            </SheetScrollView>
+                          ) : (
+                            // With heights of its own it scrolls its list itself (`SheetScrollView`).
+                            children
+                          )}
+                        </SheetScroll.Provider>
+                      ) : (
+                        <>
+                          <SheetScroll.Provider value={scrollReport}>
+                            <SheetScrollView
+                              style={{ flex: 1 }}
+                              contentContainerStyle={{ gap: space['4'] }}
+                              keyboardShouldPersistTaps="handled"
+                            >
+                              {children}
+                            </SheetScrollView>
+                          </SheetScroll.Provider>
+                          {fixed.summary === undefined ? null : (
+                            <Words variant="callout" color="text-muted" align="center">
+                              {fixed.summary}
+                            </Words>
+                          )}
+                          {fixed.action}
+                        </>
                       )}
-                      {fixed.action}
-                    </>
-                  )}
-                </Animated.View>
+                    </Animated.View>
+                  </SheetColours>
+                </InCard.Provider>
               </SheetFieldTouch.Provider>
             </Reanimated.View>
           </GestureDetector>
@@ -440,7 +489,7 @@ const actionVariant = { primary: 'primary', secondary: 'secondary', danger: 'dan
 
 /** A decision the person cannot swipe away: the scrim does not close it, an action does. */
 export function Dialog({ open, title, children, actions }: DialogProps) {
-  const { color } = useTheme();
+  const { scheme, color } = useTheme();
   const entrance = useEntrance(open, duration.base);
   if (!open) return null;
   return (
@@ -468,7 +517,7 @@ export function Dialog({ open, title, children, actions }: DialogProps) {
             gap: space['4'],
             padding: space['6'],
             borderRadius: radius.xl,
-            backgroundColor: color.bg,
+            backgroundColor: color[scheme === 'light' ? 'bg' : 'surface'],
             boxShadow: shadow('sheet', color),
             // Scales in from `motion.dialog-scale`; never transparent, so a screen reader reaches it at once.
             transform: [
@@ -481,30 +530,32 @@ export function Dialog({ open, title, children, actions }: DialogProps) {
             ],
           }}
         >
-          <View accessible accessibilityRole="header" accessibilityLabel={title}>
-            <Words variant="title-2" color="text">
-              {title}
-            </Words>
-          </View>
-          {typeof children === 'string' ? <Words color="text-muted">{children}</Words> : children}
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              justifyContent: 'flex-end',
-              gap: space['2'],
-            }}
-          >
-            {actions.map((action) => (
-              <Button
-                key={action.label}
-                label={action.label}
-                variant={actionVariant[action.variant ?? 'primary']}
-                size="md"
-                onPress={action.onPress}
-              />
-            ))}
-          </View>
+          <SheetColours>
+            <View accessible accessibilityRole="header" accessibilityLabel={title}>
+              <Words variant="title-2" color="text">
+                {title}
+              </Words>
+            </View>
+            {typeof children === 'string' ? <Words color="text-muted">{children}</Words> : children}
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                justifyContent: 'flex-end',
+                gap: space['2'],
+              }}
+            >
+              {actions.map((action) => (
+                <Button
+                  key={action.label}
+                  label={action.label}
+                  variant={actionVariant[action.variant ?? 'primary']}
+                  size="md"
+                  onPress={action.onPress}
+                />
+              ))}
+            </View>
+          </SheetColours>
         </Animated.View>
       </View>
     </Modal>
@@ -534,7 +585,7 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
           borderRadius: radius.xl,
           borderWidth: border.menu,
           borderColor: color['border-menu'],
-          backgroundColor: color['surface-raised'],
+          backgroundColor: color[scheme === 'light' ? 'surface-raised' : 'border-strong'],
           ...(scheme === 'light' ? { boxShadow: shadow('menu', color) } : {}),
         }}
       >

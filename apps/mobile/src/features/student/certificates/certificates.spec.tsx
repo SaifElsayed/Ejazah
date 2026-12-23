@@ -32,6 +32,7 @@ jest.mock('expo-router', () => ({
   router: {
     navigate: (route: unknown) => mockNavigate(route),
     replace: (route: unknown) => mockNavigate(route),
+    dismissTo: (route: unknown) => mockNavigate(route),
     push: (route: unknown) => mockPush(route),
     back: () => mockNavigate('back'),
     canGoBack: () => false,

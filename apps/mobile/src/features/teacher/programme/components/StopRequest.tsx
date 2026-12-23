@@ -14,7 +14,7 @@ import type { ProgrammeGetOutput } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useEffect, useState } from 'react';
 
-import { Badge, Button, List, ListRow, Sheet, Text } from '../../../../design/primitives';
+import { Badge, Button, List, ListRow, Note, Sheet, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
@@ -81,9 +81,7 @@ export function StopRequest({
   }
   if (!stopRequestShown(programme, new Date())) {
     return programme.stopRequestFrom === null ? null : (
-      <Text variant="caption" tone="muted">
-        {t('programme.teacher.stop.from', { date: dateOf(programme.stopRequestFrom) })}
-      </Text>
+      <Note>{t('programme.teacher.stop.from', { date: dateOf(programme.stopRequestFrom) })}</Note>
     );
   }
 
@@ -115,15 +113,15 @@ export function StopRequest({
       />
       {open ? (
         <Sheet open onClose={close} title={t('programme.teacher.stop.action')}>
-          <Text tone="muted">{t('programme.teacher.stop.text')}</Text>
           <ReasonForm
             words={{
               label: t('programme.teacher.stop.reason'),
-              hint: t('programme.teacher.stop.hint'),
+              hint: t('programme.teacher.stop.text'),
               send: t('programme.teacher.stop.send'),
               back: t('programme.teacher.stop.back'),
               tooLong: t('programme.teacher.stop.tooLong'),
             }}
+            stacked
             busy={busy}
             failure={failure === null ? undefined : t(failure.key, failure.values)}
             onSend={(text) => void send(text)}

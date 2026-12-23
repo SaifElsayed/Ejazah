@@ -83,6 +83,8 @@ export interface TokenSource {
   readonly layout: Group;
   readonly easing: Group;
   readonly motion: Group;
+  /** The phone app's own values, by the path of the token each stands for (`forPhone`). */
+  readonly phone: Group;
   readonly density: { readonly compact: Group };
 }
 
@@ -90,7 +92,12 @@ export interface TokenSource {
 export type IconSource = Readonly<Record<string, string>>;
 
 /** Icons that point along the reading direction and therefore mirror in RTL (design.md). */
-export const DIRECTIONAL_ICONS = ['chevron-right', 'chevron-left', 'arrow-left'] as const;
+export const DIRECTIONAL_ICONS = [
+  'chevron-right',
+  'chevron-left',
+  'arrow-left',
+  'arrow-right',
+] as const;
 
 const ALIAS = /^\{(.+)\}$/;
 
@@ -114,6 +121,21 @@ export function resolve(source: TokenSource, value: Scalar, seen: readonly strin
 
 function entries(group: Group): [string, Scalar][] {
   return Object.entries(group).filter(([key]) => !key.startsWith('$'));
+}
+
+/**
+ * The source as the phone app reads it (002: T257): each `phone` entry put in the place of the token
+ * its path names. A path that names no token is an error, so a renamed token never leaves one behind.
+ */
+export function forPhone(source: TokenSource): TokenSource {
+  const phone = structuredClone(source);
+  for (const [path, value] of entries(source.phone)) {
+    if (typeof lookup(source, path) !== 'string')
+      throw new Error(`tokens: phone.${path} names no token`);
+    const cut = path.lastIndexOf('.');
+    Reflect.set(lookup(phone, path.slice(0, cut)) as object, path.slice(cut + 1), value);
+  }
+  return phone;
 }
 
 /** Refuses a source whose two colour schemes do not name the same semantic colours. */
@@ -525,9 +547,9 @@ export async function generate(
   return {
     'apps/mobile/src/design/tokens.ts': await ts(
       'apps/mobile/src/design/tokens.ts',
-      renderTokensTs(source),
+      renderTokensTs(forPhone(source)),
     ),
-    'apps/mobile/src/design/tailwind.theme.json': renderTailwindTheme(source),
+    'apps/mobile/src/design/tailwind.theme.json': renderTailwindTheme(forPhone(source)),
     'apps/mobile/src/design/icons.ts': await ts(
       'apps/mobile/src/design/icons.ts',
       renderIconsTs(icons, 'mobile'),

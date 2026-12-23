@@ -453,6 +453,16 @@ describe('loadConfig (T015, FR-039)', () => {
     expect(() => loadConfig(s3Env)).not.toThrow(/S3_BUCKET/);
   });
 
+  // 002:T267: the site's origin, never needed to start.
+  it('accepts WEB_PUBLIC_ORIGIN only as a bare origin, and starts without it', () => {
+    const site = 'https://ijazahapp.com';
+    expect(loadConfig(validEnv).WEB_PUBLIC_ORIGIN).toBeUndefined();
+    expect(loadConfig({ ...validEnv, WEB_PUBLIC_ORIGIN: site }).WEB_PUBLIC_ORIGIN).toBe(site);
+    expect(() => loadConfig({ ...validEnv, WEB_PUBLIC_ORIGIN: `${site}/terms` })).toThrow(
+      /WEB_PUBLIC_ORIGIN/,
+    );
+  });
+
   it('accepts API_PUBLIC_ORIGIN only as a bare origin (T095)', () => {
     expect(
       loadConfig({ ...validEnv, API_PUBLIC_ORIGIN: 'http://localhost:3000' }).API_PUBLIC_ORIGIN,

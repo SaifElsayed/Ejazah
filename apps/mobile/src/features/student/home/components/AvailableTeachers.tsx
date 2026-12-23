@@ -15,6 +15,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { AVAILABLE_TEACHERS_ON_HOME } from '../../../../lib/display-counts';
 import { formatStudentPrice, useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useTitledFor } from '../../../../lib/party';
 import { DISCOVERY_ROUTE, TEACHER_PAGE_ROUTE } from '../api';
 
@@ -84,7 +85,7 @@ export function AvailableTeachers({
                 </View>
               }
               onPress={() =>
-                router.push({
+                openPage({
                   pathname: TEACHER_PAGE_ROUTE,
                   params: { teacherId: teacher.teacherId },
                 })

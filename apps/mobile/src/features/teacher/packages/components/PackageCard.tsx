@@ -14,21 +14,16 @@
 // menu's disabled item); 006:T034's line under the card says why.
 // 006:T058 (FR-804): a programme package's three prices are in dollars. One of before the dollars shows
 // the owner's line in their place, and «إظهار» disabled: its editor takes the prices and shows it again.
+// 002:T266 (PR #185 r1 m18; frame `packs`, `.ptl`, `.pkc.off`): each price in its own tile, centred, what it
+// is above it and the amount large; a hidden package's card dimmed.
 import type { PackageTrack, TeacherPackage } from '@ijazah/contracts';
 import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { piasters, usdCents } from '@ijazah/money';
 import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
-import {
-  Badge,
-  Card,
-  IconButton,
-  Menu,
-  Stats,
-  type StatsProps,
-  Text,
-} from '../../../../design/primitives';
+import { Badge, Card, IconButton, Menu, Text } from '../../../../design/primitives';
+import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useDirection } from '../../../../lib/direction';
@@ -117,20 +112,20 @@ export function PackageCard({
     );
   };
 
-  let stats: StatsProps['items'] | null = null;
+  let prices: readonly Price[] | null = null;
   let sizeLine: string | null = null;
   const dollarsRequired = item.isProgramme === true && item.usdPrices === undefined;
   if (item.isProgramme === true) {
     const { usdPrices } = item;
     if (usdPrices !== undefined) {
-      const prices = {
+      const cents = {
         30: usdPrices.m30_usd_cents,
         45: usdPrices.m45_usd_cents,
         60: usdPrices.m60_usd_cents,
       } as const;
-      stats = SESSION_LENGTHS_MINUTES.map((minutes) => ({
+      prices = SESSION_LENGTHS_MINUTES.map((minutes) => ({
         label: t('common.format.duration', { minutes }),
-        value: t('money.packageEditor.price', { amount: dollarsOf(usdCents(prices[minutes])) }),
+        value: t('money.packageEditor.price', { amount: dollarsOf(usdCents(cents[minutes])) }),
       }));
     }
   } else {
@@ -138,7 +133,7 @@ export function PackageCard({
       count: item.sessionCount,
       minutes: item.sessionDurationMinutes,
     });
-    stats = [
+    prices = [
       {
         label: t('teacher.packages.price'),
         value: formatPounds(piasters(item.price_piasters), locale),
@@ -150,76 +145,120 @@ export function PackageCard({
     ];
   }
   return (
-    <Card variant={item.isActive ? 'default' : 'surface'}>
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'flex-start',
-          justifyContent: 'space-between',
-          gap: tokens.space['2'],
-        }}
-      >
-        <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: tokens.space['2'],
-            }}
-          >
-            {/* 003:T135: the riwaya names the package; without one the track badge alone does. */}
-            {item.ijazah?.riwaya === undefined ? null : (
+    <View style={item.isActive ? undefined : { opacity: tokens.opacity.past }}>
+      <Card>
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'flex-start',
+            justifyContent: 'space-between',
+            gap: tokens.space['2'],
+          }}
+        >
+          <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                flexWrap: 'wrap',
+                alignItems: 'center',
+                gap: tokens.space['2'],
+              }}
+            >
+              {/* 003:T135: the riwaya names the package, its track beside it; T260: without one the
+                track's own name does, as the title. */}
               <Text variant="headline">
-                {t('common.format.ijazahIn', {
-                  riwaya: locale === 'ar' ? item.ijazah.riwaya.nameAr : item.ijazah.riwaya.nameEn,
-                })}
+                {item.ijazah?.riwaya === undefined
+                  ? t(TRACK_LABEL[item.track])
+                  : t('common.format.ijazahIn', {
+                      riwaya:
+                        locale === 'ar' ? item.ijazah.riwaya.nameAr : item.ijazah.riwaya.nameEn,
+                    })}
               </Text>
-            )}
-            <TrackBadge track={item.track} />
+              {item.ijazah?.riwaya === undefined ? null : <TrackBadge track={item.track} />}
+            </View>
+            <Text variant="caption" tone="muted">
+              {t(stateLine(item, published), { count: item.activeEnrollmentCount })}
+            </Text>
           </View>
+          {/* The dots stand at the card's own edge, their touch area reaching past it. */}
+          <View ref={options} collapsable={false} style={{ marginEnd: -tokens.space['2'] }}>
+            <IconButton
+              icon={{ name: 'ellipsis-vertical' }}
+              variant="plain"
+              accessibilityLabel={t('teacher.packages.a11y.options', {
+                package: packageName(item),
+              })}
+              onPress={openMenu}
+            />
+          </View>
+        </View>
+        {sizeLine === null ? null : (
           <Text variant="caption" tone="muted">
-            {t(stateLine(item, published), { count: item.activeEnrollmentCount })}
+            {sizeLine}
+          </Text>
+        )}
+        {prices === null ? null : <Prices items={prices} />}
+        {dollarsRequired ? (
+          <Text variant="caption" tone="muted">
+            {t('money.packageEditor.dollarsRequired')}
+          </Text>
+        ) : null}
+        {!item.isActive && activationOff ? (
+          <Text variant="caption" tone="muted">
+            {t(CREATION_OFF_LINE[item.track])}
+          </Text>
+        ) : null}
+        <Menu
+          open={menuAt !== null}
+          onClose={() => setMenuAt(null)}
+          anchor={menuAt ?? { top: 0, end: 0 }}
+          items={[
+            { label: t('common.action.edit'), onPress: onEdit },
+            {
+              label: t(item.isActive ? 'teacher.packages.deactivate' : 'teacher.packages.activate'),
+              onPress: onToggle,
+              disabled: !item.isActive && (activationOff || dollarsRequired),
+            },
+          ]}
+        />
+      </Card>
+    </View>
+  );
+}
+
+interface Price {
+  /** What it is the price of: a length, or «السعر» and «للحلقة». */
+  readonly label: string;
+  readonly value: string;
+}
+
+/** The prices side by side (`.ptl`), each one stop for a screen reader. */
+function Prices({ items }: { readonly items: readonly Price[] }) {
+  const { scheme, color } = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
+      {items.map(({ label, value }) => (
+        <View
+          key={label}
+          accessible
+          style={{
+            flex: 1,
+            minWidth: 0,
+            alignItems: 'center',
+            paddingVertical: tokens.space['2'],
+            paddingHorizontal: tokens.space['1'],
+            borderRadius: tokens.radius.lg,
+            backgroundColor: color[scheme === 'light' ? 'bg' : 'surface-strong'],
+          }}
+        >
+          <Text variant="caption" tone="muted" align="center">
+            {label}
+          </Text>
+          <Text variant="headline" align="center">
+            {value}
           </Text>
         </View>
-        <View ref={options} collapsable={false}>
-          <IconButton
-            icon={{ name: 'ellipsis-vertical' }}
-            variant="plain"
-            accessibilityLabel={t('teacher.packages.a11y.options', { package: packageName(item) })}
-            onPress={openMenu}
-          />
-        </View>
-      </View>
-      {sizeLine === null ? null : (
-        <Text variant="caption" tone="muted">
-          {sizeLine}
-        </Text>
-      )}
-      {stats === null ? null : <Stats tile items={stats} />}
-      {dollarsRequired ? (
-        <Text variant="caption" tone="muted">
-          {t('money.packageEditor.dollarsRequired')}
-        </Text>
-      ) : null}
-      {!item.isActive && activationOff ? (
-        <Text variant="caption" tone="muted">
-          {t(CREATION_OFF_LINE[item.track])}
-        </Text>
-      ) : null}
-      <Menu
-        open={menuAt !== null}
-        onClose={() => setMenuAt(null)}
-        anchor={menuAt ?? { top: 0, end: 0 }}
-        items={[
-          { label: t('common.action.edit'), onPress: onEdit },
-          {
-            label: t(item.isActive ? 'teacher.packages.deactivate' : 'teacher.packages.activate'),
-            onPress: onToggle,
-            disabled: !item.isActive && (activationOff || dollarsRequired),
-          },
-        ]}
-      />
-    </Card>
+      ))}
+    </View>
   );
 }

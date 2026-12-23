@@ -7,17 +7,19 @@ import type { MeOutput } from '@ijazah/contracts';
 import { cityOf, timeZoneCities } from '@ijazah/time/cities';
 import { useQueryClient } from '@tanstack/react-query';
 import { router } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { type ReactNode, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
 import {
   Banner,
-  Choice,
   EmptyState,
   Icon,
+  List,
+  ListRow,
   NavHeader,
   SearchRow,
   Text,
+  useScrollEnd,
 } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
@@ -25,7 +27,7 @@ import { useLocale, useT } from '../../../../i18n';
 import { ME_QUERY_KEY } from '../../../../lib/account';
 import { useApi } from '../../../../lib/api';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
-import { nameOrder } from '../../../../lib/formatters';
+import { nameOrder, utcOffset } from '../../../../lib/formatters';
 import { useSession } from '../../../../lib/session';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import { updateDraft, useDraft } from '../draft';
@@ -34,6 +36,8 @@ export function TimeZonePicker() {
   const t = useT();
   const locale = useLocale();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
+  const [now] = useState(() => new Date());
   const session = useSession();
   const draft = useDraft();
   const { client } = useApi();
@@ -94,20 +98,20 @@ export function TimeZonePicker() {
           </Banner>
         ) : null}
         {device === null || deviceCity === null || query.trim() !== '' ? null : (
-          <Choice
-            selected={current === device}
-            onPress={() => void choose(device)}
-            label={
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['2'] }}>
-                <Icon name="smartphone" tone="primary" />
-                <Text>{t('onboarding.timeZone.useDevice', { city: deviceCity })}</Text>
-              </View>
-            }
-          />
+          <List>
+            <ListRow
+              checked={current === device}
+              onPress={() => void choose(device)}
+              leading={<Icon name="smartphone" tone="primary" />}
+              label={t('onboarding.timeZone.useDevice', { city: deviceCity })}
+            />
+          </List>
         )}
-        <Text variant="callout" weight="medium" tone="muted">
-          {t('onboarding.timeZone.otherCities')}
-        </Text>
+        <View style={{ paddingHorizontal: tokens.space['4'] }}>
+          <Text variant="callout" tone="muted">
+            {t('onboarding.timeZone.otherCities')}
+          </Text>
+        </View>
       </View>
       <FlatList
         accessibilityLabel={t('onboarding.timeZone.a11y.otherCities')}
@@ -115,22 +119,75 @@ export function TimeZonePicker() {
         keyExtractor={({ zone }) => zone}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
-          gap: tokens.space['2'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
         ListEmptyComponent={
           <EmptyState icon={{ name: 'search' }} title={t('onboarding.timeZone.noMatch')} />
         }
-        renderItem={({ item }) => (
-          <Choice
-            label={item.name}
-            selected={current === item.zone}
-            onPress={() => void choose(item.zone)}
-          />
+        renderItem={({ item, index }) => (
+          <CityRow first={index === 0} last={index === cities.length - 1}>
+            <ListRow
+              label={item.name}
+              checked={current === item.zone}
+              {...(current === item.zone ? {} : { value: utcOffset(item.zone, now) })}
+              onPress={() => void choose(item.zone)}
+            />
+          </CityRow>
         )}
       />
+    </View>
+  );
+}
+
+/**
+ * 002:T258: a row of the cities' one list. The list is long, so its rows are drawn as they are
+ * reached, and each carries its own piece of the `List`'s frame: the sides, the divider above, and the
+ * round corners at the two ends.
+ */
+function CityRow({
+  first,
+  last,
+  children,
+}: {
+  readonly first: boolean;
+  readonly last: boolean;
+  readonly children: ReactNode;
+}) {
+  const { color } = useTheme();
+  const line = tokens.borderWidth.hairline;
+  const round = tokens.radius.xl;
+  return (
+    <View
+      style={{
+        overflow: 'hidden',
+        borderColor: color.border,
+        borderStartWidth: line,
+        borderEndWidth: line,
+        backgroundColor: color.surface,
+        ...(first
+          ? { borderTopWidth: line, borderTopStartRadius: round, borderTopEndRadius: round }
+          : {}),
+        ...(last
+          ? {
+              borderBottomWidth: line,
+              borderBottomStartRadius: round,
+              borderBottomEndRadius: round,
+            }
+          : {}),
+      }}
+    >
+      {first ? null : (
+        <View
+          style={{
+            marginHorizontal: tokens.space['4'],
+            borderTopWidth: line,
+            borderTopColor: color.border,
+          }}
+        />
+      )}
+      {children}
     </View>
   );
 }

@@ -15,21 +15,22 @@
 import type { StudentHomeHero } from '@ijazah/contracts';
 import { localDateIn } from '@ijazah/time';
 import { calendarDaysBefore, secondsUntil } from '@ijazah/time/calendar';
-import { router } from 'expo-router';
+import { cityOf } from '@ijazah/time/cities';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
-import { Avatar, Badge, Button, Card, Progress, Text } from '../../../../design/primitives';
+import { Avatar, Badge, Beside, Button, Card, Progress, Text } from '../../../../design/primitives';
 import { shadow } from '../../../../design/primitives/style';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useT } from '../../../../i18n';
+import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { avatarNameOf, useTeacherName } from '../../../../lib/party';
 import { enrollmentProgress } from '../../../shared/enrollment-details';
 import { usePackageName } from '../../../shared/packages';
 import { useJoinWindow } from '../../../shared/room/join-window';
-import { SessionWhen } from '../../enrollments/components/SessionWhen';
+import { useSessionTime, zonesOf } from '../../enrollments/components/SessionWhen';
 import { STUDENT_PRE_SESSION_ROUTE, STUDENT_ROOM_ROUTE } from '../../sessions/api';
 
 const SECONDS_PER_MINUTE = 60;
@@ -81,7 +82,7 @@ function Pill({ label, live }: { readonly label: string; readonly live: boolean 
         backgroundColor: color[live ? 'primary-subtle' : 'surface-strong'],
       }}
     >
-      <Text variant="caption" weight="medium" tone={live ? 'success' : 'muted'}>
+      <Text variant="caption" weight="bold" tone={live ? 'success' : 'muted'}>
         {label}
       </Text>
     </View>
@@ -103,6 +104,8 @@ export function HomeHero({
   const format = useFormatters();
   const teacherName = useTeacherName();
   const packageName = usePackageName();
+  const timeOf = useSessionTime(zone);
+  const locale = useLocale();
   const { color } = useTheme();
   const window = useJoinWindow(hero.join);
   const now = useMinute();
@@ -120,59 +123,95 @@ export function HomeHero({
     <View
       style={{
         borderRadius: tokens.radius.xl,
-        boxShadow: live ? shadow('speaking', color) : [],
+        boxShadow: live ? shadow('live', color) : [],
       }}
     >
       <Card
         variant="hero"
         onPress={() =>
-          router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: hero.sessionId } })
+          openPage({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: hero.sessionId } })
         }
       >
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: tokens.space['2'],
-          }}
+        <Beside
+          end={
+            <Pill
+              live={live}
+              label={
+                live ? t('student.home.hero.live') : t(countdown.key, { count: countdown.count })
+              }
+            />
+          }
         >
           <Text variant="callout" tone="muted">
             {t(today ? 'student.home.hero.today' : 'student.home.nextSession')}
           </Text>
-          <Pill
-            live={live}
-            label={
-              live ? t('student.home.hero.live') : t(countdown.key, { count: countdown.count })
-            }
-          />
-        </View>
+        </Beside>
         <Text variant="hero-day">
           {today ? t('student.home.hero.todayDate') : format.weekdayDate(hero.startsAt, zone)}
         </Text>
-        <SessionWhen session={hero} zone={zone} />
+        <Text variant="hero-time" tone={live ? 'success' : 'default'}>
+          {t('common.time.range', {
+            start: format.time(hero.startsAt, zone),
+            end: format.time(hero.endsAt, zone),
+          })}
+        </Text>
+        {zonesOf(hero, zone).length < 2 ? null : (
+          // Two lines: each names its city, the student's own first (002:T266, P91).
+          <>
+            <Text variant="caption" tone="muted">
+              {t('common.format.timeZone', { city: cityOf(zone, locale) ?? zone })}
+            </Text>
+            <Text variant="caption" tone="muted">
+              {timeOf(hero, hero.timezone)}
+            </Text>
+          </>
+        )}
         <View
           style={{
             flexDirection: 'row',
+            flexWrap: 'wrap',
             alignItems: 'center',
             gap: tokens.space['2'],
-            paddingTop: tokens.space['2'],
+            marginTop: tokens.space['1'],
+            paddingTop: tokens.space['3'],
             borderTopWidth: tokens.borderWidth.hairline,
             borderTopColor: color.border,
           }}
         >
-          <Avatar initials={[...avatarNameOf(hero.teacher).trim()][0] ?? ''} size="sm" />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text weight="medium">{teacherName(hero.teacher)}</Text>
+          {/* The badge goes under the name when a narrow screen cannot hold both. */}
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: tokens.space['2'],
+              flexGrow: 1,
+              maxWidth: '100%',
+            }}
+          >
+            <Avatar initials={[...avatarNameOf(hero.teacher).trim()][0] ?? ''} size="sm" />
+            <View style={{ flexShrink: 1 }}>
+              <Text weight="medium">{teacherName(hero.teacher)}</Text>
+            </View>
           </View>
-          <Badge
-            label={packageName(hero.summary)}
-            tone={hero.summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
-          />
+          <View>
+            <Badge
+              label={packageName(hero.summary)}
+              tone={hero.summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
+            />
+          </View>
         </View>
         {progress === null ? null : (
-          <View style={{ gap: tokens.space['1'] }}>
-            <Progress done={progress.n} total={progress.m} segments={false} />
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: tokens.space['stack-block'],
+              marginTop: tokens.space['1'],
+            }}
+          >
+            <View style={{ flex: 1 }}>
+              <Progress done={progress.n} total={progress.m} segments={false} />
+            </View>
             <Text variant="caption" tone="muted">
               {t('common.format.sessionOf', { n: progress.n, total: progress.m })}
             </Text>
@@ -188,7 +227,7 @@ export function HomeHero({
             label={t('session.pre.join')}
             layout="block"
             onPress={() =>
-              router.push({ pathname: STUDENT_ROOM_ROUTE, params: { id: hero.sessionId } })
+              openPage({ pathname: STUDENT_ROOM_ROUTE, params: { id: hero.sessionId } })
             }
           />
         ) : null}

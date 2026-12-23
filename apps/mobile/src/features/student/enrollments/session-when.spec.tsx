@@ -47,6 +47,16 @@ const lineIn = (direction: Direction, session: EnrollmentSession, zone: string) 
     city: cityOf(zone, localeOf(direction)) ?? zone,
   });
 
+/** The line where one clock serves both: no city (002:T266, P91). */
+const oneClock = (direction: Direction, session: EnrollmentSession, zone: string) =>
+  translate(localeOf(direction), 'common.format.dateTime', {
+    date: formatWeekdayDate(session.startsAt, zone, localeOf(direction)),
+    time: translate(localeOf(direction), 'common.time.range', {
+      start: formatTime(session.startsAt, zone, localeOf(direction)),
+      end: formatTime(session.endsAt, zone, localeOf(direction)),
+    }),
+  });
+
 describe('zonesOf follows ZoneLines’ rule (003:T136 (32))', () => {
   it('one zone for a Riyadh student of a Cairo session in July: one local time', () => {
     expect(zonesOf(JULY, RIYADH)).toEqual([RIYADH]);
@@ -61,7 +71,8 @@ describe('SessionWhen (003:T136 (32))', () => {
   for (const direction of ['rtl', 'ltr'] as const) {
     it(`draws one line for a Riyadh student of a Cairo session in July (${direction})`, async () => {
       await renderIn(direction, <SessionWhen session={JULY} zone={RIYADH} />);
-      expect(screen.getByText(lineIn(direction, JULY, RIYADH))).toBeTruthy();
+      expect(screen.getByText(oneClock(direction, JULY, RIYADH))).toBeTruthy();
+      expect(screen.queryByText(lineIn(direction, JULY, RIYADH))).toBeNull();
       expect(screen.queryByText(lineIn(direction, JULY, CAIRO))).toBeNull();
     });
 

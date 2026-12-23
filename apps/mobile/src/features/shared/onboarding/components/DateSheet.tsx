@@ -5,26 +5,36 @@
 // and `latest`, and a day the new month or year lacks moves to its last (`birth-date.ts`); Done
 // hands the date back, closing keeps nothing.
 // 002:T232 (diff A G6; frame «اختيار تاريخ الميلاد (آخر سنة 2013)», `dobp`, `.dobw`/`.dobc`): a wheel of
-// three columns (day, month 1.5 times as wide, year) with no headers, five rows shown, the chosen
+// three columns (day, month 1.8 times as wide, year) with no headers, five rows shown, the chosen
 // row in the centre band; a column chooses the row it comes to rest on, or a row tapped. Each
 // column is still named for the screen reader.
+// 002:T260: the one date picker: an ijazah's completion date is chosen in it too (005:T019).
 import { useEffect, useRef, useState } from 'react';
 import { type ScrollViewInstance, View } from 'react-native';
 
-import { Button, ListRow, Sheet, SheetScrollView, Text } from '../../../../design/primitives';
+import {
+  Button,
+  PressArea,
+  Sheet,
+  SheetScrollView,
+  TALL_SHEET,
+  Text,
+} from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { type CalendarParts, choicesOf, clampParts, dateOfParts, partsOf } from '../birth-date';
 
-export function BirthDateSheet({
+export function DateSheet({
+  title,
   initial,
   earliest,
   latest,
   onDone,
   onClose,
 }: {
+  readonly title: string;
   /** The date the lists open on, `YYYY-MM-DD`. */
   readonly initial: string;
   readonly earliest: string;
@@ -42,7 +52,7 @@ export function BirthDateSheet({
     setParts((current) => clampParts({ ...current, ...change }, first, last));
 
   return (
-    <Sheet open onClose={onClose} title={t('onboarding.profile.dateOfBirth')}>
+    <Sheet open onClose={onClose} title={title} snapPoints={[TALL_SHEET]}>
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
         <Wheel
           label={t('onboarding.profile.birthDay')}
@@ -87,7 +97,7 @@ function Wheel({
   onChange,
 }: {
   readonly label: string;
-  /** The month's names: the frame's 1.5 shares (`.dobw`), «September» on one line at a large font. */
+  /** The month's names: 1.8 shares (`.dobw`), «September» on one line at a large font. */
   readonly wide?: boolean;
   readonly options: readonly { readonly value: number; readonly label: string }[];
   readonly value: number;
@@ -141,20 +151,22 @@ function Wheel({
         {options.map((option) => {
           const chosen = option.value === value;
           return (
-            <ListRow
+            // T259: exactly a row's height, whatever the font, so the wheel rests on its rows; no
+            // padding beside it, so «September» and a year keep one line in a narrow column.
+            <PressArea
               key={option.value}
-              trailing={false}
+              label={option.label}
+              style={{ height: ROW, justifyContent: 'center' }}
               onPress={() => onChange(option.value)}
-              label={
-                <Text
-                  align="center"
-                  weight={chosen ? 'bold' : 'regular'}
-                  tone={chosen ? 'default' : 'muted'}
-                >
-                  {option.label}
-                </Text>
-              }
-            />
+            >
+              <Text
+                align="center"
+                weight={chosen ? 'bold' : 'regular'}
+                tone={chosen ? 'default' : 'muted'}
+              >
+                {option.label}
+              </Text>
+            </PressArea>
           );
         })}
       </SheetScrollView>
@@ -163,4 +175,4 @@ function Wheel({
 }
 
 /** The month's column against a number's (`.dobw`: 1fr 1.5fr 1fr). */
-const WIDE_SHARE = 1.5;
+const WIDE_SHARE = 1.8;

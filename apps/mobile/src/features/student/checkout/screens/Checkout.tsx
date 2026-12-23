@@ -13,9 +13,8 @@
 // opens, and whatever its session answers the phone goes to `processing`. A hold Pay already
 // linked to an enrollment (the student came back) goes straight to `processing` for it.
 // 003:T141 (SRS DEC-117; the notes item 25): opened by the booking sheet as a paid assessment's
-// (`assessment`, that path only), the line before the remedy's: the fee is deducted from the
-// package's price if the student continues and not refunded if not, and the times stay held until
-// the teacher's offer. No other checkout draws it.
+// (`assessment`, that path only), the line before the remedy's: the times stay held until the
+// teacher's offer (nothing of the fee, SRS DEC-173). No other checkout draws it.
 // 002:T236 (st44, st45; the owner's round 1, 8 and round 2, 1): the title in the bar; a programme's
 // assessment (`hold.assessment`) reads «مواعيدك الأسبوعية» (`hold.weeklyTimes`) and «حلقة التقييم»
 // in place of the first and last session; the times in the student's zone; no gateway line.
@@ -29,6 +28,7 @@ import {
   Banner,
   BarHeader,
   Button,
+  Note,
   Skeleton,
   Text,
 } from '../../../../design/primitives';
@@ -227,13 +227,9 @@ function OpenCheckout({
       />
       <View style={{ gap: tokens.space['2'] }}>
         {assessment || assessed ? (
-          <Text variant="caption" tone="muted">
-            {t('student.checkout.note.assessment', { gender })}
-          </Text>
+          <Note>{t('student.checkout.note.assessment', { gender })}</Note>
         ) : null}
-        <Text variant="caption" tone="muted">
-          {t('student.checkout.note.remedy')}
-        </Text>
+        <Note>{t('student.checkout.note.remedy', { gender })}</Note>
       </View>
     </StackScreen>
   );

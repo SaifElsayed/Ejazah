@@ -79,12 +79,14 @@ describe('the teacher’s expected share (006:T060, FR-808)', () => {
           screen.getByText(said(direction, 'programme.teacher.offer.expectedShareNote')),
         ).toBeTruthy();
         expect(screen.queryByText(said(direction, 'programme.teacher.offer.total'))).toBeNull();
-        expect(screen.queryByText(/ج\.م/)).toBeNull();
+        // The one amount drawn is the share itself (its unit «ج.م» as elsewhere, 002:T265).
+        expect(screen.queryAllByText(/ج\.م/)).toHaveLength(direction === 'rtl' ? 1 : 0);
+        expect(screen.queryAllByText(/EGP/)).toHaveLength(direction === 'rtl' ? 0 : 1);
       },
     );
     expect(
       unmarked(translate('ar', 'programme.teacher.offer.expectedShare', { amount: '700' })),
-    ).toBe('نصيبك المتوقع: 700 جنيه');
+    ).toBe('نصيبك المتوقع: 700 ج.م');
     expect(unmarked(translate('ar', 'programme.teacher.offer.expectedShareNote'))).toBe(
       'قد يختلف قليلًا حسب المبلغ الذي يصل',
     );
@@ -119,7 +121,7 @@ describe('the offer’s notes field (006:T049)', () => {
     await inBothDirections(
       () => form({ track }),
       async (_rendered, direction) => {
-        expect(screen.getByText(said(direction, key))).toBeTruthy();
+        expect(screen.getByText(said(direction, key), { exact: false })).toBeTruthy();
       },
     );
   });
@@ -231,7 +233,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     });
   const lengthOf = (direction: Direction, minutes: number) =>
     screen.getByRole('radio', {
-      name: said(direction, 'teacher.packages.editor.durationOption', { minutes }),
+      name: said(direction, 'common.format.duration', { minutes }),
     });
   const confirmOf = (direction: Direction, dayOfWeek: number, start: string) =>
     screen.getByRole('button', {
@@ -440,7 +442,9 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     await fireEvent.press(buttons[at]!);
   };
   const choiceOf = (direction: Direction, words: string) =>
-    screen.getByRole('radio', { name: new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
+    screen.getByRole('radio', {
+      name: new RegExp(words.replace(/\u00a0/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    });
   const checked = (direction: Direction, words: string) =>
     choiceOf(direction, words).props.accessibilityState?.checked === true;
   const swapLine = (
@@ -605,7 +609,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     expect(lengthOf('rtl', 30)).toBeTruthy();
     expect(
       screen.queryByRole('radio', {
-        name: said('rtl', 'teacher.packages.editor.durationOption', { minutes: 45 }),
+        name: said('rtl', 'common.format.duration', { minutes: 45 }),
       }),
     ).toBeNull();
     expect(screen.getByText(said('rtl', 'programme.teacher.offer.durationHint'))).toBeTruthy();

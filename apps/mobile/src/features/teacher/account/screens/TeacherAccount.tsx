@@ -24,14 +24,15 @@
 // «المساعدة» with «تواصل مع الدعم», and «تسجيل الخروج». «مستحقاتي» is a tab now (T198), not a row.
 // 002:T255: no payout row with trial payments (`payout/shown.ts`).
 import type { PayoutState } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { AppHeader, Avatar, Badge, Card, List, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { AccountLoading, AccountSettings, initialsOf } from '../../../shared/account';
+import { openPage } from '../../../../lib/navigate';
+import { useTitledFor } from '../../../../lib/party';
+import { AccountLoading, AccountSettings, initialOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useCredentials } from '../../credentials';
@@ -61,8 +62,8 @@ function PayoutRow() {
       label={t('teacher.account.payout')}
       {...(badge === undefined
         ? {}
-        : { trailing: <Badge label={t(badge.label)} tone={badge.tone} /> })}
-      onPress={() => router.push(PAYOUT_ROUTE)}
+        : { trailing: <Badge label={t(badge.label)} tone={badge.tone} pill={false} /> })}
+      onPress={() => openPage(PAYOUT_ROUTE)}
     />
   );
 }
@@ -73,6 +74,7 @@ export function TeacherAccount() {
   const credentials = useCredentials();
   const payoutShown = usePayoutShown();
   const account = me.data;
+  const titled = useTitledFor(account?.gender);
   const waiting = (credentials.data ?? []).filter(({ status }) => status === 'pending').length;
   return (
     <TabScreen header={<AppHeader title={t('teacher.account.title')} />}>
@@ -93,24 +95,21 @@ export function TeacherAccount() {
           />
           <Card variant="row">
             <Avatar
-              initials={initialsOf(account.displayName)}
+              initials={initialOf(account.displayName)}
               size="lg"
               {...(account.photoUrl === undefined ? {} : { imageUri: account.photoUrl })}
             />
             <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-              <Text variant="headline">{account.displayName}</Text>
+              <Text variant="headline">{titled(account.displayName)}</Text>
             </View>
           </Card>
           <List header={t('teacher.account.teaching')}>
             <ListRow
               label={t('teacher.account.profile')}
               value={t('teacher.account.profileHint')}
-              onPress={() => router.push(PROFILE_ROUTE)}
+              onPress={() => openPage(PROFILE_ROUTE)}
             />
-            <ListRow
-              label={t('teacher.packages.title')}
-              onPress={() => router.push(PACKAGES_ROUTE)}
-            />
+            <ListRow label={t('teacher.packages.title')} onPress={() => openPage(PACKAGES_ROUTE)} />
             <ListRow
               label={t('teacher.account.credentials')}
               {...(waiting === 0
@@ -120,17 +119,18 @@ export function TeacherAccount() {
                       <Badge
                         label={t('teacher.account.credentialsPending', { count: waiting })}
                         tone="neutral"
+                        pill={false}
                       />
                     ),
                   })}
-              onPress={() => router.push('/(teacher)/credentials')}
+              onPress={() => openPage('/(teacher)/credentials')}
             />
             {account.teacher?.verificationStatus === 'approved' ? (
               <>
                 {payoutShown === true ? <PayoutRow /> : null}
                 <ListRow
                   label={t('teacher.account.signature')}
-                  onPress={() => router.push(SIGNATURE_ROUTE)}
+                  onPress={() => openPage(SIGNATURE_ROUTE)}
                 />
               </>
             ) : null}

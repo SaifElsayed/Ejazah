@@ -7,7 +7,6 @@
 // rows under the offline banner. A tab with nothing and no search has no search field (the shape of
 // `TeacherStudentsEmpty`); a search with nothing says so under the field.
 import type { EnrollmentListTab, TeacherStudentItem } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { type ReactNode, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
@@ -16,13 +15,15 @@ import {
   CategoryTabs,
   EmptyState,
   List,
+  Note,
   SearchRow,
-  Text,
+  useScrollEnd,
 } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -32,11 +33,17 @@ import { StudentRow } from './StudentRow';
 
 /** The enrollment's page (`TeacherEnrollment`). */
 export function openEnrollment(enrollmentId: string): void {
-  router.push({ pathname: '/(teacher)/students/[enrollmentId]', params: { enrollmentId } });
+  openPage({ pathname: '/(teacher)/students/[enrollmentId]', params: { enrollmentId } });
 }
 
-/** «جارية» is the students tab; «منتهية» the screen pushed over it (screens.md §14). */
-export function StudentTabs({ tab }: { readonly tab: EnrollmentListTab }) {
+/** «الحاليون» and «السابقون», the two halves of «طلابي», changed in place (screens.md §14; 002:T266). */
+export function StudentTabs({
+  tab,
+  onChange,
+}: {
+  readonly tab: EnrollmentListTab;
+  readonly onChange: (half: EnrollmentListTab) => void;
+}) {
   const t = useT();
   return (
     <CategoryTabs
@@ -45,11 +52,7 @@ export function StudentTabs({ tab }: { readonly tab: EnrollmentListTab }) {
         { value: 'ended', label: t('teacher.students.tabs.ended') },
       ]}
       value={tab}
-      onChange={(chosen) => {
-        if (chosen === tab) return;
-        if (chosen === 'ended') router.push('/(teacher)/students/ended');
-        else router.navigate('/(teacher)/(tabs)/students');
-      }}
+      onChange={(chosen) => onChange(chosen === 'ended' ? 'ended' : 'active')}
       accessibilityLabel={t('teacher.students.tabs.a11y')}
     />
   );
@@ -57,14 +60,17 @@ export function StudentTabs({ tab }: { readonly tab: EnrollmentListTab }) {
 
 export function StudentList({
   tab,
+  onTab,
   whenNone,
 }: {
   readonly tab: EnrollmentListTab;
+  readonly onTab: (half: EnrollmentListTab) => void;
   /** The tab with nothing and no search: the whole screen for the active tab, else its state. */
   readonly whenNone: { readonly screen: ReactNode } | { readonly state: ReactNode };
 }) {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const online = useOnline();
   const viewerZone = useMe().data?.timezone;
   const [typed, setTyped] = useState('');
@@ -97,7 +103,7 @@ export function StudentList({
           placeholder={t('teacher.students.search')}
         />
       )}
-      <StudentTabs tab={tab} />
+      <StudentTabs tab={tab} onChange={onTab} />
     </View>
   );
 
@@ -119,9 +125,7 @@ export function StudentList({
   ) : list.isFetchNextPageError ? (
     <LoadError error={list.error} onRetry={() => void list.fetchNextPage()} />
   ) : tab === 'ended' && items.length > 0 ? (
-    <Text variant="caption" tone="muted">
-      {t('teacher.students.endedNote')}
-    </Text>
+    <Note>{t('teacher.students.endedNote')}</Note>
   ) : undefined;
 
   return (
@@ -149,10 +153,10 @@ export function StudentList({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
     </View>

@@ -9,6 +9,7 @@ import type { ReactNode } from 'react';
 import { PageIntro, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { untitledName } from '../../../../lib/party';
 import { HomeTop } from '../../../shared/notifications';
 
 export function DayHeading({
@@ -30,8 +31,12 @@ export function DayHeading({
         <Text variant="title-3">{line}</Text>
       ) : (
         <PageIntro
-          title={t('teacher.today.greeting', { gender: teacher.gender, name: teacher.name })}
+          title={t('teacher.today.greeting', {
+            gender: teacher.gender,
+            name: untitledName(teacher.name, teacher.gender),
+          })}
           lede={line}
+          small
         />
       )}
     </HomeTop>

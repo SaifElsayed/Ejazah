@@ -5,7 +5,7 @@
 // 2026-10-17). A provider identity with no verified address proves one here by a code (FR-122).
 // «متابعة» opens the confirmation sheet, whose confirm creates the account. T097 (FR-155): a creation
 // refused as a banned person's (`ACCOUNT_RESTRICTED`) forgets the draft and lands on the signed-out
-// banned state. T109: the date of birth is picked in the app's own sheet (`BirthDateSheet`), since
+// banned state. T109: the date of birth is picked in the app's own sheet (`DateSheet`), since
 // Android's picker takes no locale. T137: the sign-up step checks the password first; a creation
 // still refused as `PASSWORD_WEAK` forgets the draft and leads back to that step's password field.
 // R3 T189 (FR-AUTH-4 as amended by DEC-109): when the date of birth makes the person under 18 today
@@ -40,13 +40,13 @@ import {
   Otp as OtpCells,
   Segmented,
   Text,
-  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { isolate, useLocale, useT } from '../../../../i18n';
+import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import {
   BANNED_ROUTE,
@@ -56,8 +56,9 @@ import {
 } from '../../auth/api';
 import { Resend, useCodeWait } from '../../auth/components/parts';
 import { StackScreen } from '../../screen';
+import { TermsSentence } from '../../terms-notice/components/TermsSentence';
 import { type ReadyDraft, useOnboardingApi } from '../api';
-import { BirthDateSheet } from '../components/BirthDateSheet';
+import { DateSheet } from '../components/DateSheet';
 import { ConfirmGenderSheet } from '../components/ConfirmGenderSheet';
 import { clearDraft, type OnboardingDraft, updateDraft, useDraft } from '../draft';
 
@@ -66,15 +67,6 @@ const CODE_LENGTH = 6;
 const EARLIEST_BIRTH = '1900-01-01';
 /** Where the picker opens before a date is chosen. */
 const PICKER_START = '2000-01-01';
-/**
- * Mark the two links' places in the Terms sentence, which is one template (R-MOBILE-8): the Terms
- * and, since R3 T185, the privacy policy (ق3 (a″)).
- */
-const TERMS_LINK = '\u0000';
-const PRIVACY_LINK = '\u0001';
-/** The marks as `translate` puts them in the sentence: each value between isolates (T109). */
-const LINK_MARKS = new RegExp(`(${isolate(TERMS_LINK)}|${isolate(PRIVACY_LINK)})`);
-
 /**
  * R3 T189: whether the date of birth makes the person under 18 today in the zone the step holds,
  * the day the server reads (`onboarding.complete`); unknown, and so not asked, before both are set.
@@ -229,13 +221,6 @@ export function OnboardProfile() {
       : zone === deviceTimeZone()
         ? t('onboarding.profile.timeZoneFromDevice', { city })
         : city;
-  // `translate` isolates each value (T109), so the split takes the isolates with the placeholders;
-  // the pieces alternate text and a link's mark, in the order the language puts them.
-  const sentence = t('onboarding.profile.agreeTerms', {
-    terms: TERMS_LINK,
-    privacy: PRIVACY_LINK,
-  }).split(LINK_MARKS);
-
   return (
     <StackScreen
       header={
@@ -285,7 +270,7 @@ export function OnboardProfile() {
         <ListRow
           label={t('onboarding.profile.timeZone')}
           value={zoneLine}
-          onPress={() => router.push('/time-zone')}
+          onPress={() => openPage('/time-zone')}
         />
       </List>
       {draft.emailVerified ? null : (
@@ -328,55 +313,35 @@ export function OnboardProfile() {
           ) : null}
         </View>
       )}
-      <CheckRow
-        checked={draft.termsAccepted}
-        onChange={(termsAccepted) => updateDraft({ termsAccepted })}
-        label={
-          // The sentence is one template; each link sits where its placeholder is (R-MOBILE-8).
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
-            {sentence.map((piece, at) =>
-              piece === isolate(TERMS_LINK) ? (
-                <TextLink
-                  key={at}
-                  label={t('onboarding.profile.termsLink')}
-                  variant="strong"
-                  onPress={() => router.push('/terms')}
-                />
-              ) : piece === isolate(PRIVACY_LINK) ? (
-                <TextLink
-                  key={at}
-                  label={t('onboarding.profile.privacyLink')}
-                  variant="strong"
-                  onPress={() => router.push('/privacy')}
-                />
-              ) : piece === '' ? null : (
-                <Text key={at}>{piece}</Text>
-              ),
-            )}
-          </View>
-        }
-      />
-      {guardianAsked ? (
-        <View style={{ gap: tokens.space['1'] }}>
-          <CheckRow
-            checked={guardianTicked}
-            onChange={setGuardianTicked}
-            label={t('onboarding.profile.guardianAgree')}
-          />
-          {guardianRefused && !guardianTicked ? (
-            <Text tone="danger" variant="callout">
-              {t('onboarding.profile.guardianRequired')}
-            </Text>
+      <View style={{ gap: tokens.space['2'] }}>
+        <List>
+          {guardianAsked ? (
+            <CheckRow
+              checked={guardianTicked}
+              onChange={setGuardianTicked}
+              label={t('onboarding.profile.guardianAgree')}
+            />
           ) : null}
-        </View>
-      ) : null}
+          <CheckRow
+            checked={draft.termsAccepted}
+            onChange={(termsAccepted) => updateDraft({ termsAccepted })}
+            label={<TermsSentence sentence="onboarding.profile.agreeTerms" />}
+          />
+        </List>
+        {guardianAsked && guardianRefused && !guardianTicked ? (
+          <Text tone="danger" variant="callout">
+            {t('onboarding.profile.guardianRequired')}
+          </Text>
+        ) : null}
+      </View>
       {error !== null && !confirming ? (
         <Text tone="danger" variant="callout">
           {error}
         </Text>
       ) : null}
       {picking ? (
-        <BirthDateSheet
+        <DateSheet
+          title={t('onboarding.profile.dateOfBirth')}
           initial={draft.dateOfBirth ?? PICKER_START}
           earliest={EARLIEST_BIRTH}
           latest={latestBirthDateNow(draft.timezone, new Date())}

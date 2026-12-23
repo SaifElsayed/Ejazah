@@ -280,10 +280,13 @@ describe('Checkout: the one payment summary (FR-358)', () => {
         expect(screen.getByText(said(direction, 'student.checkout.title'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'student.checkout.teacher'))).toBeTruthy();
         expect(screen.getByText(packageValue(direction))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'common.track.recitation'))).toBeTruthy();
+        // T260: a package named by its track has no badge saying it again.
+        expect(screen.queryByText(said(direction, 'common.track.recitation'))).toBeNull();
         expect(screen.getByText(said(direction, 'student.checkout.total'))).toBeTruthy();
         expect(screen.getByText(price(direction, 120_000))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.checkout.note.remedy', { gender: 'male' })),
+        ).toBeTruthy();
         // 002:T236 (round 1, 8): no gateway line.
         expect(screen.queryByText(/بطاقتك|card details/u)).toBeNull();
         expect(
@@ -338,11 +341,11 @@ describe('Checkout: the one payment summary (FR-358)', () => {
     await inBothDirections(
       withQueries(() => <Checkout />),
       async (_rendered, direction) => {
-        expect(await screen.findByText(said(direction, label))).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(
-          1,
-        );
-        expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Recitation package:/)).toBeNull();
+        expect(await screen.findByText(new RegExp(said(direction, label)))).toBeTruthy();
+        expect(
+          screen.getAllByText(said(direction, 'student.checkout.note.remedy', { gender: 'male' })),
+        ).toHaveLength(1);
+        expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Memorisation package:/)).toBeNull();
       },
     );
   });
@@ -962,11 +965,11 @@ describe('a read that fails on opening, with an earlier answer cached (T086)', (
 });
 
 // 003:T141 (SRS DEC-134's display rules, DEC-117; the notes item 25): before a paid assessment, the
-// line that its fee is deducted from the package's price if the student continues, is not refunded if
-// not, and the times stay held until the teacher's offer; the booking sheet opens the checkout with
-// `assessment` for that path only, so no other checkout draws the line.
+// line that the times stay held until the teacher's offer, and nothing of the fee (SRS DEC-173); the
+// booking sheet opens the checkout with `assessment` for that path only, so no other checkout draws
+// the line.
 describe('Checkout: the paid assessment’s line (003:T141)', () => {
-  it('says what becomes of the fee and of the times on a paid assessment', async () => {
+  it('says the times stay held on a paid assessment, and nothing of the fee', async () => {
     mockParams = { assessment: '1' };
     queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
     mockApi.api.checkout.current.query.mockResolvedValue(hold());
@@ -978,7 +981,9 @@ describe('Checkout: the paid assessment’s line (003:T141)', () => {
             said(direction, 'student.checkout.note.assessment', { gender: 'female' }),
           ),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'student.checkout.note.remedy'))).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.checkout.note.remedy', { gender: 'female' })),
+        ).toBeTruthy();
       },
     );
   });
@@ -991,8 +996,15 @@ describe('Checkout: the paid assessment’s line (003:T141)', () => {
       queries.setQueryData(ME_QUERY_KEY, studentOf(gender));
       await renderIn('rtl', withQueries(() => <Checkout />)());
       const line = said('rtl', 'student.checkout.note.assessment', { gender });
-      expect(line).toContain(gender === 'female' ? 'المعلمة' : 'الشيخ');
+      expect(line).toBe(
+        `تبقى مواعيدك محجوزة حتى يصلك عرض ${gender === 'female' ? 'المعلمة' : 'الشيخ'}.`,
+      );
       expect(await screen.findByText(line)).toBeTruthy();
+      // 002:T269: the make-up's line too.
+      const makeUp = said('rtl', 'student.checkout.note.remedy', { gender });
+      expect(makeUp).toContain(gender === 'female' ? 'إن غابت المعلمة' : 'إن غاب الشيخ');
+      expect(screen.getByText(makeUp)).toBeTruthy();
+      expect(screen.queryByText(/يُخصم|يُسترد/u)).toBeNull();
       await cleanup();
     }
   });

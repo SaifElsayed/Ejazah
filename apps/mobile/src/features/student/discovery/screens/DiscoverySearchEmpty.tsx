@@ -23,7 +23,11 @@ export function DiscoverySearchEmpty({
         icon={{ name: 'search' }}
         title={t('student.discovery.search.empty.title')}
         text={t('student.discovery.search.empty.text')}
-        action={{ label: t('student.discovery.search.empty.clear'), onPress: onClear }}
+        action={{
+          variant: 'secondary',
+          label: t('student.discovery.search.empty.clear'),
+          onPress: onClear,
+        }}
       />
     </View>
   );

@@ -9,7 +9,6 @@
 // gateway; ours keeps «تعذّر التحقق من حسابك».
 import type { PayoutGetOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
@@ -17,15 +16,15 @@ import {
   Button,
   Card,
   Icon,
-  IconTile,
   List,
   ListRow,
-  PageIntro,
   Section,
+  StateHero,
   Text,
   TextLink,
 } from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { useSupportEmail } from '../api';
 import { PayoutHeader } from '../components/PayoutHeader';
@@ -46,9 +45,8 @@ export function PayoutRejected({ payout }: { readonly payout: PayoutGetOutput })
         <ActionBar>
           <Button
             label={t('teacher.payout.rejected.tryAgain')}
-            icon={{ name: 'rotate-ccw' }}
             layout="block"
-            onPress={() => router.push(PAYOUT_START_ROUTE)}
+            onPress={() => openPage(PAYOUT_START_ROUTE)}
           />
           {supportEmail === undefined ? null : (
             <View style={{ alignItems: 'center' }}>
@@ -62,8 +60,9 @@ export function PayoutRejected({ payout }: { readonly payout: PayoutGetOutput })
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'circle-x' }} tone="danger" size="xl" />
-      <PageIntro
+      <StateHero
+        icon="circle-x"
+        tone="danger"
         title={t('teacher.payout.rejected.heading')}
         lede={t('teacher.payout.rejected.lede')}
       />

@@ -177,7 +177,10 @@ describe('TeacherEnrollment: the upcoming sessions and «كل الحلقات» (
             name: said(direction, 'common.enrollmentDetails.upcomingSessions'),
           }),
         ).toBeTruthy();
-        expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
+        // 002:T258: only the next one says so.
+        expect(
+          screen.getAllByText(said(direction, 'common.enrollmentDetails.upcoming')),
+        ).toHaveLength(1);
         await fireEvent.press(
           screen.getByText(said(direction, 'common.enrollmentDetails.allSessions')),
         );
@@ -292,7 +295,14 @@ describe('TeacherEnrollmentSessions: a past session’s page (003:T140)', () => 
       async (_rendered, direction) => {
         expect(await screen.findByText(said(direction, 'status.session.done'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'session.ended.duration'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'common.enrollmentDetails.attended'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'common.enrollmentDetails.attended', {
+              viewer: 'teacher',
+              gender: 'male',
+            }),
+          ),
+        ).toBeTruthy();
         expect(
           screen.getAllByText(said(direction, 'common.format.duration', { minutes: 45 })),
         ).toHaveLength(2);

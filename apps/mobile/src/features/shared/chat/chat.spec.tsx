@@ -194,7 +194,7 @@ describe('the chat’s pages (T045, FR-491)', () => {
         expect(
           screen.getByText(said(direction, 'chat.subtitle', { subject, sessions: 8 })),
         ).toBeTruthy();
-        expect(screen.getByText('أا')).toBeTruthy();
+        expect(screen.getByText('أ')).toBeTruthy();
         expect(chat.list.query.mock.calls).toEqual([[{ enrollmentId: ENROLLMENT_ID }]]);
         expect(screen.queryByText(said(direction, 'chat.thread.older'))).toBeNull();
       },
@@ -356,6 +356,13 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
           backgroundColor: tokens.color.light['surface-raised'],
         });
         expect(styleOf(field(direction))['borderWidth']).toBe(0);
+        // T267: the smaller circles reach the touch size.
+        for (const name of ['chat.a11y.send', 'chat.thread.attach'] as const) {
+          const button = screen.getByLabelText(said(direction, name));
+          expect(Number(styleOf(button)['width']) + 2 * Number(button.props['hitSlop'])).toBe(
+            tokens.size.touch,
+          );
+        }
         const names = (node: TestInstance): string[] =>
           node.children.flatMap((child) =>
             typeof child === 'string'

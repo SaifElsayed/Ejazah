@@ -8,7 +8,7 @@ import type { MeOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { ActionBar, Banner, Button, IconTile, PageIntro } from '../../../../design/primitives';
+import { ActionBar, Banner, Button, StateHero } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
@@ -66,8 +66,9 @@ export function DeletionPending({
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'trash' }} tone="warning" size="xl" />
-      <PageIntro
+      <StateHero
+        icon="trash"
+        tone="warning"
         title={t('account.deletionPending.title', {
           date: format.fullDate(erasesAt, account.timezone),
         })}

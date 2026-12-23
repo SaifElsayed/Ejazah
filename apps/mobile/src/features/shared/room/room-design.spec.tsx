@@ -21,7 +21,7 @@ import type { Direction } from '../../../lib/direction';
 import { handChatEvent } from '../../../lib/live-channel';
 import type { PartyRole } from '../../../lib/party';
 import { apiError } from '../__tests__/api-double';
-import { initialsOf } from '../account';
+import { initialOf } from '../account';
 import { resetCryption } from './__tests__/fake-frame-cryption';
 import { everyKeyProvider, resetEncryption } from './__tests__/fake-livekit-rn';
 import {
@@ -323,7 +323,7 @@ describe('the shares (st87, st88, st90; G5, G6, G7)', () => {
         expect(screen.getByText(line[who][as])).toBeTruthy();
         // The corner is the counterparty's: initials with their camera off; the own video is not drawn.
         expect(
-          within(screen.getByTestId('room-counterparty-tile')).getByText(initialsOf(NAME)),
+          within(screen.getByTestId('room-counterparty-tile')).getByText(initialOf(NAME)),
         ).toBeTruthy();
         expect(screen.queryByTestId('room-self-tile')).toBeNull();
         expect(
@@ -471,7 +471,7 @@ describe('the unread dot on «المحادثة» (round 1, 12)', () => {
     nodesOf(rendered).filter(
       (node) =>
         styleOf(node)['width'] === tokens.size.dot &&
-        styleOf(node)['backgroundColor'] === colour('dark', 'accent'),
+        styleOf(node)['backgroundColor'] === colour('dark', 'unread'),
     ).length;
 
   beforeEach(() => {

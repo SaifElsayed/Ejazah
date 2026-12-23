@@ -22,8 +22,8 @@ import {
   Fab,
   FoldRow,
   List,
+  Note,
   Skeleton,
-  Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -185,13 +185,13 @@ function Week({
       <SlotCounts slots={slots} />
       {week.days.length === 0 ? null : <List>{rows(week.days, !published)}</List>}
       {week.withoutSlots.length === 0 ? null : (
-        <Text variant="caption" tone="muted">
+        <Note>
           {t('teacher.availability.noSlotsOn', {
             days: week.withoutSlots
               .map((dayOfWeek) => format.weekday(dayOfWeek))
               .join(t('teacher.availability.daysSeparator')),
           })}
-        </Text>
+        </Note>
       )}
       {stopped.length === 0 ? null : (
         <List>

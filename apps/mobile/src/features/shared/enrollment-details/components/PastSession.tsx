@@ -15,7 +15,16 @@ import { secondsUntil } from '@ijazah/time/calendar';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
-import { Badge, type BadgeProps, Card, List, ListRow, Text } from '../../../../design/primitives';
+import {
+  Badge,
+  type BadgeProps,
+  Beside,
+  Card,
+  List,
+  ListRow,
+  Note,
+  Text,
+} from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -86,23 +95,23 @@ export function PastSession({
   return (
     <>
       <Card>
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: tokens.space['3'],
-          }}
+        <Beside
+          end={
+            disputed !== undefined ? (
+              <Badge label={t(disputed.label)} tone={disputed.tone} pill={false} />
+            ) : absent ? (
+              <Badge
+                label={t('common.enrollmentDetails.absent.badge', { gender })}
+                tone="neutral"
+                pill={false}
+              />
+            ) : (
+              badge
+            )
+          }
         >
           <Text variant="headline">{format.weekdayDate(session.startsAt, zone)}</Text>
-          {disputed !== undefined ? (
-            <Badge label={t(disputed.label)} tone={disputed.tone} />
-          ) : absent ? (
-            <Badge label={t('common.enrollmentDetails.absent.badge', { gender })} tone="neutral" />
-          ) : (
-            badge
-          )}
-        </View>
+        </Beside>
         <Text variant="callout" tone="muted">
           {t('common.enrollmentDetails.timeWith', {
             start: format.time(session.startsAt, zone),
@@ -113,7 +122,7 @@ export function PastSession({
         {zonesShown(session.startsAt, session.timezone, zone).length > 1 ? when : null}
       </Card>
       {absent && !ruled ? (
-        <Text>{t(`common.enrollmentDetails.absent.${viewer}`, { gender })}</Text>
+        <Text variant="callout">{t(`common.enrollmentDetails.absent.${viewer}`, { gender })}</Text>
       ) : null}
       {session.status === 'done' ? (
         <List>
@@ -123,7 +132,7 @@ export function PastSession({
           />
           {session.attendedSeconds === undefined ? null : (
             <ListRow
-              label={t('common.enrollmentDetails.attended')}
+              label={t('common.enrollmentDetails.attended', { viewer, gender })}
               value={t('common.format.duration', {
                 minutes: Math.floor(session.attendedSeconds / MINUTE_SECONDS),
               })}
@@ -134,14 +143,14 @@ export function PastSession({
       {children}
       <AssessmentPanel sessionId={session.sessionId} viewer={viewer} />
       {closed && closesAt !== undefined ? (
-        <Text variant="caption" tone="muted">
+        <Note>
           {t('common.enrollmentDetails.disputeClosed', {
             date: t('common.format.dateTime', {
               date: format.weekdayDate(closesAt, zone),
               time: format.time(closesAt, zone),
             }),
           })}
-        </Text>
+        </Note>
       ) : (
         <DisputePanel sessionId={session.sessionId} viewer={viewer} />
       )}

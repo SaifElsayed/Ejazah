@@ -450,13 +450,13 @@ const jobs: readonly Job[] = [
   // hourly at minute 20 ⚠️ automatic, to every user, and a sent mail cannot be taken back: once
   // `terms_version` is raised, each active account that has not accepted it, with no deletion pending,
   // is mailed once that the Terms change and when (the raise plus `terms_notice_days`), with the
-  // page's link on `API_PUBLIC_ORIGIN` (unset: no mail); at most `terms_notice_mail_daily_cap` a UTC
+  // page's link on `WEB_PUBLIC_ORIGIN`, else `API_PUBLIC_ORIGIN` (neither: no mail); at most `terms_notice_mail_daily_cap` a UTC
   // day, nothing while `terms_notice_mail_enabled` is off; one info line of ids and the version each.
   mailTermsNotice({
     database,
     settings,
     email: ports.email,
-    origin: config.API_PUBLIC_ORIGIN,
+    origin: config.WEB_PUBLIC_ORIGIN ?? config.API_PUBLIC_ORIGIN,
     log,
   }),
   // T005 of specs/005-certification (FR-620, R-405, R-406): one notification's push, enqueued by the

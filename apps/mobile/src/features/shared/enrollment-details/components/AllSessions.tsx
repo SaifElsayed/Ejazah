@@ -8,7 +8,7 @@ import type { ListedSession } from '@ijazah/contracts';
 import { type ReactElement, type ReactNode, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { EmptyState, List, Segmented, Text } from '../../../../design/primitives';
+import { EmptyState, List, Note, Segmented, useScrollEnd } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -33,6 +33,7 @@ export function AllSessions<S extends ListedSession>({
 }) {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const [tab, setTab] = useState<Tab>('upcoming');
   const [loaded, setLoaded] = useState(PAST_PAGE);
   const all = tab === 'upcoming' ? upcomingOf(sessions, next) : pastOf(sessions, next);
@@ -71,18 +72,14 @@ export function AllSessions<S extends ListedSession>({
             {...(tab === 'past' ? { text: t('common.enrollmentDetails.noPastText') } : {})}
           />
         }
-        ListFooterComponent={
-          <Text variant="caption" tone="muted">
-            {t('common.enrollmentDetails.caption', caption)}
-          </Text>
-        }
+        ListFooterComponent={<Note>{t('common.enrollmentDetails.caption', caption)}</Note>}
         onEndReached={more}
         contentContainerStyle={{
           flexGrow: 1,
           gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
     </View>

@@ -78,6 +78,7 @@ import {
   Input,
   List,
   ListRow,
+  Note,
   Picker,
   Section,
   Segmented,
@@ -210,13 +211,13 @@ function OfferNotes({
   return (
     <View style={{ gap: tokens.space['1'] }}>
       {origin === null ? null : (
-        <Text variant="caption" tone="muted">
+        <Note>
           {t(
             origin === 'hidden'
               ? 'programme.teacher.offer.notesHidden'
               : 'programme.teacher.offer.notesFromBefore',
           )}
-        </Text>
+        </Note>
       )}
       <Field
         label={t('programme.teacher.offer.notes')}
@@ -231,9 +232,7 @@ function OfferNotes({
       >
         <Input value={value} onChangeText={onChange} multiline />
       </Field>
-      <Text variant="caption" tone="muted">
-        {t('programme.teacher.offer.notesShown')}
-      </Text>
+      <Note>{t('programme.teacher.offer.notesShown')}</Note>
     </View>
   );
 }
@@ -402,9 +401,9 @@ export function OfferForm({
         />
       )}
       {terms?.preferences?.durationMinutes == null ? null : (
-        <Text variant="caption" tone="muted">
+        <Note>
           {t('weeklyTimes.offer.preference', { minutes: terms.preferences.durationMinutes })}
-        </Text>
+        </Note>
       )}
       <OfferNotes
         track={track}
@@ -417,7 +416,7 @@ export function OfferForm({
           accessibilityLabel={t('programme.teacher.offer.duration')}
           options={lengths.map((value) => ({
             value: String(value),
-            label: t('teacher.packages.editor.durationOption', { minutes: value }),
+            label: t('common.format.duration', { minutes: value }),
           }))}
           value={String(minutes)}
           onChange={(value) => {
@@ -498,14 +497,14 @@ export function ExpectedShare({ share_piasters }: { readonly share_piasters: Pia
   const locale = useLocale();
   return (
     <View style={{ gap: tokens.space['1'] }}>
-      <Text>
-        {t('programme.teacher.offer.expectedShare', {
-          amount: formatPoundAmount(share_piasters, locale),
-        })}
-      </Text>
-      <Text variant="caption" tone="muted">
-        {t('programme.teacher.offer.expectedShareNote')}
-      </Text>
+      <View style={{ paddingHorizontal: tokens.space['4'] }}>
+        <Text variant="callout">
+          {t('programme.teacher.offer.expectedShare', {
+            amount: formatPoundAmount(share_piasters, locale),
+          })}
+        </Text>
+      </View>
+      <Note>{t('programme.teacher.offer.expectedShareNote')}</Note>
     </View>
   );
 }
@@ -611,7 +610,7 @@ function OfferTimes({
             return (
               <ListRow
                 key={time.slotId}
-                leading={<Icon name="calendar" size="md" tone="muted" />}
+                leading={<Icon name="calendar" size="md" />}
                 label={
                   <View style={{ gap: tokens.space['1'] }}>
                     <Text tone={removed ? 'muted' : 'default'}>
@@ -638,7 +637,7 @@ function OfferTimes({
                   </View>
                 }
                 trailing={
-                  <View style={{ flexDirection: 'row' }}>
+                  <View style={{ flexDirection: 'row', gap: tokens.space['3'] }}>
                     {removed || swappedTo !== undefined ? (
                       <TextLink
                         label={t('weeklyTimes.offer.undo')}
@@ -789,13 +788,13 @@ function SwapSheet({
               {...(selected === undefined ? {} : { value: selected.slotId })}
               onChange={setSelectedId}
             />
-            <Text variant="caption" tone="muted">
+            <Note>
               {t('weeklyTimes.offer.swapHidden', {
                 minutes,
                 others: otherDay === undefined ? 'none' : moreDays.length === 0 ? 'one' : 'more',
                 day: otherDay === undefined ? '' : format.weekday(otherDay),
               })}
-            </Text>
+            </Note>
             <Button
               label={
                 selected === undefined

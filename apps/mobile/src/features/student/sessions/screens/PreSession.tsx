@@ -32,6 +32,9 @@ import { StackScreen } from '../../../shared/screen';
 import { CancellationPanel, DisputePanel } from '../../../shared/sessions';
 import { STUDENT_ROOM_ROUTE } from '../api';
 
+/** The past session's page (003:T140), as the room opens it. */
+const PAST_SESSION_ROUTE = '/(student)/enrollments/[id]/sessions';
+
 export function PreSession() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = typeof id === 'string' ? id : '';
@@ -71,6 +74,10 @@ export function PreSession() {
       counterpartyRole="teacher"
       roomRoute={STUDENT_ROOM_ROUTE}
       enrollment={enrollment}
+      pastRoute={(past) => ({
+        pathname: PAST_SESSION_ROUTE,
+        params: { id: past.enrollmentId, session: past.sessionId },
+      })}
     >
       {panels}
     </PreSessionScreen>

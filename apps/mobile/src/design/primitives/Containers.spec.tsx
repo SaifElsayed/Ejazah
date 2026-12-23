@@ -11,14 +11,14 @@ describe('Card', () => {
   // T198 (ADR 0030 D1): every card is one size, «A»: 12 by 14.
   it('is a bordered container with no margin of its own, every variant at size A (T198)', async () => {
     const cases = [
-      ['default', 'surface-raised'],
-      ['compact', 'surface-raised'],
+      ['default', 'surface'],
+      ['compact', 'surface'],
       ['surface', 'surface'],
-      ['hero', 'surface-raised'],
+      ['hero', 'surface'],
       ['accent', 'accent-subtle'],
       ['warning', 'warning-subtle'],
       ['primary', 'primary'],
-      ['selected', 'primary-subtle'],
+      ['selected', 'surface'],
     ] as const;
     for (const [variant, background] of cases) {
       await inBothDirections(
@@ -32,8 +32,13 @@ describe('Card', () => {
             (node) => styleOf(node)['backgroundColor'] === colour('light', background),
           );
           const style = styleOf(card ?? { props: {} });
-          expect(style['paddingVertical']).toBe(tokens.space['card-block']);
-          expect(style['paddingHorizontal']).toBe(tokens.space['card-inline']);
+          // A selected card's thicker edge is taken from its padding, so choosing one moves nothing.
+          const edge = Number(style['borderWidth']) - tokens.borderWidth.hairline;
+          expect(edge).toBe(
+            variant === 'selected' ? tokens.borderWidth.selected - tokens.borderWidth.hairline : 0,
+          );
+          expect(style['paddingVertical']).toBe(tokens.space['card-block'] - edge);
+          expect(style['paddingHorizontal']).toBe(tokens.space['card-inline'] - edge);
           expect(style['margin']).toBeUndefined();
         },
       );
@@ -91,6 +96,8 @@ describe('List', () => {
       ),
       async () => {
         expect(styleOf(screen.getByText('الحساب'))['color']).toBe(colour('light', 'text-muted'));
+        // T267: a screen reader goes from group to group by their names.
+        expect(screen.getByRole('header', { name: 'الحساب' })).toBeTruthy();
         const row = screen.getByRole('button', { name: /اللغة/ });
         expect(styleOf(row)['minHeight']).toBe(tokens.size.row);
         expect(styleOf(row)['flexDirection']).toBe('row');
@@ -158,7 +165,7 @@ describe('List, its rows inside fragments', () => {
 });
 
 describe('Summary', () => {
-  it('lists label and value rows; the total is bold, the emphasis highlighted', async () => {
+  it('lists facts, the value the quiet one (T260); the total is bold, the emphasis highlighted', async () => {
     await inBothDirections(
       () => (
         <Summary
@@ -170,7 +177,7 @@ describe('Summary', () => {
         />
       ),
       (rendered) => {
-        expect(styleOf(screen.getByText('السعر'))['color']).toBe(colour('light', 'text-muted'));
+        expect(styleOf(screen.getByText('السعر'))['color']).toBe(colour('light', 'text'));
         expect(styleOf(screen.getByText('الإجمالي'))['fontWeight']).toBe(tokens.font.weight.bold);
         expect(
           nodesOf(rendered).some(
@@ -182,7 +189,7 @@ describe('Summary', () => {
   });
 
   // T197 (ADR 0030 D2): a large amount is the text colour, never green.
-  it('draws every amount in the text colour, the highlighted one included', async () => {
+  it('draws every large amount in the text colour, the highlighted one included', async () => {
     await inBothDirections(
       () => (
         <Summary
@@ -194,7 +201,7 @@ describe('Summary', () => {
         />
       ),
       () => {
-        for (const amount of ['400', '410', '360'])
+        for (const amount of ['410', '360'])
           expect(styleOf(screen.getByText(amount))['color']).toBe(colour('light', 'text'));
       },
     );
@@ -247,15 +254,15 @@ describe('Stats', () => {
     );
   });
 
-  it('draws each on the surface at the body size as tiles', async () => {
+  it('draws each on a quiet ground at the body size as tiles', async () => {
     await inBothDirections(
       () => <Stats items={items} tile />,
       (rendered) => {
         expect(styleOf(screen.getByText('4.9'))['fontSize']).toBe(tokens.text.body.size);
         const tiles = nodesOf(rendered).filter(
           (node) =>
-            styleOf(node)['backgroundColor'] === colour('light', 'surface') &&
-            styleOf(node)['borderRadius'] === tokens.radius.sm,
+            styleOf(node)['backgroundColor'] === colour('light', 'bg') &&
+            styleOf(node)['borderRadius'] === tokens.radius.md,
         );
         expect(tiles).toHaveLength(3);
         expect(styleOf(tiles[0]!)).toMatchObject({
@@ -324,7 +331,7 @@ describe('Avatar', () => {
 
 describe('IconTile', () => {
   // T198 (ADR 0030 D2; the owner's answer to lane A1's Q1, 2026-12-13): a list icon is grey.
-  it('is grey by default: the strong surface, the icon muted (T198)', async () => {
+  it('is grey by default: the strong surface, the icon in the words’ colour (T198, T260)', async () => {
     await inBothDirections(
       () => <IconTile icon={{ name: 'mail' }} />,
       (rendered) => {
@@ -333,26 +340,26 @@ describe('IconTile', () => {
           colour('light', 'surface-strong'),
         );
         const svg = nodesOf(rendered).find((node) => node.type === 'RNSVGSvgView');
-        expect(svg?.props['stroke']).toBe(colour('light', 'text-muted'));
+        expect(svg?.props['stroke']).toBe(colour('light', 'text'));
       },
     );
   });
 
-  it('tints a square by its tone; round when asked', async () => {
+  it('is round, tinted by its tone', async () => {
     await inBothDirections(
       () => (
         <>
           <IconTile icon={{ name: 'award' }} tone="accent" size="xl" />
-          <IconTile icon={{ name: 'check' }} tone="primary" round />
+          <IconTile icon={{ name: 'check' }} tone="primary" />
         </>
       ),
       (rendered) => {
         const accent = nodesOf(rendered).find(
-          (node) => styleOf(node)['backgroundColor'] === colour('light', 'accent-subtle'),
+          (node) => styleOf(node)['backgroundColor'] === colour('light', 'accent-soft'),
         );
         expect(styleOf(accent ?? { props: {} })).toMatchObject({
           width: tokens.media.xl,
-          borderRadius: tokens.radius.lg,
+          borderRadius: tokens.radius.full,
         });
         const primary = nodesOf(rendered).find(
           (node) => styleOf(node)['backgroundColor'] === colour('light', 'primary'),

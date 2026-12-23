@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   NavHeader,
+  Note,
   Section,
   StickyFooter,
   Text,
@@ -98,9 +99,7 @@ export function CredentialNeedsDocument({
           onChange={setFile}
         />
       </Section>
-      <Text variant="caption" tone="muted">
-        {t('teacher.credentials.credential.backToReview')}
-      </Text>
+      <Note>{t('teacher.credentials.credential.backToReview')}</Note>
       {failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

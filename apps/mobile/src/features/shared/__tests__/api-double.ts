@@ -36,6 +36,8 @@ const codeRequest = (): Procedure =>
 /** Every procedure the B10b, B11b, B15 and B16 screens call, each a mock. */
 export function fakeProcedures() {
   return {
+    // 003:T109: read by the trial mark alone; unread unless a case plants an answer.
+    platform: { publicConfig: { query: procedure() } },
     auth: {
       providerNonce: { mutate: procedure() },
       signInWithProvider: { mutate: procedure() },
@@ -61,6 +63,8 @@ export function fakeProcedures() {
       setTimezone: { mutate: procedure() },
       reportDeviceTimezone: { mutate: procedure() },
       updateProfile: { mutate: procedure() },
+      // 002:T263: the photo taken off the account.
+      removePhoto: { mutate: procedure() },
       delete: { mutate: procedure() },
       // 002:T234: the deletion page's pre-check; no answer unless a case plants one.
       deletionCheck: { query: procedure() },

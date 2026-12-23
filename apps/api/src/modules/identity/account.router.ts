@@ -53,6 +53,11 @@ export const accountRouter = createAppRouter({
     },
   ),
 
+  // 002:T263 (SRS DEC-172): «حذف الصورة». An active account's, as the upload is (FR-137).
+  removePhoto: userProcedure({ input: emptyInput, output: z.void() }).mutation(async ({ ctx }) => {
+    await ctx.services.identity.account.removePhoto(ctx.caller.userId);
+  }),
+
   setLanguage: userProcedure({
     input: setLanguageInput,
     output: z.void(),

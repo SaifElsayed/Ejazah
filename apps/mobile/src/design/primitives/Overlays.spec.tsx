@@ -19,6 +19,7 @@ import {
   fireGestureHandler,
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
+import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { TestInstance } from 'test-renderer';
 
 import { tokens } from '../tokens';
@@ -30,7 +31,7 @@ import {
   renderIn,
   styleOf,
 } from './__tests__/harness';
-import { Button, Dialog, Input, Menu, Sheet, SheetScrollView, Text } from './index';
+import { Button, Card, Dialog, Input, Menu, Picker, Sheet, SheetScrollView, Text } from './index';
 import { TALL_SHEET } from './Overlays';
 import { shadow } from './style';
 
@@ -59,14 +60,14 @@ describe('Sheet', () => {
       async (rendered, direction) => {
         expect(screen.getByText('محتوى')).toBeTruthy();
         expect(styleOf(screen.getByText('اختر المنطقة الزمنية'))['fontSize']).toBe(
-          tokens.text['title-2'].size,
+          tokens.text['title-3'].size,
         );
         const sheet = nodesOf(rendered).find(
-          (node) => styleOf(node)['borderTopStartRadius'] === tokens.radius.xl,
+          (node) => styleOf(node)['borderRadius'] === tokens.radius.sheet,
         );
         expect(styleOf(sheet ?? { props: {} })['backgroundColor']).toBe(colour('light', 'bg'));
         const handle = nodesOf(rendered).find(
-          (node) => styleOf(node)['width'] === tokens.size['handle-width'],
+          (node) => styleOf(node)['height'] === tokens.size['handle-height'],
         );
         expect(handle).toBeUndefined();
         await fireEvent.press(
@@ -110,7 +111,7 @@ describe('Sheet', () => {
       ),
       (rendered) => {
         const sheet = nodesOf(rendered).find(
-          (node) => styleOf(node)['borderTopStartRadius'] === tokens.radius.xl,
+          (node) => styleOf(node)['borderRadius'] === tokens.radius.sheet,
         );
         expect(styleOf(sheet ?? { props: {} })['height']).toBe(
           TALL_SHEET * Dimensions.get('window').height,
@@ -124,6 +125,63 @@ describe('Sheet', () => {
         expect(scrolls('اختر موعدك')).toBe(false);
         expect(scrolls('مرتان أسبوعيًا')).toBe(false);
         expect(scrolls('متابعة')).toBe(false);
+      },
+    );
+  });
+
+  // 002:T267 (PR #185 r1 M4, M8).
+  it('scrolls whatever it holds, its title and ✕ kept, and never reaches the phone’s top bar', async () => {
+    const TOP = 24;
+    const insets = Object.fromEntries([
+      ...['left', 'right', 'bottom'].map((side) => [side, 0]),
+      ['top', TOP],
+    ]) as unknown as EdgeInsets;
+    await inBothDirections(
+      () => (
+        <SafeAreaInsetsContext.Provider value={insets}>
+          <Sheet open title="العنوان" onClose={() => undefined}>
+            <Text>طويل</Text>
+          </Sheet>
+        </SafeAreaInsetsContext.Provider>
+      ),
+      (rendered) => {
+        const above = (text: string, found: (node: TestInstance) => boolean) => {
+          let node = screen.getByText(text).parent;
+          while (node !== null && !found(node)) node = node.parent;
+          return node;
+        };
+        const isScroll = (node: TestInstance) => node.type === 'RCTScrollView';
+        expect(styleOf(above('طويل', isScroll) ?? { props: {} })['flexShrink']).toBe(1);
+        expect(above('العنوان', isScroll)).toBeNull();
+        const sheet = nodesOf(rendered).find(
+          (node) => styleOf(node)['borderRadius'] === tokens.radius.sheet,
+        );
+        expect(styleOf(sheet ?? { props: {} })).toMatchObject({
+          flexShrink: 1,
+          maxHeight: TALL_SHEET * Dimensions.get('window').height,
+        });
+        const held = above('طويل', (node) => styleOf(node)['marginTop'] !== undefined);
+        expect(styleOf(held ?? { props: {} })).toMatchObject({
+          flexShrink: 1,
+          marginTop: TOP + tokens.space['1'],
+        });
+      },
+    );
+  });
+
+  it('keeps its words’ size when opened from inside a card', async () => {
+    await inBothDirections(
+      () => (
+        <Card>
+          <Text>في البطاقة</Text>
+          <Sheet open title="العنوان" onClose={() => undefined}>
+            <Text>في النافذة</Text>
+          </Sheet>
+        </Card>
+      ),
+      () => {
+        expect(styleOf(screen.getByText('في النافذة'))['fontSize']).toBe(tokens.text.body.size);
+        expect(styleOf(screen.getByText('في البطاقة'))['fontSize']).not.toBe(tokens.text.body.size);
       },
     );
   });
@@ -371,7 +429,7 @@ describe('Sheet pull-down (R2 T213)', () => {
   /** The sheet holding `text`, the view the pull moves, and the scrim's. */
   const partsOf = (text: string) => {
     let sheet = screen.getByText(text).parent;
-    while (sheet !== null && styleOf(sheet)['borderTopStartRadius'] !== tokens.radius.xl) {
+    while (sheet !== null && styleOf(sheet)['borderRadius'] !== tokens.radius.sheet) {
       sheet = sheet.parent;
     }
     const moved = sheet?.parent ?? null;
@@ -516,6 +574,17 @@ describe('Sheet pull-down (R2 T213)', () => {
   const touchOutside = async (text: string) => {
     await fireEvent(screen.getByText(text), 'touchStartCapture');
   };
+  /** A touch that starts on `text`: the sheet sees it going in, then each scroll round it, coming out. */
+  const touchOn = async (text: string) => {
+    await touchOutside(text);
+    let scrolls = 0;
+    for (let node = screen.getByText(text).parent; node !== null; node = node.parent) {
+      if (node.type !== 'RCTScrollView') continue;
+      scrolls += 1;
+      await fireEvent(node, 'touchStart');
+    }
+    return scrolls;
+  };
   const shapes = [
     [
       'fixed',
@@ -602,7 +671,7 @@ describe('Sheet pull-down (R2 T213)', () => {
         expect(sheetY('اليوم')).toBeCloseTo(0);
         expect(onClose).not.toHaveBeenCalled();
         // The day's list is at its top: a pull that starts on it is the sheet's.
-        await fireEvent(scrollOf('اليوم'), 'touchStart');
+        await touchOn('اليوم');
         await pull(400);
         await flush(400);
         expect(onClose).toHaveBeenCalledTimes(1);
@@ -637,6 +706,59 @@ describe('Sheet pull-down (R2 T213)', () => {
       },
     );
   });
+
+  // 002:T269 (PR #185 r2 M1): a list inside a sheet stands inside the sheet's own scroll, which hears
+  // the same touch after it. A pull that brings a list back up closed the sheet and lost the choices.
+  const lists = [
+    [
+      'a Picker',
+      <Picker key="picker" options={[{ value: '8', label: '8:00' }]} onChange={() => undefined} />,
+    ],
+    [
+      'a list of its own',
+      <SheetScrollView key="list">
+        <Text>8:00</Text>
+      </SheetScrollView>,
+    ],
+  ] as const;
+  for (const [name, list] of lists) {
+    it(`leaves a pull on ${name} scrolled down to it, inside the sheet's own scroll`, async () => {
+      jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+      const onClose = jest.fn();
+      await inBothDirections(
+        () => (
+          <Sheet open title="أضف موعدًا" onClose={onClose}>
+            <Text>يبدأ</Text>
+            {list}
+          </Sheet>
+        ),
+        async () => {
+          await opened('8:00');
+          // A phone sends a scroll to its own view alone; the library would pass it to the outer one.
+          expect(scrollOf('8:00').props['onScroll']).toBeInstanceOf(Function);
+          await scrollTo('8:00', 1200);
+          expect(await touchOn('8:00')).toBe(2);
+          await pull(60, 700);
+          await flush(400);
+          expect(onClose).not.toHaveBeenCalled();
+          // The sheet's own scroll down and the list at its top: the pull is still what it holds's.
+          await scrollTo('8:00', 0);
+          await scrollTo('يبدأ', 200);
+          await touchOn('8:00');
+          await pull(400);
+          await flush(400);
+          expect(onClose).not.toHaveBeenCalled();
+          // Both at their top: the sheet's.
+          await scrollTo('يبدأ', 0);
+          await touchOn('8:00');
+          await pull(400);
+          await flush(400);
+          expect(onClose).toHaveBeenCalledTimes(1);
+          onClose.mockReset();
+        },
+      );
+    });
+  }
 
   // Q3 (ب), the owner's word of 2026-12-13: a pull that starts on a text field is the field's (a
   // reason typed over several lines scrolls or selects); a pull elsewhere still closes the sheet.

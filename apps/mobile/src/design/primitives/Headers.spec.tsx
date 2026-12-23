@@ -32,9 +32,11 @@ describe('BarHeader (nav)', () => {
         );
         expect(screen.getByRole('header', { name: 'حساب الاستلام' })).toBeTruthy();
         const bar = nodesOf(rendered).find(
-          (node) => styleOf(node)['height'] === tokens.layout.header,
+          (node) => styleOf(node)['minHeight'] === tokens.layout.header,
         );
         expect(styleOf(bar ?? { props: {} })['flexDirection']).toBe('row');
+        // T267 (M10): a second line under a name grows the bar, so it has no height of its own.
+        expect(styleOf(bar ?? { props: {} })['height']).toBeUndefined();
         const button = screen.getByRole('button', { name: direction === 'rtl' ? 'رجوع' : 'Back' });
         const mirrored = nodesOf(rendered).some((node) =>
           JSON.stringify(styleOf(node)['transform'] ?? []).includes('"scaleX":-1'),
@@ -100,8 +102,8 @@ describe('StepHeader (zSt)', () => {
             (node) => styleOf(node)['height'] === tokens.size['steps-bar'],
           );
           expect(bars.map((bar) => styleOf(bar)['backgroundColor'])).toEqual([
-            colour(scheme, 'primary'),
-            colour(scheme, 'primary'),
+            colour(scheme, 'active'),
+            colour(scheme, 'active'),
             colour(scheme, 'surface-strong'),
           ]);
           expect(styleOf(screen.getByText('الوثائق'))['color']).toBe(

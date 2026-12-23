@@ -275,6 +275,15 @@ describe('Packages', () => {
           screen.getByText(said(direction, 'teacher.packages.enrollmentsLine', { count: 0 })),
         ).toBeTruthy();
         expect(screen.getAllByText(said(direction, 'teacher.packages.hiddenLine'))).toHaveLength(1);
+        // 002:T266 (PR #185 r1 m18): the hidden package's card alone is dimmed.
+        const dimmed = (item: typeof paused) => {
+          let node = screen.getByRole('button', { name: optionsName(direction, item) }).parent;
+          while (node !== null && styleOf(node)['opacity'] !== tokens.opacity.past) {
+            node = node.parent;
+          }
+          return node !== null;
+        };
+        expect([recitation, ijazahTrack, paused].map(dimmed)).toEqual([false, false, true]);
         // 003:T135 (rule d): each package's «⋯» names its own track now.
         for (const item of [recitation, ijazahTrack, paused]) {
           expect(screen.getByRole('button', { name: optionsName(direction, item) })).toBeTruthy();

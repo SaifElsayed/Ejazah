@@ -8,7 +8,7 @@ import { fireEvent, screen } from '@testing-library/react-native';
 import { fontFamily } from '../fonts';
 import { tokens } from '../tokens';
 import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
-import { Field, FileRow, Input, InputGroup, Otp, Upload } from './index';
+import { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './index';
 
 describe('Field', () => {
   it('labels its control, with the hint, or the error in the danger colour', async () => {
@@ -84,7 +84,7 @@ describe('Input', () => {
         expect(email.props['autoCapitalize']).toBe('none');
         const off = screen.getByPlaceholderText('off');
         expect(off.props['editable']).toBe(false);
-        expect(styleOf(off)['backgroundColor']).toBe(colour('light', 'surface'));
+        expect(styleOf(off)['backgroundColor']).toBe(colour('light', 'surface-strong'));
       },
     );
   });
@@ -126,7 +126,7 @@ describe('Input, bare (002:T242)', () => {
         });
         expect(styleOf(screen.getByPlaceholderText('own'))).toMatchObject({
           borderWidth: tokens.borderWidth.hairline,
-          backgroundColor: colour('light', 'bg'),
+          backgroundColor: colour('light', 'surface'),
         });
       },
     );
@@ -153,7 +153,7 @@ describe('InputGroup', () => {
         );
         expect(styleOf(group ?? { props: {} })).toMatchObject({
           flexDirection: 'row',
-          paddingStart: tokens.space['4'],
+          paddingStart: tokens.space['5'],
           paddingEnd: tokens.space['1'],
         });
         await fireEvent.press(screen.getByRole('button', { name: 'إظهار' }));
@@ -171,7 +171,7 @@ describe('Otp', () => {
         const row = nodesOf(rendered).find((node) => styleOf(node)['direction'] === 'ltr');
         expect(row).toBeDefined();
         const cells = nodesOf(rendered).filter(
-          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+          (node) => styleOf(node)['height'] === tokens.size['otp-height'],
         );
         expect(cells).toHaveLength(6);
         expect(styleOf(cells[0] ?? { props: {} })['backgroundColor']).toBe(
@@ -195,7 +195,7 @@ describe('Otp', () => {
         const input = screen.getByLabelText('رمز التحقق');
         expect(input.props['accessibilityValue']).toEqual({ text: '12' });
         expect(
-          nodesOf(rendered).filter((node) => styleOf(node)['width'] === tokens.size['otp-width']),
+          nodesOf(rendered).filter((node) => styleOf(node)['height'] === tokens.size['otp-height']),
         ).toHaveLength(6);
         expect(screen.queryByText('1')).toBeNull();
       },
@@ -216,7 +216,7 @@ describe('Otp', () => {
       async (rendered) => {
         await fireEvent.changeText(screen.getByTestId('otp-input'), '12a34567');
         const cells = nodesOf(rendered).filter(
-          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+          (node) => styleOf(node)['height'] === tokens.size['otp-height'],
         );
         expect(cells).toHaveLength(6);
         for (const cell of cells) {
@@ -235,7 +235,7 @@ describe('the new look (T198)', () => {
       () => <Otp value="12" onChange={() => undefined} />,
       (rendered) => {
         const cells = nodesOf(rendered).filter(
-          (node) => styleOf(node)['width'] === tokens.size['otp-width'],
+          (node) => styleOf(node)['height'] === tokens.size['otp-height'],
         );
         for (const index of [0, 1, 3, 4, 5]) {
           expect(styleOf(cells[index] ?? { props: {} })).toMatchObject({
@@ -355,5 +355,45 @@ describe('FileRow', () => {
       },
     );
     expect(onPress).toHaveBeenCalledTimes(2);
+  });
+});
+
+// 002:T267 (PR #185 r1 M5, m2).
+describe('a number written in a low field', () => {
+  it('is not cut by the field: the stepper’s has no padding above or below it', async () => {
+    await inBothDirections(
+      () => (
+        <Stepper value={8} min={1} max={20} onChange={() => undefined} accessibilityLabel="العدد" />
+      ),
+      () => {
+        expect(styleOf(screen.getByLabelText('العدد'))).toMatchObject({
+          paddingVertical: 0,
+          includeFontPadding: false,
+          textAlignVertical: 'center',
+        });
+      },
+    );
+  });
+
+  it('takes a finger on the touch size in a row, over a lower drawn field', async () => {
+    await inBothDirections(
+      () => (
+        <Input
+          size="row"
+          value="120"
+          onChangeText={() => undefined}
+          error
+          accessibilityLabel="السعر"
+        />
+      ),
+      (rendered) => {
+        expect(styleOf(screen.getByLabelText('السعر'))['height']).toBe(tokens.size.touch);
+        const drawn = nodesOf(rendered).find(
+          (node) => styleOf(node)['height'] === tokens.size.segment,
+        );
+        expect(drawn?.props['pointerEvents']).toBe('none');
+        expect(styleOf(drawn ?? { props: {} })['borderColor']).toBe(colour('light', 'danger'));
+      },
+    );
   });
 });

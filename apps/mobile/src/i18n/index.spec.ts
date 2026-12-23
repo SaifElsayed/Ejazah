@@ -10,14 +10,17 @@ import {
   formattingTag,
   getLanguageChoice,
   getLocale,
+  getReader,
   localeFor,
   type MessageKey,
   MissingMessageError,
   setLocale,
+  setReader,
   t,
   translate,
   useFollowDeviceLanguage,
   useLocale,
+  useReader,
   useStoreDeviceLanguage,
   useT,
 } from './index';
@@ -45,7 +48,10 @@ jest.mock('expo-secure-store', () => {
 const phone = jest.requireMock<{ phone: { language: string } }>('expo-localization').phone;
 const kept = jest.requireMock<{ kept: Map<string, string> }>('expo-secure-store').kept;
 
-beforeEach(() => setLocale('ar'));
+beforeEach(() => {
+  setLocale('ar');
+  setReader(undefined);
+});
 afterEach(() => {
   jest.restoreAllMocks();
 });
@@ -201,7 +207,7 @@ describe('t: the catalogue is the only source', () => {
   it('every key of the Arabic catalogue renders in both languages', () => {
     // Values for every placeholder the catalogue uses, so a template never fails for want of one.
     const values = new Proxy({} as Record<string, string | number>, {
-      get: (_target, name) => (name === 'gender' ? 'female' : 1),
+      get: (_target, name) => (name === 'gender' || name === 'you' ? 'female' : 1),
       has: () => true,
     });
     for (const locale of ['ar', 'en'] as const) {
@@ -263,6 +269,64 @@ describe('the active locale', () => {
   });
 });
 
+// 002:T265 (SRS DEC-173, 2026-12-23): a line read after sign-in addresses the person by their gender,
+// through the reserved value `you` that every template is handed.
+describe('the reader’s gender (T265)', () => {
+  const PICK = 'student.booking.pickDay';
+
+  it('addresses a woman, a man, and nobody yet in the words of a man', () => {
+    setReader('female');
+    expect(t(PICK)).toBe('اختاري يومًا لتظهر مواعيده.');
+    setReader('male');
+    expect(t(PICK)).toBe('اختر يومًا لتظهر مواعيده.');
+    setReader(undefined);
+    expect(t(PICK)).toBe('اختر يومًا لتظهر مواعيده.');
+  });
+
+  it('names a teacher nobody’s gender tells «المعلم», never by a title', () => {
+    expect(t('status.session.teacherNoShow')).toBe('غياب المعلم');
+    setReader('male');
+    expect(t('status.session.teacherNoShow')).toBe('غياب الشيخ');
+    setLocale('en');
+    expect(t('status.session.teacherNoShow')).toBe('Shaykh absent');
+    setReader(undefined);
+    expect(t('status.session.teacherNoShow')).toBe('Teacher absent');
+  });
+
+  it('stands beside the values of the line', () => {
+    setReader('female');
+    expect(unmarked(t('student.home.required.due.answer', { when: 'غد' }))).toBe('رُدّي قبل غد');
+  });
+
+  it('gives way to a `you` the caller passes', () => {
+    setReader('male');
+    expect(t(PICK, { you: 'female' })).toBe('اختاري يومًا لتظهر مواعيده.');
+  });
+
+  it('gives every `useT` a new function when it changes, so a memoised line is drawn again', async () => {
+    const { result } = await renderHook(() => useT());
+    const before = result.current;
+    await act(async () => setReader('female'));
+    expect(result.current).not.toBe(before);
+    expect(result.current(PICK)).toBe('اختاري يومًا لتظهر مواعيده.');
+    const held = result.current;
+    await act(async () => setReader('female'));
+    expect(result.current).toBe(held);
+  });
+
+  it('is the one `useReader` was given last, and is taken away with it', async () => {
+    const { rerender } = await renderHook(
+      ({ gender }: { gender: 'female' | 'male' | undefined }) => useReader(gender),
+      { initialProps: { gender: 'female' as 'female' | 'male' | undefined } },
+    );
+    expect(getReader()).toBe('female');
+    await rerender({ gender: 'male' });
+    expect(getReader()).toBe('male');
+    await rerender({ gender: undefined });
+    expect(getReader()).toBeUndefined();
+  });
+});
+
 /** Every leaf key of the Arabic catalogue. */
 function allKeys(): MessageKey[] {
   const walk = (node: unknown, prefix: string): string[] =>
@@ -279,7 +343,7 @@ function renderings(locale: 'ar' | 'en', key: MessageKey): string[] {
   return [0, 1, 2, 3, 11, 100].flatMap((count) =>
     (['female', 'male'] as const).map((gender) => {
       const values = new Proxy({} as Record<string, string | number>, {
-        get: (_target, name) => (name === 'gender' ? gender : count),
+        get: (_target, name) => (name === 'gender' || name === 'you' ? gender : count),
         has: () => true,
       });
       return translate(locale, key, values);

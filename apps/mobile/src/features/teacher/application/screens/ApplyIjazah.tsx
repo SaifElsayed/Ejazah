@@ -13,8 +13,9 @@ import {
   Banner,
   Button,
   List,
+  ListRow,
+  Note,
   Section,
-  Select,
   Skeleton,
   Text,
   UploadRow,
@@ -100,12 +101,17 @@ export function ApplyIjazah() {
               : 'teacher.application.ijazahs.addAnother',
           )}
         >
-          <Select
-            label={t('teacher.application.ijazahs.riwaya')}
-            placeholder={t('teacher.credentials.add.picker.placeholder')}
-            {...(chosen === undefined ? {} : { value: nameOf(chosen) })}
-            onPress={() => setPicking(true)}
-          />
+          <List>
+            <ListRow
+              label={t('teacher.application.ijazahs.riwaya')}
+              value={
+                chosen === undefined
+                  ? t('teacher.credentials.add.picker.placeholder')
+                  : nameOf(chosen)
+              }
+              onPress={() => setPicking(true)}
+            />
+          </List>
           {chosen === undefined ? null : (
             <PdfRow
               key={chosen.id}
@@ -124,11 +130,7 @@ export function ApplyIjazah() {
           )}
         </Section>
       ) : null}
-      {both ? (
-        <Text variant="caption" tone="muted">
-          {t('teacher.application.ijazahs.oneForBoth')}
-        </Text>
-      ) : null}
+      {both ? <Note>{t('teacher.application.ijazahs.oneForBoth')}</Note> : null}
       {application.failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(application.failure.key, application.failure.values)}

@@ -6,13 +6,13 @@
 // with the owner's line for each track.
 // 002:T246 (diff E G6; frames te55, te58, te88): the back arrow to the account, and «باقة» floating at
 // the bottom end; with both creations off a disabled button stands in its place.
-import { router } from 'expo-router';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 
 import { Banner, Button, Fab, NavHeader, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { TabScreen } from '../../../shared/screen';
 import { OfflineNotice } from '../../../shared/states';
 import { leaveToAccount } from '../../account/navigation';
@@ -21,7 +21,7 @@ import { UnpublishedBanner } from './Unpublished';
 
 /** The editor of package `id`, or of a new one (`new`). */
 export function openPackageEditor(id: string): void {
-  router.push({ pathname: '/(teacher)/packages/[id]', params: { id } });
+  openPage({ pathname: '/(teacher)/packages/[id]', params: { id } });
 }
 
 export function PackagesFrame({

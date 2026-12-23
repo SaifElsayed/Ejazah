@@ -12,12 +12,12 @@
 import type { StudentHomeSession } from '@ijazah/contracts';
 import { localDateIn } from '@ijazah/time';
 import { cityOf } from '@ijazah/time/cities';
-import { router } from 'expo-router';
 
 import { EmptyState, Section, StackedCards } from '../../../../design/primitives';
 import { useLocale, useT } from '../../../../i18n';
 import { UPCOMING_ON_HOME } from '../../../../lib/display-counts';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useTeacherName } from '../../../../lib/party';
 import { usePackageName } from '../../../shared/packages';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
@@ -86,7 +86,7 @@ export function HomeUpcoming({
             }),
             caption: lines.join('\n'),
             onPress: () =>
-              router.push({ pathname: ENROLLMENT_ROUTE, params: { id: session.enrollmentId } }),
+              openPage({ pathname: ENROLLMENT_ROUTE, params: { id: session.enrollmentId } }),
           };
         })}
       />

@@ -114,8 +114,16 @@ describe('PreSessionScreen (FR-434, FR-494)', () => {
     mockApi.sessions.get.query.mockResolvedValue(session());
     await renderIn('rtl', ui());
     expect(await screen.findByText('يوسف أحمد')).toBeTruthy();
-    const line = lineIn('rtl', '2026-11-11T16:00:00.000Z', CAIRO);
-    expect(screen.getAllByText(line)).toHaveLength(1);
+    // 002:T266 (PR #185 r1 M12; P91): one clock, so the time alone, no city.
+    expect(
+      screen.getAllByText(
+        said('rtl', 'common.format.dateTime', {
+          date: formatWeekdayDate('2026-11-11T16:00:00.000Z', CAIRO, 'ar'),
+          time: formatTime('2026-11-11T16:00:00.000Z', CAIRO, 'ar'),
+        }),
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByText(lineIn('rtl', '2026-11-11T16:00:00.000Z', CAIRO))).toBeNull();
   });
 
   it('draws the stand-in for a deleted counterparty', async () => {
@@ -246,8 +254,8 @@ describe('PreSessionScreen (FR-434, FR-494)', () => {
     mockApi.sessions.get.query.mockResolvedValue(session());
     await renderIn('rtl', ui());
     expect(await screen.findByText(said('rtl', 'session.pre.unavailable'))).toBeTruthy();
-    let join = screen.getByRole('button', { name: said('rtl', 'session.pre.join') });
-    expect(join.props.accessibilityState?.disabled).toBe(true);
+    // 002:T266 (PR #185 r1 m10): and draws no «دخول الحلقة» that does nothing.
+    expect(screen.queryByRole('button', { name: said('rtl', 'session.pre.join') })).toBeNull();
     await screen.unmount();
 
     jest.setSystemTime(new Date(OPEN));
@@ -257,8 +265,7 @@ describe('PreSessionScreen (FR-434, FR-494)', () => {
     await renderIn('ltr', ui());
     expect(await screen.findByText(said('ltr', 'session.pre.unavailable'))).toBeTruthy();
     expect(shown(said('ltr', 'status.session.cancelledByAgreement'))).toBeTruthy();
-    join = screen.getByRole('button', { name: said('ltr', 'session.pre.join') });
-    expect(join.props.accessibilityState?.disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: said('ltr', 'session.pre.join') })).toBeNull();
   });
 
   it('says a session it may not see cannot be joined, and retries a failed read', async () => {

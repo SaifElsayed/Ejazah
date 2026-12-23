@@ -9,7 +9,7 @@ import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Choice, Sheet, Text } from '../../../../design/primitives';
+import { Button, Choice, List, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { ZoneLines } from '../../../shared/room/components/ZoneLines';
@@ -59,7 +59,7 @@ export function CounterSheet({
       ) : listed.length === 0 ? (
         <Text>{t('student.remedy.counterSheet.empty')}</Text>
       ) : (
-        <View style={{ gap: tokens.space['2'] }}>
+        <List>
           {listed.map((option) => (
             <Choice
               key={optionId(option)}
@@ -74,7 +74,7 @@ export function CounterSheet({
               }
             />
           ))}
-        </View>
+        </List>
       )}
       {listed === undefined || listed.length === 0 ? null : (
         <Button

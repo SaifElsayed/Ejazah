@@ -37,7 +37,10 @@ import {
   Button,
   Field,
   Input,
+  List,
+  ListRow,
   NavHeader,
+  Note,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
@@ -110,20 +113,34 @@ function LengthPrice({
           })
         : t('money.packageEditor.priceWrong');
   return (
-    <View testID={`length-price-${minutes}`} style={{ gap: tokens.space['1'] }}>
-      <Field
-        label={t('programme.teacher.package.price', { minutes })}
-        {...(error === undefined ? {} : { error })}
-      >
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Input value={text} onChangeText={onChange} keyboard="numeric" />
+    <View testID={`length-price-${minutes}`}>
+      <ListRow
+        label={
+          <View style={{ gap: tokens.space['1'] }}>
+            <Text>{t('common.format.duration', { minutes })}</Text>
+            {error === undefined ? null : (
+              <Text variant="caption" tone="danger">
+                {error}
+              </Text>
+            )}
+            {price_usd_cents === null ? null : <PriceLines price_usd_cents={price_usd_cents} />}
+            <AverageLine average={average} />
           </View>
-          <Text tone="muted">{t('money.packageEditor.unit')}</Text>
-        </View>
-      </Field>
-      {price_usd_cents === null ? null : <PriceLines price_usd_cents={price_usd_cents} />}
-      <AverageLine average={average} />
+        }
+        trailing={
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['2'] }}>
+            <Input
+              size="row"
+              value={text}
+              onChangeText={onChange}
+              keyboard="numeric"
+              error={error !== undefined}
+              accessibilityLabel={t('programme.teacher.package.price', { minutes })}
+            />
+            <Text tone="muted">{t('money.packageEditor.unit')}</Text>
+          </View>
+        }
+      />
     </View>
   );
 }
@@ -154,25 +171,22 @@ export function ProgrammePriceFields({
   const minTeachers = none.length === averages.length ? none[0] : undefined;
   return (
     <>
-      <Text variant="headline">{t('money.packageEditor.heading')}</Text>
-      {SESSION_LENGTHS_MINUTES.map((minutes) => (
-        <LengthPrice
-          key={minutes}
-          track={track}
-          minutes={minutes}
-          text={texts[minutes]}
-          onChange={(text) => onChange({ ...texts, [minutes]: text })}
-        />
-      ))}
+      <List header={t('money.packageEditor.heading')}>
+        {SESSION_LENGTHS_MINUTES.map((minutes) => (
+          <LengthPrice
+            key={minutes}
+            track={track}
+            minutes={minutes}
+            text={texts[minutes]}
+            onChange={(text) => onChange({ ...texts, [minutes]: text })}
+          />
+        ))}
+      </List>
       {averages.some(({ state }) => state === 'read') ? (
-        <Text variant="caption" tone="muted">
-          {t('money.packageEditor.averageNote')}
-        </Text>
+        <Note>{t('money.packageEditor.averageNote')}</Note>
       ) : null}
       {minTeachers !== undefined ? (
-        <Text variant="caption" tone="muted">
-          {t('money.packageEditor.averageNone', { count: minTeachers })}
-        </Text>
+        <Note>{t('money.packageEditor.averageNone', { count: minTeachers })}</Note>
       ) : null}
     </>
   );

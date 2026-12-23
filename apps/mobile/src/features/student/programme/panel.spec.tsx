@@ -39,6 +39,7 @@ import {
   formatTime,
   formatWallClock,
   formatWeekday,
+  formatWeekdayDate,
 } from '../../../lib/formatters';
 import { pricingRefusalKey } from '../../../lib/play-country';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
@@ -170,7 +171,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const when = (direction: Direction, instant: string) =>
   said(direction, 'common.format.dateTime', {
-    date: formatDate(instant, CAIRO, localeOf(direction)),
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
     time: formatTime(instant, CAIRO, localeOf(direction)),
   });
 const button = (direction: Direction, key: MessageKey) =>
@@ -284,6 +285,10 @@ const shown = async (direction: Direction) =>
       }).length +
         screen.queryAllByRole('header', {
           name: said(direction, 'programme.student.offer.title', { gender: 'male' }),
+        }).length +
+        // 002:T266 (PR #185 r1 m7): «الدفع الشهري» stands with no heading over it.
+        screen.queryAllByRole('header', {
+          name: said(direction, 'programme.student.monthly.title'),
         }).length,
     ).toBeGreaterThan(0),
   );
@@ -570,7 +575,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     get().mockResolvedValue(programme());
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(screen.getByText(said(direction, 'programme.student.state.active'))).toBeTruthy();
+      // 002:T266 (PR #185 r1 m7): titled once, by «الدفع الشهري» alone.
+      expect(screen.queryByText(said(direction, 'programme.student.state.active'))).toBeNull();
+      expect(screen.getByText(said(direction, 'programme.student.monthly.title'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'programme.student.monthly.paid'))).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'common.format.progress', { done: 2, total: 10 })),
@@ -703,13 +710,13 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
 
   // 006:T050's R2 frame «إيقاف التجديد التلقائي» (rule d): the saved card as a row; «إيقاف» and its
   // dialog as before (no charge line: the owner's word of 2026-12-13 under 006:T051).
-  it('the automatic renewal: the card by its brand and last four, turned off behind a dialog', async () => {
+  it('the automatic renewal: the card by its brand and last four, turned off behind a sheet', async () => {
     get().mockResolvedValue(programme({ card: CARD }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
       expect(screen.getByText(said(direction, 'programme.student.monthly.card'))).toBeTruthy();
       await fireEvent.press(
-        screen.getByRole('button', { name: said(direction, 'programme.student.autoRenew.off') }),
+        screen.getByRole('link', { name: said(direction, 'programme.student.autoRenew.off') }),
       );
       expect(
         screen.getByText(said(direction, 'programme.student.autoRenew.dialog.text')),
@@ -731,7 +738,9 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
     get().mockResolvedValue(programme({ card: null }));
     await inBothDirections(ui, async (_rendered, direction) => {
       await shown(direction);
-      expect(button(direction, 'programme.student.autoRenew.off')).toBeNull();
+      expect(
+        screen.queryByRole('link', { name: said(direction, 'programme.student.autoRenew.off') }),
+      ).toBeNull();
     });
   });
 
@@ -760,7 +769,8 @@ describe('a running programme (FR-713a, FR-715, FR-716, FR-726)', () => {
       ...detail,
       summary: { ...detail.summary, track: 'recitation' },
     });
-    get().mockResolvedValue(programme());
+    // 002:T266 (m7): paused, whose line keeps the heading over it.
+    get().mockResolvedValue(programme({ state: 'paused', paused: { since: SINCE } }));
     await inBothDirections(ui, async (_rendered, direction) => {
       const title = (track: string) => said(direction, 'programme.student.title', { track });
       expect(await screen.findByRole('header', { name: title('recitation') })).toBeTruthy();
@@ -824,7 +834,7 @@ describe('the reminder before the 72 hours end (FR-708, SRS DEC-114)', () => {
   const FUTURE = '2099-01-01T00:00:00.000Z';
   const reminder = (direction: Direction) =>
     said(direction, 'programme.student.payReminder', {
-      date: formatDate(PAY_BY, CAIRO, localeOf(direction)),
+      date: formatWeekdayDate(PAY_BY, CAIRO, localeOf(direction)),
       time: formatTime(PAY_BY, CAIRO, localeOf(direction)),
     });
   const withMarker = (payReminderFrom: string | null, state: 'offered' | 'active' = 'offered') =>

@@ -25,8 +25,10 @@ import { TeacherEnrollment, TeacherStudents, TeacherStudentsEnded } from './inde
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), navigate: jest.fn(), back: jest.fn() },
+  router: { setParams: jest.fn(), push: jest.fn(), navigate: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => ({ enrollmentId: '0193a6f0-0000-7000-8000-0000000000e1' }),
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
@@ -147,10 +149,13 @@ describe('«طلابي» draws a paused enrollment as «متوقف مؤقتًا�
 
   it('on the ended tab: the paused word in place of «ملغى», no session line', async () => {
     mockApi.api.teacher.students.list.query.mockResolvedValue({ items: [pausedAs('cancelled')] });
-    await inBothDirections(within(<TeacherStudentsEnded />), async (_rendered, direction) => {
-      expect(await screen.findByText(STUDENT)).toBeTruthy();
-      expectPausedRow(direction, 'cancelled');
-    });
+    await inBothDirections(
+      within(<TeacherStudentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(STUDENT)).toBeTruthy();
+        expectPausedRow(direction, 'cancelled');
+      },
+    );
   });
 
   // 002:T243 (te22): a row of the list draws no status but the paused one.

@@ -4,7 +4,7 @@ import { useT } from '../../i18n';
 import { useFormatters } from '../../lib/formatters';
 import { useTheme } from '../theme';
 import { Glyph } from './Icon';
-import { border, media, radius, size, space } from './style';
+import { border, media, radius, size, space, textCap } from './style';
 import { Words } from './Text';
 
 /**
@@ -28,8 +28,8 @@ export interface ProgressProps {
 }
 
 /**
- * Timeline: a status that moves through stages (an application, a payout account). Design:
- * `.timeline`, `.timeline__marker--done|current|pending`.
+ * Timeline: a status that moves through stages (an application), numbered; T260: a stage reached is
+ * filled green, one passed carries a check. Design: `.stp.tl`, `.stp-n`.
  */
 export interface TimelineProps {
   readonly items: readonly {
@@ -63,24 +63,24 @@ export function Steps({ steps, current }: StepsProps) {
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={t('common.a11y.step', { step: current + 1, total: steps.length })}
-      style={{ flexDirection: 'row', gap: space['2'] }}
+      style={{ flexDirection: 'row', gap: space['row-block'], paddingHorizontal: space['1'] }}
     >
       {steps.map((label, index) => {
         const reached = index <= current;
         return (
-          <View key={label} style={{ flex: 1, gap: space['1'] }}>
+          <View key={label} style={{ flex: 1, gap: space['row-block'] }}>
             <View
               style={{
                 height: size['steps-bar'],
                 borderRadius: radius.full,
-                backgroundColor: reached ? color.primary : color['border-strong'],
+                backgroundColor: reached ? color.active : color['surface-strong'],
               }}
             />
             {label === '' ? null : (
               <Words
-                variant="caption"
-                weight={index === current ? 'bold' : 'regular'}
-                color={reached ? 'primary' : 'text-muted'}
+                variant="micro"
+                weight="medium"
+                color={reached ? 'primary-strong' : 'text-muted'}
                 numberOfLines={1}
               >
                 {label}
@@ -97,54 +97,40 @@ export function Timeline({ items }: TimelineProps) {
   const { color } = useTheme();
   const format = useFormatters();
   return (
-    <View>
+    <View style={{ gap: space['stack-block'] }}>
       {items.map((item, index) => {
-        const last = index === items.length - 1;
         const done = item.state === 'done';
-        const current = item.state === 'current';
+        const reached = done || item.state === 'current';
         return (
           <View key={item.title} style={{ flexDirection: 'row', gap: space['3'] }}>
-            <View style={{ alignItems: 'center' }}>
-              <View
-                style={{
-                  width: media.xs,
-                  height: media.xs,
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  borderRadius: radius.full,
-                  borderWidth: current ? border.selected : border.hairline,
-                  borderColor: done || current ? color.primary : color['border-strong'],
-                  backgroundColor: done
-                    ? color.primary
-                    : current
-                      ? color['primary-subtle']
-                      : color.bg,
-                }}
-              >
-                {done ? (
-                  <Glyph name="check" size="xs" stroke="heavy" color="on-primary" />
-                ) : (
-                  <Words variant="caption" weight="bold" color={current ? 'primary' : 'text-muted'}>
-                    {format.number(index + 1)}
-                  </Words>
-                )}
-              </View>
-              {last ? null : (
-                <View
-                  style={{
-                    flex: 1,
-                    width: border.selected,
-                    minHeight: space['6'],
-                    backgroundColor: done ? color.primary : color['border-strong'],
-                  }}
-                />
+            <View
+              style={{
+                width: media.xs,
+                height: media.xs,
+                flexShrink: 0,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: radius.full,
+                borderWidth: border.hairline,
+                borderColor: reached ? color.primary : color['border-strong'],
+                backgroundColor: reached ? color.primary : 'transparent',
+              }}
+            >
+              {done ? (
+                <Glyph name="check" size="xs" stroke="heavy" color="on-primary" />
+              ) : (
+                <Words
+                  variant="caption"
+                  weight="medium"
+                  cap={textCap.fixed}
+                  color={reached ? 'on-primary' : 'text-muted'}
+                >
+                  {format.number(index + 1)}
+                </Words>
               )}
             </View>
-            <View style={{ flex: 1, gap: space.half, paddingBottom: space['4'] }}>
-              <Words
-                weight={item.state === 'pending' ? 'medium' : 'bold'}
-                color={item.state === 'pending' ? 'text-muted' : 'text'}
-              >
+            <View style={{ flex: 1, gap: space.half }}>
+              <Words variant="callout" color="text">
                 {item.title}
               </Words>
               {item.meta === undefined ? null : (
@@ -183,7 +169,7 @@ export function Progress({ done, total, segments = total <= MOST_SEGMENTS }: Pro
             style={{
               ...bar,
               flex: 1,
-              backgroundColor: index < reached ? color.primary : color['border-strong'],
+              backgroundColor: index < reached ? color.active : color['surface-strong'],
             }}
           />
         ))
@@ -196,12 +182,12 @@ export function Progress({ done, total, segments = total <= MOST_SEGMENTS }: Pro
             flex: 1,
             flexDirection: 'row',
             overflow: 'hidden',
-            backgroundColor: color['border-strong'],
+            backgroundColor: color['surface-strong'],
           }}
         >
           {reached === 0 ? null : (
             <View
-              style={{ flex: reached, borderRadius: radius.full, backgroundColor: color.primary }}
+              style={{ flex: reached, borderRadius: radius.full, backgroundColor: color.active }}
             />
           )}
           {reached === total ? null : <View style={{ flex: total - reached }} />}

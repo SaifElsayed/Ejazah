@@ -34,10 +34,9 @@ import {
   Banner,
   Button,
   Icon,
-  IconTile,
   List,
   ListRow,
-  PageIntro,
+  StateHero,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
@@ -131,7 +130,7 @@ function RestrictedScreen({
 
   return (
     <StackScreen
-      header={<View style={{ height: tokens.space['6'] }} />}
+      header={<View style={{ height: tokens.space['2'] }} />}
       footer={
         <ActionBar>
           <ContactSupport onPress={support.write} />
@@ -144,8 +143,10 @@ function RestrictedScreen({
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'ban' }} tone="danger" size="xl" />
-      <PageIntro
+      <StateHero
+        first
+        icon="ban"
+        tone="danger"
         title={t(banned ? text.bannedTitle : text.title)}
         lede={t(banned ? text.finalLede : text.lede)}
       />
@@ -167,7 +168,7 @@ export function BannedSignedOut() {
   const support = useWriteToSupport();
   return (
     <StackScreen
-      header={<View style={{ height: tokens.space['6'] }} />}
+      header={<View style={{ height: tokens.space['2'] }} />}
       footer={
         <ActionBar>
           <ContactSupport onPress={support.write} />
@@ -180,8 +181,10 @@ export function BannedSignedOut() {
         </ActionBar>
       }
     >
-      <IconTile icon={{ name: 'ban' }} tone="danger" size="xl" />
-      <PageIntro
+      <StateHero
+        first
+        icon="ban"
+        tone="danger"
         title={t('account.restricted.bannedTitle')}
         lede={t('account.restricted.finalLede')}
       />
@@ -195,7 +198,6 @@ function ContactSupport({ onPress }: { readonly onPress: () => void }) {
   return (
     <Button
       label={t('account.restricted.contactSupport')}
-      icon={{ name: 'mail' }}
       variant="secondary"
       layout="block"
       onPress={onPress}

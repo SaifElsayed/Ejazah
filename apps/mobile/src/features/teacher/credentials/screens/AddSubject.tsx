@@ -8,7 +8,15 @@
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import { ActionBar, Banner, Button, NavHeader, Select, Text } from '../../../../design/primitives';
+import {
+  ActionBar,
+  Banner,
+  Button,
+  List,
+  ListRow,
+  NavHeader,
+  Note,
+} from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { PdfField, type UploadedPdf } from '../../../shared/documents';
@@ -63,12 +71,15 @@ export function AddSubject() {
         </ActionBar>
       }
     >
-      <Select
-        label={t('teacher.credentials.add.riwaya')}
-        placeholder={t('teacher.credentials.add.picker.placeholder')}
-        {...(chosen === undefined ? {} : { value: nameOf(chosen) })}
-        onPress={() => setPicking(true)}
-      />
+      <List>
+        <ListRow
+          label={t('teacher.credentials.add.riwaya')}
+          value={
+            chosen === undefined ? t('teacher.credentials.add.picker.placeholder') : nameOf(chosen)
+          }
+          onPress={() => setPicking(true)}
+        />
+      </List>
       {chosen === undefined ? null : (
         <PdfField
           kind="credential"
@@ -78,9 +89,7 @@ export function AddSubject() {
           onChange={setFile}
         />
       )}
-      <Text variant="caption" tone="muted">
-        {t('teacher.credentials.add.note')}
-      </Text>
+      <Note>{t('teacher.credentials.add.note')}</Note>
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

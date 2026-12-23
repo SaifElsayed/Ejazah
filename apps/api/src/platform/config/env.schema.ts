@@ -231,6 +231,9 @@ const envObject = z.object({
   // T095: the API's own origin, which local storage's links start with so a contract's `z.url()`
   // takes them and the panel can fetch them. Unset, a local link stays relative.
   API_PUBLIC_ORIGIN: origin.optional(),
+  // 002:T267: the public site's origin, whose `/terms` a mail links; the same pages answer on the
+  // API's own, which is used while this is unset.
+  WEB_PUBLIC_ORIGIN: origin.optional(),
   S3_ENDPOINT: httpUrl.optional(),
   S3_BUCKET: nonEmpty.optional(),
   S3_REGION: nonEmpty.optional(),
@@ -381,6 +384,7 @@ const envKeyKinds = {
   STORAGE_DRIVER: 'platform',
   STORAGE_LOCAL_ROOT: 'platform',
   API_PUBLIC_ORIGIN: 'platform',
+  WEB_PUBLIC_ORIGIN: 'platform',
   S3_ENDPOINT: 'provider',
   S3_BUCKET: 'provider',
   S3_REGION: 'provider',

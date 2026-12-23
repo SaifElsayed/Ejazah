@@ -9,7 +9,7 @@ import type { MeOutput, ProgrammeGetOutput, TeacherStudentsGetOutput } from '@ij
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, unmarked } from '../../../design/primitives/__tests__/harness';
@@ -137,6 +137,10 @@ describe('«برنامج الإجازة» on the teacher’s page (tenrp; 006:T0
         said(direction, 'programme.teacher.monthly.next'),
         dateOf(direction, NEXT_DUE),
       ]);
+      // 002:T266 (PR #185 r1 m7): no heading of the track and badge with nothing under it.
+      expect(
+        screen.queryByText(said(direction, 'programme.teacher.title', { track: 'ijazah_track' })),
+      ).toBeNull();
     });
   });
 
@@ -178,6 +182,24 @@ describe('«برنامج الإجازة» on the teacher’s page (tenrp; 006:T0
     });
   });
 
+  it('asks for the stop’s reason with the frame’s text under the field, once (002:T266, m17)', async () => {
+    mockApi.api.programme.get.query.mockResolvedValue(paused({ stopRequestFrom: PAST }));
+    await inBothDirections(ui, async (_rendered, direction) => {
+      await fireEvent.press(
+        await screen.findByRole('button', {
+          name: said(direction, 'programme.teacher.stop.action'),
+        }),
+      );
+      expect(screen.getAllByText(said(direction, 'programme.teacher.stop.text'))).toHaveLength(1);
+      expect(
+        screen.getByRole('button', { name: said(direction, 'programme.teacher.stop.send') }),
+      ).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: said(direction, 'programme.teacher.stop.back') }),
+      ).toBeTruthy();
+    });
+  });
+
   it('draws «الطلب عند الإدارة»: the row «طلب إيقاف البرنامج» with «بانتظار قرار الإدارة»', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(
       paused({ stopRequestFrom: PAST, stopRequestOpen: true }),
@@ -201,9 +223,9 @@ describe('«برنامج الإجازة» on the teacher’s page (tenrp; 006:T0
       expect(
         await screen.findByText(said(direction, 'programme.teacher.sent.sessionPrice')),
       ).toBeTruthy();
+      // 002:T266 (PR #185 r1 m7): the offer's rows under its title, the notes after them.
       inOrder([
-        said(direction, 'programme.teacher.offer.notes'),
-        OFFER.assessmentNotes,
+        said(direction, 'programme.teacher.sent.title'),
         said(direction, 'programme.teacher.offer.duration'),
         said(direction, 'common.format.duration', { minutes: 60 }),
         said(direction, 'programme.teacher.offer.sessionCount'),
@@ -212,6 +234,8 @@ describe('«برنامج الإجازة» on the teacher’s page (tenrp; 006:T0
         pounds(direction, 25_000),
         said(direction, 'programme.teacher.offer.total'),
         pounds(direction, 1_000_000),
+        said(direction, 'programme.teacher.offer.notes'),
+        OFFER.assessmentNotes,
       ]);
     });
   });

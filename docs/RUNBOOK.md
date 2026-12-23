@@ -128,6 +128,9 @@ expo.dev (values there only, never in a file or a message):
 
 - `EXPO_PUBLIC_API_URL`, the hosted API's origin (the app stops at launch
   without it);
+- `EXPO_PUBLIC_WEB_URL`, the public site's origin (002:T267), where the app
+  opens the Terms and the privacy policy; without it they open on the API's.
+  Set it only once the site answers (`https://<domain>/privacy`);
 - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, the Web OAuth client's ID;
 - `EXPO_PUBLIC_SENTRY_DSN` and `EXPO_PUBLIC_SENTRY_ENVIRONMENT`, and the
   secrets `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` («Errors: from crash to fix»);
@@ -508,8 +511,8 @@ so a hosted server sets `STORAGE_DRIVER=s3` with the five `S3_*` values.
 
 **Switch the payment mode to live** (003:T109; SRS DEC-87, ADR 0025 D7) —
 `PAYMENT_MODE` is required, `test` or `live`. In `test`, the closed test's
-mode, only gateway keys without the live marks start, and the phone and the
-console show «نسخة تجريبية». At the contract, which the gateway signs only
+mode, only gateway keys without the live marks start, and the phone (at the
+foot of «حسابي») and the console show «نسخة تجريبية». At the contract, which the gateway signs only
 once the app is in production, set
 `PAYMENT_MODE=live` with the gateway's live keys (`sk_live…`, `pk_live…`) and
 `PAYMENT_GATEWAY_SPLIT_INTEGRATION_ID` from contracting, check that every
@@ -534,7 +537,7 @@ phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
 | 4 | Google's consent screen in «Testing», the owner's address as its support | «In production», with an address that is not personal |
 | 5 | reports marked `closed-test` | `production` in `SENTRY_ENVIRONMENT`, `VITE_SENTRY_ENVIRONMENT` and EAS's `EXPO_PUBLIC_SENTRY_ENVIRONMENT`; the panel built again and a **new** store build, since both carry the value inside |
 | 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown), which is a code change: the mode alone decides it today |
-| 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» on every screen, a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
+| 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» at the foot of «حسابي», a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
 
 T252's limits are not the test's: they stay.
 
@@ -823,19 +826,22 @@ Two more come through Sentry, whose rules for a new issue and a regression
 **The panel's host** — `deploy/Caddyfile` holds the panel's site block (research
 R-18): Caddy serves the panel's build as static files with the browser
 security headers and a closed Content Security Policy (SRS NFR-SEC-11). The
-file names its seven values as environment placeholders, so the final domain
+file names its eight values as environment placeholders, so the final domain
 needs no change to it. The steps of 12/1, on the host:
 
 1. Build the panel with the API's origin: `VITE_API_URL=https://<api host>
    pnpm --filter @ijazah/admin build` (the build lands in `apps/admin/build`;
    without the value the panel refuses to start).
-2. Set the seven values in the Caddy service's environment: `ADMIN_SITE` (the
+2. Set the eight values in the Caddy service's environment: `ADMIN_SITE` (the
    panel's host, e.g. `admin.<domain>`), `ADMIN_BUILD_ROOT` (the build's path
    on the host), `API_ORIGIN` and `STORAGE_ORIGIN` (each `https://` and a
    host, no path), `SENTRY_ORIGIN` (`https://` and the host of
    `VITE_SENTRY_DSN`, so the panel's crash reports leave the browser; unset,
    they are refused and nothing else changes), `API_SITE` (the API's host,
-   e.g. `api.<domain>`) and `API_UPSTREAM` (the API's own address, as Caddy
+   e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: the
+   Terms, the privacy policy and the deletion page answer there too, and
+   nothing else of the API's; its DNS record comes first, or Caddy cannot get
+   its certificate; unset, that site alone answers nobody) and `API_UPSTREAM` (the API's own address, as Caddy
    reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.
@@ -981,7 +987,8 @@ repeated. The accounts, the keys and the payments are the owner's own steps.
      of the two;
    - the four that only a hosted server asks for: `ADMIN_ALLOWED_ORIGINS` and
      `ADMIN_PANEL_ORIGIN` (the panel), `API_PUBLIC_ORIGIN` (the API),
-     `TYPST_BIN`;
+     `TYPST_BIN`; beside them `WEB_PUBLIC_ORIGIN`, the public site, which a
+     mail's link names (unset, the API's origin);
    - the proxy (`TRUSTED_PROXY`, `TRUSTED_PROXY_ADDRESS`; `API_BIND_ADDRESS` by
      the server's shape), the documents (`STORAGE_DRIVER=s3` and the five
      `S3_*`, `S3_ENDPOINT` being the `eu` one and `S3_REGION=auto`);

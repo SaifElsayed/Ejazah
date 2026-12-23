@@ -1,14 +1,13 @@
-// T034: the teacher's tab bar (screens.md `TeacherTabs`): the active tab root above one TabBar. T198
+// T034: the teacher's tab bar (screens.md `TeacherTabs`): the active tab root under one TabBar. T198
 // (ADR 0030 D1): home («اليوم»), then «طلابي», the times, «مستحقاتي» and «حسابي», as the mock-up names
-// them; «الباقات» keeps its route and moves inside «حسابي» with T211. The top inset is drawn here
+// them; «الباقات» is a page pushed from «حسابي» (T211, T257). The top inset is drawn here
 // once for every tab root. The times and «حسابي» are the tab bar's drawn forms (the owner's answer
 // of 2026-12-13); R1 T198: «مستحقاتي» is `tab-dues`, drawn the same way (lane A4's open point,
 // settled (a)).
 // T058: an approved teacher who has not yet
 // seen `ApplicationApproved` is sent to it once (FR-152), from here, where an approval lands.
 // R2 T213 (FR-207): the tab roots are a tab navigator's routes, drawn side by side in the icons'
-// order by the pager (`TabPager`) as they are; «باقاتي» is a route of it and no page, drawn alone
-// when open. A tab root not yet opened joins the navigator's state on the first touch on the capsule
+// order by the pager (`TabPager`) as they are. A tab root not yet opened joins the navigator's state on the first touch on the capsule
 // (a preload). Going back walks the tabs opened, as the stack before it did.
 import { Navigator, TabRouter, type TabRouterOptions } from 'expo-router';
 import type { ComponentProps } from 'react';
@@ -89,7 +88,6 @@ function TeacherTabs() {
         items={items}
         activeRoute={open === 'index' ? HOME : `${HOME}/${open}`}
         pages={pages}
-        lone={draw(open)}
         onWarm={() => {
           for (const name of PAGES) {
             if (!state.routes.some((route) => route.name === name)) navigation.preload(name);

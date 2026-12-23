@@ -34,7 +34,7 @@ export function AverageLine({ average }: { readonly average: AveragePrice }) {
   if (average.state !== 'read') return null;
   const amount = dollarsOf(average.average_usd_cents);
   return (
-    <Text tone="muted">
+    <Text variant="caption" tone="muted">
       {average.equivalent === undefined
         ? t('money.packageEditor.averageDollars', { amount })
         : t('money.packageEditor.averageDollarsAbout', {
@@ -66,7 +66,7 @@ export function PriceLines({ price_usd_cents }: { readonly price_usd_cents: UsdC
     );
   return (
     <>
-      <Text tone="muted">
+      <Text variant="caption" tone="muted">
         {t('money.packageEditor.equivalent', {
           amount: amountOf(equivalent, locale),
           currency: t(CURRENCY_NAME[own.currency]),
@@ -74,13 +74,13 @@ export function PriceLines({ price_usd_cents }: { readonly price_usd_cents: UsdC
       </Text>
       {sharePercent === undefined ? null : (
         <>
-          <Text tone="muted">
+          <Text variant="caption" tone="muted">
             {t('money.packageEditor.sessionShare', { amount: shareAt(sharePercent) })}
           </Text>
           {pricing.sharedDiscounts.map(({ countryCode, percent }) => {
             const name: MessageKey | undefined = SHARED_COUNTRY_NAME[countryCode];
             return name === undefined ? null : (
-              <Text key={countryCode} tone="muted">
+              <Text key={countryCode} variant="caption" tone="muted">
                 {t('money.packageEditor.sessionShareIn', {
                   country: t(name),
                   amount: shareAt(sharePercent, percent),

@@ -16,6 +16,7 @@ const FRAMED = [
   'account/profile',
   'account/settings',
   'account/delete',
+  'certificates/index',
   'certificates/[ijazahId]',
   'discovery/[teacherId]',
   'enrollments/[id]',
@@ -26,6 +27,8 @@ const FRAMED = [
   'notifications',
   'programme/free-confirm',
   'programme/assessment-booked',
+  // 002:T266: «مطلوب منك», every row.
+  'required',
 ] as const;
 
 export default function Layout() {

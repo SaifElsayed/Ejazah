@@ -18,15 +18,17 @@
 // three icons (`AppearanceRow`); the two sheets are gone.
 import type { MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
-import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import { Banner, Icon, List, ListRow, Skeleton } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
+import { TestModeMark } from '../../test-mode';
 import { useWriteToSupport } from '../support';
 import { AppearanceRow } from './AppearanceRow';
+import { ChatTextSizeRow } from './ChatTextSizeRow';
 import { LANGUAGE_ROUTE, useLanguageChoiceName } from './LanguagePage';
 import { SignOutSheet } from './SignOutSheet';
 
@@ -64,7 +66,7 @@ export function AccountSettings({
             <ListRow
               label={t('account.settings.title')}
               trailing={chevron}
-              onPress={() => router.push(settingsRoute)}
+              onPress={() => openPage(settingsRoute)}
             />
           )}
         </List>
@@ -74,15 +76,16 @@ export function AccountSettings({
           label={t('account.language')}
           value={languageName}
           trailing={chevron}
-          onPress={() => router.push(LANGUAGE_ROUTE)}
+          onPress={() => openPage(LANGUAGE_ROUTE)}
         />
         <AppearanceRow />
+        <ChatTextSizeRow />
         <ListRow
           label={t('account.timeZone')}
           // 003:T136 (36; frame «حسابي»): the city alone, never «من الجهاز».
           value={city}
           trailing={chevron}
-          onPress={() => router.push('/time-zone')}
+          onPress={() => openPage('/time-zone')}
         />
       </List>
       <List header={t('account.groups.help')}>
@@ -91,15 +94,11 @@ export function AccountSettings({
           trailing={chevron}
           onPress={support.write}
         />
-        <ListRow
-          label={t('account.terms')}
-          trailing={chevron}
-          onPress={() => router.push('/terms')}
-        />
+        <ListRow label={t('account.terms')} trailing={chevron} onPress={() => openPage('/terms')} />
         <ListRow
           label={t('account.privacy')}
           trailing={chevron}
-          onPress={() => router.push('/privacy')}
+          onPress={() => openPage('/privacy')}
         />
       </List>
       {support.failure === null ? null : (
@@ -114,6 +113,7 @@ export function AccountSettings({
           onPress={() => setSigningOut(true)}
         />
       </List>
+      <TestModeMark />
       <SignOutSheet
         open={signingOut}
         method={me.signInMethod}
@@ -135,12 +135,22 @@ export function AccountLoading() {
   );
 }
 
-/** The initials an avatar draws for a name: the first letter of its first two words. */
+/** The letter an avatar draws for another person: the first of the name, as the design's. */
+export function initialOf(name: string): string {
+  return [...name.trim()][0] ?? '';
+}
+
+const ARABIC_LETTER = /\p{Script=Arabic}/u;
+
+/**
+ * The initials a person's own avatar draws: the first letter of the name's first two words. Arabic
+ * ones stand apart (T258: side by side they join into one shape, «عخ»).
+ */
 export function initialsOf(name: string): string {
-  return name
+  const letters = name
     .trim()
     .split(/\s+/)
     .slice(0, 'AB'.length)
-    .map((word) => [...word][0] ?? '')
-    .join('');
+    .map((word) => [...word][0] ?? '');
+  return letters.join(letters.some((letter) => ARABIC_LETTER.test(letter)) ? ' ' : '');
 }

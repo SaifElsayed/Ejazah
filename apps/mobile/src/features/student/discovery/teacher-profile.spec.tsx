@@ -274,6 +274,10 @@ describe('TeacherProfile', () => {
     await inBothDirections(profile, async (rendered, direction) => {
       expect(await screen.findByText(full.displayName)).toBeTruthy();
       expect(imagesOf(rendered)).toEqual([PHOTO]);
+      // PR #185 r1 m24: the photo stands at the top of the name and the tracks, not in their middle.
+      let row = screen.getByRole('button', { name: said(direction, 'account.photo.view') }).parent;
+      while (row !== null && styleOf(row)['flexDirection'] !== 'row') row = row.parent;
+      expect(styleOf(row!)['alignItems']).toBe('flex-start');
       // (36): no «ذكر»; (50ب): the tracks in place of the subjects.
       expect(screen.queryByText(said(direction, 'common.gender.male'))).toBeNull();
       expect(
@@ -324,10 +328,23 @@ describe('TeacherProfile', () => {
           ),
         ).toBeNull();
       }
-      expect(screen.getAllByText(said(direction, 'common.track.recitation'))).toHaveLength(1);
+      // T260: a package named by its track has no badge saying it again.
+      expect(screen.queryByText(said(direction, 'common.track.recitation'))).toBeNull();
       expect(screen.getAllByText(said(direction, 'common.track.ijazahTrack'))).toHaveLength(1);
     });
     expect(mockApi.api.discovery.teacher.query).toHaveBeenCalledWith({ teacherId: TEACHER_ID });
+  });
+
+  it('opens the teacher’s photo over the whole screen, and nothing with no photo (002:T263)', async () => {
+    mockApi.api.discovery.teacher.query.mockResolvedValue(full);
+    await renderIn('rtl', profile());
+    await screen.findByText(full.displayName);
+    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'account.photo.view') }));
+    expect(screen.getByRole('image', { name: full.displayName }).props['source']).toEqual({
+      uri: PHOTO,
+    });
+    // The photo is the teacher's: nothing on it changes it.
+    expect(screen.queryByText(said('rtl', 'account.photo.remove'))).toBeNull();
   });
 
   it('draws the initials for no photo, and no «لا تقييمات بعد» for no review (003:T136 (31))', async () => {
@@ -335,7 +352,10 @@ describe('TeacherProfile', () => {
     await inBothDirections(profile, async (rendered, direction) => {
       expect(await screen.findByText(bare.displayName)).toBeTruthy();
       expect(imagesOf(rendered)).toEqual([]);
-      expect(screen.getByText('عح')).toBeTruthy();
+      expect(
+        screen.queryByRole('button', { name: said(direction, 'account.photo.view') }),
+      ).toBeNull();
+      expect(screen.getByText('ع')).toBeTruthy();
       expect(screen.queryByText(said(direction, 'student.teacherProfile.noReviews'))).toBeNull();
       expect(screen.queryByText(/4\.9|من \d|from \d/)).toBeNull();
       expect(screen.queryByText(named(direction, TAJWEED))).toBeNull();
@@ -441,8 +461,11 @@ describe('TeacherProfile', () => {
           expect(screen.queryByText(hidden)).toBeNull();
         expect(screen.getByText('جيل 10')).toBeTruthy();
         expect(screen.getByText('جيل 12')).toBeTruthy();
-        const teacherLine = screen.getAllByText(full.displayName).at(-1)!;
-        expect(styleOf(teacherLine)['color']).toBe(colour('light', 'accent-text'));
+        expect(screen.getAllByText(full.displayName).at(-1)).toBeTruthy();
+        // T260: the teacher's number is the chain's gold circle.
+        expect(styleOf(screen.getByText('13').parent!)['backgroundColor']).toBe(
+          colour('light', 'accent'),
+        );
         await fireEvent.press(
           screen.getByRole('button', {
             name: said(direction, 'teacher.credentials.chainShowMore', { count: 3 }),

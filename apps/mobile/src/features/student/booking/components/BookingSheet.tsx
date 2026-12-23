@@ -67,12 +67,10 @@ import {
 import { addDays, calendarDateOf, dateColumnOf, localDateIn } from '@ijazah/time';
 import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
-import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Badge,
   Banner,
   Button,
   DayTiles,
@@ -91,6 +89,7 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { playCountry, pricingRefusalKey } from '../../../../lib/play-country';
 import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { usePackageName } from '../../../shared/packages';
@@ -99,9 +98,9 @@ import { quotedOf } from '../../checkout/api';
 import { useWeeklyTimesLine } from '../../checkout/weekly-times';
 import { useNewBookingsOpen, useTurnedOffWhileBooking } from '../../checkout/new-bookings';
 import { usePublicConfig } from '../../checkout/outcome-api';
-import { TRACK_LABEL } from '../../discovery/tracks';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { useBookAgain, useBookingSlots, useFreeStatus, useHold } from '../api';
+import { TrackTag } from '../../discovery/components/TrackTag';
 
 /** The weekly times chosen, in the order chosen, and the idempotency key their hold is sent with. */
 interface Choice {
@@ -404,7 +403,7 @@ function Booking({
       } else if (code === 'PREVIOUS_CHECKOUT') {
         onClose();
         // DC-A integration (002:T236, st52): the times chosen, for the page's lede.
-        router.push({ pathname: '/(student)/checkout/previous', params: { wanted: wantedOf() } });
+        openPage({ pathname: '/(student)/checkout/previous', params: { wanted: wantedOf() } });
       } else if (refusal !== undefined) {
         setLastTaken(null);
         // The switch «تعدد المواعيد» off: one time, the first chosen kept (FR-787).
@@ -429,7 +428,7 @@ function Booking({
     try {
       if ((await held(choice)) === undefined) return;
       onClose();
-      router.push(programme ? ASSESSMENT_CHECKOUT : '/(student)/checkout');
+      openPage(programme ? ASSESSMENT_CHECKOUT : '/(student)/checkout');
     } finally {
       setBusy(null);
     }
@@ -446,7 +445,7 @@ function Booking({
     try {
       if ((await held(choice)) === undefined) return;
       onClose();
-      router.push({ pathname: FREE_CONFIRM_ROUTE, params: { track: item.track } });
+      openPage({ pathname: FREE_CONFIRM_ROUTE, params: { track: item.track } });
     } finally {
       setBusy(null);
     }
@@ -466,7 +465,7 @@ function Booking({
         idempotencyKey: freeKeyOf(choice),
       });
       onClose();
-      router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+      openPage({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
     } catch (caught: unknown) {
       setFailure(turnedOffBy(caught) ?? againRefusalOf(caught));
     } finally {
@@ -770,10 +769,7 @@ function PackageLine({
             })
           : line}
       </Text>
-      <Badge
-        label={t(TRACK_LABEL[item.track])}
-        tone={item.track === 'ijazah_track' ? 'accent' : 'neutral'}
-      />
+      <TrackTag track={item.track} beside={name} />
     </View>
   );
 }
@@ -874,9 +870,7 @@ function TimeRow({
     <ListRow
       label={
         <View style={{ gap: tokens.space['1'] }}>
-          <Text weight={checked ? 'bold' : 'regular'}>
-            {taken ? t('student.booking.slotBooked', { slot: time }) : time}
-          </Text>
+          <Text>{taken ? t('student.booking.slotBooked', { slot: time }) : time}</Text>
           {otherZone === undefined ? null : (
             <Text variant="caption" tone="muted">
               {t('student.booking.inYourZone', {
@@ -889,9 +883,7 @@ function TimeRow({
           )}
         </View>
       }
-      {...(minutes === undefined
-        ? {}
-        : { value: t('teacher.packages.editor.durationOption', { minutes }) })}
+      {...(minutes === undefined ? {} : { value: t('common.format.duration', { minutes }) })}
       checked={checked}
       disabled={taken}
       accessibilityLabel={taken ? t('student.booking.slotBooked', { slot: label }) : label}

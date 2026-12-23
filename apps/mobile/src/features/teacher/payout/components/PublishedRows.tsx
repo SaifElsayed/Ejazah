@@ -1,7 +1,9 @@
 // 002:T246 (diff E G7; frame te61): «الباقات · {n} منشورة» and «المواعيد الأساسية · {n}», from the
 // packages' and the times' own reads. A count not read yet draws no row, and no package is called
 // shown while the teacher's packages reach no student (`published`).
-import { ListRow } from '../../../../design/primitives';
+import type { ReactNode } from 'react';
+
+import { List, ListRow } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { useSlots } from '../../availability/api';
@@ -23,11 +25,17 @@ export function usePublished(): {
   };
 }
 
-export function PublishedRows({ packages, weeklyTimes }: ReturnType<typeof usePublished>) {
+/** The list itself, so a divider stands between every two of its rows; `children` are its first. */
+export function PublishedRows({
+  packages,
+  weeklyTimes,
+  children,
+}: ReturnType<typeof usePublished> & { readonly children?: ReactNode }) {
   const t = useT();
   const format = useFormatters();
   return (
-    <>
+    <List>
+      {children}
       {packages === undefined ? null : (
         <ListRow
           label={t('teacher.payout.verified.packages')}
@@ -40,6 +48,6 @@ export function PublishedRows({ packages, weeklyTimes }: ReturnType<typeof usePu
           value={format.number(weeklyTimes)}
         />
       )}
-    </>
+    </List>
   );
 }

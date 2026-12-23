@@ -19,7 +19,7 @@
 // «تسجيل الخروج» at the foot. «مستحقاتي» is a tab now, not a row.
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen, waitFor } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
@@ -86,13 +86,31 @@ beforeEach(async () => {
 });
 
 describe('TeacherAccount', () => {
+  // 002:T266 (PR #185 r1 m4): the trial's mark is the last thing on «حسابي» (002:T260).
+  it('ends with «نسخة تجريبية» while the payments are trials, and has none in live', async () => {
+    const config = await mockApi.value.client.publicConfig();
+    const label = translate('ar', 'money.testMode.label');
+    mockApi.api.platform.publicConfig.query.mockResolvedValue({ ...config, paymentMode: 'test' });
+    const trial = await renderIn('rtl', withAccount()());
+    expect(await screen.findByText(label)).toBeTruthy();
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn.indexOf(label)).toBeGreaterThan(drawn.indexOf(translate('ar', 'account.signOut')));
+    await trial.unmount();
+    mockApi.api.platform.publicConfig.query.mockReset();
+    mockApi.api.platform.publicConfig.query.mockResolvedValue({ ...config, paymentMode: 'live' });
+    await renderIn('rtl', withAccount()());
+    await waitFor(() => expect(mockApi.api.platform.publicConfig.query).toHaveBeenCalled());
+    expect(screen.queryByText(label)).toBeNull();
+  });
+
   it('draws «حسابي» from its frame: the name, «التدريس», then the shared groups and sign-out (R2 T211)', async () => {
     await inBothDirections(withAccount(), async (_rendered, direction) => {
       await screen.findByText(said(direction, 'teacher.account.payout'));
+      // In English the page and its first group are both "Account".
       expect(
-        screen.getByRole('header', { name: said(direction, 'teacher.account.title') }),
-      ).toBeTruthy();
-      expect(screen.getByText('أحمد سالم')).toBeTruthy();
+        screen.getAllByRole('header', { name: said(direction, 'teacher.account.title') }).length,
+      ).toBeGreaterThan(0);
+      expect(screen.getByText(/أحمد سالم/)).toBeTruthy();
       const drawn = JSON.stringify(screen.toJSON());
       const order = [
         'teacher.account.teaching',
@@ -123,14 +141,24 @@ describe('TeacherAccount', () => {
     });
   });
 
+  // PR #185 r1, M16.
+  it('titles the name once, whether or not it is written with its title', async () => {
+    for (const displayName of ['أحمد سالم', 'الشيخ أحمد سالم']) {
+      const Account = withAccount();
+      const client = mockApi.api.account.me.query;
+      client.mockResolvedValue({ ...me, displayName });
+      await renderIn('rtl', Account());
+      expect(await screen.findByText(/^\W*الشيخ \W*أحمد سالم\W*$/u)).toBeTruthy();
+      expect(screen.queryByText(/الشيخ \W*الشيخ/u)).toBeNull();
+      await cleanup();
+    }
+  });
+
   it('opens «باقاتي» and «إعدادات الحساب» (R2 T211)', async () => {
     await renderIn('rtl', withAccount()());
     await fireEvent.press(screen.getByText(translate('ar', 'teacher.packages.title')));
     await fireEvent.press(screen.getByText(translate('ar', 'account.settings.title')));
-    expect(mockPush.mock.calls).toEqual([
-      ['/(teacher)/(tabs)/packages'],
-      ['/(teacher)/account/settings'],
-    ]);
+    expect(mockPush.mock.calls).toEqual([['/(teacher)/packages'], ['/(teacher)/account/settings']]);
   });
 
   it('opens the signature screen from «صورة التوقيع» (005:T019)', async () => {

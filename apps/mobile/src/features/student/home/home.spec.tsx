@@ -14,6 +14,7 @@ import type {
   StudentHomeRow,
   StudentHomeSession,
 } from '@ijazah/contracts';
+import { cityOf } from '@ijazah/time/cities';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -27,7 +28,7 @@ import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import type { PushBinding } from '../../shared/push';
 import { STUDENT_HOME_QUERY_KEY } from './api';
-import { Main, StudentHomeEmpty } from './index';
+import { Main, RequiredAll, StudentHomeEmpty } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -244,7 +245,7 @@ describe('Main (003:T137)', () => {
   });
 
   describe('«مطلوب منك» (FR-415)', () => {
-    it('four rows waiting: the first 3 as the server orders them, and «عرض الكل (4)» opens all four', async () => {
+    it('four rows waiting: the first 3 as the server orders them, and «عرض الكل (4)» opens the page of all', async () => {
       jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
       answer(home({ required: fourRows }));
       await inBothDirections(within(<Main />), async (_rendered, direction) => {
@@ -276,9 +277,29 @@ describe('Main (003:T137)', () => {
         await fireEvent.press(
           screen.getByText(said(direction, 'student.home.required.all', { count: 4 })),
         );
+        // 002:T266 (M21, P66): a page of its own; no sheet over the home.
+        expect(mockPush).toHaveBeenLastCalledWith('/(student)/required');
+        expect(
+          screen.queryByText(said(direction, 'student.home.required.kind.answer_time_change')),
+        ).toBeNull();
+      });
+    });
+
+    it('the page: every row in the home’s order, each opening its target (M21, P66)', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+      answer(home({ required: fourRows }));
+      await inBothDirections(within(<RequiredAll />), async (_rendered, direction) => {
         expect(
           await screen.findByText(said(direction, 'student.home.required.kind.answer_time_change')),
         ).toBeTruthy();
+        expect(
+          screen.getByRole('header', { name: said(direction, 'student.home.required.title') }),
+        ).toBeTruthy();
+        for (const kind of ['pay_offer', 'pick_makeup', 'answer_move'] as const) {
+          expect(
+            screen.getByText(said(direction, `student.home.required.kind.${kind}`)),
+          ).toBeTruthy();
+        }
         expect(
           screen.getByText(
             said(direction, 'student.home.required.due.answer', {
@@ -286,7 +307,71 @@ describe('Main (003:T137)', () => {
             }),
           ),
         ).toBeTruthy();
+        expect(
+          screen.queryByText(said(direction, 'student.home.required.all', { count: 4 })),
+        ).toBeNull();
       });
+      await renderIn('rtl', within(<RequiredAll />)());
+      await fireEvent.press(
+        await screen.findByText(ar('student.home.required.kind.answer_time_change')),
+      );
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(student)/enrollments/[id]',
+        params: { id: E1 },
+      });
+    });
+
+    it('a payment comes before the claim and the name, on the home and on the page (P66)', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+      answer(
+        home({
+          required: fourRows,
+          assessmentClaimWaiting: {
+            enrollmentId: E1,
+            sessionId: missed.sessionId,
+            startsAt: missed.startsAt,
+            teacher,
+            answerBy: '2026-11-26T10:00:00Z',
+          },
+          certificateNameWanted: { enrollmentId: E2, teacher },
+        }),
+      );
+      const order = [
+        'student.home.required.kind.pay_offer',
+        'student.home.required.kind.answer_not_held',
+        'student.home.required.certificateName',
+        'student.home.required.kind.pick_makeup',
+        'student.home.required.kind.answer_move',
+        'student.home.required.kind.answer_time_change',
+      ] as const;
+      const titles = () => {
+        const wanted = order.map((key) => ar(key, { gender: 'female' }));
+        return screen
+          .queryAllByText(/./)
+          .map((node) => String(node.props.children))
+          .filter((text) => wanted.includes(text));
+      };
+      const wanted = order.map((key) => ar(key, { gender: 'female' }));
+      const shown = await renderIn('rtl', within(<Main />)());
+      await screen.findByText(wanted[0]!);
+      expect(titles()).toEqual(wanted.slice(0, 3));
+      await shown.unmount();
+      await renderIn('rtl', within(<RequiredAll />)());
+      await screen.findByText(wanted[5]!);
+      expect(titles()).toEqual(wanted);
+    });
+
+    it('the page once the last one is done: nothing is left, in words (T269)', async () => {
+      answer(home({ required: [] }));
+      await inBothDirections(within(<RequiredAll />), async (_rendered, direction) => {
+        expect(await screen.findByText(said(direction, 'student.home.required.none'))).toBeTruthy();
+      });
+    });
+
+    it('the page of a failed read: the usual error with its retry', async () => {
+      mockApi.api.enrollments.home.query.mockRejectedValue(new Error('down'));
+      await renderIn('rtl', within(<RequiredAll />)());
+      expect(await screen.findByRole('button', { name: ar('common.action.retry') })).toBeTruthy();
     });
 
     it('three rows or fewer: no «عرض الكل»; none: no section', async () => {
@@ -318,14 +403,6 @@ describe('Main (003:T137)', () => {
       expect(mockPush).toHaveBeenLastCalledWith({
         pathname: '/(student)/sessions/[id]',
         params: { id: moved.sessionId },
-      });
-      await fireEvent.press(screen.getByText(ar('student.home.required.all', { count: 4 })));
-      await fireEvent.press(
-        await screen.findByText(ar('student.home.required.kind.answer_time_change')),
-      );
-      expect(mockPush).toHaveBeenLastCalledWith({
-        pathname: '/(student)/enrollments/[id]',
-        params: { id: E1 },
       });
     });
   });
@@ -499,6 +576,25 @@ describe('Main (003:T137)', () => {
         pathname: '/(student)/sessions/[id]',
         params: { id: heroSession.sessionId },
       });
+    });
+
+    // 002:T266 (PR #185 r1 A2 N1; P91): two clocks, so each line names its city; one clock, no city.
+    it('names the student’s own city too, only while the teacher’s time shows', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+      const city = (direction: Direction, zone: string) =>
+        said(direction, 'common.format.timeZone', {
+          city: cityOf(zone, direction === 'rtl' ? 'ar' : 'en') ?? zone,
+        });
+      answer(home());
+      await inBothDirections(within(<Main />), async (_rendered, direction) => {
+        expect(await screen.findByText(city(direction, STUDENT_ZONE))).toBeTruthy();
+      });
+      answer(home({ hero: { ...hero, timezone: STUDENT_ZONE } }));
+      queries.clear();
+      queries.setQueryData(ME_QUERY_KEY, female);
+      await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.nextSession'))).toBeTruthy();
+      expect(screen.queryByText(city('rtl', STUDENT_ZONE))).toBeNull();
     });
 
     it('«حلقتك اليوم» on its day, before the join opens', async () => {

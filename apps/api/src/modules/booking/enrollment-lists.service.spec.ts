@@ -1909,6 +1909,23 @@ describe('counts (003:T140 B5)', () => {
     expect(detail.completed).toBe(2);
     const taught = await teacherStudentOf(tx, store, TEACHER, { enrollmentId: E1 }, NOW, WINDOWS);
     expect(taught.sessions.map(({ counts }) => counts)).toEqual([true, true, false, false]);
+    expect(taught.completed).toBe(2);
+  });
+
+  // 002:T258 (FR-390 as amended): both details' bar «تمت {n} من {m}» reads `completed`, once the
+  // enrollment has ended too.
+  it('keeps what was completed once the enrollment has ended, on both details', async () => {
+    const CANCELLED = session(4, '2026-11-24T12:00:00Z', 'cancelled_by_admin');
+    const { store } = storeOf({
+      listed: row(E1, { status: 'terminated_no_show' }),
+      sessions: { [E1]: [HELD, KEPT, LOST, CANCELLED] },
+      names: { [TEACHER]: 'أحمد سالم', [STUDENT]: 'يوسف علي' },
+    });
+    const read = { enrollmentId: E1 };
+    const detail = await studentEnrollmentOf(tx, store, STUDENT, read, NOW, WINDOWS);
+    const taught = await teacherStudentOf(tx, store, TEACHER, read, NOW, WINDOWS);
+    expect(detail).toMatchObject({ status: 'terminated_no_show', completed: 2 });
+    expect(taught).toMatchObject({ status: 'terminated_no_show', completed: 2 });
   });
 });
 

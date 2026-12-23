@@ -8,6 +8,7 @@ import { fontFiles, fontNames } from '../fonts';
 import { tokens } from '../tokens';
 import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
 import { Icon, Text } from './index';
+import { capOf, textCap } from './style';
 
 describe('Text', () => {
   it('sets the ramp, the weight and the tone from tokens', async () => {
@@ -71,7 +72,7 @@ describe('Text', () => {
     await inBothDirections(
       () => <Text tone="primary">x</Text>,
       () => {
-        expect(styleOf(screen.getByText('x'))['color']).toBe(colour('dark', 'primary'));
+        expect(styleOf(screen.getByText('x'))['color']).toBe(colour('dark', 'active'));
       },
       'dark',
     );
@@ -219,5 +220,34 @@ describe('Icon', () => {
         expect(screen.getByLabelText('Google')).toBeTruthy();
       },
     );
+  });
+});
+
+describe('Text and the phone’s own text size (T258, T259; FR-218)', () => {
+  it.each([
+    ['caption', textCap.small],
+    ['body', textCap.small],
+    ['title-3', textCap.card],
+    ['title-2', textCap.title],
+    ['title-1', textCap.page],
+  ] as const)('caps %s at %d, and never cuts its letters', async (variant, cap) => {
+    await inBothDirections(
+      () => <Text variant={variant}>حسابي</Text>,
+      () => {
+        const text = screen.getByText('حسابي');
+        expect(text.props['maxFontSizeMultiplier']).toBe(cap);
+        expect(styleOf(text)['overflow']).toBe('visible');
+      },
+    );
+  });
+
+  it('keeps the order of sizes at the largest text size: a bigger step is never drawn smaller', () => {
+    const steps = RAMP.filter((step) => step !== 'ayah').map((step) => ({
+      drawn: tokens.text[step].size,
+      largest: tokens.text[step].size * capOf(step),
+    }));
+    for (const one of steps)
+      for (const other of steps)
+        if (one.drawn > other.drawn) expect(one.largest).toBeGreaterThan(other.largest);
   });
 });

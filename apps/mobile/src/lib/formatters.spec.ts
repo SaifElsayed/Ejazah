@@ -23,6 +23,7 @@ import {
   formatTime,
   formatWallClock,
   formatWeekday,
+  utcOffset,
   formatWeekdayDate,
   formatYear,
   weekdayIn,
@@ -45,8 +46,8 @@ describe('formatters', () => {
   });
 
   it('formats a time with the locale day period', () => {
-    expect(formatTime(instant, cairo, 'ar')).toBe('10:02 ص');
-    expect(formatTime(instant, cairo, 'en')).toBe('10:02 AM');
+    expect(formatTime(instant, cairo, 'ar')).toBe('10:02\u00a0ص');
+    expect(formatTime(instant, cairo, 'en')).toBe('10:02\u00a0AM');
   });
 
   it('formats a weekday and a date', () => {
@@ -87,10 +88,10 @@ describe('formatters', () => {
   });
 
   it('formats a wall-clock time of no zone as the boards draw it (T022)', () => {
-    expect(formatWallClock('10:00', 'ar')).toBe('10:00 ص');
-    expect(formatWallClock('20:15', 'ar')).toBe('8:15 م');
-    expect(formatWallClock('00:00', 'en')).toBe('12:00 AM');
-    expect(formatWallClock('23:45', 'en')).toBe('11:45 PM');
+    expect(formatWallClock('10:00', 'ar')).toBe('10:00\u00a0ص');
+    expect(formatWallClock('20:15', 'ar')).toBe('8:15\u00a0م');
+    expect(formatWallClock('00:00', 'en')).toBe('12:00\u00a0AM');
+    expect(formatWallClock('23:45', 'en')).toBe('11:45\u00a0PM');
     expect(() => formatWallClock('24:00', 'en')).toThrow(RangeError);
   });
 
@@ -187,8 +188,8 @@ describe('a price in the student’s currency (006:T059, FR-805, FR-807)', () =>
   /** The words drawn, the direction marks `translate` writes around a value aside. */
   const drawn = (text: string | undefined) => text?.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
   it.each([
-    ['EGP', 12_500, '125 ج.م', '125 Egyptian pounds'],
-    ['EGP', 50_152, '501.52 ج.م', '501.52 Egyptian pounds'],
+    ['EGP', 12_500, '125 ج.م', '125 EGP'],
+    ['EGP', 50_152, '501.52 ج.م', '501.52 EGP'],
     ['SAR', 1_900, '19 ر.س', '19 SAR'],
     ['KWD', 1_600, '1.600 د.ك', '1.600 KWD'],
     ['LBP', 125_000_000, '1,250,000 ل.ل', '1,250,000 LBP'],
@@ -210,5 +211,16 @@ describe('a price in the student’s currency (006:T059, FR-805, FR-807)', () =>
     expect(formatPriceBefore({ price }, 'ar')).toBeUndefined();
     expect(drawn(formatStudentPrice({ price_usd_cents: 500 }, 'en'))).toBe('$5');
     expect(formatPriceBefore({ price_usd_cents: 500 }, 'en')).toBeUndefined();
+  });
+});
+
+describe('utcOffset (002:T258)', () => {
+  const drawn = (text: string) => text.replace(/[\u200e\u2066-\u2069]/g, '');
+
+  it('writes how far a zone is from UTC, its minutes only where it has some', () => {
+    const at = new Date('2026-12-22T10:00:47.500Z');
+    expect(drawn(utcOffset('Africa/Cairo', at))).toBe('UTC +2');
+    expect(drawn(utcOffset('America/New_York', at))).toBe('UTC −5');
+    expect(drawn(utcOffset('Asia/Kolkata', at))).toBe('UTC +5:30');
   });
 });

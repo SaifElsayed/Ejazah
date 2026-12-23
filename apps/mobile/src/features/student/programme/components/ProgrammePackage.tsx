@@ -19,14 +19,14 @@
 import type { DiscoveryProgrammePackage, StudentPrice } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { Badge, Card, Text } from '../../../../design/primitives';
+import { Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { formatPriceBefore, formatStudentPrice } from '../../../../lib/formatters';
 import { usePackageName } from '../../../shared/packages';
 import { useFreeStatus } from '../../booking/api';
-import { TRACK_LABEL } from '../../discovery/tracks';
+import { TrackTag } from '../../discovery/components/TrackTag';
 
 export function ProgrammePackage({
   item,
@@ -63,9 +63,9 @@ export function ProgrammePackage({
         <Text variant="body" weight="bold">
           {packageName({ track: item.track, riwaya: item.ijazah?.riwaya })}
         </Text>
-        <Badge
-          label={t(TRACK_LABEL[item.track])}
-          tone={item.track === 'ijazah_track' ? 'accent' : 'neutral'}
+        <TrackTag
+          track={item.track}
+          beside={packageName({ track: item.track, riwaya: item.ijazah?.riwaya })}
         />
       </View>
       {lowest === undefined || highest === undefined ? null : (

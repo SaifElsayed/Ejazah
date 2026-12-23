@@ -16,9 +16,9 @@ describe('Button', () => {
       async () => {
         const button = screen.getByRole('button', { name: 'متابعة' });
         const style = styleOf(button);
-        expect(style['height']).toBe(tokens.size.button);
+        expect(style['minHeight']).toBe(tokens.size.button);
         expect(style['backgroundColor']).toBe(colour('light', 'primary'));
-        expect(style['borderRadius']).toBe(tokens.radius.md);
+        expect(style['borderRadius']).toBe(tokens.radius.full);
         await fireEvent.press(button);
       },
     );
@@ -27,11 +27,11 @@ describe('Button', () => {
 
   it('draws each variant from its tokens', async () => {
     const cases = [
-      ['secondary', 'bg', 'border-strong'],
-      ['danger', 'bg', 'border-strong'],
+      ['secondary', 'surface', 'border-strong'],
+      ['danger', 'surface', 'border-strong'],
       ['inverse', 'on-primary-overlay', undefined],
       ['apple', 'brand-apple', undefined],
-      ['google', 'bg', 'border-strong'],
+      ['google', 'surface', 'border-strong'],
     ] as const;
     for (const [variant, background, border] of cases) {
       await inBothDirections(
@@ -52,15 +52,20 @@ describe('Button', () => {
           <Button label="md" size="md" onPress={() => undefined} />
           <Button label="block" layout="block" onPress={() => undefined} />
           <Button label="grow" layout="grow" onPress={() => undefined} />
+          <Button label="half" layout="half" onPress={() => undefined} />
         </>
       ),
       () => {
         const small = screen.getByRole('button', { name: 'md' });
-        expect(styleOf(small)['height']).toBe(tokens.size['button-small']);
+        expect(styleOf(small)['minHeight']).toBe(tokens.size['button-small']);
         const reach = (tokens.size.touch - tokens.size['button-small']) / 2;
         expect(small.props['hitSlop']).toEqual({ top: reach, bottom: reach });
         expect(styleOf(screen.getByRole('button', { name: 'block' }))['alignSelf']).toBe('stretch');
         expect(styleOf(screen.getByRole('button', { name: 'grow' }))['flex']).toBe(1);
+        // 002:T259: at least its half, and as wide as its label needs.
+        const half = styleOf(screen.getByRole('button', { name: 'half' }));
+        expect(half).toMatchObject({ flexGrow: 1, minWidth: '48%', maxWidth: '100%' });
+        expect(half['width']).toBeUndefined();
       },
     );
   });
@@ -112,7 +117,7 @@ describe('Button', () => {
 });
 
 describe('IconButton', () => {
-  it('is a labelled square at the touch size, with its unread dot at the start', async () => {
+  it('is a labelled round button of its own size, with its unread dot at the end', async () => {
     await inBothDirections(
       () => (
         <IconButton
@@ -126,11 +131,12 @@ describe('IconButton', () => {
       (rendered) => {
         const button = screen.getByRole('button', { name: 'الإشعارات' });
         const style = styleOf(button);
-        expect(style['width']).toBe(tokens.size.touch);
-        expect(style['height']).toBe(tokens.size.touch);
+        expect(style['width']).toBe(tokens.size['round-button']);
+        expect(style['height']).toBe(tokens.size['round-button']);
+        expect(style['borderRadius']).toBe(tokens.radius.full);
         expect(style['backgroundColor']).toBe(colour('light', 'surface'));
         const dot = nodesOf(rendered).find((node) => styleOf(node)['width'] === tokens.size.dot);
-        expect(styleOf(dot ?? { props: {} })['start']).toBe(tokens.space['2']);
+        expect(styleOf(dot ?? { props: {} })['end']).toBe(tokens.space['2']);
       },
     );
   });
@@ -205,7 +211,7 @@ describe('TextLink', () => {
         expect(styleOf(link)['minHeight']).toBe(tokens.size.touch);
         expect(styleOf(link)['minWidth']).toBe(tokens.size.touch);
         expect(styleOf(screen.getByText('نسيت كلمة المرور؟'))['color']).toBe(
-          colour('light', 'primary'),
+          colour('light', 'primary-strong'),
         );
         await fireEvent.press(link);
       },

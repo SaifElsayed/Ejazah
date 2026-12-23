@@ -45,8 +45,8 @@ describe('StateHero (zH)', () => {
   it('tones the tile for a wait, a failure and a plain start', async () => {
     const cases = [
       ['warning', 'warning-subtle', 'warning-border'],
-      ['danger', 'danger-subtle', undefined],
-      ['neutral', 'surface-strong', undefined],
+      ['danger', 'danger-subtle', 'danger-border'],
+      ['neutral', 'surface', undefined],
     ] as const;
     for (const [tone, background, edge] of cases) {
       await inBothDirections(

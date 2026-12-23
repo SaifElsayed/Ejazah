@@ -7,10 +7,10 @@
 // notification centre. Each response is opened once per process, by its identifier: the cold start's
 // last response is the same one a remount, or the listener, would hand again. The package is loaded on
 // the first use, never on import, as the push binding loads it (`shared/push/binding.ts`).
-import { router } from 'expo-router';
 import { useEffect } from 'react';
 
 import { useApi } from '../../../lib/api';
+import { openPage } from '../../../lib/navigate';
 import { type NotificationTargets, targetOf } from './kinds';
 
 /** The role's screens a tap opens, and its notification centre. */
@@ -22,7 +22,10 @@ export interface PushTaps {
 /** The part of a tapped push's response read here. */
 interface TapResponse {
   readonly notification: {
-    readonly request: { readonly identifier: string; readonly content: { readonly data?: unknown } };
+    readonly request: {
+      readonly identifier: string;
+      readonly content: { readonly data?: unknown };
+    };
   };
 }
 
@@ -68,7 +71,7 @@ export function usePushTaps(taps: PushTaps | undefined): void {
       if (opened.has(identifier)) return;
       opened.add(identifier);
       void screenOf(content.data).then((screen) => {
-        if (live) router.push(screen as never);
+        if (live) openPage(screen as never);
       });
     };
     void Notifications.getLastNotificationResponseAsync().then(

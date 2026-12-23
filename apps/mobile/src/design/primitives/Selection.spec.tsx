@@ -5,7 +5,17 @@ import { fireEvent, screen } from '@testing-library/react-native';
 
 import { tokens } from '../tokens';
 import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
-import { CategoryTabs, CheckRow, Chip, Choice, Picker, Segmented, Select, Slot } from './index';
+import {
+  CategoryTabs,
+  CheckRow,
+  Chip,
+  Choice,
+  Picker,
+  RoleCard,
+  Segmented,
+  Select,
+  Slot,
+} from './index';
 
 describe('Segmented', () => {
   const options = [
@@ -23,8 +33,13 @@ describe('Segmented', () => {
         expect(screen.getByLabelText('اللغة')).toBeTruthy();
         const selected = screen.getByRole('radio', { name: 'العربية' });
         expect(selected.props['accessibilityState']).toMatchObject({ checked: true });
-        expect(styleOf(selected)['backgroundColor']).toBe(colour('light', 'bg'));
-        expect(styleOf(selected)['height']).toBe(tokens.size.touch);
+        expect(styleOf(selected)['backgroundColor']).toBe(colour('light', 'surface'));
+        expect(styleOf(selected)['minHeight']).toBe(tokens.size.segment);
+        // Drawn lower than a touch needs; its press reaches past it.
+        const reach = selected.props['hitSlop'] as { top: number; bottom: number };
+        expect(tokens.size.segment + reach.top + reach.bottom).toBeGreaterThanOrEqual(
+          tokens.size.touch,
+        );
         const other = screen.getByRole('radio', { name: 'English' });
         expect(other.props['accessibilityState']).toMatchObject({ checked: false });
         await fireEvent.press(other);
@@ -61,7 +76,7 @@ describe('Segmented', () => {
 });
 
 describe('Chip', () => {
-  it('is a pill at the touch height; selected in the primary colours', async () => {
+  it('is a small pill whose press reaches the touch size; selected in the primary colours', async () => {
     await inBothDirections(
       () => (
         <>
@@ -71,7 +86,9 @@ describe('Chip', () => {
       ),
       () => {
         const plain = screen.getByRole('button', { name: 'تجويد' });
-        expect(styleOf(plain)['height']).toBe(tokens.size.touch);
+        expect(styleOf(plain)['height']).toBe(tokens.size['button-small']);
+        const reach = plain.props['hitSlop'] as { top: number; bottom: number };
+        expect(tokens.size['button-small'] + reach.top + reach.bottom).toBe(tokens.size.touch);
         expect(styleOf(plain)['borderRadius']).toBe(tokens.radius.full);
         const selected = screen.getByRole('button', { name: 'حفظ' });
         expect(selected.props['accessibilityState']).toMatchObject({ selected: true });
@@ -104,7 +121,7 @@ describe('CheckRow', () => {
       async () => {
         const row = screen.getByRole('checkbox', { name: 'أوافق على الشروط' });
         expect(row.props['accessibilityState']).toMatchObject({ checked: false });
-        expect(styleOf(row)['minHeight']).toBe(tokens.size.touch);
+        expect(styleOf(row)['minHeight']).toBeGreaterThanOrEqual(tokens.size.touch);
         await fireEvent.press(row);
       },
     );
@@ -124,42 +141,46 @@ describe('CheckRow', () => {
 });
 
 describe('Choice', () => {
-  it('is a radio with a card body; danger turns red when selected', async () => {
+  it('is a radio row of the list it stands in, the chosen one checked (T260)', async () => {
     await inBothDirections(
       () => (
         <>
           <Choice label="سبب" selected={false} onPress={() => undefined} />
-          <Choice label="محدد" selected onPress={() => undefined} />
-          <Choice label="خطر" selected danger onPress={() => undefined} />
+          <Choice label="محدد" hint="تلميح" selected onPress={() => undefined} />
         </>
       ),
       () => {
         const plain = screen.getByRole('radio', { name: 'سبب' });
-        expect(styleOf(plain)['minHeight']).toBe(tokens.size['list-row']);
-        expect(styleOf(plain)['backgroundColor']).toBe(colour('light', 'surface-raised'));
-        expect(styleOf(screen.getByRole('radio', { name: 'محدد' }))['backgroundColor']).toBe(
-          colour('light', 'primary-subtle'),
-        );
-        expect(styleOf(screen.getByRole('radio', { name: 'خطر' }))['backgroundColor']).toBe(
-          colour('light', 'danger-subtle'),
-        );
+        expect(styleOf(plain)['backgroundColor']).toBe('transparent');
+        expect(plain.props['accessibilityState']).toMatchObject({ checked: false });
+        const chosen = screen.getByRole('radio', { name: /محدد/ });
+        expect(chosen.props['accessibilityState']).toMatchObject({ checked: true });
+        expect(screen.getByText('تلميح')).toBeTruthy();
       },
     );
   });
+});
 
-  // R1 T202 (ADR 0030 D1, D2; frame «اختيار الدور»): the filled look, the chosen card in the
-  // tokens' green with its words and its mark in the colour on it.
-  it('filled: the chosen card is green, its words and its mark on-primary (T202)', async () => {
+describe('RoleCard', () => {
+  // R1 T202 (ADR 0030 D1, D2; frame «اختيار الدور»): the chosen card in the tokens' green, its words
+  // in the colour on it.
+  it('the chosen card is green, its words on-primary (T202, T260)', async () => {
     for (const scheme of ['light', 'dark'] as const) {
       await inBothDirections(
         () => (
           <>
-            <Choice label="طالب" selected filled onPress={() => undefined} />
-            <Choice label="معلم" selected={false} filled onPress={() => undefined} />
+            <RoleCard icon="users" title="طالب" hint="أتعلم" selected onPress={() => undefined} />
+            <RoleCard
+              icon="users"
+              title="معلم"
+              hint="أعلّم"
+              selected={false}
+              onPress={() => undefined}
+            />
           </>
         ),
-        (rendered) => {
-          const chosen = screen.getByRole('radio', { name: 'طالب' });
+        () => {
+          const chosen = screen.getByRole('radio', { name: /طالب/ });
           expect(styleOf(chosen)).toMatchObject({
             backgroundColor: colour(scheme, 'primary'),
             borderColor: colour(scheme, 'primary'),
@@ -170,16 +191,8 @@ describe('Choice', () => {
           expect(contrast(words, styleOf(chosen)['backgroundColor'] as string)).toBeGreaterThan(
             4.5,
           );
-          // The radio mark's dot, the chosen card's only, is in the colour on the green.
-          const dots = nodesOf(rendered).filter(
-            (node) =>
-              styleOf(node)['flex'] === 1 && styleOf(node)['borderRadius'] === tokens.radius.full,
-          );
-          expect(dots.map((node) => styleOf(node)['backgroundColor'])).toEqual([
-            colour(scheme, 'on-primary'),
-          ]);
-          const other = screen.getByRole('radio', { name: 'معلم' });
-          expect(styleOf(other)['backgroundColor']).toBe(colour(scheme, 'surface-raised'));
+          const other = screen.getByRole('radio', { name: /معلم/ });
+          expect(styleOf(other)['backgroundColor']).toBe(colour(scheme, 'surface'));
           expect(styleOf(screen.getByText('معلم'))['color']).toBe(colour(scheme, 'text'));
         },
         scheme,
@@ -253,6 +266,7 @@ describe('Picker', () => {
         expect(scroller).not.toBeNull();
         expect(styleOf(scroller ?? { props: {} })['maxHeight']).toBe(tokens.size['media-preview']);
         expect(scroller?.props['keyboardShouldPersistTaps']).toBe('handled');
+        expect(scroller?.props['nestedScrollEnabled']).toBe(true);
         expect(scrollerOf(screen.getByPlaceholderText('ابحث'))).toBeNull();
         await fireEvent.press(screen.getByRole('radio', { name: /مادة 8/ }));
       },
@@ -283,10 +297,10 @@ describe('Select', () => {
       ),
       async () => {
         const filled = screen.getByRole('button', { name: 'المنطقة الزمنية' });
-        expect(styleOf(filled)['height']).toBe(tokens.size['control-lg']);
+        expect(styleOf(filled)['minHeight']).toBe(tokens.size['control-lg']);
         expect(screen.getByText('القاهرة')).toBeTruthy();
         const empty = screen.getByRole('button', { name: 'المادة' });
-        expect(styleOf(empty)['height']).toBe(tokens.size['control-md']);
+        expect(styleOf(empty)['minHeight']).toBe(tokens.size['control-md']);
         expect(styleOf(screen.getByText('اختر مادة'))['color']).toBe(
           colour('light', 'text-subtle'),
         );
@@ -298,18 +312,20 @@ describe('Select', () => {
 });
 
 describe('Slot', () => {
-  it('is a time at the touch height with the md radius; a press picks it', async () => {
+  it('is a time in a small pill whose press reaches the touch size; a press picks it', async () => {
     const onPress = jest.fn();
     await inBothDirections(
       () => <Slot label="10:00 ص" onPress={onPress} />,
       async () => {
         const slot = screen.getByRole('button', { name: '10:00 ص' });
         expect(styleOf(slot)).toMatchObject({
-          height: tokens.size.touch,
-          borderRadius: tokens.radius.md,
+          height: tokens.size['button-small'],
+          borderRadius: tokens.radius.full,
           borderColor: colour('light', 'border-strong'),
-          backgroundColor: colour('light', 'bg'),
+          backgroundColor: colour('light', 'surface'),
         });
+        const reach = slot.props['hitSlop'] as { top: number; bottom: number };
+        expect(tokens.size['button-small'] + reach.top + reach.bottom).toBe(tokens.size.touch);
         expect(slot.props['accessibilityState']).toMatchObject({
           selected: false,
           disabled: false,
@@ -319,6 +335,18 @@ describe('Slot', () => {
       },
     );
     expect(onPress).toHaveBeenCalledTimes(2);
+  });
+
+  // 002:T259: two to a row where they fit; a longer label widens its own, never cut.
+  it('takes at least half the row when asked, and as much as its label needs', async () => {
+    await inBothDirections(
+      () => <Slot label="4:00 م" half onPress={() => undefined} />,
+      () => {
+        const style = styleOf(screen.getByRole('button', { name: '4:00 م' }));
+        expect(style).toMatchObject({ minWidth: '48%', maxWidth: '100%' });
+        expect(style['width']).toBeUndefined();
+      },
+    );
   });
 
   it('marks the selected time in the primary colours, bold', async () => {
@@ -341,7 +369,7 @@ describe('Slot', () => {
 
   // The owner's decision of 2026-11-02 (B26): a booked slot opens the teacher's editor when given a
   // press, so it can be disabled (FR-318); the student's booking sheet gives none.
-  it('carries the dot when booked; it opens only when given a press', async () => {
+  it('is green when booked; it opens only when given a press', async () => {
     const onPress = jest.fn();
     await inBothDirections(
       () => (
@@ -355,7 +383,7 @@ describe('Slot', () => {
           <Slot label="6:00 م" state="booked" accessibilityLabel="موعد الأحد 6:00 م، محجوز" />
         </>
       ),
-      async (rendered) => {
+      async () => {
         const slot = screen.getByLabelText('موعد الأحد 5:00 م، محجوز');
         expect(slot.props['accessibilityState']).toMatchObject({ disabled: false });
         const fixed = screen.getByLabelText('موعد الأحد 6:00 م، محجوز');
@@ -367,13 +395,6 @@ describe('Slot', () => {
         expect(styleOf(screen.getByText('5:00 م'))['color']).toBe(
           colour('light', 'primary-strong'),
         );
-        const dots = nodesOf(rendered).filter(
-          (node) =>
-            styleOf(node)['width'] === tokens.size.dot &&
-            styleOf(node)['backgroundColor'] === colour('light', 'primary'),
-        );
-        expect(dots).toHaveLength(2);
-        expect(styleOf(dots[0]!)['borderRadius']).toBe(tokens.radius.full);
         await fireEvent.press(slot);
         await fireEvent.press(fixed);
       },
@@ -411,7 +432,7 @@ describe('CategoryTabs', () => {
     { value: 'hifz', label: 'حفظ' },
   ];
 
-  it('scrolls sideways; the selected tab is bold and underlined in the primary colour', async () => {
+  it('scrolls sideways in one track; the selected tab is bold on the raised fill', async () => {
     const onChange = jest.fn();
     await inBothDirections(
       () => (
@@ -424,18 +445,25 @@ describe('CategoryTabs', () => {
         const selected = screen.getByRole('tab', { name: /الكل/ });
         expect(selected.props['accessibilityState']).toMatchObject({ selected: true });
         expect(styleOf(selected)).toMatchObject({
-          height: tokens.size.touch,
+          height: tokens.size.segment,
           minWidth: tokens.size.touch,
-          borderBottomWidth: tokens.borderWidth.selected,
-          borderBottomColor: colour('light', 'primary'),
+          backgroundColor: colour('light', 'surface'),
         });
+        const reach = selected.props['hitSlop'] as { top: number; bottom: number };
+        expect(tokens.size.segment + reach.top + reach.bottom).toBeGreaterThanOrEqual(
+          tokens.size.touch,
+        );
+        // A scroll cuts what reaches out of it, so it is itself as tall as a touch (T267).
+        let box: typeof list | null = scrollerOf(list);
+        while (box !== null && styleOf(box)['height'] === undefined) box = box.parent;
+        expect(styleOf(box ?? { props: {} })['height']).toBe(tokens.size.touch);
         expect(styleOf(screen.getByText('الكل'))).toMatchObject({
           color: colour('light', 'text'),
           fontWeight: tokens.font.weight.bold,
         });
         const other = screen.getByRole('tab', { name: /تجويد/ });
         expect(other.props['accessibilityState']).toMatchObject({ selected: false });
-        expect(styleOf(other)['borderBottomColor']).toBe('transparent');
+        expect(styleOf(other)['backgroundColor']).toBe('transparent');
         expect(styleOf(screen.getByText('تجويد'))['color']).toBe(colour('light', 'text-muted'));
         await fireEvent.press(other);
       },

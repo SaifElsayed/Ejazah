@@ -7,8 +7,8 @@
 // and the application's status for an applicant), and the device's zone is reported once per
 // launch when it is one a person lives by and differs from the account's (FR-131, FR-AUTH-10; the
 // server keeps a zone chosen by hand). The routes are a stack: `time-zone` and `terms` are modals
-// whose back arrow dismisses (screens.md "Routing"); the sign-in screens and the two modals take the
-// device's insets here, the tab groups in their own layouts.
+// whose back arrow dismisses (screens.md "Routing"); the two modals take the device's insets here,
+// the sign-in screens and the tab groups in their own layouts.
 //
 // T074: `restricted` and `verify-identity` sit outside the role groups and take the insets here.
 //
@@ -73,6 +73,10 @@
 // R4 T214 (FR-208): the moves between the routes are lib/stack-transitions.ts's, one per
 // presentation; the two legal routes keep none (T208).
 //
+// 002:T265 (SRS DEC-173): `account.me` names the reader's gender to the i18n runtime (`useReader`)
+// in the commit before the session lands, so every screen after sign-in draws its first line in it;
+// a sign-out takes it away.
+//
 // 002:T226 (decision 13; M13): a tapped push opens its screen, warm or cold, while a home's routes are
 // reachable and no deletion holds the account (features/shared/notifications/push-taps.ts).
 import * as Sentry from '@sentry/react-native';
@@ -97,7 +101,6 @@ import { signOutOfProviders } from '../features/shared/account/hooks';
 import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
 import { TermsNotice } from '../features/shared/terms-notice';
-import { TestModeStrip } from '../features/shared/test-mode';
 import { UpdateRequired } from '../features/shared/update';
 import { ENROLLMENT_ROUTE } from '../features/student/enrollments/api';
 import { STUDENT_NOTIFICATIONS_ROUTE } from '../features/student/home/notifications';
@@ -105,7 +108,7 @@ import { STUDENT_PRE_SESSION_ROUTE } from '../features/student/sessions/api';
 import { clearApplication } from '../features/teacher/application/draft';
 import { TEACHER_NOTIFICATIONS_ROUTE } from '../features/teacher/home/notifications';
 import { TEACHER_PRE_SESSION_ROUTE } from '../features/teacher/sessions/api';
-import { useStoreDeviceLanguage, useT } from '../i18n';
+import { useReader, useStoreDeviceLanguage, useT } from '../i18n';
 import { DeletionPending } from '../features/shared/deletion/pending';
 import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
 import { ApiProvider, useApi, useUpdateRequired } from '../lib/api';
@@ -155,7 +158,6 @@ function RootLayout() {
               onAccountPending={() => readAccountAgain(queries)}
             >
               <BuildGate queries={queries} />
-              <TestModeStrip />
             </ApiProvider>
           </QueryClientProvider>
         </CrashBoundary>
@@ -255,7 +257,7 @@ function Landing({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** The stack of every route; the modals and the sign-in screens take the device's insets. */
+/** The stack of every route; the modals and the landings take the device's insets. */
 function Routes() {
   const insets = useSafeAreaInsets();
   const { scheme, color } = useTheme();
@@ -284,7 +286,6 @@ function Routes() {
   return (
     <NavigationThemeProvider value={navigationTheme(scheme)}>
       <Stack screenOptions={{ headerShown: false, ...transitions.card }}>
-        <Stack.Screen name="(auth)" options={framed} />
         <Stack.Screen name="restricted" options={framed} />
         <Stack.Screen name="verify-identity" options={framed} />
         <Stack.Screen name="time-zone" options={modal} />
@@ -315,9 +316,9 @@ function useRestoreSession(): void {
 }
 
 /**
- * Lands a session by `account.me`, reports the device's zone once per launch (T052) and, under
- * «لغة الجهاز», writes the language the app opens in to the account (R1 T201's follow-up), neither
- * while a deletion is pending.
+ * Lands a session by `account.me` (its gender named to the i18n runtime first, T265), reports the
+ * device's zone once per launch (T052) and, under «لغة الجهاز», writes the language the app opens in
+ * to the account (R1 T201's follow-up), neither while a deletion is pending.
  */
 function useLanding() {
   const session = useSession();
@@ -326,6 +327,7 @@ function useLanding() {
   const queries = useQueryClient();
   const reported = useRef(false);
   const account = me.data;
+  useReader(session.kind === 'signed-out' ? undefined : account?.gender);
 
   useEffect(() => {
     if (account === undefined) return;

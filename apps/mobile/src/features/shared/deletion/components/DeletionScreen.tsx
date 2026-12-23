@@ -17,7 +17,6 @@
 // يمكن حذف حسابك الآن», the role's count sentence and its hint, «تواصل مع الدعم» and «رجوع». A
 // failed read (an older server) keeps the undated lines, and the sheet's refusal stays the fallback.
 import type { DeletionCheckOutput, MeOutput } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
@@ -25,18 +24,19 @@ import {
   Banner,
   Button,
   Field,
+  InlineLink,
   Input,
   NavHeader,
   StateHero,
   StickyFooter,
   Text,
-  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { isolate, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { AccountLoading } from '../../account';
 import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
@@ -163,22 +163,19 @@ function Confirming({
           )}
         </Text>
         {/* The sentence is one template; the link sits where its placeholder is (R-MOBILE-8). */}
-        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center' }}>
+        <Text variant="callout" tone="muted">
           {kept.map((piece, at) =>
             piece === isolate(PRIVACY_LINK) ? (
-              <TextLink
+              <InlineLink
                 key={at}
                 label={t('account.privacy')}
-                variant="strong"
-                onPress={() => router.push('/privacy')}
+                onPress={() => openPage('/privacy')}
               />
-            ) : piece === '' ? null : (
-              <Text key={at} variant="callout" tone="muted">
-                {piece}
-              </Text>
+            ) : (
+              piece
             ),
           )}
-        </View>
+        </Text>
       </View>
       <Field label={copy.confirmLabel} hint={copy.confirmHint}>
         <Input value={typed} onChangeText={setTyped} />

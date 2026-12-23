@@ -60,13 +60,22 @@ body { margin: 0; }
 
 /* Web surface: a public page the API serves (Terms) paints its scheme's background over the whole
    viewport, so a WebView or a browser never shows its own canvas behind the text. The spacing is
-   the page's (`.gutter`); named apart from the admin console's `.page`. `dvh` where it is known. */
+   the page's (`.gutter`); named apart from the admin console's `.page`. `dvh` where it is known.
+   `flow-root` keeps the first title's and the last line's margins inside it, and the root takes the
+   same background for what is drawn past the page's ends (002:T264). */
+:root:has(.web-surface) { background: var(--color-bg); }
 .web-surface {
+  display: flow-root;
   min-height: 100vh;
   min-height: 100dvh;
   background: var(--color-bg);
   color: var(--color-text);
+  font-family: var(--font-arabic);
+  font-size: var(--text-body-size);
+  line-height: var(--text-body-line);
 }
+/* A link within a page's running text: the browser's own blue is not readable on the dark ground. */
+.web-surface p a { color: var(--color-primary-strong); text-underline-offset: var(--space-1); overflow-wrap: anywhere; }
 
 /* ---------- Text (primitive: Text variant · weight · tone) ---------- */
 .text-display  { font-size: var(--text-display-size);  line-height: var(--text-display-line);  font-weight: var(--weight-bold); }

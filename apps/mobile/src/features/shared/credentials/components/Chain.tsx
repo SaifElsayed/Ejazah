@@ -10,6 +10,7 @@ import { useState } from 'react';
 import { View } from 'react-native';
 
 import { Button, Card, Text } from '../../../../design/primitives';
+import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 
@@ -69,6 +70,8 @@ export function Chain({
   const first = folds ? lines.slice(0, SHOWN_FIRST) : lines;
   const last = folds ? lines.slice(-SHOWN_LAST) : [];
   const folded = lines.length - first.length - last.length;
+  // The rail stops at the last one drawn: the recipient, else the last generation.
+  const isEnd = (line: Line) => recipient === undefined && line === lines[lines.length - 1];
   return (
     <View style={{ gap: tokens.space['3'] }}>
       {riwaya === undefined ? null : (
@@ -79,28 +82,34 @@ export function Chain({
           <Text weight="bold">{riwaya}</Text>
         </Card>
       )}
-      <View
-        accessibilityLabel={t('teacher.credentials.a11y.chain')}
-        style={{ gap: tokens.space['2'] }}
-      >
+      <View accessibilityLabel={t('teacher.credentials.a11y.chain')}>
         {first.map((line) => (
-          <ChainLine key={line.key} line={line} />
+          <ChainLine key={line.key} line={line} end={isEnd(line)} />
         ))}
         {folds ? (
-          <View style={{ alignItems: 'flex-start' }}>
+          <View
+            style={{
+              alignItems: 'flex-start',
+              paddingStart: tokens.size.sanad,
+              paddingBottom: tokens.space['4'],
+            }}
+          >
+            <Rail top={0} dashed />
             <Button
               label={t('teacher.credentials.chainShowMore', { count: folded })}
               variant="ghost"
-              icon={{ name: 'chevron-down' }}
+              size="md"
+              icon={{ name: 'chevron-down', size: 'sm' }}
               onPress={() => setUnfolded(true)}
             />
           </View>
         ) : null}
         {last.map((line) => (
-          <ChainLine key={line.key} line={line} />
+          <ChainLine key={line.key} line={line} end={isEnd(line)} />
         ))}
         {recipient === undefined ? null : (
           <ChainLine
+            end
             line={{
               key: 'recipient',
               text: recipient.name,
@@ -114,25 +123,77 @@ export function Chain({
   );
 }
 
-/** One generation: its number, then its names; the holder's in the accent tone. */
-function ChainLine({ line }: { readonly line: Line }) {
+/** The line joining a generation's circle to the next one's (`.sn-g::before`). */
+function Rail({ top, dashed = false }: { readonly top: number; readonly dashed?: boolean }) {
+  const { color } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['3'] }}>
-      <View style={{ minWidth: tokens.space['6'] }}>
-        {line.number === undefined ? null : (
-          <Text variant="caption" tone="subtle">
+    <View
+      style={{
+        position: 'absolute',
+        top,
+        bottom: 0,
+        start: (tokens.size.sanad - tokens.borderWidth.selected) / 2,
+        width: 0,
+        borderStartWidth: tokens.borderWidth.selected,
+        borderColor: color['border-strong'],
+        borderStyle: dashed ? 'dashed' : 'solid',
+      }}
+    />
+  );
+}
+
+/**
+ * One generation: its number in a circle on the rail, then its names; the holder's circle is gold, the
+ * recipient's a dot in a pale gold one (T260, `.sn-g`).
+ */
+function ChainLine({ line, end }: { readonly line: Line; readonly end: boolean }) {
+  const { color } = useTheme();
+  const { tone } = line;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: tokens.space['3'],
+        paddingBottom: tokens.space['4'],
+      }}
+    >
+      {end ? null : <Rail top={tokens.size.sanad} />}
+      <View
+        style={{
+          width: tokens.size.sanad,
+          height: tokens.size.sanad,
+          alignItems: 'center',
+          justifyContent: 'center',
+          borderRadius: tokens.radius.full,
+          backgroundColor:
+            color[
+              tone === 'holder' ? 'accent' : tone === 'recipient' ? 'accent-soft' : 'surface-strong'
+            ],
+        }}
+      >
+        {line.number === undefined ? (
+          <View
+            style={{
+              width: tokens.size.dot,
+              height: tokens.size.dot,
+              borderRadius: tokens.radius.full,
+              backgroundColor: color.accent,
+            }}
+          />
+        ) : (
+          <Text
+            variant="caption"
+            cap={1}
+            weight="bold"
+            tone={tone === 'holder' ? 'on-primary' : 'muted'}
+          >
             {String(line.number)}
           </Text>
         )}
       </View>
-      <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-        <Text
-          variant="callout"
-          tone={line.tone === 'holder' ? 'accent' : 'default'}
-          weight={line.tone === 'default' ? 'regular' : 'bold'}
-        >
-          {line.text}
-        </Text>
+      <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'], paddingTop: tokens.space.half }}>
+        <Text weight={tone === 'default' ? 'regular' : 'medium'}>{line.text}</Text>
         {line.note === undefined ? null : (
           <Text variant="caption" tone="muted">
             {line.note}

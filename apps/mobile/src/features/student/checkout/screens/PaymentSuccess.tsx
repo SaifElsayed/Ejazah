@@ -21,9 +21,9 @@ import {
   Button,
   List,
   ListRow,
+  Note,
   ResultScreen,
   Section,
-  Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -147,22 +147,19 @@ function Sessions({
         {sessions.slice(0, LISTED_SESSIONS).map((session) => (
           <ListRow
             key={session.sequenceNumber}
-            label={t('student.checkoutConfirmed.sessionN', { n: session.sequenceNumber })}
-            value={t('student.checkoutConfirmed.sessionDate', {
-              date: format.date(session.startsAt, zone),
-              time: format.time(session.startsAt, zone),
-            })}
+            label={format.weekdayDate(session.startsAt, zone)}
+            value={format.time(session.startsAt, zone)}
           />
         ))}
       </List>
       {last === undefined || sessions.length <= LISTED_SESSIONS ? null : (
         <View style={{ paddingHorizontal: tokens.space['1'] }}>
-          <Text variant="caption" tone="muted">
+          <Note>
             {t('student.checkoutConfirmed.untilSession', {
               n: last.sequenceNumber,
-              date: format.date(last.startsAt, zone),
+              date: format.weekdayDate(last.startsAt, zone),
             })}
-          </Text>
+          </Note>
         </View>
       )}
     </Section>

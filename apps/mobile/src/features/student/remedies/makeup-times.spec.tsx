@@ -189,11 +189,12 @@ describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
         expect(disabled(row)).toBe(shown.state !== 'free');
       });
       for (const [faded, hint] of FADED) {
-        const row = rows()[OPTIONS.indexOf(faded)]!;
+        // T260: the reason stands at the row's end.
+        const row = rows()[OPTIONS.indexOf(faded)]!.parent!.parent!;
         expect(within(row).getByText(said(direction, hint))).toBeTruthy();
       }
       for (const free of [FREE, LATER]) {
-        const row = rows()[OPTIONS.indexOf(free)]!;
+        const row = rows()[OPTIONS.indexOf(free)]!.parent!.parent!;
         for (const [, hint] of FADED) {
           expect(within(row).queryByText(said(direction, hint))).toBeNull();
         }
@@ -232,6 +233,11 @@ describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
         await screen.findByText(said(direction, 'student.makeupTimes.confirm.title')),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.makeupTimes.confirm.text'))).toBeTruthy();
+      // 002:T266 (PR #185 r1 m15): the length on its row, and the way back named «تراجع».
+      expect(screen.getByText(said(direction, 'session.pre.duration'))).toBeTruthy();
+      expect(
+        screen.getByRole('button', { name: said(direction, 'student.makeupTimes.confirm.back') }),
+      ).toBeTruthy();
       // The row and the sheet's first line say the same time in Cairo; the sheet adds Dubai's.
       expect(screen.getAllByText(timeIn(direction, FREE.startsAt, CAIRO)).length).toBe(2);
       expect(screen.getByText(timeIn(direction, FREE.startsAt, DUBAI))).toBeTruthy();
@@ -278,7 +284,9 @@ describe('the make-up times (FR-MAKEUP-3 as amended)', () => {
     await book();
     await waitFor(() => expect(keys()).toHaveLength(2));
     expect(keys()[1]).toBe(keys()[0]);
-    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.cancel') }));
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('student.makeupTimes.confirm.back') }),
+    );
     await pick(FREE);
     await book();
     await waitFor(() => expect(keys()).toHaveLength(3));

@@ -17,6 +17,7 @@ import {
   Banner,
   Button,
   Field,
+  InlineLink,
   Input,
   InputGroup,
   Text,
@@ -26,6 +27,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { BackBar, StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
 
@@ -67,16 +69,13 @@ export function EmailSignIn() {
             disabled={busy || email.trim() === '' || password === ''}
             onPress={() => void submit()}
           />
-          <View style={{ flexDirection: 'row', justifyContent: 'center', gap: tokens.space['1'] }}>
-            <Text variant="callout" tone="muted">
-              {t('auth.emailSignIn.noAccount')}
-            </Text>
-            <TextLink
+          <Text variant="callout" tone="muted" align="center">
+            {t('auth.emailSignIn.noAccount')}{' '}
+            <InlineLink
               label={t('auth.emailSignIn.createAccount')}
-              variant="strong"
-              onPress={() => router.push('/(auth)/email-sign-up')}
+              onPress={() => openPage('/(auth)/email-sign-up')}
             />
-          </View>
+          </Text>
         </ActionBar>
       }
     >
@@ -119,7 +118,7 @@ export function EmailSignIn() {
         <Animated.View testID="sign-in-rise-2" style={[{ alignSelf: 'flex-start' }, rise[2]]}>
           <TextLink
             label={t('auth.emailSignIn.forgotPassword')}
-            onPress={() => router.push('/(auth)/forgot-password')}
+            onPress={() => openPage('/(auth)/forgot-password')}
           />
         </Animated.View>
       </View>

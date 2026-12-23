@@ -13,7 +13,7 @@ import type { TeacherSlot } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, List, ListRow, Sheet, Text } from '../../../../design/primitives';
+import { Banner, Button, List, ListRow, Note, Sheet } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
@@ -113,9 +113,7 @@ export function SlotEditor({
               })}
             />
           </List>
-          <Text variant="caption" tone="muted">
-            {t('teacher.availability.editor.error.inUse')}
-          </Text>
+          <Note>{t('teacher.availability.editor.error.inUse')}</Note>
         </>
       ) : (
         <SlotFields fields={fields} />

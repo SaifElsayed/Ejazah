@@ -13,7 +13,7 @@ export function RemedyStatusLine({ status }: { readonly status: ListedSession['r
   if (line === undefined) return null;
   return (
     <View style={{ alignItems: 'flex-start' }}>
-      <Badge label={t(line.key)} tone={line.tone} />
+      <Badge label={t(line.key)} tone={line.tone} pill={false} />
     </View>
   );
 }

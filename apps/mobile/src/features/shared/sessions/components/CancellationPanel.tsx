@@ -27,13 +27,13 @@ import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Card, Sheet, Text } from '../../../../design/primitives';
+import { Button, Card, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { usePartyName } from '../../../../lib/party';
+import { usePartyName, useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
 import { NotLoaded } from '../../states';
@@ -154,7 +154,12 @@ function MoveTimes({
       ) : listed.length === 0 ? (
         <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
       ) : (
-        <MakeupOptionPicker options={listed} picked={picked} onPick={onPick} />
+        <MakeupOptionPicker
+          options={listed}
+          viewerZone={viewerZone}
+          picked={picked}
+          onPick={onPick}
+        />
       )}
       {picked === undefined ? null : (
         <OldAndNew session={session} moved={picked} viewerZone={viewerZone} />
@@ -169,6 +174,7 @@ function RequestState({
 }: Viewing & { readonly cancellation: CancellationView }) {
   const t = useT();
   const partyName = usePartyName();
+  const teacherName = useTeacherName();
   const { session, viewer, viewerZone, gender } = viewing;
   const expired = useCancellationShownExpired(cancellation);
   const settled = settledRequestKey(session.status, cancellation.status, expired);
@@ -182,10 +188,11 @@ function RequestState({
       </Text>
     );
   }
-  const requester = partyName(
-    { displayNameOrNull: session.counterparty.displayName, deleted: session.counterparty.deleted },
-    viewer === 'student' ? 'teacher' : 'student',
-  );
+  const party = {
+    displayNameOrNull: session.counterparty.displayName,
+    deleted: session.counterparty.deleted,
+  };
+  const requester = viewer === 'student' ? teacherName(party) : partyName(party, 'student');
   return (
     <View style={{ gap: tokens.space['2'] }}>
       <Text weight="medium">
@@ -335,11 +342,7 @@ function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
           setOpening({ key: Crypto.randomUUID() });
         }}
       />
-      {unavailable ? (
-        <Text variant="caption" tone="muted">
-          {t('session.cancellation.unavailable')}
-        </Text>
-      ) : null}
+      {unavailable ? <Note>{t('session.cancellation.unavailable')}</Note> : null}
       {opening === null ? null : (
         <Sheet open onClose={close} title={t('session.cancellation.request')}>
           <View style={{ gap: tokens.space['3'] }}>
@@ -360,12 +363,12 @@ function RequestControl({ session, viewer, viewerZone, gender }: Viewing) {
               )}
             </Text>
             {options.data === undefined ? null : (
-              <Text variant="caption" tone="muted">
+              <Note>
                 {t('session.cancellation.sheet.rules', {
                   hours: options.data.noticeHours,
                   perWeek: options.data.perWeek,
                 })}
-              </Text>
+              </Note>
             )}
             {failure === undefined ? null : (
               <Text tone="danger">{t(failure.key, failure.values)}</Text>

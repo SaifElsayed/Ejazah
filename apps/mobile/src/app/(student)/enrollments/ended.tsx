@@ -1,4 +1,7 @@
-// T050: the `(student)/enrollments/ended` route, the ended tab of the enrollments (FR-390).
-import { EnrollmentsEnded } from '../../../features/student/enrollments';
+// T050 (FR-390): the `(student)/enrollments/ended` route; 002:T266: a link to it lands on the ended half
+// of «اشتراكاتي».
+import { EndedHalfLink } from '../../../features/shared/screen/halves';
 
-export default EnrollmentsEnded;
+export default function Route() {
+  return <EndedHalfLink pathname="/(student)/(tabs)/enrollments" />;
+}

@@ -14,6 +14,7 @@ export function CredentialsEmpty() {
         title={t('student.credentials.empty.title')}
         text={t('student.credentials.empty.text')}
         action={{
+          variant: 'secondary',
           label: t('student.credentials.empty.action'),
           onPress: () => router.navigate('/(student)/(tabs)/enrollments'),
         }}

@@ -34,3 +34,27 @@ export function listedZone(zone: string): string | null {
 export function cityOf(zone: string, locale: CityLocale): string | null {
   return byName.get(zone)?.[locale] ?? null;
 }
+
+const MS_PER_MINUTE = 60_000;
+
+/**
+ * 002:T258: the minutes `zone` is ahead of UTC at `at` (behind it, below zero), for the picker's
+ * rows. Read from the zone's own wall clock, as the phone's engine has no Temporal and names no offset.
+ */
+export function utcOffsetMinutes(zone: string, at: Date): number {
+  const parts = new Map<string, number>();
+  const clock = new Intl.DateTimeFormat('en-US', {
+    timeZone: zone,
+    hourCycle: 'h23',
+    year: 'numeric',
+    month: 'numeric',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: 'numeric',
+  });
+  for (const { type, value } of clock.formatToParts(at)) parts.set(type, Number(value));
+  const part = (type: string) => parts.get(type) ?? 0;
+  const wall = Date.UTC(part('year'), part('month') - 1, part('day'), part('hour'), part('minute'));
+  // The wall clock is read to the minute, so `at` is too: its seconds would make +8:00 read +7:59.
+  return Math.round(wall / MS_PER_MINUTE) - Math.floor(at.getTime() / MS_PER_MINUTE);
+}

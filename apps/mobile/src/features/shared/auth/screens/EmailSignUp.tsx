@@ -20,14 +20,15 @@ import {
   BarHeader,
   Button,
   Field,
+  InlineLink,
   Input,
   Text,
-  TextLink,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../screen';
 import { PASSWORD_WEAK_PROBLEM, useAuthApi } from '../api';
 import { nextCodeAfter } from '../components/parts';
@@ -73,7 +74,7 @@ export function EmailSignUp() {
     try {
       const { retryAfterSeconds } = await auth.requestSignUpCode(email.trim(), password);
       setPendingEmail(email.trim(), password, nextCodeAfter(retryAfterSeconds));
-      router.push('/(auth)/otp');
+      openPage('/(auth)/otp');
     } catch (caught: unknown) {
       if (errorCodeOf(caught) === 'PASSWORD_WEAK') setProblem(WEAK);
       else setFailure(genericErrorKey(caught, 'common.state.actionError'));
@@ -123,16 +124,10 @@ export function EmailSignUp() {
       <Field label={t('auth.field.confirmPassword')} {...errorOf('confirm')}>
         <Input value={confirm} onChangeText={setConfirm} secure ltr />
       </Field>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['1'] }}>
-        <Text variant="callout" tone="muted">
-          {t('auth.emailSignUp.haveAccount')}
-        </Text>
-        <TextLink
-          label={t('auth.emailSignUp.signIn')}
-          variant="strong"
-          onPress={() => router.back()}
-        />
-      </View>
+      <Text variant="callout" tone="muted">
+        {t('auth.emailSignUp.haveAccount')}{' '}
+        <InlineLink label={t('auth.emailSignUp.signIn')} onPress={() => router.back()} />
+      </Text>
     </StackScreen>
   );
 }

@@ -17,6 +17,7 @@ import {
   GENERATED_FILES,
   checkSchemes,
   generate,
+  forPhone,
   generateFromRepository,
   iconNames,
   parseShadow,
@@ -55,6 +56,7 @@ function source(overrides: Partial<TokenSource> = {}): TokenSource {
     easing: { standard: 'cubic-bezier(0.2, 0, 0, 1)' },
     motion: { 'press-scale': '0.98' },
     density: { compact: { 'size.touch': '36px' } },
+    phone: {},
     ...overrides,
   };
 }
@@ -126,6 +128,22 @@ describe('values', () => {
   });
 });
 
+describe('the phone app’s own values (002: T257)', () => {
+  it('puts each in the place of the token its path names, and leaves the shared source as it was', () => {
+    const shared = source({ phone: { 'color.light.primary': '#123456', 'size.touch': '40px' } });
+    const phone = forPhone(shared);
+    expect(phone.color.light['primary']).toBe('#123456');
+    expect(phone.size['touch']).toBe('40px');
+    expect(phone.color.dark['primary']).toBe('{palette.green.600}');
+    expect(shared.color.light['primary']).toBe('{palette.green.600}');
+    expect(renderTokensCss(shared)).not.toContain('#123456');
+  });
+
+  it('refuses a path that names no token', () => {
+    expect(() => forPhone(source({ phone: { 'size.gone': '1px' } }))).toThrow('phone.size.gone');
+  });
+});
+
 describe('the phone app’s tokens.ts', () => {
   const text = renderTokensTs(source());
 
@@ -181,7 +199,12 @@ describe('the icon lists', () => {
 
   // T114: `log-out`, `external-link` and `rotate-ccw` are drawn unmirrored on every board.
   it('mirrors only the icons that point along the reading direction (T114)', () => {
-    expect(DIRECTIONAL_ICONS).toEqual(['chevron-right', 'chevron-left', 'arrow-left']);
+    expect(DIRECTIONAL_ICONS).toEqual([
+      'chevron-right',
+      'chevron-left',
+      'arrow-left',
+      'arrow-right',
+    ]);
   });
 
   it('fails a directional icon missing from the registry', () => {

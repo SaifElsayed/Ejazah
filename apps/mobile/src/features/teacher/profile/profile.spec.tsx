@@ -332,6 +332,30 @@ describe('ProfileEditor', () => {
     expect(await loaded()).toBeTruthy();
   });
 
+  it('takes the photo off the account, and reads the profile again (002:T263)', async () => {
+    mockApi.api.teacher.profile.get.query.mockResolvedValue({
+      ...profile,
+      photoUrl: 'https://files.ijazah.test/photos/mine.jpg?signature=1',
+    });
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    await renderIn(
+      'rtl',
+      <QueryClientProvider client={queries}>
+        <ProfileEditor />
+      </QueryClientProvider>,
+    );
+    await loaded();
+    const before = mockApi.api.teacher.profile.get.query.mock.calls.length;
+    await fireEvent.press(screen.getByRole('link', { name: ar('teacher.profile.changePhoto') }));
+    await fireEvent.press(screen.getByRole('button', { name: ar('account.photo.remove') }));
+    await fireEvent.press(screen.getByRole('button', { name: ar('common.action.delete') }));
+    await waitFor(() =>
+      expect(mockApi.api.teacher.profile.get.query.mock.calls.length).toBeGreaterThan(before),
+    );
+    expect(mockApi.api.account.removePhoto.mutate).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: ar('account.photo.view') })).toBeNull();
+  });
+
   // T193: «تغيير الصورة» opens a sheet, «معرض الصور» and «التقاط صورة».
   const choose = async (source: 'gallery' | 'camera') => {
     await fireEvent.press(screen.getByRole('link', { name: ar('teacher.profile.changePhoto') }));

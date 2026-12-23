@@ -16,7 +16,14 @@ export function DiscoveryNoTeachers({ onRefresh }: { readonly onRefresh?: () => 
         text={t('student.discovery.noTeachersNow.text')}
         {...(onRefresh === undefined
           ? {}
-          : { action: { label: t('student.discovery.noTeachers.refresh'), onPress: onRefresh } })}
+          : {
+              action: {
+                variant: 'secondary',
+                icon: { name: 'refresh-cw' },
+                label: t('student.discovery.noTeachers.refresh'),
+                onPress: onRefresh,
+              },
+            })}
       />
     </TabScreen>
   );

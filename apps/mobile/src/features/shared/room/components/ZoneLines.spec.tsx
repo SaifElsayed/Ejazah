@@ -30,6 +30,13 @@ const lineIn = (direction: Direction, instant: string, zone: string) =>
     city: cityOf(zone, localeOf(direction)) ?? zone,
   });
 
+/** One clock for both: the time alone, no city (002:T266, PR #185 r1 M12; P91). */
+const oneClock = (direction: Direction, instant: string) =>
+  translate(localeOf(direction), 'common.format.dateTime', {
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
+    time: formatTime(instant, CAIRO, localeOf(direction)),
+  });
+
 describe('zonesShown (003:T136 (32), FR-393 as amended)', () => {
   it('shows the viewer’s zone when it gives another local time: Cairo and Riyadh in December', () => {
     expect(zonesShown(WINTER, CAIRO, RIYADH)).toEqual([CAIRO, RIYADH]);
@@ -64,15 +71,17 @@ describe('ZoneLines (003:T136 (32))', () => {
         direction,
         <ZoneLines instant={WINTER} sessionZone={CAIRO} viewerZone={CAIRO} />,
       );
-      expect(screen.getAllByText(lineIn(direction, WINTER, CAIRO))).toHaveLength(1);
+      expect(screen.getAllByText(oneClock(direction, WINTER))).toHaveLength(1);
+      expect(screen.queryByText(lineIn(direction, WINTER, CAIRO))).toBeNull();
     });
 
-    it(`draws one line for Cairo and Riyadh in July, the teacher’s city named (${direction})`, async () => {
+    it(`draws one line for Cairo and Riyadh in July, no city named (${direction})`, async () => {
       await renderIn(
         direction,
         <ZoneLines instant={SUMMER} sessionZone={CAIRO} viewerZone={RIYADH} />,
       );
-      expect(screen.getByText(lineIn(direction, SUMMER, CAIRO))).toBeTruthy();
+      expect(screen.getByText(oneClock(direction, SUMMER))).toBeTruthy();
+      expect(screen.queryByText(lineIn(direction, SUMMER, CAIRO))).toBeNull();
       expect(screen.queryByText(lineIn(direction, SUMMER, RIYADH))).toBeNull();
     });
   }

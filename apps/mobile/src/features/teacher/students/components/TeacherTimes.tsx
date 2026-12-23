@@ -12,7 +12,7 @@ import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, Card, Slot, Text } from '../../../../design/primitives';
+import { Banner, Button, Card, Note, Slot, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
@@ -126,7 +126,13 @@ function OldTimeSessions({
 }
 
 /** «أول حصة على الموعد الجديد: …» while the swap's first session at the new time is to come. */
-function FirstOnNew({ appliesFrom, zone }: { readonly appliesFrom: string | null; readonly zone: string }) {
+function FirstOnNew({
+  appliesFrom,
+  zone,
+}: {
+  readonly appliesFrom: string | null;
+  readonly zone: string;
+}) {
   const t = useT();
   const format = useFormatters();
   if (appliesFrom === null || secondsUntil(appliesFrom, new Date()) === 0) return null;
@@ -184,9 +190,7 @@ function Swap({
   return (
     <View style={{ gap: tokens.space['2'] }}>
       {waitUntil === null ? null : (
-        <Text variant="caption" tone="muted">
-          {t('weeklyTimes.request.nextAllowed', { date: format.date(waitUntil, zone) })}
-        </Text>
+        <Note>{t('weeklyTimes.request.nextAllowed', { date: format.date(waitUntil, zone) })}</Note>
       )}
       <Button
         label={t('weeklyTimes.nextMonth.swap')}

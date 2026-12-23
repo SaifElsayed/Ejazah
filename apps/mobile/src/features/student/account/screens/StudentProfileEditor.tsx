@@ -86,10 +86,13 @@ export function StudentProfileEditor() {
             </Banner>
           ) : null}
           <ProfilePhoto
+            beside
             label={t('student.profile.changePhoto')}
             initials={initialsOf(typed === '' ? account.displayName : typed)}
             imageUri={account.photoUrl}
             upload={(photo) => actions.uploadPhoto(photo)}
+            refresh={() => void me.refetch()}
+            remove={() => actions.removePhoto()}
             uploading={uploading}
             onUploading={setUploading}
             onFailure={setFailure}

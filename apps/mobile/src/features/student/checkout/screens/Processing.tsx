@@ -112,11 +112,12 @@ function Completing({
         : {})}
     >
       {released ? (
-        <Banner icon={{ name: 'clock' }} tone="warning">
-          <View style={{ gap: tokens.space['1'] }}>
-            <Text weight="bold">{t('student.checkoutProcessing.delayed.title')}</Text>
-            <Text>{t('student.checkoutProcessing.delayed.banner')}</Text>
-          </View>
+        <Banner
+          icon={{ name: 'clock' }}
+          tone="warning"
+          title={t('student.checkoutProcessing.delayed.title')}
+        >
+          {t('student.checkoutProcessing.delayed.banner')}
         </Banner>
       ) : (
         <View accessibilityState={{ busy: true }} accessibilityLiveRegion="polite">

@@ -91,13 +91,25 @@
       "light": "Light",
       "dark": "Dark"
     },
+    "chatTextSize": {
+      "title": "Chat text size",
+      "small": "Small",
+      "medium": "Medium",
+      "large": "Large"
+    },
     "memberSince": "{gender, select, female {Student} other {Student}} · since {date}",
     "notifications": "Notifications",
     "notificationsOff": "Off · from the device settings",
     "notificationsOn": "On · from the device settings",
     "photo": {
       "camera": "Take a photo",
-      "gallery": "Photo gallery"
+      "failed": "The photo could not be shown",
+      "gallery": "Photo gallery",
+      "remove": "Remove photo",
+      "removeBody": "Your initials are shown in its place.",
+      "removeTitle": "Remove your photo?",
+      "view": "View photo",
+      "yours": "Your photo"
     },
     "privacy": "Privacy policy",
     "profile": "Profile",
@@ -115,7 +127,7 @@
       },
       "bannedTitle": "Your account is banned",
       "contactSupport": "Contact support",
-      "finalLede": "The notification gave you the reason, and you can contact support.",
+      "finalLede": "To know the reason, contact support.",
       "lede": "We suspended your account until the review of a report ends.",
       "signOut": "Sign out",
       "stopped": "Paused for now",
@@ -395,7 +407,7 @@
     },
     "enrollmentDetails": {
       "allSessions": "All sessions",
-      "attended": "Time attended",
+      "attended": "{viewer, select, teacher {The student’s attendance} other {Your attendance}}",
       "cancelOne": "One session only",
       "changeTime": "Change the time",
       "disputeClosed": "The time to object to this session ended on {date}.",
@@ -560,13 +572,13 @@
       "priceWrong": "Enter a price in dollars above zero, with at most two decimal places.",
       "equivalent": "≈ {amount} {currency} at today's rate",
       "dollarsRequired": "Enter the package's prices in dollars to show it to students again",
-      "sessionShare": "Your share of a session: about {amount} Egyptian pounds",
-      "sessionShareIn": "From a student in {country}: about {amount} Egyptian pounds",
+      "sessionShare": "Your share of a session: about EGP {amount}",
+      "sessionShareIn": "From a student in {country}: about EGP {amount}",
       "averageDollars": "Teachers' average ${amount}",
       "averageDollarsAbout": "Teachers' average ${amount}, about {equivalent} {currency}"
     },
     "currency": {
-      "EGP": "Egyptian pounds",
+      "EGP": "EGP",
       "SAR": "SAR",
       "AED": "AED",
       "QAR": "QAR",
@@ -634,7 +646,7 @@
         "more": "Show more"
       },
       "part": {
-        "recitationEnd": "Recitation package",
+        "recitationEnd": "Memorisation package",
         "ijazahHalf": "Ijazah track · first part",
         "ijazahEnd": "Ijazah track · the rest",
         "teacherDropout": "Package ended on your withdrawal: the sessions held",
@@ -689,12 +701,12 @@
       "emptyTeacher": "We will tell you here about anything new in your sessions and your students’ requests.",
       "kind": {
         "certificate_name_requested": {
-          "body": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
+          "body": "{you, select, female {The Muallimah asked to issue your ijazah. Write your name as you want it on the certificate.} male {The Shaykh asked to issue your ijazah. Write your name as you want it on the certificate.} other {Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.}}",
           "title": "Your name on the certificate"
         },
         "programme_offer_received": {
           "body": "See the offer before its time runs out.",
-          "title": "Your teacher's offer arrived"
+          "title": "{you, select, female {The Muallimah's offer arrived} male {The Shaykh's offer arrived} other {Your teacher's offer arrived}}"
         }
       },
       "more": "Show more",
@@ -784,24 +796,24 @@
     "markAllRead": "Mark all as read",
     "push": {
       "certificate_name_requested": {
-        "body": "Your teacher asked for your ijazah. Open the app and write your name as it should appear on the certificate.",
+        "body": "An ijazah was requested for you, and your name is needed as it will appear on the certificate. Open the app for the details.",
         "title": "Your name on the certificate"
       },
       "programme_offer_received": {
         "body": "Open the app to see the offer before its time runs out.",
-        "title": "Your teacher's offer arrived"
+        "title": "Your enrollment offer arrived"
       },
       "cancellation_request_accepted": {
-        "body": "The session is cancelled by agreement. Open the app for the details.",
-        "title": "Your cancellation request was accepted"
+        "body": "The session moved to its new time. Open the app for the details.",
+        "title": "Your move request was accepted"
       },
       "cancellation_request_declined": {
-        "body": "The session stands at its scheduled time.",
-        "title": "Your cancellation request was declined"
+        "body": "The session stays at its time.",
+        "title": "Your move request was declined"
       },
       "cancellation_requested": {
-        "body": "A cancellation was requested for one of your sessions. Accept or decline before it starts.",
-        "title": "Cancellation request"
+        "body": "You are asked to move one of your sessions to another time. Open the app for the details and the time to answer.",
+        "title": "A request to move a session"
       },
       "payment_confirmed": {
         "body": "Your payment is confirmed. Open the app to see your enrollment.",
@@ -945,7 +957,7 @@
       "noSessionInWeek": "You have no session of this enrollment to postpone in the next seven days; a session close to its start stands. Nothing changed."
     },
     "sheet": {
-      "makeup": "Each postponed session is made up as a missed one is: the student picks one of the teacher’s free times outside the postponed days, and with no fitting time or no choice in time it is added at the package’s end on the same weekly slot.",
+      "makeup": "{you, select, female {Each postponed session is made up as a missed one is: the student picks one of the Muallimah’s free times outside the postponed days, and with no fitting time or no choice in time it is added at the package’s end on the same weekly slot.} male {Each postponed session is made up as a missed one is: the student picks one of the Shaykh’s free times outside the postponed days, and with no fitting time or no choice in time it is added at the package’s end on the same weekly slot.} other {Each postponed session is made up as a missed one is: the student picks one of the teacher’s free times outside the postponed days, and with no fitting time or no choice in time it is added at the package’s end on the same weekly slot.}}",
       "near": "A session very close to its start is not postponed and stands.",
       "title": "Postpone the week’s sessions",
       "week": "Your sessions of this enrollment in the next seven days are postponed, with no need for the other party’s consent."
@@ -953,7 +965,7 @@
     "shown": {
       "byMe": "Postponed at your request · Reason: {reason}",
       "byStudent": "Postponed by the student · Reason: {reason}",
-      "byTeacher": "Postponed by the teacher · Reason: {reason}"
+      "byTeacher": "{you, select, female {Postponed by the Muallimah · Reason: {reason}} male {Postponed by the Shaykh · Reason: {reason}} other {Postponed by the teacher · Reason: {reason}}}"
     }
   },
   "pricing": {
@@ -967,7 +979,7 @@
   "programme": {
     "student": {
       "autoRenew": {
-        "cardLine": "Automatic renewal is on, with the {brand} card ending in {last4}.",
+        "cardLine": "Automatic renewal is on, with the {brand} card ending in {last4}. {off}",
         "dialog": {
           "confirm": "Turn it off",
           "keep": "Keep it on",
@@ -1024,7 +1036,7 @@
         "recitationRenews": "This is the first month; it renews each month at the price of that time.",
         "sessionCount": "Number of sessions",
         "sessionPrice": "Price per session",
-        "title": "The teacher's offer",
+        "title": "{gender, select, female {The Muallimah's offer} other {The Shaykh's offer}}",
         "total": "Total",
         "weekly": "Your weekly times",
         "subtitle": "{track}{assessed, select, yes { · After the assessment} other {}}"
@@ -1069,10 +1081,10 @@
         "paused": "Enrollment paused"
       },
       "title": "{track, select, recitation {Memorisation track} other {Ijazah track}}",
-      "unavailable": "The teacher is unavailable.",
+      "unavailable": "{gender, select, female {The Muallimah is unavailable.} other {The Shaykh is unavailable.}}",
       "lapsed": {
         "title": "The time to pay has passed",
-        "text": "The teacher's offer was not paid before {when}, so your weekly times opened to others.",
+        "text": "{gender, select, female {The Muallimah's offer was not paid before {when}, so your weekly times opened to others.} other {The Shaykh's offer was not paid before {when}, so your weekly times opened to others.}}",
         "fee": "Assessment session fee",
         "feeValue": "{amount}, not refunded",
         "bookAgain": "Book again"
@@ -1172,7 +1184,7 @@
       "editTitle": "Edit the assessment notes",
       "count": "{count} of {max} characters",
       "teacherCaption": "The student sees them and cannot edit them, and they stay between you if the student subscribes with you again.",
-      "studentCaption": "The teacher writes them and updates them at any time.",
+      "studentCaption": "{gender, select, female {The Muallimah writes them and updates them at any time.} other {The Shaykh writes them and updates them at any time.}}",
       "refused": {
         "chat_blocked": "The notes cannot be edited while the student has blocked you in the chat.",
         "gender_mismatch": "The notes cannot be edited after the account details were corrected; what was written stays visible."
@@ -1184,7 +1196,7 @@
       "agreed": "Did not happen (both sides agreed)",
       "agreedReason": "Why it did not happen: {reason}",
       "noTime": {
-        "line": "No suitable time? Contact the teacher to add one"
+        "line": "{gender, select, female {No suitable time? Contact the Muallimah to add one} other {No suitable time? Contact the Shaykh to add one}}"
       },
       "notHeld": {
         "action": "The session did not happen",
@@ -1192,7 +1204,7 @@
         "reason": "Reason",
         "text": "Write why the session did not happen. The other side receives the request to agree or refuse.",
         "waiting": "Your request awaits the other side’s answer until {when}",
-        "incoming": "The {by, select, teacher {teacher} other {student}} says the assessment session of {date} did not happen, and asks to repeat it.",
+        "incoming": "{by, select, teacher {{gender, select, female {The Muallimah says the assessment session of {date} did not happen, and asks to repeat it.} other {The Shaykh says the assessment session of {date} did not happen, and asks to repeat it.}}} other {The student says the assessment session of {date} did not happen, and asks to repeat it.}}",
         "agree": "I agree, repeat the session",
         "disagree": "Refuse, the session happened",
         "refused": {
@@ -1217,12 +1229,13 @@
         "action": "Postpone the assessment",
         "with": "The assessment session with {name}",
         "reason": "Reason",
-        "hint": "{viewer, select, teacher {The student sees the reason.} other {The teacher sees the reason.}}",
+        "hint": "{viewer, select, teacher {The student sees the reason.} other {{gender, select, female {The Muallimah sees the reason.} other {The Shaykh sees the reason.}}}}",
         "send": "Postpone the session",
         "rule": "Each party may postpone it once, at least {hours, plural, one {# hour} other {# hours}} before it starts.",
         "newTime": "Its new time",
-        "fromMakeup": "{viewer, select, teacher {From your make-up times} other {From the teacher's make-up times}}, within {days, plural, one {# day} other {# days}}",
-        "noTime": "{viewer, select, teacher {You have no free make-up time} other {The teacher has no free make-up time}} within {days, plural, one {# day} other {# days}}, so it cannot be postponed now."
+        "needs": "The session can be postponed once the new time is chosen and the reason is written.",
+        "fromMakeup": "{viewer, select, teacher {From your make-up times} other {{gender, select, female {From the Muallimah's make-up times} other {From the Shaykh's make-up times}}}}, within {days, plural, one {# day} other {# days}}",
+        "noTime": "{viewer, select, teacher {You have no free make-up time} other {{gender, select, female {The Muallimah has no free make-up time} other {The Shaykh has no free make-up time}}}} within {days, plural, one {# day} other {# days}}, so it cannot be postponed now."
       },
       "end": {
         "noTime": "Cancel the assessment: no suitable time",
@@ -1232,7 +1245,7 @@
         "freeText": "The enrollment closes, and your free chance is returned to you.",
         "refused": {
           "closed": "This enrollment has already ended. Nothing changed.",
-          "notTeacherPostponed": "The teacher did not postpone the assessment, so it cannot be cancelled. Nothing changed.",
+          "notTeacherPostponed": "{gender, select, female {The Muallimah did not postpone the assessment, so it cannot be cancelled. Nothing changed.} other {The Shaykh did not postpone the assessment, so it cannot be cancelled. Nothing changed.}}",
           "waitNotPassed": "It cannot be cancelled yet: the time after the postponement has not passed. Nothing changed.",
           "newTimeBooked": "A new time was booked for the assessment. Nothing changed.",
           "notAbsentTwice": "This cannot be requested now. Nothing changed."
@@ -1246,7 +1259,7 @@
       "decline": "Decline, it stays at its time",
       "declined": "The move request was declined; the session stays at its time.",
       "declinedByStudent": "The student declined to move the session",
-      "declinedByTeacher": "The teacher declined to move the session",
+      "declinedByTeacher": "{gender, select, female {The Muallimah declined to move the session} other {The Shaykh declined to move the session}}",
       "declinedOnly": "The move request was declined.",
       "expired": "The move request ended unanswered; the session stays at its time.",
       "expiresAt": "The request ends unless answered before",
@@ -1262,7 +1275,7 @@
       "old": "Old",
       "over": "The move request ended unanswered.",
       "pending": {
-        "mine": "You asked to move a session; the request is waiting for the teacher’s answer",
+        "mine": "{gender, select, female {You asked to move a session; the request is waiting for the Muallimah’s answer} other {You asked to move a session; the request is waiting for the Shaykh’s answer}}",
         "mineToStudent": "You asked to move a session; the request is waiting for the student’s answer",
         "theirs": "Request to move a session from {name}"
       },
@@ -1281,19 +1294,21 @@
       },
       "sheet": {
         "ifStudentAgrees": "If the student agrees, the session moves to its new time; if there is no answer, it stays at its time.",
-        "ifTeacherAgrees": "If the teacher agrees, the session moves to its new time; if there is no answer, it stays at its time.",
+        "ifTeacherAgrees": "{gender, select, female {If the Muallimah agrees, the session moves to its new time; if there is no answer, it stays at its time.} other {If the Shaykh agrees, the session moves to its new time; if there is no answer, it stays at its time.}}",
         "rules": "The request is sent at least {hours, plural, one {# hour} other {# hours}} before the session, and {perWeek, plural, one {one request} other {# requests}} a week.",
         "chooseSession": "{numbered, select, yes {1. Choose the session to move} other {Choose the session to move}}",
         "chooseTime": "2. Choose its new time",
-        "fromMakeup": "From the teacher's make-up times, before or after it",
+        "needs": "{picks, select, yes {The request can be sent once the session and its new time are chosen.} other {The request can be sent once the session is chosen.}}",
+        "fromMakeup": "{gender, select, female {From the Muallimah's make-up times, before or after it} other {From the Shaykh's make-up times, before or after it}}",
         "studentPicks": "The student picks its new time on agreeing, from your make-up times before or after it."
       },
       "unavailable": "No make-up times are open right now",
       "answer": {
-        "title": "The teacher asks to move a session",
+        "title": "{gender, select, female {The Muallimah asks to move a session} other {The Shaykh asks to move a session}}",
         "asked": "{name} asks to move the session of {when}. Choose its new time to agree, or decline and it stays at its time.",
         "newTime": "Its new time",
-        "fromMakeup": "From the teacher's make-up times",
+        "needs": "Accepting opens once the new time is chosen.",
+        "fromMakeup": "{gender, select, female {From the Muallimah's make-up times} other {From the Shaykh's make-up times}}",
         "studentChose": "{name} chose its new time from your make-up times."
       },
       "banner": {
@@ -1324,7 +1339,7 @@
         "dismissed": "Administration dismissed the dispute on this session.",
         "notAccepted": "Your dispute was not accepted",
         "openMine": "You disputed this session’s result; Administration is reviewing it now. The result stays on hold until it decides.",
-        "openTheirs": "The other party disputed this session; Administration is reviewing it.",
+        "openTheirs": "{viewer, select, teacher {The student disputed this session’s result, and the administration is reviewing it now. The result stays on hold until it decides.} other {{gender, select, female {The Muallimah disputed this session’s result, and the administration is reviewing it now. The result stays on hold until it decides.} other {The Shaykh disputed this session’s result, and the administration is reviewing it now. The result stays on hold until it decides.}}}}",
         "resolved": "Administration has resolved the dispute on this session."
       },
       "wrongResult": "Is the result wrong?",
@@ -1443,7 +1458,7 @@
       "endsIn": "The session ends in {time}",
       "youAreSharing": "You are sharing your screen",
       "stopSharing": "Stop sharing",
-      "waitingForCounterparty": "Waiting for {role, select, teacher {the teacher} other {the student}} to join…",
+      "waitingForCounterparty": "{role, select, teacher {{gender, select, female {Waiting for the Muallimah to join…} other {Waiting for the Shaykh to join…}}} other {Waiting for the student to join…}}",
       "flipCamera": "Switch between the front and back cameras",
       "more": "Session options",
       "swap": "Swap the two pictures",
@@ -1502,7 +1517,7 @@
       "endedByAdmin": "The administration ended this enrollment",
       "paused": "Paused",
       "pendingPayment": "Awaiting payment",
-      "terminatedNoShow": "Ended for teacher absence",
+      "terminatedNoShow": "{you, select, female {Ended for the Muallimah’s absence} male {Ended for the Shaykh’s absence} other {Ended for teacher absence}}",
       "ended": "Ended"
     },
     "ijazah": {
@@ -1525,14 +1540,14 @@
     "session": {
       "bothNoShow": "Nobody attended",
       "cancelledByAdmin": "Cancelled by the administration",
-      "cancelledByAgreement": "Cancelled by agreement",
+      "cancelledByAgreement": "Moved to another time",
       "disputed": "Disputed",
       "done": "Done",
       "makeupWithdrawn": "Withdrawn",
       "postponed": "Postponed",
       "scheduled": "Upcoming",
       "studentNoShow": "Student absent",
-      "teacherNoShow": "Teacher absent",
+      "teacherNoShow": "{you, select, female {Muallimah absent} male {Shaykh absent} other {Teacher absent}}",
       "underReview": "Under administration review"
     }
   },
@@ -1561,7 +1576,7 @@
       },
       "noSlots": {
         "action": "Choose another package",
-        "text": "Every slot of the teacher with this length is booked.",
+        "text": "{you, select, female {Every slot of the Muallimah with this length is booked.} male {Every slot of the Shaykh with this length is booked.} other {Every slot of the teacher with this length is booked.}}",
         "title": "No slots available for this package"
       },
       "packageLine": "{subject} · {sessions} × {minutes} minutes",
@@ -1664,8 +1679,8 @@
       "firstSession": "First session",
       "lastSession": "Last session",
       "note": {
-        "remedy": "If the teacher misses a session, it is made up with a make-up session.",
-        "assessment": "This amount is deducted from the package price if you continue, and is not refunded if you do not. Your times stay held until {gender, select, female {the Muallimah's} other {the Shaykh's}} offer reaches you."
+        "remedy": "{gender, select, female {If the Muallimah misses a session, it is made up with a make-up session.} other {If the Shaykh misses a session, it is made up with a make-up session.}}",
+        "assessment": "{gender, select, female {Your times stay held until the Muallimah's offer reaches you.} other {Your times stay held until the Shaykh's offer reaches you.}}"
       },
       "orderNumber": "Order number",
       "package": "Package",
@@ -1782,7 +1797,7 @@
       "all": "All",
       "card": {
         "bio": "“{bio}”",
-        "from": "from {price}",
+        "from": "from {price} a session",
         "meta": "{subjects} · {riwaya} · {years}",
         "nearestSlot": "Nearest slot {slot}",
         "ratingCount": "{rating} · {count, number}",
@@ -1805,7 +1820,7 @@
           "removeRating": "Remove the rating filter: {label}",
           "removeRiwaya": "Remove the riwaya filter",
           "removeTrack": "Remove the track filter",
-          "section": "Section"
+          "section": "Track"
         },
         "apply": "Show results",
         "rating": "Rating",
@@ -1837,7 +1852,7 @@
         },
         "hintText": "for example: Tajweed, Qira'at",
         "hintTitle": "Try searching by subject name",
-        "resultCount": "{count, plural, =0 {No results} one {# result} other {# results}} for “{query}” · in all sections"
+        "resultCount": "{count, plural, =0 {No results} one {# result} other {# results}} for “{query}” · in all tracks"
       },
       "tabs": {
         "ijazahTrack": "Ijazah track",
@@ -1884,7 +1899,8 @@
       },
       "title": "Enrollment details",
       "weekly": "Every {weekday} {time} ({city})",
-      "endedProgress": "{done} of {total, plural, one {# session} other {# sessions}} held"
+      "endedProgress": "{done} of {total, plural, one {# session} other {# sessions}} held",
+      "ended": "{done} of {total, plural, one {# session} other {# sessions}} held · the last on {date}"
     },
     "enrollments": {
       "a11y": {
@@ -1970,7 +1986,7 @@
       "offline": "No internet connection. Showing the last saved data.",
       "required": {
         "all": "See all ({count})",
-        "certificateName": "Your teacher asked to issue your ijazah. Write your name as you want it on the certificate.",
+        "certificateName": "{gender, select, female {The Muallimah asked to issue your ijazah. Write your name as you want it on the certificate.} other {The Shaykh asked to issue your ijazah. Write your name as you want it on the certificate.}}",
         "due": {
           "answer": "Answer by {when}",
           "pay": "Pay by {when}",
@@ -1986,6 +2002,7 @@
           "pick_makeup": "Choose the make-up time"
         },
         "missed": "The session of {date} did not take place · {teacher}",
+        "none": "Nothing needs you right now",
         "package": "{track} · {teacher}",
         "session": "The session of {date} · {teacher}",
         "title": "Needs you"
@@ -2039,7 +2056,7 @@
     },
     "ijazahRequest": {
       "awaitingName": "Awaiting your name",
-      "awaitingNameText": "Your teacher requested an ijazah for you. Enter your name as it is written on it.",
+      "awaitingNameText": "{you, select, female {The Muallimah requested an ijazah for you. Enter your name as it is written on it.} male {The Shaykh requested an ijazah for you. Enter your name as it is written on it.} other {Your teacher requested an ijazah for you. Enter your name as it is written on it.}}",
       "enterName": "Enter your name",
       "issued": "Your ijazah was issued on {date}.",
       "pending": "{teacher} requested your ijazah, and the administration reviews it before it is issued.",
@@ -2072,6 +2089,7 @@
     "makeupTimes": {
       "confirm": {
         "book": "Book this time",
+        "back": "Go back",
         "text": "The make-up session is booked at this time at once.",
         "title": "Confirm the make-up time"
       },
@@ -2108,16 +2126,16 @@
       "acceptSheet": {
         "confirm": "Confirm",
         "text": "The make-up session is booked at the proposed time.",
-        "withdraws": "Your proposal awaiting the teacher’s answer is withdrawn."
+        "withdraws": "{you, select, female {Your proposal awaiting the Muallimah’s answer is withdrawn.} male {Your proposal awaiting the Shaykh’s answer is withdrawn.} other {Your proposal awaiting the teacher’s answer is withdrawn.}}"
       },
-      "answerClosesAt": "The teacher answers by",
+      "answerClosesAt": "{you, select, female {The Muallimah answers by} male {The Shaykh answers by} other {The teacher answers by}}",
       "booked": "The make-up session is booked.",
       "choiceClosesAt": "Choose by",
       "counter": "Your proposal",
       "counterSheet": {
         "empty": "No free times right now.",
-        "send": "Send to the teacher",
-        "text": "The teacher’s times free for you both, of the session’s length. The teacher answers your proposal within their window."
+        "send": "{you, select, female {Send to the Muallimah} male {Send to the Shaykh} other {Send to the teacher}}",
+        "text": "{you, select, female {The Muallimah’s times free for you both, of the session’s length. The Muallimah answers your proposal within her window.} male {The Shaykh’s times free for you both, of the session’s length. The Shaykh answers your proposal within his window.} other {The teacher’s times free for you both, of the session’s length. The teacher answers your proposal within their window.}}"
       },
       "frozen": "The make-up is on hold for now.",
       "proposal": "Proposed time",
@@ -2126,15 +2144,15 @@
       "row": {
         "awaitingChoice": "Make-up awaiting your choice",
         "booked": "Make-up booked",
-        "counterProposed": "Your proposal awaits the teacher",
+        "counterProposed": "{you, select, female {Your proposal awaits the Muallimah} male {Your proposal awaits the Shaykh} other {Your proposal awaits the teacher}}",
         "frozen": "Make-up on hold",
         "held": "Make-up on hold until the ruling",
         "proposed": "Make-up time proposed, awaiting you",
         "refundCase": "Refund with the administration"
       },
       "text": {
-        "counter": "Your proposal awaits the teacher’s answer: if they accept it, it is booked; if they decline it while you can still choose, you may accept the proposed time or propose another, and if they decline it after that, the proposed time is booked. If they do not answer in time, the system’s proposed time is booked.",
-        "proposed": "Accept the proposed make-up time, or propose another of the teacher’s times. If you have not chosen by the deadline, the proposed time is booked."
+        "counter": "{you, select, female {Your proposal awaits the Muallimah’s answer: if she accepts it, it is booked; if she declines it while you can still choose, you may accept the proposed time or propose another, and if she declines it after that, the proposed time is booked. If she does not answer in time, the system’s proposed time is booked.} male {Your proposal awaits the Shaykh’s answer: if he accepts it, it is booked; if he declines it while you can still choose, you may accept the proposed time or propose another, and if he declines it after that, the proposed time is booked. If he does not answer in time, the system’s proposed time is booked.} other {Your proposal awaits the teacher’s answer: if they accept it, it is booked; if they decline it while you can still choose, you may accept the proposed time or propose another, and if they decline it after that, the proposed time is booked. If they do not answer in time, the system’s proposed time is booked.}}",
+        "proposed": "{you, select, female {Accept the proposed make-up time, or propose another of the Muallimah’s times. If you have not chosen by the deadline, the proposed time is booked.} male {Accept the proposed make-up time, or propose another of the Shaykh’s times. If you have not chosen by the deadline, the proposed time is booked.} other {Accept the proposed make-up time, or propose another of the teacher’s times. If you have not chosen by the deadline, the proposed time is booked.}}"
       },
       "title": "Making up this session"
     },
@@ -2244,7 +2262,7 @@
     "bookAgain": {
       "action": "Book again",
       "refused": {
-        "assessmentNeeded": "An assessment with the teacher must be booked first. Nothing was booked.",
+        "assessmentNeeded": "{you, select, female {An assessment with the Muallimah must be booked first. Nothing was booked.} male {An assessment with the Shaykh must be booked first. Nothing was booked.} other {An assessment with the teacher must be booked first. Nothing was booked.}}",
         "off": "Booking without an assessment is not available now. Nothing was booked."
       }
     }
@@ -2339,7 +2357,7 @@
       "status": {
         "moreInfoCard": "The reviewer asked for another file",
         "moreInfoOpen": "Open the request and upload what was asked for",
-        "receivedText": "You will get a notification at every update.",
+        "receivedText": "Your application’s status appears here.",
         "receivedTitle": "We received your application",
         "timeline": {
           "a11y": "Application stages",
@@ -2731,7 +2749,7 @@
         "error": {
           "frozen": "A student has enrolled in this package, so its track and length can no longer change. You can still change the price and the number of sessions.",
           "ijazahNotApproved": "This ijazah is not one of your approved ijazahs. Choose an approved one.",
-          "price": "Enter a price in pounds above zero, with at most two decimal places.",
+          "price": "Enter a price above zero, with at most two decimal places.",
           "sessionCount": "Enter a number of sessions from {min} to {max}.",
           "subjectNotApproved": "This subject is not one of your approved subjects. Choose an approved subject or add one."
         },
@@ -2772,7 +2790,7 @@
       "price": "Price",
       "title": "My packages",
       "creationOff": {
-        "recitation": "Creating new packages or reactivating a paused package in the recitation track is paused for now.",
+        "recitation": "Creating new packages or reactivating a paused package in the memorisation track is paused for now.",
         "ijazah": "Creating new packages or reactivating a paused package in the ijazah track is paused for now."
       }
     },
@@ -2860,8 +2878,8 @@
       "availableSupport": "Writing to support to ask or to object",
       "availableTitle": "Still available",
       "bannedTitle": "Your account is banned",
-      "finalLede": "The notification gave you the reason, and you can contact support.",
-      "lede": "The administration suspended your account until the review ends. The reason was sent to you in a notification.",
+      "finalLede": "To know the reason, contact support.",
+      "lede": "The administration suspended your account until the review ends. To know the reason, contact support.",
       "stoppedDiscovery": "Visibility to students and new bookings",
       "stoppedSessions": "Joining sessions, including those in progress now",
       "stoppedTitle": "Stopped now",
@@ -2975,6 +2993,7 @@
           "write_offer": "Write the offer after the assessment"
         },
         "move": "{student} · session of {fromDate} {fromTime} to {toDate} {toTime}",
+        "none": "Nothing needs you right now",
         "package": "{student} · {track}",
         "session": "{student} · the session of {date}",
         "title": "Needs you"
@@ -3060,7 +3079,7 @@
         "newAccount": "You can create a new account with the same email, unless the account was banned."
       },
       "info": "Your personal data is deleted and your upcoming sessions are cancelled. Your ijazahs stay valid, and payment records are kept without your data as the law requires.",
-      "lede": "From the app: Account, then Delete account. If you no longer have the app, request the deletion here.",
+      "lede": "From the app: Account, then Account settings, then Delete account. If you no longer have the app, request the deletion here.",
       "refused": {
         "activeEnrollments": "You cannot delete your account now because you have ongoing enrollments. You can delete it once they end, or contact support to end them.",
         "pendingIjazahRequests": "You cannot delete your account now because you have ijazah requests still in progress. You can delete it once Administration has finished them, or contact support."
@@ -3164,20 +3183,20 @@
       "undoneSwap": "You removed {new} from next month; {old}, which you swapped for it, won’t come back.",
       "nextOnlyFinalSwap": "You chose this time instead of {old} in an earlier request; removing it is final, and {old} won’t come back. To go back to {old}, choose “Back to {old}” instead of removing it.",
       "returnTo": "Back to {old}",
-      "returnNote": "A request goes to the teacher and counts against your requests. If the teacher accepts, {old} comes back next month and {new} is released.",
+      "returnNote": "{gender, select, female {A request goes to the Muallimah and counts against your requests. If the Muallimah accepts, {old} comes back next month and {new} is released.} other {A request goes to the Shaykh and counts against your requests. If the Shaykh accepts, {old} comes back next month and {new} is released.}}",
       "returnLine": "Back to {old} instead of {new} next month",
-      "returnAccepted": "The teacher accepted: {old} comes back next month instead of {new}.",
-      "returnOldGone": "{old} is no longer available with the teacher, so you can’t go back to it. The request was not sent.",
+      "returnAccepted": "{gender, select, female {The Muallimah accepted: {old} comes back next month instead of {new}.} other {The Shaykh accepted: {old} comes back next month instead of {new}.}}",
+      "returnOldGone": "{gender, select, female {{old} is no longer available with the Muallimah, so you can’t go back to it. The request was not sent.} other {{old} is no longer available with the Shaykh, so you can’t go back to it. The request was not sent.}}",
       "returnOpen": "You have an open request to go back for this time; withdraw it first if you want to remove it.",
-      "addAgain": "To add it again, send the teacher a new request; it counts against your requests ({left} of {total} left).",
-      "addAgainWait": "To add it again, send the teacher a new request after {date}; it counts against your requests.",
-      "intro": "Your subscription with the teacher renews next month with these times.",
-      "requestHint": "To {of, select, add {add a time} swap {swap a time} other {add a time or swap one}}, send the teacher a request.",
+      "addAgain": "{gender, select, female {To add it again, send the Muallimah a new request; it counts against your requests ({left} of {total} left).} other {To add it again, send the Shaykh a new request; it counts against your requests ({left} of {total} left).}}",
+      "addAgainWait": "{gender, select, female {To add it again, send the Muallimah a new request after {date}; it counts against your requests.} other {To add it again, send the Shaykh a new request after {date}; it counts against your requests.}}",
+      "intro": "{gender, select, female {Your subscription with the Muallimah renews next month with these times.} other {Your subscription with the Shaykh renews next month with these times.}}",
+      "requestHint": "{of, select, add {{gender, select, female {To add a time, send the Muallimah a request.} other {To add a time, send the Shaykh a request.}}} swap {{gender, select, female {To swap a time, send the Muallimah a request.} other {To swap a time, send the Shaykh a request.}}} other {{gender, select, female {To add a time or swap one, send the Muallimah a request.} other {To add a time or swap one, send the Shaykh a request.}}}}",
       "thisMonth": "This month",
       "sessionPrice": "Price per session",
       "nextMonth": "Next month",
       "monthAmount": "{count, plural, one {# session} other {# sessions}} · {total}",
-      "monthEnds": "Your month with the teacher {ended, select, yes {ended} other {ends}} on {date}."
+      "monthEnds": "{ended, select, yes {{gender, select, female {Your month with the Muallimah ended on {date}.} other {Your month with the Shaykh ended on {date}.}}} other {{gender, select, female {Your month with the Muallimah ends on {date}.} other {Your month with the Shaykh ends on {date}.}}}}"
     },
     "offer": {
       "times": "The student's times",
@@ -3224,8 +3243,9 @@
       "title": "Change the weekly time",
       "stepOld": "1. Choose the time to change",
       "stepNew": "2. Choose the new time in its place",
-      "fromTeacher": "From the teacher's available main times",
-      "note": "Every {old} session to come becomes {new} once the teacher agrees; the other times stay as they are.",
+      "needs": "The request can be sent once both times are chosen.",
+      "fromTeacher": "{gender, select, female {From the Muallimah's available main times} other {From the Shaykh's available main times}}",
+      "note": "{gender, select, female {Every {old} session to come becomes {new} once the Muallimah agrees; the other times stay as they are.} other {Every {old} session to come becomes {new} once the Shaykh agrees; the other times stay as they are.}}",
       "send": "Send the request"
     },
     "answer": {

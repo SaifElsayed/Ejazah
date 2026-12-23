@@ -218,4 +218,103 @@ describe('StudentProfileEditor', () => {
     expect(await screen.findByText(ar(key))).toBeTruthy();
     expect(mockApi.value.client.uploadPhoto).not.toHaveBeenCalled();
   });
+
+  // 002:T263 (SRS DEC-172): the photo taken off the account, and opened over the whole screen.
+  describe('a photo already set (T263)', () => {
+    const PHOTO = 'https://files.ijazah.test/photos/mine.jpg?signature=1';
+    const withPhoto = () => withAccount({ ...me, photoUrl: PHOTO })();
+    const button = (key: MessageKey) => screen.getByRole('button', { name: ar(key) });
+    const photosOf = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+      nodesOf(rendered)
+        .filter((node) => node.type === 'Image')
+        .map((node) => (node.props['source'] as { uri?: string }).uri);
+    const askToRemove = async () => {
+      await fireEvent.press(screen.getByRole('link', { name: ar('student.profile.changePhoto') }));
+      await fireEvent.press(button('account.photo.remove'));
+    };
+
+    it('takes it off the account once «حذف» is pressed, and draws the initials', async () => {
+      const rendered = await renderIn('rtl', withPhoto());
+      expect(photosOf(rendered)).toEqual([PHOTO]);
+      await askToRemove();
+      expect(mockApi.api.account.removePhoto.mutate).not.toHaveBeenCalled();
+      expect(screen.getByText(ar('account.photo.removeTitle'))).toBeTruthy();
+      await fireEvent.press(button('common.action.delete'));
+      await waitFor(() => expect(photosOf(rendered)).toEqual([]));
+      expect(mockApi.api.account.removePhoto.mutate).toHaveBeenCalledTimes(1);
+      expect(mockApi.api.account.me.query).toHaveBeenCalled();
+      expect(screen.queryByText(ar('account.photo.removeTitle'))).toBeNull();
+      expect(screen.queryByRole('button', { name: ar('account.photo.view') })).toBeNull();
+    });
+
+    it('«إلغاء» leaves it', async () => {
+      const rendered = await renderIn('rtl', withPhoto());
+      await askToRemove();
+      await fireEvent.press(button('common.action.cancel'));
+      expect(screen.queryByText(ar('account.photo.removeTitle'))).toBeNull();
+      expect(photosOf(rendered)).toEqual([PHOTO]);
+      expect(mockApi.api.account.removePhoto.mutate).not.toHaveBeenCalled();
+    });
+
+    it('says a refused removal in place and keeps the photo', async () => {
+      mockApi.api.account.removePhoto.mutate.mockRejectedValueOnce(apiError('INTERNAL'));
+      const rendered = await renderIn('rtl', withPhoto());
+      await askToRemove();
+      await fireEvent.press(button('common.action.delete'));
+      expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
+      expect(photosOf(rendered)).toEqual([PHOTO]);
+      expect(save().props.accessibilityState).toMatchObject({ disabled: false });
+    });
+
+    it('opens it over the whole screen in both directions; the arrow closes it', async () => {
+      await inBothDirections(withPhoto, async (rendered, direction) => {
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'account.photo.view') }),
+        );
+        expect(
+          screen.getByRole('image', { name: said(direction, 'account.photo.yours') }).props[
+            'source'
+          ],
+        ).toEqual({ uri: PHOTO });
+        const backs = screen.getAllByRole('button', { name: said(direction, 'common.a11y.back') });
+        await fireEvent.press(backs[backs.length - 1]!);
+        expect(photosOf(rendered)).toEqual([PHOTO]);
+        expect(mockNavigate).not.toHaveBeenCalled();
+      });
+    });
+
+    it('one that cannot be read says so; the retry reads its link again (T269)', async () => {
+      await inBothDirections(withPhoto, async (_rendered, direction) => {
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'account.photo.view') }),
+        );
+        const photo = () =>
+          screen.queryByRole('image', { name: said(direction, 'account.photo.yours') });
+        await fireEvent(photo()!, 'error');
+        expect(photo()).toBeNull();
+        expect(screen.getByText(said(direction, 'account.photo.failed'))).toBeTruthy();
+        mockApi.api.account.me.query.mockClear();
+        await fireEvent.press(
+          screen.getByRole('button', { name: said(direction, 'common.action.retry') }),
+        );
+        expect(photo()).not.toBeNull();
+        expect(mockApi.api.account.me.query).toHaveBeenCalled();
+      });
+    });
+
+    it('its pencil opens the same sheet', async () => {
+      await renderIn('rtl', withPhoto());
+      await fireEvent.press(button('account.photo.view'));
+      await fireEvent.press(button('student.profile.changePhoto'));
+      expect(screen.queryByRole('image', { name: ar('account.photo.yours') })).toBeNull();
+      expect(button('account.photo.gallery')).toBeTruthy();
+    });
+  });
+
+  it('with no photo there is nothing to open and nothing to remove (T263)', async () => {
+    await renderIn('rtl', withAccount()());
+    expect(screen.queryByRole('button', { name: ar('account.photo.view') })).toBeNull();
+    await fireEvent.press(screen.getByRole('link', { name: ar('student.profile.changePhoto') }));
+    expect(screen.queryByRole('button', { name: ar('account.photo.remove') })).toBeNull();
+  });
 });

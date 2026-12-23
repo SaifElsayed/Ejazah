@@ -34,9 +34,13 @@ const mockPush = jest.fn();
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({
   router: {
+    setParams: jest.fn(),
     push: (route: unknown) => mockPush(route),
     navigate: (route: unknown) => mockNavigate(route),
   },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 const CAIRO = 'Africa/Cairo';
@@ -143,7 +147,8 @@ const withQueries = (ui: () => ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>
 );
 const active = withQueries(() => <TeacherStudents />);
-const ended = withQueries(() => <TeacherStudentsEnded />);
+const mockOnTab = jest.fn();
+const ended = withQueries(() => <TeacherStudentsEnded onTab={mockOnTab} />);
 const list = () => mockApi.api.teacher.students.list.query;
 const listedWith = () => list().mock.calls.map(([input]) => input as TeacherStudentsListInput);
 
@@ -219,7 +224,7 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
     });
   });
 
-  it('opens an enrollment from its row, and the ended tab from its tab', async () => {
+  it('opens an enrollment from its row, and «السابقون» in the page itself (002:T266)', async () => {
     answering(() => ({ items: [NOOR] }));
     await renderIn('rtl', active());
     await fireEvent.press(await screen.findByText(NOOR.student.displayName));
@@ -228,7 +233,8 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
       params: { enrollmentId: NOOR.enrollmentId },
     });
     await fireEvent.press(screen.getByRole('tab', { name: ar('teacher.students.tabs.ended') }));
-    expect(mockPush).toHaveBeenCalledWith('/(teacher)/students/ended');
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(listedWith()).toContainEqual({ tab: 'ended' }));
   });
 
   it('sends the typed name to the server and draws its answer as it is, unfiltered', async () => {
@@ -268,7 +274,7 @@ describe('TeacherStudents (FR-391, FR-393)', () => {
         screen.getByRole('button', { name: said(direction, 'teacher.students.empty.packages') }),
       );
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages');
+    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/packages');
   });
 });
 
@@ -321,7 +327,7 @@ describe('TeacherStudentsEnded (FR-391)', () => {
         screen.getByRole('tab', { name: said(direction, 'teacher.students.tabs.active') }),
       );
     });
-    expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/students');
+    expect(mockOnTab).toHaveBeenCalledWith('active');
   });
 });
 

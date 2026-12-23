@@ -20,7 +20,7 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatMoney, formatTime } from '../../../lib/formatters';
+import { formatMoney, formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { beforeTheQuotes, quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
@@ -136,19 +136,15 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
       inOrder([
-        by(direction, 'عرض الشيخ', "The teacher's offer"),
+        by(direction, 'عرض الشيخ', "The Shaykh's offer"),
         by(direction, 'دفعت في التقييم', 'Paid at the assessment'),
         by(direction, 'الإجمالي', 'Total'),
-        by(direction, '9,500 ج.م', '9,500 Egyptian pounds'),
+        by(direction, '9,500 ج.م', '9,500 EGP'),
         by(direction, 'طريقة الدفع', 'How to pay'),
-        by(
-          direction,
-          'الإجمالي بالأقساط: 9,500 ج.م',
-          'Total by instalments: 9,500 Egyptian pounds',
-        ),
+        by(direction, 'الإجمالي بالأقساط: 9,500 ج.م', 'Total by instalments: 9,500 EGP'),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
-        by(direction, '950 ج.م', '950 Egyptian pounds'),
-        by(direction, 'ادفع 950 ج.م', 'Pay 950 Egyptian pounds'),
+        by(direction, '950 ج.م', '950 EGP'),
+        by(direction, 'ادفع 950 ج.م', 'Pay 950 EGP'),
         by(direction, 'رفض العرض', 'Decline the offer'),
       ]);
     });
@@ -169,11 +165,7 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
       await monthly(direction);
       inOrder([
-        by(
-          direction,
-          'الإجمالي بالأقساط: 10,000 ج.م',
-          'Total by instalments: 10,000 Egyptian pounds',
-        ),
+        by(direction, 'الإجمالي بالأقساط: 10,000 ج.م', 'Total by instalments: 10,000 EGP'),
         by(direction, '10 أشهر، في كل شهر 4 حلقات', '10 months of 4 sessions each'),
         by(direction, 'ثم شهر أخير فيه حلقتان', 'then a last month of 2 sessions'),
       ]);
@@ -284,14 +276,14 @@ describe('«عرض الشيخ · الدفع شهريًا» (soffer, monthly)', (
   });
 
   it.each([
-    ['male', 'عرض الشيخ', 'الشيخ غير متاح حاليًا.'],
-    ['female', 'عرض المعلمة', 'المعلمة غير متاحة حاليًا.'],
-  ] as const)('to a %s student: «%s» and «%s»', async (gender, title, unavailable) => {
+    ['male', 'عرض الشيخ', 'الشيخ غير متاح حاليًا.', 'Shaykh'],
+    ['female', 'عرض المعلمة', 'المعلمة غير متاحة حاليًا.', 'Muallimah'],
+  ] as const)('to a %s student: «%s» and «%s»', async (gender, title, unavailable, english) => {
     studentOf(gender);
     serve({ teacherUnavailable: true });
     await inBothDirections(panel('offered', 1), async (_rendered, direction) => {
-      expect(await screen.findByText(by(direction, title, "The teacher's offer"))).toBeTruthy();
-      expect(texts()).toContain(by(direction, unavailable, 'The teacher is unavailable.'));
+      expect(await screen.findByText(by(direction, title, `The ${english}'s offer`))).toBeTruthy();
+      expect(texts()).toContain(by(direction, unavailable, `The ${english} is unavailable.`));
     });
   });
 });
@@ -337,7 +329,7 @@ describe('«برنامج الإجازة: تغيير البطاقة» (ccard)', (
         by(
           direction,
           'أوافق على خصم 950 ج.م تلقائيًا كل 4 أسابيع من البطاقة التي ستدفع بها الآن. يمكنني إيقاف التجديد التلقائي في أي وقت قبل موعد الخصم بزر «إيقاف التجديد التلقائي» في صفحة الاشتراك، فلا يُخصم الشهر التالي وتُحذف البطاقة المحفوظة. للمساعدة: support@ijazahapp.com',
-          'I agree to 950 Egyptian pounds being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription page; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com',
+          'I agree to 950 EGP being charged automatically every 4 weeks to the card I pay with now. I can turn automatic renewal off at any time before the charge is due, with “Turn automatic renewal off” on the subscription page; the next month is then not charged and the saved card is deleted. For help: support@ijazahapp.com',
         ),
         by(direction, 'المتابعة إلى الدفع', 'Continue to payment'),
       ]);
@@ -394,7 +386,9 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
     } as Partial<ProgrammeGetOutput>);
   const when = (direction: Direction) => {
     const locale = direction === 'rtl' ? 'ar' : 'en';
-    return plain(`${formatDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`);
+    return plain(
+      `${formatWeekdayDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`,
+    );
   };
   const again = (direction: Direction) =>
     screen.queryByRole('button', { name: by(direction, 'احجز من جديد', 'Book again') });
@@ -420,11 +414,11 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
   });
 
   it.each([
-    ['male', 'عرض الشيخ'],
-    ['female', 'عرض المعلمة'],
+    ['male', 'عرض الشيخ', 'Shaykh'],
+    ['female', 'عرض المعلمة', 'Muallimah'],
   ] as const)(
     'to a %s student: the time to pay passed, until when it was, and the fee that is not refunded',
-    async (gender, offer) => {
+    async (gender, offer, english) => {
       studentOf(gender);
       closed();
       await inBothDirections(panel('closed'), async (_rendered, direction) => {
@@ -436,10 +430,10 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
           by(
             direction,
             `لم يُدفع ثمن ${offer} قبل ${when(direction)}، فأُتيحت مواعيدك الأسبوعية لغيرك.`,
-            `The teacher's offer was not paid before ${when(direction)}, so your weekly times opened to others.`,
+            `The ${english}'s offer was not paid before ${when(direction)}, so your weekly times opened to others.`,
           ),
           by(direction, 'رسوم حلقة التقييم', 'Assessment session fee'),
-          by(direction, '500 ج.م، لا تُسترد', '500 Egyptian pounds, not refunded'),
+          by(direction, '500 ج.م، لا تُسترد', '500 EGP, not refunded'),
         ]);
       });
       // 006:T050: `programme.get` says it; the orders' status is not asked.

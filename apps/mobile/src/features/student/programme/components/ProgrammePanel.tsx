@@ -60,6 +60,9 @@
 // 006:T075 (T067's app side; the owner's decision of 2026-12-16): never in pounds. An amount not served
 // in the student's own currency is not drawn: an offer from before the quotes keeps its rows, its pay
 // choices and its months' sessions, with no price, total or month's amount; a lapsed one no fee.
+// 002:T266 (PR #185 r1): the weekly times name the teacher's city once while the student's clock differs
+// (M11); a date with a time says its day (m20); the panel's heading stands only over something of its
+// own, never over another heading (m7).
 import {
   type EnrollmentProgramme,
   laterMonthFollows,
@@ -87,19 +90,21 @@ import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Avatar,
   Badge,
   type BadgeProps,
   Banner,
+  Beside,
   Button,
   Card,
-  Dialog,
   Field,
   Icon,
   IconTile,
+  InlineLink,
   List,
   ListRow,
   NavHeader,
+  Note,
+  PersonHead,
   ResultScreen,
   Section,
   Segmented,
@@ -109,12 +114,14 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useLocale, useT } from '../../../../i18n';
+import { isolate, type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatMoney, formatNumber, useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { pricingRefusalKey } from '../../../../lib/play-country';
+import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
 import { LoadError } from '../../../shared/states';
 import { ENROLLMENTS_ROUTE } from '../../checkout/outcome';
@@ -133,6 +140,7 @@ import {
 import { AssessmentEnd } from './AssessmentEnd';
 import { AutoRenewConsent, useAutoRenewConsent } from './AutoRenewConsent';
 import { PayReminder } from './PayReminder';
+import { NotesCard } from '../../../shared/enrollment-details';
 
 /** FR-BOOK-12's screen, as the booking sheet reaches it. */
 const CHECKOUT_PREVIOUS_ROUTE = '/(student)/checkout/previous';
@@ -163,6 +171,7 @@ export function ProgrammePanel({
   track,
   zone,
   weeklyTimes,
+  clock,
   onBookAgain,
 }: {
   readonly enrollmentId: string;
@@ -174,6 +183,8 @@ export function ProgrammePanel({
   readonly zone: string;
   /** The enrollment's current weekly times, N; unread, no months split. */
   readonly weeklyTimes?: number | undefined;
+  /** A session of the enrollment, which carries the teacher's zone the weekly times are in. */
+  readonly clock?: TeacherClock | undefined;
   /** Opens the teacher's page, to book again once the offer lapsed. */
   readonly onBookAgain?: (() => void) | undefined;
 }) {
@@ -187,6 +198,7 @@ export function ProgrammePanel({
         track={track}
         zone={zone}
         weeklyTimes={weeklyTimes}
+        clock={clock}
         onBookAgain={onBookAgain}
       />
     );
@@ -201,6 +213,7 @@ function Programme({
   track,
   zone,
   weeklyTimes,
+  clock,
   onBookAgain,
 }: {
   readonly enrollmentId: string;
@@ -208,6 +221,7 @@ function Programme({
   readonly track: PackageTrack;
   readonly zone: string;
   readonly weeklyTimes: number | undefined;
+  readonly clock: TeacherClock | undefined;
   readonly onBookAgain: (() => void) | undefined;
 }) {
   const t = useT();
@@ -220,22 +234,30 @@ function Programme({
   const gender = useMe().data?.gender ?? 'male';
   // 002:T250: «احجز من جديد» only while new bookings are on.
   const newBookings = useNewBookingsOpen();
+  // 002:T266 (PR #185 r1 m7): the offer, its lapse and «الدفع الشهري» are titled themselves, so the
+  // panel's heading stands only with something of its own under it, or to say it is closed.
+  const headed =
+    view.unavailable ||
+    view.pausedSince !== null ||
+    programme.state === 'awaiting_offer' ||
+    (programme.state === 'closed' && programme.offerLapsed === undefined) ||
+    (view.renewal !== null &&
+      programme.monthCount === null &&
+      (view.autoRenewOff ||
+        view.renewal.chargeLine ||
+        view.renewal.payeeLine ||
+        view.renewal.buttons.length > 0));
 
   return (
-    <Card variant="surface">
-      <View
-        style={{
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: tokens.space['3'],
-        }}
-      >
-        <View accessible accessibilityRole="header">
-          <Text variant="headline">{t('programme.student.title', { track })}</Text>
-        </View>
-        <Badge label={t(badge.label)} tone={badge.tone} />
-      </View>
+    // T260: a part of the page, titled as its others are; its lists are the cards.
+    <View style={{ gap: tokens.space['3'] }}>
+      {headed ? (
+        <Beside end={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}>
+          <View accessible accessibilityRole="header">
+            <Text variant="headline">{t('programme.student.title', { track })}</Text>
+          </View>
+        </Beside>
+      ) : null}
       {view.unavailable ? (
         <Banner icon={{ name: 'user-x' }} tone="warning">
           {t('programme.student.unavailable', { gender })}
@@ -276,6 +298,7 @@ function Programme({
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
           view={view.offer}
           zone={zone}
+          clock={clock}
           busy={busy}
           onPay={(plan, consents) =>
             void checkout('pay', () =>
@@ -308,7 +331,7 @@ function Programme({
           {t(failure.key, failure.values)}
         </Banner>
       )}
-    </Card>
+    </View>
   );
 }
 
@@ -323,7 +346,7 @@ function useProgrammeAct(enrollmentId: string) {
     try {
       await send();
     } catch (caught: unknown) {
-      if (errorCodeOf(caught) === 'PREVIOUS_CHECKOUT') router.push(CHECKOUT_PREVIOUS_ROUTE);
+      if (errorCodeOf(caught) === 'PREVIOUS_CHECKOUT') openPage(CHECKOUT_PREVIOUS_ROUTE);
       else setFailure(refusalOf(what, caught));
     } finally {
       setBusy(null);
@@ -366,13 +389,13 @@ function useDateOf(zone: string): (instant: string) => string {
   return (instant) => format.date(instant, zone);
 }
 
-/** An instant as a date and a time in `zone` (`common.format.dateTime`). */
+/** An instant as its day, date and time in `zone` (`common.format.dateTime`). */
 function useWhen(zone: string): (instant: string) => string {
   const t = useT();
   const format = useFormatters();
   return (instant) =>
     t('common.format.dateTime', {
-      date: format.date(instant, zone),
+      date: format.weekdayDate(instant, zone),
       time: format.time(instant, zone),
     });
 }
@@ -437,6 +460,7 @@ function OfferPart({
   assessmentPaid,
   view,
   zone,
+  clock,
   busy,
   onPay,
   onCancel,
@@ -454,6 +478,7 @@ function OfferPart({
   readonly assessmentPaid: number | null;
   readonly view: OfferView;
   readonly zone: string;
+  readonly clock: TeacherClock | undefined;
   readonly busy: Busy;
   readonly onPay: (plan: ProgrammePlan, consents: ProgrammeConsents | null) => void;
   readonly onCancel: () => void;
@@ -567,16 +592,19 @@ function OfferPart({
       ) : null}
       {/* 006:T046 (SRS DEC-128; FR-795): the teacher's assessment notes, as sent. */}
       {offer.notesWithheld === true ? null : (
-        <Section title={t('programme.student.offer.notes')}>
-          <Text variant="callout">{offer.assessmentNotes}</Text>
-        </Section>
+        <NotesCard title={t('programme.student.offer.notes')} text={offer.assessmentNotes} />
       )}
       {swaps.length === 0 && stretched.length === 0 ? null : (
         <Section title={t('programme.student.offer.weekly')}>
+          <ZoneNote clock={clock} viewerZone={zone} />
           {stretched.length === 0 ? null : (
             <List>
               {(offer.times ?? []).map((time) => (
-                <ListRow key={time.slotId} label={timeLabel(time)} />
+                <ListRow
+                  key={time.slotId}
+                  leading={<Icon name="calendar" size="md" />}
+                  label={timeLabel(time)}
+                />
               ))}
             </List>
           )}
@@ -586,23 +614,19 @@ function OfferPart({
             </Text>
           ))}
           {stretched.length === 0 ? null : (
-            <Text variant="caption" tone="muted">
+            <Note>
               {t('weeklyTimes.studentOffer.stretched', {
                 count: stretched.length,
                 from: stretchedFromOf(stretched),
                 to: `m${offer.durationMinutes}`,
                 assessed: assessed ? 'yes' : 'no',
               })}
-            </Text>
+            </Note>
           )}
         </Section>
       )}
       <Summary rows={rows} />
-      {monthCount === null ? (
-        <Text variant="callout" tone="muted">
-          {t('programme.student.offer.recitationRenews')}
-        </Text>
-      ) : null}
+      {monthCount === null ? <Note>{t('programme.student.offer.recitationRenews')}</Note> : null}
       {view.line === null ? null : (
         <Banner icon={{ name: view.line === 'payBlocked' ? 'hourglass' : 'info' }} tone="info">
           {t(`programme.student.${view.line}`)}
@@ -1067,6 +1091,10 @@ function ChangeCardSheet({
   );
 }
 
+/** Where the link stands in the card's sentence, as `translate` puts it there (between isolates). */
+const OFF_LINK = '\u0000';
+const OFF_MARK = isolate(OFF_LINK);
+
 /**
  * «إيقاف التجديد التلقائي» behind its dialog, its label and confirmation as before the frames, which
  * 006:T051 keeps (R4). Drawn only where `gates.ts` says a card is saved.
@@ -1083,41 +1111,52 @@ function AutoRenewOff({
 }) {
   const t = useT();
   const [asking, setAsking] = useState(false);
+  const off = busy ? (
+    t('programme.student.autoRenew.off')
+  ) : (
+    <InlineLink
+      key="off"
+      label={t('programme.student.autoRenew.off')}
+      onPress={() => setAsking(true)}
+    />
+  );
   return (
-    <View style={{ gap: tokens.space['2'] }}>
-      {card === null ? null : (
-        <Text variant="callout" tone="muted">
-          {t('programme.student.autoRenew.cardLine', { brand: card.brand, last4: card.last4 })}
-        </Text>
-      )}
-      <Button
-        label={t('programme.student.autoRenew.off')}
-        variant="secondary"
-        layout="block"
-        loading={busy}
-        onPress={() => setAsking(true)}
-      />
-      <Dialog
+    <View>
+      <Note>
+        {card === null
+          ? off
+          : t('programme.student.autoRenew.cardLine', {
+              brand: card.brand,
+              last4: card.last4,
+              off: OFF_LINK,
+            })
+              .split(OFF_MARK)
+              .flatMap((piece, at) => (at === 0 ? [piece] : [off, piece]))}
+      </Note>
+      <Sheet
         open={asking}
+        onClose={() => setAsking(false)}
         title={t('programme.student.autoRenew.dialog.title')}
-        actions={[
-          {
-            label: t('programme.student.autoRenew.dialog.keep'),
-            variant: 'secondary',
-            onPress: () => setAsking(false),
-          },
-          {
-            label: t('programme.student.autoRenew.dialog.confirm'),
-            variant: 'danger',
-            onPress: () => {
+      >
+        <Text tone="muted">{t('programme.student.autoRenew.dialog.text')}</Text>
+        <View style={{ gap: tokens.space['2'] }}>
+          <Button
+            label={t('programme.student.autoRenew.dialog.confirm')}
+            variant="danger"
+            layout="block"
+            onPress={() => {
               setAsking(false);
               onTurnOff();
-            },
-          },
-        ]}
-      >
-        {t('programme.student.autoRenew.dialog.text')}
-      </Dialog>
+            }}
+          />
+          <Button
+            label={t('programme.student.autoRenew.dialog.keep')}
+            variant="ghost"
+            layout="block"
+            onPress={() => setAsking(false)}
+          />
+        </View>
+      </Sheet>
     </View>
   );
 }
@@ -1153,6 +1192,7 @@ export function ProgrammeScreen({
   person,
   reserved,
   assessedAt,
+  clock,
   more,
   onBack,
   onBookAgain,
@@ -1167,6 +1207,8 @@ export function ProgrammeScreen({
   readonly reserved: readonly string[];
   /** When the assessment took place; null when there was none. */
   readonly assessedAt: string | null;
+  /** A session of the enrollment, which carries the teacher's zone the weekly times are in. */
+  readonly clock?: TeacherClock | undefined;
   readonly more?: ReactNode;
   readonly onBack: () => void;
   readonly onBookAgain: () => void;
@@ -1228,16 +1270,7 @@ export function ProgrammeScreen({
 
   const head = (subtitle: string, badge?: ReactNode) => (
     <Card variant="surface">
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-        <Avatar initials={person.initials} size="lg" />
-        <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-          <Text variant="headline">{person.name}</Text>
-          <Text variant="caption" tone="muted">
-            {subtitle}
-          </Text>
-        </View>
-        {badge}
-      </View>
+      <PersonHead initials={person.initials} name={person.name} line={subtitle} badge={badge} />
       {/* 006:T019 (FR-708, SRS DEC-114): «ادفع قبل …» under the teacher from `payReminderFrom` on. */}
       {page === 'offer' ? (
         <PayReminder
@@ -1254,7 +1287,7 @@ export function ProgrammeScreen({
           {assessed
             ? t('programme.student.awaiting.lede', {
                 gender,
-                date: assessedAt === null ? '' : format.date(assessedAt, zone),
+                date: assessedAt === null ? '' : format.weekdayDate(assessedAt, zone),
                 when: programme.offerDueAt === null ? '' : when(programme.offerDueAt),
               })
             : t('programme.student.awaiting.ledeAgain', {
@@ -1281,22 +1314,23 @@ export function ProgrammeScreen({
             track: person.track,
             again: assessed ? 'no' : 'yes',
           }),
-          <Badge label={t('programme.student.state.awaiting_offer')} tone="neutral" />,
+          <Badge label={t('programme.student.state.awaiting_offer')} tone="neutral" pill={false} />,
         )}
         {reserved.length === 0 ? null : (
           <Section title={t('programme.student.awaiting.reserved')}>
+            <ZoneNote clock={clock} viewerZone={zone} />
             <List>
               {reserved.map((time) => (
-                <ListRow key={time} label={time} leading={<Icon name="calendar" tone="muted" />} />
+                <ListRow key={time} label={time} leading={<Icon name="calendar" size="md" />} />
               ))}
             </List>
           </Section>
         )}
-        <Text variant="caption" tone="muted">
+        <Note>
           {assessed
             ? t('programme.student.awaiting.held')
             : t('programme.student.awaiting.heldAgain', { gender })}
-        </Text>
+        </Note>
         {more}
       </StackScreen>
     );
@@ -1314,6 +1348,7 @@ export function ProgrammeScreen({
       assessmentPaid={programme.assessmentPaid_piasters ?? null}
       view={view.offer}
       zone={zone}
+      clock={clock}
       busy={busy}
       onPay={(plan, consents) =>
         void checkout('pay', () =>

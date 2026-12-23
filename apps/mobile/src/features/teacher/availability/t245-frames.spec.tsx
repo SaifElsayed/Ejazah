@@ -188,11 +188,7 @@ describe('«تعويض» (te48, te85)', () => {
     await fireEvent.press(await screen.findByText('تعويض'));
     const texts = textsOf(rendered);
     const at = texts.indexOf('الاثنين 8:00 م');
-    expect(texts.slice(at, at + 3)).toEqual([
-      'الاثنين 8:00 م',
-      '45 دقيقة',
-      'محجوز في 14 ديسمبر 2026',
-    ]);
+    expect(texts.slice(at, at + 3)).toEqual(['الاثنين 8:00 م', '45 دقيقة', 'محجوز في 14 ديسمبر']);
     expect(texts).toContain('الخميس 5:00 م');
     expect(texts).toContain('يحجز منها طلابك حلقات التعويض. أضف موعدين على الأقل.');
     expect(texts.some((text) => text.startsWith('متاح'))).toBe(false);

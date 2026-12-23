@@ -6671,6 +6671,12 @@
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
       },
+      "account.removePhoto": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
       "account.reportDeviceTimezone": {
         "caller": "user",
         "input": {

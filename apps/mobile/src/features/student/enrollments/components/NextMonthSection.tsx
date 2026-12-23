@@ -55,6 +55,7 @@ import {
   useTimeRequestActions,
   useWeeklySwitches,
 } from '../time-requests';
+import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
 import { TimeOptions, useTimeLabel } from './TimeOptions';
 
 /** What the section is doing: reading, choosing times to leave or keep, or a request's steps. */
@@ -71,24 +72,29 @@ type Returnable = NonNullable<TimeRequestNextMonthOutput['returnable']>[number];
 export function NextMonthSection({
   enrollmentId,
   zone,
+  clock,
 }: {
   readonly enrollmentId: string;
   /** The student's zone, for the wait's date. */
   readonly zone: string;
+  /** 002:T266: a session of the enrollment, which carries the teacher's zone the times are in. */
+  readonly clock?: TeacherClock | undefined;
 }) {
   const section = useNextMonth(enrollmentId, true).data;
   if (section?.shown !== true) return null;
-  return <Section enrollmentId={enrollmentId} section={section} zone={zone} />;
+  return <Section enrollmentId={enrollmentId} section={section} zone={zone} clock={clock} />;
 }
 
 function Section({
   enrollmentId,
   section,
   zone,
+  clock,
 }: {
   readonly enrollmentId: string;
   readonly section: TimeRequestNextMonthOutput;
   readonly zone: string;
+  readonly clock: TeacherClock | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
@@ -195,6 +201,7 @@ function Section({
       <Text variant="callout" weight="medium">
         {t('weeklyTimes.nextMonth.renewing')}
       </Text>
+      <ZoneNote clock={clock} viewerZone={zone} />
       {overCap || step.kind === 'reduce' ? (
         <View style={{ gap: tokens.space['1'] }}>
           {step.kind === 'reduce' ? (
@@ -202,14 +209,16 @@ function Section({
               {t('weeklyTimes.nextMonth.reduceTitle')}
             </Text>
           ) : null}
-          {section.times.map((time) => (
-            <CheckRow
-              key={time.slotId}
-              label={label(time)}
-              checked={marked.includes(time.slotId)}
-              onChange={() => toggle(time.slotId)}
-            />
-          ))}
+          <List>
+            {section.times.map((time) => (
+              <CheckRow
+                key={time.slotId}
+                label={label(time)}
+                checked={marked.includes(time.slotId)}
+                onChange={() => toggle(time.slotId)}
+              />
+            ))}
+          </List>
           {addLeaving ? (
             <>
               <Text variant="caption" tone="warning">

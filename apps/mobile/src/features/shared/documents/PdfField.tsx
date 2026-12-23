@@ -7,7 +7,7 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, FileRow, Spinner, Upload } from '../../../design/primitives';
+import { Banner, List, Spinner, UploadRow } from '../../../design/primitives';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
 import { useApi } from '../../../lib/api';
@@ -48,16 +48,14 @@ export function PdfField({
   label,
   hint,
   onChange,
-  replaceOnly = false,
 }: {
   readonly kind: DocumentKind;
   readonly file: UploadedPdf | undefined;
-  /** The empty target's label («رفع إجازة التجويد»). */
+  /** What the document is; T260: the upload row's title, before a file and after it. */
   readonly label: string;
-  readonly hint?: string;
+  /** What it may be («ملف PDF»), until a file is picked. */
+  readonly hint: string;
   readonly onChange: (file: UploadedPdf | undefined) => void;
-  /** A required document already given: the row offers a replacement, never a removal. */
-  readonly replaceOnly?: boolean;
 }) {
   const t = useT();
   const { client } = useApi();
@@ -87,31 +85,23 @@ export function PdfField({
         >
           <Spinner size="sm" />
         </View>
-      ) : file === undefined ? (
-        <Upload
-          label={label}
-          {...(hint === undefined ? {} : { hint })}
-          icon={{ name: 'upload' }}
-          onPress={() => void choose()}
-        />
       ) : (
-        <FileRow
-          name={file.name}
-          meta={size(file.sizeBytes)}
-          action={
-            replaceOnly
-              ? {
-                  icon: { name: 'refresh-cw' },
-                  accessibilityLabel: t('common.action.replace'),
-                  onPress: () => void choose(),
-                }
+        <List>
+          <UploadRow
+            title={label}
+            hint={hint}
+            {...(file === undefined
+              ? {}
               : {
-                  icon: { name: 'x' },
-                  accessibilityLabel: t('common.a11y.deleteFile'),
-                  onPress: () => onChange(undefined),
-                }
-          }
-        />
+                  file: t('common.file.nameAndSize', {
+                    name: file.name,
+                    size: size(file.sizeBytes),
+                  }),
+                  onRemove: () => onChange(undefined),
+                })}
+            onUpload={() => void choose()}
+          />
+        </List>
       )}
       {typeof state === 'object' ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">

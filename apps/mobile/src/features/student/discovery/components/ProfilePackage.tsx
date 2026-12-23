@@ -12,13 +12,13 @@
 import type { DiscoveryTeacherPackage } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { Badge, Card, Text } from '../../../../design/primitives';
+import { Card, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { formatStudentPrice } from '../../../../lib/formatters';
 import { ProgrammePackage } from '../../programme';
 import { usePackageName } from '../../../shared/packages';
-import { TRACK_LABEL } from '../tracks';
+import { TrackTag } from './TrackTag';
 
 export function ProfilePackage({
   item,
@@ -60,9 +60,9 @@ export function ProfilePackage({
                 count: item.sessionCount,
               })}
             </Text>
-            <Badge
-              label={t(TRACK_LABEL[item.track])}
-              tone={item.track === 'ijazah_track' ? 'accent' : 'neutral'}
+            <TrackTag
+              track={item.track}
+              beside={nameOf({ track: item.track, riwaya: item.ijazah?.riwaya })}
             />
           </View>
           <Text variant="caption" tone="muted">

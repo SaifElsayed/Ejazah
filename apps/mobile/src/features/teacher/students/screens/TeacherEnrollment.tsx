@@ -66,11 +66,12 @@ import { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 
 import {
-  Avatar,
   Badge,
+  Beside,
   Card,
   ListRow,
   NavHeader,
+  PersonHead,
   Progress,
   Sheet,
   Text,
@@ -79,6 +80,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { avatarNameOf, usePartyName } from '../../../../lib/party';
 import { chatReachable } from '../../../shared/chat';
@@ -89,6 +91,7 @@ import {
   hasPastPage,
   PastSession,
   resultCount,
+  SessionTime,
   UpcomingSessions,
 } from '../../../shared/enrollment-details';
 import { usePackageName } from '../../../shared/packages';
@@ -117,7 +120,7 @@ import { EndedByAdmin } from '../components/EndedByAdmin';
 import { IjazahRequestCard } from '../components/IjazahRequestCard';
 import { NextMonthNotice } from '../components/NextMonthNotice';
 import { RenewalSwitch } from '../components/RenewalSwitch';
-import { initialOf } from '../components/StudentRow';
+import { initialOf } from '../../../shared/account';
 import { TeacherTimeRequestCard } from '../components/TeacherTimeRequestCard';
 import { TeacherTimes } from '../components/TeacherTimes';
 import { useTeacherTimeRequest } from '../time-requests';
@@ -163,7 +166,7 @@ export const TEACHER_ENROLLMENT_ROUTE = '/(teacher)/students/[enrollmentId]';
 
 /** 002:T244: «عرض البرنامج» (`TeacherOffer`). */
 export function openOffer(enrollmentId: string): void {
-  router.push({ pathname: '/(teacher)/students/[enrollmentId]/offer', params: { enrollmentId } });
+  openPage({ pathname: '/(teacher)/students/[enrollmentId]/offer', params: { enrollmentId } });
 }
 
 function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
@@ -177,24 +180,22 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
   return (
     <>
       <Card>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-          <Avatar initials={initialOf(avatarNameOf(enrollment.student))} size="lg" />
-          <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-            <Text variant="headline">{partyName(enrollment.student, 'student')}</Text>
-            <Text variant="caption" tone="muted">
-              {t('common.package.full', {
-                subject: packageName(enrollment.summary),
-                sessions: enrollment.summary.sessionCount,
-                minutes: enrollment.summary.sessionDurationMinutes,
-              })}
-            </Text>
-          </View>
-          {enrollment.paused ? (
-            <EnrollmentStatusBadge status={enrollment.status} paused />
-          ) : (
-            <TrackBadge track={enrollment.summary.track} />
-          )}
-        </View>
+        <PersonHead
+          initials={initialOf(avatarNameOf(enrollment.student))}
+          name={partyName(enrollment.student, 'student')}
+          line={t('common.package.full', {
+            subject: packageName(enrollment.summary),
+            sessions: enrollment.summary.sessionCount,
+            minutes: enrollment.summary.sessionDurationMinutes,
+          })}
+          badge={
+            enrollment.paused ? (
+              <EnrollmentStatusBadge status={enrollment.status} paused />
+            ) : (
+              <TrackBadge track={enrollment.summary.track} />
+            )
+          }
+        />
         <EndedByAdmin endedByAdmin={enrollment.endedByAdmin} />
         {running ? (
           <>
@@ -240,12 +241,13 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
           <SessionLine
             key={session.sessionId}
             enrollmentId={enrollment.enrollmentId}
+            next={enrollment.next}
             session={session}
             zone={zone}
           />
         )}
         onAll={() =>
-          router.push({
+          openPage({
             pathname: TEACHER_SESSIONS_ROUTE,
             params: { enrollmentId: enrollment.enrollmentId },
           })
@@ -265,18 +267,19 @@ function Done({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput })
   const total = enrollment.summary.sessionCount;
   return (
     <View style={{ gap: tokens.space['2'] }}>
-      <View
-        style={{ flexDirection: 'row', justifyContent: 'space-between', gap: tokens.space['2'] }}
+      <Beside
+        end={
+          last === undefined ? undefined : (
+            <Text variant="caption" tone="muted">
+              {t('teacher.enrollment.until', { date: format.date(last.startsAt, last.timezone) })}
+            </Text>
+          )
+        }
       >
         <Text variant="caption" tone="muted">
           {t('teacher.enrollment.done', { done: enrollment.completed, total })}
         </Text>
-        {last === undefined ? null : (
-          <Text variant="caption" tone="muted">
-            {t('teacher.enrollment.until', { date: format.date(last.startsAt, last.timezone) })}
-          </Text>
-        )}
-      </View>
+      </Beside>
       <Progress done={enrollment.completed} total={total} segments={false} />
     </View>
   );
@@ -297,7 +300,7 @@ function Ended({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }
       }}
     >
       {enrollment.status === 'completed' ? (
-        <Badge label={t('status.enrollment.ended')} tone="neutral" />
+        <Badge label={t('status.enrollment.ended')} tone="neutral" pill={false} />
       ) : enrollment.paused ? null : (
         <EnrollmentStatusBadge status={enrollment.status} paused={false} />
       )}
@@ -340,7 +343,7 @@ function Buttons({
         onChat={
           chatReachable(enrollment.status)
             ? () =>
-                router.push({
+                openPage({
                   pathname: TEACHER_CHAT_ROUTE,
                   params: { enrollmentId: enrollment.enrollmentId },
                 })
@@ -452,10 +455,13 @@ function Schedule({
 function SessionLine({
   enrollmentId,
   session,
+  next,
   zone,
 }: {
   readonly enrollmentId: string;
   readonly session: ListedSession;
+  /** The enrollment's next session: the one still to come that says so (002:T258). */
+  readonly next: ListedSession | undefined;
   /** The teacher's zone. */
   readonly zone: string;
 }) {
@@ -464,7 +470,12 @@ function SessionLine({
     <ListRow
       label={
         <View style={{ gap: tokens.space['1'] }}>
-          <ZoneLines instant={session.startsAt} sessionZone={session.timezone} viewerZone={zone} />
+          <SessionTime
+            instant={session.startsAt}
+            zone={session.timezone}
+            otherZone={zone}
+            next={session.sessionId === next?.sessionId}
+          />
           {session.pendingCancellation ? (
             <Text variant="caption" tone="warning">
               {t('session.cancellation.row.pending')}
@@ -475,15 +486,19 @@ function SessionLine({
         </View>
       }
       trailing={
-        <SessionStatusBadge status={session.status} notHeldAgreed={session.notHeldAgreed} />
+        session.status !== 'scheduled' ? (
+          <SessionStatusBadge status={session.status} notHeldAgreed={session.notHeldAgreed} />
+        ) : session.sessionId === next?.sessionId ? (
+          <Badge label={t('common.enrollmentDetails.upcoming')} tone="success" />
+        ) : null
       }
       onPress={() =>
         hasPastPage(session, 'teacher')
-          ? router.push({
+          ? openPage({
               pathname: TEACHER_SESSIONS_ROUTE,
               params: { enrollmentId, session: session.sessionId },
             })
-          : router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
+          : openPage({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
       }
     />
   );
@@ -612,6 +627,7 @@ export function TeacherEnrollmentSessions() {
         <SessionLine
           key={session.sessionId}
           enrollmentId={enrollment.enrollmentId}
+          next={enrollment.next}
           session={session}
           zone={zone}
         />

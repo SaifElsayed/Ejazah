@@ -10,15 +10,17 @@
 // search is by the name only, its placeholder naming «الشيخ» or «المعلمة» by the student's gender;
 // the filter holds the list's riwaya only.
 import type { DiscoveryCard, PackageTrack } from '@ijazah/contracts';
-import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { AppHeader, CategoryTabs, SearchRow } from '../../../../design/primitives';
+import { AppHeader, CategoryTabs, SearchRow, useScrollEnd } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { useLinkedParam } from '../../../../lib/linked-param';
+import { openPage } from '../../../../lib/navigate';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useDiscoveryBrowse } from '../api';
 import { DiscoveryFilter } from '../components/DiscoveryFilter';
@@ -44,15 +46,21 @@ const ALL = 'all';
 
 /** The teacher's page (T030). */
 function openTeacher(teacherId: string): void {
-  router.push({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
+  openPage({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
 }
 
 export function Discovery() {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const me = useMe();
   const linked = useLocalSearchParams<{ track?: string }>().track;
   const [track, setTrack] = useState<PackageTrack | null>(() => trackOfParam(linked));
+  // 002:T266 (M9): and each link after the first, this tab staying mounted.
+  useLinkedParam(
+    'track',
+    useCallback((value) => setTrack(trackOfParam(value)), []),
+  );
   const [typed, setTyped] = useState('');
   const [filters, setFilters] = useState<DiscoveryFilters>(NO_FILTERS);
   const [filtering, setFiltering] = useState(false);
@@ -152,10 +160,10 @@ export function Discovery() {
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['3'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
       {filtering ? (

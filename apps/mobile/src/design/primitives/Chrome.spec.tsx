@@ -26,7 +26,7 @@ import {
   TabBar,
   TabPager,
 } from './index';
-import { KNOCKOUT_PATH, MARK_PATH } from './glyphs';
+import { MARK_PATH } from './glyphs';
 
 const mockNavigate = jest.fn();
 jest.mock('expo-router', () => ({ router: { navigate: (route: string) => mockNavigate(route) } }));
@@ -109,7 +109,10 @@ describe('NavHeader', () => {
       async (rendered, direction) => {
         expect(styleOf(screen.getByText('الوثائق'))['fontSize']).toBe(tokens.text['title-3'].size);
         const button = screen.getByRole('button', { name: direction === 'rtl' ? 'رجوع' : 'Back' });
-        expect(styleOf(button)['marginStart']).toBe(-tokens.space['3']);
+        expect(styleOf(button)).toMatchObject({
+          width: tokens.size['round-button'],
+          backgroundColor: colour('light', 'surface'),
+        });
         const mirrored = nodesOf(rendered).some((node) =>
           JSON.stringify(styleOf(node)['transform'] ?? []).includes('"scaleX":-1'),
         );
@@ -158,10 +161,12 @@ describe('ActionBar', () => {
         const bar = nodesOf(rendered).find(
           (node) => styleOf(node)['paddingBottom'] === tokens.layout['inset-bottom'],
         );
+        // The end of the scroll fades into the page above it: no rule (T258).
         expect(styleOf(bar ?? { props: {} })).toMatchObject({
-          borderTopWidth: tokens.borderWidth.hairline,
-          borderTopColor: colour('light', 'border'),
+          flexDirection: 'row',
+          backgroundColor: colour('light', 'bg'),
         });
+        expect(styleOf(bar ?? { props: {} })['borderTopWidth']).toBeUndefined();
         expect(styleOf(screen.getByText('يمكنك التعديل لاحقًا'))['textAlign']).toBe('center');
       },
     );
@@ -241,7 +246,7 @@ describe('TabBar', () => {
     );
   });
 
-  it('draws home as the mark: grey away from home, the green knockout at home (T199)', async () => {
+  it('draws home as the mark: grey away from home, on its green circle at home (T199, T257)', async () => {
     await inBothDirections(
       () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/account" />,
       () => {
@@ -255,8 +260,8 @@ describe('TabBar', () => {
       () => {
         const at = screen.getByRole('tab', { name: 'الرئيسية' });
         expect(at.props['accessibilityState']).toMatchObject({ selected: true });
-        expect(pathsOf(at)).toEqual([KNOCKOUT_PATH]);
-        expect(svgOf(at)?.props['fill']).toBe(colour('light', 'primary'));
+        expect(pathsOf(at)).toEqual([MARK_PATH]);
+        expect(svgOf(at)?.props['fill']).toBe(colour('light', 'on-primary'));
       },
     );
   });
@@ -538,6 +543,57 @@ describe('TabBar', () => {
     );
   });
 
+  // 002:T267 (PR #185 r1 m4, m5).
+  it('opens the tab under a tap that never moves, and none when the system takes the touch away', async () => {
+    fakeClock();
+    for (const [state, opened] of [
+      [State.FAILED, [[routeOf('حسابي')]]],
+      [State.CANCELLED, []],
+    ] as const) {
+      await inBothDirections(
+        () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/discovery" />,
+        async (rendered, direction) => {
+          await lay(direction);
+          await flush(0);
+          await act(() => {
+            fireGestureHandler(getByGestureTestId(DRAG), [
+              { state: State.BEGAN, x: centreOf(direction, 2) },
+              { state, x: centreOf(direction, 2) },
+            ]);
+          });
+          await flush(500);
+          expect(mockNavigate.mock.calls).toEqual(opened);
+          expect(pillX(rendered)).toBeCloseTo(
+            centreOf(direction, opened.length === 0 ? 0 : 2) - 50,
+          );
+          mockNavigate.mockReset();
+        },
+      );
+    }
+  });
+
+  it('goes home on a press while the pill still glides, and never opens the tab it was gliding to', async () => {
+    fakeClock();
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/discovery" />,
+      async (_rendered, direction) => {
+        await lay(direction);
+        await flush(0);
+        await act(() => {
+          fireGestureHandler(getByGestureTestId(DRAG), [
+            { state: State.BEGAN, x: centreOf(direction, 2) },
+            { state: State.FAILED, x: centreOf(direction, 2) },
+          ]);
+        });
+        await flush(100);
+        await fireEvent.press(screen.getByRole('tab', { name: home.label }));
+        await flush(600);
+        expect(mockNavigate.mock.calls).toEqual([[home.route]]);
+        mockNavigate.mockReset();
+      },
+    );
+  });
+
   it("leaves home softly: the circle's green fades out while the pill fades in (T213)", async () => {
     fakeClock();
     await inBothDirections(
@@ -586,7 +642,6 @@ describe('TabBar', () => {
       items={items}
       activeRoute={activeRoute}
       pages={pages}
-      lone={() => null}
       onWarm={() => undefined}
     />
   );
@@ -662,6 +717,10 @@ describe('SearchRow', () => {
         await fireEvent.changeText(screen.getByPlaceholderText('ابحث عن معلم'), 'أحمد');
         expect(screen.getByText('2')).toBeTruthy();
         const name = direction === 'rtl' ? 'الفلاتر · 2 مفعّلة' : 'Filters · 2 active';
+        const filter = screen.getByLabelText(name, { normalizer: unmarked });
+        expect(
+          tokens.size['control-md'] + 2 * Number(filter.props['hitSlop']),
+        ).toBeGreaterThanOrEqual(tokens.size.touch);
         await fireEvent.press(screen.getByLabelText(name, { normalizer: unmarked }));
       },
     );

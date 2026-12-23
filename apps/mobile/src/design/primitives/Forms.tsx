@@ -1,5 +1,12 @@
 import { createContext, useContext, useState } from 'react';
-import { Pressable, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
+import {
+  Pressable,
+  TextInput,
+  View,
+  type KeyboardTypeOptions,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 
 import { useLocale, useT } from '../../i18n';
 import { fontFamily } from '../fonts';
@@ -7,7 +14,7 @@ import { useTheme } from '../theme';
 import { PressableIcon } from './Button';
 import { SheetFieldTouch } from './Overlays';
 import { Glyph } from './Icon';
-import { border, pressed, radius, size, space, type } from './style';
+import { border, pressed, radius, shadow, size, space, textCap, type } from './style';
 import { Words } from './Text';
 import type { Accessible, Content, IconSpec, Press } from './types';
 
@@ -18,21 +25,24 @@ import type { Accessible, Content, IconSpec, Press } from './types';
  */
 export interface FieldProps {
   readonly label: string;
+  /** T260: only said to a screen reader, where the sheet's title already names the one field. */
+  readonly labelHidden?: boolean;
   readonly hint?: string;
   readonly error?: string;
   readonly children: Content;
 }
 
 /**
- * Input: a single-line or multi-line text control at the control height (`lg` 52 by default,
- * `md` 44). `ltr` keeps an email, a code or a number left-to-right inside Arabic. Design: `.input`,
+ * Input: a single-line or multi-line text control at the control height (`lg` 44 by default,
+ * `md` 40). `ltr` keeps an email, a code or a number left-to-right inside Arabic. Design: `.input`,
  * `.input--md`, `.input--ltr`, `.input--error`, `textarea.input`.
  */
 export interface InputProps extends Accessible {
   readonly value: string;
   readonly onChangeText: (value: string) => void;
   readonly placeholder?: string;
-  readonly size?: 'md' | 'lg';
+  /** `row` (T260): a short number at the end of a list's row (`.pr input`). */
+  readonly size?: 'md' | 'lg' | 'row';
   /** 002:T242: no edge and no fill of its own, inside a surface that has them (the chat's pill). */
   readonly bare?: boolean;
   readonly ltr?: boolean;
@@ -128,23 +138,34 @@ const FieldContext = createContext<{ readonly label?: string; readonly error: bo
   error: false,
 });
 
-export function Field({ label, hint, error, children }: FieldProps) {
+/** T258: a field's label and hint stand in from its round ends (`.field__label`, `.field__hint`). */
+const UNDER_ROUND = { paddingHorizontal: space['4'] };
+
+export function Field({ label, labelHidden = false, hint, error, children }: FieldProps) {
   return (
     <FieldContext.Provider value={{ label, error: error !== undefined }}>
       <View style={{ gap: space['2'] }}>
-        <Words variant="callout" weight="medium" color="text">
-          {label}
-        </Words>
+        {labelHidden ? null : (
+          <View style={UNDER_ROUND}>
+            <Words variant="callout" weight="medium" color="text-muted">
+              {label}
+            </Words>
+          </View>
+        )}
         {children}
         {hint === undefined ? null : (
-          <Words variant="caption" color="text-muted">
-            {hint}
-          </Words>
+          <View style={UNDER_ROUND}>
+            <Words variant="caption" color="text-muted">
+              {hint}
+            </Words>
+          </View>
         )}
         {error === undefined ? null : (
-          <Words variant="caption" color="danger">
-            {error}
-          </Words>
+          <View style={UNDER_ROUND}>
+            <Words variant="caption" color="danger">
+              {error}
+            </Words>
+          </View>
         )}
       </View>
     </FieldContext.Provider>
@@ -195,6 +216,19 @@ function controlProps(props: InputProps, accessibilityLabel: string | undefined)
   };
 }
 
+/**
+ * T258: one line of writing stands in the middle of its field. Android keeps room above and below an
+ * Arabic face's letters and a field's own padding, and both pushed the line up.
+ */
+const ONE_LINE = {
+  paddingVertical: 0,
+  includeFontPadding: false,
+  textAlignVertical: 'center',
+} as const;
+
+/** The lines a field of several shows before anything is written in it. */
+const LINES = 4;
+
 export function Input(props: InputProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
@@ -212,32 +246,78 @@ export function Input(props: InputProps) {
   const face = useFieldFace(ltr);
   const style: TextStyle = {
     alignSelf: 'stretch',
-    paddingHorizontal: space['4'],
+    paddingHorizontal: space['5'],
     // T198 (ADR 0030 D1): a focused field has one green border, nothing around it.
     borderWidth: invalid ? border.selected : focused ? border['field-focus'] : border.hairline,
     borderColor: invalid ? color.danger : focused ? color.primary : color['border-strong'],
-    borderRadius: radius.md,
-    backgroundColor: disabled ? color.surface : color.bg,
+    borderRadius: multiline ? radius.field : radius.full,
+    backgroundColor: disabled ? color['surface-strong'] : color.surface,
     color: disabled ? color['text-muted'] : color.text,
     fontFamily: face,
     ...(multiline
-      ? { ...type('body'), paddingVertical: space['3'], textAlignVertical: 'top' }
+      ? {
+          ...type('body'),
+          // T260: a place to write in is open from the start, four lines (`textarea.input`), and grows.
+          minHeight: LINES * type('body').lineHeight + 2 * space['card-inline'],
+          paddingVertical: space['card-inline'],
+          textAlignVertical: 'top',
+        }
       : {
+          ...ONE_LINE,
           height: height === 'lg' ? size['control-lg'] : size['control-md'],
           fontSize: type(height === 'lg' ? 'body-lg' : 'body').fontSize,
         }),
     ...(ltr ? { writingDirection: 'ltr' } : {}),
-    ...(bare ? { borderWidth: 0, backgroundColor: 'transparent' } : {}),
+    ...(height === 'row'
+      ? {
+          // The writing takes the touch size; the field drawn behind it is lower (`rowField`).
+          minWidth: size['row-input'],
+          height: size.touch,
+          paddingHorizontal: space['2'],
+          borderWidth: 0,
+          backgroundColor: 'transparent',
+          textAlign: 'center',
+        }
+      : {}),
+    ...(bare
+      ? {
+          borderWidth: 0,
+          backgroundColor: 'transparent',
+          paddingHorizontal: space['3'],
+          // One line of it is as tall as the round buttons beside it, and stands in their middle.
+          ...(multiline
+            ? { ...ONE_LINE, paddingVertical: space['1'], minHeight: size['button-small'] }
+            : {}),
+        }
+      : {}),
   };
-  return (
+  const written = (
     <TextInput
       {...controlProps(props, props.accessibilityLabel ?? field.label)}
       {...touch}
       placeholderTextColor={color['text-subtle']}
+      maxFontSizeMultiplier={textCap.small}
       onFocus={() => setFocused(true)}
       onBlur={() => setFocused(false)}
       style={style}
     />
+  );
+  if (height !== 'row') return written;
+  const rowField: ViewStyle = {
+    position: 'absolute',
+    start: 0,
+    end: 0,
+    height: size.segment,
+    borderWidth: invalid ? border.selected : focused ? border['field-focus'] : border.hairline,
+    borderColor: invalid ? color.danger : focused ? color.primary : 'transparent',
+    borderRadius: radius.md,
+    backgroundColor: color['surface-strong'],
+  };
+  return (
+    <View style={{ justifyContent: 'center' }}>
+      <View pointerEvents="none" style={rowField} />
+      {written}
+    </View>
   );
 }
 
@@ -257,7 +337,7 @@ export function InputGroup(props: InputGroupProps) {
         alignSelf: 'stretch',
         gap: space['2'],
         height: props.size === 'md' ? size['control-md'] : size['control-lg'],
-        paddingStart: space['4'],
+        paddingStart: space['5'],
         paddingEnd: space['1'],
         borderWidth: invalid ? border.selected : focused ? border['field-focus'] : border.hairline,
         borderColor: invalid
@@ -265,10 +345,12 @@ export function InputGroup(props: InputGroupProps) {
           : focused
             ? color.primary
             : surface
-              ? color.border
+              ? 'transparent'
               : color['border-strong'],
-        borderRadius: radius.md,
-        backgroundColor: surface ? color.surface : color.bg,
+        borderRadius: radius.full,
+        backgroundColor: surface ? color['surface-raised'] : color.surface,
+        // A search field floats, as the round buttons beside it (`.search-row`).
+        ...(surface ? { boxShadow: shadow('round', color) } : {}),
       }}
     >
       {leadingIcon === undefined ? null : <Glyph {...leadingIcon} color="text-muted" />}
@@ -276,12 +358,14 @@ export function InputGroup(props: InputGroupProps) {
         {...controlProps(props, props.accessibilityLabel ?? field.label)}
         {...touch}
         placeholderTextColor={color['text-subtle']}
+        maxFontSizeMultiplier={textCap.small}
         onFocus={() => setFocused(true)}
         onBlur={() => setFocused(false)}
         style={{
           flex: 1,
           minWidth: 0,
           alignSelf: 'stretch',
+          ...ONE_LINE,
           fontSize: type('body-lg').fontSize,
           fontFamily: face,
           color: color.text,
@@ -324,32 +408,32 @@ export function Otp({ value, onChange }: OtpProps) {
   const next = digits.length < OTP_LENGTH ? digits.length : -1;
   const face = useFieldFace(true);
   return (
-    <View style={{ direction: 'ltr', alignSelf: 'center' }}>
+    <View style={{ direction: 'ltr', alignSelf: 'stretch' }}>
       {/* The cells draw the code; the field below is what a screen reader reads (review of B6, 7). */}
       <View
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
-        style={{ flexDirection: 'row', justifyContent: 'center', gap: space['2'] }}
+        style={{ flexDirection: 'row', gap: space['2'] }}
       >
         {Array.from({ length: OTP_LENGTH }, (_, index) => {
-          const filled = index < digits.length;
           const active = index === next;
           return (
             <View
               key={index}
               style={{
-                width: size['otp-width'],
+                // T260: the six share the page's width (`.otp`).
+                flex: 1,
                 height: size['otp-height'],
                 alignItems: 'center',
                 justifyContent: 'center',
                 // T198 (ADR 0030 D1): a medium grey 1.5 edge, the active box green at 2.
                 borderWidth: active ? border['code-active'] : border.code,
-                borderRadius: radius.md,
+                borderRadius: radius.code,
                 borderColor: active ? color.primary : color['border-code'],
-                backgroundColor: filled ? color.surface : color.bg,
+                backgroundColor: color.surface,
               }}
             >
-              <Words variant="title-1" weight="regular" color="text">
+              <Words variant="code" weight="bold" color="text" cap={textCap.fixed}>
                 {digits[index] ?? ''}
               </Words>
             </View>
@@ -378,6 +462,7 @@ export function Otp({ value, onChange }: OtpProps) {
           opacity: 0,
           fontFamily: face,
         }}
+        maxFontSizeMultiplier={textCap.fixed}
       />
     </View>
   );
@@ -410,7 +495,7 @@ export function Upload({
           borderWidth: border.hairline,
           borderStyle: done ? 'solid' : 'dashed',
           borderColor: done ? color['primary-border'] : color['border-strong'],
-          borderRadius: radius.md,
+          borderRadius: radius.xl,
           backgroundColor: done ? color['primary-subtle'] : 'transparent',
         },
         tile
@@ -459,13 +544,13 @@ export function FileRow({ name, meta, action }: FileRowProps) {
         paddingEnd: space['2'],
         borderWidth: border.hairline,
         borderColor: color.border,
-        borderRadius: radius.md,
-        backgroundColor: color.bg,
+        borderRadius: radius.xl,
+        backgroundColor: color.surface,
       }}
     >
       <Glyph name="file-text" color="text-muted" />
       <View style={{ flex: 1, minWidth: 0 }}>
-        <Words weight="medium" color="text" numberOfLines={1}>
+        <Words weight="medium" color="text" numberOfLines={2}>
           {name}
         </Words>
         {meta === undefined ? null : (
@@ -521,14 +606,16 @@ export function Stepper({ value, min, max, onChange, accessibilityLabel }: Stepp
         }}
         accessibilityLabel={accessibilityLabel}
         keyboardType="number-pad"
+        maxFontSizeMultiplier={textCap.small}
         style={{
+          ...ONE_LINE,
           flex: 1,
           height: size['control-md'],
           paddingHorizontal: space['4'],
           borderWidth: border.hairline,
           borderColor: color['border-strong'],
-          borderRadius: radius.md,
-          backgroundColor: color.bg,
+          borderRadius: radius.full,
+          backgroundColor: color.surface,
           color: color.text,
           fontFamily: face,
           fontSize: type('body').fontSize,

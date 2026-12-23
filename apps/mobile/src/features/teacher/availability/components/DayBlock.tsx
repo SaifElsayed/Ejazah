@@ -18,9 +18,12 @@ import { View } from 'react-native';
 import { Slot, type SlotProps, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useT } from '../../../../i18n';
+import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { UnpublishedBadge } from '../../packages';
+
+/** The day's column: the longest English name, «Wednesday», needs more than any Arabic one (002:T259). */
+const DAY_WIDTH = { ar: tokens.space['16'], en: 108 } as const;
 
 /** The Slot primitive's look of each state the server derives. */
 const SLOT_LOOK = {
@@ -53,6 +56,7 @@ export function DayBlock({
   const t = useT();
   const format = useFormatters();
   const day = format.weekday(dayOfWeek);
+  const locale = useLocale();
   return (
     <View
       style={{
@@ -63,7 +67,7 @@ export function DayBlock({
         paddingHorizontal: tokens.space['4'],
       }}
     >
-      <View style={{ width: tokens.space['16'], paddingTop: tokens.space['2'] }}>
+      <View style={{ width: DAY_WIDTH[locale], paddingTop: tokens.space['2'] }}>
         <Text variant="callout" weight="bold">
           {day}
         </Text>
@@ -91,6 +95,7 @@ export function DayBlock({
             return (
               <Slot
                 key={slot.id}
+                half
                 label={t('teacher.availability.slot', {
                   time,
                   minutes: slot.durationMinutes,
@@ -159,7 +164,14 @@ export function SlotCounts({ slots }: { readonly slots: readonly TeacherSlot[] }
   const t = useT();
   const { color } = useTheme();
   return (
-    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        gap: tokens.space['2'],
+        paddingHorizontal: tokens.space['4'],
+      }}
+    >
       {(['booked', 'free'] as const).map((state) => {
         const booked = state === 'booked';
         return (

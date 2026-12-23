@@ -14,6 +14,7 @@ const mockChannel = jest.fn(async (_id: string, _channel: { name: string }) => {
   mockCalls.push('channel');
   return null;
 });
+const mockNow = jest.fn(async () => ({ granted: false, canAskAgain: true }));
 const mockRequest = jest.fn(async () => {
   mockCalls.push('request');
   return { granted: true };
@@ -25,6 +26,7 @@ const mockExpoToken = jest.fn(async (_options: { projectId: string }) => ({
 jest.mock('expo-notifications', () => ({
   AndroidImportance: { DEFAULT: 3 },
   setNotificationChannelAsync: (id: string, channel: { name: string }) => mockChannel(id, channel),
+  getPermissionsAsync: () => mockNow(),
   requestPermissionsAsync: () => mockRequest(),
   getExpoPushTokenAsync: (options: { projectId: string }) => mockExpoToken(options),
 }));
@@ -96,6 +98,16 @@ describe('the push binding on expo-notifications', () => {
     mockRequest.mockResolvedValueOnce({ granted: false });
     const { expoPush } = load();
     expect(await expoPush.ask()).toBe(false);
+  });
+
+  // 002:T267 (PR #185 r1 m12): Android opens an unseen window for every request, even a hopeless one.
+  it.each([
+    ['allowed already', { granted: true, canAskAgain: true }, true],
+    ['refused for good', { granted: false, canAskAgain: false }, false],
+  ])('requests nothing when pushes are %s', async (_state, now, answer) => {
+    mockNow.mockResolvedValueOnce(now);
+    expect(await load().expoPush.ask()).toBe(answer);
+    expect(mockRequest).not.toHaveBeenCalled();
   });
 
   it('reads the Expo token for app.json’s EAS project, holds it and keeps it', async () => {

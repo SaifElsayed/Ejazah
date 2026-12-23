@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { KeyboardAvoidingView, ScrollView, View } from 'react-native';
 
-import { IconButton } from '../../../design/primitives';
+import { IconButton, UNDER_FOOT, useScrollEnd } from '../../../design/primitives';
 import { useTheme } from '../../../design/theme';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
@@ -16,16 +16,18 @@ export function TabScreen({
   readonly children: ReactNode;
 }) {
   const { color } = useTheme();
+  // The tab bar floats over the page: the scroll ends above it (T258).
+  const end = useScrollEnd(tokens.space['4']);
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       {header}
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       >
         {children}
@@ -49,6 +51,7 @@ export function StackScreen({
   readonly footer?: ReactNode;
 }) {
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   return (
     // T114: padding on Android too; under edge-to-edge the window no longer shrinks for the keyboard.
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.bg }}>
@@ -57,10 +60,11 @@ export function StackScreen({
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          // The foot lies over the end of the scroll and fades it into the page.
+          paddingBottom: footer === undefined ? end : end + UNDER_FOOT - tokens.space['4'],
         }}
       >
         {children}
@@ -84,9 +88,10 @@ export function BackBar({ onPress }: { readonly onPress: () => void }) {
         paddingHorizontal: tokens.layout.gutter,
       }}
     >
-      <View style={{ alignSelf: 'flex-start', marginStart: -tokens.space['3'] }}>
+      <View style={{ alignSelf: 'flex-start' }}>
         <IconButton
           icon={{ name: 'chevron-left', size: 'lg' }}
+          variant="surface"
           accessibilityLabel={t('common.a11y.back')}
           onPress={onPress}
         />

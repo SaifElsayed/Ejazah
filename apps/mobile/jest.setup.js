@@ -47,3 +47,10 @@ jest.mock('react-native-worklets', () => ({
   ...jest.requireActual('react-native-worklets'),
   getUIRuntimeHolder: () => ({}),
 }));
+
+// 002:T267: a quick second press on a row opens its page once (src/lib/navigate.ts). A spec presses the
+// same row in both directions within a moment, so here each press reaches the router;
+// navigate.spec.ts reads the real module.
+jest.mock('./src/lib/navigate', () => ({
+  openPage: (href) => require('expo-router').router.push(href),
+}));

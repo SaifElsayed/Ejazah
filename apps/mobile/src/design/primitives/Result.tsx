@@ -6,8 +6,9 @@ import { ScrollView, View } from 'react-native';
 import type { IconName } from '../icons';
 import type { ColorToken } from '../tokens';
 import { useTheme } from '../theme';
+import { Foot, UNDER_FOOT } from './foot';
 import { Glyph } from './Icon';
-import { border, layout, media, radius, space } from './style';
+import { border, layout, media, radius, size, space } from './style';
 import { Words } from './Text';
 import type { Content } from './types';
 
@@ -20,6 +21,8 @@ export interface StateHeroProps {
   readonly tone: ResultTone;
   readonly title: string;
   readonly lede?: string;
+  /** T260: the page has no header above it, so it starts right under the phone's own bar. */
+  readonly first?: boolean;
 }
 
 /** StickyFooter: the block buttons pinned under the page, no rule above them. Design: `zF`. */
@@ -40,11 +43,11 @@ const heroTone: Readonly<
 > = {
   primary: { background: 'primary-subtle', icon: 'primary-strong' },
   warning: { background: 'warning-subtle', icon: 'warning-text', edge: 'warning-border' },
-  danger: { background: 'danger-subtle', icon: 'danger' },
-  neutral: { background: 'surface-strong', icon: 'text-muted' },
+  danger: { background: 'danger-subtle', icon: 'danger', edge: 'danger-border' },
+  neutral: { background: 'surface', icon: 'text-muted' },
 };
 
-export function StateHero({ icon, tone, title, lede }: StateHeroProps) {
+export function StateHero({ icon, tone, title, lede, first = false }: StateHeroProps) {
   const { color } = useTheme();
   const paint = heroTone[tone];
   return (
@@ -52,8 +55,8 @@ export function StateHero({ icon, tone, title, lede }: StateHeroProps) {
       style={{
         alignItems: 'center',
         gap: space['4'],
-        paddingTop: space['10'],
-        paddingBottom: space['2'],
+        paddingTop: first ? space['2'] : space['10'],
+        paddingBottom: space['6'],
       }}
     >
       <View
@@ -77,32 +80,18 @@ export function StateHero({ icon, tone, title, lede }: StateHeroProps) {
         </Words>
       </View>
       {lede === undefined ? null : (
-        <Words color="text-muted" align="center">
-          {lede}
-        </Words>
+        <View style={{ maxWidth: size['media-preview'] }}>
+          <Words color="text-muted" align="center">
+            {lede}
+          </Words>
+        </View>
       )}
     </View>
   );
 }
 
 export function StickyFooter({ children }: StickyFooterProps) {
-  const { color } = useTheme();
-  return (
-    <View
-      style={{
-        flexShrink: 0,
-        flexDirection: 'column',
-        alignItems: 'stretch',
-        gap: space['2'],
-        paddingTop: space['3'],
-        paddingHorizontal: layout.gutter,
-        paddingBottom: layout['inset-bottom'],
-        backgroundColor: color.bg,
-      }}
-    >
-      {children}
-    </View>
-  );
+  return <Foot>{children}</Foot>;
 }
 
 export function ResultScreen({ children, actions, ...hero }: ResultScreenProps) {
@@ -112,12 +101,12 @@ export function ResultScreen({ children, actions, ...hero }: ResultScreenProps) 
       <ScrollView
         contentContainerStyle={{
           flexGrow: 1,
-          gap: space['5'],
+          gap: space['4'],
           paddingHorizontal: layout.gutter,
-          paddingBottom: space['4'],
+          paddingBottom: actions === undefined ? space['4'] : UNDER_FOOT,
         }}
       >
-        <StateHero {...hero} />
+        <StateHero {...hero} first />
         {children}
       </ScrollView>
       {actions === undefined ? null : <StickyFooter>{actions}</StickyFooter>}

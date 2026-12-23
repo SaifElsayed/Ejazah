@@ -18,6 +18,8 @@ export interface BadgeProps {
   readonly label: string;
   readonly tone: StatusTone | 'on-primary';
   readonly icon?: IconSpec;
+  /** Drawn in a pill; a label is unless it says no, a state is not unless it asks. */
+  readonly pill?: boolean;
 }
 
 /**
@@ -26,7 +28,9 @@ export interface BadgeProps {
  */
 export interface BannerProps {
   readonly icon: IconSpec;
-  readonly children: Content;
+  /** T260: the line that says it, bold and in the tone's colour, over what follows from it. */
+  readonly title?: string;
+  readonly children?: Content;
   readonly tone?: 'neutral' | 'plain' | 'info' | 'success' | 'warning' | 'danger';
 }
 
@@ -44,7 +48,13 @@ export interface EmptyStateProps {
   readonly icon: IconSpec;
   readonly title: string;
   readonly text?: string;
-  readonly action?: { readonly label: string; readonly onPress: Press };
+  /** T260: `secondary` where the screen's own action is elsewhere, or there is little to win by it. */
+  readonly action?: {
+    readonly label: string;
+    readonly variant?: 'primary' | 'secondary';
+    readonly icon?: IconSpec;
+    readonly onPress: Press;
+  };
 }
 
 /**
@@ -71,20 +81,22 @@ interface Surface {
   readonly icon?: ColorToken;
 }
 
-/** `.badge--*`. */
+/** `.badge--*`. T258: a label (neutral, gold, or on a green card) is a pill; a state is its word in colour. */
 const badgeSurface: Readonly<Record<BadgeProps['tone'], Surface>> = {
-  neutral: { background: 'surface', border: 'border', text: 'text-muted' },
+  neutral: { background: 'surface-strong', border: 'transparent', text: 'text-muted' },
   success: { background: 'primary-subtle', border: 'transparent', text: 'primary-strong' },
   warning: { background: 'warning-subtle', border: 'warning-border', text: 'warning-text' },
   danger: { background: 'danger-subtle', border: 'transparent', text: 'danger' },
-  accent: { background: 'accent-soft', border: 'accent-border', text: 'accent-text' },
+  accent: { background: 'accent-soft', border: 'transparent', text: 'accent-text' },
   'on-primary': { background: 'on-primary-overlay', border: 'transparent', text: 'on-primary' },
 };
 
 const paint = (colours: Readonly<Record<ColorToken, string>>, token: ColorToken | 'transparent') =>
   token === 'transparent' ? 'transparent' : colours[token];
 
-export function Badge({ label, tone, icon }: BadgeProps) {
+const LABELS: ReadonlySet<BadgeProps['tone']> = new Set(['neutral', 'accent', 'on-primary']);
+
+export function Badge({ label, tone, icon, pill = LABELS.has(tone) }: BadgeProps) {
   const { color } = useTheme();
   const surface = badgeSurface[tone];
   return (
@@ -94,32 +106,44 @@ export function Badge({ label, tone, icon }: BadgeProps) {
         alignItems: 'center',
         alignSelf: 'flex-start',
         gap: space['1'],
-        paddingVertical: space.half,
-        paddingHorizontal: space['2'],
-        borderWidth: border.hairline,
-        borderRadius: radius.full,
-        borderColor: paint(color, surface.border),
-        backgroundColor: paint(color, surface.background),
+        ...(pill
+          ? {
+              paddingVertical: space.half,
+              paddingHorizontal: space['2'],
+              borderWidth: border.hairline,
+              borderRadius: radius.full,
+              borderColor: paint(color, surface.border),
+              backgroundColor: paint(color, surface.background),
+            }
+          : {}),
       }}
     >
       {icon === undefined ? null : <Glyph size="xs" {...icon} color={surface.text} />}
-      <Words variant="micro" weight="medium" color={surface.text} numberOfLines={1}>
+      <Words variant="micro" weight="medium" color={surface.text} style={{ flexShrink: 1 }}>
         {label}
       </Words>
     </View>
   );
 }
 
+/** A notice's title: the tone's colour where it has one (`.banner--* strong`). */
+const bannerTitle: Partial<Record<NonNullable<BannerProps['tone']>, ColorToken>> = {
+  success: 'primary-strong',
+  warning: 'warning-text',
+  danger: 'danger',
+};
+
 /** `.banner--*`: the surface, the text and the icon of each tone. */
 const bannerSurface: Readonly<Record<NonNullable<BannerProps['tone']>, Surface>> = {
-  neutral: { background: 'surface', border: 'border', text: 'text-muted', icon: 'text-muted' },
+  // T260: only a warning and a failure have an edge.
+  neutral: { background: 'surface', border: 'transparent', text: 'text-muted', icon: 'text-muted' },
   plain: { background: 'transparent', border: 'border', text: 'text-muted', icon: 'text-muted' },
-  info: { background: 'surface', border: 'border', text: 'text', icon: 'text-muted' },
+  info: { background: 'surface', border: 'transparent', text: 'text', icon: 'text-muted' },
   success: {
     background: 'primary-subtle',
-    border: 'primary-border',
+    border: 'transparent',
     text: 'text',
-    icon: 'primary',
+    icon: 'primary-strong',
   },
   warning: {
     background: 'warning-subtle',
@@ -127,10 +151,10 @@ const bannerSurface: Readonly<Record<NonNullable<BannerProps['tone']>, Surface>>
     text: 'text',
     icon: 'warning-text',
   },
-  danger: { background: 'danger-subtle', border: 'danger', text: 'text', icon: 'danger' },
+  danger: { background: 'danger-subtle', border: 'danger-border', text: 'text', icon: 'danger' },
 };
 
-export function Banner({ icon, tone = 'neutral', children }: BannerProps) {
+export function Banner({ icon, title, tone = 'neutral', children }: BannerProps) {
   const { color } = useTheme();
   const surface = bannerSurface[tone];
   return (
@@ -142,7 +166,7 @@ export function Banner({ icon, tone = 'neutral', children }: BannerProps) {
         paddingVertical: space['3'],
         paddingHorizontal: space['4'],
         borderWidth: border.hairline,
-        borderRadius: radius.md,
+        borderRadius: radius.xl,
         borderColor: paint(color, surface.border),
         backgroundColor: paint(color, surface.background),
       }}
@@ -150,7 +174,12 @@ export function Banner({ icon, tone = 'neutral', children }: BannerProps) {
       <View style={{ marginTop: space.half }}>
         <Glyph size="sm" {...icon} color={surface.icon ?? surface.text} />
       </View>
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ flex: 1, minWidth: 0, gap: space['1'] }}>
+        {title === undefined ? null : (
+          <Words variant="caption" weight="bold" color={bannerTitle[tone] ?? surface.text}>
+            {title}
+          </Words>
+        )}
         {typeof children === 'string' ? (
           <Words variant="caption" color={surface.text}>
             {children}
@@ -203,7 +232,7 @@ export function Toast({ message, icon }: ToastProps) {
         gap: space['3'],
         paddingVertical: space['3'],
         paddingHorizontal: space['4'],
-        borderRadius: radius.md,
+        borderRadius: radius.xl,
         backgroundColor: color.text,
         boxShadow: shadow('sheet', color),
       }}
@@ -226,8 +255,8 @@ export function EmptyState({ icon, title, text, action }: EmptyStateProps) {
         paddingHorizontal: space['6'],
       }}
     >
-      <IconTile icon={{ size: 'xl', ...icon }} size="2xl" tone="neutral" />
-      <Words variant="title-3" color="text" align="center">
+      <IconTile icon={icon} size="lg" tone="neutral" />
+      <Words variant="title-2" color="text" align="center">
         {title}
       </Words>
       {text === undefined ? null : (
@@ -239,7 +268,7 @@ export function EmptyState({ icon, title, text, action }: EmptyStateProps) {
       )}
       {action === undefined ? null : (
         <View style={{ marginTop: space['2'] }}>
-          <Button label={action.label} variant="secondary" size="md" onPress={action.onPress} />
+          <Button {...action} />
         </View>
       )}
     </View>
@@ -309,7 +338,7 @@ export function Spinner({ size: scale = 'lg' }: SpinnerProps) {
         borderRadius: radius.full,
         borderWidth: ring,
         borderColor: color['primary-subtle'],
-        borderTopColor: color.primary,
+        borderTopColor: color.active,
         transform: [
           { rotate: turn.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] }) },
         ],

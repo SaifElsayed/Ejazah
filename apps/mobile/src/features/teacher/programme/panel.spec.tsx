@@ -44,6 +44,7 @@ import {
   formatTime,
   formatWallClock,
   formatWeekday,
+  formatWeekdayDate,
 } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { TeacherEnrollment, TeacherOffer } from '../students';
@@ -196,7 +197,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const when = (direction: Direction, instant: string) =>
   said(direction, 'common.format.dateTime', {
-    date: formatDate(instant, CAIRO, localeOf(direction)),
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
     time: formatTime(instant, CAIRO, localeOf(direction)),
   });
 const button = (direction: Direction, key: MessageKey) =>
@@ -256,11 +257,16 @@ const opened = async (direction: Direction) =>
 
 /** The panel has drawn: its title. */
 const shown = async (direction: Direction) =>
-  expect(
-    await screen.findByRole('header', {
-      name: said(direction, 'programme.teacher.title', { track: 'ijazah_track' }),
-    }),
-  ).toBeTruthy();
+  // 002:T266 (PR #185 r1 m7): «الدفع الشهري» and «العرض المرسَل» stand with no heading over them.
+  waitFor(() =>
+    expect(
+      [
+        said(direction, 'programme.teacher.title', { track: 'ijazah_track' }),
+        said(direction, 'programme.teacher.monthly.title'),
+        said(direction, 'programme.teacher.sent.title'),
+      ].flatMap((name) => screen.queryAllByRole('header', { name })).length,
+    ).toBeGreaterThan(0),
+  );
 
 /** Every word the screen draws or reads out (texts and accessibility labels), its marks taken out. */
 const everyWord = (rendered: Parameters<typeof nodesOf>[0]): string[] =>
@@ -312,7 +318,7 @@ describe('the offer (FR-705)', () => {
       for (const minutes of [30, 45, 60]) {
         expect(
           screen.getByRole('radio', {
-            name: said(direction, 'teacher.packages.editor.durationOption', { minutes }),
+            name: said(direction, 'common.format.duration', { minutes }),
           }),
         ).toBeTruthy();
       }
@@ -327,7 +333,7 @@ describe('the offer (FR-705)', () => {
       await opened(direction);
       await fireEvent.press(
         screen.getByRole('radio', {
-          name: said(direction, 'teacher.packages.editor.durationOption', { minutes: 60 }),
+          name: said(direction, 'common.format.duration', { minutes: 60 }),
         }),
       );
       await typeIn(direction, 'programme.teacher.offer.sessionCount', '42');
@@ -335,7 +341,7 @@ describe('the offer (FR-705)', () => {
       expect(screen.getByText(formatNumber(11, locale))).toBeTruthy();
       await fireEvent.press(
         screen.getByRole('radio', {
-          name: said(direction, 'teacher.packages.editor.durationOption', { minutes: 30 }),
+          name: said(direction, 'common.format.duration', { minutes: 30 }),
         }),
       );
       expect(screen.getByText(formatPounds(piasters(672_000), locale))).toBeTruthy();
@@ -413,7 +419,7 @@ describe('the offer (FR-705)', () => {
       await opened(direction);
       const option = (minutes: number) =>
         screen.queryByRole('radio', {
-          name: said(direction, 'teacher.packages.editor.durationOption', { minutes }),
+          name: said(direction, 'common.format.duration', { minutes }),
         });
       expect(option(30)).toBeTruthy();
       expect(option(45)).toBeTruthy();
@@ -440,7 +446,7 @@ describe('the offer (FR-705)', () => {
     await typeIn('rtl', 'programme.teacher.offer.notes', `  ${OFFER.assessmentNotes} `);
     await fireEvent.press(
       screen.getByRole('radio', {
-        name: ar('teacher.packages.editor.durationOption', { minutes: 60 }),
+        name: ar('common.format.duration', { minutes: 60 }),
       }),
     );
     await typeIn('rtl', 'programme.teacher.offer.sessionCount', '٤٠');
@@ -519,7 +525,8 @@ describe('the offer (FR-705)', () => {
       await shown(direction);
       expect(screen.queryByText(said(direction, 'programme.teacher.offer.title'))).toBeNull();
       expect(button(direction, 'programme.teacher.offer.send')).toBeNull();
-      expect(screen.getByText(said(direction, 'programme.teacher.state.offered'))).toBeTruthy();
+      // 002:T266 (PR #185 r1 m7): titled once, by «العرض المرسَل» alone.
+      expect(screen.queryByText(said(direction, 'programme.teacher.state.offered'))).toBeNull();
       expect(screen.getByText(said(direction, 'programme.teacher.sent.title'))).toBeTruthy();
       // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
       expect(screen.getByText(said(direction, 'programme.teacher.offer.notes'))).toBeTruthy();
@@ -1009,12 +1016,17 @@ describe('the offer’s assessment notes (006:T046)', () => {
       await opened(direction);
       expect(screen.getByLabelText(said(direction, 'programme.teacher.offer.notes'))).toBeTruthy();
       expect(
-        screen.getByText(said(direction, 'programme.teacher.offer.notesHintIjazah')),
+        screen.getByText(said(direction, 'programme.teacher.offer.notesHintIjazah'), {
+          exact: false,
+        }),
       ).toBeTruthy();
       expect(
         screen.queryByText(said(direction, 'programme.teacher.offer.notesHintRecitation')),
       ).toBeNull();
-      expect(screen.getByText(said(direction, 'programme.teacher.offer.notesShown'))).toBeTruthy();
+      // T260: one hint, the example then who reads it.
+      expect(
+        screen.getByText(said(direction, 'programme.teacher.offer.notesShown'), { exact: false }),
+      ).toBeTruthy();
     });
   });
 
@@ -1024,7 +1036,9 @@ describe('the offer’s assessment notes (006:T046)', () => {
     await inBothDirections(page, async (_rendered, direction) => {
       await opened(direction);
       expect(
-        screen.getByText(said(direction, 'programme.teacher.offer.notesHintRecitation')),
+        screen.getByText(said(direction, 'programme.teacher.offer.notesHintRecitation'), {
+          exact: false,
+        }),
       ).toBeTruthy();
       expect(
         screen.queryByText(said(direction, 'programme.teacher.offer.notesHintIjazah')),

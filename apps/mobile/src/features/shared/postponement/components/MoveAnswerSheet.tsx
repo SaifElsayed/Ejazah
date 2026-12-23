@@ -4,11 +4,13 @@
 // the old ← new strip. The teacher, on the student's: the strip of the time the student chose, and
 // who chose it. Both: «ردّ قبل …» in the viewer's zone, and stacked «قبول ونقل الحلقة» and «رفض، تبقى
 // في موعدها». Sent through 004:T090's `sessions.cancellation.answer`; the server decides.
+// 002:T266 (PR #185 r1 M11, m13): as `MoveOneSheet`, both times on the viewer's clock, the times' read
+// said while it is not in, and what accepting still needs.
 import type { MakeupOption, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Button, Field, Sheet, Text } from '../../../../design/primitives';
+import { Button, Field, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -21,7 +23,8 @@ import {
   useAnswerRequest,
   useMoveOptions,
 } from '../../sessions';
-import { TimeSwap } from './TimeSwap';
+import { NotLoaded } from '../../states';
+import { NewTimeZones, TimeSwap } from './TimeSwap';
 
 type Cancellation = NonNullable<SessionsGetOutput['cancellation']>;
 
@@ -53,10 +56,10 @@ export function MoveAnswerSheet({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<ErrorMessage | undefined>(undefined);
   const listed = options.data?.options;
-  const when = (instant: string, inZone = zone) =>
+  const when = (instant: string) =>
     t('common.format.dateTime', {
-      date: format.weekdayDate(instant, inZone),
-      time: format.time(instant, inZone),
+      date: format.weekdayDate(instant, zone),
+      time: format.time(instant, zone),
     });
   const moved = cancellation.requested ?? picked;
 
@@ -96,28 +99,43 @@ export function MoveAnswerSheet({
             label={t('session.cancellation.answer.newTime')}
             hint={t('session.cancellation.answer.fromMakeup', { gender })}
           >
-            {listed === undefined ? null : listed.length === 0 ? (
+            {listed === undefined ? (
+              <NotLoaded
+                failed={options.isError}
+                error={options.error}
+                onRetry={() => void options.refetch()}
+              />
+            ) : listed.length === 0 ? (
               <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
             ) : (
-              <MakeupOptionPicker options={listed} picked={picked} onPick={setPicked} />
+              <MakeupOptionPicker
+                options={listed}
+                viewerZone={zone}
+                picked={picked}
+                onPick={setPicked}
+              />
             )}
           </Field>
         ) : null}
         {moved === undefined ? null : (
-          <TimeSwap old={when(session.startsAt)} next={when(moved.startsAt, moved.timezone)} />
+          <>
+            <TimeSwap old={when(session.startsAt)} next={when(moved.startsAt)} />
+            <NewTimeZones moved={moved} viewerZone={zone} />
+          </>
         )}
         <View style={{ gap: tokens.space['1'] }}>
-          {viewer === 'teacher' && cancellation.requested !== undefined ? (
-            <Text variant="caption" tone="muted">
-              {t('session.cancellation.answer.studentChose', { gender, name })}
-            </Text>
+          {picks && picked === undefined && listed !== undefined && listed.length > 0 ? (
+            <Note>{t('session.cancellation.answer.needs')}</Note>
           ) : null}
-          <Text variant="caption" tone="muted">
+          {viewer === 'teacher' && cancellation.requested !== undefined ? (
+            <Note>{t('session.cancellation.answer.studentChose', { gender, name })}</Note>
+          ) : null}
+          <Note>
             {t('session.cancellation.answerBy', {
               date: format.weekdayDate(cancellation.expiresAt, zone),
               time: format.time(cancellation.expiresAt, zone),
             })}
-          </Text>
+          </Note>
         </View>
         {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}
         <View style={{ gap: tokens.space['2'] }}>

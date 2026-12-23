@@ -29,7 +29,6 @@
 // The other party's card names the time asked for, in the frame's row; an agreement whose time was no
 // longer free says so once, in the panel's own card, the request being gone by then.
 import type { AssessmentPostponeTime, MeOutput, SessionsGetOutput } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { type ReactElement, useState } from 'react';
 import { View } from 'react-native';
 
@@ -42,6 +41,7 @@ import {
   Input,
   List,
   ListRow,
+  Note,
   Sheet,
   Text,
   TextLink,
@@ -51,10 +51,12 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { usePartyName } from '../../../../lib/party';
+import { openPage } from '../../../../lib/navigate';
+import { usePartyName, useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
 import { participantReasonOf, reasonTooLong } from '../../sessions/reason';
+import { NotLoaded } from '../../states';
 import {
   assessmentPostponeRefusal,
   assessmentPostponeShown,
@@ -157,7 +159,7 @@ function NoSuitableTime({
         variant="secondary"
         layout="block"
         icon={{ name: 'message-square' }}
-        onPress={() => router.push({ pathname: chatRoute, params: { id: session.enrollmentId } })}
+        onPress={() => openPage({ pathname: chatRoute, params: { id: session.enrollmentId } })}
       />
     </>
   );
@@ -229,7 +231,7 @@ function NewTimeField({
       {times.length === 0 ? (
         <Text tone="muted">{noTime}</Text>
       ) : (
-        <View style={{ gap: tokens.space['2'] }}>
+        <List>
           {times.map((time) => (
             <Choice
               key={idOf(time)}
@@ -238,7 +240,7 @@ function NewTimeField({
               onPress={() => onPick(time)}
             />
           ))}
-        </View>
+        </List>
       )}
     </Field>
   );
@@ -259,6 +261,11 @@ function PostponeSheet({
 }) {
   const t = useT();
   const partyName = usePartyName();
+  const teacherName = useTeacherName();
+  const party = {
+    displayNameOrNull: session.counterparty.displayName,
+    deleted: session.counterparty.deleted,
+  };
   const options = useAssessmentPostponeOptions(session.enrollmentId);
   const postponing = useAssessmentPostpone(session.enrollmentId);
   const [picked, setPicked] = useState<AssessmentPostponeTime | undefined>(undefined);
@@ -291,13 +298,7 @@ function PostponeSheet({
         <View style={{ gap: tokens.space['1'] }}>
           <Text variant="callout" tone="muted">
             {t('session.assessment.postpone.with', {
-              name: partyName(
-                {
-                  displayNameOrNull: session.counterparty.displayName,
-                  deleted: session.counterparty.deleted,
-                },
-                viewer === 'student' ? 'teacher' : 'student',
-              ),
+              name: viewer === 'student' ? teacherName(party) : partyName(party, 'student'),
             })}
           </Text>
           <ZoneLines
@@ -311,7 +312,13 @@ function PostponeSheet({
             </Text>
           )}
         </View>
-        {times === undefined || days === undefined ? null : (
+        {times === undefined || days === undefined ? (
+          <NotLoaded
+            failed={options.isError}
+            error={options.error}
+            onRetry={() => void options.refetch()}
+          />
+        ) : (
           <NewTimeField
             times={times}
             days={days}
@@ -334,6 +341,9 @@ function PostponeSheet({
           <Input value={text} onChangeText={setText} multiline />
         </Field>
         {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}
+        {ready || times === undefined || times.length === 0 ? null : (
+          <Note>{t('session.assessment.postpone.needs')}</Note>
+        )}
         <Button
           label={t('session.assessment.postpone.send')}
           layout="block"

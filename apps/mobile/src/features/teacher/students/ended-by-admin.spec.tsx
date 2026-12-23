@@ -127,18 +127,24 @@ describe('«طلابي»’s ended tab says an administrator ended the enrollmen
     mockApi.api.teacher.students.list.query.mockResolvedValue({
       items: [cancelled({ reason: REASON })],
     });
-    await inBothDirections(within(<TeacherStudentsEnded />), async (_rendered, direction) => {
-      expect(await screen.findByText(STUDENT)).toBeTruthy();
-      expectEndedByAdmin(direction);
-    });
+    await inBothDirections(
+      within(<TeacherStudentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(STUDENT)).toBeTruthy();
+        expectEndedByAdmin(direction);
+      },
+    );
   });
 
   it('an enrollment answered without endedByAdmin: neither the line nor a reason', async () => {
     mockApi.api.teacher.students.list.query.mockResolvedValue({ items: [cancelled()] });
-    await inBothDirections(within(<TeacherStudentsEnded />), async (_rendered, direction) => {
-      expect(await screen.findByText(STUDENT)).toBeTruthy();
-      expectNotEndedByAdmin(direction);
-    });
+    await inBothDirections(
+      within(<TeacherStudentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(STUDENT)).toBeTruthy();
+        expectNotEndedByAdmin(direction);
+      },
+    );
   });
 });
 

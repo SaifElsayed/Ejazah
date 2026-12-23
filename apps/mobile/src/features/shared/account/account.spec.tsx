@@ -441,7 +441,7 @@ describe('VerifyIdentity (FR-166)', () => {
     const send = await screen.findByRole('button', { name: ar('account.verifyIdentity.submit') });
     expect(send.props.accessibilityState).toMatchObject({ disabled: true });
     await fireEvent.press(screen.getByText(ar('account.verifyIdentity.upload.document')));
-    expect(await screen.findByText('id.pdf')).toBeTruthy();
+    expect(await screen.findByText(/id\.pdf/)).toBeTruthy();
     expect(mockApi.value.client.uploadDocument).toHaveBeenCalledWith(
       'identity',
       expect.objectContaining({ name: 'id.pdf' }),
@@ -580,12 +580,12 @@ describe('VerifyIdentity (FR-166)', () => {
     await renderIn('rtl', as('student', 'verification_required', () => <VerifyIdentity />)());
     // 002:T209 (rule d): the one upload, «وثيقة هويتك».
     await fireEvent.press(await screen.findByText(ar('account.verifyIdentity.upload.document')));
-    expect(await screen.findByText('id.pdf')).toBeTruthy();
+    expect(await screen.findByText(/id\.pdf/)).toBeTruthy();
     await fireEvent.press(
       screen.getByRole('button', { name: ar('account.verifyIdentity.submit') }),
     );
     expect(await screen.findByText(ar('common.state.actionError'))).toBeTruthy();
-    expect(screen.getByText('id.pdf')).toBeTruthy();
+    expect(screen.getByText(/id\.pdf/)).toBeTruthy();
   });
 
   it('offers a retry when the request cannot be read', async () => {

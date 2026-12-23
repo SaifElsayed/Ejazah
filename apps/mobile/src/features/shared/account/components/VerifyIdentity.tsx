@@ -25,6 +25,8 @@ import {
   Button,
   Card,
   NavHeader,
+  Note,
+  Section,
   Skeleton,
   Text,
 } from '../../../../design/primitives';
@@ -62,15 +64,12 @@ function OutcomeBanner({
     );
   }
   return (
-    <Banner icon={{ name: 'circle-x' }} tone="danger">
-      <View style={{ gap: tokens.space['1'] }}>
-        <Text variant="caption" weight="bold">
-          {t('account.verifyIdentity.outcome.replaced', { date })}
-        </Text>
-        {!withReason || outcome.reason === undefined ? null : (
-          <Text variant="caption">{outcome.reason}</Text>
-        )}
-      </View>
+    <Banner
+      icon={{ name: 'circle-x' }}
+      tone="danger"
+      title={t('account.verifyIdentity.outcome.replaced', { date })}
+    >
+      {!withReason || outcome.reason === undefined ? null : outcome.reason}
     </Banner>
   );
 }
@@ -157,21 +156,21 @@ export function VerifyIdentity() {
         <View style={{ gap: tokens.space['4'] }}>
           {outcome}
           {me.data?.role === 'student' ? (
-            <Banner icon={{ name: 'triangle-alert' }} tone="warning">
-              <View style={{ gap: tokens.space['1'] }}>
-                <Text variant="caption" weight="bold">
-                  {t('account.verifyIdentity.banner.strong')}
-                </Text>
-                <Text variant="caption">{t('account.verifyIdentity.banner.text')}</Text>
-              </View>
+            <Banner
+              icon={{ name: 'triangle-alert' }}
+              tone="warning"
+              title={t('account.verifyIdentity.banner.strong')}
+            >
+              {t('account.verifyIdentity.banner.text')}
             </Banner>
           ) : null}
           <Text>{t('account.verifyIdentity.intro')}</Text>
           {!reasonCard ? null : (
-            <Card>
-              <Text variant="headline">{t('account.verifyIdentity.reasonTitle')}</Text>
-              <Text>{answer.reason}</Text>
-            </Card>
+            <Section title={t('account.verifyIdentity.reasonTitle')}>
+              <Card>
+                <Text variant="callout">{answer.reason}</Text>
+              </Card>
+            </Section>
           )}
           <IdentityDocumentField
             file={document}
@@ -180,9 +179,7 @@ export function VerifyIdentity() {
             note={t('account.verifyIdentity.upload.documentNote')}
             onChange={setDocument}
           />
-          <Text variant="caption" tone="muted">
-            {t('account.verifyIdentity.tip')}
-          </Text>
+          <Note>{t('account.verifyIdentity.tip')}</Note>
           {failure !== null ? (
             <Banner icon={{ name: 'alert-circle' }} tone="danger">
               {t(failure.key, failure.values)}

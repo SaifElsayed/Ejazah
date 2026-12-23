@@ -29,6 +29,7 @@ import { assertTimeZone, calendarDateOf, TimeError } from '@ijazah/time';
 import { z } from 'zod';
 
 import { DomainError } from '../../platform/errors/domain-error.js';
+import type { Logger } from '../../platform/logging/logger.js';
 import type { StoragePort } from '../../platform/ports/storage/storage.port.js';
 import { DOCUMENT_LINK_TTL_SETTING, TERMS_VERSION_SETTING } from '../../platform/settings/keys.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
@@ -42,7 +43,8 @@ import { type OwnAccountRow, recordTermsAcceptance, UsersRepository } from './us
 export interface AccountDependencies {
   readonly database: Pick<Database, 'user' | 'termsAcceptance'>;
   readonly settings: SettingsReader;
-  readonly storage: Pick<StoragePort, 'temporaryLink'>;
+  readonly storage: Pick<StoragePort, 'remove' | 'temporaryLink'>;
+  readonly log: Pick<Logger, 'warn'>;
   readonly now?: () => Date;
 }
 
@@ -202,6 +204,22 @@ export class AccountService {
   async updateProfile(userId: string, input: { readonly displayName?: string | undefined }) {
     if (input.displayName === undefined) return;
     await this.#users.setDisplayName(userId, input.displayName);
+  }
+
+  /**
+   * 002:T263 (SRS DEC-172): the caller's photo taken off the account, then its file removed, as a
+   * replaced photo's is; nothing changes when none is set. A file storage does not remove is named by
+   * its owner alone, never its key (R-SEC-2).
+   */
+  async removePhoto(userId: string): Promise<void> {
+    const removed = await this.#users.replacePhotoKey(userId, null);
+    if (removed === null) return;
+    await this.#dependencies.storage.remove(removed).catch((error: unknown) => {
+      this.#dependencies.log.warn(
+        { userId, reason: error instanceof Error ? error.name : 'unknown' },
+        'A removed photo could not be removed from storage',
+      );
+    });
   }
 
   /** The account's language, switched without sign-out (FR-131, FR-LOC-3). */

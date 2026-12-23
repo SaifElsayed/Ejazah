@@ -11,7 +11,7 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
@@ -145,19 +145,20 @@ afterEach(async () => {
 
 describe('«ملاحظات التقييم» on the student’s details', () => {
   it.each([
-    ['male', 'يكتبها الشيخ ويحدّثها متى شاء.'],
-    ['female', 'تكتبها المعلمة وتحدّثها متى شاءت.'],
+    ['male', 'يكتبها الشيخ ويحدّثها متى شاء.', 'Shaykh'],
+    ['female', 'تكتبها المعلمة وتحدّثها متى شاءت.', 'Muallimah'],
   ] as const)(
     'to a %s student: the text, its last edit, who writes it, no edit',
-    async (gender, who) => {
+    async (gender, who, english) => {
       studentOf(gender);
       await inBothDirections(page, async (_rendered, direction) => {
-        expect(await screen.findByText(TEXT)).toBeTruthy();
+        // The file's first drawing: on a busy machine it takes longer than the usual second.
+        expect(await screen.findByText(TEXT, {}, { timeout: 10_000 })).toBeTruthy();
         const wanted = [
           by(direction, ...TITLE),
           TEXT,
           lastEdit(direction),
-          by(direction, who, 'The teacher writes them and updates them at any time.'),
+          by(direction, who, `The ${english} writes them and updates them at any time.`),
         ];
         const drawn = texts();
         const places = wanted.map((text) => drawn.indexOf(text));
@@ -166,6 +167,7 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
         expect(drawn).not.toContain(by(direction, 'تعديل الملاحظات', 'Edit the notes'));
       });
     },
+    30_000,
   );
 
   it('on an ended enrollment too', async () => {
@@ -179,7 +181,10 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
   it.each([null, undefined])('no section at all when the server answers %s', async (notes) => {
     mockApi.api.programme.get.query.mockResolvedValue(programme({ notes }));
     await renderIn('rtl', page());
-    expect(await screen.findByRole('header', { name: 'مسار الإجازة' })).toBeTruthy();
+    await waitFor(() => expect(mockApi.api.programme.get.query).toHaveBeenCalled());
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    // 002:T266 (PR #185 r1 m7): the track once, on the head card; no heading of it over nothing.
+    expect(texts().filter((text) => text === 'مسار الإجازة')).toHaveLength(1);
     expect(texts()).not.toContain(TITLE[0]);
     expect(texts().some((text) => text.includes('يكتبها الشيخ'))).toBe(false);
   });

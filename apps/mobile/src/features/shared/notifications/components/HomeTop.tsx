@@ -13,7 +13,15 @@ export function HomeTop({
   readonly children: ReactNode;
 }) {
   return (
-    <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['3'] }}>
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: tokens.space['3'],
+        // T260: on the line of what the cards under it hold.
+        paddingHorizontal: tokens.space['4'],
+      }}
+    >
       <View style={{ flex: 1, minWidth: 0 }}>{children}</View>
       {bell}
     </View>

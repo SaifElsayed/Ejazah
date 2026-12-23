@@ -6,6 +6,9 @@
 // when the viewer's zone gives a different local time from the teacher's for the instant shown (Cairo
 // and Riyadh in December, two lines; Cairo and Cairo, one; Cairo and Riyadh in July, one). The rule
 // lives here, so every caller follows it unchanged.
+// 002:T266 (PR #185 r1 M11, M12; P91): where the two clocks agree the one line names no city; and
+// `ZoneNote`, the teacher's city once over the weekly times a screen writes on the teacher's clock.
+import type { ListedSession } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
 import { View } from 'react-native';
 
@@ -44,17 +47,45 @@ export function ZoneLines({
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
+  const zones = zonesShown(instant, sessionZone, viewerZone);
+  const at = (zone: string) => ({
+    date: format.weekdayDate(instant, zone),
+    time: format.time(instant, zone),
+  });
   return (
     <View style={{ gap: tokens.space['1'] }}>
-      {zonesShown(instant, sessionZone, viewerZone).map((zone, index) => (
+      {zones.map((zone, index) => (
         <Text key={zone} variant={index === 0 ? 'callout' : 'caption'} tone="muted">
-          {t('session.pre.timeIn', {
-            date: format.weekdayDate(instant, zone),
-            time: format.time(instant, zone),
-            city: cityOf(zone, locale) ?? zone,
-          })}
+          {zones.length === 1
+            ? t('common.format.dateTime', at(zone))
+            : t('session.pre.timeIn', { ...at(zone), city: cityOf(zone, locale) ?? zone })}
         </Text>
       ))}
     </View>
+  );
+}
+
+/** A session of the enrollment, which carries the teacher's zone the weekly times are written in. */
+export type TeacherClock = Pick<ListedSession, 'startsAt' | 'timezone'>;
+
+/**
+ * «بتوقيت {المدينة}» once beside weekly times written on the teacher's clock, while the viewer's
+ * differs; nothing where the two agree, or with no session to tell the teacher's zone by.
+ */
+export function ZoneNote({
+  clock,
+  viewerZone,
+}: {
+  readonly clock: TeacherClock | undefined;
+  readonly viewerZone: string;
+}) {
+  const t = useT();
+  const locale = useLocale();
+  if (clock === undefined) return null;
+  if (zonesShown(clock.startsAt, clock.timezone, viewerZone).length === 1) return null;
+  return (
+    <Text variant="caption" tone="muted">
+      {t('common.format.timeZone', { city: cityOf(clock.timezone, locale) ?? clock.timezone })}
+    </Text>
   );
 }

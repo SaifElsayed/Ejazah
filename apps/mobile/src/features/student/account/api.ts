@@ -25,6 +25,11 @@ export function useProfileActions() {
         await queries.invalidateQueries({ queryKey: ME_QUERY_KEY });
         return photoUrl;
       },
+
+      async removePhoto(): Promise<void> {
+        await client.api.account.removePhoto.mutate({});
+        await queries.invalidateQueries({ queryKey: ME_QUERY_KEY });
+      },
     }),
     [client, queries],
   );

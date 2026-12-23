@@ -12,6 +12,7 @@ import { View } from 'react-native';
 import { Fab, List, NavHeader, Skeleton } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useTeacherProfile } from '../../profile/api';
@@ -62,7 +63,7 @@ export function TeacherCredentials() {
                     credential={credential}
                     dated={dated}
                     onPress={() =>
-                      router.push({
+                      openPage({
                         pathname: '/(teacher)/credentials/[id]',
                         params: { id: credential.credentialId },
                       })
@@ -83,7 +84,7 @@ export function TeacherCredentials() {
       {addable ? (
         <Fab
           label={t('teacher.credentials.fab')}
-          onPress={() => router.push('/(teacher)/credentials/add')}
+          onPress={() => openPage('/(teacher)/credentials/add')}
         />
       ) : null}
     </View>

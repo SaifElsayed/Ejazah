@@ -2,6 +2,9 @@
 // welcome screen; a student → the student's tabs; a teacher → by the application's status; a
 // restricted account → `restricted`. A route the state allows is left alone. T098: a restricted
 // account and an applicant also reach the deletion of their own role, and nothing more.
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { describe, expect, it } from '@jest/globals';
 import { act, renderHook } from '@testing-library/react-native';
 
@@ -147,6 +150,21 @@ describe('allows', () => {
     expect(allows(applicant, ['(teacher)', 'application', 'status'])).toBe(true);
     expect(allows(applicant, ['(teacher)', '(tabs)'])).toBe(false);
     expect(allows(applicant, ['terms'])).toBe(true);
+  });
+
+  // 002:T267 (PR #185 r1 M1): the route files are the list, so a new page cannot be left out of it.
+  it('lets a signed-in person open every page outside the groups but the restricted landing', () => {
+    const pages = readdirSync(join(__dirname, '../app'))
+      .filter((file) => file.endsWith('.tsx') && !file.startsWith('_'))
+      .map((file) => file.replace('.tsx', ''))
+      .filter((page) => page !== 'restricted');
+    expect(pages).toContain('language');
+    const teacher: SessionState = { kind: 'signed-in', landing: 'teacher_home' };
+    for (const page of pages) {
+      for (const state of [student, teacher, applicant]) {
+        expect([page, allows(state, [page])]).toEqual([page, true]);
+      }
+    }
   });
 
   // R3 T185: the privacy policy is reached as the Terms are, before and after sign-in.

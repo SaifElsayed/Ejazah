@@ -49,11 +49,10 @@ export function CredentialRow({
           icon={{ name: icon, size: 'sm' }}
           tone={credential.status === 'approved' ? 'accent' : 'default'}
           size="sm"
-          round
         />
       }
       label={
-        <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
+        <View style={{ gap: tokens.space.half }}>
           <Text weight="medium">
             {byRiwaya ? t('common.format.ijazahIn', { riwaya: name }) : name}
           </Text>
@@ -64,7 +63,7 @@ export function CredentialRow({
       }
       {...(badge === undefined
         ? {}
-        : { value: <Badge label={t(badge.label)} tone={badge.tone} /> })}
+        : { value: <Badge label={t(badge.label)} tone={badge.tone} pill={false} /> })}
       onPress={onPress}
     />
   );

@@ -11,12 +11,17 @@ import { renderRouter } from 'expo-router/testing-library';
 import { Text } from 'react-native';
 
 import { Button } from '../design/primitives';
+import { tokens } from '../design/tokens';
 import { setLocale } from '../i18n';
 import { legalPageUrl } from '../lib/legal-pages';
 
 const mockOpenBrowser = jest.fn(async (_url: string) => ({ type: 'opened' }));
+const mockOptions = jest.fn();
 jest.mock('expo-web-browser', () => ({
-  openBrowserAsync: (url: string) => mockOpenBrowser(url),
+  openBrowserAsync: (url: string, options: unknown) => {
+    mockOptions(options);
+    return mockOpenBrowser(url);
+  },
 }));
 
 // The modal page of before (a WebView) says so if it is drawn, so its absence is seen; the
@@ -52,6 +57,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete process.env['EXPO_PUBLIC_API_URL'];
+  delete process.env['EXPO_PUBLIC_WEB_URL'];
 });
 
 describe('the legal pages in an in-app browser tab (R1 T208)', () => {
@@ -64,6 +70,11 @@ describe('the legal pages in an in-app browser tab (R1 T208)', () => {
     await waitFor(() => expect(mockOpenBrowser).toHaveBeenCalledWith(url));
     expect(mockOpenBrowser).toHaveBeenCalledTimes(1);
     expect(screen.queryByText('web view')).toBeNull();
+    // 002:T264: over the app, in its own task, the bar in the page's colour.
+    expect(mockOptions).toHaveBeenCalledWith({
+      createTask: false,
+      toolbarColor: tokens.color.light.bg,
+    });
   });
 
   it('leaves the route once the tab is open, back where the link was', async () => {
@@ -78,5 +89,17 @@ describe('the legal pages in an in-app browser tab (R1 T208)', () => {
       'https://api.test/privacy?lang=en&theme=dark',
     );
     expect(legalPageUrl('terms', 'ar', 'light')).toBe('https://api.test/terms?lang=ar&theme=light');
+  });
+
+  // 002:T267
+  it('opens them on the public site where the build names one', () => {
+    process.env['EXPO_PUBLIC_WEB_URL'] = 'https://site.test/';
+    expect(legalPageUrl('privacy', 'ar', 'light')).toBe(
+      'https://site.test/privacy?lang=ar&theme=light',
+    );
+    process.env['EXPO_PUBLIC_WEB_URL'] = '';
+    expect(legalPageUrl('privacy', 'ar', 'light')).toBe(
+      'https://api.test/privacy?lang=ar&theme=light',
+    );
   });
 });

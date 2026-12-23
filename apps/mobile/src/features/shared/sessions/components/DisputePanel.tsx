@@ -51,12 +51,14 @@ export function DisputePanel({
   return (
     <View style={{ gap: tokens.space['4'] }}>
       {dispute === undefined ? null : (
-        <Text>{t(rulingOf(dispute, session, viewer), { gender: me.gender ?? 'male' })}</Text>
+        <Text variant="callout">
+          {t(rulingOf(dispute, session, viewer), { viewer, gender: me.gender ?? 'male' })}
+        </Text>
       )}
       {dispute?.note === undefined ? null : (
         <Section title={t('session.dispute.noteTitle')}>
           <Card variant="surface">
-            <Text>{dispute.note}</Text>
+            <Text variant="callout">{dispute.note}</Text>
           </Card>
         </Section>
       )}
@@ -102,7 +104,7 @@ function SupportRow() {
       <List>
         <ListRow
           label={t('session.dispute.support')}
-          leading={<Icon name="mail" tone="muted" />}
+          leading={<Icon name="mail" />}
           onPress={support.write}
         />
       </List>
@@ -129,7 +131,7 @@ function RaiseControl({
       <View style={{ gap: tokens.space['3'] }}>
         {closes === undefined ? null : (
           <View style={{ gap: tokens.space['1'] }}>
-            <Text tone="muted">
+            <Text variant="callout" tone="muted">
               {t('session.dispute.until', {
                 date: t('common.format.dateTime', {
                   date: format.weekdayDate(closes, viewerZone),

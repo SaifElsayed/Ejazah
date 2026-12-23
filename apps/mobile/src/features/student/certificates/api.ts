@@ -6,10 +6,10 @@
 // decides, this asks.
 import type { CertificateItem, CertificatesListOutput } from '@ijazah/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { openBrowserAsync } from 'expo-web-browser';
 import { useState } from 'react';
 
 import { useApi } from '../../../lib/api';
+import { openTab } from '../../../lib/browser-tab';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 
@@ -99,7 +99,7 @@ export function useOpenCertificate(): OpenCertificate {
       setFailure(null);
       try {
         const { link } = await client.api.certificates.link.query({ ijazahId });
-        await openBrowserAsync(link);
+        await openTab(link);
       } catch (caught: unknown) {
         setFailure(certificateLinkRefusal(caught));
         if (errorCodeOf(caught) === 'CONFLICT') {

@@ -10,7 +10,7 @@
 import type { MakeupTime, MakeupTimesListOutput } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { IconButton, List, ListRow, Text } from '../../../../design/primitives';
+import { IconButton, List, ListRow, Note, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
@@ -56,7 +56,7 @@ export function MakeupTimesList({
                 {...(time.nextBooked !== null
                   ? {
                       value: t('teacher.makeupTimes.bookedOn', {
-                        date: format.calendarDate(time.nextBooked),
+                        date: format.calendarDay(time.nextBooked),
                       }),
                     }
                   : {})}
@@ -79,9 +79,7 @@ export function MakeupTimesList({
           })}
         </List>
       )}
-      <Text variant="caption" tone="muted">
-        {t('teacher.makeupTimes.line', { count: list.minimum })}
-      </Text>
+      <Note>{t('teacher.makeupTimes.line', { count: list.minimum })}</Note>
     </View>
   );
 }

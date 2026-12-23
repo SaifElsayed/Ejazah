@@ -173,8 +173,9 @@ describe('TeacherEnrollment (FR-391, FR-393)', () => {
       }
       const fifth = formatWeekdayDate(SESSIONS[4]!.startsAt, CAIRO, locale);
       expect(screen.queryAllByText(new RegExp(fifth))).toHaveLength(0);
-      const upcomingBadge = said(direction, 'status.session.scheduled');
-      expect(screen.getAllByText(upcomingBadge)).toHaveLength(4);
+      // 002:T258: only the next one says so.
+      const upcomingBadge = said(direction, 'common.enrollmentDetails.upcoming');
+      expect(screen.getAllByText(upcomingBadge)).toHaveLength(1);
       // Phase 3's and later rows are not drawn: no cancellation, no settlement. The chat's entry is
       // drawn since 004:T045 (features/teacher/chat/chat.spec.tsx).
       expect(screen.queryByText(said(direction, 'teacher.enrollment.requestCancel'))).toBeNull();

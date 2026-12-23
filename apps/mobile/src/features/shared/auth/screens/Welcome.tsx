@@ -24,6 +24,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { BANNED_ROUTE, ONBOARDING_RESTART_PROBLEM, type SignInProvider, useAuthApi } from '../api';
 import { devSignInEnabled } from '../dev-sign-in';
 
@@ -45,7 +46,7 @@ export function Welcome() {
     setBusy(provider);
     try {
       const outcome = await auth.withProvider(provider);
-      if (outcome.kind === 'onboarding') router.push('/(auth)/role');
+      if (outcome.kind === 'onboarding') openPage('/(auth)/role');
       if (outcome.kind === 'banned') router.replace(BANNED_ROUTE);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'auth.welcome.failed'));
@@ -73,7 +74,8 @@ export function Welcome() {
             <Text variant="title-3" align="center">
               {t('auth.welcome.tagline')}
             </Text>
-            <View style={{ gap: tokens.space['3'] }}>
+            {/* The three as one group in the page's middle, their icons under each other. */}
+            <View style={{ gap: tokens.space['3'], alignSelf: 'center', maxWidth: '100%' }}>
               <Feature icon="award" tone="accent" text={t('auth.welcome.feature.isnad')} />
               <Feature icon="users" tone="muted" text={t('auth.welcome.feature.gender')} />
               <Feature icon="split" tone="muted" text={t('auth.welcome.feature.tracks')} />
@@ -81,9 +83,12 @@ export function Welcome() {
           </Animated.View>
         </View>
         {failure !== null ? (
-          <Banner icon={{ name: 'alert-circle' }} tone="danger">
-            {t(failure.key, failure.values)}
-          </Banner>
+          // Clear of the foot, which fades the end of the page.
+          <View style={{ paddingBottom: tokens.layout.fade }}>
+            <Banner icon={{ name: 'alert-circle' }} tone="danger">
+              {t(failure.key, failure.values)}
+            </Banner>
+          </View>
         ) : null}
       </View>
       <Animated.View style={departure.ways}>
@@ -114,7 +119,7 @@ export function Welcome() {
             icon={{ name: 'mail' }}
             layout="block"
             disabled={busy !== null}
-            onPress={() => departure.leave(() => router.push('/(auth)/email-sign-in'))}
+            onPress={() => departure.leave(() => openPage('/(auth)/email-sign-in'))}
           />
           {devSignInEnabled() ? (
             <Button
@@ -148,16 +153,26 @@ const DEPARTURE = {
 
 /**
  * The welcome leaving for the email sign-in: `leave(then)` moves the logo out as drawn, then calls
- * `then`; with reduce-motion on nothing moves and `then` runs at once. The welcome is whole again
- * whenever it is shown.
+ * `then`; with reduce-motion on nothing moves and `then` runs at once. Shown again, the welcome comes
+ * back the way it left.
  */
 function useDeparture() {
   const progress = useRef(new Animated.Value(0)).current;
   const leaving = useRef(false);
   useFocusEffect(
     useCallback(() => {
+      if (!leaving.current) {
+        progress.setValue(0);
+        return;
+      }
+      // T260: back from the email sign-in it comes in as it left, not at once.
       leaving.current = false;
-      progress.setValue(0);
+      Animated.timing(progress, {
+        toValue: 0,
+        duration: DEPARTURE.ms,
+        easing: Easing.bezier(...DEPARTURE.easing),
+        useNativeDriver: true,
+      }).start();
     }, [progress]),
   );
   const leave = (then: () => void) => {
@@ -216,7 +231,7 @@ function Feature({
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
       <Icon name={icon} tone={tone} />
-      <View style={{ flex: 1, minWidth: 0 }}>
+      <View style={{ flexShrink: 1, minWidth: 0 }}>
         <Text tone="muted">{text}</Text>
       </View>
     </View>

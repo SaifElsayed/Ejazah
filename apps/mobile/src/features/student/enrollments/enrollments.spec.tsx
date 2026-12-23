@@ -59,12 +59,15 @@ const mockBack = jest.fn();
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: {
+    setParams: jest.fn(),
     push: (route: unknown) => mockPush(route),
     navigate: (route: unknown) => mockNavigate(route),
     replace: (route: unknown) => mockNavigate(route),
     back: () => mockBack(),
   },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 type Direction = 'rtl' | 'ltr';
@@ -228,13 +231,12 @@ const ijazahIn = (direction: Direction) =>
 const rateLimited = (seconds: string) =>
   apiError('RATE_LIMITED', [{ path: 'retryAfterSeconds', code: seconds }]);
 
-/** A session's line in `zone`, as the cards, the home and the detail write it (FR-393). */
-const when = (direction: Direction, session: ListedSession, zone: string) => {
+/** 002:T258: a listed session's line, its start in `zone`, named by its city as there are two. */
+const lineOf = (direction: Direction, session: ListedSession, zone: string) => {
   const locale = localeOf(direction);
-  return said(direction, 'student.enrollments.sessionTime', {
+  return said(direction, 'session.pre.timeIn', {
     date: formatWeekdayDate(session.startsAt, zone, locale),
-    start: formatTime(session.startsAt, zone, locale),
-    end: formatTime(session.endsAt, zone, locale),
+    time: formatTime(session.startsAt, zone, locale),
     city: cityOf(zone, locale) ?? zone,
   });
 };
@@ -243,7 +245,7 @@ const when = (direction: Direction, session: ListedSession, zone: string) => {
 const firstLine = () =>
   ar('student.enrollments.card.nextLine', {
     when: ar('common.format.dateTime', {
-      date: formatDate(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
+      date: formatWeekdayDate(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
       time: formatTime(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
     }),
   });
@@ -312,7 +314,7 @@ describe('Enrollments', () => {
         screen.getByText(
           said(direction, 'student.enrollments.card.nextLine', {
             when: said(direction, 'common.format.dateTime', {
-              date: formatDate(third.startsAt, STUDENT_ZONE, locale),
+              date: formatWeekdayDate(third.startsAt, STUDENT_ZONE, locale),
               time: formatTime(third.startsAt, STUDENT_ZONE, locale),
             }),
           }),
@@ -355,7 +357,7 @@ describe('Enrollments', () => {
       await screen.findByText(
         ar('student.enrollments.card.nextLine', {
           when: ar('common.format.dateTime', {
-            date: formatDate(first.startsAt, STUDENT_ZONE, 'ar'),
+            date: formatWeekdayDate(first.startsAt, STUDENT_ZONE, 'ar'),
             time: formatTime(first.startsAt, STUDENT_ZONE, 'ar'),
           }),
         }),
@@ -364,7 +366,7 @@ describe('Enrollments', () => {
     expect(screen.queryByText(ar('student.enrollments.card.firstSession'))).toBeNull();
   });
 
-  it('opens an enrollment’s detail from its card and the ended tab from «منتهية»', async () => {
+  it('opens an enrollment’s detail from its card, and «منتهية» in the page itself (002:T266)', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(ongoing));
     await renderIn('rtl', within(<Enrollments />)());
     await fireEvent.press(await screen.findByText(TEACHER));
@@ -373,7 +375,10 @@ describe('Enrollments', () => {
       params: { id: ENROLLMENT_ID },
     });
     await fireEvent.press(screen.getByRole('tab', { name: ar('student.enrollments.tabs.ended') }));
-    expect(mockPush).toHaveBeenCalledWith('/(student)/enrollments/ended');
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockApi.api.enrollments.list.query).toHaveBeenCalledWith({ tab: 'ended' }),
+    );
   });
 
   it('a Confirming enrollment: its badge, read every confirmingPollSeconds, until it is confirmed', async () => {
@@ -526,49 +531,56 @@ describe('Enrollments', () => {
 describe('EnrollmentsEnded', () => {
   it('draws each ended enrollment with the date it completed', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(completed));
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      const locale = localeOf(direction);
-      expect(
-        await screen.findByText(
-          said(direction, 'student.enrollments.card.completedOn', {
-            teacher: TEACHER,
-            date: formatDate(last.startsAt, STUDENT_ZONE, locale),
-          }),
-        ),
-      ).toBeTruthy();
-      // 002:T237: a completed one draws no badge; «اكتمل {date}» and «تمت 8 من 8» say it.
-      expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
-      expect(
-        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 })),
-      ).toBeTruthy();
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        const locale = localeOf(direction);
+        expect(
+          await screen.findByText(
+            said(direction, 'student.enrollments.card.completedOn', {
+              teacher: TEACHER,
+              date: formatDate(last.startsAt, STUDENT_ZONE, locale),
+            }),
+          ),
+        ).toBeTruthy();
+        // 002:T237: a completed one draws no badge; «اكتمل {date}» and «تمت 8 من 8» say it.
+        expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
+        expect(
+          screen.getByText(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 })),
+        ).toBeTruthy();
+      },
+    );
     expect(mockApi.api.enrollments.list.query).toHaveBeenCalledWith({ tab: 'ended' });
-    await renderIn('ltr', within(<EnrollmentsEnded />)());
+    const onTab = jest.fn();
+    await renderIn('ltr', within(<EnrollmentsEnded onTab={onTab} />)());
     await fireEvent.press(await screen.findByRole('tab', { name: 'Active' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/(student)/(tabs)/enrollments');
+    expect(onTab).toHaveBeenCalledWith('active');
   });
 
   it('names a deleted teacher by the stand-in text in the date it completed (T007, FR-426)', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(
       list({ ...completed, teacher: deletedTeacher }),
     );
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      expect(
-        await screen.findByText(
-          said(direction, 'student.enrollments.card.completedOn', {
-            teacher: said(direction, 'common.party.deletedTeacher'),
-            date: formatDate(last.startsAt, STUDENT_ZONE, localeOf(direction)),
-          }),
-        ),
-      ).toBeTruthy();
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'student.enrollments.card.completedOn', {
+              teacher: said(direction, 'common.party.deletedTeacher'),
+              date: formatDate(last.startsAt, STUDENT_ZONE, localeOf(direction)),
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
   });
 
   it('asks the next page with the cursor the last answered', async () => {
     mockApi.api.enrollments.list.query
       .mockResolvedValueOnce({ items: [completed], nextCursor: ENDED_ID })
       .mockResolvedValueOnce(list({ ...completed, enrollmentId: ENROLLMENT_ID }));
-    await renderIn('rtl', within(<EnrollmentsEnded />)());
+    await renderIn('rtl', within(<EnrollmentsEnded onTab={jest.fn()} />)());
     const line = ar('student.enrollments.card.completedOn', {
       teacher: TEACHER,
       date: formatDate(last.startsAt, STUDENT_ZONE, 'ar'),
@@ -584,15 +596,20 @@ describe('EnrollmentsEnded', () => {
 
   it('none ended: EnrollmentsEndedEmpty under the tabs', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list());
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      expect(
-        await screen.findByText(said(direction, 'student.enrollments.endedEmpty.title')),
-      ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollments.endedEmpty.text'))).toBeTruthy();
-      expect(
-        screen.getByRole('tab', { name: said(direction, 'student.enrollments.tabs.active') }),
-      ).toBeTruthy();
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.enrollments.endedEmpty.title')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.enrollments.endedEmpty.text')),
+        ).toBeTruthy();
+        expect(
+          screen.getByRole('tab', { name: said(direction, 'student.enrollments.tabs.active') }),
+        ).toBeTruthy();
+      },
+    );
   });
 
   it('a failed read on opening, with an earlier answer cached: the retry state, never the cached answer', async () => {
@@ -601,7 +618,7 @@ describe('EnrollmentsEnded', () => {
       pageParams: [undefined],
     });
     mockApi.api.enrollments.list.query.mockRejectedValue(apiError('INTERNAL_SERVER_ERROR'));
-    await renderIn('rtl', within(<EnrollmentsEnded />)());
+    await renderIn('rtl', within(<EnrollmentsEnded onTab={jest.fn()} />)());
     expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
     expect(screen.queryByText(ar('status.enrollment.completed'))).toBeNull();
   });
@@ -621,8 +638,9 @@ describe('EnrollmentDetail', () => {
       const locale = localeOf(direction);
       expect(await screen.findByText(TEACHER)).toBeTruthy();
       expect(screen.getByText(said(direction, 'student.enrollmentDetail.title'))).toBeTruthy();
+      // 002:T258: a running one says its track, no status.
       expect(screen.getByText(said(direction, 'common.track.ijazahTrack'))).toBeTruthy();
-      expect(screen.getByText(said(direction, 'status.enrollment.confirmed'))).toBeTruthy();
+      expect(screen.queryByText(said(direction, 'status.enrollment.confirmed'))).toBeNull();
       for (const zone of [STUDENT_ZONE, TEACHER_ZONE]) {
         expect(
           screen.getByText(
@@ -634,10 +652,10 @@ describe('EnrollmentDetail', () => {
           ),
         ).toBeTruthy();
       }
-      // 003:T140: the counts gave way to the bar «{n} من {m}», and the list to at most 4 upcoming
+      // 003:T140: the counts gave way to the bar «تمت {n} من {m}», and the list to at most 4 upcoming
       // sessions, each by its day (never its stored number); the past ones are under «كل الحلقات».
       expect(
-        screen.getByText(said(direction, 'common.format.progress', { done: 3, total: 8 })),
+        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 2, total: 8 })),
       ).toBeTruthy();
       expect(
         screen.getByRole('header', {
@@ -645,13 +663,15 @@ describe('EnrollmentDetail', () => {
         }),
       ).toBeTruthy();
       for (const session of sessions.slice(2, 6)) {
-        expect(screen.getAllByText(when(direction, session, TEACHER_ZONE)).length).toBeGreaterThan(
-          0,
-        );
+        expect(
+          screen.getAllByText(lineOf(direction, session, TEACHER_ZONE)).length,
+        ).toBeGreaterThan(0);
       }
-      expect(screen.queryAllByText(when(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
+      expect(screen.queryAllByText(lineOf(direction, sessions[6]!, TEACHER_ZONE))).toHaveLength(0);
       expect(screen.queryByText(said(direction, 'status.session.done'))).toBeNull();
-      expect(screen.getAllByText(said(direction, 'status.session.scheduled'))).toHaveLength(4);
+      expect(
+        screen.getAllByText(said(direction, 'common.enrollmentDetails.upcoming')),
+      ).toHaveLength(1);
     });
     expect(mockApi.api.enrollments.get.query).toHaveBeenCalledWith({
       enrollmentId: ENROLLMENT_ID,

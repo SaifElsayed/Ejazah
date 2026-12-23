@@ -630,6 +630,8 @@ export const exemptProcedures: readonly Exemption[] = [
   // T005 of specs/005-certification (rule d): the caller's own push token; answers nothing.
   { path: 'account.pushToken.register', reason: OWN_ACCOUNT },
   { path: 'account.pushToken.remove', reason: OWN_ACCOUNT },
+  // 002:T263: the caller's own photo; answers nothing.
+  { path: 'account.removePhoto', reason: OWN_ACCOUNT },
   { path: 'account.reportDeviceTimezone', reason: OWN_ACCOUNT },
   { path: 'account.setLanguage', reason: OWN_ACCOUNT },
   { path: 'account.setTimezone', reason: OWN_ACCOUNT },

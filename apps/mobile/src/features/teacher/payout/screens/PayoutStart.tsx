@@ -11,14 +11,7 @@ import * as Crypto from 'expo-crypto';
 import { router } from 'expo-router';
 import { useState } from 'react';
 
-import {
-  ActionBar,
-  Banner,
-  Button,
-  IconTile,
-  PageIntro,
-  Text,
-} from '../../../../design/primitives';
+import { ActionBar, Banner, Button, StateHero, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { StackScreen } from '../../../shared/screen';
@@ -66,9 +59,13 @@ export function PayoutStart({ afterRegister }: { readonly afterRegister?: () => 
           }
         : {})}
     >
-      <IconTile icon={{ name: 'landmark' }} tone="neutral" size="xl" />
-      <PageIntro title={t('teacher.payout.start.heading')} lede={t('teacher.payout.start.lede')} />
-      <Text variant="caption" tone="muted">
+      <StateHero
+        icon="landmark"
+        tone="neutral"
+        title={t('teacher.payout.start.heading')}
+        lede={t('teacher.payout.start.lede')}
+      />
+      <Text variant="caption" tone="muted" align="center">
         {t('teacher.payout.honest.setupNote')}
       </Text>
       {failure !== null ? (

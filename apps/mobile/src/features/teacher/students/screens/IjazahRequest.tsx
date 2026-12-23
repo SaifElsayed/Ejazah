@@ -2,7 +2,7 @@
 // `.previewImage` and `.send`): the ijazah request of an ended ijazah-track enrollment.
 // 002:T240 (diff D #34 to #39; frames te37 to te42): a page of its own, no longer a sheet, in two steps.
 // «البيانات»: the student, the name on the certificate, the riwaya and the chain, all read from `preview`,
-// and the completion date, the day of the last session held unless changed (`CompletionDateLists`).
+// and the completion date, the day of the last session held unless changed (`DateSheet`).
 // «المعاينة»: the certificate's picture (T036) or its text when it could not be drawn, «إرسال الطلب» held
 // until either. «السند» opens from both steps. Then a result: «أُرسل طلب الإجازة», or «أضف توقيعك أولًا»
 // when the server finds no signature, whichever call it refused. Any other refusal is said on its step.
@@ -12,19 +12,19 @@
 import type { IjazahRequestsSendOutput, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import { calendarDateOfPicked } from '@ijazah/time/calendar';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { BackHandler, View } from 'react-native';
 
 import {
-  Avatar,
   Banner,
   Button,
   Card,
   List,
   ListRow,
   NavHeader,
+  Note,
+  PersonHead,
   ResultScreen,
-  Sheet,
   Skeleton,
   StepHeader,
   StickyFooter,
@@ -40,7 +40,7 @@ import { NotLoaded } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { SIGNATURE_ROUTE } from '../../signature/navigation';
 import { enrollmentQueryKey, isEnrollmentId, useTeacherEnrollment } from '../api';
-import { CompletionDateLists } from '../components/CompletionDateLists';
+import { DateSheet } from '../../../shared/onboarding/components/DateSheet';
 import {
   LargePicture,
   PagePicture,
@@ -49,7 +49,7 @@ import {
   RequestChain,
   useRiwayaLine,
 } from '../components/IjazahRequestPages';
-import { initialOf } from '../components/StudentRow';
+import { initialOf } from '../../../shared/account';
 import {
   isRefusal,
   type RequestFailure,
@@ -243,12 +243,8 @@ function RequestPages({ enrollment }: { readonly enrollment: TeacherStudentsGetO
                 <PagePicture page={page} certificate={certificate} subject={subject} width="100%" />
               </Card>
             ))}
-            <Text variant="caption" tone="muted">
-              {t('teacher.ijazahRequest.previewNote')}
-            </Text>
-            <Text variant="caption" tone="muted">
-              {t('teacher.ijazahRequest.chainCorrection')}
-            </Text>
+            <Note>{t('teacher.ijazahRequest.previewNote')}</Note>
+            <Note>{t('teacher.ijazahRequest.chainCorrection')}</Note>
             <List>
               <ListRow label={t('teacher.ijazahRequest.chain')} onPress={openChain} />
             </List>
@@ -298,21 +294,17 @@ function RequestPages({ enrollment }: { readonly enrollment: TeacherStudentsGetO
         <Refused failure={readFailure} />
       )}
       {choosing ? (
-        <Sheet
-          open
-          onClose={() => setChoosing(false)}
+        <DateSheet
           title={t('teacher.ijazahRequest.completionDate')}
-        >
-          <CompletionDateLists
-            initial={completionDate}
-            earliest={earliest !== undefined && earliest < today ? earliest : today}
-            latest={today}
-            onDone={(date) => {
-              setCompletionDate(date);
-              setChoosing(false);
-            }}
-          />
-        </Sheet>
+          initial={completionDate}
+          earliest={earliest !== undefined && earliest < today ? earliest : today}
+          latest={today}
+          onDone={(date) => {
+            setCompletionDate(date);
+            setChoosing(false);
+          }}
+          onClose={() => setChoosing(false)}
+        />
       ) : null}
     </StackScreen>
   );
@@ -378,42 +370,44 @@ function Details({
   // The student's gender is the teacher's own (ADR 0006).
   const gender = useMe().data?.gender ?? 'male';
   const last = lastHeld(enrollment);
+  const date = (
+    <ListRow
+      label={t('teacher.ijazahRequest.completionDate')}
+      value={format.calendarDate(completionDate)}
+      onPress={onDate}
+    />
+  );
   return (
     <>
       <Card>
-        <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
-          <Avatar initials={initialOf(avatarNameOf(enrollment.student))} size="lg" />
-          <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>
-            <Text variant="headline">{student}</Text>
-            {last === undefined ? null : (
-              <Text variant="caption" tone="muted">
-                {t('teacher.ijazahRequest.enrollmentMeta', {
+        <PersonHead
+          initials={initialOf(avatarNameOf(enrollment.student))}
+          name={student}
+          {...(last === undefined
+            ? {}
+            : {
+                line: t('teacher.ijazahRequest.enrollmentMeta', {
                   track: t('common.track.ijazahTrack'),
                   count: enrollment.summary.sessionCount,
                   date: format.date(last.startsAt, last.timezone),
-                })}
-              </Text>
-            )}
-          </View>
-        </View>
+                }),
+              })}
+        />
       </Card>
       {reading ? <Skeleton shape="block" /> : null}
-      <List>
-        {certificate === undefined ? null : (
-          <CertificateRows certificate={certificate} onChain={onChain} />
-        )}
-        <ListRow
-          label={t('teacher.ijazahRequest.completionDate')}
-          value={format.calendarDate(completionDate)}
-          onPress={onDate}
-        />
-      </List>
+      {certificate === undefined ? (
+        <List>{date}</List>
+      ) : (
+        <CertificateRows certificate={certificate} onChain={onChain}>
+          {date}
+        </CertificateRows>
+      )}
       {certificate === undefined ? null : (
-        <Text variant="caption" tone="muted">
+        <Note>
           {certificate.studentName === null
             ? t('teacher.ijazahRequest.detailsNoteNoName')
             : t('teacher.ijazahRequest.detailsNote', { gender })}
-        </Text>
+        </Note>
       )}
     </>
   );
@@ -421,45 +415,33 @@ function Details({
 
 type Certificate = NonNullable<ReturnType<typeof useIjazahPreview>['data']>;
 
+/** The list itself, so a divider stands between every two of its rows; the completion date is its last. */
 function CertificateRows({
   certificate,
   onChain,
+  children,
 }: {
   readonly certificate: Certificate;
   readonly onChain: () => void;
+  readonly children: ReactNode;
 }) {
   const t = useT();
   const riwaya = useRiwayaLine(certificate);
   return (
-    <>
-      <TwoLines
-        title={t('teacher.ijazahRequest.student')}
-        line={certificate.studentName ?? t('teacher.ijazahRequest.studentMissing')}
+    <List>
+      <ListRow
+        label={t('teacher.ijazahRequest.student')}
+        value={certificate.studentName ?? t('teacher.ijazahRequest.studentMissing')}
       />
-      <TwoLines title={t('teacher.ijazahRequest.riwaya')} line={riwaya} />
+      <ListRow label={t('teacher.ijazahRequest.riwaya')} value={riwaya} />
       <ListRow
         label={t('teacher.ijazahRequest.chain')}
         // The teacher appended (FR-ISNAD-7).
         value={t('common.unit.generations', { count: certificate.chain.length })}
         onPress={onChain}
       />
-    </>
-  );
-}
-
-/** A row whose value may be long (a full name, a riwaya with its tariq): under its label. */
-function TwoLines({ title, line }: { readonly title: string; readonly line: string }) {
-  return (
-    <ListRow
-      label={
-        <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
-          <Text variant="caption" tone="muted">
-            {title}
-          </Text>
-          <Text>{line}</Text>
-        </View>
-      }
-    />
+      {children}
+    </List>
   );
 }
 

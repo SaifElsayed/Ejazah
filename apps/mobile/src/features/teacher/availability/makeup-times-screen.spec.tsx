@@ -19,7 +19,7 @@ import { inBothDirections, renderIn } from '../../../design/primitives/__tests__
 import { type MessageKey, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
 import {
-  formatCalendarDate,
+  formatCalendarDay,
   formatCalendarWeekdayDate,
   formatWallClock,
   formatWeekday,
@@ -215,7 +215,7 @@ describe('The make-up times', () => {
         expect(
           screen.getByText(
             said(direction, 'teacher.makeupTimes.bookedOn', {
-              date: formatCalendarDate('2026-12-05', localeOf(direction)),
+              date: formatCalendarDay('2026-12-05', localeOf(direction)),
             }),
           ),
         ).toBeTruthy();
@@ -355,7 +355,7 @@ describe('The make-up times', () => {
       await fireEvent.press(
         await screen.findByRole('button', { name: deleteName(direction, WED20) }),
       );
-      expect(await screen.findByText(title)).toBeTruthy();
+      expect(await screen.findByRole('header', { name: title })).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'teacher.makeupTimes.deleteSheet.text')),
       ).toBeTruthy();

@@ -125,6 +125,8 @@ const said = (
 ) => translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: Record<string, string | number>) =>
   translate('ar', key, values);
+/** T260: the riwaya is a list's row, named by its label and what is chosen. */
+const RIWAYA_ROW = new RegExp(ar('teacher.application.ijazahs.riwaya'));
 
 let queries: QueryClient;
 const withQueries = (ui: () => ReactElement) => () => (
@@ -323,9 +325,7 @@ describe('ApplyIjazah (002:T209: the ijazahs by riwaya, up to the cap)', () => {
     await fireEvent.press(send());
     expect(mockApi.api.teacher.application.submit.mutate).not.toHaveBeenCalled();
 
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
-    );
+    await fireEvent.press(await screen.findByRole('button', { name: RIWAYA_ROW }));
     await fireEvent.press(await screen.findByText(HAFS.nameAr));
     await fireEvent.press(screen.getByText(ar('teacher.application.ijazahs.uploadIn')));
     expect(
@@ -348,9 +348,7 @@ describe('ApplyIjazah (002:T209: the ijazahs by riwaya, up to the cap)', () => {
   it('offers the riwayat of the list in the picker, and no upload before a riwaya is chosen', async () => {
     ready(['ijazah_track']);
     await renderIn('rtl', withQueries(() => <ApplyIjazah />)());
-    await fireEvent.press(
-      await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
-    );
+    await fireEvent.press(await screen.findByRole('button', { name: RIWAYA_ROW }));
     expect(await screen.findByText(HAFS.nameAr)).toBeTruthy();
     expect(screen.getByText(SHUBA.nameAr)).toBeTruthy();
     expect(screen.queryByText(ar('teacher.application.ijazahs.uploadIn'))).toBeNull();
@@ -372,15 +370,11 @@ describe('ApplyIjazah (002:T209: the ijazahs by riwaya, up to the cap)', () => {
     expect(
       await screen.findAllByText(ar('teacher.application.ijazahs.item', { riwaya: HAFS.nameAr })),
     ).toHaveLength(2);
-    expect(
-      screen.queryByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: RIWAYA_ROW })).toBeNull();
 
     await fireEvent.press(screen.getAllByRole('button', { name: ar('common.action.delete') })[0]!);
     expect(getApplication().ijazahs).toHaveLength(2);
-    expect(
-      await screen.findByRole('button', { name: ar('teacher.application.ijazahs.riwaya') }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('button', { name: RIWAYA_ROW })).toBeTruthy();
   });
 
   it('reapplies after a rejection through `reapply`, with no key', async () => {
@@ -541,14 +535,16 @@ describe('ApplicationStatus (FR-152)', () => {
     mockNavigate.mockReset();
     await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
     await fireEvent.press(await screen.findByText(ar('teacher.application.approved.packages')));
-    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/(tabs)/packages'));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/packages'));
     mockNavigate.mockReset();
     await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
     await fireEvent.press(await screen.findByText(ar('teacher.application.approved.payout')));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout'));
-    const before = mockNavigate.mock.calls.length;
-    await fireEvent.press(screen.getByText(ar('teacher.application.approved.profile')));
-    expect(mockNavigate).toHaveBeenCalledTimes(before);
+    // 002:T266 (PR #185 r1 m14): «أكمل ملفك العام» opens the profile.
+    mockNavigate.mockReset();
+    await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
+    await fireEvent.press(await screen.findByText(ar('teacher.application.approved.profile')));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/profile'));
   });
 
   // T255 (SRS DEC-169): with trial payments no gateway can take an account, so nothing asks for one.
@@ -600,7 +596,10 @@ describe('ApplicationStatus (FR-152)', () => {
     mockNavigate.mockReset();
     await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
     await fireEvent.press(await screen.findByText(ar('teacher.application.approved.packages')));
-    await waitFor(() => expect(mockNavigate.mock.calls).toEqual([['/(teacher)/(tabs)/packages']]));
+    // «باقاتي» is a page over the tabs too (T257), so its «رجوع» leads to them.
+    await waitFor(() =>
+      expect(mockNavigate.mock.calls).toEqual([['/(teacher)/(tabs)'], ['/(teacher)/packages']]),
+    );
   });
 
   it('sends a person with no application to its first step', async () => {

@@ -5,10 +5,9 @@
 // opens the ijazah step; with مسار الحفظ alone that step is skipped and «إرسال الطلب» sends the
 // application from here, with no ijazah.
 // 002:T243 (te5): no title of its own; the document is an upload row (`IdentityRow`).
-import { router } from 'expo-router';
-
 import { ActionBar, Banner, Button } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { IdentityRow } from '../components/PdfRow';
 import { StepsHeader } from '../components/StepsHeader';
@@ -38,7 +37,7 @@ export function ApplyDocuments() {
               label={t('teacher.application.documents.next')}
               layout="block"
               disabled={draft.identity === undefined}
-              onPress={() => router.push('/(teacher)/application/ijazahs')}
+              onPress={() => openPage('/(teacher)/application/ijazahs')}
             />
           )}
         </ActionBar>

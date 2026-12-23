@@ -124,11 +124,11 @@ describe('«تأجيل حلقة التقييم» (aspost)', () => {
     student: {
       male: [
         'من مواعيد التعويض عند الشيخ، خلال 7 أيام',
-        "From the teacher's make-up times, within 7 days",
+        "From the Shaykh's make-up times, within 7 days",
       ],
       female: [
         'من مواعيد التعويض عند المعلمة، خلال 7 أيام',
-        "From the teacher's make-up times, within 7 days",
+        "From the Muallimah's make-up times, within 7 days",
       ],
     },
     teacher: {
@@ -136,10 +136,19 @@ describe('«تأجيل حلقة التقييم» (aspost)', () => {
       female: ['من مواعيد التعويض عندك، خلال 7 أيام', 'From your make-up times, within 7 days'],
     },
   };
+  // PR #185 r1, M16: the student reads the teacher's title before the name.
+  const STUDENT = ['يوسف أحمد', 'يوسف أحمد'] as const;
+  const WITH: Readonly<Record<Viewer, Readonly<Record<Gender, readonly [string, string]>>>> = {
+    student: {
+      male: ['الشيخ يوسف أحمد', 'Shaykh يوسف أحمد'],
+      female: ['المعلمة يوسف أحمد', 'Muallimah يوسف أحمد'],
+    },
+    teacher: { male: STUDENT, female: STUDENT },
+  };
   const READS: Readonly<Record<Viewer, Readonly<Record<Gender, readonly [string, string]>>>> = {
     student: {
-      male: ['يظهر السبب للشيخ.', 'The teacher sees the reason.'],
-      female: ['يظهر السبب للمعلمة.', 'The teacher sees the reason.'],
+      male: ['يظهر السبب للشيخ.', 'The Shaykh sees the reason.'],
+      female: ['يظهر السبب للمعلمة.', 'The Muallimah sees the reason.'],
     },
     teacher: {
       male: ['يظهر السبب للطالب.', 'The student sees the reason.'],
@@ -157,7 +166,11 @@ describe('«تأجيل حلقة التقييم» (aspost)', () => {
         await screen.findAllByRole('radio');
         const drawn = texts();
         const wanted = [
-          by(direction, 'حلقة التقييم مع يوسف أحمد', 'The assessment session with يوسف أحمد'),
+          by(
+            direction,
+            `حلقة التقييم مع ${WITH[viewer][gender][0]}`,
+            `The assessment session with ${WITH[viewer][gender][1]}`,
+          ),
           by(
             direction,
             'يمكن لكل طرف تأجيلها مرة واحدة، قبل موعدها بـ 12 ساعة على الأقل.',
@@ -225,7 +238,8 @@ describe('«حلقة التقييم لم تتم: طلب إعادتها» (asredo
         const locale = localeOf(direction);
         const date = unmarked(formatDate('2026-11-11T16:00:00.000Z', CAIRO, locale));
         const when = `${unmarked(formatDate(ANSWER_BY, CAIRO, locale))} · ${unmarked(formatTime(ANSWER_BY, CAIRO, locale))}`;
-        const other = viewer === 'student' ? 'teacher' : 'student';
+        const teacher = gender === 'female' ? 'Muallimah' : 'Shaykh';
+        const other = viewer === 'student' ? teacher : 'student';
         const wanted = [
           by(direction, 'إعادة حلقة التقييم', 'Repeat the assessment session'),
           by(
@@ -284,9 +298,9 @@ describe('«حلقة التقييم لم تتم: طلب إعادتها» (asredo
 
 describe('«لا يوجد موعد مناسب؟» names the teacher by the student’s gender', () => {
   it.each([
-    ['male', 'لا يوجد موعد مناسب؟ تواصل مع الشيخ ليضيف موعدًا'],
-    ['female', 'لا يوجد موعد مناسب؟ تواصل مع المعلمة لتضيف موعدًا'],
-  ] as const)('to a %s student', async (gender, line) => {
+    ['male', 'لا يوجد موعد مناسب؟ تواصل مع الشيخ ليضيف موعدًا', 'Shaykh'],
+    ['female', 'لا يوجد موعد مناسب؟ تواصلي مع المعلمة لتضيف موعدًا', 'Muallimah'],
+  ] as const)('to a %s student', async (gender, line, english) => {
     answering(
       assessment({
         status: 'postponed',
@@ -296,7 +310,7 @@ describe('«لا يوجد موعد مناسب؟» names the teacher by the stude
     );
     await inBothDirections(panel('student'), async (_rendered, direction) => {
       expect(texts()).toContain(
-        by(direction, line, 'No suitable time? Contact the teacher to add one'),
+        by(direction, line, `No suitable time? Contact the ${english} to add one`),
       );
     });
   });

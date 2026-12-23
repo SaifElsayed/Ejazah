@@ -34,7 +34,6 @@ import { View } from 'react-native';
 
 import {
   ActionBar,
-  Avatar,
   Button,
   EmptyState,
   List,
@@ -49,7 +48,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useTeacherTitle } from '../../../../lib/party';
 import { pricingRefusalKey } from '../../../../lib/play-country';
-import { initialsOf } from '../../../shared/account';
+import { initialOf } from '../../../shared/account';
 import { Chain } from '../../../shared/credentials/components/Chain';
 import { ReportEntry } from '../../../shared/reports';
 import { BookingSheet } from '../../booking';
@@ -58,6 +57,7 @@ import { useNewBookingsOpen } from '../../checkout/new-bookings';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { ProfilePackage } from '../components/ProfilePackage';
 import { usePackageName, useRiwayaName } from '../../../shared/packages';
+import { PersonPhoto } from '../../../shared/photo';
 import { TAB_LABEL } from '../tracks';
 import { isTeacherId, isUnknownTeacher, useDiscoveryTeacher } from '../teacher-api';
 
@@ -91,7 +91,12 @@ export function TeacherProfile() {
       ) : (
         <>
           <OfflineNotice onRetry={retry} />
-          <Profile teacher={profile.data} chosenId={chosen?.packageId} onChoose={setChosenId} />
+          <Profile
+            teacher={profile.data}
+            chosenId={chosen?.packageId}
+            onChoose={setChosenId}
+            refresh={retry}
+          />
           {booking && chosen !== undefined ? (
             <BookingSheet
               item={chosen}
@@ -168,19 +173,24 @@ function Profile({
   teacher,
   chosenId,
   onChoose,
+  refresh,
 }: {
   readonly teacher: DiscoveryTeacherOutput;
   readonly chosenId: string | undefined;
   readonly onChoose: (packageId: string) => void;
+  /** Reads the teacher again, for a fresh link to the photo. */
+  readonly refresh: () => void;
 }) {
   const t = useT();
   const title = useTeacherTitle();
   return (
     <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }}>
-        <Avatar
-          initials={initialsOf(teacher.displayName)}
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['4'] }}>
+        <PersonPhoto
+          title={title(teacher.displayName)}
+          initials={initialOf(teacher.displayName)}
           size="2xl"
+          refresh={refresh}
           {...(teacher.photoUrl === undefined ? {} : { imageUri: teacher.photoUrl })}
         />
         <View style={{ flex: 1, minWidth: 0, gap: tokens.space['1'] }}>

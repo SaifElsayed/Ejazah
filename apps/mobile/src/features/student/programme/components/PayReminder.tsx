@@ -45,7 +45,7 @@ export function PayReminder({
   return (
     <Banner icon={{ name: 'clock' }} tone="warning">
       {t('programme.student.payReminder', {
-        date: format.date(payBy, zone),
+        date: format.weekdayDate(payBy, zone),
         time: format.time(payBy, zone),
       })}
     </Banner>

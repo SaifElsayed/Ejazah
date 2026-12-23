@@ -4,13 +4,15 @@
 // so in the shape of `TeacherStudentsEmpty` (`teacher.students.endedEmpty.*`).
 import { EmptyState } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
+import type { Half } from '../../../shared/screen/halves';
 import { StudentList } from '../components/StudentList';
 
-export function TeacherStudentsEnded() {
+export function TeacherStudentsEnded({ onTab }: { readonly onTab: (half: Half) => void }) {
   const t = useT();
   return (
     <StudentList
       tab="ended"
+      onTab={onTab}
       whenNone={{
         state: (
           <EmptyState

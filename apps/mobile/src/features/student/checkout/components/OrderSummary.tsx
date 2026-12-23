@@ -9,12 +9,13 @@
 import type { CheckoutSummary, PackageTrack, SessionPreview } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { Badge, type SummaryProps, Summary, Text } from '../../../../design/primitives';
+import { Summary, type SummaryProps, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { usePackageName } from '../../../shared/packages';
 import { useFormatters } from '../../../../lib/formatters';
 import { useTeacherTitle } from '../../../../lib/party';
+import { TrackTag } from '../../discovery/components/TrackTag';
 
 const TRACK_LABEL: Readonly<Record<PackageTrack, MessageKey>> = {
   recitation: 'common.track.recitation',
@@ -64,6 +65,7 @@ export function OrderSummary({
   return (
     <View accessibilityLabel={label}>
       <Summary
+        look="order"
         rows={[
           { label: t('student.checkout.teacher'), value: titled(summary.teacher.displayName) },
           {
@@ -107,10 +109,7 @@ function PackageValue({
               minutes: summary.sessionDurationMinutes,
             })}
       </Text>
-      <Badge
-        label={t(TRACK_LABEL[summary.track])}
-        tone={summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
-      />
+      <TrackTag track={summary.track} beside={nameOf(summary)} />
     </View>
   );
 }

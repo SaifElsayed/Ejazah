@@ -1,11 +1,11 @@
-// T020 of specs/005-certification (FR-607; R-HONEST-6): the student's ijazahs tab. Each ijazah by
+// T020 of specs/005-certification (FR-607; R-HONEST-6): the student's ijazahs. Each ijazah by
 // its subject, with the granting teacher's name as it prints and the day it was issued in the
 // student's zone. A ready one (signed off) opens its own page, «إجازتك»; one not yet
 // signed off reads «قيد الإعداد» and a revoked one «مسحوبة», and neither opens. With none, the tab's
 // empty state (`CredentialsEmpty`); a failed read again says so over the list it holds.
 //
 // R2 T210 (the owner's A1 (أ); SRS DEC-134; frames «إجازاتي», «إجازاتي فارغة», «إجازاتي: إجازة
-// مسحوبة»): no longer a tab but a page pushed from «حسابي» (its route stays under `(tabs)`), so
+// مسحوبة»): no longer a tab but a page pushed from «حسابي» (T257: a route of its own, no tab bar under it), so
 // its header names it and goes back to «حسابي». The rows as the frame draws them; a revoked one's
 // «مسحوبة» in red (DEC-130). With none, the empty state sits under the same header and leads to
 // «اشتراكاتي».
@@ -21,6 +21,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { useTeacherTitle } from '../../../../lib/party';
 import { TabScreen } from '../../../shared/screen';
@@ -65,8 +66,9 @@ export function Certificates() {
           title={t('student.credentials.empty.title')}
           text={t('student.credentials.empty.text')}
           action={{
+            variant: 'secondary',
             label: t('student.credentials.empty.action'),
-            onPress: () => router.navigate('/(student)/(tabs)/enrollments'),
+            onPress: () => router.dismissTo('/(student)/(tabs)/enrollments'),
           }}
         />
       </TabScreen>
@@ -110,7 +112,7 @@ function CertificateRow({ item, zone }: { readonly item: CertificateItem; readon
         label={label}
         value={t('student.credentials.view')}
         onPress={() =>
-          router.push({ pathname: CERTIFICATE_ROUTE, params: { ijazahId: item.ijazahId } })
+          openPage({ pathname: CERTIFICATE_ROUTE, params: { ijazahId: item.ijazahId } })
         }
       />
     );
@@ -122,7 +124,7 @@ function CertificateRow({ item, zone }: { readonly item: CertificateItem; readon
         state === 'revoked' ? (
           <Badge label={t('status.ijazah.revoked')} tone="danger" />
         ) : (
-          <Badge label={t('student.credentials.preparing')} tone="neutral" />
+          <Badge label={t('student.credentials.preparing')} tone="neutral" pill={false} />
         )
       }
     />

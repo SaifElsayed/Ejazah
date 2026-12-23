@@ -39,8 +39,10 @@ jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 const mockPush = jest.fn();
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
-  router: { push: (route: unknown) => mockPush(route), navigate: jest.fn() },
+  router: { setParams: jest.fn(), push: (route: unknown) => mockPush(route), navigate: jest.fn() },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 const QURAN = { id: '0193a6f0-0000-7000-8000-0000000000a1', nameAr: 'حفظ القرآن', nameEn: 'Quran' };

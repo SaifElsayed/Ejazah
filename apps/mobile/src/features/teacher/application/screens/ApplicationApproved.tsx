@@ -30,6 +30,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { PAYOUT_ROUTE, usePayoutShown } from '../../payout';
 import { PROFILE_ROUTE } from '../../profile';
@@ -42,7 +43,7 @@ interface Step {
 }
 
 const TABS_ROUTE = '/(teacher)/(tabs)';
-const PACKAGES_ROUTE = '/(teacher)/(tabs)/packages';
+const PACKAGES_ROUTE = '/(teacher)/packages';
 
 const STEPS: readonly Step[] = [
   {
@@ -53,6 +54,7 @@ const STEPS: readonly Step[] = [
   {
     title: 'teacher.application.approved.profile',
     hint: 'teacher.application.approved.profileHint',
+    route: PROFILE_ROUTE,
   },
   {
     title: 'teacher.application.approved.packages',
@@ -110,11 +112,8 @@ export function ApplicationApproved() {
     try {
       await actions.markApprovedShown();
       if (router.canDismiss()) router.dismissAll();
-      if (route === PACKAGES_ROUTE) router.replace(route);
-      else {
-        router.replace(TABS_ROUTE);
-        router.push(route);
-      }
+      router.replace(TABS_ROUTE);
+      openPage(route);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {
@@ -167,6 +166,7 @@ export function ApplicationApproved() {
                     )}
                   </View>
                 }
+                trailing={false}
                 {...(route === undefined ? {} : { onPress: () => void leaveFor(route) })}
               />
             ))}

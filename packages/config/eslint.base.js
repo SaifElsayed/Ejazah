@@ -86,6 +86,23 @@ const fast = [
     },
   },
   {
+    // 002:T267 (PR #185 r1 m9): a page is opened by `openPage`, which a quick second press on the
+    // same row does not open twice. The specs call the router themselves.
+    files: ['apps/mobile/src/**/*.{ts,tsx}'],
+    ignores: ['**/*.spec.ts', '**/*.spec.tsx', 'apps/mobile/src/lib/navigate.ts'],
+    rules: {
+      'no-restricted-properties': [
+        'error',
+        {
+          object: 'router',
+          property: 'push',
+          message:
+            'Open a page with `openPage` (apps/mobile/src/lib/navigate.ts), so a double press opens it once',
+        },
+      ],
+    },
+  },
+  {
     // B8 (T037): the admin panel's client is typed by the administrator router the same way
     // (`apps/admin/src/lib/client.ts`), so the panel may import a type from the API and nothing else.
     files: ['apps/admin/**/*.{ts,tsx,mts,cts}'],

@@ -15,7 +15,11 @@ export function DiscoveryEmpty({ onClearFilters }: { readonly onClearFilters?: (
       icon={{ name: 'search' }}
       title={t('student.discovery.empty.title')}
       text={t('student.discovery.empty.text')}
-      action={{ label: t('student.discovery.empty.clearFilters'), onPress: onClearFilters }}
+      action={{
+        variant: 'secondary',
+        label: t('student.discovery.empty.clearFilters'),
+        onPress: onClearFilters,
+      }}
     />
   );
 }

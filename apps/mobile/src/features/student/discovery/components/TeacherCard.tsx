@@ -67,7 +67,7 @@ export function TeacherCard({
   const before = price === undefined ? undefined : formatPriceBefore(price, locale);
   return (
     <Card onPress={onPress}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['3'] }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['3'] }}>
         <Avatar
           initials={[...card.displayName.trim()][0] ?? ''}
           size="card-avatar"
@@ -117,9 +117,11 @@ export function TeacherCard({
         )}
         {/* 006:T075: never in pounds; no price where none is in the student's own currency. */}
         {price === undefined ? null : (
-          <Text variant="callout" weight="bold">
-            {t('student.discovery.card.from', { price: formatStudentPrice(price, locale) })}
-          </Text>
+          <View style={{ marginStart: 'auto' }}>
+            <Text variant="callout" weight="bold">
+              {t('student.discovery.card.from', { price: formatStudentPrice(price, locale) })}
+            </Text>
+          </View>
         )}
         {before === undefined ? null : (
           <Text variant="caption" tone="muted">

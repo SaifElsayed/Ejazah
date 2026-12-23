@@ -97,8 +97,8 @@ describe('a price typed in dollars (FR-804)', () => {
     expect(field(60).props.value).toBe('6.50');
     const lines = linesOf(45);
     expect(lines.getByText('≈ 250 ج.م بسعر اليوم', PLAIN)).toBeTruthy();
-    expect(await lines.findByText('نصيبك من الحلقة: نحو 175 جنيه', PLAIN)).toBeTruthy();
-    expect(lines.getByText('من طالب في مصر: نحو 87.50 جنيه', PLAIN)).toBeTruthy();
+    expect(await lines.findByText('نصيبك من الحلقة: نحو 175 ج.م', PLAIN)).toBeTruthy();
+    expect(lines.getByText('من طالب في مصر: نحو 87.50 ج.م', PLAIN)).toBeTruthy();
   });
 
   it('shows it as «≈ 18.75 ر.س» in Saudi Arabia, the share still in pounds', async () => {
@@ -106,14 +106,14 @@ describe('a price typed in dollars (FR-804)', () => {
     await draw('editor');
     await screen.findByTestId('length-price-45');
     expect(linesOf(45).getByText('≈ 18.75 ر.س بسعر اليوم', PLAIN)).toBeTruthy();
-    expect(await linesOf(45).findByText('نصيبك من الحلقة: نحو 175 جنيه', PLAIN)).toBeTruthy();
+    expect(await linesOf(45).findByText('نصيبك من الحلقة: نحو 175 ج.م', PLAIN)).toBeTruthy();
   });
 
   it('shows the one share line alone while no discount is shared', async () => {
     listed([dollars], { ...EGYPT, sharedDiscounts: [] });
     await draw('editor');
     await screen.findByTestId('length-price-45');
-    expect(await linesOf(45).findByText('نصيبك من الحلقة: نحو 175 جنيه', PLAIN)).toBeTruthy();
+    expect(await linesOf(45).findByText('نصيبك من الحلقة: نحو 175 ج.م', PLAIN)).toBeTruthy();
     expect(screen.queryByText(/من طالب في/)).toBeNull();
   });
 

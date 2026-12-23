@@ -34,7 +34,7 @@ import { type MessageKey, setLocale, translate } from '../../../i18n';
 import { formatCountdown, nameOrder } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
-import { BirthDateSheet } from './components/BirthDateSheet';
+import { DateSheet } from './components/DateSheet';
 import { clearDraft, getDraft, startOnboarding, updateDraft } from './draft';
 import { OnboardProfile, Role, TimeZonePicker } from './index';
 import { isMinorToday, latestBirthDateNow } from './screens/OnboardProfile';
@@ -108,6 +108,8 @@ async function touchScrolled(text: string, y?: number) {
       },
     });
   }
+  // The sheet sees the touch on its way in, before the list does.
+  await fireEvent(list, 'touchStartCapture');
   await fireEvent(list, 'touchStart');
 }
 
@@ -300,8 +302,8 @@ describe('OnboardProfile', () => {
   it("splits the Terms sentence around its link with no stray isolate (T109's device check)", async () => {
     updateDraft({ role: 'student' });
     await renderIn('ltr', <OnboardProfile />);
-    // The piece before the link, whole and with no mark; the one after it, empty and not drawn.
-    expect(screen.getByText('I agree to the')).toBeTruthy();
+    // One running text, whole and with no mark (T260).
+    expect(screen.getByText(/^I agree to the /)).toBeTruthy();
     expect(screen.queryByText('\u2069')).toBeNull();
   });
 
@@ -317,15 +319,12 @@ describe('OnboardProfile', () => {
         expect(
           screen.getByRole('link', { name: said(direction, 'onboarding.profile.privacyLink') }),
         ).toBeTruthy();
-        // The pieces between the links, whole and with no mark: one template, two places.
+        // One running text (T260), its pieces whole and with no mark: one template, two places.
         expect(
           screen.getByText(
-            direction === 'rtl'
-              ? '\u0623\u0648\u0627\u0641\u0642 \u0639\u0644\u0649'
-              : 'I agree to the',
+            direction === 'rtl' ? /^أوافق على .+ و.+/ : /^I agree to the .+ and the .+/,
           ),
         ).toBeTruthy();
-        expect(screen.getByText(direction === 'rtl' ? '\u0648' : 'and the')).toBeTruthy();
         expect(screen.queryByText('\u2069')).toBeNull();
       },
     );
@@ -507,7 +506,11 @@ describe('OnboardProfile', () => {
       );
     };
     const boxes = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
-      nodesOf(rendered).filter((node) => styleOf(node)['width'] === designTokens.size['otp-width']);
+      nodesOf(rendered).filter(
+        (node) =>
+          styleOf(node)['height'] === designTokens.size['otp-height'] &&
+          styleOf(node)['borderWidth'] !== undefined,
+      );
 
     it('counts the wait down from the seconds the request answered, then offers a resend', async () => {
       mockApi.api.onboarding.requestEmailCode.mutate.mockResolvedValue({ retryAfterSeconds: 95 });
@@ -723,14 +726,14 @@ describe('OnboardProfile, a minor’s guardian agreement (T189)', () => {
     jest.useRealTimers();
   });
 
-  it('asks a minor under the Terms, unticked, and holds «متابعة» until it is ticked', async () => {
+  it('asks a minor over the Terms, unticked, and holds «متابعة» until it is ticked', async () => {
     updateDraft({ role: 'student', gender: 'female', dateOfBirth: MINOR, termsAccepted: true });
     await inBothDirections(
       () => <OnboardProfile />,
       (_rendered, direction) => {
         const checkboxes = screen.getAllByRole('checkbox');
         expect(checkboxes).toHaveLength(2);
-        expect(checkboxes[1]).toBe(guardian(direction));
+        expect(checkboxes[0]).toBe(guardian(direction));
         expect(guardian(direction)?.props['accessibilityState']).toMatchObject({ checked: false });
       },
     );
@@ -894,7 +897,7 @@ describe('the date of birth ends 13 years back (T204)', () => {
   });
 });
 
-describe('BirthDateSheet (T109)', () => {
+describe('DateSheet (T109)', () => {
   afterEach(() => {
     jest.useRealTimers();
   });
@@ -902,7 +905,8 @@ describe('BirthDateSheet (T109)', () => {
   it('draws the day, month and year columns in the language, the chosen date marked (T232: a wheel)', async () => {
     await inBothDirections(
       () => (
-        <BirthDateSheet
+        <DateSheet
+          title={ar('onboarding.profile.dateOfBirth')}
           initial="2004-03-12"
           earliest="1900-01-01"
           latest="2026-10-28"
@@ -911,7 +915,7 @@ describe('BirthDateSheet (T109)', () => {
         />
       ),
       (_rendered, direction) => {
-        expect(screen.getByText(said(direction, 'onboarding.profile.dateOfBirth'))).toBeTruthy();
+        expect(screen.getByText(ar('onboarding.profile.dateOfBirth'))).toBeTruthy();
         expect(screen.getByLabelText(said(direction, 'onboarding.profile.birthDay'))).toBeTruthy();
         expect(
           screen.getByLabelText(said(direction, 'onboarding.profile.birthMonth')),
@@ -931,10 +935,11 @@ describe('BirthDateSheet (T109)', () => {
     );
   });
 
-  it("gives the month's names one and a half times a number's room (T109's device check; T232: `.dobw`)", async () => {
+  it("gives the month's names nearly twice a number's room (T109's device check; T232: `.dobw`)", async () => {
     await renderIn(
       'ltr',
-      <BirthDateSheet
+      <DateSheet
+        title={ar('onboarding.profile.dateOfBirth')}
         initial="2004-09-12"
         earliest="1900-01-01"
         latest="2026-10-28"
@@ -945,7 +950,7 @@ describe('BirthDateSheet (T109)', () => {
     /** The flex of the column named `name`. */
     const share = (name: string) => styleOf(screen.getByLabelText(name))['flex'];
     expect(share('Day')).toBe(1);
-    expect(share('Month')).toBe(1.5);
+    expect(share('Month')).toBe(1.8);
     expect(share('Year')).toBe(1);
   });
 
@@ -956,7 +961,8 @@ describe('BirthDateSheet (T109)', () => {
     const onClose = jest.fn();
     await inBothDirections(
       () => (
-        <BirthDateSheet
+        <DateSheet
+          title={ar('onboarding.profile.dateOfBirth')}
           initial="2004-03-12"
           earliest="1900-01-01"
           latest="2026-10-28"
@@ -983,7 +989,8 @@ describe('BirthDateSheet (T109)', () => {
     const onClose = jest.fn();
     await inBothDirections(
       () => (
-        <BirthDateSheet
+        <DateSheet
+          title={ar('onboarding.profile.dateOfBirth')}
           initial="2004-03-12"
           earliest="1900-01-01"
           latest="2026-10-28"
@@ -991,7 +998,7 @@ describe('BirthDateSheet (T109)', () => {
           onClose={onClose}
         />
       ),
-      async (_rendered, direction) => {
+      async () => {
         for (const [text, y] of [
           ['12', 440],
           ['2004', 4000],
@@ -1008,7 +1015,7 @@ describe('BirthDateSheet (T109)', () => {
           });
         }
         await fireEvent(
-          screen.getByText(said(direction, 'onboarding.profile.dateOfBirth')),
+          screen.getByText(ar('onboarding.profile.dateOfBirth')),
           'touchStartCapture',
         );
         await pullSheet();
@@ -1045,7 +1052,7 @@ describe('TimeZonePicker', () => {
       screen.getByPlaceholderText(ar('onboarding.timeZone.searchPlaceholder')),
       'الرياض',
     );
-    await fireEvent.press(screen.getByRole('radio', { name: 'الرياض' }));
+    await fireEvent.press(screen.getByRole('radio', { name: /^الرياض/ }));
     expect(getDraft()?.timezone).toBe('Asia/Riyadh');
     expect(mockNavigate).toHaveBeenCalledWith('back');
     expect(mockApi.api.account.setTimezone.mutate).not.toHaveBeenCalled();
@@ -1058,7 +1065,7 @@ describe('TimeZonePicker', () => {
       screen.getByPlaceholderText(translate('en', 'onboarding.timeZone.searchPlaceholder')),
       'Dubai',
     );
-    await fireEvent.press(screen.getByRole('radio', { name: 'Dubai' }));
+    await fireEvent.press(screen.getByRole('radio', { name: /^Dubai/ }));
     await waitFor(() =>
       expect(mockApi.api.account.setTimezone.mutate).toHaveBeenCalledWith({
         timezone: 'Asia/Dubai',
@@ -1222,7 +1229,8 @@ describe('the onboarding as drawn (T232)', () => {
   it('draws the date as a wheel: three columns, no headers, the chosen row in the centre band (st21)', async () => {
     await inBothDirections(
       () => (
-        <BirthDateSheet
+        <DateSheet
+          title={ar('onboarding.profile.dateOfBirth')}
           initial="2004-03-12"
           earliest="1900-01-01"
           latest="2026-10-28"
@@ -1257,7 +1265,8 @@ describe('the onboarding as drawn (T232)', () => {
     const onDone = jest.fn();
     await renderIn(
       'ltr',
-      <BirthDateSheet
+      <DateSheet
+        title={ar('onboarding.profile.dateOfBirth')}
         initial="2004-03-12"
         earliest="1900-01-01"
         latest="2026-10-28"

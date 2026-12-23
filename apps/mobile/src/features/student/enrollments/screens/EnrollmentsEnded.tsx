@@ -5,16 +5,17 @@
 // the offline banner with no connection. 006:T052 (SRS DEC-146; FR-803): an item the server answers
 // `bookAgainOpen` carries «احجز مجددًا مع الشيخ», which opens the teacher's page.
 import type { StudentEnrollmentItem } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { FlatList, View } from 'react-native';
 
-import { AppHeader } from '../../../../design/primitives';
+import { AppHeader, useScrollEnd } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
+import type { Half } from '../../../shared/screen/halves';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { useNewBookingsOpen } from '../../checkout/new-bookings';
@@ -25,12 +26,13 @@ import { EnrollmentsEndedEmpty } from './EnrollmentsEndedEmpty';
 
 /** 006:T052: the teacher's page (003:T030), where the package of that track is booked again. */
 function openTeacher(teacherId: string): void {
-  router.push({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
+  openPage({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
 }
 
-export function EnrollmentsEnded() {
+export function EnrollmentsEnded({ onTab }: { readonly onTab: (half: Half) => void }) {
   const t = useT();
   const { color } = useTheme();
+  const end = useScrollEnd(tokens.space['4']);
   const online = useOnline();
   const zone = useMe().data?.timezone;
   const newBookings = useNewBookingsOpen();
@@ -52,7 +54,7 @@ export function EnrollmentsEnded() {
       {items !== undefined && ended.isRefetchError && online ? (
         <LoadError error={ended.error} onRetry={retry} />
       ) : null}
-      <EnrollmentTabs value="ended" />
+      <EnrollmentTabs value="ended" onChange={onTab} />
     </View>
   );
   const empty =
@@ -94,10 +96,10 @@ export function EnrollmentsEnded() {
         onEndReached={more}
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['5'],
+          gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
-          paddingBottom: tokens.space['4'],
+          paddingBottom: end,
         }}
       />
     </View>

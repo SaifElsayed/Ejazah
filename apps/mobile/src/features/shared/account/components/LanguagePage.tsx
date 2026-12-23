@@ -7,7 +7,7 @@
 import { router } from 'expo-router';
 import { View } from 'react-native';
 
-import { NavHeader, Picker, Text } from '../../../../design/primitives';
+import { NavHeader, Note, Picker } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type LanguageChoice, localeOf, useLanguageChoice, useT } from '../../../../i18n';
 import { StackScreen } from '../../screen';
@@ -42,9 +42,7 @@ export function LanguagePage() {
           value={choice}
           onChange={(next) => void actions.setLanguage(next).catch(() => undefined)}
         />
-        <Text variant="caption" tone="muted">
-          {t('account.languageChoice.note')}
-        </Text>
+        <Note>{t('account.languageChoice.note')}</Note>
       </View>
     </StackScreen>
   );

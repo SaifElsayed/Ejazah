@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Badge, Banner, Card, Icon, List, ListRow, Text } from '../../../../design/primitives';
+import { Badge, Banner, Icon, List, ListRow, Note, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
@@ -40,44 +40,28 @@ export function ComplaintEnded({ note }: { readonly note: string }) {
   const t = useT();
   return (
     <View style={{ gap: tokens.space['2'] }}>
-      <Banner icon={{ name: 'info' }} tone="info">
+      <Banner icon={{ name: 'info' }} tone="neutral">
         {t('student.complaint.ended')}
       </Banner>
-      <Text variant="caption" tone="muted">
-        {t('student.complaint.decided.note', { note })}
-      </Text>
+      <Note>{t('student.complaint.decided.note', { note })}</Note>
     </View>
   );
 }
 
-/** R3 T095: a closed complaint with the enrollment going on, and the administration's note. */
-function DecisionCard({
-  decision,
-}: {
-  readonly decision: NonNullable<SessionsComplaintDecisionOutput['decision']>;
-}) {
+/**
+ * R3 T095: a closed complaint with the enrollment going on, and the administration's note; under the
+ * head card, as its frame draws it (002:T266).
+ */
+export function ComplaintContinued({ note }: { readonly note: string }) {
   const t = useT();
   return (
-    <Card variant="surface">
-      <Text weight="medium">{t('student.complaint.decided.continued')}</Text>
-      <Text tone="muted">{t('student.complaint.decided.note', { note: decision.note })}</Text>
-    </Card>
+    <Banner icon={{ name: 'info' }} tone="info" title={t('student.complaint.decided.continued')}>
+      {t('student.complaint.decided.note', { note })}
+    </Banner>
   );
 }
 
 export function ComplaintPanel({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
-  const decision = useComplaintDecision(enrollment.enrollmentId).data?.decision;
-  const action = <ComplaintAction enrollment={enrollment} />;
-  if (decision?.outcome !== 'continued') return action;
-  return (
-    <View style={{ gap: tokens.space['3'] }}>
-      <DecisionCard decision={decision} />
-      {action}
-    </View>
-  );
-}
-
-function ComplaintAction({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
   const t = useT();
   // Q2 (أ): «الشيخ» or «المعلمة» by the student's own gender; the server's record.
   const gender = useMe().data?.gender ?? 'male';

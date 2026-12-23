@@ -2,10 +2,11 @@
 // the send, the field and the clip, in the frame's order. The clip opens the small menu, «الكاميرا»
 // and «الملفات», over itself. The words of a refused message or file stand over the pill; a message
 // that did not go is the thread's (`unsent.ts`), and leaves the field.
-import { type ReactNode, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { useWindowDimensions, View, type ViewInstance } from 'react-native';
 
-import { Banner, IconButton, Input, Menu, Spinner, Text } from '../../../../design/primitives';
+import { Banner, Input, Menu, PressableIcon, Spinner, Text } from '../../../../design/primitives';
+import { shadow } from '../../../../design/primitives/style';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -15,7 +16,10 @@ import { useChatAttach, useChatAttachmentsOn, useChatSend } from '../api';
 import type { ChatFileSource } from '../pick';
 
 /** Half of one line's pill, so the ends stay round and a field of several lines keeps its corners. */
-const PILL_RADIUS = tokens.size.touch / 2 + tokens.space['1'];
+const PILL_RADIUS = tokens.size.touch / 2;
+/** The pill is 44 over its two round buttons of 36 (`.cmp`), its field one line of the same. */
+const BUTTON = tokens.size['button-small'];
+const round = { width: BUTTON, height: BUTTON };
 
 export function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
   const t = useT();
@@ -44,27 +48,24 @@ export function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
           alignItems: 'flex-end',
           padding: tokens.space['1'],
           borderRadius: PILL_RADIUS,
-          borderWidth: tokens.borderWidth.hairline,
-          borderColor: color.border,
           backgroundColor: color['surface-raised'],
+          boxShadow: shadow('round', color),
         }}
       >
-        <Round>
-          <IconButton
-            icon={{ name: 'arrow-up' }}
-            variant="primary"
-            accessibilityLabel={t('chat.a11y.send')}
-            disabled={sender.busy || !sender.canSend(draft)}
-            onPress={() => void send()}
-          />
-        </Round>
+        <PressableIcon
+          icon={{ name: 'arrow-up' }}
+          variant="primary"
+          accessibilityLabel={t('chat.a11y.send')}
+          disabled={sender.busy || !sender.canSend(draft)}
+          onPress={() => void send()}
+          style={round}
+        />
         <View style={{ flex: 1, minWidth: 0 }}>
           <Input
             value={draft}
             onChangeText={setDraft}
             placeholder={t('chat.placeholder')}
             accessibilityLabel={t('chat.message')}
-            size="md"
             multiline
             bare
           />
@@ -72,8 +73,7 @@ export function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
         {attacher.busy ? (
           <View
             style={{
-              width: tokens.size.touch,
-              height: tokens.size.touch,
+              ...round,
               alignItems: 'center',
               justifyContent: 'center',
             }}
@@ -88,17 +88,13 @@ export function Composer({ enrollmentId }: { readonly enrollmentId: string }) {
   );
 }
 
-/** The pill's two buttons are round. */
-function Round({ children }: { readonly children: ReactNode }) {
-  return <View style={{ borderRadius: tokens.radius.full, overflow: 'hidden' }}>{children}</View>;
-}
-
 const SOURCE_ICON = { camera: 'camera', files: 'file' } as const;
 
 /** «إرفاق ملف»: the small menu over the clip, as the chat's «⋮» opens its own. */
 function Clip({ onChoose }: { readonly onChoose: (source: ChatFileSource) => void }) {
   const t = useT();
   const { isRTL } = useDirection();
+  const { color } = useTheme();
   const window = useWindowDimensions();
   const clip = useRef<ViewInstance>(null);
   const [menuAt, setMenuAt] = useState<{ top: number; end: number } | null>(null);
@@ -120,13 +116,12 @@ function Clip({ onChoose }: { readonly onChoose: (source: ChatFileSource) => voi
   return (
     <>
       <View ref={clip} collapsable={false}>
-        <Round>
-          <IconButton
-            icon={{ name: 'paperclip' }}
-            accessibilityLabel={t('chat.thread.attach')}
-            onPress={open}
-          />
-        </Round>
+        <PressableIcon
+          icon={{ name: 'paperclip' }}
+          accessibilityLabel={t('chat.thread.attach')}
+          onPress={open}
+          style={{ ...round, backgroundColor: color['surface-strong'] }}
+        />
       </View>
       <Menu
         open={menuAt !== null}

@@ -100,7 +100,7 @@ export function Resend({
   if (wait.left === 0) return <TextLink label={t('auth.otp.resend')} onPress={onResend} />;
   const time = format.countdown(wait.left);
   return (
-    <Text variant="caption" tone="muted" align="center">
+    <Text variant="callout" tone="muted">
       {wait.kind === 'sent' ? t('auth.otp.resendIn', { time }) : t('auth.code.waitNew', { time })}
     </Text>
   );

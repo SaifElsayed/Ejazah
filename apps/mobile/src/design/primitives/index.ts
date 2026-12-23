@@ -16,6 +16,7 @@ export type * from './Containers';
 export type * from './Forms';
 export type * from './Progress';
 export type * from './Overlays';
+export type * from './PhotoViewer';
 export type * from './Chrome';
 export type * from './Logo';
 export type * from './Result';
@@ -25,7 +26,17 @@ export type * from './Rows';
 export { Text } from './Text';
 export { Icon } from './Icon';
 export { Button, IconButton, TextLink } from './Button';
-export { CategoryTabs, CheckRow, Chip, Choice, Picker, Segmented, Select, Slot } from './Selection';
+export {
+  CategoryTabs,
+  CheckRow,
+  Chip,
+  Choice,
+  Picker,
+  RoleCard,
+  Segmented,
+  Select,
+  Slot,
+} from './Selection';
 export { Badge, Banner, EmptyState, Skeleton, Spinner, Toast } from './Status';
 export {
   Avatar,
@@ -40,7 +51,9 @@ export {
 } from './Containers';
 export { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './Forms';
 export { Progress, Steps, Timeline } from './Progress';
-export { Dialog, Menu, Sheet, SheetScrollView } from './Overlays';
+export { Dialog, Menu, Sheet, SheetScrollView, TALL_SHEET } from './Overlays';
+// 002:T263: a person's photo over the whole screen.
+export { PhotoViewer } from './PhotoViewer';
 export {
   ActionBar,
   AppHeader,
@@ -50,7 +63,9 @@ export {
   SearchRow,
   TabBar,
 } from './Chrome';
+export { InlineLink, PressableIcon } from './Button';
 export { TabPager } from './Chrome';
+export { TabFoot, UNDER_FOOT, useFloor, useScrollEnd } from './foot';
 // 002:T231: the new look's shared pieces.
 export { BarHeader, Fab, PersonHeader, StepHeader } from './Chrome';
 export { Logo } from './Logo';
@@ -60,6 +75,15 @@ export { DropRow, FoldRow, UploadRow } from './Rows';
 // 002:T241, 002:T242: a pressable area around any content.
 export type * from './PressArea';
 export { PressArea } from './PressArea';
+// 002:T259: two things on one line, or one under the other.
+export type * from './Beside';
+export { Beside } from './Beside';
+// 002:T260: the small line under what it speaks of.
+export type * from './Note';
+export { Note } from './Note';
+
+export type * from './PersonHead';
+export { PersonHead } from './PersonHead';
 // 002:T235: the booking sheet's day tiles.
 export type * from './DayTiles';
 export { DayTiles } from './DayTiles';

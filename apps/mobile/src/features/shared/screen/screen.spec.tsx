@@ -5,7 +5,8 @@ import { screen } from '@testing-library/react-native';
 import { Platform } from 'react-native';
 
 import { Text } from '../../../design/primitives';
-import { liftedBy, renderIn } from '../../../design/primitives/__tests__/harness';
+import { liftedBy, nodesOf, renderIn, styleOf } from '../../../design/primitives/__tests__/harness';
+import { tokens } from '../../../design/tokens';
 import { StackScreen } from './index';
 
 describe('StackScreen', () => {
@@ -22,4 +23,25 @@ describe('StackScreen', () => {
       jest.restoreAllMocks();
     });
   }
+
+  // 002:T267 (PR #185 r1 m4): the foot fades the last `layout.fade` of the page.
+  it('ends its scroll clear of a pinned foot, and only then', async () => {
+    const endOf = async (footer?: true) => {
+      const rendered = await renderIn(
+        'rtl',
+        <StackScreen
+          header={<Text>العنوان</Text>}
+          {...(footer === undefined ? {} : { footer: <Text>متابعة</Text> })}
+        >
+          <Text>الحقول</Text>
+        </StackScreen>,
+      );
+      const scroll = nodesOf(rendered).find((node) => node.type === 'RCTScrollView');
+      const end = styleOf({ props: { style: scroll?.props['contentContainerStyle'] } });
+      await rendered.unmount();
+      return Number(end['paddingBottom']);
+    };
+    const plain = await endOf();
+    expect((await endOf(true)) - plain).toBe(tokens.layout.fade);
+  });
 });

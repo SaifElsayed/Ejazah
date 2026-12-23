@@ -7,12 +7,13 @@
 import type { TimeRequestView } from '@ijazah/contracts';
 import { View } from 'react-native';
 
-import { Banner, Button, Sheet, Text } from '../../../../design/primitives';
+import { Banner, Button, Note, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { type TeacherClock, ZoneNote } from '../../room/components/ZoneLines';
 import { TimeSwap } from './TimeSwap';
 
 type WeeklyTime = Pick<TimeRequestView['proposed'], 'dayOfWeek' | 'startTimeLocal'>;
@@ -22,6 +23,7 @@ export function WeeklyAnswerSheet({
   asked,
   name,
   zone,
+  clock,
   busy,
   failure,
   onAnswer,
@@ -34,6 +36,8 @@ export function WeeklyAnswerSheet({
   readonly name: string;
   /** The viewer's zone. */
   readonly zone: string;
+  /** 002:T266: a session of the enrollment, for the student's sheet to name the teacher's clock by. */
+  readonly clock?: TeacherClock | undefined;
   readonly busy: boolean;
   readonly failure: ErrorMessage | null;
   readonly onAnswer: (accept: boolean) => void;
@@ -64,13 +68,14 @@ export function WeeklyAnswerSheet({
         {replaced === null ? null : (
           <TimeSwap old={label(replaced)} next={label(request.proposed)} />
         )}
+        <ZoneNote clock={clock} viewerZone={zone} />
         {request.proposedActive ? null : (
           <Text variant="callout" tone="warning">
             {t('weeklyTimes.request.unavailable')}
           </Text>
         )}
         {request.answerDueAt === null ? null : (
-          <Text variant="caption" tone="muted">
+          <Note>
             {typeof request.startsFrom === 'string'
               ? t('weeklyTimes.answer.startsAnswerBy', {
                   start: format.weekdayDate(request.startsFrom, zone),
@@ -79,7 +84,7 @@ export function WeeklyAnswerSheet({
               : t('weeklyTimes.answer.answerBy', {
                   date: format.date(request.answerDueAt, zone),
                 })}
-          </Text>
+          </Note>
         )}
         {failure === null ? null : (
           <Banner icon={{ name: 'alert-circle' }} tone="danger">

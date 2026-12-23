@@ -1,6 +1,6 @@
 // 006:T030 of specs/006-programme (B-FA; the owner's Q-p9 (a), «موافق», 2026-12-01; Q-10 (a)): the
 // teacher's enrollment screen reads «لم تتم (باتفاق الطرفين)» on the session row whose «did not happen»
-// request both parties agreed (`listedSession.notHeldAgreed`), in place of «أُلغيت بالاتفاق»; a plain
+// request both parties agreed (`listedSession.notHeldAgreed`), in place of «نُقلت إلى موعد آخر»; a plain
 // cancellation by agreement keeps its words. In Arabic and English.
 import type {
   ListedSession,
@@ -108,7 +108,7 @@ afterEach(async () => {
 });
 
 describe('TeacherEnrollment: an agreed «did not happen» on the session rows (Q-p9 (a))', () => {
-  it('the agreed session reads «لم تتم (باتفاق الطرفين)», the plain one «أُلغيت بالاتفاق»', async () => {
+  it('the agreed session reads «لم تتم (باتفاق الطرفين)», the plain one «نُقلت إلى موعد آخر»', async () => {
     mockApi.api.teacher.students.get.query.mockResolvedValue(detailOf(running, SESSIONS));
     // 003:T140: the past sessions moved from the details to «كل الحلقات», under «السابقة».
     await inBothDirections(within(<TeacherEnrollmentSessions />), async (_rendered, direction) => {

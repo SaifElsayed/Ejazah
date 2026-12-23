@@ -6,7 +6,7 @@
 import { Pressable, ScrollView, View } from 'react-native';
 
 import { useTheme } from '../theme';
-import { opacity, pressed, radius, shadow, space } from './style';
+import { opacity, pressed, radius, shadow, space, textCap } from './style';
 import { Words } from './Text';
 import type { Accessible, Press } from './types';
 
@@ -27,6 +27,8 @@ export interface DayTilesProps extends Required<Accessible> {
 
 /** The tile's width, the frame's 56: a 48 step and an 8 one. */
 const TILE_WIDTH = space['12'] + space['2'];
+/** The frame's 74: a 64 step and a 10 one. */
+const TILE_HEIGHT = space['16'] + space['stack-block'];
 
 export function DayTiles({ days, accessibilityLabel }: DayTilesProps) {
   const { color } = useTheme();
@@ -51,11 +53,14 @@ export function DayTiles({ days, accessibilityLabel }: DayTilesProps) {
               cssInterop={false}
               style={({ pressed: down }) => [
                 {
-                  width: TILE_WIDTH,
+                  // T259: a day's name longer than the tile widens it, never cut.
+                  minWidth: TILE_WIDTH,
+                  minHeight: TILE_HEIGHT,
+                  paddingHorizontal: space['2'],
                   alignItems: 'center',
                   justifyContent: 'center',
-                  paddingVertical: space['3'],
-                  borderRadius: radius.lg,
+                  paddingVertical: space['1'],
+                  borderRadius: radius.xl,
                   backgroundColor: tile.selected ? color.primary : color['surface-strong'],
                 },
                 tile.selected
@@ -68,7 +73,7 @@ export function DayTiles({ days, accessibilityLabel }: DayTilesProps) {
               <Words variant="micro" weight="medium" color={ink} numberOfLines={1}>
                 {tile.day}
               </Words>
-              <Words variant="title-3" weight="bold" color={ink}>
+              <Words variant="title-1" weight="bold" cap={textCap.fixed} color={ink}>
                 {tile.date}
               </Words>
               {/* One dot a time; an empty line keeps every tile the same height. */}

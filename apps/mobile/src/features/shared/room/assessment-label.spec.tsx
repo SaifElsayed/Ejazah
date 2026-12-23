@@ -1,7 +1,7 @@
 // 006:T030 of specs/006-programme (B-FA; SRS DEC-118; FR-756; the owner's Q-10 (a) of 2026-12-01): the
 // pre-session screen of an assessment both parties agreed did not happen, in Arabic and English. The
 // session keeps `cancelled_by_agreement`; from `sessions.get`'s `notHeldAgreed` its status reads
-// «لم تتم (باتفاق الطرفين)» in place of «أُلغيت بالاتفاق», with its reason («سبب عدم انعقادها», the owner's
+// «لم تتم (باتفاق الطرفين)» in place of «نُقلت إلى موعد آخر», with its reason («سبب عدم انعقادها», the owner's
 // string 18 of 2026-12-01; string 19, who agreed and when, removed). Any other session keeps its words.
 import type { MeOutput, SessionsGetOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';

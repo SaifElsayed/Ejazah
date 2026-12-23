@@ -19,6 +19,7 @@ import {
   usdCents,
   usdText,
 } from '@ijazah/money';
+import { utcOffsetMinutes } from '@ijazah/time/cities';
 import { useMemo } from 'react';
 
 import { formattingTag, type Locale, translate, useLocale } from '../i18n';
@@ -183,6 +184,11 @@ export function formatCalendarDate(date: string, locale: Locale): string {
   );
 }
 
+/** A calendar date's day and month alone, where its year is plain: «18 ديسمبر», "December 18". */
+export function formatCalendarDay(date: string, locale: Locale): string {
+  return dateTime(locale, 'UTC', { day: 'numeric', month: 'long' }).format(parseCalendarDate(date));
+}
+
 /**
  * A calendar date with its weekday, «الأربعاء، 4 نوفمبر», "Wednesday, November 4": the teacher's
  * local day as the server names it (T051). Read in UTC, so no zone moves it.
@@ -250,7 +256,7 @@ export function formatWallClock(time: string, locale: Locale): string {
   if (read.toISOString().slice('2000-01-01T'.length, '2000-01-01THH:MM'.length) !== time) {
     throw new RangeError(`formatters: "${time}" is not a time of day`);
   }
-  return dateTime(locale, 'UTC', { hour: 'numeric', minute: '2-digit' }).format(read);
+  return unbroken(dateTime(locale, 'UTC', { hour: 'numeric', minute: '2-digit' }).format(read));
 }
 
 /** The day of the week (0 = Sunday) `instant` falls on in `timeZone` (T022, today's block). */
@@ -263,7 +269,14 @@ export function weekdayIn(instant: string, timeZone: string): number {
 
 /** The time with the locale's day period: «10:02 ص», "10:02 AM". */
 export function formatTime(instant: string, timeZone: string, locale: Locale): string {
-  return dateTime(locale, timeZone, { hour: 'numeric', minute: '2-digit' }).format(parse(instant));
+  return unbroken(
+    dateTime(locale, timeZone, { hour: 'numeric', minute: '2-digit' }).format(parse(instant)),
+  );
+}
+
+/** The day period never stands alone on the next line: the space before it does not break. */
+function unbroken(time: string): string {
+  return time.replace(/\s/gu, '\u00a0');
 }
 
 /**
@@ -291,6 +304,20 @@ function parse(instant: string): Date {
   return date;
 }
 
+const MINUTES_IN_HOUR = 60;
+const LTR_ISOLATE = '\u2066';
+const POP_ISOLATE = '\u2069';
+
+/** 002:T258: how far `timeZone` is from UTC at `at`, «UTC +3», left to right in either language. */
+export function utcOffset(timeZone: string, at: Date): string {
+  const offset = utcOffsetMinutes(timeZone, at);
+  const far = Math.abs(offset);
+  const minutes = far % MINUTES_IN_HOUR;
+  const rest = minutes === 0 ? '' : `:${String(minutes).padStart(2, '0')}`;
+  const hours = Math.floor(far / MINUTES_IN_HOUR);
+  return `${LTR_ISOLATE}UTC ${offset < 0 ? '−' : '+'}${hours}${rest}${POP_ISOLATE}`;
+}
+
 /** The formatters bound to the active locale. */
 export function useFormatters() {
   const locale = useLocale();
@@ -301,6 +328,7 @@ export function useFormatters() {
       countdown: (seconds: number) => formatCountdown(seconds, locale),
       date: (instant: string, timeZone: string) => formatDate(instant, timeZone, locale),
       fullDate: (instant: string, timeZone: string) => formatFullDate(instant, timeZone, locale),
+      calendarDay: (date: string) => formatCalendarDay(date, locale),
       calendarDate: (date: string) => formatCalendarDate(date, locale),
       calendarWeekdayDate: (date: string) => formatCalendarWeekdayDate(date, locale),
       hoursMinutes: (minutes: number) => formatHoursMinutes(minutes, locale),

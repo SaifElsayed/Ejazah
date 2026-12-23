@@ -278,11 +278,11 @@ describe('who the row names (002:T248)', () => {
   });
 
   it('an older server’s row, or one with no time, keeps the fixed words', async () => {
-    const fixed = ['تذكير بحلقتك', 'موعد حلقتك يقترب. افتح التطبيق لتنضم في وقتها.'];
+    const fixed = ['تذكير بحلقتك', 'موعد حلقتك يقترب، والدخول إليها من التطبيق.'];
     expect(await read(item('session_reminder', {}))).toEqual(fixed);
     expect(await read(item('session_reminder', { person: STUDENT }))).toEqual(fixed);
     expect((await read(item('cancellation_requested', { person: STUDENT })))[0]).toBe(
-      'طلب إلغاء حلقة',
+      'طلب نقل حلقة',
     );
     expect((await read(item('ijazah_issued', { person: STUDENT })))[0]).toBe('إشعار جديد');
   });
