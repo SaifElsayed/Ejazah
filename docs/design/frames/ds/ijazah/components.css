@@ -73,6 +73,8 @@ body { margin: 0; }
   font-size: var(--text-body-size);
   line-height: var(--text-body-line);
 }
+/* A link within a page's running text: the browser's own blue is not readable on the dark ground. */
+.web-surface p a { color: var(--color-primary-strong); text-underline-offset: var(--space-1); overflow-wrap: anywhere; }
 
 /* ---------- Text (primitive: Text variant · weight · tone) ---------- */
 .text-display  { font-size: var(--text-display-size);  line-height: var(--text-display-line);  font-weight: var(--weight-bold); }
