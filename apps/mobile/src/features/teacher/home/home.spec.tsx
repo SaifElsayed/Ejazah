@@ -322,7 +322,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       expect(screen.getByText(track(direction))).toBeTruthy();
       for (const one of rest) {
         expect(screen.getByText(one.student.displayName)).toBeTruthy();
-        const [clock = ''] = formatTime(one.startsAt, CAIRO, localeOf(direction)).split(/\s+/);
+        const clock = formatTime(one.startsAt, CAIRO, localeOf(direction));
         expect(screen.getByText(clock)).toBeTruthy();
       }
       expect(screen.getAllByText(rowLine(direction, first))).toHaveLength(rest.length);
@@ -398,7 +398,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     today().mockResolvedValue(day([NEXT, away], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
       expect(await screen.findByText(away.student.displayName)).toBeTruthy();
-      const [clock = ''] = formatTime(away.startsAt, DUBAI, localeOf(direction)).split(/\s+/);
+      const clock = formatTime(away.startsAt, DUBAI, localeOf(direction));
       expect(screen.getByText(clock)).toBeTruthy();
       expect(
         screen.getByText(

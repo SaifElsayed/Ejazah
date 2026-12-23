@@ -1,6 +1,6 @@
 // 002:T243 (diff D #12, #16; frames te15, te19, `upC`): the teacher's sessions as T231's stacked cards,
 // each opening its enrollment.
-//   - «بقية اليوم»: the start in the tile, the time over its period; the student; «{الباقة} · الحلقة n
+//   - «بقية اليوم»: the start in the tile, the time and its period on one line; the student; «{الباقة} · الحلقة n
 //     من m · {المدة} د», the place by T140's count (never the stored number), only on a session still
 //     ahead and only from a server that answers it; a session with an outcome says it at the end;
 //   - «مواعيدك القادمة»: the date in the tile, «{اليوم} · {الوقت}», «{الباقة} · {الطالب}».
@@ -21,12 +21,6 @@ import { openEnrollment, useInViewerZone, useSessionStatusWord } from '../../stu
 /** `YYYY-MM-DD`'s month and day, as numbers. */
 const MONTH = { from: 5, to: 7 } as const;
 const DAY_FROM = 8;
-
-/** A time as the tile draws it: the hour and minutes over the period («7:30» over «م»). */
-function timeTileOf(time: string): { readonly top: string; readonly bottom: string } {
-  const [top = time, ...period] = time.split(/\s+/);
-  return { top, bottom: period.join(' ') };
-}
 
 /** The lines a card adds under its own: the teacher's zone now, and the postponement. */
 function useMoreLines(viewerZone: string): (line: string, session: TeacherTodaySession) => string {
@@ -76,7 +70,7 @@ export function RestOfDay({ sessions, viewerZone }: SessionCardsProps) {
       whiteAlone
       cards={sessions.map((session) => ({
         key: session.sessionId,
-        tile: timeTileOf(format.time(session.startsAt, session.timezone)),
+        tile: { top: format.time(session.startsAt, session.timezone) },
         title: partyName(session.student, 'student'),
         caption: moreLines(lineOf(session), session),
         ...(session.status === 'scheduled' ? {} : { trailing: statusWord(session.status) }),

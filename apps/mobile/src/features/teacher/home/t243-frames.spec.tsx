@@ -116,7 +116,9 @@ const cardTones = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
     .filter(
       (node) =>
         styleOf(node)['borderRadius'] === tokens.radius.xl &&
-        JSON.stringify(node).includes(`"minWidth":${tokens.size['date-tile']}`),
+        [tokens.size['date-tile'], tokens.size['time-tile']].some((width) =>
+          JSON.stringify(node).includes(`"minWidth":${width}`),
+        ),
     )
     .map((node) => styleOf(node)['backgroundColor']);
 
@@ -225,7 +227,7 @@ describe('«بقية اليوم» (te15)', () => {
     expect(await screen.findByText('بقية اليوم')).toBeTruthy();
     const texts = textsOf(rendered);
     expect(texts).toEqual(
-      expect.arrayContaining(['7:30', '9:00', 'م', 'حمزة عادل', 'مالك إبراهيم']),
+      expect.arrayContaining(['7:30 م', '9:00 م', 'حمزة عادل', 'مالك إبراهيم']),
     );
     const track = unmarked(translate('ar', 'student.discovery.tabs.recitation'));
     expect(texts).toContain(`${track} · الحلقة 2 من 8 · 30 د`);

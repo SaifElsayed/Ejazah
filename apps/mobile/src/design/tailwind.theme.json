@@ -331,6 +331,7 @@
     "search-field": "40px",
     "date-tile": "40px",
     "date-tile-height": "42px",
+    "time-tile": "72px",
     "role-card": "92px",
     "row-input": "64px",
     "sanad": "28px"

@@ -308,6 +308,7 @@ export const tokens = {
     'search-field': 40,
     'date-tile': 40,
     'date-tile-height': 42,
+    'time-tile': 72,
     'role-card': 92,
     'row-input': 64,
     sanad: 28,
