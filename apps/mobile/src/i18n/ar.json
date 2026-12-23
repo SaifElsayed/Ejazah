@@ -3012,6 +3012,7 @@
         "title": "مطلوب منك"
       },
       "rest": "بقية اليوم",
+      "restTitle": "{time} · {student}",
       "rowLine": "{track} · {minutes} د",
       "rowLinePlaced": "{track} · {place} · {minutes} د",
       "upcoming": "مواعيدك القادمة",

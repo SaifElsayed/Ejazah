@@ -3012,6 +3012,7 @@
         "title": "Needs you"
       },
       "rest": "Rest of the day",
+      "restTitle": "{time} · {student}",
       "rowLine": "{track} · {minutes} min",
       "rowLinePlaced": "{track} · {place} · {minutes} min",
       "upcoming": "Your upcoming sessions",

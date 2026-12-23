@@ -611,7 +611,7 @@ export function IconTile({ icon, size: scale = 'md', tone = 'default' }: IconTil
 /**
  * 002:T231: StackedCards: the pile of rounded cards, each one over the foot of the one before
  * (`upC`/`upS`, app.js:140-141; `.stk` in tpl.html), toned lighter down the pile. A card has a
- * date tile (the day over the month, or a time on one line) or none, a title with an optional trailing value
+ * date tile (the day over the month) or none, a title with an optional trailing value
  * (an amount), and a caption. Used by «مواعيدك القادمة», «بقية اليوم» and «قادم لك».
  */
 export interface StackedCardsProps {
@@ -619,7 +619,7 @@ export interface StackedCardsProps {
   readonly whiteAlone?: boolean;
   readonly cards: readonly {
     readonly key: string;
-    readonly tile?: { readonly top: string; readonly bottom?: string };
+    readonly tile?: { readonly top: string; readonly bottom: string };
     readonly title: string;
     readonly caption?: string;
     readonly trailing?: string;
@@ -633,18 +633,14 @@ export interface StackedCardsProps {
  */
 const PILE: readonly ColorToken[] = ['pile-top', 'pile-middle', 'pile-low'];
 
-/**
- * The date tile (`.sdt`): the day over the month; or a time, its period beside it on the one line
- * (002:T281), in a tile wide enough for either's digits, so a pile's titles start together.
- */
-function DateTile({ top, bottom }: { readonly top: string; readonly bottom?: string }) {
+/** The date tile (`.sdt`): the day over the month, one size on every pile (002:T281). */
+function DateTile({ top, bottom }: { readonly top: string; readonly bottom: string }) {
   const { color } = useTheme();
-  const isTime = bottom === undefined;
   return (
     <View
       style={{
-        minWidth: size[isTime ? 'time-tile' : 'date-tile'],
-        paddingHorizontal: space[isTime ? '2' : '1'],
+        minWidth: size['date-tile'],
+        paddingHorizontal: space['1'],
         height: size['date-tile-height'],
         flexShrink: 0,
         alignItems: 'center',
@@ -653,21 +649,12 @@ function DateTile({ top, bottom }: { readonly top: string; readonly bottom?: str
         backgroundColor: color['surface-strong'],
       }}
     >
-      {/* A time is longer than a day's number: a step smaller, and never on two lines (`.sdt--t`). */}
-      <Words
-        variant={isTime ? 'body' : 'headline'}
-        weight="bold"
-        color="text"
-        cap={textCap.fixed}
-        numberOfLines={1}
-      >
+      <Words variant="headline" weight="bold" color="text" cap={textCap.fixed} numberOfLines={1}>
         {top}
       </Words>
-      {isTime ? null : (
-        <Words variant="micro" color="text-muted" cap={textCap.fixed}>
-          {bottom}
-        </Words>
-      )}
+      <Words variant="micro" color="text-muted" cap={textCap.fixed}>
+        {bottom}
+      </Words>
     </View>
   );
 }

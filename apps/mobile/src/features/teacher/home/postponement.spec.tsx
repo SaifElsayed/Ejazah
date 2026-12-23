@@ -71,7 +71,7 @@ describe('TeacherHome: a postponed session in the day (T112, FR-POSTPONE-5)', ()
       sessions: [postponed],
     });
     await inBothDirections(home, async (_rendered, direction) => {
-      expect(await screen.findByText(STUDENT)).toBeTruthy();
+      expect(await screen.findByText(new RegExp(STUDENT))).toBeTruthy();
       expect(screen.getByText(said(direction, 'status.session.postponed'))).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'postponement.shown.byStudent', { reason: REASON }), {

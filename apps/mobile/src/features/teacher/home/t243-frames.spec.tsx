@@ -116,9 +116,7 @@ const cardTones = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
     .filter(
       (node) =>
         styleOf(node)['borderRadius'] === tokens.radius.xl &&
-        [tokens.size['date-tile'], tokens.size['time-tile']].some((width) =>
-          JSON.stringify(node).includes(`"minWidth":${width}`),
-        ),
+        JSON.stringify(node).includes(`"minWidth":${tokens.size['date-tile']}`),
     )
     .map((node) => styleOf(node)['backgroundColor']);
 
@@ -221,18 +219,18 @@ describe('the hero (te15, te16)', () => {
 });
 
 describe('«بقية اليوم» (te15)', () => {
-  it('stacked cards: the time tile, the student, «المسار · الحلقة n من m · n د», opening the enrollment', async () => {
+  it('stacked cards: the date tile, «الوقت · الطالب», «المسار · الحلقة n من m · n د», opening the enrollment', async () => {
     today().mockResolvedValue(day([ZIAD, HAMZA, MALIK], { hero: HERO }));
     const rendered = await renderIn('rtl', home());
     expect(await screen.findByText('بقية اليوم')).toBeTruthy();
     const texts = textsOf(rendered);
     expect(texts).toEqual(
-      expect.arrayContaining(['7:30 م', '9:00 م', 'حمزة عادل', 'مالك إبراهيم']),
+      expect.arrayContaining(['9', 'ديسمبر', '7:30 م · حمزة عادل', '9:00 م · مالك إبراهيم']),
     );
     const track = unmarked(translate('ar', 'student.discovery.tabs.recitation'));
     expect(texts).toContain(`${track} · الحلقة 2 من 8 · 30 د`);
     expect(texts).toContain(`${track} · الحلقة 7 من 8 · 45 د`);
-    await fireEvent.press(screen.getByText('حمزة عادل'));
+    await fireEvent.press(screen.getByText(/حمزة عادل/));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(teacher)/students/[enrollmentId]',
       params: { enrollmentId: HAMZA.enrollmentId },

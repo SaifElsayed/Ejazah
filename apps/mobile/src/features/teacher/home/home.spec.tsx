@@ -220,6 +220,12 @@ const rowLine = (direction: Direction, of: TeacherTodaySession) =>
     track: rowTrack(direction),
     minutes: of.summary.sessionDurationMinutes,
   });
+/** 002:T281: «{الوقت} · {الطالب}», the card's title in «بقية اليوم». */
+const restTitle = (direction: Direction, of: TeacherTodaySession, zone: string) =>
+  said(direction, 'teacher.today.restTitle', {
+    time: formatTime(of.startsAt, zone, localeOf(direction)),
+    student: of.student.displayName,
+  });
 const HAFS = {
   id: '0193a6f0-0000-7000-8000-0000000000f1',
   nameAr: 'حفص عن عاصم',
@@ -317,13 +323,11 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
         ),
       ).toBeTruthy();
       expect(screen.getByText(said(direction, 'teacher.today.next'))).toBeTruthy();
-      // 002:T243: the hero's student and track; each other session's time in its card's tile.
+      // 002:T243: the hero's student and track; each other session's time beside its student's name (002:T281).
       expect(screen.getAllByText(NEXT.student.displayName)).toHaveLength(1);
       expect(screen.getByText(track(direction))).toBeTruthy();
       for (const one of rest) {
-        expect(screen.getByText(one.student.displayName)).toBeTruthy();
-        const clock = formatTime(one.startsAt, CAIRO, localeOf(direction));
-        expect(screen.getByText(clock)).toBeTruthy();
+        expect(screen.getByText(restTitle(direction, one, CAIRO))).toBeTruthy();
       }
       expect(screen.getAllByText(rowLine(direction, first))).toHaveLength(rest.length);
       // Never the stored sequence number; the finished one is no row of its own.
@@ -337,7 +341,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
           }),
         ),
       ).toBeNull();
-      expect(screen.queryByText(DONE.student.displayName)).toBeNull();
+      expect(screen.queryByText(restTitle(direction, DONE, CAIRO))).toBeNull();
     });
   });
 
@@ -353,7 +357,9 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     };
     today().mockResolvedValue(day([NEXT, deleted], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
-      expect(await screen.findByText(said(direction, 'common.party.deletedStudent'))).toBeTruthy();
+      const student = said(direction, 'common.party.deletedStudent');
+      const named = { ...deleted, student: { ...deleted.student, displayName: student } };
+      expect(await screen.findByText(restTitle(direction, named, CAIRO))).toBeTruthy();
       expect(screen.getByText(rowLine(direction, deleted))).toBeTruthy();
     });
   });
@@ -368,7 +374,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     };
     today().mockResolvedValue(day([NEXT, ijazah], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
-      expect(await screen.findByText(ijazah.student.displayName)).toBeTruthy();
+      expect(await screen.findByText(restTitle(direction, ijazah, CAIRO))).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.today.rowLine', {
@@ -386,7 +392,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     const other = later(1, 14);
     today().mockResolvedValue(day([NEXT, other], { hero: HERO }));
     await renderIn('rtl', home());
-    await fireEvent.press(await screen.findByText(other.student.displayName));
+    await fireEvent.press(await screen.findByText(restTitle('rtl', other, CAIRO)));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(teacher)/students/[enrollmentId]',
       params: { enrollmentId: other.enrollmentId },
@@ -397,9 +403,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     const away = { ...later(1, 14), timezone: DUBAI };
     today().mockResolvedValue(day([NEXT, away], { hero: HERO }));
     await inBothDirections(home, async (_rendered, direction) => {
-      expect(await screen.findByText(away.student.displayName)).toBeTruthy();
-      const clock = formatTime(away.startsAt, DUBAI, localeOf(direction));
-      expect(screen.getByText(clock)).toBeTruthy();
+      expect(await screen.findByText(restTitle(direction, away, DUBAI))).toBeTruthy();
       expect(
         screen.getByText(
           said(direction, 'teacher.students.inViewerZone', {
@@ -804,7 +808,7 @@ describe('TeacherHome reads since it opened (the owner’s decision of 2026-11-0
     onlineManager.setOnline(false);
     await renderIn('rtl', home());
     expect(screen.getByText(ar('common.state.offline'))).toBeTruthy();
-    expect(screen.getByText(later(1, 14).student.displayName)).toBeTruthy();
+    expect(screen.getByText(restTitle('rtl', later(1, 14), CAIRO))).toBeTruthy();
   });
 });
 
@@ -820,7 +824,7 @@ describe('TeacherHome asks for pushes (Q-4′ (b); FR-623)', () => {
   it('asks once the home opens, and registers the device’s token', async () => {
     today().mockResolvedValue(day([NEXT, later(1, 14)], { hero: HERO }));
     await renderIn('rtl', home());
-    expect(await screen.findByText(later(1, 14).student.displayName)).toBeTruthy();
+    expect(await screen.findByText(restTitle('rtl', later(1, 14), CAIRO))).toBeTruthy();
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
     expect(mockAsk).toHaveBeenCalledTimes(1);
     expect(register).toHaveBeenCalledWith({ token: TOKEN, platform: 'ios' });
@@ -837,7 +841,7 @@ describe('TeacherHome asks for pushes (Q-4′ (b); FR-623)', () => {
     await waitFor(() => expect(register).toHaveBeenCalledTimes(1));
     today().mockResolvedValue(day([NEXT, later(1, 14)], { hero: HERO }));
     await act(() => queries.invalidateQueries({ queryKey: TEACHER_TODAY_QUERY_KEY }));
-    expect(await screen.findByText(later(1, 14).student.displayName)).toBeTruthy();
+    expect(await screen.findByText(restTitle('rtl', later(1, 14), CAIRO))).toBeTruthy();
     expect(mockAsk).toHaveBeenCalledTimes(1);
     expect(register).toHaveBeenCalledTimes(1);
   });
