@@ -878,8 +878,24 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     positiveWhole,
     'hours',
     'booking',
-    'Programme: time for the Teacher to send the offer after the assessment (hours; none sent: an Administrator item)',
+    'Programme: after it an offer not sent is late (hours; the Teacher reminded, the Student may report it)',
     24,
+  ),
+  // 006:T079 (SRS DEC-183): the offer's time, open by default, and the item nobody's report opened.
+  programme_offer_limit_hours: whole(
+    wholeNonNegative,
+    'hours',
+    'booking',
+    'Programme: time for the Teacher to send the offer after the assessment (hours; 0: open)',
+    0,
+    { min: 0 },
+  ),
+  programme_offer_quiet_days: whole(
+    positiveWhole,
+    'days',
+    'booking',
+    'Programme: no offer and no report: an Administrator item by itself (days)',
+    7,
   ),
   programme_pay_rest_hours: whole(
     positiveWhole,

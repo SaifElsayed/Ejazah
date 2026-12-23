@@ -46,7 +46,7 @@ const form = (
     terms={{ ...TERMS, ...over.terms }}
     track={over.track ?? 'ijazah_track'}
     assessmentPaid={over.assessmentPaid ?? null}
-    offerDueAt={null}
+    time={null}
     when={(instant) => instant}
     onSend={jest.fn(async () => undefined)}
     {...(over.notesHidden === undefined ? {} : { notesHidden: over.notesHidden })}
@@ -265,7 +265,7 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
       terms={{ ...TERMS, ...terms }}
       track="ijazah_track"
       assessmentPaid={null}
-      offerDueAt={null}
+      time={null}
       when={(instant) => instant}
       onSend={onSend}
     />

@@ -89,6 +89,7 @@ import {
   restoreEnrollment,
 } from './enrollment-side.repository.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
+import { readOfferTiming } from './offer-timing.js';
 import {
   answerHoursOf,
   closeProgrammes,
@@ -106,7 +107,7 @@ import {
   recordNotHeldAnswer,
   recordNotHeldClaim,
 } from './assessment-claims.repository.js';
-import { PROGRAMME_OFFER_HOURS_SETTING, programmeTimesOf } from './programmes.service.js';
+import { programmeTimesOf } from './programmes.service.js';
 import { packageSessionsOn } from './session-overlap.service.js';
 import {
   isFreeOn,
@@ -277,7 +278,7 @@ export function createEnrollmentSide({
     // `programme.offer`'s own rules.
     offerWindowClosesAt: async (tx, id) =>
       offerWindowClosesAtOf(tx, id, {
-        offerHours: await settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+        limitHours: (await readOfferTiming(settings)).limitHours,
         answerHours: await answerHoursOf(settings),
       }),
     // FR-744: only a programme awaiting its offer, so the session in hand is its assessment; 006:T069:

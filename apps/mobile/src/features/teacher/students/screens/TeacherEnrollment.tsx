@@ -165,8 +165,9 @@ export const TEACHER_SESSIONS_ROUTE = '/(teacher)/students/[enrollmentId]/sessio
 export const TEACHER_ENROLLMENT_ROUTE = '/(teacher)/students/[enrollmentId]';
 
 /** 002:T244: «عرض البرنامج» (`TeacherOffer`). */
+export const TEACHER_OFFER_ROUTE = '/(teacher)/students/[enrollmentId]/offer';
 export function openOffer(enrollmentId: string): void {
-  openPage({ pathname: '/(teacher)/students/[enrollmentId]/offer', params: { enrollmentId } });
+  openPage({ pathname: TEACHER_OFFER_ROUTE, params: { enrollmentId } });
 }
 
 function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {

@@ -453,6 +453,30 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
   });
 
   describe('«مطلوب منك» (FR-415)', () => {
+    // 006:T079 (SRS DEC-183): an offer whose time is open has no «اكتب قبل…».
+    it.each([
+      ['before it is late', '2026-11-04T10:00:00Z', false],
+      ['once it is late', '2026-11-04T21:00:01Z', true],
+    ] as const)('an offer with no limit, %s: no deadline is said', async (_name, now, late) => {
+      jest.useFakeTimers({ now: new Date(now) });
+      today().mockResolvedValue(
+        day([NEXT], { hero: HERO, required: [{ ...OFFER, openEnded: true }] }),
+      );
+      await inBothDirections(home, async (_rendered, direction) => {
+        await screen.findByText(said(direction, 'teacher.today.required.kind.write_offer'));
+        expect(
+          screen.queryByText(
+            said(direction, 'teacher.today.required.due.write', {
+              when: when(direction, OFFER.dueAt),
+            }),
+          ),
+        ).toBeNull();
+        expect(
+          screen.queryByText(said(direction, 'teacher.today.required.due.late')) !== null,
+        ).toBe(late);
+      });
+    });
+
     it('four rows: the first 3 in the server’s order, and «عرض الكل (4)» opens the page of all', async () => {
       jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
       today().mockResolvedValue(

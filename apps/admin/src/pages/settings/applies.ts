@@ -93,6 +93,8 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'move_request_notice_hours',
     'admin_session_idle_minutes',
     'programme_offer_hours',
+    'programme_offer_limit_hours',
+    'programme_offer_quiet_days',
     'programme_stop_request_days',
     'programme_renew_early_days',
     'programme_charge_retry_days',

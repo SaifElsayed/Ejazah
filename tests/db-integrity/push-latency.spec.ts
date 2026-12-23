@@ -144,6 +144,9 @@ const PLANNED: Readonly<Record<NotificationKind, number>> = {
   // 005:T047's two share the one writer and delivery measured above.
   certificate_name_requested: 0,
   programme_offer_received: 0,
+  // 006:T079's two too.
+  programme_offer_requested: 0,
+  programme_offer_late: 0,
 };
 const MILLISECONDS_PER_SECOND = 1000;
 const PUSH_TOKEN_COLUMN = 'device_push_tokens.token_encrypted';

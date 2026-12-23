@@ -106,6 +106,9 @@ const TOLD_KINDS: ReadonlySet<string> = new Set([
   'session_reminder',
   'payment_expired',
   'certificate_name_requested',
+  // 006:T079 (SRS DEC-183): the teacher's two of an awaited offer, naming the student.
+  'programme_offer_requested',
+  'programme_offer_late',
 ]);
 
 const wholeHours = z.int().positive();

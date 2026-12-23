@@ -16,6 +16,9 @@
 //
 // L2-5 (deep review 3): `payment_failed` says the payment may be tried again, so it opens the page
 // that does it (`PaymentFailed`), which leaves for the enrollment when it is paid or over by then.
+//
+// 006:T079 (SRS DEC-183): the teacher's two of an awaited offer open the offer's page, which leaves for
+// the enrollment once there is no offer to write.
 import type { NotificationItem } from '@ijazah/contracts';
 
 import type { IconName } from '../../../design/primitives';
@@ -26,7 +29,7 @@ export interface KindWords {
   readonly body: MessageKey;
   readonly icon: IconName;
   readonly tone: 'success' | 'warning';
-  readonly opens: 'session' | 'enrollment' | 'failedPayment' | 'nothing';
+  readonly opens: 'session' | 'enrollment' | 'failedPayment' | 'offer' | 'nothing';
 }
 
 const KINDS: Readonly<Record<string, KindWords>> = {
@@ -93,6 +96,20 @@ const KINDS: Readonly<Record<string, KindWords>> = {
     tone: 'warning',
     opens: 'enrollment',
   },
+  programme_offer_requested: {
+    title: 'notifications.push.programme_offer_requested.title',
+    body: 'notifications.push.programme_offer_requested.body',
+    icon: 'file-text',
+    tone: 'warning',
+    opens: 'offer',
+  },
+  programme_offer_late: {
+    title: 'notifications.push.programme_offer_late.title',
+    body: 'notifications.push.programme_offer_late.body',
+    icon: 'file-text',
+    tone: 'warning',
+    opens: 'offer',
+  },
 };
 
 const OTHER: KindWords = {
@@ -114,6 +131,8 @@ export interface NotificationTargets {
   readonly enrollment?: string;
   /** The student's: the page of a payment that failed, taking `enrollmentId` and `from`. */
   readonly failedPayment?: string;
+  /** 006:T079: the teacher's, the offer to write, taking `enrollmentId`. */
+  readonly offer?: string;
 }
 
 /** `from` on the failed payment's page: opened from a notification, maybe long after. */
@@ -137,6 +156,9 @@ export function targetOf(
       pathname: targets.failedPayment,
       params: { enrollmentId: item.enrollmentId, from: FROM_NOTIFICATION },
     };
+  }
+  if (opens === 'offer' && item.enrollmentId !== undefined && targets.offer !== undefined) {
+    return { pathname: targets.offer, params: { enrollmentId: item.enrollmentId } };
   }
   if (
     (opens === 'enrollment' || opens === 'failedPayment') &&

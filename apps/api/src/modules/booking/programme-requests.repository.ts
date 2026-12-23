@@ -96,6 +96,8 @@ export async function insertRequest(
     readonly kind: ProgrammeRequestKind;
     /** Mandatory for `stop` and `refusal` (rule 80); none on the sweep's items. */
     readonly reason?: string;
+    /** 006:T079: the student's report, on a `no_offer` item only (rule 129). */
+    readonly reportedAt?: Date;
   },
 ): Promise<string> {
   const { id } = await tx.programmeRequest.create({
@@ -105,10 +107,27 @@ export async function insertRequest(
       kind: item.kind,
       status: 'open',
       ...(item.reason === undefined ? {} : { reason: item.reason }),
+      ...(item.reportedAt === undefined ? {} : { reportedAt: item.reportedAt }),
     },
     select: { id: true },
   });
   return id;
+}
+
+/** 006:T079 (SRS DEC-183): the open `no_offer` item, reported or not; null for none (rule 79). */
+export async function openNoOfferItem(
+  tx: Client,
+  enrollmentId: string,
+): Promise<{ readonly id: string; readonly reportedAt: Date | null } | null> {
+  return tx.programmeRequest.findFirst({
+    where: { enrollmentId, kind: 'no_offer', status: 'open' },
+    select: { id: true, reportedAt: true },
+  });
+}
+
+/** 006:T079: the student's report written on the open item `requestId`. */
+export async function markReported(tx: Client, requestId: string, at: Date): Promise<void> {
+  await tx.programmeRequest.update({ where: { id: requestId }, data: { reportedAt: at } });
 }
 
 /**

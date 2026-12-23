@@ -68,6 +68,8 @@ const log = {
 
 const SETTINGS: Record<string, number> = {
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   assessment_not_held_answer_hours: 48,
   // 002:T247 (rule d): the hours before a claim's new time its answer closes.

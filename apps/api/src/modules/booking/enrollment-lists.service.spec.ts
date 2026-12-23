@@ -2063,6 +2063,8 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
       state: 'awaiting_offer',
       payByAt: null,
       offerDueAt: null,
+      offerClosesAt: null,
+      offerReportedAt: null,
       assessmentKind: 'paid',
     };
     const homeWith = (
@@ -2109,18 +2111,21 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
         (await studentHomeOf(tx, homeWith(...asked).store, STUDENT, HOME_CLOCK, WINDOWS))
           .assessmentClaimWaiting;
       const due = hoursFromNow(5);
-      expect((await homeOf([claim(2)], { ...AWAITING, offerDueAt: due }))?.answerBy).toBe(
-        due.toISOString(),
-      );
-      expect(await homeOf([claim(2)], { ...AWAITING, offerDueAt: NOW })).toBeUndefined();
+      expect(
+        (await homeOf([claim(2)], { ...AWAITING, offerDueAt: due, offerClosesAt: due }))?.answerBy,
+      ).toBe(due.toISOString());
+      expect(
+        await homeOf([claim(2)], { ...AWAITING, offerDueAt: NOW, offerClosesAt: NOW }),
+      ).toBeUndefined();
       expect(await homeOf([claim(2)], { ...AWAITING, state: 'offered' })).toBeUndefined();
       const disputed = { ...DONE, status: 'disputed' as const };
       expect(await homeOf([claim(2)], AWAITING, disputed)).toBeUndefined();
       // A claim on a `student_no_show` holds the outcome: the offer's time does not end it.
       const absent = { ...DONE, status: 'student_no_show' as const };
-      expect((await homeOf([claim(2)], { ...AWAITING, offerDueAt: NOW }, absent))?.answerBy).toBe(
-        '2026-11-12T10:00:00.000Z',
-      );
+      expect(
+        (await homeOf([claim(2)], { ...AWAITING, offerDueAt: NOW, offerClosesAt: NOW }, absent))
+          ?.answerBy,
+      ).toBe('2026-11-12T10:00:00.000Z');
     });
 
     it('answers none on a paused enrollment (004:T074: it shows nothing)', async () => {
@@ -2152,10 +2157,17 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
     const awaiting = (
       offerDueAt: Date | null,
       state: 'awaiting_offer' | 'offered' | 'active' = 'awaiting_offer',
+      // 006:T079 (rule d): a limit at the due instant, unless a case opens the time.
+      {
+        closesAt = offerDueAt,
+        reportedAt = null,
+      }: Partial<Record<'closesAt' | 'reportedAt', Date | null>> = {},
     ) => ({
       state,
       payByAt: null,
       offerDueAt,
+      offerClosesAt: closesAt,
+      offerReportedAt: reportedAt,
       assessmentKind: 'paid' as const,
     });
     const named2 = { [TEACHER]: 'أحمد سالم' };
@@ -2163,7 +2175,7 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
     it('names the programme and the instant its offer is due by, the one due first', async () => {
       const { store } = storeOf({
         active: [row(E1), row(E2)],
-        sessions: { [E1]: [DONE], [E2]: [] },
+        sessions: { [E1]: [DONE], [E2]: [DONE] },
         names: named2,
         homeProgrammes: { [E1]: awaiting(hoursFromNow(30)), [E2]: awaiting(hoursFromNow(20)) },
       });
@@ -2172,8 +2184,37 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
         enrollmentId: E2,
         teacher: { teacherId: TEACHER, ...named('أحمد سالم') },
         offerDueAt: hoursFromNow(20).toISOString(),
+        offerClosesAt: hoursFromNow(20).toISOString(),
       });
       expect(home.required).toEqual([]);
+    });
+
+    // 006:T079 (the owner, 2026-12-23; SRS DEC-183): late, it waits still, with the student's report.
+    it('keeps a late one while its time is open, with the instant of the student’s report', async () => {
+      const homeOf = async (programme: HomeProgrammeRow, held = [DONE]) => {
+        const { store } = storeOf({
+          active: [row(E1)],
+          sessions: { [E1]: held },
+          names: named2,
+          homeProgrammes: { [E1]: programme },
+        });
+        return (await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS)).awaitingOffer;
+      };
+      const late = awaiting(hoursFromNow(-1), 'awaiting_offer', { closesAt: null });
+      expect(await homeOf(late)).toEqual({
+        enrollmentId: E1,
+        teacher: { teacherId: TEACHER, ...named('أحمد سالم') },
+        offerDueAt: hoursFromNow(-1).toISOString(),
+      });
+      const reported = awaiting(hoursFromNow(-3), 'awaiting_offer', {
+        closesAt: null,
+        reportedAt: hoursFromNow(-2),
+      });
+      expect(await homeOf(reported)).toMatchObject({ reportedAt: hoursFromNow(-2).toISOString() });
+      // An assessment that ended held by nobody is the administration's, no offer to wait for.
+      expect(await homeOf(late, [{ ...DONE, status: 'cancelled_by_admin' }])).toBeUndefined();
+      expect(await homeOf(late, [{ ...DONE, status: 'student_no_show' }])).toBeDefined();
+      expect(await homeOf({ ...late, assessmentKind: 'none' }, [])).toBeDefined();
     });
 
     it('answers none once the offer is due, for another state, with no due instant, and of a paused enrollment', async () => {
@@ -2240,6 +2281,8 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
           state: 'offered',
           payByAt: hoursFromNow(24),
           offerDueAt: null,
+          offerClosesAt: null,
+          offerReportedAt: null,
           assessmentKind: 'paid',
         },
       },
@@ -2266,12 +2309,16 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
             state: 'offered',
             payByAt: hoursFromNow(72),
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
           [E2]: {
             state: 'offered',
             payByAt: hoursFromNow(120),
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'none',
           },
           // Its window passed: no row.
@@ -2279,6 +2326,8 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
             state: 'offered',
             payByAt: hoursFromNow(-1),
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
         },
@@ -2345,9 +2394,18 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
             state: 'awaiting_offer',
             payByAt: null,
             offerDueAt: hoursFromNow(5),
+            offerClosesAt: hoursFromNow(5),
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
-          [E2]: { state: 'active', payByAt: null, offerDueAt: null, assessmentKind: 'paid' },
+          [E2]: {
+            state: 'active',
+            payByAt: null,
+            offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
+            assessmentKind: 'paid',
+          },
         },
       });
       const { required } = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
@@ -2363,12 +2421,16 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
             state: 'offered',
             payByAt: hoursFromNow(5),
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'none',
           },
           [E2]: {
             state: 'offered',
             payByAt: hoursFromNow(6),
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'none',
           },
         },
@@ -2388,12 +2450,28 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
         active: [row(E1), row(E2), row(E3)],
         names: { [TEACHER]: 'أحمد سالم' },
         homeProgrammes: {
-          [E1]: { state: 'active', payByAt: null, offerDueAt: null, assessmentKind: 'paid' },
-          [E2]: { state: 'paused', payByAt: null, offerDueAt: null, assessmentKind: 'paid' },
+          [E1]: {
+            state: 'active',
+            payByAt: null,
+            offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
+            assessmentKind: 'paid',
+          },
+          [E2]: {
+            state: 'paused',
+            payByAt: null,
+            offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
+            assessmentKind: 'paid',
+          },
           [E3]: {
             state: 'offered',
             payByAt: hoursFromNow(72),
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
         },
@@ -2424,7 +2502,14 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
       const { store } = storeOf({
         active: [row(E1)],
         homeProgrammes: {
-          [E1]: { state: 'active', payByAt: null, offerDueAt: null, assessmentKind: 'paid' },
+          [E1]: {
+            state: 'active',
+            payByAt: null,
+            offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
+            assessmentKind: 'paid',
+          },
         },
         monthPayments: { [E1]: hoursFromNow(-1) },
       });
@@ -2622,6 +2707,8 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
       state: 'awaiting_offer',
       payByAt: null,
       offerDueAt: hoursFromNow(1),
+      offerClosesAt: hoursFromNow(1),
+      offerReportedAt: null,
       assessmentKind: 'paid',
       ...change,
     });
@@ -2640,8 +2727,8 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
     it('answers each with its student, its session and until when, the nearest first, on a day with sessions or none', async () => {
       const claims = [claim(E1, 2), claim(E2, 3)];
       const homeProgrammes = {
-        [E1]: programme({ offerDueAt: hoursFromNow(5) }),
-        [E2]: programme({ offerDueAt: hoursFromNow(1) }),
+        [E1]: programme({ offerDueAt: hoursFromNow(5), offerClosesAt: hoursFromNow(5) }),
+        [E2]: programme({ offerDueAt: hoursFromNow(1), offerClosesAt: hoursFromNow(1) }),
       };
       const expected = [
         {
@@ -2668,8 +2755,14 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
         {},
         { claims: [claim(E1, 2)], homeProgrammes: { [E1]: programme({ state: 'offered' }) } },
         { claims: [claim(E1, 2)], homeProgrammes: { [E1]: programme({ state: 'closed' }) } },
-        { claims: [claim(E1, 2)], homeProgrammes: { [E1]: programme({ offerDueAt: NOW }) } },
-        { claims: [claim(E1, 48)], homeProgrammes: { [E1]: programme({ offerDueAt: null }) } },
+        {
+          claims: [claim(E1, 2)],
+          homeProgrammes: { [E1]: programme({ offerDueAt: NOW, offerClosesAt: NOW }) },
+        },
+        {
+          claims: [claim(E1, 48)],
+          homeProgrammes: { [E1]: programme({ offerDueAt: null, offerClosesAt: null }) },
+        },
         { claims: [claim(E1, 2)], sessions: { [E1]: [{ ...HELD, status: 'disputed' }] } },
         { claims: [claim(E1, 2, { by: 'teacher' })] },
         { claims: [claim(E1, 2, { answer: 'refused', answeredAt: NOW })] },
@@ -2683,11 +2776,13 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
     const MOVED = session(3, '2026-11-17T12:00:00Z');
     const OWN = session(4, '2026-11-24T12:00:00Z');
     const OTHERS_MOVE = session(1, '2026-11-12T12:00:00Z');
+    /** 006:T079 (rule d): an assessment held, so an offer is owed on it. */
+    const ASSESSED = session(2, '2026-11-09T12:00:00Z', 'done');
 
     it('answers a student’s move, a student’s time change and the offer to write, by the nearest deadline', async () => {
       const { store, asked } = storeOf({
         active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT, snapshotTrack: 'ijazah_track' })],
-        sessions: { [E1]: [MOVED, OWN], [E2]: [OTHERS_MOVE] },
+        sessions: { [E1]: [MOVED, OWN], [E2]: [ASSESSED, OTHERS_MOVE] },
         day: [],
         names: NAMES,
         pending: [MOVED.id, OWN.id],
@@ -2701,6 +2796,8 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
             state: 'awaiting_offer',
             payByAt: null,
             offerDueAt: hoursFromNow(10),
+            offerClosesAt: hoursFromNow(10),
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
         },
@@ -2737,19 +2834,23 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
     it('answers no row whose deadline has passed, and no offer row before its deadline is set', async () => {
       const { store } = storeOf({
         active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
-        sessions: { [E1]: [], [E2]: [] },
+        sessions: { [E1]: [ASSESSED], [E2]: [ASSESSED] },
         day: [],
         homeProgrammes: {
           [E1]: {
             state: 'awaiting_offer',
             payByAt: null,
             offerDueAt: hoursFromNow(-1),
+            offerClosesAt: hoursFromNow(-1),
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
           [E2]: {
             state: 'awaiting_offer',
             payByAt: null,
             offerDueAt: null,
+            offerClosesAt: null,
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
         },
@@ -2758,6 +2859,45 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
         ],
       });
       expect((await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS)).required).toEqual([]);
+    });
+
+    // 006:T079 (SRS DEC-183): with no limit the offer stays to be written, late or not, and says so.
+    it('keeps the offer to write while its time is open, past its due instant', async () => {
+      const { store } = storeOf({
+        active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+        sessions: { [E1]: [ASSESSED], [E2]: [] },
+        day: [],
+        homeProgrammes: {
+          [E1]: {
+            state: 'awaiting_offer',
+            payByAt: null,
+            offerDueAt: hoursFromNow(-30),
+            offerClosesAt: null,
+            offerReportedAt: hoursFromNow(-2),
+            assessmentKind: 'paid',
+          },
+          // Held by nobody: the administration's.
+          [E2]: {
+            state: 'awaiting_offer',
+            payByAt: null,
+            offerDueAt: hoursFromNow(-30),
+            offerClosesAt: null,
+            offerReportedAt: null,
+            assessmentKind: 'paid',
+          },
+        },
+      });
+      const { required } = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+      expect(required).toMatchObject([
+        {
+          kind: 'write_offer',
+          enrollmentId: E1,
+          dueAt: hoursFromNow(-30).toISOString(),
+          openEnded: true,
+        },
+      ]);
+      // The student's report is theirs and the administration's, never the teacher's home's.
+      expect(required?.[0]).not.toHaveProperty('reportedAt');
     });
 
     it('answers no offer row once the offer is sent or the programme runs', async () => {
@@ -2770,12 +2910,16 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
             state: 'offered',
             payByAt: hoursFromNow(24),
             offerDueAt: hoursFromNow(10),
+            offerClosesAt: hoursFromNow(10),
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
           [E2]: {
             state: 'active',
             payByAt: null,
             offerDueAt: hoursFromNow(10),
+            offerClosesAt: hoursFromNow(10),
+            offerReportedAt: null,
             assessmentKind: 'paid',
           },
         },

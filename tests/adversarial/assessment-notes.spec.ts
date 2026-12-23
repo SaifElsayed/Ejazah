@@ -110,6 +110,8 @@ async function inRollback(attack: (tx: Transaction) => Promise<void>): Promise<v
 /** The settings the offer and the read take (the seed's, the pay window 006:T035's 72 hours). */
 const SETTINGS: Record<string, number> = {
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 72,
   programme_pay_reminder_hours: 12,
   programme_renew_early_days: 3,

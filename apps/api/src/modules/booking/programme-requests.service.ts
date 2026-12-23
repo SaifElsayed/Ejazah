@@ -97,6 +97,7 @@ import { positiveWhole } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow } from '../catalog/index.js';
 import { lockAccount, type SessionPartyRecord, sessionPartiesOf } from '../identity/index.js';
+import { openCompensationCase } from '../moderation/index.js';
 import {
   type AssessmentOutcome,
   enrollmentSessionsOf,
@@ -114,6 +115,7 @@ import {
   answerHoursOf,
   assessmentOutcomeHeld,
   type DeleteProgrammeCard,
+  feeReturnsOf,
   type ProgrammeCloseDependencies,
   endProgramme,
   type ProgrammeEndReason,
@@ -142,7 +144,8 @@ import {
   writeOfferDue,
   writePayBy,
 } from './programmes.repository.js';
-import { offerBasisOf, offerDueOf } from './programmes.rules.js';
+import { readOfferTiming } from './offer-timing.js';
+import { offerBasisOf, offerClosesOf, offerDueOf } from './programmes.rules.js';
 import {
   lockedPairNotes,
   type MonthOrdersOf,
@@ -159,8 +162,7 @@ import {
 
 export type { StoppedProgrammeRow } from './programme-requests.repository.js';
 
-/** §3.14's two windows, the settings `programmes.service.ts` names too. */
-const OFFER_HOURS = 'programme_offer_hours';
+/** §3.14's window, the setting `programmes.service.ts` names too. */
 const PAY_REST_HOURS = 'programme_pay_rest_hours';
 
 /** What the request reads, over booking's rows and the owners' entries. */
@@ -336,7 +338,15 @@ export interface ProgrammeDecisionStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
-  writeOfferDue(tx: Transaction, enrollmentId: string, offerDueAt: Date | null): Promise<void>;
+  writeOfferDue(
+    tx: Transaction,
+    enrollmentId: string,
+    offerDueAt: Date | null,
+    offerClosesAt: Date | null,
+  ): Promise<void>;
+  /** 006:T079 (SRS DEC-183): `feeReturnsOf`, and moderation's case that asks for the fee's return. */
+  feeReturns(tx: Transaction, facts: ProgrammeFacts): Promise<boolean>;
+  openRefundCase(tx: Transaction, enrollmentId: string): Promise<unknown>;
   writePayBy(tx: Transaction, enrollmentId: string, payByAt: Date): Promise<boolean>;
   /** 006:T017 (Q-e4 (b)): whether a session of the enrollment is scheduled or a remedy open. */
   sessionsPending(tx: Transaction, enrollmentId: string): Promise<boolean>;
@@ -350,6 +360,9 @@ export const programmeDecisionStore: ProgrammeDecisionStore = {
   decideRequest,
   assessmentOutcome: assessmentOutcomeHeld,
   writeOfferDue,
+  feeReturns: feeReturnsOf,
+  openRefundCase: (tx, enrollmentId) =>
+    openCompensationCase(tx, enrollmentId, 'assessment_refund_request'),
   writePayBy,
   sessionsPending,
 };
@@ -499,7 +512,7 @@ export function createProgrammeDecisions(
     at: Date,
   ): Promise<boolean> => {
     if (kind === 'no_offer') {
-      const offerHours = await dependencies.settings.read(OFFER_HOURS, positiveWhole);
+      const { offerHours, limitHours } = await readOfferTiming(dependencies.settings);
       // 006:T028 (lane r's Q-r4): a programme with no assessment counts from its booking.
       const answerHours = await answerHoursOf(dependencies.settings);
       const outcome = await offerBasisOf(
@@ -513,6 +526,8 @@ export function createProgrammeDecisions(
         tx,
         enrollmentId,
         offerDueOf({ outcome, extendedAt: at, offerHours }),
+        // 006:T079: null while the offer's time is open.
+        offerClosesOf({ outcome, extendedAt: at, limitHours }),
       );
       return true;
     }
@@ -619,7 +634,10 @@ export function createProgrammeDecisions(
     if (!(await store.decideRequest(tx, current.id, { status, adminId, at, ...written }))) {
       throw refused('not_open');
     }
+    // 006:T079 (SRS DEC-183): the fee of an assessment no offer followed goes back.
+    const refund = noOffer && ending !== null && (await store.feeReturns(tx, facts));
     if (ending !== null) await end(tx, facts.enrollmentId, ending.reason);
+    if (refund) await store.openRefundCase(tx, facts.enrollmentId);
     if (order !== null && decision === 'approve') {
       await expireCharge(tx, facts.enrollmentId, order, at);
     }
@@ -636,6 +654,7 @@ export function createProgrammeDecisions(
         ...ids,
         kind: current.kind,
         ...(order === null ? {} : { paymentId: order }),
+        ...(refund ? { refund: 'case_opened' } : {}),
         reason: status,
       },
       'A programme item was decided',

@@ -39,6 +39,7 @@ import {
   programmeOfferOutput,
   programmePayInput,
   programmeRenewInput,
+  programmeReportLateOfferOutput,
   programmeRequestInput,
   programmeRequestOutput,
   programmeSetRenewalInput,
@@ -93,6 +94,14 @@ export const programmesRouter = createAppRouter({
   ),
   cancel: studentProcedure({ input: programmeActionInput, output: programmeActionOutput }).mutation(
     ({ ctx, input }) => ctx.services.booking.programme.cancel(ctx.caller.userId, input, ctx.live),
+  ),
+  // 006:T079 (SRS DEC-183; FR-706a as amended): the student kind, keyed
+  // (`programme.reportLateOffer`), the signed-in default limit; another student's enrollment NOT_FOUND.
+  reportLateOffer: studentProcedure({
+    input: programmeActionInput,
+    output: programmeReportLateOfferOutput,
+  }).mutation(({ ctx, input }) =>
+    ctx.services.booking.programme.reportLateOffer(ctx.caller.userId, input, ctx.live),
   ),
   // 006:T008 (FR-709, R-513; contracts/app-surface.md `programme.request`): the teacher kind
   // admitting an approved teacher, as the offer; keyed (`programme.request`). `stop` is T017's.

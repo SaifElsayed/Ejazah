@@ -71,6 +71,8 @@ const HELD_HOURS = 12;
 
 const VALUES: Record<string, unknown> = {
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   assessment_not_held_answer_hours: 24,
   first_session_lead_hours: 12,

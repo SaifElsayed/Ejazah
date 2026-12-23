@@ -443,6 +443,26 @@ const requestRefundAttacks = partyAttacks(
 );
 
 // ---------------------------------------------------------------------------------------------
+// 006:T079 of specs/006-programme (SRS DEC-183) — `programme.reportLateOffer`, the student's report
+// of an offer that is late, attacked as the two ends above are. The pair's assessment ended an hour
+// ago, so the own student is refused `too_early` and no item is opened.
+const reportLateOfferAttacks = partyAttacks(
+  'programme.reportLateOffer',
+  'R-GENDER-2, R-GENDER-4, FR-706a, FR-410, SRS DEC-183',
+  (party, enrollmentId, extra = {}) =>
+    recorded(
+      party.caller.programme.reportLateOffer({
+        enrollmentId,
+        idempotencyKey: randomUUID(),
+        ...extra,
+      } as ActionInput),
+    ),
+  (pair) => pair.student,
+  (pair) => pair.teacher,
+  refusedWith('too_early'),
+);
+
+// ---------------------------------------------------------------------------------------------
 // 006:T028 amended (B-FA lane r2; SRS DEC-116's note of 2026-12-01; the owner's «لا انا عايز زر
 // التجديد يكون لكل اشتراك») — `programme.setRenewal`, the teacher's renewal switch of one enrollment,
 // attacked as the request is, on the world's ijazah-track programmes: a programme the caller is not
@@ -921,6 +941,7 @@ export const programmeAttacks: readonly ProcedureAttacks[] = [
   // 006:T029 (B-FA).
   noSuitableTimeAttacks,
   requestRefundAttacks,
+  reportLateOfferAttacks,
   // 006:T028 amended (B-FA lane r2).
   setRenewalAttacks,
   // 006:T049 (R4).

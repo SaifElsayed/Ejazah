@@ -537,6 +537,7 @@ export {
   type NoOfferFacts,
   noOfferStep,
   offerDueOf,
+  type OfferTiming,
   payByPassed,
   type PayStep,
   type PayWindowFacts,

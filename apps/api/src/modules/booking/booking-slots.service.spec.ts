@@ -511,7 +511,7 @@ describe('the most weekly times the sheet offers (006:T039)', () => {
 // 002:T235 (st43; the owner, 2026-12-19): the hours the teacher has to send the offer, which the
 // book-again sheet says («… خلال {hours} ساعة»).
 describe('the offer’s hours on a programme package (002:T235)', () => {
-  const askHours = (pkg: BookablePackage) => {
+  const askHours = (pkg: BookablePackage, limitHours = 36) => {
     const { store } = storeOf({ pkg, slots: [slot({ dayOfWeek: 0, startTimeLocal: '09:00:00' })] });
     const reads: string[] = [];
     return {
@@ -525,17 +525,23 @@ describe('the offer’s hours on a programme package (002:T235)', () => {
         async () => OPEN,
         async () => ({ enabled: true, cap: 7 }),
         async () => {
-          reads.push('programme_offer_hours');
-          return 36;
+          reads.push('programme_offer_limit_hours');
+          return limitHours;
         },
       ),
     };
   };
 
-  it('answers programme_offer_hours on a programme package', async () => {
+  // 006:T079 (SRS DEC-183): the offer's limit; none while its time is open.
+  it('answers the offer’s limit on a programme package', async () => {
     const { answer, reads } = askHours(programmePackage);
     expect((await answer).offerHours).toBe(36);
-    expect(reads).toEqual(['programme_offer_hours']);
+    expect(reads).toEqual(['programme_offer_limit_hours']);
+  });
+
+  it('answers none on a programme package while the offer’s time is open', async () => {
+    const { answer } = askHours(programmePackage, 0);
+    expect(await answer).not.toHaveProperty('offerHours');
   });
 
   it('answers none, reading nothing, on a package that is no programme’s', async () => {

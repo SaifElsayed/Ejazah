@@ -84,6 +84,8 @@ const STOP_REASON = 'الطالب متأخر عن السداد';
 const VALUES: Record<string, unknown> = {
   ...SETTINGS,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   programme_stop_request_days: 7,
   programme_charge_retry_days: [1, 3, 5, 7],

@@ -2880,7 +2880,7 @@
       },
       "compensation": {
         "feeAmount": "The assessment fee of {amount} is the student's",
-        "feeIsStudents": "The assessment fee was paid by the student and is theirs while the session was not held. The administration decides its return in a compensation case; no case opens by itself.",
+        "feeIsStudents": "The assessment fee was paid by the student and is theirs while the session was not held. The administration decides its return in a compensation case, which opens by itself if the request is closed with no offer.",
         "notHeld": "The assessment was not held; its fee is unreleased.",
         "open": "Open a compensation case for the student",
         "notHeldFree": "The assessment was not held. It was free, so there is no fee to return. Give the student the free chance back in the assessment section.",
@@ -2890,19 +2890,19 @@
       },
       "decide": {
         "confirm": "Confirm the decision",
-        "reasonHint": "Required, 1 to {max} characters. Kept on the item; shown on the queue and the programme’s page.",
-        "reasonLabel": "What the teacher sent to support",
-        "reasonRequired": "Write what the teacher sent to support; a decision without it is not sent.",
+        "reasonHint": "What the teacher sent to support, or what came of following up. Required, 1 to {max} characters. Kept on the item; shown on the queue and the programme’s page.",
+        "reasonLabel": "Reason for the decision",
+        "reasonRequired": "Write the reason; a decision without it is not sent.",
         "reasonTooLong": "The text is longer than {max} characters.",
         "refused": {
           "chargeAnswered": "Paymob answered this charge after the item opened, so no decision is needed. Nothing changed.",
           "decisionNotAllowed": "This decision does not apply to this kind of item. Nothing changed.",
-          "makeupPending": "A make-up of the assessment is still pending, so the refusal cannot be approved now. Nothing changed.",
+          "makeupPending": "A make-up of the assessment is still pending, so the request cannot be closed now. Nothing changed.",
           "notFound": "This item was not found. Nothing changed.",
           "notOffered": "The programme is no longer waiting for the offer's payment. Nothing changed.",
           "notOpen": "This item was decided, withdrawn or is gone. Nothing changed.",
-          "offerSent": "The teacher sent the offer after the item opened, so the refusal cannot be approved. Nothing changed.",
-          "reasonRequired": "A decision on this item needs what the teacher sent to support. Nothing changed.",
+          "offerSent": "The teacher sent the offer after the item opened, so the request cannot be closed. Nothing changed.",
+          "reasonRequired": "A decision on this item needs a reason. Nothing changed.",
           "sessionsPending": "A session of the programme is still scheduled or a remedy is open, so the stop cannot be approved now. Nothing changed."
         },
         "title": "{decision}?"
@@ -2913,8 +2913,8 @@
           "extend": "Extend"
         },
         "noOffer": {
-          "approve": "Approve the refusal",
-          "extend": "Extend the offer time"
+          "approve": "Close with no offer",
+          "extend": "Wait longer for the offer"
         },
         "payBlocked": {
           "approve": "Let the offer lapse",
@@ -2934,9 +2934,9 @@
         "months": "Months paid",
         "monthsOf": "{paid} of {count}",
         "nextDueAt": "Next month due",
-        "noOfferReason": "What the teacher sent to support, as recorded",
+        "noOfferReason": "Reason for the decision, as recorded",
         "offer": "Offer",
-        "offerDueAt": "Offer due by",
+        "offerDueAt": "The offer is late after",
         "offerNotes": "Assessment notes",
         "offerTerms": "{sessions} · {minutes} · total {total}",
         "offerTimeStretched": "stretched by {minutes}",
@@ -2982,11 +2982,11 @@
         },
         "noOffer": {
           "approve": {
-            "close": "The programme closes as refused after the assessment. This cannot be undone.",
+            "close": "The enrollment closes with no offer. This cannot be undone.",
             "time": "The weekly time is freed at once."
           },
           "extend": {
-            "more": "The teacher gets a new {window} from now to send the offer.",
+            "more": "The item closes, and the offer counts as late if it is not sent within {window} from now: the teacher is reminded and the student can report it again.",
             "time": "The weekly time stays reserved."
           }
         },
@@ -3013,7 +3013,8 @@
         "windowOfSetting": "the time set in “{setting}”",
         "fee": {
           "held": "The teacher's share of the assessment fee becomes due once the complaint window has passed; nothing is refunded to the student automatically.",
-          "notHeld": "The assessment was not held, so the teacher has no share of its fee; the administration decides its return in a compensation case.",
+          "returns": "The assessment fee goes back to the student in full, and the teacher has no share of it: the case “Assessment fee refund request” opens by itself, and the administration refunds the amount from it.",
+          "missed": "The student missed the assessment, so its fee is not refunded, and the teacher’s share of it becomes due once the complaint window has passed.",
           "free": "The assessment was free: no fee, and no share for the teacher.",
           "refunded": "The assessment fee was already refunded."
         }
@@ -3024,7 +3025,7 @@
       },
       "explain": {
         "chargeUnknown": "An automatic charge of a month from the saved card that Paymob has not answered after several inquiries. A payment is recorded only when Paymob confirms it.",
-        "noOffer": "The time to send the offer after the assessment passed with no offer. The weekly time is still reserved; the item closes only by your decision, recording what the teacher sent to support.",
+        "noOffer": "Offers a teacher is late to send after the assessment: the student reported it, or days passed with neither an offer nor a report, or the assessment was not held. The weekly time is still reserved. The item closes by itself once the teacher sends the offer; otherwise by your decision, with its reason.",
         "paused": "Programmes paused because a month was not paid on time, the longest paused first. A programme resumes when the student pays; the teacher may ask to stop it after a while paused.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. The offer does not lapse on its own; the item closes only by your decision.",
         "stop": "Teachers' requests to stop a paused programme, with the teacher's reason. Approving closes the programme; declining keeps it paused."
@@ -3081,6 +3082,8 @@
         "payeeUnverified": "Payout account not verified",
         "payeeVerified": "Payout account verified now",
         "recordedReason": "Recorded reason: {reason}",
+        "reported": "Reported by the student",
+        "reportedAt": "Reported by the student {date}",
         "stopReason": "Teacher's reason: {reason}",
         "student": "Student: {name}",
         "teacher": "Teacher: {name}"
@@ -3102,7 +3105,11 @@
       "title": "Ijazah programmes",
       "why": {
         "chargeUnknown": "The month was charged automatically from the saved card and Paymob has not answered after several inquiries. The month is pending: the student cannot pay by hand.",
-        "noOffer": "The time to send the offer passed and the teacher sent none. A late offer is refused until you decide.",
+        "noOffer": "Days passed with no offer from the teacher and no report from the student.",
+        "noOfferReported": "The student reported that the teacher’s offer has not arrived.",
+        "noOfferNotHeld": "The assessment was not held, so no offer follows it.",
+        "offerStillOpen": "The teacher can still send the offer, and this item closes by itself when they do.",
+        "offerTimeOver": "The time set for sending the offer has ended; no offer is taken until you decide.",
         "payBlocked": "The time to pay the rest passed while the teacher's payout account was not verified, so the student could not pay. While the item is open the offer does not lapse and the student cannot pay, even once the account is verified.",
         "stop": "The teacher asked to stop the programme after it paused for non-payment."
       },
@@ -3592,7 +3599,9 @@
         "programme_charge_inquiry_tries": "How many times Paymob is asked about an automatic charge it has not answered, once per payment order’s lifetime, before a «charge unanswered» item opens for the administration.",
         "programme_charge_retry_days": "The days after a failed automatic charge on which the saved card is charged again, at most four times, only on a soft decline. A hard decline is never retried.",
         "programme_enabled": "Lets ijazah-track teachers create new packages and activate a package of theirs that is stopped.\nWhen turned off: a teacher can neither create a new ijazah-track package nor activate a stopped one of theirs; the server refuses both.\nPackages active before the turn-off stay shown and can be booked, and running enrollments go on as they are.\nWhen turned on: teachers can create new packages and activate stopped ones again.",
-        "programme_offer_hours": "The hours the teacher has after the assessment to send the offer. If none is sent an administration item opens and the programme does not end by itself. Also the length of an administrator’s extension of this time.",
+        "programme_offer_hours": "The hours after the assessment from which the offer counts as late: the teacher is reminded, the student sees the button “Report the late offer”, and the teacher can still send it. Also how long the administration waits when it chooses “Wait longer for the offer”.",
+        "programme_offer_limit_hours": "The hours after the assessment from which no offer is taken. Zero = the time is open. If a number is set, the student and the teacher see the time in the app, and once it passes with no offer the item appears to the administration. No less than “The teacher’s offer: when it counts as late after the assessment”.",
+        "programme_offer_quiet_days": "The days after the assessment from which the item appears to the administration by itself, with no offer from the teacher and no report from the student.",
         "programme_pay_reminder_hours": "The hours before the deadline to pay the rest from which the student sees the «pay before…» line on the enrollment’s card and page. 1 to 71.",
         "programme_pay_rest_hours": "The hours the student has, from the offer, to pay the rest. After them the offer lapses and the assessment fee is kept. But in live mode, if the teacher’s payout account is not verified when they end, the offer does not lapse: it becomes an item for the administration to decide. Also the length of an administrator’s extension of this time.",
         "programme_renew_early_days": "The days before a paid month ends during which a student with no saved card may renew the next month by hand.",
@@ -3789,7 +3798,9 @@
         "programme_charge_inquiry_tries": "Ijazah programme: unanswered asks about an automatic charge before an Administrator item",
         "programme_charge_retry_days": "Ijazah programme: retry days of a failed automatic charge",
         "programme_enabled": "Ijazah track: creating new packages",
-        "programme_offer_hours": "Ijazah programme: time to send the offer after the assessment",
+        "programme_offer_hours": "The teacher’s offer: when it counts as late after the assessment",
+        "programme_offer_limit_hours": "The teacher’s offer: the last time to send it",
+        "programme_offer_quiet_days": "The teacher’s offer: days before the administration sees it with no report",
         "programme_pay_reminder_hours": "Ijazah programme: hours before the deadline to pay the rest that the payment reminder shows",
         "recitation_programme_enabled": "Recitation track: creating new packages",
         "recitation_assessment_price_usd_cents": "Recitation programme: the assessment's fee, in dollars",
@@ -3942,6 +3953,7 @@
         "pair_move_request_window": "An earlier time can be chosen whose request ends with no time left to answer it.",
         "pair_postponement_week": "A postponement covers the next seven days, so the notice must be below 168 hours.",
         "pair_requeue_window": "No lost notification will ever be sent again.",
+        "pair_offer_limit": "The time to send the offer would end before it counts as late, so the teacher is never reminded and the student can never report it.",
         "warn_address_codes": "One address can use up the whole platform's one-time codes.",
         "warn_address_sign_in": "One address can use up the whole platform's sign-ins.",
         "warn_code_wait": "The code ends before the user may ask for a new one.",

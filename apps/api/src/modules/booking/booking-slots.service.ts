@@ -52,7 +52,7 @@ import type { Database, Transaction } from '../../platform/db/prisma.repository.
 import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
-import { positiveWhole } from '../../platform/settings/registry.js';
+import { wholeNonNegative } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
   programmeReaderOf,
@@ -81,12 +81,12 @@ import {
   firstSessionOf,
   offerableOccurrences,
 } from './nearest-slot.service.js';
+import { PROGRAMME_OFFER_LIMIT_HOURS_SETTING } from './offer-timing.js';
 import {
   bookingTermsOf,
   closedProgramme,
   createProgrammeServices,
   fitsSlot,
-  PROGRAMME_OFFER_HOURS_SETTING,
   type ProgrammeReader,
   type ProgrammeReadPayments,
   type ProgrammeServiceDependencies,
@@ -219,7 +219,8 @@ function bySoonest(a: Offerable, b: Offerable): number {
  * teacher the student may not book, asked before anything else is read; otherwise the offerable
  * slots of the package's length with their previews from `clock.now`. 006:T005: `programme`, the
  * programme's availability, read for a programme package only (this file's head). 002:T235 (st43):
- * `offerHours`, `programme_offer_hours`, read for a programme package only.
+ * `offerHours`, read for a programme package only: `programme_offer_limit_hours` (006:T079), 0 while
+ * the offer's time is open, when the answer carries none.
  */
 export async function bookingSlotsOf(
   tx: Transaction,
@@ -266,11 +267,12 @@ export async function bookingSlotsOf(
   const teacherTimezone =
     sharedZoneOf(offered) ?? (await store.teacherTimezone(tx, pkg.teacherUserId));
   if (teacherTimezone === null) throw new Error('booking.slots: the bookable teacher has no zone');
+  const limitHours = pkg.isProgramme && offerHours !== undefined ? await offerHours() : 0;
   return {
     teacherTimezone,
     slots: offered.map((one) => bookingSlotOf(one)),
     maxWeeklyTimes: await maxWeeklyTimesOf(pkg, weeklyTimes, offered),
-    ...(pkg.isProgramme && offerHours !== undefined ? { offerHours: await offerHours() } : {}),
+    ...(limitHours > 0 ? { offerHours: limitHours } : {}),
   };
 }
 
@@ -395,7 +397,8 @@ export function createBookingServices({
           // 006:T039: the switch and the track's cap of weekly times, as the hold reads them.
           (track) => weeklyTimesRuleOf(settings, track),
           // 002:T235 (st43): the offer's hours, which the sheet says.
-          () => settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+          // 006:T079 (SRS DEC-183): its limit; none while its time is open.
+          () => settings.read(PROGRAMME_OFFER_LIMIT_HOURS_SETTING, wholeNonNegative),
         ),
       );
     },

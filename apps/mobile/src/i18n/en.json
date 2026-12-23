@@ -745,6 +745,7 @@
         "payBefore": "Pay before {by}",
         "paidFirst": "{package} · first session {first}",
         "offer": "{gender, select, female {The Muallimah’s offer arrived} other {The Shaykh’s offer arrived}}",
+        "writeOffer": "Write the offer and send it.",
         "certificateName": "Write your name as you want it on the certificate."
       }
     },
@@ -804,6 +805,14 @@
       "programme_offer_received": {
         "body": "Open the app to see the offer before its time runs out.",
         "title": "Your enrollment offer arrived"
+      },
+      "programme_offer_requested": {
+        "body": "One of your students is waiting for your enrollment offer. Open the app for the details.",
+        "title": "Time to send the offer"
+      },
+      "programme_offer_late": {
+        "body": "One of your students is still waiting for your enrollment offer. Open the app for the details.",
+        "title": "The offer is late"
       },
       "cancellation_request_accepted": {
         "body": "The session moved to its new time. Open the app for the details.",
@@ -997,6 +1006,12 @@
         "lede": "{gender, select, female {The assessment took place on {date}, and the Muallimah sends her offer before {when}.} other {The assessment took place on {date}, and the Shaykh sends his offer before {when}.}}",
         "ledeAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
         "ledeMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer before {when}.} other {You missed the assessment session. The Shaykh may still send you his offer before {when}.}}",
+        "open": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}} after the assessment session. We will tell you when it arrives.",
+        "openAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price. We will tell you when it arrives, and you pay after that.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price. We will tell you when it arrives, and you pay after that.}}",
+        "openMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer, and we will tell you when it arrives.} other {You missed the assessment session. The Shaykh may still send you his offer, and we will tell you when it arrives.}}",
+        "notYet": "{gender, select, female {The Muallimah's offer has not arrived yet.} other {The Shaykh's offer has not arrived yet.}}",
+        "report": "Report the late offer",
+        "reported": "{gender, select, female {Your report reached the administration, and we reminded the Muallimah to send the offer.} other {Your report reached the administration, and we reminded the Shaykh to send the offer.}}",
         "ledeLate": "{gender, select, female {The Muallimah's offer is late. The administration is following up.} other {The Shaykh's offer is late. The administration is following up.}}",
         "reserved": "Your reserved times",
         "held": "Your times stay reserved until the offer arrives.",
@@ -1119,6 +1134,7 @@
         "title": "The enrollment offer",
         "lede": "Write the assessment notes for the student, and choose the session length and the number of sessions.",
         "dueBy": "Send the offer by {when}",
+        "stillOpen": "The offer is late, and the student is waiting for it. You can send it now.",
         "late": "The time to send the offer has ended. The administration now decides.",
         "notes": "Assessment notes",
         "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, fluency in recitation, and how much is recited in one session.",
@@ -1974,6 +1990,8 @@
       "awaitingOffer": {
         "details": "Subscription details",
         "text": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}} by {when}. We will tell you when it arrives.",
+        "open": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}}, and we will tell you when it arrives.",
+        "notYet": "{gender, select, female {The Muallimah's offer has not arrived yet.} other {The Shaykh's offer has not arrived yet.}} You can report that it is late from the subscription details.",
         "title": "Waiting for {teacher}'s offer"
       },
       "greetingName": "Peace be upon you, {name}",
@@ -2993,6 +3011,7 @@
         "all": "See all ({count})",
         "due": {
           "answer": "Answer by {when}",
+          "late": "The offer is late, and the student is waiting",
           "write": "Write by {when}"
         },
         "kind": {

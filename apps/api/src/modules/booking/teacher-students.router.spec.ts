@@ -153,6 +153,8 @@ const booking: BookingServices = {
   programme: {
     offer: unreached('programme.offer'),
     cancel: unreached('programme.cancel'),
+    // 006:T079 (rule d): the report of a late offer.
+    reportLateOffer: unreached('programme.reportLateOffer'),
     request: unreached('programme.request'),
     // 006:T018 (rule d): `programme.get`.
     get: unreached('programme.get'),

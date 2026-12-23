@@ -39,6 +39,9 @@ export const NOTIFICATION_KINDS = [
   // 005:T047: an ijazah waits for the student's name; the teacher's offer arrived.
   'certificate_name_requested',
   'programme_offer_received',
+  // 006:T079 (SRS DEC-183): the teacher asked to write the offer, then told it is late.
+  'programme_offer_requested',
+  'programme_offer_late',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

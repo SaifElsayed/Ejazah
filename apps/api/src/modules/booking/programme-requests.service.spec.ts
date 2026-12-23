@@ -71,6 +71,10 @@ function factsOf(state: ProgrammeState, status: ProgrammeFacts['status'] = 'conf
     status,
     state,
     offerDueAt: null,
+    // 006:T079 (rule d): its time open, the teacher not told yet.
+    offerClosesAt: null,
+    offerAskedAt: null,
+    offerRemindedAt: null,
     payByAt: null,
     // 006:T028 (rule d): after a paid assessment.
     assessmentKind: 'paid',
@@ -280,6 +284,13 @@ function decisionWorld(state: ProgrammeState = 'paused', { pending = false } = {
     writeOfferDue: async () => {
       throw new Error('a stop writes no offer deadline');
     },
+    // 006:T079 (rule d): only a no_offer item's approval asks for the fee's return.
+    feeReturns: async () => {
+      throw new Error('a stop returns no assessment fee');
+    },
+    openRefundCase: async () => {
+      throw new Error('a stop opens no refund case');
+    },
     writePayBy: async () => {
       throw new Error('a stop writes no pay-by');
     },
@@ -444,6 +455,12 @@ function chargeWorld({
     },
     writeOfferDue: async () => {
       throw new Error('a charge decision writes no offer deadline');
+    },
+    feeReturns: async () => {
+      throw new Error('a charge decision returns no assessment fee');
+    },
+    openRefundCase: async () => {
+      throw new Error('a charge decision opens no refund case');
     },
     writePayBy: async () => {
       throw new Error('a charge decision writes no pay-by');
@@ -1080,8 +1097,13 @@ const CLAIMED_AT = new Date('2026-11-24T10:00:00Z');
 const CLAIM_HOLDS_AT = new Date('2026-11-26T09:59:00Z');
 const CLAIM_LAPSED_AT = new Date('2026-11-26T10:00:00Z');
 
-function noOfferWorld(now: Date) {
+function noOfferWorld(
+  now: Date,
+  /** 006:T079: the offer's limit (0: open), and whether the assessment's fee goes back. */
+  { limitHours = 0, feeReturns = true }: { limitHours?: number; feeReturns?: boolean } = {},
+) {
   const dues: (Date | null)[] = [];
+  const closes: (Date | null)[] = [];
   const ended: string[] = [];
   const item: ProgrammeRequestRow = {
     id: REQUEST,
@@ -1113,8 +1135,13 @@ function noOfferWorld(now: Date) {
             ? { kind: 'waiting' }
             : { kind: 'delivered', endsAt: ASSESSMENT_DELIVERED },
       }),
-    writeOfferDue: async (_tx, _id, offerDueAt) => {
+    writeOfferDue: async (_tx, _id, offerDueAt, offerClosesAt) => {
       dues.push(offerDueAt);
+      closes.push(offerClosesAt);
+    },
+    feeReturns: async () => feeReturns,
+    openRefundCase: async (_tx, id) => {
+      ended.push(`refund case ${id}`);
     },
     writePayBy: async () => {
       throw new Error('a no_offer decision writes no pay-by');
@@ -1146,6 +1173,8 @@ function noOfferWorld(now: Date) {
     },
     settings: settingsOf({
       programme_offer_hours: 24,
+      programme_offer_limit_hours: limitHours,
+      programme_offer_quiet_days: 7,
       assessment_not_held_answer_hours: 48,
       first_session_lead_hours: 12,
     }),
@@ -1162,7 +1191,7 @@ function noOfferWorld(now: Date) {
       reason: 'أرسل المعلم أن الجلسة لم تتم',
       idempotencyKey: 'no-offer-decision-0001',
     });
-  return { dues, ended, decide };
+  return { dues, closes, ended, decide };
 }
 
 describe('a claim holds the no_offer decision’s outcome for at most the answer hours (006:T029, Q-s10 (a))', () => {
@@ -1173,9 +1202,17 @@ describe('a claim holds the no_offer decision’s outcome for at most the answer
   });
 
   it('an extension from 48 h on derives the deadline 24 h after the decision', async () => {
-    const { decide, dues } = noOfferWorld(CLAIM_LAPSED_AT);
+    const { decide, dues, closes } = noOfferWorld(CLAIM_LAPSED_AT);
     await expect(decide('extend')).resolves.toMatchObject({ answer: { status: 'extended' } });
     expect(dues).toEqual([new Date('2026-11-27T10:00:00Z')]);
+    // 006:T079 (SRS DEC-183): and no limit, the offer's time open.
+    expect(closes).toEqual([null]);
+  });
+
+  it('an extension under a limit of 36 hours closes the offer 36 h after the decision (006:T079)', async () => {
+    const { decide, closes } = noOfferWorld(CLAIM_LAPSED_AT, { limitHours: 36 });
+    await decide('extend');
+    expect(closes).toEqual([new Date('2026-11-27T22:00:00Z')]);
   });
 
   it('an approval 47 h 59 min after the claim is refused makeup_pending, ending nothing', async () => {
@@ -1187,6 +1224,16 @@ describe('a claim holds the no_offer decision’s outcome for at most the answer
   it('an approval from 48 h on ends the programme assessment_refused', async () => {
     const { decide, ended } = noOfferWorld(CLAIM_LAPSED_AT);
     await expect(decide('approve')).resolves.toMatchObject({ answer: { status: 'approved' } });
+    expect(ended).toEqual([
+      `cancelled ${ENROLLMENT} assessment_refused`,
+      // 006:T079 (the owner, 2026-12-23): the fee of an assessment no offer followed goes back.
+      `refund case ${ENROLLMENT}`,
+    ]);
+  });
+
+  it('an approval opens no refund case where the fee stays: free, none, or missed by the student (006:T079)', async () => {
+    const { decide, ended } = noOfferWorld(CLAIM_LAPSED_AT, { feeReturns: false });
+    await decide('approve');
     expect(ended).toEqual([`cancelled ${ENROLLMENT} assessment_refused`]);
   });
 });
@@ -1221,6 +1268,8 @@ describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)
       writeOfferDue: async (_tx, _id, offerDueAt) => {
         dues.push(offerDueAt);
       },
+      feeReturns: async () => false,
+      openRefundCase: async () => undefined,
       writePayBy: async () => {
         throw new Error('a no_offer decision writes no pay-by');
       },
@@ -1237,6 +1286,8 @@ describe('the extension of a `none` programme’s no_offer item (006:T028, Q-r4)
       },
       settings: settingsOf({
         programme_offer_hours: 24,
+        programme_offer_limit_hours: 0,
+        programme_offer_quiet_days: 7,
         assessment_not_held_answer_hours: 48,
         first_session_lead_hours: 12,
       }),

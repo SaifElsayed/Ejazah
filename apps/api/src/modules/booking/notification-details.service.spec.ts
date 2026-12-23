@@ -293,6 +293,15 @@ describe('what each kind says (002:T248)', () => {
     expect(said).not.toHaveProperty('payBy');
   });
 
+  // 006:T079 (SRS DEC-183): the teacher's two name the student, and say nothing of a report.
+  it.each(['programme_offer_requested', 'programme_offer_late'])(
+    '%s: the student and the subject only, to the teacher',
+    async (kind) => {
+      const { one } = readerOver({});
+      await expect(one(TEACHER, row(kind))).resolves.toEqual({ person: STUDENT_PERSON, ...TERMS });
+    },
+  );
+
   it.each(['payment_expired', 'certificate_name_requested'])(
     '%s: the teacher and the subject only',
     async (kind) => {

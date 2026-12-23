@@ -137,7 +137,7 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     idempotencyKey: 'offer-0199d0a0-2800',
   };
 
-  function offerWorld(now: Date) {
+  function offerWorld(now: Date, limitHours = 24) {
     const enrollment: OfferEnrollment = {
       id: ENROLLMENT,
       studentUserId: STUDENT,
@@ -170,6 +170,8 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
       writeOfferDue: async (_tx, _id, due) => {
         dues.push(due);
       },
+      // 006:T079 (rule d).
+      withdrawItems: async () => undefined,
       readSlot: async () => ({ id: SLOT, durationMinutes: 60 }) as unknown as SlotRow,
       // 006:T040 (rule d): the offer reads the enrollment's current weekly times; one here, none removed.
       timesOf: async () => [SLOT],
@@ -205,6 +207,9 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     };
     const hours: Readonly<Record<string, number>> = {
       programme_offer_hours: 24,
+      // 006:T079: a limit, unless a case opens it.
+      programme_offer_limit_hours: limitHours,
+      programme_offer_quiet_days: 7,
       programme_pay_rest_hours: 72,
     };
     const services = createProgrammeServices({
@@ -233,7 +238,13 @@ describe('programme.offer on a recitation programme with no assessment (FR-761, 
     expect(toPlainNumber(written[0]?.snapshot.price_piasters ?? piasters(0))).toBe(100_000);
   });
 
-  it('is refused offer_due_passed 25 hours after the booking, nothing written', async () => {
+  it('is taken 25 hours after the booking while its time is open (006:T079)', async () => {
+    const { offer, written } = offerWorld(hoursAfter(25), 0);
+    await expect(offer()).resolves.toMatchObject({ total_piasters: 100_000 });
+    expect(written).toHaveLength(1);
+  });
+
+  it('is refused offer_due_passed 25 hours after the booking under a limit of 24, nothing written', async () => {
     const { offer, written } = offerWorld(hoursAfter(25));
     const error: unknown = await offer().catch((thrown: unknown) => thrown);
     expect((error as DomainError).details).toEqual([{ path: 'cause', code: 'offer_due_passed' }]);

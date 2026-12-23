@@ -148,6 +148,8 @@ const SETTINGS: Record<string, unknown> = {
   assessment_price_usd_cents: 0,
   assessment_duration_minutes: 30,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   // 006:T035 (B-FA lane k, rule d; FR-765): 72, was 48.
   programme_pay_rest_hours: 72,
   programme_stop_request_days: 7,
@@ -534,7 +536,8 @@ describe('the seed (T074)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1).
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
-    // (169 + 6); the two assessment fees now in US cents.
-    expect(counts).toEqual([{ subjects: '5', settings: '176', admins: '1' }]);
+    // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
+    // programme_offer_quiet_days (176 + 2).
+    expect(counts).toEqual([{ subjects: '5', settings: '178', admins: '1' }]);
   });
 });

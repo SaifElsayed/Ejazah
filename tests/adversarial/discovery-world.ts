@@ -284,6 +284,7 @@ import type {
   ProgrammePayInput,
   ProgrammeRenewInput,
   ProgrammeRequestInput,
+  ProgrammeReportLateOfferOutput,
   ProgrammeRequestOutput,
   // B-FA lane r2 (rule d): the renewal switch per enrollment.
   ProgrammeSetRenewalInput,
@@ -586,6 +587,8 @@ const SETTINGS: Record<string, unknown> = {
   slot_release_buffer_weeks: 0,
   // 006:T007: the offer's 24 hours after the delivered assessment, and the rest's 48 after the offer.
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   // 006:T016: the early-renewal days `programme.renew` reads before its check (the seed's).
   programme_renew_early_days: 3,
@@ -889,6 +892,8 @@ export interface AppCaller {
     /** 006:T029 (B-FA, rule d): the student's two ends of the assessment, in the same file. */
     noSuitableTime(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
+    /** 006:T079: the student's report of a late offer, attacked in the same file. */
+    reportLateOffer(input: ProgrammeActionInput): Promise<ProgrammeReportLateOfferOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
     /** 006:T049 (rule d): the teacher's edit of the pair's notes, attacked in the same file. */

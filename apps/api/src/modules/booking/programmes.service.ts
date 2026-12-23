@@ -108,6 +108,7 @@ import type {
   ProgrammeWeeklyTime,
   ProgrammeRequestInput,
   ProgrammeRequestOutput,
+  ProgrammeReportLateOfferOutput,
   ProgrammeSetRenewalInput,
   ProgrammeSetRenewalOutput,
   PackageTrack,
@@ -150,7 +151,13 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import { type LivePublisher, onList, publisherOn } from '../../platform/live/live-publisher.js';
+import {
+  type LivePublisher,
+  onList,
+  publisherOn,
+  RequestLive,
+  unboundBus,
+} from '../../platform/live/live-publisher.js';
 import {
   positiveWhole,
   programmeChargeRetryDays,
@@ -179,6 +186,7 @@ import {
   worthOf,
 } from '../pricing/index.js';
 import {
+  assessmentOutcome,
   type AssessmentOutcome,
   type HeldTime,
   sessionsOfEnrollments,
@@ -192,12 +200,20 @@ import { recordEnrollmentEvents } from './enrollment-events.repository.js';
 import { enrollmentTimes } from './enrollment-slots.repository.js';
 import { activeHoldsByIds, type HeldRow } from './holds.repository.js';
 import {
+  type AwaitedOfferNotices,
+  type MarkOfferPush,
+  reportLateOffer,
+  tellTeacher,
+} from './late-offer.service.js';
+import { readOfferTiming } from './offer-timing.js';
+import {
   answerHoursOf,
   type AssessmentEnds,
   assessmentOutcomeHeld,
   createAssessmentEnds,
   type DeleteProgrammeCard,
   endProgramme,
+  feeReturnsOf,
   noProgrammeCardYet,
   type ProgrammeCloseDependencies,
   type ProgrammeEndStore,
@@ -210,7 +226,9 @@ import {
   insertRequest,
   lastExtendedAt,
   lastRequestAt,
+  openNoOfferItem,
   openRequestExists,
+  withdrawOpenRequests,
 } from './programme-requests.repository.js';
 import {
   type ProgrammeRequestDependencies,
@@ -228,6 +246,7 @@ import {
   insertAwaitingOffer,
   insertPairNotes,
   lastStoodHidden,
+  markOfferPush,
   type NotesEdit,
   notesEditsOf,
   type NotesPair,
@@ -286,10 +305,13 @@ import {
   nextOccurrenceOfAny,
   noOfferStep,
   offerBasisOf,
+  offerClosesOf,
   offerDueOf,
   offerOpenOn,
+  offerPushOf,
   type OfferBasis,
   offerSessionCountMaxOf,
+  type OfferTiming,
   payByPassed,
   payWindowStep,
 } from './programmes.rules.js';
@@ -721,14 +743,19 @@ export async function startProgramme(
 // ---------------------------------------------------------------------------------------------
 // 006:T007: the offer (this file's head, THE OFFER).
 
-/** §3.14: the teacher's hours to send the offer after the delivered assessment (24 by default). */
-export const PROGRAMME_OFFER_HOURS_SETTING = 'programme_offer_hours';
 /** §3.14: the student's hours to pay the rest after the offer, `pay_by_at` (48 by default). */
 export const PROGRAMME_PAY_REST_HOURS_SETTING = 'programme_pay_rest_hours';
 
 /** Where the offer's window stands: not opened while the assessment is undelivered (R-505). */
 export type OfferWindow =
-  { readonly delivered: false } | { readonly delivered: true; readonly offerDueAt: Date };
+  | { readonly delivered: false }
+  | {
+      readonly delivered: true;
+      /** After it the offer is late. */
+      readonly offerDueAt: Date;
+      /** 006:T079 (SRS DEC-183): after it none is accepted; null while its time is open. */
+      readonly offerClosesAt: Date | null;
+    };
 
 /**
  * 006:T008 (B-P2, Q-3 (a) amended; T007's seam replaced): the offer's window, derived from session
@@ -740,12 +767,21 @@ export type OfferWindow =
 export function offerWindowOf(
   outcome: OfferBasis,
   extendedAt: Date | null,
-  offerHours: number,
+  { offerHours, limitHours }: Pick<OfferTiming, 'offerHours' | 'limitHours'>,
 ): OfferWindow {
   const offerDueAt = offerDueOf({ outcome, extendedAt, offerHours });
   // 006:T028 (FR-761): a programme with no assessment is open from its booking.
   if (!offerOpenOn(outcome) || offerDueAt === null) return { delivered: false };
-  return { delivered: true, offerDueAt };
+  return {
+    delivered: true,
+    offerDueAt,
+    offerClosesAt: offerClosesOf({ outcome, extendedAt, limitHours }),
+  };
+}
+
+/** 006:T079: whether an offer sent at `at` is in time (at the closing instant itself it is). */
+function offerInTime(window: Extract<OfferWindow, { delivered: true }>, at: Date): boolean {
+  return window.offerClosesAt === null || at.getTime() <= window.offerClosesAt.getTime();
 }
 
 /** 006:T049 (THE NOTES): what a write of the pair's notes reads and writes. */
@@ -777,7 +813,14 @@ export interface ProgrammeOfferStore extends PairNotesStore {
   /** 006:T008: the latest `extended` `no_offer` item's decision instant. */
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   /** 006:T008 (Q-3 (a) amended): the derived deadline written while `awaiting_offer`. */
-  writeOfferDue(tx: Transaction, enrollmentId: string, offerDueAt: Date | null): Promise<void>;
+  writeOfferDue(
+    tx: Transaction,
+    enrollmentId: string,
+    offerDueAt: Date | null,
+    offerClosesAt: Date | null,
+  ): Promise<void>;
+  /** 006:T079 (SRS DEC-183): the open `no_offer` item withdrawn, the offer now sent. */
+  withdrawItems(tx: Transaction, enrollmentId: string): Promise<unknown>;
   readSlot(tx: Transaction, slotId: string): Promise<SlotRow | null>;
   packageOf(tx: Transaction, teacherUserId: string, packageId: string): Promise<PackageRow | null>;
   writeOffer(tx: Transaction, enrollmentId: string, offer: FrozenOffer): Promise<boolean>;
@@ -880,6 +923,7 @@ export const programmeOfferStore: ProgrammeOfferStore = {
   assessmentOutcome: assessmentOutcomeHeld,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   writeOfferDue,
+  withdrawItems: (tx, enrollmentId) => withdrawOpenRequests(tx, [enrollmentId]),
   readSlot,
   packageOf: teacherPackageOf,
   writeOffer,
@@ -944,7 +988,7 @@ export interface ProgrammeServiceDependencies {
   /** 005:T043, 004:T099: chat's blocks, handed in by `main.ts`; none bound, none read. */
   readonly chatBlocks?: ChatBlocks;
   /** 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told. */
-  readonly offerNotices?: OfferNotices;
+  readonly offerNotices?: OfferNotices & AwaitedOfferNotices;
   /** 005:T043: whether the pair's notes may still be edited, stood in by a spec. */
   readonly notesClosed?: NotesClosed;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
@@ -984,6 +1028,12 @@ export interface ProgrammeServices {
     input: ProgrammeActionInput,
     live: Pick<LivePublisher, 'afterCommit'>,
   ): Promise<ProgrammeActionOutput>;
+  /** 006:T079 (SRS DEC-183): `programme.reportLateOffer`, the student's (`late-offer.service.ts`). */
+  reportLateOffer(
+    studentUserId: string,
+    input: ProgrammeActionInput,
+    live: LivePublisher,
+  ): Promise<ProgrammeReportLateOfferOutput>;
   /** 006:T029 (FR-757's note, Q-s8): the student's cancel after the teacher's postponement. */
   noSuitableTime: AssessmentEnds['noSuitableTime'];
   /** 006:T029 (FR-758's note, Q-s5.2 (a)): the student's end after the teacher's second absence. */
@@ -1069,6 +1119,14 @@ export function createProgrammeServices(
     updateNotes: (teacherUserId, input, live) => offers.updateNotes(teacherUserId, input, live),
     cancel: (studentUserId, input, live) =>
       cancelProgramme(studentUserId, input, live, dependencies),
+    reportLateOffer: (studentUserId, input, live) =>
+      reportLateOffer(studentUserId, input, live, {
+        idempotency: dependencies.idempotency,
+        settings: dependencies.settings,
+        log: dependencies.log,
+        notices: dependencies.offerNotices,
+        ...(dependencies.clock === undefined ? {} : { clock: dependencies.clock }),
+      }),
     request: (teacherUserId, { idempotencyKey, ...input }, live) =>
       dependencies.idempotency.run(
         { scope: 'programme.request', key: idempotencyKey, actorId: teacherUserId, input },
@@ -1082,11 +1140,11 @@ export function createProgrammeServices(
       const { settings } = dependencies;
       // 006:T019, T020 (B-P4): with the stop's days and the reminder's hours, read together.
       // B-P4 round 2 (Q-B2 (a)): and the offer's hours, the window `programme.offer` reads.
-      const [earlyDays, stopDays, reminderHours, offerHours, answerHours] = await Promise.all([
+      const [earlyDays, stopDays, reminderHours, offerTiming, answerHours] = await Promise.all([
         settings.read(PROGRAMME_RENEW_EARLY_DAYS_SETTING, wholeNonNegative),
         settings.read(STOP_REQUEST_DAYS, positiveWhole),
         settings.read(PROGRAMME_PAY_REMINDER_HOURS_SETTING, programmePayReminderHours),
-        settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+        readOfferTiming(settings),
         // 006:T029 (Q-s10 (a)): a claim holds the offer for at most these hours.
         answerHoursOf(settings),
       ]);
@@ -1099,7 +1157,7 @@ export function createProgrammeServices(
           earlyDays,
           stopDays,
           reminderHours,
-          offerHours,
+          offerTiming,
           answerHours,
           // 006:T040 (§H 45): the offer form's free times read the occupancy's settings.
           occupancy: {
@@ -1134,9 +1192,9 @@ interface OfferIds {
   readonly enrollmentId: string;
 }
 
-/** The offer's two windows, in hours, read before its transaction. */
+/** The offer's two windows, read before its transaction. */
 interface OfferHours {
-  readonly offer: number;
+  readonly offer: OfferTiming;
   readonly payRest: number;
 }
 
@@ -1170,11 +1228,11 @@ class ProgrammeOffers {
     if (assessmentNotes === undefined) throw new DomainError('VALIDATION_FAILED');
     const input: OfferSent = { ...sent, assessmentNotes };
     const { idempotency, settings, offerNotices } = this.#dependencies;
-    const [offerHours, payRestHours] = await Promise.all([
-      settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+    const [offerTiming, payRestHours] = await Promise.all([
+      readOfferTiming(settings),
       settings.read(PROGRAMME_PAY_REST_HOURS_SETTING, positiveWhole),
     ]);
-    const hours: OfferHours = { offer: offerHours, payRest: payRestHours };
+    const hours: OfferHours = { offer: offerTiming, payRest: payRestHours };
     return idempotency.run(
       { scope: 'programme.offer', key: idempotencyKey, actorId: teacherUserId, input },
       async (tx) => {
@@ -1297,7 +1355,8 @@ class ProgrammeOffers {
     );
     if (!window.delivered) throw this.#refused(ids, 'assessment_not_delivered');
     const now = await this.#clock(tx);
-    if (now.getTime() > window.offerDueAt.getTime()) throw this.#refused(ids, 'offer_due_passed');
+    // 006:T079 (SRS DEC-183): late is not refused; only a time the administration closed is.
+    if (!offerInTime(window, now)) throw this.#refused(ids, 'offer_due_passed');
     if (input.sessionCount < 1 || input.sessionCount > MAX_PROGRAMME_SESSION_COUNT) {
       throw this.#refused(ids, 'count_out_of_bounds');
     }
@@ -1363,7 +1422,7 @@ class ProgrammeOffers {
             at: now,
           });
     // 006:T008 (Q-3 (a) amended): the column holds the last derived deadline.
-    await store.writeOfferDue(tx, enrollment.id, window.offerDueAt);
+    await store.writeOfferDue(tx, enrollment.id, window.offerDueAt, window.offerClosesAt);
     const moved = await store.writeOffer(tx, enrollment.id, {
       // 006:T046 (SRS DEC-128; FR-794, FR-797): the notes alone; the old three, which an old build
       // may still send, are ignored. Required by `offer` above.
@@ -1382,6 +1441,8 @@ class ProgrammeOffers {
       },
     });
     if (!moved) throw this.#refused(ids, 'not_awaiting_offer');
+    // 006:T079 (SRS DEC-183): a report of the late offer, or the sweep's item, ends with it.
+    await store.withdrawItems(tx, enrollment.id);
     if (times.removed.length > 0) await this.#removeTimes(tx, ids, times.removed, now);
     // After the removal, so the one-per-day index reads the kept days only (rule 95).
     if (swaps.length > 0) await this.#swapTimes(tx, ids, placed, swaps, now);
@@ -1909,8 +1970,19 @@ export function cancelProgramme(
   );
 }
 
+/** 006:T079: the step's list carries a push's queueing only, never an event. */
+const NOTHING_PUBLISHED = { warn: () => undefined };
+
 /** What one programme's windows' step did. */
-export type WindowStepOutcome = 'none' | 'no_offer_raised' | 'pay_blocked_raised' | 'lapsed';
+export type WindowStepOutcome =
+  | 'none'
+  | 'no_offer_raised'
+  | 'pay_blocked_raised'
+  | 'lapsed'
+  // 006:T079 (SRS DEC-183): the teacher told, or an item of an assessment to be held again ended.
+  | 'offer_requested'
+  | 'offer_late'
+  | 'no_offer_withdrawn';
 
 /** The windows' step for T015's sweep (this section's head, THE WINDOWS' STEP). */
 export interface ProgrammeWindows {
@@ -1935,7 +2007,12 @@ export interface ProgrammeWindowStore {
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   openRequestExists(tx: Transaction, enrollmentId: string, kind: ItemKind): Promise<boolean>;
   lastRequestAt(tx: Transaction, enrollmentId: string, kind: ItemKind): Promise<Date | null>;
-  writeOfferDue(tx: Transaction, enrollmentId: string, offerDueAt: Date | null): Promise<void>;
+  writeOfferDue(
+    tx: Transaction,
+    enrollmentId: string,
+    offerDueAt: Date | null,
+    offerClosesAt: Date | null,
+  ): Promise<void>;
   insertItem(
     tx: Transaction,
     item: {
@@ -1944,6 +2021,11 @@ export interface ProgrammeWindowStore {
       readonly kind: ItemKind;
     },
   ): Promise<string>;
+  /** 006:T079: whether the assessment is to be held again, a waiting claim aside. */
+  heldAgainPending(tx: Transaction, enrollmentId: string): Promise<boolean>;
+  withdrawItems(tx: Transaction, enrollmentId: string): Promise<unknown>;
+  /** 006:T079: the push's instant, so neither is sent twice. */
+  markOfferPush: MarkOfferPush;
   /** 006:T015 (R-508, N-1): moderation's open case of `reason`, read under the enrollment's lock. */
   openCaseOf(tx: Transaction, enrollmentId: string, reason: string): Promise<string | null>;
 }
@@ -1961,6 +2043,10 @@ export const programmeWindowStore: ProgrammeWindowStore = {
   writeOfferDue,
   insertItem: (tx, { enrollmentId, teacherUserId, kind }) =>
     insertRequest(tx, { enrollmentId, teacherUserId, kind }),
+  heldAgainPending: async (tx, enrollmentId) =>
+    (await assessmentOutcome(tx, enrollmentId)).kind === 'waiting',
+  withdrawItems: (tx, enrollmentId) => withdrawOpenRequests(tx, [enrollmentId]),
+  markOfferPush,
 };
 
 /** What the windows' step is built over (T015 binds it in the worker). */
@@ -1980,6 +2066,8 @@ export interface ProgrammeWindowDependencies {
    */
   readonly orders: CheckoutOrdersAmong;
   readonly log: ProgrammeLog;
+  /** 006:T079 (SRS DEC-183): the teacher's two pushes; none where a caller binds none. */
+  readonly offerNotices?: AwaitedOfferNotices | undefined;
   /** The database's clock on the transaction (`clock_timestamp()`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
   readonly store?: ProgrammeWindowStore;
@@ -2012,11 +2100,9 @@ export function createProgrammeWindows(
     tx: Transaction,
     facts: ProgrammeFacts,
     now: Date,
+    live: LivePublisher,
   ): Promise<WindowStepOutcome> => {
-    const offerHours = await dependencies.settings.read(
-      PROGRAMME_OFFER_HOURS_SETTING,
-      positiveWhole,
-    );
+    const timing = await readOfferTiming(dependencies.settings);
     // 006:T028 (FR-761): a programme with no assessment counts from its booking.
     const outcome = await offerBasisOf(facts, async () =>
       store.assessmentOutcome(tx, facts.enrollmentId, await answerHoursOf(dependencies.settings)),
@@ -2024,13 +2110,42 @@ export function createProgrammeWindows(
     const extendedAt = await store.lastExtendedAt(tx, facts.enrollmentId);
     const openItem = await store.openRequestExists(tx, facts.enrollmentId, 'no_offer');
     const lastItemAt = await store.lastRequestAt(tx, facts.enrollmentId, 'no_offer');
-    const step = noOfferStep({ outcome, extendedAt, offerHours, now, openItem, lastItemAt });
-    if (step.offerDueAt?.getTime() !== facts.offerDueAt?.getTime()) {
-      await store.writeOfferDue(tx, facts.enrollmentId, step.offerDueAt);
+    const counted = { outcome, extendedAt, now, ...timing };
+    const step = noOfferStep({ ...counted, openItem, lastItemAt });
+    if (
+      step.offerDueAt?.getTime() !== facts.offerDueAt?.getTime() ||
+      step.offerClosesAt?.getTime() !== facts.offerClosesAt?.getTime()
+    ) {
+      await store.writeOfferDue(tx, facts.enrollmentId, step.offerDueAt, step.offerClosesAt);
     }
-    if (!step.raise) return 'none';
-    await store.insertItem(tx, { ...facts, kind: 'no_offer' });
-    return 'no_offer_raised';
+    // 006:T079: the item was about an offer on the assessment now to be held again.
+    if (
+      openItem &&
+      outcome.kind === 'waiting' &&
+      (await store.heldAgainPending(tx, facts.enrollmentId))
+    ) {
+      await store.withdrawItems(tx, facts.enrollmentId);
+      return 'no_offer_withdrawn';
+    }
+    // 006:T079 (`programmes.rules.ts`, THE TEACHER'S TWO PUSHES).
+    const { offerNotices: notices } = dependencies;
+    const push =
+      notices === undefined
+        ? null
+        : offerPushOf({
+            ...counted,
+            askedAt: facts.offerAskedAt,
+            remindedAt: facts.offerRemindedAt,
+          });
+    if (notices !== undefined && push !== null) {
+      await tellTeacher(tx, facts, { push, at: now }, { notices, live, mark: store.markOfferPush });
+    }
+    if (step.raise) {
+      await store.insertItem(tx, { ...facts, kind: 'no_offer' });
+      return 'no_offer_raised';
+    }
+    if (push === null) return 'none';
+    return push === 'ask' ? 'offer_requested' : 'offer_late';
   };
 
   const offeredUnpaid = async (
@@ -2071,8 +2186,11 @@ export function createProgrammeWindows(
   };
 
   return {
-    step: (enrollmentId) =>
-      dependencies.transactions.run(async (tx): Promise<WindowStepOutcome> => {
+    step: async (enrollmentId) => {
+      // 006:T079: the step's own after-commit list, for the push it may record (R-409).
+      let list = new RequestLive(unboundBus, NOTHING_PUBLISHED);
+      const done = await dependencies.transactions.run(async (tx): Promise<WindowStepOutcome> => {
+        list = new RequestLive(unboundBus, NOTHING_PUBLISHED);
         const seen = await store.programmeFactsOf(tx, enrollmentId);
         if (seen === null) return 'none';
         await store.keyShareTeacher(tx, seen.teacherUserId);
@@ -2084,7 +2202,7 @@ export function createProgrammeWindows(
         if (await suspensionOpen(tx, enrollmentId, store.openCaseOf)) return 'none';
         const now = await clock(tx);
         let outcome: WindowStepOutcome = 'none';
-        if (facts.state === 'awaiting_offer') outcome = await awaitingOffer(tx, facts, now);
+        if (facts.state === 'awaiting_offer') outcome = await awaitingOffer(tx, facts, now, list);
         if (facts.state === 'offered') outcome = await offeredUnpaid(tx, facts, now);
         if (outcome !== 'none') {
           dependencies.log.info({ enrollmentId, reason: outcome }, 'A programme window acted');
@@ -2094,7 +2212,11 @@ export function createProgrammeWindows(
           });
         }
         return outcome;
-      }),
+      });
+      // A transaction that rolled back threw above, its push never queued.
+      list.flush();
+      return done;
+    },
   };
 }
 
@@ -3040,6 +3162,8 @@ export interface ProgrammeReadStore {
     enrollmentId: string,
     quotes?: ProgrammeQuotes,
   ): Promise<ProgrammeOfferTerms>;
+  /** 006:T079 (SRS DEC-183): the open `no_offer` item, with the student's report of it. */
+  openNoOfferItem: typeof openNoOfferItem;
   /** B-P4 round 2 (Q-B3 (a)): whether a `stop` request is open (rule 79: at most one). */
   stopRequestOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** B-FA lane x (Q-p3): `programme.requestRefund`'s own read (`refundRequestOpenOf`). */
@@ -3322,6 +3446,7 @@ export const programmeReadStore: ProgrammeReadStore = {
   assessmentOutcome: assessmentOutcomeHeld,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   offerTermsOf,
+  openNoOfferItem,
   stopRequestOpen: (tx, enrollmentId) => openRequestExists(tx, enrollmentId, 'stop'),
   refundRequestOpen: (tx, enrollmentId) => refundRequestOpenOf(tx, enrollmentId),
   offerSwapsOf: offerSwapsShownOf,
@@ -3587,8 +3712,8 @@ export async function readProgramme(
     readonly stopDays: number;
     /** 006:T019: `programme_pay_reminder_hours` (12, DEC-114), read before the transaction. */
     readonly reminderHours: number;
-    /** B-P4 round 2 (Q-B2 (a)): `programme_offer_hours` (24), read before the transaction. */
-    readonly offerHours: number;
+    /** B-P4 round 2 (Q-B2 (a)); 006:T079: the offer's settings, read before the transaction. */
+    readonly offerTiming: OfferTiming;
     /** 006:T029 (Q-s10 (a)): `assessment_not_held_answer_hours`. */
     readonly answerHours: NotHeldAnswerHours;
     /** 006:T040 (§H 45): the occupancy's settings the offer form's free times read; none unbound. */
@@ -3636,9 +3761,9 @@ export async function readProgramme(
   // 006:T049 (SRS DEC-140; FR-796 as amended, FR-801): one read for the notes both parties see and
   // for the offer form's prefill, whatever the assessment was.
   const notes = await store.pairNotesOf(tx, notesPairOf(view));
+  const window = await offerWindowNow(tx, view, dependencies, store);
   const offerTerms =
-    isTeacher &&
-    (await offerOpen(tx, view, at, dependencies.offerHours, store, dependencies.answerHours))
+    isTeacher && window.delivered && offerInTime(window, at)
       ? {
           ...(await withStretches(
             tx,
@@ -3693,6 +3818,18 @@ export async function readProgramme(
   return {
     state: view.state,
     offerDueAt: isoOrNull(view.offerDueAt),
+    ...(view.offerClosesAt === null ? {} : { offerClosesAt: view.offerClosesAt.toISOString() }),
+    // 006:T079 (SRS DEC-183): the student's report of a late offer, by the procedure's own rule.
+    ...(isTeacher || !window.delivered
+      ? {}
+      : {
+          offerReport: {
+            from: window.offerDueAt.toISOString(),
+            reportedAt: isoOrNull(
+              (await store.openNoOfferItem(tx, enrollmentId))?.reportedAt ?? null,
+            ),
+          },
+        }),
     payBy: isoOrNull(view.payByAt),
     offer:
       offer === null
@@ -3845,28 +3982,27 @@ function renewalFieldsOf(
 }
 
 /**
- * B-P4 round 2 (Q-B2 (a)): whether the offer is open to send now, `programme.offer`'s own window:
- * `awaiting_offer`, the enrollment `confirmed`, session 1's outcome chain delivered, and `at` not past
- * the deadline (`offerWindowOf`: the assessment's end + `programme_offer_hours`, or a later `no_offer`
- * extension's). The offer itself decides again under its locks.
+ * B-P4 round 2 (Q-B2 (a)); 006:T079: the awaited offer's window as `programme.offer` and
+ * `programme.reportLateOffer` read it: `awaiting_offer`, the enrollment `confirmed`, session 1's
+ * outcome chain delivered. Each decides again under its locks.
  */
-async function offerOpen(
+async function offerWindowNow(
   tx: Transaction,
   view: ProgrammeView,
-  at: Date,
-  offerHours: number,
-  store: ProgrammeReadStore,
-  /** 006:T029 (Q-s10 (a)): a claim holds the offer for at most these hours. */
-  answerHours: NotHeldAnswerHours,
-): Promise<boolean> {
-  if (view.state !== 'awaiting_offer' || view.status !== 'confirmed') return false;
-  const window = offerWindowOf(
+  {
+    offerTiming,
+    // 006:T029 (Q-s10 (a)): a claim holds the offer for at most these hours.
+    answerHours,
+  }: { readonly offerTiming: OfferTiming; readonly answerHours: NotHeldAnswerHours },
+  store: Pick<ProgrammeReadStore, 'assessmentOutcome' | 'lastExtendedAt'>,
+): Promise<OfferWindow> {
+  if (view.state !== 'awaiting_offer' || view.status !== 'confirmed') return { delivered: false };
+  return offerWindowOf(
     // 006:T028 (FR-761): a programme with no assessment counts from its booking.
     await offerBasisOf(view, () => store.assessmentOutcome(tx, view.enrollmentId, answerHours)),
     await store.lastExtendedAt(tx, view.enrollmentId),
-    offerHours,
+    offerTiming,
   );
-  return window.delivered && at.getTime() <= window.offerDueAt.getTime();
 }
 
 /** An order of the programme as payments answers it for the administrator's page. */
@@ -3921,6 +4057,12 @@ export interface ProgrammeAdminReadStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
+  /** 006:T079: `feeReturnsOf`, the decision's own rule, and the latest `no_offer` extension. */
+  feeReturns(
+    tx: Transaction,
+    programme: Pick<ProgrammeView, 'enrollmentId' | 'assessmentKind'>,
+  ): Promise<boolean>;
+  lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
   /** Identity's: display names by account. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   clock(tx: Transaction): Promise<Date>;
@@ -3951,6 +4093,8 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   pausedPage,
   programmesAmong: queuedProgrammesAmong,
   assessmentOutcome: assessmentOutcomeHeld,
+  feeReturns: feeReturnsOf,
+  lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   namesOf: displayNamesOf,
   clock: clockTimestamp,
   monthTraceOf,
@@ -3969,10 +4113,15 @@ export interface ProgrammeAdminReads {
 /** The page size of every admin list (SRS §3.14, FR-412). */
 const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 
+/** 006:T079 (SRS DEC-183): what an open `no_offer` item's decision rests on. */
+type OpenNoOffer = Required<Pick<ProgrammeRequestItem, 'offerStillOpen' | 'returnsFee'>>;
+
 /** An item as the administrator's reads show it; `assessmentHeld` on a `no_offer` one only. */
 function requestItemOf(
   item: ProgrammeRequestView,
   assessmentHeld: boolean | undefined,
+  /** 006:T079: the open item's, read by the programme's page only. */
+  open?: OpenNoOffer,
 ): ProgrammeRequestItem {
   return {
     requestId: item.id,
@@ -3982,6 +4131,8 @@ function requestItemOf(
     createdAt: item.createdAt.toISOString(),
     ...(item.decidedAt === null ? {} : { decidedAt: item.decidedAt.toISOString() }),
     ...(item.kind === 'no_offer' && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+    ...(item.reportedAt === null ? {} : { reportedAt: item.reportedAt.toISOString() }),
+    ...(item.kind === 'no_offer' && item.status === 'open' ? open : {}),
   };
 }
 
@@ -4017,6 +4168,27 @@ export function createProgrammeAdminReads(dependencies: {
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',
   });
+  // 006:T079 (SRS DEC-183): whether the teacher may still send the offer, by `programme.offer`'s own
+  // window, and whether approving the item gives the assessment's fee back.
+  const openNoOfferOf = async (
+    tx: Transaction,
+    view: ProgrammeView,
+    at: Date,
+  ): Promise<OpenNoOffer> => {
+    const window = await offerWindowNow(
+      tx,
+      view,
+      {
+        offerTiming: await readOfferTiming(dependencies.settings),
+        answerHours: await answerHoursOf(dependencies.settings),
+      },
+      store,
+    );
+    return {
+      offerStillOpen: window.delivered && offerInTime(window, at),
+      returnsFee: await store.feeReturns(tx, view),
+    };
+  };
 
   /** The queue's rows of a page: one per paused programme, or one per open item. */
   const rowsOf = async (
@@ -4098,6 +4270,11 @@ export function createProgrammeAdminReads(dependencies: {
         requests.some(({ kind }) => kind === 'no_offer') || view.state === 'closed'
           ? await held(tx, enrollmentId)
           : undefined;
+      const openNoOffer = requests.some(
+        ({ kind, status }) => kind === 'no_offer' && status === 'open',
+      )
+        ? await openNoOfferOf(tx, view, at)
+        : undefined;
       const unreleased =
         view.state === 'closed' && !(await payments.assessmentReleased(tx, enrollmentId));
       const names = await store.namesOf(tx, [view.studentUserId, view.teacherUserId]);
@@ -4140,7 +4317,7 @@ export function createProgrammeAdminReads(dependencies: {
           trace.renewalOpenedAt === null ? await renewals.notOpenedOf(tx, enrollmentId) : null,
         weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
-        requests: requests.map((item) => requestItemOf(item, assessmentHeld)),
+        requests: requests.map((item) => requestItemOf(item, assessmentHeld, openNoOffer)),
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
         cardSaved: month.cardSaved === true,
         ...(unreleased && assessmentHeld !== undefined ? { assessmentHeld } : {}),

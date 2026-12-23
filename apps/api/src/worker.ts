@@ -540,6 +540,7 @@ const jobs: readonly Job[] = [
       chatBlocks: chat.enrollmentChatBlocks,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
+      offerNotices: notificationWriter,
       charges: payments.createProgrammeCharges({
         database,
         payment: ports.payment,

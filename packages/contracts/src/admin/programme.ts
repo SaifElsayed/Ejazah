@@ -74,6 +74,19 @@ export const programmeRequestItem = z.object({
    * not held; the fee is unreleased» (T021).
    */
   assessmentHeld: z.boolean().optional(),
+  /**
+   * 006:T079 (SRS DEC-183): on a `no_offer` item, the student's report of the late offer; absent on
+   * one the sweep opened by itself. Additive (R-API-9), as the next two.
+   */
+  reportedAt: z.iso.datetime().optional(),
+  /** On an open `no_offer` item: the teacher may still send the offer, which closes the item. */
+  offerStillOpen: z.boolean().optional(),
+  /**
+   * On an open `no_offer` item: its approval gives the assessment's fee back (the enrollment's
+   * `assessment_refund_request` case opens and no share is released). False where nothing was paid, or
+   * the student missed the assessment.
+   */
+  returnsFee: z.boolean().optional(),
 });
 
 /** One row of the queue, oldest first: how late it is reads from its time. */
@@ -230,8 +243,9 @@ export const programmesGetOutput = z.object({
 
 /**
  * An administrator's decision on an item (R-513, I-2 (a), FR-706b): approving a stop closes the
- * programme `programme_stopped`; a `no_offer` item is approved (the refusal, `assessment_refused`)
- * or extended by `programme_offer_hours`; a `pay_blocked` item is approved (the lapse,
+ * programme `programme_stopped`; a `no_offer` item is approved (the refusal, `assessment_refused`;
+ * 006:T079, SRS DEC-183: the paid fee's return case opened with it, unless the student missed the
+ * assessment) or extended by `programme_offer_hours`; a `pay_blocked` item is approved (the lapse,
  * `offer_lapsed`) or extended by `programme_pay_rest_hours`; neither of the sweep's items takes
  * `decline`. 006:T008 (SRS DEC-112): no refusal request exists any more.
  */

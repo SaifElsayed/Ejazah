@@ -123,6 +123,29 @@ describe('usePushTaps (002:T226)', () => {
     );
   });
 
+  // 006:T079 (SRS DEC-183).
+  it('the teacher’s two of an awaited offer open its page', async () => {
+    const teacher: PushTaps = {
+      targets: {
+        session: '/(teacher)/sessions/[id]',
+        offer: '/(teacher)/students/[enrollmentId]/offer',
+      },
+      centre: '/(teacher)/notifications',
+    };
+    const asked = tapOf('programme_offer_requested', { enrollmentId: ENROLLMENT });
+    const late = tapOf('programme_offer_late', { enrollmentId: ENROLLMENT });
+    listing(asked.item, late.item);
+    await renderHook(() => usePushTaps(teacher), { wrapper });
+    for (const [index, { response }] of [asked, late].entries()) {
+      await tap(response);
+      await waitFor(() => expect(mockPush).toHaveBeenCalledTimes(index + 1));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(teacher)/students/[enrollmentId]/offer',
+        params: { enrollmentId: ENROLLMENT },
+      });
+    }
+  });
+
   it('opens the push that started the app, on a cold start', async () => {
     const reminder = tapOf('session_reminder', { sessionId: SESSION });
     listing(reminder.item);

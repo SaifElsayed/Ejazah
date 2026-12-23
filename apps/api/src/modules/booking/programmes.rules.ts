@@ -10,10 +10,20 @@
 // extension of a `no_offer` item gives `programme_offer_hours` more counted from the decision
 // (I-2 (a)), so the deadline is the later of the two.
 //
-// THE `no_offer` ITEM (FR-706a; N-2, N-10). Once the deadline has passed with no offer (after it,
-// never at it: an offer at the deadline itself is accepted), one item; none while one is open, and
-// «once per deadline»: none when an item of the kind was created at or after the current deadline.
-// An extension moves the deadline past the closed item, so a new one may open at the new deadline.
+// 006:T079 (the owner, 2026-12-23; SRS DEC-183): AFTER IT THE OFFER IS LATE, NOT REFUSED. The offer may
+// still be sent while its time is open; `programme_offer_limit_hours` (0: open) sets, from the same
+// start, the instant after which none is accepted (`offerClosesOf`, the column `offer_closes_at`).
+//
+// THE `no_offer` ITEM (FR-706a as amended; N-2, N-10). It opens by itself `programme_offer_quiet_days`
+// (7) after the same start with no offer, or once the offer's time has closed where that is earlier; an
+// assessment that ended with nothing to offer on (N-2) keeps the deadline itself, since only an
+// administrator can act on it. After that instant, never at it; none while one is open (the student's
+// report opens it sooner), and «once per instant»: none when an item of the kind was created at or
+// after it. An extension moves the start past the closed item, so a new one may open.
+//
+// THE TEACHER'S TWO PUSHES (DEC-183). Asked once the assessment is held (or the programme booked with
+// none), reminded once the offer is late while it may still be sent; each once for its own instant, so
+// an assessment held again asks again and an extension reminds again. Both owed at once: the reminder.
 //
 // PAST `pay_by_at` UNPAID (FR-706, FR-706b, DEC-101). After `pay_by_at` (never at it): while a
 // `pay_blocked` item is open nothing happens, also once the account is verified (only the decision
@@ -86,8 +96,57 @@ export function offerDueOf({ outcome, extendedAt, offerHours }: OfferDueFacts): 
   return latest(deadlines);
 }
 
+/** 006:T079 (SRS DEC-183): the offer's three settings (§3.14). */
+export interface OfferTiming {
+  /** `programme_offer_hours` (24): after them the offer is late. */
+  readonly offerHours: number;
+  /** `programme_offer_limit_hours` (0: the time is open): after them none is accepted. */
+  readonly limitHours: number;
+  /** `programme_offer_quiet_days` (7): with no offer and no report, the item opens by itself. */
+  readonly quietDays: number;
+}
+
+/** 006:T079: the instant after which no offer is accepted; null while its time is open. */
+export function offerClosesOf({
+  limitHours,
+  ...facts
+}: Pick<OfferDueFacts, 'outcome' | 'extendedAt'> & Pick<OfferTiming, 'limitHours'>): Date | null {
+  return limitHours === 0 ? null : offerDueOf({ ...facts, offerHours: limitHours });
+}
+
+/** 006:T079: when the `no_offer` item opens by itself (this file's head); null with no start. */
+export function offerItemAtOf(facts: OfferDueFacts & OfferTiming): Date | null {
+  const { outcome, extendedAt, quietDays } = facts;
+  if (outcome.kind === 'waiting') return null;
+  if (outcome.kind === 'ended') return offerDueOf(facts);
+  const start = latest(extendedAt === null ? [outcome.endsAt] : [outcome.endsAt, extendedAt]);
+  if (start === null) return null;
+  const quiet = new Date(addDays(start, quietDays));
+  const closesAt = offerClosesOf(facts);
+  return closesAt !== null && closesAt < quiet ? closesAt : quiet;
+}
+
+/** 006:T079: what the two pushes are decided from. */
+export interface OfferPushFacts extends OfferDueFacts, Pick<OfferTiming, 'limitHours'> {
+  readonly now: Date;
+  readonly askedAt: Date | null;
+  readonly remindedAt: Date | null;
+}
+
+/** 006:T079: the push owed to the teacher now (this file's head, THE TEACHER'S TWO PUSHES). */
+export function offerPushOf(facts: OfferPushFacts): 'ask' | 'remind' | null {
+  const { outcome, now, askedAt, remindedAt } = facts;
+  if (!offerOpenOn(outcome) || outcome.kind === 'waiting') return null;
+  const dueAt = offerDueOf(facts);
+  const closesAt = offerClosesOf(facts);
+  // Past its time nothing can be sent, so nothing is asked.
+  if (dueAt === null || (closesAt !== null && now > closesAt)) return null;
+  if (now > dueAt) return remindedAt === null || remindedAt < dueAt ? 'remind' : null;
+  return now >= outcome.endsAt && (askedAt === null || askedAt < outcome.endsAt) ? 'ask' : null;
+}
+
 /** An `awaiting_offer` programme's facts, read under its row lock. */
-export interface NoOfferFacts extends OfferDueFacts {
+export interface NoOfferFacts extends OfferDueFacts, OfferTiming {
   readonly now: Date;
   /** A `no_offer` item is open. */
   readonly openItem: boolean;
@@ -95,21 +154,23 @@ export interface NoOfferFacts extends OfferDueFacts {
   readonly lastItemAt: Date | null;
 }
 
-/** The deadline to write, and whether the `no_offer` item opens now. */
+/** The two instants to write, and whether the `no_offer` item opens now. */
 export interface NoOfferStep {
   readonly offerDueAt: Date | null;
+  /** 006:T079: after it no offer is accepted; null while its time is open. */
+  readonly offerClosesAt: Date | null;
   readonly raise: boolean;
 }
 
 /** An `awaiting_offer` programme's step (this file's head, THE `no_offer` ITEM). */
 export function noOfferStep(facts: NoOfferFacts): NoOfferStep {
-  const offerDueAt = offerDueOf(facts);
+  const itemAt = offerItemAtOf(facts);
   const raise =
-    offerDueAt !== null &&
-    facts.now > offerDueAt &&
+    itemAt !== null &&
+    facts.now > itemAt &&
     !facts.openItem &&
-    (facts.lastItemAt === null || facts.lastItemAt < offerDueAt);
-  return { offerDueAt, raise };
+    (facts.lastItemAt === null || facts.lastItemAt < itemAt);
+  return { offerDueAt: offerDueOf(facts), offerClosesAt: offerClosesOf(facts), raise };
 }
 
 /** An `offered` programme's facts, read under its row lock. */

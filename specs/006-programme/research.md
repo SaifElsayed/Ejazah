@@ -121,6 +121,9 @@ Settled by the review session on recorded precedents:
       its scheduled end) opens the `no_offer` Administrator item at its scheduled end + 24 h, so the weekly time is
       never reserved for ever (analyze N-2).
     - The offer is refused `assessment_not_delivered` before.
+  - *(Amended 2026-12-23, SRS DEC-183, T079: the time is open. At `offer_due_at` the offer is late, not refused: the
+    teacher is reminded and the student may report it, which opens the item; with no report the sweep opens it after
+    `programme_offer_quiet_days`. What follows is the rule a limit above 0 brings back.)*
   - **No offer by `offer_due_at`:** the sweep opens a `no_offer` Administrator item. It never lapses automatically,
     and the weekly time stays reserved. The Administrator decides:
     - a refusal (as R-513: the fee kept, the assessment's share released);

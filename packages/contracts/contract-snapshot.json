@@ -175,6 +175,11 @@
         "party_suspended",
         "payee_unverified"
       ],
+      "programmeReportLateOfferRefusal": [
+        "assessment_not_delivered",
+        "not_awaiting_offer",
+        "too_early"
+      ],
       "programmeRequestKind": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"],
       "programmeRequestRefusal": [
         "assessment_not_delivered",
@@ -410,7 +415,9 @@
         "payment_expired",
         "payment_failed",
         "payout_account_verified",
+        "programme_offer_late",
         "programme_offer_received",
+        "programme_offer_requested",
         "session_reminder",
         "teacher_application_status_changed"
       ],
@@ -5030,8 +5037,11 @@
             "type": "string",
             "values": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"]
           },
+          "$.requests[].offerStillOpen": { "type": "boolean" },
           "$.requests[].reason": { "type": "string" },
+          "$.requests[].reportedAt": { "type": "string" },
           "$.requests[].requestId": { "required": true, "type": "string" },
+          "$.requests[].returnsFee": { "type": "boolean" },
           "$.requests[].status": {
             "required": true,
             "type": "string",
@@ -5087,8 +5097,11 @@
             "type": "string",
             "values": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"]
           },
+          "$.items[].request.offerStillOpen": { "type": "boolean" },
           "$.items[].request.reason": { "type": "string" },
+          "$.items[].request.reportedAt": { "type": "string" },
           "$.items[].request.requestId": { "required": true, "type": "string" },
+          "$.items[].request.returnsFee": { "type": "boolean" },
           "$.items[].request.status": {
             "required": true,
             "type": "string",
@@ -8702,7 +8715,9 @@
           "$.assessmentClaimWaiting.teacher.teacherId": { "required": true, "type": "string" },
           "$.awaitingOffer": { "type": "object" },
           "$.awaitingOffer.enrollmentId": { "required": true, "type": "string" },
+          "$.awaitingOffer.offerClosesAt": { "type": "string" },
           "$.awaitingOffer.offerDueAt": { "required": true, "type": "string" },
+          "$.awaitingOffer.reportedAt": { "type": "string" },
           "$.awaitingOffer.teacher": { "required": true, "type": "object" },
           "$.awaitingOffer.teacher.deleted": { "required": true, "type": "boolean" },
           "$.awaitingOffer.teacher.displayName": { "required": true, "type": "string" },
@@ -9654,9 +9669,13 @@
           "$.offer.times[].swappedFrom.slotId": { "required": true, "type": "string" },
           "$.offer.times[].swappedFrom.startTimeLocal": { "required": true, "type": "string" },
           "$.offer.total_piasters": { "required": true, "type": "integer" },
+          "$.offerClosesAt": { "type": "string" },
           "$.offerDueAt": { "required": true, "type": "null|string" },
           "$.offerLapsed": { "type": "object" },
           "$.offerLapsed.bookAgainOpen": { "required": true, "type": "boolean" },
+          "$.offerReport": { "type": "object" },
+          "$.offerReport.from": { "required": true, "type": "string" },
+          "$.offerReport.reportedAt": { "required": true, "type": "null|string" },
           "$.offerTerms": { "required": true, "type": "null|object" },
           "$.offerTerms.expectedShares": { "type": "object" },
           "$.offerTerms.expectedShares.assessmentPaid_piasters": {
@@ -9973,6 +9992,19 @@
           "$": { "type": "object" },
           "$.checkoutUrl": { "required": true, "type": "string" },
           "$.paid": { "type": "boolean", "values": ["true"] }
+        }
+      },
+      "programme.reportLateOffer": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.reportedAt": { "required": true, "type": "string" }
         }
       },
       "programme.request": {
@@ -13171,6 +13203,7 @@
             "type": "string",
             "values": ["answer_move", "answer_time_change", "write_offer"]
           },
+          "$.required[].openEnded": { "type": "boolean", "values": ["true"] },
           "$.required[].requested": { "type": "object" },
           "$.required[].requested.startsAt": { "required": true, "type": "string" },
           "$.required[].requested.timezone": { "required": true, "type": "string" },

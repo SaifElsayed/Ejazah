@@ -72,6 +72,8 @@ const SEEDED: Record<string, unknown> = {
   assessment_not_held_answer_hours: 48,
   assessment_no_time_cancel_days: 3,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 72,
   admin_list_page_size: 50,
   repeated_absence_flag_count: 5,

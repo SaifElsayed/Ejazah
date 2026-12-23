@@ -322,11 +322,19 @@ export const enrollmentsHomeOutput = z.object({
     .optional(),
   /**
    * 002:T233 (diff A G10; the owner's yes, round 2, 1): the programme waiting on the teacher's offer
-   * (the assessment held, `awaiting_offer`) and the instant the offer is due by, not yet passed; the
-   * one due first. A field of its own, as `certificateNameWanted`, never a row kind (R-API-9).
+   * (the assessment held, `awaiting_offer`) and the instant the offer is due by; the one due first. A
+   * field of its own, as `certificateNameWanted`, never a row kind (R-API-9).
+   * 006:T079 (SRS DEC-183): it stays past `offerDueAt`, the offer late, while one may still be sent;
+   * `offerClosesAt`, absent while its time is open; `reportedAt`, the student's report. Additive.
    */
   awaitingOffer: z
-    .object({ enrollmentId: z.uuid(), teacher: homeTeacher, offerDueAt: z.iso.datetime() })
+    .object({
+      enrollmentId: z.uuid(),
+      teacher: homeTeacher,
+      offerDueAt: z.iso.datetime(),
+      offerClosesAt: z.iso.datetime().optional(),
+      reportedAt: z.iso.datetime().optional(),
+    })
     .optional(),
   required: z.array(studentHomeRow),
   hero: studentHomeHero.optional(),

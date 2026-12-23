@@ -136,6 +136,8 @@ export const idempotentProcedures = [
   // 006:T029 (SRS DEC-118's note): the student's end of an assessment that will not happen.
   'programme.noSuitableTime',
   'programme.requestRefund',
+  // 006:T079 (SRS DEC-183): the student's report of a late offer, in its own transaction (run).
+  'programme.reportLateOffer',
   // 006:T028 (B-FA; SRS DEC-116; FR-754, FR-761): the teacher's renewal switch and the student's
   // later recitation package with the same teacher, each in its own transaction (run). B-FA lane r2
   // (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): the switch per enrollment,

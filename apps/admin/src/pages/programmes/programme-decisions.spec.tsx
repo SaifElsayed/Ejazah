@@ -203,12 +203,17 @@ describe('a pay_blocked item explains itself (FR-706b)', () => {
   });
 });
 
-describe('a no_offer item (FR-706a, FR-709; SRS DEC-112)', () => {
-  it('says why it opened and each decision’s effects: approve closes as refused, the teacher’s share of the fee due, the time freed; extend the setting’s hours from now', async () => {
+describe('a no_offer item (FR-706a, FR-709; SRS DEC-112, DEC-183)', () => {
+  it('says why it opened and each decision’s effects: approve closes with no offer, the fee given back in full, the time freed; extend the setting’s hours from now', async () => {
     await inBothLocales(
       () => ({
-        view: openPage(withItem('no_offer', { assessmentHeld: true }, { state: 'awaiting_offer' }))
-          .view,
+        view: openPage(
+          withItem(
+            'no_offer',
+            { assessmentHeld: true, offerStillOpen: true, returnsFee: true },
+            { state: 'awaiting_offer' },
+          ),
+        ).view,
       }),
       async (t) => {
         fireEvent.click(
@@ -223,9 +228,10 @@ describe('a no_offer item (FR-706a, FR-709; SRS DEC-112)', () => {
           await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
         );
         expect(await panel.findByText(t('admin.programme.why.noOffer'))).toBeTruthy();
+        expect(panel.getByText(t('admin.programme.why.offerStillOpen'))).toBeTruthy();
         for (const effect of [
           'admin.programme.effects.noOffer.approve.close',
-          'admin.programme.effects.fee.held',
+          'admin.programme.effects.fee.returns',
           'admin.programme.effects.noOffer.approve.time',
           'admin.programme.effects.noOffer.extend.time',
         ] as const) {
@@ -243,6 +249,54 @@ describe('a no_offer item (FR-706a, FR-709; SRS DEC-112)', () => {
         ).toBeTruthy();
       },
     );
+  });
+
+  // 006:T079 (SRS DEC-183): who raised it, and whether the offer may still come.
+  it('the student’s report: said on the row and on the item with its time, in both languages', async () => {
+    const reportedAt = daysAgo(2);
+    await inBothLocales(
+      () => ({
+        view: openPage(
+          withItem(
+            'no_offer',
+            { assessmentHeld: true, reportedAt, offerStillOpen: false, returnsFee: true },
+            { state: 'awaiting_offer' },
+          ),
+        ).view,
+      }),
+      async (t) => {
+        fireEvent.click(
+          await screen.findByRole('tab', { name: t('admin.programme.tabs.noOffer') }),
+        );
+        expect((await screen.findAllByText(t('admin.programme.row.reported'))).length).toBe(1);
+        fireEvent.click(
+          (
+            await screen.findAllByText(t('admin.programme.row.student', { name: 'Huda Samir' }))
+          )[0] as HTMLElement,
+        );
+        const panel = within(
+          await screen.findByRole('complementary', { name: t('admin.programme.detail.a11y') }),
+        );
+        expect(await panel.findByText(t('admin.programme.why.noOfferReported'))).toBeTruthy();
+        expect(panel.getByText(t('admin.programme.why.offerTimeOver'))).toBeTruthy();
+        expect(panel.queryByText(t('admin.programme.why.noOffer'))).toBeNull();
+        // Its instant, beside the item's own; the reason's sentence names none.
+        const [said] = t('admin.programme.row.reportedAt', { date: '#' }).split(
+          /[\u2066-\u2069]*#/,
+        );
+        expect(
+          panel.getByText((text) => text.startsWith(said ?? '#') && /\d/.test(text)),
+        ).toBeTruthy();
+      },
+    );
+  });
+
+  it('an assessment not held says so, and nothing of an offer still to come', async () => {
+    const panel = await openItem(withItem('no_offer', { assessmentHeld: false }), 'no_offer');
+    expect(await panel.findByText(ar('admin.programme.why.noOfferNotHeld'))).toBeTruthy();
+    for (const why of ['noOffer', 'noOfferReported', 'offerStillOpen', 'offerTimeOver'] as const) {
+      expect(panel.queryByText(ar(`admin.programme.why.${why}`))).toBeNull();
+    }
   });
 
   it('blocks a decision without the reason: the confirm stays disabled and nothing is sent', async () => {
@@ -473,7 +527,7 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
     automatic: false,
     createdAt: daysAgo(45),
   };
-  const FEE_EFFECTS = ['held', 'notHeld', 'free', 'refunded'] as const;
+  const FEE_EFFECTS = ['held', 'returns', 'missed', 'free', 'refunded'] as const;
 
   async function closedPanel(more: Record<string, unknown>) {
     const api = fakeApi();
@@ -516,7 +570,7 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
       },
     );
     const panel = await openItem(api, 'no_offer');
-    await panel.findByText(ar('admin.programme.why.noOffer'));
+    await panel.findByText(ar('admin.programme.why.noOfferNotHeld'));
     expect(panel.queryByText(ar('admin.programme.compensation.notHeldFree'))).toBeNull();
     expect(caseButton(panel)).toBeNull();
   });
@@ -558,8 +612,9 @@ describe('006:T072: the fee by the assessment’s kind (V14)', () => {
   });
 
   it.each([
-    ['no_offer', 'held', { assessmentHeld: true }, {}],
-    ['no_offer', 'notHeld', { assessmentHeld: false }, {}],
+    ['no_offer', 'returns', { assessmentHeld: true, returnsFee: true }, {}],
+    ['no_offer', 'returns', { assessmentHeld: false, returnsFee: true }, {}],
+    ['no_offer', 'missed', { assessmentHeld: true, returnsFee: false }, {}],
     ['no_offer', 'free', { assessmentHeld: true }, { assessmentKind: 'free', orders: [] }],
     ['no_offer', 'refunded', { assessmentHeld: false }, { orders: [REFUNDED] }],
     ['pay_blocked', 'held', {}, {}],

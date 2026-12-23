@@ -95,6 +95,14 @@ export const en = {
         body: 'Open the app to see the offer before its time runs out.',
         title: 'Your enrollment offer arrived',
       },
+      programme_offer_requested: {
+        body: 'One of your students is waiting for your enrollment offer. Open the app for the details.',
+        title: 'Time to send the offer',
+      },
+      programme_offer_late: {
+        body: 'One of your students is still waiting for your enrollment offer. Open the app for the details.',
+        title: 'The offer is late',
+      },
       cancellation_request_accepted: {
         body: 'The session moved to its new time. Open the app for the details.',
         title: 'Your move request was accepted',

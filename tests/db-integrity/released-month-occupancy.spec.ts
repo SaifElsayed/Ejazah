@@ -69,6 +69,8 @@ const VALUES: Record<string, unknown> = {
   programme_stop_request_days: 7,
   programme_pay_reminder_hours: 24,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   assessment_not_held_answer_hours: 24,
   offer_stretch_enabled: 1,
   first_session_lead_hours: 12,

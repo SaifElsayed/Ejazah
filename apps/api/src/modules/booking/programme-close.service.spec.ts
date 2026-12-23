@@ -619,12 +619,13 @@ describe('the read fields agree with the student’s ends (B-FA lane x, Q-p2, Q-
 // review session's rule; FR-756's note; review 3, L2-3): the awaited offer's window, by
 // `programme.offer`'s own rules, which a «did not happen» claim and its answer close with. The
 // example: the assessment ended Monday 2026-11-30 19:00 Cairo (17:00Z), the offer's 24 h to Tuesday
-// 19:00 Cairo; sent, active, paused or closed no window runs; while the outcome waits it has no
+// 19:00 Cairo (a limit since 006:T079, none while its time is open); sent, active, paused or closed no window runs; while the outcome waits it has no
 // deadline; a later `no_offer` extension moves it.
 describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () => {
   const ENDED = new Date('2026-11-30T17:00:00Z');
   const DUE = new Date('2026-12-01T17:00:00Z');
-  const HOURS = { offerHours: 24, answerHours: { answer: 48, lead: 12 } };
+  // 006:T079 (SRS DEC-183): the offer's limit, 24 hours here.
+  const HOURS = { limitHours: 24, answerHours: { answer: 48, lead: 12 } };
   type Facts = NonNullable<Awaited<ReturnType<OfferWindowReads['programmeFactsOf']>>>;
   const facts = (state: Facts['state']): Facts =>
     ({
@@ -634,6 +635,9 @@ describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () 
       status: 'confirmed',
       state,
       offerDueAt: null,
+      offerClosesAt: null,
+      offerAskedAt: null,
+      offerRemindedAt: null,
       payByAt: null,
       assessmentKind: 'paid',
       bookedAt: new Date('2026-11-20T10:00:00Z'),
@@ -644,8 +648,9 @@ describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () 
       readonly outcome?: 'delivered' | 'waiting';
       readonly extendedAt?: Date | null;
     } = {},
+    hours: Parameters<typeof offerWindowClosesAtOf>[2] = HOURS,
   ) =>
-    offerWindowClosesAtOf(tx, PROGRAMME, HOURS, {
+    offerWindowClosesAtOf(tx, PROGRAMME, hours, {
       programmeFactsOf: async () =>
         change.state === null ? null : facts(change.state ?? 'awaiting_offer'),
       lastExtendedAt: async () => change.extendedAt ?? null,
@@ -657,6 +662,11 @@ describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () 
 
   it('closes at the offer’s deadline', async () => {
     expect(await closesAt()).toEqual(DUE);
+  });
+
+  // 006:T079: a claim then closes by its own hours alone.
+  it('is none while the offer’s time is open', async () => {
+    expect(await closesAt({}, { ...HOURS, limitHours: 0 })).toBeNull();
   });
 
   it('is none once the offer is sent, the programme active, paused or closed', async () => {

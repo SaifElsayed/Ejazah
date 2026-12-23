@@ -611,6 +611,13 @@ the refusal while the recitation path stays open.
   make-up of it moves them). With no offer by then, the programme MUST become an Administrator item, never lapse on its
   own, and the weekly time stays reserved; the Administrator decides a refusal (FR-709) or §3.14's offer hours more,
   counted from the decision (DEC-94, I-2 (a)). Until then a late offer is refused (`offer_due_passed`).
+  > *(Amended 2026-12-23, SRS DEC-183, the owner: «انا شايف ان العرض يبقى وقت ارساله مفتوح … ويكون الطالب يقدر يشتكي على
+  > تاخر العرض بزر يظهرله بعد 24 ساعة»; T079.)* The teacher's time is open: `programme_offer_limit_hours` is 0, and only a
+  > limit above 0 refuses an offer (`offer_due_passed`). The teacher is asked for the offer as the assessment ends
+  > (`programme_offer_requested`), and reminded once it is late (`programme_offer_hours`, 24; `programme_offer_late`). From
+  > then the student MAY report it (`programme.reportLateOffer`): the `no_offer` item opens with the report and the teacher
+  > is told again. With no report it opens by itself `programme_offer_quiet_days` (7) after the assessment, or at the limit
+  > when that is sooner. An offer sent withdraws the item. An extension counts all three from the decision.
 - **FR-706b**: *(New 2026-11-21, SRS DEC-101; PR #153's review, round 4, follow-up 2.)* An offer past its 48 hours
   unpaid while, in live mode, the teacher's payout account is not verified at that instant MUST NOT lapse on its own:
   the programme becomes an Administrator item (`pay_blocked`, once per deadline) and the weekly time stays reserved.
@@ -646,6 +653,9 @@ the refusal while the recitation path stays open.
   > make-up, is `done` or `student_no_show` (FR-BOOK-15, «after the assessment»).
 
 **Paying: in full or monthly, prepaid**
+  > *(Amended 2026-12-23, SRS DEC-183; T079.)* Closed because no offer came, a held assessment pays the teacher nothing and its
+  > fee is given back whole by an administrator (500 back to the student, 0 to the teacher, not 350). An assessment the
+  > student missed stays as above: the fee kept, the share due.
 
 - **FR-710**: The student MUST be able to pay the rest in full or by months, within the 48 hours (FR-BOOK-16,
   DEC-92). Each payment MUST be an ordinary gateway order carrying the payee split (T101) and the programme's rate

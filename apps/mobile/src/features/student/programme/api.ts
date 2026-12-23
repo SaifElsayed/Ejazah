@@ -10,6 +10,7 @@ import type {
   ProgrammeAssessmentEndOutput,
   ProgrammeCheckoutOutput,
   ProgrammeGetOutput,
+  ProgrammeReportLateOfferOutput,
 } from '@ijazah/contracts';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as Crypto from 'expo-crypto';
@@ -40,6 +41,8 @@ export interface ProgrammeActions {
   renew(input: CardChoice): Promise<ProgrammeCheckoutOutput>;
   autoRenewOff(): Promise<ProgrammeActionOutput>;
   cancel(): Promise<ProgrammeActionOutput>;
+  /** 006:T079 (SRS DEC-183): the late offer reported to the administration, the teacher reminded. */
+  reportLateOffer(): Promise<ProgrammeReportLateOfferOutput>;
   /** 006:T030 (FR-757, FR-758): the student's end of an assessment that will not happen. */
   noSuitableTime(): Promise<ProgrammeAssessmentEndOutput>;
   requestRefund(): Promise<ProgrammeAssessmentEndOutput>;
@@ -47,7 +50,7 @@ export interface ProgrammeActions {
   readAgain(): Promise<void>;
 }
 
-/** The student's four actions on the programme of `enrollmentId`. */
+/** The student's actions on the programme of `enrollmentId`. */
 export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
   const { client } = useApi();
   const queries = useQueryClient();
@@ -95,6 +98,10 @@ export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
       cancel: () =>
         run({ action: 'cancel' }, (idempotencyKey) =>
           client.api.programme.cancel.mutate({ enrollmentId, idempotencyKey }),
+        ),
+      reportLateOffer: () =>
+        run({ action: 'reportLateOffer' }, (idempotencyKey) =>
+          client.api.programme.reportLateOffer.mutate({ enrollmentId, idempotencyKey }),
         ),
       noSuitableTime: () =>
         run({ action: 'noSuitableTime' }, (idempotencyKey) =>

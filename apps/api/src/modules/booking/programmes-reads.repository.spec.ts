@@ -37,6 +37,8 @@ function clientOf(answers: Record<string, unknown>) {
 const OFFERED_ROW = {
   state: 'active',
   offerDueAt: AT,
+  // 006:T079 (rule d).
+  offerClosesAt: null,
   payByAt: AT,
   // 006:T046 (rule d): the notes in place of the three.
   assessmentNotes: 'يحفظ جزء عم',
@@ -76,6 +78,7 @@ describe('programmeViewOf (006:T018)', () => {
       status: 'confirmed',
       state: 'active',
       offerDueAt: AT,
+      offerClosesAt: null,
       payByAt: AT,
       offer: {
         // 006:T046 (rule d): the notes in place of the three.

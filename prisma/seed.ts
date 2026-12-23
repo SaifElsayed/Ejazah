@@ -205,6 +205,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['assessment_price_usd_cents', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
+  // 006:T079 (SRS §3.14, DEC-183): the offer's time open, and the item after 7 quiet days.
+  ['programme_offer_limit_hours', 0],
+  ['programme_offer_quiet_days', 7],
   // 006:T035 (B-FA lane k; FR-765): 72, was 48.
   ['programme_pay_rest_hours', 72],
   ['programme_stop_request_days', 7],

@@ -263,6 +263,9 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
     ['assessment_price_usd_cents', 'usd_cents', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
+    // 006:T079 (SRS DEC-183): the offer's own time, 0 by default (open), and the quiet days.
+    ['programme_offer_limit_hours', 'hours', { shape: 'number', value: atLeast(0) }, 0],
+    ['programme_offer_quiet_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
     // 006:T035 (B-FA lane k, rule d; FR-765; the owner's «خليهم 72 ساعة»): 72 hours, was 48.
     ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 72],
     ['programme_stop_request_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
@@ -280,6 +283,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
           'assessment_price_usd_cents',
           'assessment_duration_minutes',
           'programme_offer_hours',
+          'programme_offer_limit_hours',
+          'programme_offer_quiet_days',
           'programme_pay_rest_hours',
           'programme_stop_request_days',
           'programme_renew_early_days',
@@ -296,7 +301,11 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
       assessment_duration_minutes:
         "Programme: the assessment session's length (minutes: 30, 45 or 60)",
       programme_offer_hours:
-        'Programme: time for the Teacher to send the offer after the assessment (hours; none sent: an Administrator item)',
+        'Programme: after it an offer not sent is late (hours; the Teacher reminded, the Student may report it)',
+      programme_offer_limit_hours:
+        'Programme: time for the Teacher to send the offer after the assessment (hours; 0: open)',
+      programme_offer_quiet_days:
+        'Programme: no offer and no report: an Administrator item by itself (days)',
       programme_pay_rest_hours: 'Programme: time to pay the rest after the assessment (hours)',
       programme_stop_request_days: 'Programme: pause before a Teacher may request a stop (days)',
       programme_renew_early_days:
@@ -888,7 +897,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
-    expect(registryKeys).toHaveLength(176);
+    // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
+    expect(registryKeys).toHaveLength(178);
   });
 });
 
@@ -948,7 +958,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(176);
+    // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(178);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

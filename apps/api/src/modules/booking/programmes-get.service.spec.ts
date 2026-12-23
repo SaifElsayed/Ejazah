@@ -76,6 +76,9 @@ describe('programme.get through the programme services (006:T018)', () => {
       'setting programme_pay_reminder_hours',
       // B-P4 round 2 (Q-B2 (a)): the offer's window, as `programme.offer` reads it.
       'setting programme_offer_hours',
+      // 006:T079 (rule d): with its limit and its quiet days.
+      'setting programme_offer_limit_hours',
+      'setting programme_offer_quiet_days',
       // 006:T029 (rule d; Q-s10 (a)): a claim holds the offer for at most these hours.
       'setting assessment_not_held_answer_hours',
       // 002:T247: and before the new time it asks for.

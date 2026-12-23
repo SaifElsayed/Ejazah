@@ -272,6 +272,9 @@ describe(
               state: 'offered',
               payByAt: hoursFromNow(72),
               offerDueAt: null,
+              // 006:T079: while the offer's time is open and nobody reported it.
+              offerClosesAt: null,
+              offerReportedAt: null,
               assessmentKind: 'paid',
             },
           ],
@@ -452,7 +455,9 @@ describe(
         });
       });
 
-      it('answers none when there is none: an offered programme, or an offer already due', async () => {
+      // 006:T079 (SRS DEC-183): a late offer is still awaited while its time is open, and no more once
+      // the limit an administrator set has passed.
+      it('answers none for an offered programme, a late one while its time is open, and none past its limit', async () => {
         await rolledBack(async (tx) => {
           const { students, enrollments } = await world(tx);
           const offered = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
@@ -466,8 +471,17 @@ describe(
               offerDueAt: hoursFromNow(-1),
             },
           });
-          const due = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
-          expect(due).not.toHaveProperty('awaitingOffer');
+          const late = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
+          expect(late.awaitingOffer).toMatchObject({
+            enrollmentId: enrollments.mine,
+            offerDueAt: hoursFromNow(-1).toISOString(),
+          });
+          await tx.programme.update({
+            where: { enrollmentId: enrollments.mine },
+            data: { offerClosesAt: hoursFromNow(-1) },
+          });
+          const closed = await studentHomeOf(tx, homeStore, students.yusra, HOME_CLOCK, WINDOWS);
+          expect(closed).not.toHaveProperty('awaitingOffer');
         });
       });
     });

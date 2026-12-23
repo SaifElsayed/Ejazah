@@ -101,6 +101,8 @@ const SETTINGS: Record<string, unknown> = {
   renewal_pay_days: 5,
   renewal_late_open_days: 7,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   assessment_not_held_answer_hours: 48,
   // The swap's (006:T041), as seeded.
   time_change_swap_enabled: 1,

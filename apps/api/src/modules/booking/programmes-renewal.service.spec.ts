@@ -54,6 +54,10 @@ function facts(change: Partial<ProgrammeFacts> = {}): ProgrammeFacts {
     status: 'confirmed',
     state: 'active',
     offerDueAt: null,
+    // 006:T079 (rule d): its time open, the teacher not told yet.
+    offerClosesAt: null,
+    offerAskedAt: null,
+    offerRemindedAt: null,
     payByAt: null,
     // 006:T028 (rule d): after a paid assessment.
     assessmentKind: 'paid',

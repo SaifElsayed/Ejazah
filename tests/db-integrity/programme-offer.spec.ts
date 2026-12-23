@@ -57,6 +57,8 @@ const lines: string[] = [];
 
 const HOURS: Record<string, number> = {
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
   assessment_not_held_answer_hours: 48,
@@ -267,12 +269,17 @@ describe('programme.offer over the real tables (006:T007, FR-705, R-506)', () =>
     expect(await rowsOf(enrollmentId)).toStrictEqual(before);
   });
 
-  it('writes nothing on a refusal: offer_due_passed, 25 hours after the delivered end', async () => {
+  // 006:T079 (SRS DEC-183): only where an administrator sets a limit; its time is open otherwise.
+  it('writes nothing on a refusal: offer_due_passed, 25 hours after the delivered end, its limit 24', async () => {
     const { teacherId, enrollmentId } = await awaitingOffer('done', 25);
     const before = await rowsOf(enrollmentId);
-    expect(await causeOf(services.offer(teacherId, offerOf(enrollmentId), noSignal))).toBe(
-      'offer_due_passed',
+    HOURS['programme_offer_limit_hours'] = 24;
+    const cause = await causeOf(services.offer(teacherId, offerOf(enrollmentId), noSignal)).finally(
+      () => {
+        HOURS['programme_offer_limit_hours'] = 0;
+      },
     );
+    expect(cause).toBe('offer_due_passed');
     expect(await rowsOf(enrollmentId)).toStrictEqual(before);
     expect(before.programme.state).toBe('awaiting_offer');
     expect(before.offeredEvents).toEqual([]);

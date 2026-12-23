@@ -213,7 +213,15 @@ model Programme {
   enrollmentId   String         @id @map("enrollment_id") @db.Uuid
   state          ProgrammeState
   // The delivered assessment's end + `programme_offer_hours` (24); an extension adds 24 h (R-505).
+  // 006:T079 (SRS DEC-183): after it the offer is late, and may still be sent while its time is open.
   offerDueAt     DateTime?      @map("offer_due_at") @db.Timestamptz(6)
+  // 006:T079 (SRS DEC-183; ERD changelog row 135): after it no offer is accepted
+  // (`programme_offer_limit_hours`); NULL while its time is open.
+  offerClosesAt  DateTime?      @map("offer_closes_at") @db.Timestamptz(6)
+  // 006:T079: when the teacher was asked to write the offer, and when they were told it is late; each
+  // sent once for what the offer counts from.
+  offerAskedAt    DateTime?     @map("offer_asked_at") @db.Timestamptz(6)
+  offerRemindedAt DateTime?     @map("offer_reminded_at") @db.Timestamptz(6)
   // The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer
   // (R-505).
   payByAt        DateTime?      @map("pay_by_at") @db.Timestamptz(6)
@@ -323,6 +331,9 @@ model ProgrammeRequest {
   // Set together on an approval or a decline (rule 81).
   decidedByAdminId String?                @map("decided_by_admin_id") @db.Uuid
   decidedAt        DateTime?              @map("decided_at") @db.Timestamptz(6)
+  // 006:T079 (SRS DEC-183): the student's report of a late offer, on a `no_offer` item only (rule
+  // 129); NULL on one the sweep opened by itself.
+  reportedAt       DateTime?              @map("reported_at") @db.Timestamptz(6)
   createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 

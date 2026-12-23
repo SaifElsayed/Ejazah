@@ -236,6 +236,19 @@ describe('the payments, the offer and the name (002:T248)', () => {
     ).toBe('وصلك عرض المعلمة');
   });
 
+  // 006:T079 (SRS DEC-183): the teacher's two while an offer is awaited.
+  it('the offer to write, and the reminder once it is late, name the student', async () => {
+    for (const [kind, title] of [
+      ['programme_offer_requested', 'حان وقت إرسال العرض'],
+      ['programme_offer_late', 'تأخّر إرسال العرض'],
+    ] as const) {
+      expect(await read(item(kind, { person: STUDENT }))).toEqual([
+        title,
+        'زياد سامي · اكتب العرض وأرسله.',
+      ]);
+    }
+  });
+
   it('a payment that failed or ran out, and the certificate’s name', async () => {
     expect(
       await read(item('payment_failed', { person: TEACHER, payBy: '2026-12-10T14:20:00.000Z' })),

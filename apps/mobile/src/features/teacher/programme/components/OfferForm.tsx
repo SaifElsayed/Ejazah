@@ -96,7 +96,13 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { formatPoundAmount, formatPounds, useFormatters } from '../../../../lib/formatters';
 import { StackScreen } from '../../../shared/screen';
 import { type OfferTerms } from '../api';
-import { expectedShareOf, offerLengthsOf, offerNotesOf, offerPriceOf } from '../gates';
+import {
+  expectedShareOf,
+  offerLengthsOf,
+  offerNotesOf,
+  offerPriceOf,
+  type OfferTime,
+} from '../gates';
 import {
   keptTimesOf,
   monthsSplitOf,
@@ -237,12 +243,31 @@ function OfferNotes({
   );
 }
 
+/** 006:T079 (SRS DEC-183): until when the offer is taken, or that it is late and still taken. */
+export function OfferTimeBanner({
+  time,
+  when,
+}: {
+  readonly time: OfferTime;
+  readonly when: (instant: string) => string;
+}) {
+  const t = useT();
+  if (time === null) return null;
+  return (
+    <Banner icon={{ name: 'clock' }} tone="warning">
+      {time === 'late'
+        ? t('programme.teacher.offer.stillOpen')
+        : t('programme.teacher.offer.dueBy', { when: when(time.by) })}
+    </Banner>
+  );
+}
+
 export function OfferForm({
   header,
   terms,
   track,
   assessmentPaid,
-  offerDueAt,
+  time,
   when,
   notesHidden = false,
   onSend,
@@ -255,8 +280,8 @@ export function OfferForm({
   readonly track: PackageTrack;
   /** The assessment's fee as paid; null while unknown. */
   readonly assessmentPaid: number | null;
-  /** The offer's deadline (`offerDueAt`), drawn while the server answers one. */
-  readonly offerDueAt: string | null;
+  /** 006:T079: what the page says of the offer's time (`offerTimeOf`). */
+  readonly time: OfferTime;
   /** An instant as a date and a time in the teacher's zone. */
   readonly when: (instant: string) => string;
   /** 006:T049: the administration hides the pair's notes (`programme.get`'s `notes.hidden`). */
@@ -386,11 +411,7 @@ export function OfferForm({
       <Text tone="muted">
         {t(recitation ? 'programme.teacher.offer.ledeRecitation' : 'programme.teacher.offer.lede')}
       </Text>
-      {offerDueAt === null ? null : (
-        <Banner icon={{ name: 'clock' }} tone="warning">
-          {t('programme.teacher.offer.dueBy', { when: when(offerDueAt) })}
-        </Banner>
-      )}
+      <OfferTimeBanner time={time} when={when} />
       {times.length === 0 ? null : (
         <OfferTimes
           times={times}

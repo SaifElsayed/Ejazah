@@ -167,8 +167,8 @@ describe('NotificationWriter.record (T005, R-406)', () => {
   });
 });
 
-describe('the nine v1.0 kinds (T005, FR-619, DEC-71; T047)', () => {
-  it('are the nine kinds, every other one refused by type', () => {
+describe('the eleven v1.0 kinds (T005, FR-619, DEC-71; T047; 006:T079)', () => {
+  it('are the eleven kinds, every other one refused by type', () => {
     expect([...NOTIFICATION_KINDS]).toEqual([
       'session_reminder',
       'cancellation_requested',
@@ -179,6 +179,9 @@ describe('the nine v1.0 kinds (T005, FR-619, DEC-71; T047)', () => {
       'payment_expired',
       'certificate_name_requested',
       'programme_offer_received',
+      // 006:T079 (SRS DEC-183): the teacher's, of an awaited offer.
+      'programme_offer_requested',
+      'programme_offer_late',
     ]);
 
     // @ts-expect-error -- T005: a v1.1 kind is not recorded in v1.0 (R-406)

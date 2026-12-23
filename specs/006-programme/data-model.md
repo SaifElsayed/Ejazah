@@ -57,7 +57,7 @@ changes. One more in B-P2 (`<stamp>_programme_card_consent`, stamped after
 |---|---|---|
 | `enrollment_id` | uuid PK, FK → `enrollments` | an `ijazah_track` enrollment created by an assessment |
 | `state` | enum `programme_state`: `awaiting_offer` · `offered` · `active` · `paused` · `closed` | |
-| `offer_due_at` | timestamptz NULL | the delivered assessment's end + `programme_offer_hours` (24); derived by booking from session 1's current outcome chain (settled `done` or `student_no_show`, or its make-up's delivery) on every read while `awaiting_offer`, the column holding the last derived value (R-505, I-2 (a); B-P2, Q-3 (a) amended, 2026-11-23); an extension adds 24 h |
+| `offer_due_at` | timestamptz NULL | the delivered assessment's end + `programme_offer_hours` (24); derived by booking from session 1's current outcome chain (settled `done` or `student_no_show`, or its make-up's delivery) on every read while `awaiting_offer`, the column holding the last derived value (R-505, I-2 (a); B-P2, Q-3 (a) amended, 2026-11-23); an extension adds 24 h *(2026-12-23, SRS DEC-183, T079: after it the offer is late; `offer_closes_at`, NULL while the time is open, is the instant after which none is accepted, and `offer_asked_at` and `offer_reminded_at` the two pushes' instants)* |
 | `pay_by_at` | timestamptz NULL | the spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer (R-505); named `_at` by ERD §0 (B-P1, Q-A1 (a), 2026-11-22) |
 | `level`, `readiness`, `expected_length` | text NULL (1–500) | set at the offer *(2026-12-03, T046: replaced by `assessment_notes`, see «B-MW (T046)» below)* |
 | `offered_at` | timestamptz NULL | set once; the count (N+1), length and total frozen on the enrollment then |
@@ -87,6 +87,7 @@ An index on (`state`, `next_due_at`) for the sweep.
 | `kind` | enum `programme_request_kind`: `stop` · `refusal` · `no_offer` (I-2 (a)) · `pay_blocked` (FR-706b) · `charge_unknown` (SRS DEC-113, B-P3) | `no_offer`, `pay_blocked` and `charge_unknown` are raised by the sweep, not by the teacher; `refusal` unused since SRS DEC-112 (below) |
 | `reason` | text (1–500) | mandatory for `stop` and `refusal`; on a `no_offer` item, the administrator's record of why no offer was made, written at the decision (SRS DEC-112, below) |
 | `status` | enum `programme_request_status`: `open` · `approved` · `declined` · `withdrawn` · `extended` (a `no_offer` or `pay_blocked` item only) | |
+| `reported_at` | timestamptz NULL | the student's report of a late offer, on a `no_offer` item only (rule 129; 2026-12-23, SRS DEC-183, T079) |
 | `decided_by_admin_id`, `decided_at` | | set together on approve or decline (a check) |
 | `created_at`, `updated_at` | | |
 
@@ -125,7 +126,8 @@ DEC-113: + `programme_charge_inquiry_tries`, 108 → 109; 2026-11-25, B-P4, SRS 
 - `programme_enabled` (off);
 - `assessment_price_piasters` (0) *(2026-11-22, B-P1 Q-B4 (a): named `_price_` because R-MONEY-6's lint refuses «fee» with an amount outside payments)*;
 - `assessment_duration_minutes` (30);
-- `programme_offer_hours` (24);
+- `programme_offer_hours` (24; since 2026-12-23 the hours after which the offer is late, SRS DEC-183);
+- `programme_offer_limit_hours` (0: the offer's time is open) and `programme_offer_quiet_days` (7) *(2026-12-23, T079, SRS DEC-183; 176 → 178)*;
 - `programme_pay_rest_hours` (48, from the offer);
 - `programme_stop_request_days` (7);
 - `programme_pay_reminder_hours` (12, 1 to 47; the student's reminder line before `payBy`, FR-708) *(2026-11-25, B-P4, SRS DEC-114)*;

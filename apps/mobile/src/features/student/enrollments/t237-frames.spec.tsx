@@ -43,6 +43,7 @@ const mockReplace = jest.fn();
 let mockParams: Record<string, string> = {};
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
+jest.mock('expo-crypto', () => ({ randomUUID: () => 'report-key' }));
 jest.mock('expo-router', () => ({
   router: {
     setParams: jest.fn(),
@@ -315,7 +316,10 @@ describe('«اشتراكاتي»: the cards as drawn (diff B #20, #21)', () => {
 describe('the details in each programme state open its own page (diff B #24–#26, #31)', () => {
   it('«الاشتراك بانتظار العرض»: the badge, the lede, «مواعيدك المحجوزة» and the closing line', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail());
-    mockApi.api.programme.get.query.mockResolvedValue(programme({ offerDueAt: AHEAD }));
+    // 006:T079 (SRS DEC-183): the instant is said where the administration sets a limit.
+    mockApi.api.programme.get.query.mockResolvedValue(
+      programme({ offerDueAt: AHEAD, offerClosesAt: AHEAD }),
+    );
     await inBothDirections(
       within(() => <EnrollmentDetail />),
       async (_rendered, direction) => {
@@ -351,6 +355,8 @@ describe('the details in each programme state open its own page (diff B #24–#2
   // Deep review 3, L2-4: the owner's words (2026-12-23), by what happened to the assessment.
   describe('what the page awaiting the offer says of the assessment', () => {
     const missed = session(1, ASSESSED_AT, 'student_no_show');
+    /** 006:T079 (SRS DEC-183): an administrator set the offer a limit. */
+    const LIMITED = { offerClosesAt: OFFER_DUE };
     const open = async (
       of: Partial<EnrollmentsGetOutput>,
       now: Date,
@@ -370,7 +376,7 @@ describe('the details in each programme state open its own page (diff B #24–#2
       ['male', 'لم تحضر حلقة التقييم. قد يرسل لك الشيخ عرضه قبل الأحد، 13 ديسمبر · 10:00 ص.'],
       ['female', 'لم تحضري حلقة التقييم. قد ترسل لك المعلمة عرضها قبل الأحد، 13 ديسمبر · 10:00 ص.'],
     ] as const)('missed by the student (%s)', async (gender, line) => {
-      const drawn = await open({ sessions: [missed], last: missed }, WAITING, gender);
+      const drawn = await open({ sessions: [missed], last: missed }, WAITING, gender, LIMITED);
       expect(drawn).toContain(line);
       expect(drawn.some((text) => text.includes('تمت حلقة التقييم'))).toBe(false);
     });
@@ -378,18 +384,19 @@ describe('the details in each programme state open its own page (diff B #24–#2
     it.each([
       ['male', 'تأخّر عرض الشيخ. تتابع الإدارة الأمر.'],
       ['female', 'تأخّر عرض المعلمة. تتابع الإدارة الأمر.'],
-    ] as const)('the teacher late, held or missed: no past date (%s)', async (gender, line) => {
+    ] as const)('its limit passed, held or missed: no past date (%s)', async (gender, line) => {
       for (const one of [assessment, missed]) {
         queries.clear();
-        const drawn = await open({ sessions: [one], last: one }, PASSED, gender);
+        const drawn = await open({ sessions: [one], last: one }, PASSED, gender, LIMITED);
         expect(drawn).toContain(line);
         expect(drawn.some((text) => text.includes('ديسمبر') && text.includes('عرض'))).toBe(false);
         await cleanup();
       }
     });
 
-    it('booked again and late: the same line, and no «وإن لم يرسله في موعده»', async () => {
+    it('booked again, its limit passed: the same line, and no «وإن لم يرسله في موعده»', async () => {
       const drawn = await open({ sessions: [], last: undefined }, PASSED, 'male', {
+        ...LIMITED,
         assessmentKind: 'none',
         assessmentPaid_piasters: 0,
       });
@@ -399,7 +406,12 @@ describe('the details in each programme state open its own page (diff B #24–#2
 
     it('its make-up held after a missed one reads as held', async () => {
       const makeup = session(2, '2026-12-12T10:00:00.000Z', 'done');
-      const drawn = await open({ sessions: [missed, makeup], last: makeup }, WAITING);
+      const drawn = await open(
+        { sessions: [missed, makeup], last: makeup },
+        WAITING,
+        'male',
+        LIMITED,
+      );
       expect(drawn.some((text) => text.startsWith('تمت حلقة التقييم السبت، 12 ديسمبر،'))).toBe(
         true,
       );
@@ -407,8 +419,101 @@ describe('the details in each programme state open its own page (diff B #24–#2
 
     it('an assessment no session tells the end of (a dispute): no hole in the sentence', async () => {
       const disputed = session(1, ASSESSED_AT, 'disputed');
-      const drawn = await open({ sessions: [disputed], last: disputed }, WAITING);
+      const drawn = await open({ sessions: [disputed], last: disputed }, WAITING, 'male', LIMITED);
       expect(drawn).toContain('يرسل لك الشيخ عرضه قبل الأحد، 13 ديسمبر · 10:00 ص. نخبرك حين يصل.');
+    });
+  });
+
+  // 006:T079 (SRS DEC-183): the offer's time is open: no instant is named, and once it is late the
+  // student reports it to the administration.
+  describe('the offer whose time is open', () => {
+    const REPORT = 'الإبلاغ عن تأخر العرض';
+    const awaited = (
+      reportedAt: string | null = null,
+      of: Partial<ProgrammeGetOutput> = {},
+    ): ProgrammeGetOutput => programme({ offerReport: { from: OFFER_DUE, reportedAt }, ...of });
+    const open = async (
+      now: Date,
+      answer: ProgrammeGetOutput,
+      gender: 'female' | 'male' = 'male',
+      of: Partial<EnrollmentsGetOutput> = {},
+    ) => {
+      jest.useFakeTimers({ now });
+      queries.setQueryData(ME_QUERY_KEY, { ...me, gender });
+      mockApi.api.enrollments.get.query.mockResolvedValue(detail(of));
+      mockApi.api.programme.get.query.mockResolvedValue(answer);
+      await renderIn('rtl', within(() => <EnrollmentDetail />)());
+      await screen.findByText(said('rtl', 'programme.student.awaiting.reserved'));
+      return texts();
+    };
+    const missed = session(1, ASSESSED_AT, 'student_no_show');
+
+    it.each<[string, Partial<EnrollmentsGetOutput>, Partial<ProgrammeGetOutput>, string]>([
+      ['held', {}, {}, 'يرسل لك الشيخ عرضه بعد حلقة التقييم. نخبرك حين يصل.'],
+      [
+        'missed',
+        { sessions: [missed], last: missed },
+        {},
+        'لم تحضر حلقة التقييم. قد يرسل لك الشيخ عرضه، ونخبرك حين يصل.',
+      ],
+      [
+        'booked again',
+        { sessions: [], last: undefined },
+        { assessmentKind: 'none', assessmentPaid_piasters: 0 },
+        'حجزت مجددًا بلا حلقة تقييم، ويرسل لك الشيخ عرضه بعدد الحلقات وسعرها. نخبرك حين يصل، وتدفع بعد وصوله.',
+      ],
+    ])('%s: no instant and no button yet', async (_name, of, kind, line) => {
+      const drawn = await open(WAITING, awaited(null, kind), 'male', of);
+      expect(drawn).toContain(line);
+      expect(drawn).toContain('تبقى مواعيدك محجوزة حتى يصلك العرض.');
+      expect(drawn.some((text) => text.includes('قبل الأحد'))).toBe(false);
+      expect(screen.queryByRole('button', { name: REPORT })).toBeNull();
+    });
+
+    it.each([
+      ['male', 'لم يصلك عرض الشيخ بعد.', 'وصل بلاغك إلى الإدارة، وذكّرنا الشيخ بإرسال العرض.'],
+      [
+        'female',
+        'لم يصلك عرض المعلمة بعد.',
+        'وصل بلاغك إلى الإدارة، وذكّرنا المعلمة بإرسال العرض.',
+      ],
+    ] as const)(
+      'late: reported once, then the line in its place (%s)',
+      async (gender, late, done) => {
+        const reportLateOffer = {
+          mutate: jest.fn(async (_input: { enrollmentId: string; idempotencyKey: string }) => ({
+            reportedAt: PASSED.toISOString(),
+          })),
+        };
+        Object.assign(mockApi.api.programme, { reportLateOffer });
+        expect(await open(PASSED, awaited(), gender)).toContain(late);
+        mockApi.api.programme.get.query.mockResolvedValue(awaited(PASSED.toISOString()));
+        await fireEvent.press(screen.getByRole('button', { name: REPORT }));
+        expect(reportLateOffer.mutate).toHaveBeenCalledTimes(1);
+        expect(reportLateOffer.mutate.mock.calls[0]?.[0]).toMatchObject({
+          enrollmentId: ENROLLMENT_ID,
+          idempotencyKey: 'report-key',
+        });
+        await waitFor(() => expect(texts()).toContain(done));
+        expect(screen.queryByRole('button', { name: REPORT })).toBeNull();
+        expect(texts()).not.toContain(late);
+      },
+    );
+
+    it('a report that fails is said, and the button stays', async () => {
+      Object.assign(mockApi.api.programme, {
+        reportLateOffer: { mutate: jest.fn(async () => Promise.reject(new Error('down'))) },
+      });
+      await open(PASSED, awaited());
+      await fireEvent.press(screen.getByRole('button', { name: REPORT }));
+      expect(await screen.findByText(said('rtl', 'common.state.actionError'))).toBeTruthy();
+      expect(screen.getByRole('button', { name: REPORT })).toBeTruthy();
+    });
+
+    it('the assessment not held: the administration follows it up, with no button', async () => {
+      const drawn = await open(PASSED, programme());
+      expect(drawn).toContain('تأخّر عرض الشيخ. تتابع الإدارة الأمر.');
+      expect(screen.queryByRole('button', { name: REPORT })).toBeNull();
     });
   });
 
@@ -494,7 +599,12 @@ describe('the details in each programme state open its own page (diff B #24–#2
   it('«احجز مجددًا: بانتظار العرض»: its two sentences', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail({ sessions: [], last: undefined }));
     mockApi.api.programme.get.query.mockResolvedValue(
-      programme({ offerDueAt: AHEAD, assessmentKind: 'none', assessmentPaid_piasters: 0 }),
+      programme({
+        offerDueAt: AHEAD,
+        offerClosesAt: AHEAD,
+        assessmentKind: 'none',
+        assessmentPaid_piasters: 0,
+      }),
     );
     await inBothDirections(
       within(() => <EnrollmentDetail />),

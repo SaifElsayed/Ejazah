@@ -315,11 +315,15 @@ export function teacherEnrollmentsAmong(
  * 003:T137, T139 (FR-415): what «مطلوب منك» reads of a programme: its state, the student's `pay_by_at`
  * (the rest after the assessment, a renewal), the teacher's stored `offer_due_at` (`programme.get`
  * answers the same column) and whether it has an assessment (renewals' open renewal: `none`).
+ * 006:T079 (SRS DEC-183): with `offer_closes_at`, null while the offer's time is open, and the open
+ * `no_offer` item's report by the student, null for none.
  */
 export interface HomeProgrammeRow {
   readonly state: ProgrammeState;
   readonly payByAt: Date | null;
   readonly offerDueAt: Date | null;
+  readonly offerClosesAt: Date | null;
+  readonly offerReportedAt: Date | null;
   readonly assessmentKind: AssessmentKind;
 }
 
@@ -330,16 +334,30 @@ export async function homeProgrammesAmong(
 ): Promise<ReadonlyMap<string, HomeProgrammeRow>> {
   if (enrollmentIds.length === 0) return new Map();
   const rows = await tx.programme.findMany({
-    where: { enrollmentId: { in: [...enrollmentIds] } },
+    where: { enrollmentId: { in: [...enrollmentIds] }, enrollment: { deletedAt: null } },
     select: {
       enrollmentId: true,
       state: true,
       payByAt: true,
       offerDueAt: true,
+      offerClosesAt: true,
       assessmentKind: true,
+      enrollment: {
+        select: {
+          programmeRequests: {
+            where: { kind: 'no_offer', status: 'open' },
+            select: { reportedAt: true },
+          },
+        },
+      },
     },
   });
-  return new Map(rows.map(({ enrollmentId, ...row }) => [enrollmentId, row]));
+  return new Map(
+    rows.map(({ enrollmentId, enrollment, ...row }) => [
+      enrollmentId,
+      { ...row, offerReportedAt: enrollment.programmeRequests[0]?.reportedAt ?? null },
+    ]),
+  );
 }
 
 /** 003:T137, T139 (FR-415): an open weekly-time change waiting on the other party's answer. */

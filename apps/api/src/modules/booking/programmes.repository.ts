@@ -755,6 +755,10 @@ export interface ProgrammeFacts {
   readonly status: EnrollmentStatus;
   readonly state: ProgrammeState;
   readonly offerDueAt: Date | null;
+  /** 006:T079: after it no offer is accepted (null while its time is open), and the two pushes. */
+  readonly offerClosesAt: Date | null;
+  readonly offerAskedAt: Date | null;
+  readonly offerRemindedAt: Date | null;
   readonly payByAt: Date | null;
   /** 006:T028 (FR-761): how the assessment was taken, and the booking a `none` one counts from. */
   readonly assessmentKind: AssessmentKind;
@@ -771,6 +775,9 @@ export async function programmeFactsOf(
     select: {
       state: true,
       offerDueAt: true,
+      offerClosesAt: true,
+      offerAskedAt: true,
+      offerRemindedAt: true,
       payByAt: true,
       // 006:T028 (FR-761).
       assessmentKind: true,
@@ -788,6 +795,9 @@ export async function programmeFactsOf(
         status: row.enrollment.status,
         state: row.state,
         offerDueAt: row.offerDueAt,
+        offerClosesAt: row.offerClosesAt,
+        offerAskedAt: row.offerAskedAt,
+        offerRemindedAt: row.offerRemindedAt,
         payByAt: row.payByAt,
         assessmentKind: row.assessmentKind,
         bookedAt: row.enrollment.confirmedAt,
@@ -796,16 +806,34 @@ export async function programmeFactsOf(
 
 /**
  * The derived offer's deadline written while the programme awaits its offer (Q-3 (a) amended: the
- * column holds the last derived value); nothing once it has moved on.
+ * column holds the last derived value); nothing once it has moved on. 006:T079: with the instant after
+ * which no offer is accepted, null while its time is open.
  */
 export async function writeOfferDue(
   tx: Client,
   enrollmentId: string,
   offerDueAt: Date | null,
+  offerClosesAt: Date | null,
 ): Promise<void> {
   await tx.programme.updateMany({
     where: { enrollmentId, state: 'awaiting_offer' },
-    data: { offerDueAt },
+    data: { offerDueAt, offerClosesAt },
+  });
+}
+
+/**
+ * 006:T079 (SRS DEC-183): the push recorded to the teacher at `at`. A reminder stands for the ask too,
+ * so an offer already late when first seen is asked for once.
+ */
+export async function markOfferPush(
+  tx: Client,
+  enrollmentId: string,
+  push: 'ask' | 'remind',
+  at: Date,
+): Promise<void> {
+  await tx.programme.update({
+    where: { enrollmentId },
+    data: { offerAskedAt: at, ...(push === 'remind' ? { offerRemindedAt: at } : {}) },
   });
 }
 
@@ -1242,6 +1270,8 @@ export interface ProgrammeView {
   readonly status: EnrollmentStatus;
   readonly state: ProgrammeState;
   readonly offerDueAt: Date | null;
+  /** 006:T079: after it no offer is accepted; null while its time is open. */
+  readonly offerClosesAt: Date | null;
   readonly payByAt: Date | null;
   readonly offer: ProgrammeOfferView | null;
   readonly plan: 'in_full' | 'monthly' | null;
@@ -1270,6 +1300,7 @@ export async function programmeViewOf(
     select: {
       state: true,
       offerDueAt: true,
+      offerClosesAt: true,
       payByAt: true,
       assessmentNotes: true,
       offeredAt: true,
@@ -1308,6 +1339,7 @@ export async function programmeViewOf(
     status: enrollment.status,
     state: row.state,
     offerDueAt: row.offerDueAt,
+    offerClosesAt: row.offerClosesAt,
     payByAt: row.payByAt,
     // Set together at the offer (R-506), and the snapshot with them: N + 1, the length, the total.
     offer:
@@ -1344,6 +1376,8 @@ export interface ProgrammeRequestView {
   readonly status: 'open' | 'approved' | 'declined' | 'withdrawn' | 'extended';
   readonly createdAt: Date;
   readonly decidedAt: Date | null;
+  /** 006:T079: the student's report of a late offer; null on an item the sweep opened by itself. */
+  readonly reportedAt: Date | null;
 }
 
 /** The programme's items, oldest first by their time-ordered id. */
@@ -1362,6 +1396,7 @@ export async function programmeRequestsOf(
       status: true,
       createdAt: true,
       decidedAt: true,
+      reportedAt: true,
     },
   });
 }
@@ -1390,6 +1425,7 @@ export async function openItemsPage(
       status: true,
       createdAt: true,
       decidedAt: true,
+      reportedAt: true,
     },
   });
 }

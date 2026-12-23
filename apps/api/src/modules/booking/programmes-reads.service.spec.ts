@@ -39,6 +39,7 @@ import {
   type AutomaticOrderFacts,
   type MonthOrders,
   offerSessionCountMaxOf,
+  type OfferTiming,
 } from './programmes.rules.js';
 
 const tx = {} as Transaction;
@@ -54,8 +55,8 @@ const EARLY_DAYS = 3;
 /** §3.14: `programme_stop_request_days` (7) and `programme_pay_reminder_hours` (12, DEC-114). */
 const STOP_DAYS = 7;
 const REMINDER_HOURS = 12;
-/** §3.14: `programme_offer_hours` (24). */
-const OFFER_HOURS = 24;
+/** §3.14: `programme_offer_hours` (24); 006:T079: a limit of 24 hours too, unless a case opens it. */
+const OFFER_TIMING: OfferTiming = { offerHours: 24, limitHours: 24, quietDays: 7 };
 /** The assessment ended 2026-12-09 18:00: the offer is open to send until 2026-12-10 18:00. */
 const ASSESSMENT_END = new Date('2026-12-09T18:00:00Z');
 /** The reserved weekly time's length and the programme package's three prices. */
@@ -82,6 +83,8 @@ const VIEW: ProgrammeView = {
   status: 'confirmed',
   state: 'active',
   offerDueAt: new Date('2026-10-02T10:00:00Z'),
+  // 006:T079 (rule d): its time was open.
+  offerClosesAt: null,
   payByAt: new Date('2026-10-03T10:00:00Z'),
   offer: {
     // 006:T046 (FR-794): the teacher's notes.
@@ -171,6 +174,8 @@ function readStoreOf(overrides: Partial<ProgrammeReadStore> = {}): ProgrammeRead
     // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the offer's window and terms, and an open stop.
     assessmentOutcome: async () => ({ kind: 'delivered', endsAt: ASSESSMENT_END }),
     lastExtendedAt: async () => null,
+    // 006:T079 (rule d): no item of a late offer.
+    openNoOfferItem: async () => null,
     offerTermsOf: async () => OFFER_TERMS,
     stopRequestOpen: async () => false,
     // B-FA lane x (rule d; Q-p3).
@@ -216,6 +221,7 @@ const read = (
     enrollmentId = ENROLLMENT,
     log = QUIET,
     notesClosed = async () => null,
+    offerTiming = OFFER_TIMING,
   }: {
     store?: ProgrammeReadStore;
     payments?: ProgrammeReadPayments;
@@ -223,6 +229,7 @@ const read = (
     log?: ProgrammeLog;
     /** 005:T043: the notes' edit open unless a case says so. */
     notesClosed?: NotesClosed;
+    offerTiming?: OfferTiming;
   } = {},
 ) =>
   readProgramme(tx, userId, enrollmentId, {
@@ -231,7 +238,7 @@ const read = (
     earlyDays: EARLY_DAYS,
     stopDays: STOP_DAYS,
     reminderHours: REMINDER_HOURS,
-    offerHours: OFFER_HOURS,
+    offerTiming,
     // 006:T029 (rule d; Q-s10 (a)).
     answerHours: { answer: 48, lead: 12 },
     store,
@@ -347,6 +354,65 @@ describe('programme.get (006:T018, FR-726)', () => {
     });
   });
 
+  // 006:T079 (the owner, 2026-12-23; SRS DEC-183): with no limit the teacher's form stays open past the
+  // due instant, and the student reads from when they may report it, and their own report's instant.
+  describe('the late offer (006:T079)', () => {
+    const awaiting: ProgrammeView = {
+      ...VIEW,
+      state: 'awaiting_offer',
+      offer: null,
+      plan: null,
+      monthsPaid: 0,
+      monthCount: null,
+      payByAt: null,
+    };
+    const OPEN: OfferTiming = { offerHours: 24, limitHours: 0, quietDays: 7 };
+    const FROM = '2026-12-10T18:00:00.000Z';
+    const late = async () => new Date('2026-12-15T10:00:00Z');
+
+    it('keeps the teacher’s form open past the due instant, and tells them of no report', async () => {
+      const store = readStoreOf({ viewOf: async () => awaiting, clock: late });
+      const answer = await read(TEACHER, { store, offerTiming: OPEN });
+      expect(answer.offerTerms).toEqual(OFFER_TERMS_SHOWN);
+      expect(answer).not.toHaveProperty('offerReport');
+      expect(answer).not.toHaveProperty('offerClosesAt');
+    });
+
+    it('answers the student from when they may report it, then the report’s instant', async () => {
+      const store = readStoreOf({ viewOf: async () => awaiting });
+      expect((await read(STUDENT, { store, offerTiming: OPEN })).offerReport).toEqual({
+        from: FROM,
+        reportedAt: null,
+      });
+      const reportedAt = new Date('2026-12-10T18:05:00Z');
+      const reported = readStoreOf({
+        viewOf: async () => awaiting,
+        clock: late,
+        openNoOfferItem: async () => ({ id: id(41), reportedAt }),
+      });
+      const answer = await read(STUDENT, { store: reported, offerTiming: OPEN });
+      expect(answer.offerReport).toEqual({ from: FROM, reportedAt: reportedAt.toISOString() });
+      expect(programmeGetOutput.parse(answer).offerReport).toEqual(answer.offerReport);
+    });
+
+    it('offers no report while the assessment is not delivered, nor once the offer is sent', async () => {
+      const waiting = readStoreOf({
+        viewOf: async () => awaiting,
+        assessmentOutcome: async () => ({ kind: 'waiting' }),
+      });
+      expect(await read(STUDENT, { store: waiting, offerTiming: OPEN })).not.toHaveProperty(
+        'offerReport',
+      );
+      expect(await read(STUDENT, { offerTiming: OPEN })).not.toHaveProperty('offerReport');
+    });
+
+    it('answers the limit’s instant where one is set', async () => {
+      const closing = new Date('2026-12-11T18:00:00Z');
+      const store = readStoreOf({ viewOf: async () => ({ ...awaiting, offerClosesAt: closing }) });
+      expect((await read(STUDENT, { store })).offerClosesAt).toBe(closing.toISOString());
+    });
+  });
+
   // B-P4 round 2 (Q-B3 (a)): the teacher's stop button gives way to «request sent» while a `stop`
   // request is open; false to the student whatever is open.
   describe('stopRequestOpen (B-P4 round 2, Q-B3 (a))', () => {
@@ -458,7 +524,7 @@ describe('programme.get (006:T018, FR-726)', () => {
         earlyDays: EARLY_DAYS,
         stopDays: STOP_DAYS,
         reminderHours: 47,
-        offerHours: OFFER_HOURS,
+        offerTiming: OFFER_TIMING,
         // 006:T029 (rule d; Q-s10 (a)).
         answerHours: { answer: 48, lead: 12 },
         store,
@@ -674,6 +740,10 @@ const settings: SettingsReader = {
     if (key === 'assessment_not_held_answer_hours') return schema.parse(48);
     // 002:T247: the hours before a claim's new time its answer closes.
     if (key === 'first_session_lead_hours') return schema.parse(12);
+    // 006:T079 (rule d): the offer's settings, its time open.
+    if (key === 'programme_offer_hours') return schema.parse(24);
+    if (key === 'programme_offer_limit_hours') return schema.parse(0);
+    if (key === 'programme_offer_quiet_days') return schema.parse(7);
     if (key !== 'admin_list_page_size') throw new Error(`unexpected setting ${key}`);
     return schema.parse(PAGE_SIZE);
   },
@@ -695,6 +765,7 @@ const item = (n: number, overrides: Partial<ProgrammeRequestView> = {}): Program
   status: 'open',
   createdAt: new Date(CREATED[n - 1] ?? '2026-11-09T10:00:00Z'),
   decidedAt: null,
+  reportedAt: null,
   ...overrides,
 });
 
@@ -731,6 +802,9 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
       kind: 'delivered',
       endsAt: new Date('2026-09-30T10:30:00Z'),
     }),
+    // 006:T079 (rule d): a paid assessment the student attended.
+    feeReturns: async () => true,
+    lastExtendedAt: async () => null,
     namesOf: async (_tx, ids) => {
       asked.push(['namesOf', [...ids].sort()]);
       return new Map(ids.flatMap((one) => (NAMES.has(one) ? [[one, NAMES.get(one)!]] : [])));
@@ -999,6 +1073,38 @@ describe('programmes.get (006:T018, FR-727)', () => {
     );
     const { store: open } = adminStoreOf();
     expect(await adminReads(open).get(tx, ENROLLMENT)).not.toHaveProperty('assessmentHeld');
+  });
+
+  // 006:T079 (SRS DEC-183): what the administrator decides an open item on.
+  it('says of an open no_offer item the student’s report, whether the offer may still come, and whether the fee goes back', async () => {
+    const reportedAt = new Date('2026-12-10T18:05:00Z');
+    const awaiting: ProgrammeView = { ...VIEW, state: 'awaiting_offer', offer: null };
+    const { store } = adminStoreOf({
+      viewOf: async () => awaiting,
+      requestsOf: async () => [
+        item(1, { reportedAt }),
+        item(2, { status: 'extended', decidedAt: NOW }),
+      ],
+    });
+    const [open, decided] = (await adminReads(store).get(tx, ENROLLMENT)).requests;
+    expect(open).toMatchObject({
+      reportedAt: reportedAt.toISOString(),
+      offerStillOpen: true,
+      returnsFee: true,
+    });
+    for (const key of ['reportedAt', 'offerStillOpen', 'returnsFee']) {
+      expect(decided).not.toHaveProperty(key);
+    }
+    const ended = adminStoreOf({
+      viewOf: async () => awaiting,
+      requestsOf: async () => [item(1)],
+      assessmentOutcome: async () => ({ kind: 'ended', endsAt: ASSESSMENT_END }),
+      feeReturns: async () => false,
+    });
+    expect((await adminReads(ended.store).get(tx, ENROLLMENT)).requests[0]).toMatchObject({
+      offerStillOpen: false,
+      returnsFee: false,
+    });
   });
 
   it('answers NOT_FOUND for an enrollment with no programme', async () => {
@@ -1386,7 +1492,7 @@ describe('programme.get’s swaps and free times (006:T040, §H 45)', () => {
       earlyDays: EARLY_DAYS,
       stopDays: STOP_DAYS,
       reminderHours: REMINDER_HOURS,
-      offerHours: OFFER_HOURS,
+      offerTiming: OFFER_TIMING,
       answerHours: { answer: 48, lead: 12 },
       occupancy,
       store,
@@ -1718,7 +1824,7 @@ describe('the offer’s stretched times on the reads (006:T048)', () => {
         earlyDays: EARLY_DAYS,
         stopDays: STOP_DAYS,
         reminderHours: REMINDER_HOURS,
-        offerHours: OFFER_HOURS,
+        offerTiming: OFFER_TIMING,
         answerHours: { answer: 48, lead: 12 },
         occupancy,
         stretch: async () => stretch,
@@ -1814,7 +1920,7 @@ describe('programme.get’s offerLapsed (006:T050)', () => {
         earlyDays: EARLY_DAYS,
         stopDays: STOP_DAYS,
         reminderHours: REMINDER_HOURS,
-        offerHours: OFFER_HOURS,
+        offerTiming: OFFER_TIMING,
         answerHours: { answer: 48, lead: 12 },
         store,
         bookAgainOpen,

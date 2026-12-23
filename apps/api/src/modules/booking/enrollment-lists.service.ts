@@ -1402,7 +1402,8 @@ interface AnswerableClaim {
 /**
  * 004:T106 (decision 7; M7; review 3, L2-1 and L2-3): of `rows` (none paused), the claims `by` made
  * that the other party may still agree to at `clock.now`, by sessions' own rule (`waitingClaimOf`),
- * the one whose answer closes first at the head. The offer's window is the sweep's `offer_due_at`; a
+ * the one whose answer closes first at the head. The offer's window is the sweep's `offer_closes_at`
+ * (006:T079), none while its time is open; a
  * claim on a `student_no_show` holds the outcome, so no window runs beside it. One whose session
  * moved since (disputed, corrected) is none: its agreement is refused.
  */
@@ -1431,7 +1432,7 @@ async function claimsAnswerableOf(
       if (session.status !== 'done' && session.status !== 'student_no_show') return [];
       const waiting = waitingClaimOf(claim, claim.sessionId, clock.now, clock.notHeldAnswerHours, {
         state: programme.state,
-        offerWindowClosesAt: session.status === 'done' ? programme.offerDueAt : null,
+        offerWindowClosesAt: session.status === 'done' ? programme.offerClosesAt : null,
       });
       return waiting?.by === by ? [{ row, session, answerBy: waiting.answerBy }] : [];
     })
@@ -1463,8 +1464,8 @@ function assessmentClaimWaitingOf(
 
 /**
  * 002:T233 (diff A G10; the owner's yes, round 2, 1): of `rows` (none paused), the programme waiting
- * on the teacher's offer, by the teacher's home's own rule (`offerDueOf`: `awaiting_offer` with its
- * deadline not passed); the one due first, ties by enrollment. A field of its own, as T047's.
+ * on the teacher's offer, by the teacher's home's own rule (`awaitedOfferOf`); the one due first,
+ * ties by enrollment. A field of its own, as T047's.
  */
 function awaitingOfferOf(
   rows: readonly ListedEnrollmentRow[],
@@ -1474,17 +1475,20 @@ function awaitingOfferOf(
 ): Pick<EnrollmentsHomeOutput, 'awaitingOffer'> {
   const [first] = rows
     .flatMap((row) => {
-      const dueAt = offerDueOf(programmes.get(row.id), now);
-      return dueAt === undefined ? [] : [{ row, dueAt }];
+      const offer = awaitedOfferOf(programmes.get(row.id), context.sessions.get(row.id) ?? [], now);
+      return offer === undefined ? [] : [{ row, ...offer }];
     })
     .sort((a, b) => a.dueAt.getTime() - b.dueAt.getTime() || a.row.id.localeCompare(b.row.id));
   if (first === undefined) return {};
-  const { row, dueAt } = first;
+  const { row, dueAt, closesAt, reportedAt } = first;
   return {
     awaitingOffer: {
       enrollmentId: row.id,
       teacher: { teacherId: row.teacherUserId, ...partyNameOf(context.names, row.teacherUserId) },
       offerDueAt: dueAt.toISOString(),
+      // 006:T079 (SRS DEC-183): the offer's limit where one is set, and the student's own report.
+      ...(closesAt === null ? {} : { offerClosesAt: closesAt.toISOString() }),
+      ...(reportedAt === null ? {} : { reportedAt: reportedAt.toISOString() }),
     },
   };
 }
@@ -1567,10 +1571,32 @@ export async function studentHomeOf(
 // `activeOfTeacher`), so the rows and the next sessions agree with the lists. Nothing of a paused
 // enrollment (004:T074's rule, this file's head).
 
-/** The offer to write, if one waits: the assessment held and the deadline set and not passed. */
-function offerDueOf(programme: HomeProgrammeRow | undefined, now: Date): Date | undefined {
+/** 006:T079 (SRS DEC-183): an offer that waits and may still be sent. */
+interface AwaitedOffer {
+  /** After it the offer is late. */
+  readonly dueAt: Date;
+  /** After it none is accepted; null while its time is open. */
+  readonly closesAt: Date | null;
+  readonly reportedAt: Date | null;
+}
+
+/**
+ * The offer to write, if one waits: the assessment held (its session, or a make-up of it, consumed;
+ * none asked of a programme with no assessment) and the offer's time not closed. 006:T079: late, it
+ * waits still; an assessment that ended with nothing to offer on is the administration's, not here.
+ */
+function awaitedOfferOf(
+  programme: HomeProgrammeRow | undefined,
+  sessions: readonly EnrollmentSessionRow[],
+  now: Date,
+): AwaitedOffer | undefined {
   if (programme?.state !== 'awaiting_offer' || programme.offerDueAt === null) return undefined;
-  return programme.offerDueAt.getTime() > now.getTime() ? programme.offerDueAt : undefined;
+  const held =
+    programme.assessmentKind === 'none' ||
+    sessions.some(({ status }) => status === 'done' || status === 'student_no_show');
+  const { offerDueAt: dueAt, offerClosesAt: closesAt, offerReportedAt: reportedAt } = programme;
+  if (!held || (closesAt !== null && closesAt.getTime() <= now.getTime())) return undefined;
+  return { dueAt, closesAt, reportedAt };
 }
 
 /** The nearest deadline first; ties by enrollment and kind, so the order is stable. */
@@ -1676,12 +1702,24 @@ async function teacherRequiredOf(
       },
     ];
   };
+  // 006:T079 (SRS DEC-183): by the offer's limit where one is set; else it stays, late or not.
+  const offerRowOf = (
+    row: ListedEnrollmentRow,
+    { dueAt, closesAt }: AwaitedOffer,
+  ): TeacherHomeRow => ({
+    kind: 'write_offer',
+    enrollmentId: row.id,
+    student: studentOf(context.names, row.studentUserId),
+    summary: termsOf(row, context.subjects, context.riwayas),
+    dueAt: (closesAt ?? dueAt).toISOString(),
+    ...(closesAt === null ? { openEnded: true as const } : {}),
+  });
   const byId = new Map(rows.map((row) => [row.id, row]));
   return rows
     .flatMap((row) => {
-      const offerDue = offerDueOf(programmes.get(row.id), now);
+      const offer = awaitedOfferOf(programmes.get(row.id), sessionsOf(row), now);
       return [
-        ...(offerDue === undefined ? [] : rowOf(row, 'write_offer', offerDue)),
+        ...(offer === undefined ? [] : [offerRowOf(row, offer)]),
         // The student's move request with its new time, until it lapses (004:T090); the teacher's
         // own waits on the student, not on them.
         ...sessionsOf(row).flatMap((session) => {

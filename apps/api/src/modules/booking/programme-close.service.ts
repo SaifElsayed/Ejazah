@@ -60,6 +60,7 @@ import {
 import { giveBackDiscountUses, type PaidAdditions } from '../pricing/index.js';
 import {
   answerClosesAtOf,
+  assessmentChainOf,
   type AssessmentOutcome,
   assessmentChainRowsOf,
   assessmentOutcome,
@@ -76,7 +77,7 @@ import { type FreeReturnReason, returnFree } from './free-offers.repository.js';
 import { FREE_ASSESSMENT_ZONE } from './free-offers.service.js';
 import { lastExtendedAt, withdrawOpenRequests } from './programme-requests.repository.js';
 import { closeProgrammeRows, programmeFactsOf } from './programmes.repository.js';
-import { offerBasisOf, offerDueOf } from './programmes.rules.js';
+import { offerBasisOf, offerClosesOf } from './programmes.rules.js';
 import type { ProgrammeLog } from './programmes.service.js';
 
 /** Payments' `deleteProgrammeCard` (T013: the card deleted), handed in: booking imports none. */
@@ -281,6 +282,26 @@ export async function returnUnheldFreeAssessment(
   const { kind } = await (dependencies.outcome ?? assessmentOutcome)(tx, enrollmentId);
   if (kind === 'delivered') return false;
   return returnFreeAssessment(tx, enrollmentId, reason, dependencies);
+}
+
+/**
+ * 006:T079 (the owner, 2026-12-23, «لو الطلب اتقفل لأن المعلم مابعتش، رسوم التقييم ترجع للطالب والمعلم ماياخدش
+ * حاجة»; SRS DEC-183): whether the assessment's fee goes back as the administration closes a request no
+ * offer came for: a paid one, unless the student missed it (the last of session 1's chain
+ * `student_no_show`), whose fee stays as before. Payments releases by the same rule
+ * (`share-release.rules.ts`). A free one has no fee; its count is returned by hand (FR-744).
+ */
+export async function feeReturnsOf(
+  tx: Transaction,
+  {
+    enrollmentId,
+    assessmentKind,
+  }: { readonly enrollmentId: string; readonly assessmentKind: 'paid' | 'free' | 'none' },
+  chainRowsOf: typeof assessmentChainRowsOf = assessmentChainRowsOf,
+): Promise<boolean> {
+  if (assessmentKind !== 'paid') return false;
+  const chain = assessmentChainOf(await chainRowsOf(tx, enrollmentId));
+  return chain.at(-1)?.status !== 'student_no_show';
 }
 
 /** What the refund close did. */
@@ -647,16 +668,17 @@ export async function assessmentOutcomeHeld(
 // 006:T029 amended (B-FA lane k; SRS DEC-118's note of 2026-12-01, the owner's «موافق على كله»; the
 // review session's rule and its additions 5 and 6; FR-756's note; kernel.md's row; review 3, L2-3): a
 // «did not happen» claim and its answer are admitted only while the offer's window runs. The window is
-// `programme.offer`'s own (`offerBasisOf`, `offerDueOf`: session 1's outcome as
-// `assessmentOutcomeHeld` reads it, a later `no_offer` extension, `programme_offer_hours`), so the
-// claim, the answer and the offer never disagree. While the outcome waits (a claim on
+// `programme.offer`'s own (`offerBasisOf`, `offerClosesOf`: session 1's outcome as
+// `assessmentOutcomeHeld` reads it, a later `no_offer` extension, `programme_offer_limit_hours`), so
+// the claim, the answer and the offer never disagree. 006:T079 (SRS DEC-183): while the offer's time is
+// open it closes nothing, and the claim keeps its own hours. While the outcome waits (a claim on
 // `student_no_show` still holding, a make-up pending) it has no deadline. Read on the caller's
 // transaction; a write reads it under its lock on the programme's row (`lockEnrollments` takes
 // `programmes` first).
 
-/** The offer's and the answer's hours, read before the transaction (SRS §3.14: 24 and 48). */
+/** The offer's limit (0: open) and the answer's hours, read before the transaction (SRS §3.14). */
 export interface OfferWindowHours {
-  readonly offerHours: number;
+  readonly limitHours: number;
   readonly answerHours: NotHeldAnswerHours;
 }
 
@@ -689,9 +711,9 @@ export async function offerWindowClosesAtOf(
   const outcome = await offerBasisOf(facts, () =>
     reads.outcome(tx, enrollmentId, hours.answerHours),
   );
-  return offerDueOf({
+  return offerClosesOf({
     outcome,
     extendedAt: await reads.lastExtendedAt(tx, enrollmentId),
-    offerHours: hours.offerHours,
+    limitHours: hours.limitHours,
   });
 }

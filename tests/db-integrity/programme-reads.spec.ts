@@ -62,6 +62,8 @@ const VALUES: Record<string, unknown> = {
   programme_pay_reminder_hours: 12,
   // B-P4 round 2 (Q-B2 (a)): the offer's 24 hours, the window `programme.get`'s terms follow.
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   // 006:T040 (§H 45): the offer this suite sends, its pay window.
   programme_pay_rest_hours: 48,
   // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
