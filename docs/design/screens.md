@@ -93,8 +93,9 @@ week (R12 (a), 2026-12-13; `specs/003-booking/tasks.md` T137).
   enrollment: «كيف تبدأ» (3 fixed steps), «ابدأ باختيار مسارك» (the two tracks), and «معلمون متاحون هذا الأسبوع»
   (**2**, the soonest free time of the same gender; «عرض الكل» opens Explore; hidden when none is free).
 - **The teacher's «اليوم»:** «مطلوب منك» by the student's rule (up to **3**); the hero card is the halaqa
-  now or the nearest today; «بقية اليوم» shows **all** of today's remaining halaqat in order, however
-  many; with none today, the «يوم بلا حلقات» page shows the next one.
+  now or the nearest today, or with none left today the next day's; «مواعيدك القادمة» shows exactly the
+  next **3** after it, today's or later days', by the student's rule (SRS DEC-185); with none today, the
+  «يوم بلا حلقات» page shows the same two.
 - **An enrollment's details** (both roles): at most **4** upcoming halaqat, nearest first, and the link
   «كل الحلقات» always. «كل الحلقات»: tabs «القادمة» (nearest first) and «السابقة» (newest first), all.
 - **Full pages.** «اشتراكاتي»: tabs «جارية» (by next halaqa, FR-390) and «منتهية» (newest end first).

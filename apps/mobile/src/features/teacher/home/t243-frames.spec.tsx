@@ -2,7 +2,7 @@
 //   - the hero: the countdown pill or «الدخول متاح الآن», «اليوم» (or the day), the time range, the
 //     student's initial and name with the track's badge, «الحلقة n من m» by what counted before it
 //     (never the stored number), and before the join «يتاح الدخول قبل الموعد …» by the join period;
-//   - «بقية اليوم» and «مواعيدك القادمة»: T231's stacked cards, a time tile and a date tile;
+//   - «مواعيدك القادمة»: T231's stacked cards, a date tile, on every day (002:T282);
 //   - «يوم بلا حلقات»: the next session as the same hero, with its day;
 //   - a move request on one line, from its time to the new one.
 import type { TeacherTodayOutput, TeacherTodaySession } from '@ijazah/contracts';
@@ -110,7 +110,7 @@ const day = (
   ...more,
 });
 
-/** The backgrounds of the session cards, each the one holding a date or a time tile. */
+/** The backgrounds of the session cards, each the one holding a date tile. */
 const cardTones = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
   nodesOf(rendered)
     .filter(
@@ -218,40 +218,35 @@ describe('the hero (te15, te16)', () => {
   });
 });
 
-describe('«بقية اليوم» (te15)', () => {
-  it('stacked cards: the date tile, «الوقت · الطالب», «المسار · الحلقة n من m · n د», opening the enrollment', async () => {
-    today().mockResolvedValue(day([ZIAD, HAMZA, MALIK], { hero: HERO }));
+// 002:T282 (SRS DEC-185): in place of «بقية اليوم», the student's own section.
+describe('«مواعيدك القادمة» on a day with sessions', () => {
+  it('stacked cards: the date tile, «اليوم · الوقت», «المسار · الطالب», opening the enrollment', async () => {
+    today().mockResolvedValue(day([ZIAD, HAMZA, MALIK], { hero: HERO, upcoming: [HAMZA, MALIK] }));
     const rendered = await renderIn('rtl', home());
-    expect(await screen.findByText('بقية اليوم')).toBeTruthy();
+    expect(await screen.findByText('مواعيدك القادمة')).toBeTruthy();
+    expect(screen.queryByText('بقية اليوم')).toBeNull();
     const texts = textsOf(rendered);
     expect(texts).toEqual(
-      expect.arrayContaining(['9', 'ديسمبر', '7:30 م · حمزة عادل', '9:00 م · مالك إبراهيم']),
+      expect.arrayContaining(['9', 'ديسمبر', 'الأربعاء · 7:30 م', 'الأربعاء · 9:00 م']),
     );
     const track = unmarked(translate('ar', 'student.discovery.tabs.recitation'));
-    expect(texts).toContain(`${track} · الحلقة 2 من 8 · 30 د`);
-    expect(texts).toContain(`${track} · الحلقة 7 من 8 · 45 د`);
+    expect(texts).toEqual(
+      expect.arrayContaining([`${track} · حمزة عادل`, `${track} · مالك إبراهيم`]),
+    );
     await fireEvent.press(screen.getByText(/حمزة عادل/));
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(teacher)/students/[enrollmentId]',
       params: { enrollmentId: HAMZA.enrollmentId },
     });
   });
-
-  it('a session with an outcome says it on its card, and no place', async () => {
-    const absent: TeacherTodaySession = { ...HAMZA, status: 'student_no_show' };
-    today().mockResolvedValue(day([ZIAD, absent], { hero: HERO }));
-    const rendered = await renderIn('rtl', home());
-    expect(await screen.findByText('غياب الطالب')).toBeTruthy();
-    expect(textsOf(rendered).some((text) => text.includes('الحلقة 2 من 8'))).toBe(false);
-  });
 });
 
 // The owner's choice أ of 2026-12-23: one session is a white card, two or more the pile.
 describe('one session alone (002:T273)', () => {
-  it('«بقية اليوم» and «مواعيدك القادمة»: white alone, the pile from two', async () => {
+  it('«مواعيدك القادمة», on a day with sessions and without: white alone, the pile from two', async () => {
     const days = [
-      [day([ZIAD, HAMZA], { hero: HERO }), 1, 'surface'],
-      [day([ZIAD, HAMZA, MALIK], { hero: HERO }), 2, 'pile-top'],
+      [day([ZIAD, HAMZA], { hero: HERO, upcoming: [HAMZA] }), 1, 'surface'],
+      [day([ZIAD, HAMZA, MALIK], { hero: HERO, upcoming: [HAMZA, MALIK] }), 2, 'pile-top'],
       [day([], { next: ZIAD, upcoming: [HAMZA] }), 1, 'surface'],
       [day([], { next: ZIAD, upcoming: [HAMZA, MALIK] }), 2, 'pile-top'],
     ] as const;

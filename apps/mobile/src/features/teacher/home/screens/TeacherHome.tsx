@@ -12,16 +12,17 @@
 // 003:T139 (SRS DEC-134; FR-391, FR-415; the notes items 16, 17, 50ح, 55): the greeting over the date
 // only (`DayHeading`); «مطلوب منك», the first `NEEDS_YOU_ROWS` as the server orders them (the nearest
 // deadline first) and «عرض الكل (n)» for all; the hero, the session under way or the nearest today,
-// green with «دخول الحلقة» only at join time, read again when it ends; «بقية اليوم», every other
-// session of the day that has not taken place, however many; and one grey line «تمت اليوم: …» for
-// the day's finished sessions. A day with no session is `TeacherHomeEmpty`.
+// green with «دخول الحلقة» only at join time, read again when it ends; and one grey line «تمت اليوم:
+// …» for the day's finished sessions. A day with no session is `TeacherHomeEmpty`.
 // 002:T243 (diff D #12–#14; frames te15–te18): the hero with its countdown, range and place
-// (`TodayHero`), «بقية اليوم» as stacked cards (`RestOfDay`), and a move request on one line, from its
-// time to the new one, both in the teacher's zone; the session's zone under it when it differs.
+// (`TodayHero`), and a move request on one line, from its time to the new one, both in the teacher's
+// zone; the session's zone under it when it differs.
+// 002:T282 (SRS DEC-185): as the student's home, «مواعيدك القادمة», the next 3 after the hero, today's
+// or later days', in place of «بقية اليوم»; with none left today the hero is the next day's session.
 import type { TeacherTodayOutput } from '@ijazah/contracts';
 import { type ReactNode, useCallback } from 'react';
 
-import { Section, Text } from '../../../../design/primitives';
+import { Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
@@ -35,13 +36,12 @@ import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/
 import { TEACHER_TODAY_QUERY_KEY, useTeacherToday } from '../api';
 import { DayHeading } from '../components/DayHeading';
 import { requiredItems, RequiredSection } from '../components/RequiredSection';
-import { RestOfDay } from '../components/SessionCards';
-import { TodayHero } from '../components/SessionHero';
+import { UpcomingSessions } from '../components/SessionCards';
+import { SessionHero, TodayHero } from '../components/SessionHero';
 import { TEACHER_NOTIFICATIONS_ROUTE } from '../notifications';
 import { TeacherHomeEmpty } from './TeacherHomeEmpty';
 
 export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
-  const t = useT();
   const online = useOnline();
   const today = useTeacherToday();
   const account = useMe().data;
@@ -76,22 +76,18 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
       <TeacherHomeEmpty notice={lead} day={day} teacher={teacher} required={required} bell={bell} />
     );
   }
-  const { hero } = day;
+  const { hero, next } = day;
   const done = day.sessions.filter(({ status }) => status === 'done');
-  const rest = day.sessions.filter(
-    ({ status, sessionId }) => status !== 'done' && sessionId !== hero?.sessionId,
-  );
   return (
     <TabScreen pull header={null}>
       {lead}
       <DayHeading day={day} teacher={teacher} bell={bell} />
       {required}
       {hero === undefined ? null : <TodayHero hero={hero} zone={day.timezone} onEnded={retry} />}
-      {rest.length === 0 ? null : (
-        <Section title={t('teacher.today.rest')}>
-          <RestOfDay sessions={rest} viewerZone={day.timezone} />
-        </Section>
+      {hero !== undefined || next === undefined ? null : (
+        <SessionHero session={next} zone={day.timezone} />
       )}
+      <UpcomingSessions sessions={day.upcoming ?? []} viewerZone={day.timezone} />
       <DoneLine day={day} done={done} />
     </TabScreen>
   );

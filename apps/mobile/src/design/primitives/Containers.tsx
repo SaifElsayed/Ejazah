@@ -612,7 +612,7 @@ export function IconTile({ icon, size: scale = 'md', tone = 'default' }: IconTil
  * 002:T231: StackedCards: the pile of rounded cards, each one over the foot of the one before
  * (`upC`/`upS`, app.js:140-141; `.stk` in tpl.html), toned lighter down the pile. A card has a
  * date tile (the day over the month) or none, a title with an optional trailing value
- * (an amount), and a caption. Used by «مواعيدك القادمة», «بقية اليوم» and «قادم لك».
+ * (an amount), and a caption. Used by «مواعيدك القادمة» and «قادم لك».
  */
 export interface StackedCardsProps {
   /** 002:T273: one card alone is no pile: drawn as the app's own white card (the homes). */
