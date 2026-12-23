@@ -94,6 +94,24 @@ describe('Sheet', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
   });
 
+  // 002:T285 (SRS DEC-190): a question that only its own actions answer.
+  it('with no way to close it, draws no ✕ and Android’s back does nothing (T285)', async () => {
+    await inBothDirections(
+      () => (
+        <Sheet open title="محاولة دخول" onClose={null}>
+          <Text>محتوى</Text>
+        </Sheet>
+      ),
+      (rendered) => {
+        expect(screen.getByText('محتوى')).toBeTruthy();
+        expect(screen.queryAllByRole('button')).toHaveLength(0);
+        const modal = nodesOf(rendered).find((node) => node.type === 'Modal');
+        (modal?.props['onRequestClose'] as () => void)();
+        expect(screen.getByText('محتوى')).toBeTruthy();
+      },
+    );
+  });
+
   it('is tall when fixed: the title, the summary and the action stay, the rest scrolls (T198)', async () => {
     await inBothDirections(
       () => (
@@ -598,6 +616,22 @@ describe('Sheet pull-down (R2 T213)', () => {
       expect(onClose).toHaveBeenCalledTimes(1);
       onClose.mockReset();
     });
+  });
+
+  // 002:T285: a question that waits for its own actions stays where it is.
+  it('does not move a sheet that nothing outside it closes (T285)', async () => {
+    jest.useFakeTimers({ doNotFake: ['queueMicrotask', 'nextTick'] });
+    await inBothDirections(
+      () => (
+        <Sheet open title="محاولة دخول" onClose={null}>
+          <Text>محتوى</Text>
+        </Sheet>
+      ),
+      async () => {
+        await opened('محتوى');
+        expect(getByGestureTestId(PULL).config.enabled).toBe(false);
+      },
+    );
   });
 
   it('springs back under a quarter of its height, the scrim with it', async () => {

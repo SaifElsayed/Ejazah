@@ -249,6 +249,7 @@
       ],
       "shareReleaseState": ["due", "held", "paid"],
       "signInMethod": ["apple", "email", "google"],
+      "signInWaitRefusal": ["declined", "ended", "in_lesson"],
       "slotState": ["booked", "disabled", "free"],
       "slotsCreateRefusalCause": ["makeup_times_required"],
       "studentHomeRowKind": [
@@ -6571,6 +6572,16 @@
         },
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
+      },
+      "users.signOutEverywhere": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
       }
     },
     "app": {
@@ -6848,6 +6859,7 @@
         "caller": "public",
         "input": {
           "$": { "type": "object" },
+          "$.attempt": { "type": "string" },
           "$.email": { "required": true, "type": "string" },
           "$.password": { "required": true, "type": "string" }
         },
@@ -6912,10 +6924,68 @@
           "$.refreshToken": { "required": true, "type": "string" }
         }
       },
+      "auth.signInRequest.answer": {
+        "caller": "user",
+        "input": {
+          "$": { "type": "object" },
+          "$.allow": { "required": true, "type": "boolean" },
+          "$.requestId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.counted": { "required": true, "type": "boolean" }
+        }
+      },
+      "auth.signInRequest.cancel": {
+        "caller": "public",
+        "input": { "$": { "type": "object" }, "$.attempt": { "required": true, "type": "string" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
+      "auth.signInRequest.pending": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.request": { "required": true, "type": "null|object" },
+          "$.request.inLesson": { "required": true, "type": "boolean" },
+          "$.request.requestId": { "required": true, "type": "string" },
+          "$.request.secondsLeft": { "required": true, "type": "integer" }
+        }
+      },
+      "auth.signInRequest.wait": {
+        "caller": "public",
+        "input": { "$": { "type": "object" }, "$.attempt": { "required": true, "type": "string" } },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.accessToken": { "required": true, "type": "string" },
+          "$.landing": {
+            "required": true,
+            "type": "string",
+            "values": ["restricted", "student_home", "teacher_application", "teacher_home"]
+          },
+          "$.outcome": {
+            "required": true,
+            "type": "string",
+            "values": ["refused", "session", "waiting"]
+          },
+          "$.reason": {
+            "required": true,
+            "type": "string",
+            "values": ["declined", "ended", "in_lesson"]
+          },
+          "$.refreshToken": { "required": true, "type": "string" },
+          "$.secondsLeft": { "required": true, "type": "integer" }
+        }
+      },
       "auth.signInWithProvider": {
         "caller": "public",
         "input": {
           "$": { "type": "object" },
+          "$.attempt": { "type": "string" },
           "$.authorizationCode": { "type": "string" },
           "$.identityToken": { "required": true, "type": "string" },
           "$.nonce": { "required": true, "type": "string" },
@@ -9284,7 +9354,7 @@
           "$.type": {
             "required": true,
             "type": "string",
-            "values": ["account", "chat", "enrollment", "ijazahRequest", "session"]
+            "values": ["account", "chat", "enrollment", "ijazahRequest", "session", "signInRequest"]
           }
         }
       },

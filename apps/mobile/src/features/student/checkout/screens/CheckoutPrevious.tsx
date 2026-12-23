@@ -47,7 +47,7 @@ import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { CHECKOUT_CURRENT_QUERY_KEY, useCheckoutCurrent, useContinue } from '../api';
 import { usePackageLine } from '../components/OutcomeParts';
-import { useSecondsLeft } from '../countdown';
+import { useSecondsLeft } from '../../../../lib/seconds-left';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout, openProgrammeCheckout } from '../hosted';
 import { summaryPrice } from '../price';
 import { useWeeklyTimesLine } from '../weekly-times';

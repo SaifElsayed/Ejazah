@@ -26,6 +26,10 @@
 // R1 T206 (SRS DEC-136): a refused opening `ACCOUNT_RESTRICTED` reads `account.me` once as well, as
 // `UNAUTHENTICATED` does, so a pending deletion reaches the root, which then opens no channel (`held`).
 //
+// 002:T285 (SRS DEC-190): a `signInRequest` event reads again whether another device is asking to sign in
+// (`auth.signInRequest.pending`, features/shared/sign-in-request); so does each (re)start, and a return
+// to the front as every read. Only a device whose channel is open is asked, so none is missed.
+//
 // THE NUMBERS are named constants on the phone, not settings (R-MONEY-12 as amended, constitution
 // 2.6.1; the owner's decision of 2026-11-06, C1, C3 and C4, and the sixth analysis, item 6), each
 // with its reason beside it.
@@ -115,6 +119,8 @@ export interface LivePorts {
   signal(event: LiveSignal): void;
   /** A `chat` event: handed to the open chat's merge (T045). */
   chat(event: LiveChatEvent): void;
+  /** T285: another device's sign-in is asked about, answered or taken back: the question read again. */
+  signInRequest(): void;
   /** The open live screens read again. */
   reread(): void;
   readonly random?: Random;
@@ -196,6 +202,7 @@ export class LiveChannel {
     // A `chat` event carries a message for the open chat to merge by `messageId` (T045,
     // contracts/app-surface.md's `chat` row), never a re-read (PR #135's review, round 1, Minor 1).
     else if (event.type === 'chat') this.ports.chat(event);
+    else if (event.type === 'signInRequest') this.ports.signInRequest();
     // 005:T006 (FR-608; the owner's Q-A6 (a)): the request's state on the enrollment changed, so the
     // enrollment's open screens are read again, as on an `enrollment` signal.
     else if (event.type === 'ijazahRequest') {
@@ -241,6 +248,9 @@ export class LiveChannel {
 // ---------------------------------------------------------------------------------------------
 // The re-reads.
 
+/** 002:T285: the question to the open device, `auth.signInRequest.pending`. */
+export const SIGN_IN_REQUEST_QUERY_KEY = ['sign-in-request'] as const;
+
 /**
  * The first segments of the query keys of the screens a live event can change (`sessions.get`,
  * each role's enrollment screens and lists, the teacher's day), and the open chat's first page
@@ -255,6 +265,7 @@ const LIVE_QUERY_ROOTS: readonly (readonly string[])[] = [
   ['chat', 'first'],
   // 005:T029: the bell's unread count and the open notification centre.
   ['notifications'],
+  SIGN_IN_REQUEST_QUERY_KEY,
 ];
 /**
  * 003:T150 (decision 12; M12): both homes, each one read whose key names no id (`enrollments.home`,
@@ -417,6 +428,9 @@ export function useLiveChannel(
         ),
       signal: (event) => rereads.signal(event),
       chat: handChatEvent,
+      // A read under way may have left before this event's change, so it is made anew.
+      signInRequest: () =>
+        void queries.invalidateQueries({ queryKey: SIGN_IN_REQUEST_QUERY_KEY, exact: true }),
       reread: () => rereads.readOpenLiveScreens(),
     });
     channel.setActive(AppState.currentState === 'active');

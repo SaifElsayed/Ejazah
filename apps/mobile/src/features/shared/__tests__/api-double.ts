@@ -33,6 +33,9 @@ const freeOff = (): Procedure => jest.fn(async (): Promise<unknown> => ({ state:
 const codeRequest = (): Procedure =>
   jest.fn(async (): Promise<unknown> => ({ retryAfterSeconds: 120 }));
 
+/** 002:T285: nobody asks to sign in elsewhere unless a case plants a request. */
+const nobodyAsks = (): Procedure => jest.fn(async (): Promise<unknown> => ({ request: null }));
+
 /** Every procedure the B10b, B11b, B15 and B16 screens call, each a mock. */
 export function fakeProcedures() {
   return {
@@ -42,6 +45,13 @@ export function fakeProcedures() {
       providerNonce: { mutate: procedure() },
       signInWithProvider: { mutate: procedure() },
       signOut: { mutate: procedure() },
+      // 002:T285: a sign-in held by the account's other device, and that device's question.
+      signInRequest: {
+        wait: { mutate: procedure() },
+        cancel: { mutate: procedure() },
+        pending: { query: nobodyAsks() },
+        answer: { mutate: procedure() },
+      },
       email: {
         requestSignUpCode: { mutate: codeRequest() },
         verifySignUpCode: { mutate: procedure() },

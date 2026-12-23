@@ -45,7 +45,7 @@ import { CHECKOUT_CURRENT_QUERY_KEY, quotedOf, useCheckoutCurrent, usePay } from
 import { useTurnedOffWhileBooking } from '../new-bookings';
 import { OrderSummary } from '../components/OrderSummary';
 import { PayWithin } from '../components/PayWithin';
-import { useSecondsLeft } from '../countdown';
+import { useSecondsLeft } from '../../../../lib/seconds-left';
 import { CHECKOUT_PROCESSING_ROUTE, openHostedCheckout } from '../hosted';
 import { summaryPrice } from '../price';
 import { useDateTimeLine, useWeeklyTimesLine } from '../weekly-times';

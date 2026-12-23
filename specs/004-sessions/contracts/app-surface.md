@@ -68,6 +68,7 @@ ids the producing transaction read and sent after it commits:
 | `enrollment` | `enrollmentId` | read the enrollment's screens and lists again | an enrollment closed (a complaint's decision (a), a confirmed fault) or restored (both); sessions cancelled by an account's end (the other party) |
 | `chat` | `enrollmentId`, `message` | `message` in `chat.list`'s item shape, `mine` for the recipient; merged into the open chat's first page by `messageId` | `chat.send`, `POST /uploads/chat` (both parties) |
 | `account` | none | read `account.me` again; the server then ends the stream | `StandingService` (suspension, ban, revocation), a student's standing, a deletion, a sign-out (the person) |
+| `signInRequest` | none | read `auth.signInRequest.pending` again (002:T285, SRS DEC-190) | a sign-in on another device asked, answered, taken back or over (the person; it carries nothing of the request) |
 
 Not sent live, read when the screen opens (FR-438): remedies, disputes, complaints, outcomes, an enrollment's
 completion, a cancellation request's expiry and Phase 2's payment confirmation (still polled). The app's «expired» on a

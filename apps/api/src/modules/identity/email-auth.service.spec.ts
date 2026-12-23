@@ -824,6 +824,7 @@ describe('the reset in two steps (R1 T202)', () => {
       marks: identity.marks,
       email: identity.email,
       log: { warn: () => undefined, info: () => undefined },
+      signInRequests: identity.signInRequests,
       sessions: {
         issue: () => Promise.reject(new Error('the session could not be written')),
         landing: identity.sessions.landing.bind(identity.sessions),

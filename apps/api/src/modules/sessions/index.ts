@@ -784,5 +784,9 @@ export { moveRequestLapsesAt } from './move-request-deadline.js';
 export { moveRequestOn } from './move-request.js';
 export { postponementOn } from './postponement.service.js';
 
+// 002:T285 (SRS DEC-190): whether a person is in a lesson's room now, bound by `main.ts` to identity's
+// question to the open device.
+export { createLessonPresence, type LessonPresence } from './lesson-presence.js';
+
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
 export { readReviewQueue } from './review.repository.js';

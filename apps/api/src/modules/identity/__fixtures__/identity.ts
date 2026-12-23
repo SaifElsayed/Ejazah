@@ -20,6 +20,7 @@ import {
   RateLimiter,
 } from '../../../platform/guards/rate-limit.guard.js';
 import { specDatabaseUrl, whenDatabaseSpecs } from '../../../platform/db/spec-database.fixtures.js';
+import type { LiveMessage } from '../../../platform/live/live-bus.js';
 import type { EmailPort, Mail } from '../../../platform/ports/email/email.port.js';
 import type { StoragePort } from '../../../platform/ports/storage/storage.port.js';
 import {
@@ -31,6 +32,7 @@ import {
   type SignInPort,
   type SignInProvider,
 } from '../../../platform/ports/sign-in/sign-in.port.js';
+import { MemorySignInRequests } from '../../../platform/redis/__fixtures__/sign-in-requests.js';
 import { MemorySingleUseMarks } from '../../../platform/redis/single-use-marks.fixtures.js';
 import { SettingError, type SettingsReader } from '../../../platform/settings/settings-reader.js';
 import { AccountService } from '../account.service.js';
@@ -38,6 +40,7 @@ import { EmailAuthService, type PasswordHashing } from '../email-auth.service.js
 import { OnboardingService } from '../onboarding.service.js';
 import { type CodeHasher, OneTimeCodes } from '../one-time-codes.js';
 import { SessionService } from '../session.service.js';
+import { SignInRequestsService } from '../sign-in-requests.service.js';
 import { SignInService } from '../sign-in.service.js';
 import { type SpecAccount, SpecRows } from './rows.repository.js';
 
@@ -54,6 +57,9 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   session_refresh_ttl_days: 30,
   // 002:T284 (SRS §3.14, DEC-188): several devices at once, as seeded.
   one_device_enabled: 0,
+  // 002:T285 (SRS §3.14, DEC-190): the open device's answer, and the wait after its refusal.
+  sign_in_approval_seconds: 60,
+  sign_in_declined_wait_minutes: 5,
   session_refresh_grace_seconds: 30,
   provider_nonce_ttl_minutes: 10,
   terms_version: '2026-10',
@@ -334,7 +340,24 @@ export function buildIdentity(
     ...(overrides.rotated === true ? { ENCRYPTION_KEY_PREVIOUS: SPEC_ENCRYPTION_KEY } : {}),
   });
   const base = { database, settings, encryptionKey, now: clock.now };
-  const sessions = new SessionService(base);
+  // 002:T285: what the services sent on the live channel, the sign-in sessions whose app is open, and the
+  // people in a lesson's room.
+  const published: LiveMessage[] = [];
+  const live = { publish: (message: LiveMessage) => void published.push(message) };
+  const open = new Set<string>();
+  const inLesson = new Set<string>();
+  const sessions = new SessionService({ ...base, live });
+  const signInRequests = new SignInRequestsService({
+    ...base,
+    sessions,
+    openDevices: {
+      requests: new MemorySignInRequests(() => clock.now().getTime()),
+      openSessionsOf: () => [...open],
+      inLesson: async (userId) => inLesson.has(userId),
+    },
+    live,
+    log,
+  });
   // T173: the failed codes' cap on the process's limiter, its counter on the spec's clock.
   const failedCodeCounter = new ClockedRateLimitCounter(clock.now);
   const failedCodes = new RateLimiter({
@@ -366,6 +389,7 @@ export function buildIdentity(
     signIn: signInPort,
     onboarding,
     sessions,
+    signInRequests,
     email,
     log,
     supportEmail,
@@ -376,6 +400,7 @@ export function buildIdentity(
     onboarding,
     marks,
     sessions,
+    signInRequests,
     email,
     log,
     supportEmail,
@@ -397,6 +422,10 @@ export function buildIdentity(
     warnings,
     infos,
     sessions,
+    signInRequests,
+    published,
+    open,
+    inLesson,
     codes,
     onboarding,
     signIn,

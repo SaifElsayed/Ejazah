@@ -152,6 +152,8 @@ type Opened =
   | { readonly action: 'cancelDeletion' }
   // R1 T207: «إزالة» on a linked sign-in.
   | { readonly action: 'removeIdentity'; readonly identity: SignInIdentity }
+  // 002:T285: «تسجيل الخروج من كل الأجهزة».
+  | { readonly action: 'signOutEverywhere' }
   // L3-2: «عرض» and «إزالة» on the profile photo.
   | { readonly action: 'viewPhoto' }
   | { readonly action: 'removePhoto' };
@@ -367,6 +369,9 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             onRemove={(identity) => setOpened({ action: 'removeIdentity', identity })}
           />
         )}
+        {profile.deleted ? null : (
+          <SignOutEverywhereSection onSignOut={() => setOpened({ action: 'signOutEverywhere' })} />
+        )}
         {record.repeatedAbsences === undefined ? null : (
           <section className="section" aria-label={t('admin.users.record.repeatedAbsences')}>
             <h2 className="group-label">{t('admin.users.record.repeatedAbsences')}</h2>
@@ -429,6 +434,13 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
           person={{ userId: record.userId, displayName: name }}
           identity={opened.identity}
           onRemoved={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {opened?.action === 'signOutEverywhere' ? (
+        <SignOutEverywhereDialog
+          person={{ userId: record.userId, displayName: name }}
+          onSignedOut={() => void reread()}
           onClose={() => setOpened(null)}
         />
       ) : null}
@@ -775,6 +787,65 @@ function RemoveSignInIdentityDialog({
         NOT_FOUND: 'admin.users.record.signInIdentities.notFound',
       }}
       onDone={onRemoved}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * 002:T285 (SRS FR-ADMIN-23, DEC-190; the owner, 2026-12-24): «تسجيل الخروج من كل الأجهزة» on any account
+ * that is not deleted, with whom it is for: a person whose sign-in another device refused and who has
+ * no password to reset, or whose device is lost.
+ */
+function SignOutEverywhereSection({ onSignOut }: { readonly onSignOut: () => void }) {
+  const t = useT();
+  const title = t('admin.users.record.signOutEverywhere.title');
+  return (
+    <section className="section" aria-label={title}>
+      <h2 className="group-label">{title}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.signOutEverywhere.note')}</p>
+      <span className="self-start">
+        <Button
+          label={t('admin.users.record.signOutEverywhere.button')}
+          variant="secondary"
+          icon={{ name: 'log-out' }}
+          onPress={onSignOut}
+        />
+      </span>
+    </section>
+  );
+}
+
+/** 002:T285: its dialog (`users.signOutEverywhere`). */
+function SignOutEverywhereDialog({
+  person,
+  onSignedOut,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly onSignedOut: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.signOutEverywhere.dialogTitle', { name: person.displayName })}
+      icon="log-out"
+      effect={t('admin.users.record.signOutEverywhere.effect')}
+      reasonLabel={t('admin.users.record.signOutEverywhere.reasonLabel')}
+      confirm={t('admin.users.record.signOutEverywhere.confirm')}
+      done={t('admin.users.record.signOutEverywhere.done')}
+      close={t('admin.users.record.signOutEverywhere.close')}
+      send={(reason, idempotencyKey) =>
+        client.api.users.signOutEverywhere.mutate({
+          targetUserId: person.userId,
+          reason,
+          idempotencyKey,
+        })
+      }
+      own={{ NOT_FOUND: 'admin.users.record.signOutEverywhere.notFound' }}
+      onDone={onSignedOut}
       onClose={onClose}
     />
   );

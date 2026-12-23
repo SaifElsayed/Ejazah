@@ -151,6 +151,19 @@ export const programmeEnabled = z.int().min(0).max(1);
 const PROGRAMME_ENABLED_MAX = 1;
 
 /**
+ * 002:T285 (SRS §3.14, DEC-190): the open device's answer to a sign-in. Fewer than 20 seconds is no time
+ * to read the question; past two minutes the person signing in waits for nothing, the screen saying
+ * about a minute. A refusal holds the account's sign-ins an hour at most: its owner may be the one held.
+ */
+const SIGN_IN_APPROVAL_MIN_SECONDS = 20;
+const SIGN_IN_APPROVAL_MAX_SECONDS = 120;
+const SIGN_IN_DECLINED_WAIT_MAX_MINUTES = 60;
+export const signInApprovalSeconds = z
+  .int()
+  .min(SIGN_IN_APPROVAL_MIN_SECONDS)
+  .max(SIGN_IN_APPROVAL_MAX_SECONDS);
+
+/**
  * `assessment_price_usd_cents` (006:T054; SRS §3.14, DEC-148; before it in piasters, 006:T002): the
  * assessment's fee in whole US cents, 0 while an Administrator has not set it.
  */
@@ -589,9 +602,28 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     programmeEnabled,
     'count',
     'accounts',
-    "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, and the device it left says so)",
+    "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, once the device whose app is open has been asked, and the device it left says so)",
     0,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 002:T285 (SRS §3.14, DEC-190; the owner, 2026-12-23 and 24): while one device at a time is on, how
+  // long a sign-in waits for the open device's answer, and how long after a refusal another is refused
+  // unasked (settings 180 → 182).
+  sign_in_approval_seconds: whole(
+    signInApprovalSeconds,
+    'seconds',
+    'accounts',
+    "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device goes in, but not while the account is in a session; matters only while one device at a time is on)",
+    60,
+    { min: SIGN_IN_APPROVAL_MIN_SECONDS, max: SIGN_IN_APPROVAL_MAX_SECONDS },
+  ),
+  sign_in_declined_wait_minutes: whole(
+    positiveWhole,
+    'minutes',
+    'accounts',
+    'Wait after the open device refuses a sign-in, refused again unasked meanwhile (minutes; matters only while one device at a time is on)',
+    5,
+    { max: SIGN_IN_DECLINED_WAIT_MAX_MINUTES },
   ),
   session_refresh_grace_seconds: whole(
     positiveWhole,

@@ -43,6 +43,8 @@ const [
   { IdempotencyService },
   { IdempotencyRepository },
   { createRedisSingleUseMarks },
+  // 002:T285 (SRS DEC-190): the sign-ins waiting for an open device's answer.
+  { createRedisSignInRequests },
   { selectPorts },
   { TERMS_PATH, termsRoute },
   // R3 T185: the privacy policy's page, beside the Terms.
@@ -95,6 +97,7 @@ const [
   import('./platform/idempotency/idempotency.service.js'),
   import('./platform/idempotency/idempotency.repository.js'),
   import('./platform/redis/single-use-marks.js'),
+  import('./platform/redis/sign-in-requests.js'),
   import('./platform/ports/ports.module.js'),
   import('./platform/web/terms/terms.controller.js'),
   import('./platform/web/privacy/privacy.controller.js'),
@@ -184,6 +187,13 @@ const rateLimiter = createRateLimiter({
 const marks = createRedisSingleUseMarks({
   redisUrl: config.REDIS_URL,
   onError: (error) => log.warn({ err: error }, 'Single-use marks unreachable'),
+});
+
+// 002:T285 (SRS DEC-190): the sign-ins waiting for an open device's answer, in the same Redis; closed
+// with the marks.
+const signInRequests = createRedisSignInRequests({
+  redisUrl: config.REDIS_URL,
+  onError: (error) => log.warn({ err: error }, 'Waiting sign-ins unreachable'),
 });
 
 // Every administrative call runs in one transaction and writes its audit record there, through the
@@ -387,6 +397,12 @@ const services = {
       live: liveBus,
       // 002:T173 (SRS §3.14, DEC-100): the failed one-time codes' cap, on the process's limiter.
       failedCodes: rateLimiter,
+      // 002:T285: a sign-in asks the account's open device, this process's streams saying which is.
+      openDevices: {
+        requests: signInRequests,
+        openSessionsOf: (userId) => liveRegistry.openSessionsOf(userId),
+        inLesson: sessionsModule.createLessonPresence({ database, settings }),
+      },
       marks,
       signIn: ports.signIn,
       email: ports.email,
@@ -936,8 +952,8 @@ log.info({ port: config.PORT }, 'Listening');
 // Once, however many signals arrive: every live stream ended first (T063, FR-429, the owner's
 // hard condition: `server.close()` would wait on an open stream), then the application stops
 // listening and closes (Nest's shutdown hooks hear it), then the queue when an add opened it
-// (T067, T038), then the rate limiter's and the marks' Redis clients (002:T154), then the database,
-// the calls' pool before the settings' (002:T217);
+// (T067, T038), then the rate limiter's, the marks' and the waiting sign-ins' Redis clients
+// (002:T154, T285), then the database, the calls' pool before the settings' (002:T217);
 // exit 0 when all closed, 1 when any failed (T173).
 onShutdown(
   apiStopSequence({
@@ -947,6 +963,7 @@ onShutdown(
       () => jobQueue?.close(),
       () => rateLimiter.close(),
       () => marks.close(),
+      () => signInRequests.close(),
       () => certificatePreviews.close(),
       () => closeDatabase(database),
       () => closeDatabase(settingsDatabase),

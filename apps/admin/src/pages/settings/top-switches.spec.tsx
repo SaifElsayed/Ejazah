@@ -403,6 +403,7 @@ describe('turning a top switch on or off in three steps (006:T033, FR-763)', () 
     const first = open(fakeApi([switchOf(ONE_DEVICE, 0), ...ITEMS], [ONE_DEVICE, ...TOP]));
     let dialog = await toLastStep(ONE_DEVICE, 'on');
     expect(dialog.getByText(ar('admin.settings.switch.effects.oneDeviceStart'))).toBeTruthy();
+    expect(dialog.getByText(ar('admin.settings.switch.effects.oneDeviceAsked'))).toBeTruthy();
     expect(dialog.getByText(ar('admin.settings.switch.effects.oneDeviceNobodyNow'))).toBeTruthy();
     first.view.unmount();
     const second = open(fakeApi([switchOf(ONE_DEVICE, 1), ...ITEMS], [ONE_DEVICE, ...TOP]));

@@ -24,10 +24,20 @@
 // T252 (SRS NFR-SEC-10, DEC-167): the two code steps count the client address under
 // `rate_limit_address_authentication` before the e-mail, so one client trying codes on made-up
 // addresses is refused. They name no budget: a stranger who spent it would stop everyone's codes.
+//
+// 002:T285 (SRS DEC-190; FR-135 as amended): `auth.signInRequest`, while one device at a time is on. The
+// phone whose sign-in waits asks after it (`wait`) and stops (`cancel`), by its own key, which stands for
+// a credential: both count `rate_limit_token_refresh` by the key's SHA-256, as `refresh` counts its
+// token's, never the client address, and answer any key that waits on nothing alike. The signed-in
+// device asked reads `pending` and gives its `answer`, for its own session only; a restricted account
+// has no live stream, so none of its devices is ever asked.
 import {
+  answerSignInRequestInput,
+  answerSignInRequestOutput,
   emailSignInInput,
   emptyInput,
   oneTimeCodeRequestOutput,
+  pendingSignInRequestOutput,
   providerNonceOutput,
   refreshInput,
   refreshOutput,
@@ -36,6 +46,8 @@ import {
   resetPasswordInput,
   sessionOutput,
   setNewPasswordInput,
+  signInAttemptInput,
+  signInWaitOutput,
   signInWithProviderInput,
   signInWithProviderOutput,
   verifyResetCodeInput,
@@ -107,7 +119,7 @@ const email = createAppRouter({
       subjectOf: byAddress,
     },
   }).mutation(({ ctx, input }) =>
-    ctx.services.identity.emailAuth.signIn(input.email, input.password),
+    ctx.services.identity.emailAuth.signIn(input.email, input.password, input.attempt),
   ),
 
   requestPasswordReset: publicProcedure({
@@ -158,6 +170,37 @@ const email = createAppRouter({
   ),
 });
 
+const byAttempt = ({ input }: { readonly input: { readonly attempt: string } }) =>
+  hashLookupToken(input.attempt);
+
+const signInRequest = createAppRouter({
+  wait: publicProcedure({
+    input: signInAttemptInput,
+    output: signInWaitOutput,
+    rateLimit: { key: TOKEN_REFRESH_RATE_LIMIT, subjectOf: byAttempt },
+  }).mutation(({ ctx, input }) => ctx.services.identity.signInRequests.wait(input.attempt)),
+
+  cancel: publicProcedure({
+    input: signInAttemptInput,
+    output: z.void(),
+    rateLimit: { key: TOKEN_REFRESH_RATE_LIMIT, subjectOf: byAttempt },
+  }).mutation(({ ctx, input }) => ctx.services.identity.signInRequests.cancel(input.attempt)),
+
+  pending: userProcedure({ input: emptyInput, output: pendingSignInRequestOutput }).query(
+    async ({ ctx }) => ({
+      request: await ctx.services.identity.signInRequests.pending(
+        ctx.caller.userId,
+        ctx.caller.sessionId,
+      ),
+    }),
+  ),
+
+  answer: userProcedure({
+    input: answerSignInRequestInput,
+    output: answerSignInRequestOutput,
+  }).mutation(({ ctx, input }) => ctx.services.identity.signInRequests.answer(ctx.caller, input)),
+});
+
 export const authRouter = createAppRouter({
   providerNonce: publicProcedure({
     input: emptyInput,
@@ -182,6 +225,8 @@ export const authRouter = createAppRouter({
   }).mutation(({ ctx, input }) => ctx.services.identity.signIn.signInWithProvider(input)),
 
   email,
+
+  signInRequest,
 
   refresh: publicProcedure({
     input: refreshInput,

@@ -25,7 +25,9 @@ const signal: LiveEvent = { type: 'session', sessionId: SESSION, enrollmentId: E
 
 type Line = readonly [Readonly<Record<string, unknown>>, string];
 
-function fixture(rows: Readonly<Record<string, unknown>> = { live_channel_max_connections_per_user: 3 }) {
+function fixture(
+  rows: Readonly<Record<string, unknown>> = { live_channel_max_connections_per_user: 3 },
+) {
   const lines: Line[] = [];
   const settings: SettingsReader = {
     read: async <T>(key: string, schema: z.ZodType<T>): Promise<T> => {
@@ -64,7 +66,10 @@ async function drained(stream: AsyncIterable<LiveEvent>): Promise<LiveEvent[]> {
 /** Whether the reader's next read is still waiting after the queue has been flushed. */
 async function stillOpen(next: Promise<IteratorResult<LiveEvent>>): Promise<boolean> {
   const pending = Symbol('pending');
-  const raced = await Promise.race([next, new Promise((resolve) => setImmediate(() => resolve(pending)))]);
+  const raced = await Promise.race([
+    next,
+    new Promise((resolve) => setImmediate(() => resolve(pending))),
+  ]);
   return raced === pending;
 }
 
@@ -84,6 +89,22 @@ describe('the live registry (T063, FR-427, FR-428)', () => {
     expect(await a1.next()).toEqual({ done: false, value: signal });
     expect(await a2.next()).toEqual({ done: false, value: signal });
     expect(await stillOpen(b.next())).toBe(true);
+  });
+
+  // 002:T285 (SRS DEC-190).
+  it('names the sessions whose app is open now, each once, another person’s never', async () => {
+    const f = fixture();
+    const gone = new AbortController();
+    expect(f.registry.openSessionsOf(A)).toEqual([]);
+    await f.open(A, 'a-1');
+    await f.open(A, 'a-1');
+    await f.open(A, 'a-2', { signal: gone.signal });
+    await f.open(B);
+    expect(f.registry.openSessionsOf(A)).toEqual(['a-1', 'a-2']);
+    gone.abort();
+    expect(f.registry.openSessionsOf(A)).toEqual(['a-1']);
+    f.registry.endUser(A);
+    expect(f.registry.openSessionsOf(A)).toEqual([]);
   });
 
   it('ends the oldest of a user’s streams when one more opens past the setting, with one line', async () => {
@@ -224,9 +245,9 @@ describe('the live registry (T063, FR-427, FR-428)', () => {
     expect(written).not.toContain(SESSION);
     expect(written).not.toContain(ENROLLMENT);
     for (const [fields] of f.lines) {
-      expect(Object.keys(fields).every((key) => ['userId', 'reason', 'streamsEnded'].includes(key))).toBe(
-        true,
-      );
+      expect(
+        Object.keys(fields).every((key) => ['userId', 'reason', 'streamsEnded'].includes(key)),
+      ).toBe(true);
     }
   });
 });
@@ -237,7 +258,9 @@ describe('the after-commit publisher (T063, R-324 item 5)', () => {
     const sent: unknown[] = [];
     bus.subscribe((message) => void sent.push(message));
     const warnings: Line[] = [];
-    const live = new RequestLive(bus, { warn: (fields, message) => void warnings.push([fields, message]) });
+    const live = new RequestLive(bus, {
+      warn: (fields, message) => void warnings.push([fields, message]),
+    });
     return { bus, sent, warnings, live };
   }
 

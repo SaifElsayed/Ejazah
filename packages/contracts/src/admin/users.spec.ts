@@ -17,6 +17,7 @@ import {
   usersPhotoLinkInput,
   usersRemovePhotoInput,
   usersRemoveSignInIdentityInput,
+  usersSignOutEverywhereInput,
 } from './users.js';
 
 const USER = '0199d0a0-0000-7000-8000-0000000000c1';
@@ -438,6 +439,26 @@ describe('users.photoLink and users.removePhoto: the profile photo (L3-2)', () =
     for (const broken of [{ reason: '  ' }, { targetUserId: 'x' }, { extra: true }]) {
       expect(usersPhotoLinkInput.safeParse({ ...input, ...broken }).success).toBe(false);
       expect(usersRemovePhotoInput.safeParse({ ...keyed, ...broken }).success).toBe(false);
+    }
+  });
+});
+
+// 002:T285 (SRS FR-ADMIN-23, DEC-190): a person signed out of every device, with a written reason and a key.
+describe('users.signOutEverywhere (002:T285)', () => {
+  it('takes the person, a reason and a key, and nothing else', () => {
+    const input = {
+      targetUserId: USER,
+      reason: 'رفض جهاز آخر دخول صاحب الحساب',
+      idempotencyKey: 'users-sign-out-everywhere-key-0001',
+    };
+    expect(usersSignOutEverywhereInput.parse(input)).toEqual(input);
+    for (const broken of [
+      { reason: '  ' },
+      { targetUserId: 'x' },
+      { idempotencyKey: undefined },
+      { extra: true },
+    ]) {
+      expect(usersSignOutEverywhereInput.safeParse({ ...input, ...broken }).success).toBe(false);
     }
   });
 });

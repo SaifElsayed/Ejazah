@@ -43,6 +43,11 @@ import {
   type WarningLog,
 } from './one-time-codes.js';
 import { PayoutService } from './payout.service.js';
+import {
+  type OpenDevices,
+  SignInRequestsService,
+  UNBOUND_OPEN_DEVICES,
+} from './sign-in-requests.service.js';
 import { SignInService } from './sign-in.service.js';
 import {
   type TeacherProfileDependencies,
@@ -72,6 +77,15 @@ import { type SessionRevokedReason, UserSessionsRepository } from './user-sessio
  */
 /** 002:T284 (SRS DEC-188): one device at a time, read by the panel's settings and its home. */
 export { ONE_DEVICE_SETTING, oneDeviceOn } from './session.service.js';
+
+/** 002:T285 (SRS DEC-190): what the question to the account's open device is asked through. */
+export type { OpenDevices } from './sign-in-requests.service.js';
+
+/**
+ * 002:T285 (SRS DEC-190): an administrator signs a person out of every device
+ * (`users.signOutEverywhere`), bound by the admin module on the kind's transaction.
+ */
+export { createSignOutEverywhere, type SignOutEverywhere } from './sign-out-everywhere.js';
 
 export {
   createSignInIdentityRemoval,
@@ -159,6 +173,8 @@ export {
 export interface IdentityServices {
   readonly sessions: Pick<SessionService, 'refresh' | 'signOut'>;
   readonly signIn: Pick<SignInService, 'providerNonce' | 'signInWithProvider'>;
+  /** 002:T285: `auth.signInRequest`. */
+  readonly signInRequests: Pick<SignInRequestsService, 'wait' | 'cancel' | 'pending' | 'answer'>;
   readonly emailAuth: Pick<
     EmailAuthService,
     | 'requestSignUpCode'
@@ -279,6 +295,12 @@ export interface IdentityServiceDependencies extends IdentityDependencies {
    */
   readonly failedCodes?: FailedCodeCap;
   /**
+   * 002:T285 (SRS DEC-190): what a sign-in asks the account's open device through, while one device at
+   * a time is on: the waiting requests in Redis, the live registry and sessions' lesson presence.
+   * Bound by `main.ts`; unbound, such a sign-in fails closed.
+   */
+  readonly openDevices?: OpenDevices;
+  /**
    * R1 T207: the support address the account mails name (an address in use asked for a sign-up, a
    * Google sign-in linked); bound by `main.ts` from `SUPPORT_EMAIL`. Unbound, they say only to
    * contact support.
@@ -305,11 +327,19 @@ export function createIdentityServices({
   report,
   live,
   failedCodes,
+  openDevices,
   supportEmail,
   ...base
 }: IdentityServiceDependencies): Omit<IdentityServices, 'certificateName'> {
   // T284: the bus, so a device left by a sign-in elsewhere hears it at once.
   const sessions = new SessionService({ ...base, live, log });
+  const signInRequests = new SignInRequestsService({
+    ...base,
+    sessions,
+    openDevices: openDevices ?? UNBOUND_OPEN_DEVICES,
+    live,
+    log,
+  });
   const codes = new OneTimeCodes({
     ...base,
     email,
@@ -329,6 +359,7 @@ export function createIdentityServices({
   });
   return {
     sessions,
+    signInRequests,
     // R1 T207: the account mails of an address in use, and the link's lines by ids.
     signIn: new SignInService({
       ...base,
@@ -336,6 +367,7 @@ export function createIdentityServices({
       signIn: signInPort,
       onboarding,
       sessions,
+      signInRequests,
       email,
       log,
       supportEmail,
@@ -345,6 +377,7 @@ export function createIdentityServices({
       codes,
       onboarding,
       sessions,
+      signInRequests,
       marks,
       email,
       log,

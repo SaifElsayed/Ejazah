@@ -25,16 +25,19 @@ const EMAIL = 'sara@example.com';
 describe('the auth inputs', () => {
   const inputs = inputsOf(auth);
 
-  // R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset's two steps join the seven.
-  it('are the nine of the contract', () => {
+  // R1 T202 (SRS FR-AUTH-6 as amended, DEC-135): the reset's two steps join the seven. 002:T285 (SRS
+  // DEC-190): a waiting sign-in's key, and the open device's answer, make eleven.
+  it('are the eleven of the contract', () => {
     expect(inputs.map(([name]) => name).sort()).toEqual(
       [
+        'answerSignInRequestInput',
         'emailSignInInput',
         'refreshInput',
         'requestPasswordResetInput',
         'requestSignUpCodeInput',
         'resetPasswordInput',
         'setNewPasswordInput',
+        'signInAttemptInput',
         'signInWithProviderInput',
         'verifyResetCodeInput',
         'verifySignUpCodeInput',
@@ -188,5 +191,59 @@ describe('the code request output (T194)', () => {
         false,
       );
     }
+  });
+});
+
+// 002:T285 (SRS DEC-190; FR-135 as amended): a sign-in that waits for the account's open device.
+describe('a sign-in waiting for the open device (002:T285)', () => {
+  const attempt = 'a'.repeat(64);
+
+  it('carries the phone’s own key, 32 bytes in hexadecimal, which an older build leaves out', () => {
+    const password = 'correct horse battery';
+    expect(auth.emailSignInInput.parse({ email: EMAIL, password, attempt })).toMatchObject({
+      attempt,
+    });
+    expect(auth.emailSignInInput.parse({ email: EMAIL, password })).not.toHaveProperty('attempt');
+    const provider = { provider: 'google', identityToken: 't', nonce: 'n' };
+    expect(auth.signInWithProviderInput.parse({ ...provider, attempt })).toMatchObject({ attempt });
+    for (const broken of ['', 'a'.repeat(63), 'a'.repeat(65), 'A'.repeat(64), 'g'.repeat(64)]) {
+      expect(auth.signInAttemptInput.safeParse({ attempt: broken }).success).toBe(false);
+      expect(auth.signInWithProviderInput.safeParse({ ...provider, attempt: broken }).success).toBe(
+        false,
+      );
+    }
+  });
+
+  it('answers that it waits, its session, or why there is none', () => {
+    for (const answer of [
+      { outcome: 'waiting', secondsLeft: 45 },
+      { outcome: 'session', accessToken: 'a', refreshToken: 'r', landing: 'teacher_home' },
+      { outcome: 'refused', reason: 'declined' },
+      { outcome: 'refused', reason: 'in_lesson' },
+      { outcome: 'refused', reason: 'ended' },
+    ]) {
+      expect(auth.signInWaitOutput.parse(answer)).toEqual(answer);
+    }
+    expect(auth.signInWaitOutput.safeParse({ outcome: 'refused', reason: 'other' }).success).toBe(
+      false,
+    );
+  });
+
+  it('asks the open device with the time left and whether it is in a lesson, and nothing of the other phone', () => {
+    const request = {
+      requestId: '0199d0a0-0000-7000-8000-0000000285b1',
+      secondsLeft: 45,
+      inLesson: false,
+    };
+    expect(auth.pendingSignInRequestOutput.parse({ request: { ...request, attempt } })).toEqual({
+      request,
+    });
+    expect(auth.pendingSignInRequestOutput.parse({ request: null })).toEqual({ request: null });
+    expect(
+      auth.answerSignInRequestInput.parse({ requestId: request.requestId, allow: false }),
+    ).toEqual({ requestId: request.requestId, allow: false });
+    expect(auth.answerSignInRequestInput.safeParse({ requestId: request.requestId }).success).toBe(
+      false,
+    );
   });
 });

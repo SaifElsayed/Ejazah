@@ -38,6 +38,9 @@
 // the commit, so it reads that at once; where the caller holds the transaction (a Google identity
 // linked at the sign-in, a password reset) the channel ends with its access token, as before. Turning
 // the switch on signs nobody out: the rule starts at each account's next sign-in.
+//
+// T285 (SRS DEC-190): a sign-in over a device whose app is open asks it first
+// (`sign-in-requests.service.ts`), and is issued here once it may go in (`issueAfterAsking`).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { sessionEnd } from '@ijazah/contracts';
@@ -180,6 +183,48 @@ export class SessionService {
    * while `one_device_enabled` is on (T284).
    */
   async issue(userId: string, tx?: Transaction): Promise<SessionTokens> {
+    const session = await this.#newSession(userId);
+    const written =
+      tx === undefined ? await this.#transactions.run(session.write) : await session.write(tx);
+    if (tx === undefined && written.left > 0) this.#endLiveStreams(userId);
+    return this.#tokensOf(written.sessionId, session.refreshToken);
+  }
+
+  /**
+   * T285: the session a sign-in waited for, once the open device allowed it or did not answer.
+   * Under the account's lock it is written only if nothing came in between: the account is still
+   * there, no session began beside `liveThen`, those live when it asked, and none of them was ended
+   * but by its own sign-out. Null otherwise, with nothing written.
+   */
+  async issueAfterAsking(
+    userId: string,
+    liveThen: readonly string[],
+  ): Promise<SessionTokens | null> {
+    const session = await this.#newSession(userId);
+    const written = await this.#transactions.run(async (tx) => {
+      await lockAccount(tx, userId);
+      if ((await this.#accounts.readStanding(userId, tx)) === null) return null;
+      if (!(await this.#sessions.nothingElseSince(tx, userId, liveThen, session.now))) return null;
+      return session.write(tx);
+    });
+    if (written === null) return null;
+    if (written.left > 0) this.#endLiveStreams(userId);
+    return this.#tokensOf(written.sessionId, session.refreshToken);
+  }
+
+  /** T285: the ids of `userId`'s live sessions. */
+  liveOf(userId: string): Promise<readonly string[]> {
+    return this.#sessions.liveOf(userId, this.#now());
+  }
+
+  /** A session still to be written: `write` answers its id and how many others it ended (T284). */
+  async #newSession(userId: string): Promise<{
+    readonly now: Date;
+    readonly refreshToken: string;
+    readonly write: (
+      tx: Transaction,
+    ) => Promise<{ readonly sessionId: string; readonly left: number }>;
+  }> {
     const days = await this.#settings.read(REFRESH_TTL_SETTING, positiveWhole);
     const oneDevice = await oneDeviceOn(this.#settings);
     const now = this.#now();
@@ -190,13 +235,17 @@ export class SessionService {
       issuedAt: now,
       expiresAt: new Date(addDays(now, days)),
     };
-    let left = 0;
-    const write = async (own: Transaction): Promise<string> => {
-      left = oneDevice ? await this.#leaveOthers(own, userId, now) : 0;
-      return this.#sessions.insert(own, row);
+    return {
+      now,
+      refreshToken,
+      write: async (tx) => {
+        const left = oneDevice ? await this.#leaveOthers(tx, userId, now) : 0;
+        return { sessionId: await this.#sessions.insert(tx, row), left };
+      },
     };
-    const sessionId = tx === undefined ? await this.#transactions.run(write) : await write(tx);
-    if (tx === undefined && left > 0) this.#endLiveStreams(userId);
+  }
+
+  async #tokensOf(sessionId: string, refreshToken: string): Promise<SessionTokens> {
     return { accessToken: await this.#accessToken(sessionId), refreshToken };
   }
 

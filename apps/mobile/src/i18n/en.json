@@ -205,6 +205,15 @@
         "passport": "Upload your passport",
         "passportHint": "One PDF of the photo page"
       }
+    },
+    "signInRequest": {
+      "allow": "Allow sign-in",
+      "inLesson": "You will not leave the session unless you allow it.",
+      "lede": "Another device is trying to sign in to your account. If you allow it, you will be signed out on this device.",
+      "refuse": "Refuse",
+      "seconds": "{count, plural, one {# second} other {# seconds}}",
+      "title": "Someone is signing in to your account",
+      "unanswered": "If you do not answer within {time}, the other device will be signed in."
     }
   },
   "auth": {
@@ -248,6 +257,17 @@
     },
     "newPassword": {
       "lede": "Choose a new password for your account."
+    },
+    "otherDevice": {
+      "contactSupport": "Contact support",
+      "ended": "This sign-in ended before it was complete. Try signing in again.",
+      "inLesson": "Your account is in a session on another device now. Try signing in after it ends.",
+      "refused": "Your other device refused this sign-in. If this is your account, reset your password to sign out of every device.",
+      "refusedProvider": "Your other device refused this sign-in. If this is your account, contact support to sign out of every device.",
+      "refusedTitle": "Sign-in not allowed",
+      "reset": "Reset password",
+      "waiting": "Your account is open on another device. Allow this sign-in there; it may take a minute.",
+      "waitingTitle": "Waiting for your other device"
     },
     "otp": {
       "a11y": {

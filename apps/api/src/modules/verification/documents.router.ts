@@ -24,6 +24,7 @@ import {
   usersRemovePhotoInput,
   usersRequireIdentityInput,
   usersSetCertificateNameInput,
+  usersSignOutEverywhereInput,
 } from '@ijazah/contracts/admin';
 import { z } from 'zod';
 
@@ -238,6 +239,32 @@ export const usersRouter = createAdminRouter({
       });
     },
   ),
+
+  // 002:T285 (SRS FR-ADMIN-23, DEC-190): a person signed out of every device through identity, keyed on
+  // the kind's transaction (`runOn`, `users.signOutEverywhere`): every session revoked, the push tokens
+  // removed, an open app told once that has committed. The kind's default limit. Audited
+  // `user.signed_out_everywhere` on the person with the reason alone, on its first run only. Answers
+  // nothing.
+  signOutEverywhere: adminProcedure({
+    input: usersSignOutEverywhereInput,
+    output: z.void(),
+  }).mutation(async ({ ctx, input }) => {
+    const { replayed } = await ctx.services.users.signOutEverywhere(
+      ctx.tx,
+      ctx.administrator.adminId,
+      input,
+    );
+    if (replayed) {
+      ctx.audit.replayed();
+      return;
+    }
+    ctx.audit.record({
+      action: 'user.signed_out_everywhere',
+      targetType: 'user',
+      targetId: input.targetUserId,
+      reason: input.reason,
+    });
+  }),
 
   // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md,
   // `users.setCertificateName`; the note under T004, Q4 (a)): an administrator sets or changes a

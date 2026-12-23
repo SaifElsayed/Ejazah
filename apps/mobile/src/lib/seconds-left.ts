@@ -1,6 +1,7 @@
 // T045 (FR-358, R-217): the seconds left until an instant the server gave, read every second from
 // the phone's own clock by `secondsUntil` (`@ijazah/time/calendar`, R-TIME-1), so the countdown
-// keeps running with no connection and is right again the moment the app comes back to the front.
+// keeps running with no connection and is right again the moment the app comes back to the front. The
+// checkout's, and since 002:T285 the open device's question about a sign-in elsewhere.
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useEffect, useState } from 'react';
 

@@ -536,6 +536,29 @@ describe('the root layout', () => {
     }
   });
 
+  // 002:T285 (SRS DEC-190): the question about a sign-in elsewhere is asked over any page, and never of
+  // a restricted account, whose live channel is closed.
+  it('asks over the page about a sign-in on another device (002:T285)', async () => {
+    mockApi.auth.signInRequest.pending.query.mockResolvedValue({
+      request: {
+        requestId: '0193a6f0-0000-7000-8000-0000000000b1',
+        secondsLeft: 45,
+        inLesson: false,
+      },
+    });
+    mockApi.account.me.query.mockResolvedValue(account('student_home'));
+    setSession({ kind: 'signed-in', landing: 'student_home' });
+    await renderRouter(routes, { initialUrl: '/(student)/(tabs)' });
+    expect(await screen.findByText(ar('account.signInRequest.title'))).toBeTruthy();
+  });
+
+  it('asks nothing of a restricted account (002:T285)', async () => {
+    setSession({ kind: 'signed-in', landing: 'restricted', role: 'student' });
+    await renderRouter(routes, { initialUrl: '/restricted' });
+    expect(await screen.findByText('restricted')).toBeTruthy();
+    expect(mockApi.auth.signInRequest.pending.query).not.toHaveBeenCalled();
+  });
+
   async function liveChannelOpensAndCloses() {
     // 003:T137 (R3, rule d): the new home draws once the account is read.
     mockApi.account.me.query.mockResolvedValue(account('student_home'));

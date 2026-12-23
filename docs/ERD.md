@@ -126,7 +126,7 @@ A device's session: its refresh token as a hash, rotation, revocation (FR-AUTH-7
 | refreshed_at | timestamptz, nullable | The last rotation |
 | expires_at | timestamptz | Absolute: issue plus `session_refresh_ttl_days`; never extended |
 | revoked_at | timestamptz, nullable | |
-| revoked_reason | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action · signed_in_elsewhere, nullable | `signed_in_elsewhere`: ended by a sign-in on another device while `one_device_enabled` is on (002:T284) |
+| revoked_reason | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action · signed_in_elsewhere, nullable | `signed_in_elsewhere`: ended by a sign-in on another device while `one_device_enabled` is on (002:T284; since 002:T285 an open device is asked first, and that question is kept in Redis, never here). `admin_action`: also an administrator's sign-out of every device (002:T285) |
 | created_at / updated_at | timestamptz | |
 
 No `deleted_at`: a session is a credential, destroyed, not a record kept from view; the application role keeps DELETE. Rows are purged by `purge-expired-sessions`: an expired row at once, a revoked row after `session_purge_after_days`, kept that long for reuse detection (research R-118 of Phase 1).

@@ -12,6 +12,9 @@
 // connection with no `left` for its `connection_ref` at or after it and no `room_ended` at or after
 // it. A tie to the second ends the connection, as the attendance rules read one
 // (`attendance.rules.ts`, `connectionSpans`), the provider's instants being whole seconds (R-304).
+//
+// 002:T285 (SRS DEC-190): the lessons a person's room is open for now, `openRoomSessionsOf`, which
+// `lesson-presence.ts` asks `inRoomOf` of.
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 
 export { keyShareRows } from '../../platform/db/row-lock.js';
@@ -67,6 +70,28 @@ export async function inRoomOf(
         left.filter(({ connectionRef }) => connectionRef === joined.connectionRef),
       ),
   );
+}
+
+/**
+ * 002:T285: the scheduled sessions of `userId`, on either side, whose room may be open: started by
+ * `startedBy` (now, and the minutes a join opens before the start) and ending after `now`. Bounded:
+ * a person's sessions never overlap, so there are one or two.
+ */
+export async function openRoomSessionsOf(
+  tx: Pick<Transaction, 'session'>,
+  userId: string,
+  { now, startedBy }: { readonly now: Date; readonly startedBy: Date },
+): Promise<readonly string[]> {
+  const rows = await tx.session.findMany({
+    where: {
+      OR: [{ studentUserId: userId }, { teacherUserId: userId }],
+      status: 'scheduled',
+      scheduledStartAt: { lte: startedBy },
+      scheduledEndAt: { gt: now },
+    },
+    select: { id: true },
+  });
+  return rows.map(({ id }) => id);
 }
 
 /** One attendance event as it is stored (data-model §2.2; R-304's table). */

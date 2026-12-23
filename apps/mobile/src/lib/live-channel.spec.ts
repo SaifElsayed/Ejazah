@@ -30,6 +30,7 @@ import {
   SERVER_END_DELAY_MAX_MS,
   SERVER_END_DELAY_MIN_MS,
   serverEndDelayMs,
+  SIGN_IN_REQUEST_QUERY_KEY,
   useLiveChannel,
 } from './live-channel';
 import { setSession } from './session';
@@ -74,6 +75,7 @@ function channelOver(random = () => 0.5) {
     readAccount: jest.fn(async () => undefined),
     signal: jest.fn(),
     chat: jest.fn(),
+    signInRequest: jest.fn(),
     reread: jest.fn(),
     random,
   } satisfies LivePorts;
@@ -273,6 +275,17 @@ describe('the channel’s reopenings (T065)', () => {
     ]);
     expect(ports.readAccount).not.toHaveBeenCalled();
     expect(ports.chat).not.toHaveBeenCalled();
+    channel.stop();
+  });
+
+  // 002:T285 (SRS DEC-190): the event says only that the question changed; it is read, never carried.
+  it('has the question of another device’s sign-in read again on `signInRequest`, and nothing else (T285)', () => {
+    const { channel, ports, latest } = channelOver();
+    channel.setActive(true);
+    latest().onData({ type: 'signInRequest' });
+    expect(ports.signInRequest).toHaveBeenCalledTimes(1);
+    expect(ports.signal).not.toHaveBeenCalled();
+    expect(ports.readAccount).not.toHaveBeenCalled();
     channel.stop();
   });
 
@@ -646,6 +659,35 @@ describe('the channel at the root (T065): signed in and `active`', () => {
     await advance(RECONNECT_BACKOFF_FIRST_MS * 1.5);
     expect(api.subscribe).toHaveBeenCalledTimes(2);
     expect(api.me).toHaveBeenCalledTimes(2);
+    await hook.unmount();
+    stop();
+    queries.unmount();
+    queries.clear();
+  });
+
+  // 002:T285: the question is read again on the event and on a (re)start of the channel.
+  it('reads the question of another device’s sign-in on its event and on a start (T285)', async () => {
+    appState('active');
+    const api = clientWithChannel();
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queries.mount();
+    await signIn();
+    const pending = jest.fn(async () => ({ request: null }));
+    const stop = new QueryObserver(queries, {
+      queryKey: SIGN_IN_REQUEST_QUERY_KEY,
+      queryFn: pending,
+    }).subscribe(() => undefined);
+    await advance(0);
+    const hook = await renderHook(() => useLiveChannel(api.client as never, queries));
+    const handlers = api.subscribe.mock.calls[0]?.[1];
+    expect(pending).toHaveBeenCalledTimes(1);
+    await act(async () => handlers?.onStarted());
+    await advance(0);
+    expect(pending).toHaveBeenCalledTimes(2);
+    // At once, within the three seconds a signal's own re-reads are spaced by.
+    await act(async () => handlers?.onData({ type: 'signInRequest' }));
+    await advance(0);
+    expect(pending).toHaveBeenCalledTimes(3);
     await hook.unmount();
     stop();
     queries.unmount();

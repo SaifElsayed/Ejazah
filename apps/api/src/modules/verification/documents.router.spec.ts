@@ -50,6 +50,12 @@ const PHOTO_LINK = {
   url: 'https://storage.ijazah.test/photos/key-of-the-photo.jpg',
   expiresAt: '2026-12-23T10:05:00.000Z',
 };
+/** 002:T285 (SRS FR-ADMIN-23): a person signed out of every device. */
+const SIGNING_OUT = {
+  targetUserId: PERSON,
+  reason: 'رفض جهاز آخر دخول صاحب الحساب',
+  idempotencyKey: 'users-sign-out-everywhere-key-0001',
+};
 const UNPICTURING = { ...VIEWING, idempotencyKey: 'users-remove-photo-key-0001' };
 /** R1 T206: an administrator's cancel of a pending deletion. */
 const CANCELLING = {
@@ -137,6 +143,8 @@ function surface() {
     // L3-2: a photo's link, and its removal's first run.
     photoLink: record('users.photoLink', PHOTO_LINK),
     removePhoto: record('users.removePhoto', { replayed: false }),
+    // 002:T285: a person signed out of every device, its first run.
+    signOutEverywhere: record('users.signOutEverywhere', { replayed: false }),
   };
   const contexts = adminContextsOver({ documents, users });
   return {
@@ -186,6 +194,10 @@ const unusedPhoto = {
   removePhoto: async (): Promise<never> => {
     throw new Error('users.removePhoto is not reached here');
   },
+  // 002:T285 (rule d): not reached here either.
+  signOutEverywhere: async (): Promise<never> => {
+    throw new Error('users.signOutEverywhere is not reached here');
+  },
 };
 
 const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
@@ -208,6 +220,8 @@ const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   // L3-2.
   'users.photoLink': (caller) => caller.users.photoLink(VIEWING),
   'users.removePhoto': (caller) => caller.users.removePhoto(UNPICTURING),
+  // 002:T285.
+  'users.signOutEverywhere': (caller) => caller.users.signOutEverywhere(SIGNING_OUT),
 };
 
 describe('the administrator kind', () => {
@@ -829,6 +843,66 @@ describe('the administrator’s acts on a profile photo (L3-2)', () => {
       users.photoLink({ ...VIEWING, targetUserId: 'x' }),
       users.removePhoto({ ...UNPICTURING, reason: '  ' }),
       users.removePhoto(VIEWING as typeof UNPICTURING),
+    ]) {
+      expect(await codeOf(call)).toBe('VALIDATION_FAILED');
+    }
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
+  });
+});
+
+// 002:T285 (SRS FR-ADMIN-23, DEC-190): `users.signOutEverywhere`, the administrator kind, keyed by
+// identity's service on the kind's transaction, audited `user.signed_out_everywhere` on the person with
+// the reason alone, on its first run only. What it ends is `sign-out-everywhere.spec.ts`'.
+describe('the administrator’s sign-out of a person from every device (002:T285)', () => {
+  const signingOutWith = (signOutEverywhere: AdminSurfaceServices['users']['signOutEverywhere']) =>
+    adminContextsOver({
+      users: {
+        list: async () => USERS_PAGE,
+        get: async () => USER_RECORD,
+        delete: unusedDeletion,
+        setCertificateName: unusedNaming,
+        cancelDeletion: unusedCancel,
+        removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
+        signOutEverywhere,
+      },
+    });
+
+  it('answers nothing and audits user.signed_out_everywhere on the person, with the reason alone', async () => {
+    const { as, written, reached } = surface();
+    expect(await CALLS['users.signOutEverywhere']!(as(VERIFIED))).toBeUndefined();
+    expect(reached).toEqual([['users.signOutEverywhere', SPEC_ADMIN, SIGNING_OUT]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'user.signed_out_everywhere',
+        targetType: 'user',
+        targetId: PERSON,
+        reason: SIGNING_OUT.reason,
+      },
+    ]);
+  });
+
+  it('a replay of its key records no second entry, and NOT_FOUND is answered as it is', async () => {
+    const replayed = signingOutWith(async () => ({ replayed: true }));
+    await callerFor(replayed.contextFor(VERIFIED)).users.signOutEverywhere(SIGNING_OUT);
+    expect(replayed.written).toEqual([]);
+    const unknown = signingOutWith(async () => {
+      throw new DomainError('NOT_FOUND');
+    });
+    const call = callerFor(unknown.contextFor(VERIFIED)).users.signOutEverywhere(SIGNING_OUT);
+    expect(await codeOf(call)).toBe('NOT_FOUND');
+    expect(unknown.written).toEqual([]);
+  });
+
+  it('refuses a call without a reason or a key, reaching nothing', async () => {
+    const { as, written, reached } = surface();
+    const { users } = as(VERIFIED);
+    for (const call of [
+      users.signOutEverywhere({ ...SIGNING_OUT, reason: '  ' }),
+      users.signOutEverywhere({ ...SIGNING_OUT, targetUserId: 'x' }),
+      users.signOutEverywhere(VIEWING as typeof SIGNING_OUT),
     ]) {
       expect(await codeOf(call)).toBe('VALIDATION_FAILED');
     }

@@ -150,6 +150,39 @@ export class UserSessionsRepository {
     return row?.revokedReason ?? null;
   }
 
+  /** T285: the sessions of `userId` live at `now`. */
+  async liveOf(userId: string, now: Date): Promise<readonly string[]> {
+    const rows = await this.#database.userSession.findMany({
+      where: { userId, revokedAt: null, expiresAt: { gt: now } },
+      select: { id: true },
+    });
+    return rows.map(({ id }) => id);
+  }
+
+  /**
+   * T285: whether nothing happened to `userId`'s sessions since `known` were the live ones, but one of
+   * those signing out or expiring: no other session is live at `now`, and none of them was ended by
+   * anything else. Read in `tx`, under the account's lock.
+   */
+  async nothingElseSince(
+    tx: Writer,
+    userId: string,
+    known: readonly string[],
+    now: Date,
+  ): Promise<boolean> {
+    const changed = await tx.userSession.findFirst({
+      where: {
+        userId,
+        OR: [
+          { id: { notIn: [...known] }, revokedAt: null, expiresAt: { gt: now } },
+          { id: { in: [...known] }, revokedAt: { not: null }, revokedReason: { not: 'sign_out' } },
+        ],
+      },
+      select: { id: true },
+    });
+    return changed === null;
+  }
+
   /** Revokes one live row. */
   async revoke(id: string, reason: SessionRevokedReason, at: Date): Promise<void> {
     await this.#database.userSession.updateMany({

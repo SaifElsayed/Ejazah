@@ -45,6 +45,9 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'recitation_programme_enabled',
     'new_bookings_enabled',
     'one_device_enabled',
+    // 002:T285: a request already asked keeps its end, and a refusal its wait.
+    'sign_in_approval_seconds',
+    'sign_in_declined_wait_minutes',
     'book_again_enabled',
     'ijazah_book_again_enabled',
     'offer_stretch_enabled',

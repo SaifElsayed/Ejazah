@@ -67,6 +67,10 @@
 // routes, once per version (features/shared/terms-notice), never a landing: nothing waits on it, and
 // the deletion's landing, drawn in place of every route, wins.
 //
+// 002:T285 (SRS DEC-190): while signed in, a sign-in on another device is asked about over the routes, a
+// lesson's room included (features/shared/sign-in-request); a restricted account, whose live channel
+// is closed, is never asked.
+//
 // 006:T064 (FR-805): a country that comes after prices were read, or another one, reads them again
 // (lib/play-country.ts).
 //
@@ -100,6 +104,7 @@ import { type PushTaps, usePushTaps } from '../features/shared/notifications/pus
 import { signOutOfProviders } from '../features/shared/account/hooks';
 import { CrashBoundary } from '../features/shared/crash';
 import { clearDraft as clearOnboardingDraft } from '../features/shared/onboarding/draft';
+import { SignInRequest } from '../features/shared/sign-in-request';
 import { TermsNotice } from '../features/shared/terms-notice';
 import { UpdateRequired } from '../features/shared/update';
 import { CHECKOUT_FAILED_ROUTE } from '../features/student/checkout/outcome';
@@ -217,6 +222,7 @@ function SessionGuard({ queries }: { readonly queries: QueryClient }) {
       {session.kind === 'signed-in' && me.data !== undefined ? (
         <TermsNotice key={me.data.userId} account={me.data} />
       ) : null}
+      {session.kind === 'signed-in' && session.landing !== 'restricted' ? <SignInRequest /> : null}
     </>
   );
 }

@@ -15,7 +15,9 @@
 //
 // SIGN-IN. The password is verified after the throttle the router applies (FR-135). An unknown
 // address and a provider account verify against a decoy hash, so every branch does one Argon2id
-// verification and answers SIGN_IN_FAILED with one message (R-107's timing rule).
+// verification and answers SIGN_IN_FAILED with one message (R-107's timing rule). 002:T285 (SRS
+// DEC-190): while one device at a time is on, a right password over an open device asks it first
+// (`SignInRequestsService.admit`); a reset, which proves the mailbox and ends every session, does not.
 //
 // RESET. The request answers every address with the same answer and the same hashing work: a code
 // for an email account, and for an unknown or a provider address a code nobody receives (T194, so
@@ -60,6 +62,7 @@ import type {
   SessionService,
   SessionTokens,
 } from './session.service.js';
+import type { SignInRequestsService } from './sign-in-requests.service.js';
 
 /** How a password is hashed and compared: the Argon2id of `hashing.ts`. */
 export interface PasswordHashing {
@@ -73,6 +76,8 @@ export interface EmailAuthDependencies extends IdentityDependencies {
   /** R1 T202: where a reset permit's `jti` is claimed, as onboarding claims its token's. */
   readonly marks: SingleUseMarks;
   readonly sessions: Pick<SessionService, 'issue' | 'landing' | 'revokeAll'>;
+  /** T285: the open device, asked before a session is issued. */
+  readonly signInRequests: Pick<SignInRequestsService, 'admit'>;
   readonly passwords?: PasswordHashing;
   /** R1 T207: the mail to an address in use that a sign-up was asked for. */
   readonly email: EmailPort;
@@ -137,12 +142,16 @@ export class EmailAuthService {
     };
   }
 
-  /** Signs in an email account; SIGN_IN_FAILED, after the same work, for anything else. */
-  async signIn(email: string, password: string): Promise<SignedIn> {
+  /**
+   * Signs in an email account; SIGN_IN_FAILED, after the same work, for anything else. `attempt` is
+   * the phone's own key for this sign-in, while the open device is asked (T285).
+   */
+  async signIn(email: string, password: string, attempt?: string): Promise<SignedIn> {
     const owner = await this.#accounts.findByEmail(normalizeEmail(email));
     const stored = owner?.passwordHash ?? (await this.#decoy);
     const { valid } = await this.#passwords.verify(password, stored);
     if (!valid || owner === null || owner.passwordHash === null) throw signInFailed();
+    await this.#dependencies.signInRequests.admit(owner.userId, attempt);
     const tokens = await this.#dependencies.sessions.issue(owner.userId);
     return { ...tokens, landing: await this.#dependencies.sessions.landing(owner.userId) };
   }

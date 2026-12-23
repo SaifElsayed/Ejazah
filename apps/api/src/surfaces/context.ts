@@ -162,6 +162,7 @@ import type {
   usersPhotoLinkInput,
   usersPhotoLinkOutput,
   usersRemovePhotoInput,
+  usersSignOutEverywhereInput,
   usersRemoveSignInIdentityInput,
   // T070.
   enrollmentsReleaseSlotInput,
@@ -997,6 +998,12 @@ export interface AdminSurfaceServices {
       tx: Transaction,
       actorId: string,
       input: z.output<typeof usersRemovePhotoInput>,
+    ): Promise<{ readonly replayed: boolean }>;
+    /** 002:T285 (SRS FR-ADMIN-23): `users.signOutEverywhere`, identity's, keyed on the call's transaction. */
+    signOutEverywhere(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersSignOutEverywhereInput>,
     ): Promise<{ readonly replayed: boolean }>;
   };
   /** T070 of specs/004-sessions: an administrator releases a held slot (`enrollments.releaseSlot`). */

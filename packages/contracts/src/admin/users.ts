@@ -309,6 +309,16 @@ export const usersRemoveSignInIdentityInput = z.strictObject({
   idempotencyKey,
 });
 
+// 002:T285 (SRS DEC-190; FR-ADMIN-23): an administrator signs a person out of every device
+// (`users.signOutEverywhere`, keyed by identity on the kind's transaction): the person, the reason the
+// audit records and the administrator's key. Whether one device at a time is on or off. `NOT_FOUND`
+// for an unknown or deleted account; an account signed in nowhere is answered as one that was.
+export const usersSignOutEverywhereInput = z.strictObject({
+  targetUserId: z.uuid(),
+  reason: adminReason,
+  idempotencyKey,
+});
+
 // L3-2 of the third review (the owner's choice of 2026-12-23): the person's profile photo, from the
 // record. `users.photoLink` answers one signed link per press, valid `document_link_ttl_seconds`, with a
 // mandatory reason, as `teachers.keptData.signatureLink` does; audited `user.photo_viewed` on the person,
@@ -332,6 +342,7 @@ export type UsersPhotoLinkInput = z.infer<typeof usersPhotoLinkInput>;
 export type UsersRemovePhotoInput = z.infer<typeof usersRemovePhotoInput>;
 export type UsersDeleteInput = z.infer<typeof usersDeleteInput>;
 export type UsersRemoveSignInIdentityInput = z.infer<typeof usersRemoveSignInIdentityInput>;
+export type UsersSignOutEverywhereInput = z.infer<typeof usersSignOutEverywhereInput>;
 export type UserSignInIdentity = z.infer<typeof userSignInIdentity>;
 export type UsersCancelDeletionInput = z.infer<typeof usersCancelDeletionInput>;
 export type UserPendingDeletion = z.infer<typeof userPendingDeletion>;

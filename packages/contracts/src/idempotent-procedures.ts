@@ -177,6 +177,9 @@ export const idempotentProcedures = [
   // L3-2 of the third review: an administrator takes a profile photo off, on the kind's transaction
   // (runOn), as `users.removeSignInIdentity` is.
   'users.removePhoto',
+  // 002:T285 (SRS DEC-190): an administrator signs a person out of every device, on the kind's
+  // transaction (runOn), as `users.removeSignInIdentity` does.
+  'users.signOutEverywhere',
   // 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): an administrator's withdrawal of a move request
   // and its return to the weekly count, on the kind's transaction (runOn).
   'sessions.moveRequests.withdraw',

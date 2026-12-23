@@ -6,7 +6,12 @@
 // T097 (FR-155): a new account whose proved address or provider subject belongs to a banned
 // person's deleted account is refused with `ACCOUNT_RESTRICTED` and no token; that refusal is the
 // `banned` outcome, which lands on the signed-out banned state with nothing stored.
-import type { SessionOutput } from '@ijazah/contracts';
+//
+// 002:T285 (SRS DEC-190): while one device at a time is on, a right sign-in over an open device is held
+// (`HeldSignIn`): it waits for that device's answer, or is refused. The wait is asked after by a key the
+// phone makes for each sign-in and keeps in memory only.
+import type { SessionOutput, SignInWaitRefusal } from '@ijazah/contracts';
+import { getRandomValues } from 'expo-crypto';
 import { useMemo } from 'react';
 
 import { useApi } from '../../../lib/api';
@@ -24,8 +29,15 @@ export interface CodeRequestAnswer {
   readonly retryAfterSeconds: number;
 }
 
+/** T285: a sign-in the account's other device holds: asked about it, or refused. */
+export type HeldSignIn =
+  | { readonly kind: 'waiting'; readonly attempt: string }
+  | { readonly kind: 'declined' }
+  | { readonly kind: 'in_lesson' };
+
 /** What a sign-in came to. */
 export type SignInOutcome =
+  | HeldSignIn
   | { readonly kind: 'session' }
   | { readonly kind: 'onboarding' }
   | { readonly kind: 'cancelled' }
@@ -62,6 +74,29 @@ export function isBannedRefusal(error: unknown): boolean {
   return errorCodeOf(error) === 'ACCOUNT_RESTRICTED';
 }
 
+const ATTEMPT_BYTES = 32;
+
+/** T285: a sign-in's own key, 32 bytes of the platform's secure generator in hexadecimal. */
+function newAttempt(): string {
+  return Array.from(getRandomValues(new Uint8Array(ATTEMPT_BYTES)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
+}
+
+/** T285: how the sign-in that sent `attempt` is held, when that is what refused it. */
+function heldBy(error: unknown, attempt: string): HeldSignIn | null {
+  switch (errorCodeOf(error)) {
+    case 'SIGN_IN_WAITING':
+      return { kind: 'waiting', attempt };
+    case 'SIGN_IN_DECLINED':
+      return { kind: 'declined' };
+    case 'SIGN_IN_IN_LESSON':
+      return { kind: 'in_lesson' };
+    default:
+      return null;
+  }
+}
+
 /** Stores the session's tokens and lets the guard land it (`account.me`, T052). */
 export async function beginSession(
   sessions: SessionStore,
@@ -85,6 +120,7 @@ export function useAuthApi() {
             ? { identityToken: devIdentityToken(nonce), email: DEV_EMAIL }
             : await nativeIdentity(provider, nonce);
         if (identity === null) return { kind: 'cancelled' };
+        const attempt = newAttempt();
         try {
           const answer = await api.auth.signInWithProvider.mutate({
             provider: provider === 'apple' ? 'apple' : 'google',
@@ -93,6 +129,7 @@ export function useAuthApi() {
             ...('authorizationCode' in identity && identity.authorizationCode !== undefined
               ? { authorizationCode: identity.authorizationCode }
               : {}),
+            attempt,
           });
           if (answer.outcome === 'session') {
             await beginSession(sessions, answer);
@@ -109,13 +146,49 @@ export function useAuthApi() {
           return { kind: 'onboarding' };
         } catch (error: unknown) {
           if (isBannedRefusal(error)) return { kind: 'banned' };
+          const held = heldBy(error, attempt);
+          if (held !== null) return held;
           // R1 T207: no answer names a method; a conflict reads as any failed sign-in.
           throw error;
         }
       },
 
-      async emailSignIn(email: string, password: string): Promise<void> {
-        await beginSession(sessions, await api.auth.email.signIn.mutate({ email, password }));
+      /** The session stored, or how the account's other device holds the sign-in (T285). */
+      async emailSignIn(
+        email: string,
+        password: string,
+      ): Promise<HeldSignIn | { readonly kind: 'session' }> {
+        const attempt = newAttempt();
+        try {
+          const session = await api.auth.email.signIn.mutate({ email, password, attempt });
+          await beginSession(sessions, session);
+          return { kind: 'session' };
+        } catch (error: unknown) {
+          const held = heldBy(error, attempt);
+          if (held === null) throw error;
+          return held;
+        }
+      },
+
+      /**
+       * T285: what became of the sign-in that waits; its session is stored at once. A look that
+       * failed (no connection, a limit) tells nothing of it, so it still waits.
+       */
+      async answerTo(attempt: string): Promise<'waiting' | 'session' | SignInWaitRefusal> {
+        try {
+          const answer = await api.auth.signInRequest.wait.mutate({ attempt });
+          if (answer.outcome === 'waiting') return 'waiting';
+          if (answer.outcome === 'refused') return answer.reason;
+          await beginSession(sessions, answer);
+          return 'session';
+        } catch {
+          return 'waiting';
+        }
+      },
+
+      /** T285: the waiting sign-in taken back; one that cannot be told lapses by itself. */
+      async stopWaiting(attempt: string): Promise<void> {
+        await api.auth.signInRequest.cancel.mutate({ attempt }).catch(() => undefined);
       },
 
       /**

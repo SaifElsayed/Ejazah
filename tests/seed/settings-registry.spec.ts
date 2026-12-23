@@ -898,7 +898,9 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
-    expect(registryKeys).toHaveLength(180);
+    // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
+    // 004:T109: + attendance_wait_minutes (181 + 1).
+    expect(registryKeys).toHaveLength(182);
   });
 });
 
@@ -959,7 +961,9 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(180);
+    // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
+    // 004:T109: + attendance_wait_minutes (181 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(182);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1316,7 +1320,7 @@ describe('one_device_enabled (002:T284)', () => {
       default: 0,
       bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
       srsRow:
-        "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, and the device it left says so)",
+        "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, once the device whose app is open has been asked, and the device it left says so)",
     });
     expect(seeded.get(KEY)).toBe(0);
   });
@@ -1349,5 +1353,41 @@ describe('attendance_wait_minutes (004:T109)', () => {
     expect(settingRefusal(KEY, 0)).toBeUndefined();
     expect(settingRefusal(KEY, -1)).toBe('invalid');
     expect(settingRefusal(KEY, 2.5)).toBe('invalid');
+  });
+});
+
+// 002:T285 (SRS §3.14's rows of 2026-12-24, DEC-190): the open device's answer to a sign-in on another
+// and the wait after its refusal, planted beside one_device_enabled (180 → 182).
+describe('sign_in_approval_seconds and sign_in_declined_wait_minutes (002:T285)', () => {
+  it('are whole numbers on the accounts page, each bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY.sign_in_approval_seconds).toMatchObject({
+      unit: 'seconds',
+      group: 'accounts',
+      default: 60,
+      bounds: { shape: 'number', value: { min: 20, minExclusive: false, max: 120 } },
+      srsRow:
+        "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device goes in, but not while the account is in a session; matters only while one device at a time is on)",
+    });
+    expect(SETTINGS_REGISTRY.sign_in_declined_wait_minutes).toMatchObject({
+      unit: 'minutes',
+      group: 'accounts',
+      default: 5,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 60 } },
+      srsRow:
+        'Wait after the open device refuses a sign-in, refused again unasked meanwhile (minutes; matters only while one device at a time is on)',
+    });
+    expect(seeded.get('sign_in_approval_seconds')).toBe(60);
+    expect(seeded.get('sign_in_declined_wait_minutes')).toBe(5);
+  });
+
+  it.each([
+    ['sign_in_approval_seconds', 20, 120, 19, 121],
+    ['sign_in_declined_wait_minutes', 1, 60, 0, 61],
+  ])('%s takes %d to %d and refuses %d and %d', (key, least, most, under, over) => {
+    expect(settingRefusal(key, least)).toBeUndefined();
+    expect(settingRefusal(key, most)).toBeUndefined();
+    expect(settingRefusal(key, under)).toBeDefined();
+    expect(settingRefusal(key, over)).toBeDefined();
+    expect(settingRefusal(key, least + 0.5)).toBe('invalid');
   });
 });

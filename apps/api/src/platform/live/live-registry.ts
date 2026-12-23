@@ -177,6 +177,16 @@ export class LiveRegistry {
   }
 
   /**
+   * 002:T285 (SRS DEC-190): the sign-in sessions of `userId` whose app is open now, each named once: those
+   * holding an open stream in this process. A phone whose connection dropped silently counts until its
+   * stream is ended; one opened a moment ago counts once its stream has.
+   */
+  openSessionsOf(userId: string): readonly string[] {
+    const streams = this.#byUser.get(userId) ?? [];
+    return [...new Set(streams.map(({ sessionId }) => sessionId))];
+  }
+
+  /**
    * Opens a stream for the caller: the oldest of theirs ended while they hold the most the setting
    * allows. A missing or invalid setting throws before anything opens; after `endAll`, the stream
    * answered has already ended.
