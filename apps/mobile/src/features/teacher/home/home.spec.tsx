@@ -283,6 +283,18 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     );
   });
 
+  // PR #185 r1, M16: the title a teacher wrote in the name is said once.
+  it('greets a teacher whose name holds the title without saying it twice', async () => {
+    today().mockResolvedValue(day([DONE, NEXT], { hero: HERO }));
+    queries.setQueryData(ME_QUERY_KEY, { ...female, displayName: 'المعلمة هدى سالم' });
+    await renderIn('rtl', home());
+    expect(
+      await screen.findByText(
+        said('rtl', 'teacher.today.greeting', { gender: 'female', name: 'هدى سالم' }),
+      ),
+    ).toBeTruthy();
+  });
+
   it('eight sessions today all shown: the finished one in the grey line, the hero, and every other in «بقية اليوم»', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
     const first = later(1, 13);

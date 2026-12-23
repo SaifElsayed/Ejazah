@@ -295,7 +295,14 @@ describe('TeacherEnrollmentSessions: a past session’s page (003:T140)', () => 
       async (_rendered, direction) => {
         expect(await screen.findByText(said(direction, 'status.session.done'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'session.ended.duration'))).toBeTruthy();
-        expect(screen.getByText(said(direction, 'common.enrollmentDetails.attended'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'common.enrollmentDetails.attended', {
+              viewer: 'teacher',
+              gender: 'male',
+            }),
+          ),
+        ).toBeTruthy();
         expect(
           screen.getAllByText(said(direction, 'common.format.duration', { minutes: 45 })),
         ).toHaveLength(2);

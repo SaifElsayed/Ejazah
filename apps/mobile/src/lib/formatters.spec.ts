@@ -188,8 +188,8 @@ describe('a price in the student’s currency (006:T059, FR-805, FR-807)', () =>
   /** The words drawn, the direction marks `translate` writes around a value aside. */
   const drawn = (text: string | undefined) => text?.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
   it.each([
-    ['EGP', 12_500, '125 ج.م', '125 Egyptian pounds'],
-    ['EGP', 50_152, '501.52 ج.م', '501.52 Egyptian pounds'],
+    ['EGP', 12_500, '125 ج.م', '125 EGP'],
+    ['EGP', 50_152, '501.52 ج.م', '501.52 EGP'],
     ['SAR', 1_900, '19 ر.س', '19 SAR'],
     ['KWD', 1_600, '1.600 د.ك', '1.600 KWD'],
     ['LBP', 125_000_000, '1,250,000 ل.ل', '1,250,000 LBP'],

@@ -301,7 +301,14 @@ describe('EnrollmentSessions: a past session’s page (003:T140)', () => {
         expect(
           screen.getByText(said(direction, 'common.format.duration', { minutes: 45 })),
         ).toBeTruthy();
-        expect(screen.getByText(said(direction, 'common.enrollmentDetails.attended'))).toBeTruthy();
+        expect(
+          screen.getByText(
+            said(direction, 'common.enrollmentDetails.attended', {
+              viewer: 'student',
+              gender: 'male',
+            }),
+          ),
+        ).toBeTruthy();
         expect(
           screen.getByText(said(direction, 'common.format.duration', { minutes: 44 })),
         ).toBeTruthy();

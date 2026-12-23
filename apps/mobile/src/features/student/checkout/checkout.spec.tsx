@@ -343,7 +343,7 @@ describe('Checkout: the one payment summary (FR-358)', () => {
         expect(screen.getAllByText(said(direction, 'student.checkout.note.remedy'))).toHaveLength(
           1,
         );
-        expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Recitation package:/)).toBeNull();
+        expect(screen.queryByText(/استرداد|refund|مسار الحفظ:|Memorisation package:/)).toBeNull();
       },
     );
   });
@@ -963,11 +963,11 @@ describe('a read that fails on opening, with an earlier answer cached (T086)', (
 });
 
 // 003:T141 (SRS DEC-134's display rules, DEC-117; the notes item 25): before a paid assessment, the
-// line that its fee is deducted from the package's price if the student continues, is not refunded if
-// not, and the times stay held until the teacher's offer; the booking sheet opens the checkout with
-// `assessment` for that path only, so no other checkout draws the line.
+// line that the times stay held until the teacher's offer, and nothing of the fee (SRS DEC-173); the
+// booking sheet opens the checkout with `assessment` for that path only, so no other checkout draws
+// the line.
 describe('Checkout: the paid assessment’s line (003:T141)', () => {
-  it('says what becomes of the fee and of the times on a paid assessment', async () => {
+  it('says the times stay held on a paid assessment, and nothing of the fee', async () => {
     mockParams = { assessment: '1' };
     queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
     mockApi.api.checkout.current.query.mockResolvedValue(hold());
@@ -992,8 +992,11 @@ describe('Checkout: the paid assessment’s line (003:T141)', () => {
       queries.setQueryData(ME_QUERY_KEY, studentOf(gender));
       await renderIn('rtl', withQueries(() => <Checkout />)());
       const line = said('rtl', 'student.checkout.note.assessment', { gender });
-      expect(line).toContain(gender === 'female' ? 'المعلمة' : 'الشيخ');
+      expect(line).toBe(
+        `تبقى مواعيدك محجوزة حتى يصلك عرض ${gender === 'female' ? 'المعلمة' : 'الشيخ'}.`,
+      );
       expect(await screen.findByText(line)).toBeTruthy();
+      expect(screen.queryByText(/يُخصم|يُسترد/u)).toBeNull();
       await cleanup();
     }
   });

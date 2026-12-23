@@ -139,7 +139,7 @@ describe('the offer’s «دفعت في التقييم» line (006:T050, R2)', (
       expect(
         await screen.findByText(said(direction, 'programme.student.offer.sessionCount')),
       ).toBeTruthy();
-      expect(screen.queryByText(/ج\.م|Egyptian pounds/)).toBeNull();
+      expect(screen.queryByText(/ج\.م|EGP/)).toBeNull();
       expect(
         screen.queryByText(said(direction, 'programme.student.offer.assessmentPaid')),
       ).toBeNull();

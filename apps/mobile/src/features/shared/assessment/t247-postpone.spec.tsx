@@ -125,6 +125,22 @@ async function open(direction: Direction): Promise<void> {
 }
 
 describe('«تأجيل حلقة التقييم» in one step (st62, te28)', () => {
+  // PR #185 r1, M16.
+  it('names the teacher by their title to the student, and the student by their name to the teacher', async () => {
+    const titled = ar('common.party.titled', { gender: 'male', name: 'يوسف أحمد' });
+    for (const [viewer, name] of [
+      ['student', titled],
+      ['teacher', 'يوسف أحمد'],
+    ] as const) {
+      await renderIn('rtl', panel(viewer)());
+      await open('rtl');
+      expect(
+        await screen.findByText(ar('session.assessment.postpone.with', { name })),
+      ).toBeTruthy();
+      await cleanup();
+    }
+  });
+
   it('the student: the rule, «موعدها الجديد» as served, «تأجيل الحلقة» off until a pick, then sent with it', async () => {
     await inBothDirections(panel(), async (_rendered, direction) => {
       await open(direction);

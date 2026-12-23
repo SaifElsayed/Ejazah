@@ -118,8 +118,10 @@ const INTRO = {
 } as const;
 const HINT = {
   male: 'لإضافة موعد أو تبديله أرسل طلبًا للشيخ.',
-  female: 'لإضافة موعد أو تبديله أرسل طلبًا للمعلمة.',
+  female: 'لإضافة موعد أو تبديله أرسلي طلبًا للمعلمة.',
 } as const;
+/** The teacher in English, as the Arabic names them (002:T265). */
+const TEACHER = { male: 'Shaykh', female: 'Muallimah' } as const;
 
 describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
   it.each(['male', 'female'] as const)(
@@ -134,16 +136,20 @@ describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
           by(
             direction,
             INTRO[gender],
-            'Your subscription with the teacher renews next month with these times.',
+            `Your subscription with the ${TEACHER[gender]} renews next month with these times.`,
           ),
           by(direction, 'مواعيدك الأسبوعية', 'Your weekly times'),
-          by(direction, HINT[gender], 'To add a time or swap one, send the teacher a request.'),
+          by(
+            direction,
+            HINT[gender],
+            `To add a time or swap one, send the ${TEACHER[gender]} a request.`,
+          ),
           by(direction, 'هذا الشهر', 'This month'),
-          by(direction, '8 حلقات · 800 ج.م', '8 sessions · 800 Egyptian pounds'),
+          by(direction, '8 حلقات · 800 ج.م', '8 sessions · 800 EGP'),
           by(direction, 'سعر الحلقة', 'Price per session'),
-          by(direction, '100 ج.م', '100 Egyptian pounds'),
+          by(direction, '100 ج.م', '100 EGP'),
           by(direction, 'الشهر القادم', 'Next month'),
-          by(direction, '12 حلقة · 1,200 ج.م', '12 sessions · 1,200 Egyptian pounds'),
+          by(direction, '12 حلقة · 1,200 ج.م', '12 sessions · 1,200 EGP'),
         ];
         const drawn = texts();
         const places = wanted.map((text) => drawn.indexOf(text));
@@ -207,16 +213,8 @@ describe('«تجديد اشتراك مسار الحفظ» (renew)', () => {
   });
 
   it.each([
-    [
-      { swap: false },
-      'لإضافة موعد أرسل طلبًا للشيخ.',
-      'To add a time, send the teacher a request.',
-    ],
-    [
-      { add: false },
-      'لتبديل موعد أرسل طلبًا للشيخ.',
-      'To swap a time, send the teacher a request.',
-    ],
+    [{ swap: false }, 'لإضافة موعد أرسل طلبًا للشيخ.', 'To add a time, send the Shaykh a request.'],
+    [{ add: false }, 'لتبديل موعد أرسل طلبًا للشيخ.', 'To swap a time, send the Shaykh a request.'],
   ] as const)(
     'with the switch off (%j) the hint names the one request left',
     async (off, arabic, english) => {
@@ -271,7 +269,7 @@ describe('when the month ends', () => {
       const line = by(
         direction,
         `${ahead} ${dayOf(direction, AHEAD)}.`,
-        `Your month with the teacher ends on ${dayOf(direction, AHEAD)}.`,
+        `Your month with the ${TEACHER[gender]} ends on ${dayOf(direction, AHEAD)}.`,
       );
       expect(await screen.findByText(by(direction, ...TITLE))).toBeTruthy();
       expect(texts()).toContain(line);
@@ -289,7 +287,7 @@ describe('when the month ends', () => {
         by(
           direction,
           `${past} ${dayOf(direction, PAST)}.`,
-          `Your month with the teacher ended on ${dayOf(direction, PAST)}.`,
+          `Your month with the ${TEACHER[gender]} ended on ${dayOf(direction, PAST)}.`,
         ),
       );
     });

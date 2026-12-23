@@ -33,7 +33,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { usePartyName } from '../../../../lib/party';
+import { usePartyName, useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
 import { NotLoaded } from '../../states';
@@ -169,6 +169,7 @@ function RequestState({
 }: Viewing & { readonly cancellation: CancellationView }) {
   const t = useT();
   const partyName = usePartyName();
+  const teacherName = useTeacherName();
   const { session, viewer, viewerZone, gender } = viewing;
   const expired = useCancellationShownExpired(cancellation);
   const settled = settledRequestKey(session.status, cancellation.status, expired);
@@ -182,10 +183,11 @@ function RequestState({
       </Text>
     );
   }
-  const requester = partyName(
-    { displayNameOrNull: session.counterparty.displayName, deleted: session.counterparty.deleted },
-    viewer === 'student' ? 'teacher' : 'student',
-  );
+  const party = {
+    displayNameOrNull: session.counterparty.displayName,
+    deleted: session.counterparty.deleted,
+  };
+  const requester = viewer === 'student' ? teacherName(party) : partyName(party, 'student');
   return (
     <View style={{ gap: tokens.space['2'] }}>
       <Text weight="medium">

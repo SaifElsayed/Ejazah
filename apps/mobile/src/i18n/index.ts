@@ -30,10 +30,17 @@
 // - T123 (2026-10-29, the owner's decision): with no strong letter outside the isolates Android
 //   falls back to left to right, so «{date} · {time}» read in reverse. `translate` starts such an
 //   Arabic rendering with a right-to-left mark; English gains none.
+// - T265 (2026-12-23, the owner's «تمام موافق»; SRS DEC-173): a line read after sign-in addresses the
+//   person by their gender. The root layout names who reads (`useReader`, from `account.me`), and
+//   `translate` hands every template the reserved value `you` (`female`, `male`, or `other` while
+//   nobody is signed in), unless the caller passes its own: «{you, select, female {اختاري يومًا} other
+//   {اختر يومًا}}», the whole sentence in each branch (R-MOBILE-8). Sessions are same-gender only
+//   (DEC-39), so a student's teacher is named by `you` too where no `gender` is passed.
+import type { Gender } from '@ijazah/contracts';
 import { getLocales, useLocales } from 'expo-localization';
 import * as SecureStore from 'expo-secure-store';
 import { IntlMessageFormat } from 'intl-messageformat';
-import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
 
 import { ensurePluralRules } from '../lib/plural-rules';
 import ar from './ar.json';
@@ -103,6 +110,8 @@ let choice: LanguageChoice = keptLanguage();
 let active: Locale = localeFor(choice, deviceLanguage());
 const listeners = new Set<() => void>();
 const choiceListeners = new Set<() => void>();
+let reader: Gender | undefined;
+const readerListeners = new Set<() => void>();
 const compiled = new Map<string, IntlMessageFormat>();
 
 /** The active locale. */
@@ -121,6 +130,31 @@ export function setLocale(locale: Locale): void {
 export function subscribe(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** The gender of the person who reads the app, or undefined while nobody is signed in (T265). */
+export function getReader(): Gender | undefined {
+  return reader;
+}
+
+/** Names who reads the app; every `useT` re-renders with their gender's lines. */
+export function setReader(gender: Gender | undefined): void {
+  if (gender === reader) return;
+  reader = gender;
+  for (const listener of readerListeners) listener();
+}
+
+/**
+ * Keeps the reader as the root layout knows them. A layout effect: it runs before the guard's own
+ * effect lands the session, so no screen of theirs is drawn in the other gender's words first.
+ */
+export function useReader(gender: Gender | undefined): void {
+  useLayoutEffect(() => setReader(gender), [gender]);
+}
+
+function subscribeToReader(listener: () => void): () => void {
+  readerListeners.add(listener);
+  return () => readerListeners.delete(listener);
 }
 
 /** The person's choice on «اللغة». */
@@ -211,10 +245,16 @@ export function translate(locale: Locale, key: MessageKey, values?: MessageValue
     format = new IntlMessageFormat(isolated(parsed.getAst()), formattingTag(locale));
     compiled.set(cacheKey, format);
   }
-  const text = format.format(values);
+  const text = format.format(addressed(values));
   // The catalogue holds no rich-text tag, so a template always formats to a string.
   if (typeof text !== 'string') throw new TypeError(`i18n: "${key}" did not format to text`);
   return locale === 'ar' && onlyValues(text) ? `${RIGHT_TO_LEFT_MARK}${text}` : text;
+}
+
+/** `values` with the reserved `you`, the reader's gender; a caller's own `you` wins (T265). */
+function addressed(values: MessageValues | undefined): MessageValues {
+  if (values !== undefined && 'you' in values) return values;
+  return { ...values, you: reader ?? 'other' };
 }
 
 type Element = ReturnType<IntlMessageFormat['getAst']>[number];
@@ -291,11 +331,13 @@ export function useLocale(): Locale {
   return useSyncExternalStore(subscribe, getLocale, getLocale);
 }
 
-/** `t` bound to the active locale, re-rendering on a change. */
+/** `t` bound to the active locale and the reader's gender, re-rendering on a change of either. */
 export function useT(): (key: MessageKey, values?: MessageValues) => string {
   const locale = useLocale();
+  const person = useSyncExternalStore(subscribeToReader, getReader, getReader);
+  // A new function when the reader changes: a memoised child given the old one would keep its lines.
   return useCallback(
     (key: MessageKey, values?: MessageValues) => translate(locale, key, values),
-    [locale],
+    [locale, person],
   );
 }

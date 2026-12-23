@@ -52,7 +52,7 @@ export function DisputePanel({
     <View style={{ gap: tokens.space['4'] }}>
       {dispute === undefined ? null : (
         <Text variant="callout">
-          {t(rulingOf(dispute, session, viewer), { gender: me.gender ?? 'male' })}
+          {t(rulingOf(dispute, session, viewer), { viewer, gender: me.gender ?? 'male' })}
         </Text>
       )}
       {dispute?.note === undefined ? null : (

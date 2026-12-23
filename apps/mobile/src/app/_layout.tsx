@@ -73,6 +73,10 @@
 // R4 T214 (FR-208): the moves between the routes are lib/stack-transitions.ts's, one per
 // presentation; the two legal routes keep none (T208).
 //
+// 002:T265 (SRS DEC-173): `account.me` names the reader's gender to the i18n runtime (`useReader`)
+// in the commit before the session lands, so every screen after sign-in draws its first line in it;
+// a sign-out takes it away.
+//
 // 002:T226 (decision 13; M13): a tapped push opens its screen, warm or cold, while a home's routes are
 // reachable and no deletion holds the account (features/shared/notifications/push-taps.ts).
 import * as Sentry from '@sentry/react-native';
@@ -104,7 +108,7 @@ import { STUDENT_PRE_SESSION_ROUTE } from '../features/student/sessions/api';
 import { clearApplication } from '../features/teacher/application/draft';
 import { TEACHER_NOTIFICATIONS_ROUTE } from '../features/teacher/home/notifications';
 import { TEACHER_PRE_SESSION_ROUTE } from '../features/teacher/sessions/api';
-import { useStoreDeviceLanguage, useT } from '../i18n';
+import { useReader, useStoreDeviceLanguage, useT } from '../i18n';
 import { DeletionPending } from '../features/shared/deletion/pending';
 import { heldBy, ME_QUERY_KEY, useMe } from '../lib/account';
 import { ApiProvider, useApi, useUpdateRequired } from '../lib/api';
@@ -313,9 +317,9 @@ function useRestoreSession(): void {
 }
 
 /**
- * Lands a session by `account.me`, reports the device's zone once per launch (T052) and, under
- * «لغة الجهاز», writes the language the app opens in to the account (R1 T201's follow-up), neither
- * while a deletion is pending.
+ * Lands a session by `account.me` (its gender named to the i18n runtime first, T265), reports the
+ * device's zone once per launch (T052) and, under «لغة الجهاز», writes the language the app opens in
+ * to the account (R1 T201's follow-up), neither while a deletion is pending.
  */
 function useLanding() {
   const session = useSession();
@@ -324,6 +328,7 @@ function useLanding() {
   const queries = useQueryClient();
   const reported = useRef(false);
   const account = me.data;
+  useReader(session.kind === 'signed-out' ? undefined : account?.gender);
 
   useEffect(() => {
     if (account === undefined) return;

@@ -225,7 +225,7 @@ describe('«احجز مجددًا مع الشيخ» under an ended enrollment (0
   });
 
   it('names the teacher by the student’s own gender: «المعلمة» to a student of hers, «الشيخ» to a student of his', async () => {
-    expect(bookAgain('rtl', 'female')).toBe('احجز مجددًا مع المعلمة');
+    expect(bookAgain('rtl', 'female')).toBe('احجزي مجددًا مع المعلمة');
     expect(bookAgain('rtl', 'male')).toBe('احجز مجددًا مع الشيخ');
     list().mockResolvedValue({ items: [bookable(true)] });
     queries.setQueryData(ME_QUERY_KEY, { ...me, gender: 'male' });

@@ -20,6 +20,7 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import ar from '../../../i18n/ar.json';
 import en from '../../../i18n/en.json';
+import { translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
@@ -107,7 +108,7 @@ const plain = (text: string) => unmarked(text).replace(/[⁦⁧]/g, '');
 const autoRenewText = (
   direction: Direction,
   amount: string,
-  currency = by(direction, ' ج.م', ' Egyptian pounds'),
+  currency = by(direction, ' ج.م', ' EGP'),
 ) =>
   by(
     direction,
@@ -581,7 +582,9 @@ describe('the subscription’s card (006:T051: no charge line, «إيقاف» as
     expect(ticks()).toEqual([]);
     await fireEvent.press(screen.getByText(stop));
     expect(mockApi.api.programme.autoRenewOff.mutate).not.toHaveBeenCalled();
-    await fireEvent.press(screen.getByText(ar.programme.student.autoRenew.dialog.confirm));
+    await fireEvent.press(
+      screen.getByText(translate('ar', 'programme.student.autoRenew.dialog.confirm')),
+    );
     await waitFor(() =>
       expect(mockApi.api.programme.autoRenewOff.mutate).toHaveBeenCalledWith({
         enrollmentId: ENROLLMENT_ID,
