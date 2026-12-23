@@ -28,6 +28,7 @@ import {
   formatMoney,
   formatTime,
   formatWeekday,
+  formatWeekdayDate,
   weekdayIn,
 } from '../../../lib/formatters';
 import { apiError, CHECKOUT_POLLING, fakeApi } from '../../shared/__tests__/api-double';
@@ -471,29 +472,23 @@ describe('PaymentSuccess', () => {
       expect(screen.queryByText(/^(المبلغ المدفوع|Amount paid)$/u)).toBeNull();
       expect(screen.queryByText(pounds(direction))).toBeNull();
       expect(screen.getByText(said(direction, 'student.checkoutConfirmed.sessions'))).toBeTruthy();
+      // 002:T266 (PR #185 r1 m20; P121): each session's row is its day and its time.
       for (const session of sessions.slice(0, 3)) {
         expect(
-          screen.getByText(
-            said(direction, 'student.checkoutConfirmed.sessionN', { n: session.sequenceNumber }),
-          ),
-        ).toBeTruthy();
-        expect(
-          screen.getByText(
-            said(direction, 'student.checkoutConfirmed.sessionDate', {
-              date: formatDate(session.startsAt, STUDENT_ZONE, locale),
-              time: formatTime(session.startsAt, STUDENT_ZONE, locale),
-            }),
-          ),
+          screen.getByText(formatWeekdayDate(session.startsAt, STUDENT_ZONE, locale)),
         ).toBeTruthy();
       }
       expect(
-        screen.queryByText(said(direction, 'student.checkoutConfirmed.sessionN', { n: 4 })),
+        screen.getAllByText(formatTime(first.startsAt, STUDENT_ZONE, locale)).length,
+      ).toBeGreaterThan(0);
+      expect(
+        screen.queryByText(formatWeekdayDate(sessions[3]!.startsAt, STUDENT_ZONE, locale)),
       ).toBeNull();
       expect(
         screen.getByText(
           said(direction, 'student.checkoutConfirmed.untilSession', {
             n: last.sequenceNumber,
-            date: formatDate(last.startsAt, STUDENT_ZONE, locale),
+            date: formatWeekdayDate(last.startsAt, STUDENT_ZONE, locale),
           }),
         ),
       ).toBeTruthy();

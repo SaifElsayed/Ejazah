@@ -34,9 +34,11 @@
 // and the session's place in it, which each role's wrapper hands over; `sessions.get` answers
 // neither), «الموعد», «المدة»; «في انتظارك» on the counterparty while they are in the room; the
 // microphone's warning in the warning tone; a teacher titled «الشيخ» or «المعلمة» (T235).
+// 002:T266 (PR #185 r1 m10): a session with a result opened here (an old notification) goes to its past
+// page (`pastRoute`), as its row opens it; one that can no longer be joined draws no «دخول الحلقة».
 import type { ListedSession, SessionNotHeldAgreed, SessionsGetOutput } from '@ijazah/contracts';
-import { router, useLocalSearchParams } from 'expo-router';
-import type { ReactNode } from 'react';
+import { type Href, router, useLocalSearchParams } from 'expo-router';
+import { type ReactNode, useEffect } from 'react';
 import { View } from 'react-native';
 
 import {
@@ -56,11 +58,11 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf } from '../../../../lib/client';
 import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
 import { initialOf } from '../../account';
-import { enrollmentProgress } from '../../enrollment-details/progress';
+import { enrollmentProgress, hasPastPage } from '../../enrollment-details/progress';
 import { PostponementLine } from '../../postponement';
 import { ReportEntry } from '../../reports';
 import { StackScreen } from '../../screen';
-import { NotLoaded } from '../../states';
+import { LoadingRows, NotLoaded } from '../../states';
 import { useSessionRead } from '../api';
 import { ZoneLines } from '../components/ZoneLines';
 import type { Access } from '../permissions';
@@ -90,6 +92,7 @@ export function PreSessionScreen({
   counterpartyRole,
   roomRoute,
   enrollment,
+  pastRoute,
   children,
 }: {
   /** Whose stand-in a deleted counterparty takes: the student meets a teacher, and the reverse. */
@@ -98,6 +101,8 @@ export function PreSessionScreen({
   readonly roomRoute: string;
   /** Undefined until the role's wrapper has read it: the row waits, the join does not. */
   readonly enrollment?: PreSessionEnrollment | undefined;
+  /** The past page of the role's enrollment, which the session with a result opens. */
+  readonly pastRoute?: ((session: SessionsGetOutput) => Href) | undefined;
   /** The role's panels, drawn after the rows once the session is read (B41, Q1 (a)). */
   readonly children?: ReactNode;
 }) {
@@ -107,6 +112,26 @@ export function PreSessionScreen({
   const me = useMe();
   const header = <Header />;
   const zone = me.data?.timezone;
+  const viewer = counterpartyRole === 'teacher' ? 'student' : 'teacher';
+  const listed = enrollment?.sessions.find((one) => one.sessionId === sessionId);
+  const past =
+    read.data !== undefined &&
+    read.data.status !== 'scheduled' &&
+    listed !== undefined &&
+    hasPastPage(listed, viewer)
+      ? pastRoute?.(read.data)
+      : undefined;
+  const leaving = past !== undefined;
+  useEffect(() => {
+    if (past !== undefined) router.replace(past);
+  }, [leaving]);
+  if (leaving) {
+    return (
+      <StackScreen header={header}>
+        <LoadingRows />
+      </StackScreen>
+    );
+  }
   if (read.data === undefined || zone === undefined) {
     const notFound = sessionId === '' || errorCodeOf(read.error) === 'NOT_FOUND';
     return (
@@ -190,7 +215,7 @@ function Loaded({
       }
     />
   );
-  const footer = (
+  const footer = state.unavailable ? undefined : (
     <View style={{ paddingHorizontal: tokens.layout.gutter, paddingBottom: tokens.space['4'] }}>
       <Button
         label={t('session.pre.join')}

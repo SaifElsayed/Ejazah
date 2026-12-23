@@ -20,7 +20,7 @@ import type { ReactElement } from 'react';
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatMoney, formatTime } from '../../../lib/formatters';
+import { formatMoney, formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { beforeTheQuotes, quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePanel } from './index';
@@ -394,7 +394,9 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
     } as Partial<ProgrammeGetOutput>);
   const when = (direction: Direction) => {
     const locale = direction === 'rtl' ? 'ar' : 'en';
-    return plain(`${formatDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`);
+    return plain(
+      `${formatWeekdayDate(PAY_BY, CAIRO, locale)} · ${formatTime(PAY_BY, CAIRO, locale)}`,
+    );
   };
   const again = (direction: Direction) =>
     screen.queryByRole('button', { name: by(direction, 'احجز من جديد', 'Book again') });

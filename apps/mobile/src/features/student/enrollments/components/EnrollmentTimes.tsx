@@ -21,8 +21,8 @@ import { Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { type TeacherClock, zonesShown } from '../../../shared/room/components/ZoneLines';
 import { useTimeRequest } from '../time-requests';
-import { zonesOf } from './SessionWhen';
 
 /** The wall clock's `HH:MM`, whatever seconds a read carries. */
 const HOUR_MINUTE = 5;
@@ -39,22 +39,25 @@ function isOn(session: ListedSession, time: WeeklyTime): boolean {
 }
 
 /** The next session still to come on `time`. */
-function sessionOn(sessions: readonly ListedSession[], time: WeeklyTime): ListedSession | undefined {
+function sessionOn(
+  sessions: readonly ListedSession[],
+  time: WeeklyTime,
+): ListedSession | undefined {
   return sessions.find((session) => isOn(session, time));
 }
 
 export function EnrollmentTimes({
   enrollmentId,
   zone,
-  teacherZone,
+  clock,
   sessions,
   fallback,
 }: {
   readonly enrollmentId: string;
   /** The student's zone. */
   readonly zone: string;
-  /** The teacher's zone, where a time with no session to come is shown. */
-  readonly teacherZone: string | undefined;
+  /** A session of the enrollment, whose zone (the teacher's) a time with none to come is in. */
+  readonly clock: TeacherClock | undefined;
   readonly sessions: readonly ListedSession[];
   /** The screen's own weekly line, for a server that sends no `times`. */
   readonly fallback: ReactNode;
@@ -70,7 +73,7 @@ export function EnrollmentTimes({
           time={time}
           session={sessionOn(sessions, time)}
           zone={zone}
-          teacherZone={teacherZone}
+          clock={clock}
         />
       ))}
       <FirstOnNew appliesFrom={read?.lastSwap?.appliesFrom ?? null} zone={zone} />
@@ -84,7 +87,13 @@ export function EnrollmentTimes({
 }
 
 /** «أول حصة على الموعد الجديد: …» while the swap's first session at the new time is to come. */
-function FirstOnNew({ appliesFrom, zone }: { readonly appliesFrom: string | null; readonly zone: string }) {
+function FirstOnNew({
+  appliesFrom,
+  zone,
+}: {
+  readonly appliesFrom: string | null;
+  readonly zone: string;
+}) {
   const t = useT();
   const format = useFormatters();
   if (appliesFrom === null || secondsUntil(appliesFrom, new Date()) === 0) return null;
@@ -132,44 +141,72 @@ function OldTimeSessions({
     ));
 }
 
-/** «كل يوم الأحد 8:00 م (القاهرة)»: from a session to come in each zone, else the teacher's. */
+/**
+ * «كل يوم الأحد 8:00 م»: from a session to come in each zone, else the teacher's; its city beside it
+ * only while the two clocks differ (002:T266, P91).
+ */
 function WeeklyLine({
   time,
   session,
   zone,
-  teacherZone,
+  clock,
 }: {
   readonly time: TimeRequestEnrollmentTime;
   readonly session: ListedSession | undefined;
   readonly zone: string;
-  readonly teacherZone: string | undefined;
+  readonly clock: TeacherClock | undefined;
 }) {
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  if (session !== undefined) {
-    return (
-      <>
-        {zonesOf(session, zone).map((shownIn) => (
-          <Text key={shownIn} variant="callout" tone="muted">
-            {t('student.enrollmentDetail.weekly', {
-              weekday: format.weekday(weekdayIn(session.startsAt, shownIn)),
-              time: format.time(session.startsAt, shownIn),
-              city: cityOf(shownIn, locale) ?? shownIn,
-            })}
-          </Text>
-        ))}
-      </>
-    );
-  }
-  const shownIn = teacherZone ?? zone;
+  if (session !== undefined) return <WeeklySlot session={session} zone={zone} tone="muted" />;
+  const slot = {
+    weekday: format.weekday(time.dayOfWeek),
+    time: format.wallClock(time.startTimeLocal),
+  };
+  const differs =
+    clock !== undefined && zonesShown(clock.startsAt, clock.timezone, zone).length > 1;
   return (
     <Text variant="callout" tone="muted">
-      {t('student.enrollmentDetail.weekly', {
-        weekday: format.weekday(time.dayOfWeek),
-        time: format.wallClock(time.startTimeLocal),
-        city: cityOf(shownIn, locale) ?? shownIn,
-      })}
+      {differs
+        ? t('student.enrollmentDetail.weekly', {
+            ...slot,
+            city: cityOf(clock.timezone, locale) ?? clock.timezone,
+          })
+        : t('common.time.weeklySlot', slot)}
     </Text>
   );
+}
+
+/** `session`'s weekly time, a line in each zone to tell apart, each then named by its city. */
+export function WeeklySlot({
+  session,
+  zone,
+  tone = 'default',
+}: {
+  readonly session: Pick<ListedSession, 'startsAt' | 'timezone'>;
+  /** The student's zone. */
+  readonly zone: string;
+  readonly tone?: 'default' | 'muted';
+}) {
+  const t = useT();
+  const locale = useLocale();
+  const format = useFormatters();
+  const zones = zonesShown(session.startsAt, zone, session.timezone);
+  return zones.map((shownIn) => {
+    const slot = {
+      weekday: format.weekday(weekdayIn(session.startsAt, shownIn)),
+      time: format.time(session.startsAt, shownIn),
+    };
+    return (
+      <Text key={shownIn} variant="callout" tone={tone}>
+        {zones.length === 1
+          ? t('common.time.weeklySlot', slot)
+          : t('student.enrollmentDetail.weekly', {
+              ...slot,
+              city: cityOf(shownIn, locale) ?? shownIn,
+            })}
+      </Text>
+    );
+  });
 }

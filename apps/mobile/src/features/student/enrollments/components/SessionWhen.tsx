@@ -14,18 +14,30 @@ import { useLocale, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { zonesShown } from '../../../shared/room/components/ZoneLines';
 
-/** «{date} · {start} – {end} · بتوقيت {city}» for `session` in `zone`. */
-export function useSessionTime(): (session: EnrollmentSession, zone: string) => string {
+/**
+ * «{date} · {start} – {end}» for `session` in `zone`, and «· بتوقيت {city}» while `studentZone` gives
+ * two zones to tell apart (002:T266, P91).
+ */
+export function useSessionTime(
+  studentZone: string,
+): (session: EnrollmentSession, zone: string) => string {
   const t = useT();
   const locale = useLocale();
   const format = useFormatters();
-  return (session, zone) =>
-    t('student.enrollments.sessionTime', {
-      date: format.weekdayDate(session.startsAt, zone),
+  return (session, zone) => {
+    const date = format.weekdayDate(session.startsAt, zone);
+    const hours = {
       start: format.time(session.startsAt, zone),
       end: format.time(session.endsAt, zone),
-      city: cityOf(zone, locale) ?? zone,
-    });
+    };
+    return zonesOf(session, studentZone).length === 1
+      ? t('common.format.dateTime', { date, time: t('common.time.range', hours) })
+      : t('student.enrollments.sessionTime', {
+          date,
+          ...hours,
+          city: cityOf(zone, locale) ?? zone,
+        });
+  };
 }
 
 /**
@@ -44,7 +56,7 @@ export function SessionWhen({
   /** The student's own zone. */
   readonly zone: string;
 }) {
-  const timeOf = useSessionTime();
+  const timeOf = useSessionTime(zone);
   return (
     <View style={{ gap: tokens.space['1'] }}>
       {zonesOf(session, zone).map((shownIn, index) => (

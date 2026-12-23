@@ -1,11 +1,27 @@
 // 002:T238 (diff B #43, #44, #47, #48; D #42, #43): the old ← new strip the change-time sheets draw
 // (`swp`, app.js:337): the old time muted, the arrow forward in the reading direction, the new one
 // bold in green, on one rounded pill. Draws only.
+// 002:T266 (FR-494): `NewTimeZones`, a move's new time in its zone and the viewer's under the strip,
+// each named by its city, only while the two clocks differ.
 import { View } from 'react-native';
 
 import { Icon, Text } from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
+import { type TeacherClock, ZoneLines, zonesShown } from '../../room/components/ZoneLines';
+
+export function NewTimeZones({
+  moved,
+  viewerZone,
+}: {
+  readonly moved: TeacherClock;
+  readonly viewerZone: string;
+}) {
+  if (zonesShown(moved.startsAt, moved.timezone, viewerZone).length === 1) return null;
+  return (
+    <ZoneLines instant={moved.startsAt} sessionZone={viewerZone} viewerZone={moved.timezone} />
+  );
+}
 
 export function TimeSwap({ old, next }: { readonly old: string; readonly next: string }) {
   const { color } = useTheme();

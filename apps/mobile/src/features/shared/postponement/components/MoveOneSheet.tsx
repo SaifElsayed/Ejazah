@@ -5,6 +5,9 @@
 // strip; the teacher names none, the student picking it on agreeing. The note and the notice and weekly
 // count the server answers. One key per session and per pick (004:T090's rule). Sent through 004:T090's
 // `sessions.cancellation.request`; the server decides, a refusal is said in its words.
+// 002:T266 (PR #185 r1 M11, m13): both times on the viewer's clock, the new one's other clock named
+// under the strip; the times not read yet, or not at all, say so with a retry, and a line says what
+// the request still needs.
 import type { ListedSession, MakeupOption } from '@ijazah/contracts';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
@@ -25,7 +28,8 @@ import {
   useMoveOptions,
   useRequestCancellation,
 } from '../../sessions';
-import { TimeSwap } from './TimeSwap';
+import { NotLoaded } from '../../states';
+import { NewTimeZones, TimeSwap } from './TimeSwap';
 
 /** The coming sessions a move may be asked for: scheduled, none already asked, the nearest first. */
 export function movableOf(
@@ -72,10 +76,11 @@ export function MoveOneSheet({
   const picks = viewer === 'student';
   const listed = options.data?.options;
   const unavailable = options.data?.available === false;
-  const when = (instant: string, inZone = zone) =>
+  const noTime = picks && (listed === undefined ? options.isError : listed.length === 0);
+  const when = (instant: string) =>
     t('common.format.dateTime', {
-      date: format.weekdayDate(instant, inZone),
-      time: format.time(instant, inZone),
+      date: format.weekdayDate(instant, zone),
+      time: format.time(instant, zone),
     });
   const ready = choosing !== null && (!picks || choosing.picked !== undefined) && !unavailable;
 
@@ -128,10 +133,21 @@ export function MoveOneSheet({
             label={t('session.cancellation.sheet.chooseTime')}
             hint={t('session.cancellation.sheet.fromMakeup', { gender })}
           >
-            {listed === undefined ? null : listed.length === 0 || unavailable ? (
+            {listed === undefined ? (
+              <NotLoaded
+                failed={options.isError}
+                error={options.error}
+                onRetry={() => void options.refetch()}
+              />
+            ) : listed.length === 0 || unavailable ? (
               <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
             ) : (
-              <MakeupOptionPicker options={listed} picked={choosing?.picked} onPick={pick} />
+              <MakeupOptionPicker
+                options={listed}
+                viewerZone={zone}
+                picked={choosing?.picked}
+                onPick={pick}
+              />
             )}
           </Field>
         ) : null}
@@ -139,12 +155,15 @@ export function MoveOneSheet({
           <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
         ) : null}
         {chosen !== undefined && choosing?.picked !== undefined ? (
-          <TimeSwap
-            old={when(chosen.startsAt)}
-            next={when(choosing.picked.startsAt, choosing.picked.timezone)}
-          />
+          <>
+            <TimeSwap old={when(chosen.startsAt)} next={when(choosing.picked.startsAt)} />
+            <NewTimeZones moved={choosing.picked} viewerZone={zone} />
+          </>
         ) : null}
         <View style={{ gap: tokens.space['1'] }}>
+          {ready || unavailable || noTime ? null : (
+            <Note>{t('session.cancellation.sheet.needs', { picks: picks ? 'yes' : 'no' })}</Note>
+          )}
           {picks ? null : <Note>{t('session.cancellation.sheet.studentPicks', { gender })}</Note>}
           <Note>
             {t(

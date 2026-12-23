@@ -1,8 +1,9 @@
 // 002:T237 (diff B #27; frame «حجز حلقة التقييم مجانًا», app.js `sfree`): the confirm page before the
 // free assessment is booked. The booking sheet holds the chosen times and opens this page with the
 // package's track; the page reads the student's open hold (`checkout.current`) and draws the teacher,
-// «حلقة التقييم» (the hold's first session, the assessment), «مدة الحلقة», «موعدك الأسبوعي» (that
-// session's weekday and time), «رسوم التقييم» struck through beside «مجانًا», and the line under them.
+// «حلقة التقييم» (the hold's first session, the assessment, by its day), «مدة الحلقة», «موعدك الأسبوعي»
+// (every weekly time held, as the paid checkout lists them: 002:T266), «رسوم التقييم» struck through
+// beside «مجانًا», and the line under them.
 // Nothing is sent until «تأكيد الحجز»: then the hold is booked free (`booking.assessment.bookFree`,
 // keyed once for this page, so a retry after a lost answer is one booking) and «تم حجز حلقة التقييم»
 // replaces the page. A refusal is said in place, in the sheet's words, the hold kept.
@@ -37,6 +38,7 @@ import { NotLoaded } from '../../../shared/states';
 import { useBookFree } from '../../booking';
 import { quotedOf, useCheckoutCurrent } from '../../checkout/api';
 import { useTurnedOffWhileBooking } from '../../checkout/new-bookings';
+import { useDateTimeLine, useWeeklyTimesLine } from '../../checkout/weekly-times';
 
 /** «تم حجز حلقة التقييم», with the enrollment's id. */
 export const ASSESSMENT_BOOKED_ROUTE = '/(student)/programme/assessment-booked';
@@ -83,6 +85,8 @@ export function FreeAssessmentConfirm() {
   const zone = me.data?.timezone;
   const gender = me.data?.gender ?? 'male';
   const titled = useTeacherTitle();
+  const timesLine = useWeeklyTimesLine();
+  const dateTimeLine = useDateTimeLine();
   const current = useCheckoutCurrent();
   const bookFree = useBookFree(track);
   const turnedOffBy = useTurnedOffWhileBooking();
@@ -151,10 +155,7 @@ export function FreeAssessmentConfirm() {
       <List>
         <ListRow
           label={t('programme.student.freeConfirm.assessment')}
-          value={t('common.format.dateTime', {
-            date: format.date(firstSession.startsAt, zone),
-            time: format.time(firstSession.startsAt, zone),
-          })}
+          value={dateTimeLine(firstSession.startsAt, zone)}
         />
         <ListRow
           label={t('programme.student.offer.duration')}
@@ -162,10 +163,14 @@ export function FreeAssessmentConfirm() {
         />
         <ListRow
           label={t('programme.student.freeConfirm.weekly')}
-          value={t('common.format.weekdayTime', {
-            weekday: format.weekday(weekdayIn(firstSession.startsAt, zone)),
-            time: format.time(firstSession.startsAt, zone),
-          })}
+          value={
+            hold.weeklyTimes === undefined
+              ? t('common.format.weekdayTime', {
+                  weekday: format.weekday(weekdayIn(firstSession.startsAt, zone)),
+                  time: format.time(firstSession.startsAt, zone),
+                })
+              : timesLine(hold.weeklyTimes, zone)
+          }
         />
         <ListRow
           label={t('programme.student.freeConfirm.fee')}

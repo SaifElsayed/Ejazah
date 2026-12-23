@@ -48,33 +48,20 @@ export function ComplaintEnded({ note }: { readonly note: string }) {
   );
 }
 
-/** R3 T095: a closed complaint with the enrollment going on, and the administration's note. */
-function DecisionCard({
-  decision,
-}: {
-  readonly decision: NonNullable<SessionsComplaintDecisionOutput['decision']>;
-}) {
+/**
+ * R3 T095: a closed complaint with the enrollment going on, and the administration's note; under the
+ * head card, as its frame draws it (002:T266).
+ */
+export function ComplaintContinued({ note }: { readonly note: string }) {
   const t = useT();
   return (
-    <Banner icon={{ name: 'info' }} tone="neutral" title={t('student.complaint.decided.continued')}>
-      {t('student.complaint.decided.note', { note: decision.note })}
+    <Banner icon={{ name: 'info' }} tone="info" title={t('student.complaint.decided.continued')}>
+      {t('student.complaint.decided.note', { note })}
     </Banner>
   );
 }
 
 export function ComplaintPanel({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
-  const decision = useComplaintDecision(enrollment.enrollmentId).data?.decision;
-  const action = <ComplaintAction enrollment={enrollment} />;
-  if (decision?.outcome !== 'continued') return action;
-  return (
-    <View style={{ gap: tokens.space['3'] }}>
-      {action}
-      <DecisionCard decision={decision} />
-    </View>
-  );
-}
-
-function ComplaintAction({ enrollment }: { readonly enrollment: EnrollmentsGetOutput }) {
   const t = useT();
   // Q2 (أ): «الشيخ» or «المعلمة» by the student's own gender; the server's record.
   const gender = useMe().data?.gender ?? 'male';

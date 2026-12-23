@@ -1232,6 +1232,7 @@
         "send": "Postpone the session",
         "rule": "Each party may postpone it once, at least {hours, plural, one {# hour} other {# hours}} before it starts.",
         "newTime": "Its new time",
+        "needs": "The session can be postponed once the new time is chosen and the reason is written.",
         "fromMakeup": "{viewer, select, teacher {From your make-up times} other {From the teacher's make-up times}}, within {days, plural, one {# day} other {# days}}",
         "noTime": "{viewer, select, teacher {You have no free make-up time} other {The teacher has no free make-up time}} within {days, plural, one {# day} other {# days}}, so it cannot be postponed now."
       },
@@ -1296,6 +1297,7 @@
         "rules": "The request is sent at least {hours, plural, one {# hour} other {# hours}} before the session, and {perWeek, plural, one {one request} other {# requests}} a week.",
         "chooseSession": "{numbered, select, yes {1. Choose the session to move} other {Choose the session to move}}",
         "chooseTime": "2. Choose its new time",
+        "needs": "{picks, select, yes {The request can be sent once the session and its new time are chosen.} other {The request can be sent once the session is chosen.}}",
         "fromMakeup": "From the teacher's make-up times, before or after it",
         "studentPicks": "The student picks its new time on agreeing, from your make-up times before or after it."
       },
@@ -1304,6 +1306,7 @@
         "title": "The teacher asks to move a session",
         "asked": "{name} asks to move the session of {when}. Choose its new time to agree, or decline and it stays at its time.",
         "newTime": "Its new time",
+        "needs": "Accepting opens once the new time is chosen.",
         "fromMakeup": "From the teacher's make-up times",
         "studentChose": "{name} chose its new time from your make-up times."
       },
@@ -1895,7 +1898,8 @@
       },
       "title": "Enrollment details",
       "weekly": "Every {weekday} {time} ({city})",
-      "endedProgress": "{done} of {total, plural, one {# session} other {# sessions}} held"
+      "endedProgress": "{done} of {total, plural, one {# session} other {# sessions}} held",
+      "ended": "{done} of {total, plural, one {# session} other {# sessions}} held · the last on {date}"
     },
     "enrollments": {
       "a11y": {
@@ -2083,6 +2087,7 @@
     "makeupTimes": {
       "confirm": {
         "book": "Book this time",
+        "back": "Go back",
         "text": "The make-up session is booked at this time at once.",
         "title": "Confirm the make-up time"
       },
@@ -3237,6 +3242,7 @@
       "stepNew": "2. Choose the new time in its place",
       "fromTeacher": "From the teacher's available main times",
       "note": "Every {old} session to come becomes {new} once the teacher agrees; the other times stay as they are.",
+      "needs": "The request can be sent once both times are chosen.",
       "send": "Send the request"
     },
     "answer": {

@@ -11,7 +11,7 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
@@ -179,7 +179,10 @@ describe('«ملاحظات التقييم» on the student’s details', () => {
   it.each([null, undefined])('no section at all when the server answers %s', async (notes) => {
     mockApi.api.programme.get.query.mockResolvedValue(programme({ notes }));
     await renderIn('rtl', page());
-    expect(await screen.findByRole('header', { name: 'مسار الإجازة' })).toBeTruthy();
+    await waitFor(() => expect(mockApi.api.programme.get.query).toHaveBeenCalled());
+    await waitFor(() => expect(queries.isFetching()).toBe(0));
+    // 002:T266 (PR #185 r1 m7): the track once, on the head card; no heading of it over nothing.
+    expect(texts().filter((text) => text === 'مسار الإجازة')).toHaveLength(1);
     expect(texts()).not.toContain(TITLE[0]);
     expect(texts().some((text) => text.includes('يكتبها الشيخ'))).toBe(false);
   });

@@ -59,8 +59,10 @@
 // 002:T239 (diff B #39, #40, #52, #55, #64): «كل الحلقات» with its caption; a past session opens its page
 // whatever its result (`hasPastPage`), titled by its day; an enrollment ended after a complaint says so
 // in a banner with the note, in place of the administrator's line, and its row counts its sessions.
+// 002:T266 (PR #185 r1): a time in one clock names no city, and in two the teacher's once (M11, M12); a
+// closed complaint stands under the head card (m6); a state with its own page loads until
+// `programme.get` is in (m11); an ended head keeps the track, then what was done and its last day (m16).
 import type { EnrollmentsGetOutput, ListedSession } from '@ijazah/contracts';
-import { cityOf } from '@ijazah/time/cities';
 import { router, useLocalSearchParams } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
@@ -76,9 +78,9 @@ import {
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useLocale, useT } from '../../../../i18n';
+import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
-import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { useFormatters } from '../../../../lib/formatters';
 import { initialOf } from '../../../shared/account';
 import { chatReachable } from '../../../shared/chat';
 import {
@@ -118,15 +120,20 @@ import { STUDENT_PRE_SESSION_ROUTE } from '../../sessions/api';
 import { useOnline } from '../../../../lib/online';
 import { avatarNameOf, useTeacherName } from '../../../../lib/party';
 import { ENROLLMENT_ROUTE, enrollmentQueryKey, isAwaitingPayment, useEnrollment } from '../api';
-import { ComplaintEnded, ComplaintPanel, useComplaintDecision } from '../components/ComplaintPanel';
+import {
+  ComplaintContinued,
+  ComplaintEnded,
+  ComplaintPanel,
+  useComplaintDecision,
+} from '../components/ComplaintPanel';
 import { ConfirmingNotice } from '../components/ConfirmingNotice';
-import { EnrollmentTimes } from '../components/EnrollmentTimes';
+import { EnrollmentTimes, WeeklySlot } from '../components/EnrollmentTimes';
 import { EndedByAdmin } from '../components/EndedByAdmin';
 import { EnrollmentStatusBadge, TRACK_LABEL } from '../components/EnrollmentCard';
 import { IjazahRequestPanel } from '../components/IjazahRequestPanel';
 import { NextMonthSection } from '../components/NextMonthSection';
 import { PendingOrderBadge } from '../components/PendingOrderBadge';
-import { SessionWhen, zonesOf } from '../components/SessionWhen';
+import { SessionWhen } from '../components/SessionWhen';
 import { TimeRequestCard } from '../components/TimeRequestCard';
 import { useWeeklyChangeOpen, WeeklyChangeSheet } from '../components/WeeklyChangeSheet';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
@@ -167,12 +174,18 @@ export function EnrollmentDetail() {
   const zone = me.data?.timezone;
   const postponementOn = usePostponementOn();
   useAskForPush(read.data !== undefined);
-  const programme = useProgramme(enrollmentId, read.data?.programme !== undefined).data;
+  const programmeRead = useProgramme(enrollmentId, read.data?.programme !== undefined);
+  const programme = programmeRead.data;
   const teacherName = useTeacherName();
   const decision = useComplaintDecision(enrollmentId).data?.decision;
+  const state = read.data?.programme?.state;
   const header = (
     <NavHeader
-      title={t('student.enrollmentDetail.title')}
+      title={
+        state === 'offered'
+          ? t('programme.student.offer.title', { gender: me.data?.gender ?? 'male' })
+          : t('student.enrollmentDetail.title')
+      }
       back={{ kind: 'back', onPress: () => router.back() }}
     />
   );
@@ -190,7 +203,23 @@ export function EnrollmentDetail() {
       </StackScreen>
     );
   }
+  // The state's own page or the details: which one is known only once `programme.get` is in.
+  if (
+    state !== undefined &&
+    state !== 'active' &&
+    state !== 'paused' &&
+    programmeRead.isPending &&
+    online
+  ) {
+    return (
+      <StackScreen header={header}>
+        <NotLoaded failed={false} onRetry={() => void programmeRead.refetch()} />
+      </StackScreen>
+    );
+  }
   const shown = read.data;
+  // A session of the enrollment, which carries the teacher's zone the weekly times are in.
+  const clock = shown.next ?? shown.last;
   const complaintNote =
     decision?.outcome === 'ended' && shown.status !== 'confirmed' ? decision.note : undefined;
   const page =
@@ -221,6 +250,7 @@ export function EnrollmentDetail() {
         <Buttons enrollment={shown} zone={zone} />
       </Overview>
       {complaintNote === undefined ? null : <ComplaintEnded note={complaintNote} />}
+      {decision?.outcome === 'continued' ? <ComplaintContinued note={decision.note} /> : null}
       {read.over && isAwaitingPayment(shown) && orders.isConfirming(shown.enrollmentId) ? (
         <ConfirmingNotice enrollmentId={shown.enrollmentId} onCheckAgain={read.retry} />
       ) : null}
@@ -238,9 +268,10 @@ export function EnrollmentDetail() {
           <TimeRequestCard
             enrollmentId={shown.enrollmentId}
             zone={zone}
+            clock={clock}
             name={teacherName(shown.teacher)}
           />
-          <NextMonthSection enrollmentId={shown.enrollmentId} zone={zone} />
+          <NextMonthSection enrollmentId={shown.enrollmentId} zone={zone} clock={clock} />
         </>
       ) : null}
       {/* 002:T240 (frames st150 to st153): «الإجازة» under the enrollment's card. */}
@@ -316,6 +347,7 @@ function Buttons({
         <WeeklyChangeSheet
           enrollmentId={enrollment.enrollmentId}
           zone={zone}
+          clock={next ?? enrollment.last}
           onClose={() => setWeekly(false)}
         />
       ) : null}
@@ -349,7 +381,6 @@ function Overview({
   readonly children: ReactNode;
 }) {
   const t = useT();
-  const locale = useLocale();
   const format = useFormatters();
   const teacherName = useTeacherName();
   const packageName = usePackageName();
@@ -359,18 +390,12 @@ function Overview({
   // T260 (st135): an ended one keeps only what was done: no weekly time, no bar.
   const over =
     enrollment.status !== 'confirmed' && !enrollment.paused && !isAwaitingPayment(enrollment);
+  // One ended after a complaint keeps its own head (st135).
+  const ended = over && complaintNote === undefined;
   const weeklyLine =
     weekly === undefined ? null : (
       <View style={{ gap: tokens.space['1'] }}>
-        {zonesOf(weekly, zone).map((shownIn) => (
-          <Text key={shownIn} variant="callout">
-            {t('student.enrollmentDetail.weekly', {
-              weekday: format.weekday(weekdayIn(weekly.startsAt, shownIn)),
-              time: format.time(weekly.startsAt, shownIn),
-              city: cityOf(shownIn, locale) ?? shownIn,
-            })}
-          </Text>
-        ))}
+        <WeeklySlot session={weekly} zone={zone} />
       </View>
     );
   return (
@@ -384,8 +409,9 @@ function Overview({
           minutes: summary.sessionDurationMinutes,
         })}
         badge={
-          complaintNote === undefined && enrollment.status === 'confirmed' && !enrollment.paused ? (
-            // A running one says its track, as the design draws it; every other, its status.
+          (enrollment.status === 'confirmed' && !enrollment.paused) || ended ? (
+            // A running one says its track, as the design draws it, and an ended one, whose status is
+            // beside what was done; every other, its status.
             <Badge
               label={t(TRACK_LABEL[summary.track])}
               tone={summary.track === 'ijazah_track' ? 'accent' : 'neutral'}
@@ -416,36 +442,79 @@ function Overview({
         <EnrollmentTimes
           enrollmentId={enrollment.enrollmentId}
           zone={zone}
-          teacherZone={weekly?.timezone}
+          clock={weekly}
           sessions={enrollment.sessions}
           fallback={weeklyLine}
         />
       )}
-      <View style={{ gap: tokens.space['2'] }}>
-        <Beside
-          end={
-            last === undefined || enrollment.status !== 'confirmed' ? undefined : (
-              <Text variant="caption" tone="muted">
-                {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
-              </Text>
-            )
-          }
-        >
-          <Text variant="caption" tone="muted">
-            {t(
-              complaintNote === undefined
-                ? 'student.enrollments.card.done'
-                : 'student.enrollmentDetail.endedProgress',
-              { done: enrollment.completed, total: summary.sessionCount },
-            )}
-          </Text>
-        </Beside>
-        {over ? null : (
-          <Progress done={enrollment.completed} total={summary.sessionCount} segments={false} />
-        )}
-      </View>
+      {ended ? (
+        <EndedLine enrollment={enrollment} zone={zone} />
+      ) : (
+        <View style={{ gap: tokens.space['2'] }}>
+          <Beside
+            end={
+              last === undefined || enrollment.status !== 'confirmed' ? undefined : (
+                <Text variant="caption" tone="muted">
+                  {t('student.enrollments.card.until', { date: format.date(last.startsAt, zone) })}
+                </Text>
+              )
+            }
+          >
+            <Text variant="caption" tone="muted">
+              {t(
+                complaintNote === undefined
+                  ? 'student.enrollments.card.done'
+                  : 'student.enrollmentDetail.endedProgress',
+                { done: enrollment.completed, total: summary.sessionCount },
+              )}
+            </Text>
+          </Beside>
+          {over ? null : (
+            <Progress done={enrollment.completed} total={summary.sessionCount} segments={false} />
+          )}
+        </View>
+      )}
       {children}
     </Card>
+  );
+}
+
+/** 002:T266 (frames st152 to st155): «انتهى», or how it ended, then what was held and its last day. */
+function EndedLine({
+  enrollment,
+  zone,
+}: {
+  readonly enrollment: EnrollmentsGetOutput;
+  readonly zone: string;
+}) {
+  const t = useT();
+  const format = useFormatters();
+  const held = enrollment.sessions.findLast(({ counts, status }) => counts ?? status === 'done');
+  const total = enrollment.summary.sessionCount;
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        flexWrap: 'wrap',
+        alignItems: 'center',
+        gap: tokens.space['2'],
+      }}
+    >
+      {enrollment.status === 'completed' ? (
+        <Badge label={t('status.enrollment.ended')} tone="neutral" pill={false} />
+      ) : (
+        <EnrollmentStatusBadge status={enrollment.status} paused={false} />
+      )}
+      <Text variant="callout">
+        {held === undefined
+          ? t('student.enrollments.card.done', { done: enrollment.completed, total })
+          : t('student.enrollmentDetail.ended', {
+              done: enrollment.completed,
+              total,
+              date: format.date(held.startsAt, zone),
+            })}
+      </Text>
+    </View>
   );
 }
 
@@ -487,6 +556,7 @@ function ProgrammePage({
         }),
       )}
       assessedAt={held?.startsAt ?? null}
+      clock={enrollment.next ?? enrollment.last}
       more={
         page === 'offer' ? (
           // 006:T049: the pair's notes as the teacher last edited them, when they differ from the offer's.
@@ -542,6 +612,7 @@ function ProgrammePart({
       track={enrollment.summary.track}
       zone={zone}
       weeklyTimes={weeklyTimes === 0 ? undefined : weeklyTimes}
+      clock={enrollment.next ?? enrollment.last}
       onBookAgain={() =>
         router.push({
           pathname: TEACHER_PROFILE_ROUTE,
