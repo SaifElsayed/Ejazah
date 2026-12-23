@@ -7,13 +7,16 @@ import {
   activeTab,
   type Capsule,
   gapOf,
+  HOME,
   homeCentre,
-  homePage,
   nearestTab,
-  pageOffset,
+  NONE,
+  pageShift,
+  pagesPlace,
   pillCentre,
   pillLeft,
   settle,
+  startTurn,
 } from './tab-drag';
 
 // A 312-wide capsule of three 100-wide tabs inside its 4 px padding: centres 54, 156, 258.
@@ -87,47 +90,85 @@ describe('the active icon (FR-207: taken the moment the pill centre is within ha
   });
 });
 
-describe('the pages (FR-207: each page at (its tab centre − the pill centre) × width ÷ gap)', () => {
-  const screen = 390;
-  const gap = 102;
+describe('the pages under a drag (FR-207: each at (its tab centre − the pill centre) ÷ gap, in screens)', () => {
+  /** At rest or in a drag, with the pages at `place` and the tab `at` open. */
+  const dragged = (place: number, at = 0) => ({ place, away: 0, at, leaving: NONE, turn: 0 });
 
   it('puts the open page in place and the others a screen away, on their own side', () => {
-    expect(pageOffset(54, 54, screen, gap)).toBe(0);
-    expect(pageOffset(156, 54, screen, gap)).toBe(390);
-    expect(pageOffset(258, 54, screen, gap)).toBe(780);
+    expect(pageShift(ltr.centres, 0, dragged(54))).toBeCloseTo(0);
+    expect(pageShift(ltr.centres, 1, dragged(54))).toBeCloseTo(1);
+    expect(pageShift(ltr.centres, 2, dragged(54))).toBeCloseTo(2);
     // Right to left, the next tab sits to the left, so its page waits a screen to the left.
-    expect(pageOffset(156, 258, screen, gap)).toBe(-390);
+    expect(pageShift(rtl.centres, 1, dragged(258))).toBeCloseTo(-1);
   });
 
   it('moves the pages with the pill, the next one entering opposite to its movement', () => {
     // The pill halfway from the first tab to the second: both pages half a screen across.
-    expect(pageOffset(54, 105, screen, gap)).toBe(-195);
-    expect(pageOffset(156, 105, screen, gap)).toBe(195);
+    expect(pageShift(ltr.centres, 0, dragged(105))).toBeCloseTo(-0.5);
+    expect(pageShift(ltr.centres, 1, dragged(105))).toBeCloseTo(0.5);
   });
 });
 
-describe("home's place (FR-207: one gap past the last tab's centre, only when the drag starts on home)", () => {
-  it('is one gap beyond «استكشف», on the side of the home circle', () => {
+describe("home's place (FR-207: one gap past «استكشف»)", () => {
+  it('is on the side of the home circle', () => {
     expect(homeCentre(rtl.centres)).toBe(360);
     expect(homeCentre(ltr.centres)).toBe(-48);
   });
 
-  it('is a page only when the drag starts on home', () => {
-    expect(homePage(rtl.centres, true)).toBe(360);
-    expect(homePage(rtl.centres, false)).toBeNull();
-    expect(homePage(ltr.centres, true)).toBe(-48);
+  it('holds the pages while home is open, and lets them go to the pill as the drag leaves home', () => {
+    expect(pagesPlace(ltr, 156, 1)).toBeCloseTo(-48);
+    expect(pagesPlace(ltr, 156, 0)).toBeCloseTo(156);
+    expect(pagesPlace(ltr, 156, 0.5)).toBeCloseTo(54);
+  });
+
+  it('is a page only while home is open or being left: past an end is the page colour', () => {
+    const drag = { place: 36, away: 0, at: 0, leaving: NONE, turn: 0 };
+    expect(pageShift(ltr.centres, HOME, drag)).toBeNull();
+    expect(pageShift(ltr.centres, HOME, { ...drag, away: 0.5 })).not.toBeNull();
+    expect(pageShift(ltr.centres, HOME, { ...drag, place: -48, away: 1, at: HOME })).toBeCloseTo(0);
   });
 });
 
-describe('reduced motion (FR-207: no glide and no slide)', () => {
-  it('jumps to the target with no animation', () => {
-    const animate = jest.fn((to: number) => ({ animatedTo: to }));
-    expect(settle(true, 156, animate)).toBe(156);
-    expect(animate).not.toHaveBeenCalled();
+// T270: a press moves two pages by one screen, whatever lies between their tabs.
+describe('the pages after a press (FR-207: the open page leaves as the new one comes in beside it)', () => {
+  it('turns by one screen, the page between two tabs out of sight', () => {
+    const turn = { place: 258, away: 0, at: 2, leaving: 0, turn: 0.25 };
+    expect(pageShift(ltr.centres, 0, turn)).toBeCloseTo(-0.25);
+    expect(pageShift(ltr.centres, 2, turn)).toBeCloseTo(0.75);
+    expect(pageShift(ltr.centres, 1, turn)).toBeNull();
+    expect(pageShift(ltr.centres, HOME, turn)).toBeNull();
+    // Right to left, the same two tabs: the new page comes from the left.
+    expect(pageShift(rtl.centres, 2, turn)).toBeCloseTo(-0.75);
   });
 
-  it('animates to the target otherwise', () => {
-    const animate = jest.fn((to: number) => ({ animatedTo: to }));
-    expect(settle(false, 156, animate)).toEqual({ animatedTo: 156 });
+  it('comes from home and goes back to it on the side of its circle', () => {
+    const leaving = { place: 156, away: 0, at: 1, leaving: HOME, turn: 0.5 };
+    expect(pageShift(ltr.centres, HOME, leaving)).toBeCloseTo(-0.5);
+    expect(pageShift(ltr.centres, 1, leaving)).toBeCloseTo(0.5);
+    const back = { place: -48, away: 1, at: HOME, leaving: 1, turn: 0.5 };
+    expect(pageShift(ltr.centres, 1, back)).toBeCloseTo(0.5);
+    expect(pageShift(ltr.centres, HOME, back)).toBeCloseTo(-0.5);
+  });
+
+  it('starts from the open page at rest', () => {
+    const rest = { place: 54, away: 0, at: 0, leaving: NONE, turn: 0 };
+    expect(startTurn(ltr.centres, rest, 2)).toEqual({ leaving: 0, turn: 0 });
+  });
+
+  it('takes a second press from where the pages are, with no jump of the page that shows the most', () => {
+    const early = { place: 156, away: 0, at: 1, leaving: 0, turn: 0.25 };
+    const late = { ...early, turn: 0.75 };
+    for (const [motion, next, page] of [
+      [early, 0, 1], // back to the page it was leaving
+      [early, 2, 0],
+      [late, 2, 1],
+      [late, HOME, 1],
+    ] as const) {
+      const again = startTurn(ltr.centres, motion, next);
+      expect(again.leaving).toBe(page);
+      expect(pageShift(ltr.centres, page, { ...motion, ...again, at: next })).toBeCloseTo(
+        pageShift(ltr.centres, page, motion) ?? Number.NaN,
+      );
+    }
   });
 });

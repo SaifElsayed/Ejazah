@@ -101,6 +101,18 @@ describe('the borders', () => {
     expect(token('color.dark.border-menu')).toBe(token('palette.neutral.700'));
     expect(token('shadow.menu')).toBe('0 6px 18px rgba(28, 28, 26, 0.12)');
   });
+
+  it('give the floating tab bar its light line, seen on the dark bar and soft on the light one (T270)', () => {
+    expect(token('color.light.border-bar')).toBe('#dcdcd8');
+    expect(token('color.dark.border-bar')).toBe('#4f4f4a');
+    // The bar on the phone's dark scheme is neutral 800; the line of the Claude app's bar is 1.7:1.
+    const bar = token('phone.color.dark.surface-raised') ?? token('palette.neutral.800') ?? '';
+    expect(contrast(token('color.dark.border-bar') ?? '', bar)).toBeGreaterThanOrEqual(1.6);
+    // The open home's circle is green, its line a step deeper on light and lighter on dark.
+    expect(token('color.light.border-bar-lit')).toBe(token('palette.green.700'));
+    expect(token('color.dark.border-bar-lit')).toBe('#84d2aa');
+    expect(token('shadow.bar')).toBe('0 8px 30px var(--color-shadow-float)');
+  });
 });
 
 describe('the colours', () => {
@@ -120,12 +132,12 @@ describe('the colours', () => {
     for (const name of keys('color.light')) expect(token(`color.light.${name}`)).not.toBe(red);
   });
 
-  it('add no colour but reds and one orange: the palette is the old one plus red 400, for a danger edge 200 and 900 (T258), and orange 400 for the room’s unread dot (T267)', () => {
+  it('add no colour but reds, one orange and the two lines of the bar: the palette is the old one plus red 400, for a danger edge 200 and 900 (T258), orange 400 for the room’s unread dot (T267), and green 300 and neutral 650 for the bar’s line in dark (T270)', () => {
     expect(keys('palette.red')).toEqual(['50', '200', '400', '600', '700', '900']);
-    expect(keys('palette.green')).toEqual(['50', '100', '200', '400', '600', '700']);
+    expect(keys('palette.green')).toEqual(['50', '100', '200', '300', '400', '600', '700']);
     expect(keys('palette.gold')).toEqual(['50', '100', '200', '500', '800']);
     expect(keys('palette.orange')).toEqual(['50', '200', '400', '800']);
-    expect(keys('palette.neutral')).toHaveLength(15);
+    expect(keys('palette.neutral')).toHaveLength(16);
     expect(keys('palette')).toEqual(['green', 'gold', 'neutral', 'orange', 'red', 'google']);
   });
 });

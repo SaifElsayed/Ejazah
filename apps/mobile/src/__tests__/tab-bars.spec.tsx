@@ -64,11 +64,21 @@ describe('the tab bars', () => {
     readonly props: Record<string, unknown>;
     readonly children: readonly (Element | string)[];
   }
+  /** T270: a tab holds both its looks, the one it has not faded out. */
+  const hidden = (node: Element) => {
+    const { value } = (node.props['jestAnimatedStyle'] ?? {}) as {
+      readonly value?: { readonly opacity?: number | { readonly current: number } };
+    };
+    const opacity = value?.opacity;
+    return (typeof opacity === 'object' ? opacity.current : opacity) === 0;
+  };
   const under = (tab: unknown): Element[] => {
     const element = tab as Element;
     return [
       element,
-      ...element.children.flatMap((child) => (typeof child === 'string' ? [] : under(child))),
+      ...element.children.flatMap((child) =>
+        typeof child === 'string' || hidden(child) ? [] : under(child),
+      ),
     ];
   };
   const part = (tab: unknown, type: string, d?: string) =>
