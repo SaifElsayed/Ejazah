@@ -12,7 +12,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { type ScrollViewInstance, View } from 'react-native';
 
-import { Button, PressArea, Sheet, SheetScrollView, Text } from '../../../../design/primitives';
+import {
+  Button,
+  PressArea,
+  Sheet,
+  SheetScrollView,
+  TALL_SHEET,
+  Text,
+} from '../../../../design/primitives';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
@@ -45,7 +52,7 @@ export function DateSheet({
     setParts((current) => clampParts({ ...current, ...change }, first, last));
 
   return (
-    <Sheet open onClose={onClose} title={title}>
+    <Sheet open onClose={onClose} title={title} snapPoints={[TALL_SHEET]}>
       <View style={{ flexDirection: 'row', gap: tokens.space['2'] }}>
         <Wheel
           label={t('onboarding.profile.birthDay')}

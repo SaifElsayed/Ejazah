@@ -96,6 +96,8 @@ describe('List', () => {
       ),
       async () => {
         expect(styleOf(screen.getByText('الحساب'))['color']).toBe(colour('light', 'text-muted'));
+        // T267: a screen reader goes from group to group by their names.
+        expect(screen.getByRole('header', { name: 'الحساب' })).toBeTruthy();
         const row = screen.getByRole('button', { name: /اللغة/ });
         expect(styleOf(row)['minHeight']).toBe(tokens.size.row);
         expect(styleOf(row)['flexDirection']).toBe('row');

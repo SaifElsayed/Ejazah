@@ -177,7 +177,7 @@ const iconPaint: Readonly<Record<NonNullable<IconButtonProps['variant']>, Paint>
 };
 
 /** The touch area reaches the touch size around the drawn circle. */
-const ROUND_REACH = (size.touch - size['round-button']) / 2;
+export const ROUND_REACH = (size.touch - size['round-button']) / 2;
 
 /** An icon button with a layout adjustment of its own (the back button's start margin). */
 export function PressableIcon({
@@ -191,6 +191,8 @@ export function PressableIcon({
 }: IconButtonProps & { readonly style?: ViewStyle }) {
   const { color } = useTheme();
   const paint = iconPaint[variant];
+  // A smaller circle (the chat's) reaches further, to the same touch size.
+  const drawn = typeof style?.width === 'number' ? style.width : size['round-button'];
   return (
     <Pressable
       accessibilityRole="button"
@@ -198,7 +200,7 @@ export function PressableIcon({
       accessibilityState={{ disabled }}
       disabled={disabled}
       onPress={onPress}
-      hitSlop={ROUND_REACH}
+      hitSlop={Math.max(0, (size.touch - drawn) / 2)}
       cssInterop={false}
       style={({ pressed: down }) => [
         {

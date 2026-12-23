@@ -128,6 +128,9 @@ expo.dev (values there only, never in a file or a message):
 
 - `EXPO_PUBLIC_API_URL`, the hosted API's origin (the app stops at launch
   without it);
+- `EXPO_PUBLIC_WEB_URL`, the public site's origin (002:T267), where the app
+  opens the Terms and the privacy policy; without it they open on the API's.
+  Set it only once the site answers (`https://<domain>/privacy`);
 - `EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID`, the Web OAuth client's ID;
 - `EXPO_PUBLIC_SENTRY_DSN` and `EXPO_PUBLIC_SENTRY_ENVIRONMENT`, and the
   secrets `SENTRY_AUTH_TOKEN` and `SENTRY_ORG` («Errors: from crash to fix»);
@@ -823,19 +826,22 @@ Two more come through Sentry, whose rules for a new issue and a regression
 **The panel's host** — `deploy/Caddyfile` holds the panel's site block (research
 R-18): Caddy serves the panel's build as static files with the browser
 security headers and a closed Content Security Policy (SRS NFR-SEC-11). The
-file names its seven values as environment placeholders, so the final domain
+file names its eight values as environment placeholders, so the final domain
 needs no change to it. The steps of 12/1, on the host:
 
 1. Build the panel with the API's origin: `VITE_API_URL=https://<api host>
    pnpm --filter @ijazah/admin build` (the build lands in `apps/admin/build`;
    without the value the panel refuses to start).
-2. Set the seven values in the Caddy service's environment: `ADMIN_SITE` (the
+2. Set the eight values in the Caddy service's environment: `ADMIN_SITE` (the
    panel's host, e.g. `admin.<domain>`), `ADMIN_BUILD_ROOT` (the build's path
    on the host), `API_ORIGIN` and `STORAGE_ORIGIN` (each `https://` and a
    host, no path), `SENTRY_ORIGIN` (`https://` and the host of
    `VITE_SENTRY_DSN`, so the panel's crash reports leave the browser; unset,
    they are refused and nothing else changes), `API_SITE` (the API's host,
-   e.g. `api.<domain>`) and `API_UPSTREAM` (the API's own address, as Caddy
+   e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: the
+   Terms, the privacy policy and the deletion page answer there too, and
+   nothing else of the API's; its DNS record comes first, or Caddy cannot get
+   its certificate) and `API_UPSTREAM` (the API's own address, as Caddy
    reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.
@@ -981,7 +987,8 @@ repeated. The accounts, the keys and the payments are the owner's own steps.
      of the two;
    - the four that only a hosted server asks for: `ADMIN_ALLOWED_ORIGINS` and
      `ADMIN_PANEL_ORIGIN` (the panel), `API_PUBLIC_ORIGIN` (the API),
-     `TYPST_BIN`;
+     `TYPST_BIN`; beside them `WEB_PUBLIC_ORIGIN`, the public site, which a
+     mail's link names (unset, the API's origin);
    - the proxy (`TRUSTED_PROXY`, `TRUSTED_PROXY_ADDRESS`; `API_BIND_ADDRESS` by
      the server's shape), the documents (`STORAGE_DRIVER=s3` and the five
      `S3_*`, `S3_ENDPOINT` being the `eu` one and `S3_REGION=auto`);

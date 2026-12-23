@@ -37,7 +37,7 @@ export interface MailTermsNoticeDependencies {
   /** The admin module's reader: the values, and when `terms_version` last changed. */
   readonly settings: SettingsReader;
   readonly email: EmailPort;
-  /** The API's public origin (`API_PUBLIC_ORIGIN`), whose `/terms` the mail links; none, no mail. */
+  /** The public site's origin, else the API's (`worker.ts`), whose `/terms` the mail links; none, no mail. */
   readonly origin: string | undefined;
   /** One info line per mail sent, one error per mail failed, the switch's and the cap's lines. */
   readonly log: Pick<Logger, 'info' | 'warn' | 'error'>;

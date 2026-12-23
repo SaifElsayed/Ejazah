@@ -331,6 +331,12 @@ describe('Welcome', () => {
             screen.getByRole('button', { name: said(direction, 'auth.welcome.google') }),
           );
           expect(await screen.findByText(said(direction, 'auth.welcome.failed'))).toBeTruthy();
+          // T267: clear of the fade over the page's end.
+          let clear = screen.getByText(said(direction, 'auth.welcome.failed')).parent;
+          while (clear !== null && styleOf(clear)['paddingBottom'] !== designTokens.layout.fade) {
+            clear = clear.parent;
+          }
+          expect(clear).not.toBeNull();
           // The removed conflict sheet's title (R1 T207).
           expect(screen.queryByText(/هذا البريد له حساب|already has an account/)).toBeNull();
           expect(screen.queryByText(/كلمة المرور|password|مسجّل|registered/i)).toBeNull();

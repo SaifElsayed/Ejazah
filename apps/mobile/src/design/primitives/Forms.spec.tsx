@@ -8,7 +8,7 @@ import { fireEvent, screen } from '@testing-library/react-native';
 import { fontFamily } from '../fonts';
 import { tokens } from '../tokens';
 import { colour, inBothDirections, nodesOf, styleOf } from './__tests__/harness';
-import { Field, FileRow, Input, InputGroup, Otp, Upload } from './index';
+import { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './index';
 
 describe('Field', () => {
   it('labels its control, with the hint, or the error in the danger colour', async () => {
@@ -355,5 +355,45 @@ describe('FileRow', () => {
       },
     );
     expect(onPress).toHaveBeenCalledTimes(2);
+  });
+});
+
+// 002:T267 (PR #185 r1 M5, m2).
+describe('a number written in a low field', () => {
+  it('is not cut by the field: the stepper’s has no padding above or below it', async () => {
+    await inBothDirections(
+      () => (
+        <Stepper value={8} min={1} max={20} onChange={() => undefined} accessibilityLabel="العدد" />
+      ),
+      () => {
+        expect(styleOf(screen.getByLabelText('العدد'))).toMatchObject({
+          paddingVertical: 0,
+          includeFontPadding: false,
+          textAlignVertical: 'center',
+        });
+      },
+    );
+  });
+
+  it('takes a finger on the touch size in a row, over a lower drawn field', async () => {
+    await inBothDirections(
+      () => (
+        <Input
+          size="row"
+          value="120"
+          onChangeText={() => undefined}
+          error
+          accessibilityLabel="السعر"
+        />
+      ),
+      (rendered) => {
+        expect(styleOf(screen.getByLabelText('السعر'))['height']).toBe(tokens.size.touch);
+        const drawn = nodesOf(rendered).find(
+          (node) => styleOf(node)['height'] === tokens.size.segment,
+        );
+        expect(drawn?.props['pointerEvents']).toBe('none');
+        expect(styleOf(drawn ?? { props: {} })['borderColor']).toBe(colour('light', 'danger'));
+      },
+    );
   });
 });

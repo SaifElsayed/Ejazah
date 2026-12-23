@@ -71,7 +71,8 @@
           "url": "https://de.sentry.io/",
           "project": "ijazah-mobile"
         }
-      ]
+      ],
+      "./plugins/with-text-as-measured.js"
     ],
     "android": {
       "package": "com.ijazah.app",

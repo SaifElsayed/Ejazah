@@ -120,11 +120,11 @@ describe('the colours', () => {
     for (const name of keys('color.light')) expect(token(`color.light.${name}`)).not.toBe(red);
   });
 
-  it('add no colour but reds: the palette is the old one plus red 400 and, for a danger edge, 200 and 900 (T258)', () => {
+  it('add no colour but reds and one orange: the palette is the old one plus red 400, for a danger edge 200 and 900 (T258), and orange 400 for the room’s unread dot (T267)', () => {
     expect(keys('palette.red')).toEqual(['50', '200', '400', '600', '700', '900']);
     expect(keys('palette.green')).toEqual(['50', '100', '200', '400', '600', '700']);
     expect(keys('palette.gold')).toEqual(['50', '100', '200', '500', '800']);
-    expect(keys('palette.orange')).toEqual(['50', '200', '800']);
+    expect(keys('palette.orange')).toEqual(['50', '200', '400', '800']);
     expect(keys('palette.neutral')).toHaveLength(15);
     expect(keys('palette')).toEqual(['green', 'gold', 'neutral', 'orange', 'red', 'google']);
   });

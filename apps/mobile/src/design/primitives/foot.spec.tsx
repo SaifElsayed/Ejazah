@@ -1,12 +1,14 @@
 // T257, T258 (FR-218): what floats at the screen's edge stands clear of the phone's own bar, and a page's
 // scroll ends above the tab bar only where there is one.
 import { describe, expect, it } from '@jest/globals';
-import { renderHook } from '@testing-library/react-native';
+import { render, renderHook, screen } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context';
 
-import { TabFoot, useFloor, useScrollEnd } from './foot';
-import { space } from './style';
+import { styleOf } from './__tests__/harness';
+import { Foot, TabFoot, useFloor, useScrollEnd } from './foot';
+import { layout, space } from './style';
+import { Words } from './Text';
 
 /** The phone's insets with a bar of `bottom`; the library names its sides. */
 const insets = (bottom: number) =>
@@ -44,5 +46,23 @@ describe('useScrollEnd', () => {
       ),
     });
     expect(result.current).toBe(80 + space['5']);
+  });
+});
+
+// 002:T267 (PR #185 r1 m4): the fade lies over the page's last lines.
+describe('Foot', () => {
+  it('lets a finger through its fade to the page under it', async () => {
+    await render(
+      <Foot>
+        <Words color="text">متابعة</Words>
+      </Foot>,
+    );
+    const foot = screen.getByText('متابعة').parent?.parent ?? null;
+    const fade = foot?.children[0];
+    if (foot === null || fade === undefined || typeof fade === 'string') throw new Error('no fade');
+    expect(foot.props['pointerEvents']).toBe('box-none');
+    expect(styleOf(foot)['marginTop']).toBe(-layout.fade);
+    expect(styleOf(fade)['height']).toBe(layout.fade);
+    expect(fade.props['pointerEvents']).toBe('none');
   });
 });

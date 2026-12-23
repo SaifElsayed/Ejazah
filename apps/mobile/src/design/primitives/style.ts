@@ -28,7 +28,7 @@ export const toneColor: Readonly<Record<Tone, ColorToken>> = {
 };
 
 /**
- * T259 (FR-219, SRS DEC-171): how far a text follows the phone's own text size, by its size: small text
+ * T259 (FR-218, SRS DEC-171): how far a text follows the phone's own text size, by its size: small text
  * the most, a title the least, so the order of sizes stays and nothing is cut. `fixed` is for what
  * stands in a drawn shape: the tab bar, a count, an avatar's initials, a date tile.
  */

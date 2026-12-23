@@ -57,6 +57,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   delete process.env['EXPO_PUBLIC_API_URL'];
+  delete process.env['EXPO_PUBLIC_WEB_URL'];
 });
 
 describe('the legal pages in an in-app browser tab (R1 T208)', () => {
@@ -88,5 +89,17 @@ describe('the legal pages in an in-app browser tab (R1 T208)', () => {
       'https://api.test/privacy?lang=en&theme=dark',
     );
     expect(legalPageUrl('terms', 'ar', 'light')).toBe('https://api.test/terms?lang=ar&theme=light');
+  });
+
+  // 002:T267
+  it('opens them on the public site where the build names one', () => {
+    process.env['EXPO_PUBLIC_WEB_URL'] = 'https://site.test/';
+    expect(legalPageUrl('privacy', 'ar', 'light')).toBe(
+      'https://site.test/privacy?lang=ar&theme=light',
+    );
+    process.env['EXPO_PUBLIC_WEB_URL'] = '';
+    expect(legalPageUrl('privacy', 'ar', 'light')).toBe(
+      'https://api.test/privacy?lang=ar&theme=light',
+    );
   });
 });

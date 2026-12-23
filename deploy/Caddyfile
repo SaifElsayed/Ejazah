@@ -1,16 +1,18 @@
-# The administrator panel's host and the API's (T188, below). The panel's
+# The administrator panel's host, the API's (T188, below) and the public site's (002:T267). The panel's
 # (002:T147, W7; research R-18, «the admin surface as static
 # assets»; SRS NFR-SEC-11: the host that serves the panel's HTML sends the browser headers; the
 # owner's Q-T1 (a), 2026-11-19). Checked by tests/deploy/caddyfile.spec.ts; validated and its
 # served headers checked on the deploy days (docs/RUNBOOK.md, «Hosted deploy»).
 #
-# Six environment values, read when Caddy loads this file (the final domain is fixed before 12/6):
+# Eight environment values, read when Caddy loads this file (the final domain is fixed before 12/6):
 #   ADMIN_SITE        the panel's own address, e.g. admin.<domain>
 #   ADMIN_BUILD_ROOT  the panel's build on the host, `apps/admin/build` (`vite build`, with
 #                     VITE_API_URL set to the API's origin)
 #   API_ORIGIN        the API's origin, which the panel calls
 #   STORAGE_ORIGIN    the object storage's origin, which its signed links name
 #   API_SITE          the API's own address, e.g. api.<domain>
+#   WEB_SITE          the public site's address: <domain> itself
+#   SENTRY_ORIGIN     the origin the panel's crash reports go to; the one that may be unset
 #   API_UPSTREAM      where Caddy reaches the API: 127.0.0.1:<PORT> on the same host, the API
 #                     container's name and port on a Docker network
 
@@ -39,6 +41,25 @@
 {$API_SITE} {
 	reverse_proxy {$API_UPSTREAM} {
 		header_up X-Forwarded-For {client_ip}
+	}
+}
+
+# The public site (002:T267, the owner's word of 2026-12-23): the pages a person or a store reads,
+# the Terms, the privacy policy and the account's deletion, with the stylesheets they load, all the
+# API's own. Nothing else of the API answers here: no call, no upload, no webhook. The bare address
+# opens the privacy policy until the site has a home page.
+{$WEB_SITE} {
+	@pages path /terms /privacy /delete-account /delete-account/confirm /public/design/*
+	handle @pages {
+		reverse_proxy {$API_UPSTREAM} {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+	handle / {
+		redir * /privacy 302
+	}
+	handle {
+		respond 404
 	}
 }
 

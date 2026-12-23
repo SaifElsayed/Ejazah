@@ -7,7 +7,7 @@
 // The file is read, never run: no Caddy binary is installed for the suite. The deploy days check
 // the same file with `caddy validate` and the served headers with `curl -I` (docs/RUNBOOK.md,
 // «Hosted deploy»). The panel's site block is read, its comments set aside, and, since T188, the
-// API's site block and the proxies Caddy trusts.
+// API's site block and the proxies Caddy trusts; since 002:T267, the public site's.
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -118,6 +118,34 @@ describe('the API’s host behind Cloudflare, deploy/Caddyfile (T188)', () => {
   it('compresses nothing of the API’s, so a live stream is not held back', () => {
     expect(apiSite.length).toBeGreaterThan(0);
     expect(apiSite.filter((line) => line.startsWith('encode'))).toEqual([]);
+  });
+});
+
+// 002:T267: the legal pages on the domain itself.
+describe('the public site, deploy/Caddyfile (T267)', () => {
+  const webSite = blockAfter(joinedLines, '{$WEB_SITE} {');
+
+  it('proxies the legal pages, their stylesheets and nothing else of the API’s', () => {
+    const [pages = '', ...more] = webSite.filter((line) => line.startsWith('@pages '));
+    expect(more).toEqual([]);
+    expect(pages.split(/\s+/).slice(1)).toEqual([
+      'path',
+      '/terms',
+      '/privacy',
+      '/delete-account',
+      '/delete-account/confirm',
+      '/public/design/*',
+    ]);
+    expect(webSite.filter((line) => line.startsWith('reverse_proxy'))).toHaveLength(1);
+    const handled = blockAfter(webSite, 'handle @pages {');
+    expect(blockAfter(handled, 'reverse_proxy {$API_UPSTREAM} {')).toEqual([
+      'header_up X-Forwarded-For {client_ip}',
+    ]);
+  });
+
+  it('opens the policy at the bare address and answers 404 elsewhere', () => {
+    expect(blockAfter(webSite, 'handle / {')).toEqual(['redir * /privacy 302']);
+    expect(blockAfter(webSite, 'handle {')).toEqual(['respond 404']);
   });
 });
 

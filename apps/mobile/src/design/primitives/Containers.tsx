@@ -272,7 +272,7 @@ export function List({ header, children }: ListProps) {
   // The group's name stands over the list, on the rows' own line (`.sgt`).
   return (
     <View style={{ gap: space['2'] }}>
-      <View style={{ paddingHorizontal: space['4'] }}>
+      <View accessible accessibilityRole="header" style={{ paddingHorizontal: space['4'] }}>
         <Words variant="callout" color="text-muted">
           {header}
         </Words>

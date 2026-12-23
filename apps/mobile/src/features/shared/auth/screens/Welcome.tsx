@@ -82,9 +82,12 @@ export function Welcome() {
           </Animated.View>
         </View>
         {failure !== null ? (
-          <Banner icon={{ name: 'alert-circle' }} tone="danger">
-            {t(failure.key, failure.values)}
-          </Banner>
+          // Clear of the foot, which fades the end of the page.
+          <View style={{ paddingBottom: tokens.layout.fade }}>
+            <Banner icon={{ name: 'alert-circle' }} tone="danger">
+              {t(failure.key, failure.values)}
+            </Banner>
+          </View>
         ) : null}
       </View>
       <Animated.View style={departure.ways}>

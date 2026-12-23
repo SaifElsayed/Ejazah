@@ -223,7 +223,7 @@ describe('Icon', () => {
   });
 });
 
-describe('Text and the phone’s own text size (T258, T259; FR-219)', () => {
+describe('Text and the phone’s own text size (T258, T259; FR-218)', () => {
   it.each([
     ['caption', textCap.small],
     ['body', textCap.small],

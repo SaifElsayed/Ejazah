@@ -51,7 +51,7 @@ export {
 } from './Containers';
 export { Field, FileRow, Input, InputGroup, Otp, Stepper, Upload } from './Forms';
 export { Progress, Steps, Timeline } from './Progress';
-export { Dialog, Menu, Sheet, SheetScrollView } from './Overlays';
+export { Dialog, Menu, Sheet, SheetScrollView, TALL_SHEET } from './Overlays';
 // 002:T263: a person's photo over the whole screen.
 export { PhotoViewer } from './PhotoViewer';
 export {

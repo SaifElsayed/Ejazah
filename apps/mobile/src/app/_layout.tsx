@@ -7,8 +7,8 @@
 // and the application's status for an applicant), and the device's zone is reported once per
 // launch when it is one a person lives by and differs from the account's (FR-131, FR-AUTH-10; the
 // server keeps a zone chosen by hand). The routes are a stack: `time-zone` and `terms` are modals
-// whose back arrow dismisses (screens.md "Routing"); the sign-in screens and the two modals take the
-// device's insets here, the tab groups in their own layouts.
+// whose back arrow dismisses (screens.md "Routing"); the two modals take the device's insets here,
+// the sign-in screens and the tab groups in their own layouts.
 //
 // T074: `restricted` and `verify-identity` sit outside the role groups and take the insets here.
 //
@@ -253,7 +253,7 @@ function Landing({ children }: { readonly children: ReactNode }) {
   );
 }
 
-/** The stack of every route; the modals and the sign-in screens take the device's insets. */
+/** The stack of every route; the modals and the landings take the device's insets. */
 function Routes() {
   const insets = useSafeAreaInsets();
   const { scheme, color } = useTheme();
@@ -282,7 +282,6 @@ function Routes() {
   return (
     <NavigationThemeProvider value={navigationTheme(scheme)}>
       <Stack screenOptions={{ headerShown: false, ...transitions.card }}>
-        <Stack.Screen name="(auth)" options={framed} />
         <Stack.Screen name="restricted" options={framed} />
         <Stack.Screen name="verify-identity" options={framed} />
         <Stack.Screen name="time-zone" options={modal} />

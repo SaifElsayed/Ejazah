@@ -6,7 +6,14 @@ import { describe, expect, it, jest } from '@jest/globals';
 import { render } from '@testing-library/react-native';
 import type { ReactNode } from 'react';
 
+import { tokens } from '../design/tokens';
 import AuthLayout from '../app/(auth)/_layout';
+
+const mockInsets = { top: 24, bottom: 48 };
+jest.mock('react-native-safe-area-context', () => ({
+  ...jest.requireActual<object>('react-native-safe-area-context'),
+  useSafeAreaInsets: () => mockInsets,
+}));
 
 const mockScreens: { readonly name: string; readonly options?: unknown }[] = [];
 let mockStackOptions: unknown;
@@ -32,6 +39,18 @@ describe('the (auth) stack', () => {
   it('fades the email sign-in in and draws no header', async () => {
     await render(<AuthLayout />);
     expect(mockScreens).toEqual([{ name: 'email-sign-in', options: { animation: 'fade' } }]);
-    expect(mockStackOptions).toEqual({ headerShown: false, animation: 'default' });
+    expect(mockStackOptions).toMatchObject({ headerShown: false, animation: 'default' });
+  });
+
+  // 002:T267 (PR #185 r1 M6): inside the page, where the keyboard's avoidance measures.
+  it('gives each page the device’s insets itself', async () => {
+    await render(<AuthLayout />);
+    expect(mockStackOptions).toMatchObject({
+      contentStyle: {
+        paddingTop: mockInsets.top,
+        paddingBottom: mockInsets.bottom,
+        backgroundColor: tokens.color.light.bg,
+      },
+    });
   });
 });

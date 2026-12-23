@@ -46,8 +46,8 @@ describe('formatters', () => {
   });
 
   it('formats a time with the locale day period', () => {
-    expect(formatTime(instant, cairo, 'ar')).toBe('10:02 ص');
-    expect(formatTime(instant, cairo, 'en')).toBe('10:02 AM');
+    expect(formatTime(instant, cairo, 'ar')).toBe('10:02\u00a0ص');
+    expect(formatTime(instant, cairo, 'en')).toBe('10:02\u00a0AM');
   });
 
   it('formats a weekday and a date', () => {
@@ -88,10 +88,10 @@ describe('formatters', () => {
   });
 
   it('formats a wall-clock time of no zone as the boards draw it (T022)', () => {
-    expect(formatWallClock('10:00', 'ar')).toBe('10:00 ص');
-    expect(formatWallClock('20:15', 'ar')).toBe('8:15 م');
-    expect(formatWallClock('00:00', 'en')).toBe('12:00 AM');
-    expect(formatWallClock('23:45', 'en')).toBe('11:45 PM');
+    expect(formatWallClock('10:00', 'ar')).toBe('10:00\u00a0ص');
+    expect(formatWallClock('20:15', 'ar')).toBe('8:15\u00a0م');
+    expect(formatWallClock('00:00', 'en')).toBe('12:00\u00a0AM');
+    expect(formatWallClock('23:45', 'en')).toBe('11:45\u00a0PM');
     expect(() => formatWallClock('24:00', 'en')).toThrow(RangeError);
   });
 

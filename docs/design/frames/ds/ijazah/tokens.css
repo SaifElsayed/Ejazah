@@ -29,6 +29,7 @@
   --palette-neutral-1000: #000000;
   --palette-orange-50: #fdf1e3;
   --palette-orange-200: #f2d2a8;
+  --palette-orange-400: #ff9f43;
   --palette-orange-800: #8a4b08;
   --palette-red-50: #fbeaea;
   --palette-red-200: #e2a5a3;
@@ -72,6 +73,7 @@
   --color-warning-subtle: #fdf1e3;
   --color-warning-border: #f2d2a8;
   --color-warning-text: #8a4b08;
+  --color-unread: #ff9f43;
   --color-danger: #b3261e;
   --color-danger-subtle: #fbeaea;
   --color-danger-border: #e2a5a3;
@@ -319,6 +321,7 @@
   --color-warning-subtle: #1f1f1c;
   --color-warning-border: #8a4b08;
   --color-warning-text: #f2d2a8;
+  --color-unread: #ff9f43;
   --color-danger: #ea6b62;
   --color-danger-subtle: #1f1f1c;
   --color-danger-border: #663a34;

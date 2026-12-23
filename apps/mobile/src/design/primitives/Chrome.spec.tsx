@@ -543,6 +543,57 @@ describe('TabBar', () => {
     );
   });
 
+  // 002:T267 (PR #185 r1 m4, m5).
+  it('opens the tab under a tap that never moves, and none when the system takes the touch away', async () => {
+    fakeClock();
+    for (const [state, opened] of [
+      [State.FAILED, [[routeOf('حسابي')]]],
+      [State.CANCELLED, []],
+    ] as const) {
+      await inBothDirections(
+        () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/discovery" />,
+        async (rendered, direction) => {
+          await lay(direction);
+          await flush(0);
+          await act(() => {
+            fireGestureHandler(getByGestureTestId(DRAG), [
+              { state: State.BEGAN, x: centreOf(direction, 2) },
+              { state, x: centreOf(direction, 2) },
+            ]);
+          });
+          await flush(500);
+          expect(mockNavigate.mock.calls).toEqual(opened);
+          expect(pillX(rendered)).toBeCloseTo(
+            centreOf(direction, opened.length === 0 ? 0 : 2) - 50,
+          );
+          mockNavigate.mockReset();
+        },
+      );
+    }
+  });
+
+  it('goes home on a press while the pill still glides, and never opens the tab it was gliding to', async () => {
+    fakeClock();
+    await inBothDirections(
+      () => <TabBar home={home} items={items} activeRoute="/(student)/(tabs)/discovery" />,
+      async (_rendered, direction) => {
+        await lay(direction);
+        await flush(0);
+        await act(() => {
+          fireGestureHandler(getByGestureTestId(DRAG), [
+            { state: State.BEGAN, x: centreOf(direction, 2) },
+            { state: State.FAILED, x: centreOf(direction, 2) },
+          ]);
+        });
+        await flush(100);
+        await fireEvent.press(screen.getByRole('tab', { name: home.label }));
+        await flush(600);
+        expect(mockNavigate.mock.calls).toEqual([[home.route]]);
+        mockNavigate.mockReset();
+      },
+    );
+  });
+
   it("leaves home softly: the circle's green fades out while the pill fades in (T213)", async () => {
     fakeClock();
     await inBothDirections(
@@ -666,6 +717,10 @@ describe('SearchRow', () => {
         await fireEvent.changeText(screen.getByPlaceholderText('ابحث عن معلم'), 'أحمد');
         expect(screen.getByText('2')).toBeTruthy();
         const name = direction === 'rtl' ? 'الفلاتر · 2 مفعّلة' : 'Filters · 2 active';
+        const filter = screen.getByLabelText(name, { normalizer: unmarked });
+        expect(
+          tokens.size['control-md'] + 2 * Number(filter.props['hitSlop']),
+        ).toBeGreaterThanOrEqual(tokens.size.touch);
         await fireEvent.press(screen.getByLabelText(name, { normalizer: unmarked }));
       },
     );

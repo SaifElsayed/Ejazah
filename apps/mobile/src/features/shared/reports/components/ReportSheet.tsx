@@ -16,6 +16,7 @@ import {
   List,
   Sheet,
   SheetScrollView,
+  TALL_SHEET,
   Text,
 } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
@@ -67,7 +68,12 @@ export function ReportSheet({
   }
 
   return (
-    <Sheet open onClose={onClose} title={received ? t('common.toast.reportSent') : title}>
+    <Sheet
+      open
+      onClose={onClose}
+      title={received ? t('common.toast.reportSent') : title}
+      snapPoints={[TALL_SHEET]}
+    >
       {received ? (
         <View style={{ gap: tokens.space['4'] }}>
           <Text variant="callout" tone="muted">
@@ -78,6 +84,7 @@ export function ReportSheet({
       ) : (
         <>
           <SheetScrollView
+            style={{ flexGrow: 0, flexShrink: 1 }}
             keyboardShouldPersistTaps="handled"
             contentContainerStyle={{ gap: tokens.space['4'] }}
           >

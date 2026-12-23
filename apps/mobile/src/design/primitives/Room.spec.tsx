@@ -68,7 +68,7 @@ describe('CallButton (crBtn)', () => {
         const dot = nodesOf(rendered).find(
           (node) =>
             styleOf(node)['width'] === tokens.size.dot &&
-            styleOf(node)['backgroundColor'] === colour('light', 'accent'),
+            styleOf(node)['backgroundColor'] === colour('light', 'unread'),
         );
         expect(styleOf(dot ?? { props: {} })).toMatchObject({ position: 'absolute' });
         expect(styleOf(dot ?? { props: {} })['end']).toBeDefined();

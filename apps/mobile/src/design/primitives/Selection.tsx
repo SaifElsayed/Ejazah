@@ -135,6 +135,8 @@ export interface CategoryTabsProps extends Required<Accessible> {
 
 /** T258: the track of a segmented control and of the category tabs is 40, its options 34 (`.segmented`). */
 const TRACK_INSET = (size['control-md'] - size.segment) / 2;
+/** How far the tabs' scroll reaches past its drawn track, above it and below. */
+const TRACK_REACH = (size.touch - size['control-md']) / 2;
 /** An option's touch area reaches the touch size, above and below. */
 const OPTION_REACH = (size.touch - size.segment) / 2;
 /** The chosen option's fill on the track: white in light mode, a lighter grey in dark. */
@@ -341,67 +343,83 @@ export function CategoryTabs({ tabs, value, onChange, accessibilityLabel }: Cate
   return (
     // One track the width of the page, its tabs sharing it; they scroll sideways in it when they are
     // wider than it (`.category-tabs`).
-    <ScrollView
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{
-        flexGrow: 0,
-        borderRadius: radius.full,
-        backgroundColor: color['surface-strong'],
-      }}
-      contentContainerStyle={{ flexGrow: 1, padding: TRACK_INSET }}
-    >
+    // The scroll is as tall as a touch and the track drawn behind it lower: a scroll cuts what
+    // reaches out of it, the tabs' touch area too.
+    <View style={{ height: size.touch, marginVertical: -TRACK_REACH }}>
       <View
-        accessibilityRole="tablist"
-        accessibilityLabel={accessibilityLabel}
-        style={{ flexGrow: 1, flexDirection: 'row' }}
+        pointerEvents="none"
+        style={{
+          position: 'absolute',
+          top: TRACK_REACH,
+          bottom: TRACK_REACH,
+          start: 0,
+          end: 0,
+          borderRadius: radius.full,
+          backgroundColor: color['surface-strong'],
+        }}
+      />
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        style={{ flexGrow: 0, borderRadius: radius.full }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          alignItems: 'center',
+          paddingHorizontal: TRACK_INSET,
+        }}
       >
-        {tabs.map((tab) => {
-          const selected = tab.value === value;
-          return (
-            <Pressable
-              key={tab.value}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              onPress={() => onChange(tab.value)}
-              hitSlop={{ top: OPTION_REACH, bottom: OPTION_REACH }}
-              cssInterop={false}
-              style={({ pressed: down }) => [
-                {
-                  flexDirection: 'row',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  flexGrow: 1,
-                  gap: space['1'],
-                  minWidth: size.touch,
-                  height: size.segment,
-                  paddingHorizontal: space['3'],
-                  borderRadius: radius.full,
-                  backgroundColor: selected ? color[chosenFill(scheme)] : 'transparent',
-                },
-                selected ? { boxShadow: shadow('sm', color) } : null,
-                down ? pressed : null,
-              ]}
-            >
-              <Words
-                variant="callout"
-                cap={textCap.button}
-                weight={selected ? 'bold' : 'regular'}
-                color={selected ? 'text' : 'text-muted'}
-                numberOfLines={1}
+        <View
+          accessibilityRole="tablist"
+          accessibilityLabel={accessibilityLabel}
+          style={{ flexGrow: 1, flexDirection: 'row' }}
+        >
+          {tabs.map((tab) => {
+            const selected = tab.value === value;
+            return (
+              <Pressable
+                key={tab.value}
+                accessibilityRole="tab"
+                accessibilityState={{ selected }}
+                onPress={() => onChange(tab.value)}
+                hitSlop={{ top: OPTION_REACH, bottom: OPTION_REACH }}
+                cssInterop={false}
+                style={({ pressed: down }) => [
+                  {
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexGrow: 1,
+                    gap: space['1'],
+                    minWidth: size.touch,
+                    height: size.segment,
+                    paddingHorizontal: space['3'],
+                    borderRadius: radius.full,
+                    backgroundColor: selected ? color[chosenFill(scheme)] : 'transparent',
+                  },
+                  selected ? { boxShadow: shadow('sm', color) } : null,
+                  down ? pressed : null,
+                ]}
               >
-                {tab.label}
-              </Words>
-              {tab.count === undefined ? null : (
-                <Words variant="micro" color="text-subtle">
-                  {format.number(tab.count)}
+                <Words
+                  variant="callout"
+                  cap={textCap.button}
+                  weight={selected ? 'bold' : 'regular'}
+                  color={selected ? 'text' : 'text-muted'}
+                  numberOfLines={1}
+                >
+                  {tab.label}
                 </Words>
-              )}
-            </Pressable>
-          );
-        })}
-      </View>
-    </ScrollView>
+                {tab.count === undefined ? null : (
+                  <Words variant="micro" color="text-subtle">
+                    {format.number(tab.count)}
+                  </Words>
+                )}
+              </Pressable>
+            );
+          })}
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
@@ -533,8 +551,13 @@ export function Picker<Value extends string = string>({
         />
       )}
       {/* T137: the options scroll past the list's height; a tap with the search's keyboard open
-          chooses rather than only closing the keyboard. */}
-      <ScrollView style={{ maxHeight: size['media-preview'] }} keyboardShouldPersistTaps="handled">
+          chooses rather than only closing the keyboard. T267: in a page or a sheet that scrolls
+          too, a finger on the list moves the list. */}
+      <ScrollView
+        nestedScrollEnabled
+        style={{ maxHeight: size['media-preview'] }}
+        keyboardShouldPersistTaps="handled"
+      >
         {shown.length === 0 ? null : (
           <List>
             {shown.map((option) => (

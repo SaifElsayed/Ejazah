@@ -45,6 +45,7 @@ export const tokens = {
     orange: {
       '50': '#fdf1e3',
       '200': '#f2d2a8',
+      '400': '#ff9f43',
       '800': '#8a4b08',
     },
     red: {
@@ -96,6 +97,7 @@ export const tokens = {
       'warning-subtle': '#fdf1e3',
       'warning-border': '#f2d2a8',
       'warning-text': '#8a4b08',
+      unread: '#ff9f43',
       danger: '#b3261e',
       'danger-subtle': '#fbeaea',
       'danger-border': '#e2a5a3',
@@ -162,6 +164,7 @@ export const tokens = {
       'warning-subtle': '#1f1f1c',
       'warning-border': '#8a4b08',
       'warning-text': '#f2d2a8',
+      unread: '#ff9f43',
       danger: '#ea6b62',
       'danger-subtle': '#1f1f1c',
       'danger-border': '#663a34',

@@ -23,8 +23,8 @@
 //
 // THE MAIL (`mail/terms-notice-mail.ts`): the version, the effective day in the account's zone
 // (`terms-notice.ts`'s instant, `localDateIn`), the page's link. Without the page's address
-// (`API_PUBLIC_ORIGIN`) the run sends nothing (one warn line), as a notice without its link says
-// too little.
+// (`WEB_PUBLIC_ORIGIN`, else `API_PUBLIC_ORIGIN`) the run sends nothing (one warn line), as a
+// notice without its link says too little.
 //
 // IDEMPOTENT (R-API-14): a second run finds every account mailed for the version and reads past it.
 import { localDateIn } from '@ijazah/time';
@@ -95,7 +95,7 @@ export interface TermsNoticeSweepDependencies {
   readonly settings: SettingsReader;
   readonly email: EmailPort;
   readonly log: Pick<Logger, 'info' | 'warn' | 'error'>;
-  /** The Terms page's origin-qualified address (`API_PUBLIC_ORIGIN` + `/terms`); none, no mail. */
+  /** The Terms page's origin-qualified address (the site's origin, else the API's, + `/terms`); none, no mail. */
   readonly termsUrl: string | undefined;
   /** How many candidates a page reads at most. */
   readonly pageSize: number;

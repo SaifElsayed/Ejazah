@@ -42,6 +42,36 @@ afterEach(() => {
   else process.env[VARIABLE] = before;
 });
 
+// 002:T267 (PR #185 r1 M2): Android 15 breaks a text's lines by its letters' bounds, React Native
+// measures them by their advances; the app's theme keeps the two the same.
+describe('the text drawn as it was measured', () => {
+  it('is a plugin of the app’s, and sets the theme’s item for Android 15 on', async () => {
+    const PLUGIN = './plugins/with-text-as-measured.js';
+    expect(app.expo.plugins).toContain(PLUGIN);
+    const plugin = require('../../plugins/with-text-as-measured.js') as (config: object) => {
+      mods: { android: { styles: (config: object) => Promise<{ modResults: unknown }> } };
+    };
+    const config = plugin({ name: 'Ijazah', slug: 'ijazah' });
+    const { modResults } = await config.mods.android.styles({
+      ...config,
+      modRequest: { nextMod: async (next: object) => next },
+      modResults: { resources: { style: [{ $: { name: 'AppTheme' }, item: [] }] } },
+    });
+    expect(modResults).toEqual({
+      resources: expect.objectContaining({
+        style: [
+          {
+            $: { name: 'AppTheme' },
+            item: [
+              { $: { name: 'android:useBoundsForWidth', 'tools:targetApi': '35' }, _: 'false' },
+            ],
+          },
+        ],
+      }),
+    });
+  });
+});
+
 describe('the app configuration', () => {
   it('is app.json’s as it stands, naming no Firebase file, without the variable', () => {
     const config = load()({ config: staticConfig() });

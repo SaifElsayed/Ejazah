@@ -266,6 +266,7 @@ describe('Picker', () => {
         expect(scroller).not.toBeNull();
         expect(styleOf(scroller ?? { props: {} })['maxHeight']).toBe(tokens.size['media-preview']);
         expect(scroller?.props['keyboardShouldPersistTaps']).toBe('handled');
+        expect(scroller?.props['nestedScrollEnabled']).toBe(true);
         expect(scrollerOf(screen.getByPlaceholderText('ابحث'))).toBeNull();
         await fireEvent.press(screen.getByRole('radio', { name: /مادة 8/ }));
       },
@@ -452,6 +453,10 @@ describe('CategoryTabs', () => {
         expect(tokens.size.segment + reach.top + reach.bottom).toBeGreaterThanOrEqual(
           tokens.size.touch,
         );
+        // A scroll cuts what reaches out of it, so it is itself as tall as a touch (T267).
+        let box: typeof list | null = scrollerOf(list);
+        while (box !== null && styleOf(box)['height'] === undefined) box = box.parent;
+        expect(styleOf(box ?? { props: {} })['height']).toBe(tokens.size.touch);
         expect(styleOf(screen.getByText('الكل'))).toMatchObject({
           color: colour('light', 'text'),
           fontWeight: tokens.font.weight.bold,

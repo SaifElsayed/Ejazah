@@ -19,6 +19,7 @@ import {
   fireGestureHandler,
   getByGestureTestId,
 } from 'react-native-gesture-handler/jest-utils';
+import { type EdgeInsets, SafeAreaInsetsContext } from 'react-native-safe-area-context';
 import type { TestInstance } from 'test-renderer';
 
 import { tokens } from '../tokens';
@@ -30,7 +31,7 @@ import {
   renderIn,
   styleOf,
 } from './__tests__/harness';
-import { Button, Dialog, Input, Menu, Sheet, SheetScrollView, Text } from './index';
+import { Button, Card, Dialog, Input, Menu, Sheet, SheetScrollView, Text } from './index';
 import { TALL_SHEET } from './Overlays';
 import { shadow } from './style';
 
@@ -124,6 +125,63 @@ describe('Sheet', () => {
         expect(scrolls('اختر موعدك')).toBe(false);
         expect(scrolls('مرتان أسبوعيًا')).toBe(false);
         expect(scrolls('متابعة')).toBe(false);
+      },
+    );
+  });
+
+  // 002:T267 (PR #185 r1 M4, M8).
+  it('scrolls whatever it holds, its title and ✕ kept, and never reaches the phone’s top bar', async () => {
+    const TOP = 24;
+    const insets = Object.fromEntries([
+      ...['left', 'right', 'bottom'].map((side) => [side, 0]),
+      ['top', TOP],
+    ]) as unknown as EdgeInsets;
+    await inBothDirections(
+      () => (
+        <SafeAreaInsetsContext.Provider value={insets}>
+          <Sheet open title="العنوان" onClose={() => undefined}>
+            <Text>طويل</Text>
+          </Sheet>
+        </SafeAreaInsetsContext.Provider>
+      ),
+      (rendered) => {
+        const above = (text: string, found: (node: TestInstance) => boolean) => {
+          let node = screen.getByText(text).parent;
+          while (node !== null && !found(node)) node = node.parent;
+          return node;
+        };
+        const isScroll = (node: TestInstance) => node.type === 'RCTScrollView';
+        expect(styleOf(above('طويل', isScroll) ?? { props: {} })['flexShrink']).toBe(1);
+        expect(above('العنوان', isScroll)).toBeNull();
+        const sheet = nodesOf(rendered).find(
+          (node) => styleOf(node)['borderRadius'] === tokens.radius.sheet,
+        );
+        expect(styleOf(sheet ?? { props: {} })).toMatchObject({
+          flexShrink: 1,
+          maxHeight: TALL_SHEET * Dimensions.get('window').height,
+        });
+        const held = above('طويل', (node) => styleOf(node)['marginTop'] !== undefined);
+        expect(styleOf(held ?? { props: {} })).toMatchObject({
+          flexShrink: 1,
+          marginTop: TOP + tokens.space['1'],
+        });
+      },
+    );
+  });
+
+  it('keeps its words’ size when opened from inside a card', async () => {
+    await inBothDirections(
+      () => (
+        <Card>
+          <Text>في البطاقة</Text>
+          <Sheet open title="العنوان" onClose={() => undefined}>
+            <Text>في النافذة</Text>
+          </Sheet>
+        </Card>
+      ),
+      () => {
+        expect(styleOf(screen.getByText('في النافذة'))['fontSize']).toBe(tokens.text.body.size);
+        expect(styleOf(screen.getByText('في البطاقة'))['fontSize']).not.toBe(tokens.text.body.size);
       },
     );
   });

@@ -75,7 +75,7 @@ describe('the Terms notice sweep, registered in the worker (R1 T205 as amended)'
       database: 'database',
       settings: 'settings',
       email: 'ports.email',
-      origin: 'config.API_PUBLIC_ORIGIN',
+      origin: 'config.WEB_PUBLIC_ORIGIN ?? config.API_PUBLIC_ORIGIN',
       log: 'log',
     });
   });

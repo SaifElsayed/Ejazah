@@ -356,6 +356,13 @@ describe('a text sent (T045, FR-488, FR-491)', () => {
           backgroundColor: tokens.color.light['surface-raised'],
         });
         expect(styleOf(field(direction))['borderWidth']).toBe(0);
+        // T267: the smaller circles reach the touch size.
+        for (const name of ['chat.a11y.send', 'chat.thread.attach'] as const) {
+          const button = screen.getByLabelText(said(direction, name));
+          expect(Number(styleOf(button)['width']) + 2 * Number(button.props['hitSlop'])).toBe(
+            tokens.size.touch,
+          );
+        }
         const names = (node: TestInstance): string[] =>
           node.children.flatMap((child) =>
             typeof child === 'string'

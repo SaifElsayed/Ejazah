@@ -52,7 +52,7 @@ export function CredentialRow({
         />
       }
       label={
-        <View style={{ flex: 1, minWidth: 0, gap: tokens.space.half }}>
+        <View style={{ gap: tokens.space.half }}>
           <Text weight="medium">
             {byRiwaya ? t('common.format.ijazahIn', { riwaya: name }) : name}
           </Text>

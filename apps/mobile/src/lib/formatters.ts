@@ -256,7 +256,7 @@ export function formatWallClock(time: string, locale: Locale): string {
   if (read.toISOString().slice('2000-01-01T'.length, '2000-01-01THH:MM'.length) !== time) {
     throw new RangeError(`formatters: "${time}" is not a time of day`);
   }
-  return dateTime(locale, 'UTC', { hour: 'numeric', minute: '2-digit' }).format(read);
+  return unbroken(dateTime(locale, 'UTC', { hour: 'numeric', minute: '2-digit' }).format(read));
 }
 
 /** The day of the week (0 = Sunday) `instant` falls on in `timeZone` (T022, today's block). */
@@ -269,7 +269,14 @@ export function weekdayIn(instant: string, timeZone: string): number {
 
 /** The time with the locale's day period: «10:02 ص», "10:02 AM". */
 export function formatTime(instant: string, timeZone: string, locale: Locale): string {
-  return dateTime(locale, timeZone, { hour: 'numeric', minute: '2-digit' }).format(parse(instant));
+  return unbroken(
+    dateTime(locale, timeZone, { hour: 'numeric', minute: '2-digit' }).format(parse(instant)),
+  );
+}
+
+/** The day period never stands alone on the next line: the space before it does not break. */
+function unbroken(time: string): string {
+  return time.replace(/\s/gu, '\u00a0');
 }
 
 /**

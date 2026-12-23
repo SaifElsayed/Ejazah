@@ -1,5 +1,12 @@
 import { createContext, useContext, useState } from 'react';
-import { Pressable, TextInput, View, type KeyboardTypeOptions, type TextStyle } from 'react-native';
+import {
+  Pressable,
+  TextInput,
+  View,
+  type KeyboardTypeOptions,
+  type TextStyle,
+  type ViewStyle,
+} from 'react-native';
 
 import { useLocale, useT } from '../../i18n';
 import { fontFamily } from '../fonts';
@@ -263,12 +270,12 @@ export function Input(props: InputProps) {
     ...(ltr ? { writingDirection: 'ltr' } : {}),
     ...(height === 'row'
       ? {
+          // The writing takes the touch size; the field drawn behind it is lower (`rowField`).
           minWidth: size['row-input'],
-          height: size.segment,
+          height: size.touch,
           paddingHorizontal: space['2'],
-          borderColor: invalid ? color.danger : focused ? color.primary : 'transparent',
-          borderRadius: radius.md,
-          backgroundColor: color['surface-strong'],
+          borderWidth: 0,
+          backgroundColor: 'transparent',
           textAlign: 'center',
         }
       : {}),
@@ -284,7 +291,7 @@ export function Input(props: InputProps) {
         }
       : {}),
   };
-  return (
+  const written = (
     <TextInput
       {...controlProps(props, props.accessibilityLabel ?? field.label)}
       {...touch}
@@ -294,6 +301,23 @@ export function Input(props: InputProps) {
       onBlur={() => setFocused(false)}
       style={style}
     />
+  );
+  if (height !== 'row') return written;
+  const rowField: ViewStyle = {
+    position: 'absolute',
+    start: 0,
+    end: 0,
+    height: size.segment,
+    borderWidth: invalid ? border.selected : focused ? border['field-focus'] : border.hairline,
+    borderColor: invalid ? color.danger : focused ? color.primary : 'transparent',
+    borderRadius: radius.md,
+    backgroundColor: color['surface-strong'],
+  };
+  return (
+    <View style={{ justifyContent: 'center' }}>
+      <View pointerEvents="none" style={rowField} />
+      {written}
+    </View>
   );
 }
 
@@ -584,6 +608,7 @@ export function Stepper({ value, min, max, onChange, accessibilityLabel }: Stepp
         keyboardType="number-pad"
         maxFontSizeMultiplier={textCap.small}
         style={{
+          ...ONE_LINE,
           flex: 1,
           height: size['control-md'],
           paddingHorizontal: space['4'],

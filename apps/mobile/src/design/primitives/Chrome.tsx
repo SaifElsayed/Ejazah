@@ -41,7 +41,7 @@ import { useDirection } from '../../lib/direction';
 import { useFormatters } from '../../lib/formatters';
 import { useTheme } from '../theme';
 import type { ColorScheme, ColorToken } from '../tokens';
-import { PressableIcon, TextLink } from './Button';
+import { PressableIcon, ROUND_REACH, TextLink } from './Button';
 import { Avatar } from './Containers';
 import { Foot, TabFoot, useFloor } from './foot';
 import { InputGroup } from './Forms';
@@ -297,6 +297,7 @@ function Tab({
   active,
   style,
   onLayout,
+  onPressed,
   children,
 }: {
   readonly route: string;
@@ -304,6 +305,8 @@ function Tab({
   readonly active: boolean;
   readonly style: ViewStyle;
   readonly onLayout?: (event: LayoutChangeEvent) => void;
+  /** Called before the press goes anywhere. */
+  readonly onPressed?: () => void;
   readonly children: Content;
 }) {
   return (
@@ -312,6 +315,7 @@ function Tab({
       accessibilityLabel={label}
       accessibilityState={{ selected: active }}
       onPress={() => {
+        onPressed?.();
         if (!active) router.navigate(route as never);
       }}
       onLayout={onLayout}
@@ -568,6 +572,15 @@ function Bar({
         })
     );
   }, [capsule, reduced, open, activeRoute, go, finger, touch, shown, rested]);
+  // A press on home while the pill still glides to a tab: the later press wins, so the glide ends
+  // here and the tab it was going to never opens.
+  const dropGlide = () => {
+    if (capsule === null || rested.value) return;
+    rested.value = true;
+    finger.value = open < 0 ? homeCentre(capsule.centres) : (capsule.centres[open] ?? 0);
+    shown.value = open < 0 ? 0 : 1;
+    setLeft(null);
+  };
   const pillStyle = useAnimatedStyle(
     () => ({
       opacity: shown.value,
@@ -594,6 +607,7 @@ function Bar({
           route={home.route}
           label={home.label}
           active={atHome}
+          onPressed={dropGlide}
           style={{
             ...floating,
             width: capsuleSize,
@@ -804,6 +818,7 @@ export function SearchRow({ value, onChangeText, placeholder, filters }: SearchR
               : t('common.a11y.filters')
           }
           onPress={filters.onPress}
+          hitSlop={ROUND_REACH}
           cssInterop={false}
           style={({ pressed: down }) => [
             {
@@ -924,7 +939,8 @@ function HeaderBar({
     <View
       style={{
         flexShrink: 0,
-        height: layout.header,
+        // A second line under the name grows the bar; the name never leaves it.
+        minHeight: layout.header,
         paddingHorizontal: layout.gutter,
         flexDirection: 'row',
         alignItems: 'center',

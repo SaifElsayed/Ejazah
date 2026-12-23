@@ -107,6 +107,8 @@ const SHARED = new Set([
   'chat',
   'notifications',
   'time-zone',
+  // T234's page, chosen from «حسابي»; `session.spec.ts` holds this list against the route files.
+  'language',
   'terms',
   'privacy',
   'verify-identity',

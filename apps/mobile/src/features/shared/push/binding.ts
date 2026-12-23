@@ -57,6 +57,10 @@ export const expoPush: PushBinding = {
       name: t('notifications.channel.default'),
       importance: Notifications.AndroidImportance.DEFAULT,
     });
+    // 002:T267 (PR #185 r1 m12): once refused for good the system shows no prompt, yet asking still
+    // puts its unseen window over the screen for a moment, which takes a press or a back.
+    const now = await Notifications.getPermissionsAsync();
+    if (now.granted || !now.canAskAgain) return now.granted;
     return (await Notifications.requestPermissionsAsync()).granted;
   },
   async token() {

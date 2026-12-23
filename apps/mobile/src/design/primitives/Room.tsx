@@ -102,7 +102,7 @@ export function CallButton({
               width: size.dot,
               height: size.dot,
               borderRadius: radius.full,
-              backgroundColor: color.accent,
+              backgroundColor: color.unread,
             }}
           />
         ) : null}

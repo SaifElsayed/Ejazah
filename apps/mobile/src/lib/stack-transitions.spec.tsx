@@ -152,7 +152,8 @@ describe.each(STACKS)('the pushed screens of %s', (_name, Layout) => {
       expect(mockStackOptions).toMatchObject({ headerShown: false, animation: pushed(device) });
       // The duration, the swipe back and the system's back stay the platform's.
       expect(Object.keys(mockStackOptions ?? {}).sort()).toEqual(
-        Layout === CheckoutLayout
+        // These two groups' pages take the device's insets in the page itself (T267).
+        Layout === CheckoutLayout || Layout === AuthLayout
           ? ['animation', 'contentStyle', 'headerShown']
           : ['animation', 'headerShown'],
       );

@@ -1,10 +1,13 @@
 // R1 T208 (SRS DEC-143; FR-AUTH-11, NFR-COMP-2 as amended; FR-127 as amended): the Terms and the
 // privacy policy open in an in-app browser tab (`expo-web-browser`), not a modal page or a WebView.
-// The tab shows the API's own pages (`GET /terms`, `GET /privacy`, T051 and R3 T185), asked for in
+// The tab shows the server's own pages (`GET /terms`, `GET /privacy`, T051 and R3 T185), asked for in
 // the app's language and scheme (T105's `&theme=`), so the text a person accepts is the one the
 // server holds. Every link pushes the `terms` or `privacy` route (`app/terms.tsx`, `privacy.tsx`),
 // and the route opens the tab and leaves itself (`useLegalPageRoute`); a screen that cannot push a
 // route (R1 T205's landing, drawn in place of every route) opens the tab itself (`useOpenLegalPage`).
+//
+// 002:T267 (the owner, 2026-12-23): on the public site's address (`EXPO_PUBLIC_WEB_URL`), not the
+// API's; a build that names no site opens the API's, where the same pages answer.
 import { router } from 'expo-router';
 import { useCallback, useEffect, useRef } from 'react';
 
@@ -17,9 +20,15 @@ import { destinationFor, getSession } from './session';
 
 export type LegalPage = 'terms' | 'privacy';
 
-/** The API's page, in `locale` and painted in `scheme`. */
+/** The site's origin, held to the API origin's rules; the API's own where the build names none. */
+function siteOrigin(): string {
+  const site = process.env['EXPO_PUBLIC_WEB_URL'];
+  return site === undefined || site === '' ? apiOrigin() : apiOrigin(site);
+}
+
+/** The server's page, in `locale` and painted in `scheme`. */
 export function legalPageUrl(page: LegalPage, locale: Locale, scheme: ColorScheme): string {
-  return `${apiOrigin()}/${page}?lang=${locale}&theme=${scheme}`;
+  return `${siteOrigin()}/${page}?lang=${locale}&theme=${scheme}`;
 }
 
 /**
