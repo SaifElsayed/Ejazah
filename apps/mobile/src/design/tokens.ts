@@ -233,6 +233,7 @@ export const tokens = {
     field: 24,
     sheet: 32,
     code: 14,
+    tile: 18,
     full: 999,
   },
   borderWidth: {
@@ -284,6 +285,7 @@ export const tokens = {
     'list-row': 46,
     check: 20,
     dot: 8,
+    'time-dot': 5,
     'steps-bar': 4,
     progress: 6,
     'handle-width': 40,
