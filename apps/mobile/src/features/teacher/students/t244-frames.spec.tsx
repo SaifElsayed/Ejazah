@@ -251,6 +251,9 @@ describe('«تفاصيل الاشتراك» while it runs (te25, te35)', () => {
 
   it('says «متوقف مؤقتًا» in place of the track while paused, with no bar (te81)', async () => {
     get().mockResolvedValue(enrollment({ paused: true, sessions: [], next: undefined }));
+    read().mockResolvedValue(
+      programme({ state: 'paused', paused: { since: '2026-12-01T08:00:00.000Z' } }),
+    );
     await renderIn('rtl', within(<TeacherEnrollment />));
     await screen.findByText(STUDENT);
     expect(texts()).toContain('متوقف مؤقتًا');
@@ -299,7 +302,7 @@ describe('the way to «عرض البرنامج»', () => {
       pathname: '/(teacher)/students/[enrollmentId]/offer',
       params: { enrollmentId: ENROLLMENT_ID },
     });
-    expect(texts()).toContain('أرسل العرض قبل 13 ديسمبر · 10:00 ص');
+    expect(texts()).toContain('أرسل العرض قبل الأحد، 13 ديسمبر · 10:00 ص');
     expect(screen.queryByText('إرسال العرض')).toBeNull();
     expect(screen.queryByLabelText('ملاحظات التقييم')).toBeNull();
   });
@@ -340,7 +343,7 @@ describe('«عرض البرنامج» (te27, te29, te31, te34)', () => {
     inOrder([
       'عرض الاشتراك',
       'اكتب للطالب ملاحظات التقييم، واختر مدة الحلقة وعدد الحلقات.',
-      'أرسل العرض قبل 13 ديسمبر · 10:00 ص',
+      'أرسل العرض قبل الأحد، 13 ديسمبر · 10:00 ص',
       'مواعيد الطالب',
       'السبت · 10:00 ص',
       '30 دقيقة',

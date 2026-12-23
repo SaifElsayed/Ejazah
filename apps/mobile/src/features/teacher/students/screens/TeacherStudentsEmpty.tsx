@@ -8,16 +8,17 @@ import { router } from 'expo-router';
 import { AppHeader, EmptyState } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { TabScreen } from '../../../shared/screen';
+import type { Half } from '../../../shared/screen/halves';
 import { useTeacherStudents } from '../api';
 import { StudentTabs } from '../components/StudentList';
 
-export function TeacherStudentsEmpty() {
+export function TeacherStudentsEmpty({ onTab }: { readonly onTab: (half: Half) => void }) {
   const t = useT();
   const ended = useTeacherStudents({ tab: 'ended' });
   const past = ended.isError || (ended.data?.pages.some(({ items }) => items.length > 0) ?? false);
   return (
     <TabScreen header={<AppHeader title={t('teacher.students.title')} />}>
-      {past ? <StudentTabs tab="active" /> : null}
+      {past ? <StudentTabs tab="active" onChange={onTab} /> : null}
       <EmptyState
         icon={{ name: 'users' }}
         title={t('teacher.students.empty.title')}

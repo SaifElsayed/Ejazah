@@ -26,8 +26,16 @@ import { EnrollmentDetail, Enrollments, EnrollmentsEnded } from './index';
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), navigate: jest.fn(), replace: jest.fn(), back: jest.fn() },
+  router: {
+    setParams: jest.fn(),
+    push: jest.fn(),
+    navigate: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+  },
   useLocalSearchParams: () => ({ id: '0193a6f0-0000-7000-8000-0000000000e1' }),
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
@@ -143,10 +151,13 @@ describe('the student’s lists draw a paused enrollment as «متوقف مؤق�
 
   it('on the ended tab: the paused word in place of «ملغى», no session line', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue({ items: [pausedAs('cancelled')] });
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      expect(await screen.findByText(TEACHER)).toBeTruthy();
-      expectPausedCard(direction, 'cancelled');
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(await screen.findByText(TEACHER)).toBeTruthy();
+        expectPausedCard(direction, 'cancelled');
+      },
+    );
   });
 
   // 002:T237: a running card draws no badge (`enr2`), and its next session on one line.

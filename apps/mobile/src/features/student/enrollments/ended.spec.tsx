@@ -1,5 +1,5 @@
 // T046 (FR-495; contracts/app-surface.md, "Phase 2's lists, widened additively"): the student's ended
-// tab, the `(student)/enrollments/ended` route, in both languages. It draws each status the ended tab
+// half (its old route lands on it, `__tests__/tab-links.spec.tsx`), in both languages. It draws each status the ended tab
 // holds as its badge: `completed`, `terminated_no_show`, and `cancelled`, which is how an enrollment
 // the administration, the teacher's suspension or an account's deletion ended reads (the lists
 // answer no `cancellationReason`; the note under T046, Q9 (a)). A failed read says its words through
@@ -12,12 +12,12 @@ import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-nati
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
 
-import EnrollmentsEndedRoute from '../../../app/(student)/enrollments/ended';
 import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { apiError, fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
+import { EnrollmentsEnded } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -103,7 +103,7 @@ const list = () => mockApi.api.enrollments.list.query;
 let queries: QueryClient;
 const ended = (): ReactElement => (
   <QueryClientProvider client={queries}>
-    <EnrollmentsEndedRoute />
+    <EnrollmentsEnded onTab={jest.fn()} />
   </QueryClientProvider>
 );
 

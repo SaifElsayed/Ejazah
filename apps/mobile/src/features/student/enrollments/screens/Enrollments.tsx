@@ -10,6 +10,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useOnline } from '../../../../lib/online';
 import { TabScreen } from '../../../shared/screen';
+import { type Half, Halves, useHalf } from '../../../shared/screen/halves';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useAnsweredSinceMount } from '../../../shared/states/fresh';
 import {
@@ -24,8 +25,20 @@ import { EnrollmentTabs } from '../components/EnrollmentTabs';
 import { useConfirmingSchedule, useScheduledRead } from '../confirming';
 import { useOrderStates } from '../order-state';
 import { EnrollmentsEmpty } from './EnrollmentsEmpty';
+import { EnrollmentsEnded } from './EnrollmentsEnded';
 
 export function Enrollments() {
+  const [half, setHalf] = useHalf();
+  return (
+    <Halves
+      half={half}
+      active={<ActiveEnrollments onTab={setHalf} />}
+      ended={<EnrollmentsEnded onTab={setHalf} />}
+    />
+  );
+}
+
+function ActiveEnrollments({ onTab }: { readonly onTab: (half: Half) => void }) {
   const t = useT();
   const online = useOnline();
   const me = useMe();
@@ -81,7 +94,7 @@ export function Enrollments() {
           onRetry={retry}
         />
       ) : null}
-      <EnrollmentTabs value="active" />
+      <EnrollmentTabs value="active" onChange={onTab} />
       {noneActive ? (
         <EmptyState
           icon={{ name: 'book' }}

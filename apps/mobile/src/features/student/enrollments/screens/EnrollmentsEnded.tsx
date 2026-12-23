@@ -15,6 +15,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useOnline } from '../../../../lib/online';
+import type { Half } from '../../../shared/screen/halves';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { useNewBookingsOpen } from '../../checkout/new-bookings';
@@ -28,7 +29,7 @@ function openTeacher(teacherId: string): void {
   router.push({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
 }
 
-export function EnrollmentsEnded() {
+export function EnrollmentsEnded({ onTab }: { readonly onTab: (half: Half) => void }) {
   const t = useT();
   const { color } = useTheme();
   const end = useScrollEnd(tokens.space['4']);
@@ -53,7 +54,7 @@ export function EnrollmentsEnded() {
       {items !== undefined && ended.isRefetchError && online ? (
         <LoadError error={ended.error} onRetry={retry} />
       ) : null}
-      <EnrollmentTabs value="ended" />
+      <EnrollmentTabs value="ended" onChange={onTab} />
     </View>
   );
   const empty =

@@ -23,7 +23,12 @@ import { TeacherStudents, TeacherStudentsEnded } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
-jest.mock('expo-router', () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
+jest.mock('expo-router', () => ({
+  router: { push: jest.fn(), navigate: jest.fn(), setParams: jest.fn() },
+  useLocalSearchParams: () => ({}),
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
+}));
 
 const CAIRO = 'Africa/Cairo';
 /** The stored number is 7; 4 of the 12 counted before it. */
@@ -111,7 +116,10 @@ describe('«طلابي» (te22, te23)', () => {
 
   it('a past student: «12 من 12» and the track, no status', async () => {
     answering([], [PAST]);
-    const rendered = await renderIn('rtl', within(TeacherStudentsEnded)());
+    const rendered = await renderIn(
+      'rtl',
+      within(() => <TeacherStudentsEnded onTab={jest.fn()} />)(),
+    );
     expect(await screen.findByText('زياد سامي')).toBeTruthy();
     expect(textsOf(rendered)).toContain('12 من 12');
     expect(screen.queryByText(translate('ar', 'status.enrollment.completed'))).toBeNull();

@@ -59,12 +59,15 @@ const mockBack = jest.fn();
 let mockParams: Record<string, string> = {};
 jest.mock('expo-router', () => ({
   router: {
+    setParams: jest.fn(),
     push: (route: unknown) => mockPush(route),
     navigate: (route: unknown) => mockNavigate(route),
     replace: (route: unknown) => mockNavigate(route),
     back: () => mockBack(),
   },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 type Direction = 'rtl' | 'ltr';
@@ -242,7 +245,7 @@ const lineOf = (direction: Direction, session: ListedSession, zone: string) => {
 const firstLine = () =>
   ar('student.enrollments.card.nextLine', {
     when: ar('common.format.dateTime', {
-      date: formatDate(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
+      date: formatWeekdayDate(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
       time: formatTime(sessions[0]!.startsAt, STUDENT_ZONE, 'ar'),
     }),
   });
@@ -311,7 +314,7 @@ describe('Enrollments', () => {
         screen.getByText(
           said(direction, 'student.enrollments.card.nextLine', {
             when: said(direction, 'common.format.dateTime', {
-              date: formatDate(third.startsAt, STUDENT_ZONE, locale),
+              date: formatWeekdayDate(third.startsAt, STUDENT_ZONE, locale),
               time: formatTime(third.startsAt, STUDENT_ZONE, locale),
             }),
           }),
@@ -354,7 +357,7 @@ describe('Enrollments', () => {
       await screen.findByText(
         ar('student.enrollments.card.nextLine', {
           when: ar('common.format.dateTime', {
-            date: formatDate(first.startsAt, STUDENT_ZONE, 'ar'),
+            date: formatWeekdayDate(first.startsAt, STUDENT_ZONE, 'ar'),
             time: formatTime(first.startsAt, STUDENT_ZONE, 'ar'),
           }),
         }),
@@ -363,7 +366,7 @@ describe('Enrollments', () => {
     expect(screen.queryByText(ar('student.enrollments.card.firstSession'))).toBeNull();
   });
 
-  it('opens an enrollment’s detail from its card and the ended tab from «منتهية»', async () => {
+  it('opens an enrollment’s detail from its card, and «منتهية» in the page itself (002:T266)', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(ongoing));
     await renderIn('rtl', within(<Enrollments />)());
     await fireEvent.press(await screen.findByText(TEACHER));
@@ -372,7 +375,10 @@ describe('Enrollments', () => {
       params: { id: ENROLLMENT_ID },
     });
     await fireEvent.press(screen.getByRole('tab', { name: ar('student.enrollments.tabs.ended') }));
-    expect(mockPush).toHaveBeenCalledWith('/(student)/enrollments/ended');
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(mockApi.api.enrollments.list.query).toHaveBeenCalledWith({ tab: 'ended' }),
+    );
   });
 
   it('a Confirming enrollment: its badge, read every confirmingPollSeconds, until it is confirmed', async () => {
@@ -525,49 +531,56 @@ describe('Enrollments', () => {
 describe('EnrollmentsEnded', () => {
   it('draws each ended enrollment with the date it completed', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list(completed));
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      const locale = localeOf(direction);
-      expect(
-        await screen.findByText(
-          said(direction, 'student.enrollments.card.completedOn', {
-            teacher: TEACHER,
-            date: formatDate(last.startsAt, STUDENT_ZONE, locale),
-          }),
-        ),
-      ).toBeTruthy();
-      // 002:T237: a completed one draws no badge; «اكتمل {date}» and «تمت 8 من 8» say it.
-      expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
-      expect(
-        screen.getByText(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 })),
-      ).toBeTruthy();
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        const locale = localeOf(direction);
+        expect(
+          await screen.findByText(
+            said(direction, 'student.enrollments.card.completedOn', {
+              teacher: TEACHER,
+              date: formatDate(last.startsAt, STUDENT_ZONE, locale),
+            }),
+          ),
+        ).toBeTruthy();
+        // 002:T237: a completed one draws no badge; «اكتمل {date}» and «تمت 8 من 8» say it.
+        expect(screen.queryByText(said(direction, 'status.enrollment.completed'))).toBeNull();
+        expect(
+          screen.getByText(said(direction, 'student.enrollments.card.done', { done: 8, total: 8 })),
+        ).toBeTruthy();
+      },
+    );
     expect(mockApi.api.enrollments.list.query).toHaveBeenCalledWith({ tab: 'ended' });
-    await renderIn('ltr', within(<EnrollmentsEnded />)());
+    const onTab = jest.fn();
+    await renderIn('ltr', within(<EnrollmentsEnded onTab={onTab} />)());
     await fireEvent.press(await screen.findByRole('tab', { name: 'Active' }));
-    expect(mockNavigate).toHaveBeenCalledWith('/(student)/(tabs)/enrollments');
+    expect(onTab).toHaveBeenCalledWith('active');
   });
 
   it('names a deleted teacher by the stand-in text in the date it completed (T007, FR-426)', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(
       list({ ...completed, teacher: deletedTeacher }),
     );
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      expect(
-        await screen.findByText(
-          said(direction, 'student.enrollments.card.completedOn', {
-            teacher: said(direction, 'common.party.deletedTeacher'),
-            date: formatDate(last.startsAt, STUDENT_ZONE, localeOf(direction)),
-          }),
-        ),
-      ).toBeTruthy();
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'student.enrollments.card.completedOn', {
+              teacher: said(direction, 'common.party.deletedTeacher'),
+              date: formatDate(last.startsAt, STUDENT_ZONE, localeOf(direction)),
+            }),
+          ),
+        ).toBeTruthy();
+      },
+    );
   });
 
   it('asks the next page with the cursor the last answered', async () => {
     mockApi.api.enrollments.list.query
       .mockResolvedValueOnce({ items: [completed], nextCursor: ENDED_ID })
       .mockResolvedValueOnce(list({ ...completed, enrollmentId: ENROLLMENT_ID }));
-    await renderIn('rtl', within(<EnrollmentsEnded />)());
+    await renderIn('rtl', within(<EnrollmentsEnded onTab={jest.fn()} />)());
     const line = ar('student.enrollments.card.completedOn', {
       teacher: TEACHER,
       date: formatDate(last.startsAt, STUDENT_ZONE, 'ar'),
@@ -583,15 +596,20 @@ describe('EnrollmentsEnded', () => {
 
   it('none ended: EnrollmentsEndedEmpty under the tabs', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue(list());
-    await inBothDirections(within(<EnrollmentsEnded />), async (_rendered, direction) => {
-      expect(
-        await screen.findByText(said(direction, 'student.enrollments.endedEmpty.title')),
-      ).toBeTruthy();
-      expect(screen.getByText(said(direction, 'student.enrollments.endedEmpty.text'))).toBeTruthy();
-      expect(
-        screen.getByRole('tab', { name: said(direction, 'student.enrollments.tabs.active') }),
-      ).toBeTruthy();
-    });
+    await inBothDirections(
+      within(<EnrollmentsEnded onTab={jest.fn()} />),
+      async (_rendered, direction) => {
+        expect(
+          await screen.findByText(said(direction, 'student.enrollments.endedEmpty.title')),
+        ).toBeTruthy();
+        expect(
+          screen.getByText(said(direction, 'student.enrollments.endedEmpty.text')),
+        ).toBeTruthy();
+        expect(
+          screen.getByRole('tab', { name: said(direction, 'student.enrollments.tabs.active') }),
+        ).toBeTruthy();
+      },
+    );
   });
 
   it('a failed read on opening, with an earlier answer cached: the retry state, never the cached answer', async () => {
@@ -600,7 +618,7 @@ describe('EnrollmentsEnded', () => {
       pageParams: [undefined],
     });
     mockApi.api.enrollments.list.query.mockRejectedValue(apiError('INTERNAL_SERVER_ERROR'));
-    await renderIn('rtl', within(<EnrollmentsEnded />)());
+    await renderIn('rtl', within(<EnrollmentsEnded onTab={jest.fn()} />)());
     expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
     expect(screen.queryByText(ar('status.enrollment.completed'))).toBeNull();
   });
