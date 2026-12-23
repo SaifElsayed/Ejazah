@@ -15,7 +15,6 @@
 // page's icon is the tab's own.
 import type { TeacherDuesDeduction } from '@ijazah/contracts';
 import { type Piasters, piasters, sumOf } from '@ijazah/money';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
@@ -35,6 +34,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { formatPounds, useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useTeacherDues, useTeacherDuesPaid } from '../api';
@@ -144,7 +144,7 @@ export function TeacherDues() {
                     ? {
                         action: {
                           label: t('money.dues.coming.all'),
-                          onPress: () => router.push(COMING_DUES_ROUTE),
+                          onPress: () => openPage(COMING_DUES_ROUTE),
                         },
                       }
                     : {})}

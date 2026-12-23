@@ -8,13 +8,13 @@
 // the address, then the shared groups: «الحساب» leads with «الملف الشخصي» and «إجازاتي» (no longer a
 // tab; its route stays), then «إعدادات الحساب», which holds the sign-in methods, the birth date, the
 // gender and the deletion; sign-out closes the groups. The frame drops the «طالب · منذ …» line.
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { AppHeader, Avatar, Card, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { openPage } from '../../../../lib/navigate';
 import { AccountLoading, AccountSettings, initialsOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
@@ -62,11 +62,11 @@ export function StudentAccount() {
                 <ListRow
                   label={t('account.profile')}
                   value={t('account.profileValue')}
-                  onPress={() => router.push(PROFILE_EDITOR_ROUTE)}
+                  onPress={() => openPage(PROFILE_EDITOR_ROUTE)}
                 />
                 <ListRow
                   label={t('student.credentials.title')}
-                  onPress={() => router.push(CREDENTIALS_ROUTE)}
+                  onPress={() => openPage(CREDENTIALS_ROUTE)}
                 />
               </>
             }

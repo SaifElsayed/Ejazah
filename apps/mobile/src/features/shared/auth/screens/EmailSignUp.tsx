@@ -28,6 +28,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../screen';
 import { PASSWORD_WEAK_PROBLEM, useAuthApi } from '../api';
 import { nextCodeAfter } from '../components/parts';
@@ -73,7 +74,7 @@ export function EmailSignUp() {
     try {
       const { retryAfterSeconds } = await auth.requestSignUpCode(email.trim(), password);
       setPendingEmail(email.trim(), password, nextCodeAfter(retryAfterSeconds));
-      router.push('/(auth)/otp');
+      openPage('/(auth)/otp');
     } catch (caught: unknown) {
       if (errorCodeOf(caught) === 'PASSWORD_WEAK') setProblem(WEAK);
       else setFailure(genericErrorKey(caught, 'common.state.actionError'));

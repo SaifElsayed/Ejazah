@@ -14,7 +14,7 @@
 // 002:T243 (diff D #8–#11; frames te9–te11, te14): received, a card with its glyph and no badge; the
 // timeline under «مراحل الطلب»; a document asked for, a row that opens the request. Rejected: a card
 // with its lede, «ملاحظة المشرف» over the note, and at the foot «التقديم مرة أخرى» and «تواصل مع الدعم».
-import { Redirect, router } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -37,6 +37,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { IdentityRequestCard, SignOutSheet } from '../../../shared/account';
 import { useWriteToSupport } from '../../../shared/account/support';
 import { StackScreen, TabScreen } from '../../../shared/screen';
@@ -150,7 +151,7 @@ export function ApplicationStatus() {
                     </Text>
                   </View>
                 }
-                onPress={() => router.push('/(teacher)/application/more-info')}
+                onPress={() => openPage('/(teacher)/application/more-info')}
               />
             </List>
           ) : null}
@@ -211,7 +212,7 @@ export function ApplicationStatus() {
             layout="block"
             onPress={() => {
               startApplication('reapply');
-              router.push('/(teacher)/application/subjects');
+              openPage('/(teacher)/application/subjects');
             }}
           />
           <Button
@@ -237,7 +238,7 @@ export function DeleteAccountAction() {
       variant="danger"
       size="md"
       layout="block"
-      onPress={() => router.push(DELETE_ACCOUNT_TEACHER_ROUTE)}
+      onPress={() => openPage(DELETE_ACCOUNT_TEACHER_ROUTE)}
     />
   );
 }

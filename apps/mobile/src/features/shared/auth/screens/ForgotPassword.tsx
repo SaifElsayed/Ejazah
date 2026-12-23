@@ -19,6 +19,7 @@ import {
 } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
 import { nextCodeAfter } from '../components/parts';
@@ -41,7 +42,7 @@ export function ForgotPassword() {
     try {
       const { retryAfterSeconds } = await auth.requestPasswordReset(address);
       setPendingEmail(address, undefined, nextCodeAfter(retryAfterSeconds));
-      router.push('/(auth)/reset-password');
+      openPage('/(auth)/reset-password');
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {

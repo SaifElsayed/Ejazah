@@ -21,6 +21,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { useTeacherTitle } from '../../../../lib/party';
 import { TabScreen } from '../../../shared/screen';
@@ -111,7 +112,7 @@ function CertificateRow({ item, zone }: { readonly item: CertificateItem; readon
         label={label}
         value={t('student.credentials.view')}
         onPress={() =>
-          router.push({ pathname: CERTIFICATE_ROUTE, params: { ijazahId: item.ijazahId } })
+          openPage({ pathname: CERTIFICATE_ROUTE, params: { ijazahId: item.ijazahId } })
         }
       />
     );

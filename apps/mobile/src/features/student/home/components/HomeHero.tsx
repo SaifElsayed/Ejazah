@@ -16,7 +16,6 @@ import type { StudentHomeHero } from '@ijazah/contracts';
 import { localDateIn } from '@ijazah/time';
 import { calendarDaysBefore, secondsUntil } from '@ijazah/time/calendar';
 import { cityOf } from '@ijazah/time/cities';
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
@@ -26,6 +25,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { avatarNameOf, useTeacherName } from '../../../../lib/party';
 import { enrollmentProgress } from '../../../shared/enrollment-details';
 import { usePackageName } from '../../../shared/packages';
@@ -129,7 +129,7 @@ export function HomeHero({
       <Card
         variant="hero"
         onPress={() =>
-          router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: hero.sessionId } })
+          openPage({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: hero.sessionId } })
         }
       >
         <Beside
@@ -227,7 +227,7 @@ export function HomeHero({
             label={t('session.pre.join')}
             layout="block"
             onPress={() =>
-              router.push({ pathname: STUDENT_ROOM_ROUTE, params: { id: hero.sessionId } })
+              openPage({ pathname: STUDENT_ROOM_ROUTE, params: { id: hero.sessionId } })
             }
           />
         ) : null}

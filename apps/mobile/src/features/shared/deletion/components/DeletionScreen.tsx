@@ -17,7 +17,6 @@
 // يمكن حذف حسابك الآن», the role's count sentence and its hint, «تواصل مع الدعم» and «رجوع». A
 // failed read (an older server) keeps the undated lines, and the sheet's refusal stays the fallback.
 import type { DeletionCheckOutput, MeOutput } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
@@ -37,6 +36,7 @@ import { isolate, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { AccountLoading } from '../../account';
 import { StackScreen } from '../../screen';
 import { NotLoaded } from '../../states';
@@ -169,7 +169,7 @@ function Confirming({
               <InlineLink
                 key={at}
                 label={t('account.privacy')}
-                onPress={() => router.push('/privacy')}
+                onPress={() => openPage('/privacy')}
               />
             ) : (
               piece

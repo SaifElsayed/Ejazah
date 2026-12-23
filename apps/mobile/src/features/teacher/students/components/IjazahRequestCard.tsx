@@ -11,7 +11,6 @@
 // the status names the riwaya once the server says it.
 import type { EnrollmentIjazahRequest, TeacherStudentsGetOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
-import { router } from 'expo-router';
 import { useState } from 'react';
 import { View } from 'react-native';
 
@@ -29,6 +28,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { usePartyName } from '../../../../lib/party';
 import { certificateFailureOf, useIjazahRequestActions } from '../ijazah-request';
 
@@ -137,7 +137,7 @@ export function IjazahRequestCard({
               </View>
             }
             onPress={() =>
-              router.push({
+              openPage({
                 pathname: '/(teacher)/students/[enrollmentId]/ijazah-request',
                 params: { enrollmentId: enrollment.enrollmentId },
               })

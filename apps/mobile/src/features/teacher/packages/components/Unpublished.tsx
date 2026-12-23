@@ -4,12 +4,12 @@
 // for a document is (R-MOBILE-6). The marker «غير منشورة» sits beside what students do not see.
 // 003:T143 (the owner's second review, 2026-12-13): the frame «باقاتي: قبل التحقق من حساب الاستلام»'s
 // banner: a warning with the payout's icon, the words, and the link «حساب الاستلام» to the payout.
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { Badge, Banner, Text, TextLink } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { PAYOUT_ROUTE } from '../../payout';
 
 /** The warning to the payout; `text` names what students do not see. */
@@ -23,7 +23,7 @@ export function UnpublishedBanner({ text }: { readonly text: string }) {
           label={t('teacher.packages.lockedLink')}
           variant="strong"
           tight
-          onPress={() => router.push(PAYOUT_ROUTE)}
+          onPress={() => openPage(PAYOUT_ROUTE)}
         />
       </View>
     </Banner>

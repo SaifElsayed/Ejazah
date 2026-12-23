@@ -10,6 +10,7 @@ import { router } from 'expo-router';
 
 import { Button, EmptyState, List, NavHeader, Text, TextLink } from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { StackScreen } from '../../screen';
 import { LoadError, NotLoaded, OfflineNotice } from '../../states';
@@ -67,7 +68,7 @@ export function NotificationCentre({
     if (item.read && target === undefined) return undefined;
     return () => {
       if (!item.read) markRead.mutate(item.notificationId);
-      if (target !== undefined) router.push(target);
+      if (target !== undefined) openPage(target);
     };
   };
 

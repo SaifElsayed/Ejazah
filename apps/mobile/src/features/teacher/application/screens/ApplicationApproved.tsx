@@ -30,6 +30,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { PAYOUT_ROUTE, usePayoutShown } from '../../payout';
 import { PROFILE_ROUTE } from '../../profile';
@@ -112,7 +113,7 @@ export function ApplicationApproved() {
       await actions.markApprovedShown();
       if (router.canDismiss()) router.dismissAll();
       router.replace(TABS_ROUTE);
-      router.push(route);
+      openPage(route);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {

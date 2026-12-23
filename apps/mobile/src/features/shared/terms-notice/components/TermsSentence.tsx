@@ -1,10 +1,9 @@
 // T260: a consent's sentence with its two links, the Terms and the privacy policy, one running text
 // that wraps as a paragraph does. The sentence is one template and each link sits where its
 // placeholder is (R-MOBILE-8); each opens its page (T109, R3 T185).
-import { router } from 'expo-router';
-
 import { InlineLink, Text } from '../../../../design/primitives';
 import { isolate, type MessageKey, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 
 const TERMS_LINK = '\u0000';
 const PRIVACY_LINK = '\u0001';
@@ -22,13 +21,13 @@ export function TermsSentence({ sentence }: { readonly sentence: MessageKey }) {
           <InlineLink
             key={at}
             label={t('onboarding.profile.termsLink')}
-            onPress={() => router.push('/terms')}
+            onPress={() => openPage('/terms')}
           />
         ) : piece === isolate(PRIVACY_LINK) ? (
           <InlineLink
             key={at}
             label={t('onboarding.profile.privacyLink')}
-            onPress={() => router.push('/privacy')}
+            onPress={() => openPage('/privacy')}
           />
         ) : (
           piece

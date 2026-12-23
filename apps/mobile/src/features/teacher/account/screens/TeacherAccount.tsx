@@ -24,13 +24,13 @@
 // «المساعدة» with «تواصل مع الدعم», and «تسجيل الخروج». «مستحقاتي» is a tab now (T198), not a row.
 // 002:T255: no payout row with trial payments (`payout/shown.ts`).
 import type { PayoutState } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { AppHeader, Avatar, Badge, Card, List, ListRow, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { openPage } from '../../../../lib/navigate';
 import { useTitledFor } from '../../../../lib/party';
 import { AccountLoading, AccountSettings, initialOf } from '../../../shared/account';
 import { TabScreen } from '../../../shared/screen';
@@ -63,7 +63,7 @@ function PayoutRow() {
       {...(badge === undefined
         ? {}
         : { trailing: <Badge label={t(badge.label)} tone={badge.tone} pill={false} /> })}
-      onPress={() => router.push(PAYOUT_ROUTE)}
+      onPress={() => openPage(PAYOUT_ROUTE)}
     />
   );
 }
@@ -107,12 +107,9 @@ export function TeacherAccount() {
             <ListRow
               label={t('teacher.account.profile')}
               value={t('teacher.account.profileHint')}
-              onPress={() => router.push(PROFILE_ROUTE)}
+              onPress={() => openPage(PROFILE_ROUTE)}
             />
-            <ListRow
-              label={t('teacher.packages.title')}
-              onPress={() => router.push(PACKAGES_ROUTE)}
-            />
+            <ListRow label={t('teacher.packages.title')} onPress={() => openPage(PACKAGES_ROUTE)} />
             <ListRow
               label={t('teacher.account.credentials')}
               {...(waiting === 0
@@ -126,14 +123,14 @@ export function TeacherAccount() {
                       />
                     ),
                   })}
-              onPress={() => router.push('/(teacher)/credentials')}
+              onPress={() => openPage('/(teacher)/credentials')}
             />
             {account.teacher?.verificationStatus === 'approved' ? (
               <>
                 {payoutShown === true ? <PayoutRow /> : null}
                 <ListRow
                   label={t('teacher.account.signature')}
-                  onPress={() => router.push(SIGNATURE_ROUTE)}
+                  onPress={() => openPage(SIGNATURE_ROUTE)}
                 />
               </>
             ) : null}

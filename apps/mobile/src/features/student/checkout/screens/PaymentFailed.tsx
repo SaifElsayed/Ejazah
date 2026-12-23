@@ -15,6 +15,7 @@ import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useCheckoutCurrent } from '../api';
 import { OutcomeLoading, useEnrollmentParam, useLeaveFor } from '../components/OutcomeParts';
 import { useSecondsLeft } from '../countdown';
@@ -90,7 +91,7 @@ export function PaymentFailed() {
             layout="block"
             disabled={retrying}
             onPress={() =>
-              router.push({
+              openPage({
                 pathname: '/(student)/discovery/[teacherId]',
                 params: { teacherId: summary.teacher.teacherId },
               })

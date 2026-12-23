@@ -471,7 +471,7 @@ describe('the unread dot on «المحادثة» (round 1, 12)', () => {
     nodesOf(rendered).filter(
       (node) =>
         styleOf(node)['width'] === tokens.size.dot &&
-        styleOf(node)['backgroundColor'] === colour('dark', 'accent'),
+        styleOf(node)['backgroundColor'] === colour('dark', 'unread'),
     ).length;
 
   beforeEach(() => {

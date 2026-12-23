@@ -10,7 +10,6 @@
 import type { TeacherTodayHero, TeacherTodaySession } from '@ijazah/contracts';
 import { localDateIn } from '@ijazah/time';
 import { calendarDaysBefore, secondsUntil } from '@ijazah/time/calendar';
-import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 
@@ -20,6 +19,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { avatarNameOf, usePartyName } from '../../../../lib/party';
 import { enrollmentProgress } from '../../../shared/enrollment-details';
 import { useJoinWindow } from '../../../shared/room/join-window';
@@ -150,7 +150,7 @@ export function SessionHero({
       <Card
         variant="hero"
         onPress={() =>
-          router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
+          openPage({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
         }
       >
         <Beside
@@ -241,7 +241,7 @@ export function SessionHero({
             label={t('session.pre.join')}
             layout="block"
             onPress={() =>
-              router.push({ pathname: TEACHER_ROOM_ROUTE, params: { id: session.sessionId } })
+              openPage({ pathname: TEACHER_ROOM_ROUTE, params: { id: session.sessionId } })
             }
           />
         ) : null}

@@ -10,6 +10,7 @@ import { View } from 'react-native';
 import { ActionBar, Button, RoleCard, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { BackBar, StackScreen } from '../../screen';
 import { updateDraft, useDraft } from '../draft';
 
@@ -51,7 +52,7 @@ export function Role() {
             layout="block"
             onPress={() => {
               updateDraft({ role: chosen });
-              router.push('/(auth)/profile');
+              openPage('/(auth)/profile');
             }}
           />
         </ActionBar>

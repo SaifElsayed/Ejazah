@@ -5,7 +5,6 @@
 // the offline banner with no connection. 006:T052 (SRS DEC-146; FR-803): an item the server answers
 // `bookAgainOpen` carries «احجز مجددًا مع الشيخ», which opens the teacher's page.
 import type { StudentEnrollmentItem } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { FlatList, View } from 'react-native';
 
@@ -14,6 +13,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import type { Half } from '../../../shared/screen/halves';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
@@ -26,7 +26,7 @@ import { EnrollmentsEndedEmpty } from './EnrollmentsEndedEmpty';
 
 /** 006:T052: the teacher's page (003:T030), where the package of that track is booked again. */
 function openTeacher(teacherId: string): void {
-  router.push({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
+  openPage({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
 }
 
 export function EnrollmentsEnded({ onTab }: { readonly onTab: (half: Half) => void }) {

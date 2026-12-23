@@ -9,7 +9,6 @@
 // gateway; ours keeps «تعذّر التحقق من حسابك».
 import type { PayoutGetOutput } from '@ijazah/contracts';
 import * as Linking from 'expo-linking';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
@@ -25,6 +24,7 @@ import {
   TextLink,
 } from '../../../../design/primitives';
 import { type MessageKey, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { useSupportEmail } from '../api';
 import { PayoutHeader } from '../components/PayoutHeader';
@@ -46,7 +46,7 @@ export function PayoutRejected({ payout }: { readonly payout: PayoutGetOutput })
           <Button
             label={t('teacher.payout.rejected.tryAgain')}
             layout="block"
-            onPress={() => router.push(PAYOUT_START_ROUTE)}
+            onPress={() => openPage(PAYOUT_START_ROUTE)}
           />
           {supportEmail === undefined ? null : (
             <View style={{ alignItems: 'center' }}>

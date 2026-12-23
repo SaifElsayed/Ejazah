@@ -80,6 +80,7 @@ import { tokens } from '../../../../design/tokens';
 import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { avatarNameOf, usePartyName } from '../../../../lib/party';
 import { chatReachable } from '../../../shared/chat';
@@ -165,7 +166,7 @@ export const TEACHER_ENROLLMENT_ROUTE = '/(teacher)/students/[enrollmentId]';
 
 /** 002:T244: «عرض البرنامج» (`TeacherOffer`). */
 export function openOffer(enrollmentId: string): void {
-  router.push({ pathname: '/(teacher)/students/[enrollmentId]/offer', params: { enrollmentId } });
+  openPage({ pathname: '/(teacher)/students/[enrollmentId]/offer', params: { enrollmentId } });
 }
 
 function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGetOutput }) {
@@ -246,7 +247,7 @@ function EnrollmentBody({ enrollment }: { readonly enrollment: TeacherStudentsGe
           />
         )}
         onAll={() =>
-          router.push({
+          openPage({
             pathname: TEACHER_SESSIONS_ROUTE,
             params: { enrollmentId: enrollment.enrollmentId },
           })
@@ -342,7 +343,7 @@ function Buttons({
         onChat={
           chatReachable(enrollment.status)
             ? () =>
-                router.push({
+                openPage({
                   pathname: TEACHER_CHAT_ROUTE,
                   params: { enrollmentId: enrollment.enrollmentId },
                 })
@@ -493,11 +494,11 @@ function SessionLine({
       }
       onPress={() =>
         hasPastPage(session, 'teacher')
-          ? router.push({
+          ? openPage({
               pathname: TEACHER_SESSIONS_ROUTE,
               params: { enrollmentId, session: session.sessionId },
             })
-          : router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
+          : openPage({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
       }
     />
   );

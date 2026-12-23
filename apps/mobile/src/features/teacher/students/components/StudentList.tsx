@@ -7,7 +7,6 @@
 // rows under the offline banner. A tab with nothing and no search has no search field (the shape of
 // `TeacherStudentsEmpty`); a search with nothing says so under the field.
 import type { EnrollmentListTab, TeacherStudentItem } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { type ReactNode, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
@@ -24,6 +23,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
@@ -33,7 +33,7 @@ import { StudentRow } from './StudentRow';
 
 /** The enrollment's page (`TeacherEnrollment`). */
 export function openEnrollment(enrollmentId: string): void {
-  router.push({ pathname: '/(teacher)/students/[enrollmentId]', params: { enrollmentId } });
+  openPage({ pathname: '/(teacher)/students/[enrollmentId]', params: { enrollmentId } });
 }
 
 /** «الحاليون» and «السابقون», the two halves of «طلابي», changed in place (screens.md §14; 002:T266). */

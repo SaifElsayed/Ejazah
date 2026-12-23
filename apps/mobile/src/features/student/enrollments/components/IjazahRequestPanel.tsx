@@ -11,7 +11,6 @@
 // teacher who asked, issued it says the day, and not approved it sends the student to support for
 // the reason, as the chat is closed by then (PR #183 r1 m1). «عرض الإجازة» opens «إجازتك» and «أدخل اسمك» the name's page.
 import type { EnrollmentsGetOutput } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import {
@@ -27,6 +26,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useTeacherName } from '../../../../lib/party';
 import {
   CERTIFICATE_ROUTE,
@@ -103,7 +103,7 @@ export function IjazahRequestPanel({
           <Button
             label={t('student.ijazahRequest.enterName')}
             layout="block"
-            onPress={() => router.push(CERTIFICATE_NAME_ROUTE)}
+            onPress={() => openPage(CERTIFICATE_NAME_ROUTE)}
           />
         ) : null}
         {state === 'issued' && ijazahId !== undefined ? (
@@ -111,7 +111,7 @@ export function IjazahRequestPanel({
             label={t('student.credentials.view')}
             variant="secondary"
             layout="block"
-            onPress={() => router.push({ pathname: CERTIFICATE_ROUTE, params: { ijazahId } })}
+            onPress={() => openPage({ pathname: CERTIFICATE_ROUTE, params: { ijazahId } })}
           />
         ) : null}
       </Card>

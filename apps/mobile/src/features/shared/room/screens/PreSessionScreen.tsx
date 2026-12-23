@@ -56,6 +56,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { errorCodeOf } from '../../../../lib/client';
+import { openPage } from '../../../../lib/navigate';
 import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
 import { initialOf } from '../../account';
 import { enrollmentProgress, hasPastPage } from '../../enrollment-details/progress';
@@ -221,7 +222,7 @@ function Loaded({
         label={t('session.pre.join')}
         layout="block"
         disabled={!state.canJoin}
-        onPress={() => router.push({ pathname: roomRoute, params: { id: session.sessionId } })}
+        onPress={() => openPage({ pathname: roomRoute, params: { id: session.sessionId } })}
       />
     </View>
   );

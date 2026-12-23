@@ -24,6 +24,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { BANNED_ROUTE, ONBOARDING_RESTART_PROBLEM, type SignInProvider, useAuthApi } from '../api';
 import { devSignInEnabled } from '../dev-sign-in';
 
@@ -45,7 +46,7 @@ export function Welcome() {
     setBusy(provider);
     try {
       const outcome = await auth.withProvider(provider);
-      if (outcome.kind === 'onboarding') router.push('/(auth)/role');
+      if (outcome.kind === 'onboarding') openPage('/(auth)/role');
       if (outcome.kind === 'banned') router.replace(BANNED_ROUTE);
     } catch (caught: unknown) {
       setFailure(genericErrorKey(caught, 'auth.welcome.failed'));
@@ -118,7 +119,7 @@ export function Welcome() {
             icon={{ name: 'mail' }}
             layout="block"
             disabled={busy !== null}
-            onPress={() => departure.leave(() => router.push('/(auth)/email-sign-in'))}
+            onPress={() => departure.leave(() => openPage('/(auth)/email-sign-in'))}
           />
           {devSignInEnabled() ? (
             <Button

@@ -30,6 +30,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../screen';
 import { BANNED_ROUTE, useAuthApi } from '../api';
 import { Resend, useCodeWait } from '../components/parts';
@@ -52,7 +53,7 @@ export function Otp() {
     setBusy(true);
     try {
       const outcome = await auth.verifySignUpCode(email, code, pending?.password ?? '');
-      if (outcome.kind === 'onboarding') router.push('/(auth)/role');
+      if (outcome.kind === 'onboarding') openPage('/(auth)/role');
       if (outcome.kind === 'banned') router.replace(BANNED_ROUTE);
     } catch (caught: unknown) {
       if (errorCodeOf(caught) !== 'CODE_INVALID') {

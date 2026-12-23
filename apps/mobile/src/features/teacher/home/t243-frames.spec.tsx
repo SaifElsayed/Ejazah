@@ -145,7 +145,7 @@ describe('the hero (te15, te16)', () => {
     const rendered = await renderIn('rtl', home());
     expect(await screen.findByText('حلقتك القادمة')).toBeTruthy();
     const texts = textsOf(rendered);
-    const range = `${formatTime(ZIAD.startsAt, CAIRO, 'ar')} – ${formatTime(ZIAD.endsAt, CAIRO, 'ar')}`;
+    const range = `${unmarked(formatTime(ZIAD.startsAt, CAIRO, 'ar'))} – ${unmarked(formatTime(ZIAD.endsAt, CAIRO, 'ar'))}`;
     const drawn = [
       'حلقتك القادمة',
       'بعد ساعتين',
@@ -180,7 +180,7 @@ describe('the hero (te15, te16)', () => {
       expect(
         screen.queryByText(translate(locale, 'student.home.hero.joinEarly', { minutes: 2 })),
       ).toBeNull();
-      const start = formatTime(ZIAD.startsAt, CAIRO, locale);
+      const start = unmarked(formatTime(ZIAD.startsAt, CAIRO, locale));
       const time = nodesOf(rendered).find((node) =>
         (node.children ?? []).some(
           (child) => typeof child === 'string' && unmarked(child).startsWith(`${start} –`),
@@ -243,7 +243,7 @@ describe('«يوم بلا حلقات» (te19)', () => {
     expect(texts).toContain('بعد 3 أيام');
     expect(texts).toContain(formatWeekdayDate(NEXT.startsAt, CAIRO, 'ar'));
     expect(texts).toContain(
-      `${formatTime(NEXT.startsAt, CAIRO, 'ar')} – ${formatTime(NEXT.endsAt, CAIRO, 'ar')}`,
+      `${unmarked(formatTime(NEXT.startsAt, CAIRO, 'ar'))} – ${unmarked(formatTime(NEXT.endsAt, CAIRO, 'ar'))}`,
     );
     expect(texts).toEqual(expect.arrayContaining(['يوسف أحمد', 'الحلقة 4 من 8']));
     expect(texts.some((text) => text.startsWith('يتاح الدخول'))).toBe(false);
@@ -263,7 +263,7 @@ describe('«يوم بلا حلقات» (te19)', () => {
     const track = unmarked(translate('ar', 'student.discovery.tabs.recitation'));
     for (const one of AFTER) {
       const weekday = formatWeekday(weekdayIn(one.startsAt, CAIRO), 'ar');
-      expect(texts).toContain(`${weekday} · ${formatTime(one.startsAt, CAIRO, 'ar')}`);
+      expect(texts).toContain(`${weekday} · ${unmarked(formatTime(one.startsAt, CAIRO, 'ar'))}`);
       expect(texts).toContain(`${track} · ${one.student.displayName}`);
     }
   });
@@ -292,7 +292,7 @@ describe('«مطلوب منك» (te17)', () => {
     const rendered = await renderIn('rtl', home());
     expect(await screen.findByText('الرد على طلب نقل حلقة واحدة')).toBeTruthy();
     const at = (instant: string) =>
-      `${formatWeekdayDate(instant, CAIRO, 'ar')} ${formatTime(instant, CAIRO, 'ar')}`;
+      `${formatWeekdayDate(instant, CAIRO, 'ar')} ${unmarked(formatTime(instant, CAIRO, 'ar'))}`;
     expect(textsOf(rendered)).toContain(`مالك إبراهيم · حلقة ${at(MALIK.startsAt)} إلى ${at(to)}`);
     expect(screen.queryByText('الجديد')).toBeNull();
   });

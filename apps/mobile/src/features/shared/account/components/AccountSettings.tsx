@@ -18,13 +18,13 @@
 // three icons (`AppearanceRow`); the two sheets are gone.
 import type { MeOutput } from '@ijazah/contracts';
 import { cityOf } from '@ijazah/time/cities';
-import { router } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
 import { Banner, Icon, List, ListRow, Skeleton } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useLocale, useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { TestModeMark } from '../../test-mode';
 import { useWriteToSupport } from '../support';
 import { AppearanceRow } from './AppearanceRow';
@@ -66,7 +66,7 @@ export function AccountSettings({
             <ListRow
               label={t('account.settings.title')}
               trailing={chevron}
-              onPress={() => router.push(settingsRoute)}
+              onPress={() => openPage(settingsRoute)}
             />
           )}
         </List>
@@ -76,7 +76,7 @@ export function AccountSettings({
           label={t('account.language')}
           value={languageName}
           trailing={chevron}
-          onPress={() => router.push(LANGUAGE_ROUTE)}
+          onPress={() => openPage(LANGUAGE_ROUTE)}
         />
         <AppearanceRow />
         <ChatTextSizeRow />
@@ -85,7 +85,7 @@ export function AccountSettings({
           // 003:T136 (36; frame «حسابي»): the city alone, never «من الجهاز».
           value={city}
           trailing={chevron}
-          onPress={() => router.push('/time-zone')}
+          onPress={() => openPage('/time-zone')}
         />
       </List>
       <List header={t('account.groups.help')}>
@@ -94,15 +94,11 @@ export function AccountSettings({
           trailing={chevron}
           onPress={support.write}
         />
-        <ListRow
-          label={t('account.terms')}
-          trailing={chevron}
-          onPress={() => router.push('/terms')}
-        />
+        <ListRow label={t('account.terms')} trailing={chevron} onPress={() => openPage('/terms')} />
         <ListRow
           label={t('account.privacy')}
           trailing={chevron}
-          onPress={() => router.push('/privacy')}
+          onPress={() => openPage('/privacy')}
         />
       </List>
       {support.failure === null ? null : (

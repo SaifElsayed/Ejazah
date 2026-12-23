@@ -119,6 +119,7 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { formatMoney, formatNumber, useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { pricingRefusalKey } from '../../../../lib/play-country';
 import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
 import { StackScreen } from '../../../shared/screen';
@@ -345,7 +346,7 @@ function useProgrammeAct(enrollmentId: string) {
     try {
       await send();
     } catch (caught: unknown) {
-      if (errorCodeOf(caught) === 'PREVIOUS_CHECKOUT') router.push(CHECKOUT_PREVIOUS_ROUTE);
+      if (errorCodeOf(caught) === 'PREVIOUS_CHECKOUT') openPage(CHECKOUT_PREVIOUS_ROUTE);
       else setFailure(refusalOf(what, caught));
     } finally {
       setBusy(null);

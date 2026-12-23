@@ -3,11 +3,11 @@
 // tile, «بانتظار عرض {teacher}» (titled, T235), the instant the offer is due by in the student's zone,
 // and «تفاصيل الاشتراك», which opens the enrollment.
 import type { EnrollmentsHomeOutput, Gender } from '@ijazah/contracts';
-import { router } from 'expo-router';
 
 import { Button, Card, IconTile, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useTeacherName } from '../../../../lib/party';
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 
@@ -45,7 +45,7 @@ export function AwaitingOffer({
         variant="secondary"
         layout="block"
         onPress={() =>
-          router.push({ pathname: ENROLLMENT_ROUTE, params: { id: awaiting.enrollmentId } })
+          openPage({ pathname: ENROLLMENT_ROUTE, params: { id: awaiting.enrollmentId } })
         }
       />
     </Card>

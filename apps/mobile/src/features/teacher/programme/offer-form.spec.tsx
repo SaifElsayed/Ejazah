@@ -442,7 +442,9 @@ describe('the offer’s longer length over the student’s times (006:T048)', ()
     await fireEvent.press(buttons[at]!);
   };
   const choiceOf = (direction: Direction, words: string) =>
-    screen.getByRole('radio', { name: new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) });
+    screen.getByRole('radio', {
+      name: new RegExp(words.replace(/\u00a0/g, ' ').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')),
+    });
   const checked = (direction: Direction, words: string) =>
     choiceOf(direction, words).props.accessibilityState?.checked === true;
   const swapLine = (

@@ -224,9 +224,13 @@ const PLACES: readonly [string, (zone: string) => ReactElement, () => void][] = 
 
 describe.each(PLACES)('%s (M11, M12)', (_name, ui, serve) => {
   // The weekly time itself, never a session's row, which carries its date.
+  // The query reads a no-break space as a plain one.
   const weekday = (direction: Direction) =>
     new RegExp(
-      `${formatWeekday(SLOT.dayOfWeek, localeOf(direction))}[^0-9]*${formatWallClock(SLOT.startTimeLocal, localeOf(direction))}`,
+      `${formatWeekday(SLOT.dayOfWeek, localeOf(direction))}[^0-9]*${formatWallClock(SLOT.startTimeLocal, localeOf(direction))}`.replace(
+        /\u00a0/gu,
+        ' ',
+      ),
     );
 
   it('names the teacher’s city once for a student on another clock', async () => {

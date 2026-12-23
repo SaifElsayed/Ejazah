@@ -10,7 +10,7 @@
 // search is by the name only, its placeholder naming «الشيخ» or «المعلمة» by the student's gender;
 // the filter holds the list's riwaya only.
 import type { DiscoveryCard, PackageTrack } from '@ijazah/contracts';
-import { router, useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
@@ -20,6 +20,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useLinkedParam } from '../../../../lib/linked-param';
+import { openPage } from '../../../../lib/navigate';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useDiscoveryBrowse } from '../api';
 import { DiscoveryFilter } from '../components/DiscoveryFilter';
@@ -45,7 +46,7 @@ const ALL = 'all';
 
 /** The teacher's page (T030). */
 function openTeacher(teacherId: string): void {
-  router.push({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
+  openPage({ pathname: '/(student)/discovery/[teacherId]', params: { teacherId } });
 }
 
 export function Discovery() {

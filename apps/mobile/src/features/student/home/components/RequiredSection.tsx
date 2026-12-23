@@ -21,7 +21,6 @@ import type {
   StudentHomeRow,
   StudentHomeRowKind,
 } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { IconTile, List, ListRow, Section, Text } from '../../../../design/primitives';
@@ -30,6 +29,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { useTeacherName } from '../../../../lib/party';
 import { usePackageName } from '../../../shared/packages';
 import { CERTIFICATE_NAME_ROUTE, ENROLLMENT_ROUTE } from '../../enrollments/api';
@@ -66,10 +66,10 @@ const ICON: Readonly<Record<StudentHomeRowKind, IconName>> = {
 /** Where a row is done: the session for a make-up or a move, else the enrollment. */
 function openRow(row: StudentHomeRow): void {
   if (row.session !== undefined) {
-    router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
+    openPage({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
     return;
   }
-  router.push({ pathname: ENROLLMENT_ROUTE, params: { id: row.enrollmentId } });
+  openPage({ pathname: ENROLLMENT_ROUTE, params: { id: row.enrollmentId } });
 }
 
 /** 004:T106: the teacher's claim waiting on the student, as the home answers it. */
@@ -142,7 +142,7 @@ export function RequiredSection({
         ? {
             action: {
               label: t('student.home.required.all', { count: rows.length }),
-              onPress: () => router.push(REQUIRED_ROUTE),
+              onPress: () => openPage(REQUIRED_ROUTE),
             },
           }
         : {})}
@@ -198,7 +198,7 @@ export function RequiredRows({
                 </View>
               }
               onPress={() =>
-                router.push({
+                openPage({
                   pathname: STUDENT_PRE_SESSION_ROUTE,
                   params: { id: claim.sessionId },
                 })
@@ -217,7 +217,7 @@ export function RequiredRows({
                   {t('student.home.required.certificateName', { gender })}
                 </Text>
               }
-              onPress={() => router.push(CERTIFICATE_NAME_ROUTE)}
+              onPress={() => openPage(CERTIFICATE_NAME_ROUTE)}
             />
           );
         }

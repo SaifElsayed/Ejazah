@@ -81,6 +81,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { initialOf } from '../../../shared/account';
 import { chatReachable } from '../../../shared/chat';
 import {
@@ -294,7 +295,7 @@ export function EnrollmentDetail() {
           />
         )}
         onAll={() =>
-          router.push({ pathname: STUDENT_SESSIONS_ROUTE, params: { id: shown.enrollmentId } })
+          openPage({ pathname: STUDENT_SESSIONS_ROUTE, params: { id: shown.enrollmentId } })
         }
       />
       <ComplaintPanel enrollment={shown} />
@@ -326,7 +327,7 @@ function Buttons({
         onChat={
           chatReachable(enrollment.status)
             ? () =>
-                router.push({
+                openPage({
                   pathname: STUDENT_CHAT_ROUTE,
                   params: { id: enrollment.enrollmentId },
                 })
@@ -575,7 +576,7 @@ function ProgrammePage({
               />
             )}
             onAll={() =>
-              router.push({
+              openPage({
                 pathname: STUDENT_SESSIONS_ROUTE,
                 params: { id: enrollment.enrollmentId },
               })
@@ -585,7 +586,7 @@ function ProgrammePage({
       }
       onBack={() => router.back()}
       onBookAgain={() =>
-        router.push({
+        openPage({
           pathname: TEACHER_PROFILE_ROUTE,
           params: { teacherId: enrollment.teacher.teacherId },
         })
@@ -614,7 +615,7 @@ function ProgrammePart({
       weeklyTimes={weeklyTimes === 0 ? undefined : weeklyTimes}
       clock={enrollment.next ?? enrollment.last}
       onBookAgain={() =>
-        router.push({
+        openPage({
           pathname: TEACHER_PROFILE_ROUTE,
           params: { teacherId: enrollment.teacher.teacherId },
         })
@@ -697,11 +698,11 @@ function SessionRow({
       }
       onPress={() =>
         hasPastPage(session, 'student')
-          ? router.push({
+          ? openPage({
               pathname: STUDENT_SESSIONS_ROUTE,
               params: { id: enrollmentId, session: session.sessionId },
             })
-          : router.push({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
+          : openPage({ pathname: STUDENT_PRE_SESSION_ROUTE, params: { id: session.sessionId } })
       }
     />
   );

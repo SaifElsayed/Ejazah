@@ -25,6 +25,7 @@ import {
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../../shared/screen';
 import { PACKAGES_ROUTE } from '../../account/navigation';
 import { PayoutHeader } from '../components/PayoutHeader';
@@ -115,7 +116,7 @@ function PayoutSettled({ payout, zone }: VerifiedProps) {
             label={t('teacher.payout.setup.change')}
             variant="secondary"
             layout="block"
-            onPress={() => router.push(PAYOUT_START_ROUTE)}
+            onPress={() => openPage(PAYOUT_START_ROUTE)}
           />
         </StickyFooter>
       }

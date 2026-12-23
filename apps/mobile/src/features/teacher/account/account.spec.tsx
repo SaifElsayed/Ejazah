@@ -106,9 +106,10 @@ describe('TeacherAccount', () => {
   it('draws «حسابي» from its frame: the name, «التدريس», then the shared groups and sign-out (R2 T211)', async () => {
     await inBothDirections(withAccount(), async (_rendered, direction) => {
       await screen.findByText(said(direction, 'teacher.account.payout'));
+      // In English the page and its first group are both "Account".
       expect(
-        screen.getByRole('header', { name: said(direction, 'teacher.account.title') }),
-      ).toBeTruthy();
+        screen.getAllByRole('header', { name: said(direction, 'teacher.account.title') }).length,
+      ).toBeGreaterThan(0);
       expect(screen.getByText(/أحمد سالم/)).toBeTruthy();
       const drawn = JSON.stringify(screen.toJSON());
       const order = [

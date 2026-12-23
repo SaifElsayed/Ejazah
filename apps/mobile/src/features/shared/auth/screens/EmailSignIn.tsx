@@ -27,6 +27,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import { openPage } from '../../../../lib/navigate';
 import { BackBar, StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
 
@@ -72,7 +73,7 @@ export function EmailSignIn() {
             {t('auth.emailSignIn.noAccount')}{' '}
             <InlineLink
               label={t('auth.emailSignIn.createAccount')}
-              onPress={() => router.push('/(auth)/email-sign-up')}
+              onPress={() => openPage('/(auth)/email-sign-up')}
             />
           </Text>
         </ActionBar>
@@ -117,7 +118,7 @@ export function EmailSignIn() {
         <Animated.View testID="sign-in-rise-2" style={[{ alignSelf: 'flex-start' }, rise[2]]}>
           <TextLink
             label={t('auth.emailSignIn.forgotPassword')}
-            onPress={() => router.push('/(auth)/forgot-password')}
+            onPress={() => openPage('/(auth)/forgot-password')}
           />
         </Animated.View>
       </View>

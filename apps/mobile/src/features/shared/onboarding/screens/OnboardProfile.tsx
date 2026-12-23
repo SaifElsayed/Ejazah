@@ -46,6 +46,7 @@ import { useLocale, useT } from '../../../../i18n';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { deviceTimeZone } from '../../../../lib/time-zone';
 import {
   BANNED_ROUTE,
@@ -269,7 +270,7 @@ export function OnboardProfile() {
         <ListRow
           label={t('onboarding.profile.timeZone')}
           value={zoneLine}
-          onPress={() => router.push('/time-zone')}
+          onPress={() => openPage('/time-zone')}
         />
       </List>
       {draft.emailVerified ? null : (

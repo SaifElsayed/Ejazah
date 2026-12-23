@@ -29,7 +29,6 @@
 // The other party's card names the time asked for, in the frame's row; an agreement whose time was no
 // longer free says so once, in the panel's own card, the request being gone by then.
 import type { AssessmentPostponeTime, MeOutput, SessionsGetOutput } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { type ReactElement, useState } from 'react';
 import { View } from 'react-native';
 
@@ -52,6 +51,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { usePartyName, useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
@@ -159,7 +159,7 @@ function NoSuitableTime({
         variant="secondary"
         layout="block"
         icon={{ name: 'message-square' }}
-        onPress={() => router.push({ pathname: chatRoute, params: { id: session.enrollmentId } })}
+        onPress={() => openPage({ pathname: chatRoute, params: { id: session.enrollmentId } })}
       />
     </>
   );

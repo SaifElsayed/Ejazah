@@ -106,7 +106,10 @@ describe('StudentAccount', () => {
 
   it('draws «حسابي» from its frame: the name, then «الحساب», «التطبيق», «المساعدة» and sign-out (R2 T210)', async () => {
     await inBothDirections(withAccount(), (_rendered, direction) => {
-      expect(screen.getByRole('header', { name: said(direction, 'account.title') })).toBeTruthy();
+      // In English the page and its first group are both "Account".
+      expect(
+        screen.getAllByRole('header', { name: said(direction, 'account.title') }).length,
+      ).toBeGreaterThan(0);
       expect(screen.getByText('أمل حسن')).toBeTruthy();
       // An address is an isolated left-to-right run inside the sentence's direction.
       expect(screen.getByText(/amal@example.com/)).toBeTruthy();

@@ -67,7 +67,6 @@ import {
 import { addDays, calendarDateOf, dateColumnOf, localDateIn } from '@ijazah/time';
 import { cityOf } from '@ijazah/time/cities';
 import * as Crypto from 'expo-crypto';
-import { router } from 'expo-router';
 import { useRef, useState } from 'react';
 import { View } from 'react-native';
 
@@ -90,6 +89,7 @@ import { useMe } from '../../../../lib/account';
 import { errorCodeOf, errorDetailsOf, pricingRefusalOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters, weekdayIn } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { playCountry, pricingRefusalKey } from '../../../../lib/play-country';
 import { zonesShown } from '../../../shared/room/components/ZoneLines';
 import { usePackageName } from '../../../shared/packages';
@@ -403,7 +403,7 @@ function Booking({
       } else if (code === 'PREVIOUS_CHECKOUT') {
         onClose();
         // DC-A integration (002:T236, st52): the times chosen, for the page's lede.
-        router.push({ pathname: '/(student)/checkout/previous', params: { wanted: wantedOf() } });
+        openPage({ pathname: '/(student)/checkout/previous', params: { wanted: wantedOf() } });
       } else if (refusal !== undefined) {
         setLastTaken(null);
         // The switch «تعدد المواعيد» off: one time, the first chosen kept (FR-787).
@@ -428,7 +428,7 @@ function Booking({
     try {
       if ((await held(choice)) === undefined) return;
       onClose();
-      router.push(programme ? ASSESSMENT_CHECKOUT : '/(student)/checkout');
+      openPage(programme ? ASSESSMENT_CHECKOUT : '/(student)/checkout');
     } finally {
       setBusy(null);
     }
@@ -445,7 +445,7 @@ function Booking({
     try {
       if ((await held(choice)) === undefined) return;
       onClose();
-      router.push({ pathname: FREE_CONFIRM_ROUTE, params: { track: item.track } });
+      openPage({ pathname: FREE_CONFIRM_ROUTE, params: { track: item.track } });
     } finally {
       setBusy(null);
     }
@@ -465,7 +465,7 @@ function Booking({
         idempotencyKey: freeKeyOf(choice),
       });
       onClose();
-      router.push({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
+      openPage({ pathname: ENROLLMENT_ROUTE, params: { id: enrollmentId } });
     } catch (caught: unknown) {
       setFailure(turnedOffBy(caught) ?? againRefusalOf(caught));
     } finally {

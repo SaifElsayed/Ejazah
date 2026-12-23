@@ -3,7 +3,6 @@
 // 002:T266 (PR #185 r1 M21; P66): taken out of `TeacherHome`; «عرض الكل (n)» opens the page of them all
 // (`RequiredAll`) in the same order.
 import type { TeacherHomeRow } from '@ijazah/contracts';
-import { router } from 'expo-router';
 import { View } from 'react-native';
 
 import { IconTile, List, ListRow, Section, Text } from '../../../../design/primitives';
@@ -12,6 +11,7 @@ import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
 import { NEEDS_YOU_ROWS } from '../../../../lib/display-counts';
 import { useFormatters } from '../../../../lib/formatters';
+import { openPage } from '../../../../lib/navigate';
 import { usePartyName } from '../../../../lib/party';
 import { ZoneLines, zonesShown } from '../../../shared/room/components/ZoneLines';
 import { TEACHER_PRE_SESSION_ROUTE } from '../../sessions';
@@ -36,7 +36,7 @@ const ICON: Readonly<Record<TeacherHomeRow['kind'], IconName>> = {
  */
 function openRow(row: TeacherHomeRow): void {
   if (row.session !== undefined) {
-    router.push({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
+    openPage({ pathname: TEACHER_PRE_SESSION_ROUTE, params: { id: row.session.sessionId } });
     return;
   }
   if (row.kind === 'write_offer') openOffer(row.enrollmentId);
@@ -64,7 +64,7 @@ export function RequiredSection({
         ? {
             action: {
               label: t('teacher.today.required.all', { count: rows.length }),
-              onPress: () => router.push(REQUIRED_ROUTE),
+              onPress: () => openPage(REQUIRED_ROUTE),
             },
           }
         : {})}

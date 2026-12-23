@@ -1,10 +1,10 @@
 // T050 (screens.md §6): «جارية» and «منتهية», the two halves of «اشتراكاتي», one page (002:T266): the control
 // changes the half in place.
 import type { EnrollmentListTab, StudentEnrollmentItem } from '@ijazah/contracts';
-import { router } from 'expo-router';
 
 import { CategoryTabs } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
+import { openPage } from '../../../../lib/navigate';
 import { ENROLLMENT_ROUTE } from '../api';
 
 export function EnrollmentTabs({
@@ -30,5 +30,5 @@ export function EnrollmentTabs({
 
 /** The enrollment's detail (`EnrollmentDetail`). */
 export function openEnrollment(item: Pick<StudentEnrollmentItem, 'enrollmentId'>): void {
-  router.push({ pathname: ENROLLMENT_ROUTE, params: { id: item.enrollmentId } });
+  openPage({ pathname: ENROLLMENT_ROUTE, params: { id: item.enrollmentId } });
 }
