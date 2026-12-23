@@ -1,7 +1,7 @@
 // 003:T137 (FR-415; the notes items 15, 53, 54): «مطلوب منك», the rows the server answers in its
 // order (a payment first, then the nearest deadline), each with its real deadline in the student's
 // zone (a month's instalment, R3's Q-D1 (a), among the payments). The first `NEEDS_YOU_ROWS` here;
-// «عرض الكل (n)» opens them all in the same order; hidden when none. A payment or a weekly-time
+// hidden when none. A payment or a weekly-time
 // change opens the enrollment, where it is paid or answered; a make-up to pick or a move to answer
 // opens the session.
 // R3 integration, the owner's six subject-name lines (a) (003:T135, FR-358 as amended): the package
@@ -12,6 +12,8 @@
 // (`certificateNameWanted`, 006:T047) is a row too, after the claim, opening the page that takes
 // the name (002:T240). The teacher is named by the student's gender, as
 // the first-time home names them: every pairing is of one gender (SRS §3.7).
+// 002:T266 (PR #185 r1 M21; P66): the payments first, then the claim and the name, then the rest as
+// served; «عرض الكل (n)» opens the page of them all (`RequiredAll`), in the same order.
 // 002:T233 (T235's helper, in the home's own screens): each row's teacher titled «الشيخ» / «المعلمة».
 import type {
   EnrollmentsHomeOutput,
@@ -20,10 +22,9 @@ import type {
   StudentHomeRowKind,
 } from '@ijazah/contracts';
 import { router } from 'expo-router';
-import { useState } from 'react';
 import { View } from 'react-native';
 
-import { IconTile, List, ListRow, Section, Sheet, Text } from '../../../../design/primitives';
+import { IconTile, List, ListRow, Section, Text } from '../../../../design/primitives';
 import type { IconName } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { type MessageKey, useT } from '../../../../i18n';
@@ -81,10 +82,37 @@ type NameWanted = NonNullable<EnrollmentsHomeOutput['certificateNameWanted']>;
  * A row of the list: one of the server's, the claim waiting on the student (004:T106), or the name
  * the certificate waits for (005:T048).
  */
-type Item =
+export type RequiredItem =
   | { readonly row: StudentHomeRow }
   | { readonly claim: ClaimWaiting }
   | { readonly name: NameWanted };
+
+/** 002:T266: the page of every row, `RequiredAll`. */
+const REQUIRED_ROUTE = '/(student)/required';
+
+const PAYMENTS: ReadonlySet<StudentHomeRowKind> = new Set([
+  'pay_month',
+  'pay_offer',
+  'pay_renewal',
+]);
+
+/** P66: the payments, the claim, the name, then the rest, each part in the server's order. */
+export function requiredItems({
+  rows,
+  claim,
+  name,
+}: {
+  readonly rows: readonly StudentHomeRow[];
+  readonly claim?: ClaimWaiting | undefined;
+  readonly name?: NameWanted | undefined;
+}): readonly RequiredItem[] {
+  return [
+    ...rows.filter(({ kind }) => PAYMENTS.has(kind)).map((row) => ({ row })),
+    ...(claim === undefined ? [] : [{ claim }]),
+    ...(name === undefined ? [] : [{ name }]),
+    ...rows.filter(({ kind }) => !PAYMENTS.has(kind)).map((row) => ({ row })),
+  ];
+}
 
 export function RequiredSection({
   rows: served,
@@ -104,46 +132,36 @@ export function RequiredSection({
   readonly zone: string;
 }) {
   const t = useT();
-  const [all, setAll] = useState(false);
-  const rows: readonly Item[] = [
-    ...(claim === undefined ? [] : [{ claim }]),
-    ...(name === undefined ? [] : [{ name }]),
-    ...served.map((row) => ({ row })),
-  ];
+  const rows = requiredItems({ rows: served, claim, name });
   if (rows.length === 0) return null;
   const more = rows.length > NEEDS_YOU_ROWS;
   return (
-    <>
-      <Section
-        title={t('student.home.required.title')}
-        {...(more
-          ? {
-              action: {
-                label: t('student.home.required.all', { count: rows.length }),
-                onPress: () => setAll(true),
-              },
-            }
-          : {})}
-      >
-        <RequiredRows rows={rows.slice(0, NEEDS_YOU_ROWS)} gender={gender} zone={zone} />
-      </Section>
-      <Sheet open={all} onClose={() => setAll(false)} title={t('student.home.required.title')}>
-        <RequiredRows rows={rows} gender={gender} zone={zone} onOpen={() => setAll(false)} />
-      </Sheet>
-    </>
+    <Section
+      title={t('student.home.required.title')}
+      {...(more
+        ? {
+            action: {
+              label: t('student.home.required.all', { count: rows.length }),
+              onPress: () => router.push(REQUIRED_ROUTE),
+            },
+          }
+        : {})}
+    >
+      <RequiredRows rows={rows.slice(0, NEEDS_YOU_ROWS)} gender={gender} zone={zone} />
+    </Section>
   );
 }
 
-function RequiredRows({
+/** The list's rows, on the home and on their own page. */
+export function RequiredRows({
   rows,
   gender,
   zone,
-  onOpen,
 }: {
-  readonly rows: readonly Item[];
+  readonly rows: readonly RequiredItem[];
   readonly gender: Gender;
+  /** The student's own zone. */
   readonly zone: string;
-  readonly onOpen?: () => void;
 }) {
   const t = useT();
   const format = useFormatters();
@@ -179,13 +197,12 @@ function RequiredRows({
                   </Text>
                 </View>
               }
-              onPress={() => {
-                onOpen?.();
+              onPress={() =>
                 router.push({
                   pathname: STUDENT_PRE_SESSION_ROUTE,
                   params: { id: claim.sessionId },
-                });
-              }}
+                })
+              }
             />
           );
         }
@@ -200,10 +217,7 @@ function RequiredRows({
                   {t('student.home.required.certificateName', { gender })}
                 </Text>
               }
-              onPress={() => {
-                onOpen?.();
-                router.push(CERTIFICATE_NAME_ROUTE);
-              }}
+              onPress={() => router.push(CERTIFICATE_NAME_ROUTE)}
             />
           );
         }
@@ -238,10 +252,7 @@ function RequiredRows({
                 </Text>
               </View>
             }
-            onPress={() => {
-              onOpen?.();
-              openRow(row);
-            }}
+            onPress={() => openRow(row)}
           />
         );
       })}

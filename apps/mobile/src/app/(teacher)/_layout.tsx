@@ -37,6 +37,8 @@ const FRAMED = [
   // 002:T240: «طلب إجازة».
   'students/[enrollmentId]/ijazah-request',
   'dues/coming',
+  // 002:T266: «مطلوب منك», every row.
+  'required',
   'notifications',
 ] as const;
 

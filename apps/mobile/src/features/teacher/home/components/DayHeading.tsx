@@ -32,6 +32,7 @@ export function DayHeading({
         <PageIntro
           title={t('teacher.today.greeting', { gender: teacher.gender, name: teacher.name })}
           lede={line}
+          small
         />
       )}
     </HomeTop>
