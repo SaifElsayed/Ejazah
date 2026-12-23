@@ -219,6 +219,8 @@ describe('a sign-in waiting for the open device (002:T285)', () => {
       { outcome: 'waiting', secondsLeft: 45 },
       { outcome: 'session', accessToken: 'a', refreshToken: 'r', landing: 'teacher_home' },
       { outcome: 'refused', reason: 'declined' },
+      { outcome: 'refused', reason: 'declined', retryAfterSeconds: 120 },
+      { outcome: 'refused', reason: 'unanswered' },
       { outcome: 'refused', reason: 'in_lesson' },
       { outcome: 'refused', reason: 'ended' },
     ]) {
@@ -229,11 +231,10 @@ describe('a sign-in waiting for the open device (002:T285)', () => {
     );
   });
 
-  it('asks the open device with the time left and whether it is in a lesson, and nothing of the other phone', () => {
+  it('asks the open device with the time left, and nothing of the other phone', () => {
     const request = {
       requestId: '0199d0a0-0000-7000-8000-0000000285b1',
       secondsLeft: 45,
-      inLesson: false,
     };
     expect(auth.pendingSignInRequestOutput.parse({ request: { ...request, attempt } })).toEqual({
       request,

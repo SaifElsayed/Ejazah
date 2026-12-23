@@ -396,9 +396,11 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T284 (SRS §3.14, DEC-188): one device at a time, off (178 → 179).
   ['one_device_enabled', 0],
   // 002:T285 (SRS §3.14, DEC-190): the open device's answer to a sign-in, and the wait after its
-  // refusal (179 → 181).
+  // refusal (180 → 184).
   ['sign_in_approval_seconds', 60],
-  ['sign_in_declined_wait_minutes', 5],
+  ['sign_in_declined_first_wait_minutes', 2],
+  ['sign_in_declined_second_wait_minutes', 5],
+  ['sign_in_declined_third_wait_hours', 24],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

@@ -122,14 +122,33 @@ describe('a right password over an open device', () => {
     await expect(identity.signInRequests.wait(attempt)).resolves.toEqual({
       outcome: 'refused',
       reason: 'declined',
+      retryAfterSeconds: 120,
     });
     await expect(
       identity.emailAuth.signIn(account.email, PASSWORD, attemptKey()),
-    ).rejects.toMatchObject({ code: 'SIGN_IN_DECLINED' });
+    ).rejects.toMatchObject({
+      code: 'SIGN_IN_DECLINED',
+      details: [{ path: 'retryAfterSeconds', code: '120' }],
+    });
     await expect(
       identity.emailAuth.signIn(account.email, 'not the password', attemptKey()),
     ).rejects.toMatchObject({ code: 'SIGN_IN_FAILED' });
     expect(await stillIn(account)).toBe(true);
+  });
+
+  it('unanswered to the end, the first stays; its app closed, the second enters', async () => {
+    const account = await opened();
+    const attempt = await waiting(account);
+    identity.clock.advance(60);
+    await expect(identity.signInRequests.wait(attempt)).resolves.toEqual({
+      outcome: 'refused',
+      reason: 'unanswered',
+    });
+    expect(await stillIn(account)).toBe(true);
+    identity.open.clear();
+    await expect(
+      identity.emailAuth.signIn(account.email, PASSWORD, attemptKey()),
+    ).resolves.toMatchObject({ landing: 'student_home' });
   });
 
   it('with no app open it enters at once, as before', async () => {

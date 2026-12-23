@@ -61,7 +61,8 @@ export const errorCodes = {
   },
   SIGN_IN_FAILED: { status: 401, message: 'The email or password is not correct.' },
   // 002:T285 (SRS DEC-190; FR-135 as amended): a proven sign-in while one device at a time is on and the
-  // account is open on another: that device is asked, refused this one, or is in a lesson.
+  // account is open on another: that device is asked, refused this one (`retryAfterSeconds` in details,
+  // before it may be asked again), or is in a lesson with its app no longer open.
   SIGN_IN_WAITING: { status: 409, message: 'Allow this sign-in on your other device.' },
   SIGN_IN_DECLINED: { status: 409, message: 'Your other device refused this sign-in.' },
   SIGN_IN_IN_LESSON: {

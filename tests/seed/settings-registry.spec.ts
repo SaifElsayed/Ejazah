@@ -900,7 +900,7 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
     // 004:T109: + attendance_wait_minutes (181 + 1).
-    expect(registryKeys).toHaveLength(182);
+    expect(registryKeys).toHaveLength(184);
   });
 });
 
@@ -963,7 +963,7 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
     // 004:T109: + attendance_wait_minutes (181 + 1).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(182);
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(184);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1357,8 +1357,8 @@ describe('attendance_wait_minutes (004:T109)', () => {
 });
 
 // 002:T285 (SRS §3.14's rows of 2026-12-24, DEC-190): the open device's answer to a sign-in on another
-// and the wait after its refusal, planted beside one_device_enabled (180 → 182).
-describe('sign_in_approval_seconds and sign_in_declined_wait_minutes (002:T285)', () => {
+// and the waits after its refusals, planted beside one_device_enabled (180 → 184).
+describe('sign_in_approval_seconds and the three waits after a refused sign-in (002:T285)', () => {
   it('are whole numbers on the accounts page, each bound to its own §3.14 row', () => {
     expect(SETTINGS_REGISTRY.sign_in_approval_seconds).toMatchObject({
       unit: 'seconds',
@@ -1366,23 +1366,43 @@ describe('sign_in_approval_seconds and sign_in_declined_wait_minutes (002:T285)'
       default: 60,
       bounds: { shape: 'number', value: { min: 20, minExclusive: false, max: 120 } },
       srsRow:
-        "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device goes in, but not while the account is in a session; matters only while one device at a time is on)",
+        "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device is refused while the app stays open; matters only while one device at a time is on)",
     });
-    expect(SETTINGS_REGISTRY.sign_in_declined_wait_minutes).toMatchObject({
+    expect(SETTINGS_REGISTRY.sign_in_declined_first_wait_minutes).toMatchObject({
+      unit: 'minutes',
+      group: 'accounts',
+      default: 2,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 60 } },
+      srsRow:
+        'Wait after the open device refuses a sign-in the first time, refused again unasked meanwhile while the app is open (minutes; matters only while one device at a time is on)',
+    });
+    expect(SETTINGS_REGISTRY.sign_in_declined_second_wait_minutes).toMatchObject({
       unit: 'minutes',
       group: 'accounts',
       default: 5,
       bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 60 } },
       srsRow:
-        'Wait after the open device refuses a sign-in, refused again unasked meanwhile (minutes; matters only while one device at a time is on)',
+        'The same wait after a second refusal in a row (minutes; matters only while one device at a time is on)',
+    });
+    expect(SETTINGS_REGISTRY.sign_in_declined_third_wait_hours).toMatchObject({
+      unit: 'hours',
+      group: 'accounts',
+      default: 24,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 72 } },
+      srsRow:
+        'The same wait after a third refusal in a row and every one after it, and how long with no refusal starts the count again (hours; matters only while one device at a time is on)',
     });
     expect(seeded.get('sign_in_approval_seconds')).toBe(60);
-    expect(seeded.get('sign_in_declined_wait_minutes')).toBe(5);
+    expect(seeded.get('sign_in_declined_first_wait_minutes')).toBe(2);
+    expect(seeded.get('sign_in_declined_second_wait_minutes')).toBe(5);
+    expect(seeded.get('sign_in_declined_third_wait_hours')).toBe(24);
   });
 
   it.each([
     ['sign_in_approval_seconds', 20, 120, 19, 121],
-    ['sign_in_declined_wait_minutes', 1, 60, 0, 61],
+    ['sign_in_declined_first_wait_minutes', 1, 60, 0, 61],
+    ['sign_in_declined_second_wait_minutes', 1, 60, 0, 61],
+    ['sign_in_declined_third_wait_hours', 1, 72, 0, 73],
   ])('%s takes %d to %d and refuses %d and %d', (key, least, most, under, over) => {
     expect(settingRefusal(key, least)).toBeUndefined();
     expect(settingRefusal(key, most)).toBeUndefined();

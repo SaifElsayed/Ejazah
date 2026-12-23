@@ -1,6 +1,5 @@
 // 002:T285 (SRS DEC-190; FR-135 as amended; frame 4): the open device's question about a sign-in on
-// another: what it says, with the countdown or, in a lesson, that nothing happens unless allowed; its two
-// answers; and that it leaves by itself when the request ends, or when it was answered elsewhere.
+// another: what it says, with the countdown; its two answers; and that it leaves by itself when the request ends, or when it was answered elsewhere.
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
@@ -17,9 +16,7 @@ jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 const REQUEST = '0193a6f0-0000-7000-8000-0000000000b1';
 const pending = () => mockApi.api.auth.signInRequest.pending.query;
 const answer = () => mockApi.api.auth.signInRequest.answer.mutate;
-const asked = (secondsLeft: number, inLesson = false) => ({
-  request: { requestId: REQUEST, secondsLeft, inLesson },
-});
+const asked = (secondsLeft: number) => ({ request: { requestId: REQUEST, secondsLeft } });
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 
@@ -86,15 +83,6 @@ describe('the question about a sign-in on another device (002:T285)', () => {
     await secondsLater(3);
     expect(screen.queryByText(title())).toBeNull();
     expect(answer()).not.toHaveBeenCalled();
-  });
-
-  it('in a lesson, says nobody leaves it unless it is allowed, and names no time', async () => {
-    pending().mockResolvedValue(asked(45, true));
-    await drawn();
-    expect(await screen.findByText(said('rtl', 'account.signInRequest.inLesson'))).toBeTruthy();
-    expect(
-      screen.queryByText(said('rtl', 'account.signInRequest.seconds', { count: 45 })),
-    ).toBeNull();
   });
 
   it.each([

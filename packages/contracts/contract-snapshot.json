@@ -249,7 +249,7 @@
       ],
       "shareReleaseState": ["due", "held", "paid"],
       "signInMethod": ["apple", "email", "google"],
-      "signInWaitRefusal": ["declined", "ended", "in_lesson"],
+      "signInWaitRefusal": ["declined", "ended", "in_lesson", "unanswered"],
       "slotState": ["booked", "disabled", "free"],
       "slotsCreateRefusalCause": ["makeup_times_required"],
       "studentHomeRowKind": [
@@ -6950,7 +6950,6 @@
         "output": {
           "$": { "type": "object" },
           "$.request": { "required": true, "type": "null|object" },
-          "$.request.inLesson": { "required": true, "type": "boolean" },
           "$.request.requestId": { "required": true, "type": "string" },
           "$.request.secondsLeft": { "required": true, "type": "integer" }
         }
@@ -6975,9 +6974,10 @@
           "$.reason": {
             "required": true,
             "type": "string",
-            "values": ["declined", "ended", "in_lesson"]
+            "values": ["declined", "ended", "in_lesson", "unanswered"]
           },
           "$.refreshToken": { "required": true, "type": "string" },
+          "$.retryAfterSeconds": { "type": "integer" },
           "$.secondsLeft": { "required": true, "type": "integer" }
         }
       },

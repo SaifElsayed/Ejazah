@@ -543,7 +543,6 @@ describe('the root layout', () => {
       request: {
         requestId: '0193a6f0-0000-7000-8000-0000000000b1',
         secondsLeft: 45,
-        inLesson: false,
       },
     });
     mockApi.account.me.query.mockResolvedValue(account('student_home'));

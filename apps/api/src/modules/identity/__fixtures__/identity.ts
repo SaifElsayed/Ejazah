@@ -59,7 +59,9 @@ export const SEEDED_SETTINGS: Readonly<Record<string, unknown>> = {
   one_device_enabled: 0,
   // 002:T285 (SRS §3.14, DEC-190): the open device's answer, and the wait after its refusal.
   sign_in_approval_seconds: 60,
-  sign_in_declined_wait_minutes: 5,
+  sign_in_declined_first_wait_minutes: 2,
+  sign_in_declined_second_wait_minutes: 5,
+  sign_in_declined_third_wait_hours: 24,
   session_refresh_grace_seconds: 30,
   provider_nonce_ttl_minutes: 10,
   terms_version: '2026-10',

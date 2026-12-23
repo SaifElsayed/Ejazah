@@ -148,17 +148,22 @@ export type SessionEnd = z.infer<typeof sessionEnd>;
 export const signInAttemptInput = z.object({ attempt: signInAttempt });
 
 /**
- * Why a waiting sign-in did not go in: the open device refused it; the account is in a lesson there
- * and nobody answered; or the request is over (cancelled, replaced by a later sign-in, its time gone,
+ * Why a waiting sign-in did not go in: the open device refused it, or did not answer; the account is in
+ * a lesson on a device whose app is no longer open; or the request is over (cancelled, replaced by a later sign-in, its time gone,
  * or the account's sessions ended meanwhile), and the person signs in again.
  */
-export const signInWaitRefusal = z.enum(['declined', 'in_lesson', 'ended']);
+export const signInWaitRefusal = z.enum(['declined', 'unanswered', 'in_lesson', 'ended']);
 
 /** `auth.signInRequest.wait` → still waiting, the session, or why there is none. */
 export const signInWaitOutput = z.discriminatedUnion('outcome', [
   z.object({ outcome: z.literal('waiting'), secondsLeft: z.int().nonnegative() }),
   sessionOutput.extend({ outcome: z.literal('session') }),
-  z.object({ outcome: z.literal('refused'), reason: signInWaitRefusal }),
+  z.object({
+    outcome: z.literal('refused'),
+    reason: signInWaitRefusal,
+    /** After `declined`: the whole seconds before the open device may be asked again. */
+    retryAfterSeconds: z.int().positive().optional(),
+  }),
 ]);
 
 /** What the open device is asked: the sign-in waiting on it now. */
@@ -166,8 +171,6 @@ export const signInRequest = z.object({
   requestId: z.uuid(),
   /** Whole seconds before it ends unanswered. */
   secondsLeft: z.int().nonnegative(),
-  /** The account is in a lesson's room now, so no answer refuses the other device. */
-  inLesson: z.boolean(),
 });
 
 /** `auth.signInRequest.pending` → the sign-in this device is asked about, or none. */

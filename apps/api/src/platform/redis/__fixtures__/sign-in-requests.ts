@@ -10,8 +10,10 @@ import {
   assertAsk,
   REQUEST_SLACK_MS,
   type SignInAnswer,
+  type RefusalEnds,
   type SignInAsk,
   type SignInClaim,
+  type SignInRefusal,
   type SignInRequestRecord,
   type SignInRequests,
 } from '../sign-in-requests.js';
@@ -20,7 +22,10 @@ export class MemorySignInRequests implements SignInRequests {
   readonly #now: () => number;
   readonly #requests = new Map<string, SignInRequestRecord>();
   readonly #ways = new Map<string, { readonly userId: string; readonly until: number }>();
-  readonly #refusals = new Map<string, { readonly sessionId: string; readonly until: number }>();
+  readonly #refusals = new Map<
+    string,
+    SignInRefusal & { readonly count: 1 | 2 | 3; readonly forgottenAt: number }
+  >();
 
   constructor(now: () => number = Date.now) {
     this.#now = now;
@@ -66,9 +71,17 @@ export class MemorySignInRequests implements SignInRequests {
     }
     this.#requests.set(answer.userId, { ...held, status: answer.allow ? 'allowed' : 'declined' });
     if (!answer.allow) {
-      this.#refusals.set(answer.userId, {
-        sessionId: answer.sessionId,
-        until: answer.refusedUntil,
+      const { userId, sessionId, heldUntil } = answer;
+      const before = this.#refusals.get(userId);
+      const again =
+        before?.sessionId === sessionId && this.#now() < before.forgottenAt ? before.count : 0;
+      const count = again === 0 ? 1 : again === 1 ? 2 : 3;
+      const until = heldUntil[count - 1] ?? 0;
+      this.#refusals.set(userId, {
+        sessionId,
+        count,
+        until,
+        forgottenAt: Math.max(until, heldUntil[2]),
       });
     }
     return true;
@@ -92,9 +105,10 @@ export class MemorySignInRequests implements SignInRequests {
     return this.#requests.delete(userId);
   }
 
-  async refusedBy(userId: string): Promise<string | null> {
+  async lastRefusal(userId: string): Promise<SignInRefusal | null> {
     const refusal = this.#refusals.get(userId);
-    return refusal !== undefined && this.#now() < refusal.until ? refusal.sessionId : null;
+    if (refusal === undefined || this.#now() >= refusal.forgottenAt) return null;
+    return { sessionId: refusal.sessionId, until: refusal.until };
   }
 }
 
@@ -121,15 +135,22 @@ export function signInRequestRules(make: () => Promise<SignInRequestsUnderTest>)
       ...given,
     };
   };
-  const answerTo = (ask: SignInAsk, given: Partial<SignInAnswer> = {}): SignInAnswer => ({
-    userId: ask.userId,
-    requestId: ask.requestId,
-    sessionId: ask.sessionIds[0] ?? '',
-    allow: true,
-    at: ask.endsAt - 1,
-    refusedUntil: ask.endsAt + MINUTE_MS,
-    ...given,
-  });
+  const WAITS: RefusalEnds = [2 * MINUTE_MS, 5 * MINUTE_MS, 24 * 60 * MINUTE_MS];
+  const answerTo = (
+    ask: SignInAsk,
+    { waits = WAITS, ...given }: Partial<SignInAnswer> & { readonly waits?: RefusalEnds } = {},
+  ): SignInAnswer => {
+    const at = given.at ?? ask.endsAt - 1;
+    return {
+      userId: ask.userId,
+      requestId: ask.requestId,
+      sessionId: ask.sessionIds[0] ?? '',
+      allow: true,
+      at,
+      heldUntil: [at + waits[0], at + waits[1], at + waits[2]],
+      ...given,
+    };
+  };
 
   it('keeps one request for an account, found by the account and by the phone’s own key', async () => {
     const { requests, now } = await make();
@@ -173,23 +194,63 @@ export function signInRequestRules(make: () => Promise<SignInRequestsUnderTest>)
     ]);
     expect([...looks].sort()).toEqual(['allowed', 'gone', 'gone']);
     expect(await requests.ofUser(ask.userId)).toBeNull();
-    expect(await requests.refusedBy(ask.userId)).toBeNull();
+    expect(await requests.lastRefusal(ask.userId)).toBeNull();
   });
 
-  it('keeps a refusal for every look, and the session that refused until its wait ends', async () => {
-    const { requests, now, past } = await make();
+  it('keeps a refusal for every look, with the session that refused and the end of its wait', async () => {
+    const { requests, now } = await make();
     const ask = askAt(now());
     await requests.ask(ask);
     const [, by = ''] = ask.sessionIds;
-    const refusedUntil = now() + 1_500;
-    expect(
-      await requests.answer(answerTo(ask, { sessionId: by, allow: false, refusedUntil })),
-    ).toBe(true);
+    const at = now();
+    expect(await requests.answer(answerTo(ask, { sessionId: by, allow: false, at }))).toBe(true);
     expect(await requests.claim(ask, now())).toBe('declined');
     expect(await requests.claim(ask, ask.endsAt)).toBe('declined');
-    expect(await requests.refusedBy(ask.userId)).toBe(by);
-    await past(refusedUntil);
-    expect(await requests.refusedBy(ask.userId)).toBeNull();
+    expect(await requests.lastRefusal(ask.userId)).toEqual({
+      sessionId: by,
+      until: at + 2 * MINUTE_MS,
+    });
+  });
+
+  it('waits longer after each refusal in a row by one session, the third and every one after it alike', async () => {
+    const { requests, now } = await make();
+    const first = askAt(now());
+    const refused = async (sessionId: string) => {
+      const ask = askAt(now(), { userId: first.userId, sessionIds: [sessionId] });
+      await requests.ask(ask);
+      const at = now();
+      await requests.answer(answerTo(ask, { allow: false, at }));
+      const until = (await requests.lastRefusal(first.userId))?.until ?? 0;
+      return (until - at) / MINUTE_MS;
+    };
+    const [one = '', other = ''] = first.sessionIds;
+    expect([await refused(one), await refused(one), await refused(one)]).toEqual([2, 5, 24 * 60]);
+    expect(await refused(one)).toBe(24 * 60);
+    // Another session is another device's: the count starts again.
+    expect(await refused(other)).toBe(2);
+  });
+
+  it('forgets the refusals once the third wait passes with none, never before the wait it gave', async () => {
+    const { requests, now, past } = await make();
+    const refusedFor = async (userId: string, sessionId: string, waits: RefusalEnds) => {
+      const ask = askAt(now(), { userId, sessionIds: [sessionId] });
+      await requests.ask(ask);
+      const at = now();
+      await requests.answer(answerTo(ask, { allow: false, at, waits }));
+      return { at, until: (await requests.lastRefusal(userId))?.until };
+    };
+    const [user, session, long] = [randomUUID(), randomUUID(), randomUUID()];
+    const kept = await refusedFor(long, session, [5_000, 5_000, 500]);
+    const { at, until } = await refusedFor(user, session, [500, 700, 1_500]);
+    expect(until).toBe(at + 500);
+    await past(at + 1_500);
+    expect(await requests.lastRefusal(user)).toBeNull();
+    expect(await requests.lastRefusal(long)).toEqual({
+      sessionId: session,
+      until: kept.at + 5_000,
+    });
+    const again = await refusedFor(user, session, [500, 700, 1_500]);
+    expect(again.until).toBe(again.at + 500);
   });
 
   it('counts no answer at its end, from a session that was not asked, or to another request', async () => {

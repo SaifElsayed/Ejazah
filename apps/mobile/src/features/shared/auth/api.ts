@@ -10,12 +10,13 @@
 // 002:T285 (SRS DEC-190): while one device at a time is on, a right sign-in over an open device is held
 // (`HeldSignIn`): it waits for that device's answer, or is refused. The wait is asked after by a key the
 // phone makes for each sign-in and keeps in memory only.
-import type { SessionOutput, SignInWaitRefusal } from '@ijazah/contracts';
+import type { SessionOutput } from '@ijazah/contracts';
 import { getRandomValues } from 'expo-crypto';
 import { useMemo } from 'react';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
+import { retryAfterSecondsOf } from '../../../lib/error-message';
 import { setSession } from '../../../lib/session';
 import type { SessionStore } from '../../../lib/storage';
 import { deviceTimeZone } from '../../../lib/time-zone';
@@ -32,7 +33,9 @@ export interface CodeRequestAnswer {
 /** T285: a sign-in the account's other device holds: asked about it, or refused. */
 export type HeldSignIn =
   | { readonly kind: 'waiting'; readonly attempt: string }
-  | { readonly kind: 'declined' }
+  /** The seconds before the other device may be asked again, when the server says them. */
+  | { readonly kind: 'declined'; readonly againIn?: number | undefined }
+  | { readonly kind: 'unanswered' }
   | { readonly kind: 'in_lesson' };
 
 /** What a sign-in came to. */
@@ -89,7 +92,7 @@ function heldBy(error: unknown, attempt: string): HeldSignIn | null {
     case 'SIGN_IN_WAITING':
       return { kind: 'waiting', attempt };
     case 'SIGN_IN_DECLINED':
-      return { kind: 'declined' };
+      return { kind: 'declined', againIn: retryAfterSecondsOf(error) };
     case 'SIGN_IN_IN_LESSON':
       return { kind: 'in_lesson' };
     default:
@@ -174,11 +177,19 @@ export function useAuthApi() {
        * T285: what became of the sign-in that waits; its session is stored at once. A look that
        * failed (no connection, a limit) tells nothing of it, so it still waits.
        */
-      async answerTo(attempt: string): Promise<'waiting' | 'session' | SignInWaitRefusal> {
+      async answerTo(
+        attempt: string,
+      ): Promise<'waiting' | 'session' | 'ended' | Exclude<HeldSignIn, { kind: 'waiting' }>> {
         try {
           const answer = await api.auth.signInRequest.wait.mutate({ attempt });
           if (answer.outcome === 'waiting') return 'waiting';
-          if (answer.outcome === 'refused') return answer.reason;
+          if (answer.outcome === 'refused') {
+            const { reason, retryAfterSeconds } = answer;
+            if (reason === 'ended') return 'ended';
+            return reason === 'declined'
+              ? { kind: reason, againIn: retryAfterSeconds }
+              : { kind: reason };
+          }
           await beginSession(sessions, answer);
           return 'session';
         } catch {

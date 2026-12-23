@@ -297,7 +297,9 @@ const SETTINGS: Record<string, unknown> = {
   one_device_enabled: 0,
   // 002:T285 (SRS §3.14, DEC-190): the open device's answer, and the wait after its refusal.
   sign_in_approval_seconds: 60,
-  sign_in_declined_wait_minutes: 5,
+  sign_in_declined_first_wait_minutes: 2,
+  sign_in_declined_second_wait_minutes: 5,
+  sign_in_declined_third_wait_hours: 24,
 };
 
 /** T069: the six limits' keys, and the two windows (the restore window's default moved to 14). */
@@ -545,6 +547,6 @@ describe('the seed (T074)', () => {
     // 006:T054: + the instalment fee's three, the exchange rates' two and rate_limit_pricing_action
     // (169 + 6); the two assessment fees now in US cents. 006:T079: + programme_offer_limit_hours and
     // programme_offer_quiet_days (176 + 2).
-    expect(counts).toEqual([{ subjects: '5', settings: '182', admins: '1' }]);
+    expect(counts).toEqual([{ subjects: '5', settings: '184', admins: '1' }]);
   });
 });

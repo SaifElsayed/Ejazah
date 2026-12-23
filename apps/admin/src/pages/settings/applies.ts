@@ -47,7 +47,9 @@ export const APPLIES: Readonly<Record<string, Applies>> = {
     'one_device_enabled',
     // 002:T285: a request already asked keeps its end, and a refusal its wait.
     'sign_in_approval_seconds',
-    'sign_in_declined_wait_minutes',
+    'sign_in_declined_first_wait_minutes',
+    'sign_in_declined_second_wait_minutes',
+    'sign_in_declined_third_wait_hours',
     'book_again_enabled',
     'ijazah_book_again_enabled',
     'offer_stretch_enabled',

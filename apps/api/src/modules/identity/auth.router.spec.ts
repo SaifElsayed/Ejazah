@@ -399,7 +399,7 @@ describe('auth.signInRequest', () => {
   it('the open device reads the question, allows it, and the second is signed in', async () => {
     const first = await waiting();
     const { request } = await first.auth.signInRequest.pending({});
-    expect(request).toEqual({ requestId: expect.any(String), secondsLeft: 60, inLesson: false });
+    expect(request).toEqual({ requestId: expect.any(String), secondsLeft: 60 });
     await expect(
       first.auth.signInRequest.answer({ requestId: request?.requestId ?? '', allow: true }),
     ).resolves.toEqual({ counted: true });

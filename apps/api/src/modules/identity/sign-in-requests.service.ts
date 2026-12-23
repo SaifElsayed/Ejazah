@@ -1,7 +1,9 @@
 // 002:T285 (SRS DEC-190; FR-135 as amended; the owner, 2026-12-23: «لما حد تاني يخش الجهاز اللي فاتح
 // الاول ميتقفلش علطول … موافق ولا لا»; and 2026-12-24: «لو هو جوه بس عشان محدش يطلعه»): THE OPEN DEVICE
 // IS ASKED. Only while one device at a time is on (`one_device_enabled`, T284); off, nothing here reads
-// or writes a thing.
+// or writes a thing. The rule in one line (the owner, 2026-12-24: «احنا هدفنا الاساسي ان محدش يقطع الحلقة»,
+// and of an open app that does not answer: «خليها ميدخلش»): with the app open, a sign-in goes in by a
+// yes and by nothing else; with it closed, at once, unless the account is in a lesson.
 //
 // WHO IS ASKED. A sign-in whose password or provider identity is proven, to an account with a live
 // session, asks before it is issued (`admit`): the devices whose app is open now, those holding an open
@@ -20,15 +22,19 @@
 //
 // THE ANSWER. The open devices are signalled (`signInRequest`, which carries nothing) and read
 // `pending`, on the signal and each time their channel starts. One answer counts, before the end, from
-// a session that was asked. «No» refuses the waiting sign-in, and every other one unasked for
-// `sign_in_declined_wait_minutes`, only while the session that refused is live: a password reset or
-// its own sign-out ends that too, so no one is held out of their account by a device that is gone.
+// a session that was asked. «No» refuses the waiting sign-in, and every other one unasked for a time
+// that grows with each refusal in a row: `sign_in_declined_first_wait_minutes`, then
+// `..._second_wait_minutes`, then `..._third_wait_hours`; told with the refusal, as
+// `retryAfterSeconds`. It holds only while the session that refused is live and an app is open: a
+// password reset or that session's sign-out ends it, and a closed app never holds anyone. The count
+// starts again with any entry, which ends that session, and after the third wait's length.
 //
-// THE ENTRY is the waiting phone's own look (`wait`): allowed, or unanswered at the end, it is issued a
-// session and the others end, as T284 has it; unanswered while the account is in a lesson, it is
-// refused (`in_lesson`), so nobody is taken out of a lesson without a yes. When every device asked has
-// signed out meanwhile there is nobody left to wait for, and it goes in then. The store gives a
-// request's end to one look only, and the session is written under the account's lock, which first
+// THE ENTRY is the waiting phone's own look (`wait`): allowed, it is issued a session and the others
+// end, as T284 has it. Unanswered at the end, it is refused (`unanswered`) while an app of the account is
+// open, and may ask again at once; with none open any more it is as if it came then: in, or refused
+// while the account is in a lesson (`in_lesson`). When every device asked has signed out meanwhile there
+// is nobody left to wait for, and that is looked at then. The store gives a request's end to one look
+// only, and the session is written under the account's lock, which first
 // reads the account again (`SessionService.issueAfterAsking`): a reset, a ban, a deletion, an
 // administrator's sign-out or another device's sign-in in between leaves it `ended`.
 //
@@ -36,14 +42,14 @@
 // sign-in, not by the one that waited.
 //
 // WHAT THIS CANNOT SEE. The open streams are this process's own, as the live bus is; and a phone that
-// lost its network silently still counts as open until its stream ends, so the second then waits the
-// whole time and goes in.
+// lost its network silently still counts as open until its stream ends, so the second is refused
+// meanwhile, and goes in once the stream has ended.
 //
 // Every refusal and every answer writes one line of ids with its reason; never the key or a token.
 import { randomUUID } from 'node:crypto';
 
 import type { SignInRequest, SignInWaitOutput, SignInWaitRefusal } from '@ijazah/contracts';
-import { addMinutes, addSeconds } from '@ijazah/time';
+import { addHours, addMinutes, addSeconds } from '@ijazah/time';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { z } from 'zod';
 
@@ -60,8 +66,12 @@ import { oneDeviceOn, type SessionService } from './session.service.js';
 
 /** SRS §3.14, DEC-190: how long the open device is given to answer. */
 export const SIGN_IN_APPROVAL_SETTING = 'sign_in_approval_seconds';
-/** SRS §3.14, DEC-190: how long after its refusal another sign-in is refused unasked. */
-export const SIGN_IN_DECLINED_WAIT_SETTING = 'sign_in_declined_wait_minutes';
+/** SRS §3.14, DEC-190: how long after its first refusal another sign-in is refused unasked. */
+export const SIGN_IN_FIRST_WAIT_SETTING = 'sign_in_declined_first_wait_minutes';
+/** The same after a second refusal in a row. */
+export const SIGN_IN_SECOND_WAIT_SETTING = 'sign_in_declined_second_wait_minutes';
+/** The same after a third in a row and every one after it, in hours. */
+export const SIGN_IN_THIRD_WAIT_SETTING = 'sign_in_declined_third_wait_hours';
 
 const positiveWhole = z.int().positive();
 
@@ -90,7 +100,7 @@ export const UNBOUND_OPEN_DEVICES: OpenDevices = {
     answer: unbound,
     claim: unbound,
     withdraw: unbound,
-    refusedBy: unbound,
+    lastRefusal: unbound,
   },
   openSessionsOf: unbound,
   inLesson: unbound,
@@ -123,14 +133,15 @@ export class SignInRequestsService {
     if (!(await oneDeviceOn(settings))) return;
     const live = await sessions.liveOf(userId);
     if (live.length === 0) return;
-    const refusedBy = await openDevices.requests.refusedBy(userId);
-    if (refusedBy !== null && live.includes(refusedBy)) {
-      throw this.#refusal('SIGN_IN_DECLINED', { userId, reason: 'sign_in_declined_wait' });
-    }
-    const open = openDevices.openSessionsOf(userId).filter((sessionId) => live.includes(sessionId));
+    const open = this.#openOf(userId, live);
     if (open.length === 0) {
       if (!(await openDevices.inLesson(userId))) return;
       throw this.#refusal('SIGN_IN_IN_LESSON', { userId, reason: 'sign_in_in_lesson' });
+    }
+    const held = await this.#heldFor(userId, live);
+    if (held > 0) {
+      const told = { userId, reason: 'sign_in_declined_wait' };
+      throw this.#refusal('SIGN_IN_DECLINED', told, held);
     }
     if (attempt === undefined) {
       throw this.#refusal('SIGN_IN_WAITING', { userId, reason: 'sign_in_without_attempt' });
@@ -171,13 +182,18 @@ export class SignInRequestsService {
         secondsLeft: secondsUntil(new Date(endsAt).toISOString(), now),
       };
     }
-    if (claim === 'declined') return refused('declined');
+    if (claim === 'declined') {
+      const held = await this.#heldFor(userId, live);
+      return { ...refused('declined'), ...(held > 0 ? { retryAfterSeconds: held } : {}) };
+    }
     if (claim === 'gone') return refused('ended');
-    // With no session left at all, a `joined` still recorded is of a phone that signed out.
-    if (claim === 'unanswered' && live.length > 0 && (await openDevices.inLesson(userId))) {
-      this.#signal(userId);
-      this.#told({ userId, requestId, reason: 'sign_in_unanswered_in_lesson' });
-      return refused('in_lesson');
+    if (claim === 'unanswered') {
+      const kept = await this.#keptOut(userId, live);
+      if (kept !== null) {
+        this.#signal(userId);
+        this.#told({ userId, requestId, reason: `sign_in_kept_out_${kept}` });
+        return refused(kept);
+      }
     }
     const tokens = await sessions.issueAfterAsking(userId, liveIds);
     if (tokens === null) {
@@ -214,7 +230,6 @@ export class SignInRequestsService {
     return {
       requestId: request.requestId,
       secondsLeft,
-      inLesson: await openDevices.inLesson(userId),
     };
   }
 
@@ -224,7 +239,9 @@ export class SignInRequestsService {
     { requestId, allow }: { readonly requestId: string; readonly allow: boolean },
   ): Promise<{ readonly counted: boolean }> {
     const { settings, openDevices } = this.#dependencies;
-    const minutes = await settings.read(SIGN_IN_DECLINED_WAIT_SETTING, positiveWhole);
+    const first = await settings.read(SIGN_IN_FIRST_WAIT_SETTING, positiveWhole);
+    const second = await settings.read(SIGN_IN_SECOND_WAIT_SETTING, positiveWhole);
+    const third = await settings.read(SIGN_IN_THIRD_WAIT_SETTING, positiveWhole);
     const now = this.#now();
     const counted = await openDevices.requests.answer({
       userId,
@@ -232,7 +249,11 @@ export class SignInRequestsService {
       sessionId,
       allow,
       at: now.getTime(),
-      refusedUntil: new Date(addMinutes(now, minutes)).getTime(),
+      heldUntil: [
+        new Date(addMinutes(now, first)).getTime(),
+        new Date(addMinutes(now, second)).getTime(),
+        new Date(addHours(now, third)).getTime(),
+      ],
     });
     const given = allow ? 'sign_in_answered_yes' : 'sign_in_answered_no';
     this.#told({ userId, requestId, sessionId, reason: counted ? given : 'sign_in_answered_late' });
@@ -241,9 +262,42 @@ export class SignInRequestsService {
     return { counted };
   }
 
-  #refusal(code: ErrorCode, fields: Readonly<Record<string, unknown>>): DomainError {
+  /** The live sessions whose app is open now. */
+  #openOf(userId: string, live: readonly string[]): string[] {
+    return this.#dependencies.openDevices
+      .openSessionsOf(userId)
+      .filter((sessionId) => live.includes(sessionId));
+  }
+
+  /** The seconds the last refusal still holds the account's sign-ins, 0 when it does not. */
+  async #heldFor(userId: string, live: readonly string[]): Promise<number> {
+    const last = await this.#dependencies.openDevices.requests.lastRefusal(userId);
+    if (last === null || !live.includes(last.sessionId)) return 0;
+    return secondsUntil(new Date(last.until).toISOString(), this.#now());
+  }
+
+  /** Why a sign-in nobody answered does not go in, or null when nothing keeps it out. */
+  async #keptOut(
+    userId: string,
+    live: readonly string[],
+  ): Promise<'unanswered' | 'in_lesson' | null> {
+    // With no session left at all, a `joined` still recorded is of a phone that signed out.
+    if (live.length === 0) return null;
+    if (this.#openOf(userId, live).length > 0) return 'unanswered';
+    return (await this.#dependencies.openDevices.inLesson(userId)) ? 'in_lesson' : null;
+  }
+
+  #refusal(
+    code: ErrorCode,
+    fields: Readonly<Record<string, unknown>>,
+    retryAfterSeconds?: number,
+  ): DomainError {
     this.#dependencies.log.info(fields, 'A sign-in was not let in while a device is signed in');
-    return markRefusalLogged(new DomainError(code));
+    const told =
+      retryAfterSeconds === undefined
+        ? {}
+        : { details: [{ path: 'retryAfterSeconds', code: String(retryAfterSeconds) }] };
+    return markRefusalLogged(new DomainError(code, undefined, told));
   }
 
   #told(fields: Readonly<Record<string, unknown>>): void {
@@ -263,4 +317,4 @@ export class SignInRequestsService {
   }
 }
 
-const refused = (reason: SignInWaitRefusal): SignInWaitOutput => ({ outcome: 'refused', reason });
+const refused = (reason: SignInWaitRefusal) => ({ outcome: 'refused', reason }) as const;

@@ -1412,9 +1412,14 @@ describe('a sign-in the account’s other device holds (002:T285)', () => {
       screen.getByRole('button', { name: said(direction, 'auth.emailSignIn.signIn') }),
     );
   };
-  const googleRefused = async (code: string) => {
+  const googleRefused = async (code: string, seconds?: number) => {
     mockIdentity.mockResolvedValue({ identityToken: 'google-token' });
-    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(apiError(code));
+    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(
+      apiError(
+        code,
+        seconds === undefined ? undefined : [{ path: 'retryAfterSeconds', code: String(seconds) }],
+      ),
+    );
     await renderIn('rtl', <Welcome />);
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
   };
@@ -1465,13 +1470,38 @@ describe('a sign-in the account’s other device holds (002:T285)', () => {
   it('refused, a password account is led to the reset', async () => {
     await emailRefused('SIGN_IN_WAITING');
     await screen.findByText(ar('auth.otherDevice.waitingTitle'));
-    wait().mockResolvedValue({ outcome: 'refused', reason: 'declined' });
+    wait().mockResolvedValue({ outcome: 'refused', reason: 'declined', retryAfterSeconds: 119 });
     await look();
     expect(screen.getByText(ar('auth.otherDevice.refusedTitle'))).toBeTruthy();
     expect(screen.getByText(ar('auth.otherDevice.refused'))).toBeTruthy();
+    expect(
+      screen.getByText(said('rtl', 'auth.otherDevice.againMinutes', { count: 2 })),
+    ).toBeTruthy();
     await fireEvent.press(screen.getByRole('button', { name: ar('auth.otherDevice.reset') }));
     expect(mockNavigate).toHaveBeenCalledWith('/(auth)/forgot-password');
     expect(screen.queryByText(ar('auth.otherDevice.refusedTitle'))).toBeNull();
+  });
+
+  it.each([
+    [3_600, 'auth.otherDevice.againMinutes', 60],
+    [3_601, 'auth.otherDevice.againHours', 2],
+    [86_400, 'auth.otherDevice.againHours', 24],
+  ] as const)(
+    'refused for %d seconds, says it in minutes or in hours',
+    async (seconds, key, count) => {
+      await googleRefused('SIGN_IN_DECLINED', seconds);
+      expect(await screen.findByText(said('rtl', key, { count }))).toBeTruthy();
+    },
+  );
+
+  it('with no answer, says an open device lets nobody in without a yes, with nothing to reset', async () => {
+    await emailRefused('SIGN_IN_WAITING');
+    await screen.findByText(ar('auth.otherDevice.waitingTitle'));
+    wait().mockResolvedValue({ outcome: 'refused', reason: 'unanswered' });
+    await look();
+    expect(screen.getByText(ar('auth.otherDevice.unansweredTitle'))).toBeTruthy();
+    expect(screen.getByText(ar('auth.otherDevice.unanswered'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ar('auth.otherDevice.reset') })).toBeNull();
   });
 
   it('says so at once within the wait after a refusal, a Google account led to the support', async () => {

@@ -208,12 +208,11 @@
     },
     "signInRequest": {
       "allow": "Allow sign-in",
-      "inLesson": "You will not leave the session unless you allow it.",
       "lede": "Another device is trying to sign in to your account. If you allow it, you will be signed out on this device.",
       "refuse": "Refuse",
       "seconds": "{count, plural, one {# second} other {# seconds}}",
       "title": "Someone is signing in to your account",
-      "unanswered": "If you do not answer within {time}, the other device will be signed in."
+      "unanswered": "If you do not answer within {time}, the other device will not be signed in."
     }
   },
   "auth": {
@@ -259,6 +258,8 @@
       "lede": "Choose a new password for your account."
     },
     "otherDevice": {
+      "againHours": "{count, plural, one {You can ask to sign in again in # hour.} other {You can ask to sign in again in # hours.}}",
+      "againMinutes": "{count, plural, one {You can ask to sign in again in # minute.} other {You can ask to sign in again in # minutes.}}",
       "contactSupport": "Contact support",
       "ended": "This sign-in ended before it was complete. Try signing in again.",
       "inLesson": "Your account is in a session on another device now. Try signing in after it ends.",
@@ -266,6 +267,8 @@
       "refusedProvider": "Your other device refused this sign-in. If this is your account, contact support to sign out of every device.",
       "refusedTitle": "Sign-in not allowed",
       "reset": "Reset password",
+      "unanswered": "Your account is open on another device, and you cannot sign in unless it allows it. Try again and allow it there, or close the app on that device.",
+      "unansweredTitle": "Your other device did not answer",
       "waiting": "Your account is open on another device. Allow this sign-in there; it may take a minute.",
       "waitingTitle": "Waiting for your other device"
     },

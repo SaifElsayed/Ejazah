@@ -23,7 +23,9 @@ function fixture({ on = 1, bus = true }: { on?: 0 | 1; bus?: boolean } = {}) {
   const values: Record<string, number> = {
     one_device_enabled: on,
     sign_in_approval_seconds: 60,
-    sign_in_declined_wait_minutes: 5,
+    sign_in_declined_first_wait_minutes: 2,
+    sign_in_declined_second_wait_minutes: 5,
+    sign_in_declined_third_wait_hours: 24,
   };
   const reads: string[] = [];
   const settings: SettingsReader = {
@@ -146,7 +148,6 @@ describe('whether a proven sign-in is let in at once', () => {
     expect(request).toEqual({
       requestId: expect.any(String),
       secondsLeft: 60,
-      inLesson: false,
     });
     expect(f.sent).toEqual([SIGNAL]);
     expect(await f.requests.ofUser(USER)).toMatchObject({
@@ -233,15 +234,74 @@ describe('the answer', () => {
       counted: true,
     });
     const refused = { outcome: 'refused', reason: 'declined' };
-    expect(await f.service.wait(ATTEMPT)).toEqual(refused);
-    // A lost answer is asked for again.
-    expect(await f.service.wait(ATTEMPT)).toEqual(refused);
-    f.advance(5 * 60 - 1);
-    await expect(f.service.admit(USER, LATER)).rejects.toMatchObject({ code: 'SIGN_IN_DECLINED' });
+    expect(await f.service.wait(ATTEMPT)).toEqual({ ...refused, retryAfterSeconds: 120 });
+    // A lost answer is asked for again, and says the time left then.
+    f.advance(20);
+    expect(await f.service.wait(ATTEMPT)).toEqual({ ...refused, retryAfterSeconds: 100 });
+    f.advance(99);
+    await expect(f.service.admit(USER, LATER)).rejects.toMatchObject({
+      code: 'SIGN_IN_DECLINED',
+      details: [{ path: 'retryAfterSeconds', code: '1' }],
+    });
     expect(f.infos.at(-1)).toEqual({ userId: USER, reason: 'sign_in_declined_wait' });
     f.advance(1);
     await expect(f.service.admit(USER, LATER)).rejects.toMatchObject({ code: 'SIGN_IN_WAITING' });
     expect(f.issued).toEqual([]);
+  });
+
+  // The owner, 2026-12-24: two minutes, then five, then 24 hours.
+  it('no, again and again: two minutes, then five, then 24 hours, and from the first once those pass', async () => {
+    const f = fixture();
+    const refusedFor = async () => {
+      const { requestId } = await f.asked(LATER);
+      await f.service.answer(f.caller, { requestId, allow: false });
+      const answer = await f.service.wait(LATER);
+      const seconds = answer.outcome === 'refused' ? (answer.retryAfterSeconds ?? 0) : 0;
+      f.advance(seconds);
+      return seconds;
+    };
+    const DAY = 24 * 60 * 60;
+    expect([await refusedFor(), await refusedFor(), await refusedFor()]).toEqual([120, 300, DAY]);
+    expect(await refusedFor()).toBe(120);
+    // A day with no refusal forgets the ones before it.
+    f.advance(DAY);
+    expect(await refusedFor()).toBe(120);
+  });
+
+  it('no, then the app closed: the next sign-in goes in at once, but not over a lesson', async () => {
+    const f = fixture();
+    const { requestId } = await f.asked();
+    await f.service.answer(f.caller, { requestId, allow: false });
+    f.open.clear();
+    f.lessons.add(USER);
+    await expect(f.service.admit(USER, LATER)).rejects.toMatchObject({
+      code: 'SIGN_IN_IN_LESSON',
+    });
+    f.lessons.clear();
+    await expect(f.service.admit(USER, LATER)).resolves.toBeUndefined();
+  });
+
+  it('an entry starts the count again: the device that came in refuses for the first time', async () => {
+    const f = fixture();
+    for (const [allow, advance] of [
+      [false, 120],
+      [false, 300],
+      [true, 0],
+    ] as const) {
+      const { requestId } = await f.asked();
+      await f.service.answer(f.caller, { requestId, allow });
+      f.advance(advance);
+    }
+    expect(await f.service.wait(ATTEMPT)).toEqual(ENTRY);
+    f.open.clear();
+    f.open.add(NEW);
+    await expect(f.service.admit(USER, LATER)).rejects.toMatchObject({ code: 'SIGN_IN_WAITING' });
+    const request = await f.service.pending(USER, NEW);
+    await f.service.answer(
+      { userId: USER, sessionId: NEW },
+      { requestId: request?.requestId ?? '', allow: false },
+    );
+    expect(await f.service.wait(LATER)).toMatchObject({ retryAfterSeconds: 120 });
   });
 
   it('no, from a device that has since left: the account’s sign-ins are held no longer', async () => {
@@ -272,7 +332,7 @@ describe('the answer', () => {
       f.service.answer(f.caller, { requestId, allow: true }),
     ]);
     expect(both).toEqual([{ counted: true }, { counted: false }]);
-    expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'declined' });
+    expect(await f.service.wait(ATTEMPT)).toMatchObject({ reason: 'declined' });
 
     const g = fixture();
     const other = await g.asked();
@@ -282,40 +342,56 @@ describe('the answer', () => {
       late,
     );
     expect(g.infos.at(-1)).toMatchObject({ sessionId: FIRST, reason: 'sign_in_answered_late' });
-    expect(await g.service.wait(ATTEMPT)).toEqual(ENTRY);
+    expect(await g.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'unanswered' });
   });
 });
 
 describe('no answer', () => {
-  it('at the end: the waiting phone goes in', async () => {
+  // The owner, 2026-12-24: «افرض قام يعمل حاجة فالحلقة او مخدش باله - خليها ميدخلش».
+  it.each([false, true])(
+    'at the end, the app still open (in a lesson: %s): refused, the question closes, and it may be asked again at once',
+    async (inLesson) => {
+      const f = fixture();
+      if (inLesson) f.lessons.add(USER);
+      await f.asked();
+      f.advance(59);
+      expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'waiting', secondsLeft: 1 });
+      f.advance(1);
+      expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'unanswered' });
+      expect(f.issued).toEqual([]);
+      expect(f.sent).toEqual([SIGNAL, SIGNAL]);
+      expect(f.infos.at(-1)).toMatchObject({ reason: 'sign_in_kept_out_unanswered' });
+      expect(await f.asked(LATER)).toMatchObject({ secondsLeft: 60 });
+    },
+  );
+
+  it('at the end, the app closed meanwhile: it goes in, as a sign-in then would', async () => {
     const f = fixture();
     await f.asked();
+    f.open.clear();
     f.advance(59);
+    // An app that left for a moment and came back is still the one asked.
     expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'waiting', secondsLeft: 1 });
     f.advance(1);
     expect(await f.service.wait(ATTEMPT)).toEqual(ENTRY);
     expect(f.infos.at(-1)).toMatchObject({ reason: 'sign_in_unanswered' });
   });
 
-  it('at the end, in a lesson: refused, and the open device’s question closes', async () => {
+  it('at the end, the app closed but the account in a lesson: refused, nobody taken out of it', async () => {
     const f = fixture();
-    const request = await f.asked();
-    expect(request.inLesson).toBe(false);
-    // The lesson began while the question was open.
     f.lessons.add(USER);
-    expect((await f.service.pending(USER, FIRST))?.inLesson).toBe(true);
+    await f.asked();
+    f.open.clear();
     f.advance(60);
     expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'in_lesson' });
     expect(f.issued).toEqual([]);
-    expect(f.sent).toEqual([SIGNAL, SIGNAL]);
-    expect(f.infos.at(-1)).toMatchObject({ reason: 'sign_in_unanswered_in_lesson' });
+    expect(f.infos.at(-1)).toMatchObject({ reason: 'sign_in_kept_out_in_lesson' });
   });
 
   it('a yes given in a lesson goes in', async () => {
     const f = fixture();
     f.lessons.add(USER);
-    const { requestId, inLesson } = await f.asked();
-    expect(inLesson).toBe(true);
+    const { requestId } = await f.asked();
     await f.service.answer(f.caller, { requestId, allow: true });
     expect(await f.service.wait(ATTEMPT)).toEqual(ENTRY);
   });
@@ -335,6 +411,15 @@ describe('no answer', () => {
     await f.asked();
     f.live.delete(FIRST);
     expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'in_lesson' });
+  });
+
+  it('when they have left but another app of the account was opened: that one is to be asked', async () => {
+    const f = fixture();
+    f.live.add(TABLET);
+    await f.asked();
+    f.live.delete(FIRST);
+    f.open.add(TABLET);
+    expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'unanswered' });
   });
 
   it('past its stay, or with a key that never waited: over, as one answer', async () => {
@@ -390,7 +475,7 @@ describe('what comes in between', () => {
     const { requestId } = await f.asked();
     await f.service.answer(f.caller, { requestId, allow: false });
     await f.service.cancel(ATTEMPT);
-    expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'declined' });
+    expect(await f.service.wait(ATTEMPT)).toMatchObject({ outcome: 'refused', reason: 'declined' });
   });
 
   it('the switch turned off meanwhile: the open device is asked no more, and the one waiting is not stranded', async () => {
@@ -399,6 +484,8 @@ describe('what comes in between', () => {
     f.values.one_device_enabled = 0;
     expect(await f.service.pending(USER, FIRST)).toBeNull();
     f.advance(60);
-    expect(await f.service.wait(ATTEMPT)).toEqual(ENTRY);
+    expect(await f.service.wait(ATTEMPT)).toEqual({ outcome: 'refused', reason: 'unanswered' });
+    // Signing in again asks nobody any more.
+    await expect(f.service.admit(USER, LATER)).resolves.toBeUndefined();
   });
 });

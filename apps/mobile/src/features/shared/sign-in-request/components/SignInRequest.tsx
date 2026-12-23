@@ -1,10 +1,10 @@
 // 002:T285 (SRS DEC-190; FR-135 as amended; frame 4 of the owner's picture, 2026-12-24): the open device is
 // asked before a sign-in on another takes its account. A sheet over whatever is open, a lesson's room
-// included, says another device is signing in, what allowing it does here, and what happens with no
-// answer: the other device goes in at the end of the countdown, or, in a lesson, nobody does.
+// included, says another device is signing in, what allowing it does here, and that with no answer by the
+// end of the countdown the other device does not go in (the owner, 2026-12-24: «خليها ميدخلش»).
 //
 // It closes by an answer or when the request ends, never by a touch outside, a pull or Android's back:
-// closing it would say nothing, and the other device would then go in. The question is
+// closing it would say nothing, and leave the other phone waiting for an answer nobody gives. The question is
 // `auth.signInRequest.pending`, read when the app opens or returns to the front, on the channel's
 // `signInRequest` and on its (re)start (lib/live-channel.ts), so it leaves here too once another open
 // device answered or the other phone cancelled. No push is ever sent for it.
@@ -67,15 +67,11 @@ function Question({ request, until }: { readonly request: Asked; readonly until:
   return (
     <Sheet open onClose={null} title={t('account.signInRequest.title')}>
       <Text tone="muted">{t('account.signInRequest.lede')}</Text>
-      {request.inLesson ? (
-        <Text tone="muted">{t('account.signInRequest.inLesson')}</Text>
-      ) : (
-        <Text tone="muted">
-          {before}
-          <Text weight="bold">{t('account.signInRequest.seconds', { count: left })}</Text>
-          {after}
-        </Text>
-      )}
+      <Text tone="muted">
+        {before}
+        <Text weight="bold">{t('account.signInRequest.seconds', { count: left })}</Text>
+        {after}
+      </Text>
       {failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

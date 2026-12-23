@@ -7,8 +7,11 @@
 //     session live then, its end, and `waiting`, `allowed` or `declined`. One at a time: a later sign-in takes the place of
 //     an earlier one, whose phone then finds nothing;
 //   - the way from that key's hash to the account, for the waiting phone, which names no account;
-//   - after a refusal, the session that refused, until the wait after it ends: the account's sign-ins
-//     are refused unasked meanwhile, only as long as that session lives (`identity`'s to judge).
+//   - after a refusal, the session that refused, the end of the wait after it, and which refusal in a row
+//     it was: the first, the second and the third each wait their own time (the owner, 2026-12-24:
+//     «يطلب تاني بعد دقيقتين ولو اترفض بعد خمس دقايق ولو اترفض تاني خلاص بيستنى 24 ساعة»). A
+//     refusal by another session starts the count again, so any entry does; so does the third wait's
+//     length with no refusal, after which the key lapses.
 // The request and its way outlive the request's end by `REQUEST_SLACK_MS`, so the phone's next look
 // still finds what became of it; then both lapse by themselves.
 //
@@ -55,8 +58,17 @@ export interface SignInAnswer {
   readonly sessionId: string;
   readonly allow: boolean;
   readonly at: number;
-  /** Until when a refusal holds the account's sign-ins, Unix milliseconds. */
-  readonly refusedUntil: number;
+  /** Until when a refusal holds the account's sign-ins, by which one in a row it is. */
+  readonly heldUntil: RefusalEnds;
+}
+
+/** The end of the wait after a first, a second and a third refusal in a row, Unix milliseconds. */
+export type RefusalEnds = readonly [first: number, second: number, third: number];
+
+/** The last refusal: who refused, and until when it holds the account's sign-ins, Unix milliseconds. */
+export interface SignInRefusal {
+  readonly sessionId: string;
+  readonly until: number;
 }
 
 /** What a look at a request finds: `gone` when it is over, or another took its place. */
@@ -82,8 +94,8 @@ export interface SignInRequests {
   ): Promise<SignInClaim>;
   /** Takes `request` away; whether it was still there. */
   withdraw(request: Pick<SignInAsk, 'userId' | 'requestId'>): Promise<boolean>;
-  /** The session that refused a sign-in, while the wait after it lasts. */
-  refusedBy(userId: string): Promise<string | null>;
+  /** The account's last refusal, its wait over or not; null once it is forgotten. */
+  lastRefusal(userId: string): Promise<SignInRefusal | null>;
 }
 
 /** The commands the store sends, and the client's close. */
@@ -114,7 +126,7 @@ redis.call('PEXPIREAT', KEYS[1], ARGV[7])
 redis.call('SET', KEYS[2], ARGV[2], 'PXAT', ARGV[7])
 return replaced`;
 
-/** KEYS the request, the refusal; ARGV its id, the session, the answer, now, the refusal's end. */
+/** KEYS the request, the refusal; ARGV its id, the session, the answer, now, the three ends. */
 const ANSWER = `
 local held = redis.call('HMGET', KEYS[1], 'requestId', 'status', 'endsAt', 'sessionIds')
 if held[1] ~= ARGV[1] or held[2] ~= 'waiting' or tonumber(ARGV[4]) >= tonumber(held[3]) then
@@ -126,7 +138,12 @@ if not string.find('${SEPARATOR}' .. held[4] .. '${SEPARATOR}',
 end
 redis.call('HSET', KEYS[1], 'status', ARGV[3])
 if ARGV[3] == 'declined' then
-  redis.call('SET', KEYS[2], ARGV[2], 'PXAT', ARGV[5])
+  local before = redis.call('HMGET', KEYS[2], 'sessionId', 'count')
+  local count = 1
+  if before[1] == ARGV[2] then count = math.min(tonumber(before[2]) + 1, 3) end
+  local held = ARGV[4 + count]
+  redis.call('HSET', KEYS[2], 'sessionId', ARGV[2], 'count', count, 'until', held)
+  redis.call('PEXPIREAT', KEYS[2], tonumber(held) > tonumber(ARGV[7]) and held or ARGV[7])
 end
 return 1`;
 
@@ -222,7 +239,7 @@ export class RedisSignInRequests implements SignInRequests {
       answer.sessionId,
       answer.allow ? 'allowed' : 'declined',
       answer.at,
-      answer.refusedUntil,
+      ...answer.heldUntil,
     );
     return counted === 1;
   }
@@ -247,8 +264,9 @@ export class RedisSignInRequests implements SignInRequests {
     return (await this.#redis.eval(WITHDRAW, 1, requestKey(userId), requestId)) === 1;
   }
 
-  refusedBy(userId: string): Promise<string | null> {
-    return this.#redis.get(refusedKey(userId));
+  async lastRefusal(userId: string): Promise<SignInRefusal | null> {
+    const { sessionId, until } = await this.#redis.hgetall(refusedKey(userId));
+    return sessionId === undefined ? null : { sessionId, until: Number(until) };
   }
 
   /** Closes the client, for the process's stop; a command after it fails. */

@@ -153,11 +153,14 @@ const PROGRAMME_ENABLED_MAX = 1;
 /**
  * 002:T285 (SRS §3.14, DEC-190): the open device's answer to a sign-in. Fewer than 20 seconds is no time
  * to read the question; past two minutes the person signing in waits for nothing, the screen saying
- * about a minute. A refusal holds the account's sign-ins an hour at most: its owner may be the one held.
+ * about a minute. A first or second refusal holds the account's sign-ins an hour at most and a later one
+ * three days: its owner may be the one held, and goes in once the app that refused is closed or signed
+ * out, or by a reset.
  */
 const SIGN_IN_APPROVAL_MIN_SECONDS = 20;
 const SIGN_IN_APPROVAL_MAX_SECONDS = 120;
 const SIGN_IN_DECLINED_WAIT_MAX_MINUTES = 60;
+const SIGN_IN_DECLINED_WAIT_MAX_HOURS = 72;
 export const signInApprovalSeconds = z
   .int()
   .min(SIGN_IN_APPROVAL_MIN_SECONDS)
@@ -607,23 +610,39 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
   // 002:T285 (SRS §3.14, DEC-190; the owner, 2026-12-23 and 24): while one device at a time is on, how
-  // long a sign-in waits for the open device's answer, and how long after a refusal another is refused
-  // unasked (settings 180 → 182).
+  // long a sign-in waits for the open device's answer, and how long after a first, a second and a third
+  // refusal in a row another is refused unasked (settings 180 → 184).
   sign_in_approval_seconds: whole(
     signInApprovalSeconds,
     'seconds',
     'accounts',
-    "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device goes in, but not while the account is in a session; matters only while one device at a time is on)",
+    "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device is refused while the app stays open; matters only while one device at a time is on)",
     60,
     { min: SIGN_IN_APPROVAL_MIN_SECONDS, max: SIGN_IN_APPROVAL_MAX_SECONDS },
   ),
-  sign_in_declined_wait_minutes: whole(
+  sign_in_declined_first_wait_minutes: whole(
     positiveWhole,
     'minutes',
     'accounts',
-    'Wait after the open device refuses a sign-in, refused again unasked meanwhile (minutes; matters only while one device at a time is on)',
+    'Wait after the open device refuses a sign-in the first time, refused again unasked meanwhile while the app is open (minutes; matters only while one device at a time is on)',
+    2,
+    { max: SIGN_IN_DECLINED_WAIT_MAX_MINUTES },
+  ),
+  sign_in_declined_second_wait_minutes: whole(
+    positiveWhole,
+    'minutes',
+    'accounts',
+    'The same wait after a second refusal in a row (minutes; matters only while one device at a time is on)',
     5,
     { max: SIGN_IN_DECLINED_WAIT_MAX_MINUTES },
+  ),
+  sign_in_declined_third_wait_hours: whole(
+    positiveWhole,
+    'hours',
+    'accounts',
+    'The same wait after a third refusal in a row and every one after it, and how long with no refusal starts the count again (hours; matters only while one device at a time is on)',
+    24,
+    { max: SIGN_IN_DECLINED_WAIT_MAX_HOURS },
   ),
   session_refresh_grace_seconds: whole(
     positiveWhole,

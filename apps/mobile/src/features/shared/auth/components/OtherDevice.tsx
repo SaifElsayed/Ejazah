@@ -5,15 +5,16 @@
 // request back.
 //
 // A look that fails says nothing of the request, whose end is the server's: with no connection the
-// sheet stays and looks again. Refused, a password account is led to the reset, which ends every
-// session; one of Google or Apple has no password to reset, so it is led to the support, whose
-// panel ends them (`users.signOutEverywhere`). An account in a lesson is told to try after it.
+// sheet stays and looks again. Refused, it says when the other device may be asked again, and a password
+// account is led to the reset, which ends every session; one of Google or Apple has no password to
+// reset, so it is led to the support, whose panel ends them (`users.signOutEverywhere`). With no answer
+// it says so: an open device lets nobody in without a yes. An account in a lesson is told to try after it.
 import { useEffect } from 'react';
 import { View } from 'react-native';
 
 import { Banner, Button, Icon, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useT } from '../../../../i18n';
+import { type MessageKey, useT } from '../../../../i18n';
 import { openPage } from '../../../../lib/navigate';
 import { useWriteToSupport } from '../../account/support';
 import { type HeldSignIn, useAuthApi } from '../api';
@@ -23,6 +24,9 @@ import { type HeldSignIn, useAuthApi } from '../api';
  * limit they count (`rate_limit_token_refresh`, 30 a minute as seeded).
  */
 export const LOOK_EVERY_MS = 3_000;
+
+const SECONDS_PER_MINUTE = 60;
+const MINUTES_PER_HOUR = 60;
 
 export interface OtherDeviceProps {
   /** What the sign-in came to; null when nothing holds it. */
@@ -52,7 +56,7 @@ export function OtherDevice({ held, by, onHeld, onEnded }: OtherDeviceProps) {
       else if (answer === 'ended') {
         onHeld(null);
         onEnded();
-      } else onHeld({ kind: answer });
+      } else onHeld(answer);
     };
     lookLater();
     return () => {
@@ -73,7 +77,7 @@ export function OtherDevice({ held, by, onHeld, onEnded }: OtherDeviceProps) {
       />
     );
   }
-  return <Refused reason={held.kind} by={by} onClose={() => onHeld(null)} />;
+  return <Refused held={held} by={by} onClose={() => onHeld(null)} />;
 }
 
 function Waiting({ onCancel }: { readonly onCancel: () => void }) {
@@ -91,33 +95,46 @@ function Waiting({ onCancel }: { readonly onCancel: () => void }) {
   );
 }
 
+/** When the other device may be asked again: in whole minutes up to an hour, then in whole hours. */
+function againAfter(seconds: number): { key: MessageKey; count: number } {
+  const minutes = Math.ceil(seconds / SECONDS_PER_MINUTE);
+  return minutes <= MINUTES_PER_HOUR
+    ? { key: 'auth.otherDevice.againMinutes', count: minutes }
+    : { key: 'auth.otherDevice.againHours', count: Math.ceil(minutes / MINUTES_PER_HOUR) };
+}
+
 function Refused({
-  reason,
+  held,
   by,
   onClose,
 }: {
-  readonly reason: 'declined' | 'in_lesson';
+  readonly held: Exclude<HeldSignIn, { kind: 'waiting' }>;
   readonly by: 'password' | 'provider';
   readonly onClose: () => void;
 }) {
   const t = useT();
   const support = useWriteToSupport();
-  const words =
-    reason === 'in_lesson'
-      ? t('auth.otherDevice.inLesson')
-      : by === 'password'
-        ? t('auth.otherDevice.refused')
-        : t('auth.otherDevice.refusedProvider');
+  const declined = held.kind === 'declined';
+  const again =
+    declined && held.againIn !== undefined && held.againIn > 0 ? againAfter(held.againIn) : null;
+  const words = declined
+    ? t(by === 'password' ? 'auth.otherDevice.refused' : 'auth.otherDevice.refusedProvider')
+    : t(held.kind === 'in_lesson' ? 'auth.otherDevice.inLesson' : 'auth.otherDevice.unanswered');
+  const title =
+    held.kind === 'unanswered'
+      ? 'auth.otherDevice.unansweredTitle'
+      : 'auth.otherDevice.refusedTitle';
   return (
-    <Sheet open onClose={onClose} title={t('auth.otherDevice.refusedTitle')}>
+    <Sheet open onClose={onClose} title={t(title)}>
       <Text tone="muted">{words}</Text>
+      {again === null ? null : <Text tone="muted">{t(again.key, { count: again.count })}</Text>}
       {support.failure === null ? null : (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(support.failure.key, support.failure.values)}
         </Banner>
       )}
       <View style={{ gap: tokens.space['2'] }}>
-        {reason === 'in_lesson' ? null : by === 'password' ? (
+        {!declined ? null : by === 'password' ? (
           <Button
             label={t('auth.otherDevice.reset')}
             layout="block"
