@@ -55,7 +55,7 @@ export function StudentHomeEmpty({
   const format = useFormatters();
   const { color } = useTheme();
   return (
-    <TabScreen header={null}>
+    <TabScreen pull header={null}>
       {notice}
       <HomeGreeting name={student.name} zone={student.zone} bell={bell} />
       <Card variant="hero">

@@ -38,7 +38,7 @@ export function TeacherHomeEmpty({
   const t = useT();
   if (day === undefined) {
     return (
-      <TabScreen header={null}>
+      <TabScreen pull header={null}>
         {notice}
         <EmptyState icon={{ name: 'calendar' }} title={t('teacher.today.empty.title')} />
       </TabScreen>
@@ -46,7 +46,7 @@ export function TeacherHomeEmpty({
   }
   const upcoming = day.upcoming ?? [];
   return (
-    <TabScreen header={null}>
+    <TabScreen pull header={null}>
       {notice}
       <DayHeading day={day} teacher={teacher} bell={bell} />
       <MakeupTimesWarning />

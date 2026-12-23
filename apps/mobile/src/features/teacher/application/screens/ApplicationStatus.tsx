@@ -201,9 +201,15 @@ export function ApplicationStatus() {
     </>
   );
   // Rejected, its two ways on sit at the foot of the screen; every other state is one scroll.
-  if (answer?.status !== 'rejected') return <TabScreen header={header}>{body}</TabScreen>;
+  if (answer?.status !== 'rejected')
+    return (
+      <TabScreen pull header={header}>
+        {body}
+      </TabScreen>
+    );
   return (
     <StackScreen
+      pull
       header={header}
       footer={
         <StickyFooter>

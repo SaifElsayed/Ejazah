@@ -192,7 +192,7 @@ export function EnrollmentDetail() {
   );
   if (read.data === undefined || zone === undefined) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <NotLoaded
           failed={read.failed || me.isError || enrollmentId === ''}
           error={read.error ?? me.error}
@@ -213,7 +213,7 @@ export function EnrollmentDetail() {
     online
   ) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <NotLoaded failed={false} onRetry={() => void programmeRead.refetch()} />
       </StackScreen>
     );
@@ -229,7 +229,7 @@ export function EnrollmentDetail() {
     return <ProgrammePage page={page} enrollment={shown} programme={programme} zone={zone} />;
   }
   return (
-    <StackScreen header={header}>
+    <StackScreen pull header={header}>
       <OfflineNotice onRetry={retry} />
       {failed && online ? (
         <LoadError error={read.error ?? orders.error([enrollmentId])} onRetry={retry} />
@@ -789,7 +789,7 @@ export function EnrollmentSessions() {
   }
   if (enrollment.data === undefined || zone === undefined || (asked !== undefined && !past)) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <NotLoaded
           failed={
             enrollment.isError ||
@@ -809,7 +809,7 @@ export function EnrollmentSessions() {
   if (past !== undefined) {
     const badge = SESSION_STATUS[past.status];
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <PastSession
           session={past}
           zone={zone}

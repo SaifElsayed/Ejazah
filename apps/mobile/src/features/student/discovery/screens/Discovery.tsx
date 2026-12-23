@@ -21,6 +21,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useLinkedParam } from '../../../../lib/linked-param';
 import { openPage } from '../../../../lib/navigate';
+import { PullDown } from '../../../shared/screen';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useDiscoveryBrowse } from '../api';
 import { DiscoveryFilter } from '../components/DiscoveryFilter';
@@ -144,6 +145,7 @@ export function Discovery() {
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <AppHeader title={t('student.discovery.title')} />
       <FlatList<DiscoveryCard>
+        refreshControl={<PullDown />}
         data={view === 'cards' ? cards : []}
         keyExtractor={(card) => card.teacherId}
         renderItem={({ item }) => (

@@ -15,7 +15,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, wordsOf } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatWallClock, formatWeekday } from '../../../lib/formatters';
@@ -144,7 +144,7 @@ describe('Availability', () => {
           expect(slotButton(direction, listedSlot)).toBeTruthy();
         }
         // Saturday, then Sunday, then the stopped Tuesday; each day's slots by their start.
-        const drawn = JSON.stringify(rendered.toJSON());
+        const drawn = wordsOf(rendered);
         const at = (text: string) => drawn.indexOf(text);
         expect(at(day(direction, 6))).toBeLessThan(at(day(direction, 0)));
         expect(at(day(direction, 0))).toBeLessThan(at(day(direction, 2)));

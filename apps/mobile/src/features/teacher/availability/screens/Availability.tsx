@@ -65,7 +65,7 @@ export function Availability() {
 
   if (answer === undefined || kept === undefined) {
     return (
-      <TabScreen header={<AvailabilityHeader read={false} />}>
+      <TabScreen pull header={<AvailabilityHeader read={false} />}>
         <NotLoaded
           failed={slots.isError || makeupTimes.isError}
           error={slots.error ?? makeupTimes.error}
@@ -109,7 +109,7 @@ export function Availability() {
       {tab === 'weekly' && answer.slots.length === 0 ? (
         <AvailabilityEmpty notice={above} />
       ) : (
-        <TabScreen header={<AvailabilityHeader />}>
+        <TabScreen pull header={<AvailabilityHeader />}>
           {above}
           {tab === 'weekly' ? (
             <Week

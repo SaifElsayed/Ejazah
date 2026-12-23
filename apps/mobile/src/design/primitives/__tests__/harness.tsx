@@ -7,6 +7,7 @@
 // isolates every value and marks an Arabic string that opens with a Latin run; only
 // `i18n/index.spec.ts` asserts those marks.
 import { expect } from '@jest/globals';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, fireEvent, render } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 import { DeviceEventEmitter, Platform, StyleSheet } from 'react-native';
@@ -69,6 +70,21 @@ export async function inBothDirections(
   }
 }
 
+/**
+ * 002:T280: `inBothDirections` for a page that is pulled down to be read again: it stands under the
+ * app's queries.
+ */
+export function pageInBothDirections(
+  ui: () => ReactElement,
+  ...rest: Parameters<typeof inBothDirections> extends [unknown, ...infer Rest] ? Rest : never
+): Promise<void> {
+  const queries = new QueryClient();
+  return inBothDirections(
+    () => <QueryClientProvider client={queries}>{ui()}</QueryClientProvider>,
+    ...rest,
+  );
+}
+
 interface Node {
   readonly type: string;
   readonly props: Record<string, unknown>;
@@ -90,6 +106,17 @@ export function nodesOf(rendered: Rendered): Node[] {
   };
   walk(rendered.toJSON());
   return out;
+}
+
+/**
+ * 002:T280: the words drawn, a line each, in their order on the screen. A page that is pulled down
+ * carries its control as a prop of its scroll, which `JSON.stringify` of the whole tree cannot print.
+ */
+export function wordsOf(rendered: Rendered): string {
+  return nodesOf(rendered)
+    .map(({ children }) => (children ?? []).filter((child) => typeof child === 'string').join(''))
+    .filter((words) => words !== '')
+    .join('\n');
 }
 
 /** The flattened style of a host node. */

@@ -9,7 +9,7 @@ import { TabScreen } from '../../../shared/screen';
 export function DiscoveryNoTeachers({ onRefresh }: { readonly onRefresh?: () => void }) {
   const t = useT();
   return (
-    <TabScreen header={<AppHeader title={t('student.discovery.title')} />}>
+    <TabScreen pull header={<AppHeader title={t('student.discovery.title')} />}>
       <EmptyState
         icon={{ name: 'users' }}
         title={t('student.discovery.noTeachersNow.title')}

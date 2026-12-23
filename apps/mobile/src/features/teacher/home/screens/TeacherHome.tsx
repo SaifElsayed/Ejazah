@@ -55,7 +55,7 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
 
   if (day === undefined) {
     return (
-      <TabScreen header={null}>
+      <TabScreen pull header={null}>
         {notice}
         <NotLoaded failed={failed} error={today.error} onRetry={retry} />
       </TabScreen>
@@ -82,7 +82,7 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
     ({ status, sessionId }) => status !== 'done' && sessionId !== hero?.sessionId,
   );
   return (
-    <TabScreen header={null}>
+    <TabScreen pull header={null}>
       {lead}
       <DayHeading day={day} teacher={teacher} bell={bell} />
       {required}

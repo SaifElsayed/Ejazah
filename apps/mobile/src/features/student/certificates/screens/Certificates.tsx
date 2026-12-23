@@ -48,7 +48,7 @@ export function Certificates() {
   );
   if (certificates.data === undefined || zone === undefined) {
     return (
-      <TabScreen header={header}>
+      <TabScreen pull header={header}>
         <NotLoaded
           failed={certificates.isError || me.isError}
           error={certificates.error ?? me.error}
@@ -60,7 +60,7 @@ export function Certificates() {
   const { items } = certificates.data;
   if (items.length === 0) {
     return (
-      <TabScreen header={header}>
+      <TabScreen pull header={header}>
         <EmptyState
           icon={{ name: 'award' }}
           title={t('student.credentials.empty.title')}
@@ -75,7 +75,7 @@ export function Certificates() {
     );
   }
   return (
-    <TabScreen header={header}>
+    <TabScreen pull header={header}>
       <OfflineNotice onRetry={retry} />
       {certificates.isError && online ? (
         <LoadError error={certificates.error} onRetry={retry} />

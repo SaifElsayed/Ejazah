@@ -7,11 +7,20 @@ import { IconButton, UNDER_FOOT, useScrollEnd } from '../../../design/primitives
 import { useTheme } from '../../../design/theme';
 import { tokens } from '../../../design/tokens';
 import { useT } from '../../../i18n';
+import { PullDown } from './pull';
+
+export { PullDown };
+
+/** 002:T280: whether pulling the page down reads it again. */
+interface Pulled {
+  readonly pull?: boolean;
+}
 
 export function TabScreen({
   header,
   children,
-}: {
+  pull = false,
+}: Pulled & {
   readonly header: ReactNode;
   readonly children: ReactNode;
 }) {
@@ -22,6 +31,7 @@ export function TabScreen({
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       {header}
       <ScrollView
+        {...(pull ? { refreshControl: <PullDown /> } : {})}
         contentContainerStyle={{
           flexGrow: 1,
           gap: tokens.space['4'],
@@ -45,7 +55,8 @@ export function StackScreen({
   header,
   children,
   footer,
-}: {
+  pull = false,
+}: Pulled & {
   readonly header: ReactNode;
   readonly children: ReactNode;
   readonly footer?: ReactNode;
@@ -57,6 +68,7 @@ export function StackScreen({
     <KeyboardAvoidingView behavior="padding" style={{ flex: 1, backgroundColor: color.bg }}>
       {header}
       <ScrollView
+        {...(pull ? { refreshControl: <PullDown /> } : {})}
         keyboardShouldPersistTaps="handled"
         contentContainerStyle={{
           flexGrow: 1,

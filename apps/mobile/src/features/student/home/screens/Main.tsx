@@ -54,7 +54,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
 
   if (home === undefined || account === undefined) {
     return (
-      <TabScreen header={null}>
+      <TabScreen pull header={null}>
         {notice}
         <NotLoaded
           failed={failedSinceMount(read, answered) || me.isError}
@@ -80,7 +80,7 @@ export function Main({ notice }: { readonly notice?: ReactNode }) {
     );
   }
   return (
-    <TabScreen header={null}>
+    <TabScreen pull header={null}>
       {notice}
       <HomeGreeting name={account.displayName} zone={zone} bell={bell} />
       {online ? null : <HomeOffline />}

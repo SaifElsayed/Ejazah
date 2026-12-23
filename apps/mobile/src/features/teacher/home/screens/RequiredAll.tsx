@@ -17,6 +17,7 @@ export function RequiredAll() {
   const retry = () => void read.refetch();
   return (
     <StackScreen
+      pull
       header={
         <NavHeader
           title={t('teacher.today.required.title')}
