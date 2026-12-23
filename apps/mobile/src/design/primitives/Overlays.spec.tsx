@@ -12,7 +12,7 @@
 // it holds; the ✕, «إلغاء» and Android's back stay.
 import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { act, fireEvent, screen } from '@testing-library/react-native';
-import { Dimensions, Platform } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 import { State } from 'react-native-gesture-handler';
 import {
   createGestureController,
@@ -105,6 +105,11 @@ describe('Sheet', () => {
       (rendered) => {
         expect(screen.getByText('محتوى')).toBeTruthy();
         expect(screen.queryAllByRole('button')).toHaveLength(0);
+        // The title keeps the place it has beside ✕.
+        const header = screen.getByRole('header', { name: 'محاولة دخول' }).parent;
+        expect(StyleSheet.flatten(header?.props['style'] as object)).toMatchObject({
+          minHeight: tokens.size['round-button'],
+        });
         const modal = nodesOf(rendered).find((node) => node.type === 'Modal');
         (modal?.props['onRequestClose'] as () => void)();
         expect(screen.getByText('محتوى')).toBeTruthy();

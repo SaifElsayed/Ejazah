@@ -432,6 +432,8 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: space['3'],
+                          // As tall with no ✕ (T285), so the title keeps its place in the sheet.
+                          minHeight: size['round-button'],
                         }}
                       >
                         <View
