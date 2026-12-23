@@ -38,6 +38,7 @@ import {
   formatTime,
   formatWeekdayDate,
 } from '../../../lib/formatters';
+import { firstNameOf } from '../../../lib/party';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import type { PushBinding } from '../../shared/push';
 import { RequiredAll, TEACHER_TODAY_QUERY_KEY, TeacherHome } from './index';
@@ -225,7 +226,10 @@ const HAFS = {
   nameEn: 'Hafs from Asim',
 };
 const greeting = (direction: Direction, me: MeOutput) =>
-  said(direction, 'teacher.today.greeting', { gender: me.gender, name: me.displayName });
+  said(direction, 'teacher.today.greeting', {
+    gender: me.gender,
+    name: firstNameOf(me.displayName),
+  });
 const when = (direction: Direction, instant: string) =>
   said(direction, 'common.format.dateTime', {
     date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
@@ -290,7 +294,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
     await renderIn('rtl', home());
     expect(
       await screen.findByText(
-        said('rtl', 'teacher.today.greeting', { gender: 'female', name: 'هدى سالم' }),
+        said('rtl', 'teacher.today.greeting', { gender: 'female', name: 'هدى' }),
       ),
     ).toBeTruthy();
   });

@@ -13,7 +13,14 @@ import {
 } from 'react-native-gesture-handler/jest-utils';
 
 import { tokens } from '../tokens';
-import { colour, inBothDirections, nodesOf, styleOf, unmarked } from './__tests__/harness';
+import {
+  colour,
+  inBothDirections,
+  nodesOf,
+  renderIn,
+  styleOf,
+  unmarked,
+} from './__tests__/harness';
 import {
   ActionBar,
   AppHeader,
@@ -815,19 +822,87 @@ describe('TabBar', () => {
     const [move] = pageOf(label)['transform'] as [{ readonly translateX: number }];
     return move.translateX;
   };
-  const pager = (activeRoute: string) => (
+  const onDraw = jest.fn<(route: string) => void>();
+  const onFirstTouch = jest.fn();
+  const pager = (activeRoute: string, inFront = true) => (
     <TabPager
       home={home}
       items={items}
       activeRoute={activeRoute}
       pages={pages}
-      onWarm={() => undefined}
+      onDraw={onDraw}
+      onFirstTouch={onFirstTouch}
+      inFront={inFront}
     />
   );
+  const DISCOVERY = '/(student)/(tabs)/discovery';
+  const ENROLLMENTS = '/(student)/(tabs)/enrollments';
+  const ACCOUNT = '/(student)/(tabs)/account';
+  /** The roots drawn, shown or hidden. */
+  const drawnPages = () =>
+    [home, ...items]
+      .map(({ label }) => label)
+      .filter((label) => screen.queryByText(`${label} page`, { includeHiddenElements: true }));
+  /** Every root drawn ahead, each after its own wait. */
   const warm = async () => {
-    const capsule = screen.getByRole('tab', { name: 'استكشف' }).parent;
-    if (capsule !== null) await fireEvent(capsule, 'touchStart');
+    for (const wait of [1010, 160, 160]) await flush(wait);
   };
+
+  // T271 (the owner, 2026-12-23): the first press after a launch found a page not drawn yet.
+  it('draws the other pages by themselves, one at a time, once the open one has settled', async () => {
+    fakeClock();
+    onDraw.mockReset();
+    await renderIn('rtl', pager(ENROLLMENTS));
+    expect(drawnPages()).toEqual(['اشتراكاتي']);
+    await flush(900);
+    expect(drawnPages()).toEqual(['اشتراكاتي']);
+    await flush(110);
+    expect(drawnPages()).toEqual(['الرئيسية', 'اشتراكاتي']);
+    await flush(100);
+    expect(drawnPages()).toEqual(['الرئيسية', 'اشتراكاتي']);
+    await flush(60);
+    expect(drawnPages()).toEqual(['الرئيسية', 'استكشف', 'اشتراكاتي']);
+    await flush(160);
+    expect(drawnPages()).toEqual(['الرئيسية', 'استكشف', 'اشتراكاتي', 'حسابي']);
+    await flush(2000);
+    // Each is loaded once, just before it is drawn; the open page needs no loading.
+    expect(onDraw.mock.calls).toEqual([[home.route], [DISCOVERY], [ACCOUNT]]);
+  });
+
+  it('draws the pressed page first when the press comes before that, then the rest at once', async () => {
+    fakeClock();
+    onDraw.mockReset();
+    onFirstTouch.mockReset();
+    await renderIn('rtl', pager(home.route));
+    await flush(300);
+    await fireEvent(screen.getByRole('tab', { name: 'حسابي' }), 'touchStart');
+    expect(drawnPages()).toEqual(['الرئيسية', 'حسابي']);
+    await flush(16);
+    await flush(16);
+    expect(drawnPages()).toEqual(['الرئيسية', 'استكشف', 'اشتراكاتي', 'حسابي']);
+    expect(onDraw.mock.calls).toEqual([[ACCOUNT], [DISCOVERY], [ENROLLMENTS]]);
+    await fireEvent(screen.getByRole('tab', { name: 'استكشف' }), 'touchStart');
+    expect(onFirstTouch).toHaveBeenCalledTimes(1);
+    expect(onDraw).toHaveBeenCalledTimes(3);
+  });
+
+  it('draws nothing ahead under a pushed screen, and waits anew when the tabs are back', async () => {
+    fakeClock();
+    let back: (inFront: boolean) => void = () => undefined;
+    function Covered() {
+      const [inFront, setInFront] = useState(false);
+      back = setInFront;
+      return pager(home.route, inFront);
+    }
+    await renderIn('rtl', <Covered />);
+    await flush(5000);
+    expect(drawnPages()).toEqual(['الرئيسية']);
+    await act(() => back(true));
+    await flush(900);
+    expect(drawnPages()).toEqual(['الرئيسية']);
+    await flush(110);
+    expect(drawnPages()).toEqual(['الرئيسية', 'استكشف']);
+  });
 
   it('moves the pages with the pill, the next one entering from its own side (T213)', async () => {
     fakeClock();

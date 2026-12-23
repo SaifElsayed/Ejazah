@@ -1,15 +1,16 @@
 // R2 T213 (FR-207): the two tab layouts host every tab root side by side, in the icons' order (the
 // pager), over the real router. Each tab root here is a stand-in that names itself. At launch only
-// the open tab root is drawn, so only its reads run; the first touch on the capsule draws the
-// others, each hidden from the screen reader and the finger until it is the page shown. The
+// the open tab root is drawn; the others follow by themselves (T271), or at once after a touch on
+// the bar, each hidden from the screen reader and the finger until it is the page shown. The
 // Teacher's layout keeps its `ApplicationApproved` redirect (T058). A screen of the role's stack
 // pushed over the tabs leaves the pager as it was (PR #173 r1 Major 1); going back walks the tabs
 // opened, in order (Minor 2).
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { router, Stack } from 'expo-router';
 import { renderRouter } from 'expo-router/testing-library';
-import { useEffect } from 'react';
+import { type ReactNode, useEffect } from 'react';
 import { Text } from 'react-native';
 
 import { setLocale } from '../i18n';
@@ -26,6 +27,13 @@ jest.mock('../features/teacher/application', () => ({
     return <Shown>approved once</Shown>;
   },
 }));
+
+let queries = new QueryClient();
+const wrapper = ({ children }: { readonly children: ReactNode }) => (
+  <QueryClientProvider client={queries}>{children}</QueryClientProvider>
+);
+const open = (routes: object, initialUrl: string) =>
+  renderRouter(routes as never, { initialUrl, wrapper });
 
 const stand = (name: string) => () => <Text>{name}</Text>;
 
@@ -72,11 +80,8 @@ const drawn = (names: readonly string[]) =>
     .queryAllByText(new RegExp(`^(${names.join('|')})$`), { includeHiddenElements: true })
     .map((node) => String(node.props['children']));
 
-/** A touch on the capsule, where the tab `name` sits: React Native bubbles it to the capsule. */
-const touchCapsule = async (name: RegExp) => {
-  const capsule = screen.getByRole('tab', { name }).parent;
-  if (capsule !== null) await fireEvent(capsule, 'touchStart');
-};
+/** A finger down on the tab `name`. */
+const touch = (name: RegExp) => fireEvent(screen.getByRole('tab', { name }), 'touchStart');
 
 const STUDENT_PAGES = ['student home', 'discovery', 'enrollments', 'student account'];
 const TEACHER_PAGES = ['today', 'students', 'availability', 'dues', 'teacher account'];
@@ -102,30 +107,56 @@ const walk = async (routes: readonly string[], backs: number, names: readonly st
 beforeEach(() => {
   setLocale('ar');
   mounts = 0;
+  queries = new QueryClient();
 });
 
 describe("the Student's pager", () => {
-  it('draws only the open tab root at launch, so only its reads run', async () => {
-    await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
+  it('draws only the open tab root at launch, and the others after it by themselves (T271)', async () => {
+    await open(student, '/(student)/(tabs)');
     expect(drawn(STUDENT_PAGES)).toEqual(['student home']);
+    await waitFor(() => expect(drawn(STUDENT_PAGES)).toEqual(STUDENT_PAGES), { timeout: 4000 });
+    expect(screen.getByText('student home')).toBeTruthy();
+    expect(screen.queryByText('discovery')).toBeNull();
   });
 
-  it("hosts every tab root in the icons' order after a touch on the capsule, the open one shown", async () => {
-    await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
-    await touchCapsule(/البحث/);
-    expect(drawn(STUDENT_PAGES)).toEqual([
-      'student home',
-      'discovery',
-      'enrollments',
-      'student account',
-    ]);
+  it('draws nothing ahead while a pushed screen covers the tabs (T271)', async () => {
+    await open(
+      {
+        ...student,
+        '(student)/_layout': stack,
+        '(student)/account/settings': stand('settings'),
+      },
+      '/(student)/(tabs)',
+    );
+    await act(async () => router.push('/(student)/account/settings'));
+    // The router's own test library runs on a fake clock.
+    await act(async () => jest.advanceTimersByTime(5000));
+    expect(drawn(STUDENT_PAGES)).toEqual(['student home']);
+    await act(async () => router.back());
+    await waitFor(() => expect(drawn(STUDENT_PAGES)).toEqual(STUDENT_PAGES), { timeout: 4000 });
+  }, 20000);
+
+  it('brings what was read ahead up to date on the first touch alone (T271)', async () => {
+    const again = jest.spyOn(queries, 'refetchQueries');
+    await open(student, '/(student)/(tabs)');
+    await touch(/حسابي/);
+    await touch(/البحث/);
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it("hosts every tab root in the icons' order after a touch on the bar, the open one shown", async () => {
+    await open(student, '/(student)/(tabs)');
+    await touch(/اشتراكاتي/);
+    // The touched tab's root first, the rest right after it.
+    expect(drawn(STUDENT_PAGES)).toEqual(['student home', 'enrollments']);
+    await waitFor(() => expect(drawn(STUDENT_PAGES)).toEqual(STUDENT_PAGES), { timeout: 500 });
     expect(screen.getByText('student home')).toBeTruthy();
     expect(screen.queryByText('discovery')).toBeNull();
   });
 
   it('opens the tapped tab as the page shown, the others kept', async () => {
-    await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
-    await touchCapsule(/حسابي/);
+    await open(student, '/(student)/(tabs)');
+    await touch(/حسابي/);
     await fireEvent.press(screen.getByRole('tab', { name: /حسابي/ }));
     expect(await screen.findByText('student account')).toBeTruthy();
     expect(screen.queryByText('student home')).toBeNull();
@@ -133,14 +164,14 @@ describe("the Student's pager", () => {
   });
 
   it('keeps the open tab root once, the same instance, its tab selected, under a pushed screen', async () => {
-    await renderRouter(
+    await open(
       {
         ...student,
         '(student)/_layout': stack,
         '(student)/(tabs)/account': counted('student account'),
         '(student)/account/settings': stand('settings'),
       },
-      { initialUrl: '/(student)/(tabs)/account' },
+      '/(student)/(tabs)/account',
     );
     const before = kept('student account');
     expect(before).toEqual({ drawn: 1, mounts: 1, selected: ['حسابي'] });
@@ -153,7 +184,7 @@ describe("the Student's pager", () => {
   }, 20000);
 
   it('walks back through the tabs opened, in order (PR #173 r1 Minor 2)', async () => {
-    await renderRouter(student, { initialUrl: '/(student)/(tabs)' });
+    await open(student, '/(student)/(tabs)');
     const seen = await walk(
       ['/(student)/(tabs)/discovery', '/(student)/(tabs)/account'],
       2,
@@ -164,29 +195,23 @@ describe("the Student's pager", () => {
 });
 
 describe("the Teacher's pager", () => {
-  it("hosts every tab root in the icons' order after a touch on the capsule, «باقاتي» not among them", async () => {
-    await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)' });
+  it("hosts every tab root in the icons' order after a touch on the bar, «باقاتي» not among them", async () => {
+    await open(teacher, '/(teacher)/(tabs)');
     expect(drawn(TEACHER_PAGES)).toEqual(['today']);
-    await touchCapsule(/طلابي/);
-    expect(drawn(TEACHER_PAGES)).toEqual([
-      'today',
-      'students',
-      'availability',
-      'dues',
-      'teacher account',
-    ]);
+    await touch(/طلابي/);
+    await waitFor(() => expect(drawn(TEACHER_PAGES)).toEqual(TEACHER_PAGES), { timeout: 500 });
     expect(screen.getByText('today')).toBeTruthy();
   });
 
   it('keeps the open tab root once, the same instance, its tab selected, under a pushed screen', async () => {
-    await renderRouter(
+    await open(
       {
         ...teacher,
         '(teacher)/_layout': stack,
         '(teacher)/(tabs)/students': counted('students'),
         '(teacher)/profile': stand('profile'),
       },
-      { initialUrl: '/(teacher)/(tabs)/students' },
+      '/(teacher)/(tabs)/students',
     );
     const before = kept('students');
     expect(before).toEqual({ drawn: 1, mounts: 1, selected: ['طلابي'] });
@@ -199,7 +224,7 @@ describe("the Teacher's pager", () => {
   }, 20000);
 
   it('walks back through the tabs opened, in order (PR #173 r1 Minor 2)', async () => {
-    await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)' });
+    await open(teacher, '/(teacher)/(tabs)');
     const seen = await walk(
       ['/(teacher)/(tabs)/students', '/(teacher)/(tabs)/account'],
       2,
@@ -209,7 +234,7 @@ describe("the Teacher's pager", () => {
   });
 
   it('keeps the redirect to `ApplicationApproved` (T058)', async () => {
-    await renderRouter(teacher, { initialUrl: '/(teacher)/(tabs)' });
+    await open(teacher, '/(teacher)/(tabs)');
     expect(screen.getByText('approved once')).toBeTruthy();
   });
 });

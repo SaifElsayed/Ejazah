@@ -29,7 +29,7 @@ describe('StudentHomeEmpty', () => {
         expect(
           screen.getByText(
             translate(direction === 'rtl' ? 'ar' : 'en', 'student.home.greetingName', {
-              name: student.name,
+              name: 'أمل',
             }),
           ),
         ).toBeTruthy();

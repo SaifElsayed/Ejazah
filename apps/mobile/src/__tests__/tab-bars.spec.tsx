@@ -19,10 +19,11 @@ jest.mock('expo-router', () => ({
     useContext: () => ({
       state: { index: 0, routes: [{ key: mockOpen, name: mockOpen }] },
       descriptors: {},
-      navigation: {},
+      navigation: { preload: () => undefined },
     }),
   }),
   TabRouter: {},
+  useIsFocused: () => true,
   router: { navigate: (route: string) => mockNavigate(route) },
 }));
 // The tab layouts read the device's insets; none here (the physical keys are the library's).
@@ -32,6 +33,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: mockNone, bottom: mockNone, left: mockNone, right: mockNone }),
 }));
 jest.mock('../features/teacher/application', () => ({ ApprovedOnce: () => null }));
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual<object>('@tanstack/react-query'),
+  useQueryClient: () => null,
+}));
 
 const named = () =>
   screen.getAllByRole('tab').map((tab) => unmarked(String(tab.props['accessibilityLabel'])));

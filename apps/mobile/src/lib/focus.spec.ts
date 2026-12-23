@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, jest } from '@jest/globals';
 import { focusManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { AppState, type AppStateStatus } from 'react-native';
 
-import { followAppState } from './focus';
+import { followAppState, readOldAgain } from './focus';
 
 type Listener = (status: AppStateStatus) => void;
 
@@ -87,5 +87,42 @@ describe('followAppState', () => {
     expect(remove).not.toHaveBeenCalled();
     focusManager.setEventListener(() => undefined);
     expect(remove).toHaveBeenCalledTimes(1);
+  });
+});
+
+// T271: a tab drawn ahead of its opening was read then.
+describe('readOldAgain', () => {
+  const read = async (queryFn: () => Promise<string>) => {
+    const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const observer = new QueryObserver(queries, { queryKey: ['tab'], queryFn });
+    const unsubscribe = observer.subscribe(() => undefined);
+    mounted.push(() => {
+      unsubscribe();
+      queries.clear();
+    });
+    await settle();
+    return queries;
+  };
+
+  it('reads again an answer older than half a minute, never a newer one', async () => {
+    const queryFn = jest.fn(async () => 'data');
+    const queries = await read(queryFn);
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now + 25_000);
+    readOldAgain(queries);
+    await settle();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    clock.mockReturnValue(now + 31_000);
+    readOldAgain(queries);
+    await settle();
+    expect(queryFn).toHaveBeenCalledTimes(2);
+  });
+
+  it('reads again at once what failed', async () => {
+    const queryFn = jest.fn(async () => Promise.reject(new Error('offline')));
+    const queries = await read(queryFn);
+    readOldAgain(queries);
+    await settle();
+    expect(queryFn).toHaveBeenCalledTimes(2);
   });
 });

@@ -34,6 +34,7 @@ import {
   formatWeekdayDate,
   weekdayIn,
 } from '../../../lib/formatters';
+import { firstNameOf } from '../../../lib/party';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { STUDENT_HOME_QUERY_KEY } from './api';
 import { Main, StudentHomeEmpty } from './index';
@@ -367,7 +368,9 @@ describe('«الرئيسية والاشتراك بانتظار العرض» (st3
     answer({ enrolled: true, required: [], upcoming: [] });
     await renderIn('rtl', within(<Main />)());
     expect(
-      await screen.findByText(ar('student.home.greetingName', { name: female.displayName })),
+      await screen.findByText(
+        ar('student.home.greetingName', { name: firstNameOf(female.displayName) }),
+      ),
     ).toBeTruthy();
     expect(screen.queryByText(ar('student.home.awaitingOffer.details'))).toBeNull();
     expect(screen.queryByText(ar('student.home.upcoming.emptyTitle'))).toBeNull();

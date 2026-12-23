@@ -2,9 +2,11 @@ import { router } from 'expo-router';
 import {
   type ComponentType,
   type ReactNode,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
+  useEffectEvent,
   useMemo,
   useRef,
   useState,
@@ -138,15 +140,20 @@ export interface TabBarProps {
  * TabPager: R2 T213 (FR-207): the tab roots side by side in the icons' order, home first, under
  * the role's TabBar. The open one is shown; each other page sits a screen away on its own side and
  * is hidden from the screen reader and the finger. Home is no page while a tab is open. At launch
- * only the open root is drawn, so only its reads run; the first touch on the capsule draws every
- * other root, and a root once drawn stays. The bar floats over the pages, so a page ends its scroll
- * above it (`TabFoot`, T258). Design: `.pgr` in the mock-up's pill block.
+ * only the open root is drawn; the others follow by themselves, one at a time, once it has settled
+ * (T271), and a root once drawn stays. A finger that comes down before that has its own tab's root
+ * drawn first and the rest at once after it. The bar floats over the pages, so a page ends its
+ * scroll above it (`TabFoot`, T258). Design: `.pgr` in the mock-up's pill block.
  */
 export interface TabPagerProps extends TabBarProps {
   /** Each tab root by its route, home's included. */
   readonly pages: Readonly<Record<string, () => Content>>;
-  /** Called once, on the first touch on the capsule: the layout loads every other tab root. */
-  readonly onWarm: () => void;
+  /** Called once for each root about to be drawn before it is opened: the layout loads it. */
+  readonly onDraw: (route: string) => void;
+  /** Whether the tabs are the screen in front: under a pushed screen nothing is drawn ahead. */
+  readonly inFront: boolean;
+  /** Called on the first touch on the bar: what was read ahead may be old by now. */
+  readonly onFirstTouch: () => void;
 }
 
 /**
@@ -296,6 +303,7 @@ function Tab({
   active,
   style,
   onLayout,
+  onTouch,
   onPress,
   children,
 }: {
@@ -303,6 +311,7 @@ function Tab({
   readonly active: boolean;
   readonly style: ViewStyle;
   readonly onLayout?: (event: LayoutChangeEvent) => void;
+  readonly onTouch?: () => void;
   readonly onPress: () => void;
   readonly children: Content;
 }) {
@@ -313,6 +322,7 @@ function Tab({
       accessibilityState={{ selected: active }}
       onPress={onPress}
       onLayout={onLayout}
+      onTouchStart={onTouch}
       style={style}
     >
       {children}
@@ -490,12 +500,13 @@ function Bar({
   activeRoute,
   drag,
   floor,
-  onCapsuleTouch,
+  onTouch,
 }: TabBarProps & {
   readonly drag: Drag;
   /** How far the bar stands from the screen's bottom edge (`useFloor`). */
   readonly floor: number;
-  readonly onCapsuleTouch?: () => void;
+  /** A finger came down on the tab of `route`. */
+  readonly onTouch?: (route: string) => void;
 }) {
   const { scheme, color } = useTheme();
   const reduced = useReducedMotion();
@@ -628,6 +639,7 @@ function Bar({
       <Tab
         label={home.label}
         active={home.route === activeRoute}
+        onTouch={() => onTouch?.(home.route)}
         onPress={() => press(HOME)}
         style={{
           ...floating,
@@ -643,7 +655,6 @@ function Bar({
           onLayout={drag.onCapsuleLayout}
           onTouchStart={() => {
             finger.current = true;
-            onCapsuleTouch?.();
           }}
           onTouchEnd={() => {
             finger.current = false;
@@ -697,6 +708,7 @@ function Bar({
                 onPress={() => {
                   if (!finger.current || capsule === null) press(index);
                 }}
+                onTouch={() => onTouch?.(item.route)}
                 onLayout={drag.onTabLayout(index)}
                 style={{
                   flex: 1,
@@ -766,15 +778,33 @@ function Page({
   );
 }
 
-export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
+/** T271: how long the open root has to itself after it is drawn, before the others are drawn ahead. */
+const AHEAD_AFTER_MS = 1000;
+/** The pause between two roots drawn ahead, in which a press or a scroll gets its turn. */
+const AHEAD_EACH_MS = 150;
+
+export function TabPager({ pages, onDraw, inFront, onFirstTouch, ...bar }: TabPagerProps) {
   const { color } = useTheme();
   const { isRTL } = useDirection();
   const screen = useWindowDimensions().width;
-  const [warm, setWarm] = useState(false);
-  const [opened, setOpened] = useState<readonly string[]>([bar.activeRoute]);
+  const [touched, setTouched] = useState(false);
+  const [drawn, setDrawn] = useState<readonly string[]>([bar.activeRoute]);
   // A root once drawn stays drawn: the open route joins the list as it opens.
-  if (!opened.includes(bar.activeRoute)) setOpened([...opened, bar.activeRoute]);
+  if (!drawn.includes(bar.activeRoute)) setDrawn([...drawn, bar.activeRoute]);
   const order = [bar.home.route, ...bar.items.map((item) => item.route)];
+  const draw = (route: string) => {
+    onDraw(route);
+    setDrawn((now) => (now.includes(route) ? now : [...now, route]));
+  };
+  // Drawn as a transition, which gives way to a press.
+  const drawAhead = useEffectEvent((route: string) => startTransition(() => draw(route)));
+  const ahead = inFront ? order.find((route) => !drawn.includes(route)) : undefined;
+  const wait = touched ? 0 : drawn.length === 1 ? AHEAD_AFTER_MS : AHEAD_EACH_MS;
+  useEffect(() => {
+    if (ahead === undefined) return undefined;
+    const timer = setTimeout(() => drawAhead(ahead), wait);
+    return () => clearTimeout(timer);
+  }, [ahead, wait]);
   const open = order.indexOf(bar.activeRoute);
   const drag = useDrag(bar.items.length, Math.max(open - 1, HOME));
   const floor = useFloor(layout['inset-bottom']);
@@ -785,7 +815,7 @@ export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
     <TabFoot.Provider value={floor + layout['tabbar-capsule']}>
       <View style={{ flex: 1, overflow: 'hidden', backgroundColor: color.bg }}>
         {order.map((route, index) => {
-          if (!warm && !opened.includes(route)) return null;
+          if (!drawn.includes(route)) return null;
           return (
             <Page
               key={route}
@@ -803,10 +833,11 @@ export function TabPager({ pages, onWarm, ...bar }: TabPagerProps) {
         {...bar}
         drag={drag}
         floor={floor}
-        onCapsuleTouch={() => {
-          if (warm) return;
-          setWarm(true);
-          onWarm();
+        onTouch={(route) => {
+          if (!drawn.includes(route)) draw(route);
+          if (touched) return;
+          setTouched(true);
+          onFirstTouch();
         }}
       />
     </TabFoot.Provider>
