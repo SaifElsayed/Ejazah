@@ -14,7 +14,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
+import {
+  inBothDirections,
+  renderIn,
+  unmarked,
+  wordsOf,
+} from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -158,9 +163,9 @@ describe('a closed complaint (m6; frame `cmp=c`)', () => {
       decision: { outcome: 'continued', note: NOTE, decidedAt: '2026-12-09T10:00:00.000Z' },
     });
     answer({ next: AHEAD, last: AHEAD, sessions: [DONE, LAST, AHEAD] });
-    await renderIn('rtl', page());
+    const rendered = await renderIn('rtl', page());
     await screen.findByText(said('rtl', 'student.complaint.decided.continued'));
-    const drawn = unmarked(JSON.stringify(screen.toJSON()));
+    const drawn = unmarked(wordsOf(rendered));
     const at = (key: MessageKey) => drawn.indexOf(unmarked(said('rtl', key)));
     expect(at('student.complaint.decided.continued')).toBeLessThan(
       at('common.enrollmentDetails.upcomingSessions'),

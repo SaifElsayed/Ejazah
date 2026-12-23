@@ -6,7 +6,8 @@
 // R2 T213 (FR-207): the tab roots are a tab navigator's routes, drawn side by side in the icons'
 // order by the pager (`TabPager`) as they are. A tab root not yet opened joins
 // the navigator's state (a preload) when the pager draws it, by itself after the open one (T271); the
-// first touch on the bar reads again what was read too long before it. Going back walks the tabs opened, as the stack before it did.
+// first touch on the bar, and each root's own first opening, read again what was read too long before
+// it. Going back walks the tabs opened, as the stack before it did.
 import { useQueryClient } from '@tanstack/react-query';
 import { Navigator, TabRouter, type TabRouterOptions, useIsFocused } from 'expo-router';
 import type { ComponentProps } from 'react';
@@ -93,7 +94,7 @@ function StudentTabs() {
           }
         }}
         inFront={inFront}
-        onFirstTouch={() => readOldAgain(queries)}
+        onMayBeOld={() => readOldAgain(queries)}
       />
     </View>
   );

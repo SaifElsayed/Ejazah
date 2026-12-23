@@ -180,13 +180,12 @@ describe('te52, te53 (002:T246)', () => {
     paidPages.mockResolvedValue({ items: [] });
     const rendered = await renderIn('rtl', withQueries(() => <TeacherDues />)());
     expect(await screen.findByText('لا مستحقات بعد')).toBeTruthy();
-    const drawn = JSON.stringify(rendered.toJSON());
-    const wanted = await renderIn('rtl', <Icon name="tab-dues" size="md" />);
-    const shape = nodesOf(wanted).flatMap((node) =>
-      typeof node.props['d'] === 'string' ? [JSON.stringify(node.props['d'])] : [],
-    );
+    const strokes = (of: typeof rendered) =>
+      nodesOf(of).flatMap(({ props }) => (typeof props['d'] === 'string' ? [props['d']] : []));
+    const drawn = strokes(rendered);
+    const shape = strokes(await renderIn('rtl', <Icon name="tab-dues" size="md" />));
     expect(shape.length).toBeGreaterThan(0);
-    for (const d of shape) expect(drawn).toContain(d);
+    expect(drawn).toEqual(expect.arrayContaining(shape));
   });
 });
 

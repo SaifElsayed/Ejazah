@@ -670,12 +670,12 @@ sessions go on.
    the order is marked paid. Once one is, undo that mark first if it was made in
    error («التراجع عن الصرف»); if the teacher was really paid, the figure stays.
 
-**A refund for lessons the student missed at the end** (deep review 3, L1-1) — the
-app never makes one: the absences after the last lesson delivered already stay
-with the platform (SRS DEC-162). If an administrator refunds them all the same, as
-goodwill, in the gateway's dashboard, the teacher's release takes the same lessons
-off twice. Example: 8 lessons of 200 EGP at 70 %, the last two missed; the teacher is
-due 840; after a refund of 400 the panel shows 560. Add the difference (here 280) to
+**A refund for lessons the student missed** (deep review 3, L1-1) — the app never
+makes one: a lesson the student missed and the teacher attended is the teacher's
+(SRS DEC-187). If an administrator refunds it all the same, as goodwill, in the
+gateway's dashboard, the teacher's release takes its share of the refund off, as of
+any refund. Example: 8 lessons of 200 EGP at 70 %, the last two missed; the teacher is
+due 1,120; after a refund of 400 the panel shows 840. Add the difference (here 280) to
 the transfer by hand, and write it in the release's reference.
 
 **The store reviewer's account** — Google's reviewer opens the app from any
@@ -1808,6 +1808,16 @@ postgresql ijazah-api ijazah-worker`. Above 80 % on an ordinary day, do the same
 | Google's button fails | the phone's Google account asks to sign in again | the phone's settings, Google; or the e-mail and a new password |
 
 **A student cancels within 14 days** (the Terms, §7: the lessons not held are refunded
-within 7 days) — he writes to support. In the panel: the subscription, «فتح قضية على هذا
-الاشتراك», the reason; in the case, the decision that ends it and refunds the lessons not
-held; then the refund itself in the gateway's dashboard, and its mark on the case.
+within 7 days) — he writes to support. In the panel, in this order:
+
+1. «الاشتراكات والحلقات», the subscription, «إنهاء الاشتراك»; the cause «الطالب قرر التوقف», the
+   reason (both parties read it), «إنهاء الاشتراك». It cancels the lessons left, opens
+   the compensation case by itself, and offers the weekly time to others at once.
+2. In the case, read the amount beside «يُرد للطالب»: the lessons not held. Refund that amount in
+   the gateway's dashboard; no button of the panel moves money. The gateway then says so, and the
+   payment's page shows it.
+3. Back in the case, «حسم القضية» with a note of what was refunded. Never «رفض القضية»: that says
+   nothing is owed.
+
+Never «فتح قضية على هذا الاشتراك» for this: a case opened by hand ends no subscription, so its
+lessons stay booked (PR #186's review, m3).

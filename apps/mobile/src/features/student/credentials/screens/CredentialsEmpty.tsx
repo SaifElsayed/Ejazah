@@ -8,7 +8,7 @@ import { TabScreen } from '../../../shared/screen';
 export function CredentialsEmpty() {
   const t = useT();
   return (
-    <TabScreen header={<AppHeader title={t('student.credentials.title')} />}>
+    <TabScreen pull header={<AppHeader title={t('student.credentials.title')} />}>
       <EmptyState
         icon={{ name: 'award' }}
         title={t('student.credentials.empty.title')}

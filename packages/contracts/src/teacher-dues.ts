@@ -43,10 +43,9 @@ export const shareReleaseState = z.enum(['held', 'due', 'paid']);
 const addition = { addition_piasters: amountPiasters.optional() };
 
 /**
- * 003:T149 (SRS DEC-162) and 003:T120 (DEC-85), additive (R-API-9), each absent where it is not so.
- * `absences_piasters`: what an end leaves out for the student's absences after the last lesson
- * delivered, beside the amount and not in it. `withdrawn`: a release `held` that will not be paid, the
- * teacher having left the ijazah programme; in no total.
+ * 003:T120 (DEC-85), additive (R-API-9), absent where it is not so. `withdrawn`: a release `held` that
+ * will not be paid, the teacher having left the ijazah programme; in no total. `absences_piasters`: no
+ * longer sent (003:T154, SRS DEC-187): the lessons the student missed are in the amount.
  */
 export const releaseEnding = {
   absences_piasters: amountPiasters.exactOptional(),

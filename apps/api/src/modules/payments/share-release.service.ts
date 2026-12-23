@@ -28,7 +28,7 @@ import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { enrollmentsAmong, wentOnWithTeacherAmong } from '../booking/index.js';
+import { enrollmentsAmong } from '../booking/index.js';
 import { additionOf, offerQuotesOf, type Quote } from '../pricing/index.js';
 import {
   type CaseRecord,
@@ -55,7 +55,6 @@ import {
   unmarkedReleasesAfter,
 } from './share-release.repository.js';
 import {
-  asksRenewal,
   type PlannedRelease,
   plannedReleases,
   programmeRowMissing,
@@ -99,11 +98,6 @@ export interface ReleaseReads {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, string>>;
-  /**
-   * 003:T149 as amended: booking's, of the recitation months asked, those whose student went on with
-   * the same teacher, the next month paid; asked only where it decides an amount (`asksRenewal`).
-   */
-  renewedAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 003:T125: moderation's, a case by its id, any kind, or null (the covered suspension). */
   caseRecordOf(tx: Transaction, caseId: string): Promise<CaseRecord | null>;
   /** 006:T062: pricing's, each enrollment's offer as frozen; asked only where the platform adds. */
@@ -183,7 +177,6 @@ export const releaseReads: ReleaseReads = {
   casesAmong: compensationCasesAmong,
   openMattersAmong: enrollmentsWithOpenMatterAmong,
   makeupsAmong: makeupOriginsAmong,
-  renewedAmong: wentOnWithTeacherAmong,
   caseRecordOf,
   offerQuotesOf,
 };
@@ -280,7 +273,7 @@ export async function releasesAmong(
   // 003:T125: after the cases, which tell which suspension cases to read.
   const covered = await suspensionsCoveredAmong(tx, cases, reads.caseRecordOf);
   const additions = await offerAdditionsAmong(tx, orders, reads);
-  const among = ids.flatMap((enrollmentId): EnrollmentReleases[] => {
+  return ids.flatMap((enrollmentId) => {
     const paid = orders.get(enrollmentId) ?? [];
     const [order] = paid;
     const enrollment = enrollments.get(enrollmentId);
@@ -310,18 +303,6 @@ export async function releasesAmong(
       },
     ];
   });
-  // 003:T149 as amended: the few whose amount rests on it, on the same transaction.
-  const asked = among.filter(({ facts }) => asksRenewal(facts));
-  if (asked.length === 0) return among;
-  const renewed = await reads.renewedAmong(
-    tx,
-    asked.map(({ facts }) => facts.enrollment.enrollmentId),
-  );
-  return among.map((one) =>
-    renewed.has(one.facts.enrollment.enrollmentId)
-      ? { ...one, facts: { ...one.facts, renewed: true } }
-      : one,
-  );
 }
 
 /**

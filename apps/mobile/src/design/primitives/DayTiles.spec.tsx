@@ -2,7 +2,7 @@
 // (`rad`, ListRow's `checked`), against frames «اختيار الموعد» and «اختيار الموعد بيومين في الأسبوع»,
 // in both directions and both schemes.
 import { describe, expect, it, jest } from '@jest/globals';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, within } from '@testing-library/react-native';
 
 import { colour, inBothDirections, styleOf } from './__tests__/harness';
 import { DayTiles, List, ListRow } from './index';
@@ -31,9 +31,25 @@ describe('DayTiles (002:T235)', () => {
           expect(screen.getByLabelText('الأيام')).toBeTruthy();
           expect(screen.getByText('السبت')).toBeTruthy();
           expect(screen.getByText('12')).toBeTruthy();
-          expect(screen.getByText('•')).toBeTruthy();
-          expect(screen.getByText('••')).toBeTruthy();
           const chosen = screen.getByRole('button', { name: 'السبت 12' });
+          const dotsOf = (name: string) =>
+            within(screen.getByRole('button', { name })).queryAllByTestId('day-tile-dot');
+          expect(dotsOf('السبت 12')).toHaveLength(1);
+          expect(dotsOf('الأحد 13')).toHaveLength(2);
+          // T283: drawn dots, in the tile's own ink.
+          for (const dot of dotsOf('السبت 12')) {
+            expect(styleOf(dot)['backgroundColor']).toBe(colour(scheme, 'on-primary'));
+          }
+          for (const dot of dotsOf('الأحد 13')) {
+            expect(styleOf(dot)['backgroundColor']).toBe(colour(scheme, 'primary'));
+          }
+          expect(styleOf(chosen)).toMatchObject({ borderRadius: 18, minWidth: 56, minHeight: 74 });
+          // Its one line of dots stands in the middle of its place, not at the top against the date.
+          expect(styleOf(dotsOf('السبت 12')[0]!.parent!)).toMatchObject({
+            minHeight: 10,
+            alignContent: 'center',
+          });
+          expect(styleOf(screen.getByText('السبت'))['lineHeight']).toBe(18);
           expect(chosen.props.accessibilityState).toMatchObject({ selected: true });
           expect(styleOf(chosen)['backgroundColor']).toBe(colour(scheme, 'primary'));
           const other = screen.getByRole('button', { name: 'الأحد 13' });
@@ -54,6 +70,7 @@ describe('DayTiles (002:T235)', () => {
       async () => {
         const none = screen.getByRole('button', { name: 'الاثنين 14' });
         expect(none.props.accessibilityState).toMatchObject({ disabled: true });
+        expect(within(none).queryAllByTestId('day-tile-dot')).toHaveLength(0);
         await fireEvent.press(none);
       },
     );

@@ -142,6 +142,7 @@ export function TeacherEnrollment() {
   const enrollment = answered ? query.data : offlineCached;
   return (
     <StackScreen
+      pull
       header={
         <NavHeader
           title={t('teacher.enrollment.title')}
@@ -582,7 +583,7 @@ export function TeacherEnrollmentSessions() {
   }
   if (enrollment === undefined || zone === undefined || (asked !== undefined && !past)) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <NotLoaded
           failed={
             query.isError ||
@@ -601,7 +602,7 @@ export function TeacherEnrollmentSessions() {
   }
   if (past !== undefined) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <PastSession
           session={past}
           zone={zone}

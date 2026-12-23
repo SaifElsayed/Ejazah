@@ -1747,8 +1747,9 @@ async function teacherRequiredOf(
 
 /**
  * `teacher.today`: the day, «مطلوب منك», the hero (the session of the day under way or the nearest,
- * with its join period from `early_join_lead_minutes`), and on a day with no session the next session
- * of all the teacher's enrollments and exactly the `TODAY_NEXT_SESSIONS` after it (FR-391, FR-415).
+ * with its join period from `early_join_lead_minutes`), or with none left today the next session of
+ * all the teacher's enrollments; then exactly the `TODAY_NEXT_SESSIONS` after it, today's or later
+ * days', on every day (FR-391, FR-415; SRS DEC-185, 002:T282).
  */
 export async function teacherHomeOf(
   tx: Transaction,
@@ -1783,33 +1784,11 @@ export async function teacherHomeOf(
             answerBy,
           })),
         };
-  if (day.sessions.length > 0) {
-    const sessions = day.sessions.map((session) => withPlaced(context, session));
-    const hero = sessions.find(
-      ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
-    );
-    return {
-      ...day,
-      sessions,
-      required,
-      ...waiting,
-      ...(hero === undefined
-        ? {}
-        : {
-            hero: {
-              ...hero,
-              join: {
-                opensAt: new Date(
-                  addMinutes(new Date(hero.startsAt), -clock.joinLeadMinutes),
-                ).toISOString(),
-                closesAt: hero.endsAt,
-              },
-            },
-          }),
-      upcoming: [],
-    };
-  }
-  const [next, ...rest] = live
+  const sessions = day.sessions.map((session) => withPlaced(context, session));
+  const hero = sessions.find(
+    ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
+  );
+  const ahead = live
     .flatMap((row) =>
       (context.sessions.get(row.id) ?? [])
         .filter((session) => isAhead(session, now))
@@ -1821,8 +1800,23 @@ export async function teacherHomeOf(
         a.session.id.localeCompare(b.session.id),
     )
     .map(({ row, session }) => teacherSessionOf(row, session, context));
+  if (hero !== undefined) {
+    const opensAt = new Date(addMinutes(new Date(hero.startsAt), -clock.joinLeadMinutes));
+    return {
+      ...day,
+      sessions,
+      required,
+      ...waiting,
+      hero: { ...hero, join: { opensAt: opensAt.toISOString(), closesAt: hero.endsAt } },
+      upcoming: ahead
+        .filter(({ sessionId }) => sessionId !== hero.sessionId)
+        .slice(0, TODAY_NEXT_SESSIONS),
+    };
+  }
+  const [next, ...rest] = ahead;
   return {
     ...day,
+    sessions,
     required,
     ...waiting,
     ...(next === undefined ? {} : { next: withPlaced(context, next) }),

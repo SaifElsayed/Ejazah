@@ -2553,7 +2553,7 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
 //     after the assessment (`awaiting_offer` with its deadline), the nearest deadline first; a passed
 //     deadline is no row, the teacher's own request is none, a paused enrollment has none;
 //   - the hero: the session of the day under way or the nearest, with its join period;
-//   - a day with no session: the next session of all, and exactly the 3 after it.
+//   - with none left today: the next session of all; and on every day exactly the 3 after it.
 describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
   // R3 integration: `move_request_notice_hours`, the move request's lapse (004:T090), at 6 here.
   const CLOCK = {
@@ -2593,7 +2593,41 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
       join: { opensAt: '2026-11-10T11:15:00.000Z', closesAt: '2026-11-10T12:30:00.000Z' },
     });
     expect(today.next).toBeUndefined();
-    expect(today.upcoming).toEqual([]);
+    // 002:T282 (SRS DEC-185): the 3 after the hero, not the rest of the day.
+    expect(today.upcoming?.map(({ sessionId }) => sessionId)).toEqual(
+      LATER.slice(0, 3).map(({ id }) => id),
+    );
+  });
+
+  it('goes on to later days, of every enrollment, where today has fewer than 3 after the hero', async () => {
+    const { store } = storeOf({
+      active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+      sessions: { [E1]: [EARLY, UNDER_WAY, session(3, '2026-11-10T18:00:00Z')], [E2]: E2_AHEAD },
+      day: dayOf([EARLY, UNDER_WAY, session(3, '2026-11-10T18:00:00Z')]),
+      names: NAMES,
+    });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(today.hero?.sessionId).toBe(UNDER_WAY.id);
+    expect(today.upcoming?.map(({ startsAt, enrollmentId }) => [startsAt, enrollmentId])).toEqual([
+      ['2026-11-10T18:00:00.000Z', E1],
+      ['2026-11-11T12:00:00.000Z', E2],
+      ['2026-11-15T12:00:00.000Z', E2],
+    ]);
+  });
+
+  it('answers the next day’s session, its place and the 3 after it once today’s are over', async () => {
+    const { store } = storeOf({
+      active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+      sessions: { [E1]: [EARLY], [E2]: E2_AHEAD },
+      day: dayOf([EARLY]),
+      names: NAMES,
+    });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(today.sessions).toHaveLength(1);
+    expect(today.hero).toBeUndefined();
+    expect(today.next).toMatchObject({ enrollmentId: E2, startsAt: '2026-11-11T12:00:00.000Z' });
+    expect(today.next?.placed).toHaveLength(E2_AHEAD.length);
+    expect(today.upcoming?.map(({ startsAt }) => startsAt)).toEqual(['2026-11-15T12:00:00.000Z']);
   });
 
   // 002:T243 (diff D, #12): «الحلقة n من m» reads the enrollment's sessions by time and by what

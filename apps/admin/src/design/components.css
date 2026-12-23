@@ -888,6 +888,8 @@ button.link { border: 0; background: transparent; padding-inline: var(--space-2)
 /* DocThumb: a verification document, view only. */
 .doc-thumb { width: var(--size-doc-thumb); display: flex; flex-direction: column; align-items: center; gap: var(--space-1); text-align: center; font-size: var(--text-caption-size); line-height: var(--text-caption-line); }
 .doc-thumb__page { width: var(--size-doc-thumb); height: var(--size-doc-thumb); display: flex; align-items: center; justify-content: center; border: var(--border-hairline) solid var(--color-border); border-radius: var(--radius-sm); background: var(--color-surface); color: var(--color-text-muted); }
+/* One that opens its document is a button: nothing of the browser's own button shows (002:T281). */
+button.doc-thumb { border: 0; padding: 0; background: transparent; color: var(--color-text); font-family: inherit; }
 
 /* QueueCard: a queue and how many items wait in it. */
 .queue-card { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-5); border: var(--border-hairline) solid var(--color-border); border-radius: var(--radius-md); background: var(--color-bg); }
@@ -1241,6 +1243,11 @@ button.pager__page { border: 0; background: transparent; cursor: pointer; font: 
    lines, its full text in its title. Nothing above changes for a board.
    ====================================================================== */
 .console--live { width: auto; height: 100vh; height: 100dvh; }
+/* 002:T281: what the browser draws itself, the scroll bars and the native fields, in the page's scheme. */
+.console[data-theme="dark"] { color-scheme: dark; }
+/* The green of a button's ground is 3.2 to 1 as words on the dark page; the strong green is 7.2. */
+.console[data-theme="dark"] :is(.link:not(.link--muted), .btn--ghost, .avatar:not(.avatar--neutral)) { color: var(--color-primary-strong); }
+.console--live { scrollbar-color: color-mix(in srgb, var(--color-text-muted) 60%, transparent) transparent; }
 .console--live .sidebar { overflow-y: auto; }
 .console--live .page-body { overflow-y: auto; }
 .console--live .split__list { overflow-y: auto; }

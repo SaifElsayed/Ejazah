@@ -84,6 +84,7 @@ export function TeacherDues() {
   const nearest = known[0];
   return (
     <StackScreen
+      pull
       // T198 (the owner's (a) to lane A2's Q4, 2026-12-13): a tab root, so no back arrow.
       header={<AppHeader title={t('money.dues.title')} />}
     >

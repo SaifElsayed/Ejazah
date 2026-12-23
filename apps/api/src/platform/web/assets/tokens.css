@@ -135,6 +135,7 @@
   --radius-field: 24px;
   --radius-sheet: 32px;
   --radius-code: 14px;
+  --radius-tile: 18px;
   --radius-full: 999px;
   --border-hairline: 1px;
   --border-selected: 2px;
@@ -192,6 +193,7 @@
   --size-list-row: 52px;
   --size-check: 20px;
   --size-dot: 8px;
+  --size-time-dot: 5px;
   --size-steps-bar: 4px;
   --size-progress: 6px;
   --size-handle-width: 40px;

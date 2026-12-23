@@ -17,7 +17,7 @@ export function TeacherStudentsEmpty({ onTab }: { readonly onTab: (half: Half) =
   const ended = useTeacherStudents({ tab: 'ended' });
   const past = ended.isError || (ended.data?.pages.some(({ items }) => items.length > 0) ?? false);
   return (
-    <TabScreen header={<AppHeader title={t('teacher.students.title')} />}>
+    <TabScreen pull header={<AppHeader title={t('teacher.students.title')} />}>
       {past ? <StudentTabs tab="active" onChange={onTab} /> : null}
       <EmptyState
         icon={{ name: 'users' }}

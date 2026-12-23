@@ -1378,6 +1378,7 @@ export function ProgrammeScreen({
   if (page === 'awaiting') {
     return (
       <StackScreen
+        pull
         header={
           <NavHeader
             title={t('student.enrollmentDetail.title')}

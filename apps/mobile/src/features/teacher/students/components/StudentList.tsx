@@ -25,6 +25,7 @@ import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { openPage } from '../../../../lib/navigate';
 import { useOnline } from '../../../../lib/online';
+import { usePullDown } from '../../../shared/screen';
 import { LoadError, LoadingRows, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { type StudentsQuery, studentsQueryKey, useTeacherStudents } from '../api';
@@ -70,6 +71,7 @@ export function StudentList({
 }) {
   const t = useT();
   const { color } = useTheme();
+  const pull = usePullDown();
   const end = useScrollEnd(tokens.space['4']);
   const online = useOnline();
   const viewerZone = useMe().data?.timezone;
@@ -132,6 +134,7 @@ export function StudentList({
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <AppHeader title={t('teacher.students.title')} />
       <FlatList<readonly TeacherStudentItem[]>
+        refreshControl={pull.control}
         data={items.length === 0 ? [] : [items]}
         keyExtractor={() => tab}
         renderItem={({ item: rows }) => (
@@ -159,6 +162,7 @@ export function StudentList({
           paddingBottom: end,
         }}
       />
+      {pull.said}
     </View>
   );
 }

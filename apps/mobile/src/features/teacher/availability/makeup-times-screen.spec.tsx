@@ -15,7 +15,7 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn, wordsOf } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, translate } from '../../../i18n';
 import type { Direction } from '../../../lib/direction';
 import {
@@ -155,7 +155,7 @@ describe('The make-up times', () => {
         expect(
           screen.getByText(said(direction, 'teacher.makeupTimes.line', { count: 2 })),
         ).toBeTruthy();
-        const drawn = JSON.stringify(rendered.toJSON());
+        const drawn = wordsOf(rendered);
         const at = (text: string) => drawn.indexOf(text);
         // Saturday, Sunday, Wednesday; no weekly time under this tab.
         expect(at(line(direction, SAT16))).toBeLessThan(at(line(direction, SUN18)));

@@ -168,6 +168,7 @@
     "field": "24px",
     "sheet": "32px",
     "code": "14px",
+    "tile": "18px",
     "full": "999px"
   },
   "borderWidth": {
@@ -307,6 +308,7 @@
     "list-row": "46px",
     "check": "20px",
     "dot": "8px",
+    "time-dot": "5px",
     "steps-bar": "4px",
     "progress": "6px",
     "handle-width": "40px",

@@ -124,7 +124,6 @@ function sweepOver(w: World, pageSize = 2, judged: Judged = {}) {
     openMattersAmong: async () => new Set(),
     caseRecordOf: async () => null,
     offerQuotesOf: async () => new Map(),
-    renewedAmong: async () => new Set(),
     makeupsAmong: async () => new Map(),
   };
   const { openMattersAmong = reads.openMattersAmong } = judged;
@@ -292,7 +291,6 @@ describe('a make-up valued as the session it makes up (Q-B1-4 (a))', () => {
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
       offerQuotesOf: async () => new Map(),
-      renewedAmong: async () => new Set(),
       // 11 makes up 3, and 12 makes up 11.
       makeupsAmong: async () =>
         new Map([
@@ -386,7 +384,6 @@ describe('006:T011 a programme’s facts (R-512)', () => {
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
       offerQuotesOf: async () => new Map(),
-      renewedAmong: async () => new Set(),
       makeupsAmong: async () => new Map(),
     };
     const [one] = await releasesAmong({} as Transaction, [enrollmentId], reads);
@@ -575,7 +572,6 @@ describe('003:T125 the covered-suspension fact', () => {
       openMattersAmong: async () => new Set(),
       makeupsAmong: async () => new Map(),
       offerQuotesOf: async () => new Map(),
-      renewedAmong: async () => new Set(),
       caseRecordOf: async (_tx, caseId) => {
         asked.push(caseId);
         return {

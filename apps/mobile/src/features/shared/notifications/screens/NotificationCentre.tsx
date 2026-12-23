@@ -93,20 +93,20 @@ export function NotificationCentre({
 
   if (off) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <Text tone="muted">{t('notifications.centre.unavailable')}</Text>
       </StackScreen>
     );
   }
   if (pages === undefined) {
     return (
-      <StackScreen header={header}>
+      <StackScreen pull header={header}>
         <NotLoaded failed={list.isError} error={list.error} onRetry={retry} />
       </StackScreen>
     );
   }
   return (
-    <StackScreen header={header}>
+    <StackScreen pull header={header}>
       {phone.off ? <PhoneOffBar onOpenSettings={phone.openSettings} /> : null}
       <OfflineNotice onRetry={retry} />
       {list.isError && online ? <LoadError error={list.error} onRetry={retry} /> : null}

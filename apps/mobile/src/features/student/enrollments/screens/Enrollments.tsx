@@ -72,7 +72,7 @@ function ActiveEnrollments({ onTab }: { readonly onTab: (half: Half) => void }) 
       if (me.isError) void me.refetch();
     };
     return (
-      <TabScreen header={header}>
+      <TabScreen pull header={header}>
         <NotLoaded
           failed={(items === undefined ? read.failed : ended.isError) || me.isError}
           error={(items === undefined ? read.error : ended.error) ?? me.error}
@@ -83,7 +83,7 @@ function ActiveEnrollments({ onTab }: { readonly onTab: (half: Half) => void }) 
   }
 
   return (
-    <TabScreen header={header}>
+    <TabScreen pull header={header}>
       <OfflineNotice onRetry={retry} />
       {failed && online ? (
         <LoadError

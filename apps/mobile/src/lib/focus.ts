@@ -19,13 +19,13 @@ export function followAppState(): void {
   });
 }
 
-/** T271: how old an answer read ahead may be when its tab is first gone for. */
+/** T271: how old an answer read ahead may be when its tab is first gone for or opened. */
 const OLD_MS = 30_000;
 
 /**
  * T271: the open screens' reads that failed, or whose answer is older than `OLD_MS`, run again. A tab
- * drawn ahead of its opening was read then; the first touch on the bar brings it up to date, as it
- * read everything for the first time before.
+ * drawn ahead of its opening was read then; the first touch on the bar, and its own first opening by
+ * any button (PR #186 r1 m2), bring it up to date, as it read everything for the first time before.
  */
 export function readOldAgain(queries: QueryClient): void {
   void queries.refetchQueries(
