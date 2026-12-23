@@ -177,7 +177,7 @@ function Profile({
   const title = useTeacherTitle();
   return (
     <>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: tokens.space['4'] }}>
+      <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: tokens.space['4'] }}>
         <PersonPhoto
           title={title(teacher.displayName)}
           initials={initialOf(teacher.displayName)}

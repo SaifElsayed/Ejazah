@@ -113,15 +113,15 @@ export function StopRequest({
       />
       {open ? (
         <Sheet open onClose={close} title={t('programme.teacher.stop.action')}>
-          <Text tone="muted">{t('programme.teacher.stop.text')}</Text>
           <ReasonForm
             words={{
               label: t('programme.teacher.stop.reason'),
-              hint: t('programme.teacher.stop.hint'),
+              hint: t('programme.teacher.stop.text'),
               send: t('programme.teacher.stop.send'),
               back: t('programme.teacher.stop.back'),
               tooLong: t('programme.teacher.stop.tooLong'),
             }}
+            stacked
             busy={busy}
             failure={failure === null ? undefined : t(failure.key, failure.values)}
             onSend={(text) => void send(text)}

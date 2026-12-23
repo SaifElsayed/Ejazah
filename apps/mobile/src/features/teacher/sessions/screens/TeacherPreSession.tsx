@@ -20,6 +20,9 @@ import { useTeacherEnrollment } from '../../students/api';
 import { TEACHER_ROOM_ROUTE } from '../api';
 import { CounterAnswerPanel } from '../components/CounterAnswerPanel';
 
+/** The past session's page (003:T140), as the room opens it. */
+const PAST_SESSION_ROUTE = '/(teacher)/students/[enrollmentId]/sessions';
+
 export function TeacherPreSession() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const sessionId = typeof id === 'string' ? id : '';
@@ -30,6 +33,10 @@ export function TeacherPreSession() {
       counterpartyRole="student"
       roomRoute={TEACHER_ROOM_ROUTE}
       enrollment={enrollment}
+      pastRoute={(past) => ({
+        pathname: PAST_SESSION_ROUTE,
+        params: { enrollmentId: past.enrollmentId, session: past.sessionId },
+      })}
     >
       <CancellationPanel sessionId={sessionId} viewer="teacher" />
       <DisputePanel sessionId={sessionId} viewer="teacher" />
