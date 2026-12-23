@@ -2654,6 +2654,45 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
     );
   });
 
+  // PR #186's third review, m1: Cairo's midnight is 22:00 UTC.
+  it('keeps a session that runs over midnight as the hero, before the new day’s own', async () => {
+    const OVER = session(9, '2026-11-10T21:45:00Z');
+    const NEXT = session(10, '2026-11-11T15:00:00Z');
+    const { store } = storeOf({
+      active: [row(E1)],
+      sessions: { [E1]: [EARLY, OVER, NEXT] },
+      day: dayOf([NEXT]),
+      names: NAMES,
+    });
+    const home = (now: string) =>
+      teacherHomeOf(tx, store, TEACHER, { ...CLOCK, now: new Date(now) }, WINDOWS);
+    const over = await home('2026-11-10T22:15:00Z');
+    expect(over.hero).toMatchObject({
+      sessionId: OVER.id,
+      join: { opensAt: '2026-11-10T21:30:00.000Z' },
+    });
+    expect(over.next).toBeUndefined();
+    expect(over.upcoming?.map(({ sessionId }) => sessionId)).toEqual([NEXT.id]);
+    // Once it ends, the day's own.
+    expect((await home('2026-11-10T22:46:00Z')).hero?.sessionId).toBe(NEXT.id);
+  });
+
+  it('makes a session of the new day the hero from the instant its room opens before midnight', async () => {
+    const SOON = session(9, '2026-11-10T22:05:00Z');
+    const { store } = storeOf({
+      active: [row(E1)],
+      sessions: { [E1]: [EARLY, SOON] },
+      day: dayOf([EARLY]),
+      names: NAMES,
+    });
+    const home = (now: string) =>
+      teacherHomeOf(tx, store, TEACHER, { ...CLOCK, now: new Date(now) }, WINDOWS);
+    const early = await home('2026-11-10T21:49:59Z');
+    expect(early.hero).toBeUndefined();
+    expect(early.next?.sessionId).toBe(SOON.id);
+    expect((await home('2026-11-10T21:50:00Z')).hero?.sessionId).toBe(SOON.id);
+  });
+
   it('turns the hero to the next of the day once one ends, and answers none when the day is over', async () => {
     const { store } = storeOf({ active: [row(E1)], sessions: { [E1]: DAY }, day: dayOf(DAY) });
     const after = await teacherHomeOf(

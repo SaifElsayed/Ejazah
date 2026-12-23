@@ -1785,9 +1785,6 @@ export async function teacherHomeOf(
           })),
         };
   const sessions = day.sessions.map((session) => withPlaced(context, session));
-  const hero = sessions.find(
-    ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
-  );
   const ahead = live
     .flatMap((row) =>
       (context.sessions.get(row.id) ?? [])
@@ -1800,8 +1797,19 @@ export async function teacherHomeOf(
         a.session.id.localeCompare(b.session.id),
     )
     .map(({ row, session }) => teacherSessionOf(row, session, context));
+  const opensAtOf = ({ startsAt }: { readonly startsAt: string }) =>
+    new Date(addMinutes(new Date(startsAt), -clock.joinLeadMinutes));
+  // PR #186's third review, m1: one whose room is open now comes first whatever its day, so a lesson
+  // that runs over midnight, or opens just before it, keeps its way in.
+  const open = ahead.find((session) => opensAtOf(session).getTime() <= now.getTime());
+  const hero =
+    open === undefined
+      ? sessions.find(
+          ({ status, endsAt }) => status === 'scheduled' && Date.parse(endsAt) > now.getTime(),
+        )
+      : withPlaced(context, open);
   if (hero !== undefined) {
-    const opensAt = new Date(addMinutes(new Date(hero.startsAt), -clock.joinLeadMinutes));
+    const opensAt = opensAtOf(hero);
     return {
       ...day,
       sessions,
