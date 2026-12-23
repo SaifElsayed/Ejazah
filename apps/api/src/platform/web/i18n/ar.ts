@@ -2,6 +2,8 @@
 export const ar = {
   web: {
     deleteAccount: {
+      beforeAsking:
+        'إذا كان لديك اشتراك جارٍ أو طلب إجازة لم يكتمل، فانتظر انتهاءه أولًا أو راسل الدعم.',
       brandDone: 'إجازة · حذف الحساب',
       brandMark: 'إ',
       brandName: 'إجازة',

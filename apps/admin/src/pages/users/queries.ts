@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Users = AdminClient['api']['users'];
 export type UsersFilter = Omit<Parameters<Users['list']['query']>[0], 'cursor'>;
@@ -43,5 +44,9 @@ export function useUserRecord(targetUserId: string) {
 /** Reads the directory again, the list and the record, after a standing action the server took. */
 export function useRereadUsers(): () => Promise<void> {
   const queries = useQueryClient();
-  return () => queries.invalidateQueries({ queryKey: USERS });
+  return () => {
+    // L7-4: the side list's counts, never waited for.
+    void queries.invalidateQueries({ queryKey: HOME });
+    return queries.invalidateQueries({ queryKey: USERS });
+  };
 }

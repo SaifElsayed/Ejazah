@@ -41,6 +41,8 @@ happened to return (R-HONEST-4).
   `UPDATE_REQUIRED` (a build below the floor; T184).
   R1 adds, additively: a code request refused before `otp_resend_wait_seconds` is
   `RATE_LIMITED` with `details: [{ path: 'retryAfterSeconds', code: '<n>' }]` (T194),
+  and for that wait alone `{ path: 'cause', code: 'resend_wait' }` beside it, alike for
+  every address (T274),
   and `CODE_INVALID` carries the same detail from the last attempt on and while the
   lockout holds (T203), the whole seconds as text, as Phase 4's T062 shape; the three
   code requests answer `{ retryAfterSeconds }` (T194; the owner's R1 Q6 (a)); and

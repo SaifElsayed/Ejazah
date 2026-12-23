@@ -395,6 +395,14 @@ function useFieldFace(ltr: boolean): string {
 const OTP_LENGTH = 6;
 const NOT_A_DIGIT = /[^0-9]/g;
 
+/** The digits of `text` alone, an Arabic or a Persian keyboard's (٠-٩, ۰-۹) as 0-9. */
+function digitsOf(text: string): string {
+  return text
+    .replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660))
+    .replace(/[۰-۹]/g, (digit) => String(digit.charCodeAt(0) - 0x06f0))
+    .replace(NOT_A_DIGIT, '');
+}
+
 /**
  * Six cells over one hidden field that holds the code: typing fills the next cell, a paste or the
  * system's code suggestion fills them all, and the cells read left to right in either direction.
@@ -403,7 +411,7 @@ export function Otp({ value, onChange }: OtpProps) {
   const { color } = useTheme();
   const field = useContext(FieldContext);
   const touch = useFieldTouch();
-  const digits = value.replace(NOT_A_DIGIT, '').slice(0, OTP_LENGTH);
+  const digits = digitsOf(value).slice(0, OTP_LENGTH);
   // The cell the next digit goes into; none once the code is complete.
   const next = digits.length < OTP_LENGTH ? digits.length : -1;
   const face = useFieldFace(true);
@@ -446,7 +454,7 @@ export function Otp({ value, onChange }: OtpProps) {
         {...(field.label === undefined ? {} : { accessibilityLabel: field.label })}
         accessibilityValue={{ text: digits }}
         value={digits}
-        onChangeText={(typed) => onChange(typed.replace(NOT_A_DIGIT, '').slice(0, OTP_LENGTH))}
+        onChangeText={(typed) => onChange(digitsOf(typed).slice(0, OTP_LENGTH))}
         keyboardType="number-pad"
         textContentType="oneTimeCode"
         autoComplete="one-time-code"
@@ -573,20 +581,31 @@ export function FileRow({ name, meta, action }: FileRowProps) {
 
 /**
  * 002:T231: Stepper: the −/+ count with the number between (`zstp` of «عرض البرنامج», app.js:235).
- * The buttons stop at `min` and `max`; a typed number is held inside them.
+ * The buttons stop at `min` and `max`; a typed number is held inside them. Deep review 3 (L10-2): a
+ * number deleted leaves the field empty until a digit comes, a button is pressed or the field is
+ * left; `value` is still the last number then, so `onEmpty` tells the caller to hold its action.
  */
 export interface StepperProps extends Required<Accessible> {
   readonly value: number;
   readonly min: number;
   readonly max: number;
   readonly onChange: (value: number) => void;
+  readonly onEmpty: (empty: boolean) => void;
 }
 
-export function Stepper({ value, min, max, onChange, accessibilityLabel }: StepperProps) {
+export function Stepper({ value, min, max, onChange, onEmpty, accessibilityLabel }: StepperProps) {
   const { color } = useTheme();
   const t = useT();
   const face = useFieldFace(true);
-  const held = (next: number) => Math.min(max, Math.max(min, next));
+  const [empty, setEmpty] = useState(false);
+  const leaveEmpty = (next: boolean) => {
+    setEmpty(next);
+    onEmpty(next);
+  };
+  const change = (next: number) => {
+    leaveEmpty(false);
+    onChange(Math.min(max, Math.max(min, next)));
+  };
   return (
     <View style={{ flexDirection: 'row', alignItems: 'center', gap: space['2'] }}>
       <PressableIcon
@@ -594,16 +613,17 @@ export function Stepper({ value, min, max, onChange, accessibilityLabel }: Stepp
         variant="surface"
         accessibilityLabel={t('common.a11y.decrease')}
         disabled={value <= min}
-        onPress={() => onChange(held(value - 1))}
+        onPress={() => change(value - 1)}
       />
       <TextInput
-        value={String(value)}
+        value={empty ? '' : String(value)}
         onChangeText={(typed) => {
           // 002:T244: an Arabic keyboard's digits count too.
-          const latin = typed.replace(/[٠-٩]/g, (digit) => String(digit.charCodeAt(0) - 0x0660));
-          const next = Number.parseInt(latin.replace(/[^0-9]/g, ''), 10);
-          if (!Number.isNaN(next)) onChange(held(next));
+          const digits = digitsOf(typed);
+          if (digits === '') leaveEmpty(true);
+          else change(Number.parseInt(digits, 10));
         }}
+        onBlur={() => leaveEmpty(false)}
         accessibilityLabel={accessibilityLabel}
         keyboardType="number-pad"
         maxFontSizeMultiplier={textCap.small}
@@ -627,7 +647,7 @@ export function Stepper({ value, min, max, onChange, accessibilityLabel }: Stepp
         variant="surface"
         accessibilityLabel={t('common.a11y.increase')}
         disabled={value >= max}
-        onPress={() => onChange(held(value + 1))}
+        onPress={() => change(value + 1)}
       />
     </View>
   );

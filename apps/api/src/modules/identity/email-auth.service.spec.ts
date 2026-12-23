@@ -493,11 +493,18 @@ describe('the code requests once the address’s failed codes are capped (T173)'
 describe('a second code request before the wait (T194)', () => {
   const refusedIn = (seconds: number) => ({
     code: 'RATE_LIMITED',
-    details: [{ path: 'retryAfterSeconds', code: String(seconds) }],
+    // L6-6: the cause is said to every address alike, so it tells nothing of an account.
+    details: [
+      { path: 'retryAfterSeconds', code: String(seconds) },
+      { path: 'cause', code: 'resend_wait' },
+    ],
   });
 
-  it('refuses a sign-up code for a new address and an address in use alike', async () => {
-    const addresses = [uniqueEmail(), (await emailAccount()).email];
+  it('refuses a sign-up code for a new address, an address in use and a provider’s alike', async () => {
+    const provider = await createAccount(database, {
+      provider: { provider: 'google', subject: uniqueSubject() },
+    });
+    const addresses = [uniqueEmail(), (await emailAccount()).email, provider.email];
     for (const address of addresses) await identity.emailAuth.requestSignUpCode(address);
     identity.clock.advance(30);
     for (const address of addresses) {

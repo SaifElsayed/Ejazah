@@ -117,6 +117,8 @@ let confirmAnswer: { readonly graceDays: number } | null = CLOSED;
 const deletion = {
   requestWebCode: vi.fn(async (_email: string) => ({ retryAfterSeconds: 120 })),
   confirmWebDeletion: vi.fn(async (_email: string, _code: string) => confirmAnswer),
+  // L8-4: not the seed's 30, so a number written into the page would be seen.
+  graceDays: async () => 21,
 };
 
 let application: INestApplication;
@@ -215,6 +217,25 @@ describe('GET /delete-account: DeleteAccountWeb (FR-143)', () => {
     expect(page).not.toContain(ar.honest.info);
     expect(page).not.toContain(ar.info);
   });
+
+  // L8-4 (the third deep review, 2026-12-23): Google Play's page says what stops the deletion before
+  // anything is asked of the visitor.
+  it.each([
+    ['ar', ar],
+    ['en', en],
+  ] as const)(
+    'says first what stops the deletion, where to write, and the days of the setting (%s)',
+    async (lang, copy) => {
+      const url = `${origin}${DELETE_ACCOUNT_PATH}?lang=${lang}`;
+      const refused = submit(`${DELETE_ACCOUNT_PATH}?lang=${lang}`, { email: 'not-an-address' });
+      for (const response of [await fetch(url), await refused]) {
+        const page = await response.text();
+        expect(page).toContain(copy.beforeAsking);
+        expect(page).toContain(`<span class="ltr">${SUPPORT}</span>`);
+        expect(page).toContain(fill(copy.grace.days, { days: '21' }));
+      }
+    },
+  );
 
   it('renders English left to right for ?lang=en, and its form keeps the language', async () => {
     const response = await fetch(`${origin}${DELETE_ACCOUNT_PATH}?lang=en`);

@@ -2,6 +2,8 @@
 export const en = {
   web: {
     deleteAccount: {
+      beforeAsking:
+        'If you have an ongoing enrollment or an ijazah request that is not finished, wait until it ends first, or contact support.',
       brandDone: 'Ijazah · Account deletion',
       brandMark: 'I',
       brandName: 'Ijazah',

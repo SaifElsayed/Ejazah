@@ -291,6 +291,20 @@ export function keyHoldsAny(key: QueryKey, ids: readonly string[]): boolean {
   return key.some((segment) => typeof segment === 'string' && ids.includes(segment));
 }
 
+/**
+ * L6-1 (deep review 3; 003:T150's other half): after the person's own act, the screens holding its
+ * `ids`, both homes and the enrollments' lists read again. The server signals the other party only,
+ * and a home or a list stays mounted under the page the act was made on, its key naming no id.
+ */
+export function readAgainAfterAct(queries: QueryClient, ids: readonly string[]): Promise<void> {
+  return queries.invalidateQueries({
+    predicate: ({ queryKey }) =>
+      keyHoldsAny(queryKey, ids) ||
+      isHome(queryKey) ||
+      ENROLLMENT_LIST_ROOTS.some((root) => startsWith(queryKey, root)),
+  });
+}
+
 /** The open screens' queries read again, each at most once per `REREAD_EVERY_MS`. */
 export class Rereads {
   /** The keys read within the last second, and whether a signal came for them since. */
@@ -314,9 +328,7 @@ export class Rereads {
 
   /** On a (re)start: every open live screen. */
   readOpenLiveScreens(): void {
-    this.#readAgain(
-      (key) => LIVE_QUERY_ROOTS.some((root) => startsWith(key, root)) || isHome(key),
-    );
+    this.#readAgain((key) => LIVE_QUERY_ROOTS.some((root) => startsWith(key, root)) || isHome(key));
   }
 
   dispose(): void {

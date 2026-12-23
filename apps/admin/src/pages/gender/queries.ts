@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 export type GenderFlagsPage = Awaited<ReturnType<Api['genderFlags']['list']['query']>>;
@@ -54,6 +55,8 @@ export function useGenderActions() {
     await write;
     void queries.invalidateQueries({ queryKey: GENDER_FLAGS });
     void queries.invalidateQueries({ queryKey: REPORTS });
+    // L7-4: the side list's counts.
+    void queries.invalidateQueries({ queryKey: HOME });
   };
   const rereadAll = async (write: Promise<unknown>) => {
     try {

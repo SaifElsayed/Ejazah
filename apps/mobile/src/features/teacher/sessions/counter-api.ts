@@ -8,7 +8,7 @@ import { useQueryClient } from '@tanstack/react-query';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { sessionQueryKey } from '../../shared/room';
 
 /** Answers the pending counter-proposal on `session`: `accept` books it, else it is declined. */
@@ -19,10 +19,7 @@ export function useAnswerCounter(session: {
   const { client } = useApi();
   const queries = useQueryClient();
   const { sessionId, enrollmentId } = session;
-  const readAgain = () =>
-    queries.invalidateQueries({
-      predicate: (query) => keyHoldsAny(query.queryKey, [sessionId, enrollmentId]),
-    });
+  const readAgain = () => readAgainAfterAct(queries, [sessionId, enrollmentId]);
   return async (accept) => {
     let answer: RemedyView;
     try {

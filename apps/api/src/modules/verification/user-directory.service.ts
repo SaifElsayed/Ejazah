@@ -10,8 +10,10 @@
 // through the kernel's `idsWithFoldedNamePrefix` (R-203), matched over each batch's own ids, the
 // batches each twice the one before, from the page size and one more, until the page holds one more
 // match than it shows or the users end, as T024's monitor reads (`sessions-monitor.service.ts`; Q9),
-// so no short page is answered while a cursor exists. A deleted user has no name, so a name search
-// never finds one (FR-426).
+// so no short page is answered while a cursor exists. The same text is also matched as the start of the
+// e-mail address (identity's `idsWithEmailPrefix`; the owner's choice of 2026-12-23, recorded under
+// T058's search), over the same batches. A deleted user has no name and no address, so a search never
+// finds one (FR-426). The list never answers the address, and the text reaches no log line.
 //
 // THE RECORD. FR-ADMIN-4's fields exactly: identity's `userRecordOf` (the name, email, sign-up
 // instant, gender, role, account status, a teacher's bio, qualification and verification status),
@@ -131,6 +133,12 @@ export interface UserDirectoryStore {
     candidateIds: readonly string[],
     typed: string,
   ): Promise<readonly string[]>;
+  /** Identity's: of `candidateIds`, those whose e-mail address begins with `typed`. */
+  emailPrefixMatches(
+    tx: Transaction,
+    candidateIds: readonly string[],
+    typed: string,
+  ): Promise<readonly string[]>;
   /** Identity's: display names by account, a deleted account absent. */
   namesOf(tx: Transaction, userIds: readonly string[]): Promise<ReadonlyMap<string, string>>;
   /** 004:T100: booking's: the user's confirmed enrollments, as student or teacher. */
@@ -236,19 +244,17 @@ export function createUserDirectoryService({
   /** R3, item 4: a teacher's tracks shown and ijazahs, catalog's reads. */
   readonly teaching: TeachingReads;
 }): UserDirectory {
-  /** Of a batch, the users whose name begins with `name`, folded, in the batch's order. */
+  /** Of a batch, the users whose name, folded, or e-mail address begins with `typed`, in its order. */
   const matching = async (
     tx: Transaction,
     batch: readonly DirectoryUser[],
-    name: string,
+    typed: string,
   ): Promise<DirectoryUser[]> => {
-    const found = new Set(
-      await store.namePrefixMatches(
-        tx,
-        batch.map(({ id }) => id),
-        name,
-      ),
-    );
+    const ids = batch.map(({ id }) => id);
+    const found = new Set([
+      ...(await store.namePrefixMatches(tx, ids, typed)),
+      ...(await store.emailPrefixMatches(tx, ids, typed)),
+    ]);
     return batch.filter(({ id }) => found.has(id));
   };
 
@@ -417,6 +423,8 @@ export function createUserDirectoryService({
                     : { yearsTeaching: teacherProfile.yearsTeaching }),
                 },
               }),
+          // L3-2: whether there is a photo, never its key or a link (`users.photoLink` opens it).
+          hasPhoto: record.hasPhoto,
         },
         role: record.role,
         gender: record.gender,

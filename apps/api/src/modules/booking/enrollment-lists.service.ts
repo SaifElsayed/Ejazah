@@ -153,6 +153,7 @@ import {
   openComplaintOf,
 } from '../moderation/index.js';
 import {
+  type AssessmentParty,
   BAN_RESTORE_WINDOW_SETTING,
   cancellationStore,
   type ClosingKind,
@@ -184,7 +185,7 @@ import {
 import {
   agreedClaimsAmong,
   type AssessmentRow,
-  teacherClaimsWaitingAmong,
+  claimsWaitingAmong,
 } from './assessment-claims.repository.js';
 import {
   activeEnrollmentsOfStudent,
@@ -207,6 +208,7 @@ import {
   bookAgainOpenAmong,
   type BookAgainPair,
 } from './book-again.service.js';
+import { monthEndsAmong } from './renewals.service.js';
 import {
   monthPaymentDueOf,
   PROGRAMME_PAY_REMINDER_HOURS_SETTING,
@@ -370,7 +372,10 @@ export interface EnrollmentListsStore {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, HomeProgrammeRow>>;
-  /** 003:T137, T139 (FR-415): the open weekly-time changes `sentBy` sent on `enrollmentIds`. */
+  /**
+   * 003:T137, T139 (FR-415): the open weekly-time changes `sentBy` sent on `enrollmentIds`; one about
+   * the next month is due at its month's end, when the renewal opens and closes it (review 3, L2-6).
+   */
   openTimeRequestsOf(
     tx: Transaction,
     enrollmentIds: readonly string[],
@@ -401,15 +406,16 @@ export interface EnrollmentListsStore {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, Date>>;
-  /** 004:T106: of `enrollmentIds`, the teacher's claims not answered (booking's own columns). */
-  teacherClaimsWaitingOf(
+  /** 004:T106: of `enrollmentIds`, the claims `by` made, not answered (booking's own columns). */
+  claimsWaitingOf(
     tx: Transaction,
     enrollmentIds: readonly string[],
-  ): Promise<readonly WaitingTeacherClaim[]>;
+    by: AssessmentParty,
+  ): Promise<readonly WaitingClaim[]>;
 }
 
-/** 004:T106: the teacher's «did not happen» claim not answered, of a programme's enrollment. */
-export interface WaitingTeacherClaim {
+/** 004:T106: a party's «did not happen» claim not answered, of a programme's enrollment. */
+export interface WaitingClaim {
   readonly enrollmentId: string;
   readonly claim: NonNullable<AssessmentRow['claim']>;
 }
@@ -464,9 +470,19 @@ export const enrollmentListsStore: Omit<EnrollmentListsStore, JoinedEntries> = {
   casesAmong: compensationCasesAmong,
   // 003:T137, T139 (FR-415): booking's own rows.
   homeProgrammesOf: homeProgrammesAmong,
-  openTimeRequestsOf: openTimeRequestsAmong,
+  openTimeRequestsOf: async (tx, enrollmentIds, sentBy) => {
+    const open = await openTimeRequestsAmong(tx, enrollmentIds, sentBy);
+    const ends = await monthEndsAmong(
+      tx,
+      open.flatMap((one) => (one.answerDueAt === null ? [one.enrollmentId] : [])),
+    );
+    return open.flatMap((one) => {
+      const answerDueAt = one.answerDueAt ?? ends.get(one.enrollmentId);
+      return answerDueAt === undefined ? [] : [{ ...one, answerDueAt }];
+    });
+  },
   // 004:T106: booking's own claim columns, as `notHeldAgreedAmong` reads them.
-  teacherClaimsWaitingOf: teacherClaimsWaitingAmong,
+  claimsWaitingOf: claimsWaitingAmong,
   // 003:T137, T139: sessions' entry, once per session holding a pending request (a few at most:
   // one pending per session, rule 45, on the caller's own enrollments), read concurrently.
   pendingRequestsOf: async (tx, sessionIds) => {
@@ -1057,7 +1073,8 @@ export async function teacherTodayOf(
   ]);
   const byId = new Map(rows.map((row) => [row.id, row]));
   const [names, subjects, pending, remedies, paused, riwayas] = await Promise.all([
-    store.namesOf(tx, [...new Set(rows.map(ofStudent))]),
+    // Review 3, L3-1: by the lists' one rule, no name of a student whose gender was corrected.
+    partyNamesOf(tx, store, rows, ofStudent),
     store.subjectsOf(tx, [...new Set(rows.map(({ snapshotSubjectId }) => snapshotSubjectId))]),
     store.pendingCancellationsOf(
       tx,
@@ -1375,34 +1392,62 @@ async function certificateNameWantedOf(
   };
 }
 
+/** A «did not happen» claim the other party may still agree to, until `answerBy`. */
+interface AnswerableClaim {
+  readonly row: ListedEnrollmentRow;
+  readonly session: EnrollmentSessionRow;
+  readonly answerBy: string;
+}
+
 /**
- * 004:T106 (decision 7; M7): of `rows` (none paused), the teacher's claim still waiting on the
- * student's answer at `clock.now`, by sessions' own rule (`waitingClaimOf`); the one whose answer
- * closes first. A field of its own, as T047's: an installed app stops at a row kind it does not know.
+ * 004:T106 (decision 7; M7; review 3, L2-1 and L2-3): of `rows` (none paused), the claims `by` made
+ * that the other party may still agree to at `clock.now`, by sessions' own rule (`waitingClaimOf`),
+ * the one whose answer closes first at the head. The offer's window is the sweep's `offer_due_at`; a
+ * claim on a `student_no_show` holds the outcome, so no window runs beside it. One whose session
+ * moved since (disputed, corrected) is none: its agreement is refused.
  */
-async function assessmentClaimWaitingOf(
+async function claimsAnswerableOf(
   tx: Transaction,
   store: EnrollmentListsStore,
   rows: readonly ListedEnrollmentRow[],
   context: ItemContext,
   clock: HomeClock,
-): Promise<Pick<EnrollmentsHomeOutput, 'assessmentClaimWaiting'>> {
-  const claims = await store.teacherClaimsWaitingOf(
+  programmes: ReadonlyMap<string, HomeProgrammeRow>,
+  by: AssessmentParty,
+): Promise<AnswerableClaim[]> {
+  const claims = await store.claimsWaitingOf(
     tx,
     rows.map(({ id }) => id),
+    by,
   );
-  const [first] = claims
+  return claims
     .flatMap(({ enrollmentId, claim }) => {
       const row = rows.find(({ id }) => id === enrollmentId);
+      const programme = programmes.get(enrollmentId);
       const session = (context.sessions.get(enrollmentId) ?? []).find(
         ({ id }) => id === claim.sessionId,
       );
-      const waiting = waitingClaimOf(claim, claim.sessionId, clock.now, clock.notHeldAnswerHours);
-      return row === undefined || session === undefined || waiting?.by !== 'teacher'
-        ? []
-        : [{ row, session, answerBy: waiting.answerBy }];
+      if (row === undefined || programme === undefined || session === undefined) return [];
+      if (session.status !== 'done' && session.status !== 'student_no_show') return [];
+      const waiting = waitingClaimOf(claim, claim.sessionId, clock.now, clock.notHeldAnswerHours, {
+        state: programme.state,
+        offerWindowClosesAt: session.status === 'done' ? programme.offerDueAt : null,
+      });
+      return waiting?.by === by ? [{ row, session, answerBy: waiting.answerBy }] : [];
     })
-    .sort((a, b) => a.answerBy.localeCompare(b.answerBy));
+    .sort(
+      (a, b) => a.answerBy.localeCompare(b.answerBy) || a.session.id.localeCompare(b.session.id),
+    );
+}
+
+/**
+ * 004:T106: the teacher's claim waiting on the student, the one whose answer closes first. A field
+ * of its own, as T047's: an installed app stops at a row kind it does not know.
+ */
+function assessmentClaimWaitingOf(
+  first: AnswerableClaim | undefined,
+  context: ItemContext,
+): Pick<EnrollmentsHomeOutput, 'assessmentClaimWaiting'> {
   if (first === undefined) return {};
   const { row, session, answerBy } = first;
   return {
@@ -1491,11 +1536,11 @@ export async function studentHomeOf(
     live.map(({ id }) => id),
   );
   const required = await studentRequiredOf(tx, store, live, context, clock, programmes);
-  const claimWaiting = await assessmentClaimWaitingOf(tx, store, live, context, clock);
+  const [claim] = await claimsAnswerableOf(tx, store, live, context, clock, programmes, 'teacher');
   return {
     enrolled: true,
     ...wanted,
-    ...claimWaiting,
+    ...assessmentClaimWaitingOf(claim, context),
     ...awaitingOfferOf(live, programmes, context, clock.now),
     required,
     ...(first === undefined
@@ -1589,14 +1634,14 @@ async function teacherRequiredOf(
   rows: readonly ListedEnrollmentRow[],
   context: ItemContext,
   clock: HomeClock,
+  programmes: ReadonlyMap<string, HomeProgrammeRow>,
 ): Promise<TeacherHomeRow[]> {
   const { now } = context;
   const enrollmentIds = rows.map(({ id }) => id);
   const sessionsOf = (row: ListedEnrollmentRow) => context.sessions.get(row.id) ?? [];
   const listedOf = listedIn(context);
   const moved = rows.flatMap((row) => sessionsOf(row).filter(({ id }) => context.pending.has(id)));
-  const [programmes, timeRequests, requesters] = await Promise.all([
-    store.homeProgrammesOf(tx, enrollmentIds),
+  const [timeRequests, requesters] = await Promise.all([
     store.openTimeRequestsOf(tx, enrollmentIds, 'student'),
     store.pendingRequestsOf(
       tx,
@@ -1681,7 +1726,25 @@ export async function teacherHomeOf(
   ]);
   const context = await contextOf(tx, store, rows, ofStudent, now, windowDays);
   const live = rows.filter(({ id }) => !context.paused.has(id));
-  const required = await teacherRequiredOf(tx, store, live, context, clock);
+  const programmes = await store.homeProgrammesOf(
+    tx,
+    live.map(({ id }) => id),
+  );
+  const required = await teacherRequiredOf(tx, store, live, context, clock, programmes);
+  // Review 3, L2-1: a field of its own, as the student's `assessmentClaimWaiting`.
+  const claims = await claimsAnswerableOf(tx, store, live, context, clock, programmes, 'student');
+  const waiting: Pick<TeacherTodayOutput, 'assessmentClaimsWaiting'> =
+    claims.length === 0
+      ? {}
+      : {
+          assessmentClaimsWaiting: claims.map(({ row, session, answerBy }) => ({
+            enrollmentId: row.id,
+            sessionId: session.id,
+            startsAt: session.startsAt.toISOString(),
+            student: studentOf(context.names, row.studentUserId),
+            answerBy,
+          })),
+        };
   if (day.sessions.length > 0) {
     const sessions = day.sessions.map((session) => withPlaced(context, session));
     const hero = sessions.find(
@@ -1691,6 +1754,7 @@ export async function teacherHomeOf(
       ...day,
       sessions,
       required,
+      ...waiting,
       ...(hero === undefined
         ? {}
         : {
@@ -1722,6 +1786,7 @@ export async function teacherHomeOf(
   return {
     ...day,
     required,
+    ...waiting,
     ...(next === undefined ? {} : { next: withPlaced(context, next) }),
     upcoming: rest.slice(0, TODAY_NEXT_SESSIONS),
   };

@@ -4,8 +4,9 @@
 // sessions' entries.
 //
 // `users.list`: every user, deleted ones included, newest first by the time-ordered id, in pages of
-// `admin_list_page_size`; `name` is the start of a display name, folded (R-203). A deleted user has
-// no name (FR-426: the panel shows its stand-in).
+// `admin_list_page_size`; `name` is the start of a display name, folded (R-203), or of an e-mail
+// address (the owner's choice of 2026-12-23; the field keeps its name, R-API-9). A deleted user has
+// neither (FR-426: the panel shows its stand-in).
 //
 // `users.get`: FR-ADMIN-4's fields exactly. The person is `targetUserId`, not the contract's first
 // `userId`: a `userId` key is refused in any input (R-GENDER-4, `no-authority-in-input`), as
@@ -27,13 +28,14 @@ import { remedyFallbackReason } from '../sessions.js';
 import { credentialStatus } from '../teacher-credentials.js';
 import { yearsTeaching } from '../teacher-profile.js';
 import { adminReason, adminSearch, freshCode } from './admins.js';
+import { documentsLinkOutput } from './documents.js';
 import { monitorParty } from './sessions.js';
 
 /** A page of the list starts after this user; users are listed newest first by their time-ordered id. */
 export const usersListCursor = z.uuid();
 
 export const usersListInput = z.strictObject({
-  /** The start of the user's display name, folded (R-203). */
+  /** The start of the user's display name, folded (R-203), or of the user's e-mail address. */
   name: adminSearch.optional(),
   cursor: usersListCursor.optional(),
 });
@@ -56,7 +58,10 @@ export const usersListOutput = z.object({
 
 export const usersGetInput = z.strictObject({ targetUserId: z.uuid() });
 
-/** The profile details FR-ADMIN-4 names, as admin-surface.md reads them: no document, photo or date of birth. */
+/**
+ * The profile details FR-ADMIN-4 names, as admin-surface.md reads them: no document and no date of
+ * birth, and of the photo only whether there is one (`hasPhoto`; `users.photoLink` opens it).
+ */
 export const userProfile = z.object({
   /** Null for a deleted user (FR-426). */
   displayName: z.string().nullable(),
@@ -75,6 +80,8 @@ export const userProfile = z.object({
       yearsTeaching: yearsTeaching.optional(),
     })
     .optional(),
+  /** L3-2: whether the account has a profile photo; never its key or a link. False once deleted. */
+  hasPhoto: z.boolean().optional(),
 });
 
 /** An enrollment of the teacher's that FR-451 marks, with its student, its status and its count. */
@@ -302,6 +309,27 @@ export const usersRemoveSignInIdentityInput = z.strictObject({
   idempotencyKey,
 });
 
+// L3-2 of the third review (the owner's choice of 2026-12-23): the person's profile photo, from the
+// record. `users.photoLink` answers one signed link per press, valid `document_link_ttl_seconds`, with a
+// mandatory reason, as `teachers.keptData.signatureLink` does; audited `user.photo_viewed` on the person,
+// under `rate_limit_kept_document_link`. `users.removePhoto` takes the photo off the account and its file
+// from the storage, keyed by identity on the kind's transaction; audited `user.photo_removed`. For
+// both, `CONFLICT` `photo`/`no_photo` when there is none, `NOT_FOUND` for an unknown or deleted account.
+export const usersPhotoLinkInput = z.strictObject({
+  targetUserId: z.uuid(),
+  reason: adminReason,
+});
+
+export const usersPhotoLinkOutput = documentsLinkOutput;
+
+export const usersRemovePhotoInput = z.strictObject({
+  targetUserId: z.uuid(),
+  reason: adminReason,
+  idempotencyKey,
+});
+
+export type UsersPhotoLinkInput = z.infer<typeof usersPhotoLinkInput>;
+export type UsersRemovePhotoInput = z.infer<typeof usersRemovePhotoInput>;
 export type UsersDeleteInput = z.infer<typeof usersDeleteInput>;
 export type UsersRemoveSignInIdentityInput = z.infer<typeof usersRemoveSignInIdentityInput>;
 export type UserSignInIdentity = z.infer<typeof userSignInIdentity>;

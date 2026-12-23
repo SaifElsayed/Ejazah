@@ -323,16 +323,16 @@ export function postponedAssessment(
 
 /**
  * 006:T029: the instants a postponed assessment's new time may start in, read at `now`: from `now` +
- * the lead to its request (`postponedAt`) + `assessment_reschedule_days`. 002:T247: the one rule the
- * offer, the sheet's times and the time named in the postponement (its request being `now`) read.
- * Pure.
+ * the lead to `countedFrom` + `assessment_reschedule_days`. 002:T247: the one rule the offer (counted
+ * from the postponement), the claim's new time (from the claim) and the time named in the
+ * postponement (from the booked start: review 3, L2-2) read. Pure.
  */
 export function assessmentWindowOf(
   now: Date,
-  postponedAt: Date,
+  countedFrom: Date,
   { leadHours, days }: { readonly leadHours: number; readonly days: number },
 ): { readonly from: Date; readonly to: Date } {
-  return { from: new Date(addHours(now, leadHours)), to: new Date(addDays(postponedAt, days)) };
+  return { from: new Date(addHours(now, leadHours)), to: new Date(addDays(countedFrom, days)) };
 }
 
 /**

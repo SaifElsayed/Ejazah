@@ -159,6 +159,9 @@ import type {
   // R1 T206: an administrator cancels a pending deletion.
   usersCancelDeletionInput,
   // R1 T207: an administrator removes a linked sign-in.
+  usersPhotoLinkInput,
+  usersPhotoLinkOutput,
+  usersRemovePhotoInput,
   usersRemoveSignInIdentityInput,
   // T070.
   enrollmentsReleaseSlotInput,
@@ -983,6 +986,18 @@ export interface AdminSurfaceServices {
       readonly replayed: boolean;
       readonly removed: { readonly provider: 'google' | 'apple'; readonly linkedAt: string };
     }>;
+    /** L3-2: `users.photoLink`, one short-lived link to the person's profile photo, identity's. */
+    photoLink(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersPhotoLinkInput>,
+    ): Answer<typeof usersPhotoLinkOutput>;
+    /** L3-2: `users.removePhoto`, identity's removal keyed on the call's transaction. */
+    removePhoto(
+      tx: Transaction,
+      actorId: string,
+      input: z.output<typeof usersRemovePhotoInput>,
+    ): Promise<{ readonly replayed: boolean }>;
   };
   /** T070 of specs/004-sessions: an administrator releases a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: {

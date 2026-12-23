@@ -7,6 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Api = AdminClient['api'];
 type Monitor = Api['sessions']['monitor'];
@@ -57,6 +58,8 @@ export function useMonitoredEnrollment(enrollmentId: string) {
 export function useRereadMonitor(): () => Promise<void> {
   const queries = useQueryClient();
   return async () => {
+    // L7-4: the side list's counts, never waited for.
+    void queries.invalidateQueries({ queryKey: HOME });
     await Promise.all([
       queries.invalidateQueries({ queryKey: SESSIONS }),
       queries.invalidateQueries({ queryKey: ['review'] }),

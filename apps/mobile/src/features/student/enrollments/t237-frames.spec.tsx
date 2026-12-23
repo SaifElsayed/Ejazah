@@ -17,7 +17,13 @@ import type {
 } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
+import {
+  cleanup,
+  fireEvent,
+  screen,
+  waitFor,
+  within as inside,
+} from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import { inBothDirections, renderIn, unmarked } from '../../../design/primitives/__tests__/harness';
@@ -25,10 +31,11 @@ import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import { formatDate, formatTime, formatWeekday, formatWeekdayDate } from '../../../lib/formatters';
-import { fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
+import { apiError, fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { quoteServed } from '../programme/__tests__/egypt-quote';
 import { AssessmentBooked } from '../programme/screens/AssessmentBooked';
 import { FreeAssessmentConfirm } from '../programme/screens/FreeAssessmentConfirm';
+import { STUDENT_CHAT_ROUTE } from '../chat/api';
 import { EnrollmentDetail, Enrollments, EnrollmentsEnded } from './index';
 
 const mockPush = jest.fn();
@@ -59,6 +66,11 @@ const TEACHER = 'أحمد المصري';
 const ASSESSED_AT = '2026-12-12T08:00:00.000Z';
 const OFFER_DUE = '2026-12-13T08:00:00.000Z';
 const PAY_BY = '2026-12-15T08:00:00.000Z';
+/** Between the assessment and the offer's due instant; and once that has passed. */
+const WAITING = new Date('2026-12-12T12:00:00.000Z');
+const PASSED = new Date('2026-12-13T08:00:01.000Z');
+/** Still ahead on the real clock, where a test renders again on a kept answer (`states/fresh.ts`). */
+const AHEAD = '2099-12-13T08:00:00.000Z';
 
 const me: MeOutput = {
   userId: '0193a6f0-0000-7000-8000-000000000001',
@@ -235,6 +247,7 @@ beforeEach(() => {
 afterEach(async () => {
   await cleanup();
   queries.clear();
+  jest.useRealTimers();
 });
 
 describe('«اشتراكاتي»: the cards as drawn (diff B #20, #21)', () => {
@@ -302,7 +315,7 @@ describe('«اشتراكاتي»: the cards as drawn (diff B #20, #21)', () => {
 describe('the details in each programme state open its own page (diff B #24–#26, #31)', () => {
   it('«الاشتراك بانتظار العرض»: the badge, the lede, «مواعيدك المحجوزة» and the closing line', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail());
-    mockApi.api.programme.get.query.mockResolvedValue(programme());
+    mockApi.api.programme.get.query.mockResolvedValue(programme({ offerDueAt: AHEAD }));
     await inBothDirections(
       within(() => <EnrollmentDetail />),
       async (_rendered, direction) => {
@@ -315,7 +328,7 @@ describe('the details in each programme state open its own page (diff B #24–#2
             said(direction, 'programme.student.awaiting.lede', {
               gender: 'male',
               date: formatWeekdayDate(ASSESSED_AT, CAIRO, localeOf(direction)),
-              when: when(direction, OFFER_DUE),
+              when: when(direction, AHEAD),
             }),
           ),
         ).toBe(true);
@@ -335,10 +348,153 @@ describe('the details in each programme state open its own page (diff B #24–#2
     );
   });
 
+  // Deep review 3, L2-4: the owner's words (2026-12-23), by what happened to the assessment.
+  describe('what the page awaiting the offer says of the assessment', () => {
+    const missed = session(1, ASSESSED_AT, 'student_no_show');
+    const open = async (
+      of: Partial<EnrollmentsGetOutput>,
+      now: Date,
+      gender: 'female' | 'male' = 'male',
+      programmeOf: Partial<ProgrammeGetOutput> = {},
+    ) => {
+      jest.useFakeTimers({ now });
+      queries.setQueryData(ME_QUERY_KEY, { ...me, gender });
+      mockApi.api.enrollments.get.query.mockResolvedValue(detail(of));
+      mockApi.api.programme.get.query.mockResolvedValue(programme(programmeOf));
+      await renderIn('rtl', within(() => <EnrollmentDetail />)());
+      await screen.findByText(said('rtl', 'programme.student.awaiting.reserved'));
+      return texts();
+    };
+
+    it.each([
+      ['male', 'لم تحضر حلقة التقييم. قد يرسل لك الشيخ عرضه قبل الأحد، 13 ديسمبر · 10:00 ص.'],
+      ['female', 'لم تحضري حلقة التقييم. قد ترسل لك المعلمة عرضها قبل الأحد، 13 ديسمبر · 10:00 ص.'],
+    ] as const)('missed by the student (%s)', async (gender, line) => {
+      const drawn = await open({ sessions: [missed], last: missed }, WAITING, gender);
+      expect(drawn).toContain(line);
+      expect(drawn.some((text) => text.includes('تمت حلقة التقييم'))).toBe(false);
+    });
+
+    it.each([
+      ['male', 'تأخّر عرض الشيخ. تتابع الإدارة الأمر.'],
+      ['female', 'تأخّر عرض المعلمة. تتابع الإدارة الأمر.'],
+    ] as const)('the teacher late, held or missed: no past date (%s)', async (gender, line) => {
+      for (const one of [assessment, missed]) {
+        queries.clear();
+        const drawn = await open({ sessions: [one], last: one }, PASSED, gender);
+        expect(drawn).toContain(line);
+        expect(drawn.some((text) => text.includes('ديسمبر') && text.includes('عرض'))).toBe(false);
+        await cleanup();
+      }
+    });
+
+    it('booked again and late: the same line, and no «وإن لم يرسله في موعده»', async () => {
+      const drawn = await open({ sessions: [], last: undefined }, PASSED, 'male', {
+        assessmentKind: 'none',
+        assessmentPaid_piasters: 0,
+      });
+      expect(drawn).toContain('تأخّر عرض الشيخ. تتابع الإدارة الأمر.');
+      expect(drawn).toContain('تبقى مواعيدك محجوزة حتى يصلك العرض.');
+    });
+
+    it('its make-up held after a missed one reads as held', async () => {
+      const makeup = session(2, '2026-12-12T10:00:00.000Z', 'done');
+      const drawn = await open({ sessions: [missed, makeup], last: makeup }, WAITING);
+      expect(drawn.some((text) => text.startsWith('تمت حلقة التقييم السبت، 12 ديسمبر،'))).toBe(
+        true,
+      );
+    });
+
+    it('an assessment no session tells the end of (a dispute): no hole in the sentence', async () => {
+      const disputed = session(1, ASSESSED_AT, 'disputed');
+      const drawn = await open({ sessions: [disputed], last: disputed }, WAITING);
+      expect(drawn).toContain('يرسل لك الشيخ عرضه قبل الأحد، 13 ديسمبر · 10:00 ص. نخبرك حين يصل.');
+    });
+  });
+
+  // Deep review 3, L10-1: the student writes to the teacher from the assessment to the payment.
+  describe('«المحادثة» in the head card', () => {
+    const states = [
+      ['awaiting the offer', detail(), programme({ offerDueAt: AHEAD })],
+      [
+        'the offer',
+        detail({ programme: { state: 'offered', payBy: PAY_BY, payReminderFrom: null } }),
+        programme({ state: 'offered', offer: OFFER, payBy: PAY_BY, monthCount: 3 }),
+      ],
+    ] as const;
+
+    it.each(states)('%s: opens the chat as the details do', async (_name, enrollment, answer) => {
+      mockApi.api.enrollments.get.query.mockResolvedValue(enrollment);
+      mockApi.api.programme.get.query.mockResolvedValue(answer);
+      await inBothDirections(
+        within(() => <EnrollmentDetail />),
+        async (_rendered, direction) => {
+          mockPush.mockReset();
+          await fireEvent.press(
+            await screen.findByRole('button', { name: said(direction, 'chat.thread.title') }),
+          );
+          expect(mockPush).toHaveBeenCalledWith({
+            pathname: STUDENT_CHAT_ROUTE,
+            params: { id: ENROLLMENT_ID },
+          });
+          const foot = screen.queryByTestId('sticky-footer');
+          if (foot !== null) {
+            expect(
+              inside(foot).queryByRole('button', { name: said(direction, 'chat.thread.title') }),
+            ).toBeNull();
+            expect(inside(foot).getAllByRole('button')).toHaveLength(2);
+          }
+        },
+      );
+    });
+
+    it('none where the chat is not reached', async () => {
+      mockApi.api.enrollments.get.query.mockResolvedValue(detail({ status: 'pending_payment' }));
+      mockApi.api.programme.get.query.mockResolvedValue(programme({ offerDueAt: AHEAD }));
+      await renderIn('rtl', within(() => <EnrollmentDetail />)());
+      await screen.findByText(said('rtl', 'programme.student.awaiting.reserved'));
+      expect(screen.queryByRole('button', { name: said('rtl', 'chat.thread.title') })).toBeNull();
+    });
+  });
+
+  // Deep review 3, L6-3: the page scrolls, the button does not; so its refusal stands over it.
+  describe('a refused payment of the offer', () => {
+    const refused = async () => {
+      mockApi.api.enrollments.get.query.mockResolvedValue(
+        detail({ programme: { state: 'offered', payBy: PAY_BY, payReminderFrom: null } }),
+      );
+      mockApi.api.programme.get.query.mockResolvedValue(
+        programme({ state: 'offered', offer: OFFER, payBy: PAY_BY, monthCount: 3 }),
+      );
+      Object.assign(mockApi.api.programme, {
+        pay: { mutate: jest.fn(async () => Promise.reject(apiError('CONFLICT'))) },
+      });
+      await renderIn('rtl', within(() => <EnrollmentDetail />)());
+      const pay = await screen.findByRole('button', {
+        name: said('rtl', 'programme.student.pay.inFull'),
+      });
+      await fireEvent.press(pay);
+      return screen.findByText(said('rtl', 'common.state.actionError'));
+    };
+
+    it('is said in the pinned foot, before the button', async () => {
+      await refused();
+      const foot = inside(screen.getByTestId('sticky-footer'));
+      expect(foot.getByText(said('rtl', 'common.state.actionError'))).toBeTruthy();
+      expect(screen.getAllByText(said('rtl', 'common.state.actionError'))).toHaveLength(1);
+      const inFoot = foot
+        .getAllByText(/./)
+        .map((node) => plain([node.props.children].flat().join('')));
+      expect(inFoot.indexOf(plain(said('rtl', 'common.state.actionError')))).toBeLessThan(
+        inFoot.indexOf(plain(said('rtl', 'programme.student.pay.inFull'))),
+      );
+    });
+  });
+
   it('«احجز مجددًا: بانتظار العرض»: its two sentences', async () => {
     mockApi.api.enrollments.get.query.mockResolvedValue(detail({ sessions: [], last: undefined }));
     mockApi.api.programme.get.query.mockResolvedValue(
-      programme({ assessmentKind: 'none', assessmentPaid_piasters: 0 }),
+      programme({ offerDueAt: AHEAD, assessmentKind: 'none', assessmentPaid_piasters: 0 }),
     );
     await inBothDirections(
       within(() => <EnrollmentDetail />),
@@ -348,7 +504,7 @@ describe('the details in each programme state open its own page (diff B #24–#2
             shown(
               said(direction, 'programme.student.awaiting.ledeAgain', {
                 gender: 'male',
-                when: when(direction, OFFER_DUE),
+                when: when(direction, AHEAD),
               }),
             ),
           ).toBe(true),

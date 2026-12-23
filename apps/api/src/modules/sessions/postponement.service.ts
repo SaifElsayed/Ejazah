@@ -55,11 +55,12 @@
 // 002:T247 (batch DC-A; SRS DEC-118 as amended 2026-12-19; the owner's round 2, 2 and his answers of
 // 2026-12-19). THE NAMED TIME. The assessment's postponement names its new time (`makeupTimeId`,
 // `localDate`), one free occurrence of the teacher's make-up times inside the assessment's window
-// (`assessmentWindowOf`, the request at the clock read under the locks: from it + the lead,
-// `first_session_lead_hours`, to it + `assessment_reschedule_days`), and the postponement and the
-// make-up on that time are one request, judged and locked as an accepted move's booking is
-// (`cancellation.service.ts`, `bookMoveOn`). THE LOCKS widen «a postponement»'s row to `bookOnTime`'s
-// order: `users` (both, one call, id order), the teacher's `lockKey('teacher-slots')`, the
+// (`assessmentWindowOf`: from the clock read under the locks + the lead, `first_session_lead_hours`,
+// to the booked start + `assessment_reschedule_days`) and after the booked start (review 3, L2-2: a
+// party alone never moves it earlier; an earlier time is the move request's, with the other's yes),
+// and the postponement and the make-up on that time are one request, judged and locked as an accepted
+// move's booking is (`cancellation.service.ts`, `bookMoveOn`). THE LOCKS widen «a postponement»'s row
+// to `bookOnTime`'s order: `users` (both, one call, id order), the teacher's `lockKey('teacher-slots')`, the
 // enrollment's weekly `availability_slots` (one call, id order, read again under the key), the
 // teacher's kept `makeup_times` (one call, id order, read under the key), then `programmes` and
 // `enrollments` (`lockEnrollments`), the week's `sessions` and their `session_remedies`. Under them
@@ -394,7 +395,8 @@ export function createPostponement({
 
   /**
    * 002:T247: the free occurrences of the teacher's make-up times inside the assessment's window at
-   * `at` (`assessmentWindowOf`, the request being `at`), for the session `sessionId`; on the caller's
+   * `at` (`assessmentWindowOf`, its days from `bookedStart`) and after `bookedStart`, where the
+   * session `sessionId` stands (review 3, L2-2), whichever party postpones; on the caller's
    * transaction, under its locks when it holds them.
    */
   async function freeTimesOf(
@@ -406,6 +408,7 @@ export function createPostponement({
       readonly teacherUserId: string;
       readonly lengthMinutes: number;
     },
+    bookedStart: Date,
     at: Date,
   ): Promise<readonly MakeupOccurrence[]> {
     const [leadHours, days] = await Promise.all([
@@ -415,10 +418,12 @@ export function createPostponement({
     const reading = await occurrencesOrFail().readingIn(
       tx,
       subject,
-      assessmentWindowOf(at, at, { leadHours, days }),
+      assessmentWindowOf(at, bookedStart, { leadHours, days }),
       at,
     );
-    return reading.occurrences.filter(({ state }) => state === 'free');
+    return reading.occurrences.filter(
+      ({ state, startsAt }) => state === 'free' && startsAt.getTime() > bookedStart.getTime(),
+    );
   }
 
   return {
@@ -525,29 +530,31 @@ export function createPostponement({
             await store.lockSessions(tx, candidateIds);
             for (const id of candidateIds) await store.lockRemediesOf(tx, id);
           }
-          const moved =
+          const movedRows =
             candidateIds.length === 0
               ? []
-              : (await store.weekSessionsOf(tx, terms.id, week, candidateIds)).map(({ id }) => id);
+              : await store.weekSessionsOf(tx, terms.id, week, candidateIds);
+          const moved = movedRows.map(({ id }) => id);
           if (moved.length === 0) throw conflict(log, ids, 'no_session_in_week');
 
           // 002:T247: the named time read free under the locks, before anything is written. The
           // assessment's week holds one session (session 1 or its make-up, never two at once).
           let chosen: MakeupOccurrence | undefined;
           if (named !== null) {
-            const [sessionId] = moved;
-            if (sessionId === undefined || moved.length > 1) {
+            const [session] = movedRows;
+            if (session === undefined || moved.length > 1) {
               throw new Error("postponement: an assessment's week holds other than one session");
             }
             const free = await freeTimesOf(
               tx,
               {
-                sessionId,
+                sessionId: session.id,
                 enrollmentId: terms.id,
                 studentUserId: terms.studentUserId,
                 teacherUserId: terms.teacherUserId,
                 lengthMinutes: terms.durationMinutes,
               },
+              session.startsAt,
               at,
             );
             chosen = free.find(
@@ -703,6 +710,7 @@ export function createPostponement({
             teacherUserId: terms.teacherUserId,
             lengthMinutes: terms.durationMinutes,
           },
+          session.startsAt,
           at,
         );
         return { times: free.map(timeOf), ...numbers };

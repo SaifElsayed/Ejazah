@@ -44,6 +44,13 @@ const REMOVING = {
   idempotencyKey: 'users-remove-identity-key-0001',
 };
 const REMOVED = { provider: 'google', linkedAt: '2026-12-13T09:00:00.000Z' } as const;
+/** L3-2 of the third review: an administrator opens a profile photo, and takes it off. */
+const VIEWING = { targetUserId: PERSON, reason: 'بلاغ من طالب عن الصورة' };
+const PHOTO_LINK = {
+  url: 'https://storage.ijazah.test/photos/key-of-the-photo.jpg',
+  expiresAt: '2026-12-23T10:05:00.000Z',
+};
+const UNPICTURING = { ...VIEWING, idempotencyKey: 'users-remove-photo-key-0001' };
 /** R1 T206: an administrator's cancel of a pending deletion. */
 const CANCELLING = {
   targetUserId: PERSON,
@@ -127,6 +134,9 @@ function surface() {
       replayed: false,
       removed: REMOVED,
     }),
+    // L3-2: a photo's link, and its removal's first run.
+    photoLink: record('users.photoLink', PHOTO_LINK),
+    removePhoto: record('users.removePhoto', { replayed: false }),
   };
   const contexts = adminContextsOver({ documents, users });
   return {
@@ -168,6 +178,16 @@ const unusedRemoval = async (): Promise<never> => {
   throw new Error('users.removeSignInIdentity is not reached here');
 };
 
+/** L3-2 of the third review: a photo's link and removal no other case reaches. */
+const unusedPhoto = {
+  photoLink: async (): Promise<never> => {
+    throw new Error('users.photoLink is not reached here');
+  },
+  removePhoto: async (): Promise<never> => {
+    throw new Error('users.removePhoto is not reached here');
+  },
+};
+
 const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   'documents.link': (caller) => caller.documents.link({ documentId: DOCUMENT }),
   'users.requireIdentity': (caller) =>
@@ -185,6 +205,9 @@ const CALLS: Record<string, (caller: Caller) => Promise<unknown>> = {
   'users.cancelDeletion': (caller) => caller.users.cancelDeletion(CANCELLING),
   // R1 T207.
   'users.removeSignInIdentity': (caller) => caller.users.removeSignInIdentity(REMOVING),
+  // L3-2.
+  'users.photoLink': (caller) => caller.users.photoLink(VIEWING),
+  'users.removePhoto': (caller) => caller.users.removePhoto(UNPICTURING),
 };
 
 describe('the administrator kind', () => {
@@ -307,6 +330,7 @@ describe('the user directory (T058 of specs/004-sessions)', () => {
         cancelDeletion: unusedCancel,
         // R1 T207 (rule d): not reached here.
         removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
       },
     });
     const answer = await callerFor(contexts.contextFor(VERIFIED)).users.get({
@@ -334,6 +358,7 @@ describe('the user directory (T058 of specs/004-sessions)', () => {
         cancelDeletion: unusedCancel,
         // R1 T207 (rule d): not reached here.
         removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
       },
     });
     expect(
@@ -412,6 +437,7 @@ describe('the administrator’s deletion (T081 of specs/004-sessions)', () => {
         cancelDeletion: unusedCancel,
         // R1 T207 (rule d): not reached here.
         removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
       },
     });
   }
@@ -535,6 +561,7 @@ describe('an administrator’s certificate name (T004 of specs/005-certification
         cancelDeletion: unusedCancel,
         // R1 T207 (rule d): not reached here.
         removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
       },
     });
   }
@@ -665,6 +692,7 @@ describe('the administrator’s cancel of a pending deletion (R1 T206)', () => {
         cancelDeletion,
         // R1 T207 (rule d): not reached here.
         removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
       },
     });
   }
@@ -720,6 +748,95 @@ describe('the administrator’s cancel of a pending deletion (R1 T206)', () => {
   });
 });
 
+// L3-2 of the third review (the owner's choice of 2026-12-23): `users.photoLink` and `users.removePhoto`,
+// both the administrator kind over identity's service, audited `user.photo_viewed` and
+// `user.photo_removed` on the person with the reason and nothing of the photo, neither its key nor its
+// link; the removal keyed, its first run alone recorded. What they do is
+// `profile-photo-administration.spec.ts`'.
+describe('the administrator’s acts on a profile photo (L3-2)', () => {
+  const photosWith = (acts: Partial<typeof unusedPhoto> | object) =>
+    adminContextsOver({
+      users: {
+        list: async () => USERS_PAGE,
+        get: async () => USER_RECORD,
+        delete: unusedDeletion,
+        setCertificateName: unusedNaming,
+        cancelDeletion: unusedCancel,
+        removeSignInIdentity: unusedRemoval,
+        ...unusedPhoto,
+        ...acts,
+      },
+    });
+
+  it('users.photoLink answers the link and audits user.photo_viewed on the person, with the reason and no link', async () => {
+    const { as, written, reached } = surface();
+    expect(await CALLS['users.photoLink']!(as(VERIFIED))).toEqual(PHOTO_LINK);
+    expect(reached).toEqual([['users.photoLink', SPEC_ADMIN, VIEWING]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'user.photo_viewed',
+        targetType: 'user',
+        targetId: PERSON,
+        reason: VIEWING.reason,
+      },
+    ]);
+  });
+
+  it('users.removePhoto answers nothing and audits user.photo_removed on the person, with the reason alone', async () => {
+    const { as, written, reached } = surface();
+    expect(await CALLS['users.removePhoto']!(as(VERIFIED))).toBeUndefined();
+    expect(reached).toEqual([['users.removePhoto', SPEC_ADMIN, UNPICTURING]]);
+    expect(written).toEqual([
+      {
+        adminId: SPEC_ADMIN,
+        action: 'user.photo_removed',
+        targetType: 'user',
+        targetId: PERSON,
+        reason: UNPICTURING.reason,
+      },
+    ]);
+  });
+
+  it('a replay of the removal’s key records no second entry', async () => {
+    const contexts = photosWith({ removePhoto: async () => ({ replayed: true }) });
+    await callerFor(contexts.contextFor(VERIFIED)).users.removePhoto(UNPICTURING);
+    expect(contexts.written).toEqual([]);
+  });
+
+  it.each([
+    [
+      'CONFLICT',
+      new DomainError('CONFLICT', undefined, { details: [{ path: 'photo', code: 'no_photo' }] }),
+    ],
+    ['NOT_FOUND', new DomainError('NOT_FOUND')],
+  ])('answers %s of either as it is, writing nothing', async (code, refusal) => {
+    const refused = async () => {
+      throw refusal;
+    };
+    const contexts = photosWith({ photoLink: refused, removePhoto: refused });
+    const caller = callerFor(contexts.contextFor(VERIFIED));
+    expect(await codeOf(caller.users.photoLink(VIEWING))).toBe(code);
+    expect(await codeOf(caller.users.removePhoto(UNPICTURING))).toBe(code);
+    expect(contexts.written).toEqual([]);
+  });
+
+  it('refuses either without a reason, and a removal without a key, reaching nothing', async () => {
+    const { as, written, reached } = surface();
+    const { users } = as(VERIFIED);
+    for (const call of [
+      users.photoLink({ ...VIEWING, reason: '  ' }),
+      users.photoLink({ ...VIEWING, targetUserId: 'x' }),
+      users.removePhoto({ ...UNPICTURING, reason: '  ' }),
+      users.removePhoto(VIEWING as typeof UNPICTURING),
+    ]) {
+      expect(await codeOf(call)).toBe('VALIDATION_FAILED');
+    }
+    expect(written).toEqual([]);
+    expect(reached).toEqual([]);
+  });
+});
+
 // R1 T207 (SRS DEC-138; the owner's Q4 of 2026-12-13): `users.removeSignInIdentity`, the
 // administrator kind, keyed by identity's removal on the kind's transaction, audited
 // `user.sign_in_identity_removed` on the person with the reason and, as `before`, the identity, its
@@ -738,6 +855,7 @@ describe('the administrator’s removal of a linked sign-in (R1 T207)', () => {
         setCertificateName: unusedNaming,
         cancelDeletion: unusedCancel,
         removeSignInIdentity,
+        ...unusedPhoto,
       },
     });
   }

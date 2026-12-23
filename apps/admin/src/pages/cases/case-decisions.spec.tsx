@@ -92,11 +92,14 @@ function fakeApi(reason = 'student_suspended') {
       decideComplaint: mutation(),
       openManual: mutation(),
     },
+    // L7-5: a case is closed only once its amount is read.
+    payments: { caseAmount: query() },
     disputes: { heldFiles: query(), heldFileLink: mutation() },
     home: { summary: query() },
     auth: { me: query() },
   };
   api.cases.list.query.mockResolvedValue({ items: [] });
+  api.payments.caseAmount.query.mockResolvedValue({});
   api.cases.get.query.mockImplementation(async (input) =>
     (input as { caseId: string }).caseId === COMPLAINT ? complaintDetail : caseDetail(reason),
   );
@@ -125,8 +128,11 @@ function open(api: Api = fakeApi(), caseId = CASE) {
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 const type = (field: HTMLElement, value: string) => fireEvent.change(field, { target: { value } });
 
-/** Never in a dialog: anything, a ban or a closing, said to be final. */
+/** Never in a dialog: anything, a ban or a closing, said to be final. L7-3: what truly has no way back
+ *  is said once, as `NO_WAY_BACK`. */
 const FINAL = /نهائي|لا يُرفع|permanent|for good|not lifted|final/i;
+/** L7-3: the enrollment a decision ends or cancels, which nothing reopens. */
+const NO_WAY_BACK = /لا يمكن التراجع|cannot be undone/;
 
 type Closing = 'resolve' | 'dismiss';
 
@@ -162,7 +168,9 @@ async function dialogTitled(t: Translate, title: MessageKey) {
 /** Presses `button` on the case's panel and answers its dialog. */
 async function press(t: Translate, button: MessageKey, title: MessageKey) {
   const aside = await screen.findByRole('complementary', { name: t('admin.cases.detail.a11y') });
-  fireEvent.click(await within(aside).findByRole('button', { name: t(button) }));
+  const pressed = await within(aside).findByRole('button', { name: t(button) });
+  await waitFor(() => expect(pressed).toHaveProperty('disabled', false));
+  fireEvent.click(pressed);
   return dialogTitled(t, title);
 }
 
@@ -231,6 +239,8 @@ describe('resolving and dismissing a case (T050, FR-478, FR-486)', () => {
           }
           const section = dialog.getByRole('heading', { level: 2 }).closest('section.dialog');
           expect(section?.textContent ?? '').not.toMatch(FINAL);
+          // L7-3: a dismissal cancels the enrollment; a resolution leaves it running.
+          expect(NO_WAY_BACK.test(section?.textContent ?? '')).toBe(kind === 'dismiss');
         },
       );
     },
@@ -414,7 +424,7 @@ const decideConfirm = (dialog: ReturnType<typeof within>, t: Translate) =>
   dialog.getByRole('button', { name: t('admin.common.action.issueDecision') }) as HTMLButtonElement;
 
 describe('deciding a complaint of a teacher’s absence (T050, FR-453)', () => {
-  it('says what each of the three decisions does, and nothing final, in both languages', async () => {
+  it('says what each of the three decisions does, and that ending the enrollment alone cannot be undone, in both languages', async () => {
     await inBothLocales(
       () => decideOpen(),
       async (t) => {
@@ -422,6 +432,9 @@ describe('deciding a complaint of a teacher’s absence (T050, FR-453)', () => {
         for (const decision of DECISIONS) {
           expect(dialog.getByRole('radio', { name: t(DECISION[decision].label) })).toBeTruthy();
           expect(dialog.getByText(t(DECISION[decision].effect))).toBeTruthy();
+          expect(NO_WAY_BACK.test(t(DECISION[decision].effect))).toBe(
+            decision === 'end_enrollment',
+          );
         }
         const section = dialog.getByRole('heading', { level: 2 }).closest('section.dialog');
         expect(section?.textContent ?? '').not.toMatch(FINAL);

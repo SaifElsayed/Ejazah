@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react';
 
 import { Text, TextLink } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
-import { errorCodeOf } from '../../../../lib/client';
+import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { retryAfterSecondsOf } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 
@@ -23,6 +23,19 @@ const SECOND_MS = 1000;
 /** The instant `seconds` from now at which a new code may be asked, kept beside a sent address. */
 export function nextCodeAfter(seconds: number): string {
   return addSeconds(new Date(), seconds);
+}
+
+/**
+ * Deep review 3, L6-6: the seconds left when a code request was refused for the wait between two
+ * codes and nothing else (the refusal's `cause`, `resend_wait`): a code went out within the wait, so
+ * its page opens all the same. Undefined for every other refusal: a rate limit, a lockout or a cap.
+ * The server refuses alike with and without an account, so this tells nothing of the address.
+ */
+export function resendWaitOf(error: unknown): number | undefined {
+  const isResendWait =
+    errorCodeOf(error) === 'RATE_LIMITED' &&
+    errorDetailsOf(error).some(({ path, code }) => path === 'cause' && code === 'resend_wait');
+  return isResendWait ? retryAfterSecondsOf(error) : undefined;
 }
 
 /**

@@ -37,7 +37,12 @@ import { keptDataReads } from './kept-data.service.js';
 // T058 of specs/004-sessions: the user directory's readers, through identity's and sessions' entries.
 import { idsWithFoldedNamePrefix } from '../../platform/db/folded-name.js';
 import type { Logger } from '../../platform/logging/logger.js';
-import { displayNamesOf, userDirectoryPage, userRecordOf } from '../identity/index.js';
+import {
+  displayNamesOf,
+  idsWithEmailPrefix,
+  userDirectoryPage,
+  userRecordOf,
+} from '../identity/index.js';
 import {
   createCancellationRequestCounts,
   createMarkedEnrollments,
@@ -269,6 +274,7 @@ export function createUserDirectory({
       usersPage: (after, limit) => userDirectoryPage(database, after, limit),
       userRecord: (userId) => userRecordOf(database, userId),
       namePrefixMatches: idsWithFoldedNamePrefix,
+      emailPrefixMatches: idsWithEmailPrefix,
       namesOf: displayNamesOf,
       // 004:T100: the enrollments a ban, a revocation or a deletion would end.
       confirmedEnrollmentsOf,

@@ -7,13 +7,13 @@ import { useT } from '../../../../i18n';
 import { StackScreen } from '../../../shared/screen';
 import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useTeacherToday } from '../api';
-import { RequiredRows } from '../components/RequiredSection';
+import { requiredItems, RequiredRows } from '../components/RequiredSection';
 
 export function RequiredAll() {
   const t = useT();
   const read = useTeacherToday();
   const day = read.data;
-  const required = day?.required ?? [];
+  const required = requiredItems(day);
   const retry = () => void read.refetch();
   return (
     <StackScreen

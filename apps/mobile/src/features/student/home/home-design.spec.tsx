@@ -5,7 +5,7 @@
 //   - «مواعيدك القادمة» (st24): T231's stacked date-tile cards, 3, no link; the teacher's time added
 //     under a card when it differs (FR-393 as amended);
 //   - «الرئيسية بلا اتصال بالإنترنت» (st29): the quiet line under the greeting, nothing else;
-//   - «الرئيسية والاشتراك بانتظار العرض» (st30): the card «بانتظار عرض …» with the due instant and
+//   - «الرئيسية والاشتراك بانتظار العرض» (st30): the card «بانتظار عرض …» with the due day and
 //     «تفاصيل الاشتراك», and «مواعيدك القادمة»'s empty state;
 //   - «الرئيسية أول مرة» (st23): «كيف تبدأ» as a hero card with its title line, the tracks' rows with
 //     their descriptions, each free teacher with «{tracks} · من {price} للحلقة».
@@ -22,7 +22,15 @@ import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react
 import { cleanup, fireEvent, screen } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
-import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
+import {
+  colour,
+  inBothDirections,
+  nodesOf,
+  renderIn,
+  styleOf,
+  unmarked,
+} from '../../../design/primitives/__tests__/harness';
+import { tokens } from '../../../design/tokens';
 import { type Locale, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import {
@@ -155,6 +163,16 @@ const titled = (direction: Direction) =>
   said(direction, 'common.party.titled', { gender: 'female', name: NAME });
 const track = (direction: Direction) => said(direction, 'student.discovery.tabs.ijazahTrack');
 
+/** The backgrounds of the session cards, each the one holding a date or a time tile. */
+const cardTones = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+  nodesOf(rendered)
+    .filter(
+      (node) =>
+        styleOf(node)['borderRadius'] === tokens.radius.xl &&
+        JSON.stringify(node).includes(`"minWidth":${tokens.size['date-tile']}`),
+    )
+    .map((node) => styleOf(node)['backgroundColor']);
+
 let queries: QueryClient;
 const within = (ui: ReactElement) => () => (
   <QueryClientProvider client={queries}>{ui}</QueryClientProvider>
@@ -232,8 +250,15 @@ describe('the hero (st24, st25, st28)', () => {
   it('at join time: «الدخول متاح الآن» in place of the countdown, «اليوم», no caption, «دخول الحلقة»', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-26T18:05:00Z') });
     answer(home());
-    await inBothDirections(within(<Main />), async (_rendered, direction) => {
+    await inBothDirections(within(<Main />), async (rendered, direction) => {
       expect(await screen.findByText(said(direction, 'student.home.hero.live'))).toBeTruthy();
+      // The glow's frame is there before it lights: made anew by Android, it lost its round corners.
+      const lit = nodesOf(rendered).filter(
+        (node) =>
+          ((styleOf(node)['boxShadow'] as unknown[] | undefined) ?? []).length > 0 &&
+          styleOf(node)['borderRadius'] === tokens.radius.xl,
+      );
+      expect(lit.map(({ props }) => props['collapsable'])).toEqual([false]);
       expect(screen.getByText(said(direction, 'student.home.hero.todayDate'))).toBeTruthy();
       expect(screen.getByText(said(direction, 'session.pre.join'))).toBeTruthy();
       expect(
@@ -306,6 +331,24 @@ describe('«مواعيدك القادمة» (st24)', () => {
   });
 });
 
+describe('«مواعيدك القادمة» with one session (002:T273)', () => {
+  it('is a white card; two are the pile', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-24T09:00:00Z') });
+    for (const [count, tone] of [
+      [1, 'surface'],
+      [2, 'pile-top'],
+    ] as const) {
+      answer(home({ upcoming: upcoming.slice(0, count) }));
+      const rendered = await renderIn('rtl', within(<Main />)());
+      expect(await screen.findByText(ar('student.home.upcoming.title'))).toBeTruthy();
+      expect(cardTones(rendered)[0]).toBe(colour('light', tone));
+      expect(cardTones(rendered)).toHaveLength(count);
+      await rendered.unmount();
+      queries.removeQueries({ queryKey: STUDENT_HOME_QUERY_KEY });
+    }
+  });
+});
+
 describe('«الرئيسية بلا اتصال بالإنترنت» (st29)', () => {
   it('the cached home with the quiet line under the greeting, no banner, no retry, no «آخر تحديث»', async () => {
     jest.useFakeTimers({ now: new Date('2026-11-25T09:30:00Z') });
@@ -330,7 +373,30 @@ describe('«الرئيسية والاشتراك بانتظار العرض» (st3
     awaitingOffer: { enrollmentId: E1, teacher, offerDueAt: OFFER_DUE },
   };
 
-  it('the card with the teacher, the due instant and «تفاصيل الاشتراك», then «مواعيدك القادمة» empty', async () => {
+  // Deep review 3, L10-5: the owner's words, true whether the assessment was held, missed or none.
+  it('the sentence says nothing of the assessment, to a student either way', () => {
+    const line = (gender: 'female' | 'male') =>
+      unmarked(
+        ar('student.home.awaitingOffer.text', { gender, when: 'السبت، 26 ديسمبر · 1:00 م' }),
+      );
+    expect(line('male')).toBe('يرسل لك الشيخ عرضه قبل السبت، 26 ديسمبر · 1:00 م. نخبرك حين يصل.');
+    expect(line('female')).toBe(
+      'ترسل لك المعلمة عرضها قبل السبت، 26 ديسمبر · 1:00 م. نخبرك حين يصل.',
+    );
+  });
+
+  it('a kept home whose due instant has passed names no past date', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-29T07:00:01Z') });
+    answer(waiting);
+    await renderIn('rtl', within(<Main />)());
+    expect(
+      await screen.findByRole('button', { name: ar('student.home.awaitingOffer.details') }),
+    ).toBeTruthy();
+    expect(screen.queryByText(/نخبرك حين يصل/)).toBeNull();
+  });
+
+  it('the card with the teacher, the due day and hour and «تفاصيل الاشتراك», then «مواعيدك القادمة» empty', async () => {
+    jest.useFakeTimers({ now: new Date('2026-11-28T09:00:00Z') });
     answer(waiting);
     await inBothDirections(within(<Main />), async (_rendered, direction) => {
       const locale = localeOf(direction);

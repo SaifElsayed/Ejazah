@@ -9,11 +9,15 @@ import { View } from 'react-native';
 import { Banner, Field, List, Spinner, TextLink, UploadRow } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
-import { useApi } from '../../../../lib/api';
 import type { DocumentKind } from '../../../../lib/client';
-import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
+import type { ErrorMessage } from '../../../../lib/error-message';
 import { pickPdf } from '../../../../lib/files';
-import { type UploadedPdf, useFileSize } from '../../../shared/documents';
+import {
+  documentErrorMessage,
+  type UploadedPdf,
+  useDocumentUpload,
+  useFileSize,
+} from '../../../shared/documents';
 
 /** «{الاسم} · {الحجم}», a picked file's one line. */
 export function useFileLine(): (name: string, sizeBytes: number) => string {
@@ -36,7 +40,7 @@ export function PdfRow({
   readonly onChange: (file: UploadedPdf) => void;
 }) {
   const t = useT();
-  const { client } = useApi();
+  const upload = useDocumentUpload(kind, hint);
   const fileLine = useFileLine();
   const [state, setState] = useState<'idle' | 'uploading' | ErrorMessage>('idle');
 
@@ -45,11 +49,11 @@ export function PdfRow({
     if (picked === null) return;
     setState('uploading');
     try {
-      const documentId = await client.uploadDocument(kind, picked);
+      const documentId = await upload.send(picked);
       setState('idle');
       onChange({ documentId, name: picked.name, sizeBytes: picked.sizeBytes });
     } catch (caught: unknown) {
-      setState(genericErrorKey(caught, 'common.state.actionError'));
+      setState(documentErrorMessage(caught));
     }
   }
 
@@ -68,7 +72,7 @@ export function PdfRow({
         <List>
           <UploadRow
             title={title}
-            hint={hint}
+            hint={upload.hint}
             {...(file === undefined ? {} : { file: fileLine(file.name, file.sizeBytes) })}
             onUpload={pick}
           />

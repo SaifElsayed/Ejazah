@@ -9,6 +9,7 @@ import {
   useId,
   useMemo,
   useRef,
+  useState,
 } from 'react';
 import {
   AccessibilityInfo,
@@ -19,6 +20,7 @@ import {
   Modal,
   Pressable,
   ScrollView,
+  useWindowDimensions,
   View,
   type ViewProps,
 } from 'react-native';
@@ -104,11 +106,13 @@ export interface SheetProps {
  * 48 by 44, its label its name to a screen reader; the checked one on `primary-subtle` in
  * `primary-strong` (`border` in dark), the others in `text-muted`.
  * 002:T242 (frame st100, the attach menu): an item with `leadingIcon` draws it before its words.
+ * L10-4 (deep review 3): with no room for it under its row it opens upwards, from `anchor.over` (the
+ * row's own top), on the side with more room; it never passes the phone's bars, and scrolls there.
  */
 export interface MenuProps {
   readonly open: boolean;
   readonly onClose: Press;
-  readonly anchor: { readonly top: number; readonly end: number };
+  readonly anchor: MenuAnchor;
   readonly items: readonly {
     readonly label: string;
     readonly onPress: Press;
@@ -117,6 +121,13 @@ export interface MenuProps {
     readonly icon?: IconName;
     readonly leadingIcon?: IconName;
   }[];
+}
+
+/** Where a menu opens: under `top`, or up from `over` (`top` when absent); `end` from the screen's end. */
+export interface MenuAnchor {
+  readonly top: number;
+  readonly end: number;
+  readonly over?: number;
 }
 
 export interface DialogProps {
@@ -566,7 +577,19 @@ export function Dialog({ open, title, children, actions }: DialogProps) {
 export function Menu({ open, onClose, anchor, items }: MenuProps) {
   const { scheme, color } = useTheme();
   const t = useT();
+  const screen = useWindowDimensions();
+  const { top: bar } = useInsets();
+  const floor = useFloor(space['1']);
+  // What it holds, as drawn; until then its lines at their least height.
+  const [held, setHeld] = useState<number>();
   if (!open) return null;
+  const full = (held ?? items.length * size.touch + 2 * space['2']) + 2 * border.menu;
+  const opener = anchor.over ?? anchor.top;
+  const under = screen.height - floor - anchor.top;
+  const above = opener - bar - space['1'];
+  const up = full > under && above > under;
+  const room = up ? above : under;
+  const scrolls = full > room;
   return (
     <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
       <Pressable
@@ -579,9 +602,9 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
         accessibilityRole="menu"
         style={{
           position: 'absolute',
-          top: anchor.top,
+          top: up ? opener - Math.min(full, room) : anchor.top,
           end: anchor.end,
-          padding: space['2'],
+          maxHeight: room,
           borderRadius: radius.xl,
           borderWidth: border.menu,
           borderColor: color['border-menu'],
@@ -589,72 +612,82 @@ export function Menu({ open, onClose, anchor, items }: MenuProps) {
           ...(scheme === 'light' ? { boxShadow: shadow('menu', color) } : {}),
         }}
       >
-        {items.map((item) => {
-          const off = item.disabled === true;
-          const choice = item.checked !== undefined;
-          const inRow = choice || item.leadingIcon !== undefined;
-          return (
-            <Pressable
-              key={item.label}
-              accessibilityRole="menuitem"
-              accessibilityLabel={item.label}
-              accessibilityState={
-                choice ? { disabled: off, checked: item.checked } : { disabled: off }
-              }
-              disabled={off}
-              onPress={() => {
-                item.onPress();
-                onClose();
-              }}
-              cssInterop={false}
-              style={({ pressed: down }) =>
-                item.icon === undefined
-                  ? {
-                      minHeight: size.touch,
-                      justifyContent: 'center',
-                      ...(inRow
-                        ? { flexDirection: 'row', alignItems: 'center', gap: space['2'] }
-                        : {}),
-                      paddingHorizontal: space['3'],
-                      borderRadius: radius.md,
-                      backgroundColor: down ? color.border : 'transparent',
-                      ...(off ? { opacity: opacity.disabled } : {}),
-                    }
-                  : {
-                      width: space['12'],
-                      height: size.touch,
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      borderRadius: radius.md,
-                      backgroundColor:
-                        item.checked === true
-                          ? color[scheme === 'dark' ? 'border' : 'primary-subtle']
-                          : down
-                            ? color.border
-                            : 'transparent',
-                      ...(off ? { opacity: opacity.disabled } : {}),
-                    }
-              }
-            >
-              {item.icon !== undefined ? (
-                <Glyph
-                  name={item.icon}
-                  color={item.checked === true ? 'primary-strong' : 'text-muted'}
-                />
-              ) : choice ? (
-                <View style={{ width: tokens.icon.size.md }}>
-                  {item.checked === true ? (
-                    <Glyph name="check" stroke="medium" color="text" />
-                  ) : null}
-                </View>
-              ) : null}
-              {item.icon !== undefined || item.leadingIcon === undefined ? null : (
-                <Glyph name={item.leadingIcon} color="text-muted" />
-              )}
-              {item.icon !== undefined ? null : <Words color="text">{item.label}</Words>}
-            </Pressable>
-          );
-        })}
+        <ScrollView
+          style={{ flexGrow: 0, borderRadius: radius.xl }}
+          contentContainerStyle={{ padding: space['2'] }}
+          scrollEnabled={scrolls}
+          persistentScrollbar={scrolls}
+          keyboardShouldPersistTaps="handled"
+          onContentSizeChange={(_width, height) => setHeld(height)}
+        >
+          {items.map((item) => {
+            const off = item.disabled === true;
+            const choice = item.checked !== undefined;
+            const inRow = choice || item.leadingIcon !== undefined;
+            return (
+              <Pressable
+                key={item.label}
+                accessibilityRole="menuitem"
+                accessibilityLabel={item.label}
+                accessibilityState={
+                  choice ? { disabled: off, checked: item.checked } : { disabled: off }
+                }
+                disabled={off}
+                onPress={() => {
+                  item.onPress();
+                  onClose();
+                }}
+                cssInterop={false}
+                style={({ pressed: down }) =>
+                  item.icon === undefined
+                    ? {
+                        minHeight: size.touch,
+                        // In a row the words start on one line under each other (the board's
+                        // `.popover button`), whatever their lengths.
+                        ...(inRow
+                          ? { flexDirection: 'row', alignItems: 'center', gap: space['2'] }
+                          : { justifyContent: 'center' }),
+                        paddingHorizontal: space['3'],
+                        borderRadius: radius.md,
+                        backgroundColor: down ? color.border : 'transparent',
+                        ...(off ? { opacity: opacity.disabled } : {}),
+                      }
+                    : {
+                        width: space['12'],
+                        height: size.touch,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        borderRadius: radius.md,
+                        backgroundColor:
+                          item.checked === true
+                            ? color[scheme === 'dark' ? 'border' : 'primary-subtle']
+                            : down
+                              ? color.border
+                              : 'transparent',
+                        ...(off ? { opacity: opacity.disabled } : {}),
+                      }
+                }
+              >
+                {item.icon !== undefined ? (
+                  <Glyph
+                    name={item.icon}
+                    color={item.checked === true ? 'primary-strong' : 'text-muted'}
+                  />
+                ) : choice ? (
+                  <View style={{ width: tokens.icon.size.md }}>
+                    {item.checked === true ? (
+                      <Glyph name="check" stroke="medium" color="text" />
+                    ) : null}
+                  </View>
+                ) : null}
+                {item.icon !== undefined || item.leadingIcon === undefined ? null : (
+                  <Glyph name={item.leadingIcon} color="text-muted" />
+                )}
+                {item.icon !== undefined ? null : <Words color="text">{item.label}</Words>}
+              </Pressable>
+            );
+          })}
+        </ScrollView>
       </View>
     </Modal>
   );

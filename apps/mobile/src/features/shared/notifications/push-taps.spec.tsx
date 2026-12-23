@@ -36,7 +36,11 @@ jest.mock('expo-notifications', () => ({
 const SESSION = '0193a6f0-0000-7000-8000-0000000000c1';
 const ENROLLMENT = '0193a6f0-0000-7000-8000-0000000000e1';
 const STUDENT: PushTaps = {
-  targets: { session: '/(student)/sessions/[id]', enrollment: '/(student)/enrollments/[id]' },
+  targets: {
+    session: '/(student)/sessions/[id]',
+    enrollment: '/(student)/enrollments/[id]',
+    failedPayment: '/(student)/checkout/failed',
+  },
   centre: '/(student)/notifications',
 };
 
@@ -128,6 +132,19 @@ describe('usePushTaps (002:T226)', () => {
       expect(mockPush).toHaveBeenCalledWith({
         pathname: '/(student)/sessions/[id]',
         params: { id: SESSION },
+      }),
+    );
+  });
+
+  it('a failed payment’s push opens the page that pays it again, on a cold start (L2-5)', async () => {
+    const refused = tapOf('payment_failed', { enrollmentId: ENROLLMENT });
+    listing(refused.item);
+    mockLast = refused.response;
+    await renderHook(() => usePushTaps(STUDENT), { wrapper });
+    await waitFor(() =>
+      expect(mockPush).toHaveBeenCalledWith({
+        pathname: '/(student)/checkout/failed',
+        params: { enrollmentId: ENROLLMENT, from: 'notification' },
       }),
     );
   });

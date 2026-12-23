@@ -615,6 +615,8 @@ export function IconTile({ icon, size: scale = 'md', tone = 'default' }: IconTil
  * (an amount), and a caption. Used by «مواعيدك القادمة», «بقية اليوم» and «قادم لك».
  */
 export interface StackedCardsProps {
+  /** 002:T273: one card alone is no pile: drawn as the app's own white card (the homes). */
+  readonly whiteAlone?: boolean;
   readonly cards: readonly {
     readonly key: string;
     readonly tile?: { readonly top: string; readonly bottom: string };
@@ -664,8 +666,9 @@ function DateTile({ top, bottom }: { readonly top: string; readonly bottom: stri
   );
 }
 
-export function StackedCards({ cards }: StackedCardsProps) {
+export function StackedCards({ cards, whiteAlone = false }: StackedCardsProps) {
   const { color } = useTheme();
+  const white = whiteAlone && cards.length === 1;
   return (
     <View>
       {cards.map((card, index) => {
@@ -683,6 +686,17 @@ export function StackedCards({ cards }: StackedCardsProps) {
           borderTopWidth: border.hairline,
           borderTopColor: color.border,
           backgroundColor: color[PILE[Math.min(index, PILE.length - 1)] ?? 'pile-low'],
+          ...(white
+            ? {
+                alignItems: 'center',
+                paddingTop: space['card-block'],
+                paddingBottom: space['card-block'],
+                borderWidth: border.hairline,
+                borderColor: color[cardSurface.default.border],
+                borderRadius: cardSurface.default.radius,
+                backgroundColor: color[cardSurface.default.background],
+              }
+            : {}),
         };
         const content = (
           <>

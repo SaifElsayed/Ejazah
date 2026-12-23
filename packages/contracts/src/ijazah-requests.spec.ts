@@ -103,6 +103,22 @@ describe('teacher.ijazahRequests outputs (T006)', () => {
     expect(ijazahRequestsPreviewOutput.safeParse({ ...preview, chain: [[]] }).success).toBe(false);
   });
 
+  // Review 3, L3-1: additive (R-API-9): an app that does not know it reads the name's null.
+  it('says a name withheld from the teacher, beside its null', () => {
+    const preview = {
+      chain: [['المعلم']],
+      teacherName: 'المعلم',
+      riwaya: 'حفص',
+      tariq: null,
+      dates: { completionDate: '2026-11-10', issueDate: '2026-11-17' },
+      words: { chainLine: 'السند متصل', beforeName: 'قرأ علي / ', afterName: ' القرآن' },
+    };
+    const withheld = { ...preview, studentName: null, studentNameWithheld: true };
+    expect(ijazahRequestsPreviewOutput.parse(withheld)).toEqual(withheld);
+    const known = ijazahRequestsPreviewOutput.omit({ studentNameWithheld: true });
+    expect(known.parse(withheld)).toEqual({ ...preview, studentName: null });
+  });
+
   it('answers the request and its status after a send', () => {
     expect(
       ijazahRequestsSendOutput.parse({ requestId: REQUEST, status: 'awaiting_student_name' }),

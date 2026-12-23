@@ -19,7 +19,7 @@ import { useMemo, useRef } from 'react';
 import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { usePublicConfig } from '../checkout/outcome-api';
 
 export const timeRequestQueryKey = (enrollmentId: string) =>
@@ -92,10 +92,7 @@ export function useTimeRequestActions(enrollmentId: string): TimeRequestActions 
   const queries = useQueryClient();
   const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
   return useMemo(() => {
-    const readAgain = () =>
-      queries.invalidateQueries({
-        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
-      });
+    const readAgain = () => readAgainAfterAct(queries, [enrollmentId]);
     async function run<Answer>(input: object, send: (key: string) => Promise<Answer>) {
       const written = JSON.stringify(input);
       if (keyed.current?.input !== written) {
@@ -193,7 +190,8 @@ export function requestRefusalOf(
   const cause = details.find(({ path }) => path === 'cause')?.code;
   if (code === 'CONFLICT' && cause === 'time_request_wait') {
     const at = details.find(({ path }) => path === 'nextAllowedAt')?.code;
-    if (at !== undefined) return { key: 'weeklyTimes.request.nextAllowed', values: { date: dateOf(at) } };
+    if (at !== undefined)
+      return { key: 'weeklyTimes.request.nextAllowed', values: { date: dateOf(at) } };
   }
   const own = cause === undefined ? undefined : causes[cause];
   if (code === 'CONFLICT' && own !== undefined) return own;

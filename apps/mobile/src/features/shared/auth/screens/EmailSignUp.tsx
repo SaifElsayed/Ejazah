@@ -31,7 +31,7 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../screen';
 import { PASSWORD_WEAK_PROBLEM, useAuthApi } from '../api';
-import { nextCodeAfter } from '../components/parts';
+import { nextCodeAfter, resendWaitOf } from '../components/parts';
 import { setPendingEmail } from '../pending';
 
 type Problem = { readonly field: 'email' | 'password' | 'confirm'; readonly key: MessageKey };
@@ -71,12 +71,17 @@ export function EmailSignUp() {
     setProblem(found);
     if (found !== null) return;
     setBusy(true);
-    try {
-      const { retryAfterSeconds } = await auth.requestSignUpCode(email.trim(), password);
+    const openCode = (retryAfterSeconds: number) => {
       setPendingEmail(email.trim(), password, nextCodeAfter(retryAfterSeconds));
       openPage('/(auth)/otp');
+    };
+    try {
+      openCode((await auth.requestSignUpCode(email.trim(), password)).retryAfterSeconds);
     } catch (caught: unknown) {
-      if (errorCodeOf(caught) === 'PASSWORD_WEAK') setProblem(WEAK);
+      const wait = resendWaitOf(caught);
+      // L6-6: the code sent a moment ago still works; only a new one waits.
+      if (wait !== undefined) openCode(wait);
+      else if (errorCodeOf(caught) === 'PASSWORD_WEAK') setProblem(WEAK);
       else setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {
       setBusy(false);

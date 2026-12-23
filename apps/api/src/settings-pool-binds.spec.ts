@@ -3,7 +3,10 @@
 // entrypoints start a process when imported, so their source is read and parsed with TypeScript, as
 // `settings-report-binds.spec.ts` does.
 //
-// Observed red: both files before the second pool.
+// L4-1 (the third deep review): the pounds view of a price is read by a transaction already open (the
+// booking sheet, a hold), so it is bound to that second pool too.
+//
+// Observed red: both files before the second pool; the pounds view bound to `database`.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
@@ -42,5 +45,11 @@ describe('the settings reader has its own pool in both processes (002:T217)', ()
     expect(pools[1]).toContain('poolMax: config.DATABASE_SETTINGS_POOL_MAX');
     const closed = calls.filter(({ callee }) => callee === 'closeDatabase');
     expect(closed.map(({ args }) => args)).toEqual([['database'], ['settingsDatabase']]);
+  });
+
+  it.each(['main.ts', 'worker.ts'])('%s reads the pounds view on it too (L4-1)', (file) => {
+    const views = callsOf(file).filter(({ callee }) => callee.endsWith('bindEgpView'));
+    expect(views).toHaveLength(1);
+    expect(views[0]?.args[0]).toContain('database: settingsDatabase');
   });
 });

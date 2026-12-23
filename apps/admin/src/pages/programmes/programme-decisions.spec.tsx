@@ -34,21 +34,32 @@ afterEach(() => setLocale('ar'));
  * monitor's `usePaidAmountText` (`pages/payments`, where the gateway's amounts are named, R-MONEY-6;
  * its own read of `payments.get` is the monitor's spec's). Here it answers what the case sets.
  */
-const paid = vi.hoisted(() => ({ text: vi.fn<(paymentId: string) => string | undefined>() }));
+const paid = vi.hoisted(() => ({
+  text: vi.fn<(paymentId: string) => string | undefined>(),
+  failed: false,
+  retry: vi.fn<() => void>(),
+}));
 vi.mock('../payments/PaymentPanel', async (original) => ({
   ...(await original<typeof import('../payments/PaymentPanel')>()),
-  usePaidAmountText: (paymentId: string) => paid.text(paymentId),
+  usePaidAmountText: (paymentId: string) => ({
+    text: paid.text(paymentId),
+    failed: paid.failed,
+    retry: paid.retry,
+  }),
 }));
 /** The fee as the monitor's hook writes it. */
 const FEE = '500.00';
 beforeEach(() => {
   paid.text.mockReset();
   paid.text.mockReturnValue(FEE);
+  paid.failed = false;
+  paid.retry.mockReset();
 });
 
 const ar = (key: MessageKey, values?: Record<string, string | number>) =>
   translate('ar', key, values);
 const KEY = /^[A-Za-z0-9_-]{16,128}$/;
+const NO_WAY_BACK = /لا يمكن التراجع|cannot be undone/;
 /** Lets a press's mutation, if one was started, reach the client before a "nothing sent" check. */
 const settle = () => new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -220,6 +231,9 @@ describe('a no_offer item (FR-706a, FR-709; SRS DEC-112)', () => {
         ] as const) {
           expect(panel.getByText(t(effect))).toBeTruthy();
         }
+        // L7-3: what an approval closes has no way back.
+        expect(t('admin.programme.effects.noOffer.approve.close')).toMatch(NO_WAY_BACK);
+        expect(t('admin.programme.effects.payBlocked.approve.lapse')).toMatch(NO_WAY_BACK);
         expect(
           await panel.findByText(
             t('admin.programme.effects.noOffer.extend.more', {
@@ -411,6 +425,26 @@ describe('the assessment not held (FR-ADMIN-20 (c); Q-8 (b))', () => {
         .getAllByRole('link', { name: ar('admin.common.action.openInPayments') })
         .map((link) => link.getAttribute('href')),
     ).toContain(`/payments?payment=${O_ASSESSMENT}`);
+  });
+
+  // L7-5 of the third review: a fee still on its way, or a read that failed, left no word and no retry.
+  it.each([
+    ['is still read', false, 'admin.programme.compensation.feeLoading'],
+    ['could not be read', true, 'admin.programme.compensation.feeFailed'],
+  ] as const)('says that the fee’s amount %s, in both languages', async (_case, failed, words) => {
+    paid.text.mockReturnValue(undefined);
+    paid.failed = failed;
+    const api = withItem('no_offer', { assessmentHeld: false }, { state: 'awaiting_offer' });
+    await inBothLocales(
+      () => ({ view: openPage(api, `/programmes?programme=${E1}`).view }),
+      async (t) => {
+        expect(await screen.findByText(t(words))).toBeTruthy();
+        const retry = screen.queryByRole('button', { name: t('admin.common.action.retry') });
+        expect(retry !== null).toBe(failed);
+        if (retry !== null) fireEvent.click(retry);
+      },
+    );
+    expect(paid.retry).toHaveBeenCalledTimes(failed ? 2 : 0);
   });
 
   it('says nothing of it where the assessment was held', async () => {

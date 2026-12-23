@@ -15,6 +15,7 @@ import {
   onlineManager,
   QueryClient,
   QueryClientProvider,
+  QueryObserver,
 } from '@tanstack/react-query';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -444,6 +445,20 @@ describe('Processing', () => {
   });
 });
 
+// L6-1 (deep review 3): a payment has no live signal, and the home stays mounted under the checkout.
+it('leaving for the outcome reads the home again', async () => {
+  mockApi.api.checkout.status.query.mockResolvedValue(confirmed);
+  const home = jest.fn(async () => ({}));
+  const stop = new QueryObserver(queries, {
+    queryKey: ['student', 'home'],
+    queryFn: home,
+  }).subscribe(() => undefined);
+  await renderIn('rtl', within(<Processing />)());
+  await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('confirmed')));
+  await waitFor(() => expect(home).toHaveBeenCalledTimes(2));
+  stop();
+});
+
 describe('PaymentSuccess', () => {
   const first = sessions[0]!;
   const last = sessions[sessions.length - 1]!;
@@ -628,6 +643,67 @@ describe('PaymentFailed', () => {
     expect(mockPush).toHaveBeenCalledWith({
       pathname: '/(student)/discovery/[teacherId]',
       params: { teacherId: TEACHER_ID },
+    });
+  });
+
+  // L2-5 (deep review 3): opened by the failed payment's notification, maybe long after, with nothing
+  // cached or with an earlier answer.
+  describe('from its notification', () => {
+    const ENROLLMENT_PAGE = {
+      pathname: '/(student)/enrollments/[id]',
+      params: { id: ENROLLMENT_ID },
+    };
+    const openIt = async () => {
+      mockParams = { enrollmentId: ENROLLMENT_ID, from: 'notification' };
+      await renderIn('rtl', within(<PaymentFailed />)());
+    };
+    const cancelled: CheckoutStatusOutput = {
+      status: 'cancelled',
+      cancellationReason: 'payment_failed',
+      lastOrder: { status: 'failed', reference: REFERENCE },
+      summary,
+    };
+
+    it('opened cold while the order may still be paid: «ادفع»', async () => {
+      mockApi.api.checkout.status.query.mockResolvedValue(failed);
+      await openIt();
+      expect(
+        await screen.findByText(ar('student.checkout.pay', { amount: pounds('rtl') })),
+      ).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('the hold ended meanwhile: CheckoutExpired', async () => {
+      mockApi.api.checkout.status.query.mockResolvedValue(cancelled);
+      await openIt();
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(route('expired')));
+      expect(screen.queryByText(ar('student.checkoutFailed.title'))).toBeNull();
+    });
+
+    it.each([
+      ['paid since, or a programme’s month', confirmed],
+      ['ended', { ...confirmed, status: 'completed' } as CheckoutStatusOutput],
+    ])('%s: the enrollment’s own page, never the success', async (_name, read) => {
+      mockApi.api.checkout.status.query.mockResolvedValue(read);
+      await openIt();
+      await waitFor(() => expect(mockReplace).toHaveBeenCalledWith(ENROLLMENT_PAGE));
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    });
+
+    it('an answer cached before it decides nothing', async () => {
+      queries.setQueryData(checkoutStatusQueryKey(ENROLLMENT_ID), pending);
+      mockApi.api.checkout.status.query.mockResolvedValue(failed);
+      await openIt();
+      expect(await screen.findByText(ar('student.checkoutFailed.title'))).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
+    });
+
+    it('its read failed: the retry state', async () => {
+      queries.setQueryData(checkoutStatusQueryKey(ENROLLMENT_ID), pending);
+      mockApi.api.checkout.status.query.mockRejectedValue(apiError('INTERNAL'));
+      await openIt();
+      expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
     });
   });
 

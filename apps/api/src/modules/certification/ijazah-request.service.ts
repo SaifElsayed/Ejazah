@@ -311,7 +311,11 @@ export class IjazahRequestService {
         teacherName: chain.holderName,
         riwaya: chain.riwaya,
         tariq: chain.tariq,
-        studentName: await store.certificateNameOf(tx, enrollment.studentUserId),
+        // Review 3, L3-1 (the owner, 2026-12-23): after a gender correction the request stays open to
+        // the teacher, with no name of the student (R-GENDER-1).
+        ...(teacherGender === studentGender
+          ? { studentName: await store.certificateNameOf(tx, enrollment.studentUserId) }
+          : { studentName: null, studentNameWithheld: true as const }),
         dates: { completionDate: input.completionDate, issueDate },
       };
     });

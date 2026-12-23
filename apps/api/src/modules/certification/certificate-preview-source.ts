@@ -62,7 +62,11 @@ export function createPreviewSource(transactions: Transactions, store: PreviewSo
           language: 'ar',
           teacherGender,
           studentGender,
-          studentName: await store.certificateNameOf(tx, studentUserId),
+          // Review 3, L3-1: no name for the teacher after a gender correction, as `preview`.
+          studentName:
+            teacherGender === studentGender
+              ? await store.certificateNameOf(tx, studentUserId)
+              : null,
           teacherName: chain.holderName,
           subjectName,
           riwaya: chain.riwaya,

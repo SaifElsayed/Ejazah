@@ -1,5 +1,6 @@
 // T045 (FR-PAYG-6, FR-BOOK-9, FR-382; screens.md §5 `CheckoutExpired`): the time to pay ran out.
-// The order was cancelled and nothing was charged; the summary, when the screen has it, with the
+// The order was cancelled. L4-3 (deep review 3): the gateway was not asked, so the page never says
+// nothing was charged; it names support. The summary, when the screen has it, with the
 // status «ملغى» only: the enrollment's reason (`payment_expired`, `payment_failed`) is the
 // server's and never shown. «ابدأ من جديد» goes back to the teacher's profile (to discovery when
 // the screen has no teacher), «الرئيسية» to the home. The checkout and `CheckoutPrevious` draw it

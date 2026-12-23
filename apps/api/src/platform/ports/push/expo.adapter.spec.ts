@@ -215,6 +215,31 @@ describe('the Expo push adapter: stale targets (T005, R-405)', () => {
     expect(bodyOf(sent[2] as Sent)).toEqual({ ids: ['receipt-phone'] });
   });
 
+  // L5-5 (the third deep review): with a wrong push key every ticket is «ok» and every receipt refused.
+  it('notes a receipt refused for any other cause by its code alone', async () => {
+    const note = vi.fn();
+    const refusedFor = (error: string) => ({
+      status: 'error',
+      message: `the key of ${phone.token} is wrong`,
+      details: { error },
+    });
+    const { fetch } = fakeFetch(ok('receipt-phone'), ok('receipt-tablet'), [
+      200,
+      {
+        data: {
+          'receipt-phone': refusedFor('InvalidCredentials'),
+          'receipt-tablet': refusedFor('DeviceNotRegistered'),
+        },
+      },
+    ]);
+    const adapter = new ExpoPushAdapter({ fetch, refusals: { note } });
+    await adapter.deliver(phone, payload, message);
+    await adapter.deliver(tablet, payload, message);
+
+    expect(await adapter.findStaleTargets([phone, tablet])).toEqual([tablet]);
+    expect(note.mock.calls).toEqual([['InvalidCredentials']]);
+  });
+
   it('asks nothing when it holds no receipt for the targets', async () => {
     const { fetch, sent } = fakeFetch();
 

@@ -141,7 +141,10 @@ export function SessionHero({
       ? null
       : enrollmentProgress(session.placed, session.summary.sessionCount, session);
   return (
+    // Never flattened: Android would drop the plain wrapper and, once live, draw it anew from the
+    // shadow alone, its corners square.
     <View
+      collapsable={false}
       style={{
         borderRadius: tokens.radius.xl,
         boxShadow: live ? shadow('live', color) : [],

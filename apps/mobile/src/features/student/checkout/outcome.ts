@@ -49,6 +49,9 @@ const SCREEN: Readonly<Record<Exclude<CheckoutOutcome, 'ended'>, string>> = {
 /** «تم حجز حلقة التقييم», with the enrollment's id (002:T237). */
 export const ASSESSMENT_BOOKED_ROUTE = '/(student)/programme/assessment-booked';
 
+/** `PaymentFailed`, which a failed payment's notification opens (L2-5, deep review 3). */
+export const CHECKOUT_FAILED_ROUTE = '/(student)/checkout/failed';
+
 export function outcomeRoute(
   outcome: CheckoutOutcome,
   enrollmentId: string,

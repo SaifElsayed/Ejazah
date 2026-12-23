@@ -7,7 +7,7 @@
 import { addDays, calendarDateOf, dateColumnOf, localTimeOf, timeColumnOf } from '@ijazah/time';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import type { HeldRedoTime, RedoTime } from '../sessions/index.js';
+import type { AssessmentParty, HeldRedoTime, RedoTime } from '../sessions/index.js';
 
 type Client = Pick<Transaction, 'programme'>;
 
@@ -272,20 +272,21 @@ export async function agreedClaimsAmong(
 }
 
 /**
- * 004:T106 (decision 7; M7): the teacher's «did not happen» claims of `enrollmentIds`' programmes not
- * yet answered, for the student's home; one statement over the programmes' primary key, bounded by
+ * 004:T106 (decision 7; M7; review 3, L2-1): the «did not happen» claims `by` made on
+ * `enrollmentIds`' programmes, not yet answered, for the other party's home; one statement over the programmes' primary key, bounded by
  * the ids the home answers, as `agreedClaimsAmong`. No lock (a read for display; the answer's own
  * path reads it again under its locks).
  */
-export async function teacherClaimsWaitingAmong(
+export async function claimsWaitingAmong(
   tx: Client,
   enrollmentIds: readonly string[],
+  by: AssessmentParty,
 ): Promise<
   { readonly enrollmentId: string; readonly claim: NonNullable<AssessmentRow['claim']> }[]
 > {
   if (enrollmentIds.length === 0) return [];
   const rows = await tx.programme.findMany({
-    where: { enrollmentId: { in: [...enrollmentIds] }, notHeldBy: 'teacher', notHeldAnswer: null },
+    where: { enrollmentId: { in: [...enrollmentIds] }, notHeldBy: by, notHeldAnswer: null },
     select: {
       enrollmentId: true,
       notHeldAt: true,
@@ -305,7 +306,7 @@ export async function teacherClaimsWaitingAmong(
           {
             enrollmentId: row.enrollmentId,
             claim: {
-              by: 'teacher' as const,
+              by,
               at: row.notHeldAt,
               reason: row.notHeldReason,
               sessionId: row.notHeldSessionId,

@@ -32,7 +32,7 @@ interface TapResponse {
 /** A screen to open: a target of `targetOf`, or the centre. */
 interface Screen {
   readonly pathname: string;
-  readonly params?: { readonly id: string };
+  readonly params?: Readonly<Record<string, string>>;
 }
 
 /** The responses opened in this process, by their identifier. */

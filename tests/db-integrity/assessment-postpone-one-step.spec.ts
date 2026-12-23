@@ -1,7 +1,8 @@
 // 002:T247 (batch DC-A; SRS DEC-118 as amended 2026-12-19; the owner's round 2, 2 and his answers (1)
 // and (2) of 2026-12-19): the assessment's postponement in one step, over the real tables. The
 // request names the new time, one free occurrence of the teacher's make-up times inside the window
-// (now + `first_session_lead_hours` to now + `assessment_reschedule_days`), and the postponement and
+// (after the booked start, from now + `first_session_lead_hours` to the booked start +
+// `assessment_reschedule_days`: review 3, L2-2), and the postponement and
 // the make-up on that time are one request:
 //   - the times the sheet offers (`sessions.assessmentPostponeOptions`): none when the teacher keeps
 //     none; some, nearest first, each long enough for the session; only inside the window (a weekly
@@ -363,6 +364,37 @@ describe('the assessment postponed in one step (002:T247)', () => {
       }),
     ).rejects.toMatchObject({ code: 'SLOT_NOT_OFFERED' });
     expect(await stateOf(w.enrollmentId, w.assessment)).toEqual(UNTOUCHED);
+  });
+
+  // Review 3, L2-2 (the owner, 2026-12-23). The assessment stands 100 hours ahead: day 2's time is
+  // free and past the 12 hours' notice, and before it.
+  it('a time before the booked start is never offered, and its pick refused, to either party', async () => {
+    const { offer, makeupTimeIds } = await teacherWith([
+      { days: 2, minutes: 60 },
+      { days: 6, minutes: 60 },
+    ]);
+    const w = await assessmentOf(offer, 100);
+    for (const userId of [offer.teacherId, w.studentId]) {
+      const { times } = await optionsOf(userId, w.enrollmentId);
+      const [day6, day9] = [await cairoDateIn(6), await cairoDateIn(9)];
+      expect(times.map(({ localDate }) => localDate)).toEqual([day6, day9]);
+      await expect(
+        postpone(userId, w.enrollmentId, {
+          makeupTimeId: makeupTimeIds[0]!,
+          localDate: await cairoDateIn(2),
+        }),
+      ).rejects.toMatchObject({ code: 'SLOT_NOT_OFFERED' });
+    }
+    expect(await stateOf(w.enrollmentId, w.assessment)).toEqual(UNTOUCHED);
+    // The 7 days count from the booked start: day 9 is past now + 7 and is booked.
+    const localDate = await cairoDateIn(9);
+    const done = await postpone(offer.teacherId, w.enrollmentId, {
+      makeupTimeId: makeupTimeIds[0]!,
+      localDate,
+    });
+    expect(await makeupsOf(w.assessment)).toEqual([
+      { id: done.makeup?.makeupSessionId, day: localDate, start: '20:00:00', status: 'scheduled' },
+    ]);
   });
 
   it('a pick another session of the teacher holds is refused, nothing written', async () => {

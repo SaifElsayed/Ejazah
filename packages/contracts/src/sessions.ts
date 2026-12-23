@@ -265,8 +265,8 @@ export const sessionsGetOutput = z.object({
    * 006:T029 (B-FA lane k; the owner's «أيوة الاتنين» on lane p's Q-p10 (a), 2026-12-01): whether a
    * «did not happen» claim by the caller on this session would be admitted now, by the claim's own
    * rules (`claimRefusalOf`): a held session of the assessment's chain, before
-   * `assessment_not_held_claim_hours` from its scheduled end by the database's clock, the programme
-   * awaiting its offer, no claim yet on the assessment (waiting, refused or agreed), no open dispute,
+   * `assessment_not_held_claim_hours` from its scheduled end by the database's clock and before the
+   * awaited offer's deadline (review 3, L2-3), the programme awaiting its offer, no claim yet on the assessment (waiting, refused or agreed), no open dispute,
    * both accounts active; false on any other session. Additive (R-API-9).
    */
   notHeldClaimOpen: z.boolean().optional(),
@@ -654,7 +654,8 @@ export type SessionsAssessmentPostponeOptionsOutput = z.infer<
 // party of a programme's assessment (session 1 or its make-up) says it did not happen within
 // `assessment_not_held_claim_hours` (48) of its scheduled end, with a reason, once per assessment and
 // never while a dispute of the enrollment is open; the other party agrees or refuses within
-// `assessment_not_held_answer_hours` (48) of the claim. Agreed, the session becomes
+// `assessment_not_held_answer_hours` (48) of the claim, both before the awaited offer's deadline
+// (review 3, L2-3). Agreed, the session becomes
 // `cancelled_by_agreement` and its make-up is offered; refused or unanswered, nothing changes. The
 // caller names the session and nothing of who asks (R-GENDER-4); a session that is no assessment of
 // the caller's answers `NOT_FOUND`. Refused `CONFLICT` with `details.cause` one of

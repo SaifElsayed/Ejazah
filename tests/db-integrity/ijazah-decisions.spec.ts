@@ -651,16 +651,22 @@ describe('a ban of the teacher leaves the request pending (quickstart §2.3, FR-
       decided_by_admin_id: null,
       decided_at: null,
     });
-    const detail = await database.$transaction(
-      (tx) => decisions.detail(tx, w.adminId, { requestId: w.requestId }),
-      OPTIONS,
-    );
+    const detailOf = () =>
+      database.$transaction(
+        (tx) => decisions.detail(tx, w.adminId, { requestId: w.requestId }),
+        OPTIONS,
+      );
+    const detail = await detailOf();
     expect(detail).toMatchObject({
       requestId: w.requestId,
       status: 'pending',
       teacherStanding: { status: 'banned' },
       teacherUserId: w.teacherId,
     });
+    // Review 3, L3-1: the panel is told of a gender corrected after the programme.
+    expect(detail).not.toHaveProperty('genderCorrected');
+    await db.query(`UPDATE users SET gender = 'female' WHERE id = $1`, [w.studentId]);
+    expect(await detailOf()).toHaveProperty('genderCorrected', true);
     expect(written).toEqual([
       expect.objectContaining({
         adminId: w.adminId,

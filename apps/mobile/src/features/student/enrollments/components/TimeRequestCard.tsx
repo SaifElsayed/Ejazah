@@ -21,6 +21,7 @@ import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { WeeklyAnswerSheet } from '../../../shared/postponement';
 import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
+import { NotLoaded } from '../../../shared/states';
 import {
   type OptionsOf,
   requestRefusalOf,
@@ -172,12 +173,18 @@ function OpenRequest({
           {t(failure.key, failure.values)}
         </Banner>
       )}
-      {editing && options.data !== undefined ? (
+      {!editing ? null : options.data === undefined ? (
+        <NotLoaded
+          failed={options.isError}
+          error={options.error}
+          onRetry={() => void options.refetch()}
+        />
+      ) : (
         <TimeOptions
           times={options.data.times}
           onChoose={(slotId) => void act(() => actions.edit(request.id, slotId))}
         />
-      ) : null}
+      )}
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: tokens.space['2'] }}>
         {graceLeft > 0 && editOptionsOf(request) !== null ? (
           <Button

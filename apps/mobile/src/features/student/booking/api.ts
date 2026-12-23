@@ -26,6 +26,7 @@ import { useMemo } from 'react';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { CHECKOUT_CURRENT_QUERY_KEY } from '../checkout/keys';
 
 export const bookingSlotsQueryKey = (packageId: string) =>
@@ -81,7 +82,10 @@ export function useBookFree(track: PackageTrack) {
       /** The hold booked free; refused `CONFLICT` with its cause, the allowance read again. */
       book: async (input: BookFreeInput): Promise<BookFreeOutput> => {
         try {
-          return await client.api.booking.assessment.bookFree.mutate(input);
+          const booked = await client.api.booking.assessment.bookFree.mutate(input);
+          // L6-1 (deep review 3): the home and the enrollments' lists, open under the booking.
+          void readAgainAfterAct(queries, []);
+          return booked;
         } finally {
           await queries.invalidateQueries({ queryKey: freeStatusQueryKey(track) });
         }
@@ -99,7 +103,9 @@ export function useBookAgain() {
       /** The hold booked with no assessment; refused `CONFLICT` with its cause, the profile read again. */
       book: async (input: BookAgainInput): Promise<BookAgainOutput> => {
         try {
-          return await client.api.booking.programme.bookAgain.mutate(input);
+          const booked = await client.api.booking.programme.bookAgain.mutate(input);
+          void readAgainAfterAct(queries, []);
+          return booked;
         } finally {
           await queries.invalidateQueries({ queryKey: ['student', 'discovery'] });
         }

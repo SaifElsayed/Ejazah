@@ -25,6 +25,8 @@ import { secondsUntil } from '@ijazah/time/calendar';
 export interface TeacherProgrammeView {
   /** The offer form: awaiting the offer, with the assessment delivered (its deadline known). */
   readonly offerForm: boolean;
+  /** The offer's deadline passed with none sent: the administration decides (deep review 3, L7-7). */
+  readonly offerLate: boolean;
   /** The offer as sent, once offered and while it runs. */
   readonly sentOffer: boolean;
   /** The offer is with the administration: the payout account was not verified (FR-706b). */
@@ -40,12 +42,21 @@ const SENT: readonly ProgrammeState[] = ['offered', 'active', 'paused'];
 /** The states a paid programme runs in, month by month. */
 const RUNNING: readonly ProgrammeState[] = ['active', 'paused'];
 
-export function teacherProgrammeViewOf(programme: ProgrammeGetOutput): TeacherProgrammeView {
+export function teacherProgrammeViewOf(
+  programme: ProgrammeGetOutput,
+  now: Date = new Date(),
+): TeacherProgrammeView {
   return {
     offerForm:
       programme.state === 'awaiting_offer' &&
       programme.offerDueAt !== null &&
       programme.offerTerms !== null,
+    // The server's closed form decides; the due instant tells it from an assessment not delivered.
+    offerLate:
+      programme.state === 'awaiting_offer' &&
+      programme.offerDueAt !== null &&
+      programme.offerTerms === null &&
+      secondsUntil(programme.offerDueAt, now) === 0,
     sentOffer: SENT.includes(programme.state) && programme.offer !== null,
     payBlocked: programme.payBlocked,
     running: RUNNING.includes(programme.state),

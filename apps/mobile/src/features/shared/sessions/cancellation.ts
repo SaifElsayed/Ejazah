@@ -14,7 +14,7 @@ import { useEffect, useState } from 'react';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import type { MoveTime } from './move-request';
 
 export type CancellationView = NonNullable<SessionsGetOutput['cancellation']>;
@@ -93,9 +93,7 @@ export function useAnswerCancellation(session: {
         });
       } catch (error) {
         if (errorCodeOf(error) !== undefined) {
-          await queries.invalidateQueries({
-            predicate: (query) => keyHoldsAny(query.queryKey, [sessionId, enrollmentId]),
-          });
+          await readAgainAfterAct(queries, [sessionId, enrollmentId]);
         }
         throw error;
       }

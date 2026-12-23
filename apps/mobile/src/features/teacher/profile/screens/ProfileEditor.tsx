@@ -7,7 +7,7 @@
 // camera (T193, `ProfilePhoto`), uploaded at once (`POST /uploads/photos`).
 // «نبذة» and «نوع المؤهل» are saved by «حفظ» through `teacher.profile.update`, only when one of
 // them changed; a bio over BIO_MAX_LENGTH characters or an empty qualification keeps «حفظ»
-// disabled, the bio's bound said under it. The gender is shown locked with «للتغيير تواصل مع
+// disabled, the bio's bound said under it (and the qualification's: deep review 3, L7-11). The gender is shown locked with «للتغيير تواصل مع
 // الدعم.», and no input of it exists. The board's subjects are not in the contract, so they are left
 // out (the owner's rule); `published` is not drawn here.
 //
@@ -17,6 +17,7 @@
 import {
   BIO_MAX_LENGTH,
   displayName as displayNameSchema,
+  QUALIFICATION_MAX_LENGTH,
   teacherProfileUpdateInput,
   YEARS_TEACHING_MAX,
   yearsTeaching,
@@ -87,6 +88,7 @@ export function ProfileEditor() {
     description.success &&
     nextYears !== undefined;
   const bioTooLong = typedBio.trim().length > BIO_MAX_LENGTH;
+  const qualificationTooLong = typedQualification.trim().length > QUALIFICATION_MAX_LENGTH;
 
   async function save(): Promise<void> {
     if (current === undefined || !description.success || nextYears === undefined) return;
@@ -185,7 +187,16 @@ export function ProfileEditor() {
           >
             <Input value={typedBio} onChangeText={setBio} multiline />
           </Field>
-          <Field label={t('teacher.profile.qualificationType')}>
+          <Field
+            label={t('teacher.profile.qualificationType')}
+            {...(qualificationTooLong
+              ? {
+                  error: t('teacher.profile.qualificationTooLong', {
+                    max: QUALIFICATION_MAX_LENGTH,
+                  }),
+                }
+              : {})}
+          >
             <Input value={typedQualification} onChangeText={setQualification} multiline />
           </Field>
           <Field

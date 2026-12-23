@@ -12,7 +12,8 @@
 // THE CLAIM. A held session (`done` or `student_no_show`: a teacher's or both parties' absence is
 // already owed its make-up) of the assessment, within `assessment_not_held_claim_hours` (48) of its
 // scheduled end by the database's clock read under the locks (admitted before the 48th hour, refused
-// from it), while the programme awaits its offer (once the offer is sent the assessment is settled),
+// from it), while the programme awaits its offer (once the offer is sent the assessment is settled)
+// and the offer's window runs (review 3, L2-3: past it nobody could agree to the claim),
 // once per assessment (rule 91: a programme carries one claim), never while a session dispute of the
 // session is open (read under the session's lock, which a dispute's raising takes before its
 // insert). Refused `CONFLICT` `not_held_once`, `not_held_window_passed`, `not_held_dispute_open`, in
@@ -20,7 +21,9 @@
 // until the answer, and while the claim waits the outcome reads `waiting` (`assessment-outcome.ts`),
 // so the offer's 24 h and the release wait.
 //
-// THE ANSWER. The other party, within `assessment_not_held_answer_hours` (48) of the claim, once:
+// THE ANSWER. The other party, within `assessment_not_held_answer_hours` (48) of the claim and, while
+// the offer is awaited, before its window closes when that is earlier (review 3, L2-3; the `answerBy`
+// every reader says, `answerEndOf`), once:
 // the claimant `not_held_not_yours`, a second answer `not_held_once`, past the window
 // `not_held_window_passed`. `refused`: the answer alone is written; the room's record, the 72 h
 // complaint and the administrator's ruling go on as before. `agreed` (Q-10 (a)): never while a
@@ -31,8 +34,9 @@
 // «ماتمّتش (باتفاق الطرفين)»). A session that moved meanwhile (an administrator's correction) is
 // refused `not_held_window_passed`, nothing written. 006:T029 amended (SRS DEC-118's note of
 // 2026-12-01, the owner's «موافق على كله»; the review session's rule; FR-756's note): `agreed` only
-// while the offer's stage runs, booking's `offerStageOver` under the programme's lock (not sent, not
-// closed, its 24 h not passed); else `not_held_offer_sent`, nothing written. A claim on a `done`
+// while the programme awaits its offer: once it is sent `not_held_offer_sent`, closed or its 24 h
+// passed (booking's `offerWindowClosesAt` under the programme's lock) `not_held_window_passed`,
+// nothing written. A claim on a `done`
 // session no longer holds the outcome (`assessment-outcome.ts`); `refused` stays allowed.
 //
 // THE LOCKS (kernel.md's row; «cancellation accepted»'s, as the make-up's offer needs). `users` (both
@@ -225,7 +229,7 @@ export interface AssessmentNotHeldDependencies {
   /** Booking's side of the programme's columns (`assessment-not-held.port.ts`). */
   readonly assessments: Pick<
     AssessmentSide,
-    'assessmentOf' | 'recordClaim' | 'recordAnswer' | 'offerStageOver'
+    'assessmentOf' | 'recordClaim' | 'recordAnswer' | 'offerWindowClosesAt'
   >;
   readonly settings: SettingsReader;
   /** T028: the agreed session's make-up, offered under the answer's locks. */
@@ -252,6 +256,9 @@ type RefusalReason =
   | 'not_held_session'
   | 'no_claim'
   | 'offer_sent'
+  // Review 3, L2-3: refused `not_held_window_passed`, the log saying which end passed.
+  | 'offer_window_passed'
+  | 'programme_closed'
   | 'session_moved'
   // 002:T247: the new time.
   | 'time_required'
@@ -519,13 +526,14 @@ export function createAssessmentNotHeld({
             facts,
             at,
             claimHours: claimLimit,
+            offerWindowClosesAt: () => assessments.offerWindowClosesAt(tx, locked.terms.id),
             disputeOpen: () => store.disputeOpenOn(tx, session.id),
           });
           if (refused === 'not_held_session') {
             throw refusal(log, ids, 'NOT_FOUND', 'not_held_session');
           }
-          if (refused === 'offer_sent') {
-            throw conflict(log, ids, 'not_held_window_passed', 'offer_sent');
+          if (refused === 'offer_sent' || refused === 'offer_window_passed') {
+            throw conflict(log, ids, 'not_held_window_passed', refused);
           }
           if (refused !== null) throw conflict(log, ids, refused);
           // 002:T247: the new time, read free under the locks before anything is written.
@@ -548,13 +556,15 @@ export function createAssessmentNotHeld({
           if (!claimed) {
             throw new Error('not-held: a claim read absent under its lock was not written');
           }
+          // Read after the claim: one on a `student_no_show` holds the outcome, so the window waits.
+          const offerCloses = await assessments.offerWindowClosesAt(tx, locked.terms.id);
           tell(live, locked);
           done.ids = ids;
           if (requested !== null) done.makeupTimeId = requested.makeupTimeId;
           return {
             sessionId: session.id,
             claimedAt: at.toISOString(),
-            answerBy: answerClosesAtOf(at, requested, answerHours).toISOString(),
+            answerBy: answerEndOf({ at, requested }, answerHours, offerCloses).toISOString(),
           };
         },
       );
@@ -592,22 +602,28 @@ export function createAssessmentNotHeld({
           const agreed = asked.answer === 'agreed';
           const locked = await lockedOf(tx, log, userId, asked.sessionId, agreed);
           const { ids, at } = locked;
-          const { claim } = locked.facts;
+          const { claim, state } = locked.facts;
           if (claim === null || claim.sessionId !== asked.sessionId) {
             throw refusal(log, ids, 'NOT_FOUND', 'no_claim');
           }
           if (claim.by === locked.party) throw conflict(log, ids, 'not_held_not_yours');
           if (claim.answer !== null) throw conflict(log, ids, 'not_held_once');
-          const closesAt = answerClosesAtOf(claim.at, claim.requested, answerHours);
+          // Review 3, L2-3: with the awaited offer's window, asked under the programme's lock; past it
+          // the complaint is the route, nothing written.
+          const closesAt = answerEndOf(
+            claim,
+            answerHours,
+            await assessments.offerWindowClosesAt(tx, locked.terms.id),
+          );
           if (at.getTime() >= closesAt.getTime())
             throw conflict(log, ids, 'not_held_window_passed');
           if (agreed) {
             // 006:T029 amended (SRS DEC-118's note; FR-756's note): only while the programme still
-            // awaits its offer and its 24 h run, asked under the programme's lock at the clock's
-            // instant; past them the complaint is the route, nothing written.
-            if (await assessments.offerStageOver(tx, locked.terms.id, at)) {
-              throw conflict(log, ids, 'not_held_offer_sent');
+            // awaits its offer; «sent» is said only of one that was.
+            if (state === 'closed') {
+              throw conflict(log, ids, 'not_held_window_passed', 'programme_closed');
             }
+            if (state !== 'awaiting_offer') throw conflict(log, ids, 'not_held_offer_sent');
             await refuseWhileDisputed(tx, log, locked);
             if (!(await store.markNotHeldAgreed(tx, asked.sessionId))) {
               throw conflict(log, ids, 'not_held_window_passed', 'session_moved');
@@ -707,7 +723,12 @@ export function createAssessmentNotHeld({
             partiesActive:
               own.accountStatus === 'active' && counterparty?.accountStatus === 'active',
           },
-          { store, at, claimHours },
+          {
+            store,
+            at,
+            claimHours,
+            offerWindowClosesAt: () => assessments.offerWindowClosesAt(tx, terms.id),
+          },
         );
         if (!open) return { times: [], windowDays };
         const times = await redoTimesOf(tx, { terms, sessionId, at });
@@ -732,17 +753,41 @@ export function notHeldAgreedOf(
 }
 
 /**
- * The claim on `sessionId` still waiting at `at`: unanswered and before the answer's window ends
- * (from its end the answer is refused `not_held_window_passed`); null otherwise.
+ * Review 3, L2-3: the instant from which `claim` can no longer be answered: its own close
+ * (`answerClosesAtOf`), or the awaited offer's window's when that is earlier.
+ */
+function answerEndOf(
+  claim: Pick<NotHeldClaim, 'at' | 'requested'>,
+  answerHours: NotHeldAnswerHours,
+  offerWindowClosesAt: Date | null,
+): Date {
+  const own = answerClosesAtOf(claim.at, claim.requested, answerHours);
+  return offerWindowClosesAt !== null && offerWindowClosesAt.getTime() < own.getTime()
+    ? offerWindowClosesAt
+    : own;
+}
+
+/** The offer's stage as a reader of a waiting claim holds it. */
+export interface ClaimOfferStage {
+  readonly state: AssessmentFacts['state'];
+  /** `AssessmentSide.offerWindowClosesAt`. */
+  readonly offerWindowClosesAt: Date | null;
+}
+
+/**
+ * The claim on `sessionId` still waiting at `at`: unanswered, the programme awaiting its offer, and
+ * before the answer's end (from it the answer is refused `not_held_window_passed`); null otherwise.
  */
 export function waitingClaimOf(
   claim: NotHeldClaim | null,
   sessionId: string,
   at: Date,
   answerHours: NotHeldAnswerHours,
+  stage: ClaimOfferStage,
 ): NonNullable<SessionsGetOutput['notHeldClaim']> | null {
   if (claim?.sessionId !== sessionId || claim.answer !== null) return null;
-  const answerBy = answerClosesAtOf(claim.at, claim.requested, answerHours);
+  if (stage.state !== 'awaiting_offer') return null;
+  const answerBy = answerEndOf(claim, answerHours, stage.offerWindowClosesAt);
   if (at.getTime() >= answerBy.getTime()) return null;
   const { requested } = claim;
   return {
@@ -774,6 +819,7 @@ export type ClaimRefusal =
   | 'not_held_session'
   | 'not_held_once'
   | 'offer_sent'
+  | 'offer_window_passed'
   | 'not_held_window_passed'
   | 'not_held_dispute_open';
 
@@ -785,6 +831,8 @@ export interface ClaimCase {
   readonly at: Date;
   /** `assessment_not_held_claim_hours`. */
   readonly claimHours: number;
+  /** `AssessmentSide.offerWindowClosesAt`; asked only when it decides. */
+  readonly offerWindowClosesAt: () => Promise<Date | null>;
   /** Whether a session dispute of the session is open; asked last, only when it decides. */
   readonly disputeOpen: () => Promise<boolean>;
 }
@@ -793,7 +841,7 @@ export interface ClaimCase {
  * The claim's refusal on an assessment session of a party, or null when it is admitted: a held
  * session (`done`, `student_no_show`; a disputed one is refused for its dispute), no claim yet on the
  * assessment (waiting, refused or agreed), the programme awaiting its offer, before the claim hours
- * from the scheduled end, no dispute open.
+ * from the scheduled end and the offer's window's close, no dispute open.
  */
 export async function claimRefusalOf(claim: ClaimCase): Promise<ClaimRefusal | null> {
   const { session, facts } = claim;
@@ -802,6 +850,10 @@ export async function claimRefusalOf(claim: ClaimCase): Promise<ClaimRefusal | n
   if (facts.state !== 'awaiting_offer') return 'offer_sent';
   const closesAt = new Date(addHours(session.scheduledEndAt, claim.claimHours));
   if (claim.at.getTime() >= closesAt.getTime()) return 'not_held_window_passed';
+  const offerCloses = await claim.offerWindowClosesAt();
+  if (offerCloses !== null && claim.at.getTime() >= offerCloses.getTime()) {
+    return 'offer_window_passed';
+  }
   if (session.status === 'disputed' || (await claim.disputeOpen())) return 'not_held_dispute_open';
   return null;
 }
@@ -822,6 +874,7 @@ export async function notHeldClaimOpenOf(
     readonly store: Pick<AssessmentNotHeldStore, 'chainOf' | 'disputeOpenOn'>;
     readonly at: Date;
     readonly claimHours: number;
+    readonly offerWindowClosesAt: ClaimCase['offerWindowClosesAt'];
   },
 ): Promise<boolean> {
   const { session, facts } = asked;
@@ -833,6 +886,7 @@ export async function notHeldClaimOpenOf(
     facts,
     at: reads.at,
     claimHours: reads.claimHours,
+    offerWindowClosesAt: reads.offerWindowClosesAt,
     disputeOpen: () => reads.store.disputeOpenOn(tx, session.id),
   });
   return refused === null;

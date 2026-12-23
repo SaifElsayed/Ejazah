@@ -6,6 +6,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 import { REVIEW } from '../review/queries';
 
 type Api = AdminClient['api'];
@@ -31,10 +32,13 @@ export function useRecordOutage() {
   const queries = useQueryClient();
   return useMutation({
     mutationFn: (input: RecordInput) => client.api.sessions.outages.record.mutate(input),
-    onSuccess: () =>
-      Promise.all([
+    onSuccess: () => {
+      // L7-4: the side list's counts, never waited for.
+      void queries.invalidateQueries({ queryKey: HOME });
+      return Promise.all([
         queries.invalidateQueries({ queryKey: OUTAGES }),
         queries.invalidateQueries({ queryKey: REVIEW }),
-      ]),
+      ]);
+    },
   });
 }

@@ -504,6 +504,7 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
 - [x] T050 The notes sheet's refusals (T043; batch B item 15). `gender_mismatch` and `chat_blocked` get their own words (the student's gender followed) in `TeacherProgrammePanel.tsx`; any other failure stays general. Acceptance: unit.
   - Batch: B, lane H.
   > **Done (batch B, lane H, 2026-12-18).** The notes sheet says `CONFLICT` `gender_mismatch` and `chat_blocked` in `programme.notes.refused.*`, the latter with the teacher's own gender standing for the student's (the two agree whenever that cause is answered, `gender_mismatch` being checked first; the precedent of `programme.notes.teacherCaption`); any other failure stays general. Spec: `assessment-notes.spec.tsx`, the «stays general» case checked by a mutant.
+- [x] T051 The ijazah request after a gender correction (the owner, 2026-12-23, «موافق على الكل، ابدأ التصليحات»; SRS DEC-180; L3-1). A completed programme's ijazah may still be requested: the teacher is told the student's name is withheld and that the certificate will carry it (`studentNameWithheld`, the preview's picture without it); the administrator's page of the request says a gender was corrected. «اليوم» of the teacher gives no name of a student whose gender was corrected, as the lists already did. Recorded, not built: once it is issued, the teacher can open the certificate itself, which carries the name.
 
 ## Dependencies and Execution Order
 

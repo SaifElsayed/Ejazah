@@ -28,7 +28,7 @@ import {
   readSessionDisputeQueue,
   readUserReportQueue,
 } from '../../apps/api/src/modules/moderation/index.js';
-import { readUnmarkedReleaseQueue } from '../../apps/api/src/modules/payments/index.js';
+import { readPayableReleaseQueue } from '../../apps/api/src/modules/payments/index.js';
 import { readReviewQueue } from '../../apps/api/src/modules/sessions/index.js';
 import { readApplicationQueue, setApplication } from '../../apps/api/src/modules/identity/index.js';
 import {
@@ -235,7 +235,7 @@ describe('004:T102: the eight other queues', () => {
     genderFlags: readGenderFlagQueue,
     ijazahRequests: readIjazahRequestQueue,
     programmes: readProgrammeItemQueue,
-    payouts: readUnmarkedReleaseQueue,
+    payouts: readPayableReleaseQueue,
   };
 
   // Older than any row another probe writes, so it is the oldest on the snapshot; the rows that must
@@ -512,6 +512,60 @@ describe('004:T102: the eight other queues', () => {
             cancelledByAdminId: admin,
             cancelReason: 'Probe',
           },
+        ],
+      });
+    });
+    expect(after).toEqual({ open: before.open + 1, oldestAt: OLDEST });
+  });
+
+  // L10-7 (the third deep review): one the page refuses to mark is no work here, and an open case has
+  // its own count.
+  it('payouts: not one withdrawn by the teacher’s dropout, nor one waiting for an open case', async () => {
+    const admin = await makeAdmin(db);
+    const withdrawn = await makeEnrollment(db);
+    const waiting = await makeEnrollment(db);
+    const payable = await makeEnrollment(db);
+    const { before, after } = await around('payouts', async (tx) => {
+      for (const { enrollmentId } of [withdrawn, waiting, payable]) {
+        await tx.$executeRaw`
+          INSERT INTO payments (enrollment_id, gateway, gateway_order_id, gross_piasters, currency,
+                                teacher_share_rate_percent, teacher_share_piasters, status,
+                                expires_at, updated_at)
+          VALUES (${enrollmentId}::uuid, 'fake', ${`probe-order-${enrollmentId}`}, 100000, 'EGP',
+                  70, 70000, 'paid'::payment_status, now(), now())`;
+      }
+      await tx.enrollment.update({
+        where: { id: withdrawn.enrollmentId },
+        data: {
+          snapshotTrack: 'ijazah_track',
+          status: 'cancelled',
+          cancellationReason: 'teacher_suspended',
+        },
+      });
+      const compensation = { kind: 'compensation_case', reason: 'teacher_ended' } as const;
+      await tx.dispute.createMany({
+        data: [
+          {
+            ...compensation,
+            enrollmentId: withdrawn.enrollmentId,
+            status: 'dismissed',
+            resolvedAt: DECIDED_AT,
+            resolutionNotes: 'Probe',
+            resolvedByAdminId: admin,
+          },
+          { ...compensation, enrollmentId: waiting.enrollmentId, status: 'open' },
+        ],
+      });
+      const release = ({ enrollmentId, teacherId }: typeof payable) => ({
+        enrollmentId,
+        teacherUserId: teacherId,
+        amountPiasters: 38_500n,
+      });
+      await tx.teacherShareRelease.createMany({
+        data: [
+          { ...release(withdrawn), milestone: 'ijazah_half', dueAt: LEFT_OUT },
+          { ...release(waiting), milestone: 'recitation_end', dueAt: LEFT_OUT },
+          { ...release(payable), milestone: 'recitation_end', dueAt: OLDEST },
         ],
       });
     });

@@ -16,6 +16,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 import { SETTINGS } from '../settings/queries';
 import type { ExtendSetting } from './words';
 
@@ -61,6 +62,8 @@ export function useProgrammeActions() {
     const answer = await write;
     void queries.invalidateQueries({ queryKey: PROGRAMMES });
     void queries.invalidateQueries({ queryKey: PAYMENTS });
+    // L7-4: the side list's counts.
+    void queries.invalidateQueries({ queryKey: HOME });
     return answer;
   };
   const { programmes } = client.api;

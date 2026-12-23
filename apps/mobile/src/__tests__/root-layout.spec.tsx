@@ -306,7 +306,11 @@ describe('the root layout', () => {
     expect(screen.getAllByRole('tab')).toHaveLength(4);
     // 002:T226: a tapped push opens the student's screens, or the student's centre.
     expect(mockPushTaps).toHaveBeenLastCalledWith({
-      targets: { session: '/(student)/sessions/[id]', enrollment: '/(student)/enrollments/[id]' },
+      targets: {
+        session: '/(student)/sessions/[id]',
+        enrollment: '/(student)/enrollments/[id]',
+        failedPayment: '/(student)/checkout/failed',
+      },
       centre: '/(student)/notifications',
     });
   });

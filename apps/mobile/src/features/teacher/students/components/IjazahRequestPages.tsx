@@ -12,7 +12,7 @@ import { Image, ScrollView, useWindowDimensions, View } from 'react-native';
 
 import { Card, List, ListRow, Note, Spinner, Summary, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
-import { useLocale, useT } from '../../../../i18n';
+import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { useFormatters } from '../../../../lib/formatters';
 import { useTeacherTitle } from '../../../../lib/party';
@@ -48,6 +48,15 @@ export function PictureLoading() {
   );
 }
 
+/** What stands for a name `preview` did not give: withheld from the teacher, or not entered yet. */
+export function missingNameKey({
+  studentNameWithheld,
+}: Pick<IjazahRequestsPreviewOutput, 'studentNameWithheld'>): MessageKey {
+  return studentNameWithheld === true
+    ? 'teacher.ijazahRequest.studentWithheld'
+    : 'teacher.ijazahRequest.studentMissing';
+}
+
 /** One page of the certificate, said to a screen reader by what it grants. */
 export function PagePicture({
   page,
@@ -66,7 +75,7 @@ export function PagePicture({
     <Image
       accessible
       accessibilityLabel={t('teacher.ijazahRequest.previewAlt', {
-        student: certificate.studentName ?? t('teacher.ijazahRequest.studentMissing'),
+        student: certificate.studentName ?? t(missingNameKey(certificate)),
         subject: locale === 'ar' ? subject.nameAr : subject.nameEn,
         riwaya: certificate.riwaya,
         teacher: certificate.teacherName,
@@ -132,7 +141,7 @@ export function PreviewText({
           { label: t('teacher.ijazahRequest.riwaya'), value: riwaya },
           {
             label: t('teacher.ijazahRequest.student'),
-            value: certificate.studentName ?? t('teacher.ijazahRequest.studentMissing'),
+            value: certificate.studentName ?? t(missingNameKey(certificate)),
           },
           {
             label: t('teacher.ijazahRequest.completionDate'),

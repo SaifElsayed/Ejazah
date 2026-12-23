@@ -77,6 +77,15 @@ export {
 } from './sign-in-identity-removal.js';
 
 /**
+ * L3-2 of the third review: an administrator's link to a person's profile photo and its removal
+ * (`users.photoLink`, `users.removePhoto`), bound by the admin module on the kind's transaction.
+ */
+export {
+  createProfilePhotoAdministration,
+  type ProfilePhotoAdministration,
+} from './profile-photo-administration.js';
+
+/**
  * R1 T205 as amended (SRS FR-AUTH-11, DEC-143): the Terms notice. The hourly sweep and its store, which
  * `jobs/mail-terms-notice.ts` builds; when the version in force takes effect, and the panel's outlook
  * of its notice (`settings.list`'s `termsNotice`, the admin module's).
@@ -177,6 +186,7 @@ export interface IdentityServices {
     | 'deleteAccount'
     | 'requestWebCode'
     | 'confirmWebDeletion'
+    | 'graceDays'
     | 'deleteByAdministrator'
     // R1 T206: «إلغاء الحذف» (`account.cancelDeletion`), the administrator's (`users.cancelDeletion`)
     // and the sweep's erasure of one account (`erase-deleted-accounts`).
@@ -475,6 +485,7 @@ export { type SessionPartyRecord, sessionPartiesOf } from './users.repository.js
  */
 export {
   type DirectoryUser,
+  idsWithEmailPrefix,
   userDirectoryPage,
   userRecordOf,
   type UserRecordRow,

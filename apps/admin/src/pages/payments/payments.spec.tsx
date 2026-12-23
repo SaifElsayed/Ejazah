@@ -843,7 +843,13 @@ describe('the programme’s order terms (006:T021)', () => {
 // حق الطالب»), read through the audited `payments.get`; nothing while it is read or when it fails.
 describe('an order’s amount for another page (006:T021)', () => {
   function Probe({ paymentId }: { readonly paymentId: string }) {
-    return <output>{usePaidAmountText(paymentId)}</output>;
+    const { text, failed, retry } = usePaidAmountText(paymentId);
+    return (
+      <>
+        <output>{text}</output>
+        {failed ? <button onClick={retry}>again</button> : null}
+      </>
+    );
   }
 
   it('reads the order and writes its amount in pounds, in both languages', async () => {
@@ -861,12 +867,18 @@ describe('an order’s amount for another page (006:T021)', () => {
     }
   });
 
-  it('writes nothing when the order cannot be read', async () => {
+  it('says when the order cannot be read, and reads it again (L7-5)', async () => {
     const api = fakeApi();
-    api.payments.get.query.mockRejectedValue(refusal('INTERNAL_SERVER_ERROR'));
+    api.payments.get.query.mockRejectedValueOnce(refusal('INTERNAL_SERVER_ERROR'));
     const { view } = renderPiece(() => <Probe paymentId={P3} />, api);
-    await waitFor(() => expect(api.payments.get.query).toHaveBeenCalled());
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    const again = await screen.findByRole('button', { name: 'again' });
     expect(view.container.querySelector('output')?.textContent).toBe('');
+    fireEvent.click(again);
+    await waitFor(() =>
+      expect(view.container.querySelector('output')?.textContent).toBe(
+        formatPounds(piasters(detail.gross_piasters), 'ar'),
+      ),
+    );
+    expect(screen.queryByRole('button', { name: 'again' })).toBeNull();
   });
 });

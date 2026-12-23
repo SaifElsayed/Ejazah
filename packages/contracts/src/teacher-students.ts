@@ -130,6 +130,22 @@ export const teacherTodayOutput = z.object({
   timezone: timeZone,
   sessions: z.array(teacherTodaySession),
   required: z.array(teacherHomeRow).optional(),
+  /**
+   * Review 3, L2-1: the students' claims that the assessment did not happen, each waiting on the
+   * teacher's answer until `answerBy`, the nearest first; absent for none. A field of its own, as the
+   * student's `assessmentClaimWaiting`, never a row kind. Additive (R-API-9).
+   */
+  assessmentClaimsWaiting: z
+    .array(
+      z.object({
+        enrollmentId: z.uuid(),
+        sessionId: z.uuid(),
+        startsAt: z.iso.datetime(),
+        student: listedStudent,
+        answerBy: z.iso.datetime(),
+      }),
+    )
+    .optional(),
   hero: teacherTodayHero.optional(),
   next: teacherTodaySession.optional(),
   upcoming: z.array(teacherTodaySession).max(TODAY_NEXT_SESSIONS).optional(),

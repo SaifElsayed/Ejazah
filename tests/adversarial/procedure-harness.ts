@@ -489,6 +489,8 @@ const BFA =
 const BMW = '006:T041 (B-MW lane e1; SRS §3.14, DEC-125)';
 // 006:T055 to T057 (the country batch): every act on a rate, a country or a discount.
 const PRICING = '006:T055 to T057 (SRS §3.14, §3.6.4)';
+// The third review's L3-2 (the owner's choice of 2026-12-23): a profile photo opened, under the kept files' limit.
+const PHOTO = 'L3-2 of the third review (2026-12-23)';
 // 006:T062: the pounds an order brought, recorded or corrected, under the release mark's limit.
 const RECEIVED = '006:T062 (FR-813; SRS §3.14)';
 
@@ -529,6 +531,8 @@ export const DECLARED_LIMITS: {
     { path: 'cases.openManual', key: 'rate_limit_manual_compensation_case', source: LINE },
     { path: 'sessions.monitor.list', key: 'rate_limit_search', source: SEARCH },
     { path: 'users.list', key: 'rate_limit_search', source: SEARCH },
+    // L3-2 of the third review: a profile photo opened from the record.
+    { path: 'users.photoLink', key: 'rate_limit_kept_document_link', source: PHOTO },
     { path: 'enrollments.releaseSlot', key: 'rate_limit_slot_release', source: FOLLOW_UP },
     { path: 'students.liftBan', key: 'rate_limit_ban_lift', source: FOLLOW_UP },
     { path: 'teachers.liftBan', key: 'rate_limit_ban_lift', source: FOLLOW_UP },

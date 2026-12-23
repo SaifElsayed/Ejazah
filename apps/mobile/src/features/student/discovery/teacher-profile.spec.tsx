@@ -17,7 +17,7 @@ import type { DiscoveryTeacherOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { piasters } from '@ijazah/money';
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, fireEvent, screen } from '@testing-library/react-native';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
 
 import {
@@ -345,6 +345,22 @@ describe('TeacherProfile', () => {
     });
     // The photo is the teacher's: nothing on it changes it.
     expect(screen.queryByText(said('rtl', 'account.photo.remove'))).toBeNull();
+  });
+
+  it('a teacher’s photo that cannot be read: the retry reads the teacher again (PR #185 r3)', async () => {
+    const fresh = 'https://files.ijazah.test/photos/ahmed.jpg?signature=2';
+    mockApi.api.discovery.teacher.query.mockResolvedValue(full);
+    await renderIn('rtl', profile());
+    await screen.findByText(full.displayName);
+    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'account.photo.view') }));
+    const photo = () => screen.queryByRole('image', { name: full.displayName });
+    await fireEvent(photo()!, 'error');
+    expect(photo()).toBeNull();
+    const before = mockApi.api.discovery.teacher.query.mock.calls.length;
+    mockApi.api.discovery.teacher.query.mockResolvedValue({ ...full, photoUrl: fresh });
+    await fireEvent.press(screen.getByRole('button', { name: said('rtl', 'common.action.retry') }));
+    expect(mockApi.api.discovery.teacher.query.mock.calls.length).toBe(before + 1);
+    await waitFor(() => expect(photo()?.props['source']).toEqual({ uri: fresh }));
   });
 
   it('draws the initials for no photo, and no «لا تقييمات بعد» for no review (003:T136 (31))', async () => {

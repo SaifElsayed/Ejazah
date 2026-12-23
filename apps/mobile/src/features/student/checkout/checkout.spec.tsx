@@ -610,6 +610,8 @@ describe('CheckoutExpired (FR-PAYG-6, FR-BOOK-9)', () => {
         expect(screen.queryByText(recitationSummary.teacher.displayName)).toBeNull();
         expect(screen.queryByText(said(direction, 'status.enrollment.cancelled'))).toBeNull();
         expect(screen.queryByText(/payment_expired/)).toBeNull();
+        // L4-3 (deep review 3): nobody asked the gateway, so it is never promised.
+        expect(screen.queryByText(/لم يُخصم|nothing was charged/)).toBeNull();
       },
     );
     expect(mockApi.api.checkout.status.query).toHaveBeenCalledWith({

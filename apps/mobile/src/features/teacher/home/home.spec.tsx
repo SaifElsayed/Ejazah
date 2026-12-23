@@ -545,6 +545,87 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       });
     });
 
+    // Review 3, L2-1 (the owner, 2026-12-23): a student's claim that the assessment did not happen.
+    describe('a student’s «did not happen» claim', () => {
+      const CLAIM = {
+        enrollmentId: DONE.enrollmentId,
+        sessionId: DONE.sessionId,
+        startsAt: DONE.startsAt,
+        student: DONE.student,
+        answerBy: '2026-11-04T22:00:00.000Z',
+      };
+
+      it('one row, worded by the student’s gender, its button opening the session’s page', async () => {
+        jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
+        today().mockResolvedValue(
+          day([NEXT], { hero: HERO, required: [], assessmentClaimsWaiting: [CLAIM] }),
+        );
+        await inBothDirections(home, async (_rendered, direction) => {
+          expect(
+            await screen.findByText(
+              said(direction, 'teacher.today.required.notHeld.title', {
+                name: DONE.student.displayName ?? '',
+                gender: male.gender,
+              }),
+            ),
+          ).toBeTruthy();
+          expect(
+            screen.getByText(
+              said(direction, 'teacher.today.required.due.answer', {
+                when: when(direction, CLAIM.answerBy),
+              }),
+            ),
+          ).toBeTruthy();
+        });
+        await renderIn('rtl', home());
+        expect(
+          await screen.findByText(/^يقول .?عبد الرحمن علي.? إن حلقة التقييم لم تتم$/u),
+        ).toBeTruthy();
+        await fireEvent.press(screen.getByRole('button', { name: 'الرد على الطلب' }));
+        expect(mockPush).toHaveBeenLastCalledWith({
+          pathname: '/(teacher)/sessions/[id]',
+          params: { id: DONE.sessionId },
+        });
+        await cleanup();
+        queries.clear();
+        queries.setQueryData(ME_QUERY_KEY, female);
+        await renderIn('rtl', home());
+        expect(
+          await screen.findByText(/^تقول .?عبد الرحمن علي.? إن حلقة التقييم لم تتم$/u),
+        ).toBeTruthy();
+      });
+
+      it('counts with the others and stands by its deadline, on the home and the page of all', async () => {
+        jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
+        today().mockResolvedValue(
+          day([NEXT], {
+            hero: HERO,
+            required: [OFFER, MOVE, CHANGE],
+            assessmentClaimsWaiting: [CLAIM],
+          }),
+        );
+        await renderIn('rtl', home());
+        expect(
+          await screen.findByRole('link', {
+            name: ar('teacher.today.required.all', { count: 4 }),
+          }),
+        ).toBeTruthy();
+        // Second by its deadline: the offer, the claim, the move; the change is on the page of all.
+        expect(screen.getByRole('button', { name: 'الرد على الطلب' })).toBeTruthy();
+        expect(screen.getByText(ar('teacher.today.required.kind.answer_move'))).toBeTruthy();
+        expect(screen.queryByText(ar('teacher.today.required.kind.answer_time_change'))).toBeNull();
+        await cleanup();
+        await renderIn(
+          'rtl',
+          <QueryClientProvider client={queries}>
+            <RequiredAll />
+          </QueryClientProvider>,
+        );
+        expect(await screen.findByRole('button', { name: 'الرد على الطلب' })).toBeTruthy();
+        expect(screen.getByText(ar('teacher.today.required.kind.answer_time_change'))).toBeTruthy();
+      });
+    });
+
     it('3 rows or fewer: no «عرض الكل»; none: no section', async () => {
       today().mockResolvedValue(day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE] }));
       await renderIn('rtl', home());

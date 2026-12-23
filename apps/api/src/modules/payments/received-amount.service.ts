@@ -10,7 +10,10 @@
 // first), and where the gateway itself said the figure. An unmarked release already written takes the
 // new amount, one conditional update each, so a mark at once wins or loses whole. One that today's facts
 // would not write as it stands (a refund came after it, an excuse was added) is not computed again: the
-// correction is refused. Logs carry ids and the cause, never an amount or a reason.
+// correction is refused. 003:T149 as amended: whether the student had gone on with the teacher when a
+// month's end was written is read off its amount, and the new amount is computed on the same answer, so
+// a renewal paid or cancelled since changes nothing already released. Logs carry ids and the cause,
+// never an amount or a reason.
 import type {
   PayoutsCorrectReceivedInput,
   PayoutsRecordReceivedInput,
@@ -94,6 +97,12 @@ export interface ReceivedAmountsDependencies {
   readonly clock: (tx: Transaction) => Promise<Date>;
 }
 
+/** The releases a correction writes again, and whether the student had gone on when they were written. */
+interface OpenReleases {
+  readonly open: readonly ReleaseRow[];
+  readonly renewed: boolean;
+}
+
 export function createReceivedAmounts({
   settings,
   idempotency,
@@ -138,53 +147,53 @@ export function createReceivedAmounts({
     tx: Transaction,
     { paymentId, enrollmentId }: OrderRef,
     at: PlanAt,
-  ): Promise<readonly ReleaseRow[]> => {
+  ): Promise<OpenReleases> => {
     const [one] = await releasesAmong(tx, [enrollmentId], reads);
-    if (one === undefined) return [];
+    if (one === undefined) return { open: [], renewed: false };
     const paid = linesOf(one, at).some(
       ({ paidAt, orders }) =>
         paidAt !== undefined && orders.some((draw) => draw.paymentId === paymentId),
     );
     if (paid) throw refuse(paymentId, 'CONFLICT', 'release_paid');
     const open = one.written.filter(({ markedAt }) => markedAt === null);
-    const planned = await plannedAgain(tx, enrollmentId, open, at);
-    const same = open.every((row) => {
-      const now = planned.get(row.milestone);
-      return (
-        now?.amount_piasters === row.amount_piasters &&
-        now.topup_piasters === row.topup_piasters &&
-        now.refundTakenOff_piasters === row.refundTakenOff_piasters
-      );
+    const renewed = [false, true].find((answer) => {
+      const planned = plannedAgain(one, { open, renewed: answer }, at);
+      return open.every((row) => {
+        const now = planned.get(row.milestone);
+        return (
+          now?.amount_piasters === row.amount_piasters &&
+          now.topup_piasters === row.topup_piasters &&
+          now.refundTakenOff_piasters === row.refundTakenOff_piasters
+        );
+      });
     });
-    if (!same) throw refuse(paymentId, 'CONFLICT', 'release_fixed');
-    return open;
+    if (renewed === undefined) throw refuse(paymentId, 'CONFLICT', 'release_fixed');
+    return { open, renewed };
   };
 
   /** What the rules would write now in place of `open`, by milestone. */
-  const plannedAgain = async (
-    tx: Transaction,
-    enrollmentId: string,
-    open: readonly ReleaseRow[],
+  const plannedAgain = (
+    one: EnrollmentReleases,
+    { open, renewed }: OpenReleases,
     at: PlanAt,
-  ): Promise<ReadonlyMap<string, PlannedRelease>> => {
-    const [one] = await releasesAmong(tx, [enrollmentId], reads);
-    if (one === undefined) return new Map();
+  ): ReadonlyMap<string, PlannedRelease> => {
     const milestones = new Set<string>(open.map(({ milestone }) => milestone));
     const written = one.facts.written.filter(({ milestone }) => !milestones.has(milestone));
     return new Map(
-      plannedReleases({ ...one.facts, written }, at).map((part) => [part.milestone, part]),
+      plannedReleases({ ...one.facts, written, renewed }, at).map((part) => [part.milestone, part]),
     );
   };
 
   const rewriteOpen = async (
     tx: Transaction,
     { paymentId, enrollmentId }: OrderRef,
-    open: readonly ReleaseRow[],
+    releases: OpenReleases,
     at: PlanAt,
   ): Promise<void> => {
-    const planned = await plannedAgain(tx, enrollmentId, open, at);
-    for (const { id, milestone } of open) {
-      const part = planned.get(milestone);
+    const [one] = await releasesAmong(tx, [enrollmentId], reads);
+    const planned = one === undefined ? undefined : plannedAgain(one, releases, at);
+    for (const { id, milestone } of releases.open) {
+      const part = planned?.get(milestone);
       const amount_piasters = part?.amount_piasters ?? null;
       // A release of nothing is no row (the table's own check), so it cannot be written again as one.
       if (part === undefined || amount_piasters === null) {

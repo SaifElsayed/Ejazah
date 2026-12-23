@@ -3,9 +3,17 @@
 // both directions, both schemes.
 import { describe, expect, it, jest } from '@jest/globals';
 import { fireEvent, screen } from '@testing-library/react-native';
+import { useState } from 'react';
 
 import { tokens } from '../tokens';
-import { colour, inBothDirections, nodesOf, styleOf, unmarked } from './__tests__/harness';
+import {
+  colour,
+  inBothDirections,
+  nodesOf,
+  renderIn,
+  styleOf,
+  unmarked,
+} from './__tests__/harness';
 import { DropRow, FoldRow, Stepper, UploadRow } from './index';
 
 type Rendered = Parameters<typeof nodesOf>[0];
@@ -148,7 +156,14 @@ describe('Stepper (zstp)', () => {
     const change = jest.fn();
     await inBothDirections(
       () => (
-        <Stepper value={24} min={1} max={48} onChange={change} accessibilityLabel="عدد الحلقات" />
+        <Stepper
+          value={24}
+          min={1}
+          max={48}
+          onChange={change}
+          onEmpty={() => undefined}
+          accessibilityLabel="عدد الحلقات"
+        />
       ),
       async (_rendered, direction) => {
         const field = screen.getByLabelText('عدد الحلقات');
@@ -171,7 +186,16 @@ describe('Stepper (zstp)', () => {
   it('reads a number typed in Arabic digits', async () => {
     const change = jest.fn();
     await inBothDirections(
-      () => <Stepper value={1} min={1} max={48} onChange={change} accessibilityLabel="n" />,
+      () => (
+        <Stepper
+          value={1}
+          min={1}
+          max={48}
+          onChange={change}
+          onEmpty={() => undefined}
+          accessibilityLabel="n"
+        />
+      ),
       async () => {
         await fireEvent.changeText(screen.getByLabelText('n'), '٢٤');
       },
@@ -179,10 +203,75 @@ describe('Stepper (zstp)', () => {
     expect(change.mock.calls).toEqual([[24], [24]]);
   });
 
+  // Deep review 3, L10-2: key by key, «24» over a 4 ended on 200, since the 4 could not be deleted.
+  describe('a number typed key by key', () => {
+    const onEmpty = jest.fn();
+    function Counted({ from }: { readonly from: number }) {
+      const [value, setValue] = useState(from);
+      return (
+        <Stepper
+          value={value}
+          min={1}
+          max={200}
+          onChange={setValue}
+          onEmpty={onEmpty}
+          accessibilityLabel="n"
+        />
+      );
+    }
+    const field = () => screen.getByLabelText('n');
+    const shown = () => String(field().props['value']);
+    /** The keyboard adds to, or deletes from, what the field shows. */
+    const key = (digit: string) => fireEvent.changeText(field(), shown() + digit);
+    const erase = () => fireEvent.changeText(field(), shown().slice(0, -1));
+
+    it('the last digit deleted leaves the field empty, then «24» is 24', async () => {
+      await inBothDirections(
+        () => <Counted from={4} />,
+        async () => {
+          onEmpty.mockReset();
+          await erase();
+          expect(shown()).toBe('');
+          expect(onEmpty).toHaveBeenLastCalledWith(true);
+          await key('2');
+          expect(onEmpty).toHaveBeenLastCalledWith(false);
+          await key('4');
+          expect(shown()).toBe('24');
+        },
+      );
+    });
+
+    it('left empty, it shows the number before it again', async () => {
+      await renderIn('rtl', <Counted from={8} />);
+      await erase();
+      expect(shown()).toBe('');
+      await fireEvent(field(), 'blur');
+      expect(shown()).toBe('8');
+      expect(onEmpty).toHaveBeenLastCalledWith(false);
+    });
+
+    it('a button pressed while it is empty steps from the number before it, and shows it', async () => {
+      await renderIn('rtl', <Counted from={8} />);
+      await erase();
+      await fireEvent.press(screen.getByRole('button', { name: 'أكثر' }));
+      expect(shown()).toBe('9');
+      expect(onEmpty).toHaveBeenLastCalledWith(false);
+    });
+  });
+
   it('stops each button at its limit', async () => {
     const change = jest.fn();
     await inBothDirections(
-      () => <Stepper value={1} min={1} max={1} onChange={change} accessibilityLabel="n" />,
+      () => (
+        <Stepper
+          value={1}
+          min={1}
+          max={1}
+          onChange={change}
+          onEmpty={() => undefined}
+          accessibilityLabel="n"
+        />
+      ),
       async (_rendered, direction) => {
         const less = screen.getByRole('button', { name: direction === 'rtl' ? 'أقل' : 'Fewer' });
         const more = screen.getByRole('button', { name: direction === 'rtl' ? 'أكثر' : 'More' });

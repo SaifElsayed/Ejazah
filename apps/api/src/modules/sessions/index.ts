@@ -56,7 +56,7 @@ export {
   readAnswerHours,
   type RedoTime,
 } from './not-held-deadline.js';
-export type { HeldRedoTime } from './assessment-not-held.port.js';
+export type { AssessmentParty, HeldRedoTime } from './assessment-not-held.port.js';
 
 /**
  * T034 (R-209, FR-368, FR-369): an enrollment's sessions, written on the confirmation's

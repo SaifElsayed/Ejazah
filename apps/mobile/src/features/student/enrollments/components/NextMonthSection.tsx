@@ -56,6 +56,7 @@ import {
   useWeeklySwitches,
 } from '../time-requests';
 import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
+import { NotLoaded } from '../../../shared/states';
 import { TimeOptions, useTimeLabel } from './TimeOptions';
 
 /** What the section is doing: reading, choosing times to leave or keep, or a request's steps. */
@@ -374,12 +375,18 @@ function Section({
           </View>
         </View>
       ) : null}
-      {step.kind === 'propose' && options.data !== undefined ? (
+      {step.kind !== 'propose' ? null : options.data === undefined ? (
+        <NotLoaded
+          failed={options.isError}
+          error={options.error}
+          onRetry={() => void options.refetch()}
+        />
+      ) : (
         <TimeOptions
           times={options.data.times}
           onChoose={(slotId) => void act(() => actions.sendNext(step.of, slotId))}
         />
-      ) : null}
+      )}
       {canRequest ? (
         <View style={{ gap: tokens.space['2'] }}>
           {waitUntil === null ? null : (

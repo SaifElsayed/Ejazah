@@ -204,6 +204,7 @@ function store(overrides: Partial<PayoutsStore> = {}): {
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
       offerQuotesOf: async () => new Map(),
+      renewedAmong: async () => new Set(),
       makeupsAmong: async () => new Map(),
     },
     enrollmentIdsOfTeacher: async (_tx, teacherUserId) =>
@@ -1059,6 +1060,7 @@ describe('payouts.addExcused and payouts.cancelExcused (006:T032, DEC-120)', () 
         openMattersAmong: async () => new Set(),
         caseRecordOf: async () => null,
         offerQuotesOf: async () => new Map(),
+        renewedAmong: async () => new Set(),
         makeupsAmong: async () => new Map(),
       },
       lockForExcuse: async (_tx, ids) => void locks.push(ids),

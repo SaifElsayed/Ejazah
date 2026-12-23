@@ -25,7 +25,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { sessionQueryKey } from '../../shared/room';
 
 export const counterOptionsQueryKey = (sessionId: string) =>
@@ -80,10 +80,7 @@ export function useRemedyActions(session: {
   const { client } = useApi();
   const queries = useQueryClient();
   const { sessionId, enrollmentId } = session;
-  const readAgain = () =>
-    queries.invalidateQueries({
-      predicate: (query) => keyHoldsAny(query.queryKey, [sessionId, enrollmentId]),
-    });
+  const readAgain = () => readAgainAfterAct(queries, [sessionId, enrollmentId]);
   async function settle(call: () => Promise<RemedyView>): Promise<RemedyView> {
     let answer: RemedyView;
     try {

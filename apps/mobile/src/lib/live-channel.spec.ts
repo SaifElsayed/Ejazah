@@ -25,6 +25,7 @@ import {
   REREAD_EVERY_MS,
   handChatEvent,
   onChatEvent,
+  readAgainAfterAct,
   Rereads,
   SERVER_END_DELAY_MAX_MS,
   SERVER_END_DELAY_MIN_MS,
@@ -402,10 +403,40 @@ describe('the re-reads after a signal (T065, R-325)', () => {
     rereads.dispose();
   });
 
+  // L6-1 (deep review 3): the function of the person's own act, beside the signal's own rule.
+  it('after an own act reads its screens, the homes and the lists; a session signal reads no list', async () => {
+    const homeKey = ['student', 'home'];
+    const keys = [
+      sessionKey,
+      enrollmentKey,
+      homeKey,
+      todayKey,
+      activeListKey,
+      otherEnrollmentKey,
+      discoveryKey,
+    ];
+    const cache = observing(keys);
+    await advance(0);
+    await readAgainAfterAct(cache.queries, [SESSION_ID, ENROLLMENT_ID]);
+    expect(keys.map(cache.reads)).toEqual([2, 2, 2, 2, 2, 1, 1]);
+    const rereads = new Rereads(cache.queries);
+    rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID });
+    await advance(0);
+    expect(cache.reads(activeListKey)).toBe(2);
+    rereads.dispose();
+  });
+
   // 005:T029 (SRS DEC-142): the bell's count and the open centre follow what may have recorded a row.
   it.each([
-    ['a session signal', (rereads: Rereads) => rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID })],
-    ['an enrollment signal', (rereads: Rereads) => rereads.signal({ type: 'enrollment', enrollmentId: ENROLLMENT_ID })],
+    [
+      'a session signal',
+      (rereads: Rereads) =>
+        rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID }),
+    ],
+    [
+      'an enrollment signal',
+      (rereads: Rereads) => rereads.signal({ type: 'enrollment', enrollmentId: ENROLLMENT_ID }),
+    ],
     ['a (re)start', (rereads: Rereads) => rereads.readOpenLiveScreens()],
   ])('%s reads the notification centre’s count and list again (005:T029)', async (_name, act) => {
     const countKey = ['notifications', 'unreadCount'];
@@ -422,8 +453,15 @@ describe('the re-reads after a signal (T065, R-325)', () => {
   // 003:T150 (decision 12; M12): both homes follow every signal and a (re)start; the first-time
   // home's «معلمون متاحون هذا الأسبوع», which no signal changes, is not read again.
   it.each([
-    ['a session signal', (rereads: Rereads) => rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID })],
-    ['an enrollment signal', (rereads: Rereads) => rereads.signal({ type: 'enrollment', enrollmentId: ENROLLMENT_ID })],
+    [
+      'a session signal',
+      (rereads: Rereads) =>
+        rereads.signal({ type: 'session', sessionId: SESSION_ID, enrollmentId: ENROLLMENT_ID }),
+    ],
+    [
+      'an enrollment signal',
+      (rereads: Rereads) => rereads.signal({ type: 'enrollment', enrollmentId: ENROLLMENT_ID }),
+    ],
     ['a (re)start', (rereads: Rereads) => rereads.readOpenLiveScreens()],
   ])('%s reads both homes again (003:T150)', async (_name, act) => {
     const studentHomeKey = ['student', 'home'];

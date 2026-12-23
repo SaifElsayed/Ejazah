@@ -19,10 +19,10 @@ export function PendingOrderBadge({
   readonly onReport: (enrollmentId: string, report: OrderReport) => void;
 }) {
   const t = useT();
-  const { state, failed, error } = usePendingOrder(enrollmentId, everyMs);
+  const { state, orderFailed, failed, error } = usePendingOrder(enrollmentId, everyMs);
   useEffect(
-    () => onReport(enrollmentId, { state, failed, error }),
-    [onReport, enrollmentId, state, failed, error],
+    () => onReport(enrollmentId, { state, orderFailed, failed, error }),
+    [onReport, enrollmentId, state, orderFailed, failed, error],
   );
   if (state === 'unknown') return null;
   const badge = ORDER_BADGE[state];

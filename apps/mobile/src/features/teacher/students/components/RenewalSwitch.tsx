@@ -30,7 +30,7 @@ import { useApi } from '../../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
-import { keyHoldsAny } from '../../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../../lib/live-channel';
 import { usePartyName } from '../../../../lib/party';
 import { useTeacherProgramme } from '../../programme';
 
@@ -62,9 +62,7 @@ function useSetRenewal(enrollmentId: string) {
       if (errorCodeOf(caught) !== undefined) keyed.current = null;
       throw caught;
     } finally {
-      await queries.invalidateQueries({
-        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
-      });
+      await readAgainAfterAct(queries, [enrollmentId]);
     }
   };
 }

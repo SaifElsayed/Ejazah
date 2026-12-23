@@ -13,7 +13,8 @@
 #   API_SITE          the API's own address, e.g. api.<domain>
 #   WEB_SITE          the public site's address: <domain> itself. Unset, that site answers nobody
 #                     and the other two go on (T269): without the name, Caddy refuses the whole
-#                     file, and a restart would take the API and the panel down with it
+#                     file, and a restart would take the API and the panel down with it. Leave
+#                     the line out; never set it empty: empty, Caddy refuses the whole file too
 #   SENTRY_ORIGIN     the origin the panel's crash reports go to; the one that may be unset
 #   API_UPSTREAM      where Caddy reaches the API: 127.0.0.1:<PORT> on the same host, the API
 #                     container's name and port on a Docker network

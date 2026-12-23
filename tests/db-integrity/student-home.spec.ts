@@ -72,7 +72,7 @@ const store = enrollmentListsStore;
 type SessionStatus = 'scheduled' | 'done' | 'teacher_no_show';
 
 /** One teacher, two students of one gender, each with a confirmed enrollment and what waits on them. */
-async function world(tx: Transaction, { pausedChange = false } = {}) {
+async function world(tx: Transaction, { pausedChange = false, noAnswerTime = false } = {}) {
   async function person(displayName: string): Promise<string> {
     const { id } = await tx.user.create({
       data: {
@@ -237,7 +237,7 @@ async function world(tx: Transaction, { pausedChange = false } = {}) {
   // The teacher's weekly-time change, open, or paused (its window stopped, no answer due).
   await (pausedChange
     ? timeChange(mine, 'teacher', null, hoursFromNow(-1))
-    : timeChange(mine, 'teacher', hoursFromNow(48)));
+    : timeChange(mine, 'teacher', noAnswerTime ? null : hoursFromNow(48)));
   await moveRequest(moved, teacher);
   await owedMakeup(owed, hoursFromNow(24));
 
@@ -295,6 +295,17 @@ describe(
       });
     });
 
+    // Review 3, L2-6: a next-month request has no answer time; it closes when the renewal opens.
+    it('reads a change of the next month, due at the end of the month’s last regular session', async () => {
+      await rolledBack(async (tx) => {
+        const { enrollments } = await world(tx, { noAnswerTime: true });
+        const open = await store.openTimeRequestsOf(tx, [enrollments.mine], 'teacher');
+        expect(open.map(({ enrollmentId, answerDueAt }) => [enrollmentId, answerDueAt])).toEqual([
+          [enrollments.mine, new Date('2026-11-24T13:00:00Z')],
+        ]);
+      });
+    });
+
     it('reads no paused time change (its window stopped, no answer due)', async () => {
       await rolledBack(async (tx) => {
         const { enrollments } = await world(tx, { pausedChange: true });
@@ -321,7 +332,7 @@ describe(
     });
 
     // 004:T106 (decision 7; M7): booking's claim columns, for the home's `assessmentClaimWaiting`.
-    it('reads the teacher’s «did not happen» claim not answered, of the enrollments asked only', async () => {
+    it('reads each party’s «did not happen» claim not answered, of the enrollments asked only', async () => {
       await rolledBack(async (tx) => {
         const { enrollments, sessions } = await world(tx);
         const at = hoursFromNow(-2);
@@ -340,7 +351,7 @@ describe(
           data: claim(sessions.theirNext, 'student'),
         });
         const both = [enrollments.mine, enrollments.theirs];
-        expect(await store.teacherClaimsWaitingOf(tx, both)).toEqual([
+        expect(await store.claimsWaitingOf(tx, both, 'teacher')).toEqual([
           {
             enrollmentId: enrollments.mine,
             claim: {
@@ -355,13 +366,21 @@ describe(
             },
           },
         ]);
-        expect(await store.teacherClaimsWaitingOf(tx, [enrollments.theirs])).toEqual([]);
+        expect(await store.claimsWaitingOf(tx, [enrollments.theirs], 'teacher')).toEqual([]);
+        // Review 3, L2-1: the student's, for the teacher's home.
+        expect(
+          (await store.claimsWaitingOf(tx, both, 'student')).map(({ enrollmentId, claim }) => [
+            enrollmentId,
+            claim.by,
+            claim.sessionId,
+          ]),
+        ).toEqual([[enrollments.theirs, 'student', sessions.theirNext]]);
         await tx.programme.update({
           where: { enrollmentId: enrollments.mine },
           data: { notHeldAnswer: 'refused', notHeldAnsweredAt: hoursFromNow(-1) },
         });
-        expect(await store.teacherClaimsWaitingOf(tx, both)).toEqual([]);
-        expect(await store.teacherClaimsWaitingOf(tx, [])).toEqual([]);
+        expect(await store.claimsWaitingOf(tx, both, 'teacher')).toEqual([]);
+        expect(await store.claimsWaitingOf(tx, [], 'teacher')).toEqual([]);
       });
     });
 

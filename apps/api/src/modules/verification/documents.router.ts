@@ -19,6 +19,9 @@ import {
   usersGetOutput,
   usersListInput,
   usersListOutput,
+  usersPhotoLinkInput,
+  usersPhotoLinkOutput,
+  usersRemovePhotoInput,
   usersRequireIdentityInput,
   usersSetCertificateNameInput,
 } from '@ijazah/contracts/admin';
@@ -193,6 +196,48 @@ export const usersRouter = createAdminRouter({
       before: { identityId: input.identityId, ...removed },
     });
   }),
+
+  // L3-2 of the third review (the owner's choice of 2026-12-23): the person's profile photo opened by one
+  // signed link per press, through identity, under `rate_limit_kept_document_link` (the kept files'
+  // limit, the administrator as subject). Audited `user.photo_viewed` on the person with the reason,
+  // never the photo's key or its link.
+  photoLink: adminProcedure({
+    input: usersPhotoLinkInput,
+    output: usersPhotoLinkOutput,
+    rateLimit: { key: 'rate_limit_kept_document_link', subject: 'caller' },
+  }).mutation(async ({ ctx, input }) => {
+    const link = await ctx.services.users.photoLink(ctx.tx, ctx.administrator.adminId, input);
+    ctx.audit.record({
+      action: 'user.photo_viewed',
+      targetType: 'user',
+      targetId: input.targetUserId,
+      reason: input.reason,
+    });
+    return link;
+  }),
+
+  // L3-2: the photo taken off through identity, keyed on the kind's transaction (`runOn`,
+  // `users.removePhoto`), its file removed once that has committed. The kind's default limit. Audited
+  // `user.photo_removed` on the person with the reason alone, on its first run only. Answers nothing.
+  removePhoto: adminProcedure({ input: usersRemovePhotoInput, output: z.void() }).mutation(
+    async ({ ctx, input }) => {
+      const { replayed } = await ctx.services.users.removePhoto(
+        ctx.tx,
+        ctx.administrator.adminId,
+        input,
+      );
+      if (replayed) {
+        ctx.audit.replayed();
+        return;
+      }
+      ctx.audit.record({
+        action: 'user.photo_removed',
+        targetType: 'user',
+        targetId: input.targetUserId,
+        reason: input.reason,
+      });
+    },
+  ),
 
   // T004 of specs/005-certification (FR-602; ADR 0019 D1; admin-surface.md,
   // `users.setCertificateName`; the note under T004, Q4 (a)): an administrator sets or changes a

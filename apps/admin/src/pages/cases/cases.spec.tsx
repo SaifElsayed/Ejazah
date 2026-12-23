@@ -192,7 +192,7 @@ function fakeApi() {
       openManual: mutation(),
     },
     disputes: { heldFiles: query(), heldFileLink: mutation() },
-    payments: { list: query(), get: query() },
+    payments: { list: query(), get: query(), caseAmount: query() },
     home: { summary: query() },
     auth: { me: query() },
   };
@@ -207,6 +207,7 @@ function fakeApi() {
   });
   api.disputes.heldFiles.query.mockResolvedValue({ files: [] });
   api.payments.list.query.mockResolvedValue({ items: [] });
+  api.payments.caseAmount.query.mockResolvedValue({});
   api.home.summary.query.mockResolvedValue({
     queues: {
       applications: { open: 0, waitingOnApplicant: 0 },

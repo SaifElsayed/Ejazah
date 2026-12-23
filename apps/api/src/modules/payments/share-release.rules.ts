@@ -68,6 +68,12 @@
 // values a session; the absences before it stay the teacher's. 8 × 200 EGP at 70 %, held to the fifth:
 // 700, not 1,120. Never off the half, which counts sessions delivered, nor below nothing, so a half paid
 // is not asked back; the due dates do not move. The platform's addition goes by the same rule.
+// 003:T149 as amended (the owner, 2026-12-23): `recitation_end` takes nothing off for them where the
+// student went on with the same teacher, the next month paid (`renewed`, booking's
+// `wentOnWithTeacherAmong`): 4 lessons at 140, the fourth missed: 560 renewed, 420 not. It is judged
+// where the release is written; one written is never judged again. An ijazah programme has no next
+// month (its months are instalments of the one subscription), so `ijazah_end` and
+// `programme_stopped` keep the rule above.
 // 006:T071 (FR-703): `ijazah_end` of a programme paid by months has no date until its last month exists.
 import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
 import {
@@ -181,6 +187,12 @@ export interface ReleaseFacts {
   readonly coversSuspension: boolean;
   readonly written: readonly WrittenRelease[];
   /**
+   * 003:T149 as amended: the student went on with the same teacher after this recitation month, the next
+   * one paid. Asked only where `recitation_end` is not written and absences would be taken off it
+   * (`asksRenewal`); absent, it is not known to be so.
+   */
+  readonly renewed?: boolean;
+  /**
    * 006:T062 (FR-814): the platform's addition on the whole offer at the frozen rates, the half's base
    * of it; absent where no order has one.
    */
@@ -199,7 +211,7 @@ interface PartOrder extends Omit<ReleaseOrder, 'share_piasters'> {
 
 interface PartFacts extends Pick<
   ReleaseFacts,
-  'enrollment' | 'sessions' | 'caseReasons' | 'caseOpen' | 'coversSuspension'
+  'enrollment' | 'sessions' | 'caseReasons' | 'caseOpen' | 'coversSuspension' | 'renewed'
 > {
   readonly order: PartOrder;
   readonly orders: readonly PartOrder[];
@@ -635,6 +647,24 @@ export function trailingAbsences(sessions: readonly ReleaseSession[]): ReleaseSe
 }
 
 /**
+ * 003:T149 as amended: whether the release at this enrollment's end rests on the student having gone on
+ * with the teacher: a recitation month completed, its end not released, with absences after the last
+ * lesson delivered. No other needs booking's answer.
+ */
+export function asksRenewal({
+  enrollment,
+  sessions,
+  written,
+}: Pick<ReleaseFacts, 'enrollment' | 'sessions' | 'written'>): boolean {
+  return (
+    enrollment.track === 'recitation' &&
+    enrollment.status === 'completed' &&
+    !written.some(({ milestone }) => milestone === 'recitation_end') &&
+    trailingAbsences(sessions).length > 0
+  );
+}
+
+/**
  * The share of the sessions `taken`, each once: a programme's by its own order (`programmePlaces`,
  * R-512, G-3), a package's by its first order ÷ the count.
  */
@@ -805,7 +835,7 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     });
   };
   // 003:T149: an end's release, `left_piasters` less the absences after the last session delivered, which
-  // are known only once the enrollment ended.
+  // are known only once the enrollment ended. As amended: none of a recitation month whose student went on.
   const oweEnd = (
     milestone: ShareReleaseMilestone,
     left_piasters: Piasters,
@@ -813,9 +843,11 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     ended: boolean,
     refundTakenOff_piasters: Piasters,
   ): void => {
-    const absences_piasters = ended
-      ? lowest([shareOfTaken(facts, trailingAbsences(sessions)), left_piasters])
-      : piasters(0);
+    const wentOn = milestone === 'recitation_end' && facts.renewed === true;
+    const absences_piasters =
+      ended && !wentOn
+        ? lowest([shareOfTaken(facts, trailingAbsences(sessions)), left_piasters])
+        : piasters(0);
     const amount_piasters = shareLeft(left_piasters, [absences_piasters], piasters(0));
     owe(milestone, amount_piasters, dueAt, ended, refundTakenOff_piasters, absences_piasters);
   };

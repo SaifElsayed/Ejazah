@@ -43,6 +43,9 @@
 // a teacher's record shows the tracks the teacher is shown on and each ijazah by its riwaya of the
 // list («إجازة برواية …», or that none is set yet) with its status (`TeachingSection`); a student's
 // record answers neither and shows nothing of it.
+// L3-2 of the third review: a live account with a profile photo has «الصورة الشخصية» with «عرض», which
+// opens one short-lived link after a written reason, and «إزالة», which takes the photo off after one
+// (`PhotoSection`); the photo is never drawn here.
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
@@ -60,6 +63,7 @@ import {
   Skeleton,
   TextLink,
 } from '../../design/components';
+import type { IconName } from '../../design/icons';
 import { type MessageKey, useLocale, useT } from '../../i18n';
 import { UserText } from '../../i18n/UserText';
 import { useAdmin } from '../../lib/admin-context';
@@ -147,7 +151,10 @@ type Opened =
   // R1 T206: «إلغاء الحذف».
   | { readonly action: 'cancelDeletion' }
   // R1 T207: «إزالة» on a linked sign-in.
-  | { readonly action: 'removeIdentity'; readonly identity: SignInIdentity };
+  | { readonly action: 'removeIdentity'; readonly identity: SignInIdentity }
+  // L3-2: «عرض» and «إزالة» on the profile photo.
+  | { readonly action: 'viewPhoto' }
+  | { readonly action: 'removePhoto' };
 
 function UserRecordPanel({ record }: { readonly record: UserRecord }) {
   const t = useT();
@@ -164,6 +171,11 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
   // 005:T042: a live student's name on the ijazah, held or not.
   const named = record.role === 'student' && !profile.deleted;
   const payoutsHref = `/payouts?teacher=${record.userId}`;
+  // L7-8: a live teacher's standing is changed on his page of `/applications`.
+  const teacherHref =
+    record.role === 'teacher' && record.verificationStatus !== null && !profile.deleted
+      ? `/applications?teacher=${record.userId}`
+      : undefined;
 
   return (
     <>
@@ -270,6 +282,12 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             </span>
           ) : null}
         </section>
+        {profile.hasPhoto === true ? (
+          <PhotoSection
+            onView={() => setOpened({ action: 'viewPhoto' })}
+            onRemove={() => setOpened({ action: 'removePhoto' })}
+          />
+        ) : null}
         <section className="section">
           <h2 className="group-label">{t('admin.users.detail.account')}</h2>
           <KeyValue
@@ -300,6 +318,19 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
             ]}
           />
         </section>
+        {teacherHref === undefined ? null : (
+          <section className="section">
+            <p className="text-callout">{t('admin.users.record.teacherPageNote')}</p>
+            <span className="self-start">
+              <TextLink
+                label={t('admin.users.record.teacherPageLink')}
+                href={teacherHref}
+                icon={{ name: 'chevron-right' }}
+                onPress={() => void navigate(teacherHref)}
+              />
+            </span>
+          </section>
+        )}
         {record.tracks === undefined && record.ijazahs === undefined ? null : (
           <TeachingSection tracks={record.tracks ?? []} ijazahs={record.ijazahs ?? []} />
         )}
@@ -397,6 +428,19 @@ function UserRecordPanel({ record }: { readonly record: UserRecord }) {
         <RemoveSignInIdentityDialog
           person={{ userId: record.userId, displayName: name }}
           identity={opened.identity}
+          onRemoved={() => void reread()}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {opened?.action === 'viewPhoto' ? (
+        <ViewPhotoDialog
+          person={{ userId: record.userId, displayName: name }}
+          onClose={() => setOpened(null)}
+        />
+      ) : null}
+      {opened?.action === 'removePhoto' ? (
+        <RemovePhotoDialog
+          person={{ userId: record.userId, displayName: name }}
           onRemoved={() => void reread()}
           onClose={() => setOpened(null)}
         />
@@ -499,6 +543,7 @@ function refusalWords(
  */
 function ReasonDialog({
   title,
+  icon = 'rotate-ccw',
   effect,
   reasonLabel,
   confirm,
@@ -510,6 +555,7 @@ function ReasonDialog({
   onClose,
 }: {
   readonly title: string;
+  readonly icon?: IconName;
   readonly effect: string;
   readonly reasonLabel: string;
   readonly confirm: string;
@@ -527,7 +573,7 @@ function ReasonDialog({
   const [failure, setFailure] = useState<ReturnType<typeof errorMessageKey> | undefined>(undefined);
   const action = useMutation({ mutationFn: (trimmed: string) => send(trimmed, idempotencyKey) });
   const trimmed = reason.trim();
-  const leading = <IconTile icon={{ name: 'rotate-ccw' }} tone="primary" />;
+  const leading = <IconTile icon={{ name: icon }} tone="primary" />;
 
   if (action.isSuccess) {
     return (
@@ -728,6 +774,114 @@ function RemoveSignInIdentityDialog({
         'CONFLICT:identityId:only_sign_in_method': 'admin.users.record.signInIdentities.onlyMethod',
         NOT_FOUND: 'admin.users.record.signInIdentities.notFound',
       }}
+      onDone={onRemoved}
+      onClose={onClose}
+    />
+  );
+}
+
+/** L3-2: that the account has a photo, with «عرض» and «إزالة»; the photo itself is not drawn. */
+function PhotoSection({
+  onView,
+  onRemove,
+}: {
+  readonly onView: () => void;
+  readonly onRemove: () => void;
+}) {
+  const t = useT();
+  const title = t('admin.users.record.photo.title');
+  return (
+    <section className="section" aria-label={title}>
+      <h2 className="group-label">{title}</h2>
+      <p className="text-caption tone-muted">{t('admin.users.record.photo.note')}</p>
+      <span className="row wrap gap-2">
+        <Button
+          label={t('admin.users.record.photo.view.button')}
+          accessibilityLabel={t('admin.users.record.photo.view.a11y')}
+          variant="secondary"
+          icon={{ name: 'eye' }}
+          onPress={onView}
+        />
+        <Button
+          label={t('admin.users.record.photo.remove.button')}
+          accessibilityLabel={t('admin.users.record.photo.remove.a11y')}
+          variant="secondary"
+          icon={{ name: 'trash' }}
+          onPress={onRemove}
+        />
+      </span>
+    </section>
+  );
+}
+
+/** L3-2: the refusals both acts on a photo say in their own words. */
+const PHOTO_REFUSALS: Readonly<Record<string, MessageKey>> = {
+  'CONFLICT:photo:no_photo': 'admin.users.record.photo.none',
+  NOT_FOUND: 'admin.users.record.photo.notFound',
+};
+
+/** L3-2: «عرض» (`users.photoLink`): the link opens in its own tab, as a held file's does, and is not kept. */
+function ViewPhotoDialog({
+  person,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.photo.view.title', { name: person.displayName })}
+      icon="eye"
+      effect={t('admin.users.record.photo.view.effect')}
+      reasonLabel={t('admin.users.record.photo.view.reasonLabel')}
+      confirm={t('admin.users.record.photo.view.confirm')}
+      done={t('admin.users.record.photo.view.done')}
+      close={t('admin.users.record.photo.close')}
+      send={async (reason) => {
+        const { url } = await client.api.users.photoLink.mutate({
+          targetUserId: person.userId,
+          reason,
+        });
+        window.open(url, '_blank', 'noopener,noreferrer');
+      }}
+      own={PHOTO_REFUSALS}
+      onDone={() => undefined}
+      onClose={onClose}
+    />
+  );
+}
+
+/** L3-2: «إزالة» (`users.removePhoto`). */
+function RemovePhotoDialog({
+  person,
+  onRemoved,
+  onClose,
+}: {
+  readonly person: { readonly userId: string; readonly displayName: string };
+  readonly onRemoved: () => void;
+  readonly onClose: () => void;
+}) {
+  const t = useT();
+  const { client } = useAdmin();
+  return (
+    <ReasonDialog
+      title={t('admin.users.record.photo.remove.title', { name: person.displayName })}
+      icon="trash"
+      effect={t('admin.users.record.photo.remove.effect')}
+      reasonLabel={t('admin.users.record.photo.remove.reasonLabel')}
+      confirm={t('admin.users.record.photo.remove.confirm')}
+      done={t('admin.users.record.photo.remove.done')}
+      close={t('admin.users.record.photo.close')}
+      send={(reason, idempotencyKey) =>
+        client.api.users.removePhoto.mutate({
+          targetUserId: person.userId,
+          reason,
+          idempotencyKey,
+        })
+      }
+      own={PHOTO_REFUSALS}
       onDone={onRemoved}
       onClose={onClose}
     />

@@ -150,7 +150,7 @@ describe('«تأجيل حلقة التقييم» in one step (st62, te28)', () =
       expect(screen.getByText(said(direction, 'session.assessment.postpone.newTime'))).toBeTruthy();
       expect(
         screen.getByText(
-          said(direction, 'session.assessment.postpone.fromMakeup', {
+          said(direction, 'session.assessment.postpone.fromMakeupAfter', {
             viewer: 'student',
             gender: 'male',
             days: 7,
@@ -210,7 +210,7 @@ describe('«تأجيل حلقة التقييم» in one step (st62, te28)', () =
       await open(direction);
       expect(
         await screen.findByText(
-          said(direction, 'session.assessment.postpone.fromMakeup', {
+          said(direction, 'session.assessment.postpone.fromMakeupAfter', {
             viewer: 'teacher',
             gender: 'male',
             days: 7,

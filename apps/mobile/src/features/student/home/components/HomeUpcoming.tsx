@@ -9,6 +9,7 @@
 // teacher titled, T235); the teacher's time on a line under it only when it differs (FR-393 as
 // amended, the one rule of `zonesShown`). With an offer awaited and nothing ahead, the section stays
 // with its empty state («لا حلقات قادمة الآن»).
+// 002:T273 (the owner's choice أ of 2026-12-23): one session alone is a white card, not a pile's top.
 import type { StudentHomeSession } from '@ijazah/contracts';
 import { localDateIn } from '@ijazah/time';
 import { cityOf } from '@ijazah/time/cities';
@@ -58,6 +59,7 @@ export function HomeUpcoming({
   return (
     <Section title={t('student.home.upcoming.title')}>
       <StackedCards
+        whiteAlone
         cards={sessions.slice(0, UPCOMING_ON_HOME).map((session) => {
           const day = localDateIn(new Date(session.startsAt), zone);
           const lines = [

@@ -1,8 +1,10 @@
 // 002:T233 (diff A G10; frame st30 «الرئيسية والاشتراك بانتظار العرض», `.hwo`): the programme waiting
 // on the teacher's offer, as `enrollments.home` answers it (`awaitingOffer`): the warning hourglass
 // tile, «بانتظار عرض {teacher}» (titled, T235), the instant the offer is due by in the student's zone,
-// and «تفاصيل الاشتراك», which opens the enrollment.
+// and «تفاصيل الاشتراك», which opens the enrollment. Deep review 3 (L10-5): one sentence, true whether
+// the assessment was held, missed or none, by the due instant; none once a kept home's due instant passed.
 import type { EnrollmentsHomeOutput, Gender } from '@ijazah/contracts';
+import { secondsUntil } from '@ijazah/time/calendar';
 
 import { Button, Card, IconTile, Text } from '../../../../design/primitives';
 import { useT } from '../../../../i18n';
@@ -31,15 +33,17 @@ export function AwaitingOffer({
       <Text variant="title-3">
         {t('student.home.awaitingOffer.title', { teacher: teacherName(awaiting.teacher) })}
       </Text>
-      <Text tone="muted">
-        {t('student.home.awaitingOffer.text', {
-          gender,
-          when: t('common.format.dateTime', {
-            date: format.weekdayDate(awaiting.offerDueAt, zone),
-            time: format.time(awaiting.offerDueAt, zone),
-          }),
-        })}
-      </Text>
+      {secondsUntil(awaiting.offerDueAt, new Date()) === 0 ? null : (
+        <Text tone="muted">
+          {t('student.home.awaitingOffer.text', {
+            gender,
+            when: t('common.format.dateTime', {
+              date: format.weekdayDate(awaiting.offerDueAt, zone),
+              time: format.time(awaiting.offerDueAt, zone),
+            }),
+          })}
+        </Text>
+      )}
       <Button
         label={t('student.home.awaitingOffer.details')}
         variant="secondary"

@@ -9,9 +9,10 @@ import type { TeacherTodayOutput, TeacherTodaySession } from '@ijazah/contracts'
 import { addMinutes } from '@ijazah/time';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, screen } from '@testing-library/react-native';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 
 import {
+  colour,
   inBothDirections,
   nodesOf,
   renderIn,
@@ -109,6 +110,16 @@ const day = (
   ...more,
 });
 
+/** The backgrounds of the session cards, each the one holding a date or a time tile. */
+const cardTones = (rendered: Awaited<ReturnType<typeof renderIn>>) =>
+  nodesOf(rendered)
+    .filter(
+      (node) =>
+        styleOf(node)['borderRadius'] === tokens.radius.xl &&
+        JSON.stringify(node).includes(`"minWidth":${tokens.size['date-tile']}`),
+    )
+    .map((node) => styleOf(node)['backgroundColor']);
+
 let queries: QueryClient;
 const home = () => (
   <QueryClientProvider client={queries}>
@@ -177,6 +188,13 @@ describe('the hero (te15, te16)', () => {
       const locale = direction === 'rtl' ? 'ar' : 'en';
       expect(await screen.findByText(translate(locale, 'session.pre.join'))).toBeTruthy();
       expect(screen.getByText(translate(locale, 'student.home.hero.live'))).toBeTruthy();
+      // The glow's frame is there before it lights: made anew by Android, it lost its round corners.
+      const lit = nodesOf(rendered).filter(
+        (node) =>
+          ((styleOf(node)['boxShadow'] as unknown[] | undefined) ?? []).length > 0 &&
+          styleOf(node)['borderRadius'] === tokens.radius.xl,
+      );
+      expect(lit.map(({ props }) => props['collapsable'])).toEqual([false]);
       expect(
         screen.queryByText(translate(locale, 'student.home.hero.joinEarly', { minutes: 2 })),
       ).toBeNull();
@@ -225,6 +243,26 @@ describe('«بقية اليوم» (te15)', () => {
     const rendered = await renderIn('rtl', home());
     expect(await screen.findByText('غياب الطالب')).toBeTruthy();
     expect(textsOf(rendered).some((text) => text.includes('الحلقة 2 من 8'))).toBe(false);
+  });
+});
+
+// The owner's choice أ of 2026-12-23: one session is a white card, two or more the pile.
+describe('one session alone (002:T273)', () => {
+  it('«بقية اليوم» and «مواعيدك القادمة»: white alone, the pile from two', async () => {
+    const days = [
+      [day([ZIAD, HAMZA], { hero: HERO }), 1, 'surface'],
+      [day([ZIAD, HAMZA, MALIK], { hero: HERO }), 2, 'pile-top'],
+      [day([], { next: ZIAD, upcoming: [HAMZA] }), 1, 'surface'],
+      [day([], { next: ZIAD, upcoming: [HAMZA, MALIK] }), 2, 'pile-top'],
+    ] as const;
+    for (const [answer, count, tone] of days) {
+      queries.removeQueries({ queryKey: ['teacher'] });
+      today().mockResolvedValue(answer);
+      const rendered = await renderIn('rtl', home());
+      await waitFor(() => expect(cardTones(rendered)).toHaveLength(count));
+      expect(cardTones(rendered)[0]).toBe(colour('light', tone));
+      await rendered.unmount();
+    }
   });
 });
 

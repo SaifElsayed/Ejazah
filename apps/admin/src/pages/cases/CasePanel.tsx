@@ -25,6 +25,9 @@
 // 006:T065 (FR-813, FR-816, FR-817): what the student is owed in their own currency beside its pounds, the
 // instalment fee in it, and the administration's addition apart. An amount in pounds that rests on an
 // order whose pounds are not recorded is said to be awaited, never drawn as 0.
+// L7-5 of the third review: while the amount is read the section says so; a failed read says so with
+// a retry; and a compensation case is neither resolved nor dismissed before its amount is read, so none
+// is closed as one that owes nothing.
 import type { MoneyAmount } from '@ijazah/contracts';
 import { type Piasters, piasters } from '@ijazah/money';
 import { useQuery } from '@tanstack/react-query';
@@ -142,6 +145,8 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
   const paymentsHref = `/payments?enrollment=${view.paymentsLink.enrollmentId}`;
   // 006:T048's follow-up (2): the paid months whose sessions could not be written.
   const months = view.monthsToGenerate;
+  // L7-5: the same read the amount's section draws; never asked for a complaint.
+  const amountUnread = useCaseAmount(detail.caseId, !isComplaint).data === undefined;
   const closed = () => {
     setOpened(null);
     refresh();
@@ -179,11 +184,13 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
                 <Button
                   label={t('admin.cases.action.resolve')}
                   {...(months === undefined ? {} : { variant: 'secondary' as const })}
+                  disabled={amountUnread}
                   onPress={() => setOpened({ kind: 'resolve' })}
                 />
                 <Button
                   label={t('admin.cases.action.dismiss')}
                   variant="danger"
+                  disabled={amountUnread}
                   onPress={() => setOpened({ kind: 'dismiss' })}
                 />
               </>
@@ -473,17 +480,19 @@ function excusableOf(amount: CaseAmount): ExcusableFigures | undefined {
   };
 }
 
-function useCaseAmount(caseId: string) {
+function useCaseAmount(caseId: string, enabled = true) {
   const { client } = useAdmin();
   return useQuery({
     queryKey: ['cases', 'amount', caseId],
     queryFn: () => client.api.payments.caseAmount.query({ caseId }),
     staleTime: 30_000,
+    enabled,
   });
 }
 
 /**
- * The amount and its parts with their words, and nothing while none is answered. 006:T032: an
+ * The amount and its parts with their words; nothing for a case the read gives no amount. L7-5: a line
+ * while it is read, and the words and a retry when the read fails. 006:T032: an
  * amount that answers this package's cap offers «صرف بعذر» (`onExcuse`, with the cap).
  */
 function CaseAmountSection({
@@ -501,7 +510,31 @@ function CaseAmountSection({
   const t = useT();
   const navigate = useNavigate();
   const locale = useLocale();
-  const amount = useCaseAmount(caseId).data?.amount;
+  const read = useCaseAmount(caseId);
+  if (read.data === undefined) {
+    return (
+      <section className="section" aria-label={t('admin.money.caseAmount.title')}>
+        <h2 className="group-label">{t('admin.money.caseAmount.title')}</h2>
+        {read.isError && !read.isFetching ? (
+          <>
+            <Banner icon={{ name: 'alert-circle' }} tone="danger">
+              {t('admin.money.caseAmount.failed')}
+            </Banner>
+            <span className="self-start">
+              <Button
+                label={t('admin.common.action.retry')}
+                variant="secondary"
+                onPress={() => void read.refetch()}
+              />
+            </span>
+          </>
+        ) : (
+          <p className="text-callout tone-muted">{t('admin.money.caseAmount.loading')}</p>
+        )}
+      </section>
+    );
+  }
+  const { amount } = read.data;
   if (amount === undefined) return null;
   const awaited = amount.egpAwaited === true;
   // An amount that rests on an order whose pounds are not recorded carries 0 (FR-813).

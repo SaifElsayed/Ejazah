@@ -22,7 +22,7 @@ import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-messag
 import { openPage } from '../../../../lib/navigate';
 import { StackScreen } from '../../screen';
 import { useAuthApi } from '../api';
-import { nextCodeAfter } from '../components/parts';
+import { nextCodeAfter, resendWaitOf } from '../components/parts';
 import { setPendingEmail } from '../pending';
 
 export function ForgotPassword() {
@@ -39,12 +39,17 @@ export function ForgotPassword() {
     setInvalid(!emailAddress.safeParse(address).success);
     if (!emailAddress.safeParse(address).success) return;
     setBusy(true);
-    try {
-      const { retryAfterSeconds } = await auth.requestPasswordReset(address);
+    const openCode = (retryAfterSeconds: number) => {
       setPendingEmail(address, undefined, nextCodeAfter(retryAfterSeconds));
       openPage('/(auth)/reset-password');
+    };
+    try {
+      openCode((await auth.requestPasswordReset(address)).retryAfterSeconds);
     } catch (caught: unknown) {
-      setFailure(genericErrorKey(caught, 'common.state.actionError'));
+      const wait = resendWaitOf(caught);
+      // L6-6: the code sent a moment ago still works; only a new one waits.
+      if (wait !== undefined) openCode(wait);
+      else setFailure(genericErrorKey(caught, 'common.state.actionError'));
     } finally {
       setBusy(false);
     }

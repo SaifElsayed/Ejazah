@@ -71,6 +71,12 @@ export const ijazahRequestsPreviewOutput = z.object({
   tariq: z.string().nullable(),
   /** The student's certificate name; null while none is held (FR-602). */
   studentName: z.string().nullable(),
+  /**
+   * Review 3, L3-1: an administrator corrected a party's gender after the programme, so the teacher
+   * is given no name (R-GENDER-1): `studentName` is null whether one is held or not. Absent otherwise.
+   * Additive (R-API-9).
+   */
+  studentNameWithheld: z.literal(true).optional(),
   /** The completion date given, and today's in the teacher's zone as the issue date shown. */
   dates: z.object({ completionDate: calendarDate, issueDate: calendarDate }),
   /**

@@ -15,6 +15,7 @@ import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
 import { certificateStateOf } from '../certificates';
+import { STUDENT_HOME_QUERY_KEY } from '../home/api';
 
 /** What the enrollment shows of its ijazah request. */
 export type StudentRequestState =
@@ -59,7 +60,12 @@ export function useSetCertificateName(): SetCertificateName {
   const { client } = useApi();
   const queries = useQueryClient();
   const keyed = useRef<{ readonly name: string; readonly key: string } | null>(null);
-  const readAgain = () => queries.invalidateQueries({ queryKey: ['student', 'enrollments'] });
+  // L6-1 (deep review 3): the home too, whose «certificateNameWanted» asks for this name.
+  const readAgain = () =>
+    Promise.all([
+      queries.invalidateQueries({ queryKey: ['student', 'enrollments'] }),
+      queries.invalidateQueries({ queryKey: STUDENT_HOME_QUERY_KEY, exact: true }),
+    ]);
   return {
     async set(text) {
       const name = text.trim();

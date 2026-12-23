@@ -166,7 +166,7 @@
     "settings": {
       "title": "Account settings",
       "birthDate": "Date of birth",
-      "lockedNote": "To change your date of birth or gender, contact support."
+      "lockedNote": "To change your gender, contact support."
     },
     "verifyIdentity": {
       "banner": {
@@ -431,9 +431,11 @@
     },
     "file": {
       "nameAndSize": "{name} · {size}",
+      "notPdf": "This file is not a valid PDF. Choose another file.",
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
       "pdf": "PDF",
       "pdfOnly": "PDF only",
+      "pdfUpTo": "PDF only, up to {size}",
       "sizeMb": "{size} MB",
       "uploadedAndSize": "Uploaded · {size} MB"
     },
@@ -994,6 +996,8 @@
         "subtitle": "{track} · {again, select, yes {Booked again} other {Assessment}}",
         "lede": "{gender, select, female {The assessment took place on {date}, and the Muallimah sends her offer before {when}.} other {The assessment took place on {date}, and the Shaykh sends his offer before {when}.}}",
         "ledeAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
+        "ledeMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer before {when}.} other {You missed the assessment session. The Shaykh may still send you his offer before {when}.}}",
+        "ledeLate": "{gender, select, female {The Muallimah's offer is late. The administration is following up.} other {The Shaykh's offer is late. The administration is following up.}}",
         "reserved": "Your reserved times",
         "held": "Your times stay reserved until the offer arrives.",
         "heldAgain": "{gender, select, female {Your times stay reserved until the offer arrives. If she does not send it in time, they are released and nothing is charged.} other {Your times stay reserved until the offer arrives. If he does not send it in time, they are released and nothing is charged.}}"
@@ -1115,6 +1119,7 @@
         "title": "The enrollment offer",
         "lede": "Write the assessment notes for the student, and choose the session length and the number of sessions.",
         "dueBy": "Send the offer by {when}",
+        "late": "The time to send the offer has ended. The administration now decides.",
         "notes": "Assessment notes",
         "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, fluency in recitation, and how much is recited in one session.",
         "notesHintRecitation": "For example: how strong and steady the memorisation is, the kind of mistakes that come most (forgetting, similar verses or tajweed), how quickly the student takes things in, and how much is recited in one session.",
@@ -1208,7 +1213,7 @@
         "agree": "I agree, repeat the session",
         "disagree": "Refuse, the session happened",
         "refused": {
-          "windowPassed": "The time to send this request has passed. Nothing changed.",
+          "windowPassed": "The time to send this request has passed. You can dispute the session’s result before its deadline ends. Nothing changed.",
           "once": "A request that the assessment did not happen was already sent; it can be sent once. Nothing changed.",
           "disputeOpen": "A complaint on this enrollment is open, so the request is not accepted now. Nothing changed."
         },
@@ -1235,7 +1240,8 @@
         "newTime": "Its new time",
         "needs": "The session can be postponed once the new time is chosen and the reason is written.",
         "fromMakeup": "{viewer, select, teacher {From your make-up times} other {{gender, select, female {From the Muallimah's make-up times} other {From the Shaykh's make-up times}}}}, within {days, plural, one {# day} other {# days}}",
-        "noTime": "{viewer, select, teacher {You have no free make-up time} other {{gender, select, female {The Muallimah has no free make-up time} other {The Shaykh has no free make-up time}}}} within {days, plural, one {# day} other {# days}}, so it cannot be postponed now."
+        "fromMakeupAfter": "{viewer, select, teacher {From your make-up times} other {{gender, select, female {From the Muallimah's make-up times} other {From the Shaykh's make-up times}}}}, after its current time and within {days, plural, one {# day} other {# days}} of it",
+        "noTime": "{viewer, select, teacher {You have no free make-up time} other {{gender, select, female {The Muallimah has no free make-up time} other {The Shaykh has no free make-up time}}}} within {days, plural, one {# day} other {# days}} after its current time, so it cannot be postponed now."
       },
       "end": {
         "noTime": "Cancel the assessment: no suitable time",
@@ -1714,7 +1720,7 @@
       "viewEnrollment": "View enrollment"
     },
     "checkoutExpired": {
-      "lede": "The order was cancelled and nothing was charged.",
+      "lede": "The order was cancelled because no payment confirmation reached us. If you were charged, contact support.",
       "startOver": "Start over",
       "title": "Payment time ran out"
     },
@@ -1967,7 +1973,7 @@
       },
       "awaitingOffer": {
         "details": "Subscription details",
-        "text": "The assessment session is done, and {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} by {when}. We will tell you when it arrives.",
+        "text": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}} by {when}. We will tell you when it arrives.",
         "title": "Waiting for {teacher}'s offer"
       },
       "greetingName": "Peace be upon you, {name}",
@@ -2674,6 +2680,7 @@
       },
       "student": "Student's name on the certificate",
       "studentMissing": "The student is asked for it once the request is sent.",
+      "studentWithheld": "The name is not shown to you. It is written on the certificate when it is issued.",
       "title": "Ijazah request",
       "next": "Next: preview",
       "detailsNote": "The student wrote the name; the riwaya and the chain come from your ijazah as the administration verified it. The completion date is the last session’s day, and you can change it.",
@@ -2852,6 +2859,7 @@
       "displayName": "Display name",
       "gender": "Gender",
       "genderHint": "To change it, contact support.",
+      "qualificationTooLong": "The qualification is at most {max} characters.",
       "qualificationType": "Type of qualification",
       "subjectWithRiwaya": "{subject} · {riwaya}",
       "subjects": "Subjects",
@@ -2994,6 +3002,10 @@
         },
         "move": "{student} · session of {fromDate} {fromTime} to {toDate} {toTime}",
         "none": "Nothing needs you right now",
+        "notHeld": {
+          "answer": "Answer the request",
+          "title": "{name} says the assessment session did not happen"
+        },
         "package": "{student} · {track}",
         "session": "{student} · the session of {date}",
         "title": "Needs you"
@@ -3030,6 +3042,7 @@
   },
   "web": {
     "deleteAccount": {
+      "beforeAsking": "If you have an ongoing enrollment or an ijazah request that is not finished, wait until it ends first, or contact support.",
       "brandDone": "Ijazah · Account deletion",
       "brandMark": "I",
       "brandName": "Ijazah",

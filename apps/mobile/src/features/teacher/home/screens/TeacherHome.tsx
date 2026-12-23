@@ -34,7 +34,7 @@ import { NotLoaded, OfflineNotice } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { TEACHER_TODAY_QUERY_KEY, useTeacherToday } from '../api';
 import { DayHeading } from '../components/DayHeading';
-import { RequiredSection } from '../components/RequiredSection';
+import { requiredItems, RequiredSection } from '../components/RequiredSection';
 import { RestOfDay } from '../components/SessionCards';
 import { TodayHero } from '../components/SessionHero';
 import { TEACHER_NOTIFICATIONS_ROUTE } from '../notifications';
@@ -69,7 +69,7 @@ export function TeacherHome({ notice }: { readonly notice?: ReactNode }) {
       {notice}
     </>
   );
-  const required = <RequiredSection rows={day.required ?? []} zone={day.timezone} />;
+  const required = <RequiredSection rows={requiredItems(day)} zone={day.timezone} />;
   const bell = <NotificationBell route={TEACHER_NOTIFICATIONS_ROUTE} />;
   if (day.sessions.length === 0) {
     return (

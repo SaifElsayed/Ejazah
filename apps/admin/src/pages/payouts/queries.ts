@@ -8,6 +8,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 
 import { useAdmin } from '../../lib/admin-context';
 import type { AdminClient } from '../../lib/client';
+import { HOME } from '../home/queries';
 
 type Payouts = AdminClient['api']['payouts'];
 export type PayoutsFilter = Omit<Parameters<Payouts['list']['query']>[0], 'cursor'>;
@@ -44,6 +45,15 @@ export function useTeacherPayouts(teacherUserId: string) {
   });
 }
 
+/** Reads the payouts and the side list's counts (L7-4) again, after a write. */
+function useRereadPayouts() {
+  const queries = useQueryClient();
+  return () => {
+    void queries.invalidateQueries({ queryKey: HOME });
+    return queries.invalidateQueries({ queryKey: PAYOUTS });
+  };
+}
+
 /**
  * «تم الصرف» on one written release of the amount shown, under the key its dialog minted when it opened.
  * 006:T065: read again once settled, a refusal included: it says the page was behind.
@@ -53,21 +63,21 @@ export function useMarkPaid(
   idempotencyKey: string,
 ) {
   const { client } = useAdmin();
-  const queries = useQueryClient();
+  const reread = useRereadPayouts();
   return useMutation({
     mutationFn: () => client.api.payouts.mark.mutate({ ...release, idempotencyKey }),
-    onSettled: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+    onSettled: reread,
   });
 }
 
 /** «التراجع عن الصرف» on one marked release, with its reason, under the key its sheet minted. */
 export function useUnmarkPaid(releaseId: string, idempotencyKey: string) {
   const { client } = useAdmin();
-  const queries = useQueryClient();
+  const reread = useRereadPayouts();
   return useMutation({
     mutationFn: (reason: string) =>
       client.api.payouts.unmark.mutate({ releaseId, reason, idempotencyKey }),
-    onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+    onSuccess: reread,
   });
 }
 
@@ -77,21 +87,21 @@ export function useUnmarkPaid(releaseId: string, idempotencyKey: string) {
  */
 export function useAddExcused(enrollmentId: string, idempotencyKey: string) {
   const { client } = useAdmin();
-  const queries = useQueryClient();
+  const reread = useRereadPayouts();
   return useMutation({
     mutationFn: (asked: { readonly amount_piasters: Piasters; readonly reason: string }) =>
       client.api.payouts.addExcused.mutate({ enrollmentId, ...asked, idempotencyKey }),
-    onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+    onSuccess: reread,
   });
 }
 
 /** 006:T032 (the owner's (b)): the cancel of an unmarked excused release, with its reason. */
 export function useCancelExcused(releaseId: string, idempotencyKey: string) {
   const { client } = useAdmin();
-  const queries = useQueryClient();
+  const reread = useRereadPayouts();
   return useMutation({
     mutationFn: (reason: string) =>
       client.api.payouts.cancelExcused.mutate({ releaseId, reason, idempotencyKey }),
-    onSuccess: () => queries.invalidateQueries({ queryKey: PAYOUTS }),
+    onSuccess: reread,
   });
 }

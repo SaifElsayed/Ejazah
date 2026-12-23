@@ -43,6 +43,10 @@
 // asked before the wait between codes ends (T194; or the lockout or the daily cap, T203) is the
 // code step again with the wait in hours, minutes and seconds, the same for every address, and
 // writes and mails nothing.
+//
+// BEFORE ANYTHING IS ASKED (L8-4, the third deep review; Google Play's rule for this page): the email
+// step says that a running subscription or an unfinished ijazah request stops the deletion, with the
+// support address, and names the grace's days from the setting, so nobody spends a code to learn it.
 import { emailAddress, oneTimeCode } from '@ijazah/contracts';
 import { addSeconds, wholeHoursSince } from '@ijazah/time';
 import { z } from 'zod';
@@ -65,8 +69,8 @@ export const DELETE_ACCOUNT_CONFIRM_PATH = '/delete-account/confirm';
 
 /** What the pages are built over. */
 export interface DeleteAccountRouteDependencies {
-  readonly deletion: Pick<DeletionService, 'requestWebCode' | 'confirmWebDeletion'>;
-  /** The support address the done page names, from the configuration (FR-145). */
+  readonly deletion: Pick<DeletionService, 'requestWebCode' | 'confirmWebDeletion' | 'graceDays'>;
+  /** The support address the email step and the done page name, from the configuration (FR-145). */
   readonly supportEmail: string;
   /** The process's limiter, for the address-keyed one-time-code limits (public-pages.md). */
   readonly rateLimiter: Pick<RateLimiter, 'check'>;
@@ -180,7 +184,11 @@ function timeline(lang: Locale, emailDone: boolean): SafeHtml {
 }
 
 /** `DeleteAccountWeb`: the intro, the timeline, the email field; the field in error when told. */
-function emailStep(lang: Locale, invalid?: { readonly email: string }): WebResponse {
+function emailStep(
+  lang: Locale,
+  facts: { readonly graceDays: number; readonly supportEmail: string },
+  invalid?: { readonly email: string },
+): WebResponse {
   const copy = copyOf(lang);
   const text = copy.web.deleteAccount;
   const input =
@@ -229,7 +237,16 @@ function emailStep(lang: Locale, invalid?: { readonly email: string }): WebRespo
         </form>
         <div class="banner banner--info">
           ${infoIcon}
-          <p class="grow">${text.grace.info}</p>
+          <p class="grow">
+            ${text.grace.info} ${fill(text.grace.days, { days: String(facts.graceDays) })}
+          </p>
+        </div>
+        <div class="banner banner--info">
+          ${infoIcon}
+          <p class="grow">
+            ${text.beforeAsking}
+            <span class="ltr">${facts.supportEmail}</span>
+          </p>
         </div>
         <button type="submit" form="delete-account" class="btn btn--danger btn--block push">
           ${text.sendCode}
@@ -484,9 +501,12 @@ export function deleteAccountRoutes({
   supportEmail,
   rateLimiter,
 }: DeleteAccountRouteDependencies): Readonly<Record<string, WebRoute>> {
+  const firstStep = async (lang: Locale, invalid?: { readonly email: string }) =>
+    emailStep(lang, { graceDays: await deletion.graceDays(), supportEmail }, invalid);
+
   const requestCode = async ({ lang, form, clientAddress }: WebRequest): Promise<WebResponse> => {
     const email = emailOf(form);
-    if (!emailAddress.safeParse(email).success) return emailStep(lang, { email });
+    if (!emailAddress.safeParse(email).success) return firstStep(lang, { email });
     // Each step's path is its fixed name in a refusal's record (T062); each address is an
     // identifier. The client's address first (T172), so a refused call spends none of the budget.
     await rateLimiter.check(
@@ -545,7 +565,7 @@ export function deleteAccountRoutes({
     [DELETE_ACCOUNT_PATH]: {
       methods: ['GET', 'POST'],
       handle: (request) =>
-        request.method === 'POST' ? requestCode(request) : emailStep(request.lang),
+        request.method === 'POST' ? requestCode(request) : firstStep(request.lang),
     },
     [DELETE_ACCOUNT_CONFIRM_PATH]: { methods: ['POST'], handle: confirm },
   };

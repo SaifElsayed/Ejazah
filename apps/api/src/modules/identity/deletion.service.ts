@@ -358,7 +358,7 @@ export class DeletionService {
    * deletion asks again under the account's lock, so a matter opened meanwhile still refuses it.
    */
   async deletionCheck(userId: string): Promise<DeletionCheckOutput> {
-    const graceDays = await this.#graceDays();
+    const graceDays = await this.graceDays();
     return this.#transactions.run(async (tx) => ({
       refusal: await this.#openMatterOwn(tx, userId),
       erasesAt: erasesAtOf(await clockTimestamp(tx), graceDays),
@@ -428,7 +428,7 @@ export class DeletionService {
    * deletion's was. Whether it erased.
    */
   async eraseDue(userId: string): Promise<boolean> {
-    const graceDays = await this.#graceDays();
+    const graceDays = await this.graceDays();
     const at = this.#now();
     const live = this.#liveList();
     let erased: ErasureSnapshot | null;
@@ -458,7 +458,8 @@ export class DeletionService {
     return true;
   }
 
-  async #graceDays(): Promise<number> {
+  /** L8-4: read by the web page's first step too, which names the days before anything is asked. */
+  async graceDays(): Promise<number> {
     return this.#dependencies.settings.read(DELETION_GRACE_SETTING, graceDaysSchema);
   }
 
@@ -571,7 +572,7 @@ export class DeletionService {
       if (error instanceof DomainError && error.code === 'CODE_INVALID') return null;
       throw error;
     }
-    const graceDays = await this.#graceDays();
+    const graceDays = await this.graceDays();
     const owner = await this.#accounts.findByEmail(address);
     if (owner === null) return { graceDays };
     const closed = await this.#transactions.run((tx) => this.#closeOwn(tx, owner.userId));

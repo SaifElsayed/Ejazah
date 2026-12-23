@@ -48,7 +48,7 @@ import {
   programmeMarkersOver,
   studentEnrollmentOf,
   studentEnrollmentsOf,
-  type WaitingTeacherClaim,
+  type WaitingClaim,
   teacherStudentOf,
   teacherHomeOf,
   teacherStudentsOf,
@@ -187,6 +187,8 @@ function storeOf(
     sessions?: Record<string, readonly EnrollmentSessionRow[]>;
     day?: readonly DaySession[];
     names?: Record<string, string>;
+    /** 005:T044: the accounts of the other gender than the reader's (an administrator's correction). */
+    otherGender?: readonly string[];
     matches?: readonly string[];
     timezone?: string | null;
     /** 004:T021: the session ids with a request pending. */
@@ -221,8 +223,8 @@ function storeOf(
     choiceCloses?: Record<string, Date>;
     /** R3 integration (Q-D1 (a)): each month open to pay by hand now, by its due point. */
     monthPayments?: Record<string, Date>;
-    /** 004:T106: the teacher's «did not happen» claims not answered, as booking's columns hold them. */
-    teacherClaims?: readonly WaitingTeacherClaim[];
+    /** 004:T106: the «did not happen» claims not answered, as booking's columns hold them. */
+    claims?: readonly WaitingClaim[];
   } = {},
 ): { store: EnrollmentListsStore; asked: Asked } {
   const asked: Asked = {
@@ -270,7 +272,8 @@ function storeOf(
     namesOf: async (_tx, ids) =>
       new Map(ids.flatMap((id) => (data.names?.[id] ? [[id, data.names[id]]] : []))),
     // 005:T044: one gender; the other is the database's (`programme-pair.spec.ts`).
-    otherGenderAmong: async () => new Set(),
+    otherGenderAmong: async (_tx, _userId, otherIds) =>
+      new Set(otherIds.filter((id) => (data.otherGender ?? []).includes(id))),
     subjectsOf: async (_tx, ids) => new Map(ids.map((id) => [id, { ...subject, id }])),
     namePrefixMatches: async (_tx, candidates, typed) => {
       asked.prefix.push({ candidates, typed });
@@ -374,9 +377,11 @@ function storeOf(
           return closes === undefined ? [] : [[id, closes] as const];
         }),
       ),
-    // 004:T106: of the enrollments asked, the teacher's claims not answered.
-    teacherClaimsWaitingOf: async (_tx, enrollmentIds) =>
-      (data.teacherClaims ?? []).filter(({ enrollmentId }) => enrollmentIds.includes(enrollmentId)),
+    // 004:T106: of the enrollments asked, that party's claims not answered.
+    claimsWaitingOf: async (_tx, enrollmentIds, by) =>
+      (data.claims ?? []).filter(
+        ({ enrollmentId, claim }) => enrollmentIds.includes(enrollmentId) && claim.by === by,
+      ),
     // R3 integration (Q-D1 (a)): the months to pay by hand, by programmes' own rule.
     monthPaymentsOf: async (_tx, enrollmentIds) => {
       asked.monthPayments.push(enrollmentIds);
@@ -2042,7 +2047,7 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
   // 004:T106 (decision 7; M7): a field of its own, as T047's, never a row kind (an installed app
   // stops at a kind it does not know); the window is `assessment_not_held_answer_hours`, sessions' own.
   describe('004:T106: the teacher’s claim that the assessment did not happen, waiting on the student', () => {
-    const claim = (hoursAgo: number, of: Partial<WaitingTeacherClaim['claim']> = {}) => ({
+    const claim = (hoursAgo: number, of: Partial<WaitingClaim['claim']> = {}) => ({
       enrollmentId: E1,
       claim: {
         by: 'teacher' as const,
@@ -2054,12 +2059,23 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
         ...of,
       },
     });
-    const homeWith = (teacherClaims: readonly WaitingTeacherClaim[]) =>
+    const AWAITING: HomeProgrammeRow = {
+      state: 'awaiting_offer',
+      payByAt: null,
+      offerDueAt: null,
+      assessmentKind: 'paid',
+    };
+    const homeWith = (
+      claims: readonly WaitingClaim[],
+      programme: HomeProgrammeRow = AWAITING,
+      held = DONE,
+    ) =>
       storeOf({
         active: [row(E1)],
-        sessions: { [E1]: [DONE, UNDER_WAY] },
+        sessions: { [E1]: [held, UNDER_WAY] },
         names: { [TEACHER]: 'أحمد سالم' },
-        teacherClaims,
+        homeProgrammes: { [E1]: programme },
+        claims,
       });
 
     it('names the claim, its session and until when the student may answer', async () => {
@@ -2087,6 +2103,26 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
       }
     });
 
+    // Review 3, L2-3: answered inside the offer's window only.
+    it('says the offer’s window’s end when it is earlier; none from it, once sent, or on a disputed session', async () => {
+      const homeOf = async (...asked: Parameters<typeof homeWith>) =>
+        (await studentHomeOf(tx, homeWith(...asked).store, STUDENT, HOME_CLOCK, WINDOWS))
+          .assessmentClaimWaiting;
+      const due = hoursFromNow(5);
+      expect((await homeOf([claim(2)], { ...AWAITING, offerDueAt: due }))?.answerBy).toBe(
+        due.toISOString(),
+      );
+      expect(await homeOf([claim(2)], { ...AWAITING, offerDueAt: NOW })).toBeUndefined();
+      expect(await homeOf([claim(2)], { ...AWAITING, state: 'offered' })).toBeUndefined();
+      const disputed = { ...DONE, status: 'disputed' as const };
+      expect(await homeOf([claim(2)], AWAITING, disputed)).toBeUndefined();
+      // A claim on a `student_no_show` holds the outcome: the offer's time does not end it.
+      const absent = { ...DONE, status: 'student_no_show' as const };
+      expect((await homeOf([claim(2)], { ...AWAITING, offerDueAt: NOW }, absent))?.answerBy).toBe(
+        '2026-11-12T10:00:00.000Z',
+      );
+    });
+
     it('answers none on a paused enrollment (004:T074: it shows nothing)', async () => {
       const { store } = storeOf({
         active: [row(E1)],
@@ -2101,7 +2137,8 @@ describe('003:T137: the student’s home (FR-390, FR-415, FR-416)', () => {
             },
           ],
         },
-        teacherClaims: [claim(2)],
+        homeProgrammes: { [E1]: AWAITING },
+        claims: [claim(2)],
       });
       const home = await studentHomeOf(tx, store, STUDENT, HOME_CLOCK, WINDOWS);
       expect(home).not.toHaveProperty('assessmentClaimWaiting');
@@ -2542,6 +2579,104 @@ describe('003:T139: the teacher’s «اليوم» (FR-391, FR-415)', () => {
       '2026-11-13T12:00:00.000Z',
       '2026-11-14T12:00:00.000Z',
     ]);
+  });
+
+  // Review 3, L3-1: the lists' rule (005:T044) on the day too.
+  it('names no student whose gender was corrected, on the day', async () => {
+    const { store } = storeOf({
+      active: [row(E1)],
+      sessions: { [E1]: DAY },
+      day: dayOf(DAY),
+      names: NAMES,
+      otherGender: [STUDENT],
+    });
+    const today = await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS);
+    expect(new Set(today.sessions.map(({ student }) => student.displayNameOrNull))).toEqual(
+      new Set([null]),
+    );
+    expect(today.hero?.student.displayNameOrNull).toBeNull();
+    expect(JSON.stringify(today)).not.toContain(NAMES[STUDENT]);
+  });
+
+  // Review 3, L2-1 (the owner, 2026-12-23): the students' claims that the assessment did not happen,
+  // waiting on the teacher: a field of its own, as the student's `assessmentClaimWaiting`.
+  describe('the students’ claims waiting on the teacher', () => {
+    const HELD = session(1, '2026-11-09T12:00:00Z', 'done');
+    const claim = (
+      enrollmentId: string,
+      hoursAgo: number,
+      of: Partial<WaitingClaim['claim']> = {},
+    ): WaitingClaim => ({
+      enrollmentId,
+      claim: {
+        by: 'student',
+        at: hoursFromNow(-hoursAgo),
+        reason: 'لم يحضر المعلم',
+        sessionId: HELD.id,
+        answer: null,
+        answeredAt: null,
+        ...of,
+      },
+    });
+    const programme = (change: Partial<HomeProgrammeRow> = {}): HomeProgrammeRow => ({
+      state: 'awaiting_offer',
+      payByAt: null,
+      offerDueAt: hoursFromNow(1),
+      assessmentKind: 'paid',
+      ...change,
+    });
+    const waitingOf = async (data: Parameters<typeof storeOf>[0]) => {
+      const { store } = storeOf({
+        active: [row(E1), row(E2, { studentUserId: OTHER_STUDENT })],
+        sessions: { [E1]: [HELD], [E2]: [HELD] },
+        day: [],
+        names: NAMES,
+        homeProgrammes: { [E1]: programme(), [E2]: programme() },
+        ...data,
+      });
+      return (await teacherHomeOf(tx, store, TEACHER, CLOCK, WINDOWS)).assessmentClaimsWaiting;
+    };
+
+    it('answers each with its student, its session and until when, the nearest first, on a day with sessions or none', async () => {
+      const claims = [claim(E1, 2), claim(E2, 3)];
+      const homeProgrammes = {
+        [E1]: programme({ offerDueAt: hoursFromNow(5) }),
+        [E2]: programme({ offerDueAt: hoursFromNow(1) }),
+      };
+      const expected = [
+        {
+          enrollmentId: E2,
+          sessionId: HELD.id,
+          startsAt: HELD.startsAt.toISOString(),
+          student: studentOf(OTHER_STUDENT, 'زياد حسن'),
+          answerBy: hoursFromNow(1).toISOString(),
+        },
+        {
+          enrollmentId: E1,
+          sessionId: HELD.id,
+          startsAt: HELD.startsAt.toISOString(),
+          student: studentOf(STUDENT, 'يوسف علي'),
+          answerBy: hoursFromNow(5).toISOString(),
+        },
+      ];
+      expect(await waitingOf({ claims, homeProgrammes })).toEqual(expected);
+      expect(await waitingOf({ claims, homeProgrammes, day: dayOf(DAY) })).toEqual(expected);
+    });
+
+    it('answers none once an agreement would be refused, and none for his own claim or an answered one', async () => {
+      const gone: Parameters<typeof storeOf>[0][] = [
+        {},
+        { claims: [claim(E1, 2)], homeProgrammes: { [E1]: programme({ state: 'offered' }) } },
+        { claims: [claim(E1, 2)], homeProgrammes: { [E1]: programme({ state: 'closed' }) } },
+        { claims: [claim(E1, 2)], homeProgrammes: { [E1]: programme({ offerDueAt: NOW }) } },
+        { claims: [claim(E1, 48)], homeProgrammes: { [E1]: programme({ offerDueAt: null }) } },
+        { claims: [claim(E1, 2)], sessions: { [E1]: [{ ...HELD, status: 'disputed' }] } },
+        { claims: [claim(E1, 2, { by: 'teacher' })] },
+        { claims: [claim(E1, 2, { answer: 'refused', answeredAt: NOW })] },
+      ];
+      for (const data of gone) expect(await waitingOf(data)).toBeUndefined();
+      expect(await waitingOf({ claims: [claim(E1, 2)] })).toHaveLength(1);
+    });
   });
 
   describe('«مطلوب منك»', () => {

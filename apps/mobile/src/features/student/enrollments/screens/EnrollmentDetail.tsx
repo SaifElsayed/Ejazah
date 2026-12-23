@@ -303,6 +303,12 @@ export function EnrollmentDetail() {
   );
 }
 
+/** Opens the enrollment's chat; undefined while it cannot be reached. */
+function chatOf({ enrollmentId, status }: EnrollmentsGetOutput): (() => void) | undefined {
+  if (!chatReachable(status)) return undefined;
+  return () => openPage({ pathname: STUDENT_CHAT_ROUTE, params: { id: enrollmentId } });
+}
+
 /**
  * «المحادثة» while the chat is reached, and «تغيير الموعد» on a confirmed enrollment not paused: the
  * next session's move request while its switch is on and, on a programme, the weekly times with their
@@ -324,15 +330,7 @@ function Buttons({
   return (
     <>
       <DetailButtons
-        onChat={
-          chatReachable(enrollment.status)
-            ? () =>
-                openPage({
-                  pathname: STUDENT_CHAT_ROUTE,
-                  params: { id: enrollment.enrollmentId },
-                })
-            : undefined
-        }
+        onChat={chatOf(enrollment)}
         change={{
           ...(confirmed && moveOn && next !== undefined
             ? {
@@ -537,7 +535,10 @@ function ProgrammePage({
   const times = useTimeRequest(enrollment.enrollmentId, true).data?.times?.filter(
     ({ heldUntil }) => heldUntil === null,
   );
-  const held = enrollment.sessions.filter(({ status }) => status === 'done').at(-1);
+  // The assessment as it ended, a make-up after the one it stands for.
+  const taken = enrollment.sessions.findLast(
+    ({ status }) => status === 'done' || status === 'student_no_show',
+  );
   return (
     <ProgrammeScreen
       page={page}
@@ -556,8 +557,13 @@ function ProgrammePage({
           time: format.wallClock(time.startTimeLocal),
         }),
       )}
-      assessedAt={held?.startsAt ?? null}
+      assessment={
+        taken === undefined
+          ? null
+          : { startsAt: taken.startsAt, missed: taken.status === 'student_no_show' }
+      }
       clock={enrollment.next ?? enrollment.last}
+      onChat={chatOf(enrollment)}
       more={
         page === 'offer' ? (
           // 006:T049: the pair's notes as the teacher last edited them, when they differ from the offer's.

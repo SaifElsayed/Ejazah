@@ -95,7 +95,7 @@ import {
   NO_TIME_CANCEL_DAYS_SETTING,
   noProgrammeCardYet,
   noTimeCancelOpensAtFor,
-  offerStageOverAt,
+  offerWindowClosesAtOf,
   type ProgrammeCloseDependencies,
   returnUnheldFreeAssessment,
 } from './programme-close.service.js';
@@ -273,10 +273,10 @@ export function createEnrollmentSide({
     recordAnswer: (tx, id, answer, at) => recordNotHeldAnswer(tx, id, answer, at),
     // 002:T247: the new times waiting claims ask for, read by the make-up times' one reading.
     heldRedoTimesAmong: (tx, parties, window) => heldRedoTimesAmong(tx, parties, window),
-    // 006:T029 amended (B-FA lane k; FR-756's note): the «agreed» answer's stage, by
-    // `programme.offer`'s own rules, under the caller's lock on the programme's row.
-    offerStageOver: async (tx, id, at) =>
-      offerStageOverAt(tx, id, at, {
+    // 006:T029 amended (B-FA lane k; FR-756's note; review 3, L2-3): the offer's window, by
+    // `programme.offer`'s own rules.
+    offerWindowClosesAt: async (tx, id) =>
+      offerWindowClosesAtOf(tx, id, {
         offerHours: await settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
         answerHours: await answerHoursOf(settings),
       }),

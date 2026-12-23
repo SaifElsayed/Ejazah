@@ -607,6 +607,16 @@ describe('preview and get (T006)', () => {
     expect(w.store.calls).not.toContain('lock credential');
   });
 
+  // Review 3, L3-1 (the owner, 2026-12-23): the request stays open to him, with no name of the student.
+  it('gives no name once a party’s gender was corrected, and says so; the send is still taken', async () => {
+    const w = world();
+    w.store.studentGender = w.store.teacherGender === 'male' ? 'female' : 'male';
+    const answer = await w.service.preview(TEACHER, INPUT);
+    expect(answer).toMatchObject({ studentName: null, studentNameWithheld: true });
+    expect(JSON.stringify(answer)).not.toContain('مريم بنت أحمد');
+    await expect(w.service.checkPreview(TEACHER, INPUT)).resolves.toBeUndefined();
+  });
+
   // 005:T036 (the owner's approval of 2026-12-15): the text shown without the picture says the
   // certificate's own sentences, from the function the certificate prints.
   it.each([

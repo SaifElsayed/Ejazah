@@ -23,11 +23,12 @@ import type { Piasters } from '@ijazah/money';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import { clockTimestamp } from '../../platform/db/db-clock.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { READ_PAGE_SIZE } from '../../platform/db/read-page.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import { reportError } from '../../platform/errors/reporting.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { enrollmentsAmong } from '../booking/index.js';
+import { enrollmentsAmong, wentOnWithTeacherAmong } from '../booking/index.js';
 import { additionOf, offerQuotesOf, type Quote } from '../pricing/index.js';
 import {
   type CaseRecord,
@@ -51,8 +52,10 @@ import {
   type ShareOrderRow,
   shareOrdersAfter,
   shareOrdersOf,
+  unmarkedReleasesAfter,
 } from './share-release.repository.js';
 import {
+  asksRenewal,
   type PlannedRelease,
   plannedReleases,
   programmeRowMissing,
@@ -60,6 +63,7 @@ import {
   type ReleaseFacts,
   type ReleaseSession,
   SUSPENSION_COVERING_END,
+  withheldBy,
 } from './share-release.rules.js';
 
 /** What the releases are computed from, each read on the caller's transaction; faked in a spec. */
@@ -95,6 +99,11 @@ export interface ReleaseReads {
     tx: Transaction,
     enrollmentIds: readonly string[],
   ): Promise<ReadonlyMap<string, string>>;
+  /**
+   * 003:T149 as amended: booking's, of the recitation months asked, those whose student went on with
+   * the same teacher, the next month paid; asked only where it decides an amount (`asksRenewal`).
+   */
+  renewedAmong(tx: Transaction, enrollmentIds: readonly string[]): Promise<ReadonlySet<string>>;
   /** 003:T125: moderation's, a case by its id, any kind, or null (the covered suspension). */
   caseRecordOf(tx: Transaction, caseId: string): Promise<CaseRecord | null>;
   /** 006:T062: pricing's, each enrollment's offer as frozen; asked only where the platform adds. */
@@ -174,6 +183,7 @@ export const releaseReads: ReleaseReads = {
   casesAmong: compensationCasesAmong,
   openMattersAmong: enrollmentsWithOpenMatterAmong,
   makeupsAmong: makeupOriginsAmong,
+  renewedAmong: wentOnWithTeacherAmong,
   caseRecordOf,
   offerQuotesOf,
 };
@@ -270,7 +280,7 @@ export async function releasesAmong(
   // 003:T125: after the cases, which tell which suspension cases to read.
   const covered = await suspensionsCoveredAmong(tx, cases, reads.caseRecordOf);
   const additions = await offerAdditionsAmong(tx, orders, reads);
-  return ids.flatMap((enrollmentId) => {
+  const among = ids.flatMap((enrollmentId): EnrollmentReleases[] => {
     const paid = orders.get(enrollmentId) ?? [];
     const [order] = paid;
     const enrollment = enrollments.get(enrollmentId);
@@ -300,6 +310,50 @@ export async function releasesAmong(
       },
     ];
   });
+  // 003:T149 as amended: the few whose amount rests on it, on the same transaction.
+  const asked = among.filter(({ facts }) => asksRenewal(facts));
+  if (asked.length === 0) return among;
+  const renewed = await reads.renewedAmong(
+    tx,
+    asked.map(({ facts }) => facts.enrollment.enrollmentId),
+  );
+  return among.map((one) =>
+    renewed.has(one.facts.enrollment.enrollmentId)
+      ? { ...one, facts: { ...one.facts, renewed: true } }
+      : one,
+  );
+}
+
+/**
+ * 004:T102 (L10-7, the third deep review): the admin home's card of the payouts: the written releases
+ * neither marked nor cancelled (rule 94) that `payouts.mark` would pay now, by its own rule
+ * (`withheldBy`), and when the oldest fell due. One withdrawn, or waiting for an open case, is no work
+ * here: the case has its own count. No lock.
+ */
+export async function readPayableReleaseQueue(
+  tx: Transaction,
+  reads: ReleaseReads = releaseReads,
+): Promise<{ readonly open: number; readonly oldestAt: Date | null }> {
+  let open = 0;
+  let oldestAt: Date | null = null;
+  let after: string | undefined;
+  for (;;) {
+    const rows = await unmarkedReleasesAfter(tx, after, READ_PAGE_SIZE);
+    const among = await releasesAmong(
+      tx,
+      rows.map(({ enrollmentId }) => enrollmentId),
+      reads,
+    );
+    const factsOf = new Map(among.map(({ facts }) => [facts.enrollment.enrollmentId, facts]));
+    for (const { enrollmentId, milestone, dueAt } of rows) {
+      const facts = factsOf.get(enrollmentId);
+      if (facts !== undefined && withheldBy(facts, milestone) !== undefined) continue;
+      open += 1;
+      if (oldestAt === null || dueAt < oldestAt) oldestAt = dueAt;
+    }
+    if (rows.length < READ_PAGE_SIZE) return { open, oldestAt };
+    after = rows.at(-1)?.id;
+  }
 }
 
 /** The dispute window (SRS §3.14, 72 hours by default), read with sessions' own rule. */

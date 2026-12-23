@@ -8,6 +8,7 @@
 // 002:T232 (diff A G3, G4; frames «الدخول بالبريد», «الدخول: البريد أو كلمة المرور غير صحيحة»): the bar
 // holds the back arrow only, the title is centred at title-3 above the fields, and a wrong address
 // or password is a danger banner above the fields, no field reddened.
+import { emailAddress } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, Animated, Easing, View } from 'react-native';
@@ -39,10 +40,15 @@ export function EmailSignIn() {
   const [shown, setShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'credentials' | ErrorMessage | null>(null);
+  const [invalid, setInvalid] = useState(false);
   const rise = useRise();
 
   const submit = async () => {
     setError(null);
+    // L6-6: a mistyped address is said under its field, as the sign-up and the reset say it.
+    const wrong = !emailAddress.safeParse(email.trim()).success;
+    setInvalid(wrong);
+    if (wrong) return;
     setBusy(true);
     try {
       await auth.emailSignIn(email.trim(), password);
@@ -95,7 +101,10 @@ export function EmailSignIn() {
         </View>
       ) : null}
       <Animated.View testID="sign-in-rise-0" style={rise[0]}>
-        <Field label={t('auth.field.email')}>
+        <Field
+          label={t('auth.field.email')}
+          {...(invalid ? { error: t('auth.field.emailInvalid') } : {})}
+        >
           <Input value={email} onChangeText={setEmail} keyboard="email" ltr />
         </Field>
       </Animated.View>

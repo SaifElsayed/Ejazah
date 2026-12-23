@@ -18,7 +18,7 @@ import { useMemo, useRef } from 'react';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import { useApi } from '../../../lib/api';
 import { errorCodeOf, errorDetailsOf } from '../../../lib/client';
-import { keyHoldsAny } from '../../../lib/live-channel';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { PUBLIC_CONFIG_QUERY_KEY } from '../checkout/outcome-api';
 import type { CardChoice, payInputOf } from './gates';
 
@@ -53,10 +53,7 @@ export function useProgrammeActions(enrollmentId: string): ProgrammeActions {
   const queries = useQueryClient();
   const keyed = useRef<{ readonly input: string; readonly key: string } | null>(null);
   return useMemo(() => {
-    const readAgain = () =>
-      queries.invalidateQueries({
-        predicate: (query) => keyHoldsAny(query.queryKey, [enrollmentId]),
-      });
+    const readAgain = () => readAgainAfterAct(queries, [enrollmentId]);
     async function run<Answer>(input: object, send: (key: string) => Promise<Answer>) {
       const written = JSON.stringify(input);
       if (keyed.current?.input !== written) {

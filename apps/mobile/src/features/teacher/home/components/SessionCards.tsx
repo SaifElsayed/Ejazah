@@ -4,6 +4,7 @@
 //     من m · {المدة} د», the place by T140's count (never the stored number), only on a session still
 //     ahead and only from a server that answers it; a session with an outcome says it at the end;
 //   - «مواعيدك القادمة»: the date in the tile, «{اليوم} · {الوقت}», «{الباقة} · {الطالب}».
+// 002:T273 (the owner's choice أ of 2026-12-23): one session alone is a white card, not a pile's top.
 // Kept from the rows these replace: the session where the teacher is now when its zone is another
 // (FR-393, ADR 0009 D5), and which party postponed it and why (SRS FR-POSTPONE-5, DEC-90).
 import type { SessionPostponement, TeacherTodaySession } from '@ijazah/contracts';
@@ -72,6 +73,7 @@ export function RestOfDay({ sessions, viewerZone }: SessionCardsProps) {
   };
   return (
     <StackedCards
+      whiteAlone
       cards={sessions.map((session) => ({
         key: session.sessionId,
         tile: timeTileOf(format.time(session.startsAt, session.timezone)),
@@ -92,6 +94,7 @@ export function UpcomingSessions({ sessions, viewerZone }: SessionCardsProps) {
   const moreLines = useMoreLines(viewerZone);
   return (
     <StackedCards
+      whiteAlone
       cards={sessions.map((session) => {
         const day = localDateIn(new Date(session.startsAt), session.timezone);
         return {

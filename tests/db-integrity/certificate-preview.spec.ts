@@ -295,6 +295,14 @@ describe("the picture's source (T036)", { tags: ['database'] }, () => {
     }
   });
 
+  // Review 3, L3-1: a corrected gender withholds the student's name from the teacher's picture.
+  it('draws no name of a student whose gender was corrected after the enrollment', async () => {
+    const w = await world();
+    expect((await sourceOf(w.teacherId, w.enrollmentId))?.certificate.studentName).not.toBeNull();
+    await db.query(`UPDATE users SET gender = 'female' WHERE id = $1`, [w.studentId]);
+    expect((await sourceOf(w.teacherId, w.enrollmentId))?.certificate.studentName).toBeNull();
+  });
+
   // D2: the second guard on a picture that holds names.
   it('answers null for another teacher and for an enrollment still running', async () => {
     const [mine, other, running] = [

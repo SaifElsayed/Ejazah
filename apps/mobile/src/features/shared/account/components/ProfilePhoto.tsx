@@ -95,6 +95,11 @@ export function ProfilePhoto({
 
   const image = changed === undefined ? imageUri : (changed ?? undefined);
   const close = () => setOpen(null);
+  /** The link to a photo uploaded here ends with time too: the retry goes back to the account's own. */
+  const readAgain = () => {
+    setChanged(undefined);
+    refresh();
+  };
   return (
     <View
       style={
@@ -167,7 +172,7 @@ export function ProfilePhoto({
           imageUri={image}
           title={t('account.photo.yours')}
           onClose={close}
-          onRetry={refresh}
+          onRetry={readAgain}
           trailing={
             uploading ? undefined : (
               <IconButton

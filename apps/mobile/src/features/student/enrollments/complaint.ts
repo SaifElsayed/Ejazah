@@ -15,8 +15,8 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useApi } from '../../../lib/api';
 import { errorCodeOf } from '../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../lib/error-message';
+import { readAgainAfterAct } from '../../../lib/live-channel';
 import { participantReasonOf } from '../../shared/sessions';
-import { enrollmentQueryKey } from './api';
 
 /** What the complaint shows: nothing, the button, or «شكوتك قيد المراجعة». */
 export type ComplaintState = 'none' | 'offered' | 'open';
@@ -48,7 +48,7 @@ export interface RaiseComplaint {
 export function useRaiseComplaint(enrollmentId: string): RaiseComplaint {
   const { client } = useApi();
   const queries = useQueryClient();
-  const readAgain = () => queries.invalidateQueries({ queryKey: enrollmentQueryKey(enrollmentId) });
+  const readAgain = () => readAgainAfterAct(queries, [enrollmentId]);
   return {
     async raise(text) {
       const reason = participantReasonOf(text);

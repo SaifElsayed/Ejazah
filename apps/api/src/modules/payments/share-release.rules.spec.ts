@@ -8,6 +8,7 @@ import { describe, expect, it } from 'vitest';
 
 import { refundInPounds } from './share-release.fixtures.js';
 import {
+  asksRenewal,
   complaintCloseAmount,
   excusedAddOf,
   excusedCapOf,
@@ -2294,6 +2295,92 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
       ['recitation_end', 56_000, 42_000],
     ]);
     expect(amounts(ended([6, 7, 8], refunded(120_000)))).toEqual([]);
+  });
+
+  // As amended (the owner, 2026-12-23): the student who went on with the same teacher.
+  describe('the next month renewed and paid', () => {
+    const FOUR: ReleaseOrder = {
+      ...facts().order,
+      paid_piasters: piasters(80_000),
+      share_piasters: piasters(56_000),
+    };
+    const four = (missed: readonly number[], change: Partial<ReleaseFacts> = {}) => ({
+      ...facts({
+        count: 4,
+        order: FOUR,
+        orders: [FOUR],
+        sessions: held(missed).slice(0, 4),
+      }),
+      ...change,
+    });
+    const renewed = true;
+
+    it('the owner’s example: 3 of 4 held, the fourth missed: 560 renewed, 420 not', () => {
+      expect(amounts(four([4], { renewed }))).toEqual([['recitation_end', 56_000, 0]]);
+      expect(amounts(four([4], { renewed: false }))).toEqual([['recitation_end', 42_000, 14_000]]);
+      expect(amounts(four([4]))).toEqual([['recitation_end', 42_000, 14_000]]);
+      // Due at the same moment either way.
+      expect(plan(four([4], { renewed }))).toMatchObject([{ dueAt: windowAfter(4), due: true }]);
+    });
+
+    it('two absences at the end: 560 renewed, 280 not; every lesson missed: 560, and nothing', () => {
+      expect(amounts(four([3, 4], { renewed }))).toEqual([['recitation_end', 56_000, 0]]);
+      expect(amounts(four([3, 4]))).toEqual([['recitation_end', 28_000, 28_000]]);
+      expect(amounts(four([1, 2, 3, 4], { renewed }))).toEqual([['recitation_end', 56_000, 0]]);
+      expect(amounts(four([1, 2, 3, 4]))).toEqual([]);
+    });
+
+    it('a refund still comes off, and never more than without the renewal (L1-1’s case)', () => {
+      // 400 of 8 lessons at 200, the seventh and eighth missed: 280 of his share refunded.
+      const order = { ...EIGHT, refund: refundInPounds(piasters(40_000), piasters(160_000)) };
+      expect(amounts({ ...ended([7, 8], order), renewed })).toEqual([
+        ['recitation_end', 84_000, 0],
+      ]);
+      expect(amounts(ended([7, 8], order))).toEqual([['recitation_end', 56_000, 28_000]]);
+    });
+
+    it('the platform’s addition is released whole with the share', () => {
+      const half = {
+        ...FOUR,
+        paid_piasters: piasters(40_000),
+        share_piasters: piasters(28_000),
+        topup_piasters: piasters(28_000),
+      };
+      const input = four([4], { order: half, orders: [half], renewed });
+      expect(plannedReleases(input, { windowHours: WINDOW, now: LATER })).toMatchObject([
+        { amount_piasters: 56_000, topup_piasters: 28_000, absences_piasters: 0 },
+      ]);
+    });
+
+    it('an ijazah programme has no next month: its end is as before', () => {
+      const input = facts({
+        track: 'ijazah_track',
+        sessions: sessionsWith(10).map((one) =>
+          one.sequenceNumber > 6 ? { ...one, outcome: 'student_no_show' } : one,
+        ),
+      });
+      expect(amounts({ ...input, renewed })).toEqual(amounts(input));
+      expect(asksRenewal(input)).toBe(false);
+    });
+
+    it('is asked only where it decides: ended, the end not written, absences at its end', () => {
+      const written = [
+        {
+          milestone: 'recitation_end' as const,
+          amount_piasters: piasters(42_000),
+          topup_piasters: piasters(0),
+        },
+      ];
+      const running = four([4]);
+      expect(asksRenewal(four([4]))).toBe(true);
+      expect(asksRenewal(four([3]))).toBe(false);
+      expect(asksRenewal(four([4], { written }))).toBe(false);
+      expect(
+        asksRenewal({ ...running, enrollment: { ...running.enrollment, status: 'confirmed' } }),
+      ).toBe(false);
+      // One written is planned no more, whatever came after it.
+      expect(amounts(four([4], { written, renewed }))).toEqual([]);
+    });
   });
 
   describe('on the ijazah track', () => {

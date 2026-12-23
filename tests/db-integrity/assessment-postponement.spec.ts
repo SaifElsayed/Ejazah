@@ -370,7 +370,8 @@ describe('«الجلسة لم تتم» over the real tables (006:T029, FR-756)',
 //   - a claim on a `done` session holds nothing: the offer is sent while it waits;
 //   - a claim on `student_no_show` holds as before: the offer refused `assessment_not_delivered`;
 //   - an agreement after the offer is refused `not_held_offer_sent`, nothing written; a refusal is
-//     still taken; an agreement after the offer's 24 h passed is refused the same;
+//     still taken; a claim and an answer after the offer's 24 h passed with none sent are refused
+//     `not_held_window_passed`, and the claim's `answerBy` never goes past them (review 3, L2-3);
 //   - an agreement before the offer restarts the offer's clock from the make-up's outcome: the 24 h
 //     left from the first session never raise the `no_offer` item while the make-up waits;
 //   - THE RACE «agree» against «send the offer» at once: exactly one wins on the programme's row, in
@@ -480,12 +481,31 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
     expect(await stateOf(w)).toEqual({ state: 'offered', answer: 'refused', status: 'done' });
   });
 
-  it('refuses an agreement once the offer’s 24 h passed, nothing written', async () => {
-    const w = await offerWorld(25);
-    await claimBy(w.assessment, w.studentId);
-    expect(await causeOf(answerBy(w.assessment, w.teacherId, 'agreed'))).toBe(
-      'not_held_offer_sent',
+  it('ends the claim and its answer with the offer’s 24 h: neither taken after them, nothing written', async () => {
+    const late = await offerWorld(25);
+    expect(await causeOf(claimBy(late.assessment, late.studentId))).toBe('not_held_window_passed');
+
+    const w = await offerWorld(23);
+    const endsAt = async () =>
+      (
+        await db.query<{ ends: Date }>(
+          'SELECT scheduled_end_at AS ends FROM sessions WHERE id = $1',
+          [w.assessment],
+        )
+      ).rows[0]!.ends;
+    const { answerBy: until } = await claimBy(w.assessment, w.studentId);
+    expect(until).toBe(new Date(addMinutes(await endsAt(), 24 * 60)).toISOString());
+    // Two hours later: the 24 h passed, no offer sent.
+    await db.query(
+      `UPDATE sessions SET scheduled_start_at = scheduled_start_at - interval '2 hours',
+                           scheduled_end_at = scheduled_end_at - interval '2 hours' WHERE id = $1`,
+      [w.assessment],
     );
+    for (const answer of ['agreed', 'refused'] as const) {
+      expect(await causeOf(answerBy(w.assessment, w.teacherId, answer))).toBe(
+        'not_held_window_passed',
+      );
+    }
     expect(await stateOf(w)).toEqual({ state: 'awaiting_offer', answer: null, status: 'done' });
   });
 
@@ -674,11 +694,12 @@ describe('sessions.get’s notHeldClaimOpen agrees with the claim (006:T029, Q-p
         },
       );
 
-  it('is true inside the 48 h and the claim is admitted; false from the 48th hour and the claim refused', async () => {
-    const inside = await world(47);
+  // Review 3, L2-3: the offer's 24 h end before the claim's 48.
+  it('is true inside the offer’s 24 h and the claim is admitted; false from the 24th hour and the claim refused', async () => {
+    const inside = await world(23);
     expect(await openOf(inside.assessment, inside.studentId)).toBe(true);
     expect(await admitted(inside.assessment, inside.studentId)).toBe(true);
-    const past = await world(48);
+    const past = await world(24);
     expect(await openOf(past.assessment, past.studentId)).toBe(false);
     expect(await admitted(past.assessment, past.studentId)).toBe(false);
   });

@@ -142,8 +142,9 @@ const settingsDatabase = openDatabase(config.DATABASE_URL, {
 // 006:T057 (FR-810): the country's discount in force.
 const countryDiscounts = pricing.createCountryDiscounts();
 // 006:T058 (FR-804): until T059 to T061, what still reads pounds reads a dollar price through this.
+// L4-1: over the settings reader's pool, since a fee is read while its caller's transaction is open.
 catalog.bindEgpView({
-  database,
+  database: settingsDatabase,
   rates: pricing.ratesInForce,
   discounts: countryDiscounts,
 });

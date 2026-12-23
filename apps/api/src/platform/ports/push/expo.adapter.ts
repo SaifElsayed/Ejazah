@@ -19,12 +19,16 @@
 // process only and is bounded (`MAX_HELD_TICKETS`, the oldest dropped first): a token whose receipt is
 // lost to a restart, to another worker process or to the bound is pruned by `purge-stale-push-tokens`
 // when it stops being seen, so nothing is lost but promptness. Tokens are held, never logged.
+// L5-5: a receipt refused for any other cause (`InvalidCredentials`, `MismatchSenderId`: the key is
+// wrong, and no phone gets a push) says nothing of the device, so its code alone goes to the alarm of
+// refused pushes (`refusal-alarm.ts`: reported at once, then one an hour with the count).
 //
 // Every request runs under `PUSH_REQUEST_TIMEOUT_MS` and is aborted when it passes; a timeout fails
 // the delivery into the queue's retries (R-405). A refusal carries a status or a code, never Expo's
 // answer, the token or the credential.
 import { z } from 'zod';
 
+import { RefusalAlarm, type RefusalNotes } from '../../errors/refusal-alarm.js';
 import {
   assertPushPayload,
   assertPushTarget,
@@ -101,6 +105,8 @@ export interface ExpoPushOptions {
   readonly accessToken?: string;
   readonly timeoutMs?: number;
   readonly fetch?: typeof fetch;
+  /** L5-5: the alarm of the pushes a receipt says were refused; the process's own when absent. */
+  readonly refusals?: RefusalNotes;
 }
 
 interface HeldTicket {
@@ -112,6 +118,7 @@ export class ExpoPushAdapter implements PushPort {
   readonly #accessToken: string | undefined;
   readonly #timeoutMs: number;
   readonly #fetch: typeof fetch;
+  readonly #refusals: RefusalNotes;
   /** Receipt ids not read yet, oldest first. */
   #held: HeldTicket[] = [];
   /** Tokens whose ticket said the device is gone, until reported. */
@@ -122,6 +129,7 @@ export class ExpoPushAdapter implements PushPort {
     this.#timeoutMs = options.timeoutMs ?? PUSH_REQUEST_TIMEOUT_MS;
     // Called as a plain function, never as a method of this adapter.
     this.#fetch = options.fetch ?? ((input, init) => fetch(input, init));
+    this.#refusals = options.refusals ?? new RefusalAlarm('push');
   }
 
   async deliver(target: PushTarget, payload: PushPayload, message: PushMessage): Promise<void> {
@@ -161,8 +169,9 @@ export class ExpoPushAdapter implements PushPort {
         const receipt = answer.data.data[ticket.receiptId];
         // Not ready yet: held for the next question about this token.
         if (receipt === undefined) continue;
-        if (receipt.status === 'error' && receipt.details?.error === DEVICE_NOT_REGISTERED) {
-          stale.add(ticket.token);
+        if (receipt.status === 'error') {
+          if (receipt.details?.error === DEVICE_NOT_REGISTERED) stale.add(ticket.token);
+          else this.#refusals.note(codeOf(receipt.details?.error));
         }
         this.#held = this.#held.filter((kept) => kept.receiptId !== ticket.receiptId);
       }

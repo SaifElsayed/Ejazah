@@ -6,6 +6,7 @@
 // address, the subject or the key. The adapter logs nothing (R-SEC-2).
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { RefusalAlarm } from '../../errors/refusal-alarm.js';
 import type { Mail } from './email.port.js';
 import {
   EMAIL_REQUEST_TIMEOUT_MS,
@@ -194,6 +195,48 @@ describe('the Resend adapter: refusals carry the status alone (002:T177, R-SEC-2
       expect(cancelled()).toBe(true);
     },
   );
+
+  // L5-1 (the third deep review): a refused code mail was a log line on the server and nothing else, so
+  // a day's quota spent, or a wrong key, locked everyone out in silence.
+  it('notes each refusal by its status alone, and a delivery not at all', async () => {
+    const note = vi.fn();
+    const refusals = { note };
+    await new ResendEmailAdapter({ ...options, refusals, fetch: fakeFetch().fetch }).deliver(mail);
+    expect(note).not.toHaveBeenCalled();
+
+    const failing = (error: Error) =>
+      vi.fn(async () => {
+        throw error;
+      }) as unknown as typeof fetch;
+    for (const each of [
+      fakeFetch(answer(429, { message: mail.to }).response).fetch,
+      failing(new DOMException('aborted', 'TimeoutError') as unknown as Error),
+      failing(new TypeError(`fetch failed for ${mail.to}`)),
+    ]) {
+      await expect(
+        new ResendEmailAdapter({ ...options, refusals, fetch: each }).deliver(mail),
+      ).rejects.toBeInstanceOf(EmailRequestError);
+    }
+    expect(note.mock.calls).toEqual([['429'], ['timeout'], ['unreachable']]);
+  });
+
+  it('reports a day of refusals once, with no address, subject, text or key in it', async () => {
+    const reports: Error[] = [];
+    const refusals = new RefusalAlarm('mail', { report: (error) => void reports.push(error) });
+    for (let one = 0; one < 3; one += 1) {
+      const { fetch } = fakeFetch(answer(429, { message: mail.to }).response);
+      const adapter = new ResendEmailAdapter({ ...options, refusals, fetch });
+      await expect(adapter.deliver(mail)).rejects.toBeInstanceOf(EmailRequestError);
+    }
+    expect(reports).toHaveLength(1);
+    expect(reports[0]?.message).toBe('The mail provider refused 1 of them; the last one: 429.');
+    expect({ ...reports[0] }).toEqual({
+      name: 'DeliveryRefusedError',
+      delivery: 'mail',
+      errorCode: '429',
+      count: 1,
+    });
+  });
 
   it('writes nothing to the console or the process streams, on a delivery or a refusal', async () => {
     const writes = [

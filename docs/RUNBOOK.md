@@ -229,14 +229,42 @@ close's commit:
    participant switches to another app, from joining the lesson until leaving
    or its end; a notification («الحلقة جارية») stays for the whole lesson»;
    its video shows a join, the app left, and the notification.
-9. Play Console, Data safety: «Crash logs» and «Diagnostics» collected (Sentry,
-   tied to the account's id), «Photos» and «Files and docs» collected (the
-   profile photo, and what is sent in the chat; SRS DEC-129), and «encrypted in
-   transit: yes».
+9. Play Console, Data safety: the table «The Data safety form» below, whole; it
+   must say what the privacy policy says. «Encrypted in transit: yes»; a person can
+   ask for deletion: in the app, and at `https://<domain>/delete-account`.
 10. If the target audience includes ages under 13: Sentry's and Firebase's
     SDKs checked against the Families policy's self-certified SDKs first.
 11. The version code's row above, and the tag `android-vc-1` after the
     upload.
+12. Play Console, Countries, for the closed test and for production alike: never
+    «all countries». The account is declared Non-trader, which Google allows only
+    for an app not offered in the **European Economic Area and the United
+    Kingdom**: leave out those 31 countries (the 27 of the European Union, Iceland,
+    Liechtenstein, Norway and the United Kingdom).
+
+**The Data safety form** (read from the code, 2026-12-23; Google asks the form and
+the privacy policy to agree, for a closed test too). «Shared»: no, for every row:
+the companies that hold data work for the platform. A new kind of data in the app
+changes this table, the form and `/privacy` together.
+
+| Google's type | Collected | Purpose | Optional |
+|---|---|---|---|
+| Name | yes: the shown name; a teacher's legal name; the name on a certificate | App functionality, Account management | no |
+| Email address | yes | Account management, App functionality, Security | no |
+| User IDs | yes: the account's id, on crash reports and in the video room too | App functionality, Analytics | no |
+| Phone number | no, until the teacher's contact number is built; then yes | App functionality | no |
+| Other personal info | yes: birth date, gender, time zone, the Google Play country, a teacher's bio, qualification and years | App functionality, Security | no |
+| User payment info | yes: the saved card's brand, last four digits and token; a teacher's payout account, from the gateway's contract on. The full number is typed on the gateway's page and never reaches the app | App functionality | the card, yes |
+| Purchase history | yes | App functionality | no |
+| Other in-app messages | yes: the chat | App functionality | yes |
+| Photos | yes: the profile photo, pictures in the chat | App functionality | yes |
+| Videos; Voice or sound recordings | yes, «processed ephemerally»: only while the lesson runs, never stored | App functionality | the camera, yes |
+| Files and docs | yes: identity and ijazah documents, a signature, files in the chat | App functionality, Security | a student's, yes |
+| Other user-generated content | yes: a teacher's notes, reports, complaints | App functionality, Security | yes |
+| Other actions | yes: bookings and attendance | App functionality | no |
+| Crash logs, Diagnostics | yes (Sentry, with the account's id) | Analytics | no |
+| Device or other IDs | yes: the push token, Firebase's installation id | App functionality | yes |
+| Location, contacts, calendar, health, web history, installed apps, search history | no: the country is Google Play's, and a search is answered and not stored | | |
 
 **A fix without the store (002:T249).** The store build carries
 `expo-updates`: at each launch the app asks EAS for an update on its build's
@@ -525,13 +553,29 @@ come first. A mismatch refuses to start, naming the
 key, never its value. The closed test's data is not carried to launch: the
 database starts clean.
 
+Before `live`, in this order:
+
+1. **The store reviewer's booking is ended, and the panel's payments page is
+   empty.** An order keeps no mode, so one made on a test card would stand among the
+   real ones, its teacher's share due in «تحويلات المعلمين» for money nobody took.
+2. **Paymob's written answer to two questions** (deep review 3, L4-3): when our
+   answer to a callback times out or is not 200, does it send the callback again, how
+   many times and for how long; and does the inquiry by our order answer on the live
+   account. Until an order asks the gateway once before it is called expired (not
+   built), a payment whose callback was lost shows as an expired order.
+3. Until that is built, once a day: Paymob's list of paid orders beside the panel's
+   payments. One that is paid there and expired here is settled from Paymob
+   (the callback sent again from its dashboard, or a refund).
+
+Then the keys and the restart above, and «الحجوزات الجديدة» on last.
+
 **Before production: what the closed test changed goes back** (002:T253; the
 owner, 2026-12-22). Done in this order and ticked in T253, each checked on the
 phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
 
 | # | During the closed test | Before production |
 |---|---|---|
-| 1 | testers' accounts, teachers, bookings and chats | a clean database: a backup first, then migrate, seed, the administrators and the reviewer's accounts again, with the booking the reviewer needs |
+| 1 | testers' accounts, teachers, bookings, chats and **files** | a clean database: a backup first, its two «ok» lines read. Then, before the new database: **empty the bucket `ijazah-documents`** in Cloudflare's dashboard (R2, the bucket, «Empty bucket»), and flush Redis's queue (`redis-cli` with its password, `FLUSHALL`, both services stopped). ⚠️ No way back 14 days later, when the backup drops its copies too, so the owner does it himself; never after the reviewer's accounts are made. Then migrate, seed, the administrators and the reviewer's accounts again. The reviewer's booking is a **free assessment**: no order, so nothing falls due; his teacher's packages are turned off after it |
 | 2 | settings changed for a trial | none carried: the seed's values, then the owner's prices and countries |
 | 3 | bookings open, paid with test cards | «الحجوزات الجديدة» **off** in the panel until `PAYMENT_MODE=live`: otherwise anyone books without paying. After 1 and 2, since the seed turns bookings on; **tried from the phone last, right before applying** |
 | 4 | Google's consent screen in «Testing», the owner's address as its support | «In production», with an address that is not personal |
@@ -539,7 +583,9 @@ phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
 | 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown), which is a code change: the mode alone decides it today |
 | 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» at the foot of «حسابي», a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
 
-T252's limits are not the test's: they stay.
+T252's limits are not the test's: they stay. The countries chosen in Play Console stay
+as well: never the European Economic Area nor the United Kingdom (step 12 of
+the store build's list above).
 
 **Switch on prices in the student's currency** (the country batch, 006:T053 to
 T066; ADR 0031) — in this order, on each database:
@@ -610,6 +656,14 @@ sessions go on.
 4. A wrong figure is corrected on the same panel while no release computed from
    the order is marked paid. Once one is, undo that mark first if it was made in
    error («التراجع عن الصرف»); if the teacher was really paid, the figure stays.
+
+**A refund for lessons the student missed at the end** (deep review 3, L1-1) — the
+app never makes one: the absences after the last lesson delivered already stay
+with the platform (SRS DEC-162). If an administrator refunds them all the same, as
+goodwill, in the gateway's dashboard, the teacher's release takes the same lessons
+off twice. Example: 8 lessons of 200 EGP at 70 %, the last two missed; the teacher is
+due 840; after a refund of 400 the panel shows 560. Add the difference (here 280) to
+the transfer by hand, and write it in the release's reference.
 
 **The store reviewer's account** — Google's reviewer opens the app from any
 country, perhaps one not supported. In the panel, set the review account's
@@ -818,10 +872,20 @@ Two more come through Sentry, whose rules for a new issue and a regression
   One alone may be a stranger's; many mean a changed or wrong secret
   (`PAYMENT_GATEWAY_WEBHOOK_SECRET`, the `LIVEKIT_*` keys), and paid orders
   or lessons are not being recorded. The log's warn lines carry the code.
+- `DeliveryRefusedError`: the service that sends for us refused. Reported as
+  above. `mail`: 429 is the day's or the month's quota spent, 401 or 403 the
+  key or the domain; until it is mended nobody gets a sign-up code, and the
+  app still says one was sent. `push`: `InvalidCredentials` or
+  `MismatchSenderId` is the push key, and no phone gets a notification.
 - `PaidOrderUnconfirmedError`: an order was paid five minutes ago and its
   enrollment is still not confirmed. The error line beside it names the
   `paymentId`; read why `confirm-enrollment` failed for it. Reported once for
   an order, and once more after a restart of the worker.
+
+**After reading any alarm, press «Resolve» in Sentry.** Sentry joins the next one to
+the same open issue and mails nobody; after «Resolve» it is a regression, and mails.
+The same for `VideoEventsMissingError` and for the refused mails and pushes
+(002:T275).
 
 **The panel's host** — `deploy/Caddyfile` holds the panel's site block (research
 R-18): Caddy serves the panel's build as static files with the browser
@@ -841,7 +905,8 @@ needs no change to it. The steps of 12/1, on the host:
    e.g. `api.<domain>`), `WEB_SITE` (the public site, the domain itself: the
    Terms, the privacy policy and the deletion page answer there too, and
    nothing else of the API's; its DNS record comes first, or Caddy cannot get
-   its certificate; unset, that site alone answers nobody) and `API_UPSTREAM` (the API's own address, as Caddy
+   its certificate; unset, that site alone answers nobody: leave the line out, never
+   set it empty, since Caddy then refuses the whole file) and `API_UPSTREAM` (the API's own address, as Caddy
    reaches it).
 3. `caddy validate --config deploy/Caddyfile` with those values set: it must
    answer «Valid configuration». Then reload Caddy.
@@ -1063,9 +1128,7 @@ repeated. The accounts, the keys and the payments are the owner's own steps.
     keys do the same once with a real small payment, before the app is open to
     anyone. A currency of three decimals is tried from Paymob's own dashboard, and
     only once the gateway charges it: today it charges pounds alone (006:T067).
-15. **Going back.** To return to the release before, start its code again and
-    nothing else: a migration is never undone, so a release must be able to run
-    on the tables of the one after it. If it cannot, go forward with a fix.
+15. **Going back.** «If an update stops half way», below.
 
 **Each deploy** (R2 T180) — stop the worker and the API, migrate, then seed,
 then start the API and the worker. The old code never runs on the new tables
@@ -1078,6 +1141,31 @@ pnpm db:seed      # the application role (DATABASE_URL); inserts only absent row
 
 Before them `systemctl stop ijazah-worker ijazah-api`; after them `systemctl
 start ijazah-api ijazah-worker`.
+
+The whole order: write down the commit that runs (`git rev-parse HEAD`) and take a
+backup, its two «ok» lines read; stop; the new code; install, generate and build,
+**with `apps/api/dist` deleted first**, so that a build that failed cannot leave
+yesterday's files looking like today's; migrate; seed; start; then `/ready` answers
+200, the worker's journal says «Worker started», and neither journal says
+`settings_missing`. A command whose output is cut with `tail` hides its failure
+unless the shell runs with `set -o pipefail`.
+
+**If an update stops half way** (deep review 3, L8-1) — the database never goes back:
+
+1. Run the step that stopped once more. The likely causes, memory and the network,
+   pass by themselves.
+2. It stops again at the install or the build: check out the commit written down
+   first, then the same install, generate, build and start. The old code runs on the
+   new tables: a migration is never undone, so a release must be able to run on
+   the tables of the one after it. If it cannot, go forward with a fix.
+3. The migration stops: PostgreSQL undoes that migration's own statements, but
+   Prisma keeps its name as failed and refuses every later one (`P3009`). Go back to
+   the old commit as in 2, so that the platform runs; read the error; once its cause is
+   gone, `pnpm prisma migrate resolve --rolled-back <the migration's name>` with
+   the owner role's address, then `pnpm db:migrate` again. Check first that nothing
+   of it was left (a migration with `CREATE INDEX CONCURRENTLY` can leave an
+   invalid index: drop it).
+4. Never restore a backup for this: it would lose the hours since it was taken.
 
 The seed never rewrites a setting an administrator changed («A hosted deploy:
 migrate, then seed» under «Migration workflow»). After the restart, neither
@@ -1140,7 +1228,7 @@ second copy that ages out after an erasure. Everything below the script is the
 server owner's outside step, taken once the buckets exist.
 
 **What runs every 6 hours** — two commands of `scripts/ops/backup.ts`, as root on the
-server, from the repository's checkout, with `deploy/backup.env` loaded (copy
+server, from **a checkout of its own that only root can write** (below), with `deploy/backup.env` loaded (copy
 `deploy/backup.env.example` to `/etc/ijazah/backup.env`, owner root, mode 0600,
 and fill it there):
 
@@ -1184,6 +1272,21 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 ```
+
+**The backup's own checkout** (deep review 3, L5-7) — the API's checkout belongs to the
+user the API runs as; root must not run files that user can change, or a hole in the API
+becomes the whole server. So `<checkout>` above is a second one (about 0.7 GB):
+
+```bash
+git clone --depth 1 https://github.com/SaifElsayed/Ejazah.git /opt/ijazah-backup
+cd /opt/ijazah-backup && HUSKY=0 pnpm install --frozen-lockfile --ignore-scripts --filter ijazah --filter '@ijazah/api...'
+chmod -R go-w /opt/ijazah-backup
+```
+
+An update of the platform does not touch it. Bring it forward by hand (`git fetch
+--depth 1 origin main && git checkout --detach origin/main`, then the same install)
+only when `scripts/ops/backup.ts` or the version of PostgreSQL changes, and take one
+backup by hand after it. The restore runs from it too.
 
 Then `systemctl daemon-reload && systemctl enable --now ijazah-backup.timer`;
 `systemctl list-timers ijazah-backup.timer` shows the next run and `journalctl
@@ -1283,6 +1386,16 @@ old value stays in that entry until the last dump made under it is past 14 days.
 6. A lost document is put back from its copy under `docs/<key>` (or
    `docs-gone/<key>`) with the provider's own tools; the script has no command
    for it.
+7. **The hours it lost** (deep review 3, L5-8). A dump is up to 6 hours old, and what
+   happened after it is gone from the platform, not from the world:
+   - *Payments* (in `live`): in Paymob's dashboard, the paid orders since the dump's
+     instant, beside the panel's payments. One the panel does not have was paid for
+     nothing: refund it there and write to the student to book again. No job finds
+     it, since every job starts from a row.
+   - *Deletions*: an account whose deletion was confirmed in those hours is open again.
+     Read the support mailbox, and ask by mail anyone who wrote about it.
+   - *Bookings, moves, messages*: tell the users the hours, in one mail, and ask them to
+     look at their next lessons.
 
 **The drill** — the restore was run once on the development machine on
 2026-11-26 (Q-6 (a)): `ijazah_integrity` (synthetic data) dumped by `dump`
@@ -1317,9 +1430,11 @@ may have copied it, and Git history, forks and caches keep it.
    branches, so it needs the team's agreement. It is housekeeping and never
    replaces step 1.
 
-Deployed values live in the host's secret store, injected at runtime
-(ARCHITECTURE §14). The host is research R-18, still open, so no deployed
-environment exists yet; until it does, "install" means a developer's `.env`.
+Deployed values live on the server, in files only root reads: `/etc/ijazah/api.env`
+(the API and the worker), `/etc/ijazah/backup.env` and `backup.passphrase`,
+`/etc/ijazah/admin-build.env`, `/etc/caddy/caddy.env`. "Install" there means the new
+value in its file, typed so that it never shows on the screen, then
+`systemctl restart ijazah-api ijazah-worker`; on a developer's machine it means `.env`.
 
 **What each credential is and how it is rotated** (the keys of `.env.example`):
 
@@ -1388,9 +1503,9 @@ environment exists yet; until it does, "install" means a developer's `.env`.
   the local database") is still the shorter way.
 
 - **`PAYMENT_GATEWAY_API_KEY`** and **`PAYMENT_GATEWAY_WEBHOOK_SECRET`**. Issued
-  in the gateway's dashboard. The gateway is not chosen yet (SRS OPEN-11), so
-  its own steps are written here when its adapter lands. Once the webhook
-  secret changes, an event signed with the old one is refused with 401; replay
+  in the gateway's dashboard (Paymob: Settings, Developers, the secret and public
+  keys; Account Info, the HMAC secret). Regenerate there, install, restart. Once the
+  webhook secret changes, an event signed with the old one is refused with 401; replay
   it from the gateway's dashboard. A replay is safe, because
   `payment_events.provider_event_id` is unique (R-MONEY-8).
 - **`LIVEKIT_API_KEY`** and **`LIVEKIT_API_SECRET`**, with `LIVEKIT_URL` (not a
@@ -1412,6 +1527,13 @@ environment exists yet; until it does, "install" means a developer's `.env`.
   changes every session's key from the next join, so two participants who joined on either side of
   the restart hear and see nothing of each other until both rejoin. Nothing is stored under it, so
   nothing is re-encrypted.
+- **The server's SSH key** (the owner's laptop). Make a new pair, add its public half to
+  `/root/.ssh/authorized_keys` from the hosting company's browser terminal, sign in
+  with it once, then delete the old line. The key's passphrase alone does not save a
+  copied key for long.
+- **The monitors' ping addresses** (`WORKER_HEARTBEAT_URL`, `BACKUP_HEARTBEAT_URL`).
+  Whoever has one can hide an outage. Make a new check at the service, install its
+  address, restart, then delete the old check.
 - **`SMS_PROVIDER_KEY`** and **`EXPO_ACCESS_TOKEN`**. Issued by the SMS provider
   (not chosen yet) and in the Expo account's access tokens.
 - **`EMAIL_PROVIDER_KEY`**, Resend's API key (002:T177), read only while
@@ -1473,13 +1595,10 @@ environment exists yet; until it does, "install" means a developer's `.env`.
   fetched branch and tag, `specs/` included. When it fails, the value is already
   on GitHub: it is leaked, so rotate first.
 - Both run Gitleaks with `--redact`, so their output does not repeat the value.
-- GitHub push protection is not available to this repository (owner's
-  decision, note under T090). The repository is private and owned by a personal
-  account, and repository push protection needs a public repository or an
-  organisation with GitHub Secret Protection. The account-level setting covers
-  public repositories only. The two Gitleaks nets above are therefore the whole
-  protection. Revisit this if the repository moves to an organisation or becomes
-  public.
+- GitHub push protection: the repository has been public since 2026-12-20, so it is
+  free. Its owner turns it on once: Settings, Advanced Security, «Secret Protection»
+  and «Push protection». It knows the big providers' key shapes only; the two
+  Gitleaks nets above stay.
 
 ## Errors: from crash to fix
 
@@ -1598,9 +1717,10 @@ restart them for that. One exception: if Redis came back empty (a new
 container, or its data lost), restart the worker, because it registers its
 scheduled sweeps only when it starts. Rate-limit counts start again from zero.
 
-**Holds stuck, slots unavailable** — check the `expire-holds` queue. The job is
-idempotent, so re-run it. Verify `SlotHold.expiresAt` is in the past for the
-stuck rows.
+**Holds stuck, slots unavailable** — the worker frees them every minute
+(`expire-holds`), so stuck holds mean the worker is not running: `systemctl restart
+ijazah-worker`, then «Worker started» in `journalctl -u ijazah-worker -n 20`. Every
+sweep is idempotent and starts again by itself; no job is run by hand.
 
 **Gateway says paid but the enrollment is still pending** — the webhook was
 missed or the `confirm-enrollment` job failed. Replay the webhook from the
@@ -1609,8 +1729,11 @@ cannot double-insert, and the job is idempotent. Never set `confirmed_at` by
 hand — there is exactly one write path (R-HONEST-1).
 
 **Attendance missing for a finished session** — the video provider webhook was
-missed. Replay it; `provider_event_id` is unique, so a duplicate replay cannot
-double-insert, and the evaluate-session job re-runs safely.
+missed. The lesson is settled from what was recorded within minutes of its end, and
+that is not done again. LiveKit sends an event again by itself for a short while and has
+no button for it. So: read both parties' word, and correct the lesson's outcome in the
+panel (the lesson, «تصحيح النتيجة», with the reason). Then find why the events stopped
+(«A video event refused or not attributed», below).
 
 **Room does not open** — check `VIDEO_PROVIDER`, `LIVEKIT_URL`,
 `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` (the API refuses to start with
@@ -1648,5 +1771,30 @@ session's id, never the identity), with one API log line at warn:
 Compare the room's name with the session's id. Attendance missing because of
 either: «Attendance missing for a finished session» above.
 
-**Certificate render failed** — re-enqueue `render-certificate` for the grant.
-The grant is the source of truth; the PDF is derived and disposable.
+**Certificate render failed** — in the panel, the ijazah's page, «إعادة الإخراج», which draws
+the certificate again (`ijazahs.rerender`). The grant is the source of truth; the PDF is
+derived and disposable.
+
+**The disk is full** (deep review 3, L8-2) — PostgreSQL then refuses every write, while
+`/ready`, which only reads, still answers 200. What tells of it: the app's «حدث خطأ» on
+every act, Sentry's mails, and the backup's alarm. Look: `df -h /`. What may be deleted:
+`journalctl --vacuum-time=7d`; `apt-get clean`; old packages, with `sudo -u ijazah -H
+pnpm store prune`; what a stopped backup left in `/var/tmp`. **Never** anything under
+`/var/lib/postgresql`, `/etc/ijazah` or `/etc/caddy`. Then `systemctl restart
+postgresql ijazah-api ijazah-worker`. Above 80 % on an ordinary day, do the same early.
+
+**Someone cannot sign in** (deep review 3, L8-2) — ask for the words on the screen, then:
+
+| What he sees | Why | What to do |
+|---|---|---|
+| No code comes | the mail's free plan sends 100 a day; or the spam folder | the spam folder first; then the mail service's dashboard, «Emails»: refused, or the day's limit reached. It opens again the next day |
+| the code is refused with a wait beside it | three wrong codes | wait two minutes, then a new code |
+| A screen that asks for an update | his build is under the panel's least version | he updates from Google Play |
+| No package or price, or payment closed | his Google Play country is not one of the open ones | the panel's countries; a review account's country is set by hand |
+| «حسابك موقوف مؤقتًا» | an administrator suspended it | the panel, the person's page, the reason |
+| Google's button fails | the phone's Google account asks to sign in again | the phone's settings, Google; or the e-mail and a new password |
+
+**A student cancels within 14 days** (the Terms, §7: the lessons not held are refunded
+within 7 days) — he writes to support. In the panel: the subscription, «فتح قضية على هذا
+الاشتراك», the reason; in the case, the decision that ends it and refunds the lessons not
+held; then the refund itself in the gateway's dashboard, and its mark on the case.

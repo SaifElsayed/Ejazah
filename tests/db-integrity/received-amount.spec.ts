@@ -76,9 +76,15 @@ async function admin(): Promise<string> {
 async function sold({
   currency = 'SAR',
   status = 'paid',
+  missedLast = false,
+  renewed = false,
 }: {
   readonly currency?: 'SAR' | 'EGP';
   readonly status?: 'created' | 'paid';
+  /** The student missed the fourth session, the last. */
+  readonly missedLast?: boolean;
+  /** 003:T149 as amended: he went on with the same teacher, the next month paid. */
+  readonly renewed?: boolean;
 } = {}) {
   const w = await world();
   const gatewayOrderId = `probe-order-${randomUUID()}`;
@@ -97,7 +103,7 @@ async function sold({
   const sessions = Array.from({ length: 4 }, (_, index) => ({
     sequenceNumber: index + 1,
     endsAt: new Date(addDays(new Date('2026-10-01T10:00:00Z'), index)),
-    status: 'done',
+    status: missedLast && index === 3 ? 'student_no_show' : 'done',
   })) as unknown as EnrollmentSessionRow[];
   const reads: ReleaseReads = {
     ...store.reads,
@@ -116,6 +122,7 @@ async function sold({
     casesAmong: async () => new Map(),
     openMattersAmong: async () => new Set(),
     makeupsAmong: async () => new Map(),
+    renewedAmong: async (_tx, ids) => new Set(renewed ? ids : []),
   };
   return { ...w, reads, gatewayOrderId, paymentId: row.id };
 }
@@ -292,6 +299,29 @@ describe('the correction of that record', () => {
 
     expect(await correct(one, adminId, 101_333, 90_000)).toBe('CONFLICT release_paid');
     expect(await orderOf(one)).toEqual(['paid', 101_333n, 69_814n, adminId, REASON]);
+  });
+});
+
+// 003:T149 as amended (the owner, 2026-12-23): the new pounds are computed on what was so when the end
+// was released: a renewal paid since does not bring the missed lesson in, and one cancelled since
+// does not take it out.
+describe('the correction of a month whose last lesson was missed', () => {
+  it.each([
+    [false, 52_359, 46_503],
+    [true, 69_814, 62_006],
+  ])('renewed %s when released: %i to %i, whatever came since', async (renewed, before, after) => {
+    const one = await sold({ missedLast: true, renewed });
+    const adminId = await admin();
+    await record(one, adminId, 101_333);
+    await sweep(one);
+    expect(await releasesOf(one)).toMatchObject([{ amountPiasters: BigInt(before) }]);
+
+    const since: Sold = {
+      ...one,
+      reads: { ...one.reads, renewedAmong: async (_tx, ids) => new Set(renewed ? [] : ids) },
+    };
+    expect(await correct(since, adminId, 101_333, 90_000)).toBe('done');
+    expect(await releasesOf(one)).toMatchObject([{ amountPiasters: BigInt(after) }]);
   });
 });
 

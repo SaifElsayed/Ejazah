@@ -534,6 +534,34 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
     );
   });
 
+  // L6-4 (deep review 3): pressed on a weak network, the button did nothing and said nothing.
+  it('the times for an add cannot be read: said, and read again on the press', async () => {
+    requests.nextMonth.query.mockResolvedValue(section());
+    requests.nextOptions.query.mockRejectedValueOnce(apiError('INTERNAL'));
+    requests.nextOptions.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
+    await renderIn('rtl', next());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('weeklyTimes.nextMonth.add') }),
+    );
+    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+    await fireEvent.press(screen.getByText(ar('common.action.retry')));
+    expect(await screen.findByRole('button', { name: labelOf('rtl', friday) })).toBeTruthy();
+    expect(screen.queryByText(ar('common.state.loadError'))).toBeNull();
+  });
+
+  it('the times for an edit cannot be read: said, and read again on the press', async () => {
+    requests.get.query.mockResolvedValue(got({ open: request() }));
+    requests.options.query.mockRejectedValueOnce(apiError('INTERNAL'));
+    requests.options.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
+    await renderIn('rtl', card());
+    await fireEvent.press(
+      await screen.findByRole('button', { name: ar('weeklyTimes.request.edit') }),
+    );
+    expect(await screen.findByText(ar('common.state.loadError'))).toBeTruthy();
+    await fireEvent.press(screen.getByText(ar('common.action.retry')));
+    expect(await screen.findByRole('button', { name: labelOf('rtl', friday) })).toBeTruthy();
+  });
+
   it('a swap: the time replaced first, then the options for it', async () => {
     requests.nextMonth.query.mockResolvedValue(section());
     requests.nextOptions.query.mockResolvedValue({ times: [{ ...friday, own: false }] });
