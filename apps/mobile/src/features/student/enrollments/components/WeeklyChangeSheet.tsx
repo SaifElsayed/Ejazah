@@ -4,6 +4,8 @@
 // (006:T043's options, his own left out), the old ← new strip, «كل حلقات … القادمة تصبح … بعد موافقة
 // الشيخ، وباقي المواعيد كما هي.» and «إرسال الطلب» (006:T043's keyed send). Past his count, the date he
 // may send again and no send. «موعدك كل أسبوع» in «تغيير الموعد» opens it while a swap may be asked.
+// 002:T266 (PR #185 r1 M11, m13): the times are the teacher's clock, its city named once while the
+// student's differs; a read not in says so with a retry, and a line says what the request needs.
 import type { TimeRequestEnrollmentTime } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -24,6 +26,8 @@ import { useMe } from '../../../../lib/account';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { TimeSwap } from '../../../shared/postponement';
+import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
+import { NotLoaded } from '../../../shared/states';
 import {
   requestRefusalOf,
   useTimeOptions,
@@ -45,16 +49,20 @@ export function useWeeklyChangeOpen(enrollmentId: string): boolean {
 export function WeeklyChangeSheet({
   enrollmentId,
   zone,
+  clock,
   onClose,
 }: {
   readonly enrollmentId: string;
   readonly zone: string;
+  /** 002:T266: a session of the enrollment, which carries the teacher's zone the times are in. */
+  readonly clock?: TeacherClock | undefined;
   readonly onClose: () => void;
 }) {
   const t = useT();
   const format = useFormatters();
   const gender = useMe().data?.gender ?? 'male';
-  const read = useTimeRequest(enrollmentId, true).data;
+  const current = useTimeRequest(enrollmentId, true);
+  const read = current.data;
   const actions = useTimeRequestActions(enrollmentId);
   const [replaced, setReplaced] = useState<string | null>(null);
   const [proposed, setProposed] = useState<string | null>(null);
@@ -92,23 +100,38 @@ export function WeeklyChangeSheet({
   return (
     <Sheet open onClose={onClose} title={t('weeklyTimes.change.title')}>
       <View style={{ gap: tokens.space['4'] }}>
+        <ZoneNote clock={clock} viewerZone={zone} />
         <Field label={t('weeklyTimes.change.stepOld')}>
-          <List>
-            {times.map((time) => (
-              <Choice
-                key={time.slotId}
-                label={label(time)}
-                selected={replaced === time.slotId}
-                onPress={() => {
-                  setFailure(null);
-                  setReplaced(time.slotId);
-                  setProposed(null);
-                }}
-              />
-            ))}
-          </List>
+          {read === undefined ? (
+            <NotLoaded
+              failed={current.isError}
+              error={current.error}
+              onRetry={() => void current.refetch()}
+            />
+          ) : (
+            <List>
+              {times.map((time) => (
+                <Choice
+                  key={time.slotId}
+                  label={label(time)}
+                  selected={replaced === time.slotId}
+                  onPress={() => {
+                    setFailure(null);
+                    setReplaced(time.slotId);
+                    setProposed(null);
+                  }}
+                />
+              ))}
+            </List>
+          )}
         </Field>
-        {replaced === null || options.data === undefined ? null : (
+        {replaced === null ? null : options.data === undefined ? (
+          <NotLoaded
+            failed={options.isError}
+            error={options.error}
+            onRetry={() => void options.refetch()}
+          />
+        ) : (
           <Field
             label={t('weeklyTimes.change.stepNew')}
             hint={t('weeklyTimes.change.fromTeacher', { gender })}
@@ -143,6 +166,13 @@ export function WeeklyChangeSheet({
               })}
             </Note>
           </>
+        )}
+        {read === undefined ||
+        waitUntil !== null ||
+        newTime !== undefined ||
+        options.isError ||
+        (options.data !== undefined && choosable.length === 0) ? null : (
+          <Note>{t('weeklyTimes.change.needs')}</Note>
         )}
         {waitUntil === null ? null : (
           <Note>

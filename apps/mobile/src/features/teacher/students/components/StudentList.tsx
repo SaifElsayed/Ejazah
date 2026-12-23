@@ -36,8 +36,14 @@ export function openEnrollment(enrollmentId: string): void {
   router.push({ pathname: '/(teacher)/students/[enrollmentId]', params: { enrollmentId } });
 }
 
-/** «جارية» is the students tab; «منتهية» the screen pushed over it (screens.md §14). */
-export function StudentTabs({ tab }: { readonly tab: EnrollmentListTab }) {
+/** «الحاليون» and «السابقون», the two halves of «طلابي», changed in place (screens.md §14; 002:T266). */
+export function StudentTabs({
+  tab,
+  onChange,
+}: {
+  readonly tab: EnrollmentListTab;
+  readonly onChange: (half: EnrollmentListTab) => void;
+}) {
   const t = useT();
   return (
     <CategoryTabs
@@ -46,11 +52,7 @@ export function StudentTabs({ tab }: { readonly tab: EnrollmentListTab }) {
         { value: 'ended', label: t('teacher.students.tabs.ended') },
       ]}
       value={tab}
-      onChange={(chosen) => {
-        if (chosen === tab) return;
-        if (chosen === 'ended') router.push('/(teacher)/students/ended');
-        else router.navigate('/(teacher)/(tabs)/students');
-      }}
+      onChange={(chosen) => onChange(chosen === 'ended' ? 'ended' : 'active')}
       accessibilityLabel={t('teacher.students.tabs.a11y')}
     />
   );
@@ -58,9 +60,11 @@ export function StudentTabs({ tab }: { readonly tab: EnrollmentListTab }) {
 
 export function StudentList({
   tab,
+  onTab,
   whenNone,
 }: {
   readonly tab: EnrollmentListTab;
+  readonly onTab: (half: EnrollmentListTab) => void;
   /** The tab with nothing and no search: the whole screen for the active tab, else its state. */
   readonly whenNone: { readonly screen: ReactNode } | { readonly state: ReactNode };
 }) {
@@ -99,7 +103,7 @@ export function StudentList({
           placeholder={t('teacher.students.search')}
         />
       )}
-      <StudentTabs tab={tab} />
+      <StudentTabs tab={tab} onChange={onTab} />
     </View>
   );
 

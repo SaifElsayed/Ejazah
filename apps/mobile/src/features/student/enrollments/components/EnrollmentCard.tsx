@@ -154,7 +154,7 @@ export function EnrollmentCard({
         <Text variant="callout">
           {t('student.enrollments.card.nextLine', {
             when: t('common.format.dateTime', {
-              date: format.date(next.startsAt, zone),
+              date: format.weekdayDate(next.startsAt, zone),
               time: format.time(next.startsAt, zone),
             }),
           })}

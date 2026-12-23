@@ -12,15 +12,23 @@ import { inBothDirections } from '../../../design/primitives/__tests__/harness';
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime } from '../../../lib/formatters';
+import { formatTime, formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { Enrollments } from '../enrollments';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-router', () => ({
-  router: { push: jest.fn(), navigate: jest.fn(), replace: jest.fn(), back: jest.fn() },
+  router: {
+    setParams: jest.fn(),
+    push: jest.fn(),
+    navigate: jest.fn(),
+    replace: jest.fn(),
+    back: jest.fn(),
+  },
   useLocalSearchParams: () => ({}),
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 const CAIRO = 'Africa/Cairo';
@@ -58,7 +66,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const reminder = (direction: Direction) =>
   said(direction, 'programme.student.payReminder', {
-    date: formatDate(PAY_BY, CAIRO, direction === 'rtl' ? 'ar' : 'en'),
+    date: formatWeekdayDate(PAY_BY, CAIRO, direction === 'rtl' ? 'ar' : 'en'),
     time: formatTime(PAY_BY, CAIRO, direction === 'rtl' ? 'ar' : 'en'),
   });
 

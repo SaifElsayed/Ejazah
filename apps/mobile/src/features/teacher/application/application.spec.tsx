@@ -540,9 +540,11 @@ describe('ApplicationStatus (FR-152)', () => {
     await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
     await fireEvent.press(await screen.findByText(ar('teacher.application.approved.payout')));
     await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/payout'));
-    const before = mockNavigate.mock.calls.length;
-    await fireEvent.press(screen.getByText(ar('teacher.application.approved.profile')));
-    expect(mockNavigate).toHaveBeenCalledTimes(before);
+    // 002:T266 (PR #185 r1 m14): «أكمل ملفك العام» opens the profile.
+    mockNavigate.mockReset();
+    await renderIn('rtl', withQueries(() => <ApplicationStatus />)());
+    await fireEvent.press(await screen.findByText(ar('teacher.application.approved.profile')));
+    await waitFor(() => expect(mockNavigate).toHaveBeenCalledWith('/(teacher)/profile'));
   });
 
   // T255 (SRS DEC-169): with trial payments no gateway can take an account, so nothing asks for one.

@@ -14,7 +14,6 @@ import type {
 import { timeRequestNextLeavingInput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { addSeconds } from '@ijazah/time';
-import { cityOf } from '@ijazah/time/cities';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import type { ReactElement } from 'react';
@@ -142,10 +141,10 @@ const weekLabel = (direction: Direction, of: { dayOfWeek: number; startTimeLocal
     time: formatWallClock(of.startTimeLocal, localeOf(direction)),
   });
 const weeklyLine = (of: { dayOfWeek: number; startTimeLocal: string }) =>
-  ar('student.enrollmentDetail.weekly', {
+  // 002:T266 (P91): both on one clock, so no city.
+  ar('common.time.weeklySlot', {
     weekday: formatWeekday(of.dayOfWeek, 'ar'),
     time: formatWallClock(of.startTimeLocal, 'ar'),
-    city: cityOf(ZONE, 'ar') ?? ZONE,
   });
 const button = (direction: Direction, key: MessageKey) =>
   screen.queryByRole('button', { name: said(direction, key) });
@@ -161,7 +160,7 @@ const timesPart = (): ReactElement => (
     <EnrollmentTimes
       enrollmentId={ENROLLMENT_ID}
       zone={ZONE}
-      teacherZone={ZONE}
+      clock={undefined}
       sessions={[]}
       fallback={null}
     />
@@ -615,10 +614,9 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
 // a subscription, and while `platform.publicConfig.weeklyTimes.swap` is off (Q-f5: off = hidden).
 describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
   const weeklyOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
-    said(direction, 'student.enrollmentDetail.weekly', {
+    said(direction, 'common.time.weeklySlot', {
       weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
       time: formatWallClock(of.startTimeLocal, localeOf(direction)),
-      city: cityOf(ZONE, localeOf(direction)) ?? ZONE,
     });
   const withTimes = () =>
     requests.get.query.mockResolvedValue(
@@ -734,7 +732,7 @@ describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
         <EnrollmentTimes
           enrollmentId={ENROLLMENT_ID}
           zone={ZONE}
-          teacherZone={ZONE}
+          clock={undefined}
           sessions={[]}
           fallback={<FallbackLine />}
         />
@@ -1156,7 +1154,7 @@ describe('a session still on the replaced time (006:T043; §H 68)', () => {
       <EnrollmentTimes
         enrollmentId={ENROLLMENT_ID}
         zone={ZONE}
-        teacherZone={ZONE}
+        clock={onNew}
         sessions={[onNew, onOld]}
         fallback={null}
       />

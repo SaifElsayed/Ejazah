@@ -44,6 +44,7 @@ import {
   formatTime,
   formatWallClock,
   formatWeekday,
+  formatWeekdayDate,
 } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import { TeacherEnrollment, TeacherOffer } from '../students';
@@ -196,7 +197,7 @@ const said = (direction: Direction, key: MessageKey, values?: MessageValues) =>
 const ar = (key: MessageKey, values?: MessageValues) => translate('ar', key, values);
 const when = (direction: Direction, instant: string) =>
   said(direction, 'common.format.dateTime', {
-    date: formatDate(instant, CAIRO, localeOf(direction)),
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
     time: formatTime(instant, CAIRO, localeOf(direction)),
   });
 const button = (direction: Direction, key: MessageKey) =>
@@ -256,11 +257,16 @@ const opened = async (direction: Direction) =>
 
 /** The panel has drawn: its title. */
 const shown = async (direction: Direction) =>
-  expect(
-    await screen.findByRole('header', {
-      name: said(direction, 'programme.teacher.title', { track: 'ijazah_track' }),
-    }),
-  ).toBeTruthy();
+  // 002:T266 (PR #185 r1 m7): «الدفع الشهري» and «العرض المرسَل» stand with no heading over them.
+  waitFor(() =>
+    expect(
+      [
+        said(direction, 'programme.teacher.title', { track: 'ijazah_track' }),
+        said(direction, 'programme.teacher.monthly.title'),
+        said(direction, 'programme.teacher.sent.title'),
+      ].flatMap((name) => screen.queryAllByRole('header', { name })).length,
+    ).toBeGreaterThan(0),
+  );
 
 /** Every word the screen draws or reads out (texts and accessibility labels), its marks taken out. */
 const everyWord = (rendered: Parameters<typeof nodesOf>[0]): string[] =>
@@ -519,7 +525,8 @@ describe('the offer (FR-705)', () => {
       await shown(direction);
       expect(screen.queryByText(said(direction, 'programme.teacher.offer.title'))).toBeNull();
       expect(button(direction, 'programme.teacher.offer.send')).toBeNull();
-      expect(screen.getByText(said(direction, 'programme.teacher.state.offered'))).toBeTruthy();
+      // 002:T266 (PR #185 r1 m7): titled once, by «العرض المرسَل» alone.
+      expect(screen.queryByText(said(direction, 'programme.teacher.state.offered'))).toBeNull();
       expect(screen.getByText(said(direction, 'programme.teacher.sent.title'))).toBeTruthy();
       // 006:T046 (FR-795): the notes under their label; the deprecated words never shown.
       expect(screen.getByText(said(direction, 'programme.teacher.offer.notes'))).toBeTruthy();

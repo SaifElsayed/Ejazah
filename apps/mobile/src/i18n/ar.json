@@ -1232,6 +1232,7 @@
         "send": "تأجيل الحلقة",
         "rule": "يمكن لكل طرف تأجيلها مرة واحدة، قبل موعدها {hours, plural, one {بساعة واحدة} two {بساعتين} few {بـ # ساعات} many {بـ # ساعة} other {بـ # ساعة}} على الأقل.",
         "newTime": "موعدها الجديد",
+        "needs": "تُؤجَّل الحلقة بعد اختيار الموعد الجديد وكتابة السبب.",
         "fromMakeup": "{viewer, select, teacher {من مواعيد التعويض عندك} other {{gender, select, female {من مواعيد التعويض عند المعلمة} other {من مواعيد التعويض عند الشيخ}}}}، خلال {days, plural, one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}",
         "noTime": "{viewer, select, teacher {لا يوجد عندك موعد تعويض فارغ} other {{gender, select, female {لا يوجد موعد تعويض فارغ عند المعلمة} other {لا يوجد موعد تعويض فارغ عند الشيخ}}}} خلال {days, plural, one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}، فلا يمكن تأجيلها الآن."
       },
@@ -1294,6 +1295,7 @@
         "ifStudentAgrees": "{gender, select, female {إذا وافقت الطالبة تنتقل الحلقة إلى موعدها الجديد، وإن لم تردّ تبقى في موعدها.} other {إذا وافق الطالب تنتقل الحلقة إلى موعدها الجديد، وإن لم يردّ تبقى في موعدها.}}",
         "ifTeacherAgrees": "{gender, select, female {إذا وافقت المعلمة تنتقل الحلقة إلى موعدها الجديد، وإن لم تردّ تبقى في موعدها.} other {إذا وافق الشيخ تنتقل الحلقة إلى موعدها الجديد، وإن لم يردّ تبقى في موعدها.}}",
         "rules": "يُرسل الطلب قبل الحلقة {hours, plural, one {بساعة واحدة} two {بساعتين} few {بـ # ساعات} many {بـ # ساعة} other {بـ # ساعة}} على الأقل، و{perWeek, plural, one {طلب واحد} two {طلبان} few {# طلبات} many {# طلبًا} other {# طلب}} كل أسبوع.",
+        "needs": "{picks, select, yes {يُرسل الطلب بعد اختيار الحلقة وموعدها الجديد.} other {يُرسل الطلب بعد اختيار الحلقة.}}",
         "chooseSession": "{numbered, select, yes {{you, select, female {1. اختاري الحلقة التي تريدين نقلها} other {1. اختر الحلقة التي تريد نقلها}}} other {{you, select, female {اختاري الحلقة التي تريدين نقلها} other {اختر الحلقة التي تريد نقلها}}}}",
         "chooseTime": "{you, select, female {2. اختاري موعدها الجديد} other {2. اختر موعدها الجديد}}",
         "fromMakeup": "من مواعيد التعويض عند {gender, select, female {المعلمة} other {الشيخ}}، قبل موعدها أو بعده",
@@ -1304,6 +1306,7 @@
         "title": "{gender, select, female {طلبت المعلمة نقل حلقة} other {طلب الشيخ نقل حلقة}}",
         "asked": "{gender, select, female {تطلب {name} نقل حلقة {when}. اختاري موعدها الجديد لتوافقي، أو ارفضي فتبقى في موعدها.} other {يطلب {name} نقل حلقة {when}. اختر موعدها الجديد لتوافق، أو ارفض فتبقى في موعدها.}}",
         "newTime": "موعدها الجديد",
+        "needs": "يمكن القبول بعد اختيار الموعد الجديد.",
         "fromMakeup": "من مواعيد التعويض عند {gender, select, female {المعلمة} other {الشيخ}}",
         "studentChose": "{gender, select, female {اختارت} other {اختار}} {name} موعدها الجديد من مواعيد التعويض عندك."
       },
@@ -1895,7 +1898,8 @@
       },
       "title": "تفاصيل الاشتراك",
       "weekly": "كل يوم {weekday} {time} ({city})",
-      "endedProgress": "تمت {done} من {total, plural, one {حلقة واحدة} two {حلقتين} few {# حلقات} many {# حلقة} other {# حلقة}}"
+      "endedProgress": "تمت {done} من {total, plural, one {حلقة واحدة} two {حلقتين} few {# حلقات} many {# حلقة} other {# حلقة}}",
+      "ended": "تمت {done} من {total, plural, one {حلقة واحدة} two {حلقتين} few {# حلقات} many {# حلقة} other {# حلقة}} · آخرها {date}"
     },
     "enrollments": {
       "a11y": {
@@ -2083,6 +2087,7 @@
     "makeupTimes": {
       "confirm": {
         "book": "حجز الموعد",
+        "back": "تراجع",
         "text": "تُحجز الحلقة التعويضية في هذا الموعد مباشرة.",
         "title": "تأكيد موعد التعويض"
       },
@@ -3237,6 +3242,7 @@
       "stepNew": "{you, select, female {2. اختاري الموعد الجديد بدلًا منه} other {2. اختر الموعد الجديد بدلًا منه}}",
       "fromTeacher": "من مواعيد {gender, select, female {المعلمة} other {الشيخ}} الأساسية المتاحة",
       "note": "كل حلقات {old} القادمة تصبح {new} بعد موافقة {gender, select, female {المعلمة} other {الشيخ}}، وباقي المواعيد كما هي.",
+      "needs": "يُرسل الطلب بعد اختيار الموعدين.",
       "send": "إرسال الطلب"
     },
     "answer": {

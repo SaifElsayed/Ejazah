@@ -11,7 +11,7 @@
 // the filter holds the list's riwaya only.
 import type { DiscoveryCard, PackageTrack } from '@ijazah/contracts';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { FlatList, View } from 'react-native';
 
 import { AppHeader, CategoryTabs, SearchRow, useScrollEnd } from '../../../../design/primitives';
@@ -19,6 +19,7 @@ import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
+import { useLinkedParam } from '../../../../lib/linked-param';
 import { LoadError, NotLoaded, OfflineNotice } from '../../../shared/states';
 import { useDiscoveryBrowse } from '../api';
 import { DiscoveryFilter } from '../components/DiscoveryFilter';
@@ -54,6 +55,11 @@ export function Discovery() {
   const me = useMe();
   const linked = useLocalSearchParams<{ track?: string }>().track;
   const [track, setTrack] = useState<PackageTrack | null>(() => trackOfParam(linked));
+  // 002:T266 (M9): and each link after the first, this tab staying mounted.
+  useLinkedParam(
+    'track',
+    useCallback((value) => setTrack(trackOfParam(value)), []),
+  );
   const [typed, setTyped] = useState('');
   const [filters, setFilters] = useState<DiscoveryFilters>(NO_FILTERS);
   const [filtering, setFiltering] = useState(false);

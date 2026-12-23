@@ -218,12 +218,8 @@ const weekly = (direction: Direction, time: { dayOfWeek: number; startTimeLocal:
     weekday: formatWeekday(time.dayOfWeek, localeOf(direction)),
     time: formatWallClock(time.startTimeLocal, localeOf(direction)),
   });
-const pickLine = (direction: Direction, option: MakeupOption) =>
-  said(direction, 'session.pre.timeIn', {
-    date: formatWeekdayDate(option.startsAt, option.timezone, localeOf(direction)),
-    time: formatTime(option.startsAt, option.timezone, localeOf(direction)),
-    city: localeOf(direction) === 'ar' ? 'القاهرة' : 'Cairo',
-  });
+/** A time to pick, both on Cairo's clock: no city (002:T266, P91). */
+const pickLine = (direction: Direction, option: MakeupOption) => when(direction, option.startsAt);
 
 let queries: QueryClient;
 const within = (ui: () => ReactElement) => () => (

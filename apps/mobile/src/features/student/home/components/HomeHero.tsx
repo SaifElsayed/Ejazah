@@ -15,6 +15,7 @@
 import type { StudentHomeHero } from '@ijazah/contracts';
 import { localDateIn } from '@ijazah/time';
 import { calendarDaysBefore, secondsUntil } from '@ijazah/time/calendar';
+import { cityOf } from '@ijazah/time/cities';
 import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
@@ -23,7 +24,7 @@ import { Avatar, Badge, Beside, Button, Card, Progress, Text } from '../../../..
 import { shadow } from '../../../../design/primitives/style';
 import { useTheme } from '../../../../design/theme';
 import { tokens } from '../../../../design/tokens';
-import { type MessageKey, useT } from '../../../../i18n';
+import { type MessageKey, useLocale, useT } from '../../../../i18n';
 import { useFormatters } from '../../../../lib/formatters';
 import { avatarNameOf, useTeacherName } from '../../../../lib/party';
 import { enrollmentProgress } from '../../../shared/enrollment-details';
@@ -103,7 +104,8 @@ export function HomeHero({
   const format = useFormatters();
   const teacherName = useTeacherName();
   const packageName = usePackageName();
-  const timeOf = useSessionTime();
+  const timeOf = useSessionTime(zone);
+  const locale = useLocale();
   const { color } = useTheme();
   const window = useJoinWindow(hero.join);
   const now = useMinute();
@@ -154,9 +156,15 @@ export function HomeHero({
           })}
         </Text>
         {zonesOf(hero, zone).length < 2 ? null : (
-          <Text variant="caption" tone="muted">
-            {timeOf(hero, hero.timezone)}
-          </Text>
+          // Two lines: each names its city, the student's own first (002:T266, P91).
+          <>
+            <Text variant="caption" tone="muted">
+              {t('common.format.timeZone', { city: cityOf(zone, locale) ?? zone })}
+            </Text>
+            <Text variant="caption" tone="muted">
+              {timeOf(hero, hero.timezone)}
+            </Text>
+          </>
         )}
         <View
           style={{

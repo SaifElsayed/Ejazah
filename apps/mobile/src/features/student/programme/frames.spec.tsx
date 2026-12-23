@@ -24,7 +24,13 @@ import { inBothDirections, renderIn, unmarked } from '../../../design/primitives
 import { isolate, type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatDollars, formatMoney, formatTime } from '../../../lib/formatters';
+import {
+  formatDate,
+  formatDollars,
+  formatMoney,
+  formatTime,
+  formatWeekdayDate,
+} from '../../../lib/formatters';
 import { fakeApi } from '../../shared/__tests__/api-double';
 import { quoteServed } from './__tests__/egypt-quote';
 import { ProgrammePackage, ProgrammePanel } from './index';
@@ -104,7 +110,7 @@ const dateOf = (direction: Direction, instant: string) =>
   formatDate(instant, CAIRO, localeOf(direction));
 const when = (direction: Direction, instant: string) =>
   said(direction, 'common.format.dateTime', {
-    date: dateOf(direction, instant),
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
     time: formatTime(instant, CAIRO, localeOf(direction)),
   });
 /** A drawn text without its marks and isolates (an LTR run, `ltr`, is isolated). */

@@ -355,7 +355,7 @@ describe('The make-up times', () => {
       await fireEvent.press(
         await screen.findByRole('button', { name: deleteName(direction, WED20) }),
       );
-      expect(await screen.findByText(title)).toBeTruthy();
+      expect(await screen.findByRole('header', { name: title })).toBeTruthy();
       expect(
         screen.getByText(said(direction, 'teacher.makeupTimes.deleteSheet.text')),
       ).toBeTruthy();

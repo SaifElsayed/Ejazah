@@ -4,6 +4,7 @@
 // and when it lapses (`mv=p`, app.js:302). Declined: «رفض الشيخ نقل الحلقة» and «تبقى حلقة … في
 // موعدها …» (`mv=no`). The other party's waiting: a row «طلب نقل حلقة من …» with «ردّ قبل …» opening
 // the answer sheet. A request shown expired by the phone's clock, or accepted, draws nothing here.
+// 002:T266 (PR #185 r1 M11): both times on the viewer's clock, the new one's other clock under them.
 import type { ListedSession, SessionsGetOutput } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
@@ -18,6 +19,7 @@ import { UPCOMING_SHOWN, upcomingOf } from '../../enrollment-details';
 import { useSessionRead } from '../../room/api';
 import { declinedByKey, settledRequestKey, useCancellationShownExpired } from '../../sessions';
 import { MoveAnswerSheet } from './MoveAnswerSheet';
+import { NewTimeZones } from './TimeSwap';
 
 type Viewer = 'student' | 'teacher';
 
@@ -87,35 +89,40 @@ function MoveState({
     deleted: session.counterparty.deleted,
   };
   const name = viewer === 'student' ? teacherName(party) : partyName(party, 'student');
-  const when = (instant: string, inZone = zone) =>
+  const when = (instant: string) =>
     t('common.format.dateTime', {
-      date: format.weekdayDate(instant, inZone),
-      time: format.time(instant, inZone),
+      date: format.weekdayDate(instant, zone),
+      time: format.time(instant, zone),
     });
   const settled = settledRequestKey(session.status, cancellation.status, false);
 
   if (cancellation.status === 'pending' && cancellation.requestedByMe) {
     const lapse = when(cancellation.expiresAt);
     return (
-      <Banner
-        icon={{ name: 'clock' }}
-        tone="info"
-        title={t(
-          viewer === 'student'
-            ? 'session.cancellation.pending.mine'
-            : 'session.cancellation.pending.mineToStudent',
-          { gender },
+      <View style={{ gap: tokens.space['2'] }}>
+        <Banner
+          icon={{ name: 'clock' }}
+          tone="info"
+          title={t(
+            viewer === 'student'
+              ? 'session.cancellation.pending.mine'
+              : 'session.cancellation.pending.mineToStudent',
+            { gender },
+          )}
+        >
+          {cancellation.requested === undefined
+            ? t('session.cancellation.banner.lapse', { gender, lapse })
+            : t('session.cancellation.banner.pending', {
+                gender,
+                lapse,
+                old: when(session.startsAt),
+                new: when(cancellation.requested.startsAt),
+              })}
+        </Banner>
+        {cancellation.requested === undefined ? null : (
+          <NewTimeZones moved={cancellation.requested} viewerZone={zone} />
         )}
-      >
-        {cancellation.requested === undefined
-          ? t('session.cancellation.banner.lapse', { gender, lapse })
-          : t('session.cancellation.banner.pending', {
-              gender,
-              lapse,
-              old: when(session.startsAt),
-              new: when(cancellation.requested.startsAt, cancellation.requested.timezone),
-            })}
-      </Banner>
+      </View>
     );
   }
   if (settled === 'session.cancellation.declined' && cancellation.requestedByMe) {

@@ -36,6 +36,7 @@ export function DayHeading({
             name: untitledName(teacher.name, teacher.gender),
           })}
           lede={line}
+          small
         />
       )}
     </HomeTop>

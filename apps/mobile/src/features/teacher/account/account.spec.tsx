@@ -86,6 +86,23 @@ beforeEach(async () => {
 });
 
 describe('TeacherAccount', () => {
+  // 002:T266 (PR #185 r1 m4): the trial's mark is the last thing on «حسابي» (002:T260).
+  it('ends with «نسخة تجريبية» while the payments are trials, and has none in live', async () => {
+    const config = await mockApi.value.client.publicConfig();
+    const label = translate('ar', 'money.testMode.label');
+    mockApi.api.platform.publicConfig.query.mockResolvedValue({ ...config, paymentMode: 'test' });
+    const trial = await renderIn('rtl', withAccount()());
+    expect(await screen.findByText(label)).toBeTruthy();
+    const drawn = JSON.stringify(screen.toJSON());
+    expect(drawn.indexOf(label)).toBeGreaterThan(drawn.indexOf(translate('ar', 'account.signOut')));
+    await trial.unmount();
+    mockApi.api.platform.publicConfig.query.mockReset();
+    mockApi.api.platform.publicConfig.query.mockResolvedValue({ ...config, paymentMode: 'live' });
+    await renderIn('rtl', withAccount()());
+    await waitFor(() => expect(mockApi.api.platform.publicConfig.query).toHaveBeenCalled());
+    expect(screen.queryByText(label)).toBeNull();
+  });
+
   it('draws «حسابي» from its frame: the name, «التدريس», then the shared groups and sign-out (R2 T211)', async () => {
     await inBothDirections(withAccount(), async (_rendered, direction) => {
       await screen.findByText(said(direction, 'teacher.account.payout'));

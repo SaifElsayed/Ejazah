@@ -338,19 +338,19 @@ describe('«تم الحجز» (st47)', () => {
             }),
           ),
         ).toBeTruthy();
-        for (const n of [1, 2, 3]) {
-          expect(
-            screen.getByText(said(direction, 'student.checkoutConfirmed.sessionN', { n })),
-          ).toBeTruthy();
+        // 002:T266 (PR #185 r1 m20; P121): each session is named by its day, never its number.
+        for (const start of starts.slice(0, 3)) {
+          expect(screen.getByText(formatWeekdayDate(start, ZONE, locale))).toBeTruthy();
         }
+        expect(screen.queryByText(formatWeekdayDate(starts[3]!, ZONE, locale))).toBeNull();
         expect(
-          screen.queryByText(said(direction, 'student.checkoutConfirmed.sessionN', { n: 4 })),
+          screen.queryByText(said(direction, 'student.checkoutConfirmed.sessionN', { n: 1 })),
         ).toBeNull();
         expect(
           screen.getByText(
             said(direction, 'student.checkoutConfirmed.untilSession', {
               n: 10,
-              date: formatDate(starts[9]!, ZONE, locale),
+              date: formatWeekdayDate(starts[9]!, ZONE, locale),
             }),
           ),
         ).toBeTruthy();

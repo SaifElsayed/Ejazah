@@ -40,7 +40,7 @@ import {
 } from '../../../lib/formatters';
 import { apiError, fakeApi } from '../../shared/__tests__/api-double';
 import type { PushBinding } from '../../shared/push';
-import { TEACHER_TODAY_QUERY_KEY, TeacherHome } from './index';
+import { RequiredAll, TEACHER_TODAY_QUERY_KEY, TeacherHome } from './index';
 
 let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
@@ -449,7 +449,7 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
   });
 
   describe('«مطلوب منك» (FR-415)', () => {
-    it('four rows: the first 3 in the server’s order, and «عرض الكل (4)» opens all four', async () => {
+    it('four rows: the first 3 in the server’s order, and «عرض الكل (4)» opens the page of all', async () => {
       jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
       today().mockResolvedValue(
         day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE, FOURTH] }),
@@ -490,11 +490,41 @@ describe('TeacherHome (003:T139; FR-391, FR-415)', () => {
       await fireEvent.press(
         await screen.findByRole('link', { name: ar('teacher.today.required.all', { count: 4 }) }),
       );
-      expect(
-        await screen.findByText(
-          ar('teacher.today.required.due.answer', { when: when('rtl', FOURTH.dueAt) }),
-        ),
-      ).toBeTruthy();
+      // 002:T266 (M21, P66): a page of its own; no sheet over the day.
+      expect(mockPush).toHaveBeenLastCalledWith('/(teacher)/required');
+    });
+
+    it('the page: every row in the day’s order, each opening its target (M21, P66)', async () => {
+      jest.useFakeTimers({ now: new Date('2026-11-04T10:00:00Z') });
+      today().mockResolvedValue(
+        day([NEXT], { hero: HERO, required: [OFFER, MOVE, CHANGE, FOURTH] }),
+      );
+      const page = () => (
+        <QueryClientProvider client={queries}>
+          <RequiredAll />
+        </QueryClientProvider>
+      );
+      await inBothDirections(page, async (_rendered, direction) => {
+        expect(
+          await screen.findByText(
+            said(direction, 'teacher.today.required.due.answer', {
+              when: when(direction, FOURTH.dueAt),
+            }),
+          ),
+        ).toBeTruthy();
+        expect(
+          screen.getByRole('header', { name: said(direction, 'teacher.today.required.title') }),
+        ).toBeTruthy();
+        expect(
+          screen.getAllByText(said(direction, 'teacher.today.required.kind.answer_time_change')),
+        ).toHaveLength(2);
+      });
+      await renderIn('rtl', page());
+      await fireEvent.press(await screen.findByText(ar('teacher.today.required.kind.answer_move')));
+      expect(mockPush).toHaveBeenLastCalledWith({
+        pathname: '/(teacher)/sessions/[id]',
+        params: { id: NEXT.sessionId },
+      });
     });
 
     it('3 rows or fewer: no «عرض الكل»; none: no section', async () => {

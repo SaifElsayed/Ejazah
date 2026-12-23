@@ -66,7 +66,7 @@ describe('TeacherStudentsEmpty', () => {
   it('says there is no student yet and leads to the packages', async () => {
     mockNavigate.mockReset();
     await inBothDirections(
-      () => <TeacherStudentsEmpty />,
+      () => <TeacherStudentsEmpty onTab={jest.fn()} />,
       async (_rendered, direction) => {
         expect(screen.getByText(said(direction, 'teacher.students.title'))).toBeTruthy();
         expect(screen.getByText(said(direction, 'teacher.students.empty.title'))).toBeTruthy();

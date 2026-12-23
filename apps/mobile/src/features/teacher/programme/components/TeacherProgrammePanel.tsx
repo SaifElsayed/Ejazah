@@ -157,14 +157,14 @@ export function ProgrammeOfferPage({
   );
 }
 
-/** An instant as a date and a time in the teacher's zone, else the sessions' (`common.format.dateTime`). */
+/** An instant as its day, date and time in the teacher's zone, else the sessions' (`common.format.dateTime`). */
 function useWhen(fallbackZone: string): (instant: string) => string {
   const t = useT();
   const format = useFormatters();
   const zone = useMe().data?.timezone ?? fallbackZone;
   return (instant) =>
     t('common.format.dateTime', {
-      date: format.date(instant, zone),
+      date: format.weekdayDate(instant, zone),
       time: format.time(instant, zone),
     });
 }
@@ -191,16 +191,22 @@ function Programme({
   const when = useWhen(enrollment.sessions[0]?.timezone ?? 'UTC');
   const dateOf = useDateOf(enrollment.sessions[0]?.timezone ?? 'UTC');
   const badge = STATE_BADGE[programme.state];
+  // 002:T266 (PR #185 r1 m7): «الدفع الشهري» and the offer sent are titled themselves, so the panel's
+  // heading stands over them only with a line of its own under it.
+  const titled = (view.running && programme.monthCount !== null) || view.sentOffer;
+  const headed = !titled || view.payBlocked || view.lateSince !== null;
   return (
     // T260: a part of the page, titled as its others are; its lists are the cards.
     <View style={{ gap: tokens.space['3'] }}>
-      <Beside end={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}>
-        <View accessible accessibilityRole="header">
-          <Text variant="headline">
-            {t('programme.teacher.title', { track: enrollment.summary.track })}
-          </Text>
-        </View>
-      </Beside>
+      {headed ? (
+        <Beside end={<Badge label={t(badge.label)} tone={badge.tone} pill={false} />}>
+          <View accessible accessibilityRole="header">
+            <Text variant="headline">
+              {t('programme.teacher.title', { track: enrollment.summary.track })}
+            </Text>
+          </View>
+        </Beside>
+      ) : null}
       {view.payBlocked ? (
         <Banner icon={{ name: 'hourglass' }} tone="info">
           {t('programme.teacher.payBlocked')}
@@ -452,13 +458,16 @@ function SentOffer({
   ];
   return (
     <View style={{ gap: tokens.space['3'] }}>
-      <Text variant="headline">{t('programme.teacher.sent.title')}</Text>
+      <View accessible accessibilityRole="header">
+        <Text variant="headline">{t('programme.teacher.sent.title')}</Text>
+      </View>
+      {/* The offer's own rows under its title, the notes, titled too, after them (002:T266). */}
+      <Summary rows={rows} />
+      {share === undefined ? null : <ExpectedShare share_piasters={piasters(share)} />}
       {/* 006:T046 (SRS DEC-128; FR-795): the one notes field the teacher sent. */}
       {notesBelow ? null : (
         <NotesCard title={t('programme.teacher.offer.notes')} text={offer.assessmentNotes} />
       )}
-      <Summary rows={rows} />
-      {share === undefined ? null : <ExpectedShare share_piasters={piasters(share)} />}
     </View>
   );
 }

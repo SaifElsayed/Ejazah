@@ -42,6 +42,7 @@ import {
   Input,
   List,
   ListRow,
+  Note,
   Sheet,
   Text,
   TextLink,
@@ -55,6 +56,7 @@ import { usePartyName, useTeacherName } from '../../../../lib/party';
 import { useSessionRead } from '../../room/api';
 import { ZoneLines } from '../../room/components/ZoneLines';
 import { participantReasonOf, reasonTooLong } from '../../sessions/reason';
+import { NotLoaded } from '../../states';
 import {
   assessmentPostponeRefusal,
   assessmentPostponeShown,
@@ -310,7 +312,13 @@ function PostponeSheet({
             </Text>
           )}
         </View>
-        {times === undefined || days === undefined ? null : (
+        {times === undefined || days === undefined ? (
+          <NotLoaded
+            failed={options.isError}
+            error={options.error}
+            onRetry={() => void options.refetch()}
+          />
+        ) : (
           <NewTimeField
             times={times}
             days={days}
@@ -333,6 +341,9 @@ function PostponeSheet({
           <Input value={text} onChangeText={setText} multiline />
         </Field>
         {failure === undefined ? null : <Text tone="danger">{t(failure.key, failure.values)}</Text>}
+        {ready || times === undefined || times.length === 0 ? null : (
+          <Note>{t('session.assessment.postpone.needs')}</Note>
+        )}
         <Button
           label={t('session.assessment.postpone.send')}
           layout="block"

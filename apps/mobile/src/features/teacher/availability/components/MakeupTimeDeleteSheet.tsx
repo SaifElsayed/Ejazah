@@ -8,7 +8,7 @@ import type { MakeupTime } from '@ijazah/contracts';
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { Banner, Button, IconTile, Sheet, Text } from '../../../../design/primitives';
+import { Banner, Button, Sheet, Text } from '../../../../design/primitives';
 import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
@@ -48,17 +48,15 @@ export function MakeupTimeDeleteSheet({
   }
 
   return (
-    <Sheet open onClose={onCancel}>
-      <View style={{ gap: tokens.space['3'] }}>
-        <IconTile icon={{ name: 'trash' }} tone="danger" size="lg" />
-        <Text variant="title-3">
-          {t('teacher.makeupTimes.deleteSheet.title', {
-            day: format.weekday(time.dayOfWeek),
-            time: format.wallClock(time.startTimeLocal),
-          })}
-        </Text>
-        <Text tone="muted">{t('teacher.makeupTimes.deleteSheet.text')}</Text>
-      </View>
+    <Sheet
+      open
+      onClose={onCancel}
+      title={t('teacher.makeupTimes.deleteSheet.title', {
+        day: format.weekday(time.dayOfWeek),
+        time: format.wallClock(time.startTimeLocal),
+      })}
+    >
+      <Text tone="muted">{t('teacher.makeupTimes.deleteSheet.text')}</Text>
       {failure !== null ? (
         <Banner icon={{ name: 'alert-circle' }} tone="danger">
           {t(failure.key, failure.values)}

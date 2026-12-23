@@ -8,6 +8,7 @@
 // §H 67 (R3): a return reads «الرجوع إلى [القديم] بدل [الجديد] في الشهر القادم», with no edit.
 // 002:T238 (diff B #48; frame st81): the teacher's request is a row that opens its answer sheet
 // (`WeeklyAnswerSheet`), «قبول التغيير» / «رفض، يبقى الموعد كما هو» there.
+// 002:T266 (PR #185 r1 M11): the teacher's city once, while the student's clock differs.
 import type { TimeRequestView } from '@ijazah/contracts';
 import { secondsUntil } from '@ijazah/time/calendar';
 import { useState } from 'react';
@@ -19,6 +20,7 @@ import { useT } from '../../../../i18n';
 import type { ErrorMessage } from '../../../../lib/error-message';
 import { useFormatters } from '../../../../lib/formatters';
 import { WeeklyAnswerSheet } from '../../../shared/postponement';
+import { type TeacherClock, ZoneNote } from '../../../shared/room/components/ZoneLines';
 import {
   type OptionsOf,
   requestRefusalOf,
@@ -41,26 +43,31 @@ function editOptionsOf(request: TimeRequestView): OptionsOf | null {
 export function TimeRequestCard({
   enrollmentId,
   zone,
+  clock,
   name,
 }: {
   readonly enrollmentId: string;
   /** The student's zone, for the window's end. */
   readonly zone: string;
+  /** 002:T266: a session of the enrollment, which carries the teacher's zone the times are in. */
+  readonly clock?: TeacherClock | undefined;
   /** The teacher's name, titled, for the answer sheet. */
   readonly name: string;
 }) {
   const open = useTimeRequest(enrollmentId, true).data?.open ?? null;
   if (open === null) return null;
-  return <OpenRequest key={open.id} request={open} zone={zone} name={name} />;
+  return <OpenRequest key={open.id} request={open} zone={zone} clock={clock} name={name} />;
 }
 
 function OpenRequest({
   request,
   zone,
+  clock,
   name,
 }: {
   readonly request: TimeRequestView;
   readonly zone: string;
+  readonly clock: TeacherClock | undefined;
   readonly name: string;
 }) {
   const t = useT();
@@ -113,6 +120,7 @@ function OpenRequest({
             <View style={{ gap: tokens.space['1'] }}>
               <Text variant="headline">{t('weeklyTimes.request.title')}</Text>
               <Text variant="callout">{asked}</Text>
+              <ZoneNote clock={clock} viewerZone={zone} />
             </View>
           }
           trailing={<Badge label={t('weeklyTimes.request.awaitingYou')} tone="warning" />}
@@ -127,6 +135,7 @@ function OpenRequest({
             asked={asked}
             name={name}
             zone={zone}
+            clock={clock}
             busy={busy}
             failure={failure}
             onAnswer={(accept) =>
@@ -142,6 +151,7 @@ function OpenRequest({
     <Card variant="surface">
       <Text variant="headline">{t('weeklyTimes.request.title')}</Text>
       <Text variant="callout">{asked}</Text>
+      <ZoneNote clock={clock} viewerZone={zone} />
       {request.proposedActive ? null : (
         <Text variant="callout" tone="warning">
           {t('weeklyTimes.request.unavailable')}

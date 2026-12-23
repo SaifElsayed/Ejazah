@@ -53,6 +53,7 @@ const STEPS: readonly Step[] = [
   {
     title: 'teacher.application.approved.profile',
     hint: 'teacher.application.approved.profileHint',
+    route: PROFILE_ROUTE,
   },
   {
     title: 'teacher.application.approved.packages',

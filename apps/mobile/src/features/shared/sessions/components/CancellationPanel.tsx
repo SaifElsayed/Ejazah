@@ -154,7 +154,12 @@ function MoveTimes({
       ) : listed.length === 0 ? (
         <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
       ) : (
-        <MakeupOptionPicker options={listed} picked={picked} onPick={onPick} />
+        <MakeupOptionPicker
+          options={listed}
+          viewerZone={viewerZone}
+          picked={picked}
+          onPick={onPick}
+        />
       )}
       {picked === undefined ? null : (
         <OldAndNew session={session} moved={picked} viewerZone={viewerZone} />

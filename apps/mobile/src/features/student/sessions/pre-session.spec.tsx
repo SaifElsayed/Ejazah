@@ -5,10 +5,10 @@
 import type { MeOutput } from '@ijazah/contracts';
 import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, screen } from '@testing-library/react-native';
+import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { PermissionsAndroid, Platform } from 'react-native';
 
-import { inBothDirections } from '../../../design/primitives/__tests__/harness';
+import { inBothDirections, renderIn } from '../../../design/primitives/__tests__/harness';
 import { translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
@@ -30,8 +30,13 @@ let mockApi = roomApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 jest.mock('expo-router', () => ({
-  router: { back: jest.fn(), push: (to: unknown) => mockPush(to) },
+  router: {
+    back: jest.fn(),
+    push: (to: unknown) => mockPush(to),
+    replace: (to: unknown) => mockReplace(to),
+  },
   useLocalSearchParams: () => ({ id: '0193a6f0-0000-7000-8000-0000000000c1' }),
 }));
 
@@ -49,6 +54,7 @@ const ui = () => (
 beforeEach(() => {
   mockApi = roomApi();
   mockPush.mockReset();
+  mockReplace.mockReset();
   queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   queries.setQueryData(ME_QUERY_KEY, me);
   jest.replaceProperty(Platform, 'OS', 'android');
@@ -152,5 +158,34 @@ describe('the session’s place (002:T241)', () => {
       ).toBeTruthy();
     });
     expect(get).toHaveBeenCalledWith({ enrollmentId: ENROLLMENT_ID });
+  });
+});
+
+// 002:T266 (PR #185 r1 m10): an old notification opens this route with a session long over.
+describe('a session with its result (002:T266)', () => {
+  it.each([
+    ['done', true],
+    ['cancelled_by_agreement', false],
+  ] as const)('%s: gives its place to the past page: %s', async (status, leaves) => {
+    mockApi.sessions.get.query.mockResolvedValue(session({ status }));
+    const get = jest.fn(async (_input: unknown) => ({
+      summary: { track: 'recitation', sessionCount: 4 },
+      sessions: [{ sessionId: SESSION_ID, startsAt: session().startsAt, status }],
+    }));
+    Object.assign(mockApi.api, { enrollments: { get: { query: get } } });
+    await renderIn('rtl', ui());
+    if (leaves) {
+      await waitFor(() =>
+        expect(mockReplace).toHaveBeenCalledWith({
+          pathname: '/(student)/enrollments/[id]/sessions',
+          params: { id: ENROLLMENT_ID, session: SESSION_ID },
+        }),
+      );
+      expect(mockReplace).toHaveBeenCalledTimes(1);
+    } else {
+      expect(await screen.findByText(said('rtl', 'session.pre.unavailable'))).toBeTruthy();
+      expect(mockReplace).not.toHaveBeenCalled();
+    }
+    expect(screen.queryByRole('button', { name: said('rtl', 'session.pre.join') })).toBeNull();
   });
 });

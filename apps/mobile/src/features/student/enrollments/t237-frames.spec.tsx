@@ -24,7 +24,7 @@ import { inBothDirections, renderIn, unmarked } from '../../../design/primitives
 import { type MessageKey, type MessageValues, translate } from '../../../i18n';
 import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
-import { formatDate, formatTime, formatWeekday } from '../../../lib/formatters';
+import { formatDate, formatTime, formatWeekday, formatWeekdayDate } from '../../../lib/formatters';
 import { fakeApi, newBookingsOff } from '../../shared/__tests__/api-double';
 import { quoteServed } from '../programme/__tests__/egypt-quote';
 import { AssessmentBooked } from '../programme/screens/AssessmentBooked';
@@ -38,12 +38,15 @@ let mockApi = fakeApi();
 jest.mock('../../../lib/api', () => ({ useApi: () => mockApi.value }));
 jest.mock('expo-router', () => ({
   router: {
+    setParams: jest.fn(),
     push: (route: unknown) => mockPush(route),
     replace: (route: unknown) => mockReplace(route),
     navigate: (route: unknown) => mockReplace(route),
     back: jest.fn(),
   },
   useLocalSearchParams: () => mockParams,
+  useFocusEffect: (effect: () => undefined | (() => void)) =>
+    jest.requireActual<typeof import('react')>('react').useEffect(effect, [effect]),
 }));
 
 const ENROLLMENT_ID = '0193a6f0-0000-7000-8000-0000000000e1';
@@ -200,7 +203,7 @@ const texts = () =>
 const shown = (text: string) => texts().includes(plain(text));
 const when = (direction: Direction, instant: string) =>
   said(direction, 'common.format.dateTime', {
-    date: formatDate(instant, CAIRO, localeOf(direction)),
+    date: formatWeekdayDate(instant, CAIRO, localeOf(direction)),
     time: formatTime(instant, CAIRO, localeOf(direction)),
   });
 const weekly = (direction: Direction, day: number, clock: string) =>
@@ -272,7 +275,7 @@ describe('«اشتراكاتي»: the cards as drawn (diff B #20, #21)', () => {
   it('an ended card: «… · اكتمل {date}», «تمت 8 من 8», and «احجز مجددًا» under the card, outside it', async () => {
     mockApi.api.enrollments.list.query.mockResolvedValue({ items: [ended], nextCursor: null });
     await inBothDirections(
-      within(() => <EnrollmentsEnded />),
+      within(() => <EnrollmentsEnded onTab={jest.fn()} />),
       async (_rendered, direction) => {
         await waitFor(() =>
           expect(
@@ -311,7 +314,7 @@ describe('the details in each programme state open its own page (diff B #24–#2
           shown(
             said(direction, 'programme.student.awaiting.lede', {
               gender: 'male',
-              date: formatDate(ASSESSED_AT, CAIRO, localeOf(direction)),
+              date: formatWeekdayDate(ASSESSED_AT, CAIRO, localeOf(direction)),
               when: when(direction, OFFER_DUE),
             }),
           ),
@@ -498,6 +501,37 @@ describe('«حجز حلقة التقييم مجانًا» and «تم حجز حل
         expect(mockApi.api.booking.assessment.bookFree.mutate).toHaveBeenLastCalledWith(
           expect.objectContaining({ holdId: HOLD_ID }),
         );
+      },
+    );
+  });
+
+  it('«موعدك الأسبوعي» lists every time the hold keeps (002:T266, PR #185 r1 m27)', async () => {
+    mockParams = { track: 'recitation' };
+    const TUESDAY = '2026-12-15T14:00:00.000Z';
+    mockApi.api.checkout.current.query.mockResolvedValue({
+      hold: {
+        ...current.hold!,
+        weeklyTimes: [
+          { slotId: 'a', dayOfWeek: 6, startTimeLocal: '10:00', startsAt: ASSESSED_AT },
+          { slotId: 'b', dayOfWeek: 2, startTimeLocal: '16:00', startsAt: TUESDAY },
+        ],
+      },
+    });
+    await inBothDirections(
+      within(() => <FreeAssessmentConfirm />),
+      async (_rendered, direction) => {
+        const value = (day: number, instant: string) =>
+          said(direction, 'student.checkout.weeklyTimeValue', {
+            weekday: formatWeekday(day, localeOf(direction)),
+            time: formatTime(instant, CAIRO, localeOf(direction)),
+          });
+        expect(
+          await screen.findByText(
+            value(6, ASSESSED_AT) +
+              said(direction, 'student.checkout.timesJoin') +
+              value(2, TUESDAY),
+          ),
+        ).toBeTruthy();
       },
     );
   });
