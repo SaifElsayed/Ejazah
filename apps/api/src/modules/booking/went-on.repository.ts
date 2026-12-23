@@ -1,29 +1,35 @@
-// 003:T149 as amended (the owner, 2026-12-23): booking's queries for whether a Student went on with the
-// same Teacher after a recitation month, on the caller's transaction. Queries only, no lock;
-// `went-on.service.ts` holds the rule.
+// 003:T149 as amended (the owner, 2026-12-23): booking's queries for the later months a Student went on
+// to with the same Teacher after a recitation month, on the caller's transaction. Queries only, no
+// lock; `went-on.service.ts` holds the rule.
 import type { EnrollmentStatus } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import type { RecitationMonth } from './renewals.repository.js';
 
-/** Of `enrollmentIds`, the recitation programmes' months, each with its pair's package. */
+/** A recitation month with its two parties. */
+interface PairMonth {
+  readonly enrollmentId: string;
+  readonly studentUserId: string;
+  readonly teacherUserId: string;
+}
+
+/** Of `enrollmentIds`, the recitation programmes' months, each with its parties. */
 export async function recitationMonthsAmong(
   tx: Pick<Transaction, 'enrollment'>,
   enrollmentIds: readonly string[],
-): Promise<readonly RecitationMonth[]> {
+): Promise<readonly PairMonth[]> {
   if (enrollmentIds.length === 0) return [];
   const rows = await tx.enrollment.findMany({
     where: { id: { in: [...enrollmentIds] }, programme: { track: 'recitation' } },
-    select: { id: true, studentUserId: true, packageId: true },
+    select: { id: true, studentUserId: true, teacherUserId: true },
   });
   return rows.map(({ id, ...pair }) => ({ enrollmentId: id, ...pair }));
 }
 
-/** An enrollment of a pair whose month was paid. */
-export interface PaidMonth {
+/** A recitation enrollment of a pair. */
+export interface LaterMonth {
   readonly id: string;
   readonly studentUserId: string;
-  readonly packageId: string;
+  readonly teacherUserId: string;
   readonly createdAt: Date;
   readonly status: EnrollmentStatus;
   /** When its programme closed; null while it runs. */
@@ -31,27 +37,25 @@ export interface PaidMonth {
 }
 
 /**
- * The enrollments of those Students on those packages, written at or after `since`, whose month was
- * paid: `programmes.payment_plan`, NULL until the confirm step records the first payment of the offer
- * (an order of 0 at a 100 % discount goes through the same step). Over
- * `enrollments_student_user_id_idx`, as `notRenewedAmong` reads them.
+ * The recitation enrollments of those Students with those Teachers, on any package, written at or
+ * after `since`. Over `enrollments_student_user_id_idx`, as `notRenewedAmong` reads them.
  */
-export async function paidMonthsSince(
+export async function laterMonthsSince(
   tx: Pick<Transaction, 'enrollment'>,
-  months: readonly RecitationMonth[],
+  months: readonly PairMonth[],
   since: Date,
-): Promise<readonly PaidMonth[]> {
+): Promise<readonly LaterMonth[]> {
   const rows = await tx.enrollment.findMany({
     where: {
       studentUserId: { in: [...new Set(months.map(({ studentUserId }) => studentUserId))] },
-      packageId: { in: [...new Set(months.map(({ packageId }) => packageId))] },
+      teacherUserId: { in: [...new Set(months.map(({ teacherUserId }) => teacherUserId))] },
       createdAt: { gte: since },
-      programme: { paymentPlan: { not: null } },
+      programme: { track: 'recitation' },
     },
     select: {
       id: true,
       studentUserId: true,
-      packageId: true,
+      teacherUserId: true,
       createdAt: true,
       status: true,
       programme: { select: { closedAt: true } },

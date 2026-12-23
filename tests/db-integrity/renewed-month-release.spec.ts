@@ -1,9 +1,11 @@
 // 003:T149 as amended (SRS DEC-162; the owner, 2026-12-23), from the renewal to the release, over the real
 // tables and the real reads of every module: a recitation month of 4 lessons, the fourth missed. The
-// student who renewed with the same teacher and paid takes nothing off the teacher's end; the one who
-// did not, or whose renewal waits for its payment or was cancelled before it began, leaves the missed
-// lesson with the platform, as before. The dues say so before the release as the release then writes
-// it, and nothing paid after a release changes it.
+// student who went on with the same teacher on this track, on any of his packages, and paid within the
+// 72 hours after the last lesson takes nothing off the teacher's end; the one who did not, who paid
+// later, whose renewal waits for its payment, was cancelled before it began or was refunded whole, or
+// who moved to the teacher's ijazah track (a subscription with an account of its own), leaves the
+// missed lesson with the platform, as before. The dues say so before the release as the release then
+// writes it, and nothing paid after a release changes it.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -14,12 +16,15 @@ import {
 } from '../../apps/api/src/modules/payments/index.js';
 import type { Transaction } from '../../apps/api/src/platform/db/prisma.repository.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
-import { acts, EG, key, type One } from './programme-acts.js';
+import { addHours } from '../../packages/time/src/index.js';
+import { acts, EG, key, type One, type ProgrammeTeacher } from './programme-acts.js';
 import { type ProgrammeWorld, programmeWorld } from './programme-world.js';
 
 const requested = process.env['IJAZAH_DB_SPECS'] === '1';
 /** Past the window of 72 hours, inside the renewal's days. */
 const ENDED_MINUTES_AGO = 80 * 60;
+/** Paid then, the renewal is 70 hours after the end: in time. Paid now, it is 80: late. */
+const IN_TIME_HOURS_AGO = 10;
 /** The month's whole share, and the missed fourth lesson's part of it. */
 const WHOLE = 35_000;
 const MISSED = 7_439;
@@ -35,17 +40,18 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
 
   const store = payoutsStoreOver({ decrypt: () => '' });
 
-  /** A month ended 80 hours ago, its fourth lesson missed, and its renewal opened, to be paid. */
-  async function missedLast(index: number) {
+  /** A month ended 80 hours ago, its last `missed` lessons missed, and its renewal opened, to be paid. */
+  async function missedLast(index: number, missed = 1) {
     const one = await act.active(index, 'recitation');
     await act.shiftLessons(one.id, -ENDED_MINUTES_AGO);
-    const last = await world.database.session.findFirstOrThrow({
+    const last = await world.database.session.findMany({
       where: { enrollmentId: one.id },
       orderBy: { scheduledEndAt: 'desc' },
+      take: missed,
       select: { id: true },
     });
-    await world.database.session.update({
-      where: { id: last.id },
+    await world.database.session.updateMany({
+      where: { id: { in: last.map(({ id }) => id) } },
       data: { status: 'student_no_show' },
     });
     expect(await world.sweep.renewals.openAtEnd(one.id)).toBe('renewal_opened');
@@ -64,11 +70,64 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
     return { one, renewal: { ...one, id: renewal.id } };
   }
 
-  async function paid(renewal: One) {
+  /** The enrollment's offer paid `hoursAgo`, by the confirm step's instant on its order. */
+  async function paidAgo(enrollmentId: string, hoursAgo: number) {
+    const { count } = await world.database.payment.updateMany({
+      where: { enrollmentId, kind: 'rest_in_full', status: 'paid', confirmedAt: { not: null } },
+      data: { confirmedAt: new Date(addHours(new Date(), -hoursAgo)) },
+    });
+    expect(count).toBe(1);
+  }
+
+  async function paid(renewal: One, hoursAgo = IN_TIME_HOURS_AGO) {
     await act.pay(renewal, 'in_full')();
     await (
       await act.paidAct(renewal.id)
     )();
+    await paidAgo(renewal.id, hoursAgo);
+  }
+
+  /** Another subscription of the student's, assessed and paid in time: its enrollment. */
+  async function booked(s: One['s'], on: ProgrammeTeacher, sessionCount: number) {
+    const id = await world.assessed(s, on, 'EG');
+    await world.as(on.who).programme.offer({
+      enrollmentId: id,
+      assessmentNotes: 'يحفظ جزء عم',
+      durationMinutes: 45,
+      sessionCount,
+      idempotencyKey: key(),
+    });
+    await world.as(s, EG).programme.pay({
+      enrollmentId: id,
+      plan: 'in_full',
+      saveCard: false,
+      idempotencyKey: key(),
+    });
+    await world.settle(id);
+    await paidAgo(id, IN_TIME_HOURS_AGO);
+    return id;
+  }
+
+  /** Another package of the teacher's, on `track`, booked on a time of its own. */
+  async function another(on: ProgrammeTeacher, track: 'recitation' | 'ijazah_track') {
+    const { subjectId } = await world.database.package.findUniqueOrThrow({
+      where: { id: on.packageId },
+      select: { subjectId: true },
+    });
+    const { id: packageId } = await world.database.package.create({
+      data: {
+        teacherUserId: on.who.userId,
+        subjectId,
+        track,
+        isProgramme: true,
+        price30UsdCents: 400n,
+        price45UsdCents: 500n,
+        price60UsdCents: 600n,
+        isActive: true,
+      },
+      select: { id: true },
+    });
+    return { ...on, packageId, slotId: await act.slot(on, 1) };
   }
 
   /** The end releases of the month, as the administrator's page shows them. */
@@ -126,6 +185,23 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
     expect(await shown(one)).toEqual([['due', WHOLE, 0]]);
   });
 
+  // PR #186 r1 m1.
+  it('the renewal paid after the 72 hours, the release not yet written: the missed lesson is taken off', async () => {
+    const { one, renewal } = await missedLast(2);
+    await paid(renewal, 0);
+    expect(await shown(one)).toEqual([['due', WHOLE - MISSED, MISSED]]);
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE - MISSED]);
+  });
+
+  it('every lesson missed, so no release was written: a renewal paid late releases nothing of it', async () => {
+    const { one, renewal } = await missedLast(3, 5);
+    await sweep(one);
+    await paid(renewal, 0);
+    await sweep(one);
+    expect(await written(one)).toEqual([]);
+  });
+
   it('the renewal paid after the release: what was released stays, with its reason', async () => {
     const { one, renewal } = await missedLast(2);
     await sweep(one);
@@ -150,26 +226,40 @@ describe.skipIf(!requested)('003:T149: the absences at the end of a month renewe
     expect(await written(one)).toEqual([WHOLE - MISSED]);
   });
 
+  // PR #186 r1 f1: the gateway refunded it whole, its subscription not ended.
+  it('the renewal paid, then refunded whole: not a month he paid', async () => {
+    const { one, renewal } = await missedLast(0);
+    await paid(renewal);
+    const order = await world.database.payment.findFirstOrThrow({
+      where: { enrollmentId: renewal.id, kind: 'rest_in_full' },
+      select: { id: true, chargedMinor: true },
+    });
+    await world.refunded(order.id, Number(order.chargedMinor));
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE - MISSED]);
+  });
+
+  // PR #186 r1 M1; the owner, 2026-12-23: the same track, whatever the package.
+  it('a month paid on another package of the same teacher: the whole share', async () => {
+    const { one } = await missedLast(1);
+    await booked(one.s, await another(one.on, 'recitation'), 4);
+    expect(await shown(one)).toEqual([['due', WHOLE, 0]]);
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE]);
+  });
+
+  it('the same teacher’s ijazah track is another subscription and does not count', async () => {
+    const { one } = await missedLast(2);
+    await booked(one.s, await another(one.on, 'ijazah_track'), 40);
+    await sweep(one);
+    expect(await written(one)).toEqual([WHOLE - MISSED]);
+  });
+
   it('a month paid with another teacher does not count', async () => {
     const { one } = await missedLast(0);
     const other = await world.teacher('male', 'recitation');
     // Another day: the renewal keeps the student's Thursday.
-    const slotId = await act.slot(other, 1);
-    const id = await world.assessed(one.s, { ...other, slotId }, 'EG');
-    await world.as(other.who).programme.offer({
-      enrollmentId: id,
-      assessmentNotes: 'يحفظ جزء عم',
-      durationMinutes: 45,
-      sessionCount: 4,
-      idempotencyKey: key(),
-    });
-    await world.as(one.s, EG).programme.pay({
-      enrollmentId: id,
-      plan: 'in_full',
-      saveCard: false,
-      idempotencyKey: key(),
-    });
-    await world.settle(id);
+    await booked(one.s, { ...other, slotId: await act.slot(other, 1) }, 4);
     await sweep(one);
     expect(await written(one)).toEqual([WHOLE - MISSED]);
   });

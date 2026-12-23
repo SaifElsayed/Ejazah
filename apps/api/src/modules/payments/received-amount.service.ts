@@ -35,7 +35,12 @@ import {
   writeOrderReceived,
 } from './payments.repository.js';
 import { type ReleaseRow, rewriteRelease } from './share-release.repository.js';
-import { type PlanAt, type PlannedRelease, plannedReleases } from './share-release.rules.js';
+import {
+  type PlanAt,
+  type PlannedRelease,
+  plannedReleases,
+  type ReleaseFacts,
+} from './share-release.rules.js';
 import {
   type EnrollmentReleases,
   type ReleaseReads,
@@ -97,11 +102,17 @@ export interface ReceivedAmountsDependencies {
   readonly clock: (tx: Transaction) => Promise<Date>;
 }
 
-/** The releases a correction writes again, and whether the student had gone on when they were written. */
+/**
+ * The releases a correction writes again, and the renewal they were written on (`renewedAt`), none
+ * where the student had not gone on in time.
+ */
 interface OpenReleases {
   readonly open: readonly ReleaseRow[];
-  readonly renewed: boolean;
+  readonly renewal: Pick<ReleaseFacts, 'renewedAt'>;
 }
+
+/** The two answers a release was written on: not renewed by its due time, or renewed before it. */
+const RENEWALS: readonly OpenReleases['renewal'][] = [{}, { renewedAt: new Date(0) }];
 
 export function createReceivedAmounts({
   settings,
@@ -149,15 +160,15 @@ export function createReceivedAmounts({
     at: PlanAt,
   ): Promise<OpenReleases> => {
     const [one] = await releasesAmong(tx, [enrollmentId], reads);
-    if (one === undefined) return { open: [], renewed: false };
+    if (one === undefined) return { open: [], renewal: {} };
     const paid = linesOf(one, at).some(
       ({ paidAt, orders }) =>
         paidAt !== undefined && orders.some((draw) => draw.paymentId === paymentId),
     );
     if (paid) throw refuse(paymentId, 'CONFLICT', 'release_paid');
     const open = one.written.filter(({ markedAt }) => markedAt === null);
-    const renewed = [false, true].find((answer) => {
-      const planned = plannedAgain(one, { open, renewed: answer }, at);
+    const renewal = RENEWALS.find((answer) => {
+      const planned = plannedAgain(one, { open, renewal: answer }, at);
       return open.every((row) => {
         const now = planned.get(row.milestone);
         return (
@@ -167,20 +178,21 @@ export function createReceivedAmounts({
         );
       });
     });
-    if (renewed === undefined) throw refuse(paymentId, 'CONFLICT', 'release_fixed');
-    return { open, renewed };
+    if (renewal === undefined) throw refuse(paymentId, 'CONFLICT', 'release_fixed');
+    return { open, renewal };
   };
 
   /** What the rules would write now in place of `open`, by milestone. */
   const plannedAgain = (
     one: EnrollmentReleases,
-    { open, renewed }: OpenReleases,
+    { open, renewal }: OpenReleases,
     at: PlanAt,
   ): ReadonlyMap<string, PlannedRelease> => {
     const milestones = new Set<string>(open.map(({ milestone }) => milestone));
     const written = one.facts.written.filter(({ milestone }) => !milestones.has(milestone));
+    const { renewedAt: _since, ...facts } = one.facts;
     return new Map(
-      plannedReleases({ ...one.facts, written, renewed }, at).map((part) => [part.milestone, part]),
+      plannedReleases({ ...facts, written, ...renewal }, at).map((part) => [part.milestone, part]),
     );
   };
 

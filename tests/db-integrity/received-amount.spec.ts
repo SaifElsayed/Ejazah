@@ -72,6 +72,12 @@ async function admin(): Promise<string> {
   return id;
 }
 
+/** 003:T149 as amended: every month asked renewed, paid before its end was due; or none. */
+const renewals =
+  (renewed: boolean): ReleaseReads['renewedAmong'] =>
+  async (_tx, ids) =>
+    new Map(renewed ? ids.map((id) => [id, new Date('2026-10-04T12:00:00Z')] as const) : []);
+
 /** A completed package and its order of 76.00 in `currency`: the rows real, the rest handed in. */
 async function sold({
   currency = 'SAR',
@@ -122,7 +128,7 @@ async function sold({
     casesAmong: async () => new Map(),
     openMattersAmong: async () => new Set(),
     makeupsAmong: async () => new Map(),
-    renewedAmong: async (_tx, ids) => new Set(renewed ? ids : []),
+    renewedAmong: renewals(renewed),
   };
   return { ...w, reads, gatewayOrderId, paymentId: row.id };
 }
@@ -318,7 +324,7 @@ describe('the correction of a month whose last lesson was missed', () => {
 
     const since: Sold = {
       ...one,
-      reads: { ...one.reads, renewedAmong: async (_tx, ids) => new Set(renewed ? [] : ids) },
+      reads: { ...one.reads, renewedAmong: renewals(!renewed) },
     };
     expect(await correct(since, adminId, 101_333, 90_000)).toBe('done');
     expect(await releasesOf(one)).toMatchObject([{ amountPiasters: BigInt(after) }]);

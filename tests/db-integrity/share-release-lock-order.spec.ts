@@ -108,7 +108,7 @@ describe('the sweep insert against a path in the one order (003:T105, T005 rule 
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
       offerQuotesOf: async () => new Map(),
-      renewedAmong: async () => new Set(),
+      renewedAmong: async () => new Map(),
       makeupsAmong: async () => new Map(),
     };
     const reported: Error[] = [];

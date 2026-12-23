@@ -69,10 +69,11 @@
 // 700, not 1,120. Never off the half, which counts sessions delivered, nor below nothing, so a half paid
 // is not asked back; the due dates do not move. The platform's addition goes by the same rule.
 // 003:T149 as amended (the owner, 2026-12-23): `recitation_end` takes nothing off for them where the
-// student went on with the same teacher, the next month paid (`renewed`, booking's
-// `wentOnWithTeacherAmong`): 4 lessons at 140, the fourth missed: 560 renewed, 420 not. It is judged
-// where the release is written; one written is never judged again. An ijazah programme has no next
-// month (its months are instalments of the one subscription), so `ijazah_end` and
+// student went on with the same teacher on this track, the next month paid by the end's due time, 72
+// hours after the last lesson (`renewedAt`, SRS DEC-182): 4 lessons at 140, the fourth missed: 560
+// renewed, 420 not. One paid later changes nothing, though a case held the release or nothing was
+// owed and no release was written; one written is never judged again. An ijazah programme has no
+// next month (its months are instalments of the one subscription), so `ijazah_end` and
 // `programme_stopped` keep the rule above.
 // 006:T071 (FR-703): `ijazah_end` of a programme paid by months has no date until its last month exists.
 import type { PackageTrack, ShareReleaseMilestone } from '@ijazah/contracts';
@@ -187,11 +188,11 @@ export interface ReleaseFacts {
   readonly coversSuspension: boolean;
   readonly written: readonly WrittenRelease[];
   /**
-   * 003:T149 as amended: the student went on with the same teacher after this recitation month, the next
-   * one paid. Asked only where `recitation_end` is not written and absences would be taken off it
-   * (`asksRenewal`); absent, it is not known to be so.
+   * 003:T149 as amended: when the month the student went on to with the same teacher was paid, the
+   * earliest where there are several. Asked only where `recitation_end` is not written and absences
+   * would be taken off it (`asksRenewal`); absent, none is known.
    */
-  readonly renewed?: boolean;
+  readonly renewedAt?: Date;
   /**
    * 006:T062 (FR-814): the platform's addition on the whole offer at the frozen rates, the half's base
    * of it; absent where no order has one.
@@ -211,7 +212,7 @@ interface PartOrder extends Omit<ReleaseOrder, 'share_piasters'> {
 
 interface PartFacts extends Pick<
   ReleaseFacts,
-  'enrollment' | 'sessions' | 'caseReasons' | 'caseOpen' | 'coversSuspension' | 'renewed'
+  'enrollment' | 'sessions' | 'caseReasons' | 'caseOpen' | 'coversSuspension' | 'renewedAt'
 > {
   readonly order: PartOrder;
   readonly orders: readonly PartOrder[];
@@ -835,7 +836,8 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     });
   };
   // 003:T149: an end's release, `left_piasters` less the absences after the last session delivered, which
-  // are known only once the enrollment ended. As amended: none of a recitation month whose student went on.
+  // are known only once the enrollment ended. As amended: none of a recitation month whose student went
+  // on, the next month paid by this one's due time.
   const oweEnd = (
     milestone: ShareReleaseMilestone,
     left_piasters: Piasters,
@@ -843,7 +845,12 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
     ended: boolean,
     refundTakenOff_piasters: Piasters,
   ): void => {
-    const wentOn = milestone === 'recitation_end' && facts.renewed === true;
+    const { renewedAt } = facts;
+    const wentOn =
+      milestone === 'recitation_end' &&
+      renewedAt !== undefined &&
+      dueAt !== undefined &&
+      renewedAt.getTime() <= dueAt.getTime();
     const absences_piasters =
       ended && !wentOn
         ? lowest([shareOfTaken(facts, trailingAbsences(sessions)), left_piasters])

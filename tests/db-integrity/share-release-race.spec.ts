@@ -106,7 +106,7 @@ describe('two release sweeps at once (003:T105, rule 62)', () => {
       openMattersAmong: async () => new Set(),
       caseRecordOf: async () => null,
       offerQuotesOf: async () => new Map(),
-      renewedAmong: async () => new Set(),
+      renewedAmong: async () => new Map(),
       makeupsAmong: async () => new Map(),
     };
     const lines: unknown[][] = [];

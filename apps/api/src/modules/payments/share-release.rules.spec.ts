@@ -2313,27 +2313,38 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
       }),
       ...change,
     });
-    const renewed = true;
+    /** Paid at the very end of the 72 hours. */
+    const renewed = { renewedAt: new Date(windowAfter(4)) };
+    const late = { renewedAt: new Date(addMinutes(new Date(windowAfter(4)), 1)) };
 
     it('the owner’s example: 3 of 4 held, the fourth missed: 560 renewed, 420 not', () => {
-      expect(amounts(four([4], { renewed }))).toEqual([['recitation_end', 56_000, 0]]);
-      expect(amounts(four([4], { renewed: false }))).toEqual([['recitation_end', 42_000, 14_000]]);
+      expect(amounts(four([4], renewed))).toEqual([['recitation_end', 56_000, 0]]);
+      expect(amounts(four([4], late))).toEqual([['recitation_end', 42_000, 14_000]]);
       expect(amounts(four([4]))).toEqual([['recitation_end', 42_000, 14_000]]);
       // Due at the same moment either way.
-      expect(plan(four([4], { renewed }))).toMatchObject([{ dueAt: windowAfter(4), due: true }]);
+      expect(plan(four([4], renewed))).toMatchObject([{ dueAt: windowAfter(4), due: true }]);
     });
 
     it('two absences at the end: 560 renewed, 280 not; every lesson missed: 560, and nothing', () => {
-      expect(amounts(four([3, 4], { renewed }))).toEqual([['recitation_end', 56_000, 0]]);
+      expect(amounts(four([3, 4], renewed))).toEqual([['recitation_end', 56_000, 0]]);
       expect(amounts(four([3, 4]))).toEqual([['recitation_end', 28_000, 28_000]]);
-      expect(amounts(four([1, 2, 3, 4], { renewed }))).toEqual([['recitation_end', 56_000, 0]]);
+      expect(amounts(four([1, 2, 3, 4], renewed))).toEqual([['recitation_end', 56_000, 0]]);
       expect(amounts(four([1, 2, 3, 4]))).toEqual([]);
+    });
+
+    // PR #186 r1 m1: with nothing owed no release marks the month as judged, so it is judged again.
+    it('paid after the 72 hours changes nothing, however late, a case or nothing owed in between', () => {
+      expect(amounts(four([1, 2, 3, 4], late))).toEqual([]);
+      expect(amounts(four([1, 2, 3, 4], { renewedAt: LATER }))).toEqual([]);
+      expect(amounts(four([4], { ...late, caseOpen: true }))).toEqual([
+        ['recitation_end', 42_000, 14_000],
+      ]);
     });
 
     it('a refund still comes off, and never more than without the renewal (L1-1’s case)', () => {
       // 400 of 8 lessons at 200, the seventh and eighth missed: 280 of his share refunded.
       const order = { ...EIGHT, refund: refundInPounds(piasters(40_000), piasters(160_000)) };
-      expect(amounts({ ...ended([7, 8], order), renewed })).toEqual([
+      expect(amounts({ ...ended([7, 8], order), renewedAt: new Date(windowAfter(8)) })).toEqual([
         ['recitation_end', 84_000, 0],
       ]);
       expect(amounts(ended([7, 8], order))).toEqual([['recitation_end', 56_000, 28_000]]);
@@ -2346,7 +2357,7 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
         share_piasters: piasters(28_000),
         topup_piasters: piasters(28_000),
       };
-      const input = four([4], { order: half, orders: [half], renewed });
+      const input = four([4], { order: half, orders: [half], ...renewed });
       expect(plannedReleases(input, { windowHours: WINDOW, now: LATER })).toMatchObject([
         { amount_piasters: 56_000, topup_piasters: 28_000, absences_piasters: 0 },
       ]);
@@ -2359,7 +2370,7 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
           one.sequenceNumber > 6 ? { ...one, outcome: 'student_no_show' } : one,
         ),
       });
-      expect(amounts({ ...input, renewed })).toEqual(amounts(input));
+      expect(amounts({ ...input, ...renewed })).toEqual(amounts(input));
       expect(asksRenewal(input)).toBe(false);
     });
 
@@ -2379,7 +2390,7 @@ describe('003:T149 the absences after the last lesson delivered stay with the pl
         asksRenewal({ ...running, enrollment: { ...running.enrollment, status: 'confirmed' } }),
       ).toBe(false);
       // One written is planned no more, whatever came after it.
-      expect(amounts(four([4], { written, renewed }))).toEqual([]);
+      expect(amounts(four([4], { written, ...renewed }))).toEqual([]);
     });
   });
 

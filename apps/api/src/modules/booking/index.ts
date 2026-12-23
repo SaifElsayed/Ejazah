@@ -398,7 +398,7 @@ export {
 export { enrollmentsAmong, type OrderEnrollmentRow } from './order-enrollments.repository.js';
 // 003:T149 as amended (the owner, 2026-12-23): of some recitation months, those whose student went on
 // with the same teacher, the next month paid, for the release at a month's end; no lock.
-export { wentOnWithTeacherAmong } from './went-on.service.js';
+export { laterMonthsWithTeacherAmong } from './went-on.service.js';
 /**
  * T070 of specs/004-sessions (FR-503; SRS FR-CANCEL-9, DEC-69; contracts/admin-surface.md,
  * `enrollments.releaseSlot`): the administrator surface's `enrollments` namespace, mounted by
