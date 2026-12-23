@@ -431,7 +431,7 @@
     },
     "file": {
       "nameAndSize": "{name} · {size}",
-      "notPdf": "This file is not a valid PDF. Choose another file.",
+      "notPdf": "This file is damaged or is not a PDF. Choose another file.",
       "pagesAndSize": "{pages, plural, one {# page} other {# pages}} · {size} MB",
       "pdf": "PDF",
       "pdfOnly": "PDF only",

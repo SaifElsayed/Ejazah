@@ -431,7 +431,7 @@
     },
     "file": {
       "nameAndSize": "{name} · {size}",
-      "notPdf": "{you, select, female {هذا الملف ليس PDF صالحًا. اختاري ملفًا آخر.} other {هذا الملف ليس PDF صالحًا. اختر ملفًا آخر.}}",
+      "notPdf": "{you, select, female {هذا الملف تالف أو ليس بصيغة PDF. اختاري ملفًا آخر.} other {هذا الملف تالف أو ليس بصيغة PDF. اختر ملفًا آخر.}}",
       "pagesAndSize": "{pages, plural, one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}} · {size} م.ب",
       "pdf": "‏PDF",
       "pdfOnly": "‏PDF فقط",
