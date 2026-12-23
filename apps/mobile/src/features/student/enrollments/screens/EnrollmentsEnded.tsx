@@ -96,7 +96,7 @@ export function EnrollmentsEnded({ onTab }: { readonly onTab: (half: Half) => vo
         onEndReached={more}
         contentContainerStyle={{
           flexGrow: 1,
-          gap: tokens.space['3'],
+          gap: tokens.space['4'],
           paddingTop: tokens.space['2'],
           paddingHorizontal: tokens.layout.gutter,
           paddingBottom: end,

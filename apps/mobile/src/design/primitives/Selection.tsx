@@ -364,6 +364,8 @@ export function CategoryTabs({ tabs, value, onChange, accessibilityLabel }: Cate
         style={{ flexGrow: 0, borderRadius: radius.full }}
         contentContainerStyle={{
           flexGrow: 1,
+          // Its own height, and not the scroll's: the platform gives it no more than its tabs need.
+          height: size.touch,
           alignItems: 'center',
           paddingHorizontal: TRACK_INSET,
         }}
