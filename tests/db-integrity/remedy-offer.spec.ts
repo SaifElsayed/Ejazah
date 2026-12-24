@@ -14,8 +14,8 @@
 //   - 004:T091 (R3; the owner's B2 (a) of 2026-12-14): with the placement at the package's end off
 //     and no free make-up time at all, a Teacher-No-Show's remedy is recorded against the teacher
 //     (`teacher_absent_none_free` on a make-up times row) and handed in the offer's transaction to
-//     one open `no_free_makeup_time` case, which the teacher's record lists; a Both-No-Show's is
-//     not written, and a second offer writes nothing more;
+//     one open `no_free_makeup_time` case, which the teacher's record lists; 004:T112: a Both-No-Show's
+//     goes to the same case, against nobody, and a second offer writes nothing more;
 //   - P1: `checkout.hold` against the offer for the same teacher and student, each holding its first
 //     path after its first lock until the other is seen waiting, in both orders: no deadlock, and the
 //     hold's session and the proposal never on the same time.
@@ -646,16 +646,47 @@ describe('a Teacher-No-Show with no free make-up time at all (004:T091, B2 (a))'
     expect(await eventKinds(sessionId)).toEqual(['remedy_offered', 'remedy_handed_to_case']);
   });
 
-  it('writes nothing for a Both-No-Show’s, which the sweep tries again', async () => {
+  // 004:T112 (SRS DEC-195): the same case after both were absent, recorded against nobody; the remedy
+  // is the case's, so the enrollment completes as after a teacher's absence.
+  it('opens the case for a Both-No-Show’s, against nobody, and the enrollment completes as after a teacher’s absence', async () => {
     const confirmed = await confirmedWorld();
+    for (const n of [1, 2, 3]) {
+      await setSession(await sessionNumbered(confirmed.enrollmentId, n), 'done');
+    }
     const sessionId = await sessionNumbered(confirmed.enrollmentId, 4);
     await database.session.update({ where: { id: sessionId }, data: { status: 'both_no_show' } });
+    const offer = offerOff(WINDOW_CLOSES);
+    expect(await database.$transaction((tx) => offer.offer(tx, sessionId))).toBeNull();
     expect(
-      await database.$transaction((tx) => offerOff(WINDOW_CLOSES).offer(tx, sessionId)),
-    ).toBeNull();
-    expect(await remedyOf(sessionId)).toBeNull();
-    expect(await database.dispute.count({ where: { enrollmentId: confirmed.enrollmentId } })).toBe(
-      0,
+      await database.sessionRemedy.findUniqueOrThrow({
+        where: { sessionId },
+        select: { status: true, kind: true, fallbackReason: true },
+      }),
+    ).toEqual({ status: 'refund_case', kind: 'makeup', fallbackReason: null });
+    const cases = await database.dispute.findMany({
+      where: { enrollmentId: confirmed.enrollmentId },
+      select: { id: true, reason: true, status: true },
+    });
+    expect(cases.map(({ reason, status }) => [reason, status])).toEqual([
+      ['no_free_makeup_time', 'open'],
+    ]);
+    // The teacher's record counts his own absences only.
+    const fallbacks = await database.$transaction((tx) =>
+      makeupFallbacksOf(tx, confirmed.teacherId, new Date('2026-11-01T00:00:00Z'), 10),
     );
+    expect(fallbacks.items).toEqual([]);
+    // A second run writes nothing more.
+    expect(await database.$transaction((tx) => offer.offer(tx, sessionId))).toBeNull();
+    expect(await eventKinds(sessionId)).toEqual(['remedy_offered', 'remedy_handed_to_case']);
+
+    const later = new Date('2026-12-20T10:00:00Z');
+    const completion = createCompletion({
+      enrollments: offerAt(later).enrollments,
+      settings,
+      clock: async () => later,
+    });
+    expect(
+      await database.$transaction((tx) => completion.completeIfDue(tx, confirmed.enrollmentId)),
+    ).toBe(true);
   });
 });

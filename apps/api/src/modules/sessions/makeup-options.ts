@@ -68,8 +68,8 @@
 // within the horizon the reading adds the nearest free one past it, alone, read over
 // `makeup_past_horizon_days` (14; the owner's B4 (a)) after it (`endPlacementOff` marks the reading; the switch is read only where the two differ: fewer
 // kept times than the minimum, or none free within the horizon); the placement is the make-up times once one is
-// free, whatever the minimum, and none at all with none free (`placement: 'none'`: nothing written,
-// the sweep tries again). A postponed assessment keeps its own window, never read past.
+// free, whatever the minimum, and none at all with none free (`placement: 'none'`: 004:T112, the
+// remedy handed to a case). A postponed assessment keeps its own window, never read past.
 import { makeupTimeHorizonDays, makeupTimesMinimum } from '@ijazah/contracts';
 import {
   addDays,

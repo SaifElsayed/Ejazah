@@ -1198,24 +1198,69 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
     expect(offered).toMatchObject({ placement: 'makeup_times', proposedDate: null });
   });
 
-  it('writes nothing with none free at all, one warn line with the ids', async () => {
-    // 004:T091 (B2 (a)): a Both-No-Show's; a Teacher-No-Show's opens a case (below).
+  // 004:T112 (SRS DEC-195): a case whatever owed the make-up, recorded against nobody unless the
+  // teacher was the one absent.
+  it.each([
+    ['both absent', 'both_no_show'],
+    ['an agreed «did not happen»', 'cancelled_by_agreement'],
+  ])(
+    'after %s with none free: a case opened, no fallback against the teacher, one warn line',
+    async (_name, status) => {
+      session = { ...session, status };
+      reading = {
+        kept: 3,
+        minimum: 2,
+        postponedAssessment: false,
+        endPlacementOff: true,
+        occurrences: [occurrence('busy')],
+      };
+      expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+      expect(
+        inserted.map(({ row }) => [
+          row.status,
+          row.placement,
+          row.fallbackReason,
+          row.proposedDate,
+        ]),
+      ).toEqual([['proposed', 'makeup_times', null, null]]);
+      expect(handOffs).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+      expect(trace.slice(-2)).toEqual(['record remedy_offered', 'hand off']);
+      expect(warnings).toEqual([
+        {
+          fields: {
+            remedyId: REMEDY,
+            sessionId: SESSION,
+            enrollmentId: ENROLLMENT,
+            teacherUserId: TEACHER,
+            reason: 'no_free_makeup_time',
+          },
+          message: 'A remedy found no free make-up time and went to a case',
+        },
+      ]);
+    },
+  );
+
+  it('a held remedy whose ruling still owes, none free: the same row handed to the case (004:T112)', async () => {
     session = { ...session, status: 'both_no_show' };
+    existing = { id: REMEDY, status: 'held', kind: 'makeup', caseId: null };
     reading = {
       kept: 3,
       minimum: 2,
       postponedAssessment: false,
       endPlacementOff: true,
-      occurrences: [occurrence('busy')],
+      occurrences: [],
     };
     expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+    expect(reoffered.map(({ remedyId }) => remedyId)).toEqual([REMEDY]);
+    expect(handOffs).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+  });
+
+  it('a postponed assessment’s with none free still writes nothing and opens no case (004:T112)', async () => {
+    session = { ...session, status: 'postponed' };
+    reading = { kept: 3, minimum: 2, postponedAssessment: true, occurrences: [occurrence('busy')] };
+    expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
     expect(inserted).toEqual([]);
-    expect(warnings).toEqual([
-      {
-        fields: { sessionId: SESSION, enrollmentId: ENROLLMENT, reason: 'no_free_makeup_time' },
-        message: 'A remedy offer found no free make-up time and placed none',
-      },
-    ]);
+    expect(handOffs).toEqual([]);
   });
 
   // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show with no free
@@ -1247,7 +1292,7 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
           teacherUserId: TEACHER,
           reason: 'teacher_absent_none_free',
         },
-        message: 'A remedy after a teacher’s absence found no free make-up time and went to a case',
+        message: 'A remedy found no free make-up time and went to a case',
       },
     ]);
   });
