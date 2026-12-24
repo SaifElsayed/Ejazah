@@ -462,13 +462,16 @@ const jobs: readonly Job[] = [
   }),
   // T005 of specs/005-certification (FR-620, R-405, R-406): one notification's push, enqueued by the
   // writer after its producer's commit; idempotent on `pushed_at`; the kind's fixed text in the user's
-  // language from the generated copy (checked at start: all 28 texts present); ⚠️ the tokens the
+  // language from the generated copy (checked at start, every text present); a push that the other party
+  // waits (005:T052) is dropped once its session's join window ends; ⚠️ the tokens the
   // provider no longer accepts removed through identity, automatically and for good.
   deliverNotification({
     notifications: notifications.createNotificationDeliveries(database),
     recipients: identity.createPushRecipients({ database, cipher }),
     push,
     render: pushCopyRenderer({ ar: copyOf('ar'), en: copyOf('en') }),
+    settings,
+    sessionStartOf: (userId, sessionId) => sessions.scheduledStartOf(database, userId, sessionId),
     log,
   }),
   // T008 of specs/005-certification (FR-606, R-401; Q6 (a)): one ijazah's certificate, enqueued after
@@ -497,7 +500,8 @@ const jobs: readonly Job[] = [
   // administrator to execute in the gateway's dashboard; it moves no money and calls no gateway (N1).
   releaseTeacherShares({ database, settings, log }),
   // 005:T017 (FR-619, FR-622, FR-BOOK-8; R-407; SRS DEC-74), every minute ⚠️ automatic: each party's
-  // reminder once per (session, user, offset) from the committed instants, then the unpushed
+  // reminder once per (session, user, offset) from the committed instants, then (005:T052) one push to a
+  // party who has not entered a session the other waits in, then the unpushed
   // notifications between `notification_requeue_after_minutes` and `_max_age_minutes` old queued again.
   sendReminder({
     database,
@@ -540,6 +544,7 @@ const jobs: readonly Job[] = [
       chatBlocks: chat.enrollmentChatBlocks,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
+      offerNotices: notificationWriter,
       charges: payments.createProgrammeCharges({
         database,
         payment: ports.payment,

@@ -56,6 +56,11 @@ const HOUR = 60 * 60;
 /** The seeded values (`prisma/seed.ts`), read through a fixed reader. */
 const SEEDED: Record<string, unknown> = {
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
@@ -72,6 +77,8 @@ const SEEDED: Record<string, unknown> = {
   assessment_not_held_answer_hours: 48,
   assessment_no_time_cancel_days: 3,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 72,
   admin_list_page_size: 50,
   repeated_absence_flag_count: 5,

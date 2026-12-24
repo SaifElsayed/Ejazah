@@ -71,9 +71,25 @@ export const programmeRequestItem = z.object({
   /**
    * 006:T018 (PR #158 r1 Q-R1 (b)): on a `no_offer` item only, whether the assessment was held
    * (session 1's outcome chain consumed, `done` or `student_no_show`); false is «the assessment was
-   * not held; the fee is unreleased» (T021).
+   * not held; the fee is unreleased» (T021). Absent on a package booked again, which has none.
    */
   assessmentHeld: z.boolean().optional(),
+  /**
+   * 006:T079 (SRS DEC-183): on a `no_offer` item, the student's report of the late offer; absent on
+   * one the sweep opened by itself. Additive (R-API-9), as the next two.
+   */
+  reportedAt: z.iso.datetime().optional(),
+  /** On an open `no_offer` item: the teacher may still send the offer, which closes the item. */
+  offerStillOpen: z.boolean().optional(),
+  /**
+   * On an open `no_offer` item, what its approval does with the paid assessment's fee: `returns`, the
+   * enrollment's `assessment_refund_request` case opens and no share is released; `asked_back`, a case
+   * already open on the fee decides, and no second one opens; `kept`, the student missed the
+   * assessment; `awaits_ruling`, a dispute of the assessment is open, so the approval is refused
+   * (`dispute_open`) until it is ruled. Absent where there is no fee to give back: none paid, or
+   * refunded whole already.
+   */
+  feeOnClose: z.enum(['returns', 'asked_back', 'kept', 'awaits_ruling']).optional(),
 });
 
 /** One row of the queue, oldest first: how late it is reads from its time. */
@@ -184,6 +200,18 @@ export const programmesGetOutput = z.object({
    * panel offers the return and the re-count on a `free` one only. Additive (R-API-9).
    */
   assessmentKind: assessmentKind.optional(),
+  /**
+   * 006:T080 (SRS DEC-186): on a package booked again, the earlier programme whose assessment's fee it
+   * carries: taken off its price once it has an offer, and until then only while the fee is still the
+   * student's. Absent where there is none. Additive (R-API-9).
+   */
+  feeFromEnrollmentId: z.uuid().optional(),
+  /**
+   * 006:T080: on the earlier programme, the open or paid package whose offer this one's assessment's
+   * fee was taken off, so the fee is not refunded besides; absent where none took it. Additive
+   * (R-API-9).
+   */
+  feeTakenByEnrollmentId: z.uuid().optional(),
   /** B-FA lane x (Q-a1): a free assessment given back, its instant and why (rule 89); else null. */
   freeReturn: z
     .object({ returnedAt: z.iso.datetime(), reason: freeReturnReason })
@@ -230,8 +258,9 @@ export const programmesGetOutput = z.object({
 
 /**
  * An administrator's decision on an item (R-513, I-2 (a), FR-706b): approving a stop closes the
- * programme `programme_stopped`; a `no_offer` item is approved (the refusal, `assessment_refused`)
- * or extended by `programme_offer_hours`; a `pay_blocked` item is approved (the lapse,
+ * programme `programme_stopped`; a `no_offer` item is approved (the refusal, `assessment_refused`;
+ * 006:T079, SRS DEC-183: the paid fee's return case opened with it, unless the student missed the
+ * assessment) or extended by `programme_offer_hours`; a `pay_blocked` item is approved (the lapse,
  * `offer_lapsed`) or extended by `programme_pay_rest_hours`; neither of the sweep's items takes
  * `decline`. 006:T008 (SRS DEC-112): no refusal request exists any more.
  */
@@ -258,7 +287,8 @@ export const programmesDecideOutput = z.object({ status: programmeRequestStatus 
  * programme is no longer `offered`; `offer_sent` approving a `no_offer` item once an offer was sent.
  * 006:T008 (SRS DEC-112): `reason_required`, a `no_offer` decision without the administrator's
  * reason; `makeup_pending`, approving a `no_offer` item while session 1's make-up is pending (Q-B5
- * (a)). 006:T017 (B-P3 lane e, Q-e4 (b), the owner, 2026-11-24): `sessions_pending`, approving a
+ * (a)); 006:T079 (SRS DEC-183) `dispute_open`, approving it while the paid assessment's dispute is
+ * open, whose ruling settles the fee. 006:T017 (B-P3 lane e, Q-e4 (b), the owner, 2026-11-24): `sessions_pending`, approving a
  * stop while a session of the programme is still scheduled or a remedy of one is open. 006:T021
  * (B-P4's conflict check, Q-1 (a) amended, the owner, 2026-11-25; SRS DEC-113): `charge_answered`, a
  * `charge_unknown` decision once the month's automatic order is no longer `created` (the gateway
@@ -271,6 +301,7 @@ export const programmesDecideRefusal = z.enum([
   'offer_sent',
   'reason_required',
   'makeup_pending',
+  'dispute_open',
   'sessions_pending',
   'charge_answered',
 ]);

@@ -60,6 +60,8 @@ const deleteProgrammeCard = async (_tx: Transaction, enrollmentId: string): Prom
 
 const VALUES: Record<string, unknown> = {
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   // T029's `answerHoursOf` reads it on the cancel (B-FA, the integration's rule d fix).
   assessment_not_held_answer_hours: 48,

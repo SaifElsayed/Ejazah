@@ -8,6 +8,8 @@
 // 002:T232 (diff A G3, G4; frames «الدخول بالبريد», «الدخول: البريد أو كلمة المرور غير صحيحة»): the bar
 // holds the back arrow only, the title is centred at title-3 above the fields, and a wrong address
 // or password is a danger banner above the fields, no field reddened.
+// 002:T285 (SRS DEC-190): a sign-in the account's other device holds waits, or is refused, in a sheet over
+// the page (`OtherDevice`).
 import { emailAddress } from '@ijazah/contracts';
 import { router } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -30,7 +32,8 @@ import { errorCodeOf } from '../../../../lib/client';
 import { type ErrorMessage, genericErrorKey } from '../../../../lib/error-message';
 import { openPage } from '../../../../lib/navigate';
 import { BackBar, StackScreen } from '../../screen';
-import { useAuthApi } from '../api';
+import { type HeldSignIn, useAuthApi } from '../api';
+import { OtherDevice } from '../components/OtherDevice';
 
 export function EmailSignIn() {
   const t = useT();
@@ -41,6 +44,7 @@ export function EmailSignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<'credentials' | ErrorMessage | null>(null);
   const [invalid, setInvalid] = useState(false);
+  const [held, setHeld] = useState<HeldSignIn | null>(null);
   const rise = useRise();
 
   const submit = async () => {
@@ -51,7 +55,8 @@ export function EmailSignIn() {
     if (wrong) return;
     setBusy(true);
     try {
-      await auth.emailSignIn(email.trim(), password);
+      const outcome = await auth.emailSignIn(email.trim(), password);
+      if (outcome.kind !== 'session') setHeld(outcome);
     } catch (caught: unknown) {
       setError(
         errorCodeOf(caught) === 'SIGN_IN_FAILED'
@@ -131,6 +136,12 @@ export function EmailSignIn() {
           />
         </Animated.View>
       </View>
+      <OtherDevice
+        held={held}
+        by="password"
+        onHeld={setHeld}
+        onEnded={() => setError({ key: 'auth.otherDevice.ended' })}
+      />
     </StackScreen>
   );
 }

@@ -151,6 +151,22 @@ export const programmeEnabled = z.int().min(0).max(1);
 const PROGRAMME_ENABLED_MAX = 1;
 
 /**
+ * 002:T285 (SRS §3.14, DEC-190): the open device's answer to a sign-in. Fewer than 20 seconds is no time
+ * to read the question; past two minutes the person signing in waits for nothing, the screen saying
+ * about a minute. A first or second refusal holds the account's sign-ins an hour at most and a later one
+ * three days: its owner may be the one held, and goes in once the app that refused is closed or signed
+ * out, or by a reset.
+ */
+const SIGN_IN_APPROVAL_MIN_SECONDS = 20;
+const SIGN_IN_APPROVAL_MAX_SECONDS = 120;
+const SIGN_IN_DECLINED_WAIT_MAX_MINUTES = 60;
+const SIGN_IN_DECLINED_WAIT_MAX_HOURS = 72;
+export const signInApprovalSeconds = z
+  .int()
+  .min(SIGN_IN_APPROVAL_MIN_SECONDS)
+  .max(SIGN_IN_APPROVAL_MAX_SECONDS);
+
+/**
  * `assessment_price_usd_cents` (006:T054; SRS §3.14, DEC-148; before it in piasters, 006:T002): the
  * assessment's fee in whole US cents, 0 while an Administrator has not set it.
  */
@@ -385,6 +401,24 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     10,
     { min: 0 },
   ),
+  // 004:T109 (SRS DEC-189).
+  attendance_wait_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Wait after the join window for a party who is alone (minutes)',
+    5,
+    { min: 0 },
+  ),
+  // 005:T052 (SRS DEC-192): 0 sends none.
+  session_waiting_push_minutes: whole(
+    wholeNonNegative,
+    'minutes',
+    'sessions',
+    'Push to a party who has not entered while the other waits (minutes after start)',
+    2,
+    { min: 0 },
+  ),
   minimum_connection_seconds: whole(
     wholeNonNegative,
     'seconds',
@@ -574,6 +608,51 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Refresh token validity (days)',
     30,
   ),
+  // 002:T284 (SRS §3.14, DEC-188; the owner, 2026-12-23): one device at a time, 0 or 1 as the
+  // programme's switches, OFF by default (settings 178 → 179); one of the top switches.
+  one_device_enabled: whole(
+    programmeEnabled,
+    'count',
+    'accounts',
+    "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, once the device whose app is open has been asked, and the device it left says so)",
+    0,
+    { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  // 002:T285 (SRS §3.14, DEC-190; the owner, 2026-12-23 and 24): while one device at a time is on, how
+  // long a sign-in waits for the open device's answer, and how long after a first, a second and a third
+  // refusal in a row another is refused unasked (settings 180 → 184).
+  sign_in_approval_seconds: whole(
+    signInApprovalSeconds,
+    'seconds',
+    'accounts',
+    "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device is refused while the app stays open; matters only while one device at a time is on)",
+    60,
+    { min: SIGN_IN_APPROVAL_MIN_SECONDS, max: SIGN_IN_APPROVAL_MAX_SECONDS },
+  ),
+  sign_in_declined_first_wait_minutes: whole(
+    positiveWhole,
+    'minutes',
+    'accounts',
+    'Wait after the open device refuses a sign-in the first time, refused again unasked meanwhile while the app is open (minutes; matters only while one device at a time is on)',
+    2,
+    { max: SIGN_IN_DECLINED_WAIT_MAX_MINUTES },
+  ),
+  sign_in_declined_second_wait_minutes: whole(
+    positiveWhole,
+    'minutes',
+    'accounts',
+    'The same wait after a second refusal in a row (minutes; matters only while one device at a time is on)',
+    5,
+    { max: SIGN_IN_DECLINED_WAIT_MAX_MINUTES },
+  ),
+  sign_in_declined_third_wait_hours: whole(
+    positiveWhole,
+    'hours',
+    'accounts',
+    'The same wait after a third refusal in a row and every one after it, and how long with no refusal starts the count again (hours; matters only while one device at a time is on)',
+    24,
+    { max: SIGN_IN_DECLINED_WAIT_MAX_HOURS },
+  ),
   session_refresh_grace_seconds: whole(
     positiveWhole,
     'seconds',
@@ -619,7 +698,8 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     // 002:T229 (batch B): the Terms of 2026-12-18; was 2026-12 (002:T208), 2026-10 before it.
     // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the assessment fee's line, dated
     // the merge day; was 2026-12-18.
-    default: '2026-12-19',
+    // 004:T109 and 006:T080 (the owner, 2026-12-23): the attendance lines and the fee's; was 2026-12-19.
+    default: '2026-12-23',
   },
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements of 2026-12-13): a
   // raised `terms_version` takes effect this many days after its row's `updated_at`; before then
@@ -878,8 +958,24 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     positiveWhole,
     'hours',
     'booking',
-    'Programme: time for the Teacher to send the offer after the assessment (hours; none sent: an Administrator item)',
+    'Programme: after it an offer not sent is late (hours; the Teacher reminded, the Student may report it)',
     24,
+  ),
+  // 006:T079 (SRS DEC-183): the offer's time, open by default, and the item nobody's report opened.
+  programme_offer_limit_hours: whole(
+    wholeNonNegative,
+    'hours',
+    'booking',
+    'Programme: time for the Teacher to send the offer after the assessment (hours; 0: open)',
+    0,
+    { min: 0 },
+  ),
+  programme_offer_quiet_days: whole(
+    positiveWhole,
+    'days',
+    'booking',
+    'Programme: no offer and no report: an Administrator item by itself (days)',
+    7,
   ),
   programme_pay_rest_hours: whole(
     positiveWhole,

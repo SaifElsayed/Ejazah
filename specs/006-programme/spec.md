@@ -607,10 +607,21 @@ the refusal while the recitation path stays open.
 - **FR-706**: The package's weekly time MUST stay reserved from the assessment until the student cancels, or until
   48 hours (§3.14) after the offer is sent pass with the rest unpaid («ال 48 ساعة دي بتبدأ من وقت عرض الباقة», DEC-94);
   then it is offered to anyone again, and the fee is kept (FR-BOOK-15, research R-505).
+  *(Amended 2026-12-23, SRS DEC-186; T080: the fee is kept, and comes off the next package the student books with the
+  teacher on the track, FR-748.)*
 - **FR-706a**: The teacher MUST send the offer within 24 hours (§3.14) of the assessment session's end as delivered (a
   make-up of it moves them). With no offer by then, the programme MUST become an Administrator item, never lapse on its
   own, and the weekly time stays reserved; the Administrator decides a refusal (FR-709) or §3.14's offer hours more,
   counted from the decision (DEC-94, I-2 (a)). Until then a late offer is refused (`offer_due_passed`).
+  > *(Amended 2026-12-23, SRS DEC-183, the owner: «انا شايف ان العرض يبقى وقت ارساله مفتوح … ويكون الطالب يقدر يشتكي على
+  > تاخر العرض بزر يظهرله بعد 24 ساعة»; T079.)* The teacher's time is open: `programme_offer_limit_hours` is 0, and only a
+  > limit above 0 refuses an offer (`offer_due_passed`). The teacher is asked for the offer as the assessment ends
+  > (`programme_offer_requested`), and reminded once it is late (`programme_offer_hours`, 24; `programme_offer_late`). From
+  > then the student MAY report it (`programme.reportLateOffer`): the `no_offer` item opens with the report and the teacher
+  > is told again. With no report it opens by itself `programme_offer_quiet_days` (7) after the assessment, or at the limit
+  > when that is sooner. An offer sent withdraws the item. An extension counts all three from the decision.
+  > *(Amended 2026-12-24.)* The Administrator MUST NOT close the request while the paid assessment is under dispute
+  > (`dispute_open`): the dispute is ruled first.
 - **FR-706b**: *(New 2026-11-21, SRS DEC-101; PR #153's review, round 4, follow-up 2.)* An offer past its 48 hours
   unpaid while, in live mode, the teacher's payout account is not verified at that instant MUST NOT lapse on its own:
   the programme becomes an Administrator item (`pay_blocked`, once per deadline) and the weekly time stays reserved.
@@ -646,6 +657,10 @@ the refusal while the recitation path stays open.
   > make-up, is `done` or `student_no_show` (FR-BOOK-15, «after the assessment»).
 
 **Paying: in full or monthly, prepaid**
+  > *(Amended 2026-12-23, SRS DEC-183; T079.)* Closed because no offer came, a held assessment pays the teacher nothing and its
+  > fee is given back whole by an administrator (500 back to the student, 0 to the teacher, not 350). An assessment the
+  > student missed stays as above: the fee kept, the share due. *(2026-12-24.)* Disputed after the close and ruled not
+  > missed, the ruling opens the case that asks for the fee.
 
 - **FR-710**: The student MUST be able to pay the rest in full or by months, within the 48 hours (FR-BOOK-16,
   DEC-92). Each payment MUST be an ordinary gateway order carrying the payee split (T101) and the programme's rate
@@ -822,6 +837,11 @@ the refusal while the recitation path stays open.
   and 476.00). With a free assessment or none the fee is 0.
   *(Amended 2026-12-15, the owner's «موافق على الكل» on T051's questions: a session's share is rounded up to the piaster, where it was rounded half up, so no month is above month 1, the amount agreed to: 8,500 over 36 is 8 × 944.48, then 944.16; the two examples above are unchanged. A rest whose last month would be nothing or less (384.16 over 197 sessions) is paid in full only, `in_full_only` (`006:` T051).)*
   *(Amended 2026-12-15, SRS DEC-148, DEC-151: the rounding is up to the currency's pay step, the piaster in Egypt, so its numbers are unchanged; the month's charge adds the instalment fee's part, FR-807, FR-811.)*
+  *(Amended 2026-12-23, SRS DEC-186, the owner: «انا مقلتش عليه ان الخصم يتشال»; T080: a package booked again with no
+  assessment (FR-761, FR-791) deducts the fee of an earlier paid assessment of the pair on the track that the student
+  did not go on from, the offer declined or lapsed: 500 and an offer of 5,000 leave 4,500, whenever they come back. One
+  open or paid package carries a fee; one closed before any payment leaves it to the next; a fee refunded, or settled by
+  an administrator, is not carried. Paid in another currency, its worth at the two frozen rates, up to the price step.)*
 - **FR-749**: The 25 % release MUST be of the teacher's share of the offer's total in both plans (10,000 at 70 %:
   1,750), at half the offer's N sessions delivered, the assessment never counted (40: at 20).
 - **FR-750**: A free assessment MUST hold and release nothing. Continued, the student pays the offer's whole total and
@@ -948,6 +968,8 @@ the refusal while the recitation path stays open.
   > `book_again_enabled` governs this recitation path only.
   *(Amended 2026-12-12, SRS DEC-146, the owner's decision of 2026-12-11 (notes item 50أ3, «في المكانين»): «احجز مجددًا مع الشيخ» also stands under each ended card of «اشتراكاتي ← المنتهية», opening the teacher's page, while this rule and its switch still admit the booking (FR-803; `006:` T052).)*
   *(Amended 2026-12-17, SRS DEC-161; `006:` T070: after an administrator closed a programme at the teacher's wish, refused `assessment_needed` until a newer assessment is held.)*
+  *(Amended 2026-12-23, SRS DEC-186; T080: it carries an earlier assessment’s fee, found at the booking or as the offer is
+  sent (`programmes.fee_from_enrollment_id`), and `discovery.teacher` says so beside `bookAgainOpen` (`carriedFee`).)*
 
 **The excused release (added 2026-12-01, owner «ب» on DEC-119's excuse, SRS DEC-120)**
 
@@ -1075,6 +1097,7 @@ DEC-114's, DEC-116's, DEC-119's and DEC-120's notes)**
   sender edits or withdraws it uncounted; after, a withdrawal counts (DEC-125).
 - **FR-783**: Each party MUST have its own count per enrollment: after 2 counted requests of any outcome (§3.14) it
   waits 7 days (§3.14) from the second, the button faded with «يمكنك إرسال طلب جديد بعد [التاريخ]» (DEC-125).
+  *(Amended 2026-12-23, `003:T155`, SRS DEC-191: a request nobody answered in its window is not counted.)*
 - **FR-784**: A request MUST close automatically as refused, the held time freed, when the enrollment ends, on a final
   ban after the restore window, when the renewal switch is turned off (next-month requests), or when the teacher
   deactivates the proposed time («الموعد لم يعد متاحًا»); a suspension pauses the window, which restarts in full on the
@@ -1108,6 +1131,7 @@ decisions of 2026-12-03, `owner-decisions.md` §I 46–48; `tasks.md` T046)**
   session 1, or its make-up, was delivered); otherwise `CONFLICT` `assessment_needed`, nothing written (DEC-127 A1).
   The recitation path keeps FR-761's rule unchanged.
   *(Amended 2026-12-12, SRS DEC-146 (notes item 50أ3): the ended card's entry of FR-803 reads this rule on the ijazah track (`006:` T052).)*
+  *(Amended 2026-12-23, SRS DEC-186; T080: an ijazah-track assessment’s fee is carried the same way, in full and by months.)*
 - **FR-792**: The offer of an ijazah package booked again MUST allow both plans, in full or by months. With no
   assessment fee to deduct, by months the total is spread by FR-772's rule with the fee 0: 40 sessions × 250 =
   10,000 EGP, N = 2 → ⌈40 ÷ 8⌉ = 5 months of 2,000; in full, 10,000. The releases follow today's rules for a `none`

@@ -6,10 +6,11 @@
 // queue's retries; the tokens the provider no longer accepts are removed through identity's store.
 // The push port is a stand-in spelled in this spec (R-API-4). The renderer over the generated
 // copy refuses a missing text and one holding an ICU argument.
+import { addMinutes } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import { NOTIFICATION_KINDS } from '../modules/notifications/index.js';
-import type { NotificationDelivery } from '../modules/notifications/index.js';
+import type { NotificationDelivery, NotificationKind } from '../modules/notifications/index.js';
 import type {
   PushMessage,
   PushPayload,
@@ -17,6 +18,7 @@ import type {
   PushTarget,
 } from '../platform/ports/push/push.port.js';
 import { StandIn } from '../platform/ports/stand-in.js';
+import { copyOf as appCopyOf } from '../platform/web/copy.js';
 import {
   deliverNotification,
   PushNotDelivered,
@@ -24,6 +26,7 @@ import {
   type PushLanguage,
   type PushRecipient,
   type PushRenderer,
+  WAITING_PUSH_VALID_SETTING,
 } from './deliver-notification.js';
 import { runOnceAndTwice } from './double-run.js';
 
@@ -59,8 +62,8 @@ class SpecPush extends StandIn<PushPort> implements PushPort {
   }
 }
 
-const render: PushRenderer = (kind, language) => ({
-  title: `${language}:${kind}:title`,
+const render: PushRenderer = (kind, language, gender) => ({
+  title: `${language}:${kind}:title${gender === 'female' ? ':female' : ''}`,
   body: `${language}:${kind}:body`,
 });
 
@@ -71,9 +74,16 @@ interface Line {
 
 function worldOf({
   pushedAt = null,
-  recipient = { language: 'ar', targets: [phone, tablet] } as PushRecipient | null,
+  recipient = { language: 'ar', gender: 'male', targets: [phone, tablet] } as PushRecipient | null,
   exists = true,
+  kind = 'session_reminder',
+  createdAt = NOW,
+  startsAt = NOW,
 }: {
+  kind?: NotificationKind;
+  createdAt?: Date;
+  /** The session's start; null once it is no longer to be held. */
+  startsAt?: Date | null;
   pushedAt?: Date | null;
   recipient?: PushRecipient | null;
   exists?: boolean;
@@ -82,8 +92,9 @@ function worldOf({
     current: {
       id: NOTIFICATION,
       userId: USER,
-      kind: 'session_reminder',
+      kind,
       payload: { enrollmentId: ENROLLMENT, sessionId: SESSION },
+      createdAt,
       pushedAt,
     },
   };
@@ -107,6 +118,14 @@ function worldOf({
     },
     push,
     render,
+    settings: {
+      read: async (key, schema) => {
+        if (key !== WAITING_PUSH_VALID_SETTING) throw new Error(`unexpected setting ${key}`);
+        return schema.parse(10);
+      },
+    },
+    sessionStartOf: async (userId, sessionId) =>
+      userId === USER && sessionId === SESSION ? startsAt : null,
     log: {
       info: (fields) => void lines.push({ level: 'info', fields }),
       warn: (fields) => void lines.push({ level: 'warn', fields }),
@@ -142,7 +161,7 @@ describe('deliver-notification: one delivery (T005, FR-620, FR-621)', () => {
   });
 
   it('pushes in English to a user whose language is English', async () => {
-    const world = worldOf({ recipient: { language: 'en', targets: [phone] } });
+    const world = worldOf({ recipient: { language: 'en', gender: 'male', targets: [phone] } });
 
     await run(world);
 
@@ -201,7 +220,7 @@ describe('deliver-notification: idempotent on pushed_at (T005, R-API-14)', () =>
     ],
     [
       'a user with no device',
-      { recipient: { language: 'ar', targets: [] } as PushRecipient },
+      { recipient: { language: 'ar', gender: 'male', targets: [] } as PushRecipient },
       { notificationId: NOTIFICATION, userId: USER, reason: 'no_device' },
     ],
   ])('skips %s, logging ids and a reason', async (_case, options, fields) => {
@@ -216,7 +235,7 @@ describe('deliver-notification: idempotent on pushed_at (T005, R-API-14)', () =>
 
 describe('deliver-notification: retries (T005, FR-620)', () => {
   it('throws for the queue to retry when no device took the push, leaving pushed_at NULL', async () => {
-    const world = worldOf({ recipient: { language: 'ar', targets: [phone] } });
+    const world = worldOf({ recipient: { language: 'ar', gender: 'male', targets: [phone] } });
     world.push.failNext('deliver', new Error('provider unavailable'));
 
     await expect(run(world)).rejects.toBeInstanceOf(PushNotDelivered);
@@ -305,6 +324,59 @@ describe('deliver-notification: stale tokens (T005, R-405)', () => {
   });
 });
 
+// 005:T052 (SRS DEC-192): true only while the other party waits.
+describe('deliver-notification: a push that the other party waits (005:T052)', () => {
+  const minutesAgo = (minutes: number) => new Date(addMinutes(NOW, -minutes));
+  const sent = (world: ReturnType<typeof worldOf>) =>
+    world.deliveries().map(({ args }) => args[2] as PushMessage);
+
+  // From the session's start, not from the push's own recording (the review of PR #187, 4): recorded at
+  // minute 7, 3 minutes are left of the 10.
+  it.each(['session_teacher_waiting', 'session_student_waiting'] as const)(
+    '%s is told to be sent at once and dropped once the join window ends',
+    async (kind) => {
+      const world = worldOf({ kind, startsAt: minutesAgo(7), createdAt: NOW });
+      await run(world);
+      const message = { title: `ar:${kind}:title`, body: `ar:${kind}:body`, validForSeconds: 180 };
+      expect(sent(world)).toEqual([message, message]);
+    },
+  );
+
+  it('is written to a woman by her own title', async () => {
+    const world = worldOf({
+      kind: 'session_teacher_waiting',
+      recipient: { language: 'en', gender: 'female', targets: [phone] },
+    });
+    await run(world);
+    expect(sent(world)[0]?.title).toBe('en:session_teacher_waiting:title:female');
+  });
+
+  it.each([
+    ['the window ended: in a retry or a re-send', minutesAgo(10)],
+    ['the session is no longer to be held', null],
+  ])('is skipped once %s it would no longer be true', async (_name, startsAt) => {
+    const world = worldOf({ kind: 'session_teacher_waiting', startsAt, createdAt: minutesAgo(1) });
+    await run(world);
+    expect(world.deliveries()).toEqual([]);
+    expect(world.row.current.pushedAt).toBeNull();
+    expect(world.lines).toEqual([
+      {
+        level: 'info',
+        fields: { notificationId: NOTIFICATION, userId: USER, reason: 'no_longer_true' },
+      },
+    ]);
+  });
+
+  it('any other kind is sent with no end, however old', async () => {
+    const world = worldOf({ createdAt: minutesAgo(29) });
+    await run(world);
+    expect(sent(world)[0]).toEqual({
+      title: 'ar:session_reminder:title',
+      body: 'ar:session_reminder:body',
+    });
+  });
+});
+
 /** A catalogue holding every kind's two texts in both languages, as E2's keys will. */
 function copyOf(text: (language: PushLanguage, kind: string, part: string) => string) {
   const of = (language: PushLanguage) => ({
@@ -312,7 +384,11 @@ function copyOf(text: (language: PushLanguage, kind: string, part: string) => st
       push: Object.fromEntries(
         NOTIFICATION_KINDS.map((kind) => [
           kind,
-          { title: text(language, kind, 'title'), body: text(language, kind, 'body') },
+          {
+            title: text(language, kind, 'title'),
+            titleFemale: text(language, kind, 'titleFemale'),
+            body: text(language, kind, 'body'),
+          },
         ]),
       ),
     },
@@ -328,7 +404,7 @@ describe('pushCopyRenderer: fixed text only (T005, Q5 (a))', () => {
 
     for (const language of ['ar', 'en'] as const) {
       for (const kind of NOTIFICATION_KINDS) {
-        const message = renderer(kind, language);
+        const message = renderer(kind, language, 'male');
         expect(message).toEqual({
           title: `${language} ${kind} title`,
           body: `${language} ${kind} body`,
@@ -336,6 +412,30 @@ describe('pushCopyRenderer: fixed text only (T005, Q5 (a))', () => {
         expect(`${message.title}${message.body}`).not.toMatch(/[{}]/);
       }
     }
+  });
+
+  it('gives a woman the waiting pushes’ own title, and every other kind’s one title (005:T052)', () => {
+    const renderer = pushCopyRenderer(copy);
+    expect(renderer('session_teacher_waiting', 'ar', 'female').title).toBe(
+      'ar session_teacher_waiting titleFemale',
+    );
+    expect(renderer('session_reminder', 'ar', 'female').title).toBe('ar session_reminder title');
+  });
+
+  it('the app’s own words name the other party by the title of their gender (005:T052)', () => {
+    const renderer = pushCopyRenderer({ ar: appCopyOf('ar'), en: appCopyOf('en') });
+    const titles = (['session_teacher_waiting', 'session_student_waiting'] as const).flatMap(
+      (kind) =>
+        (['male', 'female'] as const).map((gender) =>
+          renderer(kind, 'ar', gender).title.replaceAll('\u200f', ''),
+        ),
+    );
+    expect(titles).toEqual([
+      'الشيخ في انتظارك',
+      'المعلمة في انتظارك',
+      'الطالب في انتظارك',
+      'الطالبة في انتظارك',
+    ]);
   });
 
   it('refuses a text holding an ICU argument, naming the key and never the text', () => {

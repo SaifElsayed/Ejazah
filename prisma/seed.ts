@@ -100,6 +100,10 @@ const SUBJECTS = [
 const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['attendance_threshold_pct', 70],
   ['join_window_minutes', 10],
+  // 004:T109 (SRS DEC-189).
+  ['attendance_wait_minutes', 5],
+  // 005:T052 (SRS DEC-192).
+  ['session_waiting_push_minutes', 2],
   ['minimum_connection_seconds', 60],
   ['early_join_lead_minutes', 2],
   ['dispute_window_hours', 72],
@@ -139,7 +143,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 002:T229 (batch B): the Terms of 2026-12-18 on a new database (was 2026-12).
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): the Terms' assessment-fee line,
   // dated the merge day (was 2026-12-18).
-  ['terms_version', '2026-12-19'],
+  // 004:T109 and 006:T080: the attendance lines and the fee's, dated 2026-12-23.
+  ['terms_version', '2026-12-23'],
   // 002:T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143): the notice's days, its mail's switch (on) and
   // its daily cap; new keys, so a seeded database gains them too (ON CONFLICT DO NOTHING).
   ['terms_notice_days', 14],
@@ -205,6 +210,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['assessment_price_usd_cents', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
+  // 006:T079 (SRS §3.14, DEC-183): the offer's time open, and the item after 7 quiet days.
+  ['programme_offer_limit_hours', 0],
+  ['programme_offer_quiet_days', 7],
   // 006:T035 (B-FA lane k; FR-765): 72, was 48.
   ['programme_pay_rest_hours', 72],
   ['programme_stop_request_days', 7],
@@ -387,6 +395,14 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['room_end_warning_minutes', 5],
   // 002:T250 (SRS §3.14, DEC-165): every new booking, on (175 → 176).
   ['new_bookings_enabled', 1],
+  // 002:T284 (SRS §3.14, DEC-188): one device at a time, off (178 → 179).
+  ['one_device_enabled', 0],
+  // 002:T285 (SRS §3.14, DEC-190): the open device's answer to a sign-in, and the wait after its
+  // refusal (180 → 184).
+  ['sign_in_approval_seconds', 60],
+  ['sign_in_declined_first_wait_minutes', 2],
+  ['sign_in_declined_second_wait_minutes', 5],
+  ['sign_in_declined_third_wait_hours', 24],
 ];
 
 const MFA_SECRET_COLUMN = 'admin_users.mfa_secret_encrypted';

@@ -37,6 +37,11 @@ export interface PushPayload {
 export interface PushMessage {
   readonly title: string;
   readonly body: string;
+  /**
+   * 005:T052: set on a push that is true for this long only. It is sent to wake a sleeping phone, and
+   * the provider drops it, undelivered, once these seconds pass.
+   */
+  readonly validForSeconds?: number;
 }
 
 export interface PushPort {

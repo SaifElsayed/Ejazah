@@ -291,6 +291,8 @@ export interface ProgrammeSweepDependencies {
   readonly orders: booking.ProgrammeWindowDependencies['orders'];
   /** Payments' `programmeMonthOrdersOf`: a month's orders and whether a card is saved. */
   readonly monthOrders: booking.MonthOrdersOf;
+  /** 006:T079 (SRS DEC-183): the notifications writer, for the teacher's pushes of an awaited offer. */
+  readonly offerNotices?: booking.ProgrammeWindowDependencies['offerNotices'];
   /** Payments' automatic charge (`createProgrammeCharges`): `record` and `inquire`. */
   readonly charges: Pick<AutomaticCharges, 'record' | 'inquire'>;
 }
@@ -310,6 +312,7 @@ export function programmeSweepOver({
   chatBlocks,
   orders,
   monthOrders,
+  offerNotices,
   charges,
 }: ProgrammeSweepDependencies): ProgrammeSweep {
   const transactions = transactionsOver(database);
@@ -345,6 +348,7 @@ export function programmeSweepOver({
       deleteProgrammeCard,
       paidAdditions,
       orders,
+      offerNotices,
       log,
     }),
     months: booking.createProgrammeMonths({

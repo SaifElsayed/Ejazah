@@ -245,6 +245,32 @@ describe('the API client', () => {
     expect(await codeOfRejection(client.api.catalog.subjects.list.query())).toBe('UNAUTHENTICATED');
     expect(sessions.current()).toBeNull();
     expect(onSignedOut).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).toHaveBeenCalledWith(undefined);
+  });
+
+  // 002:T284 (SRS DEC-188): the one refusal that says why.
+  it.each([
+    [{ path: 'session', code: 'signed_in_elsewhere' }, 'signed_in_elsewhere'],
+    [{ path: 'session', code: 'something_else' }, undefined],
+  ])('hands why the session ended to the sign-out, when it is known: %p', async (detail, said) => {
+    const server = fakeServer((call) =>
+      call.path === 'auth.refresh'
+        ? {
+            status: 401,
+            body: { error: { code: 'UNAUTHENTICATED', message: 'refused', details: [detail] } },
+          }
+        : refused('UNAUTHENTICATED'),
+    );
+    const onSignedOut = jest.fn();
+    const client = createApiClient({
+      url,
+      sessions: memorySessions({ accessToken: 'a1', refreshToken: 'r1' }).store,
+      onSignedOut,
+      fetch: server.fetch,
+    });
+    expect(await codeOfRejection(client.api.catalog.subjects.list.query())).toBe('UNAUTHENTICATED');
+    expect(onSignedOut).toHaveBeenCalledTimes(1);
+    expect(onSignedOut).toHaveBeenCalledWith(said);
   });
 
   it.each([

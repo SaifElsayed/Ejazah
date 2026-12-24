@@ -25,6 +25,7 @@ import { useLocale, useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { formatPriceBefore, formatStudentPrice } from '../../../../lib/formatters';
 import { usePackageName } from '../../../shared/packages';
+import { useAgainLine } from '../../booking/again-line';
 import { useFreeStatus } from '../../booking/api';
 import { TrackTag } from '../../discovery/components/TrackTag';
 
@@ -46,6 +47,7 @@ export function ProgrammePackage({
     (price) => (price === undefined ? undefined : formatPriceBefore(price, locale)),
   );
   const again = item.bookAgainOpen === true;
+  const againLine = useAgainLine();
   const gender = useMe().data?.gender ?? 'male';
   // Nothing is booked free from a country that cannot be paid from (006:T059, FR-805).
   const payable = item.assessmentPrice === undefined || 'price' in item.assessmentPrice;
@@ -85,7 +87,7 @@ export function ProgrammePackage({
       )}
       {again ? (
         <Text variant="caption" tone="muted">
-          {t('student.booking.againLine', { gender })}
+          {againLine(gender, item.carriedFee)}
         </Text>
       ) : (
         <View

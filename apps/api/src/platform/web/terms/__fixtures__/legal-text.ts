@@ -1,7 +1,7 @@
 // R1 T208 (SRS DEC-143): the owner's legal texts, read as the blocks a page must show. The two
 // Markdown files beside the pages' specs (`terms-ar.md` here, `privacy/__fixtures__/privacy-ar.md`)
 // are byte copies of `ejazah-tools\legal\` (2026-12-12; 002:T229's additions of 2026-12-18; the
-// Terms' line of 002:T247, 2026-12-19; the privacy policy of 002:T267, 2026-12-23); the draft banner (everything before the first `---`) is not
+// Terms' line of 002:T247, 2026-12-19, and 004:T109's and 006:T080's, 2026-12-23; the privacy policy of 002:T267, 2026-12-23); the draft banner (everything before the first `---`) is not
 // the text, and the date's placeholder is filled as the pages fill it.
 //
 // A block is a heading, a paragraph, a list item or a table cell, with its text on one line: the
@@ -22,8 +22,8 @@ function oneLine(text: string): string {
   return text.replace(/\s+/gu, ' ').trim();
 }
 
-/** 002:T247: the Terms are dated 2026-12-19, the privacy policy 2026-12-23 (002:T267). */
-export const TERMS_PUBLISHED = '2026-12-19';
+/** The Terms' own date (004:T109, 006:T080), the privacy policy's beside it (002:T267). */
+export const TERMS_PUBLISHED = '2026-12-23';
 
 function filled(text: string, published: string): string {
   return Object.entries({ ...LEGAL_PLACEHOLDERS, '[تاريخ النشر]': published }).reduce(

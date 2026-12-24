@@ -17,10 +17,7 @@ import { randomUUID } from 'node:crypto';
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import {
-  advanceProgrammes,
-  programmeSweepOver,
-} from '../../apps/api/src/jobs/advance-programmes';
+import { advanceProgrammes, programmeSweepOver } from '../../apps/api/src/jobs/advance-programmes';
 import { createProgrammeServices } from '../../apps/api/src/modules/booking/index';
 import {
   checkoutOrdersAmong,
@@ -57,7 +54,11 @@ bindStandInEgpView();
 
 const KEY = Buffer.alloc(32, 7).toString('base64');
 const cipher = new ColumnCipher(KEY);
-const PAYMENT: PaymentConfig = { PAYMENT_GATEWAY: 'fake', PAYMENT_MODE: 'test', ENCRYPTION_KEY: KEY };
+const PAYMENT: PaymentConfig = {
+  PAYMENT_GATEWAY: 'fake',
+  PAYMENT_MODE: 'test',
+  ENCRYPTION_KEY: KEY,
+};
 const TOKEN = 'placeholder-card-token';
 
 /** The stand-in behind the port (`fake.adapter.ts`), named structurally as lane b's spec does. */
@@ -69,6 +70,8 @@ interface StandInGateway extends PaymentPort {
 const VALUES: Record<string, unknown> = {
   ...SETTINGS,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   programme_charge_retry_days: [1, 3, 5, 7],
   programme_charge_inquiry_tries: 6,
@@ -171,7 +174,13 @@ async function dbNow(): Promise<Date> {
 async function dueWorld() {
   const teacherId = await person('male');
   await database.teacherProfile.create({
-    data: { chosenTracks: ['recitation', 'ijazah_track'], userId: teacherId, bio: 'Probe', qualificationSummary: 'Probe', verificationStatus: 'approved' },
+    data: {
+      chosenTracks: ['recitation', 'ijazah_track'],
+      userId: teacherId,
+      bio: 'Probe',
+      qualificationSummary: 'Probe',
+      verificationStatus: 'approved',
+    },
   });
   const { id: subjectId } = await database.subject.create({
     data: { nameAr: 'مادة', nameEn: 'Subject', isActive: true },
@@ -305,7 +314,8 @@ async function automaticOrdersOf(enrollmentId: string) {
 
 function chargesSentFor(paymentIds: readonly string[]): number {
   return fake.calls.filter(
-    ({ operation, args }) => operation === 'chargeSavedCard' && paymentIds.includes(String(args[0])),
+    ({ operation, args }) =>
+      operation === 'chargeSavedCard' && paymentIds.includes(String(args[0])),
   ).length;
 }
 

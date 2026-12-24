@@ -103,6 +103,11 @@ export function AdminProgrammes() {
               : t('admin.programme.row.recordedReason', { reason: request.reason })}
           </span>
         ) : null}
+        {request.reportedAt === undefined ? null : (
+          <span className="self-start">
+            <Badge label={t('admin.programme.row.reported')} tone="warning" />
+          </span>
+        )}
         {request.kind === 'no_offer' && request.assessmentHeld === false ? (
           <span className="self-start">
             <Badge label={t('admin.programme.row.assessmentNotHeld')} tone="warning" />

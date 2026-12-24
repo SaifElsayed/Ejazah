@@ -38,6 +38,8 @@ const MONTHLY: ProgrammeView = {
   status: 'confirmed',
   state: 'active',
   offerDueAt: null,
+  // 006:T079 (rule d): its time open.
+  offerClosesAt: null,
   payByAt: null,
   offer: null,
   plan: 'monthly',
@@ -63,14 +65,15 @@ function storeOf(views: Record<string, ProgrammeView>): ProgrammeReadStore {
   } as unknown as ProgrammeReadStore;
 }
 
-const automatic = (status: AutomaticOrderFacts['status']): AutomaticOrderFacts => ({
-  paymentId: id(31),
-  status,
-  expiresAt: new Date('2026-12-10T13:00:00Z'),
-  declineKind: status === 'failed' ? 'soft' : null,
-  attempt: 1,
-  failedAt: status === 'failed' ? new Date('2026-12-08T09:00:00Z') : null,
-} as AutomaticOrderFacts);
+const automatic = (status: AutomaticOrderFacts['status']): AutomaticOrderFacts =>
+  ({
+    paymentId: id(31),
+    status,
+    expiresAt: new Date('2026-12-10T13:00:00Z'),
+    declineKind: status === 'failed' ? 'soft' : null,
+    attempt: 1,
+    failedAt: status === 'failed' ? new Date('2026-12-08T09:00:00Z') : null,
+  }) as AutomaticOrderFacts;
 
 function paymentsOf(
   orders: Partial<MonthOrders> = {},
@@ -155,7 +158,10 @@ describe('monthPaymentsOver (R3 integration, Q-D1 (a)): the home’s store entry
     const entry = monthPaymentsOver(
       paymentsOf(),
       settingsOf(asked),
-      storeOf({ [ENROLLMENT]: MONTHLY, [OTHER]: { ...MONTHLY, enrollmentId: OTHER, monthsPaid: 3 } }),
+      storeOf({
+        [ENROLLMENT]: MONTHLY,
+        [OTHER]: { ...MONTHLY, enrollmentId: OTHER, monthsPaid: 3 },
+      }),
     );
     await expect(entry(tx, [ENROLLMENT, OTHER])).resolves.toEqual(new Map([[ENROLLMENT, DUE]]));
     expect(asked).toEqual(['programme_renew_early_days']);
@@ -168,9 +174,11 @@ describe('monthPaymentsOver (R3 integration, Q-D1 (a)): the home’s store entry
       monthPaymentsOver(payments, settingsOf(asked), storeOf({}))(tx, []),
     ).resolves.toEqual(new Map());
     await expect(
-      monthPaymentsOver(undefined, settingsOf(asked), storeOf({ [ENROLLMENT]: MONTHLY }))(tx, [
-        ENROLLMENT,
-      ]),
+      monthPaymentsOver(
+        undefined,
+        settingsOf(asked),
+        storeOf({ [ENROLLMENT]: MONTHLY }),
+      )(tx, [ENROLLMENT]),
     ).resolves.toEqual(new Map());
     expect(asked).toEqual([]);
     expect(payments.asked).toEqual([]);

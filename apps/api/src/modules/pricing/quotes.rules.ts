@@ -5,6 +5,7 @@ import {
   addMoney,
   cappedTotal,
   type Currency,
+  exchanged,
   money,
   type Money,
   moneyMonthAmount,
@@ -55,6 +56,28 @@ function less(from: Money, part: Money): Money {
   return part.amount_minor >= from.amount_minor
     ? money(from.currency, 0)
     : subtractMoney(from, part);
+}
+
+/**
+ * 006:T080 (SRS DEC-186): the assessment's fee as part of an offer. One carried from an earlier
+ * enrollment may have been paid in another currency: then its worth in the offer's, at the two frozen
+ * rates. In the same currency it is what was paid, whatever the rates since.
+ */
+export function feeToward(
+  offer: Pick<PricedAmounts, 'currency' | 'rate' | 'egpRate'>,
+  paid: PricedAmounts | null,
+): PricedAmounts | null {
+  if (paid === null || paid.currency === offer.currency) return paid;
+  const { currency, rate, egpRate } = offer;
+  const worth = (amount: Money) => exchanged(amount, paid.rate, offer);
+  return {
+    ...paid,
+    ...{ currency, rate, egpRate },
+    listUnit: worth(paid.listUnit),
+    unit: worth(paid.unit),
+    listTotal: worth(paid.listTotal),
+    total: worth(paid.total),
+  };
 }
 
 /** The offer's total less the assessment's fee as paid, where one was paid; never below nothing. */

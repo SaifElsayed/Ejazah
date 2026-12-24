@@ -347,8 +347,24 @@ export const assessmentKind = z.enum(['paid', 'free', 'none']);
  */
 export const programmeGetOutput = z.object({
   state: programmeState,
-  /** The offer's deadline: the delivered assessment's end + `programme_offer_hours` (R-505). */
+  /**
+   * The delivered assessment's end + `programme_offer_hours` (R-505). 006:T079 (SRS DEC-183): after it
+   * the offer is late, and it may still be sent until `offerClosesAt`.
+   */
   offerDueAt: z.iso.datetime().nullable(),
+  /**
+   * 006:T079 (SRS DEC-183): the instant after which no offer is accepted; absent while its time is open
+   * (`programme_offer_limit_hours` = 0). Additive (R-API-9).
+   */
+  offerClosesAt: z.iso.datetime().optional(),
+  /**
+   * 006:T079 (SRS DEC-183): the student's alone, while the offer is awaited on an assessment held (or on
+   * none): when `programme.reportLateOffer` is admitted from, and the report, null before one. Additive
+   * (R-API-9).
+   */
+  offerReport: z
+    .object({ from: z.iso.datetime(), reportedAt: z.iso.datetime().nullable() })
+    .optional(),
   /** The offer + `programme_pay_rest_hours`, the first payment's deadline (R-505). */
   payBy: z.iso.datetime().nullable(),
   offer: programmeOffer.nullable(),
@@ -422,6 +438,12 @@ export const programmeGetOutput = z.object({
    * ended tab's own rule (FR-803). Additive (R-API-9).
    */
   offerLapsed: z.object({ bookAgainOpen: z.boolean() }).optional(),
+  /**
+   * 006:T080 (SRS DEC-186): whether the assessment's fee taken off this offer comes off the next package
+   * the student books with this teacher on the track, should this one go unpaid (`offered`) or as it did
+   * (`offerLapsed`); the student's alone, absent elsewhere. Additive (R-API-9).
+   */
+  feeCarries: z.boolean().optional(),
   /**
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
@@ -764,6 +786,23 @@ export const programmeActionInput = z.object({
 /** `programme.autoRenewOff`'s and `programme.cancel`'s answer. */
 export const programmeActionOutput = z.object({ ok: z.literal(true) });
 
+/**
+ * 006:T079 (the owner, 2026-12-23; SRS DEC-183; FR-706a as amended): `programme.reportLateOffer`, the
+ * student's report that the teacher's offer is late, keyed, taking `programmeActionInput`: the report
+ * as it stands, the first one's instant when one was made already.
+ */
+export const programmeReportLateOfferOutput = z.object({ reportedAt: z.iso.datetime() });
+
+/**
+ * Why a report is refused, as `CONFLICT`'s `details.cause`: the programme no longer awaits its offer;
+ * the assessment was not held, or is to be held again; the offer is not late yet (`offerReport.from`).
+ */
+export const programmeReportLateOfferRefusal = z.enum([
+  'not_awaiting_offer',
+  'assessment_not_delivered',
+  'too_early',
+]);
+
 // 006:T028 amended (B-FA lane r2; SRS DEC-116's note, FR-754's note of 2026-12-01; the owner's «لا
 // انا عايز زر التجديد يكون لكل اشتراك», «يبقى شغال ديفولت», «ايوة»): the renewal switch per enrollment,
 // replacing the package's `teacher.packages.setRenewal` (never released).
@@ -928,6 +967,8 @@ export type ProgrammeCancelRefusal = z.infer<typeof programmeCancelRefusal>;
 export type ProgrammeAutoRenewOffRefusal = z.infer<typeof programmeAutoRenewOffRefusal>;
 export type ProgrammeActionInput = z.infer<typeof programmeActionInput>;
 export type ProgrammeActionOutput = z.infer<typeof programmeActionOutput>;
+export type ProgrammeReportLateOfferOutput = z.infer<typeof programmeReportLateOfferOutput>;
+export type ProgrammeReportLateOfferRefusal = z.infer<typeof programmeReportLateOfferRefusal>;
 export type BookFreeInput = z.infer<typeof bookFreeInput>;
 export type BookFreeOutput = z.infer<typeof bookFreeOutput>;
 export type BookFreeRefusal = z.infer<typeof bookFreeRefusal>;

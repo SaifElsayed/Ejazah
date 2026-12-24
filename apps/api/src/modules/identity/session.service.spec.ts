@@ -19,9 +19,11 @@ import {
   type Identity,
   openSpecDatabase,
   rowsOf,
+  SEEDED_SETTINGS,
+  settingsOf,
   SPEC_ENCRYPTION_KEY,
 } from './__fixtures__/identity.js';
-import { landingFor } from './session.service.js';
+import { landingFor, SessionService } from './session.service.js';
 
 const database = openSpecDatabase();
 afterAll(() => closeDatabase(database));
@@ -322,5 +324,117 @@ describe('sign-out and revokeAll', () => {
     const two = await signedIn();
     await identity.sessions.revokeAll(one.userId, 'account_suspended');
     await expect(identity.sessions.resolveUserSession(two.accessToken)).resolves.not.toBeNull();
+  });
+});
+
+// 002:T284 (SRS DEC-188; FR-135 as amended; the owner, 2026-12-23): one device at a time, a switch of
+// the panel's, off at first.
+describe('one device at a time', () => {
+  /** The sessions with the switch at `value`, and what they sent on the live bus. */
+  function held(value: 0 | 1, fails = false) {
+    const published: unknown[] = [];
+    const warned: unknown[] = [];
+    const sessions = new SessionService({
+      database,
+      settings: settingsOf({ ...SEEDED_SETTINGS, one_device_enabled: value }),
+      encryptionKey: SPEC_ENCRYPTION_KEY,
+      now: identity.clock.now,
+      live: {
+        publish: (message) => {
+          if (fails) throw new Error('no bus');
+          published.push(message);
+        },
+      },
+      log: { warn: (fields) => void warned.push(fields) },
+    });
+    return { sessions, published, warned };
+  }
+
+  const pushOf = (userId: string) =>
+    rowsOf(database).createPushToken(userId, sha256(`push:${userId}`));
+
+  it('off, as seeded: a second device signs in beside the first, whose pushes stay', async () => {
+    const { userId, accessToken } = await signedIn();
+    await pushOf(userId);
+    identity.clock.advance(1);
+    const { sessions, published } = held(0);
+    const second = await sessions.issue(userId);
+    await expect(sessions.resolveUserSession(accessToken)).resolves.not.toBeNull();
+    await expect(sessions.resolveUserSession(second.accessToken)).resolves.not.toBeNull();
+    await expect(rowsOf(database).pushTokens(userId)).resolves.toHaveLength(1);
+    expect(published).toEqual([]);
+  });
+
+  it('on: the sign-in ends the device before it, takes its pushes, and tells it why, it alone', async () => {
+    const first = await signedIn();
+    const stranger = await signedIn();
+    await pushOf(first.userId);
+    await pushOf(stranger.userId);
+    identity.clock.advance(1);
+    const { sessions, published } = held(1);
+    const second = await sessions.issue(first.userId);
+
+    await expect(sessions.resolveUserSession(first.accessToken)).resolves.toBeNull();
+    await expect(sessions.resolveUserSession(second.accessToken)).resolves.not.toBeNull();
+    const reasons = (await sessionRows(first.userId)).map((row) => row.revokedReason);
+    expect(reasons).toEqual(['signed_in_elsewhere', null]);
+    await expect(rowsOf(database).pushTokens(first.userId)).resolves.toEqual([]);
+    expect(published).toEqual([{ to: [first.userId], event: { type: 'account' } }]);
+    await expect(sessions.refresh(first.refreshToken)).rejects.toMatchObject({
+      code: 'UNAUTHENTICATED',
+      details: [{ path: 'session', code: 'signed_in_elsewhere' }],
+    });
+
+    // Another person's session and pushes are untouched.
+    await expect(sessions.resolveUserSession(stranger.accessToken)).resolves.not.toBeNull();
+    await expect(rowsOf(database).pushTokens(stranger.userId)).resolves.toHaveLength(1);
+    // A token the first device had already retired is refused as any other, saying nothing.
+    const refusal = await sessions.refresh('B'.repeat(43)).catch((error: unknown) => error);
+    expect((refusal as { details?: unknown }).details).toBeUndefined();
+  });
+
+  it('on, with no device before it: nothing is ended and nothing is sent', async () => {
+    const { userId } = await createAccount(database);
+    const { sessions, published } = held(1);
+    await sessions.issue(userId);
+    expect(published).toEqual([]);
+  });
+
+  it('on: of two sign-ins at one instant exactly one stays', async () => {
+    const { userId } = await createAccount(database);
+    const { sessions } = held(1);
+    await Promise.all([1, 2, 3].map(() => sessions.issue(userId)));
+    const live = (await sessionRows(userId)).filter((row) => row.revokedAt === null);
+    expect(live).toHaveLength(1);
+  });
+
+  it('on, inside a caller’s transaction: the others end with it, and not when it rolls back', async () => {
+    const { userId, accessToken } = await signedIn();
+    const { sessions, published } = held(1);
+    await expect(
+      database.$transaction(async (tx) => {
+        await sessions.issue(userId, tx);
+        throw new Error('rolled back');
+      }),
+    ).rejects.toThrow('rolled back');
+    await expect(sessions.resolveUserSession(accessToken)).resolves.not.toBeNull();
+    await database.$transaction((tx) => sessions.issue(userId, tx));
+    await expect(sessions.resolveUserSession(accessToken)).resolves.toBeNull();
+    expect(published).toEqual([]);
+  });
+
+  it('a live hint that cannot be sent never fails the sign-in', async () => {
+    const { userId } = await signedIn();
+    identity.clock.advance(1);
+    const { sessions, warned } = held(1, true);
+    const second = await sessions.issue(userId);
+    await expect(sessions.resolveUserSession(second.accessToken)).resolves.not.toBeNull();
+    expect(warned).toEqual([{ eventType: 'account', errorName: 'Error' }]);
+  });
+
+  it('signs nobody out by being turned on: a session already there refreshes as before', async () => {
+    const { refreshToken } = await signedIn();
+    const { sessions } = held(1);
+    await expect(sessions.refresh(refreshToken)).resolves.toHaveProperty('accessToken');
   });
 });

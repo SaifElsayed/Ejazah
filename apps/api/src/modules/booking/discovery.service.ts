@@ -20,6 +20,7 @@ import type {
   discoveryFiltersOutput,
   DiscoveryTeacherInput,
   discoveryTeacherOutput,
+  MoneyAmount,
   PackageTrack,
 } from '@ijazah/contracts';
 import type { z } from 'zod';
@@ -74,6 +75,12 @@ export interface BookAgainPairs {
   heldWith(studentUserId: string, teacherUserId: string, track: PackageTrack): Promise<boolean>;
   /** 006:T033 (FR-763), 006:T046 (FR-793): the track's switch on (`bookAgainSwitchOn`). */
   switchOn(track: PackageTrack): Promise<boolean>;
+  /** 006:T080 (SRS DEC-186): the fee the pair's next package on the track would carry, or null. */
+  carriedFee?(
+    studentUserId: string,
+    teacherUserId: string,
+    track: PackageTrack,
+  ): Promise<MoneyAmount | null>;
 }
 
 /** The profile's package, as catalog answers it. */
@@ -211,6 +218,7 @@ export class DiscoveryService {
     const shown = (one: ProfilePackage): PackageTrack | null =>
       one.isProgramme === true ? one.track : null;
     const open = new Map<PackageTrack, boolean>();
+    const fees = new Map<PackageTrack, MoneyAmount>();
     // One track at a time, in the order shown: two at most, each its own read transaction.
     for (const track of new Set(profile.packages.map(shown))) {
       if (track === null) continue;
@@ -219,11 +227,20 @@ export class DiscoveryService {
         (await bookAgain.switchOn(track)) &&
           (await bookAgain.heldWith(studentUserId, profile.teacherId, track)),
       );
+      if (open.get(track) !== true) continue;
+      const fee = (await bookAgain.carriedFee?.(studentUserId, profile.teacherId, track)) ?? null;
+      if (fee !== null) fees.set(track, fee);
     }
     return {
       ...profile,
       packages: profile.packages.map((one) =>
-        one.isProgramme === true ? { ...one, bookAgainOpen: open.get(one.track) === true } : one,
+        one.isProgramme === true
+          ? {
+              ...one,
+              bookAgainOpen: open.get(one.track) === true,
+              ...(fees.has(one.track) ? { carriedFee: fees.get(one.track) } : {}),
+            }
+          : one,
       ),
     };
   }

@@ -21,6 +21,7 @@ import { enrollmentChatBlocks } from '../../apps/api/src/modules/chat/index.js';
 import { programmeSweepOver } from '../../apps/api/src/jobs/advance-programmes.js';
 import {
   createBookingServices,
+  createDiscoveryServices,
   createCatalogUse,
   createEnrollmentSide,
   createProgrammeAdminReads,
@@ -31,6 +32,7 @@ import {
 import {
   bindEgpView,
   createCatalogServices,
+  createDiscoveryReads,
   revokeSubjects,
 } from '../../apps/api/src/modules/catalog/index.js';
 import {
@@ -46,6 +48,8 @@ import {
 } from '../../apps/api/src/modules/sessions/index.js';
 import { transactionsOver } from '../../apps/api/src/platform/db/transaction.repository.js';
 import {
+  assessmentFeeKeptOf,
+  assessmentFeeStandsOf,
   assessmentPaidOf,
   checkoutOrdersAmong,
   createProgrammeCharges,
@@ -129,6 +133,8 @@ export const SETTINGS: Record<string, unknown> = {
   recitation_assessment_price_usd_cents: 300,
   recitation_assessment_duration_minutes: 30,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   assessment_not_held_answer_hours: 48,
   renewal_pay_days: 5,
@@ -274,6 +280,7 @@ export async function programmeWorld() {
       lockOrder: lockedAutomaticOrderStatus,
       expireOrder: expireAutomaticOrder,
     },
+    feeStands: assessmentFeeStandsOf,
   });
   const payee = { unverifiedInLiveMode: async () => false };
 
@@ -301,6 +308,8 @@ export async function programmeWorld() {
       programmeAmounts: programmeOfferAmountsOf,
       deleteProgrammeCard,
       paidAdditions: paidAdditionsOf,
+      // 006:T080: the fee a package booked again carries, as `main.ts` binds it.
+      assessmentFeeKept: assessmentFeeKeptOf,
       chatBlocks: enrollmentChatBlocks,
       // 005:T047: the one writer, its queue `pushed`.
       offerNotices: createNotificationWriter({
@@ -353,7 +362,27 @@ export async function programmeWorld() {
       notifications: notices as never,
       log,
     });
-    return { booking, checkout, sessions, catalog, settings } as unknown as AppServices;
+    // 006:T080: a teacher's page, as `main.ts` composes it; no photograph is asked for here.
+    const discovery = createDiscoveryServices({
+      catalog: createDiscoveryReads({
+        transactions: transactionsOver(database),
+        settings,
+        storage: { temporaryLink: () => Promise.reject(new Error('no file in this world')) },
+        pricing: { rates: ratesInForce, countries, discounts },
+      }),
+      database,
+      settings,
+      assessmentFeeKept: assessmentFeeKeptOf,
+      quotes,
+    });
+    return {
+      booking,
+      checkout,
+      sessions,
+      catalog,
+      discovery,
+      settings,
+    } as unknown as AppServices;
   }
   const services = { test: servicesIn('test'), live: servicesIn('live') };
 
@@ -436,6 +465,8 @@ export async function programmeWorld() {
       payee,
       monthOrders: programmeMonthOrdersOf,
       ordersOf: enrollmentOrdersOf,
+      feeStands: assessmentFeeStandsOf,
+      feeKept: assessmentFeeKeptOf,
       assessmentReleased: async (tx, enrollmentId) =>
         (await releasesOf(tx, [enrollmentId])).some(({ milestone }) => milestone === 'assessment'),
     },

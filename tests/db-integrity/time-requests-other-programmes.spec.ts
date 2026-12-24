@@ -112,6 +112,8 @@ const VALUES: Record<string, unknown> = {
   teacher_share_percent: 70,
   assessment_teacher_share_percent: 70,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   assessment_not_held_answer_hours: 24,
   makeup_times_minimum: 0,

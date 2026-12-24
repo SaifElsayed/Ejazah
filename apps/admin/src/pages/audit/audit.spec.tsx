@@ -1631,6 +1631,11 @@ describe('002:T219: what was touched', () => {
   it.each([
     ['user.certificate_name_set', 'تصحيح الاسم على الإجازة', 'Corrected the name on the ijazah'],
     ['admin.reinvite', 'إرسال دعوة جديدة', 'Sent a new invitation'],
+    [
+      'user.signed_out_everywhere',
+      'تسجيل خروج مستخدم من كل أجهزته',
+      'Sign a user out of every device',
+    ],
     ['user.photo_viewed', 'عرض الصورة الشخصية لمستخدم', 'View a user’s profile photo'],
     ['user.photo_removed', 'إزالة الصورة الشخصية لمستخدم', 'Remove a user’s profile photo'],
   ])('%s reads «%s» and "%s", never the stored code', (action, arText, enText) => {

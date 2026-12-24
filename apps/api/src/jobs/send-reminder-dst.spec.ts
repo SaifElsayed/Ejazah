@@ -29,11 +29,13 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import {
+  JOIN_WINDOW_SETTING,
   REMINDER_OFFSETS_SETTING,
   type ReminderSteps,
   REQUEUE_AFTER_SETTING,
   REQUEUE_MAX_AGE_SETTING,
   sendReminder,
+  WAITING_PUSH_SETTING,
 } from './send-reminder.js';
 
 const CAIRO = 'Africa/Cairo';
@@ -96,6 +98,8 @@ function settingsOf(offset: number): SettingsReader {
     [REMINDER_OFFSETS_SETTING]: [offset],
     [REQUEUE_AFTER_SETTING]: 5,
     [REQUEUE_MAX_AGE_SETTING]: 30,
+    [WAITING_PUSH_SETTING]: 0,
+    [JOIN_WINDOW_SETTING]: 10,
   };
   return { read: async (key, schema) => schema.parse(values[key]) };
 }
@@ -121,6 +125,7 @@ async function remindedAt(testCase: Case, now: string): Promise<string[]> {
           ]
         : [],
     remindersOf: async () => [],
+    awaitedPartiesOf: async () => new Map(),
     insertReminder: async (_tx, row) => {
       reminded.push(row.userId);
       return true;

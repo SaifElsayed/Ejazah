@@ -41,6 +41,8 @@ export { assessmentOutcome } from './assessment-outcome.repository.js';
 // teacher absent twice.
 export { newTimeBookedAfterPostponement, teacherAbsentTwice } from './assessment-outcome.js';
 export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
+// 006:T079: the chain in order, whose last session says whether the student missed the assessment.
+export { assessmentChainOf } from './assessment-outcome.js';
 // 006:T029 (B-FA lane k; Q-p9 (a)): the agreed claim's label data, `sessions.get`'s own rule, for
 // booking's lists' `notHeldAgreed`.
 export { notHeldAgreedOf } from './assessment-not-held.service.js';
@@ -95,7 +97,12 @@ export {
 // valuing of a delivered make-up as the session it makes up.
 export { makeupOriginsAmong } from './sessions.repository.js';
 // 003:T140 B5: the one rule a session counts by, for booking's lists' `counts`.
-export { sessionConsumed, type SessionProgress, sessionProgress } from './progress.js';
+export {
+  recordedOutcomeOf,
+  sessionConsumed,
+  type SessionProgress,
+  sessionProgress,
+} from './progress.js';
 
 /**
  * T004 of specs/004-sessions (`003:T059`, FR-AUTH-14's confirmed part; R-313): an enrollment's
@@ -385,6 +392,7 @@ export {
   type NotifiedMoveRequestRow,
   notifiedSessionsOf,
   type NotifiedSessionRow,
+  scheduledStartOf,
 } from './notified-sessions.repository.js';
 /**
  * T030 of specs/004-sessions (FR-463, FR-465, FR-467; SC-410; Q6 (a)): the one hand-off of a remedy
@@ -760,6 +768,8 @@ export async function partyOfSession(
 // the scheduled sessions ending in a window, through ERD §14's partial index on scheduled sessions;
 // no lock (the sweep reads the committed instants, so a recomputed start is honoured).
 export { scheduledEndingWithin, type SessionToRemind } from './sessions.repository.js';
+// 005:T052 (SRS DEC-192): and whom a session that began still waits for, from the recorded events.
+export { awaitedPartiesOf } from './participant-events.repository.js';
 
 // 003:T129 (SRS DEC-111; the owner's «موافق (أ)» of 2026-11-29): catalog's `MakeupTimeBookings`
 // port's answer, the earliest scheduled make-up booked on each make-up time, bound by `main.ts`.
@@ -781,6 +791,10 @@ export {
 export { moveRequestLapsesAt } from './move-request-deadline.js';
 export { moveRequestOn } from './move-request.js';
 export { postponementOn } from './postponement.service.js';
+
+// 002:T285 (SRS DEC-190): whether a person is in a lesson's room now, bound by `main.ts` to identity's
+// question to the open device.
+export { createLessonPresence, type LessonPresence } from './lesson-presence.js';
 
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
 export { readReviewQueue } from './review.repository.js';

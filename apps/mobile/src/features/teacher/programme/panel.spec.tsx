@@ -298,8 +298,8 @@ describe('the marker (Q-3 (a))', () => {
 });
 
 describe('the offer (FR-705)', () => {
-  it('shows the form after the delivered assessment: its fields and the deadline as a date and a time', async () => {
-    get().mockResolvedValue(programme());
+  it('shows the form after the delivered assessment: its fields and the limit as a date and a time', async () => {
+    get().mockResolvedValue(programme({ offerClosesAt: OFFER_DUE }));
     await inBothDirections(page, async (_rendered, direction) => {
       await opened(direction);
       expect(screen.getByText(said(direction, 'programme.teacher.offer.title'))).toBeTruthy();
@@ -322,6 +322,21 @@ describe('the offer (FR-705)', () => {
           }),
         ).toBeTruthy();
       }
+      expect(button(direction, 'programme.teacher.offer.send')).toBeTruthy();
+    });
+  });
+
+  // 006:T079 (SRS DEC-183).
+  it('late with no limit: says the student is waiting and that it may be sent now, with no instant', async () => {
+    get().mockResolvedValue(programme());
+    await inBothDirections(page, async (_rendered, direction) => {
+      await opened(direction);
+      expect(screen.getByText(said(direction, 'programme.teacher.offer.stillOpen'))).toBeTruthy();
+      expect(
+        screen.queryByText(
+          said(direction, 'programme.teacher.offer.dueBy', { when: when(direction, OFFER_DUE) }),
+        ),
+      ).toBeNull();
       expect(button(direction, 'programme.teacher.offer.send')).toBeTruthy();
     });
   });

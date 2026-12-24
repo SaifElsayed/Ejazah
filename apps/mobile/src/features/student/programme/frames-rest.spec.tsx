@@ -441,6 +441,39 @@ describe('«انتهت مهلة دفع العرض» (soexp)', () => {
     },
   );
 
+  // 006:T080 (SRS DEC-186).
+  it.each([
+    ['male', 'إن حجزت من جديد مع الشيخ في هذا المسار', 'the Shaykh'],
+    ['female', 'إن حجزتِ من جديد مع المعلمة في هذا المسار', 'the Muallimah'],
+  ] as const)(
+    'to a %s student: the fee comes off the next package with the teacher, under its row',
+    async (gender, start, english) => {
+      studentOf(gender);
+      closed({ feeCarries: true });
+      await inBothDirections(panel('closed'), async (_rendered, direction) => {
+        await screen.findByText(by(direction, 'انتهت مهلة الدفع', 'The time to pay has passed'));
+        inOrder([
+          by(direction, '500 ج.م، لا تُسترد', '500 EGP, not refunded'),
+          by(
+            direction,
+            `${start}، خُصمت رسوم حلقة التقييم من ثمن الباقة.`,
+            `If you book ${english} again on this track, the assessment session's fee comes off the package's price.`,
+          ),
+        ]);
+      });
+    },
+  );
+
+  it.each([false, undefined])(
+    'says nothing of it where the server does not (%s)',
+    async (feeCarries) => {
+      closed(feeCarries === undefined ? {} : { feeCarries });
+      await renderIn('rtl', panel('closed')());
+      await screen.findByText('انتهت مهلة الدفع');
+      expect(texts().some((text) => text.includes('خُصمت رسوم'))).toBe(false);
+    },
+  );
+
   it.each(['free', 'none'] as const)(
     'after a %s assessment too, with no fee to speak of',
     async (assessmentKind) => {

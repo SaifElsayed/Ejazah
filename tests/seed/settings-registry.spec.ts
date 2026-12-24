@@ -103,10 +103,10 @@ describe('the settings registry (T002, R-410)', () => {
   // NOTHING, R1's conflict check, item 1).
   // 002:T229 (batch B): raised to 2026-12-18 with the Terms' new sections.
   // 002:T247 (batch DC-A; the owner's answer (1) of 2026-12-19): raised to 2026-12-19 with the
-  // assessment fee's line (§7).
-  it('plants the Terms version 2026-12-19 by default, in the registry and the seed', () => {
-    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-19');
-    expect(seeded.get('terms_version')).toBe('2026-12-19');
+  // assessment fee's line (§7). 004:T109 and 006:T080: 2026-12-23, the attendance lines and the fee's.
+  it('plants the Terms version 2026-12-23 by default, in the registry and the seed', () => {
+    expect(SETTINGS_REGISTRY['terms_version']?.default).toBe('2026-12-23');
+    expect(seeded.get('terms_version')).toBe('2026-12-23');
   });
 
   // R1 T205 as amended (SRS §3.14, FR-AUTH-11, DEC-143; the reviewer's refinements): the days
@@ -263,6 +263,9 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
     ['assessment_price_usd_cents', 'usd_cents', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
+    // 006:T079 (SRS DEC-183): the offer's own time, 0 by default (open), and the quiet days.
+    ['programme_offer_limit_hours', 'hours', { shape: 'number', value: atLeast(0) }, 0],
+    ['programme_offer_quiet_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
     // 006:T035 (B-FA lane k, rule d; FR-765; the owner's «خليهم 72 ساعة»): 72 hours, was 48.
     ['programme_pay_rest_hours', 'hours', { shape: 'number', value: atLeast(1) }, 72],
     ['programme_stop_request_days', 'days', { shape: 'number', value: atLeast(1) }, 7],
@@ -280,6 +283,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
           'assessment_price_usd_cents',
           'assessment_duration_minutes',
           'programme_offer_hours',
+          'programme_offer_limit_hours',
+          'programme_offer_quiet_days',
           'programme_pay_rest_hours',
           'programme_stop_request_days',
           'programme_renew_early_days',
@@ -296,7 +301,11 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
       assessment_duration_minutes:
         "Programme: the assessment session's length (minutes: 30, 45 or 60)",
       programme_offer_hours:
-        'Programme: time for the Teacher to send the offer after the assessment (hours; none sent: an Administrator item)',
+        'Programme: after it an offer not sent is late (hours; the Teacher reminded, the Student may report it)',
+      programme_offer_limit_hours:
+        'Programme: time for the Teacher to send the offer after the assessment (hours; 0: open)',
+      programme_offer_quiet_days:
+        'Programme: no offer and no report: an Administrator item by itself (days)',
       programme_pay_rest_hours: 'Programme: time to pay the rest after the assessment (hours)',
       programme_stop_request_days: 'Programme: pause before a Teacher may request a stop (days)',
       programme_renew_early_days:
@@ -888,7 +897,10 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
-    expect(registryKeys).toHaveLength(176);
+    // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
+    // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
+    // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
+    expect(registryKeys).toHaveLength(185);
   });
 });
 
@@ -948,7 +960,10 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 004:T093 (R3): + room_end_warning_minutes (166 + 1). 006:T048 (R4): + offer_stretch_enabled
     // (167 + 1). 005:T029 (R4): + notification_centre_enabled (168 + 1). 006:T054: + the six of the
     // country batch (169 + 6).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(176);
+    // 006:T079: + programme_offer_limit_hours and programme_offer_quiet_days (176 + 2).
+    // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
+    // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(185);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {
@@ -1290,5 +1305,131 @@ describe('new_bookings_enabled (002:T250)', () => {
     expect(settingRefusal(KEY, 2)).toBe('invalid');
     expect(settingRefusal(KEY, -1)).toBe('invalid');
     expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+});
+
+// 002:T284 (SRS §3.14's row of 2026-12-23, DEC-188): one device at a time, a top switch, 0 or 1, default
+// 0 (off), planted last (178 → 179).
+describe('one_device_enabled (002:T284)', () => {
+  const KEY = 'one_device_enabled';
+
+  it('is 0 or 1, default 0, on the accounts page, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'count',
+      group: 'accounts',
+      default: 0,
+      bounds: { shape: 'number', value: { min: 0, minExclusive: false, max: 1 } },
+      srsRow:
+        "One device at a time turned on (off: an account may be signed in on several devices at once; on: a sign-in ends the account's other sessions, once the device whose app is open has been asked, and the device it left says so)",
+    });
+    expect(seeded.get(KEY)).toBe(0);
+  });
+
+  it('refuses 2, -1 and a fraction, and takes 0 and 1', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, 1)).toBeUndefined();
+    expect(settingRefusal(KEY, 2)).toBe('invalid');
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 0.5)).toBe('invalid');
+  });
+});
+
+// 004:T109 (SRS §3.14's row of 2026-12-23, DEC-189): how long a party who is alone stays after the join
+// window, 0 or more whole minutes, default 5, planted last (179 → 180).
+describe('attendance_wait_minutes (004:T109)', () => {
+  const KEY = 'attendance_wait_minutes';
+
+  it('is whole minutes, default 5, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'minutes',
+      group: SETTINGS_REGISTRY['join_window_minutes']?.group,
+      default: 5,
+      srsRow: 'Wait after the join window for a party who is alone (minutes)',
+    });
+    expect(seeded.get(KEY)).toBe(5);
+  });
+
+  it('refuses -1 and a fraction, and takes 0', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 2.5)).toBe('invalid');
+  });
+});
+
+// 005:T052 (SRS §3.14's row of 2026-12-24, DEC-192): the push that the other party waits, 0 (none) or
+// more whole minutes after the start, default 2 (184 → 185).
+describe('session_waiting_push_minutes (005:T052)', () => {
+  const KEY = 'session_waiting_push_minutes';
+
+  it('is whole minutes, default 2, bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY[KEY]).toMatchObject({
+      unit: 'minutes',
+      group: SETTINGS_REGISTRY['join_window_minutes']?.group,
+      default: 2,
+      srsRow: 'Push to a party who has not entered while the other waits (minutes after start)',
+    });
+    expect(seeded.get(KEY)).toBe(2);
+  });
+
+  it('takes 0, which sends none, and refuses -1 and a fraction', () => {
+    expect(settingRefusal(KEY, 0)).toBeUndefined();
+    expect(settingRefusal(KEY, -1)).toBe('invalid');
+    expect(settingRefusal(KEY, 1.5)).toBe('invalid');
+  });
+});
+
+// 002:T285 (SRS §3.14's rows of 2026-12-24, DEC-190): the open device's answer to a sign-in on another
+// and the waits after its refusals, planted beside one_device_enabled (180 → 184).
+describe('sign_in_approval_seconds and the three waits after a refused sign-in (002:T285)', () => {
+  it('are whole numbers on the accounts page, each bound to its own §3.14 row', () => {
+    expect(SETTINGS_REGISTRY.sign_in_approval_seconds).toMatchObject({
+      unit: 'seconds',
+      group: 'accounts',
+      default: 60,
+      bounds: { shape: 'number', value: { min: 20, minExclusive: false, max: 120 } },
+      srsRow:
+        "Wait for the open device's answer to a sign-in on another (seconds; unanswered, the other device is refused while the app stays open; matters only while one device at a time is on)",
+    });
+    expect(SETTINGS_REGISTRY.sign_in_declined_first_wait_minutes).toMatchObject({
+      unit: 'minutes',
+      group: 'accounts',
+      default: 2,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 60 } },
+      srsRow:
+        'Wait after the open device refuses a sign-in the first time, refused again unasked meanwhile while the app is open (minutes; matters only while one device at a time is on)',
+    });
+    expect(SETTINGS_REGISTRY.sign_in_declined_second_wait_minutes).toMatchObject({
+      unit: 'minutes',
+      group: 'accounts',
+      default: 5,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 60 } },
+      srsRow:
+        'The same wait after a second refusal in a row (minutes; matters only while one device at a time is on)',
+    });
+    expect(SETTINGS_REGISTRY.sign_in_declined_third_wait_hours).toMatchObject({
+      unit: 'hours',
+      group: 'accounts',
+      default: 24,
+      bounds: { shape: 'number', value: { min: 1, minExclusive: false, max: 72 } },
+      srsRow:
+        'The same wait after a third refusal in a row and every one after it, and how long with no refusal starts the count again (hours; matters only while one device at a time is on)',
+    });
+    expect(seeded.get('sign_in_approval_seconds')).toBe(60);
+    expect(seeded.get('sign_in_declined_first_wait_minutes')).toBe(2);
+    expect(seeded.get('sign_in_declined_second_wait_minutes')).toBe(5);
+    expect(seeded.get('sign_in_declined_third_wait_hours')).toBe(24);
+  });
+
+  it.each([
+    ['sign_in_approval_seconds', 20, 120, 19, 121],
+    ['sign_in_declined_first_wait_minutes', 1, 60, 0, 61],
+    ['sign_in_declined_second_wait_minutes', 1, 60, 0, 61],
+    ['sign_in_declined_third_wait_hours', 1, 72, 0, 73],
+  ])('%s takes %d to %d and refuses %d and %d', (key, least, most, under, over) => {
+    expect(settingRefusal(key, least)).toBeUndefined();
+    expect(settingRefusal(key, most)).toBeUndefined();
+    expect(settingRefusal(key, under)).toBeDefined();
+    expect(settingRefusal(key, over)).toBeDefined();
+    expect(settingRefusal(key, least + 0.5)).toBe('invalid');
   });
 });

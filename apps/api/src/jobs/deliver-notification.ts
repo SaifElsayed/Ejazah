@@ -26,6 +26,15 @@
 //
 // LOGS. Each skip, retry, partial delivery and removal logs ids, counts and a reason; a token, a
 // title or a body never reaches a log (R-SEC-2).
+//
+// A PUSH THAT IS TRUE FOR A WHILE (005:T052; SRS DEC-192). The two that say the other party waits in the
+// session go out to wake a sleeping phone, and are never told late: they are good until the session's
+// join window ends (its start and `join_window_minutes`), the provider is told how long is left, and one
+// whose time passed in a retry or a re-send, or whose session is no longer on, is skipped
+// (`no_longer_true`). Their title names the other party by the title of their gender, the recipient's
+// own: the two of a session are of one gender.
+import { addMinutes } from '@ijazah/time';
+import { secondsUntil } from '@ijazah/time/calendar';
 import { z } from 'zod';
 
 import { NOTIFICATION_KINDS } from '../modules/notifications/index.js';
@@ -36,6 +45,7 @@ import type {
   PushPort,
   PushTarget,
 } from '../platform/ports/push/push.port.js';
+import type { SettingsReader } from '../platform/settings/settings-reader.js';
 import { defineJob, type Job } from './job.js';
 
 /** The job's name, the one `main.ts` enqueues it by. */
@@ -44,6 +54,20 @@ export const DELIVER_NOTIFICATION = 'deliver-notification';
 /** A user's `preferred_language`. */
 export type PushLanguage = 'ar' | 'en';
 
+/** 005:T052: a user's gender, which the title of the waiting push is written by. */
+export type PushGender = 'male' | 'female';
+
+/** 005:T052: the pushes true only while the other party waits, each with a title for each gender. */
+const WAITING_KINDS: ReadonlySet<NotificationKind> = new Set([
+  'session_teacher_waiting',
+  'session_student_waiting',
+]);
+
+/** 005:T052: how long after its session's start a waiting push may still be sent. */
+export const WAITING_PUSH_VALID_SETTING = 'join_window_minutes';
+
+const wholeMinutes = z.int().nonnegative();
+
 /** What the job reads and marks, from the notifications module's entry (`createNotificationDeliveries`). */
 export interface NotificationDeliveryStore {
   find(notificationId: string): Promise<NotificationDelivery | null>;
@@ -51,12 +75,16 @@ export interface NotificationDeliveryStore {
   markPushed(notificationId: string, at: Date): Promise<void>;
 }
 
-/** A user's devices and language. */
+/** A user's devices, language and gender. */
 export interface PushRecipient {
   readonly language: PushLanguage;
+  readonly gender: PushGender;
   /** Each token decrypted from `device_push_tokens.token_encrypted`, with its platform. */
   readonly targets: readonly PushTarget[];
 }
+
+/** 005:T052: the start of a session of the user's, null once it is no longer to be held; sessions'. */
+export type SessionStartOf = (userId: string, sessionId: string) => Promise<Date | null>;
 
 /** What the job asks of identity, implemented by identity and handed in by `worker.ts`. */
 export interface PushRecipients {
@@ -66,8 +94,12 @@ export interface PushRecipients {
   removeStale(userId: string, tokens: readonly string[]): Promise<void>;
 }
 
-/** A kind's fixed title and body in a language, with no placeholder (Q5 (a)). */
-export type PushRenderer = (kind: NotificationKind, language: PushLanguage) => PushMessage;
+/** A kind's fixed title and body in a language, with no placeholder (Q5 (a)), told to `gender`. */
+export type PushRenderer = (
+  kind: NotificationKind,
+  language: PushLanguage,
+  gender: PushGender,
+) => PushMessage;
 
 /** Where the job tells what it skipped, retried and removed: ids, counts and a reason. */
 export interface DeliveryLog {
@@ -80,6 +112,9 @@ export interface DeliverNotificationOptions {
   readonly recipients: PushRecipients;
   readonly push: PushPort;
   readonly render: PushRenderer;
+  /** 005:T052: `join_window_minutes` and the session's start, read for a waiting push. */
+  readonly settings: SettingsReader;
+  readonly sessionStartOf: SessionStartOf;
   readonly log: DeliveryLog;
   readonly clock?: () => Date;
 }
@@ -97,7 +132,8 @@ const ICU_ARGUMENT = /[{}]/;
 
 /**
  * The renderer over the generated copy (`platform/web/i18n/{ar,en}.ts`), as `worker.ts` binds it:
- * `notifications.push.<kind>.title` and `.body` in the language. Every kind's two texts in both
+ * `notifications.push.<kind>.title` and `.body` in the language, and `.titleFemale` for a woman on the
+ * waiting pushes. Every kind's texts in both
  * languages are checked when it is built, so a missing key or one holding an ICU argument (`{name}`)
  * stops the worker at its start instead of failing a delivery (Q5 (a): no placeholder in a push).
  * The refusal names the key, never the text.
@@ -106,14 +142,17 @@ export function pushCopyRenderer(copy: Readonly<Record<PushLanguage, unknown>>):
   const texts = new Map<string, PushMessage>();
   for (const language of LANGUAGES) {
     for (const kind of NOTIFICATION_KINDS) {
-      texts.set(`${language}:${kind}`, {
-        title: fixedText(copy[language], language, kind, 'title'),
-        body: fixedText(copy[language], language, kind, 'body'),
-      });
+      const body = fixedText(copy[language], language, kind, 'body');
+      const title = fixedText(copy[language], language, kind, 'title');
+      const titleFemale = WAITING_KINDS.has(kind)
+        ? fixedText(copy[language], language, kind, 'titleFemale')
+        : title;
+      texts.set(`${language}:${kind}:male`, { title, body });
+      texts.set(`${language}:${kind}:female`, { title: titleFemale, body });
     }
   }
-  return (kind, language) => {
-    const message = texts.get(`${language}:${kind}`);
+  return (kind, language, gender) => {
+    const message = texts.get(`${language}:${kind}:${gender}`);
     if (message === undefined) throw new Error(`No push text for ${kind} in ${language}.`);
     return message;
   };
@@ -123,7 +162,7 @@ function fixedText(
   catalogue: unknown,
   language: PushLanguage,
   kind: NotificationKind,
-  part: 'title' | 'body',
+  part: 'title' | 'titleFemale' | 'body',
 ): string {
   const key = `notifications.push.${kind}.${part}`;
   let value: unknown = catalogue;
@@ -156,12 +195,27 @@ export function deliverNotification({
   recipients,
   push,
   render,
+  settings,
+  sessionStartOf,
   log,
   clock = () => new Date(),
 }: DeliverNotificationOptions): Job {
   const skip = (fields: Readonly<Record<string, unknown>>): void => {
     log.info(fields, 'A notification push was skipped');
   };
+
+  /** 005:T052: the whole seconds a waiting push is still good for, 0 once it is not; else undefined. */
+  async function validFor({
+    kind,
+    userId,
+    payload: { sessionId },
+  }: NotificationDelivery): Promise<number | undefined> {
+    if (!WAITING_KINDS.has(kind)) return undefined;
+    const startsAt = sessionId === undefined ? null : await sessionStartOf(userId, sessionId);
+    if (startsAt === null) return 0;
+    const minutes = await settings.read(WAITING_PUSH_VALID_SETTING, wholeMinutes);
+    return secondsUntil(addMinutes(startsAt, minutes), clock());
+  }
 
   async function pruneStale(
     notificationId: string,
@@ -206,7 +260,14 @@ export function deliverNotification({
         return skip({ notificationId, userId, reason: 'no_device' });
       }
 
-      const message = render(notification.kind, recipient.language);
+      const validForSeconds = await validFor(notification);
+      if (validForSeconds === 0) {
+        return skip({ notificationId, userId, reason: 'no_longer_true' });
+      }
+      const message: PushMessage = {
+        ...render(notification.kind, recipient.language, recipient.gender),
+        ...(validForSeconds === undefined ? {} : { validForSeconds }),
+      };
       const payload = payloadOf(notification);
       const results = await Promise.allSettled(
         recipient.targets.map((target) => push.deliver(target, payload, message)),

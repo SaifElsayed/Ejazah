@@ -829,3 +829,31 @@ describe('006:T063 an order in riyals: the student’s in riyals, the teacher’
     });
   });
 });
+
+// 006:T080 (SRS DEC-186): a package booked again carries an earlier assessment's fee, paid on that
+// enrollment's own order: here its rest, 9,500, and the 500 of the earlier one.
+describe('006:T080 a package that carries an earlier assessment’s fee', () => {
+  const booked = (reason: string, track: 'ijazah_track' | 'recitation') =>
+    inPounds(
+      programme({
+        reason,
+        track,
+        orders: [REST_IN_FULL],
+        sessions: [],
+        carriedFee: ASSESSMENT,
+      }),
+    );
+
+  it('the ijazah teacher’s dropout names it beside the whole of the package, in none of its parts', () => {
+    expect(booked('teacher_ended', 'ijazah_track')).toMatchObject({
+      cause: 'ijazah_dropout',
+      total_piasters: piasters(950_000),
+      earlierAssessment_piasters: piasters(50_000),
+    });
+  });
+
+  it('no other close gives it back: its session was held', () => {
+    expect(booked('teacher_ended', 'recitation')).not.toHaveProperty('earlierAssessment_piasters');
+    expect(booked('admin_ended', 'ijazah_track')).not.toHaveProperty('earlierAssessment_piasters');
+  });
+});

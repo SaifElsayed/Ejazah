@@ -24,7 +24,12 @@ describe('liveEvent (T063)', () => {
 
   it('strips every field a member does not name', () => {
     expect(
-      liveEvent.parse({ type: 'enrollment', enrollmentId: ENROLLMENT, body: 'a message', name: 'x' }),
+      liveEvent.parse({
+        type: 'enrollment',
+        enrollmentId: ENROLLMENT,
+        body: 'a message',
+        name: 'x',
+      }),
     ).toEqual({ type: 'enrollment', enrollmentId: ENROLLMENT });
     expect(liveEvent.parse({ type: 'account', userId: SESSION })).toEqual({ type: 'account' });
   });
@@ -36,6 +41,13 @@ describe('liveEvent (T063)', () => {
       liveEvent.parse({ type: 'ijazahRequest', enrollmentId: ENROLLMENT, status: 'pending' }),
     ).toEqual({ type: 'ijazahRequest', enrollmentId: ENROLLMENT });
     expect(liveEvent.safeParse({ type: 'ijazahRequest' }).success).toBe(false);
+  });
+
+  // 002:T285 (SRS DEC-190): the account's open devices read `auth.signInRequest.pending` again.
+  it('parses the signInRequest member, which carries nothing', () => {
+    expect(liveEvent.parse({ type: 'signInRequest', requestId: SESSION })).toEqual({
+      type: 'signInRequest',
+    });
   });
 
   it('refuses an unknown type, a missing id and an id that is not one', () => {

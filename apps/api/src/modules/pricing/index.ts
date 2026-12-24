@@ -50,6 +50,7 @@ export { offerQuotesOf, quoteOf } from './quotes.repository.js';
 export {
   additionOf,
   expectedShareOf,
+  feeToward,
   isAsQuoted,
   monthAdditionOf,
   monthChargeOf,

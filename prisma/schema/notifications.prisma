@@ -35,7 +35,7 @@ model Notification {
 model SessionReminder {
   sessionId      String   @map("session_id") @db.Uuid
   userId         String   @map("user_id") @db.Uuid
-  // One of `reminder_offsets_minutes`.
+  // One of `reminder_offsets_minutes`; 0 (005:T052) for the one push that the other party waits.
   offsetMinutes  Int      @map("offset_minutes")
   notificationId String   @map("notification_id") @db.Uuid
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)

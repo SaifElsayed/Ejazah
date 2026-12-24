@@ -583,6 +583,19 @@ phone or in the panel. Nothing is applied for on Play before 1 to 6 are done.
 | 6 | an approved teacher shown with no payout account (T251, DEC-166) | the owner decides for the days between production and the contract: leave it (the app shows its teachers, booking off) or require the account again (no teacher is shown), which is a code change: the mode alone decides it today |
 | 7 | `PAYMENT_MODE=test`, «نسخة تجريبية» at the foot of «حسابي», a trial country, no «حساب الاستلام» on a teacher's phone (T255) | at the contract, not before: «Switch the payment mode to live» above; it ends all four, and T251, by itself; look at the approved teacher's screen and account once after it |
 
+**After Google Play has approved the production release:** turn on «جهاز واحد لكل
+حساب» in the panel's settings (002:T284). It is off until then because the
+reviewers sign in to one test account from several devices; the panel's home
+says so at the top until it is on. Nobody is signed out by turning it on: each
+account meets the rule at its next sign-in, and a device whose app is open is
+asked first (002:T285).
+
+**Someone cannot sign in because another device refuses them** (002:T285). With a
+password: «نسيت كلمة المرور؟», which signs every device out. With Google or
+Apple, or when the device is lost: once support is sure who is asking, the
+person's page in the panel, «تسجيل الخروج من كل الأجهزة», with a reason; they
+sign in again at once.
+
 T252's limits are not the test's: they stay. The countries chosen in Play Console stay
 as well: never the European Economic Area nor the United Kingdom (step 12 of
 the store build's list above).

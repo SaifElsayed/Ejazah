@@ -157,6 +157,8 @@ function programme(of: object = {}): ProgrammeGetOutput {
     ...of,
   } as ProgrammeGetOutput;
 }
+/** 006:T079 (SRS DEC-183): an administrator set the offer a limit. */
+const LIMITED = { offerClosesAt: '2026-12-13T08:00:00.000Z' };
 const awaiting = (of: object = {}) =>
   programme({
     state: 'awaiting_offer',
@@ -295,7 +297,7 @@ describe('«تفاصيل الاشتراك» once ended (te36)', () => {
 describe('the way to «عرض البرنامج»', () => {
   it('the programme’s card says until when and opens the page; it holds no field', async () => {
     get().mockResolvedValue(enrollment());
-    read().mockResolvedValue(awaiting());
+    read().mockResolvedValue(awaiting(LIMITED));
     await renderIn('rtl', within(<TeacherEnrollment />));
     await fireEvent.press(await screen.findByRole('button', { name: 'كتابة العرض' }));
     expect(mockPush).toHaveBeenCalledWith({
@@ -305,6 +307,21 @@ describe('the way to «عرض البرنامج»', () => {
     expect(texts()).toContain('أرسل العرض قبل الأحد، 13 ديسمبر · 10:00 ص');
     expect(screen.queryByText('إرسال العرض')).toBeNull();
     expect(screen.queryByLabelText('ملاحظات التقييم')).toBeNull();
+  });
+
+  // 006:T079 (SRS DEC-183).
+  it.each([
+    ['before it is late, no line', '2026-12-13T07:59:59.000Z', false],
+    ['once it is late, that it may still be sent', '2026-12-13T08:00:01.000Z', true],
+  ] as const)('an open time, %s: the card opens the page', async (_name, now, late) => {
+    jest.useFakeTimers({ now: new Date(now) });
+    get().mockResolvedValue(enrollment());
+    read().mockResolvedValue(awaiting());
+    await renderIn('rtl', within(<TeacherEnrollment />));
+    await screen.findByRole('button', { name: 'كتابة العرض' });
+    expect(texts().some((text) => text.startsWith('أرسل العرض قبل'))).toBe(false);
+    expect(texts().includes('تأخّر العرض، والطالب في انتظاره. يمكنك إرساله الآن.')).toBe(late);
+    jest.useRealTimers();
   });
 
   it('the card opens nothing once the terms are gone', async () => {
@@ -338,6 +355,7 @@ describe('«عرض البرنامج» (te27, te29, te31, te34)', () => {
   };
 
   it('is titled, with the deadline in the warning tone and each time a row of its length', async () => {
+    read().mockResolvedValue(awaiting(LIMITED));
     await page();
     expect(screen.getByRole('header', { name: 'عرض الاشتراك' })).toBeTruthy();
     inOrder([

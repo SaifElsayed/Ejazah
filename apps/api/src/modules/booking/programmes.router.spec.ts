@@ -155,6 +155,13 @@ function callerAs(who: UserSession | null) {
         if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
         return { ok: true, studentUserId: CALLER } as never;
       },
+      // 006:T079: the late offer's report; another's enrollment NOT_FOUND.
+      reportLateOffer: async (...args: unknown[]) => {
+        calls.push(['reportLateOffer', ...args]);
+        const [, input] = args as [string, { enrollmentId: string }];
+        if (input.enrollmentId === OTHERS) throw new DomainError('NOT_FOUND');
+        return { reportedAt: '2026-12-24T18:00:00.000Z', teacherUserId: CALLER } as never;
+      },
       // 006:T029 (rule d: the services' new members).
       noSuitableTime: async (...args: unknown[]) => {
         calls.push(['noSuitableTime', ...args]);
@@ -362,6 +369,42 @@ const REQUESTED = {
   reason: 'غير مستعد',
   idempotencyKey: KEY,
 };
+
+// 006:T079 (SRS DEC-183): the student's report of a late offer, the student kind.
+describe("'programme.reportLateOffer' callers (006:T079)", () => {
+  it("refuses an anonymous caller UNAUTHENTICATED, a teacher and an applicant FORBIDDEN before the service: 'programme.reportLateOffer'", async () => {
+    const anonymous = callerAs(null);
+    await expect(anonymous.caller.programme.reportLateOffer(ACTION)).rejects.toEqual(
+      refused('UNAUTHENTICATED'),
+    );
+    const teacher = callerAs(sessionOf('approved'));
+    const applicant = callerAs(sessionOf('applicant'));
+    for (const { caller } of [teacher, applicant]) {
+      await expect(caller.programme.reportLateOffer(ACTION)).rejects.toEqual(refused('FORBIDDEN'));
+    }
+    expect([...anonymous.calls, ...teacher.calls, ...applicant.calls]).toEqual([]);
+  });
+
+  it("hands the service the student's own account and the validated input, and answers the report's time alone: 'programme.reportLateOffer'", async () => {
+    const { caller, calls } = callerAs(sessionOf('student'));
+    await expect(
+      caller.programme.reportLateOffer({ ...ACTION, studentUserId: OTHERS } as never),
+    ).resolves.toStrictEqual({ reportedAt: '2026-12-24T18:00:00.000Z' });
+    const [name, account, input] = calls[0] ?? [];
+    expect([name, account, input]).toEqual(['reportLateOffer', CALLER, ACTION]);
+  });
+
+  it("sends another student's enrollment NOT_FOUND with no field: 'programme.reportLateOffer'", async () => {
+    const { caller } = callerAs(sessionOf('student'));
+    const thrown: unknown = await caller.programme
+      .reportLateOffer({ ...ACTION, enrollmentId: OTHERS })
+      .catch((error: unknown) => error);
+    expect(toErrorShape(thrown as Parameters<typeof toErrorShape>[0]).body).toEqual({
+      code: 'NOT_FOUND',
+      message: 'Not found.',
+    });
+  });
+});
 
 describe("'programme.cancel' callers (006:T008)", () => {
   it("refuses an anonymous caller UNAUTHENTICATED and a teacher FORBIDDEN before the service: 'programme.cancel'", async () => {

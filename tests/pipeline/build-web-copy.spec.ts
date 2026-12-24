@@ -122,7 +122,7 @@ describe('the drift check (R-PROC-9)', () => {
 });
 
 // T005 of specs/005-certification (Q5 (a); R-HONEST-5's note of 2026-11-17; `002:T123`): the push's
-// fixed title and body of each of the nine kinds, which `deliver-notification`'s renderer reads from
+// fixed title and body of each of the eleven kinds, which `deliver-notification`'s renderer reads from
 // the generated copy in the user's language. Each is in both catalogues, holds no placeholder (no
 // name, amount or date), and the Arabic opens with one right-to-left mark: the device lays the push
 // out itself, outside the phone's `translate` that adds the mark in the application, and takes its
@@ -140,12 +140,17 @@ describe('the push texts (T005)', () => {
             : undefined,
         catalogue,
       );
-  const keys = NOTIFICATION_KINDS.flatMap((kind) =>
-    (['title', 'body'] as const).map((part) => `notifications.push.${kind}.${part}`),
-  );
+  const keys = [
+    ...NOTIFICATION_KINDS.flatMap((kind) =>
+      (['title', 'body'] as const).map((part) => `notifications.push.${kind}.${part}`),
+    ),
+    // 005:T052: the two that name the other party, by the title of a woman.
+    'notifications.push.session_teacher_waiting.titleFemale',
+    'notifications.push.session_student_waiting.titleFemale',
+  ];
 
-  it('holds a fixed title and body for each of the nine kinds in both languages', () => {
-    expect(keys).toHaveLength(18);
+  it('holds a fixed title and body for each of the thirteen kinds in both languages', () => {
+    expect(keys).toHaveLength(28);
     for (const language of ['ar', 'en'] as const) {
       const catalogue = catalogueOf(language);
       const unfit = keys.filter((key) => {
@@ -182,8 +187,8 @@ describe('the push texts (T005)', () => {
 
   it('builds the worker’s renderer over the generated copy, as worker.ts binds it', () => {
     const render = pushCopyRenderer({ ar: copyOf('ar'), en: copyOf('en') });
-    expect(render('session_reminder', 'ar').title.startsWith('\u200F')).toBe(true);
-    expect(render('payment_failed', 'en')).toEqual({
+    expect(render('session_reminder', 'ar', 'male').title.startsWith('\u200F')).toBe(true);
+    expect(render('payment_failed', 'en', 'male')).toEqual({
       title: 'Payment failed',
       body: 'Your payment did not go through. Try again from the app.',
     });

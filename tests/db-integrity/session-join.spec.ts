@@ -36,6 +36,7 @@ import {
   standingStoreOver,
 } from '../../apps/api/src/modules/identity/index.js';
 import {
+  createLessonPresence,
   createSessionsServices,
   type SessionsServices,
   sessionsStore,
@@ -76,6 +77,11 @@ let database: Database;
 /** The seeded values (`prisma/seed.ts`), read through a fixed reader. */
 const SEEDED: Record<string, unknown> = {
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   enrollment_restore_window_days: 7,
@@ -629,5 +635,48 @@ describe('sessions.get: counterpartyInRoom by the per-connection rule (T065)', (
     await recorded(ending, 'joined', at(0), { userId: ending.teacherId, connection: 'PA_one' });
     await recorded(ending, 'room_ended', at(0));
     expect(await inRoomSeenBy(ending, ending.studentId)).toBe(false);
+  });
+
+  // 002:T285 (SRS DEC-190): the same reading, asked of a person instead of a session, for a sign-in
+  // elsewhere that must take nobody out of a lesson.
+  describe('a person is in a lesson now (createLessonPresence, 002:T285)', () => {
+    const presentAt = (now?: Date) =>
+      createLessonPresence({
+        database,
+        settings,
+        ...(now === undefined ? {} : { now: () => now }),
+      });
+
+    it('from their join until they leave, on either side; the other party’s join says nothing of them', async () => {
+      const world = await sessionWorld(-5);
+      const [student, teacher] = [
+        { userId: world.studentId, connection: 'PA_student_1' },
+        { userId: world.teacherId, connection: 'PA_teacher_1' },
+      ];
+      const present = presentAt();
+      expect(await present(world.studentId)).toBe(false);
+      await recorded(world, 'joined', at(0), teacher);
+      expect(await present(world.teacherId)).toBe(true);
+      expect(await present(world.studentId)).toBe(false);
+      await recorded(world, 'joined', at(1), student);
+      expect(await present(world.studentId)).toBe(true);
+      await recorded(world, 'left', at(2), student);
+      expect(await present(world.studentId)).toBe(false);
+      expect(await present(world.teacherId)).toBe(true);
+      expect(await present(randomUUID())).toBe(false);
+    });
+
+    it('from the instant the room may be joined to the session’s end, whatever is still recorded', async () => {
+      // Starts in ten minutes: its room opened five minutes ago (the seeded 15).
+      const world = await sessionWorld(10);
+      await recorded(world, 'joined', at(0), { userId: world.studentId, connection: 'PA_1' });
+      const startsAt = new Date(addMinutes(world.endsAt, -60));
+      expect(await presentAt()(world.studentId)).toBe(true);
+      const opens = new Date(addMinutes(startsAt, -15));
+      expect(await presentAt(new Date(addMinutes(opens, -1)))(world.studentId)).toBe(false);
+      expect(await presentAt(opens)(world.studentId)).toBe(true);
+      expect(await presentAt(new Date(addMinutes(world.endsAt, -1)))(world.studentId)).toBe(true);
+      expect(await presentAt(world.endsAt)(world.studentId)).toBe(false);
+    });
   });
 });

@@ -43,6 +43,8 @@ const [
   { IdempotencyService },
   { IdempotencyRepository },
   { createRedisSingleUseMarks },
+  // 002:T285 (SRS DEC-190): the sign-ins waiting for an open device's answer.
+  { createRedisSignInRequests },
   { selectPorts },
   { TERMS_PATH, termsRoute },
   // R3 T185: the privacy policy's page, beside the Terms.
@@ -95,6 +97,7 @@ const [
   import('./platform/idempotency/idempotency.service.js'),
   import('./platform/idempotency/idempotency.repository.js'),
   import('./platform/redis/single-use-marks.js'),
+  import('./platform/redis/sign-in-requests.js'),
   import('./platform/ports/ports.module.js'),
   import('./platform/web/terms/terms.controller.js'),
   import('./platform/web/privacy/privacy.controller.js'),
@@ -184,6 +187,13 @@ const rateLimiter = createRateLimiter({
 const marks = createRedisSingleUseMarks({
   redisUrl: config.REDIS_URL,
   onError: (error) => log.warn({ err: error }, 'Single-use marks unreachable'),
+});
+
+// 002:T285 (SRS DEC-190): the sign-ins waiting for an open device's answer, in the same Redis; closed
+// with the marks.
+const signInRequests = createRedisSignInRequests({
+  redisUrl: config.REDIS_URL,
+  onError: (error) => log.warn({ err: error }, 'Waiting sign-ins unreachable'),
 });
 
 // Every administrative call runs in one transaction and writes its audit record there, through the
@@ -332,6 +342,8 @@ const enrollmentSide = booking.createEnrollmentSide({
     paidAdditions: payments.paidAdditionsOf,
     log,
   },
+  // 006:T079 (SRS DEC-183): a ruling opens no case for a fee already refunded whole.
+  feeStands: payments.assessmentFeeStandsOf,
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).
@@ -387,6 +399,12 @@ const services = {
       live: liveBus,
       // 002:T173 (SRS §3.14, DEC-100): the failed one-time codes' cap, on the process's limiter.
       failedCodes: rateLimiter,
+      // 002:T285: a sign-in asks the account's open device, this process's streams saying which is.
+      openDevices: {
+        requests: signInRequests,
+        openAmong: (userId, live) => liveRegistry.openAmong(userId, live),
+        inLesson: sessionsModule.createLessonPresence({ database, settings }),
+      },
       marks,
       signIn: ports.signIn,
       email: ports.email,
@@ -464,6 +482,9 @@ const services = {
     }),
     database,
     settings,
+    // 006:T080 (SRS DEC-186): the earlier assessment's fee the package booked now would carry.
+    assessmentFeeKept: payments.assessmentFeeKeptOf,
+    quotes,
   }),
   // `booking` (T032): the booking sheet's slots, over catalog's, identity's and sessions' entries.
   // T006 of specs/005-certification (Q4 (a)): the enrollment details' `ijazahRequest`, through
@@ -489,6 +510,8 @@ const services = {
     // 006:T057 (FR-814): and gives back the enrollment's use of a limited discount.
     paidAdditions: payments.paidAdditionsOf,
     quotes,
+    // 006:T080 (SRS DEC-186): an earlier assessment's fee, taken off the package booked again.
+    assessmentFeeKept: payments.assessmentFeeKeptOf,
     // 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): `programme.cancel` refuses `payment_processing`
     // while a programme order is payable or paid and not yet processed.
     programmeOrders: payments.checkoutOrdersAmong,
@@ -634,6 +657,7 @@ const services = {
     programmeOrders: payments.payableProgrammeOrderAmong,
     countries: payableCountries,
     quotes,
+    feeKept: payments.assessmentFeeKeptOf,
   }),
 };
 
@@ -838,6 +862,8 @@ const adminServices = {
         lockOrder: payments.lockedAutomaticOrderStatus,
         expireOrder: payments.expireAutomaticOrder,
       },
+      // 006:T079 (SRS DEC-183): no case opens for a fee already refunded whole.
+      feeStands: payments.assessmentFeeStandsOf,
     }),
     ...booking.createProgrammeAdminReads({
       settings,
@@ -845,6 +871,8 @@ const adminServices = {
         payee: programmePayee,
         monthOrders: payments.programmeMonthOrdersOf,
         ordersOf: payments.enrollmentOrdersOf,
+        feeStands: payments.assessmentFeeStandsOf,
+        feeKept: payments.assessmentFeeKeptOf,
         assessmentReleased: async (tx, enrollmentId) =>
           (await payments.releasesOf(tx, [enrollmentId])).some(
             ({ milestone }) => milestone === 'assessment',
@@ -930,8 +958,8 @@ log.info({ port: config.PORT }, 'Listening');
 // Once, however many signals arrive: every live stream ended first (T063, FR-429, the owner's
 // hard condition: `server.close()` would wait on an open stream), then the application stops
 // listening and closes (Nest's shutdown hooks hear it), then the queue when an add opened it
-// (T067, T038), then the rate limiter's and the marks' Redis clients (002:T154), then the database,
-// the calls' pool before the settings' (002:T217);
+// (T067, T038), then the rate limiter's, the marks' and the waiting sign-ins' Redis clients
+// (002:T154, T285), then the database, the calls' pool before the settings' (002:T217);
 // exit 0 when all closed, 1 when any failed (T173).
 onShutdown(
   apiStopSequence({
@@ -941,6 +969,7 @@ onShutdown(
       () => jobQueue?.close(),
       () => rateLimiter.close(),
       () => marks.close(),
+      () => signInRequests.close(),
       () => certificatePreviews.close(),
       () => closeDatabase(database),
       () => closeDatabase(settingsDatabase),

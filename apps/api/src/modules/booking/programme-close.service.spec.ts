@@ -8,12 +8,15 @@ import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import type { ChainSession } from '../sessions/index.js';
 import {
   assessmentOutcomeHeld,
   claimHolds,
   closeAssessmentForRefund,
   createAssessmentEnds,
   closeProgrammes,
+  feeOnCloseOf,
+  openFeeCaseAfterRuling,
   noTimeCancelOpensAtFor,
   noTimeCancelRefusalOf,
   offerWindowClosesAtOf,
@@ -206,6 +209,120 @@ describe('the assessment’s free return and its refund close (006:T029)', () =>
 // postponement, admitted only once `assessment_no_time_cancel_days` (3) Cairo days have passed since
 // it with no new time booked. Postponed Monday 2026-11-30 10:00 Cairo (08:00 UTC). Written before the
 // rule, run red first; each cause on its own.
+// 006:T079 (SRS DEC-183; the review of PR #187, 3): payments' `assessmentOwed` on the same sessions.
+describe('the assessment’s fee as a request with no offer is closed (006:T079)', () => {
+  const session = (
+    status: ChainSession['status'],
+    more: Partial<ChainSession> = {},
+  ): ChainSession => ({
+    id: PLAIN,
+    sequenceNumber: 1,
+    status,
+    endsAt: NOW,
+    makeupForSessionId: null,
+    remedyStatus: null,
+    ...more,
+  });
+  const openCase = (reason: string, status: 'open' | 'resolved' | 'dismissed' = 'open') => ({
+    caseId: OTHER_PROGRAMME,
+    reason,
+    status,
+    createdAt: NOW,
+  });
+  const feeOnClose = (
+    chain: readonly ChainSession[],
+    {
+      assessmentKind = 'paid',
+      stands = true,
+      cases = [],
+    }: {
+      assessmentKind?: 'paid' | 'free' | 'none';
+      stands?: boolean;
+      cases?: readonly ReturnType<typeof openCase>[];
+    } = {},
+  ) =>
+    feeOnCloseOf(tx, { enrollmentId: PROGRAMME, assessmentKind }, async () => stands, {
+      chainRowsOf: async () => chain,
+      casesOf: async () => [...cases],
+    });
+
+  it.each([
+    ['held', [session('done')], 'returns'],
+    ['the teacher absent', [session('teacher_no_show')], 'returns'],
+    ['the student absent', [session('student_no_show')], 'kept'],
+    [
+      'the student absent from its make-up',
+      [
+        session('teacher_no_show', { remedyStatus: 'booked' }),
+        session('student_no_show', {
+          id: OTHER_PROGRAMME,
+          sequenceNumber: 2,
+          makeupForSessionId: PLAIN,
+        }),
+      ],
+      'kept',
+    ],
+    [
+      'under dispute, recorded as the student absent',
+      [session('disputed', { outcomeUnderDispute: 'student_no_show' })],
+      'awaits_ruling',
+    ],
+    [
+      'under dispute, recorded as held',
+      [session('disputed', { outcomeUnderDispute: 'done' })],
+      'awaits_ruling',
+    ],
+    ['under dispute before its evaluation', [session('disputed')], 'awaits_ruling'],
+  ] as const)('%s: %s', async (_name, chain, fee) => {
+    expect(await feeOnClose(chain)).toBe(fee);
+  });
+
+  it.each([
+    ['closed for want of an offer, the fee owed back', true, 'returns', true],
+    ['the fee still kept', true, 'kept', false],
+    ['a case already open on it', true, 'asked_back', false],
+    ['none paid, or refunded whole', true, null, false],
+    ['still running, or closed otherwise', false, 'returns', false],
+  ] as const)(
+    'after a ruling that the student did not miss it, %s: the case opens, %s',
+    async (_name, closed, fee, opens) => {
+      const opened: string[] = [];
+      const lines: unknown[] = [];
+      const answer = await openFeeCaseAfterRuling(tx, PROGRAMME, {
+        log: { info: (fields) => lines.push(fields) },
+        store: {
+          closedForNoOffer: async () => closed,
+          programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
+          feeOnClose: async () => fee,
+          openCase: async (_tx, enrollmentId, reason) => {
+            opened.push(`${enrollmentId} ${reason}`);
+            return { caseId: OTHER_PROGRAMME, opened: true };
+          },
+        },
+      });
+      expect(answer).toBe(opens);
+      expect(opened).toEqual(opens ? [`${PROGRAMME} assessment_refund_request`] : []);
+      expect(lines).toHaveLength(opens ? 1 : 0);
+    },
+  );
+
+  it('nothing to give back where none was paid, or all of it was refunded', async () => {
+    expect(await feeOnClose([session('done')], { assessmentKind: 'free' })).toBeNull();
+    expect(await feeOnClose([], { assessmentKind: 'none' })).toBeNull();
+    expect(await feeOnClose([session('done')], { stands: false })).toBeNull();
+  });
+
+  it.each(['assessment_refund_request', 'no_free_makeup_time', 'refund_choice'])(
+    'an open %s case decides it; closed, or of another matter, the fee is asked for',
+    async (reason) => {
+      const chain = [session('teacher_no_show', { remedyStatus: 'refund_case' })];
+      expect(await feeOnClose(chain, { cases: [openCase(reason)] })).toBe('asked_back');
+      expect(await feeOnClose(chain, { cases: [openCase(reason, 'dismissed')] })).toBe('returns');
+      expect(await feeOnClose(chain, { cases: [openCase('teacher_suspended')] })).toBe('returns');
+    },
+  );
+});
+
 describe('the cancel after the teacher’s postponement with no new time (006:T029, Q-s8)', () => {
   const POSTPONED = new Date('2026-11-30T08:00:00Z');
   const facts = (
@@ -619,12 +736,13 @@ describe('the read fields agree with the student’s ends (B-FA lane x, Q-p2, Q-
 // review session's rule; FR-756's note; review 3, L2-3): the awaited offer's window, by
 // `programme.offer`'s own rules, which a «did not happen» claim and its answer close with. The
 // example: the assessment ended Monday 2026-11-30 19:00 Cairo (17:00Z), the offer's 24 h to Tuesday
-// 19:00 Cairo; sent, active, paused or closed no window runs; while the outcome waits it has no
+// 19:00 Cairo (a limit since 006:T079, none while its time is open); sent, active, paused or closed no window runs; while the outcome waits it has no
 // deadline; a later `no_offer` extension moves it.
 describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () => {
   const ENDED = new Date('2026-11-30T17:00:00Z');
   const DUE = new Date('2026-12-01T17:00:00Z');
-  const HOURS = { offerHours: 24, answerHours: { answer: 48, lead: 12 } };
+  // 006:T079 (SRS DEC-183): the offer's limit, 24 hours here.
+  const HOURS = { limitHours: 24, answerHours: { answer: 48, lead: 12 } };
   type Facts = NonNullable<Awaited<ReturnType<OfferWindowReads['programmeFactsOf']>>>;
   const facts = (state: Facts['state']): Facts =>
     ({
@@ -634,6 +752,9 @@ describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () 
       status: 'confirmed',
       state,
       offerDueAt: null,
+      offerClosesAt: null,
+      offerAskedAt: null,
+      offerRemindedAt: null,
       payByAt: null,
       assessmentKind: 'paid',
       bookedAt: new Date('2026-11-20T10:00:00Z'),
@@ -644,8 +765,9 @@ describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () 
       readonly outcome?: 'delivered' | 'waiting';
       readonly extendedAt?: Date | null;
     } = {},
+    hours: Parameters<typeof offerWindowClosesAtOf>[2] = HOURS,
   ) =>
-    offerWindowClosesAtOf(tx, PROGRAMME, HOURS, {
+    offerWindowClosesAtOf(tx, PROGRAMME, hours, {
       programmeFactsOf: async () =>
         change.state === null ? null : facts(change.state ?? 'awaiting_offer'),
       lastExtendedAt: async () => change.extendedAt ?? null,
@@ -657,6 +779,11 @@ describe('the awaited offer’s window (006:T029 amended, FR-756’s note)', () 
 
   it('closes at the offer’s deadline', async () => {
     expect(await closesAt()).toEqual(DUE);
+  });
+
+  // 006:T079: a claim then closes by its own hours alone.
+  it('is none while the offer’s time is open', async () => {
+    expect(await closesAt({}, { ...HOURS, limitHours: 0 })).toBeNull();
   });
 
   it('is none once the offer is sent, the programme active, paused or closed', async () => {

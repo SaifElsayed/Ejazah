@@ -785,7 +785,7 @@ describe('006:T011 the `assessment` release when the student does not continue (
     ]);
   });
 
-  it('on `assessment_refused` with no offer sent falls due at the close', () => {
+  it('on `assessment_refused` with no offer sent, the student absent, falls due at the close', () => {
     const input = programmeFacts({
       orders: [ASSESSMENT],
       count: 1,
@@ -798,12 +798,15 @@ describe('006:T011 the `assessment` release when the student does not continue (
         closedAt: new Date('2026-10-06T09:00:00Z'),
       },
     });
-    expect(plan(input)).toMatchObject([
+    expect(plan({ ...input, sessions: [at(1, 'student_no_show')] })).toMatchObject([
       { milestone: 'assessment', amount: 35_000, dueAt: '2026-10-06T09:00:00.000Z', due: true },
     ]);
+    // 006:T079 (the owner, 2026-12-23; SRS DEC-183): held, and no offer came: the student's 500 EGP go
+    // back and the teacher takes nothing of them.
+    expect(plan(input)).toEqual([]);
   });
 
-  it('waits for session 1’s 72 h when they end after the close and pay_by', () => {
+  it('waits for a missed session 1’s 72 h when they end after the close and pay_by', () => {
     const input = programmeFacts({
       orders: [ASSESSMENT],
       count: 1,
@@ -816,10 +819,11 @@ describe('006:T011 the `assessment` release when the student does not continue (
         closedAt: new Date('2026-10-02T09:00:00Z'),
       },
     });
-    expect(plan(input)).toMatchObject([
+    const missed = { ...input, sessions: [at(1, 'student_no_show')] };
+    expect(plan(missed)).toMatchObject([
       { milestone: 'assessment', dueAt: windowAfter(1), due: true },
     ]);
-    expect(plan(input, new Date(addHours(endOf(1), 71)))).toMatchObject([{ due: false }]);
+    expect(plan(missed, new Date(addHours(endOf(1), 71)))).toMatchObject([{ due: false }]);
   });
 
   it('waits for an assessment made up: the make-up’s 72 h, not the missed session’s', () => {
@@ -839,10 +843,13 @@ describe('006:T011 the `assessment` release when the student does not continue (
       ...input,
       sessions: [
         at(1, 'teacher_no_show'),
-        { sequenceNumber: 2, endsAt: endOf(3), outcome: 'done', madeUpSequence: 1 },
+        // 006:T079 (rule d): missed by the student, so the fee stays; made up and held, nothing.
+        { sequenceNumber: 2, endsAt: endOf(3), outcome: 'student_no_show', madeUpSequence: 1 },
       ],
     };
     expect(plan(madeUp)).toMatchObject([{ milestone: 'assessment', dueAt: windowAfter(3) }]);
+    const held = { sequenceNumber: 2, endsAt: endOf(3), outcome: 'done', madeUpSequence: 1 };
+    expect(plan({ ...input, sessions: [at(1, 'teacher_no_show'), held] })).toEqual([]);
   });
 
   // PR #158 r1 Follow-up 1 (a), the owner, «صلح ومتابعة أ»: no `assessment` share where no assessment

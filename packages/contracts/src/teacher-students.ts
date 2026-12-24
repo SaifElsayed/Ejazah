@@ -120,6 +120,11 @@ export const teacherHomeRow = z.object({
    */
   requested: z.object({ startsAt: z.iso.datetime(), timezone: timeZone }).optional(),
   dueAt: z.iso.datetime(),
+  /**
+   * 006:T079 (SRS DEC-183): `write_offer` only, true while the offer's time is open: `dueAt` is then
+   * when it is late, passed or not, and never when the row ends. Additive (R-API-9).
+   */
+  openEnded: z.literal(true).optional(),
 });
 
 /** The hero: one session of the day, with when its join opens and closes (`sessions.get`'s rule). */

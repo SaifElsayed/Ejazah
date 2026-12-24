@@ -400,6 +400,13 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
      */
     additionReleased_piasters: casePiasters.optional(),
     additionStopped_piasters: casePiasters.optional(),
+    /**
+     * 006:T080 (SRS DEC-186): the fee of an earlier assessment taken off this package, paid on that
+     * enrollment's own order and in none of the parts above; it goes back with them. Absent where the
+     * package carries none. Additive (R-API-9).
+     */
+    earlierAssessment: moneyAmount.optional(),
+    earlierAssessment_piasters: casePiasters.optional(),
   }),
   /** A teacher's dropout on recitation. */
   z.object({ cause: z.literal('recitation_dropout'), ...sessionsRefund, ...excusableCap }),

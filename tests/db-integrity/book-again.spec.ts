@@ -101,6 +101,8 @@ const SETTINGS: Record<string, unknown> = {
   recitation_assessment_price_usd_cents: FEE / 50,
   recitation_assessment_duration_minutes: 30,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   chat_page_size: 50,
   document_link_ttl_seconds: 300,

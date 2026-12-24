@@ -242,6 +242,21 @@ export const sessionsGetOutput = z.object({
    */
   counterpartyInRoom: z.boolean(),
   /**
+   * 004:T109 (SRS DEC-189): what the room tells a party who is alone in it; absent once the session is
+   * no longer `scheduled`. An entry counts until `entryUntil`; whoever is alone is counted present when
+   * still there at `stayUntil`. `enteredInTime` and `stayed` are the caller's own, `met` whether the two
+   * have been together long enough for the session to count. A hint: the evaluation decides. Additive.
+   */
+  attendance: z
+    .object({
+      entryUntil: z.iso.datetime(),
+      stayUntil: z.iso.datetime(),
+      enteredInTime: z.boolean(),
+      stayed: z.boolean(),
+      met: z.boolean(),
+    })
+    .optional(),
+  /**
    * 003:T112 (FR-POSTPONE-5, DEC-90): the postponement that moved this session, absent while none
    * did (`sessionPostponement`, the lists' shape). Additive (R-API-9).
    */

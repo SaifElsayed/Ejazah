@@ -4,7 +4,8 @@
 // its own table, so the job never holds the cipher or reads `device_push_tokens` (R-API-6).
 //
 // - `targetsOf`: the user's tokens decrypted, each with its platform, and the user's
-//   `preferred_language`; null for a deleted or unknown user, whose rows the soft-delete filter hides.
+//   `preferred_language` and gender, which a push that names the other party's title is written by
+//   (005:T052: the two of a session are of one gender); null for a deleted or unknown user, whose rows the soft-delete filter hides.
 // - `removeStale`: ⚠️ automatic and final. Deletes the user's rows of the tokens the provider no
 //   longer accepts, matched by `token_hash`; the device registers again when the application next
 //   starts. Another account's row is never matched.
@@ -23,9 +24,10 @@ export interface PushRecipientTarget {
   readonly platform: 'ios' | 'android';
 }
 
-/** A user's devices and language. */
+/** A user's devices, language and gender (005:T052). */
 export interface PushRecipientDevices {
   readonly language: 'ar' | 'en';
+  readonly gender: 'male' | 'female';
   readonly targets: readonly PushRecipientTarget[];
 }
 
@@ -48,6 +50,7 @@ export class PushRecipientsService {
     if (recipient === null) return null;
     return {
       language: recipient.language,
+      gender: recipient.gender,
       targets: recipient.devices.map(({ id, tokenEncrypted, platform }) => ({
         token: this.#cipher.decrypt(tokenEncrypted, PUSH_TOKEN_COLUMN, id),
         platform,

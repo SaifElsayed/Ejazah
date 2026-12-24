@@ -14,7 +14,14 @@
 //      started, and a session booked inside an offset's window gets that reminder on the next run.
 //      A session no longer scheduled is not read; a start recomputed by `reresolve-session-instants`
 //      is read as committed, so nothing is rescheduled (R-407, FR-622).
-//   2. THE RE-SEND OF A LOST ENQUEUE (Q-N4 (a), DEC-74; the follow-up under T005). The writer queues
+//   2. THE PUSH THAT THE OTHER PARTY WAITS (005:T052; SRS DEC-192; the owner, 2026-12-24). From
+//      `session_waiting_push_minutes` after a scheduled session's start, and before its join window
+//      ends, a party who never entered while the other is in the room (`awaitedPartiesOf`, the
+//      attendance events) gets one notification that they are awaited, `session_teacher_waiting` to
+//      the student or `session_student_waiting` to the teacher, once a session: its
+//      `session_reminders` row holds the offset 0, which no reminder has. 0 minutes sends none. It is
+//      a push and nothing else: it changes no attendance and no outcome.
+//   3. THE RE-SEND OF A LOST ENQUEUE (Q-N4 (a), DEC-74; the follow-up under T005). The writer queues
 //      a push after its producer's commit; a crash between the two leaves the row with `pushed_at`
 //      NULL and no job. Every notification with `pushed_at` NULL created in
 //      `[now − notification_requeue_max_age_minutes, now − notification_requeue_after_minutes)` is
@@ -54,7 +61,8 @@
 // session's included) whose moment came before the make-up was booked, its row's creation, is never
 // sent; the others as every session's.
 //
-// ⚠️ AUTOMATIC, every minute: the reminders and the re-send. LOGS: ids, counts and a reason only.
+// ⚠️ AUTOMATIC, every minute: the reminders, the waiting push and the re-send. LOGS: ids, counts and a
+// reason only.
 import { SESSION_LENGTHS_MINUTES } from '@ijazah/contracts';
 import { addMinutes } from '@ijazah/time';
 import { z } from 'zod';
@@ -69,7 +77,11 @@ import {
   type SessionReminderRow,
   unpushedCreatedWithin,
 } from '../modules/notifications/index.js';
-import { scheduledEndingWithin, type SessionToRemind } from '../modules/sessions/index.js';
+import {
+  awaitedPartiesOf,
+  scheduledEndingWithin,
+  type SessionToRemind,
+} from '../modules/sessions/index.js';
 import type { Database, Transaction } from '../platform/db/prisma.repository.js';
 import { keyShareRows } from '../platform/db/row-lock.js';
 import { bindToTransaction, RequestLive, unboundBus } from '../platform/live/live-publisher.js';
@@ -89,7 +101,17 @@ export const REQUEUE_AFTER_SETTING = 'notification_requeue_after_minutes';
 /** How old an unpushed notification is when it is no longer queued again (DEC-74). */
 export const REQUEUE_MAX_AGE_SETTING = 'notification_requeue_max_age_minutes';
 
+/** 005:T052: minutes after a session's start before who is awaited is told; 0 tells nobody. */
+export const WAITING_PUSH_SETTING = 'session_waiting_push_minutes';
+
+/** 005:T052: minutes after a session's start in which its parties may enter it. */
+export const JOIN_WINDOW_SETTING = 'join_window_minutes';
+
+/** 005:T052: the key of the one push that the other party waits; a reminder's offset is positive. */
+export const WAITING_OFFSET = 0;
+
 const offsetsMinutes = z.array(z.int().positive());
+const minutesOrNone = z.int().nonnegative();
 const minutes = z.int().positive();
 
 /** The longest session, so a session whose start is due ends inside the read's bound. */
@@ -109,6 +131,11 @@ export interface ReminderSteps {
     tx: Transaction,
     sessionIds: readonly string[],
   ): Promise<readonly SessionReminderKey[]>;
+  /** 005:T052: of `sessions`, by id, the party who never entered while the other is in the room. */
+  awaitedPartiesOf(
+    tx: Transaction,
+    sessions: readonly SessionToRemind[],
+  ): Promise<ReadonlyMap<string, string>>;
   /** Writes the row after its notification; false when the key is already held. */
   insertReminder(tx: Transaction, row: SessionReminderRow): Promise<boolean>;
   /** A page of the unpushed notifications created in `[from, before)`, in id order after `cursor`. */
@@ -124,13 +151,14 @@ export interface ReminderSteps {
 export const reminderSteps: ReminderSteps = {
   scheduledEndingWithin,
   remindersOf,
+  awaitedPartiesOf,
   insertReminder: insertSessionReminder,
   unpushedCreatedWithin,
 };
 
 export interface SendReminderOptions {
   readonly database: Pick<Database, '$transaction'>;
-  /** `reminder_offsets_minutes` and the two re-send settings, read on every run. */
+  /** The reminders' offsets, the waiting push's two and the re-send's two, read on every run. */
   readonly settings: SettingsReader;
   /** The notifications module's one writer (`createNotificationWriter`). */
   readonly writer: Pick<NotificationWriter, 'record'>;
@@ -143,11 +171,12 @@ export interface SendReminderOptions {
   readonly pageSize?: number;
 }
 
-/** One session's reminders at one offset: the parties not yet reminded at it. */
+/** One session's reminders at one offset: the parties not yet reminded at it, and the kind told. */
 interface DueReminder {
   readonly session: SessionToRemind;
   readonly offsetMinutes: number;
   readonly userIds: readonly string[];
+  readonly type: 'session_reminder' | 'session_teacher_waiting' | 'session_student_waiting';
 }
 
 /** Thrown inside a reminder's transaction when another run holds its key: the rollback's signal. */
@@ -190,7 +219,9 @@ function dueAmong(
       const userIds = [session.teacherUserId, session.studentUserId].filter(
         (userId) => !keys.has(keyOf(session.id, userId, offsetMinutes)),
       );
-      if (userIds.length > 0) due.push({ session, offsetMinutes, userIds });
+      if (userIds.length > 0) {
+        due.push({ session, offsetMinutes, userIds, type: 'session_reminder' });
+      }
     }
   }
   return due;
@@ -198,6 +229,18 @@ function dueAmong(
 
 function keyOf(sessionId: string, userId: string, offsetMinutes: number): string {
   return `${sessionId} ${userId} ${String(offsetMinutes)}`;
+}
+
+/** 005:T052: the push to the party `awaited` names for the session, none when it names nobody. */
+function waitingPushOf(
+  session: SessionToRemind,
+  awaited: ReadonlyMap<string, string>,
+): DueReminder[] {
+  const userId = awaited.get(session.id);
+  if (userId === undefined) return [];
+  const type =
+    userId === session.studentUserId ? 'session_teacher_waiting' : 'session_student_waiting';
+  return [{ session, offsetMinutes: WAITING_OFFSET, userIds: [userId], type }];
 }
 
 export function sendReminder({
@@ -211,7 +254,7 @@ export function sendReminder({
   pageSize = EXPIRY_PAGE_SIZE,
 }: SendReminderOptions): Job {
   /** One session's reminders at one offset, on one transaction bound to its own after-commit list. */
-  const remind = async ({ session, offsetMinutes, userIds }: DueReminder): Promise<void> => {
+  const remind = async ({ session, offsetMinutes, userIds, type }: DueReminder): Promise<void> => {
     const live = new RequestLive(unboundBus, log);
     try {
       await database.$transaction(async (tx) => {
@@ -222,7 +265,7 @@ export function sendReminder({
           for (const userId of userIds) {
             const { notificationId } = await writer.record(tx, {
               userId,
-              type: 'session_reminder',
+              type,
               payload: { sessionId: session.id, enrollmentId: session.enrollmentId },
             });
             const written = await steps.insertReminder(tx, {
@@ -251,6 +294,7 @@ export function sendReminder({
       {
         sessionId: session.id,
         enrollmentId: session.enrollmentId,
+        type,
         offsetMinutes,
         recipients: userIds.length,
       },
@@ -280,6 +324,41 @@ export function sendReminder({
         return [sessions.map(({ id }) => id), dueAmong(sessions, offsets, at, held)] as const;
       });
       for (const reminder of due) await remind(reminder);
+      return read;
+    });
+  };
+
+  /** 005:T052: who is awaited in a session begun `after` minutes ago, its join window still open. */
+  const tellAwaited = async (at: Date, after: number, joinWindow: number): Promise<void> => {
+    if (after === 0) return;
+    const latestStart = new Date(addMinutes(at, -after));
+    const closedStart = new Date(addMinutes(at, -joinWindow));
+    const window = { after: at, upTo: new Date(addMinutes(latestStart, LONGEST_SESSION_MINUTES)) };
+    await inPages(pageSize, async (cursor) => {
+      const [read, due] = await database.$transaction(async (tx) => {
+        const page = await steps.scheduledEndingWithin(tx, window, cursor, pageSize);
+        const read = page.map(({ id }) => id);
+        const begun = page.filter(
+          ({ startsAt }) =>
+            startsAt.getTime() <= latestStart.getTime() &&
+            startsAt.getTime() > closedStart.getTime(),
+        );
+        if (begun.length === 0) return [read, []] as const;
+        const held = new Set(
+          (
+            await steps.remindersOf(
+              tx,
+              begun.map(({ id }) => id),
+            )
+          )
+            .filter(({ offsetMinutes }) => offsetMinutes === WAITING_OFFSET)
+            .map(({ sessionId }) => sessionId),
+        );
+        const untold = begun.filter(({ id }) => !held.has(id));
+        const awaited = await steps.awaitedPartiesOf(tx, untold);
+        return [read, untold.flatMap((session) => waitingPushOf(session, awaited))] as const;
+      });
+      for (const push of due) await remind(push);
       return read;
     });
   };
@@ -320,6 +399,11 @@ export function sendReminder({
       // holds a reminder back; the run is retried by the queue and both halves are idempotent.
       const offsets = [...new Set(await settings.read(REMINDER_OFFSETS_SETTING, offsetsMinutes))];
       await remindAll(at, offsets);
+      const [waitingAfter, joinWindow] = await Promise.all([
+        settings.read(WAITING_PUSH_SETTING, minutesOrNone),
+        settings.read(JOIN_WINDOW_SETTING, minutesOrNone),
+      ]);
+      await tellAwaited(at, waitingAfter, joinWindow);
       const [afterMinutes, maxAgeMinutes] = await Promise.all([
         settings.read(REQUEUE_AFTER_SETTING, minutes),
         settings.read(REQUEUE_MAX_AGE_SETTING, minutes),

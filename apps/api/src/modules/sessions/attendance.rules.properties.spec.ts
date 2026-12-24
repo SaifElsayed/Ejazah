@@ -11,6 +11,7 @@ import {
   type AttendanceEvent,
   type AttendanceSettings,
   type AttendanceWindow,
+  attendanceStandingOf,
   evaluateAttendance,
 } from './attendance.rules.js';
 
@@ -78,6 +79,7 @@ const windowArbitrary: fc.Arbitrary<AttendanceWindow> = fc
 
 const settingsArbitrary: fc.Arbitrary<AttendanceSettings> = fc.record({
   joinWindowMinutes: fc.integer({ min: 0, max: 20 }),
+  waitAfterWindowMinutes: fc.integer({ min: 0, max: 45 }),
   minimumConnectionSeconds: fc.integer({ min: 0, max: 300 }),
   attendanceThresholdPct: fc.integer({ min: 0, max: 100 }),
   earlyJoinLeadMinutes: fc.integer({ min: 0, max: 30 }),
@@ -192,6 +194,28 @@ describe('evaluateAttendance: properties (R-305)', () => {
         },
       ),
       runs(3016),
+    );
+  });
+
+  it('T109: at the end, what the room says is what the evaluation decides', () => {
+    fc.assert(
+      fc.property(
+        eventsArbitrary(EARLIEST),
+        windowArbitrary,
+        settingsArbitrary,
+        (events, { outages: _outages, ...window }, settings) => {
+          const { outcome } = evaluateAttendance(events, { ...window, outages: [] }, settings);
+          const teacher = attendanceStandingOf(events, window, settings, TEACHER, at(LENGTH));
+          const student = attendanceStandingOf(events, window, settings, STUDENT, at(LENGTH));
+          expect(teacher.met).toBe(student.met);
+          if (teacher.met || (teacher.stayed && student.stayed)) expect(outcome).toBe('done');
+          if (outcome === 'student_no_show') expect(teacher.stayed && !teacher.met).toBe(true);
+          if (outcome === 'teacher_no_show' || outcome === 'both_no_show') {
+            expect(teacher.stayed || teacher.met).toBe(false);
+          }
+        },
+      ),
+      runs(3018),
     );
   });
 

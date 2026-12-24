@@ -29,7 +29,8 @@ happened to return (R-HONEST-4).
   `ACCOUNT_RESTRICTED` (with `status` in details), `EMAIL_IN_USE_BY_OTHER_METHOD`
   (with `method` in details: `google`, `apple` or `email`; no longer thrown since R1
   T207, 2026-12-13: a method is never disclosed, and the code stays defined for builds
-  already out), `SIGN_IN_FAILED`
+  already out), `SIGN_IN_WAITING`, `SIGN_IN_DECLINED` and `SIGN_IN_IN_LESSON` (T285,
+  2026-12-24: a proven sign-in the account's other device holds; app-surface.md), `SIGN_IN_FAILED`
   (one message for a wrong email or password), `CODE_INVALID` (wrong, expired or
   spent; one message), `ONBOARDING_TOKEN_INVALID`, `PASSWORD_WEAK` (too short,
   too long, or breached; one message), `ADMIN_SIGN_IN_FAILED` (wrong

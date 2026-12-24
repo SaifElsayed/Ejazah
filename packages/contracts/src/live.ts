@@ -47,6 +47,12 @@ export const liveIjazahRequestEvent = z.object({
   enrollmentId: z.uuid(),
 });
 
+/**
+ * 002:T285 (SRS DEC-190; FR-135 as amended): something changed about a sign-in this account's open
+ * devices are asked about (put up, cancelled, over): read `auth.signInRequest.pending` again.
+ */
+export const liveSignInRequestEvent = z.object({ type: z.literal('signInRequest') });
+
 /** One event of the live channel; every yielded event is parsed by it before it is sent. */
 export const liveEvent = z.discriminatedUnion('type', [
   liveSessionEvent,
@@ -54,6 +60,7 @@ export const liveEvent = z.discriminatedUnion('type', [
   liveAccountEvent,
   liveChatEvent,
   liveIjazahRequestEvent,
+  liveSignInRequestEvent,
 ]);
 
 export type LiveEvent = z.infer<typeof liveEvent>;

@@ -76,6 +76,8 @@ interface StandInGateway extends PaymentPort {
 const VALUES: Record<string, unknown> = {
   ...SETTINGS,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   idempotency_key_ttl_hours: 24,
 };
@@ -333,7 +335,12 @@ describe('programmes.decide on a charge_unknown item over the real tables (006:T
       answer: { status: 'approved' },
     });
     const rows = await rowsOf(world);
-    expect(rows).toMatchObject({ order: 'expired', item: 'approved', decidedBy: adminId, events: [] });
+    expect(rows).toMatchObject({
+      order: 'expired',
+      item: 'approved',
+      decidedBy: adminId,
+      events: [],
+    });
     expect(rows.firstFailureAt?.toISOString()).toBe(rows.decidedAt?.toISOString());
   });
 
@@ -352,7 +359,12 @@ describe('programmes.decide on a charge_unknown item over the real tables (006:T
       answer: { status: 'approved' },
     });
     const rows = await rowsOf(world);
-    expect(rows).toMatchObject({ order: 'expired', item: 'approved', decidedBy: adminId, events: [] });
+    expect(rows).toMatchObject({
+      order: 'expired',
+      item: 'approved',
+      decidedBy: adminId,
+      events: [],
+    });
     expect(rows.firstFailureAt?.toISOString()).toBe(monday.toISOString());
   });
 
@@ -422,7 +434,10 @@ describe('the decision against the inquiry’s answer (006:T021; kernel.md, 006:
     release();
     await holder;
     const [decided, answered] = await Promise.allSettled([decision, answer]);
-    expect(decided).toMatchObject({ status: 'fulfilled', value: { answer: { status: 'approved' } } });
+    expect(decided).toMatchObject({
+      status: 'fulfilled',
+      value: { answer: { status: 'approved' } },
+    });
     expect(answered).toMatchObject({ status: 'fulfilled', value: 'paid' });
     const rows = await rowsOf(world);
     // FR-PAYG-19: the gateway's signed word that the student paid is recorded on the expired order.

@@ -47,6 +47,8 @@
 //   compensation case's): the assessment
 //   order's share (350 of 500), due at the latest of the close, `pay_by` where an offer was sent,
 //   and session 1's dispute window (`assessmentDueAt`); never due while a `pay_blocked` item is open.
+//   006:T079 (SRS DEC-183): on `assessment_refused`, closed because no offer came, owed only where the
+//   student missed the assessment; held, its fee goes back to the student (`assessmentOwed`).
 // - Continued: `ijazah_half` = 25 % × the share of the price as paid (1,750 in full, 1,837.50 by
 //   months), capped at the paid orders' shares less the releases written (`programmeHalf`), on the
 //   N + 1 count; `ijazah_end` = the paid orders' shares − every release written and the half owed −
@@ -152,6 +154,8 @@ export interface ReleaseProgramme {
   readonly closedAt: Date | null;
   /** Whether a `pay_blocked` item is open (FR-706b). */
   readonly payBlockedOpen: boolean;
+  /** 006:T080 (SRS DEC-186): the earlier programme whose fee it carries; a case's amount reads it. */
+  readonly feeFrom?: string;
 }
 
 /** A release already written for the enrollment; 006:T062: its amount, the platform's addition in it. */
@@ -613,6 +617,17 @@ export function assessmentHeld(sessions: readonly ReleaseSession[]): boolean {
 }
 
 /**
+ * 006:T079 (SRS DEC-183; DEC-94 as amended): whether the assessment's share is owed where the student
+ * did not go on. Closed by the administration because no offer came (`assessment_refused`), the fee
+ * goes back to the student and the teacher takes nothing, unless the student missed the assessment;
+ * booking's `feeOnCloseOf` is the same rule.
+ */
+function assessmentOwed(reason: string, sessions: readonly ReleaseSession[]): boolean {
+  if (reason !== 'assessment_refused') return assessmentHeld(sessions);
+  return sessions.some((one) => valuedSequence(one) === 1 && one.outcome === 'student_no_show');
+}
+
+/**
  * The share of the sessions `taken`, each once: a programme's by its own order (`programmePlaces`,
  * R-512, G-3), a package's by its first order ÷ the count.
  */
@@ -851,9 +866,13 @@ function plannedParts(facts: PartFacts, { windowHours, now }: PlanAt): readonly 
   if (closed && programme !== undefined) {
     const reason = enrollment.cancellationReason;
     // PR #158 r1 Follow-up 1 (a): owed only where the assessment was held.
-    const owed = !programme.continued && reason !== null && NOT_CONTINUED.has(reason);
+    const owed =
+      !programme.continued &&
+      reason !== null &&
+      NOT_CONTINUED.has(reason) &&
+      assessmentOwed(reason, sessions);
     // 006:T027 (FR-750): a free assessment, with no order, holds and releases nothing.
-    if (owed && programme.assessment !== undefined && assessmentHeld(sessions)) {
+    if (owed && programme.assessment !== undefined) {
       // DEC-94, FR-706b: the assessment's share, never due while a `pay_blocked` item is open.
       owe(
         'assessment',

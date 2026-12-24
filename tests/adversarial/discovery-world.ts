@@ -284,6 +284,7 @@ import type {
   ProgrammePayInput,
   ProgrammeRenewInput,
   ProgrammeRequestInput,
+  ProgrammeReportLateOfferOutput,
   ProgrammeRequestOutput,
   // B-FA lane r2 (rule d): the renewal switch per enrollment.
   ProgrammeSetRenewalInput,
@@ -586,6 +587,8 @@ const SETTINGS: Record<string, unknown> = {
   slot_release_buffer_weeks: 0,
   // 006:T007: the offer's 24 hours after the delivered assessment, and the rest's 48 after the offer.
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   // 006:T016: the early-renewal days `programme.renew` reads before its check (the seed's).
   programme_renew_early_days: 3,
@@ -613,6 +616,8 @@ const SETTINGS: Record<string, unknown> = {
   ban_restore_window_days: 14,
   session_access_ttl_minutes: 15,
   session_refresh_ttl_days: 30,
+  // 002:T284 (SRS §3.14, DEC-188): several devices at once, as seeded.
+  one_device_enabled: 0,
   session_refresh_grace_seconds: 30,
   otp_code_ttl_minutes: 10,
   otp_max_attempts: 5,
@@ -620,6 +625,11 @@ const SETTINGS: Record<string, unknown> = {
   provider_nonce_ttl_minutes: 10,
   idempotency_key_ttl_hours: 24,
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   // T026: `sessions.dispute.raise`'s window.
@@ -889,6 +899,8 @@ export interface AppCaller {
     /** 006:T029 (B-FA, rule d): the student's two ends of the assessment, in the same file. */
     noSuitableTime(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
     requestRefund(input: ProgrammeActionInput): Promise<ProgrammeAssessmentEndOutput>;
+    /** 006:T079: the student's report of a late offer, attacked in the same file. */
+    reportLateOffer(input: ProgrammeActionInput): Promise<ProgrammeReportLateOfferOutput>;
     /** B-FA lane r2 (rule d): the teacher's renewal switch, attacked in the same file. */
     setRenewal(input: ProgrammeSetRenewalInput): Promise<ProgrammeSetRenewalOutput>;
     /** 006:T049 (rule d): the teacher's edit of the pair's notes, attacked in the same file. */

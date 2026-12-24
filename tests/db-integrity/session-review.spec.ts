@@ -60,6 +60,7 @@ const SETTINGS: Readonly<Record<string, number>> = {
   slot_release_buffer_weeks: 0,
   join_window_minutes: 15,
   minimum_connection_seconds: 300,
+  attendance_wait_minutes: 5,
   attendance_threshold_pct: 80,
   early_join_lead_minutes: 10,
 };

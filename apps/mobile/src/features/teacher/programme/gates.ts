@@ -25,8 +25,10 @@ import { secondsUntil } from '@ijazah/time/calendar';
 export interface TeacherProgrammeView {
   /** The offer form: awaiting the offer, with the assessment delivered (its deadline known). */
   readonly offerForm: boolean;
-  /** The offer's deadline passed with none sent: the administration decides (deep review 3, L7-7). */
-  readonly offerLate: boolean;
+  /** The offer's time closed with none sent: the administration decides (deep review 3, L7-7). */
+  readonly offerClosed: boolean;
+  /** 006:T079 (SRS DEC-183): what the offer to write says of its time (`offerTimeOf`). */
+  readonly offerTime: OfferTime;
   /** The offer as sent, once offered and while it runs. */
   readonly sentOffer: boolean;
   /** The offer is with the administration: the payout account was not verified (FR-706b). */
@@ -35,6 +37,20 @@ export interface TeacherProgrammeView {
   readonly running: boolean;
   /** The student is late since this instant (FR-726, FR-BOOK-19). */
   readonly lateSince: string | null;
+}
+
+/**
+ * 006:T079 (SRS DEC-183): an offer's time is open unless an administrator sets it a limit: `by` that
+ * instant; `late` once its due instant passed with no limit; else nothing to say (`null`).
+ */
+export type OfferTime = { readonly by: string } | 'late' | null;
+
+export function offerTimeOf(
+  { offerDueAt, offerClosesAt }: Pick<ProgrammeGetOutput, 'offerDueAt' | 'offerClosesAt'>,
+  now: Date = new Date(),
+): OfferTime {
+  if (offerClosesAt !== undefined) return { by: offerClosesAt };
+  return offerDueAt !== null && secondsUntil(offerDueAt, now) === 0 ? 'late' : null;
 }
 
 /** The states an offer has been sent in and the programme not closed. */
@@ -52,11 +68,12 @@ export function teacherProgrammeViewOf(
       programme.offerDueAt !== null &&
       programme.offerTerms !== null,
     // The server's closed form decides; the due instant tells it from an assessment not delivered.
-    offerLate:
+    offerClosed:
       programme.state === 'awaiting_offer' &&
       programme.offerDueAt !== null &&
       programme.offerTerms === null &&
       secondsUntil(programme.offerDueAt, now) === 0,
+    offerTime: offerTimeOf(programme, now),
     sentOffer: SENT.includes(programme.state) && programme.offer !== null,
     payBlocked: programme.payBlocked,
     running: RUNNING.includes(programme.state),

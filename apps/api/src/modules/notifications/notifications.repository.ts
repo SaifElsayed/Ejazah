@@ -24,6 +24,7 @@ export interface NotificationDelivery {
   readonly userId: string;
   readonly kind: NotificationKind;
   readonly payload: NotificationPayload;
+  readonly createdAt: Date;
   readonly pushedAt: Date | null;
 }
 
@@ -72,7 +73,14 @@ export class NotificationsRepository {
   async find(notificationId: string): Promise<NotificationDelivery | null> {
     const row = await this.#database.notification.findUnique({
       where: { id: notificationId },
-      select: { id: true, userId: true, type: true, payload: true, pushedAt: true },
+      select: {
+        id: true,
+        userId: true,
+        type: true,
+        payload: true,
+        createdAt: true,
+        pushedAt: true,
+      },
     });
     if (row === null) return null;
     const payload = storedPayload.safeParse(row.payload);
@@ -90,6 +98,7 @@ export class NotificationsRepository {
           : { enrollmentId: payload.data.enrollment_id }),
         ...(payload.data.session_id === undefined ? {} : { sessionId: payload.data.session_id }),
       },
+      createdAt: row.createdAt,
       pushedAt: row.pushedAt,
     };
   }

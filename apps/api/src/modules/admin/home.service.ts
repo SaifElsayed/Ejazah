@@ -14,12 +14,16 @@
 // counts on the call's transaction. 006:T065 (FR-813): and the paid orders whose pounds an
 // administrator has to record, payments' count. 004:T102 (decision 14): and the eight other queues that
 // wait, each counted by the module whose table it is (`home-waiting.ts`), one after another.
+//
+// 002:T284 (SRS DEC-188): and whether one device at a time is on, so the panel's home can say, above
+// everything, that it is still off after Google Play's review.
 import type { HomeExchangeRates, HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { wholeHoursSince } from '@ijazah/time';
 import { z } from 'zod';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import { oneDeviceOn } from '../identity/index.js';
 import type { AuditListRow, AuditQueryService } from './audit-query.service.js';
 
 export const LATEST_ACTIONS_SETTING = 'admin_home_latest_actions';
@@ -147,11 +151,13 @@ export class HomeService {
     };
     readonly latestActions: AuditListRow[];
     readonly paymentMode: HomeDependencies['paymentMode'];
+    readonly oneDevice: boolean;
     readonly exchangeRates?: HomeExchangeRates;
     readonly paymentsAwaitingEgp?: number;
     readonly waiting?: HomeSummaryOutput['waiting'];
   }> {
     const count = await this.#settings.read(LATEST_ACTIONS_SETTING, positiveWhole);
+    const oneDevice = await oneDeviceOn(this.#settings);
     const applications = await this.#queues.applications(tx);
     const credentials = await this.#queues.credentials(tx);
     const latestActions = await this.#audit.latest(tx, count);
@@ -178,6 +184,7 @@ export class HomeService {
       },
       latestActions,
       paymentMode: this.#paymentMode,
+      oneDevice,
       ...(exchangeRates === undefined ? {} : { exchangeRates }),
       ...(paymentsAwaitingEgp === undefined ? {} : { paymentsAwaitingEgp }),
       ...(waiting === undefined ? {} : { waiting }),

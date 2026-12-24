@@ -68,7 +68,7 @@ since an HMAC is not recomputed without its address (docs/RUNBOOK.md).
 | refreshed_at                | timestamptz, nullable                                                                                                           | The last rotation                                                                                     |
 | expires_at                  | timestamptz                                                                                                                     | Absolute: issue plus `session_refresh_ttl_days`; never extended                                       |
 | revoked_at                  | timestamptz, nullable                                                                                                           |                                                                                                       |
-| revoked_reason              | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action, nullable |                                                                                                       |
+| revoked_reason              | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action · signed_in_elsewhere (T284), nullable |                                                                                                       |
 | created_at / updated_at     | timestamptz                                                                                                                     |                                                                                                       |
 
 The foreign key's plain index (ERD §14) serves "revoke every session of the

@@ -21,6 +21,14 @@ export const authorizationCode = z.string().min(1).max(2048);
 /** A token this platform issued: access, refresh or onboarding. */
 export const platformToken = z.string().min(1).max(4096);
 
+/**
+ * 002:T285 (SRS DEC-190; FR-135 as amended): the key of one sign-in, made on the phone (32 random
+ * bytes, in lower-case hexadecimal) and sent with it, so the phone, and nobody else, asks what became
+ * of that sign-in while the account's open device answers. The server keeps its hash only. An old
+ * build sends none.
+ */
+export const signInAttempt = z.string().regex(/^[0-9a-f]{64}$/);
+
 /** A one-time code as the person types it: six digits (research R-104). */
 export const oneTimeCode = z.string().regex(/^[0-9]{6}$/);
 
@@ -51,6 +59,8 @@ export const signInWithProviderInput = z.object({
   nonce,
   /** Apple's authorization code, exchanged at once for the refresh token (TN3194). */
   authorizationCode: authorizationCode.optional(),
+  /** 002:T285: what a sign-in kept waiting for the open device is asked after by. */
+  attempt: signInAttempt.optional(),
 });
 
 /** What the provider offered, for the onboarding form to prefill; the email only when verified. */
@@ -82,7 +92,12 @@ export const verifySignUpCodeInput = z.object({ email: emailAddress, code: oneTi
 
 export const verifySignUpCodeOutput = z.object({ onboardingToken: platformToken });
 
-export const emailSignInInput = z.object({ email: emailAddress, password });
+export const emailSignInInput = z.object({
+  email: emailAddress,
+  password,
+  /** 002:T285: what a sign-in kept waiting for the open device is asked after by. */
+  attempt: signInAttempt.optional(),
+});
 
 export const requestPasswordResetInput = z.object({ email: emailAddress });
 
@@ -116,6 +131,59 @@ export const refreshOutput = z.object({
   accessToken: platformToken,
   refreshToken: platformToken,
 });
+
+/**
+ * 002:T284 (SRS DEC-188; FR-135 as amended): why a refused `auth.refresh` says the session ended, in
+ * its `details` under `session`, and only for this: the account was signed in on another device while
+ * the one-device switch was on. Every other refusal still says nothing of why.
+ */
+export const sessionEnd = z.enum(['signed_in_elsewhere']);
+export type SessionEnd = z.infer<typeof sessionEnd>;
+
+/**
+ * 002:T285 (SRS DEC-190; FR-135 as amended): `auth.signInRequest`, while one device at a time is on.
+ * A sign-in refused `SIGN_IN_WAITING` waits for the account's open device; `wait` and `cancel` name it
+ * by its own key.
+ */
+export const signInAttemptInput = z.object({ attempt: signInAttempt });
+
+/**
+ * Why a waiting sign-in did not go in: the open device refused it, or did not answer; the account is in
+ * a lesson on a device whose app is no longer open; or the request is over (cancelled, replaced by a later sign-in, its time gone,
+ * or the account's sessions ended meanwhile), and the person signs in again.
+ */
+export const signInWaitRefusal = z.enum(['declined', 'unanswered', 'in_lesson', 'ended']);
+
+/** `auth.signInRequest.wait` → still waiting, the session, or why there is none. */
+export const signInWaitOutput = z.discriminatedUnion('outcome', [
+  z.object({ outcome: z.literal('waiting'), secondsLeft: z.int().nonnegative() }),
+  sessionOutput.extend({ outcome: z.literal('session') }),
+  z.object({
+    outcome: z.literal('refused'),
+    reason: signInWaitRefusal,
+    /** After `declined`: the whole seconds before the open device may be asked again. */
+    retryAfterSeconds: z.int().positive().optional(),
+  }),
+]);
+
+/** What the open device is asked: the sign-in waiting on it now. */
+export const signInRequest = z.object({
+  requestId: z.uuid(),
+  /** Whole seconds before it ends unanswered. */
+  secondsLeft: z.int().nonnegative(),
+});
+
+/** `auth.signInRequest.pending` → the sign-in this device is asked about, or none. */
+export const pendingSignInRequestOutput = z.object({ request: signInRequest.nullable() });
+
+export const answerSignInRequestInput = z.object({ requestId: z.uuid(), allow: z.boolean() });
+
+/** `auth.signInRequest.answer` → whether the answer counted; false once the request was over. */
+export const answerSignInRequestOutput = z.object({ counted: z.boolean() });
+
+export type SignInWaitRefusal = z.infer<typeof signInWaitRefusal>;
+export type SignInWaitOutput = z.infer<typeof signInWaitOutput>;
+export type SignInRequest = z.infer<typeof signInRequest>;
 
 export type AuthProvider = z.infer<typeof authProvider>;
 export type Landing = z.infer<typeof landing>;

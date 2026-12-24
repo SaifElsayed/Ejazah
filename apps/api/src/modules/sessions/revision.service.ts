@@ -78,6 +78,7 @@ import {
 import { type AdminOutcomeWrite, writeAdminOutcome } from './admin-outcome.service.js';
 import { DISPUTE_WINDOW_SETTING, disputeWindowHours } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
+import { type FeeAfterRuling, settleFeeAfterRuling } from './fee-after-ruling.js';
 import { correctionRefusal } from './outcome-correction.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
 import {
@@ -224,7 +225,7 @@ export function createRevisions({
   clock = clockTimestamp,
   store = revisionStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments' | 'enrollmentFor'>;
+  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments' | 'enrollmentFor'> & FeeAfterRuling;
   readonly idempotency: Pick<IdempotencyService<Transaction>, 'runOn'>;
   readonly settings: SettingsReader;
   /** 003:T131: a ruling's withdrawal writes one warn line. */
@@ -298,6 +299,11 @@ export function createRevisions({
       session,
       { live, log },
     );
+    await settleFeeAfterRuling(tx, enrollments, {
+      enrollmentId,
+      was: previousStatus,
+      outcome: input.outcome,
+    });
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     const notUndone: DisputesReviseOutput['notUndone'] = [
       ...(dispute.resolution === 'party_suspended' || dispute.resolution === 'party_banned'
@@ -365,6 +371,11 @@ export function createRevisions({
       session,
       { live, log },
     );
+    await settleFeeAfterRuling(tx, enrollments, {
+      enrollmentId,
+      was: previousStatus,
+      outcome: input.outcome,
+    });
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },
       'A session outcome was corrected',

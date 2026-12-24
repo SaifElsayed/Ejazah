@@ -205,6 +205,14 @@
         "passport": "Upload your passport",
         "passportHint": "One PDF of the photo page"
       }
+    },
+    "signInRequest": {
+      "allow": "Allow sign-in",
+      "lede": "Another device is trying to sign in to your account. If you allow it, you will be signed out on this device.",
+      "refuse": "Refuse",
+      "seconds": "{count, plural, one {# second} other {# seconds}}",
+      "title": "Someone is signing in to your account",
+      "unanswered": "If you do not answer within {time}, the other device will not be signed in."
     }
   },
   "auth": {
@@ -249,6 +257,21 @@
     "newPassword": {
       "lede": "Choose a new password for your account."
     },
+    "otherDevice": {
+      "againHours": "{count, plural, one {You can ask to sign in again in # hour.} other {You can ask to sign in again in # hours.}}",
+      "againMinutes": "{count, plural, one {You can ask to sign in again in # minute.} other {You can ask to sign in again in # minutes.}}",
+      "contactSupport": "Contact support",
+      "ended": "This sign-in ended before it was complete. Try signing in again.",
+      "inLesson": "Your account is in a session on another device now. Try signing in after it ends.",
+      "refused": "Your other device refused this sign-in. If this is your account, reset your password to sign out of every device.",
+      "refusedProvider": "Your other device refused this sign-in. If this is your account, contact support to sign out of every device.",
+      "refusedTitle": "Sign-in not allowed",
+      "reset": "Reset password",
+      "unanswered": "Your account is open on another device, and you cannot sign in unless it allows it. Try again and allow it there, or close the app on that device.",
+      "unansweredTitle": "Your other device did not answer",
+      "waiting": "Your account is open on another device. Allow this sign-in there; it may take a minute.",
+      "waitingTitle": "Waiting for your other device"
+    },
     "otp": {
       "a11y": {
         "digit1": "First digit",
@@ -285,6 +308,7 @@
     "welcome": {
       "apple": "Continue with Apple",
       "devSignIn": "Development sign-in",
+      "elsewhere": "Your account was signed in on another device, and it works on one device only.",
       "email": "Continue with email",
       "failed": "Sign-in did not go through. Try again.",
       "feature": {
@@ -746,6 +770,7 @@
         "payBefore": "Pay before {by}",
         "paidFirst": "{package} · first session {first}",
         "offer": "{gender, select, female {The Muallimah’s offer arrived} other {The Shaykh’s offer arrived}}",
+        "writeOffer": "Write the offer and send it.",
         "certificateName": "Write your name as you want it on the certificate."
       }
     },
@@ -805,6 +830,24 @@
       "programme_offer_received": {
         "body": "Open the app to see the offer before its time runs out.",
         "title": "Your enrollment offer arrived"
+      },
+      "session_teacher_waiting": {
+        "body": "Your session has started. Open the app to join.",
+        "title": "The Shaykh is waiting for you",
+        "titleFemale": "The Muallimah is waiting for you"
+      },
+      "session_student_waiting": {
+        "body": "Your session has started. Open the app to join.",
+        "title": "Your student is waiting for you",
+        "titleFemale": "Your student is waiting for you"
+      },
+      "programme_offer_requested": {
+        "body": "One of your students is waiting for your enrollment offer. Open the app for the details.",
+        "title": "Time to send the offer"
+      },
+      "programme_offer_late": {
+        "body": "One of your students is still waiting for your enrollment offer. Open the app for the details.",
+        "title": "The offer is late"
       },
       "cancellation_request_accepted": {
         "body": "The session moved to its new time. Open the app for the details.",
@@ -998,6 +1041,13 @@
         "lede": "{gender, select, female {The assessment took place on {date}, and the Muallimah sends her offer before {when}.} other {The assessment took place on {date}, and the Shaykh sends his offer before {when}.}}",
         "ledeAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price, before {when}. You pay once it arrives.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price, before {when}. You pay once it arrives.}}",
         "ledeMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer before {when}.} other {You missed the assessment session. The Shaykh may still send you his offer before {when}.}}",
+        "open": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}} after the assessment session. We will tell you when it arrives.",
+        "openAgain": "{gender, select, female {You booked again with no assessment. The Muallimah sends her offer, with the number of sessions and their price. We will tell you when it arrives, and you pay after that.} other {You booked again with no assessment. The Shaykh sends his offer, with the number of sessions and their price. We will tell you when it arrives, and you pay after that.}}",
+        "feeOff": "The assessment session's fee you paid before comes off the package's price.",
+        "openMissed": "{gender, select, female {You missed the assessment session. The Muallimah may still send you her offer, and we will tell you when it arrives.} other {You missed the assessment session. The Shaykh may still send you his offer, and we will tell you when it arrives.}}",
+        "notYet": "{gender, select, female {The Muallimah's offer has not arrived yet.} other {The Shaykh's offer has not arrived yet.}}",
+        "report": "Report the late offer",
+        "reported": "{gender, select, female {Your report reached the administration, and we reminded the Muallimah to send the offer.} other {Your report reached the administration, and we reminded the Shaykh to send the offer.}}",
         "ledeLate": "{gender, select, female {The Muallimah's offer is late. The administration is following up.} other {The Shaykh's offer is late. The administration is following up.}}",
         "reserved": "Your reserved times",
         "held": "Your times stay reserved until the offer arrives.",
@@ -1094,6 +1144,7 @@
         "feeValue": "{amount}, not refunded",
         "bookAgain": "Book again"
       },
+      "feeCarries": "If you book {gender, select, female {the Muallimah} other {the Shaykh}} again on this track, the assessment session's fee comes off the package's price.",
       "pausedCurrency": "Payment has stopped because paying is not available in your country now. Contact support if you need help.",
       "freeConfirm": {
         "title": "Confirm booking",
@@ -1120,6 +1171,7 @@
         "title": "The enrollment offer",
         "lede": "Write the assessment notes for the student, and choose the session length and the number of sessions.",
         "dueBy": "Send the offer by {when}",
+        "stillOpen": "The offer is late, and the student is waiting for it. You can send it now.",
         "late": "The time to send the offer has ended. The administration now decides.",
         "notes": "Assessment notes",
         "notesHintIjazah": "For example: the level of mastery, the soundness of the articulation points and letter qualities, the accuracy of the tajweed rules, fluency in recitation, and how much is recited in one session.",
@@ -1479,6 +1531,16 @@
         "default": "Audio · Default",
         "force_speaker": "Audio · Speaker"
       },
+      "alone": {
+        "stay": "Stay until {time} for your attendance to count if {role, select, teacher {{gender, select, female {the Muallimah does not join} other {the Shaykh does not join}}} other {the student does not join}}.",
+        "counted": "Your attendance has been counted; you may leave.",
+        "late": "The time to join ended at {time}, so your attendance will not count if {role, select, teacher {{gender, select, female {the Muallimah does not join} other {the Shaykh does not join}}} other {the student does not join}}.",
+        "leave": {
+          "title": "Leave now?",
+          "line": "{role, select, teacher {{gender, select, female {If you leave before {time} and the Muallimah then joins, you will be counted absent from this session.} other {If you leave before {time} and the Shaykh then joins, you will be counted absent from this session.}}} other {If you leave before {time} and the student does not join, your attendance will not count.}}",
+          "stay": "Stay in the session"
+        }
+      },
       "anotherDevice": {
         "message": "You joined this session from another device",
         "action": "Join from this device",
@@ -1604,6 +1666,7 @@
       "againOfferHours": "Your times are held now; {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price within {hours, plural, one {# hour} other {# hours}}, and you pay nothing before it.",
       "offerAfter": "After the assessment session, {gender, select, female {the Muallimah sends you her offer} other {the Shaykh sends you his offer}} with the number of sessions and their price.",
       "againLine": "You have studied with {gender, select, female {the Muallimah} other {the Shaykh}} on this track, so you need no assessment session.",
+      "againLineWithFee": "You have studied with {gender, select, female {the Muallimah} other {the Shaykh}} on this track, so you need no assessment session. The assessment session's fee you paid ({amount}) comes off the package's price.",
       "summary": {
         "perWeek": "{count, plural, one {One session a week} other {# sessions a week}}",
         "assessment": "{perWeek} · assessment {date} · {time}",
@@ -1975,6 +2038,8 @@
       "awaitingOffer": {
         "details": "Subscription details",
         "text": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}} by {when}. We will tell you when it arrives.",
+        "open": "{gender, select, female {The Muallimah sends you her offer} other {The Shaykh sends you his offer}}, and we will tell you when it arrives.",
+        "notYet": "{gender, select, female {The Muallimah's offer has not arrived yet.} other {The Shaykh's offer has not arrived yet.}} You can report that it is late from the subscription details.",
         "title": "Waiting for {teacher}'s offer"
       },
       "greetingName": "Peace be upon you, {name}",
@@ -2994,6 +3059,7 @@
         "all": "See all ({count})",
         "due": {
           "answer": "Answer by {when}",
+          "late": "The offer is late, and the student is waiting",
           "write": "Write by {when}"
         },
         "kind": {

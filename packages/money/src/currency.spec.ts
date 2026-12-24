@@ -7,6 +7,7 @@ import {
   CURRENCIES,
   CurrencyMismatchError,
   discounted,
+  exchanged,
   instalmentFeeOf,
   isCurrency,
   isUsdCents,
@@ -447,5 +448,24 @@ describe('an amount’s value in pounds at two rates', () => {
     expect(piastersOfMoney(egp(500_000), RATE.EGP, RATE.EGP)).toBe(500_000);
     expect(piastersOfMoney(sar(76_000), RATE.SAR, RATE.EGP)).toBe(1_013_333);
     expect(piastersOfMoney(kwd(64_000), RATE.KWD, RATE.EGP)).toBe(1_042_345);
+  });
+});
+
+describe('an amount paid in one currency as part of a price in another (006:T080)', () => {
+  const to = (currency: 'EGP' | 'SAR' | 'KWD') => ({ currency, rate: RATE[currency] });
+
+  it('is itself in the same currency, whatever the rate since', () => {
+    expect(exchanged(egp(7_500), rateOfText('40'), to('EGP'))).toEqual(egp(7_500));
+  });
+
+  it('is its worth at the two rates, up to the price step: in the payer’s favour', () => {
+    // 75 EGP at 50 is $1.50: 5.625 SAR, so 6; 0.4605 KWD, so 0.500 at that currency's step.
+    expect(exchanged(egp(7_500), RATE.EGP, to('SAR'))).toEqual(sar(600));
+    const inDinars = exchanged(egp(7_500), RATE.EGP, to('KWD'));
+    expect(inDinars.amount_minor % CURRENCIES.KWD.priceStep).toBe(0);
+    expect(inDinars.amount_minor).toBeGreaterThanOrEqual(461);
+    expect(inDinars.amount_minor).toBeLessThan(461 + CURRENCIES.KWD.priceStep);
+    // 12 SAR at 3.75 is $3.20: 160 EGP.
+    expect(exchanged(sar(1_200), RATE.SAR, to('EGP'))).toEqual(egp(16_000));
   });
 });

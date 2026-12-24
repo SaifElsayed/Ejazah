@@ -1,7 +1,7 @@
 // 006:T008 of specs/006-programme (FR-706, FR-706a, FR-706b; R-505, R-508; SRS DEC-101; Q-3 (a)
 // amended) — the windows as pure functions, for T015's sweep and T008's own steps: the offer's
 // deadline derived from session 1's outcome chain and an administrator's extension; the `no_offer`
-// item once per deadline; and past `pay_by_at`, the lapse, or in live mode with the payout account
+// item once per deadline (006:T079: the offer's time open, the teacher's two pushes); and past `pay_by_at`, the lapse, or in live mode with the payout account
 // unverified the `pay_blocked` item once per deadline, never a lapse while one is open.
 import { addSeconds } from '@ijazah/time';
 import { describe, expect, it } from 'vitest';
@@ -11,7 +11,10 @@ import {
   nextDueOf,
   type NoOfferFacts,
   noOfferStep,
+  offerClosesOf,
   offerDueOf,
+  type OfferPushFacts,
+  offerPushOf,
   type PayWindowFacts,
   payWindowStep,
 } from './programmes.rules.js';
@@ -34,6 +37,9 @@ function offerFacts(change: Partial<NoOfferFacts> = {}): NoOfferFacts {
     outcome: delivered(MONDAY_1800),
     extendedAt: null,
     offerHours: 24,
+    // 006:T079 (SRS DEC-183): a limit of 24 hours, the old rule; a case below opens it.
+    limitHours: 24,
+    quietDays: 7,
     now: after(TUESDAY_1800),
     openItem: false,
     lastItemAt: null,
@@ -71,6 +77,7 @@ describe('the owner’s example: a re-resolution moves the deadline (Q-3 (a) ame
   it('done Monday 18:00 → due Tuesday 18:00', () => {
     expect(noOfferStep(offerFacts({ now: MONDAY_1800 }))).toStrictEqual({
       offerDueAt: TUESDAY_1800,
+      offerClosesAt: TUESDAY_1800,
       raise: false,
     });
   });
@@ -78,6 +85,7 @@ describe('the owner’s example: a re-resolution moves the deadline (Q-3 (a) ame
   it('re-resolved Tuesday as the teacher’s no-show, the make-up pending: no deadline and no item at the old one', () => {
     expect(noOfferStep(offerFacts({ outcome: WAITING, now: TUESDAY_1900 }))).toStrictEqual({
       offerDueAt: null,
+      offerClosesAt: null,
       raise: false,
     });
   });
@@ -86,10 +94,12 @@ describe('the owner’s example: a re-resolution moves the deadline (Q-3 (a) ame
     const facts = offerFacts({ outcome: delivered(THURSDAY_1800) });
     expect(noOfferStep({ ...facts, now: FRIDAY_1800 })).toStrictEqual({
       offerDueAt: FRIDAY_1800,
+      offerClosesAt: FRIDAY_1800,
       raise: false,
     });
     expect(noOfferStep({ ...facts, now: after(FRIDAY_1800) })).toStrictEqual({
       offerDueAt: FRIDAY_1800,
+      offerClosesAt: FRIDAY_1800,
       raise: true,
     });
   });
@@ -104,7 +114,11 @@ describe('the no_offer item (FR-706a; I-2 (a); N-2, N-10)', () => {
   it('opens 24 h after the scheduled end when session 1 ended with no make-up pending (N-2)', () => {
     expect(
       noOfferStep(offerFacts({ outcome: { kind: 'ended', endsAt: MONDAY_1800 } })),
-    ).toStrictEqual({ offerDueAt: TUESDAY_1800, raise: true });
+    ).toStrictEqual({
+      offerDueAt: TUESDAY_1800,
+      offerClosesAt: TUESDAY_1800,
+      raise: true,
+    });
   });
 
   it('opens no second item while one is open', () => {
@@ -121,8 +135,85 @@ describe('the no_offer item (FR-706a; I-2 (a); N-2, N-10)', () => {
     expect(noOfferStep({ ...extended, now: THURSDAY_1000 }).raise).toBe(false);
     expect(noOfferStep({ ...extended, now: after(THURSDAY_1000) })).toStrictEqual({
       offerDueAt: THURSDAY_1000,
+      offerClosesAt: THURSDAY_1000,
       raise: true,
     });
+  });
+});
+
+// 006:T079 (the owner, 2026-12-23, «موافق على الكل»; SRS DEC-183). His example: the assessment ended Monday
+// 18:00 Cairo. The teacher is asked then, reminded after Tuesday 18:00; the offer is taken at any time;
+// with neither offer nor report the administration's item comes on Monday 18:00, 7 days on.
+describe('the offer’s time open (006:T079)', () => {
+  const MONDAY_AFTER_1800 = new Date('2026-11-30T16:00:00Z');
+  const WEDNESDAY_AFTER_1000 = new Date('2026-12-02T08:00:00Z');
+  const open = (change: Partial<NoOfferFacts> = {}) => offerFacts({ limitHours: 0, ...change });
+
+  it('is late 24 hours after the end and closes never', () => {
+    expect(offerDueOf(open())).toStrictEqual(TUESDAY_1800);
+    expect(offerClosesOf(open())).toBeNull();
+    expect(offerClosesOf(open({ limitHours: 48 }))).toStrictEqual(new Date('2026-11-25T16:00:00Z'));
+  });
+
+  it('raises the item 7 days after the end, not at the due instant', () => {
+    expect(noOfferStep(open()).raise).toBe(false);
+    expect(noOfferStep(open({ now: MONDAY_AFTER_1800 })).raise).toBe(false);
+    expect(noOfferStep(open({ now: after(MONDAY_AFTER_1800) }))).toStrictEqual({
+      offerDueAt: TUESDAY_1800,
+      offerClosesAt: null,
+      raise: true,
+    });
+  });
+
+  it('counts the 7 days from an extension’s decision', () => {
+    const extended = open({ extendedAt: WEDNESDAY_1000, lastItemAt: after(TUESDAY_1800) });
+    expect(noOfferStep({ ...extended, now: after(MONDAY_AFTER_1800) }).raise).toBe(false);
+    expect(noOfferStep({ ...extended, now: after(WEDNESDAY_AFTER_1000) }).raise).toBe(true);
+  });
+
+  it('raises none over an open item, the student’s report among them', () => {
+    expect(noOfferStep(open({ now: after(MONDAY_AFTER_1800), openItem: true })).raise).toBe(false);
+  });
+
+  it('raises the item of an assessment nobody held at its 24 hours still (N-2)', () => {
+    const ended = open({ outcome: { kind: 'ended', endsAt: MONDAY_1800 } });
+    expect(noOfferStep({ ...ended, now: TUESDAY_1800 }).raise).toBe(false);
+    expect(noOfferStep({ ...ended, now: after(TUESDAY_1800) }).raise).toBe(true);
+  });
+
+  const push = (change: Partial<OfferPushFacts> = {}) =>
+    offerPushOf({
+      outcome: delivered(MONDAY_1800),
+      extendedAt: null,
+      offerHours: 24,
+      limitHours: 0,
+      now: after(MONDAY_1800),
+      askedAt: null,
+      remindedAt: null,
+      ...change,
+    });
+
+  it('asks once from the assessment’s end, and reminds once past the due instant', () => {
+    const asked = after(MONDAY_1800);
+    expect(push()).toBe('ask');
+    expect(push({ askedAt: asked })).toBeNull();
+    expect(push({ askedAt: asked, now: TUESDAY_1800 })).toBeNull();
+    expect(push({ askedAt: asked, now: after(TUESDAY_1800) })).toBe('remind');
+    expect(push({ askedAt: asked, remindedAt: after(TUESDAY_1800), now: FRIDAY_1800 })).toBeNull();
+  });
+
+  it('sends the reminder alone where both are owed', () => {
+    expect(push({ now: TUESDAY_1900 })).toBe('remind');
+  });
+
+  it('tells nobody of an assessment that waits, or ended with nothing to offer on', () => {
+    expect(push({ outcome: WAITING, now: TUESDAY_1900 })).toBeNull();
+    expect(push({ outcome: { kind: 'ended', endsAt: MONDAY_1800 }, now: TUESDAY_1900 })).toBeNull();
+  });
+
+  it('tells nobody once the offer’s limit has passed', () => {
+    expect(push({ limitHours: 24, now: after(TUESDAY_1800) })).toBeNull();
+    expect(push({ limitHours: 48, now: after(TUESDAY_1800) })).toBe('remind');
   });
 });
 

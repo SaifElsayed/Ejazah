@@ -175,6 +175,11 @@
         "party_suspended",
         "payee_unverified"
       ],
+      "programmeReportLateOfferRefusal": [
+        "assessment_not_delivered",
+        "not_awaiting_offer",
+        "too_early"
+      ],
       "programmeRequestKind": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"],
       "programmeRequestRefusal": [
         "assessment_not_delivered",
@@ -200,6 +205,7 @@
       "reportContext": ["chat", "profile", "session"],
       "reportCreateRefusal": ["open_exists", "self"],
       "role": ["student", "teacher"],
+      "sessionEnd": ["signed_in_elsewhere"],
       "sessionLengthMinutes": ["30", "45", "60"],
       "sessionStatus": [
         "both_no_show",
@@ -243,6 +249,7 @@
       ],
       "shareReleaseState": ["due", "held", "paid"],
       "signInMethod": ["apple", "email", "google"],
+      "signInWaitRefusal": ["declined", "ended", "in_lesson", "unanswered"],
       "slotState": ["booked", "disabled", "free"],
       "slotsCreateRefusalCause": ["makeup_times_required"],
       "studentHomeRowKind": [
@@ -410,8 +417,12 @@
         "payment_expired",
         "payment_failed",
         "payout_account_verified",
+        "programme_offer_late",
         "programme_offer_received",
+        "programme_offer_requested",
         "session_reminder",
+        "session_student_waiting",
+        "session_teacher_waiting",
         "teacher_application_status_changed"
       ],
       "OrderKind": ["assessment", "instalment", "package", "rest_in_full"],
@@ -488,7 +499,8 @@
         "admin_action",
         "password_reset",
         "reuse_detected",
-        "sign_out"
+        "sign_out",
+        "signed_in_elsewhere"
       ],
       "SessionStatus": [
         "both_no_show",
@@ -3233,6 +3245,7 @@
               "verification_request"
             ]
           },
+          "$.oneDevice": { "type": "boolean" },
           "$.paymentMode": { "required": true, "type": "string", "values": ["live", "test"] },
           "$.paymentsAwaitingEgp": { "type": "integer" },
           "$.queues": { "required": true, "type": "object" },
@@ -3607,6 +3620,35 @@
             ]
           },
           "$.amount.decision_piasters": { "required": true, "type": "integer" },
+          "$.amount.earlierAssessment": { "type": "object" },
+          "$.amount.earlierAssessment.amount_minor": { "required": true, "type": "integer" },
+          "$.amount.earlierAssessment.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
+          "$.amount.earlierAssessment_piasters": { "type": "integer" },
           "$.amount.egpAwaited": { "type": "boolean", "values": ["true"] },
           "$.amount.excusableAddition_piasters": { "type": "integer" },
           "$.amount.excusableCap_piasters": { "type": "integer" },
@@ -4705,6 +4747,8 @@
           "$.cardSaved": { "required": true, "type": "boolean" },
           "$.closedAt": { "required": true, "type": "null|string" },
           "$.enrollmentId": { "required": true, "type": "string" },
+          "$.feeFromEnrollmentId": { "type": "string" },
+          "$.feeTakenByEnrollmentId": { "type": "string" },
           "$.freeReturn": { "type": "null|object" },
           "$.freeReturn.reason": {
             "required": true,
@@ -5025,12 +5069,18 @@
           "$.requests[].assessmentHeld": { "type": "boolean" },
           "$.requests[].createdAt": { "required": true, "type": "string" },
           "$.requests[].decidedAt": { "type": "string" },
+          "$.requests[].feeOnClose": {
+            "type": "string",
+            "values": ["asked_back", "awaits_ruling", "kept", "returns"]
+          },
           "$.requests[].kind": {
             "required": true,
             "type": "string",
             "values": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"]
           },
+          "$.requests[].offerStillOpen": { "type": "boolean" },
           "$.requests[].reason": { "type": "string" },
+          "$.requests[].reportedAt": { "type": "string" },
           "$.requests[].requestId": { "required": true, "type": "string" },
           "$.requests[].status": {
             "required": true,
@@ -5082,12 +5132,18 @@
           "$.items[].request.assessmentHeld": { "type": "boolean" },
           "$.items[].request.createdAt": { "required": true, "type": "string" },
           "$.items[].request.decidedAt": { "type": "string" },
+          "$.items[].request.feeOnClose": {
+            "type": "string",
+            "values": ["asked_back", "awaits_ruling", "kept", "returns"]
+          },
           "$.items[].request.kind": {
             "required": true,
             "type": "string",
             "values": ["charge_unknown", "no_offer", "pay_blocked", "refusal", "stop"]
           },
+          "$.items[].request.offerStillOpen": { "type": "boolean" },
           "$.items[].request.reason": { "type": "string" },
+          "$.items[].request.reportedAt": { "type": "string" },
           "$.items[].request.requestId": { "required": true, "type": "string" },
           "$.items[].request.status": {
             "required": true,
@@ -6524,6 +6580,16 @@
         },
         "kind": "mutation",
         "output": { "$": { "type": "unknown" } }
+      },
+      "users.signOutEverywhere": {
+        "input": {
+          "$": { "type": "object" },
+          "$.idempotencyKey": { "required": true, "type": "string" },
+          "$.reason": { "required": true, "type": "string" },
+          "$.targetUserId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
       }
     },
     "app": {
@@ -6801,6 +6867,7 @@
         "caller": "public",
         "input": {
           "$": { "type": "object" },
+          "$.attempt": { "type": "string" },
           "$.email": { "required": true, "type": "string" },
           "$.password": { "required": true, "type": "string" }
         },
@@ -6865,10 +6932,68 @@
           "$.refreshToken": { "required": true, "type": "string" }
         }
       },
+      "auth.signInRequest.answer": {
+        "caller": "user",
+        "input": {
+          "$": { "type": "object" },
+          "$.allow": { "required": true, "type": "boolean" },
+          "$.requestId": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.counted": { "required": true, "type": "boolean" }
+        }
+      },
+      "auth.signInRequest.cancel": {
+        "caller": "public",
+        "input": { "$": { "type": "object" }, "$.attempt": { "required": true, "type": "string" } },
+        "kind": "mutation",
+        "output": { "$": { "type": "unknown" } }
+      },
+      "auth.signInRequest.pending": {
+        "caller": "user",
+        "input": { "$": { "type": "object" } },
+        "kind": "query",
+        "output": {
+          "$": { "type": "object" },
+          "$.request": { "required": true, "type": "null|object" },
+          "$.request.requestId": { "required": true, "type": "string" },
+          "$.request.secondsLeft": { "required": true, "type": "integer" }
+        }
+      },
+      "auth.signInRequest.wait": {
+        "caller": "public",
+        "input": { "$": { "type": "object" }, "$.attempt": { "required": true, "type": "string" } },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.accessToken": { "required": true, "type": "string" },
+          "$.landing": {
+            "required": true,
+            "type": "string",
+            "values": ["restricted", "student_home", "teacher_application", "teacher_home"]
+          },
+          "$.outcome": {
+            "required": true,
+            "type": "string",
+            "values": ["refused", "session", "waiting"]
+          },
+          "$.reason": {
+            "required": true,
+            "type": "string",
+            "values": ["declined", "ended", "in_lesson", "unanswered"]
+          },
+          "$.refreshToken": { "required": true, "type": "string" },
+          "$.retryAfterSeconds": { "type": "integer" },
+          "$.secondsLeft": { "required": true, "type": "integer" }
+        }
+      },
       "auth.signInWithProvider": {
         "caller": "public",
         "input": {
           "$": { "type": "object" },
+          "$.attempt": { "type": "string" },
           "$.authorizationCode": { "type": "string" },
           "$.identityToken": { "required": true, "type": "string" },
           "$.nonce": { "required": true, "type": "string" },
@@ -7943,6 +8068,34 @@
           "$.packages[].assessmentPrice.price_usd_cents": { "required": true, "type": "integer" },
           "$.packages[].assessmentPrice_piasters": { "required": true, "type": "integer" },
           "$.packages[].bookAgainOpen": { "type": "boolean" },
+          "$.packages[].carriedFee": { "type": "object" },
+          "$.packages[].carriedFee.amount_minor": { "required": true, "type": "integer" },
+          "$.packages[].carriedFee.currency": {
+            "required": true,
+            "type": "string",
+            "values": [
+              "AED",
+              "BHD",
+              "DZD",
+              "EGP",
+              "ILS",
+              "IQD",
+              "IRR",
+              "JOD",
+              "KWD",
+              "LBP",
+              "LYD",
+              "MAD",
+              "OMR",
+              "QAR",
+              "SAR",
+              "SDG",
+              "SYP",
+              "TND",
+              "TRY",
+              "YER"
+            ]
+          },
           "$.packages[].ijazah": { "type": "object" },
           "$.packages[].ijazah.credentialId": { "required": true, "type": "string" },
           "$.packages[].ijazah.riwaya": { "type": "object" },
@@ -8702,7 +8855,9 @@
           "$.assessmentClaimWaiting.teacher.teacherId": { "required": true, "type": "string" },
           "$.awaitingOffer": { "type": "object" },
           "$.awaitingOffer.enrollmentId": { "required": true, "type": "string" },
+          "$.awaitingOffer.offerClosesAt": { "type": "string" },
           "$.awaitingOffer.offerDueAt": { "required": true, "type": "string" },
+          "$.awaitingOffer.reportedAt": { "type": "string" },
           "$.awaitingOffer.teacher": { "required": true, "type": "object" },
           "$.awaitingOffer.teacher.deleted": { "required": true, "type": "boolean" },
           "$.awaitingOffer.teacher.displayName": { "required": true, "type": "string" },
@@ -9207,7 +9362,7 @@
           "$.type": {
             "required": true,
             "type": "string",
-            "values": ["account", "chat", "enrollment", "ijazahRequest", "session"]
+            "values": ["account", "chat", "enrollment", "ijazahRequest", "session", "signInRequest"]
           }
         }
       },
@@ -9402,6 +9557,7 @@
           "$.card.brand": { "required": true, "type": "string" },
           "$.card.last4": { "required": true, "type": "string" },
           "$.chargePending": { "required": true, "type": "boolean" },
+          "$.feeCarries": { "type": "boolean" },
           "$.monthCount": { "required": true, "type": "integer|null" },
           "$.monthsPaid": { "required": true, "type": "integer" },
           "$.nextDueAt": { "required": true, "type": "null|string" },
@@ -9654,9 +9810,13 @@
           "$.offer.times[].swappedFrom.slotId": { "required": true, "type": "string" },
           "$.offer.times[].swappedFrom.startTimeLocal": { "required": true, "type": "string" },
           "$.offer.total_piasters": { "required": true, "type": "integer" },
+          "$.offerClosesAt": { "type": "string" },
           "$.offerDueAt": { "required": true, "type": "null|string" },
           "$.offerLapsed": { "type": "object" },
           "$.offerLapsed.bookAgainOpen": { "required": true, "type": "boolean" },
+          "$.offerReport": { "type": "object" },
+          "$.offerReport.from": { "required": true, "type": "string" },
+          "$.offerReport.reportedAt": { "required": true, "type": "null|string" },
           "$.offerTerms": { "required": true, "type": "null|object" },
           "$.offerTerms.expectedShares": { "type": "object" },
           "$.offerTerms.expectedShares.assessmentPaid_piasters": {
@@ -9973,6 +10133,19 @@
           "$": { "type": "object" },
           "$.checkoutUrl": { "required": true, "type": "string" },
           "$.paid": { "type": "boolean", "values": ["true"] }
+        }
+      },
+      "programme.reportLateOffer": {
+        "caller": "student",
+        "input": {
+          "$": { "type": "object" },
+          "$.enrollmentId": { "required": true, "type": "string" },
+          "$.idempotencyKey": { "required": true, "type": "string" }
+        },
+        "kind": "mutation",
+        "output": {
+          "$": { "type": "object" },
+          "$.reportedAt": { "required": true, "type": "string" }
         }
       },
       "programme.request": {
@@ -11028,6 +11201,12 @@
         "output": {
           "$": { "type": "object" },
           "$.assessmentPostponeOpen": { "type": "boolean" },
+          "$.attendance": { "type": "object" },
+          "$.attendance.enteredInTime": { "required": true, "type": "boolean" },
+          "$.attendance.entryUntil": { "required": true, "type": "string" },
+          "$.attendance.met": { "required": true, "type": "boolean" },
+          "$.attendance.stayUntil": { "required": true, "type": "string" },
+          "$.attendance.stayed": { "required": true, "type": "boolean" },
           "$.canRaiseDispute": { "type": "boolean" },
           "$.cancellation": { "type": "object" },
           "$.cancellation.expiresAt": { "required": true, "type": "string" },
@@ -13171,6 +13350,7 @@
             "type": "string",
             "values": ["answer_move", "answer_time_change", "write_offer"]
           },
+          "$.required[].openEnded": { "type": "boolean", "values": ["true"] },
           "$.required[].requested": { "type": "object" },
           "$.required[].requested.startsAt": { "required": true, "type": "string" },
           "$.required[].requested.timezone": { "required": true, "type": "string" },

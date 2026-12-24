@@ -40,6 +40,10 @@
 // the bar's captioned buttons, one notice at a time at the stage's foot, each state on the stage with
 // its round icon, second line and primary action, FR-500's warning as a sheet, and the chat's unread
 // dot (`useChatUnread`). What the connection holds and how the room is left are unchanged.
+//
+// 004:T109 (SRS DEC-189; the owner's picture of 2026-12-23): a party alone in the room reads at the
+// stage's foot until when to stay for their attendance to count, then that it has been counted
+// (`alone.ts`); leaving before that moment, by the bar or the system's back, asks first and says why.
 import type { SessionsGetOutput } from '@ijazah/contracts';
 import { router, useLocalSearchParams, usePreventRemove } from 'expo-router';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
@@ -59,6 +63,7 @@ import { tokens } from '../../../../design/tokens';
 import { useT } from '../../../../i18n';
 import { useMe } from '../../../../lib/account';
 import { genericErrorKey } from '../../../../lib/error-message';
+import { useFormatters } from '../../../../lib/formatters';
 import { avatarNameOf, type PartyRole, usePartyName, useTeacherName } from '../../../../lib/party';
 import { initialOf } from '../../account';
 import { ChatPanel, useChatUnread } from '../../chat';
@@ -68,6 +73,7 @@ import { LeaveBar, RoomBar } from '../components/RoomBar';
 import { RoomStage, type StageParty, StageSurface } from '../components/RoomStage';
 import { RoomTopBar } from '../components/RoomTopBar';
 import { ZoneLines } from '../components/ZoneLines';
+import { type AloneLine, useAloneLine } from '../alone';
 import { useAudioRoute } from '../audio-route';
 import { useRemaining } from '../remaining';
 import { type RoomControls, useRoom } from '../use-room';
@@ -112,6 +118,7 @@ function Room({
 }) {
   const t = useT();
   const { color } = useTheme();
+  const format = useFormatters();
   const sessionId = useSessionParam();
   const read = useSessionRead(sessionId);
   const me = useMe();
@@ -140,7 +147,7 @@ function Room({
   const leaving = useRef(false);
   const [left, setLeft] = useState(false);
   // The system's back waits for the room to be left, then goes on (follow-up (a)).
-  const allowRemoval = usePreventRemove(!left, ({ repeat }) => leave(repeat));
+  const allowRemoval = usePreventRemove(!left, ({ repeat }) => askToLeave(repeat));
   /** Leaves once, whichever back came first, then goes back. */
   function leave(goBack: () => void = () => router.back()) {
     if (leaving.current) return;
@@ -152,6 +159,27 @@ function Room({
     });
   }
   const joined = room.phase.kind === 'connected' || room.phase.kind === 'reconnecting';
+  // T109: alone before the moment to stay until, leaving asks first; `going` is how it then goes on.
+  const alone = useAloneLine({
+    attendance: session?.attendance,
+    readAt: read.dataUpdatedAt,
+    reread: read.refetch,
+    joined,
+    counterpartyPresent: room.view?.counterpartyPresent === true,
+  });
+  const staying = alone?.kind === 'stay';
+  const [going, setGoing] = useState<{ readonly on?: () => void }>();
+  useEffect(() => {
+    // The counterparty joined, or the moment came: nothing to ask any more.
+    if (!staying) setGoing(undefined);
+  }, [staying]);
+  function askToLeave(goBack?: () => void) {
+    if (staying && !leaving.current) {
+      setGoing(goBack === undefined ? {} : { on: goBack });
+    } else {
+      leave(goBack);
+    }
+  }
   const audioRoute = useAudioRoute(joined);
   const ended = room.phase.kind === 'ended' && session !== undefined;
   const endedSession =
@@ -160,6 +188,22 @@ function Room({
   useEffect(() => {
     if (ended && endedSession !== undefined) leave(() => onEnded(endedSession));
   }, [ended]);
+  const who = {
+    role: counterpartyRole,
+    gender: me.data?.gender === 'female' ? ('female' as const) : ('male' as const),
+  };
+  const timeOf = (instant: string) =>
+    session === undefined ? '' : format.time(instant, me.data?.timezone ?? session.timezone);
+  const aloneNotice = (line: AloneLine): RoomNoticeProps =>
+    line.kind === 'counted'
+      ? { icon: 'circle-check', text: t('session.room.alone.counted') }
+      : {
+          icon: 'clock',
+          text:
+            line.kind === 'stay'
+              ? t('session.room.alone.stay', { time: timeOf(line.until), ...who })
+              : t('session.room.alone.late', { time: timeOf(line.entryUntil), ...who }),
+        };
   return (
     <View style={{ flex: 1, backgroundColor: color.bg }}>
       <RoomTopBar
@@ -182,16 +226,34 @@ function Room({
         room={room}
         session={session}
         viewerZone={me.data?.timezone}
-        party={{
-          name,
-          avatar: party === undefined ? '' : initialOf(avatarNameOf(party)),
-          role: counterpartyRole,
-          gender: me.data?.gender === 'female' ? 'female' : 'male',
-        }}
+        party={{ name, avatar: party === undefined ? '' : initialOf(avatarNameOf(party)), ...who }}
+        alone={alone === undefined ? undefined : aloneNotice(alone)}
         unread={unread}
         onChat={session === undefined ? undefined : () => setChatting(true)}
-        onLeave={() => leave()}
+        onLeave={() => askToLeave()}
       />
+      {alone?.kind !== 'stay' || going === undefined ? null : (
+        <Sheet open onClose={() => setGoing(undefined)} title={t('session.room.alone.leave.title')}>
+          <View style={{ gap: tokens.space['4'] }}>
+            <Text tone="muted">
+              {t('session.room.alone.leave.line', { time: timeOf(alone.until), ...who })}
+            </Text>
+            <View style={{ gap: tokens.space['2'] }}>
+              <Button
+                label={t('session.room.alone.leave.stay')}
+                layout="block"
+                onPress={() => setGoing(undefined)}
+              />
+              <Button
+                label={t('session.room.bar.leave')}
+                variant="secondary"
+                layout="block"
+                onPress={() => leave(going.on)}
+              />
+            </View>
+          </View>
+        </Sheet>
+      )}
       <Sheet
         open={room.view?.shareWarningOpen ?? false}
         onClose={room.cancelShare}
@@ -246,6 +308,7 @@ function Body({
   session,
   viewerZone,
   party,
+  alone,
   unread,
   onChat,
   onLeave,
@@ -254,6 +317,8 @@ function Body({
   readonly session: SessionsGetOutput | undefined;
   readonly viewerZone: string | undefined;
   readonly party: StageParty;
+  /** T109: what a party alone in the room reads. */
+  readonly alone: RoomNoticeProps | undefined;
   readonly unread: boolean;
   readonly onChat: (() => void) | undefined;
   readonly onLeave: () => void;
@@ -360,7 +425,7 @@ function Body({
               party={party}
               swapped={swapped && ownCamera}
               onSwap={() => setSwapped((was) => !was)}
-              notice={noticeOf(t, view, phase.kind === 'reconnecting')}
+              notice={noticeOf(t, view, phase.kind === 'reconnecting', alone)}
               faded={phase.kind === 'reconnecting'}
             />
           </View>
@@ -413,12 +478,14 @@ function State({
 
 /**
  * 002:T241 (frames st94 to st96): the one notice at the stage's foot: the connection being rejoined,
- * else weak, else the camera not allowed, with the phone's settings.
+ * else weak, else the camera not allowed, with the phone's settings, else (T109) what a party alone in
+ * the room reads.
  */
 function noticeOf(
   t: ReturnType<typeof useT>,
   view: RoomControls['view'],
   reconnecting: boolean,
+  alone: RoomNoticeProps | undefined,
 ): RoomNoticeProps | undefined {
   if (reconnecting) return { icon: 'refresh-cw', text: t('session.room.reconnecting') };
   if (view?.weakConnection === true) {
@@ -434,5 +501,5 @@ function noticeOf(
       },
     };
   }
-  return undefined;
+  return alone;
 }

@@ -476,7 +476,10 @@ const ACTIVE_TEACHER: Standing = {
   teacher: { verificationStatus: 'approved', applicationStatus: 'approved' },
 };
 
-function offerWorld(change: Partial<OfferWorld> = {}) {
+function offerWorld({
+  limitHours = 24,
+  ...change
+}: Partial<OfferWorld> & { readonly limitHours?: number } = {}) {
   const world: OfferWorld = {
     enrollment: {
       id: ENROLLMENT,
@@ -520,6 +523,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   const lines: [Readonly<Record<string, unknown>>, string][] = [];
   const priced: [number, number][] = [];
   const dues: (Date | null)[] = [];
+  const closes: (Date | null)[] = [];
   const removed: [readonly string[], Date][] = [];
   const swapped: [readonly OfferSwap[], Date][] = [];
   const store: ProgrammeOfferStore = {
@@ -551,9 +555,14 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
       calls.push(`extended ${id}`);
       return world.extendedAt;
     },
-    writeOfferDue: async (_tx, id, offerDueAt) => {
+    writeOfferDue: async (_tx, id, offerDueAt, offerClosesAt) => {
       calls.push(`due ${id}`);
       dues.push(offerDueAt);
+      closes.push(offerClosesAt);
+    },
+    // 006:T079 (SRS DEC-183): the late offer's item ends with the offer.
+    withdrawItems: async (_tx, id) => {
+      calls.push(`withdraw items ${id}`);
     },
     readSlot: async (_tx, id) => {
       calls.push(`slot ${id}`);
@@ -650,6 +659,9 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
   };
   const hours: Readonly<Record<string, number>> = {
     programme_offer_hours: 24,
+    // 006:T079 (SRS DEC-183): a limit of 24 hours, unless a case opens it (0, the setting's value).
+    programme_offer_limit_hours: limitHours,
+    programme_offer_quiet_days: 7,
     programme_pay_rest_hours: 48,
     // 006:T040 (the review of 2026-12-03): the swap's first session at least this after the offer.
     first_session_lead_hours: 12,
@@ -704,6 +716,7 @@ function offerWorld(change: Partial<OfferWorld> = {}) {
     lines,
     priced,
     dues,
+    closes,
     removed,
     swapped,
   };
@@ -781,6 +794,8 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
       `package ${TEACHER} ${PACKAGE}`,
       `due ${ENROLLMENT}`,
       `write ${ENROLLMENT}`,
+      // 006:T079: a late offer's item ends with it.
+      `withdraw items ${ENROLLMENT}`,
       `notes ${STUDENT} ${TEACHER} ijazah_track`,
       'insert notes',
       `edit ${NOTES_ROW}`,
@@ -903,6 +918,24 @@ describe('programme.offer (006:T007, FR-705, R-506)', () => {
   it('refuses offer_due_passed after the delivered end + programme_offer_hours', async () => {
     const { offer } = offerWorld({ now: new Date('2026-11-24T16:00:01Z') });
     expect(await causeOf(offer())).toBe('offer_due_passed');
+  });
+
+  // 006:T079 (the owner, 2026-12-23, «انا شايف ان العرض يبقى وقت ارساله مفتوح»; SRS DEC-183).
+  it('takes a late offer while its time is open, and ends the item its lateness opened', async () => {
+    const { offer, calls, dues, closes } = offerWorld({
+      now: new Date('2026-12-03T16:00:00Z'),
+      limitHours: 0,
+    });
+    await expect(offer()).resolves.toMatchObject({ monthCount: 10 });
+    expect(dues).toStrictEqual([new Date('2026-11-24T16:00:00Z')]);
+    expect(closes).toStrictEqual([null]);
+    expect(calls).toContain(`withdraw items ${ENROLLMENT}`);
+  });
+
+  it('ends no item where the offer is refused', async () => {
+    const { offer, calls } = offerWorld({ now: new Date('2026-11-24T16:00:01Z') });
+    await causeOf(offer());
+    expect(calls).not.toContain(`withdraw items ${ENROLLMENT}`);
   });
 
   it('accepts the offer at the deadline itself', async () => {
@@ -1040,9 +1073,11 @@ describe('programme.offer over the weekly times (006:T040, FR-771, FR-772)', () 
     ).resolves.toMatchObject({ monthCount: 5 });
     expect(written[0]?.monthCount).toBe(5);
     expect(removed).toEqual([[[TUESDAY], TUESDAY_MORNING]]);
-    expect(calls.slice(-7)).toEqual([
+    expect(calls.slice(-8)).toEqual([
       `due ${ENROLLMENT}`,
       `write ${ENROLLMENT}`,
+      // 006:T079: a late offer's item ends with it.
+      `withdraw items ${ENROLLMENT}`,
       `remove ${ENROLLMENT} ${TUESDAY}`,
       ...FIRST_NOTES,
       `event ${ENROLLMENT}`,
@@ -1216,9 +1251,11 @@ describe('programme.offer’s swapped times (006:T040, §H 45)', () => {
     expect(swapped).toEqual([
       [[{ fromSlotId: SUNDAY, toSlotId: MONDAY_FREE, dayOfWeek: 1 }], TUESDAY_MORNING],
     ]);
-    expect(calls.slice(-7)).toEqual([
+    expect(calls.slice(-8)).toEqual([
       `due ${ENROLLMENT}`,
       `write ${ENROLLMENT}`,
+      // 006:T079: a late offer's item ends with it.
+      `withdraw items ${ENROLLMENT}`,
       `swap ${ENROLLMENT} ${SUNDAY}>${MONDAY_FREE}`,
       ...FIRST_NOTES,
       `event ${ENROLLMENT}`,
@@ -1485,24 +1522,41 @@ describe('programme.offer’s swapped time against the parties’ sessions (006:
 });
 
 describe('offerWindowOf (006:T008, the seam replaced; R-505, Q-3 (a) amended)', () => {
+  const LIMITED = { offerHours: 24, limitHours: 24 };
+
   it('opens at the delivered end and closes programme_offer_hours later', () => {
-    expect(offerWindowOf(delivered(MONDAY_END), null, 24)).toStrictEqual({
+    expect(offerWindowOf(delivered(MONDAY_END), null, LIMITED)).toStrictEqual({
       delivered: true,
       offerDueAt: new Date('2026-11-24T16:00:00Z'),
+      offerClosesAt: new Date('2026-11-24T16:00:00Z'),
+    });
+  });
+
+  it('closes never while its time is open, late programme_offer_hours after the end (006:T079)', () => {
+    expect(
+      offerWindowOf(delivered(MONDAY_END), null, { offerHours: 24, limitHours: 0 }),
+    ).toStrictEqual({
+      delivered: true,
+      offerDueAt: new Date('2026-11-24T16:00:00Z'),
+      offerClosesAt: null,
     });
   });
 
   it('has no window while session 1 waits for its make-up, or ended with none pending', () => {
-    expect(offerWindowOf(WAITING, null, 24)).toStrictEqual({ delivered: false });
-    expect(offerWindowOf({ kind: 'ended', endsAt: MONDAY_END }, null, 24)).toStrictEqual({
+    expect(offerWindowOf(WAITING, null, LIMITED)).toStrictEqual({ delivered: false });
+    expect(offerWindowOf({ kind: 'ended', endsAt: MONDAY_END }, null, LIMITED)).toStrictEqual({
       delivered: false,
     });
   });
 
   it('closes at the later of the delivered end’s and an extension’s deadline', () => {
     expect(
-      offerWindowOf(delivered(MONDAY_END), new Date('2026-11-25T08:00:00Z'), 24),
-    ).toStrictEqual({ delivered: true, offerDueAt: new Date('2026-11-26T08:00:00Z') });
+      offerWindowOf(delivered(MONDAY_END), new Date('2026-11-25T08:00:00Z'), LIMITED),
+    ).toStrictEqual({
+      delivered: true,
+      offerDueAt: new Date('2026-11-26T08:00:00Z'),
+      offerClosesAt: new Date('2026-11-26T08:00:00Z'),
+    });
   });
 });
 
@@ -1620,6 +1674,8 @@ describe('programme.pay’s check (006:T009; FR-710, R-509, FR-BOOK-12)', () => 
       total_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the target carries the programme's kind and rates (here a free one).
       assessmentKind: 'free',
+      // 006:T080: no earlier assessment's fee is carried.
+      feeFrom: null,
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     });
     expect(calls).toEqual([
@@ -1832,6 +1888,9 @@ const AWAITING: ProgrammeFacts = {
   status: 'confirmed',
   state: 'awaiting_offer',
   offerDueAt: null,
+  offerClosesAt: null,
+  offerAskedAt: null,
+  offerRemindedAt: null,
   payByAt: null,
   assessmentKind: 'paid',
   bookedAt: null,
@@ -1922,20 +1981,43 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
   });
 
   describe('the windows’ step (awaitingOffer)', () => {
-    function windowWorld(now: Date) {
+    interface WindowWorld {
+      readonly facts?: Partial<ProgrammeFacts>;
+      readonly outcome?: AssessmentOutcome;
+      readonly limitHours?: number;
+      readonly openItem?: boolean;
+      readonly heldAgain?: boolean;
+    }
+    function windowWorld(
+      now: Date,
+      { facts, outcome, limitHours = 0, openItem = false, heldAgain = true }: WindowWorld = {},
+    ) {
       const dues: (Date | null)[] = [];
+      const closes: (Date | null)[] = [];
       const raised: string[] = [];
+      const told: unknown[] = [];
+      const marked: unknown[] = [];
+      const withdrawn: string[] = [];
       const store: ProgrammeWindowStore = {
-        programmeFactsOf: async () => AWAITING,
+        programmeFactsOf: async () => ({ ...AWAITING, ...facts }),
         keyShareTeacher: async () => undefined,
         lockProgramme: async () => undefined,
         lockEnrollment: async () => undefined,
-        assessmentOutcome: heldOutcomeAt(now),
+        assessmentOutcome: outcome === undefined ? heldOutcomeAt(now) : async () => outcome,
         lastExtendedAt: async () => null,
-        openRequestExists: async () => false,
+        openRequestExists: async () => openItem,
         lastRequestAt: async () => null,
-        writeOfferDue: async (_tx, _id, offerDueAt) => {
+        writeOfferDue: async (_tx, _id, offerDueAt, offerClosesAt) => {
           dues.push(offerDueAt);
+          closes.push(offerClosesAt);
+        },
+        // 006:T079 (SRS DEC-183).
+        heldAgainPending: async () => heldAgain,
+        withdrawItems: async (_tx, id) => {
+          withdrawn.push(id);
+        },
+        markOfferPush: async (_tx, id, push, at) => {
+          marked.push([id, push, at]);
         },
         insertItem: async (_tx, { kind }) => {
           raised.push(kind);
@@ -1945,6 +2027,8 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
       };
       const settingValues: Readonly<Record<string, number>> = {
         programme_offer_hours: 24,
+        programme_offer_limit_hours: limitHours,
+        programme_offer_quiet_days: 7,
         assessment_not_held_answer_hours: 48,
         first_session_lead_hours: 12,
       };
@@ -1957,24 +2041,117 @@ describe('a claim holds the offer’s 24 h for at most the answer hours, per rea
         deleteProgrammeCard: async () => undefined,
         orders: async () => new Map(),
         log: { info: () => undefined },
+        offerNotices: {
+          record: async (_tx, notice) => {
+            told.push(notice);
+          },
+        },
         clock: async () => now,
         store,
       });
-      return { step: () => windows.step(ENROLLMENT), dues, raised };
+      return {
+        step: () => windows.step(ENROLLMENT),
+        dues,
+        closes,
+        raised,
+        told,
+        marked,
+        withdrawn,
+      };
     }
 
     it('raises nothing and derives no deadline 47 h 59 min after the claim', async () => {
-      const { step, dues, raised } = windowWorld(CLAIM_HOLDS_AT);
+      const { step, dues, raised, told } = windowWorld(CLAIM_HOLDS_AT);
       expect(await step()).toBe('none');
       expect(dues).toEqual([]);
       expect(raised).toEqual([]);
+      expect(told).toEqual([]);
     });
 
-    it('writes the deadline from the delivered Monday and raises the no_offer item from 48 h on', async () => {
-      const { step, dues, raised } = windowWorld(CLAIM_LAPSED_AT);
+    it('writes the deadline from the delivered Monday and raises the no_offer item from 48 h on, under a limit of 24', async () => {
+      const { step, dues, closes, raised, told } = windowWorld(CLAIM_LAPSED_AT, { limitHours: 24 });
       expect(await step()).toBe('no_offer_raised');
       expect(dues).toEqual([new Date('2026-11-24T16:00:00Z')]);
+      expect(closes).toEqual([new Date('2026-11-24T16:00:00Z')]);
       expect(raised).toEqual(['no_offer']);
+      // 006:T079: nothing to remind of, the offer refused by now.
+      expect(told).toEqual([]);
+    });
+
+    // 006:T079 (the owner, 2026-12-23, «موافق على الكل»; SRS DEC-183). The assessment ended Monday 18:00
+    // Cairo: the teacher is asked at the sweep after it, reminded after Tuesday 18:00 once, and the
+    // administration's item waits for Monday 18:00 a week later, the offer still open to send.
+    describe('the offer’s time open (006:T079)', () => {
+      const ENDED = { outcome: delivered(MONDAY_END) };
+      const DUE = new Date('2026-11-24T16:00:00Z');
+      const written = { offerDueAt: DUE };
+      const notice = (type: string) => ({
+        userId: TEACHER,
+        type,
+        payload: { enrollmentId: ENROLLMENT },
+      });
+
+      it('asks the teacher for the offer once the assessment ended', async () => {
+        const now = new Date('2026-11-23T16:02:00Z');
+        const w = windowWorld(now, ENDED);
+        expect(await w.step()).toBe('offer_requested');
+        expect(w.told).toEqual([notice('programme_offer_requested')]);
+        expect(w.marked).toEqual([[ENROLLMENT, 'ask', now]]);
+        expect(w.dues).toEqual([DUE]);
+        expect(w.closes).toEqual([null]);
+        expect(w.raised).toEqual([]);
+      });
+
+      it('says nothing between the ask and the due instant', async () => {
+        const w = windowWorld(DUE, {
+          ...ENDED,
+          facts: { ...written, offerAskedAt: new Date('2026-11-23T16:02:00Z') },
+        });
+        expect(await w.step()).toBe('none');
+        expect(w.told).toEqual([]);
+        expect(w.dues).toEqual([]);
+      });
+
+      it('reminds the teacher once past the due instant, raising no item', async () => {
+        const now = new Date('2026-11-24T16:01:00Z');
+        const asked = { ...written, offerAskedAt: new Date('2026-11-23T16:02:00Z') };
+        const w = windowWorld(now, { ...ENDED, facts: asked });
+        expect(await w.step()).toBe('offer_late');
+        expect(w.told).toEqual([notice('programme_offer_late')]);
+        expect(w.marked).toEqual([[ENROLLMENT, 'remind', now]]);
+        expect(w.raised).toEqual([]);
+        const again = windowWorld(new Date('2026-11-25T16:00:00Z'), {
+          ...ENDED,
+          facts: { ...asked, offerRemindedAt: now },
+        });
+        expect(await again.step()).toBe('none');
+        expect(again.told).toEqual([]);
+      });
+
+      it('raises the item 7 days after the assessment with no offer, not a minute before', async () => {
+        const told = {
+          ...written,
+          offerAskedAt: new Date('2026-11-23T16:02:00Z'),
+          offerRemindedAt: new Date('2026-11-24T16:01:00Z'),
+        };
+        const before = windowWorld(new Date('2026-11-30T16:00:00Z'), { ...ENDED, facts: told });
+        expect(await before.step()).toBe('none');
+        const w = windowWorld(new Date('2026-11-30T16:00:01Z'), { ...ENDED, facts: told });
+        expect(await w.step()).toBe('no_offer_raised');
+        expect(w.raised).toEqual(['no_offer']);
+      });
+
+      it('ends the open item while the assessment is to be held again, not for a waiting claim alone', async () => {
+        const now = new Date('2026-11-25T16:00:00Z');
+        const pending = { outcome: WAITING, openItem: true, facts: written };
+        const w = windowWorld(now, pending);
+        expect(await w.step()).toBe('no_offer_withdrawn');
+        expect(w.withdrawn).toEqual([ENROLLMENT]);
+        expect(w.dues).toEqual([null]);
+        const claimed = windowWorld(now, { ...pending, heldAgain: false });
+        expect(await claimed.step()).toBe('none');
+        expect(claimed.withdrawn).toEqual([]);
+      });
     });
   });
 });

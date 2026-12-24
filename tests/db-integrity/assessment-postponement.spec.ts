@@ -15,7 +15,7 @@
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { randomBytes, randomUUID } from 'node:crypto';
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, onTestFinished } from 'vitest';
 
 import { addMinutes, addSeconds } from '../../packages/time/src/index.js';
 import {
@@ -70,6 +70,11 @@ let services: SessionsServices;
 /** The seeded values (`prisma/seed.ts`), read through a fixed reader. */
 const SEEDED: Record<string, unknown> = {
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
@@ -90,10 +95,14 @@ const SEEDED: Record<string, unknown> = {
   assessment_no_time_cancel_days: 3,
   // 006:T029 amended (B-FA lane k; FR-756's note): the «agreed» answer reads the offer's window.
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   admin_list_page_size: 50,
   repeated_absence_flag_count: 5,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
+/** 006:T079 (SRS DEC-183): an administrator limits the offer's time to 24 hours; it is open otherwise. */
+const LIMIT = 'programme_offer_limit_hours';
 const log = createLogger({ level: 'fatal' });
 const noLive: LivePublisher = { afterCommit: () => undefined };
 
@@ -383,7 +392,7 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
     programme_pay_rest_hours: 48,
   };
   const offerSettings: SettingsReader = {
-    read: async (key, schema) => schema.parse(OFFER_SETTINGS[key]),
+    read: async (key, schema) => schema.parse(key === LIMIT ? SEEDED[LIMIT] : OFFER_SETTINGS[key]),
   };
   const programmes = () =>
     createProgrammeServices({
@@ -481,7 +490,11 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
     expect(await stateOf(w)).toEqual({ state: 'offered', answer: 'refused', status: 'done' });
   });
 
-  it('ends the claim and its answer with the offer’s 24 h: neither taken after them, nothing written', async () => {
+  it('ends the claim and its answer with the offer’s limit of 24 h: neither taken after them, nothing written', async () => {
+    SEEDED[LIMIT] = 24;
+    onTestFinished(() => {
+      SEEDED[LIMIT] = 0;
+    });
     const late = await offerWorld(25);
     expect(await causeOf(claimBy(late.assessment, late.studentId))).toBe('not_held_window_passed');
 
@@ -565,6 +578,9 @@ describe('«الجلسة لم تتم» after the owner’s change (006:T029 amen
     expect(await windows.step(w.enrollmentId)).toBe('none');
     expect((await dueOf())?.getTime()).toBe(new Date(addMinutes(makeupEnds, 24 * 60)).getTime());
     at = new Date(addMinutes(makeupEnds, 25 * 60));
+    expect(await windows.step(w.enrollmentId)).toBe('none');
+    // 006:T079: open, the item comes by itself after the quiet days, from the make-up's end as well.
+    at = new Date(addMinutes(makeupEnds, 7 * 24 * 60 + 60));
     expect(await windows.step(w.enrollmentId)).toBe('no_offer_raised');
   });
 
@@ -694,8 +710,24 @@ describe('sessions.get’s notHeldClaimOpen agrees with the claim (006:T029, Q-p
         },
       );
 
-  // Review 3, L2-3: the offer's 24 h end before the claim's 48.
+  // 006:T079 (SRS DEC-183): while the offer's time is open, the claim's own 48 hours are its end.
+  it('is true to the claim’s own 48 h while the offer’s time is open, and the claim is admitted', async () => {
+    for (const [hoursAgo, taken] of [
+      [47, true],
+      [48, false],
+    ] as const) {
+      const w = await world(hoursAgo);
+      expect(await openOf(w.assessment, w.studentId)).toBe(taken);
+      expect(await admitted(w.assessment, w.studentId)).toBe(taken);
+    }
+  });
+
+  // Review 3, L2-3: the offer's limit of 24 h ends before the claim's 48.
   it('is true inside the offer’s 24 h and the claim is admitted; false from the 24th hour and the claim refused', async () => {
+    SEEDED[LIMIT] = 24;
+    onTestFinished(() => {
+      SEEDED[LIMIT] = 0;
+    });
     const inside = await world(23);
     expect(await openOf(inside.assessment, inside.studentId)).toBe(true);
     expect(await admitted(inside.assessment, inside.studentId)).toBe(true);

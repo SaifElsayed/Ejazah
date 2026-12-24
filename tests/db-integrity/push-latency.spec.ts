@@ -63,6 +63,7 @@ import {
   REQUEUE_AFTER_SETTING,
   REQUEUE_MAX_AGE_SETTING,
   sendReminder,
+  WAITING_PUSH_SETTING,
 } from '../../apps/api/src/jobs/send-reminder.js';
 import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
 import { createPushRecipients } from '../../apps/api/src/modules/identity/index.js';
@@ -74,6 +75,7 @@ import {
 } from '../../apps/api/src/modules/notifications/index.js';
 import {
   createSessionsServices,
+  scheduledStartOf,
   type SessionsServices,
   sessionsStore,
 } from '../../apps/api/src/modules/sessions/index.js';
@@ -144,6 +146,12 @@ const PLANNED: Readonly<Record<NotificationKind, number>> = {
   // 005:T047's two share the one writer and delivery measured above.
   certificate_name_requested: 0,
   programme_offer_received: 0,
+  // 006:T079's two too.
+  programme_offer_requested: 0,
+  programme_offer_late: 0,
+  // 005:T052's two too: `send-reminder.spec.ts` holds them.
+  session_teacher_waiting: 0,
+  session_student_waiting: 0,
 };
 const MILLISECONDS_PER_SECOND = 1000;
 const PUSH_TOKEN_COLUMN = 'device_push_tokens.token_encrypted';
@@ -154,6 +162,11 @@ const log = createLogger({ level: 'fatal' });
 /** The seeded values (`prisma/seed.ts`) the producers read, through a fixed reader. */
 const SEEDED: Record<string, unknown> = {
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
@@ -167,6 +180,7 @@ const SEEDED: Record<string, unknown> = {
   [REMINDER_OFFSETS_SETTING]: [1440, 15],
   [REQUEUE_AFTER_SETTING]: 5,
   [REQUEUE_MAX_AGE_SETTING]: 30,
+  [WAITING_PUSH_SETTING]: 2,
   // 004:T090: the move request's notice, lead, week and switch.
   ...MOVE_REQUEST_SEEDED,
 };
@@ -591,6 +605,8 @@ beforeAll(async () => {
     recipients: createPushRecipients({ database, cipher }),
     push,
     render: pushCopyRenderer({ ar: copyOf('ar'), en: copyOf('en') }),
+    settings: seeded,
+    sessionStartOf: (userId, sessionId) => scheduledStartOf(database, userId, sessionId),
     log: SILENT,
     clock,
   });

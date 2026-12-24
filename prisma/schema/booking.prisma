@@ -213,7 +213,15 @@ model Programme {
   enrollmentId   String         @id @map("enrollment_id") @db.Uuid
   state          ProgrammeState
   // The delivered assessment's end + `programme_offer_hours` (24); an extension adds 24 h (R-505).
+  // 006:T079 (SRS DEC-183): after it the offer is late, and may still be sent while its time is open.
   offerDueAt     DateTime?      @map("offer_due_at") @db.Timestamptz(6)
+  // 006:T079 (SRS DEC-183; ERD changelog row 135): after it no offer is accepted
+  // (`programme_offer_limit_hours`); NULL while its time is open.
+  offerClosesAt  DateTime?      @map("offer_closes_at") @db.Timestamptz(6)
+  // 006:T079: when the teacher was asked to write the offer, and when they were told it is late; each
+  // sent once for what the offer counts from.
+  offerAskedAt    DateTime?     @map("offer_asked_at") @db.Timestamptz(6)
+  offerRemindedAt DateTime?     @map("offer_reminded_at") @db.Timestamptz(6)
   // The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer
   // (R-505).
   payByAt        DateTime?      @map("pay_by_at") @db.Timestamptz(6)
@@ -243,6 +251,10 @@ model Programme {
   // 006:T024 (B-FA; SRS DEC-115, DEC-116; ERD changelog row 87, §15 rule 89): how the assessment
   // was taken; every programme before B-FA `paid`.
   assessmentKind     AssessmentKind    @default(paid) @map("assessment_kind")
+  // 006:T080 (SRS DEC-186; ERD changelog row 136, §15 rule 130): on a `none` one, the earlier
+  // programme of the pair and track whose paid assessment's fee is taken off this one's offer; at most
+  // one open or paid programme carries it (a partial unique in the migration).
+  feeFromEnrollmentId String?          @map("fee_from_enrollment_id") @db.Uuid
   // The free offer the assessment was taken on, set exactly when `free` (rule 89). A counted free
   // assessment is the student's programme on the open offer with no return.
   freeOfferId        String?           @map("free_offer_id") @db.Uuid
@@ -297,11 +309,14 @@ model Programme {
   enrollmentTrack Enrollment           @relation("ProgrammeTrack", fields: [enrollmentId, track], references: [id, snapshotTrack], onDelete: Restrict, onUpdate: Cascade)
   freeOffer       FreeAssessmentOffer? @relation(fields: [freeOfferId], references: [id], onDelete: Restrict)
   notHeldSession  Session?             @relation(fields: [notHeldSessionId], references: [id], onDelete: Restrict)
+  feeFrom         Programme?           @relation("ProgrammeFee", fields: [feeFromEnrollmentId], references: [enrollmentId], onDelete: Restrict)
+  feeCarriedBy    Programme[]          @relation("ProgrammeFee")
 
   // The `advance-programmes` sweep (R-508).
   @@index([state, nextDueAt])
   @@index([freeOfferId])
   @@index([notHeldSessionId])
+  @@index([feeFromEnrollmentId])
   // The redo's held time: the foreign key's plain index (ERD §14, FR-035).
   @@index([notHeldRequestedMakeupTimeId])
   @@map("programmes")
@@ -323,6 +338,9 @@ model ProgrammeRequest {
   // Set together on an approval or a decline (rule 81).
   decidedByAdminId String?                @map("decided_by_admin_id") @db.Uuid
   decidedAt        DateTime?              @map("decided_at") @db.Timestamptz(6)
+  // 006:T079 (SRS DEC-183): the student's report of a late offer, on a `no_offer` item only (rule
+  // 129); NULL on one the sweep opened by itself.
+  reportedAt       DateTime?              @map("reported_at") @db.Timestamptz(6)
   createdAt        DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
 

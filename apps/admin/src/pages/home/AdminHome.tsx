@@ -8,7 +8,9 @@
 // rates that wait for a decision and the currencies with no new rate, on their page's card; (FR-813)
 // and the paid orders whose pounds an administrator has to record, leading to those orders alone.
 // 004:T102 (decision 14): and every other queue that waits, in the side list's order and by its words,
-// 0 shown; the programmes' card opens the tab of its oldest item.
+// 0 shown; the programmes' card opens the tab of its oldest item. 002:T284 (SRS DEC-188): while one
+// device per account is off, a reminder above everything, with the way to its switch: it is off only
+// until Google Play's review is over, and goes away once it is turned on.
 import type { HomeExchangeRates, HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { useNavigate } from 'react-router';
 
@@ -106,6 +108,21 @@ export function AdminHome() {
         )
       ) : (
         <>
+          {answer.oneDevice === false ? (
+            <Banner icon={{ name: 'smartphone' }} tone="warning">
+              <span className="stack gap-2">
+                <strong>{t('admin.home.oneDeviceOff.title')}</strong>
+                <span>{t('admin.home.oneDeviceOff.text')}</span>
+                <span className="row">
+                  <TextLink
+                    label={t('admin.home.oneDeviceOff.open')}
+                    href="/settings"
+                    onPress={() => void navigate('/settings')}
+                  />
+                </span>
+              </span>
+            </Banner>
+          ) : null}
           <section className="section" aria-labelledby="home-queues">
             <h2 id="home-queues" className="group-label">
               {t('admin.home.openQueues')}

@@ -965,6 +965,75 @@ describe('AdminUsers: the record’s linked sign-ins (R1 T207)', () => {
   });
 });
 
+// 002:T285 (SRS FR-ADMIN-23, DEC-190): every account that is not deleted offers «تسجيل الخروج من كل
+// الأجهزة», which says whom it is for, asks for a reason, and is sent once under its key.
+describe('AdminUsers: signing a person out of every device (002:T285)', () => {
+  const words = (part: string) => `admin.users.record.signOutEverywhere.${part}` as MessageKey;
+  const NAME = 'عبد الله حسن';
+
+  function openRecord(userId: string = U1) {
+    const base = fakeApi();
+    const api = { ...base, users: { ...base.users, signOutEverywhere: mutation() } };
+    api.users.signOutEverywhere.mutate.mockResolvedValue(undefined);
+    const { view } = open(api as unknown as ReturnType<typeof fakeApi>, `/users?user=${userId}`);
+    return { view, api };
+  }
+
+  async function dialogOf(t: Translate = ar) {
+    const panel = await record(t);
+    fireEvent.click(await panel.findByRole('button', { name: t(words('button')) }));
+    const heading = await screen.findByRole('heading', {
+      level: 2,
+      name: t(words('dialogTitle'), { name: NAME }),
+    });
+    return within(heading.closest('section.dialog') as HTMLElement);
+  }
+
+  it('says whom it is for and what it does, the reason held mandatory, in both languages', async () => {
+    await inBothLocales(
+      () => openRecord(),
+      async (t) => {
+        const panel = await record(t);
+        expect(await panel.findByText(t(words('note')))).toBeTruthy();
+        const dialog = await dialogOf(t);
+        expect(dialog.getByText(t(words('effect')))).toBeTruthy();
+        const confirm = dialog.getByRole('button', { name: t(words('confirm')) });
+        expect((confirm as HTMLButtonElement).disabled).toBe(true);
+      },
+    );
+  });
+
+  it('sends the person, the trimmed reason and a key, says it is done and reads again', async () => {
+    const { api } = openRecord();
+    const dialog = await dialogOf();
+    const reads = api.users.get.query.mock.calls.length;
+    fireEvent.change(dialog.getByLabelText(ar(words('reasonLabel'))), {
+      target: { value: ' رُفض دخوله من جهاز آخر ' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: ar(words('confirm')) }));
+    await waitFor(() =>
+      expect(api.users.signOutEverywhere.mutate).toHaveBeenCalledWith({
+        targetUserId: U1,
+        reason: 'رُفض دخوله من جهاز آخر',
+        idempotencyKey: expect.any(String),
+      }),
+    );
+    expect(await screen.findByText(ar(words('done')))).toBeTruthy();
+    await waitFor(() => expect(api.users.get.query.mock.calls.length).toBeGreaterThan(reads));
+  });
+
+  it('is offered on a teacher’s record, and not on a deleted account’s', async () => {
+    const teacherView = openRecord(U2);
+    expect(
+      await (await record(ar)).findByRole('button', { name: ar(words('button')) }),
+    ).toBeTruthy();
+    teacherView.view.unmount();
+    openRecord(U3);
+    const panel = await record(ar);
+    expect(panel.queryByRole('button', { name: ar(words('button')) })).toBeNull();
+  });
+});
+
 // L3-2 of the third review (the owner's choice of 2026-12-23): the record says that an account has a
 // profile photo and never draws it; «عرض» opens one short-lived link after a written reason, «إزالة»
 // takes the photo off after one, and says what the person sees.

@@ -9,6 +9,7 @@ import {
   createFreeOfferAdmin,
 } from '../../apps/api/src/modules/booking/index.js';
 import {
+  assessmentFeeKeptOf,
   paidAdditionsOf,
   payableProgrammeOrderAmong,
 } from '../../apps/api/src/modules/payments/index.js';
@@ -113,6 +114,8 @@ export async function seedWorld() {
     programmeOrders: payableProgrammeOrderAmong,
     countries: payableCountriesOver(countries, log),
     quotes,
+    // 006:T080: as `main.ts` binds it.
+    feeKept: assessmentFeeKeptOf,
   } as never);
   /** «احجز مجددًا» from Egypt, with no assessment: its enrollment. */
   async function bookAgain(s: Person, on: ProgrammeTeacher): Promise<string> {

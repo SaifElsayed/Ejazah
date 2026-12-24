@@ -651,6 +651,11 @@ export const exemptProcedures: readonly Exemption[] = [
   { path: 'auth.email.verifySignUpCode', reason: SIGN_IN },
   { path: 'auth.providerNonce', reason: SIGN_IN },
   { path: 'auth.refresh', reason: SIGN_IN },
+  // 002:T285 (SRS DEC-190): the open device's question, its answer, and the sign-in waiting for it.
+  { path: 'auth.signInRequest.answer', reason: OWN_ACCOUNT },
+  { path: 'auth.signInRequest.cancel', reason: SIGN_IN },
+  { path: 'auth.signInRequest.pending', reason: OWN_ACCOUNT },
+  { path: 'auth.signInRequest.wait', reason: SIGN_IN },
   { path: 'auth.signInWithProvider', reason: SIGN_IN },
   { path: 'auth.signOut', reason: SIGN_IN },
   {

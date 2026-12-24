@@ -110,6 +110,7 @@ describe('programmes.decide (006:T021)', () => {
       'offer_sent',
       'reason_required',
       'makeup_pending',
+      'dispute_open',
       'sessions_pending',
       'charge_answered',
     ]);

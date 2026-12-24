@@ -173,6 +173,13 @@ interval operations added to `packages/time` (R-TIME-1: instant arithmetic lives
 5. **Outcome** (FR-444, SRS §3.7.5's table): an outage window overlapping [start, end] → `provider_outage`; else both
    joined and simultaneous ≥ ⌈`attendance_threshold_pct` × length⌉ → `done`; both joined below it → `under_threshold`;
    only the teacher → `student_no_show`; only the student → `teacher_no_show`; neither → `both_no_show`.
+   *(Amended 2026-12-23, SRS DEC-189, T109.)* In order, the first that holds: an outage → `provider_outage`;
+   simultaneous ≥ the threshold's seconds → `done`, whenever each entered; both entered by start + `join_window_minutes`
+   and simultaneous ≥ `minimum_connection_seconds` → `done`; the teacher entered in time and connected at start +
+   `join_window_minutes` + `attendance_wait_minutes` (a gap under `minimum_connection_seconds` over that second counts as
+   connected) → `student_no_show`, or `done` where the student was so too; else the student joined (3) →
+   `teacher_no_show`, however early they left; else `both_no_show`. `attendanceStandingOf` reads the same rules at an
+   instant of a running session for `sessions.get`'s `attendance`.
 
 Ties at one second (LiveKit's resolution), within one connection: a `left` closes an interval already open on that
 connection, a `joined` in the same second then reopening it (a reconnect, with no gap); otherwise the `joined` opens it

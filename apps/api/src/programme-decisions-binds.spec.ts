@@ -72,3 +72,13 @@ describe('the charge_unknown decision’s payments entries, bound in the API (00
     }
   });
 });
+
+// 006:T079 (SRS DEC-183): left out of one, a case opens for a fee refunded whole, or the panel says so.
+describe('whether the assessment’s fee still stands, bound in the API (006:T079)', () => {
+  it('main.ts hands payments’ answer to the decision and to the page it is taken on', () => {
+    const [decisions] = callsOf('main.ts', 'booking', 'createProgrammeDecisions');
+    expect(decisions?.get('feeStands')).toBe('payments.assessmentFeeStandsOf');
+    const [reads] = callsOf('main.ts', 'booking', 'createProgrammeAdminReads');
+    expect(reads?.get('payments')).toContain('feeStands: payments.assessmentFeeStandsOf');
+  });
+});

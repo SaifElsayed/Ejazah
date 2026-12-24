@@ -136,6 +136,8 @@ export const idempotentProcedures = [
   // 006:T029 (SRS DEC-118's note): the student's end of an assessment that will not happen.
   'programme.noSuitableTime',
   'programme.requestRefund',
+  // 006:T079 (SRS DEC-183): the student's report of a late offer, in its own transaction (run).
+  'programme.reportLateOffer',
   // 006:T028 (B-FA; SRS DEC-116; FR-754, FR-761): the teacher's renewal switch and the student's
   // later recitation package with the same teacher, each in its own transaction (run). B-FA lane r2
   // (2026-12-01, the owner's «لا انا عايز زر التجديد يكون لكل اشتراك»): the switch per enrollment,
@@ -175,6 +177,9 @@ export const idempotentProcedures = [
   // L3-2 of the third review: an administrator takes a profile photo off, on the kind's transaction
   // (runOn), as `users.removeSignInIdentity` is.
   'users.removePhoto',
+  // 002:T285 (SRS DEC-190): an administrator signs a person out of every device, on the kind's
+  // transaction (runOn), as `users.removeSignInIdentity` does.
+  'users.signOutEverywhere',
   // 004:T090 (R3; the owner's B1 (a1) of 2026-12-14): an administrator's withdrawal of a move request
   // and its return to the weekly count, on the kind's transaction (runOn).
   'sessions.moveRequests.withdraw',

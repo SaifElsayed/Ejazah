@@ -6,6 +6,8 @@
 // approve or extend; a `charge_unknown` approve or extend only, with no «confirm paid» (a payment is
 // confirmed only by the gateway, R-HONEST-1, ADR 0026). Each decision with its effects, one line
 // each. A refused decision or reopen by its cause (`CONFLICT` with one of the contract's refusals),
+// 006:T079 (SRS DEC-183): a `no_offer` item says who raised it (the student's report, or the days with
+// neither), whether the offer may still come, and that closing it gives the paid fee back.
 // `NOT_FOUND`, and `RATE_LIMITED` with when to try again through T058's `errorMessageKey`, which
 // keeps the generic words for any other failure.
 import type {
@@ -88,14 +90,30 @@ export const REQUEST_STATUS: Readonly<
   extended: { label: 'admin.programme.requestStatus.extended', tone: 'neutral' },
 };
 
-/** Why an open item opened, in its own words. */
-export const WHY_OPENED: Readonly<Record<Kind, MessageKey | null>> = {
-  stop: 'admin.programme.why.stop',
-  refusal: null,
-  no_offer: 'admin.programme.why.noOffer',
-  pay_blocked: 'admin.programme.why.payBlocked',
-  charge_unknown: 'admin.programme.why.chargeUnknown',
+const WHY_OPENED: Readonly<Record<Exclude<Kind, 'no_offer'>, readonly MessageKey[]>> = {
+  stop: ['admin.programme.why.stop'],
+  refusal: [],
+  pay_blocked: ['admin.programme.why.payBlocked'],
+  charge_unknown: ['admin.programme.why.chargeUnknown'],
 };
+
+/** Why an open item opened, in its own words; a `no_offer` one also whether the offer may still come. */
+export function whyOpened(request: ProgrammeRequestItem): readonly MessageKey[] {
+  if (request.kind !== 'no_offer') return WHY_OPENED[request.kind];
+  if (request.assessmentHeld === false) return ['admin.programme.why.noOfferNotHeld'];
+  return [
+    request.reportedAt === undefined
+      ? 'admin.programme.why.noOffer'
+      : 'admin.programme.why.noOfferReported',
+    ...(request.offerStillOpen === undefined
+      ? []
+      : [
+          request.offerStillOpen
+            ? ('admin.programme.why.offerStillOpen' as const)
+            : ('admin.programme.why.offerTimeOver' as const),
+        ]),
+  ];
+}
 
 /** The setting whose hours an extension gives (admin-surface.md `programmes.decide`). */
 export type ExtendSetting = 'programme_offer_hours' | 'programme_pay_rest_hours';
@@ -199,6 +217,14 @@ export function feeOf({
     : 'paid';
 }
 
+const FEE_ON_CLOSE: Readonly<Record<NonNullable<ProgrammeRequestItem['feeOnClose']>, MessageKey>> =
+  {
+    returns: 'admin.programme.effects.fee.returns',
+    asked_back: 'admin.programme.effects.fee.askedBack',
+    kept: 'admin.programme.effects.fee.missed',
+    awaits_ruling: 'admin.programme.effects.fee.awaitsRuling',
+  };
+
 /** What approving a refusal or a lapsed offer does to the assessment's fee; nothing without one. */
 function feeEffect(
   programme: ProgrammeDetail,
@@ -209,15 +235,15 @@ function feeEffect(
       return ['admin.programme.effects.fee.free'];
     case 'refunded':
       return ['admin.programme.effects.fee.refunded'];
+    // 006:T080 (SRS DEC-186): booked again, it may carry an earlier assessment's fee, which stays.
     case 'none':
-      return [];
-    // A `pay_blocked` item carries no `assessmentHeld`: its offer was sent after the assessment.
+      return request.kind === 'no_offer' && programme.feeFromEnrollmentId !== undefined
+        ? ['admin.programme.effects.fee.carried']
+        : [];
+    // A `pay_blocked` item's offer was sent after the assessment: the fee is the teacher's part.
     case 'paid':
-      return [
-        request.assessmentHeld === false
-          ? 'admin.programme.effects.fee.notHeld'
-          : 'admin.programme.effects.fee.held',
-      ];
+      if (request.kind === 'pay_blocked') return ['admin.programme.effects.fee.held'];
+      return request.feeOnClose === undefined ? [] : [FEE_ON_CLOSE[request.feeOnClose]];
   }
 }
 
@@ -243,6 +269,7 @@ const DECIDE_REFUSED: Readonly<Record<ProgrammesDecideRefusal, MessageKey>> = {
   offer_sent: 'admin.programme.decide.refused.offerSent',
   reason_required: 'admin.programme.decide.refused.reasonRequired',
   makeup_pending: 'admin.programme.decide.refused.makeupPending',
+  dispute_open: 'admin.programme.decide.refused.disputeOpen',
   sessions_pending: 'admin.programme.decide.refused.sessionsPending',
   charge_answered: 'admin.programme.decide.refused.chargeAnswered',
 };

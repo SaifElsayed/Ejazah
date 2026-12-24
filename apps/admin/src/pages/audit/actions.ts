@@ -102,6 +102,8 @@ export const ACTION_TEXT: Readonly<Record<string, MessageKey>> = {
   'user.deletion_cancelled_by_admin': 'admin.audit.actions.userDeletionCancelledByAdmin',
   // R1 T207: an administrator removes a linked sign-in.
   'user.sign_in_identity_removed': 'admin.audit.actions.userSignInIdentityRemoved',
+  // 002:T285: an administrator signs a person out of every device.
+  'user.signed_out_everywhere': 'admin.audit.actions.userSignedOutEverywhere',
   // L3-2 of the third review: an administrator opens a profile photo, or takes it off.
   'user.photo_viewed': 'admin.audit.actions.userPhotoViewed',
   'user.photo_removed': 'admin.audit.actions.userPhotoRemoved',

@@ -7,6 +7,7 @@ export { openEnrollment } from './components/StudentList';
 // 003:T140 B2 (the owner's (ب) of 2026-12-13): «كل الحلقات» and a past session's page, for its route.
 export {
   openOffer,
+  TEACHER_OFFER_ROUTE,
   TeacherEnrollment,
   TeacherEnrollmentSessions,
 } from './screens/TeacherEnrollment';

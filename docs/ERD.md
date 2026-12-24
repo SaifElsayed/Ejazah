@@ -126,7 +126,7 @@ A device's session: its refresh token as a hash, rotation, revocation (FR-AUTH-7
 | refreshed_at | timestamptz, nullable | The last rotation |
 | expires_at | timestamptz | Absolute: issue plus `session_refresh_ttl_days`; never extended |
 | revoked_at | timestamptz, nullable | |
-| revoked_reason | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action, nullable | |
+| revoked_reason | enum sign_out · reuse_detected · password_reset · account_deleted · account_suspended · account_banned · admin_action · signed_in_elsewhere, nullable | `signed_in_elsewhere`: ended by a sign-in on another device while `one_device_enabled` is on (002:T284; since 002:T285 an open device is asked first, and that question is kept in Redis, never here). `admin_action`: also an administrator's sign-out of every device (002:T285) |
 | created_at / updated_at | timestamptz | |
 
 No `deleted_at`: a session is a credential, destroyed, not a record kept from view; the application role keeps DELETE. Rows are purged by `purge-expired-sessions`: an expired row at once, a revoked row after `session_purge_after_days`, kept that long for reuse detection (research R-118 of Phase 1).
@@ -515,7 +515,10 @@ One row per programme, keyed by the `ijazah_track` enrollment its assessment cre
 |---|---|---|
 | enrollment_id | uuid | PK, FK → enrollments |
 | state | enum awaiting_offer · offered · active · paused · closed | `programme_state` |
-| offer_due_at | timestamptz, nullable | The delivered assessment's end + `programme_offer_hours` (24); an extension adds 24 h (R-505) |
+| offer_due_at | timestamptz, nullable | The delivered assessment's end + `programme_offer_hours` (24); an extension adds 24 h (R-505) *(2026-12-23, SRS DEC-183: after it the offer is late, and may still be sent while its time is open)* |
+| offer_closes_at | timestamptz, nullable | After it no offer is accepted: the delivered assessment's end, or the last extension, + `programme_offer_limit_hours`; NULL while the time is open (0) (SRS DEC-183; 006:T079; changelog row 135) |
+| offer_asked_at / offer_reminded_at | timestamptz, nullable | When the teacher was asked to write the offer, and when they were told it is late; each once for what the offer counts from (SRS DEC-183; changelog row 135) |
+| fee_from_enrollment_id | uuid, nullable | FK → programmes. On a programme with no assessment, the earlier programme of the pair on the track whose paid assessment’s fee is taken off this one’s offer; written at the booking, or at the offer where none was free before; never changed after the offer (§15 rule 130; SRS DEC-186; 006:T080; changelog row 136) |
 | pay_by_at | timestamptz, nullable | The spec's «pay_by»: the offer's time + `programme_pay_rest_hours` (48), set at the offer (R-505) |
 | level / readiness / expected_length | text, nullable | The teacher's words at the offer, 1 to 500 characters, not blank (§15 rule 78). *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97: dropped, their words moved into `assessment_notes`.)* |
 | assessment_notes | text, nullable | *(Built 2026-12-15, R4, 006:T049; changelog row 118: the pair's text is `assessment_notes` below, and this column the copy sent with this offer, never changed after it; what the student reads of it while the pair's text is hidden is said there.)* *(Planned 2026-12-13, R0, the redesign's record; changelog row 110; `specs/006-programme/tasks.md` T049.)* The notes move to the student–teacher pair on a track, kept and edited by the teacher at any time, always readable by the student; T049's migration copies each pair's latest offer's notes there, and this column keeps the offer's copy as sent. *(2026-12-03, SRS DEC-128; 006:T046; changelog row 97.)* The teacher's «ملاحظات التقييم» at the offer, replacing the three columns above: 1 to 1,000 characters, not blank (§15 rule 101); NULL before the offer, required by the offer's contract. Seen by the teacher, the student in the offer and an administrator. The pair's last notes, prefilled in an offer booked again, are those of the pair's programme on the same `track` with the latest `offered_at` whose notes are set (the owner's (a), `owner-decisions.md` §I 51) |
@@ -589,6 +592,7 @@ An item for an administrator on a programme (R-513, I-2 (a), FR-706b). Owned by 
 | status | enum open · approved · declined · withdrawn · extended | `programme_request_status`; `extended` only on a `no_offer` or `pay_blocked` item (§15 rule 80). One open item per enrollment and kind (§15 rule 79) |
 | decided_by_admin_id | FK → admin_users, nullable | Set with `decided_at`, on every approval and decline (§15 rule 81); plain index |
 | decided_at | timestamptz, nullable | |
+| reported_at | timestamptz, nullable | The student's report of a late offer, on a `no_offer` item only (§15 rule 129); NULL on one the sweep opened by itself (SRS DEC-183; changelog row 135) |
 | created_at / updated_at | timestamptz | |
 
 Indexed on (`status`, `created_at`) for the administrators' queue.
@@ -645,7 +649,7 @@ One row per request to change a weekly time: a mid-subscription swap (either par
 | state | enum time_request_state (open · accepted · refused · withdrawn · expired · cancelled) | `refused` also for every automatic closing (the enrollment's end, a final ban, the renewal switch turned off, the proposed time deactivated); `expired` unanswered in the window; `cancelled` by an administrator |
 | answer_due_at | timestamptz, nullable | The end of the window to answer (§3.14); a party's suspension pauses it and the restore restarts it in full (SRS DEC-125) |
 | paused_at | timestamptz, nullable | When a suspension paused the window, while paused |
-| is_counted | boolean, default true | Whether it counts toward its sender's requests before the wait; false for a withdrawal within the grace minutes (SRS DEC-125) |
+| is_counted | boolean, default true | Whether it counts toward its sender's requests before the wait; false for a withdrawal within the grace minutes (SRS DEC-125) and, since 2026-12-23, for one `expired` with nobody's answer (SRS DEC-191) |
 | closed_at | timestamptz, nullable | Set exactly once the request is no longer open (§15 rule 98) |
 | close_cause | enum time_request_close_cause, nullable | *(2026-12-03, 006:T042; owner-decisions §H 59 (2).)* Why it closed: `accepted`, `refused_by_receiver`, `withdrawn`, `expired`, `cancelled_by_admin`, or an automatic close (`closed_enrollment_ended`, `closed_time_inactive`, `closed_renewal_off`, `closed_at_renewal`); written at every close, agreeing with `state` (§15 rule 103); NULL on the rows closed before changelog row 99 |
 | undone_at / undo_cause | timestamptz / enum time_request_undo_cause (removed_by_student · returned_by_request), nullable | *(2026-12-03, 006:T042, B-MW finding 3 (a1); owner-decisions §H 63 (1).)* An accepted next-month change undone: the student's next-month removal of the time it added (a `next_add`'s, or a `next_swap`'s new time) before the renewal opens; set together, once, only on an accepted `next_add` or `next_swap` (§15 rule 105); the row stays `accepted` with its `closed_at` and `close_cause`; every reader of the accepted next-month changes leaves it out; not counted again and logged (`next_change_undone`); NULL on every existing row. *(2026-12-03, §H 67; changelog row 101.)* `returned_by_request`: a `next_swap` undone when the Teacher accepts the Student's `next_return` naming it; its old time renews and its new time is freed; only on a `next_swap` (§15 rule 105 as amended) |
@@ -1164,6 +1168,8 @@ Backs both push delivery and the notification centre (FR-NOTIF-1/2).
 
 **Re-pointed 2026-11-17 (Phase 4, `specs/005-certification` R-406; SRS DEC-70, DEC-71; changelog row 50).** v1.0 sends seven kinds, all already in `type`: `session_reminder`, `cancellation_requested`, `cancellation_request_accepted`, `cancellation_request_declined`, `payment_confirmed`, `payment_failed`, `payment_expired`. So v1.0 runs no enum migration. The twelve members of ADR 0021 and the fourteen of Phase 3 named above (changelog rows 2, 22, 27 and 30) are named here only; their enum migration moves to v1.1 with the notification centre (`specs/005-certification/tasks.md` T029).
 
+**Amended 2026-12-24 (005:T052; SRS DEC-192; changelog row 138).** `type` gains, at its end, `session_teacher_waiting` (to the student) and `session_student_waiting` (to the teacher): the other party waits in the session's room, told once a session. A push only: the notification centre's queries leave both out.
+
 ### `session_reminders`
 
 Phase 4 (2026-11-17, `specs/005-certification/data-model.md`; R-407; changelog row 48). The reminder sweep's record: each (session, user, offset) is reminded once, and a run after downtime catches up. Owned by `notifications`. The sweep reads `sessions` through §14's `sessions (scheduled_end_at) WHERE status = 'scheduled'` index, so this table adds no index beyond its key and its foreign keys'.
@@ -1172,8 +1178,8 @@ Phase 4 (2026-11-17, `specs/005-certification/data-model.md`; R-407; changelog r
 |---|---|---|
 | session_id | FK → sessions | Primary key (`session_id`, `user_id`, `offset_minutes`) |
 | user_id | FK → users | |
-| offset_minutes | int | One of the setting `reminder_offsets_minutes` |
-| notification_id | FK → notifications | The `session_reminder` notification it recorded |
+| offset_minutes | int | One of the setting `reminder_offsets_minutes`; 0 for the one push that the other party waits in the session (005:T052, changelog row 138) |
+| notification_id | FK → notifications | The `session_reminder` notification it recorded, or the waiting push's (offset 0) |
 | created_at | timestamptz | |
 
 ## 12. Admin and platform kernel
@@ -1633,6 +1639,10 @@ Rules that must hold even if application code is buggy — so they live in the s
 127. `programmes`: the four `not_held_requested_*` columns all NULL or all set, set only where `not_held_at` is — check `programmes_not_held_requested_time_check` (changelog row 133).
 
 128. `chat_messages`: `attachment_size_bytes` NULL, or above zero with `attachment_key` set — check `chat_messages_attachment_size_check`; so the purge nulls the size before the key is cleared (changelog row 134).
+
+129. `programme_requests`: `reported_at` set only on a `no_offer` item — check `programme_requests_reported_check` (changelog row 135).
+
+130. `programmes`: `fee_from_enrollment_id` set only where `assessment_kind = 'none'`, never its own — check `programmes_fee_from_check`; and at most one programme that is not `closed`, or whose `payment_plan` is set (it was paid), names each — partial unique index `programmes_fee_from_once_key`, so an assessment’s fee is deducted once (changelog row 136).
 
 Rule 10 is the one to appreciate: the guarantee that a person, a lesson, a purchase, a certificate or an administrator's action cannot be destroyed stops being a code-review item and becomes physics.
 
@@ -2204,3 +2214,7 @@ Amended on 2026-12-22 by batch DC-B's migrations commit (`specs/002-identity/tas
 | 132 | §2 `teacher_profiles.years_teaching`; §15 rule 126 | `20261222100000_years_teaching` (T248) |
 | 133 | §5 `programmes.not_held_requested_makeup_time_id` (FK `makeup_times` RESTRICT, plain index), `not_held_requested_date_local`, `not_held_requested_start_time_local`, `not_held_requested_timezone`; §15 rule 127 | `20261222100100_redo_held_time` (T247) |
 | 134 | §6 `chat_messages.attachment_size_bytes`, nulled by the purge; §15 rule 128 | `20261222100200_chat_attachment_size` (T242) |
+| 135 | §5 `programmes.offer_closes_at`, `offer_asked_at`, `offer_reminded_at`; `programme_requests.reported_at`; §10 `notifications.type` gains `programme_offer_requested` and `programme_offer_late`, at the end; §15 rule 129. Every column nullable and NULL on every existing row | `20261223100000_open_offer` (006:T079) |
+| 136 | §5 `programmes.fee_from_enrollment_id`, nullable and NULL on every existing row, its foreign key and index; §15 rule 130 | `20261223200000_fee_carried` (006:T080) |
+| 137 | §2 `user_sessions.revoked_reason` gains `signed_in_elsewhere`, at the end; no row rewritten | `20261223210000_signed_in_elsewhere` (002:T284) |
+| 138 | §11 `notifications.type` gains `session_teacher_waiting` and `session_student_waiting`, at the end; `session_reminders.offset_minutes` may be 0, the push that the other party waits. No row rewritten | `20261224100000_party_waiting` (005:T052) |

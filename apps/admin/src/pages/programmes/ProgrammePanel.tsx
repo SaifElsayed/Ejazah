@@ -12,7 +12,8 @@
 // setting, or the setting named when they cannot be read). Where the assessment was not held (an
 // open `no_offer` item's, or a closed programme's with no `assessment` release): the fee unreleased,
 // the fee the student's, the fee's order, and the button that opens a compensation case for the
-// student, the party locked (Q-8 (b)); no case opens by itself, a decision included. 006:T072 (V14):
+// student, the party locked (Q-8 (b)); 006:T079 (SRS DEC-183): closing the request with no offer opens
+// the fee's refund case by itself. 006:T072 (V14):
 // that is a paid assessment; a free one's chance is to be returned, said on an open `no_offer` item
 // only (a closed free programme never has a release, so the flag proves nothing there), and a
 // refunded one says so with its order, neither with a case. The owner's
@@ -73,7 +74,7 @@ import {
   REQUEST_STATUS,
   offerTimeText,
   reopenFailureIn,
-  WHY_OPENED,
+  whyOpened,
 } from './words';
 
 export interface ProgrammePanelProps {
@@ -138,6 +139,10 @@ function ProgrammeRecord({
     (request) => request.kind === 'no_offer' && request.assessmentHeld === false,
   );
   const notHeld = programme.assessmentHeld === false || openNotHeld;
+  // 006:T079 (SRS DEC-183): while a missing offer waits for the decision, its own line says what becomes
+  // of the fee; a case is opened by hand only where the close would give the fee back.
+  const openNoOffer = open.find((request) => request.kind === 'no_offer');
+  const feeGoesBack = openNoOffer === undefined || openNoOffer.feeOnClose === 'returns';
   const fee = feeOf(programme);
   const assessmentOrder = programme.orders.find(
     (order) => order.kind === 'assessment' && (fee !== 'refunded' || order.status === 'refunded'),
@@ -267,15 +272,19 @@ function ProgrammeRecord({
             {assessmentOrder === undefined ? null : (
               <AssessmentFee paymentId={assessmentOrder.paymentId} />
             )}
-            <p className="text-callout">{t('admin.programme.compensation.feeIsStudents')}</p>
+            {feeGoesBack ? (
+              <p className="text-callout">{t('admin.programme.compensation.feeIsStudents')}</p>
+            ) : null}
             <span className="row wrap gap-2">
               {assessmentOrder === undefined ? null : <OrderLink order={assessmentOrder} />}
-              <Button
-                label={t('admin.programme.compensation.open')}
-                icon={{ name: 'scale' }}
-                variant="secondary"
-                onPress={() => setCompensating(true)}
-              />
+              {feeGoesBack ? (
+                <Button
+                  label={t('admin.programme.compensation.open')}
+                  icon={{ name: 'scale' }}
+                  variant="secondary"
+                  onPress={() => setCompensating(true)}
+                />
+              ) : null}
             </span>
           </section>
         ) : null}
@@ -452,7 +461,6 @@ function RequestItem({
   const t = useT();
   const status = REQUEST_STATUS[request.status];
   const isOpen = request.status === 'open';
-  const why = WHY_OPENED[request.kind];
   const reasonLabel: MessageKey | null =
     request.kind === 'stop'
       ? 'admin.programme.detail.stopReason'
@@ -467,6 +475,9 @@ function RequestItem({
       </span>
       <span className="row wrap gap-2 text-caption tone-muted">
         <span>{t('admin.programme.row.openedAt', { date: at(request.createdAt) })}</span>
+        {request.reportedAt === undefined ? null : (
+          <span>{t('admin.programme.row.reportedAt', { date: at(request.reportedAt) })}</span>
+        )}
         {request.decidedAt === undefined ? null : (
           <span>{t('admin.programme.detail.decidedAt', { date: at(request.decidedAt) })}</span>
         )}
@@ -476,7 +487,11 @@ function RequestItem({
           items={[{ label: t(reasonLabel), value: <UserText>{request.reason}</UserText> }]}
         />
       )}
-      {isOpen && why !== null ? <p className="text-callout">{t(why)}</p> : null}
+      {(isOpen ? whyOpened(request) : []).map((why) => (
+        <p key={why} className="text-callout">
+          {t(why)}
+        </p>
+      ))}
       {isOpen && request.kind === 'pay_blocked' && payeeVerifiedNow !== null ? (
         <p className="text-callout">
           {t(

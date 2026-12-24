@@ -78,6 +78,27 @@ describe('teacherProgrammeViewOf', () => {
     expect(teacherProgrammeViewOf(programme({ offerTerms: null })).offerForm).toBe(false);
   });
 
+  // 006:T079 (SRS DEC-183): the offer's time is open unless an administrator sets it a limit.
+  it('the offer’s time: nothing before it is late, «late» after, its limit where one is set', () => {
+    const before = new Date('2026-11-20T18:29:59.000Z');
+    const after = new Date('2026-11-20T18:30:01.000Z');
+    const closes = '2026-11-22T18:30:00.000Z';
+    expect(teacherProgrammeViewOf(programme(), before).offerTime).toBeNull();
+    expect(teacherProgrammeViewOf(programme(), after).offerTime).toBe('late');
+    expect(teacherProgrammeViewOf(programme({ offerDueAt: null }), after).offerTime).toBeNull();
+    for (const now of [before, after]) {
+      expect(teacherProgrammeViewOf(programme({ offerClosesAt: closes }), now).offerTime).toEqual({
+        by: closes,
+      });
+    }
+  });
+
+  it('closed: the due instant passed and no terms, so the administration decides', () => {
+    const after = new Date('2026-11-20T18:30:01.000Z');
+    expect(teacherProgrammeViewOf(programme({ offerTerms: null }), after).offerClosed).toBe(true);
+    expect(teacherProgrammeViewOf(programme(), after).offerClosed).toBe(false);
+  });
+
   it('no offer form when not awaiting_offer', () => {
     for (const state of ['offered', 'active', 'paused', 'closed'] as const) {
       expect(teacherProgrammeViewOf(programme({ state, offer: OFFER })).offerForm).toBe(false);

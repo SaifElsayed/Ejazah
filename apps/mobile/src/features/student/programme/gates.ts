@@ -150,23 +150,32 @@ export interface AssessmentTaken {
 }
 
 /**
- * What the page awaiting the offer says (deep review 3, L2-4): the teacher is `late` once the due
- * instant has passed, whatever came before; else booked `again` with no assessment, the assessment
- * `missed` by the student, or `held`; `plain` where no session says how it ended (a dispute, a review).
+ * What the page awaiting the offer says (deep review 3, L2-4; 006:T079, SRS DEC-183): `closed` once
+ * the limit an administrator set has passed; `reported` once the student reported the late offer;
+ * `late` from the server's instant on, when they may; whatever came before. Else booked `again` with no
+ * assessment, the assessment `missed` by the student, or `held`; `plain` where no session says how it
+ * ended (a dispute, a review).
  */
-export type AwaitingLine = 'late' | 'again' | 'missed' | 'held' | 'plain';
+export type AwaitingLine = 'closed' | 'reported' | 'late' | 'again' | 'missed' | 'held' | 'plain';
 
 export function awaitingLineOf(
   {
     offerDueAt,
+    offerClosesAt,
+    offerReport,
     assessmentKind,
-  }: Pick<ProgrammeGetOutput, 'assessmentKind'> & {
+  }: Pick<ProgrammeGetOutput, 'assessmentKind' | 'offerClosesAt' | 'offerReport'> & {
     readonly offerDueAt: string;
   },
   assessment: AssessmentTaken | null,
   now: Date,
 ): AwaitingLine {
-  if (secondsUntil(offerDueAt, now) === 0) return 'late';
+  const passed = (instant: string) => secondsUntil(instant, now) === 0;
+  if (offerClosesAt !== undefined && passed(offerClosesAt)) return 'closed';
+  // An assessment that ended with nothing to offer on takes no report: the administration's.
+  if (offerReport === undefined && passed(offerDueAt)) return 'closed';
+  if (offerReport?.reportedAt != null) return 'reported';
+  if (offerReport !== undefined && passed(offerReport.from)) return 'late';
   if (assessmentKind === 'none') return 'again';
   if (assessment === null) return 'plain';
   return assessment.missed ? 'missed' : 'held';

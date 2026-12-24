@@ -239,6 +239,8 @@ describe('the programme as the offer reads it (006:T007)', () => {
         // 006:T028 (rule d): the track, the assessment's kind and the booking.
         track: 'ijazah_track',
         assessmentKind: 'paid',
+        // 006:T080 (rule d): the earlier enrollment whose fee it carries.
+        feeFromEnrollmentId: null,
         // 006:T060 (rule d): the programme's rates, the teacher's expected share's.
         teacherSharePercent: 70,
         assessmentTeacherPercent: 60,
@@ -277,6 +279,7 @@ describe('the programme as the offer reads it (006:T007)', () => {
       state: 'awaiting_offer',
       track: 'ijazah_track',
       assessmentKind: 'paid',
+      feeFrom: null,
       bookedAt: null,
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 60, halfReleasePercent: 25 },
       bookedPrices: { m30_usd_cents: 400, m45_usd_cents: 500, m60_usd_cents: 600 },
@@ -288,6 +291,8 @@ describe('the programme as the offer reads it (006:T007)', () => {
         state: true,
         track: true,
         assessmentKind: true,
+        // 006:T080 (rule d).
+        feeFromEnrollmentId: true,
         teacherSharePercent: true,
         assessmentTeacherPercent: true,
         halfReleasePercent: true,
@@ -390,6 +395,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
         offeredAt: payBy,
         // 006:T026 (W-1 (b)).
         assessmentKind: 'paid',
+        // 006:T080 (rule d): the earlier enrollment whose fee it carries.
+        feeFromEnrollmentId: null,
         teacherSharePercent: 70,
         assessmentTeacherPercent: 70,
         halfReleasePercent: 25,
@@ -428,6 +435,7 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
       total_piasters: piasters(1_000_000),
       track: 'ijazah_track',
       assessmentKind: 'paid',
+      feeFrom: null,
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
       isRenewal: false,
     });
@@ -439,6 +447,8 @@ describe('the programme as programme.pay reads it (006:T009)', () => {
         payByAt: true,
         offeredAt: true,
         assessmentKind: true,
+        // 006:T080 (rule d).
+        feeFromEnrollmentId: true,
         teacherSharePercent: true,
         assessmentTeacherPercent: true,
         halfReleasePercent: true,

@@ -59,8 +59,8 @@ import { StackScreen } from '../../../shared/screen';
 import { LoadError, NotLoaded } from '../../../shared/states';
 import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/fresh';
 import { teacherProgrammeQueryKey, useTeacherProgramme, useTeacherProgrammeActions } from '../api';
-import { offerNotesOf, teacherProgrammeViewOf } from '../gates';
-import { ExpectedShare, OfferForm } from './OfferForm';
+import { offerNotesOf, offerTimeOf, teacherProgrammeViewOf } from '../gates';
+import { ExpectedShare, OfferForm, OfferTimeBanner } from './OfferForm';
 import { StopRequest } from './StopRequest';
 import { NotesCard } from '../../../shared/enrollment-details';
 
@@ -149,7 +149,7 @@ export function ProgrammeOfferPage({
       terms={programme.offerTerms}
       track={enrollment.summary.track}
       assessmentPaid={programme.assessmentPaid_piasters ?? null}
-      offerDueAt={programme.offerDueAt}
+      time={offerTimeOf(programme)}
       when={when}
       notesHidden={programme.notes?.hidden === true}
       onSend={actions.offer}
@@ -219,11 +219,7 @@ function Programme({
       )}
       {view.offerForm ? (
         <>
-          {programme.offerDueAt === null ? null : (
-            <Banner icon={{ name: 'clock' }} tone="warning">
-              {t('programme.teacher.offer.dueBy', { when: when(programme.offerDueAt) })}
-            </Banner>
-          )}
+          <OfferTimeBanner time={view.offerTime} when={when} />
           <Button
             label={t('programme.teacher.offer.write')}
             layout="block"
@@ -231,7 +227,7 @@ function Programme({
           />
         </>
       ) : null}
-      {view.offerLate ? (
+      {view.offerClosed ? (
         <Banner icon={{ name: 'hourglass' }} tone="info">
           {t('programme.teacher.offer.late')}
         </Banner>

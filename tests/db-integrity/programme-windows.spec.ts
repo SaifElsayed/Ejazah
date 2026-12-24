@@ -85,6 +85,8 @@ const deleteProgrammeCard = async (_tx: Transaction, enrollmentId: string): Prom
 
 const HOURS: Record<string, number> = {
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   programme_pay_rest_hours: 48,
   // 006:T029 (B-FA, Q-s10 (a)): every reader of session 1's outcome reads the answer hours.
   assessment_not_held_answer_hours: 48,
@@ -422,7 +424,15 @@ describe('the offer’s deadline follows session 1’s outcome chain (006:T008, 
   });
 });
 
+// 006:T079 (SRS DEC-183): with the limit an administrator sets; the open time is `late-offer.spec.ts`'.
 describe('the no_offer item (006:T008, FR-706a, I-2 (a), N-2, N-10)', () => {
+  beforeAll(() => {
+    HOURS['programme_offer_limit_hours'] = 24;
+  });
+  afterAll(() => {
+    HOURS['programme_offer_limit_hours'] = 0;
+  });
+
   it('opens once past the deadline with no offer, once per deadline; the offer is then refused', async () => {
     const { teacherId, enrollmentId } = await awaitingOffer('done', 25);
     const windows = windowsIn('test');

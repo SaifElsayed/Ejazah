@@ -414,6 +414,22 @@ describe('006:T065 a case’s amount in the order’s currency', () => {
         null,
     );
 
+  // 006:T080 (SRS DEC-186).
+  it('an ijazah dropout names the fee of an earlier assessment the package carried, refunded besides', async () => {
+    const api = fakeApi({
+      amount: { ...IJAZAH, earlierAssessment: sar(3_750), earlierAssessment_piasters: EGP(500) },
+    });
+    await inBothLocales(
+      () => open(api),
+      async (t, locale) => {
+        const part = await section(t);
+        expect(valueOf(part, t('admin.money.caseAmount.earlierAssessment'))).toBe(
+          `37.50 ${t('admin.pricing.currencyNames.SAR')} · ${bare(formatPounds(piasters(EGP(500)), locale))}`,
+        );
+      },
+    );
+  });
+
   it('an ijazah dropout: the total and the refund in both currencies, the fee, the addition paid and stopped', async () => {
     const api = fakeApi({
       amount: {

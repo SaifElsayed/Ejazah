@@ -260,6 +260,8 @@ describe('what waits on the teacher, over the real rows (review 3)', { tags: ['d
           halfReleasePercent: 25,
           state: 'awaiting_offer',
           offerDueAt: new Date('2026-11-10T12:45:00Z'),
+          // 006:T079: a limit of 24 hours, as an administrator may set it.
+          offerClosesAt: new Date('2026-11-10T12:45:00Z'),
           notHeldBy: 'student',
           notHeldAt: new Date('2026-11-09T18:00:00Z'),
           notHeldReason: 'لم يدخل المعلم',
@@ -284,6 +286,11 @@ describe('what waits on the teacher, over the real rows (review 3)', { tags: ['d
         },
       ]);
       expect(await waiting(new Date('2026-11-10T12:45:00Z'))).toBeUndefined();
+      // While the offer's time is open (SRS DEC-183) the claim keeps its own 48 hours.
+      await tx.programme.update({ where: { enrollmentId }, data: { offerClosesAt: null } });
+      expect(await waiting(new Date('2026-11-10T12:45:00Z'))).toMatchObject([
+        { sessionId, answerBy: '2026-11-11T18:00:00.000Z' },
+      ]);
       await tx.programme.update({
         where: { enrollmentId },
         data: { notHeldAnswer: 'refused', notHeldAnsweredAt: NOW },

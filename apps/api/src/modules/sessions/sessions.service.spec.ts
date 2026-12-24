@@ -35,6 +35,7 @@ import {
 } from '../../platform/ports/video/video.port.js';
 import { SETTINGS_REGISTRY } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
+import type { AttendanceEvent } from './attendance.rules.js';
 import type { CancellationRequestRow } from './cancellation.repository.js';
 import type { DisputeView, SessionDisputeFields } from './dispute-view.js';
 import type { EnrollmentSide, EnrollmentTerms } from './enrollment-side.port.js';
@@ -65,6 +66,11 @@ const OPENS = new Date('2026-11-08T14:45:00.000Z');
 
 const SETTINGS: Record<string, number> = {
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   // B-FA lane x (rule d; Q-p1): the answer's window `notHeldClaim` reads.
@@ -187,6 +193,8 @@ let remedies: Map<string, RemedyViewRow>;
 let postponed: Map<string, { by: 'teacher' | 'student'; reason: string; at: string }>;
 /** T065: `${sessionId} ${userId}` for each person the presence read says is in the session's room. */
 let inRoom: Set<string>;
+/** T109: the session's recorded joins and leaves. */
+let attendanceEvents: AttendanceEvent[];
 let services: SessionsServices;
 
 const tx = {} as Transaction;
@@ -345,6 +353,7 @@ beforeEach(() => {
   remedies = new Map();
   postponed = new Map();
   inRoom = new Set();
+  attendanceEvents = [];
   disputeFields = new Map();
   disputeAsked = [];
   video = new RecordingVideo();
@@ -378,6 +387,10 @@ beforeEach(() => {
     now: () => now,
     clock: async () => databaseNow,
     // T065: the presence read as this spec fakes it; R-304's rule over the rows is the DB spec's.
+    attendanceEvents: async (_tx, sessionId) => {
+      trace.push(`read attendance of ${sessionId}`);
+      return attendanceEvents;
+    },
     inRoom: async (_tx, sessionId, userId) => {
       trace.push(`read presence of ${userId} in ${sessionId}`);
       return inRoom.has(`${sessionId} ${userId}`);
@@ -432,6 +445,14 @@ const studentSees: SessionsGetOutput = {
   join: { opensAt: OPENS.toISOString(), closesAt: ENDS.toISOString() },
   canRaiseDispute: false,
   counterpartyInRoom: false,
+  // T109: the join window's end, and the 5 minutes after it.
+  attendance: {
+    entryUntil: '2026-11-08T15:10:00.000Z',
+    stayUntil: '2026-11-08T15:15:00.000Z',
+    enteredInTime: false,
+    stayed: false,
+    met: false,
+  },
 };
 
 describe('sessions.get (FR-434, FR-494, R-HONEST-4)', () => {
@@ -502,6 +523,8 @@ describe('sessions.get (FR-434, FR-494, R-HONEST-4)', () => {
       `read remedy of ${SESSION}`,
       // T065: the counterparty's presence, on the same transaction, with no lock.
       `read presence of ${TEACHER} in ${SESSION}`,
+      // T109: what is recorded of the two, on the same transaction, with no lock.
+      `read attendance of ${SESSION}`,
       'commit',
     ]);
   });
@@ -530,6 +553,38 @@ describe('sessions.get: the counterparty’s presence (T065)', () => {
     parties.set(TEACHER, { ...active('male', 'المعلم'), teacherApproved: true });
     await refusalOf(services.get({ userId: STUDENT }, { sessionId: SESSION }, log));
     expect(trace.filter((step) => step.startsWith('read presence'))).toEqual([]);
+  });
+});
+
+// T109 (SRS DEC-189): what the room tells a party who is alone: the evaluation's own rules over what
+// is recorded so far, each caller's own standing, and nothing once the session is not `scheduled`.
+describe('sessions.get: who is counted alone (T109)', () => {
+  const minute = (value: number) => new Date(addMinutes(STARTS, value));
+  const entered = (userId: string, at: number): AttendanceEvent => ({
+    kind: 'joined',
+    userId,
+    connectionRef: `${userId}-${String(at)}`,
+    occurredAt: minute(at),
+  });
+
+  it('answers each party their own standing, read at the service’s clock', async () => {
+    attendanceEvents = [entered(TEACHER, 2)];
+    now = minute(14);
+    const read = async (userId: string) =>
+      (await services.get({ userId }, { sessionId: SESSION }, log)).attendance;
+    expect(await read(TEACHER)).toMatchObject({ enteredInTime: true, stayed: false, met: false });
+    now = minute(15);
+    expect(await read(TEACHER)).toMatchObject({ enteredInTime: true, stayed: true, met: false });
+    expect(await read(STUDENT)).toMatchObject({ enteredInTime: false, stayed: false, met: false });
+    attendanceEvents = [entered(TEACHER, 2), entered(STUDENT, 9)];
+    expect(await read(STUDENT)).toMatchObject({ enteredInTime: true, stayed: true, met: true });
+  });
+
+  it('answers nothing, and reads nothing, once the session is settled', async () => {
+    sessions.set(SESSION, row({ status: 'done' }));
+    const seen = await services.get({ userId: STUDENT }, { sessionId: SESSION }, log);
+    expect(seen).not.toHaveProperty('attendance');
+    expect(trace).not.toContain(`read attendance of ${SESSION}`);
   });
 });
 
@@ -947,8 +1002,10 @@ describe('sessions.get: the dispute (T026)', () => {
     });
     const byStudent = await services.get({ userId: STUDENT }, { sessionId: SESSION }, log);
     const byTeacher = await services.get({ userId: TEACHER }, { sessionId: SESSION }, log);
+    // T109: `attendance` is a scheduled session's alone.
+    const { attendance: _attendance, ...settled } = studentSees;
     expect(byStudent).toEqual({
-      ...studentSees,
+      ...settled,
       status: 'disputed',
       ...disputeFields.get(STUDENT),
     });

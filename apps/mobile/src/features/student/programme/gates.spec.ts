@@ -12,7 +12,7 @@
 import type { ProgrammeGetOutput } from '@ijazah/contracts';
 import { describe, expect, it } from '@jest/globals';
 
-import { payInputOf, payReminderOf, programmeViewOf, renewInputOf } from './gates';
+import { awaitingLineOf, payInputOf, payReminderOf, programmeViewOf, renewInputOf } from './gates';
 
 const OFFER = {
   // 006:T046 (FR-795, FR-797): the notes; the deprecated three carry text of their own here, so the
@@ -91,6 +91,40 @@ describe('the offer (FR-706b, FR-710, FR-716)', () => {
   it('no offer part before the offer or once it is paid', () => {
     expect(programmeViewOf(programme({ state: 'awaiting_offer', offer: null })).offer).toBeNull();
     expect(programmeViewOf(programme()).offer).toBeNull();
+  });
+});
+
+// 006:T079 (SRS DEC-183): the limit an administrator set, the report, and the instant it opens.
+describe('what the page awaiting the offer says (FR-706a)', () => {
+  const DUE = '2026-11-23T18:00:00.000Z';
+  const before = new Date('2026-11-23T17:59:59.000Z');
+  const after = new Date('2026-11-23T18:00:01.000Z');
+  type Awaiting = Parameters<typeof awaitingLineOf>[0];
+  const line = (of: Partial<Awaiting>, now: Date) =>
+    awaitingLineOf(
+      { assessmentKind: 'paid', offerDueAt: DUE, ...of } as Awaiting,
+      { startsAt: '2026-11-22T17:00:00.000Z', missed: false },
+      now,
+    );
+  const report = (reportedAt: string | null) => ({ offerReport: { from: DUE, reportedAt } });
+
+  it('held, then late from the server’s instant, then reported', () => {
+    expect(line(report(null), before)).toBe('held');
+    expect(line(report(null), after)).toBe('late');
+    expect(line(report('2026-11-23T19:00:00.000Z'), after)).toBe('reported');
+  });
+
+  it('closed once the limit passed, a report or none', () => {
+    for (const reportedAt of [null, '2026-11-23T17:00:00.000Z']) {
+      const limited = { ...report(reportedAt), offerClosesAt: DUE };
+      expect(line(limited, after)).toBe('closed');
+      expect(line(limited, before)).toBe(reportedAt === null ? 'held' : 'reported');
+    }
+  });
+
+  it('closed past its due instant where the server opens no report', () => {
+    expect(line({}, before)).toBe('held');
+    expect(line({}, after)).toBe('closed');
   });
 });
 

@@ -39,6 +39,7 @@ import {
   NEW_BOOKINGS_SETTING,
 } from '../booking/index.js';
 import { PROGRAMME_ENABLED_SETTINGS } from '../catalog/index.js';
+import { ONE_DEVICE_SETTING } from '../identity/index.js';
 import type { TermsNoticeView } from './terms-notice-view.js';
 
 /** Where stored values come from: `settings.repository.ts`, or a fake in a spec. */
@@ -198,6 +199,8 @@ function switchTrackOf(key: string): PackageTrack | null {
 export const TOP_SWITCHES: readonly string[] = [
   // 002:T250 (SRS §3.14, DEC-165): every new booking, read by booking's `new-bookings.ts`.
   NEW_BOOKINGS_SETTING,
+  // 002:T284 (SRS §3.14, DEC-188): one device at a time, read by identity's `session.service.ts`.
+  ONE_DEVICE_SETTING,
   PROGRAMME_ENABLED_SETTINGS.ijazah_track,
   PROGRAMME_ENABLED_SETTINGS.recitation,
   BOOK_AGAIN_SETTING,

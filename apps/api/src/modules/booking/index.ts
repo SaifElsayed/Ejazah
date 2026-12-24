@@ -37,6 +37,9 @@ import { transactionsOver } from '../../platform/db/transaction.repository.js';
 import { assessmentOutcome } from '../sessions/index.js';
 import { pairProgrammesOf, wishedClosesAmong } from './book-again.repository.js';
 import { bookAgainSwitchOn, heldAnAssessment, heldOnTrackOf } from './book-again.service.js';
+// 006:T080 (SRS DEC-186): the profile's `carriedFee`, by the booking's own rule.
+import { type AssessmentFeeKeptOf, carriedFeeOf } from './carried-fee.service.js';
+import type { ProgrammeQuotes } from './programme-quotes.service.js';
 
 /**
  * What catalog's `CatalogUse` port asks of booking (T020, R-207), on the caller's transaction:
@@ -165,10 +168,15 @@ export function createDiscoveryServices({
   settings,
   now,
   availableReads,
+  assessmentFeeKept,
+  quotes,
 }: {
   readonly catalog: DiscoveryCatalog;
   readonly database: Database;
   readonly settings: SettingsReader;
+  /** 006:T080 (SRS DEC-186): payments' read and pricing's quotes, for the profile's `carriedFee`. */
+  readonly assessmentFeeKept?: AssessmentFeeKeptOf;
+  readonly quotes?: Pick<ProgrammeQuotes, 'quoteOf'>;
   readonly now?: () => Date;
   /** 003:T137: the available teachers' owners' reads; a spec may stand them in. */
   readonly availableReads?: AvailableTeacherReads;
@@ -201,6 +209,14 @@ export function createDiscoveryServices({
         ),
       // 006:T033 (FR-763): off, the button hidden, by `bookAgain`'s own switch read.
       switchOn: (track) => bookAgainSwitchOn(settings, track),
+      // 006:T080: the fee the package booked now would carry, as the student paid it.
+      carriedFee: (studentUserId, teacherUserId, track) =>
+        reads.run(async (tx) => {
+          const pair = { studentUserId, teacherUserId, track };
+          const feeFrom = await carriedFeeOf(tx, pair, assessmentFeeKept);
+          const paid = feeFrom === null ? null : await quotes?.quoteOf(tx, feeFrom, 'assessment');
+          return paid == null ? null : paid.total;
+        }),
     },
   });
 }
@@ -534,6 +550,7 @@ export {
   type NoOfferFacts,
   noOfferStep,
   offerDueOf,
+  type OfferTiming,
   payByPassed,
   type PayStep,
   type PayWindowFacts,
@@ -666,6 +683,9 @@ export {
 // `checkout.pay` (payments) and read by `platform.publicConfig`.
 export { NEW_BOOKINGS_SETTING, newBookingsOff, newBookingsOn } from './new-bookings.js';
 export { offerSessionCountOf } from './programmes.repository.js';
+// 006:T080 (SRS DEC-186): the enrollment whose assessment's fee is taken off a programme's offer.
+export type { AssessmentFeeKeptOf } from './carried-fee.service.js';
+export { feeEnrollmentOf } from './programmes.repository.js';
 // 006:T028 (SRS DEC-116, FR-754): the recitation renewal; at the package's end its page (`due`) and its
 // step (`openAtEnd`), run by the `advance-programmes` sweep (PR #165 r1 Major 1, not the close hook).
 // B-FA lane r2 (006:T028 amended): and the renewal's days to pay, read by `platform.publicConfig`.

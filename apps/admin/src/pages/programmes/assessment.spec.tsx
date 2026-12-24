@@ -7,7 +7,7 @@
 // correction: «إعادة الفرصة المجانية» while counted, «احتسابها مجددًا» while returned; a paid or a
 // `none` one offers neither. Each correction says what it does, asks a reason and is sent once with a
 // key; each refusal in its own words.
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
 import { type MessageKey, setLocale, translate } from '../../i18n';
@@ -135,6 +135,25 @@ describe('the programme panel’s assessment (006:T031, FR-759)', () => {
         }
       },
     );
+  });
+
+  // 006:T080 (SRS DEC-186): where an assessment's fee went, on both programmes.
+  it('says a package carries an earlier assessment’s fee, and that a later one took this one’s', async () => {
+    openWith({ assessmentKind: 'none', feeFromEnrollmentId: E1 });
+    const later = await section();
+    expect(later.getByText(ar('admin.programme.assessment.carriedLabel'))).toBeTruthy();
+    expect(later.getByText(ar('admin.programme.assessment.carried'))).toBeTruthy();
+    expect(later.queryByText(ar('admin.programme.assessment.takenLabel'))).toBeNull();
+    cleanup();
+    // No price yet to take it off.
+    openWith({ assessmentKind: 'none', feeFromEnrollmentId: E1, offer: null });
+    const waiting = await section();
+    expect(waiting.queryByText(ar('admin.programme.assessment.carriedLabel'))).toBeNull();
+    cleanup();
+    openWith({ assessmentKind: 'paid', feeTakenByEnrollmentId: E1 });
+    const earlier = await section();
+    expect(earlier.getByText(ar('admin.programme.assessment.taken'))).toBeTruthy();
+    expect(earlier.queryByText(ar('admin.programme.assessment.carriedLabel'))).toBeNull();
   });
 
   it('draws no assessment section where the server answers no kind', async () => {

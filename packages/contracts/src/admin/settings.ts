@@ -145,6 +145,11 @@ export const settingPairRefusal = z.enum([
   'pair_requeue_window',
   'pair_postponement_week',
   'pair_connection_threshold',
+  // 006:T079 (SRS DEC-183): an offer's time closed before the offer is late.
+  'pair_offer_limit',
+  // 004:T109 (SRS DEC-189): whoever waits alone is asked past the shortest lesson's end.
+  'pair_wait_shortest_lesson',
+  'pair_waiting_push_window',
 ]);
 
 /**
@@ -181,6 +186,9 @@ export const SETTING_PAIR_KEYS: Readonly<
   ],
   pair_postponement_week: ['postponement_notice_hours'],
   pair_connection_threshold: ['minimum_connection_seconds', 'attendance_threshold_pct'],
+  pair_offer_limit: ['programme_offer_limit_hours', 'programme_offer_hours'],
+  pair_wait_shortest_lesson: ['attendance_wait_minutes', 'join_window_minutes'],
+  pair_waiting_push_window: ['session_waiting_push_minutes', 'join_window_minutes'],
   warn_code_wait: ['otp_resend_wait_seconds', 'otp_code_ttl_minutes'],
   warn_address_codes: ['rate_limit_address_one_time_code', 'rate_limit_one_time_code_budget'],
   warn_address_sign_in: ['rate_limit_address_authentication', 'rate_limit_authentication_budget'],

@@ -79,6 +79,11 @@ describe('the namespace', () => {
     );
     expect(metaOf('auth.refresh')).toEqual(publicWith('rate_limit_token_refresh'));
     expect(metaOf('auth.signOut')).toEqual({ surface: 'app', caller: 'user' });
+    // 002:T285: the waiting phone's two, by its own key as a refresh token; the open device's two.
+    expect(metaOf('auth.signInRequest.wait')).toEqual(publicWith('rate_limit_token_refresh'));
+    expect(metaOf('auth.signInRequest.cancel')).toEqual(publicWith('rate_limit_token_refresh'));
+    expect(metaOf('auth.signInRequest.pending')).toEqual({ surface: 'app', caller: 'user' });
+    expect(metaOf('auth.signInRequest.answer')).toEqual({ surface: 'app', caller: 'user' });
   });
 });
 
@@ -338,5 +343,91 @@ describe('auth.signOut', () => {
     await expect(identity.sessions.resolveUserSession(other.accessToken)).resolves.not.toBeNull();
     const [first] = await rowsOf(database).sessions(userId);
     expect(first?.revokedReason).toBe('sign_out');
+  });
+});
+
+// 002:T285 (SRS DEC-190; FR-135 as amended): the sign-in that waits for the open device, and that device's
+// question and answer. What each decides is `sign-in-requests.service.spec.ts` and `.flow.spec.ts`.
+describe('auth.signInRequest', () => {
+  const ATTEMPT = 'd'.repeat(64);
+
+  /** A password account open on a first device, and a second's right password over it. */
+  async function waiting() {
+    identity = buildIdentity(database, { settings: { one_device_enabled: 1 } });
+    surface = surfaceOf(identity);
+    const passwordHash = await hashPassword(PASSWORD);
+    const { userId, email } = await createAccount(database, { passwordHash });
+    const { accessToken } = await identity.sessions.issue(userId);
+    const session = await identity.sessions.resolveUserSession(accessToken);
+    identity.open.add(session?.sessionId ?? '');
+    await expect(
+      surface.anonymous().auth.email.signIn({ email, password: PASSWORD, attempt: ATTEMPT }),
+    ).rejects.toMatchObject({ cause: { code: 'SIGN_IN_WAITING' } });
+    return surface.bearing(accessToken);
+  }
+
+  it('wait and cancel count the hash of the key alone, never the client address', async () => {
+    await waiting();
+    const before = surface.counts().length;
+    await expect(
+      surface.anonymous().auth.signInRequest.wait({ attempt: ATTEMPT }),
+    ).resolves.toEqual({
+      outcome: 'waiting',
+      secondsLeft: 60,
+    });
+    await expect(
+      surface.anonymous().auth.signInRequest.cancel({ attempt: ATTEMPT }),
+    ).resolves.toBeUndefined();
+    await expect(
+      surface.anonymous().auth.signInRequest.wait({ attempt: ATTEMPT }),
+    ).resolves.toEqual({
+      outcome: 'refused',
+      reason: 'ended',
+    });
+    const counted = ['rate_limit_token_refresh', hashLookupToken(ATTEMPT)];
+    expect(surface.counts().slice(before)).toEqual([counted, counted, counted]);
+  });
+
+  it('a key not of its shape is refused before anything is read', async () => {
+    for (const attempt of ['', 'short', 'g'.repeat(64)]) {
+      await expect(surface.anonymous().auth.signInRequest.wait({ attempt })).rejects.toMatchObject({
+        code: 'BAD_REQUEST',
+      });
+    }
+  });
+
+  it('the open device reads the question, allows it, and the second is signed in', async () => {
+    const first = await waiting();
+    const { request } = await first.auth.signInRequest.pending({});
+    expect(request).toEqual({ requestId: expect.any(String), secondsLeft: 60 });
+    await expect(
+      first.auth.signInRequest.answer({ requestId: request?.requestId ?? '', allow: true }),
+    ).resolves.toEqual({ counted: true });
+    await expect(first.auth.signInRequest.pending({})).resolves.toEqual({ request: null });
+    await expect(
+      surface.anonymous().auth.signInRequest.wait({ attempt: ATTEMPT }),
+    ).resolves.toEqual({
+      outcome: 'session',
+      accessToken: expect.any(String),
+      refreshToken: expect.any(String),
+      landing: 'student_home',
+    });
+  });
+
+  it.each([
+    [
+      'auth.signInRequest.pending',
+      () => surface.anonymous().auth.signInRequest.pending({}) as Promise<unknown>,
+    ],
+    [
+      'auth.signInRequest.answer',
+      () =>
+        surface.anonymous().auth.signInRequest.answer({
+          requestId: '0199d0a0-0000-7000-8000-0000000285b1',
+          allow: true,
+        }) as Promise<unknown>,
+    ],
+  ] as const)('%s refuses an anonymous caller with UNAUTHENTICATED', async (_path, call) => {
+    await expect(call()).rejects.toMatchObject({ cause: { code: 'UNAUTHENTICATED' } });
   });
 });

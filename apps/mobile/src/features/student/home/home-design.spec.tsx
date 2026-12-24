@@ -370,8 +370,57 @@ describe('«الرئيسية والاشتراك بانتظار العرض» (st3
     enrolled: true,
     required: [],
     upcoming: [],
-    awaitingOffer: { enrollmentId: E1, teacher, offerDueAt: OFFER_DUE },
+    // 006:T079 (SRS DEC-183): with the limit an administrator set.
+    awaitingOffer: {
+      enrollmentId: E1,
+      teacher,
+      offerDueAt: OFFER_DUE,
+      offerClosesAt: OFFER_DUE,
+    },
   };
+  const openTime = (reportedAt?: string): EnrollmentsHomeOutput => ({
+    ...waiting,
+    awaitingOffer: {
+      enrollmentId: E1,
+      teacher,
+      offerDueAt: OFFER_DUE,
+      ...(reportedAt === undefined ? {} : { reportedAt }),
+    },
+  });
+
+  it.each([
+    [
+      'before it is late',
+      '2026-11-28T09:00:00Z',
+      undefined,
+      'ترسل لك المعلمة عرضها، ونخبرك حين يصل.',
+    ],
+    [
+      'once it is late',
+      '2026-11-29T07:00:01Z',
+      undefined,
+      'لم يصلك عرض المعلمة بعد. يمكنك الإبلاغ عن تأخره من تفاصيل الاشتراك.',
+    ],
+    [
+      'once reported',
+      '2026-11-29T09:00:00Z',
+      '2026-11-29T08:00:00Z',
+      'وصل بلاغك إلى الإدارة، وذكّرنا المعلمة بإرسال العرض.',
+    ],
+  ] as const)(
+    'an open time, %s: its own sentence, and no instant',
+    async (_name, now, at, line) => {
+      jest.useFakeTimers({ now: new Date(now) });
+      answer(openTime(at));
+      await renderIn('rtl', within(<Main />)());
+      await screen.findByRole('button', { name: ar('student.home.awaitingOffer.details') });
+      const drawn = screen
+        .getAllByText(/./)
+        .map((node) => unmarked([node.props.children].flat().join('')));
+      expect(drawn).toContain(line);
+      expect(drawn.some((text) => text.includes('قبل الأحد'))).toBe(false);
+    },
+  );
 
   // Deep review 3, L10-5: the owner's words, true whether the assessment was held, missed or none.
   it('the sentence says nothing of the assessment, to a student either way', () => {

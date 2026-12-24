@@ -3,8 +3,9 @@
 // one listener from the root layout while a role's screens are reachable. The push carries the
 // notification's ids and nothing else (R-HONEST-5, `push.port.ts`), so its kind is read from the
 // centre's first page (`notifications.list`) and its screen from `targetOf`, as a row of the centre
-// opens it. A kind this build does not know, a notification not listed, or a read that fails opens the
-// notification centre. Each response is opened once per process, by its identifier: the cold start's
+// opens it. A push the centre does not list, or could not answer for, opens the session it names: the
+// other party's waiting (005:T052) is on the phone only. Any other, and a kind this build does not know,
+// opens the notification centre. Each response is opened once per process, by its identifier: the cold start's
 // last response is the same one a remount, or the listener, would hand again. The package is loaded on
 // the first use, never on import, as the push binding loads it (`shared/push/binding.ts`).
 import { useEffect } from 'react';
@@ -38,11 +39,13 @@ interface Screen {
 /** The responses opened in this process, by their identifier. */
 const opened = new Set<string>();
 
-/** The notification a push names, from its data: its id only. */
-function notificationIdOf(data: unknown): string | undefined {
-  if (typeof data !== 'object' || data === null || !('notificationId' in data)) return undefined;
-  const { notificationId } = data;
-  return typeof notificationId === 'string' ? notificationId : undefined;
+/** The ids a push names, from its data: the notification's own, and its session's. */
+function idsOf(data: unknown): Partial<Record<'notificationId' | 'sessionId', string>> {
+  const { notificationId, sessionId } = (data ?? {}) as Readonly<Record<string, unknown>>;
+  return {
+    ...(typeof notificationId === 'string' ? { notificationId } : {}),
+    ...(typeof sessionId === 'string' ? { sessionId } : {}),
+  };
 }
 
 /** While `taps` is given, each tapped push opens its screen, or the notification centre. */
@@ -56,14 +59,18 @@ export function usePushTaps(taps: PushTaps | undefined): void {
     const Notifications = require('expo-notifications') as typeof import('expo-notifications');
     let live = true;
     async function screenOf(data: unknown): Promise<Screen> {
-      const notificationId = notificationIdOf(data);
+      const { notificationId, sessionId } = idsOf(data);
       if (notificationId === undefined) return fallback;
+      const unlisted: Screen =
+        sessionId === undefined
+          ? fallback
+          : { pathname: targets.session, params: { id: sessionId } };
       try {
         const { items } = await client.api.notifications.list.query({});
         const item = items.find((one) => one.notificationId === notificationId);
-        return (item === undefined ? undefined : targetOf(item, targets)) ?? fallback;
+        return item === undefined ? unlisted : (targetOf(item, targets) ?? fallback);
       } catch {
-        return fallback;
+        return unlisted;
       }
     }
     const open = (response: TapResponse) => {

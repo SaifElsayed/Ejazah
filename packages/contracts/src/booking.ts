@@ -81,8 +81,8 @@ export const weeklyTimesRefusal = z.enum([
  * while the switch is off), and at most the distinct days among the offered slots; 0 with none.
  * Optional, so an answer of a server before it still parses: absent reads as one time (R-API-9).
  * 002:T235 (st43; the owner, 2026-12-19): `offerHours`, on a programme package, the hours the
- * teacher has to send the offer after the assessment (`programme_offer_hours`), which the sheet
- * says. Additive (R-API-9).
+ * teacher has to send the offer after the assessment, which the sheet says. Additive (R-API-9).
+ * 006:T079 (SRS DEC-183): `programme_offer_limit_hours`; absent while the offer's time is open.
  */
 export const bookingSlotsOutput = z.object({
   teacherTimezone: timeZone,

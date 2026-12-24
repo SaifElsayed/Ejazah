@@ -100,6 +100,17 @@ export const SWITCH_EFFECTS: Readonly<
       'admin.settings.switch.effects.newBookingsKept',
     ],
   },
+  // 002:T284 (SRS DEC-188): on, the next sign-in of an account ends its other sessions; nobody is
+  // signed out by the switch itself, and off brings back no session it ended. 002:T285 (SRS DEC-190): a
+  // device whose app is open is asked first.
+  one_device_enabled: {
+    on: [
+      'admin.settings.switch.effects.oneDeviceStart',
+      'admin.settings.switch.effects.oneDeviceAsked',
+      'admin.settings.switch.effects.oneDeviceNobodyNow',
+    ],
+    off: ['admin.settings.switch.effects.oneDeviceStop'],
+  },
   programme_enabled: {
     on: ['admin.settings.switch.effects.ijazahOn'],
     off: ['admin.settings.switch.effects.ijazahOff', 'admin.settings.switch.effects.keptActive'],

@@ -80,6 +80,7 @@ function worldOf(change: Partial<World> = {}): World {
       offerTotal_piasters: piasters(1_000_000),
       // 006:T026 (W-1 (b)): the programme's assessment kind and rates, handed to payments.
       assessmentKind: 'paid',
+      feeFrom: null,
       rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
     },
     cases: [],
@@ -294,6 +295,8 @@ describe('the due step and the retries (R-508 steps 2, 3; R-509)', () => {
         weeklyTimes: 2,
         // 006:T026 (W-1 (b)): the request carries the programme's kind and rates.
         assessmentKind: 'paid',
+        // 006:T080 (rule d): no earlier assessment's fee is carried.
+        feeFrom: null,
         rates: { teacherSharePercent: 70, assessmentTeacherPercent: 70, halfReleasePercent: 25 },
       },
     ]);

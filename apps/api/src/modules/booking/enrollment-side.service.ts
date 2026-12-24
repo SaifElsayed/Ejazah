@@ -89,6 +89,7 @@ import {
   restoreEnrollment,
 } from './enrollment-side.repository.js';
 import { FIRST_SESSION_LEAD_SETTING, firstSessionLeadHours } from './nearest-slot.service.js';
+import { readOfferTiming } from './offer-timing.js';
 import {
   answerHoursOf,
   closeProgrammes,
@@ -96,6 +97,8 @@ import {
   noProgrammeCardYet,
   noTimeCancelOpensAtFor,
   offerWindowClosesAtOf,
+  type AssessmentFeeStandsOf,
+  openFeeCaseAfterRuling,
   type ProgrammeCloseDependencies,
   returnUnheldFreeAssessment,
 } from './programme-close.service.js';
@@ -106,7 +109,7 @@ import {
   recordNotHeldAnswer,
   recordNotHeldClaim,
 } from './assessment-claims.repository.js';
-import { PROGRAMME_OFFER_HOURS_SETTING, programmeTimesOf } from './programmes.service.js';
+import { programmeTimesOf } from './programmes.service.js';
 import { packageSessionsOn } from './session-overlap.service.js';
 import {
   isFreeOn,
@@ -221,12 +224,15 @@ export function createEnrollmentSide({
   now = () => new Date(),
   store = enrollmentSideStore,
   programmes = { deleteProgrammeCard: noProgrammeCardYet, log: SILENT },
+  feeStands,
 }: {
   readonly settings: SettingsReader;
   readonly now?: () => Date;
   readonly store?: EnrollmentSideStore;
   /** 006:T008 (Q-2 (a)): the close hook's payments' entry and log, bound by the composition root. */
   readonly programmes?: ProgrammeCloseDependencies;
+  /** 006:T079: payments' `assessmentFeeStandsOf`, as the decision reads it; none bound, it stands. */
+  readonly feeStands?: AssessmentFeeStandsOf;
 }): EnrollmentSide {
   // R-205's buffer, and (T070) the window of a closing's hold, each read only when it is needed.
   const reads: OccupancyReads = {
@@ -277,7 +283,7 @@ export function createEnrollmentSide({
     // `programme.offer`'s own rules.
     offerWindowClosesAt: async (tx, id) =>
       offerWindowClosesAtOf(tx, id, {
-        offerHours: await settings.read(PROGRAMME_OFFER_HOURS_SETTING, positiveWhole),
+        limitHours: (await readOfferTiming(settings)).limitHours,
         answerHours: await answerHoursOf(settings),
       }),
     // FR-744: only a programme awaiting its offer, so the session in hand is its assessment; 006:T069:
@@ -285,6 +291,9 @@ export function createEnrollmentSide({
     returnFreeAssessment: async (tx, id, reason) =>
       (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
       returnUnheldFreeAssessment(tx, id, reason, programmes),
+    // 006:T079: a missed assessment's fee, once a ruling says it was not missed.
+    openFeeCaseAfterRuling: (tx, id) =>
+      openFeeCaseAfterRuling(tx, id, { log: programmes.log, feeStands }),
     // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
     noTimeCancelOpensAt: async (tx, id) =>
       noTimeCancelOpensAtFor(

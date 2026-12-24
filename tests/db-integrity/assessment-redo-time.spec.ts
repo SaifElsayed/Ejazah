@@ -77,7 +77,10 @@ beforeAll(async () => {
     idleInTransactionTimeoutMs: 60_000,
   });
   const seeded = await seededSettings();
-  settings = { read: async (key, schema) => schema.parse(seeded.get(key)) };
+  settings = {
+    read: async (key, schema) =>
+      schema.parse(key === OFFER_LIMIT ? offerLimitHours : seeded.get(key)),
+  };
   const servicesOn = (clock?: () => Promise<Date>) =>
     createSessionsServices({
       notifications: { record: async () => undefined },
@@ -312,7 +315,11 @@ async function raceOnTeacher(
   }
 }
 
-/** 24 hours after the assessment's end: when the awaited offer's window closes (FR-743). */
+/** 006:T079: hours after the assessment's end in which the offer may be sent; 0, the seed's, is open. */
+const OFFER_LIMIT = 'programme_offer_limit_hours';
+let offerLimitHours = 0;
+
+/** 24 hours after the assessment's end: when the awaited offer closes under a limit of 24 (FR-743). */
 async function offerWindowEndOf(sessionId: string): Promise<string | undefined> {
   const { rows } = await db.query<{ ends: Date }>(
     'SELECT scheduled_end_at AS ends FROM sessions WHERE id = $1',
@@ -381,12 +388,26 @@ describe('the claim holds its new time until the answer (002:T247)', () => {
     expect(done.answerBy).toBe(new Date(addHours(new Date(done.claimedAt), 48)).toISOString());
   });
 
-  // Review 3, L2-3 (the owner, 2026-12-23): 24 hours after a held assessment's end, here the nearest.
-  it('the end of the offer’s 24 hours when it comes first', async () => {
+  // Review 3, L2-3 (the owner, 2026-12-23), where a limit is set (006:T079, SRS DEC-183): 24 hours after
+  // a held assessment's end, here the nearest.
+  it('the end of the offer’s time when a limit is set and comes first', async () => {
     const { offer } = await teacherWith(100);
     const party = await heldAssessment(offer);
-    const { answerBy } = await claim(party.studentId, party.sessionId, await pickFor(party));
-    expect(answerBy).toBe(await offerWindowEndOf(party.sessionId));
+    const time = await pickFor(party);
+    offerLimitHours = 24;
+    try {
+      const { answerBy } = await claim(party.studentId, party.sessionId, time);
+      expect(answerBy).toBe(await offerWindowEndOf(party.sessionId));
+    } finally {
+      offerLimitHours = 0;
+    }
+  });
+
+  it('its own 48 hours after a held assessment while the offer’s time is open (006:T079)', async () => {
+    const { offer } = await teacherWith(100);
+    const party = await heldAssessment(offer);
+    const done = await claim(party.studentId, party.sessionId, await pickFor(party));
+    expect(done.answerBy).toBe(new Date(addHours(new Date(done.claimedAt), 48)).toISOString());
   });
 
   it('a time not offered (another week’s, or one field alone) is refused, nothing written', async () => {
@@ -616,8 +637,8 @@ describe('the agreement books the new time (002:T247)', () => {
   it('a claim naming no time is agreed to as before: the make-up offered, nothing said of a time', async () => {
     const { offer } = await teacherWith(30, 80);
     const party = await heldAssessment(offer);
-    const { answerBy } = await claim(party.teacherId, party.sessionId);
-    expect(answerBy).toBe(await offerWindowEndOf(party.sessionId));
+    const { answerBy, claimedAt } = await claim(party.teacherId, party.sessionId);
+    expect(answerBy).toBe(new Date(addHours(new Date(claimedAt), 48)).toISOString());
     const agreed = await answer(party.studentId, party.sessionId);
     expect(Object.keys(agreed).sort()).toEqual(['answer', 'answeredAt', 'sessionId']);
     expect(await redoneOf(party.sessionId)).toEqual({ makeups: [], remedies: ['proposed'] });

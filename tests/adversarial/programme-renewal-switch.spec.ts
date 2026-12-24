@@ -102,6 +102,8 @@ const SETTINGS: Record<string, number> = {
   programme_stop_request_days: 7,
   programme_pay_reminder_hours: 12,
   programme_offer_hours: 24,
+  programme_offer_limit_hours: 0,
+  programme_offer_quiet_days: 7,
   assessment_not_held_answer_hours: 48,
   // PR #165 r1 Minor 1: the renewal's quote, the first weekly time the lead after its opening.
   first_session_lead_hours: 12,

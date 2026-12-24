@@ -22,7 +22,7 @@ import { failedSinceMount, useAnsweredSinceMount } from '../../../shared/states/
 import { ENROLLMENT_ROUTE } from '../../enrollments/api';
 import { useCheckoutCurrent } from '../api';
 import { OutcomeLoading, useEnrollmentParam, useLeaveFor } from '../components/OutcomeParts';
-import { useSecondsLeft } from '../countdown';
+import { useSecondsLeft } from '../../../../lib/seconds-left';
 import { outcomeOf, outcomeRoute } from '../outcome';
 import { checkoutStatusQueryKey, useCheckoutStatus, useRetryCheckout } from '../outcome-api';
 import { summaryPrice } from '../price';

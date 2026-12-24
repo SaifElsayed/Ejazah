@@ -199,6 +199,9 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
             : t('notifications.centre.named.offer', { gender: person.gender }),
         body: payLine(),
       };
+    case 'programme_offer_requested':
+    case 'programme_offer_late':
+      return { title: fixed.title, body: withName(t('notifications.centre.named.writeOffer')) };
     case 'certificate_name_requested':
       return {
         title: fixed.title,

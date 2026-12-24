@@ -55,6 +55,24 @@ export function AssessmentSection({ programme }: { readonly programme: Programme
       <KeyValue
         items={[
           { label: t('admin.programme.assessment.kindLabel'), value: t(ASSESSMENT_KIND[kind]) },
+          // 006:T080 (SRS DEC-186): the fee taken off this package's offer, once it has one, or off a
+          // later package's.
+          ...(programme.feeFromEnrollmentId === undefined || programme.offer === null
+            ? []
+            : [
+                {
+                  label: t('admin.programme.assessment.carriedLabel'),
+                  value: t('admin.programme.assessment.carried'),
+                },
+              ]),
+          ...(programme.feeTakenByEnrollmentId === undefined
+            ? []
+            : [
+                {
+                  label: t('admin.programme.assessment.takenLabel'),
+                  value: t('admin.programme.assessment.taken'),
+                },
+              ]),
           ...(free
             ? [
                 {

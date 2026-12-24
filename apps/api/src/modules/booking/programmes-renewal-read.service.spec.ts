@@ -36,6 +36,8 @@ const RECITATION: ProgrammeView = {
   status: 'completed',
   state: 'closed',
   offerDueAt: null,
+  // 006:T079 (rule d): its time open.
+  offerClosesAt: null,
   payByAt: new Date('2026-08-04T07:00:00Z'),
   offer: null,
   plan: 'in_full',
@@ -61,6 +63,8 @@ function storeOf(view: ProgrammeView): ProgrammeReadStore {
     openCaseOf: async () => null,
     assessmentOutcome: async () => ({ kind: 'delivered', endsAt: ENDED }),
     lastExtendedAt: async () => null,
+    // 006:T079 (rule d): no item, no report.
+    openNoOfferItem: async () => null,
     offerTermsOf: async () => Promise.reject(new Error('no offer form here')),
     stopRequestOpen: async () => false,
     refundRequestOpen: async () => false,
@@ -95,7 +99,7 @@ function readWith(view: ProgrammeView, userId: string, renewal: RenewalSwitchVie
     earlyDays: 3,
     stopDays: 7,
     reminderHours: 12,
-    offerHours: 24,
+    offerTiming: { offerHours: 24, limitHours: 0, quietDays: 7 },
     answerHours: { answer: 48, lead: 12 },
     store: storeOf(view),
     renewalSwitch: async (_tx, enrollmentId) => {

@@ -23,6 +23,7 @@ import { ME_QUERY_KEY } from '../../../lib/account';
 import type { Direction } from '../../../lib/direction';
 import {
   formatTime,
+  formatMoney,
   formatWallClock,
   formatWeekday,
   formatWeekdayDate,
@@ -297,6 +298,18 @@ describe('the booking sheet as drawn (002:T235, st40, st41)', () => {
 });
 
 describe('«احجز مجددًا: اختيار المواعيد» (002:T235, st43)', () => {
+  // 006:T080 (SRS DEC-186).
+  it('says with it that the fee of an earlier assessment comes off the package, in its own money', async () => {
+    const carrying = { ...again, carriedFee: { currency: 'EGP' as const, amount_minor: 50_000 } };
+    await inBothDirections(sheetFor(carrying), async (_rendered, direction) => {
+      const amount = formatMoney(carrying.carriedFee, localeOf(direction));
+      const line = await screen.findByText(
+        said(direction, 'student.booking.againLineWithFee', { ...MALE, amount }),
+      );
+      expect(line).toBeTruthy();
+    });
+  });
+
   it('says no assessment, the length’s own hint and the line that nothing is paid before the offer', async () => {
     await inBothDirections(sheetFor(again), async (_rendered, direction) => {
       expect(

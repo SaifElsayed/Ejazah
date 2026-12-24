@@ -97,6 +97,13 @@ export interface AssessmentSide {
    * no offer is awaited). Takes no lock: a write asks it under its lock on the programme's row.
    */
   offerWindowClosesAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
+  /**
+   * 006:T079 (SRS DEC-183): an administrator's ruling or correction found that the student did not miss
+   * an assessment recorded as missed. Where its request was already closed for want of an offer, the
+   * case that asks for the paid fee back opens now; whether it did. The caller holds the locks above
+   * and the sessions', and has written the outcome.
+   */
+  openFeeCaseAfterRuling(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** The answer at `at`, only where the claim waits; whether it wrote. */
   recordAnswer(
     tx: Transaction,

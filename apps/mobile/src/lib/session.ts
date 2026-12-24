@@ -8,7 +8,13 @@
 // and nothing more of the role's group. As amended by R1 T206 (SRS FR-AUTH-14, DEC-136), the ban and
 // stop screens lose «حذف الحساب», so a restricted account, a banned applicant included, reaches no
 // deletion; a restricted state still carries the account's role from `account.me`.
-import type { Landing, MeOutput, Role, TeacherApplicationStatus } from '@ijazah/contracts';
+import type {
+  Landing,
+  MeOutput,
+  Role,
+  SessionEnd,
+  TeacherApplicationStatus,
+} from '@ijazah/contracts';
 import { useSyncExternalStore } from 'react';
 
 export type SessionState =
@@ -16,7 +22,8 @@ export type SessionState =
   | { readonly kind: 'unknown' }
   /** Tokens are stored; where they land is being asked of the server. */
   | { readonly kind: 'restoring' }
-  | { readonly kind: 'signed-out' }
+  /** `because` (002:T284; SRS DEC-188): the account was signed in on another device; said once, here. */
+  | { readonly kind: 'signed-out'; readonly because?: SessionEnd }
   | {
       readonly kind: 'signed-in';
       readonly landing: Exclude<Landing, 'teacher_application' | 'restricted'>;

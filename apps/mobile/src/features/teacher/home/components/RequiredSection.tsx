@@ -5,7 +5,10 @@
 // Review 3, L2-1: a student's claim that the assessment did not happen (`assessmentClaimsWaiting`, a
 // field of its own) is a row too, at its deadline's place and counted with the rest; its button opens
 // the lesson's page, where it is answered.
+// 006:T079 (SRS DEC-183): an offer whose time is open has no deadline: none is said, and once it is late
+// the row says so.
 import type { TeacherHomeRow, TeacherTodayOutput } from '@ijazah/contracts';
+import { secondsUntil } from '@ijazah/time/calendar';
 import { View } from 'react-native';
 
 import { Button, IconTile, List, ListRow, Section, Text } from '../../../../design/primitives';
@@ -96,6 +99,13 @@ export function RequiredSection({
   );
 }
 
+/** What a row's deadline reads, none ahead of an offer's due instant while its time is open. */
+function dueKeyOf(row: TeacherHomeRow): MessageKey | null {
+  if (row.kind !== 'write_offer') return 'teacher.today.required.due.answer';
+  if (row.openEnded !== true) return 'teacher.today.required.due.write';
+  return secondsUntil(row.dueAt, new Date()) === 0 ? 'teacher.today.required.due.late' : null;
+}
+
 /** The list's rows, on «اليوم» and on their own page. */
 export function RequiredRows({
   rows,
@@ -121,6 +131,7 @@ export function RequiredRows({
         const { row } = item;
         const student = partyName(row.student, 'student');
         const { session, requested } = row;
+        const due = dueKeyOf(row);
         const about =
           session === undefined
             ? t('teacher.today.required.package', {
@@ -160,14 +171,11 @@ export function RequiredRows({
                     viewerZone={zone}
                   />
                 )}
-                <Text variant="caption" weight="medium" tone="warning">
-                  {t(
-                    row.kind === 'write_offer'
-                      ? 'teacher.today.required.due.write'
-                      : 'teacher.today.required.due.answer',
-                    { when: when(row.dueAt) },
-                  )}
-                </Text>
+                {due === null ? null : (
+                  <Text variant="caption" weight="medium" tone="warning">
+                    {t(due, { when: when(row.dueAt) })}
+                  </Text>
+                )}
               </View>
             }
             onPress={() => openRow(row)}

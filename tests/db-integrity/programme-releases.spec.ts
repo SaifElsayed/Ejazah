@@ -108,7 +108,10 @@ async function order(
 }
 
 type ProgrammeWorld =
-  { readonly kind: 'lapsed' } | { readonly kind: 'continued'; readonly stopReleased?: number };
+  | { readonly kind: 'lapsed' }
+  /** 006:T079 (SRS DEC-183): closed because no offer came; the assessment held, or missed. */
+  | { readonly kind: 'no_offer'; readonly missed: boolean }
+  | { readonly kind: 'continued'; readonly stopReleased?: number };
 
 /** The programme of the world asked, its orders, its sessions and its items; the ids. */
 async function programmeWorld(asked: ProgrammeWorld) {
@@ -152,7 +155,8 @@ async function programmeWorld(asked: ProgrammeWorld) {
     select: { id: true },
   });
   const studentId = await person('female');
-  const lapsed = asked.kind === 'lapsed';
+  const noOffer = asked.kind === 'no_offer';
+  const lapsed = asked.kind === 'lapsed' || noOffer;
   const { id: enrollmentId } = await database.enrollment.create({
     data: {
       studentUserId: studentId,
@@ -166,7 +170,7 @@ async function programmeWorld(asked: ProgrammeWorld) {
       snapshotSlotTimezone: CAIRO,
       snapshotTrack: 'ijazah_track',
       status: lapsed ? 'cancelled' : 'confirmed',
-      cancellationReason: lapsed ? 'offer_lapsed' : null,
+      cancellationReason: noOffer ? 'assessment_refused' : lapsed ? 'offer_lapsed' : null,
       confirmedAt: new Date('2026-09-30T07:01:00Z'),
       purchasedAt: new Date('2026-09-30T07:00:00Z'),
       quotedFirstSessionLocalDate: new Date('2026-10-01T00:00:00Z'),
@@ -183,9 +187,13 @@ async function programmeWorld(asked: ProgrammeWorld) {
           assessmentTeacherPercent: 70,
           halfReleasePercent: 25,
           state: 'closed',
-          offeredAt: new Date('2026-10-02T07:00:00Z'),
-          payByAt: new Date('2026-10-04T07:00:00Z'),
-          monthCount: 1,
+          ...(noOffer
+            ? {}
+            : {
+                offeredAt: new Date('2026-10-02T07:00:00Z'),
+                payByAt: new Date('2026-10-04T07:00:00Z'),
+                monthCount: 1,
+              }),
           closedAt: new Date('2026-10-06T07:00:00Z'),
         }
       : {
@@ -215,18 +223,24 @@ async function programmeWorld(asked: ProgrammeWorld) {
       timezone: CAIRO,
       scheduledStartAt: thursday.startsAt,
       scheduledEndAt: thursday.endsAt,
-      status: index < 3 ? ('done' as const) : ('scheduled' as const),
+      status:
+        noOffer && asked.missed
+          ? ('student_no_show' as const)
+          : index < 3
+            ? ('done' as const)
+            : ('scheduled' as const),
       ...(index === 0 ? {} : { programmeMonth: 1 }),
     })),
   });
   const assessmentId = await order(enrollmentId, 'assessment', 50_000, 35_000);
   if (!lapsed) await order(enrollmentId, 'instalment', 50_000, 35_000);
-  const item = lapsed
-    ? await database.programmeRequest.create({
-        data: { enrollmentId, teacherUserId: teacherId, kind: 'pay_blocked', status: 'open' },
-        select: { id: true },
-      })
-    : undefined;
+  const item =
+    lapsed && !noOffer
+      ? await database.programmeRequest.create({
+          data: { enrollmentId, teacherUserId: teacherId, kind: 'pay_blocked', status: 'open' },
+          select: { id: true },
+        })
+      : undefined;
   if (asked.kind === 'continued' && asked.stopReleased !== undefined) {
     await database.teacherShareRelease.create({
       data: {
@@ -291,6 +305,16 @@ describe('the programme’s releases over the real tables (006:T011)', () => {
     });
     await sweep(w.enrollmentId, w.assessmentId);
     expect(await releasesOf(w.enrollmentId)).toEqual([['assessment', 35_000]]);
+  });
+
+  // 006:T079 (the owner, 2026-12-23; SRS DEC-183).
+  it.each([
+    ['held: nothing to the teacher, the fee goes back', false, []],
+    ['missed by the student: his share as before', true, [['assessment', 35_000]]],
+  ] as const)('closed with no offer, the assessment %s', async (_name, missed, releases) => {
+    const w = await programmeWorld({ kind: 'no_offer', missed });
+    await sweep(w.enrollmentId, w.assessmentId);
+    expect(await releasesOf(w.enrollmentId)).toEqual(releases);
   });
 
   it('006:T027 red first: writes the half by months once the student continued: 25 % × 70 % × the offer’s 1,000 EGP = 175 EGP, the fee not in the base', async () => {

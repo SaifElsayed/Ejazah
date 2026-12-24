@@ -31,6 +31,7 @@ import {
   REQUEUE_AFTER_SETTING,
   REQUEUE_MAX_AGE_SETTING,
   sendReminder,
+  WAITING_PUSH_SETTING,
 } from '../../apps/api/src/jobs/send-reminder.js';
 import { createEnrollmentSide } from '../../apps/api/src/modules/booking/index.js';
 import { createNotificationWriter } from '../../apps/api/src/modules/notifications/index.js';
@@ -79,6 +80,11 @@ let services: SessionsServices;
 /** The seeded values (`prisma/seed.ts`), read through a fixed reader. */
 const SEEDED: Record<string, unknown> = {
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
   video_empty_timeout_seconds: 300,
   video_departure_timeout_seconds: 20,
   idempotency_key_ttl_hours: 24,
@@ -98,6 +104,7 @@ const SEEDED: Record<string, unknown> = {
   [REMINDER_OFFSETS_SETTING]: [1440, 15],
   [REQUEUE_AFTER_SETTING]: 5,
   [REQUEUE_MAX_AGE_SETTING]: 30,
+  [WAITING_PUSH_SETTING]: 2,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const log = createLogger({ level: 'fatal' });

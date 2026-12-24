@@ -33,7 +33,8 @@
 //   what the teacher sent support, written to the item's `reason` in the decision's transaction;
 //   without it `reason_required` (SRS DEC-112; the service's rule, no database check). Approve → the
 //   refusal, the programme's own end `assessment_refused` (only while `awaiting_offer`, else
-//   `offer_sent`; and not while session 1's make-up is pending, `makeup_pending`, Q-B5 (a), the
+//   `offer_sent`; not while its paid assessment is under dispute, `dispute_open`, 006:T079; and not
+//   while session 1's make-up is pending, `makeup_pending`, Q-B5 (a), the
 //   outcome chain «waiting»); extend → `extended`, the offer's deadline derived again with the
 //   decision's instant as the latest extension (`programme_offer_hours` more, counted from the
 //   decision) and written; the sweep opens a new item at the new deadline. No decline (N-10).
@@ -97,6 +98,7 @@ import { positiveWhole } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow } from '../catalog/index.js';
 import { lockAccount, type SessionPartyRecord, sessionPartiesOf } from '../identity/index.js';
+import { openCompensationCase } from '../moderation/index.js';
 import {
   type AssessmentOutcome,
   enrollmentSessionsOf,
@@ -114,6 +116,9 @@ import {
   answerHoursOf,
   assessmentOutcomeHeld,
   type DeleteProgrammeCard,
+  type AssessmentFeeStandsOf,
+  type FeeOnClose,
+  feeOnCloseOf,
   type ProgrammeCloseDependencies,
   endProgramme,
   type ProgrammeEndReason,
@@ -142,7 +147,8 @@ import {
   writeOfferDue,
   writePayBy,
 } from './programmes.repository.js';
-import { offerBasisOf, offerDueOf } from './programmes.rules.js';
+import { readOfferTiming } from './offer-timing.js';
+import { offerBasisOf, offerClosesOf, offerDueOf } from './programmes.rules.js';
 import {
   lockedPairNotes,
   type MonthOrdersOf,
@@ -159,8 +165,7 @@ import {
 
 export type { StoppedProgrammeRow } from './programme-requests.repository.js';
 
-/** §3.14's two windows, the settings `programmes.service.ts` names too. */
-const OFFER_HOURS = 'programme_offer_hours';
+/** §3.14's window, the setting `programmes.service.ts` names too. */
 const PAY_REST_HOURS = 'programme_pay_rest_hours';
 
 /** What the request reads, over booking's rows and the owners' entries. */
@@ -336,7 +341,15 @@ export interface ProgrammeDecisionStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
-  writeOfferDue(tx: Transaction, enrollmentId: string, offerDueAt: Date | null): Promise<void>;
+  writeOfferDue(
+    tx: Transaction,
+    enrollmentId: string,
+    offerDueAt: Date | null,
+    offerClosesAt: Date | null,
+  ): Promise<void>;
+  /** 006:T079 (SRS DEC-183): what becomes of the fee, and moderation's case that asks for its return. */
+  readonly feeOnClose: typeof feeOnCloseOf;
+  openRefundCase(tx: Transaction, enrollmentId: string): Promise<unknown>;
   writePayBy(tx: Transaction, enrollmentId: string, payByAt: Date): Promise<boolean>;
   /** 006:T017 (Q-e4 (b)): whether a session of the enrollment is scheduled or a remedy open. */
   sessionsPending(tx: Transaction, enrollmentId: string): Promise<boolean>;
@@ -350,6 +363,9 @@ export const programmeDecisionStore: ProgrammeDecisionStore = {
   decideRequest,
   assessmentOutcome: assessmentOutcomeHeld,
   writeOfferDue,
+  feeOnClose: feeOnCloseOf,
+  openRefundCase: (tx, enrollmentId) =>
+    openCompensationCase(tx, enrollmentId, 'assessment_refund_request'),
   writePayBy,
   sessionsPending,
 };
@@ -398,6 +414,8 @@ export interface ProgrammeDecisionDependencies {
   readonly charges?: ProgrammeChargeDecisionPayments;
   /** 006:T021: the programme's paid months and first failure, stood in by a spec. */
   readonly chargeStore?: ProgrammeChargeDecisionStore;
+  /** 006:T079: payments' `assessmentFeeStandsOf`, bound by `main.ts`. */
+  readonly feeStands?: AssessmentFeeStandsOf;
 }
 
 /**
@@ -499,7 +517,7 @@ export function createProgrammeDecisions(
     at: Date,
   ): Promise<boolean> => {
     if (kind === 'no_offer') {
-      const offerHours = await dependencies.settings.read(OFFER_HOURS, positiveWhole);
+      const { offerHours, limitHours } = await readOfferTiming(dependencies.settings);
       // 006:T028 (lane r's Q-r4): a programme with no assessment counts from its booking.
       const answerHours = await answerHoursOf(dependencies.settings);
       const outcome = await offerBasisOf(
@@ -513,6 +531,8 @@ export function createProgrammeDecisions(
         tx,
         enrollmentId,
         offerDueOf({ outcome, extendedAt: at, offerHours }),
+        // 006:T079: null while the offer's time is open.
+        offerClosesOf({ outcome, extendedAt: at, limitHours }),
       );
       return true;
     }
@@ -588,19 +608,18 @@ export function createProgrammeDecisions(
     if (from !== null && (facts.state !== from || facts.status !== 'confirmed')) {
       throw refused(LEFT[from]);
     }
-    // Q-B5 (a): no refusal while session 1's make-up is pending (the outcome chain «waiting»).
-    if (
-      noOffer &&
-      decision === 'approve' &&
-      (
-        await store.assessmentOutcome(
-          tx,
-          facts.enrollmentId,
-          await answerHoursOf(dependencies.settings),
-        )
-      ).kind === 'waiting'
-    ) {
-      throw refused('makeup_pending');
+    // Q-B5 (a): no refusal while session 1's make-up is pending (the outcome chain «waiting»); a
+    // package booked again has no session 1 to wait for (006:T028, FR-761). 006:T079 (SRS DEC-183):
+    // nor while its dispute is open, whose ruling says whose the fee is; read once, as it is acted on.
+    let fee: FeeOnClose | null = null;
+    if (noOffer && decision === 'approve') {
+      const answerHours = await answerHoursOf(dependencies.settings);
+      const { kind } = await offerBasisOf(facts, () =>
+        store.assessmentOutcome(tx, facts.enrollmentId, answerHours),
+      );
+      if (kind === 'waiting') throw refused('makeup_pending');
+      fee = await store.feeOnClose(tx, facts, dependencies.feeStands);
+      if (fee === 'awaits_ruling') throw refused('dispute_open');
     }
     // 006:T017 (Q-e4 (b), the owner, 2026-11-24): no stop while a paid session can still be given.
     if (
@@ -619,7 +638,10 @@ export function createProgrammeDecisions(
     if (!(await store.decideRequest(tx, current.id, { status, adminId, at, ...written }))) {
       throw refused('not_open');
     }
+    // 006:T079 (SRS DEC-183): the fee of an assessment no offer followed goes back.
+    const refund = fee === 'returns';
     if (ending !== null) await end(tx, facts.enrollmentId, ending.reason);
+    if (refund) await store.openRefundCase(tx, facts.enrollmentId);
     if (order !== null && decision === 'approve') {
       await expireCharge(tx, facts.enrollmentId, order, at);
     }
@@ -636,6 +658,7 @@ export function createProgrammeDecisions(
         ...ids,
         kind: current.kind,
         ...(order === null ? {} : { paymentId: order }),
+        ...(refund ? { refund: 'case_opened' } : {}),
         reason: status,
       },
       'A programme item was decided',

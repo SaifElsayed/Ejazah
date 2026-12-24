@@ -141,6 +141,8 @@ export async function caseAmount(
   ]);
   const enrollment = enrollments.get(found.enrollmentId);
   if (enrollment === undefined) return {};
+  const feeFrom = enrollment.programme?.feeFrom;
+  const carried = feeFrom === undefined ? [] : await reads.caseOrdersOf(tx, feeFrom);
   const amount = caseAmountOf({
     kind: found.kind,
     reason: found.reason,
@@ -151,6 +153,8 @@ export async function caseAmount(
     coversSuspension: covers,
     // 006:T027 (FR-747; the owner's W-1 (b), hunk 4): a programme is told by its row.
     programme: enrollment.programme !== null,
+    // 006:T080 (SRS DEC-186): the earlier assessment's own order, where this package carries its fee.
+    carriedFee: carried.find(({ kind }) => kind === 'assessment'),
     releases: releases.map(({ milestone, amount_piasters, topup_piasters, markedAt }) => ({
       milestone,
       amount_piasters,

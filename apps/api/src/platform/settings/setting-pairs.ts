@@ -108,6 +108,22 @@ export const SETTING_PAIRS: readonly SettingPair[] = [
       WHOLE * number(v, 'minimum_connection_seconds') >
       LESSON_MINUTES * SECONDS_PER_MINUTE * number(v, 'attendance_threshold_pct'),
   ),
+  // 006:T079 (SRS DEC-183): 0 is no limit; else the offer is late before its time closes, or as it does.
+  refuse('pair_offer_limit', (v) => {
+    const limitHours = number(v, 'programme_offer_limit_hours');
+    return limitHours > 0 && limitHours < number(v, 'programme_offer_hours');
+  }),
+  // 004:T109 (SRS DEC-189): whoever is alone must still be there before a lesson ends.
+  refuse(
+    'pair_wait_shortest_lesson',
+    (v) =>
+      number(v, 'join_window_minutes') + number(v, 'attendance_wait_minutes') >= LESSON_MINUTES,
+  ),
+  // 005:T052 (SRS DEC-192): 0 sends none; else the push leaves time to enter within the join window.
+  refuse('pair_waiting_push_window', (v) => {
+    const after = number(v, 'session_waiting_push_minutes');
+    return after > 0 && after >= number(v, 'join_window_minutes');
+  }),
   warn(
     'warn_code_wait',
     (v) =>

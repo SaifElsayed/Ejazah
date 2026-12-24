@@ -79,6 +79,11 @@ const SEEDED: Record<string, unknown> = {
   slot_release_buffer_weeks: 0,
   // Round 2: `sessions.get` reads the room's early opening (seeded 15).
   early_join_lead_minutes: 15,
+  // 004:T109: `sessions.get` says who is counted alone, by the attendance settings.
+  join_window_minutes: 10,
+  attendance_wait_minutes: 5,
+  minimum_connection_seconds: 60,
+  attendance_threshold_pct: 70,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const SILENT = createLogger({ level: 'fatal' });

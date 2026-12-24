@@ -2,7 +2,7 @@
 // attendance, decided once by the evaluation (T014) after the scheduled end. Pure: no database, no
 // clock, no setting read and no log; the caller hands in the session's events
 // (`session_participant_events`), its window, the outage windows overlapping it (`provider_outages`)
-// and the four settings, and writes what comes back. Instant arithmetic is `@ijazah/time`'s
+// and the five settings, and writes what comes back. Instant arithmetic is `@ijazah/time`'s
 // (R-TIME-1); here only whole seconds are compared.
 //
 // 1. Per connection (`connection_ref`): an interval from its `joined` to its first later `left`; a
@@ -16,8 +16,20 @@
 // 3. Joined (FR-442): a connection began no later than start + `joinWindowMinutes`, and the union
 //    within [start − `earlyJoinLeadMinutes`, end] measures at least `minimumConnectionSeconds`.
 // 4. Simultaneous (FR-443, R-SESS-4): the intersection of the two unions, clipped to [start, end].
-// 5. The outcome by SRS §3.7.5's table, an outage window overlapping [start, end] first; `done` at
-//    ⌈`attendanceThresholdPct` % × length⌉ seconds or more.
+// 5. The outcome by SRS §3.7.5's table as 004:T109 (DEC-189) amended it, the first line that holds:
+//    a. an outage window overlapping [start, end];
+//    b. together ⌈`attendanceThresholdPct` % × length⌉ seconds or more: `done`, whenever each entered;
+//    c. both entered in the join window and were together `minimumConnectionSeconds` or more: `done`,
+//       however short (the parties may dispute it, FR-DISPUTE-1);
+//    d. each alone: the teacher is present only when they entered in the join window and were still
+//       there `waitAfterWindowMinutes` after it closed (step 6). Teacher present: `student_no_show`,
+//       or `done` when the student was there then too. Else the student who joined (step 3) meets the
+//       teacher's absence, however early they left: `teacher_no_show`. Else nobody's: `both_no_show`.
+// 6. There at an instant: a connection holds it, or the gap around it is shorter than
+//    `minimumConnectionSeconds` (a connection cut and rejoined, FR-SESS-18).
+//
+// `under_threshold` is no longer an outcome of the evaluation (T109); sessions settled so before it
+// keep it, in the review queue.
 //
 // ONE SECOND (LiveKit's resolution; R-305 as amended by the owner's decision of 2026-11-08): every
 // instant is floored to its second before anything is compared, and within one second of one
@@ -67,23 +79,23 @@ export interface AttendanceWindow {
   readonly outages: readonly Interval[];
 }
 
-/** The settings `join_window_minutes`, `minimum_connection_seconds`, `attendance_threshold_pct`, `early_join_lead_minutes`. */
+/**
+ * The settings `join_window_minutes`, `attendance_wait_minutes`, `minimum_connection_seconds`,
+ * `attendance_threshold_pct`, `early_join_lead_minutes`.
+ */
 export interface AttendanceSettings {
   readonly joinWindowMinutes: number;
+  /** T109: how long after the join window closes a party who is alone must still be there. */
+  readonly waitAfterWindowMinutes: number;
   readonly minimumConnectionSeconds: number;
   readonly attendanceThresholdPct: number;
   readonly earlyJoinLeadMinutes: number;
 }
 
-/** The six settled rows of SRS §3.7.5's table. */
+/** The five settled rows of SRS §3.7.5's table (T109: `under_threshold` is written no more). */
 export type AttendanceOutcome = Extract<
   SessionStatus,
-  | 'done'
-  | 'student_no_show'
-  | 'teacher_no_show'
-  | 'both_no_show'
-  | 'under_threshold'
-  | 'provider_outage'
+  'done' | 'student_no_show' | 'teacher_no_show' | 'both_no_show' | 'provider_outage'
 >;
 
 /**
@@ -188,28 +200,58 @@ function spansByUser(events: readonly AttendanceEvent[], endSecond: number): Map
 
 interface Participation {
   readonly union: Interval[];
+  /** A connection of theirs began in the join window. */
+  readonly entered: boolean;
+  /** Entered, and connected for the minimum (step 3). */
   readonly joined: boolean;
+  /** Entered, and still there when the wait after the window ended (steps 5d and 6). */
+  readonly stayed: boolean;
 }
 
-/** A participant's union (step 2) and whether they joined (step 3). */
+/** The last second an entry counts, and the second one who is alone must still be there. */
+function secondsOf(
+  window: Pick<AttendanceWindow, 'startsAt' | 'endsAt'>,
+  settings: Pick<AttendanceSettings, 'joinWindowMinutes' | 'waitAfterWindowMinutes'>,
+): { readonly entry: number; readonly stay: number } {
+  const after = (minutes: number) => unixSeconds(new Date(addMinutes(window.startsAt, minutes)));
+  return {
+    entry: after(settings.joinWindowMinutes),
+    stay: Math.min(
+      after(settings.joinWindowMinutes + settings.waitAfterWindowMinutes),
+      unixSeconds(window.endsAt),
+    ),
+  };
+}
+
+/** Step 6: whether the connected time holds `second`, a gap shorter than `gapSeconds` aside. */
+function thereAt(connected: readonly Interval[], second: number, gapSeconds: number): boolean {
+  const spans = connected.map(({ startsAt, endsAt }) => ({
+    start: unixSeconds(startsAt),
+    end: unixSeconds(endsAt),
+  }));
+  if (spans.some(({ start, end }) => start <= second && second <= end)) return true;
+  const before = Math.max(...spans.filter(({ end }) => end < second).map(({ end }) => end));
+  const after = Math.min(...spans.filter(({ start }) => start > second).map(({ start }) => start));
+  return after - before < gapSeconds;
+}
+
+/** A participant's union (step 2), and whether they entered, joined (step 3) and stayed (step 6). */
 function participationOf(
   spans: readonly Span[],
   window: AttendanceWindow,
   settings: AttendanceSettings,
 ): Participation {
-  const lastJoinSecond = unixSeconds(
-    new Date(addMinutes(window.startsAt, settings.joinWindowMinutes)),
-  );
+  const seconds = secondsOf(window, settings);
   const joinBounds: Interval = {
     startsAt: new Date(addMinutes(window.startsAt, -settings.earlyJoinLeadMinutes)),
     endsAt: window.endsAt,
   };
   const connected = union(spans.map(intervalOf));
-  const beganInWindow = spans.some((span) => span.start <= lastJoinSecond);
+  const entered = spans.some((span) => span.start <= seconds.entry);
   const joined =
-    beganInWindow &&
-    measureSeconds(clip(connected, joinBounds)) >= settings.minimumConnectionSeconds;
-  return { union: connected, joined };
+    entered && measureSeconds(clip(connected, joinBounds)) >= settings.minimumConnectionSeconds;
+  const stayed = entered && thereAt(connected, seconds.stay, settings.minimumConnectionSeconds);
+  return { union: connected, entered, joined, stayed };
 }
 
 /**
@@ -236,9 +278,10 @@ export function evaluateAttendance(
   return {
     outcome: outcomeOf(
       clip(window.outages, scheduled).length > 0,
-      teacher.joined,
-      student.joined,
-      simultaneousSeconds >= thresholdSeconds,
+      simultaneousSeconds >= thresholdSeconds ||
+        met(teacher, student, simultaneousSeconds, settings),
+      teacher,
+      student,
     ),
     simultaneousSeconds,
     teacherJoined: teacher.joined,
@@ -271,16 +314,76 @@ export function connectedIntervals(
   return { teacher, student, together: clip(intersect(teacher, student), scheduled) };
 }
 
-/** SRS §3.7.5's table, the outage first (FR-444). */
+/** Step 5c: both entered in the join window and were together for the minimum connection. */
+function met(
+  one: Pick<Participation, 'entered'>,
+  other: Pick<Participation, 'entered'>,
+  simultaneousSeconds: number,
+  settings: AttendanceSettings,
+): boolean {
+  return (
+    one.entered &&
+    other.entered &&
+    simultaneousSeconds > 0 &&
+    simultaneousSeconds >= settings.minimumConnectionSeconds
+  );
+}
+
+/** SRS §3.7.5's table, the outage first (FR-444; step 5). */
 function outcomeOf(
   outage: boolean,
-  teacherJoined: boolean,
-  studentJoined: boolean,
-  reachedThreshold: boolean,
+  together: boolean,
+  teacher: Participation,
+  student: Participation,
 ): AttendanceOutcome {
   if (outage) return 'provider_outage';
-  if (teacherJoined && studentJoined) return reachedThreshold ? 'done' : 'under_threshold';
-  if (teacherJoined) return 'student_no_show';
-  if (studentJoined) return 'teacher_no_show';
+  if (together || (teacher.stayed && student.stayed)) return 'done';
+  if (teacher.stayed) return 'student_no_show';
+  if (student.joined) return 'teacher_no_show';
   return 'both_no_show';
+}
+
+/** T109: what the room tells a party who is alone in it, by the same rules as the evaluation. */
+export interface AttendanceStanding {
+  /** The last instant an entry counts. */
+  readonly entryUntil: Date;
+  /** The instant a party who is alone must still be there. */
+  readonly stayUntil: Date;
+  /** The caller entered by `entryUntil`. */
+  readonly enteredInTime: boolean;
+  /** The caller was still there at `stayUntil`; false until it comes. */
+  readonly stayed: boolean;
+  /** The two have been together long enough for the session to count (step 5c). */
+  readonly met: boolean;
+}
+
+/**
+ * T109 (SRS DEC-189): where `userId` stands in a session not settled yet, from what is recorded by
+ * `now`: a connection still open is read as lasting until then.
+ */
+export function attendanceStandingOf(
+  events: readonly AttendanceEvent[],
+  window: Omit<AttendanceWindow, 'outages'>,
+  settings: AttendanceSettings,
+  userId: string,
+  now: Date,
+): AttendanceStanding {
+  const seconds = secondsOf(window, settings);
+  const upTo = Math.min(unixSeconds(now), unixSeconds(window.endsAt));
+  const byUser = spansByUser(events, upTo);
+  const whole: AttendanceWindow = { ...window, outages: [] };
+  const own = participationOf(byUser.get(userId) ?? [], whole, settings);
+  const otherId = userId === window.teacherUserId ? window.studentUserId : window.teacherUserId;
+  const other = participationOf(byUser.get(otherId) ?? [], whole, settings);
+  const together = measureSeconds(
+    clip(intersect(own.union, other.union), { startsAt: window.startsAt, endsAt: window.endsAt }),
+  );
+  const instant = (second: number) => new Date(addSeconds(EPOCH, second));
+  return {
+    entryUntil: instant(seconds.entry),
+    stayUntil: instant(seconds.stay),
+    enteredInTime: own.entered,
+    stayed: upTo >= seconds.stay && own.stayed,
+    met: met(own, other, together, settings),
+  };
 }

@@ -393,6 +393,26 @@ export function piastersOfMoney(amount: Money, rate: RateE8, egpRate: RateE8): P
 }
 
 /**
+ * 006:T080: an amount paid in one currency as part of a price in another, at each one's frozen rate,
+ * up to the price step of the second: in the payer's favour. The same currency's amount is itself.
+ */
+export function exchanged(
+  amount: Money,
+  rate: RateE8,
+  to: { readonly currency: Currency; readonly rate: RateE8 },
+): Money {
+  if (amount.currency === to.currency) return amount;
+  return moneyOf(
+    to.currency,
+    dividedUp(
+      BigInt(amount.amount_minor) * BigInt(to.rate) * unitsOf(to.currency),
+      unitsOf(amount.currency) * BigInt(rate),
+      priceStepOf(to.currency),
+    ),
+  );
+}
+
+/**
  * What the platform adds to a teacher's share under a discount it bears alone (ADR 0031 D7, FR-814):
  * the rate of the discount's amount (`list` less `paid`) in pounds at the frozen rates, up to the
  * piaster.

@@ -33,6 +33,10 @@
 // 002:T254 (SRS DEC-168): only a mailbox Google runs is linked, Gmail and Workspace; an address
 // elsewhere it verified once, whose holder may have changed, answers SIGN_IN_FAILED like the others,
 // and its account signs in by its password. An identity already linked goes on signing in.
+//
+// 002:T285 (SRS DEC-190): while one device at a time is on, a proven identity's sign-in is issued only
+// once the account's open device allowed it (`SignInRequestsService.admit`), asked before the link's
+// transaction too: a sign-in that waits links nothing.
 import { addMinutes } from '@ijazah/time';
 import { z } from 'zod';
 
@@ -53,6 +57,7 @@ import { renderGoogleLinkedMail } from './mail/account-mail.js';
 import type { OnboardingService } from './onboarding.service.js';
 import { normalizeEmail, type WarningLog } from './one-time-codes.js';
 import type { IdentityDependencies, Landing, SessionService } from './session.service.js';
+import type { SignInRequestsService } from './sign-in-requests.service.js';
 import { lockAccount } from './standing.repository.js';
 
 export const PROVIDER_NONCE_TTL_SETTING = 'provider_nonce_ttl_minutes';
@@ -62,6 +67,8 @@ export interface SignInDependencies extends IdentityDependencies {
   readonly signIn: SignInPort;
   readonly onboarding: Pick<OnboardingService, 'mint'>;
   readonly sessions: Pick<SessionService, 'issue' | 'landing'>;
+  /** T285: the open device, asked before a session is issued. */
+  readonly signInRequests: Pick<SignInRequestsService, 'admit'>;
   /** R1 T207: the link's mail (F1). */
   readonly email: EmailPort;
   /** R1 T207: the link and the refusal of an address in use, by ids; a mail's failure. */
@@ -78,6 +85,8 @@ export interface ProviderSignIn {
   readonly identityToken: string;
   readonly nonce: string;
   readonly authorizationCode?: string | undefined;
+  /** T285: the phone's own key for this sign-in, while the open device is asked. */
+  readonly attempt?: string | undefined;
 }
 
 /** `auth.signInWithProvider`'s answer. */
@@ -137,6 +146,7 @@ export class SignInService {
 
     const userId = await this.#accounts.findUserIdByIdentity(proven.provider, proven.subject);
     if (userId !== null) {
+      await this.#dependencies.signInRequests.admit(userId, input.attempt);
       const tokens = await this.#dependencies.sessions.issue(userId);
       return {
         outcome: 'session',
@@ -153,7 +163,7 @@ export class SignInService {
     });
     if (email !== null) {
       const owner = await this.#accounts.findByEmail(email);
-      if (owner !== null) return this.#signInOver(owner, proven, email);
+      if (owner !== null) return this.#signInOver(owner, proven, email, input.attempt);
     }
     const grant =
       proven.provider === 'apple' && input.authorizationCode !== undefined
@@ -189,11 +199,13 @@ export class SignInService {
     owner: AccountByEmail,
     proven: ProviderIdentity,
     email: string,
+    attempt: string | undefined,
   ): Promise<SessionOutcome> {
-    const { log, sessions } = this.#dependencies;
+    const { log, sessions, signInRequests } = this.#dependencies;
     if (proven.provider !== 'google' || !proven.emailAuthoritative || owner.passwordHash === null) {
       throw this.#addressInUse(owner.userId);
     }
+    await signInRequests.admit(owner.userId, attempt);
     const linked = await this.#transactions.run(async (tx) => {
       await lockAccount(tx, owner.userId);
       const target = await this.#accounts.readLinkTarget(tx, owner.userId);

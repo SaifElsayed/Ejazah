@@ -44,7 +44,8 @@
 // (`paused_at`, no due instant) and the sweep restarts it in full on the restore. An answer while
 // paused is `time_request_paused`; after the window, `time_request_expired` (the sweep closes it).
 // The sender edits within `time_request_grace_minutes` (`time_request_grace_passed` after) and
-// withdraws at any time, uncounted within the grace minutes and counted after.
+// withdraws at any time, uncounted within the grace minutes and counted after. One nobody answered in
+// its window is not counted either (003:T155, SRS DEC-191).
 //
 // THE ACCEPT (DEC-123; FR-775, FR-776; §C1 12 to 14). Under the locks, the proposal checked again;
 // the plan (`time-requests.rules.ts`) from the enrollment's sessions read again under the moved
@@ -1547,7 +1548,13 @@ class TimeRequests
         request.answerDueAt !== null &&
         now.getTime() >= request.answerDueAt.getTime()
       ) {
-        await this.#close(tx, request, { state: 'expired', cause: 'expired', at: now });
+        // 003:T155 (SRS DEC-191): the silence is the receiver's, so the sender keeps the request.
+        await this.#close(tx, request, {
+          state: 'expired',
+          cause: 'expired',
+          at: now,
+          isCounted: false,
+        });
         return this.#swept(ids, 'expired');
       }
       return 'none';

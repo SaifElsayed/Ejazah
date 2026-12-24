@@ -169,7 +169,7 @@ const RENEWAL_BUTTON = {
   Record<RenewalButton, { label: MessageKey; variant: 'primary' | 'secondary' }>
 >;
 
-type Busy = 'pay' | RenewalButton | 'cancel' | 'autoRenewOff' | null;
+type Busy = 'pay' | RenewalButton | 'cancel' | 'autoRenewOff' | 'reportLateOffer' | null;
 
 export function ProgrammePanel({
   enrollmentId,
@@ -279,9 +279,10 @@ function Programme({
       )}
       {programme.state === 'awaiting_offer' && programme.refundRequestOpen !== true ? (
         <Text variant="callout" tone="muted">
-          {programme.offerDueAt === null
+          {/* 006:T079: an instant only where the administration sets the offer a limit. */}
+          {programme.offerClosesAt === undefined
             ? t('programme.student.awaiting.after', { gender })
-            : t('programme.student.awaiting.by', { when: when(programme.offerDueAt), gender })}
+            : t('programme.student.awaiting.by', { when: when(programme.offerClosesAt), gender })}
         </Text>
       ) : null}
       {programme.offerLapsed === undefined || programme.payBy === null ? null : (
@@ -289,6 +290,7 @@ function Programme({
           payBy={when(programme.payBy)}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
           charged={programme.offer?.price?.assessmentPaid}
+          feeCarries={programme.feeCarries === true}
           gender={gender}
           onBookAgain={newBookings && programme.offerLapsed.bookAgainOpen ? onBookAgain : undefined}
         />
@@ -302,6 +304,7 @@ function Programme({
           monthCount={programme.monthCount}
           weeklyTimes={weeklyTimes}
           assessmentPaid={programme.assessmentPaid_piasters ?? null}
+          feeCarries={programme.feeCarries === true}
           view={view.offer}
           zone={zone}
           clock={clock}
@@ -408,13 +411,15 @@ function useWhen(zone: string): (instant: string) => string {
 
 /**
  * «انتهت مهلة دفع العرض» (`soexp`): the programme closed because the offer was not paid in time, which
- * frees the weekly times; the assessment's fee as paid is not refunded. Drawn only while the server
- * says so (`offerLapsed`): it names no other reason.
+ * frees the weekly times; the assessment's fee as paid is not refunded, and comes off the next package
+ * with the teacher on the track (`feeCarries`, 006:T080). Drawn only while the server says so
+ * (`offerLapsed`): it names no other reason.
  */
 function OfferLapsed({
   payBy,
   assessmentPaid,
   charged,
+  feeCarries,
   gender,
   onBookAgain,
 }: {
@@ -424,6 +429,7 @@ function OfferLapsed({
   readonly assessmentPaid: number | null;
   /** The same in the currency the student paid in, where the offer was quoted in one. */
   readonly charged: MoneyAmount | undefined;
+  readonly feeCarries: boolean;
   readonly gender: 'female' | 'male';
   /** Absent while the teacher cannot be booked again. */
   readonly onBookAgain: (() => void) | undefined;
@@ -445,6 +451,7 @@ function OfferLapsed({
           />
         </List>
       )}
+      {feeCarries ? <Note>{t('programme.student.feeCarries', { gender })}</Note> : null}
       {onBookAgain === undefined ? null : (
         <Button
           label={t('programme.student.lapsed.bookAgain')}
@@ -464,6 +471,7 @@ function OfferPart({
   monthCount,
   weeklyTimes,
   assessmentPaid,
+  feeCarries,
   view,
   zone,
   clock,
@@ -482,6 +490,8 @@ function OfferPart({
   readonly weeklyTimes: number | undefined;
   /** The assessment's fee as paid; null while unknown. */
   readonly assessmentPaid: number | null;
+  /** 006:T080 (SRS DEC-186): declined, the fee comes off the next package with the teacher. */
+  readonly feeCarries: boolean;
   readonly view: OfferView;
   readonly zone: string;
   readonly clock: TeacherClock | undefined;
@@ -646,6 +656,9 @@ function OfferPart({
           title={t('programme.student.cancel.dialog.title')}
         >
           <Text tone="muted">{t('programme.student.cancel.dialog.text')}</Text>
+          {feeCarries ? (
+            <Text tone="muted">{t('programme.student.feeCarries', { gender })}</Text>
+          ) : null}
           <Button
             label={t('programme.student.cancel.dialog.confirm')}
             variant="danger"
@@ -1179,7 +1192,7 @@ export interface ProgrammePerson {
 /**
  * 002:T237 (diff B #24–#26, #31): a programme state's own page, in place of the details
  * (`programmePageOf`). «الاشتراك بانتظار العرض» and «احجز مجددًا: بانتظار العرض» (`enrw`): the head
- * card with «بانتظار العرض», the lede (`awaitingLineOf`), «المحادثة», «مواعيدك المحجوزة», and the closing line; under it the page's `more` (the link to
+ * card with «بانتظار العرض», the lede (`awaitingLineOf`), «الإبلاغ عن تأخر العرض» once it is late (006:T079), «المحادثة», «مواعيدك المحجوزة», and the closing line; under it the page's `more` (the link to
  * «كل الحلقات», where the assessment's own page keeps its requests). «عرض الشيخ بعد التقييم»
  * (`soffer`, st68–st71): titled in the bar, the head card «{track} · بعد حلقة التقييم», the offer as
  * the panel draws it, the deadline's banner last, and «ادفع …» / «رفض العرض» pinned under the page;
@@ -1272,6 +1285,9 @@ export function ProgrammeScreen({
             />
           </List>
         )}
+        {programme.feeCarries === true ? (
+          <Note>{t('programme.student.feeCarries', { gender })}</Note>
+        ) : null}
       </ResultScreen>
     );
   }
@@ -1281,28 +1297,44 @@ export function ProgrammeScreen({
     page !== 'awaiting' || due === null
       ? null
       : awaitingLineOf({ ...programme, offerDueAt: due }, assessment, new Date());
-  /** The state's sentence; none ever names a missing or a past date. */
-  function lede(offerDueAt: string): string {
+  /**
+   * The state's sentence; none ever names a missing or a past date. 006:T079 (SRS DEC-183): an instant
+   * only where the administration sets the offer a limit; its time is open otherwise.
+   */
+  function lede(closesAt: string | undefined): string {
     switch (line) {
-      case 'late':
+      case 'closed':
         return t('programme.student.awaiting.ledeLate', { gender });
+      case 'reported':
+        return t('programme.student.awaiting.reported', { gender });
+      case 'late':
+        return t('programme.student.awaiting.notYet', { gender });
+    }
+    if (closesAt === undefined) {
+      return line === 'again'
+        ? t('programme.student.awaiting.openAgain', { gender })
+        : line === 'missed'
+          ? t('programme.student.awaiting.openMissed', { gender })
+          : t('programme.student.awaiting.open', { gender });
+    }
+    switch (line) {
       case 'again':
-        return t('programme.student.awaiting.ledeAgain', { gender, when: when(offerDueAt) });
+        return t('programme.student.awaiting.ledeAgain', { gender, when: when(closesAt) });
       case 'missed':
         return t('programme.student.awaiting.ledeMissed', {
           gender,
-          when: when(offerDueAt),
+          when: when(closesAt),
         });
       case 'held':
         return t('programme.student.awaiting.lede', {
           gender,
           date: assessment === null ? '' : format.weekdayDate(assessment.startsAt, zone),
-          when: when(offerDueAt),
+          when: when(closesAt),
         });
       default:
         return t('student.home.awaitingOffer.text', {
           gender,
-          when: when(offerDueAt),
+          when: when(closesAt),
         });
     }
   }
@@ -1321,7 +1353,24 @@ export function ProgrammeScreen({
           zone={zone}
         />
       ) : null}
-      {line === null || due === null ? null : <Text variant="callout">{lede(due)}</Text>}
+      {line === null ? null : <Text variant="callout">{lede(programme.offerClosesAt)}</Text>}
+      {line === 'again' && (programme.assessmentPaid_piasters ?? 0) > 0 ? (
+        // 006:T080 (SRS DEC-186): the fee of an earlier assessment, taken off the offer to come.
+        <Text variant="callout">{t('programme.student.awaiting.feeOff', { gender })}</Text>
+      ) : null}
+      {line === 'late' ? (
+        <Button
+          label={t('programme.student.awaiting.report')}
+          layout="block"
+          loading={busy !== null}
+          onPress={() => void act('reportLateOffer', actions.reportLateOffer)}
+        />
+      ) : null}
+      {page !== 'awaiting' || failure === null ? null : (
+        <Banner icon={{ name: 'triangle-alert' }} tone="danger">
+          {t(failure.key, failure.values)}
+        </Banner>
+      )}
       <DetailButtons onChat={onChat} change={{}} />
     </Card>
   );
@@ -1355,8 +1404,8 @@ export function ProgrammeScreen({
           </Section>
         )}
         <Note>
-          {/* Once late, no «if it is not sent in time»: the administration follows it. */}
-          {assessed || line === 'late'
+          {/* «If it is not sent in time» only where it has a time, and not past it (006:T079). */}
+          {assessed || programme.offerClosesAt === undefined || line === 'closed'
             ? t('programme.student.awaiting.held')
             : t('programme.student.awaiting.heldAgain', { gender })}
         </Note>
@@ -1381,6 +1430,7 @@ export function ProgrammeScreen({
       monthCount={programme.monthCount}
       weeklyTimes={weeklyTimes}
       assessmentPaid={programme.assessmentPaid_piasters ?? null}
+      feeCarries={programme.feeCarries === true}
       view={view.offer}
       zone={zone}
       clock={clock}

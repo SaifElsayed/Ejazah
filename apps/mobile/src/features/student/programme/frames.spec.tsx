@@ -284,6 +284,22 @@ describe('«عرض الشيخ بعد التقييم» (soffer; 006:T050 R2)', ()
     });
   });
 
+  // 006:T080 (SRS DEC-186).
+  it('says beside the fee not refunded that it comes off the next package, where the server says so', async () => {
+    for (const feeCarries of [true, false]) {
+      mockApi.api.programme.get.query.mockResolvedValue(programme({ feeCarries }));
+      await inBothDirections(panel(offeredMarker), async (_rendered, direction) => {
+        await fireEvent.press(
+          await screen.findByText(said(direction, 'programme.student.cancel.action')),
+        );
+        const line = screen.queryByText(
+          said(direction, 'programme.student.feeCarries', { gender: 'male' }),
+        );
+        expect(line === null).toBe(!feeCarries);
+      });
+    }
+  });
+
   it('declines from «رفض العرض»’s sheet, «نعم، ارفض العرض»', async () => {
     mockApi.api.programme.get.query.mockResolvedValue(programme());
     await inBothDirections(panel(offeredMarker), async (_rendered, direction) => {
@@ -305,7 +321,12 @@ describe('«تم حجز حلقة التقييم» (sasok; 006:T050 R2)', () => {
   it('says the teacher’s offer comes by its deadline and the weekly times stay held', async () => {
     queries.setQueryData(ME_QUERY_KEY, studentOf('female'));
     mockApi.api.programme.get.query.mockResolvedValue(
-      programme({ state: 'awaiting_offer', offer: null, payBy: null }),
+      programme({
+        state: 'awaiting_offer',
+        offer: null,
+        payBy: null,
+        offerClosesAt: OFFER_DUE,
+      }),
     );
     await inBothDirections(panel(marker('awaiting_offer')), async (_rendered, direction) => {
       expect(
@@ -317,6 +338,18 @@ describe('«تم حجز حلقة التقييم» (sasok; 006:T050 R2)', () => {
         ),
       ).toBeTruthy();
     });
+  });
+
+  // 006:T079 (SRS DEC-183): the due instant is no promise of an end while the time is open.
+  it('names no instant once the due one is set, with no limit', async () => {
+    queries.setQueryData(ME_QUERY_KEY, studentOf('male'));
+    mockApi.api.programme.get.query.mockResolvedValue(
+      programme({ state: 'awaiting_offer', offer: null, payBy: null }),
+    );
+    await renderIn('rtl', panel(marker('awaiting_offer'))());
+    expect(
+      await screen.findByText(said('rtl', 'programme.student.awaiting.after', { gender: 'male' })),
+    ).toBeTruthy();
   });
 
   it('says it comes after the assessment while its deadline is not set yet', async () => {
@@ -339,7 +372,12 @@ describe('«تم حجز حلقة التقييم» (sasok; 006:T050 R2)', () => {
       const word = gender === 'female' ? 'المعلمة' : 'الشيخ';
       queries.setQueryData(ME_QUERY_KEY, studentOf(gender));
       mockApi.api.programme.get.query.mockResolvedValue(
-        programme({ state: 'awaiting_offer', offer: null, payBy: null }),
+        programme({
+          state: 'awaiting_offer',
+          offer: null,
+          payBy: null,
+          offerClosesAt: OFFER_DUE,
+        }),
       );
       await renderIn('rtl', panel(marker('awaiting_offer'))());
       const by = said('rtl', 'programme.student.awaiting.by', {

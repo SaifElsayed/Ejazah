@@ -42,6 +42,9 @@ import {
   // L3-2: the administrator's link to a profile photo and its removal.
   createProfilePhotoAdministration,
   type ProfilePhotoAdministration,
+  // 002:T285 (SRS FR-ADMIN-23): the administrator's sign-out of a person from every device.
+  createSignOutEverywhere,
+  type SignOutEverywhere,
 } from '../identity/index.js';
 import { createPaymentsMonitorService } from '../payments/index.js';
 import {
@@ -281,6 +284,8 @@ export interface AdminServices {
     /** L3-2: identity's link to the person's profile photo, and its removal. */
     readonly photoLink: ProfilePhotoAdministration['link'];
     readonly removePhoto: ProfilePhotoAdministration['remove'];
+    /** 002:T285: identity's sign-out of a person from every device. */
+    readonly signOutEverywhere: SignOutEverywhere['signOutByAdministrator'];
   };
   /** T070 of specs/004-sessions: booking's release of a held slot (`enrollments.releaseSlot`). */
   readonly enrollments: HeldSlotRelease;
@@ -456,6 +461,11 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
     idempotency: dependencies.idempotency,
     log: dependencies.log,
   });
+  // 002:T285 (SRS FR-ADMIN-23): identity's sign-out of a person from every device, keyed the same way.
+  const signOutEverywhere = createSignOutEverywhere({
+    idempotency: dependencies.idempotency,
+    log: dependencies.log,
+  });
   // One registry for every action that ends an account (FR-142); Phase 2 and 3 subscribe to it.
   const standing = new StandingService({
     store: standingStoreOver(dependencies.database),
@@ -619,6 +629,9 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       // L3-2: `users.photoLink` and `users.removePhoto`, identity's.
       photoLink: (tx, adminId, input) => profilePhotos.link(tx, adminId, input),
       removePhoto: (tx, adminId, input) => profilePhotos.remove(tx, adminId, input),
+      // 002:T285: `users.signOutEverywhere`, identity's.
+      signOutEverywhere: (tx, adminId, input) =>
+        signOutEverywhere.signOutByAdministrator(tx, adminId, input),
     },
     // T070: the release of a held slot, keyed through `runOn` on the call's transaction.
     enrollments: createHeldSlotRelease({

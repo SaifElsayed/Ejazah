@@ -34,6 +34,8 @@ export interface ChainSession {
   readonly id: string;
   readonly sequenceNumber: number;
   readonly status: SessionStatus;
+  /** 006:T079: a disputed session's frozen outcome; absent otherwise. The walk below never reads it. */
+  readonly outcomeUnderDispute?: SessionStatus;
   readonly endsAt: Date;
   readonly makeupForSessionId: string | null;
   readonly remedyStatus: RemedyRowStatus | null;

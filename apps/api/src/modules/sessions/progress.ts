@@ -17,19 +17,24 @@ import type { EnrollmentSessionRow } from './sessions.repository.js';
 /** The statuses that consume a session from the package (SRS §3.8.3). */
 const CONSUMED: ReadonlySet<SessionStatus> = new Set(['done', 'student_no_show']);
 
+/** The session's outcome as it stands: its status, or a disputed one's frozen outcome (none before the evaluation). */
+export function recordedOutcomeOf({
+  status,
+  outcomeUnderDispute,
+}: Pick<EnrollmentSessionRow, 'status' | 'outcomeUnderDispute'>): SessionStatus | undefined {
+  return status === 'disputed' ? outcomeUnderDispute : status;
+}
+
 /**
  * Whether the session is consumed: by its status, a disputed one by its frozen outcome. 003:T140 B5
  * (the owner's (ب) of 2026-12-13): exported through the module's entry, so booking's lists answer
  * each session's `counts` by this one rule and the details' bar counts as «remaining» does.
  */
-export function sessionConsumed({
-  status,
-  outcomeUnderDispute,
-}: Pick<EnrollmentSessionRow, 'status' | 'outcomeUnderDispute'>): boolean {
-  if (status === 'disputed') {
-    return outcomeUnderDispute !== undefined && CONSUMED.has(outcomeUnderDispute);
-  }
-  return CONSUMED.has(status);
+export function sessionConsumed(
+  session: Pick<EnrollmentSessionRow, 'status' | 'outcomeUnderDispute'>,
+): boolean {
+  const outcome = recordedOutcomeOf(session);
+  return outcome !== undefined && CONSUMED.has(outcome);
 }
 
 /** Where an enrollment stands: `next` and `last` absent while it has no such session. */

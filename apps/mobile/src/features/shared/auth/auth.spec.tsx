@@ -30,6 +30,7 @@ import { formatCountdown } from '../../../lib/formatters';
 import { getSession, setSession } from '../../../lib/session';
 import { clearDraft, getDraft } from '../onboarding/draft';
 import { apiError, fakeApi, tokens } from '../__tests__/api-double';
+import { LOOK_EVERY_MS } from './components/OtherDevice';
 import { EmailSignIn, EmailSignUp, ForgotPassword, Otp, ResetPassword, Welcome } from './index';
 import { clearPendingEmail, getPendingEmail, setPendingEmail } from './pending';
 
@@ -102,6 +103,15 @@ jest.mock('./dev-sign-in', () => ({
   devSignInEnabled: () => mockDevEnabled,
 }));
 
+// 002:T285: each sign-in's own key: 32 bytes, a new one each time.
+let mockDraw = 0;
+jest.mock('expo-crypto', () => ({
+  getRandomValues: (array: Uint8Array) => array.fill(++mockDraw),
+}));
+const ATTEMPT = expect.stringMatching(/^[0-9a-f]{64}$/) as unknown as string;
+const mockOpenUrl = jest.fn<(url: string) => Promise<void>>();
+jest.mock('expo-linking', () => ({ openURL: (url: string) => mockOpenUrl(url) }));
+
 const said = (direction: 'rtl' | 'ltr', key: MessageKey, values?: MessageValues) =>
   translate(direction === 'rtl' ? 'ar' : 'en', key, values);
 const ar = (key: MessageKey, values?: Record<string, string>) => translate('ar', key, values);
@@ -122,6 +132,21 @@ beforeEach(() => {
 });
 
 describe('Welcome', () => {
+  // 002:T284 (SRS DEC-188).
+  it('says the account was signed in on another device, until a sign-in is tried', async () => {
+    setSession({ kind: 'signed-out', because: 'signed_in_elsewhere' });
+    mockIdentity.mockRejectedValue(new Error('cancelled'));
+    await renderIn('rtl', <Welcome />);
+    expect(screen.getByText(ar('auth.welcome.elsewhere'))).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
+    await waitFor(() => expect(screen.queryByText(ar('auth.welcome.elsewhere'))).toBeNull());
+  });
+
+  it('says nothing of another device after an ordinary sign-out', async () => {
+    await renderIn('rtl', <Welcome />);
+    expect(screen.queryByText(ar('auth.welcome.elsewhere'))).toBeNull();
+  });
+
   it('draws the brand, the two feature lines and the three ways in', async () => {
     await inBothDirections(
       () => <Welcome />,
@@ -254,6 +279,7 @@ describe('Welcome', () => {
       provider: 'google',
       identityToken: 'google-token',
       nonce: 'nonce-1',
+      attempt: ATTEMPT,
     });
     expect(mockApi.sessions.current()).toEqual(tokens);
   });
@@ -281,6 +307,7 @@ describe('Welcome', () => {
         provider: 'google',
         identityToken: 'google-id-token',
         nonce: 'server-nonce-7f3a',
+        attempt: ATTEMPT,
       });
     } finally {
       delete process.env['EXPO_PUBLIC_GOOGLE_WEB_CLIENT_ID'];
@@ -303,6 +330,7 @@ describe('Welcome', () => {
       identityToken: 'apple-token',
       nonce: 'nonce-1',
       authorizationCode: 'code-1',
+      attempt: ATTEMPT,
     });
     expect(getDraft()).toMatchObject({
       onboardingToken: 'onboarding-1',
@@ -455,6 +483,7 @@ describe('EmailSignIn', () => {
     expect(mockApi.api.auth.email.signIn.mutate).toHaveBeenCalledWith({
       email: 'amal@example.com',
       password: 'a long secret',
+      attempt: ATTEMPT,
     });
     expect(mockApi.sessions.current()).toEqual(tokens);
   });
@@ -1344,5 +1373,175 @@ describe('the sign-in pages as drawn (T232)', () => {
         expect(inBody(said(direction, 'auth.otp.changeEmail'))).toBe(true);
       },
     );
+  });
+});
+
+// 002:T285 (SRS DEC-190; frames 5 and 6): while one device at a time is on, a right sign-in over an open
+// device waits for its answer in a sheet, or is refused in one.
+describe('a sign-in the account’s other device holds (002:T285)', () => {
+  const wait = () => mockApi.api.auth.signInRequest.wait.mutate;
+  const cancel = () => mockApi.api.auth.signInRequest.cancel.mutate;
+
+  beforeEach(() => {
+    jest.useFakeTimers({ advanceTimers: true });
+    mockOpenUrl.mockReset();
+    mockOpenUrl.mockResolvedValue(undefined);
+    wait().mockResolvedValue({ outcome: 'waiting', secondsLeft: 50 });
+    cancel().mockResolvedValue({});
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  const look = () =>
+    act(async () => {
+      await jest.advanceTimersByTimeAsync(LOOK_EVERY_MS);
+    });
+  const emailRefused = async (code: string, direction: 'rtl' | 'ltr' = 'rtl') => {
+    mockApi.api.auth.email.signIn.mutate.mockRejectedValue(apiError(code));
+    await renderIn(direction, <EmailSignIn />);
+    await fireEvent.changeText(
+      screen.getByLabelText(said(direction, 'auth.field.email')),
+      'amal@example.com',
+    );
+    await fireEvent.changeText(
+      screen.getByLabelText(said(direction, 'auth.field.password')),
+      'a long secret',
+    );
+    await fireEvent.press(
+      screen.getByRole('button', { name: said(direction, 'auth.emailSignIn.signIn') }),
+    );
+  };
+  const googleRefused = async (code: string, seconds?: number) => {
+    mockIdentity.mockResolvedValue({ identityToken: 'google-token' });
+    mockApi.api.auth.signInWithProvider.mutate.mockRejectedValue(
+      apiError(
+        code,
+        seconds === undefined ? undefined : [{ path: 'retryAfterSeconds', code: String(seconds) }],
+      ),
+    );
+    await renderIn('rtl', <Welcome />);
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.welcome.google') }));
+  };
+  const attemptSent = () =>
+    (mockApi.api.auth.email.signIn.mutate.mock.calls[0] as [{ attempt: string }])[0].attempt;
+
+  it.each(['rtl', 'ltr'] as const)('says the other device is asked (%s)', async (direction) => {
+    await emailRefused('SIGN_IN_WAITING', direction);
+    expect(await screen.findByText(said(direction, 'auth.otherDevice.waitingTitle'))).toBeTruthy();
+    expect(screen.getByText(said(direction, 'auth.otherDevice.waiting'))).toBeTruthy();
+    expect(screen.queryByText(said(direction, 'common.state.actionError'))).toBeNull();
+  });
+
+  it('asks after it by the key it signed in with, and goes in once it is allowed', async () => {
+    await emailRefused('SIGN_IN_WAITING');
+    await screen.findByText(ar('auth.otherDevice.waitingTitle'));
+    expect(wait()).not.toHaveBeenCalled();
+    await look();
+    expect(wait().mock.calls).toEqual([[{ attempt: attemptSent() }]]);
+    expect(getSession()).toEqual({ kind: 'signed-out' });
+    wait().mockResolvedValue({ outcome: 'session', ...tokens, landing: 'student_home' });
+    await look();
+    expect(getSession()).toEqual({ kind: 'restoring' });
+    expect(mockApi.sessions.current()).toEqual(tokens);
+    await look();
+    expect(wait()).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps waiting over a look that failed', async () => {
+    await emailRefused('SIGN_IN_WAITING');
+    await screen.findByText(ar('auth.otherDevice.waitingTitle'));
+    wait().mockRejectedValueOnce(new TypeError('Network request failed'));
+    await look();
+    expect(screen.getByText(ar('auth.otherDevice.waitingTitle'))).toBeTruthy();
+    await look();
+    expect(wait()).toHaveBeenCalledTimes(2);
+  });
+
+  it('«إلغاء» takes the request back and looks no more', async () => {
+    await emailRefused('SIGN_IN_WAITING');
+    await fireEvent.press(await screen.findByRole('button', { name: ar('common.action.cancel') }));
+    expect(cancel().mock.calls).toEqual([[{ attempt: attemptSent() }]]);
+    expect(screen.queryByText(ar('auth.otherDevice.waitingTitle'))).toBeNull();
+    await look();
+    expect(wait()).not.toHaveBeenCalled();
+  });
+
+  it('refused, a password account is led to the reset', async () => {
+    await emailRefused('SIGN_IN_WAITING');
+    await screen.findByText(ar('auth.otherDevice.waitingTitle'));
+    wait().mockResolvedValue({ outcome: 'refused', reason: 'declined', retryAfterSeconds: 119 });
+    await look();
+    expect(screen.getByText(ar('auth.otherDevice.refusedTitle'))).toBeTruthy();
+    expect(screen.getByText(ar('auth.otherDevice.refused'))).toBeTruthy();
+    expect(
+      screen.getByText(said('rtl', 'auth.otherDevice.againMinutes', { count: 2 })),
+    ).toBeTruthy();
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.otherDevice.reset') }));
+    expect(mockNavigate).toHaveBeenCalledWith('/(auth)/forgot-password');
+    expect(screen.queryByText(ar('auth.otherDevice.refusedTitle'))).toBeNull();
+  });
+
+  it.each([
+    [3_600, 'auth.otherDevice.againMinutes', 60],
+    [3_601, 'auth.otherDevice.againHours', 2],
+    [86_400, 'auth.otherDevice.againHours', 24],
+  ] as const)(
+    'refused for %d seconds, says it in minutes or in hours',
+    async (seconds, key, count) => {
+      await googleRefused('SIGN_IN_DECLINED', seconds);
+      expect(await screen.findByText(said('rtl', key, { count }))).toBeTruthy();
+    },
+  );
+
+  it('with no answer, says an open device lets nobody in without a yes, with nothing to reset', async () => {
+    await emailRefused('SIGN_IN_WAITING');
+    await screen.findByText(ar('auth.otherDevice.waitingTitle'));
+    wait().mockResolvedValue({ outcome: 'refused', reason: 'unanswered' });
+    await look();
+    expect(screen.getByText(ar('auth.otherDevice.unansweredTitle'))).toBeTruthy();
+    expect(screen.getByText(ar('auth.otherDevice.unanswered'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ar('auth.otherDevice.reset') })).toBeNull();
+  });
+
+  it('says so at once within the wait after a refusal, a Google account led to the support', async () => {
+    await googleRefused('SIGN_IN_DECLINED');
+    expect(await screen.findByText(ar('auth.otherDevice.refusedProvider'))).toBeTruthy();
+    expect(screen.queryByRole('button', { name: ar('auth.otherDevice.reset') })).toBeNull();
+    await fireEvent.press(
+      screen.getByRole('button', { name: ar('auth.otherDevice.contactSupport') }),
+    );
+    await waitFor(() => expect(mockOpenUrl).toHaveBeenCalledWith('mailto:support@ijazah.test'));
+  });
+
+  it('says the account is in a lesson, with nothing to reset', async () => {
+    await googleRefused('SIGN_IN_IN_LESSON');
+    expect(await screen.findByText(ar('auth.otherDevice.inLesson'))).toBeTruthy();
+    expect(
+      screen.queryByRole('button', { name: ar('auth.otherDevice.contactSupport') }),
+    ).toBeNull();
+    await fireEvent.press(screen.getAllByRole('button', { name: ar('common.action.close') })[0]!);
+    expect(screen.queryByText(ar('auth.otherDevice.inLesson'))).toBeNull();
+  });
+
+  it('over with no answer, asks to sign in again on the page itself', async () => {
+    await googleRefused('SIGN_IN_WAITING');
+    await screen.findByText(ar('auth.otherDevice.waitingTitle'));
+    wait().mockResolvedValue({ outcome: 'refused', reason: 'ended' });
+    await look();
+    expect(screen.queryByText(ar('auth.otherDevice.waitingTitle'))).toBeNull();
+    expect(screen.getByText(ar('auth.otherDevice.ended'))).toBeTruthy();
+  });
+
+  it('makes a new key for each sign-in', async () => {
+    await emailRefused('SIGN_IN_FAILED');
+    await screen.findByText(ar('auth.emailSignIn.error.invalidCredentials'));
+    await fireEvent.press(screen.getByRole('button', { name: ar('auth.emailSignIn.signIn') }));
+    await waitFor(() => expect(mockApi.api.auth.email.signIn.mutate).toHaveBeenCalledTimes(2));
+    const [first, second] = mockApi.api.auth.email.signIn.mutate.mock.calls as unknown as [
+      [{ attempt: string }],
+      [{ attempt: string }],
+    ];
+    expect(first[0].attempt).not.toBe(second[0].attempt);
   });
 });

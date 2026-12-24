@@ -75,11 +75,14 @@ import type { Content, IconName, Press } from './types';
  * holds: the sheet follows the finger down and the scrim fades with it; let go past a quarter of
  * its height, or after a flick, it slides down and closes as ✕ does; otherwise it springs back. A `fixed` sheet is the tall one: its title, one summary line and its action stay where
  * they are while the rest scrolls, and it takes `TALL_SHEET` of the screen (the booking sheet).
+ * 002:T285: a sheet with no `onClose` (null) is a question only its own actions answer: it has no ✕, and
+ * a touch outside, a pull or Android's back does nothing.
  * Design: `.scrim`, `.sheet`, `.sheet__header`, `.sheet__title`, `.behind-sheet`.
  */
 export interface SheetProps {
   readonly open: boolean;
-  readonly onClose: Press;
+  /** Null when only what the sheet holds closes it (002:T285). */
+  readonly onClose: Press | null;
   readonly title?: string;
   /** Fractions of the screen height; one value for a fixed sheet. */
   readonly snapPoints?: readonly number[];
@@ -283,6 +286,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   const pan = useMemo(() => {
     const close = () => {
       'worklet';
+      if (onClose === null) return;
       if (reduced) {
         scheduleOnRN(onClose);
         return;
@@ -297,6 +301,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
     };
     return (
       Gesture.Pan()
+        .enabled(onClose !== null)
         .withTestId('sheet-pull')
         // The sheet takes the touch only once it is plainly a pull down at the top of its content;
         // a pull up, or over content scrolled down, stays the content's (FR-207).
@@ -349,7 +354,13 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
   }));
   if (!open) return null;
   return (
-    <Modal visible transparent animationType="none" onRequestClose={onClose} statusBarTranslucent>
+    <Modal
+      visible
+      transparent
+      animationType="none"
+      onRequestClose={onClose ?? (() => undefined)}
+      statusBarTranslucent
+    >
       {/* The Modal is its own window: the pull's gesture needs its own root in it. */}
       <GestureRoot style={{ flex: 1 }}>
         {/* T114: the Modal is its own window, which the screen's keyboard avoidance never reaches. */}
@@ -359,7 +370,7 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
             <Pressable
               accessible={false}
               importantForAccessibility="no"
-              onPress={onClose}
+              onPress={onClose ?? undefined}
               style={[FILL, { backgroundColor: color.scrim }]}
             />
           </Reanimated.View>
@@ -421,6 +432,8 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                           alignItems: 'center',
                           justifyContent: 'space-between',
                           gap: space['3'],
+                          // As tall with no ✕ (T285), so the title keeps its place in the sheet.
+                          minHeight: size['round-button'],
                         }}
                       >
                         <View
@@ -434,12 +447,14 @@ export function Sheet({ open, onClose, title, snapPoints, fixed, children }: She
                             </Words>
                           )}
                         </View>
-                        <PressableIcon
-                          icon={{ name: 'x' }}
-                          variant="quiet"
-                          accessibilityLabel={t('common.a11y.close')}
-                          onPress={onClose}
-                        />
+                        {onClose === null ? null : (
+                          <PressableIcon
+                            icon={{ name: 'x' }}
+                            variant="quiet"
+                            accessibilityLabel={t('common.a11y.close')}
+                            onPress={onClose}
+                          />
+                        )}
                       </View>
                       {fixed === undefined ? (
                         <SheetScroll.Provider value={scrollReport}>

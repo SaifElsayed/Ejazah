@@ -15,6 +15,9 @@
 // ONBOARDING_TOKEN_INVALID are 401 too (note under T018). `auth.refresh` is mounted in B10, so it
 // is called by name through an untyped client and its answer parsed with `refreshOutput`.
 //
+// 002:T284 (SRS DEC-188; FR-135 as amended): a refusal whose `details` say the account was signed in on
+// another device hands that to `onSignedOut`, so the welcome says why; any other refusal says nothing.
+//
 // THE ERROR CODE. The API's error formatter answers `{ error: { code, message, details } }` with
 // the code as text (contracts/README.md), where tRPC's client recognises only its own shape (a
 // numeric JSON-RPC code), so a `TRPCClientError` from this API carries no `shape`. `errorCodeOf`
@@ -80,6 +83,8 @@ import {
   type PublicConfig,
   publicConfigOutput,
   refreshOutput,
+  type SessionEnd,
+  sessionEnd,
   type SignatureUploadOutput,
   signatureUploadOutput,
 } from '@ijazah/contracts';
@@ -112,8 +117,8 @@ export interface ApiClientOptions {
   readonly chatUploadUrl?: string;
   /** `POST /uploads/signature` on the API's origin (005:T019). */
   readonly signatureUploadUrl?: string;
-  /** Called once when the server refuses the session's refresh. */
-  readonly onSignedOut: () => void;
+  /** Called once when the server refuses the session's refresh; with why, when it says so (T284). */
+  readonly onSignedOut: (because?: SessionEnd) => void;
   /** The running build's number, sent in `x-app-build`; none sends no header (R3 T184). */
   readonly appBuild?: number | null;
   /** Called once for each answer refusing this build `UPDATE_REQUIRED` (R3 T184). */
@@ -234,7 +239,7 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
         const stored = await sessions.read();
         if (stored !== null && stored.refreshToken !== presented) return true;
         await sessions.clear();
-        onSignedOut();
+        onSignedOut(sessionEndOf(error));
         return false;
       }
       throw error;
@@ -458,6 +463,12 @@ export function errorDetailsOf(error: unknown): readonly ErrorDetail[] {
 export function pricingRefusalOf(error: unknown): PricingCountryRefusal | undefined {
   const cause = errorDetailsOf(error).find(({ path }) => path === 'cause')?.code;
   return pricingCountryRefusal.safeParse(cause).data;
+}
+
+/** T284: why a refused refresh says the session ended, or undefined when it does not say. */
+function sessionEndOf(error: unknown): SessionEnd | undefined {
+  const said = errorDetailsOf(error).find(({ path }) => path === 'session')?.code;
+  return sessionEnd.safeParse(said).data;
 }
 
 /** The details an error body carries, or none. */
