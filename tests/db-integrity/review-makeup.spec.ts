@@ -17,6 +17,7 @@ import {
   createMakeupBooking,
   createMakeupOccurrences,
   createOutageServices,
+  createRemedyOffer,
   createSessionReview,
 } from '../../apps/api/src/modules/sessions/index.js';
 import {
@@ -61,6 +62,13 @@ const SEEDED: Record<string, unknown> = {
   makeup_times_minimum: 2,
   makeup_time_horizon_days: 14,
   slot_release_buffer_weeks: 0,
+  // T113: what the fresh offer after a ruling reads.
+  makeup_choice_window_days: 3,
+  makeup_counter_answer_hours: 72,
+  makeup_end_placement_enabled: 0,
+  makeup_past_horizon_days: 14,
+  slot_hold_ttl_minutes: 10,
+  slot_hold_grace_minutes: 5,
 };
 const settings: SettingsReader = { read: async (key, schema) => schema.parse(SEEDED[key]) };
 const SILENT = createLogger({ level: 'fatal' });
@@ -253,7 +261,7 @@ describe('a lesson settled from the review settles its make-up (T096, V4)', () =
     },
   );
 
-  it('while the lesson waits for the review no make-up is booked for it; settled «غياب المعلم», it is', async () => {
+  it('while the lesson waits for the review no make-up is booked for it; settled «غياب المعلم», it is offered afresh, then booked (T113)', async () => {
     const adminId = await makeAdmin(db);
     const one = await absent();
     await rolledBack(async (tx) => {
@@ -265,6 +273,11 @@ describe('a lesson settled from the review settles its make-up (T096, V4)', () =
         outcome: 'teacher_no_show',
         reason: 'r',
       });
+      // 004:T113 (SRS DEC-196): held until the next run's fresh offer, a whole choice window.
+      expect(await remedyOf(tx, one.remedyId)).toBe('held');
+      const offers = createRemedyOffer({ enrollments, settings, occurrences, log: SILENT });
+      await offers.offer(tx, one.sessionId);
+      expect(await remedyOf(tx, one.remedyId)).toBe('proposed');
       expect(await statusOf(tx, await book(tx, one))).toBe('scheduled');
     });
   });
