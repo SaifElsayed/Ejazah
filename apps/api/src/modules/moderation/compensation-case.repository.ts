@@ -218,6 +218,35 @@ export async function compensationCasesAmong(
   return cases;
 }
 
+/** The two cases a party's suspension opens on an enrollment it pauses. */
+const SUSPENSION_REASONS = ['teacher_suspended', 'student_suspended'];
+
+/** 006:T081: the time one suspension case has stood open; `closedAt` null while it does. */
+export interface SuspensionSpan {
+  readonly openedAt: Date;
+  readonly closedAt: Date | null;
+}
+
+/**
+ * 006:T081 (SRS DEC-198): the enrollment's suspension cases, either party's, as the times each stood
+ * open, for booking's time to pay; with no lock, the caller holding the enrollment's. Over
+ * `disputes_enrollment_id_idx`, bounded by the enrollment's few cases.
+ */
+export async function suspensionSpansOf(
+  tx: Client,
+  enrollmentId: string,
+): Promise<SuspensionSpan[]> {
+  const rows = await tx.dispute.findMany({
+    where: { enrollmentId, kind: 'compensation_case', reason: { in: SUSPENSION_REASONS } },
+    orderBy: { id: 'asc' },
+    select: { status: true, createdAt: true, resolvedAt: true },
+  });
+  return rows.map(({ status, createdAt, resolvedAt }) => ({
+    openedAt: createdAt,
+    closedAt: status === 'open' ? null : resolvedAt,
+  }));
+}
+
 /**
  * Of `sessionIds`, those with any session dispute, open, resolved or dismissed, with no lock (T024 of
  * specs/004-sessions, FR-439: an outcome ever disputed is not corrected, its ruling revised instead).

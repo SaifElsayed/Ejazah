@@ -126,6 +126,8 @@ export { type DecidedComplaint, decidedComplaintsOf } from './absence-complaint.
  * answers it, with no lock, for booking's slot hold (`slotUses`).
  */
 export { compensationCasesAmong } from './compensation-case.repository.js';
+/** 006:T081 (SRS DEC-198): the times an enrollment's suspension cases stood open, for its time to pay. */
+export { type SuspensionSpan, suspensionSpansOf } from './compensation-case.repository.js';
 
 // ---------------------------------------------------------------------------------------------
 // 005:T011 (FR-611, FR-612; research R-408; the note under T011): the `Pairings` port moderation

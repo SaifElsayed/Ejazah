@@ -42,6 +42,10 @@
 // ruling of 2026-11-13; T036's precedent), read under the accounts' locks before any offer, nothing
 // written, one info line of ids.
 //
+// THE TIME TO PAY (006:T081; SRS DEC-198). Each case closed, an offer or a renewal waiting to be paid has
+// its deadline moved by the time paying was shut (`EnrollmentSide.resumePayWindow`), unless the
+// student's own suspension case is still open: that one's close moves it by the whole.
+//
 // THE LOCKS (`003:T005`'s rules). Every lock after `users` in the one order: the key, `enrollments`,
 // `sessions`, `session_remedies`, then `disputes` (the cases closed through `closeCase`, whose
 // enrollment lock is the one held). `offerLocked` re-locks nothing (`remedy-offer.service.ts`): its
@@ -53,6 +57,7 @@
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
+import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import { readStanding } from '../identity/index.js';
 import {
@@ -220,7 +225,7 @@ export function createTeacherReinstatement({
 }: {
   readonly enrollments: Pick<
     EnrollmentSide,
-    'enrollmentPage' | 'lockEnrollments' | 'enrollmentFor'
+    'enrollmentPage' | 'lockEnrollments' | 'enrollmentFor' | 'resumePayWindow'
   >;
   /** T028's offer, built with the process's logger, which writes its no-free-week warn line. */
   readonly offers: Pick<RemedyOffer, 'offerLocked'>;
@@ -340,11 +345,18 @@ export function createTeacherReinstatement({
           note: REINSTATED_NOTE,
           adminId,
         };
-        for (const { caseId } of paused) {
-          if ((await store.closeCase(tx, caseId, closing)) === null) {
+        for (const { caseId, enrollmentId, studentUserId } of paused) {
+          const closedAt = await store.closeCase(tx, caseId, closing);
+          if (closedAt === null) {
             throw new Error('teacher reinstatement: a case read open under its lock did not close');
           }
           closedCaseIds.push(caseId);
+          if (await enrollments.resumePayWindow(tx, enrollmentId, closedAt)) {
+            publisherOn(tx)?.afterCommit([studentUserId, teacherUserId], {
+              type: 'enrollment',
+              enrollmentId,
+            });
+          }
         }
       }
       for (const offer of offered) clearedLine(log, offer);

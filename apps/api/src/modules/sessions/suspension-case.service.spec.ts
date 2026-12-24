@@ -69,6 +69,10 @@ interface World {
   readonly pausedCase?: string;
   /** T071, Q-B1 (a): the teacher's account status, read under its lock; active unless given. */
   readonly teacherStatus?: string;
+  /** 006:T081: whether the time to pay moved with the close. */
+  readonly payWindowMoved?: boolean;
+  /** 006:T081: a renewal, or a package booked again, whose offer waits: no session yet. */
+  readonly noSession?: boolean;
 }
 
 /** T097: what the offer answers for a session handed to the enrollment's case. */
@@ -99,7 +103,7 @@ function suspensionOver(world: World = {}) {
   const store: SuspensionCaseStore = {
     partiesOf: async (_tx, enrollmentId) => {
       calls.push(['partiesOf', enrollmentId]);
-      return { studentUserId: STUDENT, teacherUserId: TEACHER };
+      return world.noSession === true ? null : { studentUserId: STUDENT, teacherUserId: TEACHER };
     },
     lockAccounts: async (_tx, ids) => void calls.push(['lockAccounts', ids]),
     lockTeacherSlots: async (_tx, teacher) => void calls.push(['lockTeacherSlots', teacher]),
@@ -148,7 +152,10 @@ function suspensionOver(world: World = {}) {
       return world.pausedCase;
     },
   };
-  const enrollments: Pick<EnrollmentSide, 'enrollmentFor' | 'lockEnrollments' | 'cancel'> = {
+  const enrollments: Pick<
+    EnrollmentSide,
+    'enrollmentFor' | 'lockEnrollments' | 'cancel' | 'resumePayWindow'
+  > = {
     enrollmentFor: async (_tx, enrollmentId) => {
       calls.push(['enrollmentFor', enrollmentId]);
       return {
@@ -167,6 +174,10 @@ function suspensionOver(world: World = {}) {
     cancel: async (_tx, enrollmentId, reason) => {
       calls.push(['cancel', enrollmentId, reason]);
       return true;
+    },
+    resumePayWindow: async (_tx, enrollmentId, at) => {
+      calls.push(['resumePayWindow', enrollmentId, at]);
+      return world.payWindowMoved ?? false;
     },
   };
   const offers = {
@@ -252,7 +263,16 @@ describe('cleared: cases.resolve on a student_suspended case (FR-486; R-313)', (
       ['offerLocked', id(11), { clearedSuspension: true }],
       ['offerLocked', id(12), { clearedSuspension: true }],
       ['closeCase', CASE, RESOLVED],
+      // 006:T081: the time to pay, by the closing's own instant.
+      ['resumePayWindow', ENROLLMENT, CLOSED_AT],
     ]);
+  });
+
+  it('clears an enrollment with no session yet, its parties the enrollment’s (006:T081)', async () => {
+    const { service, calls } = suspensionOver({ noSession: true, cancelledSessions: [] });
+    await service.clear(tx, ADMIN, TARGET, RESOLVED.note);
+    expect(calls).toContainEqual(['lockAccounts', [TEACHER, STUDENT]]);
+    expect(calls).toContainEqual(['resumePayWindow', ENROLLMENT, CLOSED_AT]);
   });
 
   it('writes each offer’s line on the transaction, after the closing (F8)', async () => {
@@ -514,6 +534,17 @@ describe('the live event of a suspended student’s case closed (T066)', () => {
     ).toEqual([
       { to: [STUDENT, TEACHER], event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
     ]);
+  });
+
+  it('cleared sends enrollment to both parties once the time to pay moved, else nothing (006:T081)', async () => {
+    const clear = (payWindowMoved: boolean) =>
+      asAdministratorKind((call) =>
+        suspensionOver({ payWindowMoved }).service.clear(call, ADMIN, TARGET, RESOLVED.note),
+      );
+    expect(await clear(true)).toEqual([
+      { to: [STUDENT, TEACHER], event: { type: 'enrollment', enrollmentId: ENROLLMENT } },
+    ]);
+    expect(await clear(false)).toEqual([]);
   });
 
   it('the fault confirmed sends nothing when the call rolls back, the case is no longer open, or the enrollment ended another way', async () => {

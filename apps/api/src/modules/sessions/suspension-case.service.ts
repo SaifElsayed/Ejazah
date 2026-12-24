@@ -20,6 +20,11 @@
 // read under the locks (the enrollment `confirmed`, the student not suspended, no remedy on the
 // sessions offered) leave no other null.
 //
+// THE TIME TO PAY (006:T081; SRS DEC-198). Cleared with the enrollment going on, an offer or a renewal
+// waiting to be paid has its deadline moved by the time paying was shut, on this transaction and after
+// the case is closed (`EnrollmentSide.resumePayWindow`), and both parties' apps are told to read it
+// again. A renewal, and a package booked again, have no session yet: their parties are the enrollment's.
+//
 // THE FAULT CONFIRMED (`cases.dismiss`): an enrollment's end. The enrollment `cancelled` with `admin`
 // through `EnrollmentSide.cancel` (its slot back to booking), then T004's `cancelRemainingSessions`,
 // whose `caseOf` opens the new `student_fault_confirmed` case through moderation's
@@ -227,7 +232,10 @@ export function createSuspensionCase({
   clock = clockTimestamp,
   store = suspensionCaseStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'enrollmentFor' | 'lockEnrollments' | 'cancel'>;
+  readonly enrollments: Pick<
+    EnrollmentSide,
+    'enrollmentFor' | 'lockEnrollments' | 'cancel' | 'resumePayWindow'
+  >;
   /** T028's offer; built with the process's logger, which writes its no-free-week warn line. */
   readonly offers: Pick<RemedyOffer, 'offerLocked'>;
   readonly log: Pick<Logger, 'info'>;
@@ -242,11 +250,13 @@ export function createSuspensionCase({
     }
   };
 
-  /** The closing itself; a case closed meanwhile cannot be, under the enrollment's lock. */
-  const close = async (tx: Transaction, ids: RefusalIds, closing: CaseClosing): Promise<void> => {
-    if ((await store.closeCase(tx, ids.caseId, closing)) === null) {
+  /** The closing itself, its instant; a case closed meanwhile cannot be, under the enrollment's lock. */
+  const close = async (tx: Transaction, ids: RefusalIds, closing: CaseClosing): Promise<Date> => {
+    const closedAt = await store.closeCase(tx, ids.caseId, closing);
+    if (closedAt === null) {
       throw refusal(log, ids, 'CONFLICT', 'not_open', [{ path: 'cause', code: 'not_open' }]);
     }
+    return closedAt;
   };
 
   /** The one line of a closing on an enrollment that ended another way (U2), with its link (nit 4). */
@@ -265,9 +275,10 @@ export function createSuspensionCase({
   return {
     clear: async (tx, adminId, { caseId, enrollmentId }, note) => {
       const ids = { adminId, caseId, enrollmentId };
-      const parties = await store.partiesOf(tx, enrollmentId);
-      // A suspension opens its case only on a `confirmed` enrollment, whose sessions exist.
-      if (parties === null) throw new Error('suspension case: an enrollment with no session');
+      const parties =
+        (await store.partiesOf(tx, enrollmentId)) ??
+        (await enrollments.enrollmentFor(tx, enrollmentId));
+      if (parties === null) throw new Error('suspension case: a case without its enrollment');
       await store.lockAccounts(tx, sortedUnique([parties.studentUserId, parties.teacherUserId]));
       await store.lockTeacherSlots(tx, parties.teacherUserId);
       await enrollments.lockEnrollments(tx, [enrollmentId]);
@@ -309,7 +320,13 @@ export function createSuspensionCase({
         }
         offered.push(offer);
       }
-      await close(tx, ids, closing);
+      const closedAt = await close(tx, ids, closing);
+      if (await enrollments.resumePayWindow(tx, enrollmentId, closedAt)) {
+        publisherOn(tx)?.afterCommit([parties.studentUserId, parties.teacherUserId], {
+          type: 'enrollment',
+          enrollmentId,
+        });
+      }
       for (const offer of offered) clearedLine(log, offer);
     },
 
