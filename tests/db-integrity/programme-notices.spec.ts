@@ -242,6 +242,22 @@ describe.skipIf(!requested)('005:T054 time_request_received', () => {
   });
 });
 
+describe.skipIf(!requested)('005:T054: the request through the user surface', () => {
+  it('the student’s swap by the real procedure tells the teacher once; a replay tells nobody', async () => {
+    const one = await act.active(3, 'recitation');
+    const input = {
+      enrollmentId: one.id,
+      replacedSlotId: one.on.slotId,
+      proposedSlotId: await act.slot(one.on, 2),
+      idempotencyKey: key(),
+    };
+    await world.as(one.s).programme.timeRequests.send(input);
+    await world.as(one.s).programme.timeRequests.send(input);
+    expect(await told(one.on.who.userId)).toEqual([row('time_request_received', one.id)]);
+    expect(await told(one.s.userId)).toEqual([]);
+  });
+});
+
 describe.skipIf(!requested)('005:T054 renewal_opened', () => {
   const renewalOf = async (one: One) =>
     (

@@ -356,7 +356,7 @@ export function createBookingServices({
   readonly quotes?: ProgrammeServiceDependencies['quotes'];
   /** 005:T043, 004:T099: chat's `enrollmentChatBlocks`, which `main.ts` hands in (R-208). */
   readonly chatBlocks?: ProgrammeServiceDependencies['chatBlocks'];
-  /** 005:T047: the notifications module's writer, for the offer's push. */
+  /** 005:T047: the notifications module's writer, for the offer's push; 005:T054: a renewal's, a request's. */
   readonly offerNotices?: ProgrammeServiceDependencies['offerNotices'];
   /**
    * 006:T015 (PR #158 r2 Follow-up 1, Q-8 (a)): payments' `checkoutOrdersAmong`, which
@@ -412,6 +412,8 @@ export function createBookingServices({
       settings,
       log,
       ...(quotes === undefined ? {} : { quotes }),
+      // 005:T054: the push to the party who must answer a request.
+      ...(offerNotices === undefined ? {} : { notices: offerNotices }),
     }),
     programme: createProgrammeServices({
       idempotency,

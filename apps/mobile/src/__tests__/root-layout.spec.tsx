@@ -315,6 +315,23 @@ describe('the root layout', () => {
     });
   });
 
+  // 005:T054: a tapped push opens the teacher's screens, a weekly-time request's enrollment among them.
+  it('hands the teacher’s home its own screens for a tapped push', async () => {
+    setSession({ kind: 'signed-in', landing: 'teacher_home' });
+    await renderRouter(routes, { initialUrl: '/(teacher)/(tabs)' });
+    expect(await screen.findByText(/لا حلقات اليوم/)).toBeTruthy();
+    await waitFor(() =>
+      expect(mockPushTaps).toHaveBeenLastCalledWith({
+        targets: {
+          session: '/(teacher)/sessions/[id]',
+          offer: '/(teacher)/students/[enrollmentId]/offer',
+          timeRequest: '/(teacher)/students/[enrollmentId]',
+        },
+        centre: '/(teacher)/notifications',
+      }),
+    );
+  });
+
   it('lands an applicant on the application by its status', async () => {
     setSession({
       kind: 'signed-in',

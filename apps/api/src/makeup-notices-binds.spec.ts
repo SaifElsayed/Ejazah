@@ -72,6 +72,12 @@ describe('the opened renewal’s wiring (005:T054)', () => {
     expect(found.filter((argument) => argument.includes(bound))).toHaveLength(1);
   });
 
+  // The requests' own; the worker's `createTimeRequests` is the sweep, which sends none.
+  it('the user surface hands the writer to the time requests', () => {
+    const [handed] = argumentsOf('modules/booking/booking-slots.service.ts', 'createTimeRequests');
+    expect(handed).toContain('notices: offerNotices');
+  });
+
   it('the sweep opens each on an after-commit list of its own', () => {
     expect(argumentsOf(PROGRAMME_SWEEP, 'booking.withOutcomeNotices')).toEqual([
       '(work) => transactions.run(work)',
