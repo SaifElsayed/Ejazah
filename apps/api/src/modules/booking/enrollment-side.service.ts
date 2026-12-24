@@ -324,12 +324,8 @@ export function createEnrollmentSide({
         ({ reason, status }) => reason === 'assessment_refund_request' && status === 'open',
       ),
     // 006:T084: a lesson's price, once a ruling after the end's case was closed says it was not taken.
-    openEndCaseAfterRuling: (tx, id, options) =>
-      openEndCaseAfterRuling(tx, id, {
-        log: programmes.log,
-        refundLeft: refundLeftByEnd,
-        ...options,
-      }),
+    openEndCaseAfterRuling: (tx, id) =>
+      openEndCaseAfterRuling(tx, id, { log: programmes.log, refundLeft: refundLeftByEnd }),
     endCaseOpen: (tx, id) => endCaseOpen(tx, id),
     // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
     noTimeCancelOpensAt: async (tx, id) =>

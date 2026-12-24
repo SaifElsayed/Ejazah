@@ -507,8 +507,8 @@ function useCaseAmount(caseId: string, enabled = true) {
 }
 
 /**
- * The amount and its parts with their words; for a case the read gives no amount, nothing but the line
- * that a ruling waits where it does. L7-5: a line
+ * The amount and its parts with their words; for a case the read gives no amount, nothing but the lines
+ * that a ruling or the review waits where it does. L7-5: a line
  * while it is read, and the words and a retry when the read fails. 006:T032: an
  * amount that answers this package's cap offers «صرف بعذر» (`onExcuse`, with the cap).
  */
@@ -554,14 +554,22 @@ function CaseAmountSection({
       </section>
     );
   }
-  const { amount, awaitsRuling } = read.data;
+  const { amount, awaitsRuling, awaitsReview } = read.data;
   if (amount === undefined) {
-    // PR #188's fourth review, Minor 2: the fee's case, with no amount of its own, while a ruling waits.
-    return awaitsRuling === true ? (
+    // PR #188's fourth review, Minor 2: the fee's case, with no amount of its own, while a ruling, or
+    // (PR #189's first review) the review, waits.
+    return awaitsRuling === true || awaitsReview === true ? (
       <section className="section">
-        <Banner icon={{ name: 'scale' }} tone="warning">
-          {t('admin.money.caseAmount.feeAwaitsRuling')}
-        </Banner>
+        {awaitsRuling === true ? (
+          <Banner icon={{ name: 'scale' }} tone="warning">
+            {t('admin.money.caseAmount.feeAwaitsRuling')}
+          </Banner>
+        ) : null}
+        {awaitsReview === true ? (
+          <Banner icon={{ name: 'clock' }} tone="warning">
+            {t('admin.money.caseAmount.feeAwaitsReview')}
+          </Banner>
+        ) : null}
       </section>
     ) : null;
   }
@@ -590,12 +598,20 @@ function CaseAmountSection({
       <p className="text-callout">{t(causeOf(amount))}</p>
       {afterClose ? (
         <Banner icon={{ name: 'scale' }} tone="info">
-          {t('admin.money.caseAmount.afterClose')}
+          {/* DEC-91: there, what was refunded may be the administration's own decision. */}
+          {amount.cause === 'student_fault_close'
+            ? t('admin.money.caseAmount.afterCloseFault')
+            : t('admin.money.caseAmount.afterClose')}
         </Banner>
       ) : null}
       {awaitsRuling === true ? (
         <Banner icon={{ name: 'scale' }} tone="warning">
           {t('admin.money.caseAmount.awaitsRuling')}
+        </Banner>
+      ) : null}
+      {awaitsReview === true ? (
+        <Banner icon={{ name: 'clock' }} tone="warning">
+          {t('admin.money.caseAmount.awaitsReview')}
         </Banner>
       ) : null}
       <KeyValue

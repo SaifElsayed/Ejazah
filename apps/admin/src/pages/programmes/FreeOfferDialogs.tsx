@@ -127,7 +127,9 @@ function NumbersNow({ track }: { readonly track: FreeOfferTrack }) {
       {lines.map((line) => (
         <Line key={line} text={line} />
       ))}
-      {[egypt_usd_cents, abroad_usd_cents].some((fee) => fee !== undefined && Number(fee) === 0) ? (
+      {[egypt_usd_cents, abroad_usd_cents].some(
+        (price_usd_cents) => price_usd_cents !== undefined && Number(price_usd_cents) === 0,
+      ) ? (
         <Banner icon={{ name: 'triangle-alert' }} tone="warning">
           {t('admin.freeOffers.dialog.feeUnset')}
         </Banner>

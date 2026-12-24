@@ -323,6 +323,37 @@ describe('payments.caseAmount’s service', () => {
       expect(await waits('open', 'admin_opened_for_student')).toEqual({});
     });
 
+    // PR #189's first review, Minor 2: an outcome in the review queue is as undecided as a disputed one.
+    it.each(['provider_outage', 'under_threshold'] as const)(
+      'there, the assessment in the review queue as %s is said too, beside a dispute of its make-up',
+      async (status) => {
+        const found = record({ reason: 'assessment_refund_request', status: 'open' });
+        const waits = (...sessions: EnrollmentSessionRow[]) =>
+          caseAmount(TX, CASE, fake({ found, sessions }).reads);
+        expect(await waits(session(1, status))).toEqual({ awaitsReview: true });
+        expect(await waits(session(1, status), session(2, 'disputed', 'student_no_show'))).toEqual({
+          awaitsRuling: true,
+          awaitsReview: true,
+        });
+      },
+    );
+
+    it.each(['provider_outage', 'under_threshold'] as const)(
+      'a session in the review queue as %s is said beside the amount, until it is settled',
+      async (status) => {
+        const answer = await ask('teacher_ended', session(1, status));
+        expect(answer.amount).toBeDefined();
+        expect(answer).toMatchObject({ awaitsReview: true });
+        expect(answer).not.toHaveProperty('awaitsRuling');
+        expect(await ask('teacher_ended', session(1, 'both_no_show'))).not.toHaveProperty(
+          'awaitsReview',
+        );
+        expect(
+          await ask('teacher_ended', session(1, status), { track: 'ijazah_track' }),
+        ).not.toHaveProperty('awaitsReview');
+      },
+    );
+
     it('while the assessment is under a dispute the case says so beside its 0', async () => {
       const disputed = session(1, 'disputed', 'student_no_show');
       const { amount, awaitsRuling } = await ask('teacher_ended', disputed);

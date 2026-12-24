@@ -121,14 +121,14 @@ describe('the assessment’s fee after a ruling (006:T079)', () => {
       await settleFeeAfterRuling(
         tx,
         {
-          openEndCaseAfterRuling: async (on, enrollmentId, options) => {
-            calls.push([on === tx, enrollmentId, options]);
+          openEndCaseAfterRuling: async (on, enrollmentId) => {
+            calls.push([on === tx, enrollmentId]);
             return true;
           },
         },
         { enrollmentId: ENROLLMENT, was, outcome },
       );
-      expect(calls).toEqual(asked ? [[true, ENROLLMENT, undefined]] : []);
+      expect(calls).toEqual(asked ? [[true, ENROLLMENT]] : []);
     },
   );
 
@@ -137,19 +137,20 @@ describe('the assessment’s fee after a ruling (006:T079)', () => {
     ['student_no_show', false],
     ['teacher_no_show', true],
     ['both_no_show', true],
-  ] as const)('006:T084: a review settled %s: its price asked once, %s', async (outcome, asked) => {
+  ] as const)('006:T084: a review settled %s: its price asked, %s', async (outcome, asked) => {
     const calls: unknown[] = [];
     await settleFeeAfterReview(
       tx,
       {
-        openEndCaseAfterRuling: async (_on, enrollmentId, options) => {
-          calls.push([enrollmentId, options]);
+        openEndCaseAfterRuling: async (...call) => {
+          // PR #189's first review, Minor 3: nothing limits it to the first.
+          calls.push(call);
           return true;
         },
       },
       { enrollmentId: ENROLLMENT, outcome },
     );
-    expect(calls).toEqual(asked ? [[ENROLLMENT, { onlyFirst: true }]] : []);
+    expect(calls).toEqual(asked ? [[tx, ENROLLMENT]] : []);
   });
 
   it('006:T084: the assessment’s own case is asked for before it, so one ruling opens one', async () => {

@@ -3824,6 +3824,7 @@
             ]
           },
           "$.amount.total_piasters": { "required": true, "type": "integer" },
+          "$.awaitsReview": { "type": "boolean", "values": ["true"] },
           "$.awaitsRuling": { "type": "boolean", "values": ["true"] }
         }
       },

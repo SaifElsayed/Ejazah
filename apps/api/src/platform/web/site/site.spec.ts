@@ -161,6 +161,17 @@ describe('what the page is made of', () => {
     expect(existsSync(new URL('./IBMPlexSansArabic-LICENSE.txt', import.meta.url))).toBe(true);
   });
 
+  // PR #189's first review, Minor 4: the footer's ground is the ring's own green, 1.41 to 1.
+  it('draws the keyboard’s ring in the footer in the colour of its words', () => {
+    const sheet = String(siteAssets().get('site.css')?.body);
+    expect(sheet).toMatch(
+      /\.foot :focus-visible \{\s*outline-color: var\(--color-on-primary\);\s*\}/,
+    );
+    expect(sheet.indexOf('.foot :focus-visible')).toBeGreaterThan(
+      sheet.indexOf('\n:focus-visible'),
+    );
+  });
+
   it('uses only the classes its sheets define', async () => {
     const sheets = [
       readFileSync(new URL('../assets/components.css', import.meta.url), 'utf8'),

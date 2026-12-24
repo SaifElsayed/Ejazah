@@ -2555,8 +2555,11 @@
         "awaitedNote": "What one of this enrollment’s orders brought in pounds is not recorded yet, so the amounts computed from it are not shown. What the student gets back is known in their currency.",
         "awaitedLink": "Record it on the payments page",
         "afterClose": "The case of this enrollment's end was closed, then one of its sessions was ruled as not counted, so the student is owed its price too. Refund the difference between what is due here and what was refunded before.",
+        "afterCloseFault": "The case of this enrollment's end was closed, then one of its sessions was ruled as not counted, so “Owed to the student” grew by its price. Refund that session's price, even if the administration had already refunded something by its own decision.",
         "awaitsRuling": "One of this enrollment's sessions is under a dispute that waits for its ruling, and this amount may change after it. Rule on the dispute before you close the case.",
+        "awaitsReview": "One of this enrollment's sessions is in the review queue, its outcome not settled yet, and this amount may change once it is. Settle it on the “Session review” page before you close the case.",
         "feeAwaitsRuling": "The assessment or its make-up is under a dispute that waits for its ruling. Rule on the dispute before you refund the fee: if the student is found to have missed the assessment, it is not refunded.",
+        "feeAwaitsReview": "The assessment or its make-up is in the review queue, its outcome not settled yet. Settle it on the “Session review” page before you refund the fee: if the student is found to have missed the assessment, it is not refunded.",
         "loading": "Working out the amount owed…",
         "failed": "The amount owed for this case could not be loaded. Try again before closing it."
       },

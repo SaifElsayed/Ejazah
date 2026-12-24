@@ -18,8 +18,10 @@ import {
   createCompletion,
   createDisputeResolution,
   createRevisions,
+  createSessionReview,
 } from '../../apps/api/src/modules/sessions/index.js';
 import { bindToTransaction } from '../../apps/api/src/platform/live/live-publisher.js';
+import type { SessionStatus } from '../../packages/contracts/src/index.js';
 import { perSession, type Piasters, piasters, sumOf } from '../../packages/money/src/index.js';
 import { acts, EG, key, type One } from './programme-acts.js';
 import { seedWorld } from './programme-seams-world.js';
@@ -166,6 +168,41 @@ const revisions = () =>
     settings: world.settings,
     log: quiet,
   });
+/** The `n`th session, whose outcome is then written as said. */
+async function recorded({ id }: One, sequenceNumber: number, status: SessionStatus) {
+  const found = await world.database.session.findFirstOrThrow({
+    where: { enrollmentId: id, sequenceNumber },
+    select: { id: true },
+  });
+  await world.database.session.update({ where: { id: found.id }, data: { status } });
+}
+/** The review of the `n`th session, moved to the queue by an outage, settled. */
+async function reviewed(
+  { id }: One,
+  sequenceNumber: number,
+  outcome: 'student_no_show' | 'both_no_show',
+): Promise<void> {
+  const { id: sessionId } = await world.database.session.findFirstOrThrow({
+    where: { enrollmentId: id, sequenceNumber },
+    select: { id: true },
+  });
+  await ruled((tx) =>
+    createSessionReview({
+      enrollments: enrollments(),
+      completion: createCompletion({ enrollments: enrollments(), settings: world.settings }),
+      settings: world.settings,
+      log: quiet,
+    } as never).resolve(tx, admin, { sessionId, outcome, reason: 'راجعنا التسجيل' }),
+  );
+}
+/** Refunded by hand on the package's order. */
+async function refunded({ id }: One, amount_piasters: Piasters): Promise<void> {
+  const { id: paymentId } = await world.database.payment.findFirstOrThrow({
+    where: { enrollmentId: id, kind: 'rest_in_full' },
+    select: { id: true },
+  });
+  await world.refunded(paymentId, amount_piasters);
+}
 
 describe.skipIf(!requested)('a lesson ruled not taken after the case of the end is closed', () => {
   const banned = (one: One) => act.banTeacher(one.on)();
@@ -238,6 +275,73 @@ describe.skipIf(!requested)('a lesson ruled not taken after the case of the end 
     await world.refunded(paymentId, sumOf([due_piasters, one.lesson_piasters]));
     await rule(one, NOBODY_CAME);
     expect(await casesOf(one)).toEqual([{ reason: 'teacher_ended', status: 'resolved' }]);
+  });
+
+  // PR #189's first review, Minor 3: after a review such a case opened once ever, and nobody was told.
+  it('a second lesson, found not taken by an outage’s review once the first one’s case is decided: its own opens', async () => {
+    const one = await paid();
+    await recorded(one, 3, 'student_no_show');
+    await dispute(one);
+    await banned(one);
+    const end_piasters = await dueOn(one, 'teacher_ended');
+    await refunded(one, end_piasters);
+    await closeCase(one);
+    await rule(one, NOBODY_CAME);
+    await refunded(one, one.lesson_piasters);
+    await closeCase(one);
+    await recorded(one, 3, 'provider_outage');
+    await reviewed(one, 3, 'both_no_show');
+    expect(await casesOf(one)).toEqual([
+      { reason: 'teacher_ended', status: 'resolved' },
+      { ...ASKED, status: 'resolved' },
+      ASKED,
+    ]);
+    expect(await dueOn(one, 'ruling_after_close')).toBe(
+      sumOf([end_piasters, one.lesson_piasters, one.lesson_piasters]),
+    );
+  });
+
+  // Minor 2: what is in the queue counts as not taken, so the amount is not to be refunded yet.
+  it('while another lesson waits in the review queue the case says so, and the amount follows its review', async () => {
+    const one = await paid();
+    await recorded(one, 3, 'student_no_show');
+    await dispute(one);
+    await banned(one);
+    const end_piasters = await dueOn(one, 'teacher_ended');
+    await closeCase(one);
+    await recorded(one, 3, 'provider_outage');
+    await rule(one, NOBODY_CAME);
+    expect(await shownOn(one, 'ruling_after_close')).toMatchObject({
+      awaitsReview: true,
+      amount: {
+        refund_piasters: sumOf([end_piasters, one.lesson_piasters, one.lesson_piasters]),
+      },
+    });
+    await reviewed(one, 3, 'student_no_show');
+    const settled = await shownOn(one, 'ruling_after_close');
+    expect(settled).toMatchObject({
+      amount: { refund_piasters: sumOf([end_piasters, one.lesson_piasters]) },
+    });
+    expect(settled).not.toHaveProperty('awaitsReview');
+  });
+
+  // Minor 1: what the administration refunded by its own decision (DEC-91) is not that lesson's price.
+  it('the student banned and part of the rest given back by decision: the lesson is still asked for', async () => {
+    const one = await paid();
+    await dispute(one);
+    await studentBanned(one);
+    const { lesson_piasters } = one;
+    await refunded(one, sumOf([lesson_piasters, lesson_piasters, lesson_piasters]));
+    await closeCase(one);
+    await rule(one, NOBODY_CAME);
+    expect(await casesOf(one)).toEqual([{ reason: 'student_banned', status: 'resolved' }, ASKED]);
+    expect(await shownOn(one, 'ruling_after_close')).toMatchObject({
+      amount: {
+        cause: 'student_fault_close',
+        owed_piasters: lesson_piasters,
+        refunded_piasters: sumOf([lesson_piasters, lesson_piasters, lesson_piasters]),
+      },
+    });
   });
 
   it('on the ijazah track’s dropout the case showed the whole, and none opens (DEC-85)', async () => {

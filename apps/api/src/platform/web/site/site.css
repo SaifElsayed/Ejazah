@@ -270,6 +270,9 @@ a {
   color: var(--color-on-primary);
   border-radius: 32px 32px 0 0;
 }
+.foot :focus-visible {
+  outline-color: var(--color-on-primary);
+}
 .foot .wrap {
   padding-block: 72px 40px;
 }

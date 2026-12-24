@@ -18,6 +18,7 @@
 // owes the student the lessons not taken. A ruling that says one counted as taken was not adds its price,
 // and once the case of the end is closed no one is asked for it: booking opens the case for it
 // (`EnrollmentSide.openEndCaseAfterRuling`), after the assessment's own step, whose case shows the same.
+// After a review too, as often as a lesson is owed: the fee is one sum, the lessons are many.
 import type { SessionStatus } from '@ijazah/contracts';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
@@ -96,6 +97,6 @@ export async function settleFeeAfterReview(
   if (outcome === 'student_no_show') return;
   await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId, { onlyFirst: true });
   if (!isTaken(outcome)) {
-    await enrollments.openEndCaseAfterRuling?.(tx, enrollmentId, { onlyFirst: true });
+    await enrollments.openEndCaseAfterRuling?.(tx, enrollmentId);
   }
 }

@@ -206,14 +206,9 @@ export interface EnrollmentSide extends AssessmentSide {
   /**
    * 006:T084 (SRS DEC-203): an administrator's ruling said that a lesson counted as taken was not, after
    * the enrollment ended: the case for its price opens now where the case of the end was closed already;
-   * whether it did. The caller holds the enrollment's row and has written the outcome. `onlyFirst`, as
-   * `openFeeCaseAfterRuling`'s.
+   * whether it did. The caller holds the enrollment's row and has written the outcome.
    */
-  openEndCaseAfterRuling(
-    tx: Transaction,
-    enrollmentId: string,
-    options?: { readonly onlyFirst: boolean },
-  ): Promise<boolean>;
+  openEndCaseAfterRuling(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** 006:T084: whether that case is open now. Takes no lock. */
   endCaseOpen(tx: Transaction, enrollmentId: string): Promise<boolean>;
   /** Locks the enrollments' rows, `FOR UPDATE`, id order, in one statement (T005). */

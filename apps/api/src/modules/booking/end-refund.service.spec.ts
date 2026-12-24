@@ -13,14 +13,13 @@ const CASE = '0193a6f0-0000-7000-8000-0000000000c1';
 type Cases = Awaited<ReturnType<typeof compensationCasesOf>>;
 const past = (reason: string, status = 'resolved') => ({ reason, status }) as Cases[number];
 
-async function asked(options: { left: boolean; onlyFirst?: boolean; cases?: Cases }) {
+async function asked(options: { left: boolean; cases?: Cases }) {
   const opened: unknown[] = [];
   const lines: unknown[] = [];
   const answer = await openEndCaseAfterRuling(tx, ENROLLMENT, {
     log: { info: (fields) => lines.push(fields) },
     refundLeft: async (on, enrollmentId) =>
       options.left && on === tx && enrollmentId === ENROLLMENT,
-    ...(options.onlyFirst === undefined ? {} : { onlyFirst: options.onlyFirst }),
     store: {
       casesOf: async () => options.cases ?? [],
       openCase: async (on, enrollmentId, reason) => {
@@ -45,11 +44,10 @@ describe('the case for a lesson ruled not taken after the end’s case was close
     expect(await asked({ left: false })).toEqual(NOTHING);
   });
 
-  it('after a ruling it opens again; after a review once ever, whatever was decided', async () => {
+  it('an earlier one, decided, stops none: a second lesson may be owed', async () => {
     const cases = [past('ruling_after_close', 'dismissed'), past('teacher_ended')];
     expect(await asked({ left: true, cases })).toEqual(OPENED);
-    expect(await asked({ left: true, cases, onlyFirst: true })).toEqual(NOTHING);
-    expect(await asked({ left: true, cases: cases.slice(1), onlyFirst: true })).toEqual(OPENED);
+    expect(await asked({ left: false, cases })).toEqual(NOTHING);
   });
 
   it('nothing where payments is not bound', async () => {

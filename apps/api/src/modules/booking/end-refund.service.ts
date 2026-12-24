@@ -34,8 +34,7 @@ const endRefundStore: EndRefundStore = {
 
 /**
  * Opens the case where the end was left owing; whether it did. The caller holds the enrollment's row and
- * has written the outcome. `onlyFirst`, the review's (`fee-after-ruling.ts`): none where such a case was
- * ever opened, a decided one included.
+ * has written the outcome. An enrollment has many lessons, so an earlier such case, decided, stops none.
  */
 export async function openEndCaseAfterRuling(
   tx: Transaction,
@@ -43,21 +42,15 @@ export async function openEndCaseAfterRuling(
   {
     log,
     refundLeft = async () => false,
-    onlyFirst = false,
     store = endRefundStore,
   }: {
     readonly log: ProgrammeLog;
     /** None bound (a spec), nothing is known to be owed. */
     readonly refundLeft?: RefundLeftByEndOf | undefined;
-    readonly onlyFirst?: boolean;
     readonly store?: EndRefundStore;
   },
 ): Promise<boolean> {
   if (!(await refundLeft(tx, enrollmentId))) return false;
-  if (onlyFirst) {
-    const cases = await store.casesOf(tx, enrollmentId);
-    if (cases.some(({ reason }) => reason === RULING_AFTER_CLOSE)) return false;
-  }
   const { caseId } = await store.openCase(tx, enrollmentId, RULING_AFTER_CLOSE);
   log.info(
     { enrollmentId, caseId, reason: RULING_AFTER_CLOSE },

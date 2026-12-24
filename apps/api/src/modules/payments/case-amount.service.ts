@@ -26,7 +26,7 @@ import {
   compensationCasesAmong,
   type EnrollmentCase,
 } from '../moderation/index.js';
-import type { EnrollmentSessionRow } from '../sessions/index.js';
+import { type EnrollmentSessionRow, REVIEW_STATUSES } from '../sessions/index.js';
 import { caseOrdersOf } from './case-amount.repository.js';
 import { type CaseAmount, caseAmountOf, type CaseOrder } from './case-amount.rules.js';
 import { type ReleaseRow, releasesOf } from './share-release.repository.js';
@@ -140,24 +140,36 @@ async function amountReasonOf(
   return closingReasonIn(cases.map((one) => one.reason)) ?? reason;
 }
 
+/** What the outcomes of a case's sessions still wait for; each said on the case. */
+type Waiting = Pick<PaymentsCaseAmountOutput, 'awaitsRuling' | 'awaitsReview'>;
+
+const UNDER_REVIEW: ReadonlySet<string> = new Set(REVIEW_STATUSES);
+
+/** A dispute waits for its ruling, a session of the review queue for its outcome: neither is settled. */
+const waitingIn = (sessions: readonly EnrollmentSessionRow[]): Waiting => ({
+  ...(sessions.some(({ status }) => status === 'disputed') ? { awaitsRuling: true as const } : {}),
+  ...(sessions.some(({ status }) => UNDER_REVIEW.has(status))
+    ? { awaitsReview: true as const }
+    : {}),
+});
+
 /**
- * PR #188's fourth review, Minor 2: whether an open case that asks for the assessment's fee and shows no
- * amount (a request closed for want of an offer) stands while a dispute of the assessment, or of its
- * make-up, waits: the ruling may say that the student missed it, whose fee is kept.
+ * PR #188's fourth review, Minor 2: what an open case that asks for the assessment's fee and shows no
+ * amount (a request closed for want of an offer) waits for, on the assessment or its make-up: the ruling,
+ * or the review, may say that the student missed it, whose fee is kept.
  */
-async function feeAwaitsRuling(
+async function feeWaits(
   tx: Transaction,
   { reason, status, enrollmentId }: CaseRecord,
   reads: CaseAmountReads,
-): Promise<boolean> {
-  if (reason !== FEE_REQUEST || status !== 'open') return false;
-  const sessions = (await reads.sessionsAmong(tx, [enrollmentId])).get(enrollmentId) ?? [];
-  return sessions.some((one) => one.status === 'disputed');
+): Promise<Waiting> {
+  if (reason !== FEE_REQUEST || status !== 'open') return {};
+  return waitingIn((await reads.sessionsAmong(tx, [enrollmentId])).get(enrollmentId) ?? []);
 }
 
 /**
- * The amount case `caseId` shows, none for a reason outside the map, the fee's case saying alone that a
- * ruling waits (`feeAwaitsRuling`); NOT_FOUND for no case.
+ * The amount case `caseId` shows, none for a reason outside the map, the fee's case saying alone what it
+ * waits for (`feeWaits`); NOT_FOUND for no case.
  */
 export async function caseAmount(
   tx: Transaction,
@@ -172,15 +184,10 @@ export async function caseAmount(
     { ...found, reason: await amountReasonOf(tx, found, reads) },
     reads,
   );
-  if (ended === undefined) {
-    return (await feeAwaitsRuling(tx, found, reads)) ? { awaitsRuling: true } : {};
-  }
-  const { amount, enrollment, awaitsRuling } = ended;
+  if (ended === undefined) return feeWaits(tx, found, reads);
+  const { amount, enrollment, waiting } = ended;
   const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
-  return {
-    amount: { ...shownAmount(amount), ...cap },
-    ...(awaitsRuling ? { awaitsRuling } : {}),
-  };
+  return { amount: { ...shownAmount(amount), ...cap }, ...waiting };
 }
 
 /** The statuses an end with a case leaves; one restored since is `confirmed` again. */
@@ -223,7 +230,7 @@ export async function refundLeftByEndOf(
   return owed.amount_minor > 0 && addMoney(owed, decision).amount_minor > refunded_minor;
 }
 
-/** What the end of `reason` owes as its sessions stand now, and whether one of them awaits a ruling. */
+/** What the end of `reason` owes as its sessions stand now, and what their outcomes still wait for. */
 async function endAmountOf(
   tx: Transaction,
   found: Pick<CaseRecord, 'kind' | 'enrollmentId'> & { readonly reason: string },
@@ -232,7 +239,7 @@ async function endAmountOf(
   | {
       readonly amount: CaseAmount;
       readonly enrollment: ReleaseEnrollment;
-      readonly awaitsRuling: boolean;
+      readonly waiting: Waiting;
     }
   | undefined
 > {
@@ -274,10 +281,9 @@ async function endAmountOf(
     })),
   });
   if (amount === undefined) return undefined;
-  // The whole goes back on an ijazah dropout, whatever the ruling (DEC-85).
-  const awaitsRuling =
-    amount.cause !== 'ijazah_dropout' && rows.some(({ status }) => status === 'disputed');
-  return { amount, enrollment, awaitsRuling };
+  // The whole goes back on an ijazah dropout, whatever the outcomes (DEC-85).
+  const waiting = amount.cause === 'ijazah_dropout' ? {} : waitingIn(rows);
+  return { amount, enrollment, waiting };
 }
 
 /** An amount as the contract carries it: every figure in pounds a number. */

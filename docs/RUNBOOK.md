@@ -1184,6 +1184,19 @@ yesterday's files looking like today's; migrate; seed; start; then `/ready` answ
 `settings_missing`. A command whose output is cut with `tail` hides its failure
 unless the shell runs with `set -o pipefail`.
 
+Two things a deploy does not do by itself:
+
+- **`deploy/Caddyfile`.** Where the release changed it (`git diff --stat <the commit
+  written down> HEAD -- deploy/Caddyfile`), put the new file in its place on the
+  server, after the API's start: any value it names for the first time is set
+  before it, then step 3 of «The panel's host», `caddy validate` and the reload.
+  The old file goes on serving the old pages, and no log says so.
+- **The assessments' fees.** The release that gives Egypt a fee of its own
+  (006:T085) inserts it at 0 for both tracks, and a track with either of its two
+  fees at 0 is not offered in any country. The log has no line for it, since the
+  rows exist: type Egypt's two in the settings at once («Switch on prices in the
+  student's currency», 5).
+
 **If an update stops half way** (deep review 3, L8-1) — the database never goes back:
 
 1. Run the step that stopped once more. The likely causes, memory and the network,
