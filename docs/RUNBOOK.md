@@ -1336,9 +1336,10 @@ chmod -R go-w /opt/ijazah-backup
 ```
 
 An update of the platform does not touch it. Bring it forward by hand (`git fetch
---depth 1 origin main && git checkout --detach origin/main`, then the same install)
-only when `scripts/ops/backup.ts` or the version of PostgreSQL changes, and take one
-backup by hand after it. The restore runs from it too.
+--depth 1 origin develop && git checkout --detach FETCH_HEAD`, with `main` for
+`develop` once the first release is there, then the same install) only when
+`scripts/ops/backup.ts` or the version of PostgreSQL changes, and take one backup by
+hand after it. The restore runs from it too.
 
 Then `systemctl daemon-reload && systemctl enable --now ijazah-backup.timer`;
 `systemctl list-timers ijazah-backup.timer` shows the next run and `journalctl

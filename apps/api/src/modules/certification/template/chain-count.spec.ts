@@ -1,4 +1,4 @@
-// PR #189's third review, Major 1: a certificate said one generation too many, or three, where the chain
+// PR #189's third review, Major 1, and its fourth, Minor 1: a certificate said one generation too many, or three, where the chain
 // named the Prophet ﷺ in words the count did not know. Every way below is counted right with him first in
 // the chain and with the two generations a chain may name above him.
 import { describe, expect, it } from 'vitest';
@@ -67,12 +67,28 @@ const WAYS = `رسول الله ﷺ
 مُحَمَّدٌ ﷺ
 «محمد ﷺ»
 \u200Fمحمد ﷺ
-1- محمد ﷺ`.split('\n');
+1- محمد ﷺ
+محمدﷺ
+النبيﷺ
+رسول اللهﷺ
+محمد بن عبدالله ﷺ
+خاتم الأنبياء والمرسلين محمد ﷺ
+رسول الله ﷺ عن أمين الوحي جبريل عن رب العزة`.split('\n');
 
 describe('the generations between the grantor and the Prophet ﷺ (005:T055)', () => {
   it.each(WAYS)('counts him by «%s»', (way) => {
     expect(generationsBetween([[way], ...BELOW])).toBe(2);
     expect(generationsBetween([...ABOVE, [way], ...BELOW])).toBe(2);
+  });
+
+  it.each([
+    'الرسول الكريم جبريل عليه السلام',
+    'رسول رب العالمين جبريل عليه السلام',
+    'رسول الله إلى أنبيائه جبريل عليه السلام',
+    'رسول رب العالمين إلى محمد ﷺ جبريل عليه السلام',
+    'الرسول من الملائكة جبريل',
+  ])('leaves Jibril his own row under «%s»', (jibril) => {
+    expect(generationsBetween([['رب العالمين ﷻ'], [jibril], ['محمد ﷺ'], ...BELOW])).toBe(2);
   });
 
   it.each([
@@ -104,6 +120,19 @@ describe('the generations between the grantor and the Prophet ﷺ (005:T055)', (
     ['the grantor alone', [['محمد']]],
   ])('gives no number for %s', (_, chain) => {
     expect(generationsBetween(chain)).toBeNull();
+  });
+
+  it.each([
+    'المصطفى البحياوي',
+    'المصطفى صلاح الدين',
+    'خير البشر بن عبد الرشيد',
+    'خير الأنام خان',
+    'سيد المرسلين خان',
+    'محمد عليه رحمة الله',
+    'محمد علية',
+    'محمد ص. أحمد',
+  ])('does not take a reader called «%s» for him', (name) => {
+    expect(generationsBetween([[name], ...BELOW])).toBeNull();
   });
 
   it('counts none between him and the grantor who read to him', () => {

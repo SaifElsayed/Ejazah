@@ -513,6 +513,7 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
   > **Done (2026-12-24, on the site’s pull request).** The render’s folder takes a copy of the logo; a spec holds it to `docs/design/redesign/logo/MushafWordOutline.svg`, as the site’s is. The mock-up’s `cert-preview.png` still shows the star: it is the record of the design days.
   > **Amended after PR #189’s third review, Major 1 (2026-12-24, the owner, «صلّحهم وارفع»).** The count has a file of its own, `template/chain-count.ts`: the Prophet ﷺ is found by every common way of writing him, first in the chain or under what it names above him; where he is not, the line prints without a number. (Specs) `chain-count.spec.ts`, sixty ways.
   > ⚠️ **Deployment step.** A certificate drawn before this version and not yet signed off keeps the star, the old lines and no count until it is drawn again: before any sign-off after the deploy, the administrator re-renders each ijazah listed as ready to sign off, as under T037. None is on the server at this writing.
+  - 2026-12-24, PR #189 r4 Minor 1: a row of Jibril that begins with a messenger’s title («الرسول الكريم جبريل») is his own, and «المصطفى», «خير البشر» and the like, or «محمد عليه رحمة الله», are the Prophet ﷺ only with his blessing or his name beside them; else the line prints without a number. «محمدﷺ» with no space and «عبدالله» as one word are read.
 
 ## Dependencies and Execution Order
 
