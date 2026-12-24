@@ -37,6 +37,7 @@ import {
   openDatabase,
   type Transaction,
 } from '../../apps/api/src/platform/db/prisma.repository.js';
+import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
 import {
   connectAsApplication,
   type Db,
@@ -225,6 +226,14 @@ describe('the credentials card', () => {
   });
 });
 
+/** 004:T113: the payouts' count reads the dispute window, for a half no longer reached. */
+const disputeWindow: SettingsReader = {
+  read: async (key, schema) => {
+    if (key !== 'dispute_window_hours') throw new Error(`unexpected setting ${key}`);
+    return schema.parse(72);
+  },
+};
+
 describe('004:T102: the eight other queues', () => {
   /** The reads `admin/home-waiting.ts` hands the home, through their modules' entries (R-API-3). */
   const homeWaiting = {
@@ -235,7 +244,7 @@ describe('004:T102: the eight other queues', () => {
     genderFlags: readGenderFlagQueue,
     ijazahRequests: readIjazahRequestQueue,
     programmes: readProgrammeItemQueue,
-    payouts: readPayableReleaseQueue,
+    payouts: (tx: Transaction) => readPayableReleaseQueue(tx, disputeWindow),
   };
 
   // Older than any row another probe writes, so it is the oldest on the snapshot; the rows that must

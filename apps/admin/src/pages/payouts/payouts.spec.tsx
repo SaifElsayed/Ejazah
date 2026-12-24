@@ -851,6 +851,7 @@ describe('«إلغاء الصرف بعذر» (006:T032, FR-762)', () => {
     // 003:T120: a matter opened since, or the teacher left the ijazah programme.
     ['waits_for_case', 'admin.money.payouts.mark.refused.waitsForCase'],
     ['withdrawn', 'admin.money.payouts.mark.refused.withdrawn'],
+    ['half_not_reached', 'admin.money.payouts.mark.refused.halfNotReached'],
   ] as const)('«تم الصرف» refused %s is said in words', async (code, key) => {
     const api = excusedApi();
     api.payouts.mark.mutate.mockRejectedValue(refusal('CONFLICT', [{ path: 'releaseId', code }]));

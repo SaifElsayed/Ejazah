@@ -114,12 +114,30 @@ export async function withdrawMakeup(tx: Client, makeupId: string): Promise<bool
   return count === 1;
 }
 
-/** The session's remedy, its id and status; null for none. No lock. */
+/** A session's remedy as a ruling reads it; `caseId` only on one handed to a case (rule 42). */
+export interface RemedyState {
+  readonly id: string;
+  readonly status: RemedyRowStatus;
+  readonly caseId: string | null;
+}
+
+/** The session's remedy; null for none. No lock. */
 export async function remedyStateOf(
   tx: Pick<Transaction, 'sessionRemedy'>,
   sessionId: string,
-): Promise<{ readonly id: string; readonly status: RemedyRowStatus } | null> {
-  return tx.sessionRemedy.findUnique({ where: { sessionId }, select: { id: true, status: true } });
+): Promise<RemedyState | null> {
+  return tx.sessionRemedy.findUnique({
+    where: { sessionId },
+    select: { id: true, status: true, caseId: true },
+  });
+}
+
+/** 004:T113: how many remedies the case holds. */
+export async function remediesOfCase(
+  tx: Pick<Transaction, 'sessionRemedy'>,
+  caseId: string,
+): Promise<number> {
+  return tx.sessionRemedy.count({ where: { status: 'refund_case', caseId } });
 }
 
 /**
@@ -171,7 +189,7 @@ export async function reviveLapsedRemedy(tx: Client, remedyId: string): Promise<
 
 /**
  * The remedy `lapsed` at `at` where it is still one of `from`, nothing owed, its pending counter's
- * columns cleared (rule 42); whether it moved.
+ * columns and its case cleared (rule 42); whether it moved.
  */
 export async function lapseRemedy(
   tx: Client,
@@ -181,7 +199,7 @@ export async function lapseRemedy(
 ): Promise<boolean> {
   const { count } = await tx.sessionRemedy.updateMany({
     where: { id: remedyId, status: { in: [...from] } },
-    data: { status: 'lapsed', decidedAt: at, ...NO_COUNTER },
+    data: { status: 'lapsed', decidedAt: at, caseId: null, ...NO_COUNTER },
   });
   return count === 1;
 }

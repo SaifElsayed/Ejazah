@@ -32,8 +32,10 @@ import { type CaseAmount, caseAmountOf, type CaseOrder } from './case-amount.rul
 import { type ReleaseRow, releasesOf } from './share-release.repository.js';
 import {
   closingCauseOf,
+  closingReasonIn,
   type ExcusedAdd,
   excusedAddOf,
+  FEE_REQUEST,
   type ReleaseEnrollment,
   type ReleaseSession,
   SUSPENSION_COVERING_END,
@@ -118,6 +120,21 @@ async function coveredSuspension(
   return (await suspensionsCoveredAmong(tx, cases, reads.caseRecordOf)).has(enrollmentId);
 }
 
+/**
+ * 006:T082 (SRS DEC-199; PR #188's first review, finding 1): the reason whose amount the case shows, its
+ * own; the case that asks for the assessment's fee after a teacher's dropout (`feeLeftByDropoutOf`)
+ * shows the dropout's. On a request closed for want of an offer nothing closed with an amount.
+ */
+async function amountReasonOf(
+  tx: Transaction,
+  { reason, enrollmentId }: CaseRecord,
+  reads: CaseAmountReads,
+): Promise<string> {
+  if (reason !== FEE_REQUEST) return reason;
+  const cases = (await reads.casesAmong(tx, [enrollmentId])).get(enrollmentId) ?? [];
+  return closingReasonIn(cases.map((one) => one.reason)) ?? reason;
+}
+
 /** The amount case `caseId` shows, none for a reason outside the map; NOT_FOUND for no case. */
 export async function caseAmount(
   tx: Transaction,
@@ -126,10 +143,11 @@ export async function caseAmount(
 ): Promise<PaymentsCaseAmountOutput> {
   const found = await reads.caseRecordOf(tx, caseId);
   if (found === null) throw new DomainError('NOT_FOUND');
-  const coveringEnd = found.reason === SUSPENSION_COVERING_END;
   if (found.kind !== 'compensation_case') return {};
+  const reason = await amountReasonOf(tx, found, reads);
+  const coveringEnd = reason === SUSPENSION_COVERING_END;
   // 003:T125: `admin_ended`, `account_deleted` and `gender_correction` are in the map (`direct_end`).
-  if (closingCauseOf(found.reason) === undefined) return {};
+  if (closingCauseOf(reason) === undefined) return {};
   const ids = [found.enrollmentId];
   const [orders, releases, enrollments, sessions, makeups, covers] = await Promise.all([
     reads.caseOrdersOf(tx, found.enrollmentId),
@@ -143,13 +161,14 @@ export async function caseAmount(
   if (enrollment === undefined) return {};
   const feeFrom = enrollment.programme?.feeFrom;
   const carried = feeFrom === undefined ? [] : await reads.caseOrdersOf(tx, feeFrom);
+  const rows = sessions.get(found.enrollmentId) ?? [];
   const amount = caseAmountOf({
     kind: found.kind,
-    reason: found.reason,
+    reason,
     track: enrollment.track,
     sessionCount: enrollment.sessionCount,
     orders,
-    sessions: sessionsWithMonths(sessions.get(found.enrollmentId) ?? [], makeups),
+    sessions: sessionsWithMonths(rows, makeups),
     coversSuspension: covers,
     // 006:T027 (FR-747; the owner's W-1 (b), hunk 4): a programme is told by its row.
     programme: enrollment.programme !== null,
@@ -164,7 +183,13 @@ export async function caseAmount(
   });
   if (amount === undefined) return {};
   const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
-  return { amount: { ...shownAmount(amount), ...cap } };
+  // The whole goes back on an ijazah dropout, whatever the ruling (DEC-85).
+  const awaitsRuling =
+    amount.cause !== 'ijazah_dropout' && rows.some(({ status }) => status === 'disputed');
+  return {
+    amount: { ...shownAmount(amount), ...cap },
+    ...(awaitsRuling ? { awaitsRuling } : {}),
+  };
 }
 
 /** An amount as the contract carries it: every figure in pounds a number. */

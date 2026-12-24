@@ -457,7 +457,14 @@ export const paymentsCaseAmount = z.discriminatedUnion('cause', [
 ]);
 
 /** Absent `amount`: the case's reason is not one that closes with an amount (Q-5 (a)). */
-export const paymentsCaseAmountOutput = z.object({ amount: paymentsCaseAmount.optional() });
+export const paymentsCaseAmountOutput = z.object({
+  amount: paymentsCaseAmount.optional(),
+  /**
+   * 006:T082 (SRS DEC-199): a session of the enrollment is under a dispute not ruled yet, so an amount
+   * that follows the outcomes may change with the ruling. Additive (R-API-9).
+   */
+  awaitsRuling: z.literal(true).optional(),
+});
 
 export type PaymentsCaseAmountInput = z.infer<typeof paymentsCaseAmountInput>;
 export type PaymentsCaseAmount = z.infer<typeof paymentsCaseAmount>;

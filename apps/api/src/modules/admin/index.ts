@@ -134,7 +134,7 @@ import { AdminUsersRepository, readAdministratorNames } from './admin-users.repo
 import { type AdminInviteQueue, AdminsService } from './admins.service.js';
 import { AuditQueryService } from './audit-query.service.js';
 import { AuditRepository, latestStandingReasonOf } from './audit.repository.js';
-import { homeWaiting } from './home-waiting.js';
+import { homeWaitingOver } from './home-waiting.js';
 import { type HomeDependencies, HomeService } from './home.service.js';
 // 002:T180 (R2): the start-up report of the registry's keys missing from the database.
 import { reportMissingKeys } from './settings-report.js';
@@ -530,7 +530,7 @@ export function createAdminServices(dependencies: AdminServiceDependencies): Adm
       audit,
       queues: { applications: readApplicationQueue, credentials: readCredentialQueue },
       // 004:T102: the eight other queues.
-      waiting: homeWaiting,
+      waiting: homeWaitingOver(dependencies.settings),
     }),
     credentials: createCredentialReviewService(dependencies),
     ...createVerificationAdminServices({ ...dependencies, standing }),

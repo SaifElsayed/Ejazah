@@ -1411,11 +1411,21 @@ describe('003:T120 a written release that is not to be paid now, on each surface
     change: {
       readonly open?: true;
       readonly left?: true;
+      /** 004:T113: E2 runs on, no session of it delivered: its half was written on a ruling corrected since. */
+      readonly short?: true;
     },
     extra: Partial<PayoutsStore> = {},
   ): Partial<PayoutsStore> => {
-    const { reads } = store().store;
+    const { reads, releaseById } = store().store;
     return {
+      ...(change.short === undefined
+        ? {}
+        : {
+            releaseById: async (on, releaseId) => {
+              const found = await releaseById(on, releaseId);
+              return found === null ? null : { ...found, milestone: 'ijazah_half' as const };
+            },
+          }),
       reads: {
         ...reads,
         openMattersAmong: async () => new Set(change.open ? [id(102)] : []),
@@ -1425,9 +1435,23 @@ describe('003:T120 a written release that is not to be paid now, on each surface
               enrollmentId,
               enrollmentId === id(102) && change.left
                 ? { ...one, track: 'ijazah_track' as const, status: 'cancelled' as const }
-                : one,
+                : enrollmentId === id(102) && change.short
+                  ? { ...one, track: 'ijazah_track' as const, status: 'confirmed' as const }
+                  : one,
             ]),
           ),
+        ...(change.short === undefined
+          ? {}
+          : {
+              releasesOf: async (on, ids) =>
+                (await reads.releasesOf(on, ids)).map((row) =>
+                  row.id === id(502) ? { ...row, milestone: 'ijazah_half' as const } : row,
+                ),
+              sessionsAmong: async (on, ids) =>
+                new Map(
+                  [...(await reads.sessionsAmong(on, ids))].filter(([one]) => one !== id(102)),
+                ),
+            }),
         casesAmong: async (_tx, ids) =>
           new Map(
             change.left && ids.includes(id(102))
@@ -1478,9 +1502,20 @@ describe('003:T120 a written release that is not to be paid now, on each surface
     expect(ofE2((await service.get(tx, ADMIN, T1)).releases)).toMatchObject(withdrawn);
   });
 
+  it('a half with fewer than half of its sessions: held with no date and no case, out of «due now»', async () => {
+    const { service } = payouts(over({ short: true }));
+    const [half] = [ofE2((await service.get(tx, ADMIN, T1)).releases)];
+    expect(half).toMatchObject({ part: 'ijazah_half', state: 'held', waitsForCase: false });
+    expect(half).not.toHaveProperty('fallsDueAt');
+    expect(half).not.toHaveProperty('withdrawn');
+    const { items } = await service.list(tx, ADMIN, { dueOnly: true });
+    expect(items.map(({ teacher }) => teacher.userId)).toEqual([T2]);
+  });
+
   it.each([
     ['waits_for_case', { open: true }],
     ['withdrawn', { left: true }],
+    ['half_not_reached', { short: true }],
   ] as const)(
     'its mark is refused %s under the enrollment’s lock, writing nothing',
     async (reason, change) => {

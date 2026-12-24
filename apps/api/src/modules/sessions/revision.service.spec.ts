@@ -16,7 +16,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import type { SessionDisputeRow } from '../moderation/index.js';
+import type { EnrollmentCase, SessionDisputeRow } from '../moderation/index.js';
 import type { AdminOutcomeWrite } from './admin-outcome.service.js';
 import { createRevisions, type RevisionStore } from './revision.service.js';
 import type { ReleasedShare } from './ruling-revision.port.js';
@@ -79,7 +79,14 @@ interface World {
   readonly makeupStartsAt?: Date | null;
   /** 003:T131: the session's make-ups and its remedy, as the withdrawal reads them. */
   readonly makeups?: readonly { id: string; status: string; scheduledStartAt: Date }[];
-  readonly remedy?: { id: string; status: 'booked' | 'proposed' | 'held' | 'lapsed' } | null;
+  readonly remedy?: {
+    id: string;
+    status: 'booked' | 'proposed' | 'held' | 'lapsed' | 'refund_case';
+    caseId?: string;
+  } | null;
+  /** 004:T113: the enrollment's compensation cases, and how many other remedies its case holds. */
+  readonly cases?: readonly EnrollmentCase[];
+  readonly othersInCase?: number;
   /** PR #164 r1 Major 1: the kind of the session's latest lapse event. */
   readonly lastLapse?: 'remedy_lapsed' | 'remedy_lapsed_by_ruling' | null;
   readonly now?: Date;
@@ -98,6 +105,8 @@ function world({
   makeups = [],
   remedy = null,
   lastLapse = null,
+  cases = [],
+  othersInCase = 0,
   now = INSIDE,
   enrollmentStatus = 'confirmed',
   replay,
@@ -139,7 +148,7 @@ function world({
     },
     withdrawal: {
       makeupsOf: async () => makeups,
-      remedyStateOf: async () => remedy,
+      remedyStateOf: async () => (remedy === null ? null : { caseId: null, ...remedy }),
       withdrawMakeup: async (_tx, id) => {
         journal.push(`withdraw ${id}`);
         return true;
@@ -161,6 +170,12 @@ function world({
         journal.push(
           `events ${events.map(({ kind, sessionId }) => `${kind}:${sessionId ?? ''}`).join(',')}`,
         );
+      },
+      casesOf: async () => cases,
+      remediesOfCase: async () => othersInCase,
+      closeCase: async (_tx, caseId, { status: closed, resolution, note, adminId }) => {
+        journal.push(`close case ${caseId} ${closed} ${resolution} ${adminId} ${note}`);
+        return now;
       },
     },
     writeOutcome: async (_tx, write) => {
@@ -668,6 +683,70 @@ describe('a correction that leaves nothing owed (003:T131)', () => {
     expect(journal.filter((line) => line.startsWith('events'))).toEqual([
       `events remedy_lapsed_by_ruling:${SESSION}`,
     ]);
+  });
+});
+
+// 004:T113 (SRS DEC-196; PR #188's first review, finding 3): the make-up went to a case the system opened
+// for want of a time, then the ruling is corrected to one that owes nothing.
+describe('a make-up in a case the system opened, once nothing is owed (004:T113)', () => {
+  const CASE = '0199d0a0-0000-7000-8000-0000000000f1';
+  const caseOf = (reason: string, status: EnrollmentCase['status'] = 'open'): EnrollmentCase => ({
+    caseId: CASE,
+    reason,
+    status,
+    createdAt: new Date('2026-11-08T13:00:00Z'),
+  });
+  const inCase = { id: REMEDY, status: 'refund_case' as const, caseId: CASE };
+  const moves = (journal: readonly string[]) =>
+    journal.filter((line) => /^(lapse|events remedy|close case)/.test(line));
+  const LAPSED = [`lapse ${REMEDY} from refund_case`, `events remedy_lapsed_by_ruling:${SESSION}`];
+  const dismissed = (note: string) => `close case ${CASE} dismissed null ${ADMIN} ${note}`;
+
+  it.each(['no_free_makeup_time', 'makeup_refused'])(
+    'a revision lapses the remedy and dismisses the %s case with its own reason, one info line',
+    async (reason) => {
+      const { service, journal, logged } = world({ remedy: inCase, cases: [caseOf(reason)] });
+      await service.reviseRuling(tx, ADMIN, REVISE);
+      expect(moves(journal)).toEqual([...LAPSED, dismissed(REVISE.reason)]);
+      expect(logged).toContainEqual({
+        fields: { caseId: CASE, sessionId: SESSION, action: 'case_dismissed_by_ruling' },
+        message: 'A ruling dismissed the case of a make-up no longer owed',
+      });
+    },
+  );
+
+  it('a correction does the same', async () => {
+    const { service, journal } = world({
+      disputes: [],
+      remedy: inCase,
+      cases: [caseOf('no_free_makeup_time')],
+    });
+    await service.correctOutcome(tx, ADMIN, { ...CORRECT, outcome: 'done' });
+    expect(moves(journal)).toEqual([...LAPSED, dismissed(CORRECT.reason)]);
+  });
+
+  it('the case stays open while another make-up is in it', async () => {
+    const { service, journal } = world({
+      remedy: inCase,
+      cases: [caseOf('no_free_makeup_time')],
+      othersInCase: 1,
+    });
+    await service.reviseRuling(tx, ADMIN, REVISE);
+    expect(moves(journal)).toEqual(LAPSED);
+  });
+
+  it.each([
+    ['already decided', caseOf('no_free_makeup_time', 'resolved'), REVISE],
+    ['opened by an administrator', caseOf('admin_opened_for_student'), REVISE],
+    [
+      'whose session is still owed',
+      caseOf('no_free_makeup_time'),
+      { ...REVISE, outcome: 'both_no_show' as const },
+    ],
+  ] as const)('a case %s is left as it is, the remedy with it', async (_name, one, input) => {
+    const { service, journal } = world({ remedy: inCase, cases: [one] });
+    await service.reviseRuling(tx, ADMIN, input);
+    expect(moves(journal)).toEqual([]);
   });
 });
 

@@ -18,6 +18,8 @@
 //   - 004:T113 (SRS DEC-196): a ruling given after the dispute window is revised, and an outcome an
 //     administrator settled after it corrected, for `ruling_revision_hours`, over payments' own
 //     releases; refused once a share counting the session was marked paid or the enrollment ended.
+//   - 004:T113: a make-up the system handed to a case for want of a time comes back out of it once the
+//     corrected ruling owes nothing, the case dismissed where no other make-up is in it.
 //   - The probe: a revision and a second dispute raised on the same session at once, both orders,
 //     the first held between its locks and before its commit; no deadlock, one consistent state.
 //
@@ -693,6 +695,113 @@ describe('a remedy a ruling lapsed, then owed again by a later revision (PR #164
     });
     await revise(w, 'both_no_show');
     expect(await remedyOf(w)).toMatchObject({ status: 'lapsed', decided: true });
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 004:T113 (SRS DEC-196; PR #188's first review, finding 3): the make-up went to the system's own case,
+// no make-up time being free, and the ruling is then corrected to one that owes nothing.
+// ---------------------------------------------------------------------------------------------
+
+describe('a make-up in the system’s case, once a corrected ruling owes nothing (004:T113)', () => {
+  /** The offer with the placement at the package's end off, so a make-up with no time goes to a case. */
+  const offerInto = (sessionId: string, at: Date) => {
+    const own: SettingsReader = {
+      read: (name, schema) =>
+        name === 'makeup_end_placement_enabled'
+          ? Promise.resolve(schema.parse(0))
+          : name === 'makeup_past_horizon_days'
+            ? Promise.resolve(schema.parse(14))
+            : settings.read(name, schema),
+    };
+    return database.$transaction((tx) =>
+      createRemedyOffer({
+        enrollments: createEnrollmentSide({ settings: own }),
+        settings: own,
+        clock: async () => at,
+      }).offer(tx, sessionId),
+    );
+  };
+  const casesOf = (w: World) =>
+    database.dispute.findMany({
+      where: { enrollmentId: w.enrollmentId, kind: 'compensation_case' },
+      orderBy: { id: 'asc' },
+      select: {
+        id: true,
+        reason: true,
+        status: true,
+        resolution: true,
+        resolutionNotes: true,
+        resolvedByAdminId: true,
+      },
+    });
+  const remedies = (w: World) =>
+    database.sessionRemedy.findMany({
+      where: { session: { enrollmentId: w.enrollmentId } },
+      orderBy: { sessionId: 'asc' },
+      select: { sessionId: true, status: true, caseId: true },
+    });
+  const OPEN = { reason: 'no_free_makeup_time', status: 'open', resolvedByAdminId: null };
+  const dismissed = (w: World, note: string) => ({
+    reason: 'no_free_makeup_time',
+    status: 'dismissed',
+    resolution: null,
+    resolutionNotes: note,
+    resolvedByAdminId: w.adminId,
+  });
+
+  it.each([
+    ['a revision', {}, revise, 'مراجعة الحكم'],
+    ['a correction', { resolution: null }, correct, 'تصحيح النتيجة'],
+  ] as const)(
+    '%s dismisses it and lapses the remedy; owed again, the make-up is offered again',
+    async (_name, options, change, note) => {
+      const w = await world(options);
+      await offerInto(w.sessionId, new Date(addHours(w.endsAt, 1)));
+      const [opened] = await casesOf(w);
+      expect(opened).toMatchObject(OPEN);
+      expect(await remedies(w)).toEqual([
+        { sessionId: w.sessionId, status: 'refund_case', caseId: opened?.id },
+      ]);
+
+      await change(w, 'done');
+      expect(await casesOf(w)).toEqual([{ id: opened?.id, ...dismissed(w, note) }]);
+      expect(await remedies(w)).toEqual([
+        { sessionId: w.sessionId, status: 'lapsed', caseId: null },
+      ]);
+
+      await change(w, 'teacher_no_show');
+      expect(await remedies(w)).toEqual([{ sessionId: w.sessionId, status: 'held', caseId: null }]);
+      await offerInto(w.sessionId, new Date(addHours(w.endsAt, 2)));
+      expect(await casesOf(w)).toMatchObject([{ status: 'dismissed' }, OPEN]);
+    },
+  );
+
+  it('stays open for another make-up that is in it', async () => {
+    const w = await world();
+    const { rows } = await db.query<{ id: string }>(
+      `INSERT INTO sessions (enrollment_id, teacher_user_id, student_user_id, sequence_number,
+                             scheduled_date_local, scheduled_start_time_local, timezone,
+                             scheduled_start_at, scheduled_end_at, status, evaluated_at, updated_at)
+       SELECT enrollment_id, teacher_user_id, student_user_id, 2, '2026-11-09',
+              scheduled_start_time_local, timezone, scheduled_start_at - interval '3 hours',
+              scheduled_end_at - interval '3 hours', 'teacher_no_show', evaluated_at, now()
+         FROM sessions WHERE id = $1::uuid RETURNING id::text`,
+      [w.sessionId],
+    );
+    const other = rows[0]?.id ?? '';
+    for (const id of [w.sessionId, other]) {
+      await offerInto(id, new Date(addHours(w.endsAt, 1)));
+    }
+    const [shared] = await casesOf(w);
+    await revise(w, 'done');
+    expect(await casesOf(w)).toMatchObject([{ id: shared?.id, ...OPEN }]);
+    expect(await remedies(w)).toEqual(
+      expect.arrayContaining([
+        { sessionId: w.sessionId, status: 'lapsed', caseId: null },
+        { sessionId: other, status: 'refund_case', caseId: shared?.id },
+      ]),
+    );
   });
 });
 

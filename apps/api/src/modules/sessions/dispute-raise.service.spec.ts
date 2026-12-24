@@ -19,6 +19,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import { createLogger } from '../../platform/logging/logger.js';
 import { createDisputeRaise, type DisputeRaiseStore } from './dispute-raise.service.js';
+import { NO_CASE } from './makeup-withdrawal.fixtures.js';
 import type { PartySessionRow } from './sessions.repository.js';
 import type { PartyStanding } from './sessions.service.js';
 
@@ -123,7 +124,7 @@ function harness(world: World) {
     },
     withdrawal: {
       makeupsOf: async () => world.makeups ?? [],
-      remedyStateOf: async () => world.remedy ?? null,
+      remedyStateOf: async () => (world.remedy ? { ...world.remedy, caseId: null } : null),
       withdrawMakeup: async (_tx, id) => {
         calls.push(['withdrawMakeup', id]);
         return true;
@@ -145,6 +146,7 @@ function harness(world: World) {
       recordEvents: async (_tx, events) => {
         calls.push(['recordEvents', events]);
       },
+      ...NO_CASE,
     },
     openDispute: async (_tx, dispute) => {
       calls.push(['openDispute', dispute]);

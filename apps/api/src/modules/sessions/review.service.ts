@@ -236,7 +236,7 @@ export function createSessionReview({
       return telemetry.of(tx, session);
     },
 
-    resolve: async (tx, adminId, { sessionId, outcome }) => {
+    resolve: async (tx, adminId, { sessionId, outcome, reason }) => {
       const completedLine = completedLineOn(tx, log);
       const seen = await store.sessionToResolve(tx, sessionId);
       if (seen === null) throw refusal(log, { adminId, sessionId }, 'NOT_FOUND', 'not_found');
@@ -258,11 +258,17 @@ export function createSessionReview({
         at,
         event: { kind: 'review_resolved' },
       });
-      await settleAndTell(tx, store.withdrawal, { sessionId, enrollmentId, outcome, at }, session, {
-        // The after-commit list the caller bound to the transaction, as the completion line's.
-        live: publisherOn(tx),
-        log,
-      });
+      await settleAndTell(
+        tx,
+        store.withdrawal,
+        { sessionId, enrollmentId, outcome, at, by: { adminId, reason } },
+        session,
+        {
+          // The after-commit list the caller bound to the transaction, as the completion line's.
+          live: publisherOn(tx),
+          log,
+        },
+      );
       await settleFeeAfterReview(tx, enrollments, { enrollmentId, outcome });
       log.info(
         { adminId, sessionId, enrollmentId, outcome },

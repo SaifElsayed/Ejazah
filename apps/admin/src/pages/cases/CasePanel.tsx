@@ -549,7 +549,7 @@ function CaseAmountSection({
       </section>
     );
   }
-  const { amount } = read.data;
+  const { amount, awaitsRuling } = read.data;
   if (amount === undefined) return null;
   const awaited = amount.egpAwaited === true;
   // An amount that rests on an order whose pounds are not recorded carries 0 (FR-813).
@@ -574,6 +574,11 @@ function CaseAmountSection({
     <section className="section" aria-label={t('admin.money.caseAmount.title')}>
       <h2 className="group-label">{t('admin.money.caseAmount.title')}</h2>
       <p className="text-callout">{t(causeOf(amount))}</p>
+      {awaitsRuling === true ? (
+        <Banner icon={{ name: 'scale' }} tone="warning">
+          {t('admin.money.caseAmount.awaitsRuling')}
+        </Banner>
+      ) : null}
       <KeyValue
         items={[
           ...parts,

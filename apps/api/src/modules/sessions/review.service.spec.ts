@@ -26,6 +26,7 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { AdminOutcomeWrite } from './admin-outcome.service.js';
 import { administratorCall } from './administrator-call.fixtures.js';
+import { NO_CASE } from './makeup-withdrawal.fixtures.js';
 import type { QueuedSession, TelemetrySession } from './review.repository.js';
 import { createSessionReview, type SessionReviewStore } from './review.service.js';
 
@@ -144,7 +145,7 @@ function world({
     withdrawal: {
       makeupsOf: async () => makeups,
       remedyStateOf: async () =>
-        makeupStartsAt === undefined ? null : { id: REMEDY, status: 'booked' },
+        makeupStartsAt === undefined ? null : { id: REMEDY, status: 'booked', caseId: null },
       withdrawMakeup: async (_tx, id) => {
         journal.push(`withdraw ${id}`);
         return true;
@@ -163,6 +164,7 @@ function world({
       recordEvents: async (_tx, events) => {
         journal.push(...events.map(({ kind, sessionId }) => `event ${kind} ${sessionId ?? ''}`));
       },
+      ...NO_CASE,
     },
   };
   const service = createSessionReview({
