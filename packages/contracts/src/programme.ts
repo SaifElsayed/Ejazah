@@ -445,6 +445,12 @@ export const programmeGetOutput = z.object({
    */
   feeCarries: z.boolean().optional(),
   /**
+   * 006:T082 (SRS DEC-199): the programme closed with its assessment's fee to go back whole, the teacher
+   * not having gone on: the administration is reviewing it (`open`) or has decided (`settled`); the
+   * student's alone, absent on every other closing. Additive (R-API-9).
+   */
+  feeReview: z.enum(['open', 'settled']).exactOptional(),
+  /**
    * B-MW lane h (Q-h2 / Q-h4 (a); owner-decisions §H 68): the assessment's fee as paid, the processed
    * assessment order's gross (`_piasters`, `packages/money`), to both parties, so the offer and the
    * months split read it; 0 when the assessment was free or there was none. Additive (R-API-9).

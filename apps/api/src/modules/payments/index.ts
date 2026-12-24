@@ -598,4 +598,5 @@ export async function assessmentPaidOf(
 export { assessmentFeeKeptOf, assessmentFeeStandsOf } from './checkout.repository.js';
 
 // 004:T102: the admin home's counts of this module's queues, read on the home's transaction.
-export { readPayableReleaseQueue } from './share-release.service.js';
+// 006:T082: the student's page of an enrollment the teacher ended (`programme.get`).
+export { assessmentFeeReviewOf, readPayableReleaseQueue } from './share-release.service.js';

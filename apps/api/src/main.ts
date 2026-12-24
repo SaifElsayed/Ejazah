@@ -521,6 +521,8 @@ const services = {
       cardOf: payments.programmeCardOf,
       // B-MW lane h (Q-h2 / Q-h4 (a)): the paid assessment's fee as paid.
       assessmentPaidOf: payments.assessmentPaidOf,
+      // 006:T082: whether the administration is reviewing the return of the assessment's fee.
+      feeReviewOf: payments.assessmentFeeReviewOf,
       // 006:T067, T073: whether the gateway charges the student's currency, itself or in pounds.
       chargeable: payments.chargeableCurrencyOf(ports.payment),
     },

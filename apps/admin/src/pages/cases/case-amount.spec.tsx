@@ -167,6 +167,33 @@ describe('the case’s amount (003:T110)', () => {
     );
   });
 
+  it('006:T082: before the rest was paid, says the assessment’s fee goes back whole', async () => {
+    const api = fakeApi({
+      amount: {
+        ...RECITATION,
+        assessmentOnly: true,
+        refund_piasters: EGP(500),
+        release_piasters: 0,
+      },
+    });
+    await inBothLocales(
+      () => open(api),
+      async (t, locale) => {
+        const section = await screen.findByRole('region', {
+          name: t('admin.money.caseAmount.title'),
+        });
+        expect(
+          within(section).getByText(t('admin.money.caseAmount.cause.assessmentDropout')),
+        ).toBeTruthy();
+        expect(
+          within(section).queryByText(t('admin.money.caseAmount.cause.recitationDropout')),
+        ).toBeNull();
+        const back = formatPounds(piasters(EGP(500)), locale);
+        expectPart(section, t('admin.money.caseAmount.refund'), back);
+      },
+    );
+  });
+
   it('draws nothing for a case the read gives no amount', async () => {
     const api = fakeApi({}, 'gender_correction');
     await inBothLocales(

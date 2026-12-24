@@ -3175,6 +3175,14 @@ export interface ProgrammeReadPayments {
    * one where the composition root hands none in.
    */
   readonly chargeable?: (currency: Currency) => boolean;
+  /**
+   * 006:T082 (SRS DEC-199): payments' `assessmentFeeReviewOf`: the case that asks for the assessment's
+   * fee back whole, still `open` or `settled`; null for none. Unbound, nothing is said.
+   */
+  readonly feeReviewOf?: (
+    tx: Transaction,
+    enrollmentId: string,
+  ) => Promise<'open' | 'settled' | null>;
 }
 
 /** What `programme.get` reads of booking's rows and the owners' entries; stood in by a spec. */
@@ -3879,8 +3887,14 @@ export async function readProgramme(
       ? bookAgainOpen &&
         (await carriedFeeOf(tx, view, dependencies.feeKept, store.unusedFeesOf)) === feeOf
       : ((await dependencies.feeKept?.(tx, feeOf)) ?? false) && (await mayBookAgain()));
+  // 006:T082 (SRS DEC-199): asked only of a closed programme whose assessment was paid.
+  const feeReview =
+    !isTeacher && view.state === 'closed' && view.assessmentKind === 'paid'
+      ? ((await payments.feeReviewOf?.(tx, enrollmentId)) ?? null)
+      : null;
   return {
     state: view.state,
+    ...(feeReview === null ? {} : { feeReview }),
     offerDueAt: isoOrNull(view.offerDueAt),
     ...(view.offerClosesAt === null ? {} : { offerClosesAt: view.offerClosesAt.toISOString() }),
     // 006:T079 (SRS DEC-183): the student's report of a late offer, by the procedure's own rule.

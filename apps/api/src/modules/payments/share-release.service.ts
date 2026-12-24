@@ -55,6 +55,7 @@ import {
   unmarkedReleasesAfter,
 } from './share-release.repository.js';
 import {
+  feeAskedBackBy,
   type PlannedRelease,
   plannedReleases,
   programmeRowMissing,
@@ -137,6 +138,23 @@ export async function suspensionsCoveredAmong(
       .filter((_, index) => records[index]?.resolutionNotes === ENDED_MEANWHILE_NOTE)
       .map(({ enrollmentId }) => enrollmentId),
   );
+}
+
+/**
+ * 006:T082 (SRS DEC-199): where the assessment's fee is asked back whole (`feeAskedBackBy`), whether
+ * the administration is still deciding its case; null where it is not. A read, no lock.
+ */
+export async function assessmentFeeReviewOf(
+  tx: Transaction,
+  enrollmentId: string,
+  reads: ReleaseReads = releaseReads,
+): Promise<'open' | 'settled' | null> {
+  const [one] = await releasesAmong(tx, [enrollmentId], reads);
+  if (one === undefined) return null;
+  const reason = feeAskedBackBy(one.facts);
+  const asked = one.cases.filter((found) => found.reason === reason);
+  if (asked.length === 0) return null;
+  return asked.some(({ status }) => status === 'open') ? 'open' : 'settled';
 }
 
 /**

@@ -2525,7 +2525,8 @@
           "recitationDropout": "The teacher’s dropout on the recitation track: the sessions not taken are refunded to the student, and nothing is paid to the teacher.",
           "studentComplaintClose": "Closed on a complaint against the student: the sessions after the close are refunded to the student, and the teacher is released the share of the sessions attended and missed up to the close.",
           "studentFaultClose": "Closed on the student’s ban or confirmed fault: nothing is refunded automatically; the sessions owed to the student before the close are refunded, the teacher is released the share of the sessions attended and missed, and the administration decides the rest not taken.",
-          "directEnd": "Ended by the administration: the sessions not taken are refunded to the student, and the teacher is released the share of the sessions attended and missed, less what was already released."
+          "directEnd": "Ended by the administration: the sessions not taken are refunded to the student, and the teacher is released the share of the sessions attended and missed, less what was already released.",
+          "assessmentDropout": "The teacher’s side ended the enrollment before the rest was paid: the assessment fee goes back whole, and the teacher is owed nothing."
         },
         "total": "Refunded to the student in all",
         "held": "The teacher’s share the gateway still holds (refunded through the gateway)",

@@ -1168,6 +1168,10 @@
       },
       "booked": {
         "title": "Assessment booked"
+      },
+      "feeReview": {
+        "open": "The administration is reviewing the return of your assessment fee.",
+        "settled": "The administration has finished reviewing your assessment fee."
       }
     },
     "teacher": {
