@@ -394,6 +394,9 @@ export {
   type NotifiedSessionRow,
   scheduledStartOf,
 } from './notified-sessions.repository.js';
+// 006:T082 (PR #188's second review, finding 2): booking asks which open cases hold a make-up.
+export { casesHoldingRemedies } from './makeup-withdrawal.repository.js';
+
 /**
  * T030 of specs/004-sessions (FR-463, FR-465, FR-467; SC-410; Q6 (a)): the one hand-off of a remedy
  * to its enrollment's compensation case, on the caller's transaction under contracts/kernel.md's

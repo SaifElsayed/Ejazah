@@ -340,7 +340,7 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'dispute_revised', disputeId, outcomeBefore: previousStatus },
     });
-    await settleAndTell(
+    const { closedCaseId } = await settleAndTell(
       tx,
       store.withdrawal,
       {
@@ -353,7 +353,7 @@ export function createRevisions({
       session,
       { live, log },
     );
-    const moved = { enrollmentId, was: previousStatus, outcome: input.outcome };
+    const moved = { enrollmentId, was: previousStatus, outcome: input.outcome, closedCaseId };
     await settleFeeAfterRuling(tx, enrollments, moved);
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     const notUndone: DisputesReviseOutput['notUndone'] = [
@@ -418,7 +418,7 @@ export function createRevisions({
       at: window.now,
       event: { kind: 'outcome_corrected', outcomeBefore: previousStatus },
     });
-    await settleAndTell(
+    const { closedCaseId } = await settleAndTell(
       tx,
       store.withdrawal,
       {
@@ -435,6 +435,7 @@ export function createRevisions({
       enrollmentId,
       was: previousStatus,
       outcome: input.outcome,
+      closedCaseId,
     });
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },

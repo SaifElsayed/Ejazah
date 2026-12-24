@@ -66,6 +66,7 @@ import {
   assessmentChainRowsOf,
   assessmentOutcome,
   cancelRemainingSessions,
+  casesHoldingRemedies,
   newTimeBookedAfterPostponement,
   type NotHeldAnswerHours,
   readAnswerHours,
@@ -371,10 +372,37 @@ export interface FeeAfterRulingStore {
   readonly openCase: AssessmentRefundStore['openCase'];
 }
 
+const HANDED_A_MAKEUP: ReadonlySet<string> = new Set<CompensationReason>(REMEDY_CASE_REASONS);
+
+/**
+ * The enrollment's cases but those open for a make-up that hold none: one an administrator opened by hand
+ * for another matter shows no amount and decides no fee (PR #188's second review, finding 2). Asked after a
+ * ruling only, where nobody is asked. At a close, and on the panel's closed programme, every open one counts
+ * (`feeOnCloseOf`): the panel's own button on an assessment not held opens such a case for the fee.
+ */
+async function casesDecidingAfterRuling(
+  tx: Transaction,
+  enrollmentId: string,
+): ReturnType<typeof compensationCasesOf> {
+  const cases = await compensationCasesOf(tx, enrollmentId);
+  const handed = cases.filter(
+    ({ status, reason }) => status === 'open' && HANDED_A_MAKEUP.has(reason),
+  );
+  const holding = await casesHoldingRemedies(
+    tx,
+    handed.map(({ caseId }) => caseId),
+  );
+  return cases.filter((one) => !handed.includes(one) || holding.has(one.caseId));
+}
+
 const feeAfterRulingStore: FeeAfterRulingStore = {
   programmeFactsOf,
   closedForNoOffer,
-  feeOnClose: feeOnCloseOf,
+  feeOnClose: (tx, facts, feeStands) =>
+    feeOnCloseOf(tx, facts, feeStands, {
+      chainRowsOf: assessmentChainRowsOf,
+      casesOf: () => casesDecidingAfterRuling(tx, facts.enrollmentId),
+    }),
   casesOf: compensationCasesOf,
   openCase: openCompensationCase,
 };
@@ -385,10 +413,12 @@ const feeAfterRulingStore: FeeAfterRulingStore = {
  * would have opened. 006:T082 (SRS DEC-199; PR #188's first review, finding 1): the same where the
  * teacher's dropout ended it before the rest was paid and its case, which showed nothing to give back
  * while the student was recorded absent, was closed before the ruling; one still open shows the fee by
- * itself. By the outcome as just written, on the ruling's own transaction; nothing on an
- * enrollment closed otherwise or still running. The caller holds the programme's row, the enrollment's
- * and the sessions', so the case's own enrollment lock is one already held. `onlyFirst`, the review's
- * (`fee-after-ruling.ts`): none where the fee was ever asked back, a decided case included.
+ * itself; and the same where the ruling itself dismissed the system's case that was to decide the fee
+ * (PR #188's second review, finding 1). By the outcome as just written, on the ruling's own transaction;
+ * nothing on an enrollment closed otherwise or still running. The caller holds the programme's row, the
+ * enrollment's and the sessions', so the case's own enrollment lock is one already held. `onlyFirst`,
+ * the review's (`fee-after-ruling.ts`): none where the fee was ever asked back, a decided case included.
+ * `onlyNoOffer`, that dismissed case's: a dropout's own case showed the fee and decided it.
  */
 export async function openFeeCaseAfterRuling(
   tx: Transaction,
@@ -398,6 +428,7 @@ export async function openFeeCaseAfterRuling(
     feeStands,
     feeLeftByDropout = async () => false,
     onlyFirst = false,
+    onlyNoOffer = false,
     store = feeAfterRulingStore,
   }: {
     readonly log: ProgrammeLog;
@@ -405,11 +436,13 @@ export async function openFeeCaseAfterRuling(
     /** None bound (a spec), no dropout is known. */
     readonly feeLeftByDropout?: FeeLeftByDropoutOf | undefined;
     readonly onlyFirst?: boolean;
+    readonly onlyNoOffer?: boolean;
     readonly store?: FeeAfterRulingStore;
   },
 ): Promise<boolean> {
   const owedByItsEnd =
-    (await store.closedForNoOffer(tx, enrollmentId)) || (await feeLeftByDropout(tx, enrollmentId));
+    (await store.closedForNoOffer(tx, enrollmentId)) ||
+    (!onlyNoOffer && (await feeLeftByDropout(tx, enrollmentId)));
   if (!owedByItsEnd) return false;
   const facts = await store.programmeFactsOf(tx, enrollmentId);
   if (facts === null || (await store.feeOnClose(tx, facts, feeStands)) !== 'returns') return false;

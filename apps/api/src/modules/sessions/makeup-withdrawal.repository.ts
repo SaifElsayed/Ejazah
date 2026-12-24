@@ -140,6 +140,19 @@ export async function remediesOfCase(
   return tx.sessionRemedy.count({ where: { status: 'refund_case', caseId } });
 }
 
+/** 006:T082 (PR #188's second review, finding 2): of `caseIds`, those that hold a remedy. No lock. */
+export async function casesHoldingRemedies(
+  tx: Pick<Transaction, 'sessionRemedy'>,
+  caseIds: readonly string[],
+): Promise<ReadonlySet<string>> {
+  if (caseIds.length === 0) return new Set();
+  const held = await tx.sessionRemedy.findMany({
+    where: { status: 'refund_case', caseId: { in: [...caseIds] } },
+    select: { caseId: true },
+  });
+  return new Set(held.flatMap(({ caseId }) => (caseId === null ? [] : [caseId])));
+}
+
 /**
  * The remedy `held` where it is still `booked` (Q-8a) or (004:T113) its choice open, a pending
  * counter's columns cleared (rule 42); whether it moved.

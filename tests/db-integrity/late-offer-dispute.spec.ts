@@ -11,7 +11,11 @@
 //   with neither the request nor the case;
 // - 006:T082 (SRS DEC-199; PR #188's first review, finding 1): the teacher does not go on and the case of
 //   that end, which showed nothing to give back while the student was recorded absent, is closed before
-//   the ruling: in either order, a student who wins has a case with the whole fee.
+//   the ruling: in either order, a student who wins has a case with the whole fee, a case an administrator
+//   opened by hand for him on another matter or not (PR #188's second review, finding 2);
+// - 006:T079 (PR #188's second review, finding 1): the teacher is recorded absent with no free make-up time,
+//   and the request is closed while the case the system opened for that decides the fee; a ruling, its
+//   revision or a correction that then owes no make-up closes that case and asks for the fee in its own.
 // @module-tag database (T124: skipped unless IJAZAH_DB_SPECS=1)
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -26,7 +30,9 @@ import {
 import {
   createCompletion,
   createDisputeResolution,
+  createManualCase,
   createOutageServices,
+  createRemedyOffer,
   createRevisions,
   createSessionReview,
 } from '../../apps/api/src/modules/sessions/index.js';
@@ -55,8 +61,11 @@ afterAll(async () => {
   if (requested) await world.close();
 }, 60_000);
 
-/** A paid assessment the student is recorded absent from, 25 hours ago: the offer is late. */
-async function missed(track: 'ijazah_track' | 'recitation' = 'ijazah_track'): Promise<One> {
+/** A paid assessment recorded `status`, the student's absence, 25 hours ago: the offer is late. */
+async function missed(
+  track: 'ijazah_track' | 'recitation' = 'ijazah_track',
+  status: 'student_no_show' | 'teacher_no_show' = 'student_no_show',
+): Promise<One> {
   const { on, s } = await act.pair(0, track);
   const id = await world.assessed(s, on, 'EG');
   const endsAt = new Date(addMinutes(new Date(), -25 * 60 - 5));
@@ -65,7 +74,7 @@ async function missed(track: 'ijazah_track' | 'recitation' = 'ijazah_track'): Pr
     data: {
       scheduledStartAt: new Date(addMinutes(endsAt, -30)),
       scheduledEndAt: endsAt,
-      status: 'student_no_show',
+      status,
     },
   });
   return { on, s, id };
@@ -78,8 +87,8 @@ const sessionOf = ({ id }: One) =>
   });
 const report = ({ s, id }: One) =>
   world.as(s, EG).programme.reportLateOffer({ enrollmentId: id, idempotencyKey: key() });
-const dispute = async (one: One) =>
-  world.as(one.s, EG).sessions.dispute.raise({
+const dispute = async (one: One, by = world.as(one.s, EG)) =>
+  by.sessions.dispute.raise({
     sessionId: (await sessionOf(one)).id,
     reason: 'كنت حاضرًا في الحلقة',
     idempotencyKey: key(),
@@ -436,6 +445,129 @@ describe.skipIf(!requested)(
       expect(await casesOf(one)).toEqual(REFUND_CASE);
     });
 
+    // PR #188's second review, finding 1.
+    describe('closed while the system’s case for a make-up decides the fee', () => {
+      const NO_TIME = { reason: 'no_free_makeup_time', status: 'open' };
+      const DISMISSED = { reason: 'no_free_makeup_time', status: 'dismissed' };
+      const cases = async (one: One) =>
+        (await casesOf(one)).toSorted((a, b) => b.reason.localeCompare(a.reason));
+      const change = { reason: 'ظهر تسجيل آخر' };
+      /** The teacher recorded absent and no make-up time of his free: the system's case opens. */
+      async function withItsCase(track: 'ijazah_track' | 'recitation'): Promise<One> {
+        const one = await missed(track, 'teacher_no_show');
+        await world.database.makeupTime.updateMany({
+          where: { teacherUserId: one.on.who.userId, deletedAt: null },
+          data: { deletedAt: new Date() },
+        });
+        const { id: sessionId } = await sessionOf(one);
+        await ruled((tx) =>
+          createRemedyOffer({
+            enrollments: enrollments(),
+            settings: world.settings,
+            log: quiet,
+          }).offer(tx, sessionId),
+        );
+        expect(await casesOf(one)).toEqual([NO_TIME]);
+        return one;
+      }
+      /** The item raised, then the request closed, the fee left to that case. */
+      async function closedOnItsCase(track: 'ijazah_track' | 'recitation'): Promise<One> {
+        const one = await withItsCase(track);
+        // Nothing was held, so the student has no offer to report late: the item opens by itself.
+        expect(await world.sweep.windows.step(one.id)).toBe('no_offer_raised');
+        expect(await feeOnClose(one)).toBe('asked_back');
+        expect(await close(one)).toBe('done');
+        expect(await casesOf(one)).toEqual([NO_TIME]);
+        return one;
+      }
+
+      it.each(['ijazah_track', 'recitation'] as const)(
+        'on %s, the teacher disputes his absence and wins: the fee is asked for; corrected again, once',
+        async (track) => {
+          const one = await closedOnItsCase(track);
+          await dispute(one, world.as(one.on.who) as never);
+          await rule(one, HELD);
+          expect(await cases(one)).toEqual([DISMISSED, ...REFUND_CASE]);
+          const { id: disputeId } = await disputeOf(one);
+          for (const outcome of ['teacher_no_show', 'done'] as const) {
+            await ruled((tx) =>
+              revisions().reviseRuling(tx, admin, {
+                disputeId,
+                outcome,
+                ...change,
+                idempotencyKey: key(),
+              }),
+            );
+          }
+          expect(await cases(one)).toEqual([DISMISSED, ...REFUND_CASE]);
+        },
+        60_000,
+      );
+
+      it('his absence upheld, then the ruling revised to held: the fee is asked for', async () => {
+        const one = await closedOnItsCase('ijazah_track');
+        await dispute(one, world.as(one.on.who) as never);
+        await rule(one, UPHELD);
+        expect(await casesOf(one)).toEqual([NO_TIME]);
+        const { id: disputeId } = await disputeOf(one);
+        await ruled((tx) =>
+          revisions().reviseRuling(tx, admin, {
+            disputeId,
+            outcome: 'done',
+            ...change,
+            idempotencyKey: key(),
+          }),
+        );
+        expect(await cases(one)).toEqual([DISMISSED, ...REFUND_CASE]);
+      });
+
+      it.each([
+        ['done', [DISMISSED, ...REFUND_CASE]],
+        // The student's absence keeps the fee: the case closes and none opens (DEC-183).
+        ['student_no_show', [DISMISSED]],
+        // Still nobody's lesson: the make-up stays owed, and its case decides the fee as before.
+        ['both_no_show', [NO_TIME]],
+      ] as const)('the outcome corrected to %s with no dispute', async (outcome, left) => {
+        const one = await closedOnItsCase('recitation');
+        const { id: sessionId } = await sessionOf(one);
+        await ruled((tx) =>
+          revisions().correctOutcome(tx, admin, {
+            sessionId,
+            outcome,
+            ...change,
+            idempotencyKey: key(),
+          }),
+        );
+        expect(await cases(one)).toEqual(left);
+      });
+
+      it('ended by the teacher instead, the case of that end decided the fee: it is not asked for again', async () => {
+        const one = await withItsCase('recitation');
+        await act.banTeacher(one.on)();
+        const ENDED = { reason: 'teacher_ended', status: 'open' };
+        expect(await cases(one)).toEqual([ENDED, NO_TIME]);
+        await world.database.dispute.updateMany({
+          where: { enrollmentId: one.id, reason: ENDED.reason },
+          data: {
+            status: 'dismissed',
+            resolutionNotes: 'تنازل الطالب عن الرسوم',
+            resolvedByAdminId: admin,
+            resolvedAt: new Date(),
+          },
+        });
+        const { id: sessionId } = await sessionOf(one);
+        await ruled((tx) =>
+          revisions().correctOutcome(tx, admin, {
+            sessionId,
+            outcome: 'done',
+            ...change,
+            idempotencyKey: key(),
+          }),
+        );
+        expect(await cases(one)).toEqual([{ ...ENDED, status: 'dismissed' }, DISMISSED]);
+      });
+    });
+
     it('a request still open gets no case from a ruling: its offer may still come', async () => {
       const one = await missed();
       await dispute(one);
@@ -528,6 +660,30 @@ describe.skipIf(!requested)(
       const asked = await shownOn(one, 'assessment_refund_request');
       expect(asked.amount).toMatchObject(FEE);
       expect(asked).not.toHaveProperty('awaitsRuling');
+      expect(await pageOf(one)).toMatchObject({ feeReview: 'open' });
+    });
+
+    // PR #188's second review, finding 2.
+    it('a case an administrator opened by hand on another matter does not stand for the fee’s', async () => {
+      const one = await broughtTo('the case closed, disputed, then ruled');
+      await ruled((tx) =>
+        createManualCase({
+          enrollments: enrollments(),
+          idempotency: {
+            runOn: async (on, _key, effect) => ({ outcome: await effect(on), replayed: false }),
+          },
+          log: quiet,
+        }).openManual(tx, admin, {
+          enrollmentId: one.id,
+          party: 'student',
+          reason: 'راسل الطالب الدعم',
+          idempotencyKey: key(),
+        }),
+      );
+      await rule(one, HELD);
+      const byHand = { reason: 'admin_opened_for_student', status: 'open' };
+      expect(await inOrder(one)).toEqual([DROPOUT, ASKED, byHand]);
+      expect((await shownOn(one, 'assessment_refund_request')).amount).toMatchObject(FEE);
       expect(await pageOf(one)).toMatchObject({ feeReview: 'open' });
     });
 

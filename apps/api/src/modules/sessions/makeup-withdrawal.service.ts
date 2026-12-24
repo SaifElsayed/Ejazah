@@ -349,7 +349,8 @@ export function logCaseDismissed(
 
 /**
  * 003:T131, 004:T096: `settleAfterRuling` with its signals (after the commit) and its line for a
- * make-up withdrawn or a remedy revived: the revision's, the correction's and the review's.
+ * make-up withdrawn or a remedy revived: the revision's, the correction's and the review's. Answers what
+ * it did.
  */
 export async function settleAndTell(
   tx: Transaction,
@@ -357,7 +358,7 @@ export async function settleAndTell(
   write: { sessionId: string; enrollmentId: string; outcome: string; at: Date; by: RuledBy },
   parties: { readonly studentUserId: string; readonly teacherUserId: string },
   { live, log }: { live: LivePublisher | undefined; log: Pick<Logger, 'info' | 'warn'> },
-): Promise<void> {
+): Promise<RulingSettled> {
   const { sessionId, enrollmentId } = write;
   const settled = await settleAfterRuling(tx, store, write);
   logCaseDismissed(log, sessionId, settled);
@@ -377,4 +378,5 @@ export async function settleAndTell(
       'A ruling revived the remedy',
     );
   }
+  return settled;
 }

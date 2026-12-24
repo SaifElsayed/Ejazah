@@ -309,15 +309,18 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
 
   // 006:T082 (PR #188's first review, finding 1): the teacher's dropout, its case closed at nothing.
   it.each([
-    ['its case closed and the fee owed back', true, 'returns', true],
-    ['its case closed, the fee already refunded whole', true, null, false],
-    ['its case still open, or no such dropout', false, 'returns', false],
+    ['its case closed and the fee owed back', true, 'returns', undefined, true],
+    ['its case closed, the fee already refunded whole', true, null, undefined, false],
+    ['its case still open, or no such dropout', false, 'returns', undefined, false],
+    // PR #188's second review, finding 1: that case showed the fee while the teacher was recorded absent.
+    ['the ruling dismissing a make-up’s case', true, 'returns', { onlyNoOffer: true }, false],
   ] as const)(
-    'after a ruling on an enrollment the teacher’s dropout ended, %s: the case opens, %s',
-    async (_name, left, fee, opens) => {
+    'after a ruling on an enrollment the teacher’s dropout ended, %s',
+    async (_name, left, fee, options, opens) => {
       const opened: string[] = [];
       const answer = await openFeeCaseAfterRuling(tx, PROGRAMME, {
         log: { info: () => undefined },
+        ...options,
         feeLeftByDropout: async (_tx, enrollmentId) => left && enrollmentId === PROGRAMME,
         store: {
           closedForNoOffer: async () => false,
