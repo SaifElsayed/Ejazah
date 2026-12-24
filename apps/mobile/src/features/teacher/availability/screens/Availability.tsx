@@ -8,6 +8,8 @@
 // 003:T132 (SRS DEC-111, FR-PROFILE-4 as amended; B-MK's conflict check §2.5, Q-7 (a)): the
 // make-up times are read beside the slots; while fewer than the minimum are kept, the warning says
 // how many are missing on both tabs (gone once it is met).
+// 003:T156 (SRS DEC-195): the minimum kept, a quiet line says where an open weekly time has too few
+// make-up times at least as long as itself; it stands as it is.
 // 002:T245 (diff E G1, G2; frames te47, te48, te51): «أساسي» and «تعويض», two tabs with their counts;
 // on «أساسي» how many are booked and free, the week, the days without a time on one line, and the
 // times the teacher stopped under one row that opens; «موعد» floats over both and opens one sheet,
@@ -38,7 +40,7 @@ import { MakeupTimeDeleteSheet } from '../components/MakeupTimeDeleteSheet';
 import { MakeupTimesList } from '../components/MakeupTimesList';
 import { NewTimeSheet, TIME_KINDS, type TimeKind } from '../components/NewTimeSheet';
 import { SlotEditor } from '../components/SlotEditor';
-import { makeupTimesMissing } from '../makeup-times';
+import { makeupTimesMissing, weeklyLengthShort } from '../makeup-times';
 import { weekOf } from '../week';
 import { AvailabilityEmpty } from './AvailabilityEmpty';
 
@@ -77,6 +79,7 @@ export function Availability() {
   }
 
   const missing = makeupTimesMissing(kept);
+  const short = missing > 0 ? undefined : weeklyLengthShort(answer.slots, kept);
   const counts: Readonly<Record<TimeKind, number>> = {
     weekly: answer.slots.filter(({ isActive }) => isActive).length,
     makeup: kept.times.length,
@@ -102,6 +105,9 @@ export function Availability() {
           {t('teacher.makeupTimes.warning', { count: missing })}
         </Banner>
       ) : null}
+      {short === undefined ? null : (
+        <Note>{t('teacher.makeupTimes.shortWarning', { minutes: short })}</Note>
+      )}
     </>
   );
   return (

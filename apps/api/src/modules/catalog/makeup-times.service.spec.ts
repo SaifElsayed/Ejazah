@@ -395,6 +395,7 @@ describe('teacher.makeupTimes.delete (Q-11 (a))', () => {
       'read kept make-up times',
       `booked? ${b.id}`,
       'read setting makeup_times_minimum',
+      'read active slots',
       'read clock',
       `soft-delete ${b.id}`,
     ]);
@@ -465,6 +466,44 @@ describe('teacher.makeupTimes.delete (Q-11 (a))', () => {
     await expect(
       world({ times: two, minimum: 2 }).service.delete(TEACHER, { id: two[0]?.id ?? '' }, LOG),
     ).resolves.toEqual({});
+  });
+
+  // 003:T156 (SRS DEC-195): the minimum is kept for each open weekly time by its own length.
+  it('refuses CONFLICT makeup_times_for_weekly where an open weekly time would lose its minimum of long enough ones', async () => {
+    const long = time({ dayOfWeek: 1, startTimeLocal: '16:00:00' });
+    const long2 = time({ dayOfWeek: 3, startTimeLocal: '20:00:00' });
+    const short = time({ dayOfWeek: 6, startTimeLocal: '16:00:00', durationMinutes: 30 });
+    const weekly = slot({ dayOfWeek: 0, startTimeLocal: '09:00:00', durationMinutes: 45 });
+    const { log, lines } = recordingLog();
+    const { service, times } = world({ times: [long, long2, short], slots: [weekly] });
+    await expect(service.delete(TEACHER, { id: long.id }, log)).rejects.toEqual(
+      conflict('makeup_times_for_weekly'),
+    );
+    expect(times.get(long.id)?.deletedAt).toBeNull();
+    expect(lines.map(({ fields }) => fields)).toEqual([
+      {
+        teacherUserId: TEACHER,
+        makeupTimeId: long.id,
+        slotId: weekly.id,
+        errorCode: 'CONFLICT',
+        reason: 'makeup_times_for_weekly',
+      },
+    ]);
+    // The short one serves no 45-minute time: deleted.
+    await expect(service.delete(TEACHER, { id: short.id }, LOG)).resolves.toEqual({});
+  });
+
+  it('a weekly time with too few long enough already blocks no deletion', async () => {
+    const kept = [
+      time({ dayOfWeek: 1, startTimeLocal: '16:00:00' }),
+      time({ dayOfWeek: 3, startTimeLocal: '20:00:00', durationMinutes: 45 }),
+      time({ dayOfWeek: 6, startTimeLocal: '16:00:00', durationMinutes: 45 }),
+    ];
+    const { service } = world({
+      times: kept,
+      slots: [slot({ dayOfWeek: 0, startTimeLocal: '09:00:00', durationMinutes: 60 })],
+    });
+    await expect(service.delete(TEACHER, { id: kept[0]?.id ?? '' }, LOG)).resolves.toEqual({});
   });
 
   it("answers another teacher's time, a deleted one and an unknown id NOT_FOUND, locking no make-up time", async () => {

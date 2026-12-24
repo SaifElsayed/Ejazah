@@ -2803,13 +2803,16 @@
       "refused": {
         "booked": "A make-up session is booked on it, so it cannot be deleted now.",
         "minimum": "It cannot be deleted: you need at least {count, plural, one {# make-up time} other {# make-up times}}. Add another first.",
-        "notFound": "This time no longer exists."
+        "notFound": "This time no longer exists.",
+        "forWeekly": "It cannot be deleted: one of your weekly slots needs make-up times at least as long as itself. Add another first."
       },
       "required": {
         "text": "A weekly slot cannot be added until you have the make-up times needed.",
-        "title": "Add your make-up times first"
+        "title": "Add your make-up times first",
+        "length": "To add a {minutes}-minute time, first add make-up times at least that long."
       },
-      "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots."
+      "warning": "Add {count, plural, one {# make-up time} other {# make-up times}} so you can add package slots.",
+      "shortWarning": "You have a {minutes}-minute weekly slot and too few make-up times at least that long. Add make-up times of that length."
     },
     "packages": {
       "a11y": {

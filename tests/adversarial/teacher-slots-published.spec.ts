@@ -203,7 +203,7 @@ async function teacherWithSlot(tx: Transaction, gender: Gender) {
       {
         dayOfWeek: 5,
         startTimeLocal,
-        durationMinutes: 30,
+        durationMinutes: 60,
         idempotencyKey: `adversarial-makeup-${randomUUID()}`,
       },
       SILENT,
