@@ -23,7 +23,7 @@ function oneLine(text: string): string {
 }
 
 /** The Terms' own date (004:T109, 006:T080), the privacy policy's beside it (002:T267). */
-export const TERMS_PUBLISHED = '2026-12-23';
+export const TERMS_PUBLISHED = '2026-12-24';
 
 function filled(text: string, published: string): string {
   return Object.entries({ ...LEGAL_PLACEHOLDERS, '[تاريخ النشر]': published }).reduce(
