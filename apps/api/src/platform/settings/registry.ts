@@ -224,6 +224,18 @@ const PROGRAMME_PAY_REMINDER_HOURS_MAX = 71;
  */
 export const programmePayReminderHours = z.int().min(1).max(PROGRAMME_PAY_REMINDER_HOURS_MAX);
 
+/** The longest a ruling may stay open to its administrator: a week (004:T113; SRS §3.14, DEC-196). */
+const RULING_REVISION_HOURS_MAX = 168;
+
+/** `ruling_revision_hours` (004:T113; SRS §3.14, DEC-196): 0 leaves the dispute window alone. */
+export const rulingRevisionHours = z.int().min(0).max(RULING_REVISION_HOURS_MAX);
+
+/** The most a move request may leave to answer it: two days (004:T114; SRS §3.14, DEC-197). */
+const MOVE_REQUEST_ANSWER_HOURS_MAX = 48;
+
+/** `move_request_answer_hours` (004:T114; SRS §3.14, DEC-197): 0 lets it be sent until its lapse. */
+export const moveRequestAnswerHours = z.int().min(0).max(MOVE_REQUEST_ANSWER_HOURS_MAX);
+
 /** The assessment's shortest and longest lengths, the contract's 30, 45 or 60 (006:T002, DEC-93). */
 const ASSESSMENT_LENGTH_MIN = 30;
 const ASSESSMENT_LENGTH_MAX = 60;
@@ -436,12 +448,21 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     { min: 0 },
   ),
   dispute_window_hours: whole(positiveWhole, 'hours', 'sessions', 'Dispute window (hours)', 72),
+  // 004:T113 (SRS DEC-196): 0 leaves the dispute window alone.
+  ruling_revision_hours: whole(
+    rulingRevisionHours,
+    'hours',
+    'sessions',
+    'Hours after an Administrator’s ruling or settled outcome in which it may still be revised, where they end after the dispute window (hours, 0 to 168; 0 leaves the dispute window alone)',
+    24,
+    { min: 0, max: RULING_REVISION_HOURS_MAX },
+  ),
   slot_hold_ttl_minutes: whole(
     positiveWhole,
     'minutes',
     'booking',
     'Slot-hold and gateway-order TTL at checkout (minutes); the hold adds the grace below',
-    10,
+    15,
   ),
   slot_hold_grace_minutes: whole(
     wholeNonNegative,
@@ -479,7 +500,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     unit: 'minutes',
     group: 'notifications',
     srsRow: 'Session reminder offsets',
-    default: [1440, 15],
+    default: [1440, 120, 15],
   },
   chat_retention_days: whole(
     wholeNonNegative,
@@ -975,7 +996,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'days',
     'booking',
     'Programme: no offer and no report: an Administrator item by itself (days)',
-    7,
+    3,
   ),
   programme_pay_rest_hours: whole(
     positiveWhole,
@@ -1025,7 +1046,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'hours',
     'booking',
     "Programme: hours before the deadline to pay the rest that the Student's reminder line shows (hours, 1 to 71)",
-    12,
+    24,
     { min: 1, max: PROGRAMME_PAY_REMINDER_HOURS_MAX },
   ),
   // 006:T024 (B-FA; SRS §3.14's fourteen rows of 2026-12-01, DEC-115 to DEC-118; the conflict check's
@@ -1413,7 +1434,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'percent',
     'booking',
     'Exchange rates: the move from the last rate past which a new one waits for an Administrator (percent, 1 to 100)',
-    20,
+    10,
     { max: PERCENT_MAX },
   ),
   rate_limit_pricing_action: rateLimit(
@@ -1466,7 +1487,7 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'count',
     'sessions',
     'Repeated-absence flag count (Teacher-No-Shows per Enrollment)',
-    5,
+    2,
   ),
   enrollment_restore_window_days: whole(
     positiveWhole,
@@ -1650,6 +1671,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'sessions',
     'Move request: hours before the session it may be sent, at the latest, and before the earlier of its two times it lapses (hours)',
     12,
+  ),
+  // 004:T114 (SRS DEC-197): 0 sends until the lapse.
+  move_request_answer_hours: whole(
+    moveRequestAnswerHours,
+    'hours',
+    'sessions',
+    'Move request: the least time the other party has to answer before it lapses; with the row above, the latest a request is sent (hours, 0 to 48; 0 sends until the lapse)',
+    6,
+    { min: 0, max: MOVE_REQUEST_ANSWER_HOURS_MAX },
   ),
   move_request_earliest_lead_hours: whole(
     positiveWhole,

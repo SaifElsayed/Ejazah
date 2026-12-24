@@ -410,6 +410,8 @@
         "gender_flag_resolved",
         "ijazah_granted",
         "ijazah_revoked",
+        "makeup_booked",
+        "makeup_proposed",
         "new_booking",
         "new_review",
         "no_show_recorded",
@@ -423,6 +425,7 @@
         "session_reminder",
         "session_student_waiting",
         "session_teacher_waiting",
+        "session_time_changed",
         "teacher_application_status_changed"
       ],
       "OrderKind": ["assessment", "instalment", "package", "rest_in_full"],

@@ -19,6 +19,9 @@
 //
 // 006:T079 (SRS DEC-183): the teacher's two of an awaited offer open the offer's page, which leaves for
 // the enrollment once there is no offer to write.
+//
+// 005:T053 (SRS DEC-194): the three of a make-up and of a changed time open the session they name: the
+// one a make-up is owed for, where it is chosen; the make-up booked; the session postponed or cancelled.
 import type { NotificationItem } from '@ijazah/contracts';
 
 import type { IconName } from '../../../design/primitives';
@@ -109,6 +112,27 @@ const KINDS: Readonly<Record<string, KindWords>> = {
     icon: 'file-text',
     tone: 'warning',
     opens: 'offer',
+  },
+  makeup_proposed: {
+    title: 'notifications.push.makeup_proposed.title',
+    body: 'notifications.push.makeup_proposed.body',
+    icon: 'calendar',
+    tone: 'warning',
+    opens: 'session',
+  },
+  makeup_booked: {
+    title: 'notifications.push.makeup_booked.title',
+    body: 'notifications.push.makeup_booked.body',
+    icon: 'calendar',
+    tone: 'success',
+    opens: 'session',
+  },
+  session_time_changed: {
+    title: 'notifications.push.session_time_changed.title',
+    body: 'notifications.push.session_time_changed.body',
+    icon: 'calendar',
+    tone: 'warning',
+    opens: 'session',
   },
 };
 

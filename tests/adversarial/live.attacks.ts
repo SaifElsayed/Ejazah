@@ -379,6 +379,7 @@ function liveWorld(): Promise<LiveWorld> {
       // 004:T090 (R3): the move request's switch, notice, lead and week, as seeded.
       move_request_enabled: 1,
       move_request_notice_hours: 12,
+      move_request_answer_hours: 6,
       move_request_earliest_lead_hours: 24,
       move_requests_per_week: 1,
       // The make-up times' lead and horizon the move's window reads, as seeded.

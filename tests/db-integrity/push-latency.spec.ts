@@ -152,6 +152,10 @@ const PLANNED: Readonly<Record<NotificationKind, number>> = {
   // 005:T052's two too: `send-reminder.spec.ts` holds them.
   session_teacher_waiting: 0,
   session_student_waiting: 0,
+  // 005:T053's three too: the specs of what records them (004:T111) hold them.
+  makeup_proposed: 0,
+  makeup_booked: 0,
+  session_time_changed: 0,
 };
 const MILLISECONDS_PER_SECOND = 1000;
 const PUSH_TOKEN_COLUMN = 'device_push_tokens.token_encrypted';

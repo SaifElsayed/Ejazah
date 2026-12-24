@@ -105,6 +105,18 @@ export const en = {
         title: 'Your student is waiting for you',
         titleFemale: 'Your student is waiting for you',
       },
+      makeup_proposed: {
+        body: 'A make-up session has no time yet. Choose it in the app before the deadline.',
+        title: 'Choose the time of your make-up session',
+      },
+      makeup_booked: {
+        body: 'The date and the details are in the app.',
+        title: 'A make-up session is booked',
+      },
+      session_time_changed: {
+        body: 'The session was postponed or cancelled. Open the app for the details.',
+        title: 'A change to one of your sessions',
+      },
       programme_offer_requested: {
         body: 'One of your students is waiting for your enrollment offer. Open the app for the details.',
         title: 'Time to send the offer',

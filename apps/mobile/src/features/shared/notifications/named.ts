@@ -128,6 +128,13 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
               }),
       };
     }
+    // 005:T053: the session by its other party and its own time.
+    case 'makeup_proposed':
+    case 'makeup_booked':
+    case 'session_time_changed':
+      return session === undefined
+        ? fixed
+        : { title: fixed.title, body: withName(dated(session.startsAt)) };
     case 'cancellation_requested': {
       if (move === undefined) return fixed;
       const line = t('notifications.centre.named.move.line', {

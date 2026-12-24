@@ -634,6 +634,7 @@ const SETTINGS: Record<string, unknown> = {
   video_departure_timeout_seconds: 20,
   // T026: `sessions.dispute.raise`'s window.
   dispute_window_hours: 72,
+  ruling_revision_hours: 24,
   // T037 of specs/004-sessions: `chat.list`'s page and `chat.send`'s limit.
   chat_page_size: 50,
   rate_limit_chat_message: { limit: 30, window_seconds: 60 },
@@ -703,6 +704,7 @@ const SETTINGS: Record<string, unknown> = {
   // 004:T090 (R3; SRS §3.14, DEC-132): the move request's switch, notice, lead and week, as seeded.
   move_request_enabled: 1,
   move_request_notice_hours: 12,
+  move_request_answer_hours: 6,
   move_request_earliest_lead_hours: 24,
   move_requests_per_week: 1,
 };

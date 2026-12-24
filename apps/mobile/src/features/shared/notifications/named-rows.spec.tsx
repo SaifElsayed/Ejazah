@@ -249,6 +249,24 @@ describe('the payments, the offer and the name (002:T248)', () => {
     }
   });
 
+  // 005:T053 (SRS DEC-194): a make-up to choose, one booked, and a session postponed or cancelled.
+  it('a make-up and a changed session name the other party and the session’s own time', async () => {
+    const session = { startsAt: '2026-12-12T16:00:00.000Z', scheduled: false };
+    for (const [kind, title] of [
+      ['makeup_proposed', 'حلقة تعويضية في انتظار اختيار موعدها'],
+      ['makeup_booked', 'حُجز موعد حلقة تعويضية'],
+      ['session_time_changed', 'تغيير في موعد إحدى حلقاتك'],
+    ] as const) {
+      expect(await read(item(kind, { person: TEACHER, session }))).toEqual([
+        title,
+        'الشيخ أحمد المصري · السبت، 12 ديسمبر · 6:00 م',
+      ]);
+    }
+    expect((await read(item('makeup_booked', { person: TEACHER })))[1]).toBe(
+      'الموعد وتفاصيله في التطبيق.',
+    );
+  });
+
   it('a payment that failed or ran out, and the certificate’s name', async () => {
     expect(
       await read(item('payment_failed', { person: TEACHER, payBy: '2026-12-10T14:20:00.000Z' })),

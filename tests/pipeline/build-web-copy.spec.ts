@@ -149,8 +149,8 @@ describe('the push texts (T005)', () => {
     'notifications.push.session_student_waiting.titleFemale',
   ];
 
-  it('holds a fixed title and body for each of the thirteen kinds in both languages', () => {
-    expect(keys).toHaveLength(28);
+  it('holds a fixed title and body for each of the sixteen kinds in both languages', () => {
+    expect(keys).toHaveLength(34);
     for (const language of ['ar', 'en'] as const) {
       const catalogue = catalogueOf(language);
       const unfit = keys.filter((key) => {

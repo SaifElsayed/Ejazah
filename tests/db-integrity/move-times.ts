@@ -2,7 +2,7 @@
 // specs of the move request share. A student's request names one free occurrence of the teacher's
 // make-up-only times (DEC-111), so a world that asks as the student gives its teacher those times
 // and picks one through `sessions.cancellation.moveOptions`, as the phone does; the teacher's
-// request names none. The four settings are the seeded values (`prisma/seed.ts`).
+// request names none. The five settings are the seeded values (`prisma/seed.ts`).
 import type { SessionsCancellationMoveOptionsOutput } from '../../packages/contracts/src/index.js';
 import { createLogger } from '../../apps/api/src/platform/logging/logger.js';
 import type { SessionsServices } from '../../apps/api/src/modules/sessions/index.js';
@@ -12,6 +12,8 @@ import { type Db, insertRow } from './harness';
 export const MOVE_REQUEST_SEEDED = {
   move_request_enabled: 1,
   move_request_notice_hours: 12,
+  // 004:T114 (SRS DEC-197).
+  move_request_answer_hours: 6,
   move_request_earliest_lead_hours: 24,
   move_requests_per_week: 1,
 } as const;

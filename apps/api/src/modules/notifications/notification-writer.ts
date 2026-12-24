@@ -46,6 +46,11 @@ export const NOTIFICATION_KINDS = [
   // the teacher.
   'session_teacher_waiting',
   'session_student_waiting',
+  // 005:T053 (SRS DEC-194): a make-up is the student's to choose; one is booked, told to both; an
+  // assessment was postponed or a session cancelled by an administrator.
+  'makeup_proposed',
+  'makeup_booked',
+  'session_time_changed',
 ] as const;
 
 export type NotificationKind = (typeof NOTIFICATION_KINDS)[number];

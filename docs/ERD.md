@@ -1170,6 +1170,8 @@ Backs both push delivery and the notification centre (FR-NOTIF-1/2).
 
 **Amended 2026-12-24 (005:T052; SRS DEC-192; changelog row 138).** `type` gains, at its end, `session_teacher_waiting` (to the student) and `session_student_waiting` (to the teacher): the other party waits in the session's room, told once a session. A push only: the notification centre's queries leave both out.
 
+**Amended 2026-12-24 (005:T053; SRS DEC-194; changelog row 139).** `type` gains, at its end, `makeup_proposed` (to the student: a make-up is theirs to choose), `makeup_booked` (to both parties of one booked) and `session_time_changed` (to the other party of an assessment postponed, and to both of a session an administrator cancelled). The first two are among ADR 0021’s names, named only until now.
+
 ### `session_reminders`
 
 Phase 4 (2026-11-17, `specs/005-certification/data-model.md`; R-407; changelog row 48). The reminder sweep's record: each (session, user, offset) is reminded once, and a run after downtime catches up. Owned by `notifications`. The sweep reads `sessions` through §14's `sessions (scheduled_end_at) WHERE status = 'scheduled'` index, so this table adds no index beyond its key and its foreign keys'.
@@ -2218,3 +2220,5 @@ Amended on 2026-12-22 by batch DC-B's migrations commit (`specs/002-identity/tas
 | 136 | §5 `programmes.fee_from_enrollment_id`, nullable and NULL on every existing row, its foreign key and index; §15 rule 130 | `20261223200000_fee_carried` (006:T080) |
 | 137 | §2 `user_sessions.revoked_reason` gains `signed_in_elsewhere`, at the end; no row rewritten | `20261223210000_signed_in_elsewhere` (002:T284) |
 | 138 | §11 `notifications.type` gains `session_teacher_waiting` and `session_student_waiting`, at the end; `session_reminders.offset_minutes` may be 0, the push that the other party waits. No row rewritten | `20261224100000_party_waiting` (005:T052) |
+| 139 | §11 `notifications.type` gains `makeup_proposed`, `makeup_booked` and `session_time_changed`, at the end. No row rewritten | `20261224200000_makeup_told` (005:T053) |
+| 140 | §12 `settings`: `ruling_revision_hours` 24 (004:T113) and `move_request_answer_hours` 6 (004:T114) added by the seed; six defaults moved where a row still held the old one: `slot_hold_ttl_minutes` 10 → 15, `programme_offer_quiet_days` 7 → 3, `programme_pay_reminder_hours` 12 → 24, `reminder_offsets_minutes` 1440, 15 → 1440, 120, 15, `repeated_absence_flag_count` 5 → 2, `exchange_rate_jump_percent` 20 → 10 (SRS §3.14, DEC-196, DEC-197, DEC-200) | `20261224210000_limits_reviewed` (002:T286) |

@@ -2304,6 +2304,12 @@ The owner's decisions of 2026-12-16 to 2026-12-18 (`ejazah-tools\full-review-2\o
   > **Kept as it was.** The teacher’s share of an assessment not gone on from is released as DEC-94 says. A paid assessment booked again deducts its own fee alone.
   > **Amended after the review's first round (2026-12-24).** A carried fee refunded between the booking and the offer is carried no more: as the offer is sent it is looked for again (`writeCarriedFee`), and the waiting student reads none meanwhile.
 
+### The review of every case (the review of every case, 2026-12-24, approved by the owner; SRS DEC-198, DEC-199)
+
+- [ ] T081 The time to pay stands still while a suspension is open (B-C1; SRS DEC-198; FR-706 as amended). When a `teacher_suspended` or `student_suspended` case closes with the enrollment going on and no other is open, `pay_by_at` of an `offered` programme moves by the time since the sooner of the open suspensions began, or since the offer where that is later; an offer’s and a renewal’s alike, in the reinstatement’s own transaction. The app’s deadline and its reminder follow. Tests: suspended over the deadline, twice in one window, both parties at once, a suspension that ends the enrollment.
+- [ ] T082 The assessment’s fee when it is the teacher who does not go on (B-C2; the owner, «الـ500 ترجع للطالب كاملة، والمعلم ياخد 0. بس مفيش حاجة بترجع تلقائي ، يظهر للإدارة ، الطالب يقدر يعترض برضو»; SRS DEC-199). On recitation, a programme closed by the teacher’s dropout with nothing paid but its assessment: `case-amount.rules.ts` shows the whole fee as the refund due and 0 for the teacher, and `share-release.rules.ts` releases nothing, unless the student missed the assessment. The case is the one the end opens today; the administrator refunds by hand and records it. The student’s page of the ended enrollment says that the administration reviews the fee, and names the support. The Terms (§7) and their date.
+- [ ] T083 A student who waits for an offer with nothing paid may cancel (B-C4; SRS DEC-199). The app’s cancellation on the waiting page for a free assessment and for a package booked again; the server refuses it from one who paid the fee once the offer is late (B-C5: they report it), which no app sends today.
+
 ## Dependencies and Execution Order
 
 - **B-P1:** T001 first; T002 and T003 in parallel lanes; T004 and T005 after T001 and T003; T006 after T005.

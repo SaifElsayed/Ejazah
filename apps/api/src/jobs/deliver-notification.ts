@@ -66,7 +66,11 @@ const WAITING_KINDS: ReadonlySet<NotificationKind> = new Set([
 /** 005:T052: how long after its session's start a waiting push may still be sent. */
 export const WAITING_PUSH_VALID_SETTING = 'join_window_minutes';
 
+/** 005:T053: the reminders' offsets; the last before a session is the one sent to wake the phone. */
+export const REMINDER_OFFSETS_SETTING = 'reminder_offsets_minutes';
+
 const wholeMinutes = z.int().nonnegative();
+const offsetsMinutes = z.array(z.int().positive());
 
 /** What the job reads and marks, from the notifications module's entry (`createNotificationDeliveries`). */
 export interface NotificationDeliveryStore {
@@ -112,7 +116,10 @@ export interface DeliverNotificationOptions {
   readonly recipients: PushRecipients;
   readonly push: PushPort;
   readonly render: PushRenderer;
-  /** 005:T052: `join_window_minutes` and the session's start, read for a waiting push. */
+  /**
+   * 005:T052, T053: `join_window_minutes`, `reminder_offsets_minutes` and the session's start, read for
+   * a waiting push and a reminder.
+   */
   readonly settings: SettingsReader;
   readonly sessionStartOf: SessionStartOf;
   readonly log: DeliveryLog;
@@ -204,12 +211,34 @@ export function deliverNotification({
     log.info(fields, 'A notification push was skipped');
   };
 
-  /** 005:T052: the whole seconds a waiting push is still good for, 0 once it is not; else undefined. */
+  /**
+   * 005:T053 (SRS DEC-200): the whole seconds until its session for the last reminder before it, which
+   * is sent to wake the phone and is worth nothing once the session began; undefined for an earlier
+   * reminder, and for a session begun or no longer to be held, sent as any other push.
+   */
+  async function lastReminderFor(startsAt: Date | null): Promise<number | undefined> {
+    const offsets = await settings.read(REMINDER_OFFSETS_SETTING, offsetsMinutes);
+    if (startsAt === null || offsets.length === 0) return undefined;
+    const now = clock();
+    const last = new Date(addMinutes(startsAt, -Math.min(...offsets)));
+    const left = secondsUntil(startsAt.toISOString(), now);
+    return left > 0 && now.getTime() >= last.getTime() ? left : undefined;
+  }
+
+  /**
+   * 005:T052: the whole seconds a waiting push is still good for, 0 once it is not; 005:T053: the last
+   * reminder's until its session; else undefined.
+   */
   async function validFor({
     kind,
     userId,
     payload: { sessionId },
   }: NotificationDelivery): Promise<number | undefined> {
+    if (kind === 'session_reminder') {
+      return lastReminderFor(
+        sessionId === undefined ? null : await sessionStartOf(userId, sessionId),
+      );
+    }
     if (!WAITING_KINDS.has(kind)) return undefined;
     const startsAt = sessionId === undefined ? null : await sessionStartOf(userId, sessionId);
     if (startsAt === null) return 0;

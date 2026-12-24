@@ -26,6 +26,7 @@ import {
   type PushLanguage,
   type PushRecipient,
   type PushRenderer,
+  REMINDER_OFFSETS_SETTING,
   WAITING_PUSH_VALID_SETTING,
 } from './deliver-notification.js';
 import { runOnceAndTwice } from './double-run.js';
@@ -79,7 +80,9 @@ function worldOf({
   kind = 'session_reminder',
   createdAt = NOW,
   startsAt = NOW,
+  offsets = [1440, 120, 15],
 }: {
+  offsets?: readonly number[];
   kind?: NotificationKind;
   createdAt?: Date;
   /** The session's start; null once it is no longer to be held. */
@@ -120,6 +123,7 @@ function worldOf({
     render,
     settings: {
       read: async (key, schema) => {
+        if (key === REMINDER_OFFSETS_SETTING) return schema.parse(offsets);
         if (key !== WAITING_PUSH_VALID_SETTING) throw new Error(`unexpected setting ${key}`);
         return schema.parse(10);
       },
@@ -158,6 +162,37 @@ describe('deliver-notification: one delivery (T005, FR-620, FR-621)', () => {
       { operation: 'deliver', args: [tablet, payload, message] },
     ]);
     expect(world.row.current.pushedAt).toEqual(NOW);
+  });
+
+  // 005:T053 (SRS DEC-200): the last reminder before a session is sent to wake the phone, and is worth
+  // nothing once it began; the earlier ones, and one with no session ahead, are sent as any other push.
+  it.each([
+    [15, 900],
+    [14, 840],
+    [16, undefined],
+    [120, undefined],
+    [0, undefined],
+    [-3, undefined],
+  ] as const)(
+    'a reminder %i minutes before its session is good for %s seconds',
+    async (m, left) => {
+      const world = worldOf({ startsAt: new Date(addMinutes(NOW, m)) });
+
+      await run(world);
+
+      const { validForSeconds } = world.deliveries()[0]?.args[2] as PushMessage;
+      expect(validForSeconds).toBe(left);
+    },
+  );
+
+  it('a reminder of a session no longer to be held, or with no offset set, is sent as any other', async () => {
+    for (const world of [
+      worldOf({ startsAt: null }),
+      worldOf({ startsAt: new Date(addMinutes(NOW, 5)), offsets: [] }),
+    ]) {
+      await run(world);
+      expect((world.deliveries()[0]?.args[2] as PushMessage).validForSeconds).toBeUndefined();
+    }
   });
 
   it('pushes in English to a user whose language is English', async () => {

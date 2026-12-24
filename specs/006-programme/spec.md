@@ -609,6 +609,8 @@ the refusal while the recitation path stays open.
   then it is offered to anyone again, and the fee is kept (FR-BOOK-15, research R-505).
   *(Amended 2026-12-23, SRS DEC-186; T080: the fee is kept, and comes off the next package the student books with the
   teacher on the track, FR-748.)*
+  *(Amended 2026-12-24, SRS DEC-198; T081: the time to pay stands still while either party’s suspension is open, and
+  the deadline moves by as long when the last one closes.)*
 - **FR-706a**: The teacher MUST send the offer within 24 hours (§3.14) of the assessment session's end as delivered (a
   make-up of it moves them). With no offer by then, the programme MUST become an Administrator item, never lapse on its
   own, and the weekly time stays reserved; the Administrator decides a refusal (FR-709) or §3.14's offer hours more,
@@ -618,7 +620,7 @@ the refusal while the recitation path stays open.
   > limit above 0 refuses an offer (`offer_due_passed`). The teacher is asked for the offer as the assessment ends
   > (`programme_offer_requested`), and reminded once it is late (`programme_offer_hours`, 24; `programme_offer_late`). From
   > then the student MAY report it (`programme.reportLateOffer`): the `no_offer` item opens with the report and the teacher
-  > is told again. With no report it opens by itself `programme_offer_quiet_days` (7) after the assessment, or at the limit
+  > is told again. With no report it opens by itself `programme_offer_quiet_days` (3 since 2026-12-24, SRS DEC-200; was 7) after the assessment, or at the limit
   > when that is sooner. An offer sent withdraws the item. An extension counts all three from the decision.
 - **FR-706b**: *(New 2026-11-21, SRS DEC-101; PR #153's review, round 4, follow-up 2.)* An offer past its 48 hours
   unpaid while, in live mode, the teacher's payout account is not verified at that instant MUST NOT lapse on its own:
@@ -634,7 +636,7 @@ the refusal while the recitation path stays open.
 - **FR-708**: The student MUST be reminded on screen before the 48 hours end (rule 17; push for it is v1.1, DEC-70).
   > *(Amended 2026-11-25, SRS DEC-114, the owner's answer on B-P4's conflict check: «س5 ب».)* The reminder is a line
   > on the enrollment's card and page while the offer is unpaid, from `payBy` minus `programme_pay_reminder_hours`
-  > (§3.14, default 12, 1 to 47); the server answers the instant (`payReminderFrom`). Example: the offer Monday 18:00,
+  > (§3.14, default 24 since 2026-12-24, SRS DEC-200, was 12; 1 to 71); the server answers the instant (`payReminderFrom`). Example: the offer Monday 18:00,
   > `payBy` Wednesday 18:00, the line from Wednesday 06:00.
 - **FR-709**: A teacher MUST NOT refuse a student on their own after the assessment; they MAY send an administrator a
   refusal request with a mandatory reason, and the administrator decides; an approved refusal ends the programme before

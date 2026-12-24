@@ -107,12 +107,14 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['minimum_connection_seconds', 60],
   ['early_join_lead_minutes', 2],
   ['dispute_window_hours', 72],
-  ['slot_hold_ttl_minutes', 10],
+  // 004:T113 (SRS DEC-196).
+  ['ruling_revision_hours', 24],
+  ['slot_hold_ttl_minutes', 15],
   ['slot_hold_grace_minutes', 5],
   ['checkout_confirmation_timeout_seconds', 15],
   ['idempotency_key_ttl_hours', 24],
   ['slot_release_buffer_weeks', 0],
-  ['reminder_offsets_minutes', [1440, 15]],
+  ['reminder_offsets_minutes', [1440, 120, 15]],
   ['chat_retention_days', 30],
   ['rate_limit_authentication', { limit: 10, window_seconds: 900 }],
   ['rate_limit_one_time_code', { limit: 5, window_seconds: 600 }],
@@ -210,9 +212,9 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['assessment_price_usd_cents', 0],
   ['assessment_duration_minutes', 30],
   ['programme_offer_hours', 24],
-  // 006:T079 (SRS §3.14, DEC-183): the offer's time open, and the item after 7 quiet days.
+  // 006:T079 (SRS §3.14, DEC-183): the offer's time open, and the item after 3 quiet days (7 until DEC-200).
   ['programme_offer_limit_hours', 0],
-  ['programme_offer_quiet_days', 7],
+  ['programme_offer_quiet_days', 3],
   // 006:T035 (B-FA lane k; FR-765): 72, was 48.
   ['programme_pay_rest_hours', 72],
   ['programme_stop_request_days', 7],
@@ -223,7 +225,7 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['programme_charge_inquiry_tries', 6],
   // 006:T019 (SRS §3.14, DEC-114; B-P4's conflict check, Q-5 (b)): the hours before `pay_by_at` the
   // student's «pay before» line shows from.
-  ['programme_pay_reminder_hours', 12],
+  ['programme_pay_reminder_hours', 24],
   // 006:T024 (B-FA; SRS §3.14's fourteen rows of 2026-12-01, DEC-115 to DEC-118; the conflict
   // check's §2.5): recitation's programme switch (off), its assessment's fee (0 until an
   // Administrator sets it) and length; the assessment's teacher percent for both tracks; per track
@@ -293,7 +295,7 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['instalment_fee_factor_egypt', 3],
   ['instalment_fee_factor_abroad', 5],
   ['exchange_rate_stale_hours', 48],
-  ['exchange_rate_jump_percent', 20],
+  ['exchange_rate_jump_percent', 10],
   ['rate_limit_pricing_action', { limit: 10, window_seconds: 60 }],
   // T001 (Phase 3, specs/004-sessions/data-model.md §4).
   ['session_evaluation_delay_minutes', 2],
@@ -303,7 +305,7 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   ['cancellation_requests_recent_days', 30],
   ['video_empty_timeout_seconds', 300],
   ['video_departure_timeout_seconds', 20],
-  ['repeated_absence_flag_count', 5],
+  ['repeated_absence_flag_count', 2],
   // T069 (SRS DEC-66): 14 days, was 7; the migration `20261113120000_ban_restorable_and_kept_data`
   // moves a row still holding 7.
   ['enrollment_restore_window_days', 14],
@@ -381,6 +383,8 @@ const SETTINGS: readonly (readonly [string, unknown])[] = [
   // 004:T090 (R3; SRS §3.14, DEC-132): the move request's notice, earliest earlier time, weekly count
   // and switch, on (157 → 161).
   ['move_request_notice_hours', 12],
+  // 004:T114 (SRS DEC-197).
+  ['move_request_answer_hours', 6],
   ['move_request_earliest_lead_hours', 24],
   ['move_requests_per_week', 1],
   ['move_request_enabled', 1],
