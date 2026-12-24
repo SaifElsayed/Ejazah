@@ -294,6 +294,7 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
           closedForNoOffer: async () => closed,
           programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
           feeOnClose: async () => fee,
+          casesOf: async () => [openCase('assessment_refund_request', 'dismissed')],
           openCase: async (_tx, enrollmentId, reason) => {
             opened.push(`${enrollmentId} ${reason}`);
             return { caseId: OTHER_PROGRAMME, opened: true };
@@ -305,6 +306,31 @@ describe('the assessment’s fee as a request with no offer is closed (006:T079)
       expect(lines).toHaveLength(opens ? 1 : 0);
     },
   );
+
+  // PR #187's third review, finding 1: the review of an outage asks once, whatever was decided since.
+  it.each([
+    ['never asked for', [], true],
+    ['only a case of another matter', [openCase('teacher_suspended', 'dismissed')], true],
+    ['asked for, the case dismissed', [openCase('assessment_refund_request', 'dismissed')], false],
+  ])('after a review, the fee %s: the case opens, %s', async (_name, cases, opens) => {
+    const opened: string[] = [];
+    const answer = await openFeeCaseAfterRuling(tx, PROGRAMME, {
+      log: { info: () => undefined },
+      onlyFirst: true,
+      store: {
+        closedForNoOffer: async () => true,
+        programmeFactsOf: async () => ({ assessmentKind: 'paid' }) as never,
+        feeOnClose: async () => 'returns',
+        casesOf: async () => cases,
+        openCase: async (_tx, _enrollmentId, reason) => {
+          opened.push(reason);
+          return { caseId: OTHER_PROGRAMME, opened: true };
+        },
+      },
+    });
+    expect(answer).toBe(opens);
+    expect(opened).toEqual(opens ? ['assessment_refund_request'] : []);
+  });
 
   it('nothing to give back where none was paid, or all of it was refunded', async () => {
     expect(await feeOnClose([session('done')], { assessmentKind: 'free' })).toBeNull();

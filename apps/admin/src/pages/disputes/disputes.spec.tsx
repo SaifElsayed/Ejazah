@@ -878,7 +878,7 @@ const REVISED = {
   disputeId: D3,
   sessionStatus: 'done',
   previousStatus: 'both_no_show',
-  notUndone: ['party_suspended', 'enrollment_ended'],
+  notUndone: ['party_suspended', 'enrollment_ended', 'fee_case_open'],
 };
 
 describe('a ruling’s revision (FR-472; SRS FR-DISPUTE-7)', () => {
@@ -1005,6 +1005,7 @@ describe('a ruling’s revision (FR-472; SRS FR-DISPUTE-7)', () => {
         ).toBeTruthy();
         expect(aside.getByText(t('admin.disputes.revise.notUndone.party_suspended'))).toBeTruthy();
         expect(aside.getByText(t('admin.disputes.revise.notUndone.enrollment_ended'))).toBeTruthy();
+        expect(aside.getByText(t('admin.disputes.revise.notUndone.fee_case_open'))).toBeTruthy();
         expect(aside.queryByText(t('admin.disputes.revise.notUndone.party_banned'))).toBeNull();
         sayNothingFinal();
       },

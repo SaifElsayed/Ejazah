@@ -100,6 +100,7 @@ const WHY_OPENED: Readonly<Record<Exclude<Kind, 'no_offer'>, readonly MessageKey
 /** Why an open item opened, in its own words; a `no_offer` one also whether the offer may still come. */
 export function whyOpened(request: ProgrammeRequestItem): readonly MessageKey[] {
   if (request.kind !== 'no_offer') return WHY_OPENED[request.kind];
+  if (request.assessmentDisputed === true) return ['admin.programme.why.noOfferDisputed'];
   if (request.assessmentHeld === false) return ['admin.programme.why.noOfferNotHeld'];
   return [
     request.reportedAt === undefined

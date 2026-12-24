@@ -242,6 +242,9 @@ describe.skipIf(!requested)('006:T080: the fee of an assessment he did not go on
     const one = { on: second, s, id: await world.bookAgain(s, second) };
     expect(await feeFrom(one.id)).toBeNull();
     await lapse(first);
+    // PR #187's third review, finding 4: found before the offer, and still never the teacher's to read.
+    expect((await readBy(one, 'student')).assessmentPaid_piasters).toBe(7_500);
+    expect((await readBy(one, 'teacher')).assessmentPaid_piasters).toBe(0);
     await offer(one, 4);
     expect(await feeFrom(one.id)).toBe(first.id);
     await act.pay(one, 'in_full')();

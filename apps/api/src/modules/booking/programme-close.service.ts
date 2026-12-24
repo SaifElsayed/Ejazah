@@ -314,6 +314,18 @@ const feeOnCloseReads: FeeOnCloseReads = {
   casesOf: compensationCasesOf,
 };
 
+/** Whether a dispute waits for its ruling anywhere along `chain`. */
+const disputeOpenOn = (chain: ReturnType<typeof assessmentChainOf>): boolean =>
+  chain.some(({ status }) => status === 'disputed');
+
+/** Whether a dispute of the enrollment's assessment waits for its ruling; the administrator's reads. */
+export async function assessmentDisputedOf(
+  tx: Transaction,
+  enrollmentId: string,
+): Promise<boolean> {
+  return disputeOpenOn(assessmentChainOf(await assessmentChainRowsOf(tx, enrollmentId)));
+}
+
 /**
  * 006:T079 (the owner, 2026-12-23, «لو الطلب اتقفل لأن المعلم مابعتش، رسوم التقييم ترجع للطالب والمعلم ماياخدش
  * حاجة»; SRS DEC-183): what becomes of the assessment's fee as the administration closes a request no
@@ -340,7 +352,7 @@ export async function feeOnCloseOf(
     return 'asked_back';
   }
   const chain = assessmentChainOf(await chainRowsOf(tx, enrollmentId));
-  if (chain.some(({ status }) => status === 'disputed')) return 'awaits_ruling';
+  if (disputeOpenOn(chain)) return 'awaits_ruling';
   return chain.some(({ status }) => status === 'student_no_show') ? 'kept' : 'returns';
 }
 
@@ -349,6 +361,7 @@ export interface FeeAfterRulingStore {
   readonly programmeFactsOf: typeof programmeFactsOf;
   readonly closedForNoOffer: typeof closedForNoOffer;
   readonly feeOnClose: typeof feeOnCloseOf;
+  readonly casesOf: typeof compensationCasesOf;
   readonly openCase: AssessmentRefundStore['openCase'];
 }
 
@@ -356,6 +369,7 @@ const feeAfterRulingStore: FeeAfterRulingStore = {
   programmeFactsOf,
   closedForNoOffer,
   feeOnClose: feeOnCloseOf,
+  casesOf: compensationCasesOf,
   openCase: openCompensationCase,
 };
 
@@ -364,7 +378,8 @@ const feeAfterRulingStore: FeeAfterRulingStore = {
  * request for want of an offer, and won: the fee the close kept is asked back now, in the case the close
  * would have opened. By the outcome as just written, on the ruling's own transaction; nothing on an
  * enrollment closed otherwise or still running. The caller holds the programme's row, the enrollment's
- * and the sessions', so the case's own enrollment lock is one already held.
+ * and the sessions', so the case's own enrollment lock is one already held. `onlyFirst`, the review's
+ * (`fee-after-ruling.ts`): none where the fee was ever asked back, a decided case included.
  */
 export async function openFeeCaseAfterRuling(
   tx: Transaction,
@@ -372,16 +387,22 @@ export async function openFeeCaseAfterRuling(
   {
     log,
     feeStands,
+    onlyFirst = false,
     store = feeAfterRulingStore,
   }: {
     readonly log: ProgrammeLog;
     readonly feeStands?: AssessmentFeeStandsOf | undefined;
+    readonly onlyFirst?: boolean;
     readonly store?: FeeAfterRulingStore;
   },
 ): Promise<boolean> {
   if (!(await store.closedForNoOffer(tx, enrollmentId))) return false;
   const facts = await store.programmeFactsOf(tx, enrollmentId);
   if (facts === null || (await store.feeOnClose(tx, facts, feeStands)) !== 'returns') return false;
+  if (onlyFirst) {
+    const cases = await store.casesOf(tx, enrollmentId);
+    if (cases.some(({ reason }) => reason === 'assessment_refund_request')) return false;
+  }
   const { caseId } = await store.openCase(tx, enrollmentId, 'assessment_refund_request');
   log.info(
     { enrollmentId, caseId, reason: 'assessment_refund_request' },

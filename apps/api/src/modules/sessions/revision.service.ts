@@ -90,7 +90,7 @@ import {
   RULING_REVISION_SETTING,
 } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
-import { type FeeAfterRuling, settleFeeAfterRuling } from './fee-after-ruling.js';
+import { type FeeAfterRuling, feeCaseLeftOpen, settleFeeAfterRuling } from './fee-after-ruling.js';
 import { correctionRefusal } from './outcome-correction.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
 import {
@@ -347,17 +347,15 @@ export function createRevisions({
       session,
       { live, log },
     );
-    await settleFeeAfterRuling(tx, enrollments, {
-      enrollmentId,
-      was: previousStatus,
-      outcome: input.outcome,
-    });
+    const moved = { enrollmentId, was: previousStatus, outcome: input.outcome };
+    await settleFeeAfterRuling(tx, enrollments, moved);
     const terms = await enrollments.enrollmentFor(tx, enrollmentId);
     const notUndone: DisputesReviseOutput['notUndone'] = [
       ...(dispute.resolution === 'party_suspended' || dispute.resolution === 'party_banned'
         ? [dispute.resolution]
         : []),
       ...(terms !== null && terms.status !== 'confirmed' ? (['enrollment_ended'] as const) : []),
+      ...((await feeCaseLeftOpen(tx, enrollments, moved)) ? (['fee_case_open'] as const) : []),
     ];
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },

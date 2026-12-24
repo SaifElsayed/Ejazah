@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
-import { settleFeeAfterRuling } from './fee-after-ruling.js';
+import { feeCaseLeftOpen, settleFeeAfterReview, settleFeeAfterRuling } from './fee-after-ruling.js';
 
 const tx = {} as Transaction;
 const ENROLLMENT = '0193a6f0-0000-7000-8000-0000000000e1';
@@ -31,6 +31,47 @@ describe('the assessment’s fee after a ruling (006:T079)', () => {
     );
     expect(calls).toEqual(asked ? [[true, ENROLLMENT]] : []);
   });
+
+  // PR #187's third review, finding 1: an outage's review, whose outcome has no earlier one beside it.
+  it.each([
+    ['done', true],
+    ['teacher_no_show', true],
+    ['both_no_show', true],
+    ['student_no_show', false],
+  ] as const)('a review settled %s: asked once, %s', async (outcome, asked) => {
+    const calls: unknown[] = [];
+    await settleFeeAfterReview(
+      tx,
+      {
+        openFeeCaseAfterRuling: async (on, enrollmentId, options) => {
+          calls.push([on === tx, enrollmentId, options]);
+          return true;
+        },
+      },
+      { enrollmentId: ENROLLMENT, outcome },
+    );
+    expect(calls).toEqual(asked ? [[true, ENROLLMENT, { onlyFirst: true }]] : []);
+  });
+
+  it.each([
+    ['done', 'student_no_show', true, true],
+    ['teacher_no_show', 'student_no_show', true, true],
+    ['done', 'student_no_show', false, false],
+    ['student_no_show', 'student_no_show', true, false],
+    ['student_no_show', 'done', true, false],
+  ] as const)(
+    'moved from %s to %s, the fee’s case open %s: said to stay, %s',
+    async (was, outcome, open, said) => {
+      expect(
+        await feeCaseLeftOpen(
+          tx,
+          { feeCaseOpen: async () => open },
+          { enrollmentId: ENROLLMENT, was, outcome },
+        ),
+      ).toBe(said);
+      expect(await feeCaseLeftOpen(tx, {}, { enrollmentId: ENROLLMENT, was, outcome })).toBe(false);
+    },
+  );
 
   it('nothing where booking is not bound', async () => {
     await expect(

@@ -623,7 +623,8 @@ the refusal while the recitation path stays open.
   > is told again. With no report it opens by itself `programme_offer_quiet_days` (3 since 2026-12-24, SRS DEC-200; was 7) after the assessment, or at the limit
   > when that is sooner. An offer sent withdraws the item. An extension counts all three from the decision.
   > *(Amended 2026-12-24.)* The Administrator MUST NOT close the request while the paid assessment is under dispute
-  > (`dispute_open`): the dispute is ruled first.
+  > (`dispute_open`): the dispute is ruled first. The one exception: a case about the fee is already open, which holds the
+  > fee and the teacher's share until it is decided. No offer is sent before the ruling (`assessment_not_delivered`).
 - **FR-706b**: *(New 2026-11-21, SRS DEC-101; PR #153's review, round 4, follow-up 2.)* An offer past its 48 hours
   unpaid while, in live mode, the teacher's payout account is not verified at that instant MUST NOT lapse on its own:
   the programme becomes an Administrator item (`pay_blocked`, once per deadline) and the weekly time stays reserved.

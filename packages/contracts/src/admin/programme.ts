@@ -71,9 +71,16 @@ export const programmeRequestItem = z.object({
   /**
    * 006:T018 (PR #158 r1 Q-R1 (b)): on a `no_offer` item only, whether the assessment was held
    * (session 1's outcome chain consumed, `done` or `student_no_show`); false is «the assessment was
-   * not held; the fee is unreleased» (T021). Absent on a package booked again, which has none.
+   * not held; the fee is unreleased» (T021). Absent on a package booked again, which has none, and
+   * while `assessmentDisputed`.
    */
   assessmentHeld: z.boolean().optional(),
+  /**
+   * 006:T079 (PR #187's third review, finding 2): on a `no_offer` item only, true while a dispute of
+   * the assessment waits for its ruling, so nobody knows yet whether it was held; absent otherwise.
+   * Additive (R-API-9).
+   */
+  assessmentDisputed: z.literal(true).optional(),
   /**
    * 006:T079 (SRS DEC-183): on a `no_offer` item, the student's report of the late offer; absent on
    * one the sweep opened by itself. Additive (R-API-9), as the next two.
@@ -192,9 +199,16 @@ export const programmesGetOutput = z.object({
   /**
    * 006:T018 (PR #158 r2 Follow-up 2): on a closed programme with no `assessment` release, whether
    * the assessment was held; false is «the assessment was not held; the fee is unreleased» (T021).
-   * Absent on any other programme.
+   * Absent on any other programme, and while `assessmentDisputed`.
    */
   assessmentHeld: z.boolean().optional(),
+  /** 006:T079 (PR #187's third review): on such a programme, the item's own line; absent otherwise. */
+  assessmentDisputed: z.literal(true).optional(),
+  /**
+   * 006:T079: on such a programme whose assessment was not held, true while a case about its fee is
+   * open, so no second one is opened by hand; absent otherwise. Additive (R-API-9).
+   */
+  feeCaseOpen: z.literal(true).optional(),
   /**
    * B-FA lane x (T031; Q-a1, the owner's «موافق», 2026-12-01): how the assessment was taken, so the
    * panel offers the return and the re-count on a `free` one only. Additive (R-API-9).

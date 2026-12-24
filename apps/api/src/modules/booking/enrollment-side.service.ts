@@ -71,7 +71,7 @@ import type { LockedTable } from '../../platform/db/row-lock.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { readSlot, type SlotRow, teacherSlotsOf } from '../catalog/index.js';
-import { suspensionSpansOf } from '../moderation/index.js';
+import { compensationCasesOf, suspensionSpansOf } from '../moderation/index.js';
 import {
   type EnrollmentEventEntry,
   type EnrollmentPageFilter,
@@ -300,8 +300,12 @@ export function createEnrollmentSide({
       (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
       returnUnheldFreeAssessment(tx, id, reason, programmes),
     // 006:T079: a missed assessment's fee, once a ruling says it was not missed.
-    openFeeCaseAfterRuling: (tx, id) =>
-      openFeeCaseAfterRuling(tx, id, { log: programmes.log, feeStands }),
+    openFeeCaseAfterRuling: (tx, id, options) =>
+      openFeeCaseAfterRuling(tx, id, { log: programmes.log, feeStands, ...options }),
+    feeCaseOpen: async (tx, id) =>
+      (await compensationCasesOf(tx, id)).some(
+        ({ reason, status }) => reason === 'assessment_refund_request' && status === 'open',
+      ),
     // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
     noTimeCancelOpensAt: async (tx, id) =>
       noTimeCancelOpensAtFor(

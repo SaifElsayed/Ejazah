@@ -216,6 +216,7 @@ import {
   type DeleteProgrammeCard,
   endProgramme,
   type AssessmentFeeStandsOf,
+  assessmentDisputedOf,
   feeOnCloseOf,
   noProgrammeCardYet,
   type ProgrammeCloseDependencies,
@@ -3830,14 +3831,14 @@ export async function readProgramme(
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
   // 006:T080: before the offer, the fee it will take off: one refunded since the booking is none.
-  const feeOf = feeEnrollmentOf(
+  const priced =
     view.state === 'awaiting_offer'
       ? {
           ...view,
           feeFrom: await carriedFeeNow(tx, view, dependencies.feeKept, store.unusedFeesOf),
         }
-      : view,
-  );
+      : view;
+  const feeOf = feeEnrollmentOf(priced);
   // 006:T049 (SRS DEC-140; FR-796 as amended, FR-801): one read for the notes both parties see and
   // for the offer form's prefill, whatever the assessment was.
   const notes = await store.pairNotesOf(tx, notesPairOf(view));
@@ -3988,7 +3989,7 @@ export async function readProgramme(
     // 006:T073: so a quoted assessment's fee is 0 to him in every state. 006:T080: an earlier one's fee
     // that this package carries is read as its own.
     assessmentPaid_piasters:
-      feeOf !== null && !(isTeacher && (await assessmentQuoted(tx, dependencies.quotes, view)))
+      feeOf !== null && !(isTeacher && (await assessmentQuoted(tx, dependencies.quotes, priced)))
         ? await assessmentPaidRead(tx, feeOf, payments, dependencies.log)
         : piasters(0),
     refundRequestOpen,
@@ -4167,6 +4168,8 @@ export interface ProgrammeAdminReadStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
+  /** 006:T079: whether a dispute of the assessment waits for its ruling. */
+  readonly assessmentDisputed: typeof assessmentDisputedOf;
   /** 006:T079: the decision's own rule of the fee, and the latest `no_offer` extension. */
   readonly feeOnClose: typeof feeOnCloseOf;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
@@ -4202,6 +4205,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   pausedPage,
   programmesAmong: queuedProgrammesAmong,
   assessmentOutcome: assessmentOutcomeHeld,
+  assessmentDisputed: assessmentDisputedOf,
   feeOnClose: feeOnCloseOf,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   namesOf: displayNamesOf,
@@ -4225,10 +4229,13 @@ const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 /** 006:T079 (SRS DEC-183): what an open `no_offer` item's decision rests on. */
 type OpenNoOffer = Pick<ProgrammeRequestItem, 'offerStillOpen' | 'feeOnClose'>;
 
-/** An item as the administrator's reads show it; `assessmentHeld` on a `no_offer` one only. */
+/** Whether the assessment was held, or that its dispute is open; neither on a package without one. */
+type AssessmentKnown = Pick<ProgrammeRequestItem, 'assessmentHeld' | 'assessmentDisputed'>;
+
+/** An item as the administrator's reads show it; what is known of the assessment on a `no_offer` one. */
 function requestItemOf(
   item: ProgrammeRequestView,
-  assessmentHeld: boolean | undefined,
+  known: AssessmentKnown,
   /** 006:T079: the open item's, read by the programme's page only. */
   open?: OpenNoOffer,
 ): ProgrammeRequestItem {
@@ -4239,7 +4246,7 @@ function requestItemOf(
     status: item.status,
     createdAt: item.createdAt.toISOString(),
     ...(item.decidedAt === null ? {} : { decidedAt: item.decidedAt.toISOString() }),
-    ...(item.kind === 'no_offer' && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+    ...(item.kind === 'no_offer' ? known : {}),
     ...(item.reportedAt === null ? {} : { reportedAt: item.reportedAt.toISOString() }),
     ...(item.kind === 'no_offer' && item.status === 'open' ? open : {}),
   };
@@ -4271,14 +4278,18 @@ export function createProgrammeAdminReads(dependencies: {
   const renewals =
     dependencies.renewals ??
     createRenewals({ settings: dependencies.settings, payee: payments.payee });
-  /** Whether the assessment was held; undefined on a package booked again, which has none (FR-761). */
-  const held = async (
+  /** What is known of the assessment; nothing on a package booked again, which has none (FR-761). */
+  const known = async (
     tx: Transaction,
     { enrollmentId, assessmentKind }: Pick<ProgrammeView, 'enrollmentId' | 'assessmentKind'>,
-  ): Promise<boolean | undefined> => {
-    if (assessmentKind === 'none') return undefined;
+  ): Promise<AssessmentKnown> => {
+    if (assessmentKind === 'none') return {};
     const answerHours = await answerHoursOf(dependencies.settings);
-    return (await store.assessmentOutcome(tx, enrollmentId, answerHours)).kind === 'delivered';
+    const { kind } = await store.assessmentOutcome(tx, enrollmentId, answerHours);
+    if (kind === 'delivered') return { assessmentHeld: true };
+    return (await store.assessmentDisputed(tx, enrollmentId))
+      ? { assessmentDisputed: true }
+      : { assessmentHeld: false };
   };
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',
@@ -4352,7 +4363,7 @@ export function createProgrammeAdminReads(dependencies: {
       // Bounded by the page: one read each where the item's kind needs it.
       const items: ProgrammesQueueOutput['items'] = [];
       for (const { programme, item } of shown) {
-        const assessmentHeld = item?.kind === 'no_offer' ? await held(tx, programme) : undefined;
+        const assessment = item?.kind === 'no_offer' ? await known(tx, programme) : {};
         const payeeVerifiedNow =
           item?.kind === 'pay_blocked'
             ? !(await payments.payee.unverifiedInLiveMode(tx, programme.teacherUserId))
@@ -4363,7 +4374,7 @@ export function createProgrammeAdminReads(dependencies: {
           student: nameIn(names, programme.studentUserId),
           state: programme.state,
           pausedSince: isoOrNull(programme.pausedAt),
-          request: item === undefined ? null : requestItemOf(item, assessmentHeld),
+          request: item === undefined ? null : requestItemOf(item, assessment),
           payeeVerifiedNow,
         });
       }
@@ -4381,10 +4392,10 @@ export function createProgrammeAdminReads(dependencies: {
       const requests = await store.requestsOf(tx, enrollmentId);
       const orders = await payments.ordersOf(tx, enrollmentId);
       const month = await payments.monthOrders(tx, enrollmentId, view.monthsPaid + 1, at);
-      const assessmentHeld =
+      const outcome =
         requests.some(({ kind }) => kind === 'no_offer') || view.state === 'closed'
-          ? await held(tx, view)
-          : undefined;
+          ? await known(tx, view)
+          : {};
       const openNoOffer = requests.some(
         ({ kind, status }) => kind === 'no_offer' && status === 'open',
       )
@@ -4392,6 +4403,10 @@ export function createProgrammeAdminReads(dependencies: {
         : undefined;
       const unreleased =
         view.state === 'closed' && !(await payments.assessmentReleased(tx, enrollmentId));
+      const feeCaseOpen =
+        unreleased &&
+        outcome.assessmentHeld === false &&
+        (await store.feeOnClose(tx, view, payments.feeStands)) === 'asked_back';
       const names = await store.namesOf(tx, [view.studentUserId, view.teacherUserId]);
       // B-FA lane x (Q-a1): the assessment's lines, in turn on the one transaction.
       const assessment = await store.assessmentOf(tx, enrollmentId);
@@ -4439,10 +4454,11 @@ export function createProgrammeAdminReads(dependencies: {
           trace.renewalOpenedAt === null ? await renewals.notOpenedOf(tx, enrollmentId) : null,
         weeklyTimeReleasedAt: isoOrNull(trace.weeklyTimeReleasedAt),
         orders: orders.map(orderItemOf),
-        requests: requests.map((item) => requestItemOf(item, assessmentHeld, openNoOffer)),
+        requests: requests.map((item) => requestItemOf(item, outcome, openNoOffer)),
         // Whether a card is saved, never a card detail (Q-9 (a), SC-707).
         cardSaved: month.cardSaved === true,
-        ...(unreleased && assessmentHeld !== undefined ? { assessmentHeld } : {}),
+        ...(unreleased ? outcome : {}),
+        ...(feeCaseOpen ? { feeCaseOpen } : {}),
         assessmentKind: view.assessmentKind,
         ...(feeFrom === null ? {} : { feeFromEnrollmentId: feeFrom }),
         ...(feeTakenBy === null ? {} : { feeTakenByEnrollmentId: feeTakenBy }),

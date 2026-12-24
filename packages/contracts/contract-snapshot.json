@@ -2245,7 +2245,7 @@
           "$.notUndone": { "required": true, "type": "array" },
           "$.notUndone[]": {
             "type": "string",
-            "values": ["enrollment_ended", "party_banned", "party_suspended"]
+            "values": ["enrollment_ended", "fee_case_open", "party_banned", "party_suspended"]
           },
           "$.previousStatus": {
             "required": true,
@@ -4753,11 +4753,13 @@
         "kind": "query",
         "output": {
           "$": { "type": "object" },
+          "$.assessmentDisputed": { "type": "boolean", "values": ["true"] },
           "$.assessmentHeld": { "type": "boolean" },
           "$.assessmentKind": { "type": "string", "values": ["free", "none", "paid"] },
           "$.cardSaved": { "required": true, "type": "boolean" },
           "$.closedAt": { "required": true, "type": "null|string" },
           "$.enrollmentId": { "required": true, "type": "string" },
+          "$.feeCaseOpen": { "type": "boolean", "values": ["true"] },
           "$.feeFromEnrollmentId": { "type": "string" },
           "$.feeTakenByEnrollmentId": { "type": "string" },
           "$.freeReturn": { "type": "null|object" },
@@ -5077,6 +5079,7 @@
           "$.renewalOpenedAt": { "type": "null|string" },
           "$.requests": { "required": true, "type": "array" },
           "$.requests[]": { "type": "object" },
+          "$.requests[].assessmentDisputed": { "type": "boolean", "values": ["true"] },
           "$.requests[].assessmentHeld": { "type": "boolean" },
           "$.requests[].createdAt": { "required": true, "type": "string" },
           "$.requests[].decidedAt": { "type": "string" },
@@ -5140,6 +5143,7 @@
           "$.items[].pausedSince": { "required": true, "type": "null|string" },
           "$.items[].payeeVerifiedNow": { "required": true, "type": "boolean|null" },
           "$.items[].request": { "required": true, "type": "null|object" },
+          "$.items[].request.assessmentDisputed": { "type": "boolean", "values": ["true"] },
           "$.items[].request.assessmentHeld": { "type": "boolean" },
           "$.items[].request.createdAt": { "required": true, "type": "string" },
           "$.items[].request.decidedAt": { "type": "string" },

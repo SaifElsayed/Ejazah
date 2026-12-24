@@ -803,7 +803,8 @@ function adminStoreOf(overrides: Partial<ProgrammeAdminReadStore> = {}) {
       kind: 'delivered',
       endsAt: new Date('2026-09-30T10:30:00Z'),
     }),
-    // 006:T079 (rule d): a paid assessment the student attended.
+    // 006:T079 (rule d): a paid assessment the student attended, with no dispute.
+    assessmentDisputed: async () => false,
     feeOnClose: async () => 'returns',
     lastExtendedAt: async () => null,
     namesOf: async (_tx, ids) => {
@@ -917,6 +918,14 @@ describe('programmes.queue (006:T018, FR-727)', () => {
     });
     const notHeld = await adminReads(ended.store).queue(tx, { filter: 'no_offer' });
     expect(notHeld.items[0]?.request).toMatchObject({ assessmentHeld: false });
+    // PR #187's third review, finding 2: its dispute open, nobody knows yet.
+    const disputed = adminStoreOf({
+      assessmentOutcome: async () => ({ kind: 'waiting' }),
+      assessmentDisputed: async () => true,
+    });
+    const { items } = await adminReads(disputed.store).queue(tx, { filter: 'no_offer' });
+    expect(items[0]?.request).toMatchObject({ assessmentDisputed: true });
+    expect(items[0]?.request).not.toHaveProperty('assessmentHeld');
     const stops = await adminReads(held.store).queue(tx, { filter: 'stop' });
     expect(stops.items[0]?.request).not.toHaveProperty('assessmentHeld');
   });
@@ -1068,10 +1077,22 @@ describe('programmes.get (006:T018, FR-727)', () => {
       assessmentOutcome: async () => ({ kind: 'ended', endsAt: new Date('2026-09-30T10:30:00Z') }),
     });
     expect((await adminReads(store).get(tx, ENROLLMENT)).assessmentHeld).toBe(false);
+    expect(await adminReads(store).get(tx, ENROLLMENT)).not.toHaveProperty('feeCaseOpen');
+    // PR #187's third review, its second follow-up: a case already open on the fee is said.
+    const { store: asked } = adminStoreOf({
+      viewOf: async () => closed,
+      assessmentOutcome: store.assessmentOutcome,
+      feeOnClose: async () => 'asked_back',
+    });
+    expect(await adminReads(asked).get(tx, ENROLLMENT)).toMatchObject({
+      assessmentHeld: false,
+      feeCaseOpen: true,
+    });
     const released = adminPaymentsOf({ assessmentReleased: async () => true });
     expect(await adminReads(store, released).get(tx, ENROLLMENT)).not.toHaveProperty(
       'assessmentHeld',
     );
+    expect(await adminReads(asked, released).get(tx, ENROLLMENT)).not.toHaveProperty('feeCaseOpen');
     const { store: open } = adminStoreOf();
     expect(await adminReads(open).get(tx, ENROLLMENT)).not.toHaveProperty('assessmentHeld');
   });
