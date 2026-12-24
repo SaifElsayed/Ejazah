@@ -323,7 +323,7 @@ function cancellationOver(settings: SettingsReader) {
     keptMakeupTimesOf: async () => [],
     lockMakeupTimes: async () => undefined,
     previousSessionEndOf: async () => null,
-    partyRequestsSince: async () => 0,
+    partyRequestsSince: async () => [],
   };
   return createSessionsServices({
     notifications: NO_PUSH,

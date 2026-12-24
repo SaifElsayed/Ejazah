@@ -12,7 +12,7 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotentRequest } from '../../platform/idempotency/idempotency.service.js';
-import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, publisherOn } from '../../platform/live/live-publisher.js';
 import { createLogger, type Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { AssessmentFacts, AssessmentSide, NotHeldClaim } from './assessment-not-held.port.js';
@@ -200,6 +200,9 @@ const settings: SettingsReader = {
   read: async (key, schema) => schema.parse(SETTINGS[key]),
 } as SettingsReader;
 
+/** 004:T111: what the writer was handed. */
+let told: unknown[] = [];
+
 const live: LivePublisher = { afterCommit: (to, event) => void published.push({ to, event }) };
 
 beforeEach(() => {
@@ -227,6 +230,7 @@ beforeEach(() => {
   lines = [];
   published = [];
   offeredFor = [];
+  told = [];
   free = [THURSDAY];
   windows = [];
   recorded = [];
@@ -288,6 +292,13 @@ beforeEach(() => {
       return now;
     },
     transactions: { run: (work) => work(tx) },
+    // 004:T111: the writer, on the answer's transaction with the request's list bound to it.
+    notices: {
+      record: async (on, notice) => {
+        expect(publisherOn(on)).toBe(live);
+        told.push(notice);
+      },
+    },
     occurrences: {
       readingIn: async (_tx, _subject, window) => {
         trace.push('read times');
@@ -578,6 +589,14 @@ describe('the claim’s new time (002:T247)', () => {
         makeup: { makeupSessionId: REDO, startsAt: THURSDAY.startsAt.toISOString() },
       });
       expect(offeredFor).toEqual([]);
+      // 004:T111 (SRS DEC-194): booked at once, told to both.
+      expect(told).toEqual(
+        [STUDENT, TEACHER].sort().map((userId) => ({
+          userId,
+          type: 'makeup_booked',
+          payload: { sessionId: REDO, enrollmentId: ENROLLMENT },
+        })),
+      );
       // The answer first: the claim's own hold is then none to the reading of its time.
       expect(written).toEqual([
         `session ${FIRST} cancelled_by_agreement`,
@@ -596,6 +615,7 @@ describe('the claim’s new time (002:T247)', () => {
         timeUnavailable: true,
       });
       expect(offeredFor).toEqual([FIRST]);
+      expect(told).toEqual([]);
       expect(lines.filter(({ reason }) => reason === 'time_unavailable')).toEqual([
         expect.objectContaining({
           sessionId: FIRST,

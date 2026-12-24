@@ -2,7 +2,8 @@
 // time. «نوع الموعد» starts on the tab open under it; the day, the start and the length are the same
 // for both, and «إضافة الموعد» sends `teacher.slots.create` or `teacher.makeupTimes.create`, keyed,
 // one key per opening (FR-106). Each kind's refusals are said in place in its own words and the
-// sheet stays open: 003:T132's `makeup_times_required` (read by the server), `SLOT_OVERLAP`, and
+// sheet stays open: 003:T132's `makeup_times_required` (read by the server; T156: with the length
+// asked, the make-up times counted being at least that long), `SLOT_OVERLAP`, and
 // 006:T077's closed time still held.
 // 003:T132 (SRS DEC-111; Q-7 (a)): while the teacher keeps fewer make-up times than the minimum,
 // «أساسي» is not chosen: «أضف مواعيد التعويض أولًا» says why (display only, the server refuses it too),
@@ -68,7 +69,7 @@ export function NewTimeSheet({
       await (kind === 'weekly' ? slots.create(time) : makeupTimes.create(time));
       onAdded(kind);
     } catch (caught: unknown) {
-      setProblem(kind === 'weekly' ? slotRefusal(caught) : makeupCreateRefusal(caught));
+      setProblem(kind === 'weekly' ? slotRefusal(caught, length) : makeupCreateRefusal(caught));
     } finally {
       setBusy(false);
     }

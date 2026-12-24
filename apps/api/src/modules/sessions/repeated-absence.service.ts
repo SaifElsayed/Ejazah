@@ -3,7 +3,7 @@
 // monitor (T024), the case and complaint queue (T034, T058), the disputes queue (T035) and a
 // teacher's record in the user directory (T058) read them through sessions' entry.
 //
-// The mark is the count at `repeated_absence_flag_count` or above (SRS §3.14, default 5), computed
+// The mark is the count at `repeated_absence_flag_count` or above (SRS §3.14, default 2), computed
 // when read. NOTHING FOLLOWS FROM IT (the owner's decision of 2026-11-05, no automatic termination):
 // no count ends an enrollment (FR-448), so neither this file nor any path that settles reads the
 // count or the mark to change a session, an enrollment, an account or a remedy. The two reads take

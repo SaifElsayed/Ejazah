@@ -16,9 +16,11 @@ import { describe, expect, it } from 'vitest';
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
 import { isRefusalLogged } from '../../platform/errors/logged-refusal.js';
+import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { EnrollmentTerms } from './enrollment-side.port.js';
 import type { RemedyToBook } from './makeup-booking.repository.js';
+import type { MakeupNotices } from './makeup-notices.js';
 import type { MakeupOccurrence, MakeupReading } from './makeup-options.js';
 import {
   createMakeupBooking,
@@ -111,6 +113,8 @@ interface Options {
   /** 006:T039: the enrollment's terms (TERMS) and its weekly times' slots by id, when named. */
   readonly terms?: EnrollmentTerms;
   readonly slots?: ReadonlyMap<string, { dayOfWeek: number; startTimeLocal: string }>;
+  /** 004:T111: the notifications' writer. */
+  readonly notices?: MakeupNotices;
 }
 
 function world({
@@ -124,6 +128,7 @@ function world({
   reading = { kept: 0, minimum: 2, postponedAssessment: false, occurrences: [] },
   terms = TERMS,
   slots,
+  notices,
 }: Options) {
   const journal: string[] = [];
   const logged: { fields: Record<string, unknown>; message: string }[] = [];
@@ -251,6 +256,7 @@ function world({
         return reading;
       },
     },
+    ...(notices === undefined ? {} : { notices }),
   });
   return { booking, journal, logged, inserted, store };
 }
@@ -1196,5 +1202,62 @@ describe("a make-up's booking over N weekly times (006:T039)", () => {
     });
     await booking.bookOnTime(tx, PICK);
     expect(journal).toContain(`lock slots ${[ENROLLMENT_SLOT, TUESDAY_SLOT].join(',')}`);
+  });
+});
+
+// 004:T111 (SRS DEC-194): a booking tells both parties, the session the make-up, on its transaction,
+// the push sent once it has committed.
+describe('the pushes of a booking (T111)', () => {
+  /** The writer as a booking sees it: refused without the transaction's after-commit list. */
+  function recorder() {
+    const recorded: unknown[] = [];
+    const sent: string[] = [];
+    return {
+      recorded,
+      sent,
+      notices: {
+        record: async (on: Transaction, notice: { readonly userId: string }) => {
+          const list = publisherOn(on);
+          if (list?.afterCommitDo === undefined) throw new Error('no after-commit list bound');
+          recorded.push(notice);
+          list.afterCommitDo(() => void sent.push(notice.userId));
+        },
+      },
+    };
+  }
+  const toldOf = (userId: string) => ({
+    userId,
+    type: 'makeup_booked',
+    payload: { sessionId: MAKEUP, enrollmentId: ENROLLMENT },
+  });
+
+  it('a proposal booked: makeup_booked to both, sent after the commit', async () => {
+    const { recorded, sent, notices } = recorder();
+    const { booking } = world({ first: remedyIn('proposed'), notices });
+    await booking.run(PROPOSAL, async (on) => {
+      await booking.bookOn(on, PROPOSAL);
+      expect(sent).toEqual([]);
+    });
+    expect(recorded).toEqual([toldOf(TEACHER), toldOf(STUDENT)]);
+    expect(sent).toEqual([TEACHER, STUDENT]);
+  });
+
+  it('a transaction that fails after the booking sends none', async () => {
+    const { sent, notices } = recorder();
+    const { booking } = world({ first: remedyIn('proposed'), notices });
+    await expect(
+      booking.run(PROPOSAL, async (on) => {
+        await booking.bookOn(on, PROPOSAL);
+        throw new Error('probe: after the booking');
+      }),
+    ).rejects.toThrow('probe');
+    expect(sent).toEqual([]);
+  });
+
+  it('a refused booking records none', async () => {
+    const { recorded, notices } = recorder();
+    const { booking } = world({ first: remedyIn('booked'), notices });
+    await refusalOf(booking.book(PROPOSAL));
+    expect(recorded).toEqual([]);
   });
 });

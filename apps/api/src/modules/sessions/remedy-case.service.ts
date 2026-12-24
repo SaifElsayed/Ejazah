@@ -71,8 +71,8 @@ export const REMEDY_CASE_REASONS = [
   'makeup_refused',
   // T064: the student's manual case (R-326).
   'admin_opened_for_student',
-  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a Teacher-No-Show's remedy with no free make-up
-  // time at all, handed over by its offer (`remedy-offer.service.ts`), its `kind` left `makeup`.
+  // 004:T091 (R3; the owner's B2 (a) of 2026-12-14): a remedy with no free make-up time at all
+  // (004:T112: whatever owed it), handed over by its offer (`remedy-offer.service.ts`), its `kind` left `makeup`.
   'no_free_makeup_time',
 ] as const;
 

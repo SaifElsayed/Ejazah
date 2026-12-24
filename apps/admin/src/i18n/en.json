@@ -670,7 +670,7 @@
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
         "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
         "assessmentRefundRequest": "Assessment fee refund request",
-        "noFreeMakeupTime": "The teacher was absent and no make-up time is free"
+        "noFreeMakeupTime": "No make-up time is free"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -4791,7 +4791,7 @@
         "genderCorrection": "Correction of a declared gender",
         "accountDeleted": "The administration deleted the student’s account at their request",
         "assessmentRefundRequest": "Assessment fee refund request",
-        "noFreeMakeupTime": "Teacher's absence with no free make-up time"
+        "noFreeMakeupTime": "No make-up time is free"
       },
       "caseStatus": {
         "open": "Open",

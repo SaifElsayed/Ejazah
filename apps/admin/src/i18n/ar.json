@@ -670,7 +670,7 @@
         "studentComplaintEnded": "أنهت الإدارة الاشتراك بشكوى ضد الطالب",
         "accountDeleted": "حذفت الإدارة حساب الطالب بطلبه فانتهى الاشتراك",
         "assessmentRefundRequest": "طلب استرجاع رسوم التقييم",
-        "noFreeMakeupTime": "غاب المعلم ولا يوجد موعد تعويض متاح"
+        "noFreeMakeupTime": "لا يوجد موعد تعويض متاح"
       },
       "status": {
         "dismissed": "مرفوضة",
@@ -4791,7 +4791,7 @@
         "genderCorrection": "تصحيح الجنس المعلن",
         "accountDeleted": "حذف الإدارة حساب الطالب بطلبه",
         "assessmentRefundRequest": "طلب استرجاع رسوم التقييم",
-        "noFreeMakeupTime": "غياب المعلم دون موعد تعويض متاح"
+        "noFreeMakeupTime": "لا يوجد موعد تعويض متاح"
       },
       "caseStatus": {
         "open": "مفتوحة",

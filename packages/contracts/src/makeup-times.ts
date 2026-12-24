@@ -51,13 +51,18 @@ export const makeupTimesDeleteOutput = z.object({});
 
 /**
  * Why a delete was refused, as `CONFLICT`'s `details.cause`: a `scheduled` make-up is booked on the
- * time, or fewer than `makeup_times_minimum` would stay.
+ * time, fewer than `makeup_times_minimum` would stay, or (T156, SRS DEC-195) an open weekly time
+ * would keep fewer than that as long as itself. An app of before T156 says its generic failure.
  */
-export const makeupTimesDeleteRefusalCause = z.enum(['makeup_time_booked', 'makeup_times_minimum']);
+export const makeupTimesDeleteRefusalCause = z.enum([
+  'makeup_time_booked',
+  'makeup_times_minimum',
+  'makeup_times_for_weekly',
+]);
 
 /**
  * Why `teacher.slots.create` was refused, as `CONFLICT`'s `details.cause`: the teacher keeps fewer
- * than `makeup_times_minimum` make-up times (Q-7 (a)).
+ * than `makeup_times_minimum` make-up times (Q-7 (a)), each at least as long as the new time (T156).
  */
 export const slotsCreateRefusalCause = z.enum(['makeup_times_required']);
 

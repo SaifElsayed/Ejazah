@@ -66,8 +66,10 @@
 // (tests/db-integrity/assessment-redo-time.spec.ts).
 //
 // Keyed by the kernel's idempotency, so a retry with the same key answers the first outcome and
-// writes nothing; `rate_limit_assessment_not_held` is the router's. No push: the other party is told
-// on the live channel, `session` and `enrollment`, inside the keyed effect.
+// writes nothing; `rate_limit_assessment_not_held` is the router's. The other party is told
+// on the live channel, `session` and `enrollment`, inside the keyed effect. 004:T111 (SRS DEC-194): an
+// agreement whose make-up is booked at once tells both `makeup_booked`; one whose make-up is offered
+// tells the student as any offer does.
 //
 // THE LOG (FR-760). Every refusal one info line of ids, the code and the reason code; a claim and an
 // answer one line of ids after the commit, an agreement's offer its own (`offeredLine`). Never the
@@ -95,7 +97,7 @@ import {
 } from '../../platform/errors/domain-error.js';
 import { markRefusalLogged } from '../../platform/errors/logged-refusal.js';
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
-import type { LivePublisher } from '../../platform/live/live-publisher.js';
+import { type LivePublisher, onList } from '../../platform/live/live-publisher.js';
 import type { Logger } from '../../platform/logging/logger.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import { sessionPartiesOf } from '../identity/index.js';
@@ -126,6 +128,7 @@ import {
   type MoveBookingStore,
   moveBookingStore,
 } from './makeup-booking.service.js';
+import { type MakeupNotices, tell as tellPush } from './makeup-notices.js';
 import {
   ASSESSMENT_RESCHEDULE_SETTING,
   assessmentWindowOf,
@@ -245,6 +248,8 @@ export interface AssessmentNotHeldDependencies {
   readonly store?: AssessmentNotHeldStore;
   /** The database's clock on a transaction (`clockTimestamp`). */
   readonly clock?: (tx: Transaction) => Promise<Date>;
+  /** 004:T111: the notifications' writer; absent, a make-up booked here pushes nothing. */
+  readonly notices?: MakeupNotices;
 }
 
 /** Why a claim or an answer was refused, as its one log line names it. */
@@ -356,6 +361,7 @@ export function createAssessmentNotHeld({
   moveBooking = moveBookingStore,
   store = assessmentNotHeldStore,
   clock = clockTimestamp,
+  notices,
 }: AssessmentNotHeldDependencies): AssessmentNotHeld {
   /**
    * 002:T247: the new times a claim made at `at` may name (this file's head, THE NEW TIME), nearest
@@ -597,73 +603,80 @@ export function createAssessmentNotHeld({
           actorId: userId,
           input: asked,
         },
-        async (tx) => {
-          // 002:T247: an agreement may book the claim's new time.
-          const agreed = asked.answer === 'agreed';
-          const locked = await lockedOf(tx, log, userId, asked.sessionId, agreed);
-          const { ids, at } = locked;
-          const { claim, state } = locked.facts;
-          if (claim === null || claim.sessionId !== asked.sessionId) {
-            throw refusal(log, ids, 'NOT_FOUND', 'no_claim');
-          }
-          if (claim.by === locked.party) throw conflict(log, ids, 'not_held_not_yours');
-          if (claim.answer !== null) throw conflict(log, ids, 'not_held_once');
-          // Review 3, L2-3: with the awaited offer's window, asked under the programme's lock; past it
-          // the complaint is the route, nothing written.
-          const closesAt = answerEndOf(
-            claim,
-            answerHours,
-            await assessments.offerWindowClosesAt(tx, locked.terms.id),
-          );
-          if (at.getTime() >= closesAt.getTime())
-            throw conflict(log, ids, 'not_held_window_passed');
-          if (agreed) {
-            // 006:T029 amended (SRS DEC-118's note; FR-756's note): only while the programme still
-            // awaits its offer; «sent» is said only of one that was.
-            if (state === 'closed') {
-              throw conflict(log, ids, 'not_held_window_passed', 'programme_closed');
+        (tx) =>
+          onList(tx, live, async () => {
+            // 002:T247: an agreement may book the claim's new time.
+            const agreed = asked.answer === 'agreed';
+            const locked = await lockedOf(tx, log, userId, asked.sessionId, agreed);
+            const { ids, at } = locked;
+            const { claim, state } = locked.facts;
+            if (claim === null || claim.sessionId !== asked.sessionId) {
+              throw refusal(log, ids, 'NOT_FOUND', 'no_claim');
             }
-            if (state !== 'awaiting_offer') throw conflict(log, ids, 'not_held_offer_sent');
-            await refuseWhileDisputed(tx, log, locked);
-            if (!(await store.markNotHeldAgreed(tx, asked.sessionId))) {
-              throw conflict(log, ids, 'not_held_window_passed', 'session_moved');
+            if (claim.by === locked.party) throw conflict(log, ids, 'not_held_not_yours');
+            if (claim.answer !== null) throw conflict(log, ids, 'not_held_once');
+            // Review 3, L2-3: with the awaited offer's window, asked under the programme's lock; past it
+            // the complaint is the route, nothing written.
+            const closesAt = answerEndOf(
+              claim,
+              answerHours,
+              await assessments.offerWindowClosesAt(tx, locked.terms.id),
+            );
+            if (at.getTime() >= closesAt.getTime())
+              throw conflict(log, ids, 'not_held_window_passed');
+            if (agreed) {
+              // 006:T029 amended (SRS DEC-118's note; FR-756's note): only while the programme still
+              // awaits its offer; «sent» is said only of one that was.
+              if (state === 'closed') {
+                throw conflict(log, ids, 'not_held_window_passed', 'programme_closed');
+              }
+              if (state !== 'awaiting_offer') throw conflict(log, ids, 'not_held_offer_sent');
+              await refuseWhileDisputed(tx, log, locked);
+              if (!(await store.markNotHeldAgreed(tx, asked.sessionId))) {
+                throw conflict(log, ids, 'not_held_window_passed', 'session_moved');
+              }
+              await store.recordEvents(tx, [
+                {
+                  enrollmentId: locked.terms.id,
+                  sessionId: asked.sessionId,
+                  kind: 'cancellation_accepted',
+                  occurredAt: at,
+                },
+              ]);
             }
-            await store.recordEvents(tx, [
-              {
-                enrollmentId: locked.terms.id,
-                sessionId: asked.sessionId,
-                kind: 'cancellation_accepted',
-                occurredAt: at,
-              },
-            ]);
-          }
-          if (!(await assessments.recordAnswer(tx, locked.terms.id, asked.answer, at))) {
-            throw new Error('not-held: a claim read waiting under its lock was not answered');
-          }
-          const answered = {
-            sessionId: asked.sessionId,
-            answer: asked.answer,
-            answeredAt: at.toISOString(),
-          };
-          tell(live, locked);
-          done.ids = ids;
-          if (!agreed) return answered;
-          // 002:T247: the make-up on the claim's new time while it is still free, after the answer,
-          // which ends the claim's own hold; else offered as for a claim naming none.
-          const requested = claim.requested ?? null;
-          const subject = { terms: locked.terms, sessionId: asked.sessionId, at };
-          const time = requested === null ? undefined : await stillFree(tx, subject, requested);
-          if (time !== undefined) {
-            const booked = await bookRedo(tx, log, ids, subject, time);
-            const { makeupSessionId, startsAt } = booked;
-            done.makeupSessionId = makeupSessionId;
-            return { ...answered, makeup: { makeupSessionId, startsAt: startsAt.toISOString() } };
-          }
-          done.offered = await offer.offerLocked(tx, asked.sessionId);
-          if (requested === null) return answered;
-          done.unavailable = requested.makeupTimeId;
-          return { ...answered, timeUnavailable: true as const };
-        },
+            if (!(await assessments.recordAnswer(tx, locked.terms.id, asked.answer, at))) {
+              throw new Error('not-held: a claim read waiting under its lock was not answered');
+            }
+            const answered = {
+              sessionId: asked.sessionId,
+              answer: asked.answer,
+              answeredAt: at.toISOString(),
+            };
+            tell(live, locked);
+            done.ids = ids;
+            if (!agreed) return answered;
+            // 002:T247: the make-up on the claim's new time while it is still free, after the answer,
+            // which ends the claim's own hold; else offered as for a claim naming none.
+            const requested = claim.requested ?? null;
+            const subject = { terms: locked.terms, sessionId: asked.sessionId, at };
+            const time = requested === null ? undefined : await stillFree(tx, subject, requested);
+            if (time !== undefined) {
+              const booked = await bookRedo(tx, log, ids, subject, time);
+              const { makeupSessionId, startsAt } = booked;
+              done.makeupSessionId = makeupSessionId;
+              const { studentUserId, teacherUserId, id: enrollmentId } = locked.terms;
+              const parties = [studentUserId, teacherUserId].sort();
+              await tellPush(notices, tx, parties, 'makeup_booked', {
+                sessionId: makeupSessionId,
+                enrollmentId,
+              });
+              return { ...answered, makeup: { makeupSessionId, startsAt: startsAt.toISOString() } };
+            }
+            done.offered = await offer.offerLocked(tx, asked.sessionId);
+            if (requested === null) return answered;
+            done.unavailable = requested.makeupTimeId;
+            return { ...answered, timeUnavailable: true as const };
+          }),
       );
       if (done.ids !== undefined) {
         log.info(

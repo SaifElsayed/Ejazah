@@ -32,6 +32,7 @@ export {
   type MoveTime,
   useMoveOptions,
   useMoveRequestOn,
+  useMoveUnavailable,
 } from './move-request';
 export { participantReasonOf, reasonTooLong } from './reason';
 // T042: the dispute's control, its raise and its words, and its panel; the reason form the

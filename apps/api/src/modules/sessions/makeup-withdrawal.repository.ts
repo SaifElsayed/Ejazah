@@ -8,6 +8,15 @@ import type { Transaction } from '../../platform/db/prisma.repository.js';
 import type { RemedyRowStatus } from './remedy-offer.repository.js';
 import { TIME_FREEING_STATUSES } from './sessions.repository.js';
 
+/** A pending counter's columns, cleared as its status leaves (ERD §15 rule 42). */
+const NO_COUNTER = {
+  counterSlotId: null,
+  counterDate: null,
+  counterStartTimeLocal: null,
+  counterTimezone: null,
+  counterProposedAt: null,
+} as const;
+
 type Client = Pick<Transaction, 'session' | 'sessionRemedy' | 'sessionParticipantEvent'>;
 
 /** A make-up of a session, as a withdrawal decides on it. */
@@ -113,11 +122,17 @@ export async function remedyStateOf(
   return tx.sessionRemedy.findUnique({ where: { sessionId }, select: { id: true, status: true } });
 }
 
-/** The remedy `held` where it is still `booked` (Q-8a); whether it moved. */
+/**
+ * The remedy `held` where it is still `booked` (Q-8a) or (004:T113) its choice open, a pending
+ * counter's columns cleared (rule 42); whether it moved.
+ */
 export async function holdRemedy(tx: Client, remedyId: string): Promise<boolean> {
   const { count } = await tx.sessionRemedy.updateMany({
-    where: { id: remedyId, status: 'booked' },
-    data: { status: 'held' },
+    where: {
+      id: remedyId,
+      status: { in: ['booked', 'awaiting_choice', 'proposed', 'counter_proposed'] },
+    },
+    data: { status: 'held', ...NO_COUNTER },
   });
   return count === 1;
 }
@@ -166,15 +181,7 @@ export async function lapseRemedy(
 ): Promise<boolean> {
   const { count } = await tx.sessionRemedy.updateMany({
     where: { id: remedyId, status: { in: [...from] } },
-    data: {
-      status: 'lapsed',
-      decidedAt: at,
-      counterSlotId: null,
-      counterDate: null,
-      counterStartTimeLocal: null,
-      counterTimezone: null,
-      counterProposedAt: null,
-    },
+    data: { status: 'lapsed', decidedAt: at, ...NO_COUNTER },
   });
   return count === 1;
 }

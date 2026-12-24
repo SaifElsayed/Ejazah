@@ -7,7 +7,8 @@
 // `sessions.cancellation.request`; the server decides, a refusal is said in its words.
 // 002:T266 (PR #185 r1 M11, m13): both times on the viewer's clock, the new one's other clock named
 // under the strip; the times not read yet, or not at all, say so with a retry, and a line says what
-// the request still needs.
+// the request still needs. 004:T114: why none may be sent for the session chosen, in its words
+// (`useMoveUnavailable`), its time passed or the week's request sent among them.
 import type { ListedSession, MakeupOption } from '@ijazah/contracts';
 import * as Crypto from 'expo-crypto';
 import { useState } from 'react';
@@ -26,6 +27,7 @@ import {
   makeupOptionId,
   moveTimeTaken,
   useMoveOptions,
+  useMoveUnavailable,
   useRequestCancellation,
 } from '../../sessions';
 import { NotLoaded } from '../../states';
@@ -75,7 +77,8 @@ export function MoveOneSheet({
   const requests = useRequestCancellation({ sessionId: chosen?.sessionId ?? '', enrollmentId });
   const picks = viewer === 'student';
   const listed = options.data?.options;
-  const unavailable = options.data?.available === false;
+  const whyNot = useMoveUnavailable()(options.data, zone);
+  const unavailable = whyNot !== undefined;
   const noTime = picks && (listed === undefined ? options.isError : listed.length === 0);
   const when = (instant: string) =>
     t('common.format.dateTime', {
@@ -140,7 +143,7 @@ export function MoveOneSheet({
                 onRetry={() => void options.refetch()}
               />
             ) : listed.length === 0 || unavailable ? (
-              <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
+              <Text tone="muted">{whyNot ?? t('session.cancellation.unavailable')}</Text>
             ) : (
               <MakeupOptionPicker
                 options={listed}
@@ -151,9 +154,7 @@ export function MoveOneSheet({
             )}
           </Field>
         ) : null}
-        {!picks && unavailable ? (
-          <Text tone="muted">{t('session.cancellation.unavailable')}</Text>
-        ) : null}
+        {!picks && unavailable ? <Text tone="muted">{whyNot}</Text> : null}
         {chosen !== undefined && choosing?.picked !== undefined ? (
           <>
             <TimeSwap old={when(chosen.startsAt)} next={when(choosing.picked.startsAt)} />

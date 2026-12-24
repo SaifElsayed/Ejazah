@@ -513,7 +513,9 @@ describe('The weekly «موعد» and the minimum', () => {
         screen.getByRole('button', { name: said(direction, 'teacher.availability.editor.add') }),
       );
       expect(
-        await screen.findAllByText(said(direction, 'teacher.makeupTimes.required.text')),
+        await screen.findAllByText(
+          said(direction, 'teacher.makeupTimes.required.length', { minutes: 60 }),
+        ),
       ).toHaveLength(1);
       expect(
         screen.getByText(said(direction, 'teacher.availability.editor.newTitle')),
@@ -521,6 +523,34 @@ describe('The weekly «موعد» and the minimum', () => {
       expect(
         await screen.findByText(said(direction, 'teacher.makeupTimes.warning', { count: 1 })),
       ).toBeTruthy();
+      await screen.unmount();
+    }
+  });
+});
+
+// 003:T156 (SRS DEC-195): the weekly time stands; the page says it has too few make-up times its length.
+describe('A weekly time longer than the make-up times', () => {
+  it('has its quiet line while the minimum is kept, and none once enough are as long', async () => {
+    listed([SAT_FREE]);
+    for (const direction of ['rtl', 'ltr'] as const) {
+      kept([WED20, SAT16, SUN18]);
+      queries.clear();
+      await renderIn(direction, withQueries(() => <Availability />)());
+      expect(
+        await screen.findByText(
+          said(direction, 'teacher.makeupTimes.shortWarning', { minutes: 60 }),
+        ),
+      ).toBeTruthy();
+      await screen.unmount();
+      kept([{ ...WED20, durationMinutes: 60 }, SAT16]);
+      queries.clear();
+      await renderIn(direction, withQueries(() => <Availability />)());
+      expect(
+        await screen.findByText(said(direction, 'teacher.availability.tabs.makeup')),
+      ).toBeTruthy();
+      expect(
+        screen.queryByText(said(direction, 'teacher.makeupTimes.shortWarning', { minutes: 60 })),
+      ).toBeNull();
       await screen.unmount();
     }
   });

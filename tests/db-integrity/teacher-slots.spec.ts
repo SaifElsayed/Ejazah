@@ -95,7 +95,7 @@ async function withMakeupTimes(teacherId: string): Promise<string> {
       teacher_user_id: teacherId,
       day_of_week: 5,
       start_time_local: startTimeLocal,
-      duration_minutes: 30,
+      duration_minutes: 60,
       timezone: 'Africa/Cairo',
     });
   }

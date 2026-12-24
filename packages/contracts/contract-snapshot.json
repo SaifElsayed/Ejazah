@@ -75,7 +75,11 @@
         "proposed",
         "refund_case"
       ],
-      "makeupTimesDeleteRefusalCause": ["makeup_time_booked", "makeup_times_minimum"],
+      "makeupTimesDeleteRefusalCause": [
+        "makeup_time_booked",
+        "makeup_times_for_weekly",
+        "makeup_times_minimum"
+      ],
       "notificationGroup": ["earlier", "last_7_days", "today"],
       "packageCreateRefusal": [
         "dollar_prices_required",
@@ -230,6 +234,7 @@
         "not_held_window_passed"
       ],
       "sessionsMoveRefusalCause": ["feature_off", "no_makeup_time", "weekly_limit"],
+      "sessionsMoveUnavailable": ["feature_off", "no_makeup_time", "too_late", "weekly_limit"],
       "sessionsPostponeRefusalCause": [
         "assessment_postponed_once",
         "enrollment_not_confirmed",
@@ -11101,6 +11106,7 @@
         "output": {
           "$": { "type": "object" },
           "$.available": { "required": true, "type": "boolean" },
+          "$.nextRequestAt": { "type": "string" },
           "$.noticeHours": { "required": true, "type": "integer" },
           "$.options": { "required": true, "type": "array" },
           "$.options[]": { "type": "object" },
@@ -11120,7 +11126,11 @@
           },
           "$.options[].timezone": { "required": true, "type": "string" },
           "$.options[].withOtherTeacher": { "type": "boolean" },
-          "$.perWeek": { "required": true, "type": "integer" }
+          "$.perWeek": { "required": true, "type": "integer" },
+          "$.unavailable": {
+            "type": "string",
+            "values": ["feature_off", "no_makeup_time", "too_late", "weekly_limit"]
+          }
         }
       },
       "sessions.cancellation.request": {

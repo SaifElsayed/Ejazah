@@ -715,13 +715,14 @@ describe('a revision or a correction owing again after a ruling’s lapse (PR #1
     },
   );
 
-  it('changes nothing on an open remedy', async () => {
-    const { service, journal } = world({
-      status: 'done',
-      remedy: { id: REMEDY, status: 'proposed' },
-      lastLapse: 'remedy_lapsed_by_ruling',
-    });
-    await service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
-    expect(moves(journal)).toEqual([]);
+  // 004:T113 (SRS DEC-196): a whole choice window from the ruling, a revision's and a correction's.
+  it('holds a proposed remedy for a whole new choice window, revision and correction', async () => {
+    const remedy = { id: REMEDY, status: 'proposed' as const };
+    const revised = world({ status: 'both_no_show', remedy });
+    await revised.service.reviseRuling(tx, ADMIN, { ...REVISE, outcome: 'teacher_no_show' });
+    expect(moves(revised.journal)).toEqual([`hold ${REMEDY}`]);
+    const corrected = world({ status: 'teacher_no_show', disputes: [], remedy });
+    await corrected.service.correctOutcome(tx, ADMIN, CORRECT);
+    expect(moves(corrected.journal)).toEqual([`hold ${REMEDY}`]);
   });
 });

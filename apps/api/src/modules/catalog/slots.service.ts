@@ -31,7 +31,8 @@
 // 003:T129 (SRS DEC-111, FR-PROFILE-4 as amended; Q-7 (a), Q-11 (a)): the make-up times.
 // - `create` reads `makeup_times_minimum` and the teacher's kept make-up times under the account's
 //   lock and the key, and refuses `CONFLICT` `makeup_times_required` while fewer are kept, before
-//   anything is written. Existing slots, packages and discovery are untouched: no other path reads
+//   anything is written. 003:T156 (SRS DEC-195): the ones counted are at least as long as the new
+//   time (`longEnough`), a make-up being its session's length. Existing slots, packages and discovery are untouched: no other path reads
 //   the minimum.
 // - A create, a move or a reactivation sharing a minute of the week with a kept make-up time is
 //   refused `SLOT_OVERLAP`, as one onto a slot is (`overlapsWeekly`, which `makeup-times.service.ts`
@@ -329,6 +330,17 @@ function slotOf(
   };
 }
 
+/**
+ * 003:T156 (SRS DEC-195): how many of the kept make-up times are at least `minutes` long, so a session
+ * of a weekly time that long is made up on them.
+ */
+export function longEnough(
+  times: readonly { readonly durationMinutes: number }[],
+  minutes: number,
+): number {
+  return times.filter(({ durationMinutes }) => durationMinutes >= minutes).length;
+}
+
 export class SlotsService implements TeacherSlots {
   readonly #store: SlotsStore;
   readonly #use: CatalogUse;
@@ -389,7 +401,8 @@ export class SlotsService implements TeacherSlots {
 
   /**
    * `teacher.slots.create`: keyed, so a retry answers the first slot (FR-106); refused while the
-   * teacher keeps fewer make-up times than `makeup_times_minimum` (003:T129, Q-7 (a)).
+   * teacher keeps fewer make-up times than `makeup_times_minimum` (003:T129, Q-7 (a)), each at least
+   * as long as the new time (T156).
    */
   create(teacherUserId: string, input: SlotsCreateInput, log: Logger): Promise<TeacherSlot> {
     const { idempotencyKey, ...slot } = input;
@@ -401,7 +414,7 @@ export class SlotsService implements TeacherSlots {
         const timezone = await this.#zoneOf(tx, teacherUserId);
         const minimum = await this.#settings.read('makeup_times_minimum', makeupTimesMinimum);
         const makeupTimes = await this.#store.keptMakeupTimesOf(tx, teacherUserId);
-        if (makeupTimes.length < minimum) {
+        if (longEnough(makeupTimes, slot.durationMinutes) < minimum) {
           throw refusal(log, { teacherUserId }, 'CONFLICT', 'makeup_times_required');
         }
         const candidate: Candidate = {

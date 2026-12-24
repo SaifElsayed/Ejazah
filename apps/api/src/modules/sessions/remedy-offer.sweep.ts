@@ -41,6 +41,9 @@
 // (Q11): `{ remedyId, sessionId, enrollmentId, action }` for an offer, `{ enrollmentId }` for a
 // completion; a postponement writes none.
 //
+// 004:T111 (SRS DEC-194): an offer tells the student on its own transaction (`makeup-notices.ts`),
+// whose after-commit list is bound here; a second run offers nothing, so it tells nothing.
+//
 // IDEMPOTENT (R-API-14). An offer is one row per session (its unique key, read again under the
 // locks); a completion is one move from `confirmed`. A second run finds nothing more to do.
 import { clockTimestamp } from '../../platform/db/db-clock.js';
@@ -54,6 +57,7 @@ import type {
   EnrollmentSide,
   EnrollmentStatus,
 } from './enrollment-side.port.js';
+import { onceCommitted } from './makeup-notices.js';
 import {
   type DueOffer,
   dueForOffer,
@@ -88,7 +92,11 @@ const CONFIRMED_ENROLLMENTS: EnrollmentPageFilter = { status: CONFIRMED };
 
 /** The sweep's reads, each on its own transaction with no lock; narrowed in a spec. */
 export interface RemedyAdvanceStore {
-  dueForOffer(tx: Transaction, after: string | undefined, limit: number): Promise<readonly DueOffer[]>;
+  dueForOffer(
+    tx: Transaction,
+    after: string | undefined,
+    limit: number,
+  ): Promise<readonly DueOffer[]>;
   frozenRemedies(
     tx: Transaction,
     after: string | undefined,
@@ -184,7 +192,9 @@ export function createRemedyAdvance({
   /** One session's offer on its own transaction, its line after the commit. */
   async function offerOne(sessionId: string, failed: string[]): Promise<Offered | null> {
     try {
-      const offered = await transactions.run((tx) => offer.offer(tx, sessionId));
+      const offered = await onceCommitted(log, (bound) =>
+        transactions.run((tx) => bound(tx, () => offer.offer(tx, sessionId))),
+      );
       if (offered !== null) offeredLine(log, offered);
       return offered;
     } catch (error: unknown) {

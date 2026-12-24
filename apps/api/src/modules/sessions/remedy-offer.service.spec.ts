@@ -154,6 +154,8 @@ const enrollments = {
 } as unknown as EnrollmentSide;
 
 let handOffs: unknown[] = [];
+let told: unknown[] = [];
+let toldAfter: string | undefined;
 
 function offerOf(change: Partial<RemedyOfferStore> = {}) {
   return createRemedyOffer({
@@ -182,6 +184,13 @@ function offerOf(change: Partial<RemedyOfferStore> = {}) {
         return reading;
       },
     },
+    // T111: the writer, each record with the last step before it.
+    notices: {
+      record: async (_tx, notice) => {
+        told.push(notice);
+        toldAfter = trace.at(-1);
+      },
+    },
     log: {
       warn: (fields: unknown, message: string) => void warnings.push({ fields, message }),
     } as unknown as NonNullable<Parameters<typeof createRemedyOffer>[0]['log']>,
@@ -191,6 +200,7 @@ function offerOf(change: Partial<RemedyOfferStore> = {}) {
 beforeEach(() => {
   trace = [];
   handOffs = [];
+  told = [];
   // The last of four Thursdays, 2026-11-26 09:00 Cairo, a Teacher-No-Show.
   session = {
     id: SESSION,
@@ -1198,24 +1208,69 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
     expect(offered).toMatchObject({ placement: 'makeup_times', proposedDate: null });
   });
 
-  it('writes nothing with none free at all, one warn line with the ids', async () => {
-    // 004:T091 (B2 (a)): a Both-No-Show's; a Teacher-No-Show's opens a case (below).
+  // 004:T112 (SRS DEC-195): a case whatever owed the make-up, recorded against nobody unless the
+  // teacher was the one absent.
+  it.each([
+    ['both absent', 'both_no_show'],
+    ['an agreed «did not happen»', 'cancelled_by_agreement'],
+  ])(
+    'after %s with none free: a case opened, no fallback against the teacher, one warn line',
+    async (_name, status) => {
+      session = { ...session, status };
+      reading = {
+        kept: 3,
+        minimum: 2,
+        postponedAssessment: false,
+        endPlacementOff: true,
+        occurrences: [occurrence('busy')],
+      };
+      expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+      expect(
+        inserted.map(({ row }) => [
+          row.status,
+          row.placement,
+          row.fallbackReason,
+          row.proposedDate,
+        ]),
+      ).toEqual([['proposed', 'makeup_times', null, null]]);
+      expect(handOffs).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+      expect(trace.slice(-2)).toEqual(['record remedy_offered', 'hand off']);
+      expect(warnings).toEqual([
+        {
+          fields: {
+            remedyId: REMEDY,
+            sessionId: SESSION,
+            enrollmentId: ENROLLMENT,
+            teacherUserId: TEACHER,
+            reason: 'no_free_makeup_time',
+          },
+          message: 'A remedy found no free make-up time and went to a case',
+        },
+      ]);
+    },
+  );
+
+  it('a held remedy whose ruling still owes, none free: the same row handed to the case (004:T112)', async () => {
     session = { ...session, status: 'both_no_show' };
+    existing = { id: REMEDY, status: 'held', kind: 'makeup', caseId: null };
     reading = {
       kept: 3,
       minimum: 2,
       postponedAssessment: false,
       endPlacementOff: true,
-      occurrences: [occurrence('busy')],
+      occurrences: [],
     };
     expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
+    expect(reoffered.map(({ remedyId }) => remedyId)).toEqual([REMEDY]);
+    expect(handOffs).toEqual([{ remedyId: REMEDY, reason: 'no_free_makeup_time' }]);
+  });
+
+  it('a postponed assessment’s with none free still writes nothing and opens no case (004:T112)', async () => {
+    session = { ...session, status: 'postponed' };
+    reading = { kept: 3, minimum: 2, postponedAssessment: true, occurrences: [occurrence('busy')] };
+    expect(await offerOf().offerLocked(tx, SESSION)).toBeNull();
     expect(inserted).toEqual([]);
-    expect(warnings).toEqual([
-      {
-        fields: { sessionId: SESSION, enrollmentId: ENROLLMENT, reason: 'no_free_makeup_time' },
-        message: 'A remedy offer found no free make-up time and placed none',
-      },
-    ]);
+    expect(handOffs).toEqual([]);
   });
 
   // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): after a Teacher-No-Show with no free
@@ -1247,7 +1302,7 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
           teacherUserId: TEACHER,
           reason: 'teacher_absent_none_free',
         },
-        message: 'A remedy after a teacher’s absence found no free make-up time and went to a case',
+        message: 'A remedy found no free make-up time and went to a case',
       },
     ]);
   });
@@ -1301,5 +1356,55 @@ describe('remedy offer: the placement at the package’s end turned off (004:T09
     };
     expect(await offerOf().recheck(tx, SESSION)).toEqual({ outcome: 'kept' });
     expect(switched).toEqual([]);
+  });
+});
+
+// 004:T111 (SRS DEC-194): the student is told a make-up is theirs to choose, once per act.
+describe('the push of an offer (T111)', () => {
+  const FREE_ONE = {
+    kept: 2,
+    minimum: 2,
+    postponedAssessment: false,
+    occurrences: [{ state: 'free' }],
+  } as unknown as typeof reading;
+
+  it('one makeup_proposed to the student, the session the one owed, after the offer is written', async () => {
+    reading = FREE_ONE;
+    await offerOf().offer({} as Transaction, SESSION);
+    expect(told).toEqual([
+      {
+        userId: STUDENT,
+        type: 'makeup_proposed',
+        payload: { sessionId: SESSION, enrollmentId: ENROLLMENT },
+      },
+    ]);
+    expect(toldAfter).toBe('record remedy_offered');
+  });
+
+  it('several sessions offered on one transaction: the first alone is told; another transaction tells again', async () => {
+    reading = FREE_ONE;
+    const offer = offerOf();
+    const act = {} as Transaction;
+    await offer.offerLocked(act, SESSION);
+    await offer.offerLocked(act, SESSION);
+    expect(told).toHaveLength(1);
+    await offer.offerLocked({} as Transaction, SESSION);
+    expect(told).toHaveLength(2);
+  });
+
+  it('a remedy handed to a case, or nothing owed, tells nobody', async () => {
+    reading = { ...FREE_ONE, occurrences: [], endPlacementOff: true };
+    await offerOf().offer({} as Transaction, SESSION);
+    expect(handOffs).toHaveLength(1);
+    session = { ...session!, status: 'done' };
+    await offerOf().offer({} as Transaction, SESSION);
+    expect(told).toEqual([]);
+  });
+
+  it('a postponed assessment’s make-up brings no push to choose it', async () => {
+    reading = { ...FREE_ONE, postponedAssessment: true };
+    session = { ...session!, status: 'postponed' };
+    expect(await offerOf().offer({} as Transaction, SESSION)).not.toBeNull();
+    expect(told).toEqual([]);
   });
 });

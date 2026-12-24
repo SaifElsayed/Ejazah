@@ -39,7 +39,9 @@ import {
   createCompletion,
   createDisputeResolution,
   disputeResolutionStore,
+  remedyAdvanceStore,
 } from '../../apps/api/src/modules/sessions/index.js';
+import { advanceRemedies } from '../../apps/api/src/jobs/advance-remedies.js';
 import { isDeadlock } from '../../apps/api/src/platform/db/db-errors.js';
 import {
   closeDatabase,
@@ -57,6 +59,7 @@ import {
 } from '../../apps/api/src/platform/live/live-publisher.js';
 import type { Logger } from '../../apps/api/src/platform/logging/logger.js';
 import type { SettingsReader } from '../../apps/api/src/platform/settings/settings-reader.js';
+import { addDays, addHours, addMinutes } from '../../packages/time/src/index.js';
 import {
   connectAsApplication,
   type Db,
@@ -77,6 +80,14 @@ const SETTINGS: Readonly<Record<string, number>> = {
   admin_list_page_size: 50,
   slot_release_buffer_weeks: 0,
   first_session_lead_hours: 24,
+  // 004:T113: what the sweep's fresh offer reads.
+  makeup_choice_window_days: 7,
+  makeup_counter_answer_hours: 72,
+  makeup_times_minimum: 2,
+  makeup_time_horizon_days: 14,
+  makeup_end_placement_enabled: 1,
+  slot_hold_ttl_minutes: 10,
+  slot_hold_grace_minutes: 5,
 };
 const settings: SettingsReader = {
   read: async (key, schema) => {
@@ -489,6 +500,97 @@ describe('disputes.resolve over the real tables (R-308, FR-422)', () => {
       ahead: 'scheduled',
     });
   });
+});
+
+// ---------------------------------------------------------------------------------------------
+// 004:T113 (SRS DEC-196, FR-MAKEUP-4): the student chooses after the ruling.
+// ---------------------------------------------------------------------------------------------
+
+describe('a make-up offered before the dispute, the ruling after its choice window (T113)', () => {
+  /** `advance-remedies` as `worker.ts` builds it, over this world's session only. */
+  const sweep = (w: World, remedyId: string) =>
+    advanceRemedies({
+      database,
+      settings,
+      enrollments: enrollmentSide,
+      completion: createCompletion({ enrollments: enrollmentSide, settings }),
+      log: SILENT,
+      store: {
+        ...remedyAdvanceStore,
+        dueForOffer: async () => [],
+        makeupTimesRemedies: async () => [],
+        enrollmentsSettledAmong: async () => [],
+        pendingCounters: async () => [],
+        frozenRemedies: async (tx, after, limit) =>
+          (await remedyAdvanceStore.frozenRemedies(tx, after, 100_000))
+            .filter(({ sessionId }) => sessionId === w.sessionId)
+            .slice(0, limit),
+        choiceWindowsEnded: async (tx, at, after, limit) =>
+          (await remedyAdvanceStore.choiceWindowsEnded(tx, at, after, 100_000))
+            .filter((id) => id === remedyId)
+            .slice(0, limit),
+      },
+    });
+
+  const remedyRow = async (id: string) => {
+    const { rows } = await db.query<{
+      status: string;
+      offered_at: Date;
+      choice_closes_at: Date;
+      counter_slot_id: string | null;
+    }>(
+      `SELECT status::text, offered_at, choice_closes_at, counter_slot_id
+         FROM session_remedies WHERE id = $1::uuid`,
+      [id],
+    );
+    const [row] = rows;
+    if (row === undefined) throw new Error('the probe’s remedy is not there');
+    return row;
+  };
+
+  it.each(['proposed', 'counter_proposed'])(
+    'a %s one: the next run books nothing, the student has seven whole days from the ruling',
+    async (status) => {
+      const w = await world();
+      const offeredAt = new Date(addDays(new Date(), -12));
+      const remedyId = await insertRow(db, 'session_remedies', {
+        session_id: w.sessionId,
+        kind: 'makeup',
+        status,
+        offered_at: offeredAt.toISOString(),
+        choice_closes_at: addDays(offeredAt, 7),
+        snapshot_answer_window_hours: 72,
+        snapshot_first_session_lead_hours: 24,
+        proposed_date: '2030-01-13',
+        ...(status === 'proposed'
+          ? {}
+          : {
+              counter_slot_id: w.mondaySlotId,
+              counter_date: '2030-01-14',
+              counter_start_time_local: '18:00',
+              counter_timezone: 'Africa/Cairo',
+              counter_proposed_at: addHours(offeredAt, 1),
+            }),
+      });
+      const before = new Date();
+      await run('ruling', resolve(w, { resolution: 'upheld' }));
+      expect(await remedyRow(remedyId)).toMatchObject({ status: 'held', counter_slot_id: null });
+
+      await sweep(w, remedyId).handle({});
+      const offered = await remedyRow(remedyId);
+      expect(offered.status).toBe('proposed');
+      // The database's clock against this process's: a minute between them is let pass.
+      expect(offered.choice_closes_at.getTime()).toBeGreaterThan(
+        new Date(addDays(new Date(addMinutes(before, -1)), 7)).getTime(),
+      );
+      const booked = () => database.session.count({ where: { makeupForSessionId: w.sessionId } });
+      expect(await booked()).toBe(0);
+      // A minute later: the same offer, still nothing booked.
+      await sweep(w, remedyId).handle({});
+      expect(await remedyRow(remedyId)).toEqual(offered);
+      expect(await booked()).toBe(0);
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------------------------
