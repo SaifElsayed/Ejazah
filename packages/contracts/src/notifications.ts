@@ -62,7 +62,7 @@ export const notificationMove = z.object({
 /** 002:T248: the package a `payment_confirmed` row is about; absent for a programme. */
 export const notificationPurchase = z.object({
   sessionCount: z.int().positive(),
-  /** Its weekly times: «كل يوم السبت» is true of one only. */
+  /** Its weekly times: «كل يوم سبت» is true of one only. */
   weeklyTimes: z.int().positive(),
   /** The first session's time, which gives the weekday, the hour and the date. */
   firstSessionStartsAt: z.iso.datetime().optional(),

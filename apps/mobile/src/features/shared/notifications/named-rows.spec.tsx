@@ -209,7 +209,7 @@ describe('the payments, the offer and the name (002:T248)', () => {
       read(item('payment_confirmed', { person: TEACHER, purchase }));
     expect(await paid({ sessionCount: 8, weeklyTimes: 1, firstSessionStartsAt: first })).toEqual([
       'تم تأكيد الدفع',
-      'مسار الحفظ · 8 حلقات · كل يوم السبت 6:00 م من 12 ديسمبر',
+      'مسار الحفظ · 8 حلقات · كل يوم سبت 6:00 م من 12 ديسمبر',
     ]);
     expect((await paid({ sessionCount: 8, weeklyTimes: 2, firstSessionStartsAt: first }))[1]).toBe(
       'مسار الحفظ · 8 حلقات · أول حلقة السبت، 12 ديسمبر 6:00 م',

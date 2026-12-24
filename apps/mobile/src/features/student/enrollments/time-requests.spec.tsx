@@ -27,6 +27,7 @@ import {
   formatMoney,
   formatTime,
   formatWallClock,
+  formatEachWeekday,
   formatWeekday,
 } from '../../../lib/formatters';
 import { apiError, fakeApi, type Procedure } from '../../shared/__tests__/api-double';
@@ -143,7 +144,7 @@ const weekLabel = (direction: Direction, of: { dayOfWeek: number; startTimeLocal
 const weeklyLine = (of: { dayOfWeek: number; startTimeLocal: string }) =>
   // 002:T266 (P91): both on one clock, so no city.
   ar('common.time.weeklySlot', {
-    weekday: formatWeekday(of.dayOfWeek, 'ar'),
+    weekday: formatEachWeekday(of.dayOfWeek, 'ar'),
     time: formatWallClock(of.startTimeLocal, 'ar'),
   });
 const button = (direction: Direction, key: MessageKey) =>
@@ -643,7 +644,7 @@ describe('«الشهر القادم» (006:T043; FR-778 to FR-781, §C2)', () =>
 describe('the enrollment’s times and the swap (006:T043; Q-f1, Q-f5)', () => {
   const weeklyOf = (direction: Direction, of: { dayOfWeek: number; startTimeLocal: string }) =>
     said(direction, 'common.time.weeklySlot', {
-      weekday: formatWeekday(of.dayOfWeek, localeOf(direction)),
+      weekday: formatEachWeekday(of.dayOfWeek, localeOf(direction)),
       time: formatWallClock(of.startTimeLocal, localeOf(direction)),
     });
   const withTimes = () =>

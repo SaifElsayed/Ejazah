@@ -187,7 +187,7 @@ export function useRowWords(item: NotificationItem, zone: string, now: Date): Ro
             ? t('notifications.items.paymentConfirmed.body', {
                 subject,
                 sessions,
-                weekday: format.weekday(weekdayIn(first, zone)),
+                weekday: format.eachWeekday(weekdayIn(first, zone)),
                 time: format.time(first, zone),
                 date: format.date(first, zone),
               })

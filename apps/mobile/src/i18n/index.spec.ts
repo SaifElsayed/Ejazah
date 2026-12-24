@@ -25,6 +25,7 @@ import {
   useT,
 } from './index';
 import { unmarked } from '../design/primitives/__tests__/harness';
+import { formatEachWeekday } from '../lib/formatters';
 import ar from './ar.json';
 
 // T201: the phone's language and the choice kept on it, as each spec sets them.
@@ -217,14 +218,18 @@ describe('t: the catalogue is the only source', () => {
   });
 });
 
-describe('t: a weekly time in Arabic (B31, decided 2026-11-04)', () => {
-  it('says «كل يوم الأربعاء», since the weekday formatter gives the name with its article', () => {
-    // `format.weekday` answers «الأربعاء»; «كل الأربعاء» is not Arabic, «كل يوم الأربعاء» is.
+describe('t: a weekly time in Arabic (B31; 002:T288, the owner’s word of 2026-12-24)', () => {
+  it('says «كل يوم أربعاء», the day without its article', () => {
+    // `format.weekday` answers «الأربعاء», `format.eachWeekday` «أربعاء», which every such line takes.
     const bare = allKeys().filter((key) => /كل \{(weekday|day)\}/u.test(translateRaw(key)));
     expect(bare).toEqual([]);
     expect(
-      t('student.enrollmentDetail.weekly', { weekday: 'الأربعاء', time: '9:00', city: 'القاهرة' }),
-    ).toContain('كل يوم ⁨الأربعاء⁩');
+      t('student.enrollmentDetail.weekly', {
+        weekday: formatEachWeekday(3, 'ar'),
+        time: '9:00',
+        city: 'القاهرة',
+      }),
+    ).toContain('كل يوم ⁨أربعاء⁩');
   });
 });
 

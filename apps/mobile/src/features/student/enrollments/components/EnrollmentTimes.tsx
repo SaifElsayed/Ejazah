@@ -142,7 +142,7 @@ function OldTimeSessions({
 }
 
 /**
- * «كل يوم الأحد 8:00 م»: from a session to come in each zone, else the teacher's; its city beside it
+ * «كل يوم أحد 8:00 م»: from a session to come in each zone, else the teacher's; its city beside it
  * only while the two clocks differ (002:T266, P91).
  */
 function WeeklyLine({
@@ -161,7 +161,7 @@ function WeeklyLine({
   const format = useFormatters();
   if (session !== undefined) return <WeeklySlot session={session} zone={zone} tone="muted" />;
   const slot = {
-    weekday: format.weekday(time.dayOfWeek),
+    weekday: format.eachWeekday(time.dayOfWeek),
     time: format.wallClock(time.startTimeLocal),
   };
   const differs =
@@ -195,7 +195,7 @@ export function WeeklySlot({
   const zones = zonesShown(session.startsAt, zone, session.timezone);
   return zones.map((shownIn) => {
     const slot = {
-      weekday: format.weekday(weekdayIn(session.startsAt, shownIn)),
+      weekday: format.eachWeekday(weekdayIn(session.startsAt, shownIn)),
       time: format.time(session.startsAt, shownIn),
     };
     return (

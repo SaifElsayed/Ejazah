@@ -22,6 +22,7 @@ import {
   formatStudentPrice,
   formatTime,
   formatWallClock,
+  formatEachWeekday,
   formatWeekday,
   utcOffset,
   formatWeekdayDate,
@@ -85,6 +86,20 @@ describe('formatters', () => {
     expect(formatWeekday(1, 'en')).toBe('Monday');
     expect(formatWeekday(5, 'en')).toBe('Friday');
     expect(() => formatWeekday(7, 'ar')).toThrow(RangeError);
+  });
+
+  it('002:T288: writes the day after «كل يوم» without its article', () => {
+    expect([0, 1, 2, 3, 4, 5, 6].map((day) => formatEachWeekday(day, 'ar'))).toEqual([
+      'أحد',
+      'اثنين',
+      'ثلاثاء',
+      'أربعاء',
+      'خميس',
+      'جمعة',
+      'سبت',
+    ]);
+    expect(formatEachWeekday(0, 'en')).toBe('Sunday');
+    expect(() => formatEachWeekday(7, 'ar')).toThrow(RangeError);
   });
 
   it('formats a wall-clock time of no zone as the boards draw it (T022)', () => {
