@@ -128,11 +128,12 @@ import type { RequesterGender } from '../../platform/guards/requester-gender.js'
 import type { IdempotencyService } from '../../platform/idempotency/idempotency.service.js';
 import { assessmentPriceUsdCents, programmeEnabled } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import type {
-  CountryClaim,
-  CountryDiscountsPort,
-  PricingCountryPort,
-  RatesInForcePort,
+import {
+  type CountryClaim,
+  type CountryDiscountsPort,
+  EGYPT,
+  type PricingCountryPort,
+  type RatesInForcePort,
 } from '../pricing/index.js';
 import type { CatalogUse, PackageEnrollmentCounts } from './catalog-use.port.js';
 import { egpFeeOf } from './packages.egp-view.js';
@@ -179,11 +180,16 @@ export const ASSESSMENT_DURATION_SETTING = 'assessment_duration_minutes';
 /**
  * 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; the owner's Q-12 (a)): each track's assessment fee,
  * whole US cents, 0 unset: the ijazah track's the key above, recitation's its own (§3.14's row of
- * 2026-12-01). A free offer is not turned on, and no free assessment booked, while it is 0.
+ * 2026-12-01). 006:T085 (SRS DEC-204): one in Egypt, and those two in every other country.
  */
-export const ASSESSMENT_PRICE_SETTINGS: Readonly<Record<PackageTrack, string>> = {
-  ijazah_track: ASSESSMENT_PRICE_SETTING,
-  recitation: 'recitation_assessment_price_usd_cents',
+export const ASSESSMENT_PRICE_SETTINGS: Readonly<
+  Record<PackageTrack, { readonly egypt: string; readonly abroad: string }>
+> = {
+  ijazah_track: { egypt: 'assessment_price_egypt_usd_cents', abroad: ASSESSMENT_PRICE_SETTING },
+  recitation: {
+    egypt: 'recitation_assessment_price_egypt_usd_cents',
+    abroad: 'recitation_assessment_price_usd_cents',
+  },
 };
 
 /** 006:T028 (SRS §3.14 :793, DEC-116): each track's assessment length, 30, 45 or 60 minutes. */
@@ -192,12 +198,46 @@ export const ASSESSMENT_DURATION_SETTINGS: Readonly<Record<PackageTrack, string>
   recitation: 'recitation_assessment_duration_minutes',
 };
 
-/** 006:T025 and T026: the track's assessment fee, read at each call; 0 while unset. */
-export async function assessmentFeeOf(
+/** 006:T085 (SRS DEC-204): a track's assessment fees, a Student's in Egypt and any other's. */
+export interface AssessmentFees {
+  readonly egypt_usd_cents: UsdCents;
+  readonly abroad_usd_cents: UsdCents;
+}
+
+/**
+ * 006:T025 and T026: the track's assessment fees, read at each call; null while either is unset
+ * (006:T085): the track is then closed in every country, and nobody is shown a fee of nothing.
+ */
+export async function assessmentFeesOf(
   settings: SettingsReader,
   track: PackageTrack,
+): Promise<AssessmentFees | null> {
+  const { egypt, abroad } = ASSESSMENT_PRICE_SETTINGS[track];
+  const [egypt_usd_cents, abroad_usd_cents] = await Promise.all([
+    settings.read(egypt, assessmentPriceUsdCents),
+    settings.read(abroad, assessmentPriceUsdCents),
+  ]);
+  return egypt_usd_cents === 0 || abroad_usd_cents === 0
+    ? null
+    : {
+        egypt_usd_cents: usdCents(egypt_usd_cents),
+        abroad_usd_cents: usdCents(abroad_usd_cents),
+      };
+}
+
+/** 006:T085: the fee in `country`; where none is known, that of every country but Egypt. */
+export function feeInCountryOf(fees: AssessmentFees, country: string | null): UsdCents {
+  return country === EGYPT ? fees.egypt_usd_cents : fees.abroad_usd_cents;
+}
+
+/** 006:T085: the track's fee in `country` now, 0 while the track's fees are unset. */
+export async function assessmentFeeNow(
+  settings: SettingsReader,
+  track: PackageTrack,
+  country: string | null,
 ): Promise<UsdCents> {
-  return usdCents(await settings.read(ASSESSMENT_PRICE_SETTINGS[track], assessmentPriceUsdCents));
+  const fees = await assessmentFeesOf(settings, track);
+  return fees === null ? usdCents(0) : feeInCountryOf(fees, country);
 }
 
 /**
@@ -209,9 +249,10 @@ export async function assessmentFeeOf(
 export type ProgrammeAvailability =
   | {
       readonly open: true;
+      /** The fee in Egypt, in pounds: what a hold with no country is read at. */
       readonly assessmentPrice_piasters: Piasters;
-      /** 006:T060: the fee as it is set, which a quote is priced from. */
-      readonly assessmentPrice_usd_cents?: UsdCents;
+      /** 006:T060: the fees as they are set, one of which a quote is priced from (006:T085). */
+      readonly assessmentFees?: AssessmentFees;
       readonly assessmentDurationMinutes: SessionLengthMinutes;
     }
   | { readonly open: false; readonly refusal: ProgrammeStartRefusal };
@@ -228,12 +269,12 @@ export async function programmeAvailabilityOf(
   settings: SettingsReader,
   track: PackageTrack = 'ijazah_track',
 ): Promise<ProgrammeAvailability> {
-  const assessment_usd_cents = await assessmentFeeOf(settings, track);
-  if (assessment_usd_cents === 0) return { open: false, refusal: 'assessment_fee_unset' };
+  const assessmentFees = await assessmentFeesOf(settings, track);
+  if (assessmentFees === null) return { open: false, refusal: 'assessment_fee_unset' };
   return {
     open: true,
-    assessmentPrice_piasters: await egpFeeOf(assessment_usd_cents),
-    assessmentPrice_usd_cents: assessment_usd_cents,
+    assessmentPrice_piasters: await egpFeeOf(assessmentFees.egypt_usd_cents),
+    assessmentFees,
     assessmentDurationMinutes: await settings.read(
       ASSESSMENT_DURATION_SETTINGS[track],
       sessionLengthMinutes,
@@ -751,9 +792,9 @@ export class PackagesService {
     return switchOnOf(this.#settings, track);
   }
 
-  /** 006:T004 (Q-5 (a)): whether the track's assessment price is set, above 0 (006:T028). */
+  /** 006:T004 (Q-5 (a)): whether the track's assessment fees are set, above 0 (006:T028, T085). */
   async #feeSet(track: PackageTrack): Promise<boolean> {
-    return (await assessmentFeeOf(this.#settings, track)) > 0;
+    return (await assessmentFeesOf(this.#settings, track)) !== null;
   }
 
   /**

@@ -17,8 +17,10 @@ bindEgpView({
 });
 
 const STORED: Record<string, unknown> = {
+  assessment_price_egypt_usd_cents: 300,
   assessment_price_usd_cents: 300,
   assessment_duration_minutes: 60,
+  recitation_assessment_price_egypt_usd_cents: 150,
   recitation_assessment_price_usd_cents: 150,
   recitation_assessment_duration_minutes: 30,
   slot_hold_ttl_minutes: 15,

@@ -17,14 +17,17 @@ export interface AskedCountry {
   readonly claim: CountryClaim | null;
 }
 
-/** `fees` in US cents, each track's; every country asked answers `country`. */
+/** `fees` in US cents, each track's, and Egypt's where it differs; every country asked answers `country`. */
 export function checkoutPricesStandIn(
   fees: { readonly ijazah_track: number; readonly recitation: number },
   country: PricingCountryAnswer,
+  egypt = fees,
 ): CheckoutPrices & { readonly asked: AskedCountry[] } {
   const asked: AskedCountry[] = [];
   const values: Readonly<Record<string, number>> = {
+    assessment_price_egypt_usd_cents: egypt.ijazah_track,
     assessment_price_usd_cents: fees.ijazah_track,
+    recitation_assessment_price_egypt_usd_cents: egypt.recitation,
     recitation_assessment_price_usd_cents: fees.recitation,
     assessment_teacher_share_percent: 0,
   };

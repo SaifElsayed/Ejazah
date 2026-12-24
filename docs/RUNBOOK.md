@@ -638,9 +638,12 @@ T066; ADR 0031) — in this order, on each database:
    force, and the Lebanese, Syrian and Yemeni ones are near the market's. A
    reference rate far from it is set by hand there, with a reason. A currency
    with no rate cannot be paid in, and with none for the pound none can.
-5. **The fees.** In the settings, `assessment_price_usd_cents` and
-   `recitation_assessment_price_usd_cents`, in US cents. At 0 a track is not
-   offered. Teachers then type their packages' prices in dollars and make them
+5. **The fees.** In the settings, two a track, in US cents: Egypt's
+   (`assessment_price_egypt_usd_cents`,
+   `recitation_assessment_price_egypt_usd_cents`) and every other country's
+   (`assessment_price_usd_cents`, `recitation_assessment_price_usd_cents`).
+   Egypt's discount (6) is taken off its fee too. While either of a track's
+   two is 0 the track is not offered. Teachers then type their packages' prices in dollars and make them
    active again.
 6. **Egypt's discount.** Check that it reads 50%, borne by the teacher and the
    platform, with no end, and enabled.

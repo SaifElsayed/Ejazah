@@ -153,7 +153,9 @@ describe('bookAgainOpenAmong: which teachers the student may book again (006:T05
   const ON = {
     book_again_enabled: 1,
     ijazah_book_again_enabled: 1,
+    recitation_assessment_price_egypt_usd_cents: 400,
     recitation_assessment_price_usd_cents: 400,
+    assessment_price_egypt_usd_cents: 600,
     assessment_price_usd_cents: 600,
     recitation_assessment_duration_minutes: 30,
     assessment_duration_minutes: 45,

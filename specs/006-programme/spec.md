@@ -588,6 +588,7 @@ the refusal while the recitation path stays open.
   > *(Amended 2026-12-01, DEC-116.)* The fee and the length are per track: the two existing settings are the ijazah
   > track's, and the recitation track has its own (§3.14).
   *(Amended 2026-12-15, SRS DEC-148: the fees are typed in US dollars and the student reads their own currency, FR-804, FR-807.)*
+  *(Amended 2026-12-24, SRS DEC-204: each track has two fees, for a student in Egypt and for one in any other country, by the country the booking is priced in; the fee is unset while either of the two is. `006:` T085.)*
 - **FR-704a**: The package editor's average price (DEC-88) MUST be shown per length on the ijazah track, beside each of
   the three prices, over the other teachers' ijazah-track prices for that length.
   *(Amended 2026-12-15, SRS DEC-148: the prices and the average are in US dollars, with the equivalent in the teacher's own currency, FR-804.)*
@@ -1249,6 +1250,7 @@ The worked numbers use $5 a session, a $3 fee, 40 sessions, 4 a month, and 50 EG
   old EGP prices is inactive until its teacher types dollar ones. While typing, the teacher MUST read the share each
   price brings, in EGP: one amount, and another for each country whose discount the teacher shares ($5: about 175 EGP,
   and about 87.50 from a student in Egypt) (`006:` T058).
+  *(Amended 2026-12-24, SRS DEC-204: two assessment fees a track, Egypt's and every other country's; `006:` T085.)*
 - **FR-805**: The server MUST take each request's pricing country from the administrator's own country for that user,
   else from the Play country the app sends, else none, and MUST keep it on the hold and the quote only. With none, or
   one that is off, has no rate or has a currency the gateway cannot charge, it MUST refuse a hold, a paid or free

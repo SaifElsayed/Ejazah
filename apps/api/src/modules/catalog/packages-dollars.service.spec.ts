@@ -50,6 +50,7 @@ const settings: SettingsReader = {
       {
         recitation_programme_enabled: 1,
         programme_enabled: 1,
+        recitation_assessment_price_egypt_usd_cents: 300,
         recitation_assessment_price_usd_cents: 300,
         price_average_min_teachers: 2,
       }[key],

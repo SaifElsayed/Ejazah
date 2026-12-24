@@ -168,7 +168,8 @@ export const signInApprovalSeconds = z
 
 /**
  * `assessment_price_usd_cents` (006:T054; SRS §3.14, DEC-148; before it in piasters, 006:T002): the
- * assessment's fee in whole US cents, 0 while an Administrator has not set it.
+ * assessment's fee in whole US cents, 0 while an Administrator has not set it. 006:T085 (DEC-204): each
+ * of a track's two, Egypt's and every other country's.
  */
 export const assessmentPriceUsdCents = z.int().nonnegative();
 
@@ -960,6 +961,15 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
   ),
+  // 006:T085 (SRS DEC-204): Egypt's own; the key after it is every other country's.
+  assessment_price_egypt_usd_cents: whole(
+    assessmentPriceUsdCents,
+    'usd_cents',
+    'booking',
+    "Programme: the assessment's fee in Egypt, ijazah track (US cents)",
+    0,
+    { min: 0 },
+  ),
   assessment_price_usd_cents: whole(
     assessmentPriceUsdCents,
     'usd_cents',
@@ -1063,6 +1073,14 @@ export const SETTINGS_REGISTRY: Readonly<Record<string, SettingEntry>> = {
     'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
     1,
     { min: 0, max: PROGRAMME_ENABLED_MAX },
+  ),
+  recitation_assessment_price_egypt_usd_cents: whole(
+    assessmentPriceUsdCents,
+    'usd_cents',
+    'booking',
+    "Programme (recitation): the assessment's fee in Egypt (US cents)",
+    0,
+    { min: 0 },
   ),
   recitation_assessment_price_usd_cents: whole(
     assessmentPriceUsdCents,

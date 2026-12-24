@@ -60,7 +60,9 @@ const settings: SettingsReader = {
     schema.parse(
       (
         {
+          assessment_price_egypt_usd_cents: 1_000,
           assessment_price_usd_cents: 1_000,
+          recitation_assessment_price_egypt_usd_cents: 600,
           recitation_assessment_price_usd_cents: 600,
           free_assessment_count_ijazah: 1,
           free_assessment_every_days_ijazah: 1,

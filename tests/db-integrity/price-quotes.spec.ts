@@ -110,8 +110,10 @@ const SETTINGS: Record<string, unknown> = {
   programme_enabled: 1,
   recitation_programme_enabled: 1,
   multiple_weekly_times_enabled: 1,
+  assessment_price_egypt_usd_cents: 300,
   assessment_price_usd_cents: 300,
   assessment_duration_minutes: 30,
+  recitation_assessment_price_egypt_usd_cents: 300,
   recitation_assessment_price_usd_cents: 300,
   recitation_assessment_duration_minutes: 30,
   programme_offer_hours: 24,
@@ -1033,7 +1035,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
       idempotencyKey: `quote-hold-${randomUUID()}`,
     });
     const { sessionCount, sessionDurationMinutes, track } = summary;
-    return { student, holdId, quoted: { sessionCount, sessionDurationMinutes, track } };
+    return { student, holdId, summary, quoted: { sessionCount, sessionDurationMinutes, track } };
   }
 
   it('freezes 75 EGP in Egypt, and the order is of it', async () => {
@@ -1051,6 +1053,72 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
     expect(orders.map((asked) => asked.slice(1, 3))).toEqual([[7_500, 'EGP']]);
   });
 
+  // 006:T085 (SRS DEC-204): $3 in Egypt, whose 50 % stands, and $10 in every other country.
+  it.each([
+    ['EG', 300, { currency: 'EGP', amount_minor: 7_500 }, 7_500],
+    ['SA', 1_000, { currency: 'SAR', amount_minor: 3_800 }, 50_667],
+    ['KW', 1_000, { currency: 'KWD', amount_minor: 3_100 }, 50_489],
+  ] as const)(
+    'one hold in %s is quoted, charged and frozen at its own country’s fee',
+    async (country, unit_usd_cents, price, price_piasters) => {
+      const before = { ...SETTINGS };
+      Object.assign(SETTINGS, {
+        assessment_price_egypt_usd_cents: 300,
+        assessment_price_usd_cents: 1_000,
+      });
+      orders.length = 0;
+      try {
+        const { student, holdId, quoted, summary } = await held(country);
+        expect(summary).toMatchObject({ price, price_piasters });
+        const pay = (seen: MoneyAmount) =>
+          checkout().pay(student, {
+            holdId,
+            quoted: { ...quoted, price_piasters, price: seen },
+            idempotencyKey: `quote-pay-${randomUUID()}`,
+          });
+        // The other fee, were it sent as the one seen, is refused and nothing is ordered.
+        const other = { ...price, amount_minor: price.amount_minor + 100 };
+        expect(await causeOf(pay(other))).toMatch(/^SUMMARY_CHANGED/);
+        expect(orders).toEqual([]);
+        const { enrollmentId } = await pay(price);
+        expect(orders.map((asked) => asked.slice(1, 3))).toEqual([
+          [price.amount_minor, price.currency],
+        ]);
+        expect(await run((tx) => quotes.quoteOf(tx, enrollmentId, 'assessment'))).toMatchObject({
+          country,
+          unit_usd_cents,
+          total: price,
+        });
+        // A fee changed afterwards leaves what was paid as it was.
+        Object.assign(SETTINGS, {
+          assessment_price_egypt_usd_cents: 900,
+          assessment_price_usd_cents: 900,
+        });
+        expect(await run((tx) => quotes.quoteOf(tx, enrollmentId, 'assessment'))).toMatchObject({
+          unit_usd_cents,
+          total: price,
+        });
+      } finally {
+        Object.assign(SETTINGS, before);
+      }
+    },
+  );
+
+  it.each([
+    ['Egypt’s', { assessment_price_egypt_usd_cents: 0 }],
+    ['the other countries’', { assessment_price_usd_cents: 0 }],
+  ])('no assessment is held in any country while %s fee alone is unset', async (_, unset) => {
+    const before = { ...SETTINGS };
+    Object.assign(SETTINGS, unset);
+    try {
+      for (const country of ['EG', 'SA']) {
+        expect(await causeOf(held(country))).toMatch(/assessment_fee_unset/);
+      }
+    } finally {
+      Object.assign(SETTINGS, before);
+    }
+  });
+
   // The owner's «أ» of 2026-12-15: each track's own fee and length, from the times offered to the order.
   it.each([
     ['the ijazah track dearer and longer', { fee: 800, minutes: 60 }],
@@ -1058,6 +1126,7 @@ describe('«ادفع» on the assessment (FR-807, FR-814)', () => {
   ])('a recitation package is its own track’s throughout: %s', async (_, ijazah) => {
     const before = { ...SETTINGS };
     Object.assign(SETTINGS, {
+      assessment_price_egypt_usd_cents: ijazah.fee,
       assessment_price_usd_cents: ijazah.fee,
       assessment_duration_minutes: ijazah.minutes,
     });

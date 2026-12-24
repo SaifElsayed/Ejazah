@@ -132,7 +132,6 @@ import {
   piasters,
   programmeMonthCount,
   type ProgrammeOfferAmounts,
-  type UsdCents,
 } from '@ijazah/money';
 import {
   addDays,
@@ -167,6 +166,7 @@ import {
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import type { Transactions } from '../../platform/db/transaction.repository.js';
 import {
+  type AssessmentFees,
   type BookablePackage,
   type PackageRow,
   priceForLength,
@@ -400,8 +400,8 @@ export interface BookingTerms {
 /** The terms and the price the order is created at. */
 export interface PurchaseTerms extends BookingTerms {
   readonly price_piasters: Piasters;
-  /** 006:T060: the assessment's fee as it is set, which its quote is priced from. */
-  readonly price_usd_cents?: UsdCents;
+  /** 006:T060: the assessment's fees as they are set, one of which its quote is priced from. */
+  readonly fees?: AssessmentFees;
   /** 006:T060 (FR-808): the fee in the hold's country now, where one priced it. */
   readonly priced?: PricedAmounts;
 }
@@ -421,9 +421,7 @@ async function assessmentOf(
     sessionCount: 1,
     sessionDurationMinutes: availability.assessmentDurationMinutes,
     price_piasters: availability.assessmentPrice_piasters,
-    ...(availability.assessmentPrice_usd_cents === undefined
-      ? {}
-      : { price_usd_cents: availability.assessmentPrice_usd_cents }),
+    ...(availability.assessmentFees === undefined ? {} : { fees: availability.assessmentFees }),
   };
 }
 

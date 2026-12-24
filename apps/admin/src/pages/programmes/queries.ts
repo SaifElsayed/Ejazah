@@ -167,8 +167,9 @@ export interface FreeOfferNumbersNow {
   readonly count?: number;
   readonly everyDays?: number;
   readonly dailyCap?: number;
-  /** In US dollars, as the administrator types it (DEC-148). */
-  readonly price_usd_cents?: UsdCents;
+  /** In US dollars, as the administrator types them (DEC-148): Egypt's and the others' (DEC-204). */
+  readonly egypt_usd_cents?: UsdCents;
+  readonly abroad_usd_cents?: UsdCents;
 }
 
 /** Each number's setting, per track (`free_assessment_*_<track>`; the ijazah fee's key kept, §2.5). */
@@ -177,13 +178,15 @@ const NUMBER_KEYS: Readonly<Record<FreeOfferTrack, Record<keyof FreeOfferNumbers
     count: 'free_assessment_count_recitation',
     everyDays: 'free_assessment_every_days_recitation',
     dailyCap: 'free_assessment_daily_cap_recitation',
-    price_usd_cents: 'recitation_assessment_price_usd_cents',
+    egypt_usd_cents: 'recitation_assessment_price_egypt_usd_cents',
+    abroad_usd_cents: 'recitation_assessment_price_usd_cents',
   },
   ijazah_track: {
     count: 'free_assessment_count_ijazah',
     everyDays: 'free_assessment_every_days_ijazah',
     dailyCap: 'free_assessment_daily_cap_ijazah',
-    price_usd_cents: 'assessment_price_usd_cents',
+    egypt_usd_cents: 'assessment_price_egypt_usd_cents',
+    abroad_usd_cents: 'assessment_price_usd_cents',
   },
 };
 
@@ -211,12 +214,14 @@ export function useFreeOfferNumbers(
   const count = valueOf(keys.count);
   const everyDays = valueOf(keys.everyDays);
   const dailyCap = valueOf(keys.dailyCap);
-  const price = valueOf(keys.price_usd_cents);
+  const egypt = valueOf(keys.egypt_usd_cents);
+  const abroad = valueOf(keys.abroad_usd_cents);
   const numbers: FreeOfferNumbersNow = {
     ...(count === undefined ? {} : { count }),
     ...(everyDays === undefined ? {} : { everyDays }),
     ...(dailyCap === undefined ? {} : { dailyCap }),
-    ...(price !== undefined && isUsdCents(price) ? { price_usd_cents: usdCents(price) } : {}),
+    ...(egypt !== undefined && isUsdCents(egypt) ? { egypt_usd_cents: usdCents(egypt) } : {}),
+    ...(abroad !== undefined && isUsdCents(abroad) ? { abroad_usd_cents: usdCents(abroad) } : {}),
   };
   return { numbers, failed: read.isError };
 }

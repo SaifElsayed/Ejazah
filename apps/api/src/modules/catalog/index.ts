@@ -435,8 +435,14 @@ export {
   type ProgrammeAvailability,
   programmeAvailabilityOf,
 } from './packages.service.js';
-/** 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's own assessment fee. */
-export { ASSESSMENT_PRICE_SETTINGS, assessmentFeeOf } from './packages.service.js';
+/** 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's own assessment fees, Egypt's and every other country's (006:T085). */
+export {
+  ASSESSMENT_PRICE_SETTINGS,
+  assessmentFeeNow,
+  type AssessmentFees,
+  assessmentFeesOf,
+  feeInCountryOf,
+} from './packages.service.js';
 /** 006:T028 (B-FA; SRS DEC-116, FR-752): each track's switch, read at the request. */
 export { switchOnOf } from './packages.service.js';
 /**
@@ -559,7 +565,7 @@ export type { DiscoveryCatalog };
 /** 002:T217: every setting explore's three reads may read; a function, the entries importing in a ring. */
 const discoverySettings = (): readonly string[] => [
   DISCOVERY_PAGE_SIZE_SETTING,
-  ...Object.values(ASSESSMENT_PRICE_SETTINGS),
+  ...Object.values(ASSESSMENT_PRICE_SETTINGS).flatMap(({ egypt, abroad }) => [egypt, abroad]),
   ASSESSMENT_TEACHER_SHARE_SETTING,
   DOCUMENT_LINK_TTL_SETTING,
 ];

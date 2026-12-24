@@ -80,7 +80,9 @@ const FIRST_SESSION = new Date('2026-10-05T15:00:00Z');
 const SETTINGS: Readonly<Record<string, unknown>> = {
   book_again_enabled: 1,
   ijazah_book_again_enabled: 1,
+  recitation_assessment_price_egypt_usd_cents: 400,
   recitation_assessment_price_usd_cents: 400,
+  assessment_price_egypt_usd_cents: 600,
   assessment_price_usd_cents: 600,
   recitation_assessment_duration_minutes: 30,
   assessment_duration_minutes: 30,

@@ -47,7 +47,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import type { RequesterGender } from '../../platform/guards/requester-gender.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
 import {
-  assessmentFeeOf,
+  assessmentFeeNow,
   assessmentPriceNow,
   type BookablePackage,
   bookablePackageOf,
@@ -306,7 +306,7 @@ async function pricedFor(
   }
   const now = answer.payable ? await prices.terms.termsOf(tx, answer) : null;
   if (now === null) {
-    const price_usd_cents = await assessmentFeeOf(prices.settings, terms.track);
+    const price_usd_cents = await assessmentFeeNow(prices.settings, terms.track, country);
     return {
       ...terms,
       notPayable: { cause: answer.payable ? 'rate_missing' : answer.cause, price_usd_cents },

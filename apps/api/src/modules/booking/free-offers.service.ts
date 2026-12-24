@@ -65,7 +65,7 @@ import {
   freeAssessmentEveryDays,
 } from '../../platform/settings/registry.js';
 import type { SettingsReader } from '../../platform/settings/settings-reader.js';
-import { assessmentFeeOf } from '../catalog/index.js';
+import { assessmentFeesOf } from '../catalog/index.js';
 import {
   countFreeAgain,
   endOffer,
@@ -238,7 +238,7 @@ export function createFreeOfferAdmin({
     await store.lockTrack(tx, track);
     const open = await store.openOfferOf(tx, track);
     if (open !== null) refuse({ adminId, track, offerId: open.id }, 'free_offer_open');
-    if ((await assessmentFeeOf(settings, track)) === 0) {
+    if ((await assessmentFeesOf(settings, track)) === null) {
       refuse({ adminId, track }, 'assessment_fee_unset');
     }
     const at = await store.clock(tx);

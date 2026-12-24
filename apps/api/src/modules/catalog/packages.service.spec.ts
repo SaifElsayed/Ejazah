@@ -28,7 +28,12 @@ import {
   TX,
   withIjazah,
 } from './packages.fixtures.js';
-import { assessmentFeeOf, PackagesService, programmeAvailabilityOf } from './packages.service.js';
+import {
+  assessmentFeeNow,
+  assessmentFeesOf,
+  PackagesService,
+  programmeAvailabilityOf,
+} from './packages.service.js';
 import { bindStandInEgpView, pricingStandIn } from './pricing.fixtures.js';
 
 // 006:T058 (rule d): the availability answers the fee in EGP, at 50 to the dollar.
@@ -46,6 +51,7 @@ function settingsWith(minTeachers: unknown = 3): SettingsReader {
   const seeded: Record<string, unknown> = {
     price_average_min_teachers: minTeachers,
     programme_enabled: 0,
+    assessment_price_egypt_usd_cents: 0,
     assessment_price_usd_cents: 0,
     // 006:T028 (rule d; SRS DEC-116): the recitation switch, off as seeded.
     recitation_programme_enabled: 0,
@@ -810,11 +816,13 @@ function programmeSettings(
 ): SettingsReader {
   const stored: Record<string, unknown> = {
     programme_enabled: values.enabled,
+    assessment_price_egypt_usd_cents: values.fee,
     assessment_price_usd_cents: values.fee,
     assessment_duration_minutes: values.length ?? 30,
     price_average_min_teachers: 3,
     // 006:T028 (rule d; SRS DEC-116): the recitation track's own switch and fee, off and unset.
     recitation_programme_enabled: 0,
+    recitation_assessment_price_egypt_usd_cents: 0,
     recitation_assessment_price_usd_cents: 0,
   };
   return {
@@ -836,10 +844,14 @@ describe('programmeAvailabilityOf (006:T004, Q-5 (a)): whether a programme packa
       ).resolves.toStrictEqual({
         open: true,
         assessmentPrice_piasters: piasters(50_000),
-        assessmentPrice_usd_cents: 1_000,
+        assessmentFees: { egypt_usd_cents: 1_000, abroad_usd_cents: 1_000 },
         assessmentDurationMinutes: 45,
       });
-      expect(log).toEqual(['read:assessment_price_usd_cents', 'read:assessment_duration_minutes']);
+      expect(log).toEqual([
+        'read:assessment_price_egypt_usd_cents',
+        'read:assessment_price_usd_cents',
+        'read:assessment_duration_minutes',
+      ]);
     }
   });
 
@@ -947,6 +959,7 @@ describe('create under the programme’s switch (006:T004)', () => {
       `lockApplication:${TEACHER}`,
       'holdsSubject',
       'read:programme_enabled',
+      'read:assessment_price_egypt_usd_cents',
       'read:assessment_price_usd_cents',
       'insert',
     ]);
@@ -1180,22 +1193,61 @@ describe('averagePrice over programme packages (006:T004)', () => {
   });
 });
 
-// 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's fee from its own key, 0
-// while unset. Example: the ijazah track's 500 EGP, recitation's 300 EGP.
-describe('assessmentFeeOf (006:T025, T026): the track’s own assessment fee', () => {
-  const fees: Record<string, number> = {
-    assessment_price_usd_cents: 1_000,
-    recitation_assessment_price_usd_cents: 600,
-  };
-  const settings: SettingsReader = {
-    read: async (key, schema) => schema.parse(fees[key]),
+// 006:T025 and T026 (B-FA; SRS DEC-115, DEC-116; Q-12 (a)): each track's fees from its own keys. 006:T085
+// (SRS DEC-204): Egypt's and every other country's, none while either is unset.
+describe('the track’s own assessment fees (006:T025, T026, T085)', () => {
+  const settingsOf = (changed: Record<string, number> = {}): SettingsReader => {
+    const fees: Record<string, number> = {
+      assessment_price_egypt_usd_cents: 300,
+      assessment_price_usd_cents: 1_000,
+      recitation_assessment_price_egypt_usd_cents: 200,
+      recitation_assessment_price_usd_cents: 600,
+      ...changed,
+    };
+    return { read: async (key, schema) => schema.parse(fees[key]) };
   };
 
-  it('reads the ijazah track’s fee from assessment_price_usd_cents', async () => {
-    await expect(assessmentFeeOf(settings, 'ijazah_track')).resolves.toBe(1_000);
+  it.each([
+    ['ijazah_track', 300, 1_000],
+    ['recitation', 200, 600],
+  ] as const)(
+    '%s: Egypt’s in Egypt alone, the other’s everywhere else',
+    async (track, egypt, abroad) => {
+      await expect(assessmentFeesOf(settingsOf(), track)).resolves.toEqual({
+        egypt_usd_cents: egypt,
+        abroad_usd_cents: abroad,
+      });
+      const now = (country: string | null) => assessmentFeeNow(settingsOf(), track, country);
+      await expect(now('EG')).resolves.toBe(egypt);
+      await expect(now('SA')).resolves.toBe(abroad);
+      // No country known, or one that is not supported: the dollars shown are the others'.
+      await expect(now(null)).resolves.toBe(abroad);
+      await expect(now('XX')).resolves.toBe(abroad);
+    },
+  );
+
+  it('a programme’s pounds, which a hold with no country is read at, are of Egypt’s fee', async () => {
+    const settings = settingsOf({ assessment_duration_minutes: 30 });
+    await expect(programmeAvailabilityOf(settings, 'ijazah_track')).resolves.toStrictEqual({
+      open: true,
+      assessmentPrice_piasters: piasters(15_000),
+      assessmentFees: { egypt_usd_cents: 300, abroad_usd_cents: 1_000 },
+      assessmentDurationMinutes: 30,
+    });
   });
 
-  it('reads recitation’s fee from recitation_assessment_price_usd_cents', async () => {
-    await expect(assessmentFeeOf(settings, 'recitation')).resolves.toBe(600);
-  });
+  it.each(['assessment_price_egypt_usd_cents', 'assessment_price_usd_cents'])(
+    '%s at 0 closes the track in every country, and leaves the other track',
+    async (key) => {
+      const settings = settingsOf({ [key]: 0 });
+      await expect(assessmentFeesOf(settings, 'ijazah_track')).resolves.toBeNull();
+      await expect(assessmentFeeNow(settings, 'ijazah_track', 'EG')).resolves.toBe(0);
+      await expect(assessmentFeeNow(settings, 'ijazah_track', 'SA')).resolves.toBe(0);
+      await expect(assessmentFeesOf(settings, 'recitation')).resolves.not.toBeNull();
+      await expect(programmeAvailabilityOf(settings, 'ijazah_track')).resolves.toStrictEqual({
+        open: false,
+        refusal: 'assessment_fee_unset',
+      });
+    },
+  );
 });

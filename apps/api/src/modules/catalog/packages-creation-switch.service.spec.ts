@@ -37,7 +37,9 @@ function settingsOf(
   const stored: Record<string, unknown> = {
     programme_enabled: values.ijazah ?? 1,
     recitation_programme_enabled: values.recitation ?? 1,
+    assessment_price_egypt_usd_cents: 1_000,
     assessment_price_usd_cents: 1_000,
+    recitation_assessment_price_egypt_usd_cents: 600,
     recitation_assessment_price_usd_cents: 600,
     assessment_duration_minutes: 30,
     recitation_assessment_duration_minutes: 30,
@@ -215,12 +217,12 @@ describe('a create while the switch is on (006:T034, FR-764)', () => {
   );
 
   it.each([
-    ['ijazah_track', 'lockProgrammeSwitch', 'programme_enabled', 'assessment_price_usd_cents'],
+    ['ijazah_track', 'lockProgrammeSwitch', 'programme_enabled', 'assessment_price'],
     [
       'recitation',
       'lockProgrammeSwitch:recitation',
       'recitation_programme_enabled',
-      'recitation_assessment_price_usd_cents',
+      'recitation_assessment_price',
     ],
   ] as const)(
     'takes the %s key first, then the account, the application and the subject, and reads the switch after them',
@@ -233,7 +235,8 @@ describe('a create while the switch is on (006:T034, FR-764)', () => {
         `lockApplication:${TEACHER}`,
         'holdsSubject',
         `read:${switchKey}`,
-        `read:${feeKey}`,
+        `read:${feeKey}_egypt_usd_cents`,
+        `read:${feeKey}_usd_cents`,
         'insert',
       ]);
     },

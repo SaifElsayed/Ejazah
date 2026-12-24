@@ -568,6 +568,7 @@ const SETTINGS: Record<string, unknown> = {
   terms_version: '2026-10',
   // 006:T004: the programme open (seeded off and 0), so programme packages are shown and attacked.
   programme_enabled: 1,
+  assessment_price_egypt_usd_cents: WORLD_ASSESSMENT_PRICE / 50,
   assessment_price_usd_cents: WORLD_ASSESSMENT_PRICE / 50,
   assessment_duration_minutes: 30,
   document_link_ttl_seconds: 300,
@@ -602,6 +603,7 @@ const SETTINGS: Record<string, unknown> = {
   // a programme with (the seed's), read before its transaction.
   assessment_teacher_share_percent: 70,
   ijazah_half_release_percent: 25,
+  recitation_assessment_price_egypt_usd_cents: 0,
   recitation_assessment_price_usd_cents: 0,
   // 006:T028 (B-FA; SRS §3.14 :791, DEC-116): `bookAgain` reads the recitation switch (the seed's).
   recitation_programme_enabled: 0,

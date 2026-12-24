@@ -566,11 +566,11 @@ describe('an assessment priced in the hold’s country (006:T060)', () => {
       m60_piasters: piasters(35_000),
     },
   };
-  /** A $3 fee: 150 EGP, or 12.00 SAR whose worth is 160 EGP. */
+  /** A $3 fee, 12.00 SAR whose worth is 160 EGP; and $2 in Egypt, 100 EGP. */
   const OPEN: ProgrammeAvailability = {
     open: true,
-    assessmentPrice_piasters: piasters(15_000),
-    assessmentPrice_usd_cents: usdCents(300),
+    assessmentPrice_piasters: piasters(10_000),
+    assessmentFees: { egypt_usd_cents: usdCents(200), abroad_usd_cents: usdCents(300) },
     assessmentDurationMinutes: 30,
   };
   const inSaudi = (halalas: number): PricedAmounts => ({
@@ -628,6 +628,30 @@ describe('an assessment priced in the hold’s country (006:T060)', () => {
     ]);
   });
 
+  it('a hold in Egypt is priced and frozen at Egypt’s own fee (006:T085)', async () => {
+    const pounds = money('EGP', 10_000);
+    const inEgypt: PricedAmounts = {
+      ...inSaudi(1_200),
+      country: 'EG',
+      currency: 'EGP',
+      rate: rateOfText('50'),
+      listUnit: pounds,
+      unit: pounds,
+      listTotal: pounds,
+      total: pounds,
+    };
+    const { port, asked, freezes } = quotes(inEgypt);
+    const held = { ...hold, countryCode: 'EG' };
+    const { store, written } = setUp({ pkg: programmePackage, hold: held, quotes: port });
+    const quoted = { ...quotedAt(pounds), price_piasters: piasters(10_000) };
+    await enrol(store, quoted, async () => OPEN, { ...payTarget, hold: held });
+    expect(written).toEqual([expect.objectContaining({ price_piasters: 10_000 })]);
+    expect(asked).toEqual([{ country: 'EG', unit_usd_cents: 200 }]);
+    expect(freezes).toEqual([
+      { enrollmentId: ENROLLMENT, country: 'EG', unit_usd_cents: 200, at: NOW },
+    ]);
+  });
+
   it('a rate that moved since the summary shows the new amount first, nothing written', async () => {
     const { port, freezes } = quotes(inSaudi(1_300));
     const { store, written } = setUp({ pkg: programmePackage, hold, quotes: port });
@@ -660,9 +684,9 @@ describe('an assessment priced in the hold’s country (006:T060)', () => {
     const { port, asked, freezes } = quotes(inSaudi(1_200));
     const bare = { ...hold, countryCode: null };
     const { store, written } = setUp({ pkg: programmePackage, hold: bare, quotes: port });
-    const quoted = { ...quotedAt(), price_piasters: piasters(15_000) };
+    const quoted = { ...quotedAt(), price_piasters: piasters(10_000) };
     await enrol(store, quoted, async () => OPEN, { ...payTarget, hold: bare });
-    expect(written).toEqual([expect.objectContaining({ price_piasters: 15_000 })]);
+    expect(written).toEqual([expect.objectContaining({ price_piasters: 10_000 })]);
     expect([asked, freezes]).toEqual([[], []]);
   });
 

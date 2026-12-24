@@ -261,6 +261,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
   it.each([
     // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
     ['programme_enabled', 'count', { shape: 'number', value: atLeast(0, 1) }, 1],
+    // 006:T085 (SRS DEC-204): Egypt's own fee, before every other country's.
+    ['assessment_price_egypt_usd_cents', 'usd_cents', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_price_usd_cents', 'usd_cents', { shape: 'number', value: atLeast(0) }, 0],
     ['assessment_duration_minutes', 'minutes', { shape: 'number', value: atLeast(30, 60) }, 30],
     ['programme_offer_hours', 'hours', { shape: 'number', value: atLeast(1) }, 24],
@@ -281,6 +283,7 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
       Object.fromEntries(
         [
           'programme_enabled',
+          'assessment_price_egypt_usd_cents',
           'assessment_price_usd_cents',
           'assessment_duration_minutes',
           'programme_offer_hours',
@@ -297,6 +300,8 @@ describe('the programme’s eight settings (006:T002, R-515)', () => {
       // 006:T034 (B-FA lane k, rule d; FR-764): the row's new meaning.
       programme_enabled:
         'Programme: creating new ijazah-track Packages turned on (off: no new ijazah-track Package is created; existing ones stay shown and booked)',
+      assessment_price_egypt_usd_cents:
+        "Programme: the assessment's fee in Egypt, ijazah track (US cents)",
       assessment_price_usd_cents:
         "Programme: the assessment's fee, ijazah track (US cents; replaces the EGP row above)",
       assessment_duration_minutes:
@@ -424,6 +429,14 @@ describe('B-FA’s fourteen settings (006:T024)', () => {
       // 006:T034 (B-FA lane k, rule d; FR-764): «creating new packages», on by default.
       1,
       'Programme (recitation): creating new recitation Packages turned on (off: no new recitation Package is created; existing ones stay shown and booked)',
+    ],
+    // 006:T085 (rule d; SRS DEC-204): Egypt's own fee, before every other country's.
+    [
+      'recitation_assessment_price_egypt_usd_cents',
+      'usd_cents',
+      atLeast(0),
+      0,
+      "Programme (recitation): the assessment's fee in Egypt (US cents)",
     ],
     [
       'recitation_assessment_price_usd_cents',
@@ -559,9 +572,10 @@ describe('B-FA’s fourteen settings (006:T024)', () => {
 
   it('reads the recitation switch and fee with the ijazah track’s schemas', () => {
     expect(at('recitation_programme_enabled')?.schema).toBe(at('programme_enabled')?.schema);
-    expect(at('recitation_assessment_price_usd_cents')?.schema).toBe(
-      at('assessment_price_usd_cents')?.schema,
-    );
+    for (const fee of ['assessment_price_egypt_usd_cents', 'assessment_price_usd_cents']) {
+      expect(at(`recitation_${fee}`)?.schema).toBe(at('assessment_price_usd_cents')?.schema);
+      expect(at(fee)?.schema).toBe(at('assessment_price_usd_cents')?.schema);
+    }
   });
 });
 
@@ -902,7 +916,8 @@ describe('B-MW’s fifteen settings (006:T037)', () => {
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
     // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
     // 004:T113, T114: + ruling_revision_hours and move_request_answer_hours (185 + 2).
-    expect(registryKeys).toHaveLength(187);
+    // 006:T085: + Egypt's two assessment fees (187 + 2).
+    expect(registryKeys).toHaveLength(189);
   });
 });
 
@@ -966,7 +981,8 @@ describe('rate_limit_address_admin_authentication (002:T149)', () => {
     // 002:T284: + one_device_enabled (178 + 1). 002:T285: + the open device's two (179 + 2).
     // 004:T109: + attendance_wait_minutes (181 + 1). 005:T052: + session_waiting_push_minutes (184 + 1).
     // 004:T113, T114: + ruling_revision_hours and move_request_answer_hours (185 + 2).
-    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(187);
+    // 006:T085: + Egypt’s two assessment fees (187 + 2).
+    expect(Object.keys(SETTINGS_REGISTRY)).toHaveLength(189);
   });
 
   it('takes another count and another window, and refuses a zero of either', () => {

@@ -44,9 +44,11 @@ const PRICES = { m30_usd_cents: 400, m45_usd_cents: 560, m60_usd_cents: 700 };
 function settingsOf(recitationOn: 0 | 1 = 1): SettingsReader {
   const stored: Record<string, unknown> = {
     programme_enabled: 1,
+    assessment_price_egypt_usd_cents: 1_000,
     assessment_price_usd_cents: 1_000,
     assessment_duration_minutes: 30,
     recitation_programme_enabled: recitationOn,
+    recitation_assessment_price_egypt_usd_cents: 600,
     recitation_assessment_price_usd_cents: 600,
     price_average_min_teachers: 3,
   };
