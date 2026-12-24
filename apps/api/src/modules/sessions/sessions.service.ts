@@ -471,7 +471,8 @@ export function createSessionsServices({
         const remedy = await remedyOf(tx, session.id, terms);
         // T065: the counterparty's, never the caller's; a hint from the recorded events.
         const counterpartyInRoom = await inRoom(tx, session.id, counterpartyId);
-        // T109 (DEC-189): what the room tells a party who is alone in it, while it may still be held.
+        // T109, T110 (DEC-189, DEC-193): what the room tells the caller of their attendance, while the
+        // session may still be held.
         const attendance =
           session.status === 'scheduled'
             ? attendanceStandingOf(

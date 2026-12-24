@@ -71,6 +71,7 @@ const attendance = (of: Partial<Attendance> = {}): Attendance => ({
 describe('aloneLineAt', () => {
   const STAY = { kind: 'stay', until: '2026-11-11T16:15:00.000Z' };
   const LATE = { kind: 'late', entryUntil: '2026-11-11T16:10:00.000Z' };
+  const MAY_NOT = { kind: 'mayNotCount' };
   it.each([
     ['in the room since the start', {}, 0, 2, STAY],
     ['since the window’s last second', {}, 10, 11, STAY],
@@ -85,6 +86,12 @@ describe('aloneLineAt', () => {
     ],
     ['came after the window', {}, 10 + 1 / 60, 11, LATE],
     ['came after the window, past the moment', {}, 12, 20, LATE],
+    // 004:T110 (SRS DEC-193): minute 15 is the last entry that can hold the session with the other.
+    ['in by minute 15, alone', { countsIfMet: false }, 15, 16, LATE],
+    ['in past it, as this phone alone knows', { countsIfMet: false }, 15 + 1 / 60, 16, MAY_NOT],
+    ['back past it, in by it before', { countsIfMet: true }, 20, 21, LATE],
+    ['in past it, the two having met', { countsIfMet: false, met: true }, 16, 17, MAY_NOT],
+    ['in past it, an older server', {}, 16, 17, LATE],
     ['came in time, joined again after the window', { enteredInTime: true }, 12, 13, STAY],
     ['came in time, gone at the moment and back', { enteredInTime: true }, 20, 21, undefined],
     ['the two have met', { enteredInTime: true, met: true }, 0, 5, undefined],
@@ -128,6 +135,7 @@ const late = (direction: Direction) =>
 const leaveLine = (direction: Direction) =>
   said(direction, 'session.room.alone.leave.line', { time: clock(direction, '15'), role, gender });
 const counted = (direction: Direction) => said(direction, 'session.room.alone.counted');
+const mayNotCount = (direction: Direction) => said(direction, 'session.room.alone.mayNotCount');
 const title = (direction: Direction) => said(direction, 'session.room.alone.leave.title');
 
 const room = (): FakeRoom => {
@@ -224,6 +232,63 @@ describe('the line of a party alone in the room (T109)', () => {
     await advance(0);
     expect(screen.queryByText(title('rtl'))).toBeNull();
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  // 004:T110 (SRS DEC-193): the one line of whoever entered after minute 15, both roles.
+  it('says to one who entered after minute 15 that the session may not be counted, alone or with the other', async () => {
+    at(16);
+    answers({ countsIfMet: false });
+    for (const each of ['teacher', 'student'] as const) {
+      role = each;
+      await inBothAppearances(ui, async (direction) => {
+        await screen.findByText(mayNotCount(direction));
+        expect(screen.queryByText(late(direction))).toBeNull();
+        await inRoom(() => room().join('other', {}));
+        expect(screen.getByText(mayNotCount(direction))).toBeTruthy();
+        await inRoom(() => {
+          room().emit(
+            RoomEvent.ConnectionQualityChanged,
+            ConnectionQuality.Poor,
+            room().localParticipant,
+          );
+        });
+        expect(screen.queryByText(mayNotCount(direction))).toBeNull();
+      });
+    }
+  });
+
+  it('is told nothing of it who entered by minute 15 and came back, nor whom they joined', async () => {
+    at(16);
+    answers({ enteredInTime: false, countsIfMet: true });
+    await renderIn('rtl', ui());
+    await screen.findByText(late('rtl'));
+    expect(screen.queryByText(mayNotCount('rtl'))).toBeNull();
+    await inRoom(() => room().join('other', {}));
+    expect(screen.queryByText(mayNotCount('rtl'))).toBeNull();
+  });
+
+  it('asks the server again where the session was read before minute 15, and says nothing until then', async () => {
+    const connecting: { go?: () => void } = {};
+    at(14);
+    answers({ countsIfMet: false });
+    mockApi.sessions.join.mutate.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          connecting.go = () => resolve(grant());
+        }),
+    );
+    await renderIn('rtl', ui());
+    await advance(0);
+    const reads = mockApi.sessions.get.query.mock.calls.length;
+    at(16);
+    // They had been in it from another phone by minute 15: the record says so when it is read again.
+    answers({ countsIfMet: true });
+    connecting.go?.();
+    await advance(0);
+    await advance(1_000);
+    expect(mockApi.sessions.get.query.mock.calls.length).toBe(reads + 1);
+    expect(screen.queryByText(mayNotCount('rtl'))).toBeNull();
+    expect(await screen.findByText(late('rtl'))).toBeTruthy();
   });
 
   it('is gone with the counterparty there, and after they left until the session says the two had not met', async () => {

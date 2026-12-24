@@ -246,12 +246,15 @@ export const sessionsGetOutput = z.object({
    * no longer `scheduled`. An entry counts until `entryUntil`; whoever is alone is counted present when
    * still there at `stayUntil`. `enteredInTime` and `stayed` are the caller's own, `met` whether the two
    * have been together long enough for the session to count. A hint: the evaluation decides. Additive.
+   * 004:T110 (SRS DEC-193): `countsIfMet`, the caller entered by `stayUntil`, the last entry that holds
+   * the session with the other; absent from an older server. Additive (R-API-9).
    */
   attendance: z
     .object({
       entryUntil: z.iso.datetime(),
       stayUntil: z.iso.datetime(),
       enteredInTime: z.boolean(),
+      countsIfMet: z.boolean().optional(),
       stayed: z.boolean(),
       met: z.boolean(),
     })

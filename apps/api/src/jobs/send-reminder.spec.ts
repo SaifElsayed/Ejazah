@@ -29,6 +29,7 @@ import type { Transaction } from '../platform/db/prisma.repository.js';
 import { SettingError, type SettingsReader } from '../platform/settings/settings-reader.js';
 import { runOnceAndTwice } from './double-run.js';
 import {
+  ATTENDANCE_WAIT_SETTING,
   JOIN_WINDOW_SETTING,
   REMINDER_OFFSETS_SETTING,
   type ReminderSteps,
@@ -124,6 +125,7 @@ interface Settings {
   readonly maxAge?: unknown;
   readonly waiting?: unknown;
   readonly joinWindow?: unknown;
+  readonly wait?: unknown;
 }
 
 function settingsOf({
@@ -132,6 +134,7 @@ function settingsOf({
   maxAge = 30,
   waiting = 2,
   joinWindow = 10,
+  wait = 5,
 }: Settings = {}): SettingsReader & {
   keys: string[];
 } {
@@ -141,6 +144,7 @@ function settingsOf({
     [REQUEUE_MAX_AGE_SETTING]: maxAge,
     [WAITING_PUSH_SETTING]: waiting,
     [JOIN_WINDOW_SETTING]: joinWindow,
+    [ATTENDANCE_WAIT_SETTING]: wait,
   };
   return {
     keys: [],
@@ -684,7 +688,7 @@ describe('send-reminder: the re-send of a lost enqueue (005:T017, Q-N4 (a), SRS 
     },
   );
 
-  it('reads its five settings on every run', async () => {
+  it('reads its six settings on every run', async () => {
     const world = sweepWorld();
 
     await run(world);
@@ -696,6 +700,7 @@ describe('send-reminder: the re-send of a lost enqueue (005:T017, Q-N4 (a), SRS 
         REQUEUE_MAX_AGE_SETTING,
         WAITING_PUSH_SETTING,
         JOIN_WINDOW_SETTING,
+        ATTENDANCE_WAIT_SETTING,
       ].sort(),
     );
   });
@@ -737,12 +742,12 @@ describe('send-reminder: the push that the other party waits (005:T052)', () => 
     expect(second.asked.awaited).toEqual([[]]);
   });
 
-  it('asks only of sessions begun that long ago whose join window is still open', async () => {
+  it('asks only of sessions begun that long ago and before minute 15 (004:T110)', async () => {
     const [early, due, last, closed] = [
       begun(2 * MINUTE - SECOND),
       begun(2 * MINUTE),
-      begun(10 * MINUTE - SECOND),
-      begun(10 * MINUTE),
+      begun(15 * MINUTE - SECOND),
+      begun(15 * MINUTE),
     ];
     const world = sweepWorld({ sessions: [early, due, last, closed] });
     await run(world);

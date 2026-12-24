@@ -176,12 +176,19 @@ describe('evaluateAttendance: joined (FR-442)', () => {
   it('joined with a connection begun at the join window’s last second, not one second later', () => {
     const inWindow = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 600, LENGTH)];
     expect(evaluateAttendance(inWindow, window(), SETTINGS).studentJoined).toBe(true);
-    const late = [...TEACHER_WHOLE, ...connection(STUDENT, 's1', 601, 3_000)];
-    expect(evaluateAttendance(late, window(), SETTINGS)).toMatchObject({
-      outcome: 'student_no_show',
+    // Below the threshold: held all the same, in by minute 15 and met (T110); one second past it, not.
+    const late = (from: number) =>
+      evaluateAttendance(
+        [...TEACHER_WHOLE, ...connection(STUDENT, 's1', from, 3_000)],
+        window(),
+        SETTINGS,
+      );
+    expect(late(601)).toMatchObject({
+      outcome: 'done',
       studentJoined: false,
       simultaneousSeconds: 2_399,
     });
+    expect(late(901)).toMatchObject({ outcome: 'student_no_show', studentJoined: false });
   });
 
   it('joined at the minimum connection, not one second below it', () => {
@@ -552,8 +559,26 @@ describe('evaluateAttendance: the owner’s cases (T109)', () => {
     ['the latest teacher of 60 who counts', 60, [[18, 60]], [[0, 60]], 'done'],
     ['a teacher later than that', 60, [[19, 60]], [[0, 60]], 'teacher_no_show'],
     ['the latest teacher of 45 who counts', 45, [[13.5, 45]], [[0, 45]], 'done'],
-    ['a teacher later than that', 45, [[14, 45]], [[0, 45]], 'teacher_no_show'],
-    ['a teacher at 11 of 30', 30, [[11, 30]], [[0, 30]], 'teacher_no_show'],
+    ['a teacher later than that and than 15', 45, [[15.5, 45]], [[0, 45]], 'teacher_no_show'],
+    // Both in by minute 15 and met (004:T110; SRS DEC-193): the owner's cases of 2026-12-24.
+    ['a teacher at 14 of 30, the student at 0', 30, [[14, 30]], [[0, 30]], 'done'],
+    ['a student at 14 of 30, the teacher at 0', 30, [[0, 30]], [[14, 30]], 'done'],
+    ['both at 14 of 30', 30, [[14, 30]], [[14, 30]], 'done'],
+    ['a teacher at 9 of 30, gone at 29', 30, [[9, 29]], [[0, 30]], 'done'],
+    ['a teacher at 14 of 60', 60, [[14, 60]], [[0, 60]], 'done'],
+    ['a teacher at minute 15 itself', 60, [[15, 40]], [[0, 60]], 'done'],
+    ['both by 15, together a minute', 60, [[14, 16]], [[15, 60]], 'done'],
+    ['a teacher at 25 of 30', 30, [[25, 30]], [[0, 30]], 'teacher_no_show'],
+    ['a teacher at 20 of 60, together 40', 60, [[20, 60]], [[0, 60]], 'teacher_no_show'],
+    ['a teacher at 16 of 60, together 44', 60, [[16, 60]], [[0, 60]], 'done'],
+    ['a teacher at 16 of 60, together 41', 60, [[16, 57]], [[0, 60]], 'teacher_no_show'],
+    [
+      'a teacher at 14, together less than a minute',
+      60,
+      [[14, 60]],
+      [[0, 14.5]],
+      'teacher_no_show',
+    ],
     ['a student late, below the threshold', 60, [[0, 60]], [[20, 60]], 'student_no_show'],
     // Both in time and met: the session counts, however short.
     ['both in time, 25 of 60 together', 60, [[0, 60]], [[2, 27]], 'done'],
@@ -629,6 +654,19 @@ describe('evaluateAttendance: the owner’s cases (T109)', () => {
     expect(outcome(length, teacher, student)).toBe(expected);
   });
 
+  it('one second past minute 15 the two hold it by the threshold alone (T110)', () => {
+    const late = (from: number, to: number) =>
+      evaluateAttendance(
+        [...connection(TEACHER, 't1', from, to), ...connection(STUDENT, 's1', 0, LENGTH)],
+        window(),
+        SETTINGS,
+      ).outcome;
+    expect(late(900, 2_000)).toBe('done');
+    expect(late(901, 2_000)).toBe('teacher_no_show');
+    expect(late(901, 901 + 2_519)).toBe('teacher_no_show');
+    expect(late(901, 901 + 2_520)).toBe('done');
+  });
+
   it('a wait as long as the session asks for its last second, never past it', () => {
     const settings = { ...SETTINGS, waitAfterWindowMinutes: 90 };
     expect(evaluateAttendance(TEACHER_WHOLE, window(), settings).outcome).toBe('student_no_show');
@@ -662,9 +700,29 @@ describe('attendanceStandingOf: what the room says (T109)', () => {
       entryUntil: at(600),
       stayUntil: at(900),
       enteredInTime: false,
+      countsIfMet: false,
       stayed: false,
       met: false,
     });
+  });
+
+  it('entered after the window and by minute 15: counts if the two meet, and not alone (T110)', () => {
+    const events = [joined(STUDENT, 's1', 0), joined(TEACHER, 't1', 840)];
+    expect(standing(events, TEACHER, 899)).toMatchObject({
+      enteredInTime: false,
+      countsIfMet: true,
+      stayed: false,
+      met: false,
+    });
+    expect(standing(events, TEACHER, 900)).toMatchObject({ met: true, stayed: false });
+    expect(standing(events, STUDENT, 900)).toMatchObject({ met: true, countsIfMet: true });
+    expect(standing([joined(TEACHER, 't1', 900)], TEACHER, 1_000).countsIfMet).toBe(true);
+  });
+
+  it('entered past minute 15: does not count if met, and the two do not meet by it (T110)', () => {
+    const events = [joined(STUDENT, 's1', 0), joined(TEACHER, 't1', 901)];
+    expect(standing(events, TEACHER, 2_000)).toMatchObject({ countsIfMet: false, met: false });
+    expect(standing(events, STUDENT, 2_000)).toMatchObject({ countsIfMet: true, met: false });
   });
 
   it('a party alone: in time from the entry, stayed only once minute 15 has come', () => {

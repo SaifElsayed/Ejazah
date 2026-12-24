@@ -33,6 +33,7 @@ import {
   TZDATA_RERESOLVE_SCOPE,
 } from '../../apps/api/src/jobs/reresolve-session-instants.js';
 import {
+  ATTENDANCE_WAIT_SETTING,
   JOIN_WINDOW_SETTING,
   REMINDER_OFFSETS_SETTING,
   reminderSteps,
@@ -197,6 +198,7 @@ const settings: SettingsReader = {
       [REQUEUE_MAX_AGE_SETTING]: 30,
       [WAITING_PUSH_SETTING]: 2,
       [JOIN_WINDOW_SETTING]: 10,
+      [ATTENDANCE_WAIT_SETTING]: 5,
       idempotency_key_ttl_hours: 24,
     };
     if (!(key in values)) throw new Error(`unexpected setting ${key}`);
@@ -607,10 +609,12 @@ describe('send-reminder: the push that the other party waits, over the recorded 
     expect(await toldOf(enrollment)).toEqual([]);
   });
 
-  it('tells nobody once the join window ended', async () => {
+  it('tells until minute 15, the last entry that can hold the session, and nobody from it (004:T110)', async () => {
     const { enrollment } = await begunSession([['joined', 'teacher', 9]]);
-    await sweepAt('2062-04-03T08:10:00Z').run();
+    await sweepAt('2062-04-03T08:15:00Z').run();
     expect(await toldOf(enrollment)).toEqual([]);
+    await sweepAt('2062-04-03T08:14:59Z').run();
+    expect(await toldOf(enrollment)).toEqual([['student', 'session_teacher_waiting']]);
   });
 });
 

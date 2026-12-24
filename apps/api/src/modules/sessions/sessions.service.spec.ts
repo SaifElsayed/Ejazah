@@ -450,6 +450,7 @@ const studentSees: SessionsGetOutput = {
     entryUntil: '2026-11-08T15:10:00.000Z',
     stayUntil: '2026-11-08T15:15:00.000Z',
     enteredInTime: false,
+    countsIfMet: false,
     stayed: false,
     met: false,
   },
@@ -578,6 +579,14 @@ describe('sessions.get: who is counted alone (T109)', () => {
     expect(await read(STUDENT)).toMatchObject({ enteredInTime: false, stayed: false, met: false });
     attendanceEvents = [entered(TEACHER, 2), entered(STUDENT, 9)];
     expect(await read(STUDENT)).toMatchObject({ enteredInTime: true, stayed: true, met: true });
+    // T110 (SRS DEC-193): in after the window, by minute 15.
+    attendanceEvents = [entered(TEACHER, 2), entered(STUDENT, 14)];
+    expect(await read(STUDENT)).toMatchObject({
+      enteredInTime: false,
+      countsIfMet: true,
+      stayed: false,
+      met: true,
+    });
   });
 
   it('answers nothing, and reads nothing, once the session is settled', async () => {

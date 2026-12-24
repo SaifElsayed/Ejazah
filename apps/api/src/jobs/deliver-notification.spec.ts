@@ -27,7 +27,7 @@ import {
   type PushRecipient,
   type PushRenderer,
   REMINDER_OFFSETS_SETTING,
-  WAITING_PUSH_VALID_SETTING,
+  WAITING_PUSH_VALID_SETTINGS,
 } from './deliver-notification.js';
 import { runOnceAndTwice } from './double-run.js';
 
@@ -124,8 +124,9 @@ function worldOf({
     settings: {
       read: async (key, schema) => {
         if (key === REMINDER_OFFSETS_SETTING) return schema.parse(offsets);
-        if (key !== WAITING_PUSH_VALID_SETTING) throw new Error(`unexpected setting ${key}`);
-        return schema.parse(10);
+        const [joinWindow, wait] = WAITING_PUSH_VALID_SETTINGS;
+        if (key !== joinWindow && key !== wait) throw new Error(`unexpected setting ${key}`);
+        return schema.parse(key === joinWindow ? 10 : 5);
       },
     },
     sessionStartOf: async (userId, sessionId) =>
@@ -366,11 +367,11 @@ describe('deliver-notification: a push that the other party waits (005:T052)', (
     world.deliveries().map(({ args }) => args[2] as PushMessage);
 
   // From the session's start, not from the push's own recording (the review of PR #187, 4): recorded at
-  // minute 7, 3 minutes are left of the 10.
+  // minute 12, 3 minutes are left of the 15 (004:T110; SRS DEC-193: the last entry that can hold it).
   it.each(['session_teacher_waiting', 'session_student_waiting'] as const)(
-    '%s is told to be sent at once and dropped once the join window ends',
+    '%s is told to be sent at once and dropped once minute 15 passes',
     async (kind) => {
-      const world = worldOf({ kind, startsAt: minutesAgo(7), createdAt: NOW });
+      const world = worldOf({ kind, startsAt: minutesAgo(12), createdAt: NOW });
       await run(world);
       const message = { title: `ar:${kind}:title`, body: `ar:${kind}:body`, validForSeconds: 180 };
       expect(sent(world)).toEqual([message, message]);
@@ -387,7 +388,7 @@ describe('deliver-notification: a push that the other party waits (005:T052)', (
   });
 
   it.each([
-    ['the window ended: in a retry or a re-send', minutesAgo(10)],
+    ['minute 15 passed: in a retry or a re-send', minutesAgo(15)],
     ['the session is no longer to be held', null],
   ])('is skipped once %s it would no longer be true', async (_name, startsAt) => {
     const world = worldOf({ kind: 'session_teacher_waiting', startsAt, createdAt: minutesAgo(1) });

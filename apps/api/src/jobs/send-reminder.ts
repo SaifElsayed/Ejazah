@@ -15,8 +15,9 @@
 //      A session no longer scheduled is not read; a start recomputed by `reresolve-session-instants`
 //      is read as committed, so nothing is rescheduled (R-407, FR-622).
 //   2. THE PUSH THAT THE OTHER PARTY WAITS (005:T052; SRS DEC-192; the owner, 2026-12-24). From
-//      `session_waiting_push_minutes` after a scheduled session's start, and before its join window
-//      ends, a party who never entered while the other is in the room (`awaitedPartiesOf`, the
+//      `session_waiting_push_minutes` after a scheduled session's start, and before its join window and
+//      the wait after it have passed (004:T110; SRS DEC-193: minute 15, the last entry that can hold
+//      the session), a party who never entered while the other is in the room (`awaitedPartiesOf`, the
 //      attendance events) gets one notification that they are awaited, `session_teacher_waiting` to
 //      the student or `session_student_waiting` to the teacher, once a session: its
 //      `session_reminders` row holds the offset 0, which no reminder has. 0 minutes sends none. It is
@@ -106,6 +107,9 @@ export const WAITING_PUSH_SETTING = 'session_waiting_push_minutes';
 
 /** 005:T052: minutes after a session's start in which its parties may enter it. */
 export const JOIN_WINDOW_SETTING = 'join_window_minutes';
+
+/** 004:T110: the minutes after the join window in which entering still holds a session of two. */
+export const ATTENDANCE_WAIT_SETTING = 'attendance_wait_minutes';
 
 /** 005:T052: the key of the one push that the other party waits; a reminder's offset is positive. */
 export const WAITING_OFFSET = 0;
@@ -328,11 +332,11 @@ export function sendReminder({
     });
   };
 
-  /** 005:T052: who is awaited in a session begun `after` minutes ago, its join window still open. */
-  const tellAwaited = async (at: Date, after: number, joinWindow: number): Promise<void> => {
+  /** 005:T052: who is awaited in a session begun `after` minutes ago and less than `until` (T110). */
+  const tellAwaited = async (at: Date, after: number, until: number): Promise<void> => {
     if (after === 0) return;
     const latestStart = new Date(addMinutes(at, -after));
-    const closedStart = new Date(addMinutes(at, -joinWindow));
+    const closedStart = new Date(addMinutes(at, -until));
     const window = { after: at, upTo: new Date(addMinutes(latestStart, LONGEST_SESSION_MINUTES)) };
     await inPages(pageSize, async (cursor) => {
       const [read, due] = await database.$transaction(async (tx) => {
@@ -399,11 +403,12 @@ export function sendReminder({
       // holds a reminder back; the run is retried by the queue and both halves are idempotent.
       const offsets = [...new Set(await settings.read(REMINDER_OFFSETS_SETTING, offsetsMinutes))];
       await remindAll(at, offsets);
-      const [waitingAfter, joinWindow] = await Promise.all([
+      const [waitingAfter, joinWindow, wait] = await Promise.all([
         settings.read(WAITING_PUSH_SETTING, minutesOrNone),
         settings.read(JOIN_WINDOW_SETTING, minutesOrNone),
+        settings.read(ATTENDANCE_WAIT_SETTING, minutesOrNone),
       ]);
-      await tellAwaited(at, waitingAfter, joinWindow);
+      await tellAwaited(at, waitingAfter, joinWindow + wait);
       const [afterMinutes, maxAgeMinutes] = await Promise.all([
         settings.read(REQUEUE_AFTER_SETTING, minutes),
         settings.read(REQUEUE_MAX_AGE_SETTING, minutes),
