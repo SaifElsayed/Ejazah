@@ -558,9 +558,8 @@ database starts clean.
 privacy policy. It carries no price (the owner, 2026-12-24), and the gateway's message of 2026-12-16 asks
 for clear prices in pounds: ask it whether those inside the app are enough. On the server:
 
-1. `ijazah-set-env PUBLIC_SITE_PHONE`, the business phone, digits and spaces with a `+` first at most.
-   Everyone can read it: on the page and in the privacy policy, §1. In the policy it shows from the restart
-   on, even while the page is closed.
+1. Only if the gateway asks to see a phone on the site itself: `ijazah-set-env PUBLIC_SITE_PHONE`, digits
+   and spaces with a `+` first at most. Unset, the page gives the mail and the place (the owner, 2026-12-24).
 2. Only if the gateway asks for the whole address: `ijazah-set-env PUBLIC_SITE_ADDRESS`. Unset, the page
    says «الجيزة، مصر».
 3. Only once the app is in production on Google Play: `ijazah-set-env PUBLIC_SITE_STORE_URL`,
@@ -568,8 +567,13 @@ for clear prices in pounds: ask it whether those inside the app are enough. On t
 4. `ijazah-set-env PUBLIC_SITE`, the word `on`; `systemctl restart ijazah-api`; then
    `curl -sI https://<domain>/` answers 200.
 
-To close it: the same with `off`. To change the phone: step 1 and the restart. To take it away:
-`sed -i '/^PUBLIC_SITE_PHONE=/d' /etc/ijazah/api.env` and the restart. Neither needs a new version of the app.
+To close it: the same with `off`.
+
+**The support phone** (002:T290) — `ijazah-set-env SUPPORT_PHONE`, in the same form, then `systemctl restart
+ijazah-api`. It shows in the privacy policy, §1, where the app opens it (`?from=app`), and neither on the site
+nor on the policy the site and Google Play link. A build made before 002:T290 does not ask for it. To change it:
+the same again. To take it away: `sed -i '/^SUPPORT_PHONE=/d' /etc/ijazah/api.env` and the restart. Neither
+needs a new version of the app.
 
 Before `live`, in this order:
 

@@ -14,6 +14,7 @@ const ASKED: WordsOf = {
   subjectName: 'القرآن الكريم',
   riwaya: 'حفص عن عاصم',
   tariq: 'الشاطبية',
+  generations: [['محمد ﷺ'], ['عثمان بن عفان', 'أبي بن كعب'], ['المجيز']],
   completionDate: day('2026-10-13'),
   issued: { date: day('2026-11-17'), certificateNumber: '7K3MQ9TD2XWB8HRN' },
 };
@@ -39,7 +40,7 @@ describe("the certificate's words (T037)", () => {
     const words = certificateWords(asked);
     expect(words.grantorLabel).toBe(label);
     expect(words.chainLine).toBe(
-      `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${of} إِلَى رَسُولِ اللهِ ﷺ.`,
+      `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${of} إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ١.`,
     );
     expect(paragraph(asked)).toBe(text);
   });
@@ -48,7 +49,7 @@ describe("the certificate's words (T037)", () => {
     expect(certificateWords(ASKED)).toMatchObject({
       platform: [
         'مِنَصَّةُ إِجَازَةٍ',
-        'لِتَعْلِيمِ القُرْآنِ الكَرِيمِ وَالعُلُومِ الشَّرْعِيَّةِ',
+        'لِتَعْلِيمِ القُرْآنِ الكَرِيمِ',
         'قِسْمُ الإِجَازَاتِ القُرْآنِيَّةِ',
       ],
       basmala: 'بسم الله الرحمن الرحيم',
@@ -93,13 +94,35 @@ describe("the certificate's words (T037)", () => {
     expect(words.afterName).toContain(' التجويد كَامِلًا');
   });
 
-  it('names no number of the men of the chain', () => {
+  // 005:T055 (the owner, 2026-12-24): the count is back, under a word that takes in a woman.
+  it('counts the generations of the chain once, and never its men', () => {
     const day = { weekday: 'اليوم', hijri: 'التاريخ', gregorian: 'التاريخ' };
     const said = JSON.stringify(certificateWords({ ...ASKED, completionDate: day, issued: null }));
-    // No count in digits, and none in words: the dates aside, the certificate prints no figure.
-    expect(said).not.toMatch(/\d|[٠-٩]/u);
-    expect(said).not.toMatch(/رِجَال|رَجُل|عَدَد|رجال/u);
+    expect(said.match(/\d|[٠-٩]+/gu)).toEqual(['١']);
+    expect(said).not.toMatch(/رِجَال|رَجُل|رجال/u);
   });
+
+  it.each([
+    // The Prophet ﷺ, two rows of narrators, the grantor.
+    ['٢', [['محمد ﷺ'], ['عثمان', 'علي', 'أبي'], ['زر', 'السلمي'], ['المجيز']]],
+    // What the chain names above him is not counted.
+    [
+      '١',
+      [['رَبُّ العَالَمِينَ ﷻ'], ['جبريل عليه السلام'], ['رَسُولُ اللهِ'], ['علي'], ['المجيز']],
+    ],
+    ['١', [['سيدنا محمد صَلَّى اللهُ عَلَيْهِ وَسَلَّمَ'], ['عثمان'], ['المجيز']]],
+    ['١', [['جبريل'], ['النبي محمد عليه الصلاة والسلام'], ['عثمان'], ['المجيز']]],
+    // A chain that begins with the Companions; a later name is no naming of him.
+    ['٢', [['عثمان', 'علي'], ['عبد النبي محمد'], ['المجيز']]],
+    ['١٠', [['محمد ﷺ'], ...Array.from({ length: 10 }, () => ['الشيخ']), ['المجيز']]],
+    ['١', [['محمد ﷺ'], ['عثمان'], ['محمد رسول الله خان']]],
+  ])(
+    'counts between the grantor and the Prophet ﷺ, neither of them in it: %s',
+    (count, generations) => {
+      const { chainLine } = certificateWords({ ...ASKED, generations });
+      expect(chainLine).toContain(`ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ${count}.`);
+    },
+  );
 
   it('prints a day in both calendars with its weekday, read in UTC', () => {
     expect(day('2026-11-11')).toEqual({

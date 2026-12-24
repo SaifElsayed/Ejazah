@@ -605,8 +605,13 @@ describe('the Phase 1 keys (T001)', () => {
       PUBLIC_SITE_STORE_URL: 'https://play.google.com/store/apps/details?id=com.ijazah.app',
     };
     expect(loadConfig({ ...validEnv, ...open })).toMatchObject(open);
+    // The two phones are apart: the policy's in the app, and the page's, which the owner leaves unset.
+    const inTheApp = loadConfig({ ...validEnv, SUPPORT_PHONE: '+20 100 000 0000' });
+    expect(inTheApp.SUPPORT_PHONE).toBe('+20 100 000 0000');
+    expect(inTheApp.PUBLIC_SITE_PHONE).toBeUndefined();
     for (const [key, value] of [
       ['PUBLIC_SITE_PHONE', 'call us'],
+      ['SUPPORT_PHONE', 'call us'],
       ['PUBLIC_SITE_STORE_URL', 'https://example.com/app'],
       ['PUBLIC_SITE_STORE_URL', 'http://play.google.com/store'],
     ] as const) {

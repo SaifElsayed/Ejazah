@@ -14,7 +14,9 @@
 // answers the bare address with it (`deploy/Caddyfile`).
 //
 // The pictures are the design's own screens (`docs/design/redesign`): the lesson and the issued ijazah
-// in each language, a page of the Mushaf (surahs 112 to 114, its page 604) and the certificate.
+// in each language, a page of the Mushaf (surahs 112 to 114, its page 604) and a sample certificate:
+// the app's template with seals, a code, a signature and a number that do not work, its later shuyukh
+// and its student invented (the owner, 2026-12-24; SRS DEC-205).
 import type { Locale } from '../../http/locale.js';
 import { siteHref, type SiteFile } from '../assets.js';
 import { copyOf } from '../copy.js';

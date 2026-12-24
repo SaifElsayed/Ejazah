@@ -22,6 +22,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { runTypst } from '../../../platform/typst/run-typst.js';
 import {
   CERTIFICATE_FONTS_DIRECTORY,
+  CERTIFICATE_LOGO_FILE,
   CERTIFICATE_TEMPLATE_FILE,
   type CertificateCase,
   type CertificateGender,
@@ -363,7 +364,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
       },
     );
 
-    it('holds no Arabic sentence of its own, no number of men and no image but the signature', async () => {
+    it('holds no Arabic sentence of its own, no number of men and no image but the logo and the signature', async () => {
       const source = await readFile(CERTIFICATE_TEMPLATE_FILE, 'utf8');
       const placed = source.replaceAll(/^\s*\/\/.*$/gmu, '');
       // The running header, the document's title and the preview's mark; every other word is the case's.
@@ -373,10 +374,30 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
         'معاينة',
         'سند الإجازة (تابع)',
       ]);
-      // One image only: the Teacher's signature.
-      expect(source.match(/\bimage\(/g)).toHaveLength(1);
-      expect(source).toContain('image(case.signatureFile');
+      // Two images: the header's logo (005:T055) and the Teacher's signature.
+      expect(source.match(/\bimage\([^,]+/g)).toEqual([
+        'image(case.signatureFile',
+        'image("logo.svg"',
+      ]);
     });
+
+    // 005:T055 (the owner, 2026-12-24): the app's logo in place of the star, on every certificate.
+    it.each(['ar', 'en'] as const)(
+      'carries the app’s own logo in its header (%s)',
+      async (language) => {
+        const own = (await readFile(CERTIFICATE_LOGO_FILE, 'utf8')).trim();
+        const design = await readFile(
+          new URL(
+            '../../../../../../docs/design/redesign/logo/MushafWordOutline.svg',
+            import.meta.url,
+          ),
+          'utf8',
+        );
+        expect(design.trim().endsWith(own)).toBe(true);
+        expect(own).toMatch(/^<svg /);
+        expect((await compile(caseOf({ language }))).placesOf('emblem')).toHaveLength(1);
+      },
+    );
   });
 
   it('draws a multi-name generation as one generation holding every name', async () => {
@@ -410,7 +431,8 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
         'وَأَلَّا يَنْسَانِي مِنْ صَالِحِ دُعَائِهِ.',
       ],
       arLabel: 'المُجِيزُ',
-      arChain: '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزِ إِلَى رَسُولِ اللهِ ﷺ.',
+      arChain:
+        '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزِ إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ٢٣.',
       en: [
         'which he completed',
         'I hereby grant him ijazah',
@@ -430,7 +452,8 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
         'وَأَلَّا تَنْسَانِي مِنْ صَالِحِ دُعَائِهَا.',
       ],
       arLabel: 'المُجِيزُ',
-      arChain: '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزِ إِلَى رَسُولِ اللهِ ﷺ.',
+      arChain:
+        '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزِ إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ٢٣.',
       en: [
         'which she completed',
         'I hereby grant her ijazah',
@@ -451,7 +474,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
       ],
       arLabel: 'المُجِيزَةُ',
       arChain:
-        '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزَةِ إِلَى رَسُولِ اللهِ ﷺ.',
+        '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزَةِ إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ٢٣.',
       en: [
         'which he completed',
         'I hereby grant him ijazah',
@@ -472,7 +495,7 @@ describe.skipIf(bin === undefined)('the certificate template (T008)', { timeout:
       ],
       arLabel: 'المُجِيزَةُ',
       arChain:
-        '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزَةِ إِلَى رَسُولِ اللهِ ﷺ.',
+        '* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ المُجِيزَةِ إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ٢٣.',
       en: [
         'which she completed',
         'I hereby grant her ijazah',

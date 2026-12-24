@@ -1,8 +1,9 @@
 // T008 of specs/005-certification (FR-606; FR-IJAZAH-2, FR-IJAZAH-11; R-401; ADR 0004 D1-D3) and
 // 005:T037 (SRS DEC-141, the owner's choice of the v2 look of 2026-12-11): the Mode A certificate in
-// the chosen v2 look. The frame, the vine, the corner stars, the pale pattern and the header's star
-// are drawn here: no image, no package, no font but the vendored Amiri. No stamp and no QR before
-// v1.1 (DEC-70; the owner's decision of 2026-12-12).
+// the chosen v2 look. The frame, the vine, the corner stars and the pale pattern are drawn here; the
+// header's emblem is the app's own logo, `logo.svg` beside this file (005:T055; the owner, 2026-12-24),
+// the one image besides the signature. No package, no font but the vendored Amiri. No stamp and no QR
+// before v1.1 (DEC-70; the owner's decision of 2026-12-12).
 //
 // THE CASE IS DATA. Everything printed comes from `case.json`, written by the job beside this file
 // (`certificate-case.ts` is its shape). Every value is a string read from JSON and placed as text:
@@ -238,18 +239,11 @@
   [#metadata("v2") <frame>]
 }
 
-// The header's star, with the certificate's own title in it.
-#let emblem = box(width: 20.4mm, height: 20.4mm, {
-  let middle = 10.2mm
-  centred(middle, middle, 20mm, circle(radius: 10mm, fill: green, stroke: 0.4mm + gold))
-  centred(middle, middle, 17.8mm, star(8, 8.9mm, 4.4mm, fill: band, stroke: 0.2mm + gold))
-  place(center + horizon, text(size: if ar { 13pt } else { 9pt }, weight: "bold", fill: green, if ar {
-    words.emblem
-  } else { "Ijazah" }))
-})
+// The header's emblem: the app's logo, its word an outline, so it is drawn the same everywhere.
+#let emblem = [#image("logo.svg", height: 20.4mm, alt: if ar { words.emblem } else { "Ijazah" }) <emblem>]
 
 // ---------------------------------------------------------------------------------------------
-// The header: the platform and the subject at the start, the title between, the star at the end.
+// The header: the platform and the subject at the start, the title between, the logo at the end.
 
 // A function: its words are the Arabic case's alone.
 #let arabic-header() = {

@@ -273,6 +273,11 @@ a {
 .foot :focus-visible {
   outline-color: var(--color-on-primary);
 }
+/* The design's buttons put a green shadow in place of the outline: here it is green on green. */
+.foot .btn:focus-visible {
+  outline: 2px solid var(--color-on-primary);
+  outline-offset: 3px;
+}
 .foot .wrap {
   padding-block: 72px 40px;
 }

@@ -296,7 +296,7 @@ describe('main.ts mounts the privacy page beside the Terms (R3 T185)', () => {
 
   it('gives webRoutes the privacy route under PRIVACY_PATH, beside the Terms', () => {
     const entries = webRoutesEntries();
-    expect(entries).toContain('[PRIVACY_PATH]: privacyRoute({ phone: config.PUBLIC_SITE_PHONE })');
+    expect(entries).toContain('[PRIVACY_PATH]: privacyRoute({ phone: config.SUPPORT_PHONE })');
     expect(entries).toContain('[TERMS_PATH]: termsRoute({ settings })');
   });
 
@@ -317,14 +317,15 @@ describe('the privacy policy of 2026-12-23 (002:T267)', () => {
     expect(pageBlocks(await page())).toEqual(markdownBlocks(text));
   });
 
-  // 002:T290 (the owner, 2026-12-24): the place, and the business phone once `PUBLIC_SITE_PHONE` is set.
-  it('says where we are, and the phone under the mail only once it is set', async () => {
-    const pageWith = async (lang: 'ar' | 'en', phone?: string): Promise<string> => {
+  // 002:T290 (the owner, 2026-12-24): the place, and the phone once `SUPPORT_PHONE` is set, for the app
+  // alone: «يتحط فالخصوصية فالابلكيشن … عالموقع بس يبقى الايميل هو اللي للتواصل».
+  it('says where we are, and the phone under the mail only once it is set and where the app asks', async () => {
+    const pageWith = async (lang: 'ar' | 'en', phone?: string, asked = 'from=app') => {
       const answer = await privacyRoute({ phone }).handle({
         method: 'GET',
         lang,
         clientAddress: '203.0.113.7',
-        query: new URLSearchParams(),
+        query: new URLSearchParams(asked),
         form: new URLSearchParams(),
         correlationId: 'c',
         log,
@@ -342,6 +343,11 @@ describe('the privacy policy of 2026-12-23 (002:T267)', () => {
       expect(await pageWith(lang, '+20 100 000 0000')).toContain(
         `<bdi>support@ijazahapp.com</bdi> </p> <p>${label}: <bdi class="ltr">+20 100 000 0000</bdi></p>`,
       );
+      for (const asked of ['', 'theme=light', 'from=site']) {
+        const onTheSite = await pageWith(lang, '+20 100 000 0000', asked);
+        expect(onTheSite).toBe(await pageWith(lang, undefined, asked));
+        expect(onTheSite).not.toContain('+20 100 000 0000');
+      }
     }
   });
 

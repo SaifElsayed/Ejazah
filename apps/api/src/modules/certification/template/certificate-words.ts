@@ -5,9 +5,9 @@
 // `ejazah-tools\redesign-build\r4\lane-e\certificate-text.md`.
 //
 // Every line is a plain string the template places as text (ADR 0004, Consequences). The student's
-// verbs and pronouns follow the student's declared gender, the grantor's label the teacher's. No count
-// of the chain's men is printed. An `en` row stored before T038 prints the template's English branch,
-// which takes no word from here.
+// verbs and pronouns follow the student's declared gender, the grantor's label the teacher's. The chain
+// line gives the number of the generations in between (005:T055), never of «men»: a woman may stand in
+// it. An `en` row stored before T038 prints the template's English branch, which takes no word from here.
 
 /** A date as the certificate prints it, in both calendars (FR-IJAZAH-2), and its day of the week. */
 export interface PrintedDate {
@@ -25,12 +25,15 @@ export interface WordsOf {
   readonly subjectName: string;
   readonly riwaya: string;
   readonly tariq: string | null;
+  /** Origin first, the teacher's last, as the certificate draws them. */
+  readonly generations: readonly (readonly string[])[];
   readonly completionDate: PrintedDate;
   readonly issued: { readonly date: PrintedDate; readonly certificateNumber: string } | null;
 }
 
 export interface CertificateWords {
   readonly platform: readonly string[];
+  /** What the logo in the header reads, for a reader that cannot see it. */
   readonly emblem: string;
   readonly basmala: string;
   readonly title: string;
@@ -89,6 +92,23 @@ const GRANTOR = {
   female: { label: 'المُجِيزَةُ', of: 'المُجِيزَةِ' },
 } as const;
 
+/** What names the Prophet ﷺ in a transcribed generation, its vowel marks aside. */
+const THE_PROPHET = /ﷺ|صل[ىي] الله عليه|رسول الله|^(?:سيدنا|نبينا|النبي) محمد/u;
+const MARKS = /[\u064B-\u0652\u0670\u0640]/gu;
+
+/**
+ * The generations between the grantor and the Prophet ﷺ, neither of them counted, as the people of the
+ * readings count a chain («بيني وبين النبي ﷺ أربعة عشر», Ibn al-Jazari's Nashr): the Companions who
+ * share a row are one. A chain that does not name him begins below him.
+ */
+function generationsBetween(chain: WordsOf['generations']): string {
+  const below = chain.slice(0, -1);
+  const prophet = below.findIndex((names) =>
+    names.some((name) => THE_PROPHET.test(name.replaceAll(MARKS, ''))),
+  );
+  return new Intl.NumberFormat('ar-EG-u-nu-arab').format(below.length - prophet - 1);
+}
+
 /** The number as stored, read in groups of four. */
 const grouped = (number: string): string =>
   number.replaceAll('-', '').replace(/.{4}(?=.)/gu, '$&-');
@@ -103,7 +123,7 @@ export function certificateWords(of: WordsOf): CertificateWords {
   return {
     platform: [
       'مِنَصَّةُ إِجَازَةٍ',
-      'لِتَعْلِيمِ القُرْآنِ الكَرِيمِ وَالعُلُومِ الشَّرْعِيَّةِ',
+      'لِتَعْلِيمِ القُرْآنِ الكَرِيمِ',
       'قِسْمُ الإِجَازَاتِ القُرْآنِيَّةِ',
     ],
     emblem: 'إِجَازَة',
@@ -112,7 +132,7 @@ export function certificateWords(of: WordsOf): CertificateWords {
     riwaya,
     tariq,
     grantorLabel: grantor.label,
-    chainLine: `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${grantor.of} إِلَى رَسُولِ اللهِ ﷺ.`,
+    chainLine: `* السَّنَدُ المُدَوَّنُ أَعْلَاهُ مُتَّصِلٌ مِنَ ${grantor.of} إِلَى رَسُولِ اللهِ ﷺ، وَعَدَدُ الطَّبَقَاتِ بَيْنَهُمَا ${generationsBetween(of.generations)}.`,
     beforeName: `الحَمْدُ للهِ وَحْدَهُ، وَالصَّلَاةُ وَالسَّلَامُ عَلَى مَنْ لَا نَبِيَّ بَعْدَهُ، أَمَّا بَعْدُ: فَقَدْ ${student.read} عَلَيَّ / `,
     afterName: [
       ` ${subject} كَامِلًا غَيْبًا عَنْ ظَهْرِ قَلْبٍ، ${riwaya}${tariq === null ? '' : ` ${tariq}`}،`,

@@ -38,8 +38,8 @@ const PHONE_MARK = '<!-- phone -->';
 
 const phoneLabels: Readonly<Record<Locale, string>> = { ar: 'الهاتف', en: 'Phone' };
 
-/** The two fragments, read once at mount; each a server-built file, so marked safe. */
-function readFragments(phone: string | undefined): Readonly<Record<Locale, SafeHtml>> {
+/** The two fragments with the phone or without it, read once at mount; server-built, so marked safe. */
+function readFragments(phone?: string): Readonly<Record<Locale, SafeHtml>> {
   const read = (lang: Locale): SafeHtml => {
     const text = readFileSync(new URL(`${lang}.html`, FRAGMENTS_DIRECTORY), 'utf8');
     if (!text.includes(PHONE_MARK))
@@ -57,12 +57,18 @@ function themeOf(query: URLSearchParams): PageTheme | undefined {
   return PAGE_THEMES.find((theme) => theme === asked);
 }
 
-/** `phone`: the business phone (`PUBLIC_SITE_PHONE`), shown under the support address once it is set. */
+/**
+ * `phone`: the support phone (`SUPPORT_PHONE`), under the support address once it is set, on the page the
+ * app opens (`?from=app`, `legal-pages.ts`) and never on the site's or the store's: the owner, 2026-12-24,
+ * «عالموقع بس يبقى الايميل هو اللي للتواصل». The marker hides nothing: whoever writes it reads the phone.
+ */
 export function privacyRoute({ phone }: { readonly phone?: string | undefined } = {}): WebRoute {
-  const fragments = readFragments(phone);
+  const inTheApp = readFragments(phone);
+  const onTheSite = readFragments();
   return {
     handle: ({ lang, query }) => {
       const title = titles[lang];
+      const fragments = query.get('from') === 'app' ? inTheApp : onTheSite;
       return {
         page: renderPage({
           lang,

@@ -948,7 +948,7 @@ const application = await createApplication({
   // web deletion pages (T083).
   webRoutes: {
     [TERMS_PATH]: termsRoute({ settings }),
-    [PRIVACY_PATH]: privacyRoute({ phone: config.PUBLIC_SITE_PHONE }),
+    [PRIVACY_PATH]: privacyRoute({ phone: config.SUPPORT_PHONE }),
     // 002:T290: the public site's page, closed until `PUBLIC_SITE` opens it.
     [SITE_PATH]: siteRoute({
       open: config.PUBLIC_SITE === 'on',

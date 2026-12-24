@@ -296,18 +296,20 @@ export class IjazahRequestService {
         throw this.#notFound(ids, 'party_missing');
       }
       // 005:T036: the sentences the certificate prints, for the text shown without its picture.
+      const generations = frozenChainOf(chain);
       const { chainLine, beforeName, afterName } = certificateWords({
         teacherGender,
         studentGender,
         subjectName,
         riwaya: chain.riwaya,
         tariq: chain.tariq,
+        generations,
         completionDate: printedDate(dateColumnOf(input.completionDate), 'ar'),
         issued: null,
       });
       return {
         words: { chainLine, beforeName, afterName },
-        chain: frozenChainOf(chain).map((names) => [...names]),
+        chain: generations.map((names) => [...names]),
         teacherName: chain.holderName,
         riwaya: chain.riwaya,
         tariq: chain.tariq,

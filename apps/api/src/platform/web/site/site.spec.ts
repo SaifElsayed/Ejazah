@@ -167,6 +167,10 @@ describe('what the page is made of', () => {
     expect(sheet).toMatch(
       /\.foot :focus-visible \{\s*outline-color: var\(--color-on-primary\);\s*\}/,
     );
+    // #189's second review, Minor 3: the design's own rule for a button takes the outline off.
+    expect(sheet).toMatch(
+      /\.foot \.btn:focus-visible \{\s*outline: 2px solid var\(--color-on-primary\);/,
+    );
     expect(sheet.indexOf('.foot :focus-visible')).toBeGreaterThan(
       sheet.indexOf('\n:focus-visible'),
     );

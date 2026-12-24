@@ -239,8 +239,9 @@ describe('the case’s amount (003:T110)', () => {
   );
 
   // PR #189's first review, Minor 1: refunded before by the administration's own decision, the
-  // difference may be nothing or below it (DEC-91).
-  it('on a close for the student’s fault, asks for that session’s price and names no difference', async () => {
+  // difference may be nothing or below it (DEC-91). Its second review, Minor 1: nor is one session's
+  // price always what is left; it may be refunded already, ruled back, or two sessions' price.
+  it('on a close for the student’s fault, asks for what is left of the due and names no difference', async () => {
     const api = fakeApi(
       {
         amount: {
@@ -262,6 +263,9 @@ describe('the case’s amount (003:T110)', () => {
         const said = within(section);
         expect(said.getByText(t('admin.money.caseAmount.afterCloseFault'))).toBeTruthy();
         expect(said.queryByText(t('admin.money.caseAmount.afterClose'))).toBeNull();
+        expect(t('admin.money.caseAmount.afterCloseFault')).not.toMatch(
+          /ثمن|الفرق|price|difference/u,
+        );
       },
     );
   });
@@ -270,7 +274,7 @@ describe('the case’s amount (003:T110)', () => {
     ['ruling_after_close', true],
     ['teacher_ended', false],
   ])(
-    '006:T084: a %s case says the refund grew after the first one closed: %s',
+    '006:T084: a %s case says that an outcome was settled after the first one closed: %s',
     async (reason, said) => {
       const api = fakeApi({ amount: RECITATION }, reason);
       await inBothLocales(
@@ -288,6 +292,8 @@ describe('the case’s amount (003:T110)', () => {
             expect(
               screen.getAllByText(t('admin.cases.reason.rulingAfterClose')).length,
             ).toBeTruthy();
+            // The second review, Minor 2: a review can open it where nothing grew.
+            expect(line?.textContent).toMatch(/^(?:(?!فزاد|too|grew).)*(?:إن كان|If the student)/u);
           }
         },
       );

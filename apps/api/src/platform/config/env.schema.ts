@@ -156,6 +156,11 @@ const standInProviderKeys = [
 // without. The secret signs the tokens and verifies the webhooks; LiveKit has no other.
 const livekitKeys = ['LIVEKIT_URL', 'LIVEKIT_API_KEY', 'LIVEKIT_API_SECRET'] as const;
 
+/** 002:T290: a phone as a person writes it, shown as written. */
+const phoneNumber = z
+  .string()
+  .regex(/^\+?\d[\d ]{6,18}\d$/, 'a phone number: digits and spaces, a + first at most');
+
 // T009: the LiveKit project's address, which `sessions.join` hands the app (R-302): `wss://` only.
 const livekitUrl = z.url({
   protocol: /^wss$/,
@@ -302,14 +307,14 @@ const envObject = z.object({
   // T001 (FR-145, ADR 0021 D4): the support address four screens show, served by the public
   // configuration query. Required in every mode, a valid address, no default, never an admin setting.
   SUPPORT_EMAIL: emailAddress,
+  // 002:T290 (the owner, 2026-12-24): shown under it in the privacy policy as the app opens it, once set.
+  SUPPORT_PHONE: phoneNumber.optional(),
 
   // 002:T290: the public site on the domain, closed until the owner opens it. Its phone and its store
-  // link show once set; its place is the pages' own words («الجيزة، مصر») unless given here.
+  // link show once set, the phone being the page's alone (the owner wants none there: the mail is the way
+  // to reach us); its place is the pages' own words («الجيزة، مصر») unless given here.
   PUBLIC_SITE: z.enum(['on', 'off']).default('off'),
-  PUBLIC_SITE_PHONE: z
-    .string()
-    .regex(/^\+?\d[\d ]{6,18}\d$/, 'a phone number: digits and spaces, a + first at most')
-    .optional(),
+  PUBLIC_SITE_PHONE: phoneNumber.optional(),
   PUBLIC_SITE_ADDRESS: nonEmpty.optional(),
   PUBLIC_SITE_STORE_URL: z.url({ protocol: /^https$/, hostname: /^play\.google\.com$/ }).optional(),
 
@@ -425,6 +430,7 @@ const envKeyKinds = {
   EMAIL_FROM_NAME: 'platform',
   EMAIL_PROVIDER_KEY: 'provider',
   SUPPORT_EMAIL: 'platform',
+  SUPPORT_PHONE: 'platform',
   PUBLIC_SITE: 'platform',
   PUBLIC_SITE_PHONE: 'platform',
   PUBLIC_SITE_ADDRESS: 'platform',

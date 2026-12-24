@@ -118,7 +118,9 @@ describe('the notice of updated Terms (R1 T205)', () => {
       }),
     );
     await waitFor(() =>
-      expect(mockOpenBrowser).toHaveBeenCalledWith('https://api.test/terms?lang=ar&theme=light'),
+      expect(mockOpenBrowser).toHaveBeenCalledWith(
+        'https://api.test/terms?lang=ar&theme=light&from=app',
+      ),
     );
     expect(screen.getByText(said('rtl', 'account.termsNotice.title'))).toBeTruthy();
   });
