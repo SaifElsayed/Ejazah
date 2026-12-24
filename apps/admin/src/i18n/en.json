@@ -2903,6 +2903,7 @@
         "refused": {
           "chargeAnswered": "Paymob answered this charge after the item opened, so no decision is needed. Nothing changed.",
           "decisionNotAllowed": "This decision does not apply to this kind of item. Nothing changed.",
+          "disputeOpen": "The assessment is under an open dispute: rule on it first, then close the request. Nothing changed.",
           "makeupPending": "A make-up of the assessment is still pending, so the request cannot be closed now. Nothing changed.",
           "notFound": "This item was not found. Nothing changed.",
           "notOffered": "The programme is no longer waiting for the offer's payment. Nothing changed.",
@@ -3020,6 +3021,7 @@
         "fee": {
           "held": "The teacher's share of the assessment fee becomes due once the complaint window has passed; nothing is refunded to the student automatically.",
           "returns": "The assessment fee goes back to the student in full, and the teacher has no share of it: the case “Assessment fee refund request” opens by itself, and the administration refunds the amount from it.",
+          "awaitsRuling": "The assessment is under an open dispute, so the request is not closed before its ruling. Rule on the dispute first, then come back to this request.",
           "askedBack": "A case about the assessment fee is already open: the fee is decided there, and no second case opens.",
           "missed": "The student missed the assessment, so its fee is not refunded, and the teacher’s share of it becomes due once the complaint window has passed.",
           "carried": "This package was booked with no new assessment, so nothing of the earlier assessment fee is refunded.",

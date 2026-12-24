@@ -145,6 +145,11 @@ describe('the programme panel’s assessment (006:T031, FR-759)', () => {
     expect(later.getByText(ar('admin.programme.assessment.carried'))).toBeTruthy();
     expect(later.queryByText(ar('admin.programme.assessment.takenLabel'))).toBeNull();
     cleanup();
+    // No price yet to take it off.
+    openWith({ assessmentKind: 'none', feeFromEnrollmentId: E1, offer: null });
+    const waiting = await section();
+    expect(waiting.queryByText(ar('admin.programme.assessment.carriedLabel'))).toBeNull();
+    cleanup();
     openWith({ assessmentKind: 'paid', feeTakenByEnrollmentId: E1 });
     const earlier = await section();
     expect(earlier.getByText(ar('admin.programme.assessment.taken'))).toBeTruthy();

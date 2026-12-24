@@ -69,7 +69,6 @@ import {
   newTimeBookedAfterPostponement,
   type NotHeldAnswerHours,
   readAnswerHours,
-  recordedOutcomeOf,
   REMEDY_CASE_REASONS,
   teacherAbsentTwice,
 } from '../sessions/index.js';
@@ -79,7 +78,7 @@ import { moveEnrollment } from './enrollment-side.repository.js';
 import { type FreeReturnReason, returnFree } from './free-offers.repository.js';
 import { FREE_ASSESSMENT_ZONE } from './free-offers.service.js';
 import { lastExtendedAt, withdrawOpenRequests } from './programme-requests.repository.js';
-import { closeProgrammeRows, programmeFactsOf } from './programmes.repository.js';
+import { closedForNoOffer, closeProgrammeRows, programmeFactsOf } from './programmes.repository.js';
 import { offerBasisOf, offerClosesOf } from './programmes.rules.js';
 import type { ProgrammeLog } from './programmes.service.js';
 
@@ -293,9 +292,10 @@ export type AssessmentFeeStandsOf = (tx: Transaction, enrollmentId: string) => P
 /**
  * What closing a request no offer came for does with the assessment's fee: `returns`, a case opens
  * that asks for it; `asked_back`, a case already open on it decides, and no second one opens;
- * `kept`, the student missed the assessment.
+ * `kept`, the student missed the assessment; `awaits_ruling`, the assessment is under dispute, so
+ * nobody knows yet, and the request is not closed until it is ruled (`programmes.decide`).
  */
-export type FeeOnClose = 'returns' | 'asked_back' | 'kept';
+export type FeeOnClose = 'returns' | 'asked_back' | 'kept' | 'awaits_ruling';
 
 /** The cases that decide the assessment's fee: its own, and those an assessment not held was handed to. */
 const FEE_CASES: ReadonlySet<string> = new Set<CompensationReason>([
@@ -318,8 +318,8 @@ const feeOnCloseReads: FeeOnCloseReads = {
  * 006:T079 (the owner, 2026-12-23, «لو الطلب اتقفل لأن المعلم مابعتش، رسوم التقييم ترجع للطالب والمعلم ماياخدش
  * حاجة»; SRS DEC-183): what becomes of the assessment's fee as the administration closes a request no
  * offer came for. A paid one is asked back, unless the student missed it (`student_no_show` along
- * session 1's chain, a disputed session by its frozen outcome), as payments releases it
- * (`assessmentOwed`, `share-release.rules.ts`). Null where there is nothing to give back: a free
+ * session 1's chain), as payments releases it (`assessmentOwed`, `share-release.rules.ts`); a dispute
+ * open on the chain is ruled first. Null where there is nothing to give back: a free
  * assessment (its count is returned by hand, FR-744), a package booked again with none, whose carried fee
  * stays with the assessment it paid for (DEC-186), or a fee already refunded whole.
  */
@@ -340,9 +340,54 @@ export async function feeOnCloseOf(
     return 'asked_back';
   }
   const chain = assessmentChainOf(await chainRowsOf(tx, enrollmentId));
-  return chain.some((session) => recordedOutcomeOf(session) === 'student_no_show')
-    ? 'kept'
-    : 'returns';
+  if (chain.some(({ status }) => status === 'disputed')) return 'awaits_ruling';
+  return chain.some(({ status }) => status === 'student_no_show') ? 'kept' : 'returns';
+}
+
+/** What `openFeeCaseAfterRuling` reads and opens, faked in a spec. */
+export interface FeeAfterRulingStore {
+  readonly programmeFactsOf: typeof programmeFactsOf;
+  readonly closedForNoOffer: typeof closedForNoOffer;
+  readonly feeOnClose: typeof feeOnCloseOf;
+  readonly openCase: AssessmentRefundStore['openCase'];
+}
+
+const feeAfterRulingStore: FeeAfterRulingStore = {
+  programmeFactsOf,
+  closedForNoOffer,
+  feeOnClose: feeOnCloseOf,
+  openCase: openCompensationCase,
+};
+
+/**
+ * 006:T079 (SRS DEC-183): the student disputed a missed assessment after the administration closed its
+ * request for want of an offer, and won: the fee the close kept is asked back now, in the case the close
+ * would have opened. By the outcome as just written, on the ruling's own transaction; nothing on an
+ * enrollment closed otherwise or still running. The caller holds the programme's row, the enrollment's
+ * and the sessions', so the case's own enrollment lock is one already held.
+ */
+export async function openFeeCaseAfterRuling(
+  tx: Transaction,
+  enrollmentId: string,
+  {
+    log,
+    feeStands,
+    store = feeAfterRulingStore,
+  }: {
+    readonly log: ProgrammeLog;
+    readonly feeStands?: AssessmentFeeStandsOf | undefined;
+    readonly store?: FeeAfterRulingStore;
+  },
+): Promise<boolean> {
+  if (!(await store.closedForNoOffer(tx, enrollmentId))) return false;
+  const facts = await store.programmeFactsOf(tx, enrollmentId);
+  if (facts === null || (await store.feeOnClose(tx, facts, feeStands)) !== 'returns') return false;
+  const { caseId } = await store.openCase(tx, enrollmentId, 'assessment_refund_request');
+  log.info(
+    { enrollmentId, caseId, reason: 'assessment_refund_request' },
+    'A ruling asked an assessment’s fee back',
+  );
+  return true;
 }
 
 /** What the refund close did. */

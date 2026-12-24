@@ -195,7 +195,7 @@ import {
 } from '../sessions/index.js';
 import { type BookAgainPair, bookAgainOpenAmong } from './book-again.service.js';
 import { feeTakenByOf, unusedFeesOf, writeCarriedFee } from './carried-fee.repository.js';
-import { type AssessmentFeeKeptOf, carriedFeeOf } from './carried-fee.service.js';
+import { type AssessmentFeeKeptOf, carriedFeeNow, carriedFeeOf } from './carried-fee.service.js';
 import { ownActiveHold, studentEnrollment } from './checkout-holds.repository.js';
 import { type HeldOrders, previousCheckout } from './checkout-holds.service.js';
 import { recordEnrollmentEvents } from './enrollment-events.repository.js';
@@ -1325,11 +1325,8 @@ class ProgrammeOffers {
    * refunded since: another, or none. Both accounts are locked.
    */
   async #carriedFee(tx: Transaction, enrollment: OfferEnrollment): Promise<string | null> {
-    if (enrollment.assessmentKind !== 'none') return null;
-    const { feeKept } = this.#dependencies;
     const written = enrollment.feeFrom ?? null;
-    if (written !== null && (await feeKept?.(tx, written)) !== false) return written;
-    const feeFrom = await carriedFeeOf(tx, enrollment, feeKept);
+    const feeFrom = await carriedFeeNow(tx, enrollment, this.#dependencies.feeKept);
     if (feeFrom !== written) await writeCarriedFee(tx, enrollment.id, written, feeFrom);
     return feeFrom;
   }
@@ -3200,6 +3197,8 @@ export interface ProgrammeReadStore {
     tx: Transaction,
     enrollmentId: string,
     quotes?: ProgrammeQuotes,
+    /** 006:T080: payments' answer, so the share shown leaves out a fee refunded since the booking. */
+    feeKept?: AssessmentFeeKeptOf,
   ): Promise<ProgrammeOfferTerms>;
   /** 006:T079 (SRS DEC-183): the open `no_offer` item, with the student's report of it. */
   openNoOfferItem: typeof openNoOfferItem;
@@ -3324,6 +3323,7 @@ async function offerTermsOf(
   tx: Transaction,
   enrollmentId: string,
   quotes?: ProgrammeQuotes,
+  feeKept?: AssessmentFeeKeptOf,
 ): Promise<ProgrammeOfferTerms> {
   const enrollment = await offerEnrollmentOf(tx, enrollmentId);
   if (enrollment === null) throw new Error('programme.get: a programme without its enrollment');
@@ -3336,7 +3336,7 @@ async function offerTermsOf(
   if (pkg === null || !pkg.isProgramme) {
     throw new Error('programme.get: a programme whose package has no programme prices');
   }
-  const { assessmentKind, feeFrom, rates } = enrollment;
+  const { assessmentKind, rates } = enrollment;
   // 006:T060 (FR-808): the form shows the teacher's expected share, never the price.
   const expectedShares =
     rates === undefined
@@ -3344,7 +3344,7 @@ async function offerTermsOf(
       : await offerSharesOf(tx, quotes, {
           enrollmentId,
           assessmentKind,
-          feeFrom: feeFrom ?? null,
+          feeFrom: await carriedFeeNow(tx, enrollment, feeKept),
           rates,
           usdPrices: offerDollarsOf(enrollment, pkg),
         });
@@ -3804,12 +3804,15 @@ export async function readProgramme(
   const pausedAt = view.state === 'paused' ? view.pausedAt : null;
   // B-P4 round 2 (Q-B2 (a), Q-B3 (a)): the teacher's two fields, never read for the student.
   const isTeacher = userId === view.teacherUserId;
-  // 006:T080: a carried fee refunded before the offer comes off it no more (`#carriedFee`).
-  const carriedRefunded =
-    view.state === 'awaiting_offer' &&
-    view.feeFrom != null &&
-    (await dependencies.feeKept?.(tx, view.feeFrom)) === false;
-  const feeOf = carriedRefunded ? null : feeEnrollmentOf(view);
+  // 006:T080: before the offer, the fee it will take off: one refunded since the booking is none.
+  const feeOf = feeEnrollmentOf(
+    view.state === 'awaiting_offer'
+      ? {
+          ...view,
+          feeFrom: await carriedFeeNow(tx, view, dependencies.feeKept, store.unusedFeesOf),
+        }
+      : view,
+  );
   // 006:T049 (SRS DEC-140; FR-796 as amended, FR-801): one read for the notes both parties see and
   // for the offer form's prefill, whatever the assessment was.
   const notes = await store.pairNotesOf(tx, notesPairOf(view));
@@ -3822,7 +3825,12 @@ export async function readProgramme(
             await withFreeTimes(
               tx,
               withOfferCap(
-                await store.offerTermsOf(tx, enrollmentId, dependencies.quotes),
+                await store.offerTermsOf(
+                  tx,
+                  enrollmentId,
+                  dependencies.quotes,
+                  dependencies.feeKept,
+                ),
                 view.track,
               ),
               { teacherUserId: view.teacherUserId, at, store, occupancy: dependencies.occupancy },
@@ -4088,6 +4096,8 @@ export interface ProgrammeAdminReadPayments extends Pick<
   readonly assessmentReleased: (tx: Transaction, enrollmentId: string) => Promise<boolean>;
   /** 006:T079: `assessmentFeeStandsOf`, as the decision reads it. */
   readonly feeStands?: AssessmentFeeStandsOf;
+  /** 006:T080: `assessmentFeeKeptOf`, as the offer reads it. */
+  readonly feeKept?: AssessmentFeeKeptOf;
 }
 
 /** What the administrator's reads read of booking's rows and the owners' entries. */
@@ -4095,6 +4105,8 @@ export interface ProgrammeAdminReadStore {
   viewOf(tx: Transaction, enrollmentId: string): Promise<ProgrammeView | null>;
   /** 006:T080 (SRS DEC-186): the package that took this programme's assessment's fee, or null. */
   readonly feeTakenByOf?: typeof feeTakenByOf;
+  /** 006:T080: `ProgrammeReadStore`'s own. */
+  readonly unusedFeesOf?: typeof unusedFeesOf;
   sessionsOf(tx: Transaction, enrollmentId: string): Promise<readonly MonthSession[]>;
   requestsOf(tx: Transaction, enrollmentId: string): Promise<readonly ProgrammeRequestView[]>;
   openItemsPage(
@@ -4147,6 +4159,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   freeReturnOf: freeProgrammeOf,
   viewOf: programmeViewOf,
   feeTakenByOf,
+  unusedFeesOf,
   sessionsOf: programmeReadStore.sessionsOf,
   requestsOf: programmeRequestsOf,
   openItemsPage,
@@ -4353,6 +4366,12 @@ export function createProgrammeAdminReads(dependencies: {
       const edits = notes === null ? [] : await store.notesEditsOf(tx, notes.id);
       const offer = offerOf(view);
       const feeTakenBy = (await store.feeTakenByOf?.(tx, enrollmentId)) ?? null;
+      // 006:T080 (SRS DEC-186): the fee as the offer to come will take it off; then as it did, if one came.
+      const written = offer === null ? null : (view.feeFrom ?? null);
+      const feeFrom =
+        view.state === 'awaiting_offer'
+          ? await carriedFeeNow(tx, view, payments.feeKept, store.unusedFeesOf)
+          : written;
       return {
         enrollmentId,
         teacher: nameIn(names, view.teacherUserId),
@@ -4389,8 +4408,7 @@ export function createProgrammeAdminReads(dependencies: {
         cardSaved: month.cardSaved === true,
         ...(unreleased && assessmentHeld !== undefined ? { assessmentHeld } : {}),
         assessmentKind: view.assessmentKind,
-        // 006:T080 (SRS DEC-186): the earlier programme whose fee was taken off this one's offer.
-        ...(view.feeFrom == null ? {} : { feeFromEnrollmentId: view.feeFrom }),
+        ...(feeFrom === null ? {} : { feeFromEnrollmentId: feeFrom }),
         ...(feeTakenBy === null ? {} : { feeTakenByEnrollmentId: feeTakenBy }),
         freeReturn:
           free === null || free.freeReturnedAt === null || free.freeReturnReason === null

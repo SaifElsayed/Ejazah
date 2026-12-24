@@ -1106,7 +1106,7 @@ function noOfferWorld(
     assessmentKind = 'paid',
   }: {
     limitHours?: number;
-    feeOnClose?: 'returns' | 'asked_back' | 'kept' | null;
+    feeOnClose?: 'returns' | 'asked_back' | 'kept' | 'awaits_ruling' | null;
     assessmentKind?: 'paid' | 'none';
   } = {},
 ) {
@@ -1251,6 +1251,14 @@ describe('a claim holds the no_offer decision’s outcome for at most the answer
       expect(ended).toEqual([`cancelled ${ENROLLMENT} assessment_refused`]);
     },
   );
+
+  // The second review of PR #187, 1: closed as missed, a dispute won afterwards gave nothing back.
+  it('an approval while the assessment is under dispute is refused dispute_open, ending nothing', async () => {
+    const { decide, ended } = noOfferWorld(CLAIM_LAPSED_AT, { feeOnClose: 'awaits_ruling' });
+    expect(await causeOf(decide('approve'))).toBe('dispute_open');
+    expect(ended).toEqual([]);
+    await expect(decide('extend')).resolves.toMatchObject({ answer: { status: 'extended' } });
+  });
 
   // The review of PR #187, 1: with no session 1 the outcome reads `waiting` for ever.
   it('an approval on a package booked again ends it: it waits for no assessment', async () => {

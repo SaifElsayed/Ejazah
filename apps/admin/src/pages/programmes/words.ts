@@ -222,6 +222,7 @@ const FEE_ON_CLOSE: Readonly<Record<NonNullable<ProgrammeRequestItem['feeOnClose
     returns: 'admin.programme.effects.fee.returns',
     asked_back: 'admin.programme.effects.fee.askedBack',
     kept: 'admin.programme.effects.fee.missed',
+    awaits_ruling: 'admin.programme.effects.fee.awaitsRuling',
   };
 
 /** What approving a refusal or a lapsed offer does to the assessment's fee; nothing without one. */
@@ -268,6 +269,7 @@ const DECIDE_REFUSED: Readonly<Record<ProgrammesDecideRefusal, MessageKey>> = {
   offer_sent: 'admin.programme.decide.refused.offerSent',
   reason_required: 'admin.programme.decide.refused.reasonRequired',
   makeup_pending: 'admin.programme.decide.refused.makeupPending',
+  dispute_open: 'admin.programme.decide.refused.disputeOpen',
   sessions_pending: 'admin.programme.decide.refused.sessionsPending',
   charge_answered: 'admin.programme.decide.refused.chargeAnswered',
 };

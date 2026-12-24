@@ -5071,7 +5071,7 @@
           "$.requests[].decidedAt": { "type": "string" },
           "$.requests[].feeOnClose": {
             "type": "string",
-            "values": ["asked_back", "kept", "returns"]
+            "values": ["asked_back", "awaits_ruling", "kept", "returns"]
           },
           "$.requests[].kind": {
             "required": true,
@@ -5134,7 +5134,7 @@
           "$.items[].request.decidedAt": { "type": "string" },
           "$.items[].request.feeOnClose": {
             "type": "string",
-            "values": ["asked_back", "kept", "returns"]
+            "values": ["asked_back", "awaits_ruling", "kept", "returns"]
           },
           "$.items[].request.kind": {
             "required": true,

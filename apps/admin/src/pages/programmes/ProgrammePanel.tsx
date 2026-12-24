@@ -139,6 +139,10 @@ function ProgrammeRecord({
     (request) => request.kind === 'no_offer' && request.assessmentHeld === false,
   );
   const notHeld = programme.assessmentHeld === false || openNotHeld;
+  // 006:T079 (SRS DEC-183): while a missing offer waits for the decision, its own line says what becomes
+  // of the fee; a case is opened by hand only where the close would give the fee back.
+  const openNoOffer = open.find((request) => request.kind === 'no_offer');
+  const feeGoesBack = openNoOffer === undefined || openNoOffer.feeOnClose === 'returns';
   const fee = feeOf(programme);
   const assessmentOrder = programme.orders.find(
     (order) => order.kind === 'assessment' && (fee !== 'refunded' || order.status === 'refunded'),
@@ -268,15 +272,19 @@ function ProgrammeRecord({
             {assessmentOrder === undefined ? null : (
               <AssessmentFee paymentId={assessmentOrder.paymentId} />
             )}
-            <p className="text-callout">{t('admin.programme.compensation.feeIsStudents')}</p>
+            {feeGoesBack ? (
+              <p className="text-callout">{t('admin.programme.compensation.feeIsStudents')}</p>
+            ) : null}
             <span className="row wrap gap-2">
               {assessmentOrder === undefined ? null : <OrderLink order={assessmentOrder} />}
-              <Button
-                label={t('admin.programme.compensation.open')}
-                icon={{ name: 'scale' }}
-                variant="secondary"
-                onPress={() => setCompensating(true)}
-              />
+              {feeGoesBack ? (
+                <Button
+                  label={t('admin.programme.compensation.open')}
+                  icon={{ name: 'scale' }}
+                  variant="secondary"
+                  onPress={() => setCompensating(true)}
+                />
+              ) : null}
             </span>
           </section>
         ) : null}

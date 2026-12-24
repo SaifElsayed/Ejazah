@@ -97,6 +97,8 @@ import {
   noProgrammeCardYet,
   noTimeCancelOpensAtFor,
   offerWindowClosesAtOf,
+  type AssessmentFeeStandsOf,
+  openFeeCaseAfterRuling,
   type ProgrammeCloseDependencies,
   returnUnheldFreeAssessment,
 } from './programme-close.service.js';
@@ -222,12 +224,15 @@ export function createEnrollmentSide({
   now = () => new Date(),
   store = enrollmentSideStore,
   programmes = { deleteProgrammeCard: noProgrammeCardYet, log: SILENT },
+  feeStands,
 }: {
   readonly settings: SettingsReader;
   readonly now?: () => Date;
   readonly store?: EnrollmentSideStore;
   /** 006:T008 (Q-2 (a)): the close hook's payments' entry and log, bound by the composition root. */
   readonly programmes?: ProgrammeCloseDependencies;
+  /** 006:T079: payments' `assessmentFeeStandsOf`, as the decision reads it; none bound, it stands. */
+  readonly feeStands?: AssessmentFeeStandsOf;
 }): EnrollmentSide {
   // R-205's buffer, and (T070) the window of a closing's hold, each read only when it is needed.
   const reads: OccupancyReads = {
@@ -286,6 +291,9 @@ export function createEnrollmentSide({
     returnFreeAssessment: async (tx, id, reason) =>
       (await assessmentRowOf(tx, id))?.state === 'awaiting_offer' &&
       returnUnheldFreeAssessment(tx, id, reason, programmes),
+    // 006:T079: a missed assessment's fee, once a ruling says it was not missed.
+    openFeeCaseAfterRuling: (tx, id) =>
+      openFeeCaseAfterRuling(tx, id, { log: programmes.log, feeStands }),
     // B-FA lane x (Q-p2): `sessions.get`'s instant, by `programme.noSuitableTime`'s own rule.
     noTimeCancelOpensAt: async (tx, id) =>
       noTimeCancelOpensAtFor(

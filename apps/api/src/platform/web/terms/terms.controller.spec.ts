@@ -185,12 +185,12 @@ describe('GET /terms (T039, FR-127)', () => {
     version = '2026-12';
     const arabic = (await (await fetch(`${origin}/terms`)).text()).replace(/\s+/g, ' ');
     expect(arabic).toContain(
-      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم. وإن لم تكمل ثم حجزت مع المعلم نفسه في المسار نفسه، خُصم ما دفعته من ثمن الباقة. وإن لم يرسل المعلم عرضه بعد حلقة التقييم وأغلقت الإدارة الطلب، رُدت رسوم التقييم كاملة. أما الحجز الذي تم بلا حلقة تقييم جديدة فلا يُرد فيه شيء من رسوم التقييم السابق.',
+      'إذا تمت حلقة التقييم فلا تُرد رسومها، سواء أكملت مع المعلم أم لم تكمل. وإذا أكملت، تدفع سعر الباقة كاملًا، ويُحسب منه ما دفعته في التقييم. وإن لم تكمل ثم حجزت مع المعلم نفسه في المسار نفسه، خُصم ما دفعته من ثمن الباقة. وإن لم يرسل المعلم عرضه بعد حلقة التقييم وأغلقت الإدارة الطلب، رُدت رسوم التقييم كاملة. وإن كان الحجز بلا حلقة تقييم جديدة وأغلقت الإدارة الطلب لهذا السبب، فلا يُرد شيء من رسوم التقييم السابق.',
     );
     expect(arabic).toContain('آخر تحديث: 2026-12-23');
     const english = (await (await fetch(`${origin}/terms?lang=en`)).text()).replace(/\s+/g, ' ');
     expect(english).toContain(
-      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it. If you do not continue and later book the same teacher on the same track, what you paid is taken off the package's price. If the teacher does not send their offer after the assessment session and the administration closes the request, the assessment fee is refunded in full. A booking made without a new assessment session refunds nothing of an earlier assessment's fee.",
+      "If the assessment session takes place, its fee is not paid back, whether or not you continue with the teacher. If you continue, you pay the package's full price, and what you paid for the assessment counts towards it. If you do not continue and later book the same teacher on the same track, what you paid is taken off the package's price. If the teacher does not send their offer after the assessment session and the administration closes the request, the assessment fee is refunded in full. If that booking was made without a new assessment session and the administration closes the request for this reason, nothing of the earlier assessment's fee is refunded.",
     );
   });
 

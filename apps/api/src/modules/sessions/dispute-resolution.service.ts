@@ -90,6 +90,7 @@ import { lockTeacherSlots } from './cancellation.repository.js';
 import { completedLineOn } from './completed-line.js';
 import type { Completion } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
+import { type FeeAfterRuling, settleFeeAfterRuling } from './fee-after-ruling.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
 import {
   type MakeupWithdrawalStore,
@@ -239,7 +240,7 @@ export function createDisputeResolution({
   clock = clockTimestamp,
   store = disputeResolutionStore,
 }: {
-  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments' | 'enrollmentPage'>;
+  readonly enrollments: Pick<EnrollmentSide, 'lockEnrollments' | 'enrollmentPage'> & FeeAfterRuling;
   readonly standing: DisputeStanding;
   readonly lockActiveHolds: LockActiveHolds;
   readonly completion: Completion;
@@ -361,6 +362,11 @@ export function createDisputeResolution({
         outcome: status,
         at,
         ...(standingParty === undefined ? {} : { lockedOnly: [...OPEN_REMEDY_STATUSES] }),
+      });
+      await settleFeeAfterRuling(tx, enrollments, {
+        enrollmentId,
+        was: session.outcomeUnderDispute,
+        outcome: status,
       });
       if (settled.withdrawnMakeupId !== null) {
         // Q-s2-3 (a): both parties told after the commit (the session's own copies, ADR 0010).
