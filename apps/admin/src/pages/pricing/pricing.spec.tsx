@@ -224,7 +224,7 @@ function fakeApi() {
   return api;
 }
 
-function open(part?: 'rates' | 'discounts', api = fakeApi()) {
+function open(part?: 'countries' | 'rates' | 'discounts', api = fakeApi()) {
   const at = part === undefined ? '/pricing' : `/pricing?part=${part}`;
   return { ...renderApp({ at, session: { token: 't', step: 'verified' }, api }), api };
 }
@@ -408,6 +408,69 @@ describe('/pricing: the rates (FR-809)', () => {
         ]);
       },
     );
+  });
+
+  // 002:T286 (SRS DEC-200): what waits is said first and plainly, whichever way the page was opened.
+  it('says above the table what waits: the rate in use, the new one, the move', async () => {
+    await inBothLocales(
+      () => open('rates'),
+      async (t) => {
+        const title = await screen.findByText(
+          t('admin.pricing.rates.waitingNow.title', { count: 1 }),
+        );
+        const said = title.closest('.banner') as HTMLElement;
+        const said22 = t('admin.pricing.rates.waitingNow.line', {
+          now: line('50', 'EGP', t),
+          next: line('61', 'EGP', t),
+          percent: '+22%',
+        });
+        // The number format sets a direction mark before the sign.
+        const bare = (text: string | null) => text?.replace(/[\u200e\u200f\u2066-\u2069]/g, '');
+        expect(bare(said.textContent)).toContain(bare(said22));
+        expect(within(said).getByText(t('admin.pricing.rates.waitingNow.text'))).toBeTruthy();
+        expect(title.compareDocumentPosition(screen.getByRole('table'))).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+      },
+    );
+  });
+
+  it('says nothing above the table where no rate waits', async () => {
+    const api = fakeApi();
+    api.exchangeRates.list.query.mockResolvedValue({ items: [plain, late] });
+    open('rates', api);
+    await screen.findByRole('table');
+    expect(screen.queryByText(ar('admin.pricing.rates.waitingNow.text'))).toBeNull();
+  });
+
+  it('opens on the rates while one waits, and on the countries otherwise or when they are named', async () => {
+    const waitingHome = (count: number) => {
+      const api = fakeApi();
+      api.home.summary.query.mockResolvedValue({
+        queues: {
+          applications: { open: 0, waitingOnApplicant: 0 },
+          credentials: { open: 0, addedSubjects: 0 },
+        },
+        latestActions: [],
+        exchangeRates: { waiting: count, stale: 0 },
+      });
+      return api;
+    };
+    const first = open(undefined, waitingHome(1));
+    expect(
+      await screen.findByText(ar('admin.pricing.rates.waitingNow.title', { count: 1 })),
+    ).toBeTruthy();
+    first.view.unmount();
+    for (const [part, count] of [
+      [undefined, 0],
+      ['countries', 1],
+    ] as const) {
+      const { view } = open(part, waitingHome(count));
+      await rowOf(country('EG'));
+      await settle();
+      expect(screen.queryByText(ar('admin.pricing.rates.list.inForce'))).toBeNull();
+      view.unmount();
+    }
   });
 
   it('says «سعر ينتظر موافقتك: تغيّر بنسبة», with the sign of the move', async () => {

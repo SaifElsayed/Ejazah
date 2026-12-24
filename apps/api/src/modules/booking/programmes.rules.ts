@@ -15,7 +15,7 @@
 // start, the instant after which none is accepted (`offerClosesOf`, the column `offer_closes_at`).
 //
 // THE `no_offer` ITEM (FR-706a as amended; N-2, N-10). It opens by itself `programme_offer_quiet_days`
-// (7) after the same start with no offer, or once the offer's time has closed where that is earlier; an
+// (3) after the same start with no offer, or once the offer's time has closed where that is earlier; an
 // assessment that ended with nothing to offer on (N-2) keeps the deadline itself, since only an
 // administrator can act on it. After that instant, never at it; none while one is open (the student's
 // report opens it sooner), and «once per instant»: none when an item of the kind was created at or
@@ -102,7 +102,7 @@ export interface OfferTiming {
   readonly offerHours: number;
   /** `programme_offer_limit_hours` (0: the time is open): after them none is accepted. */
   readonly limitHours: number;
-  /** `programme_offer_quiet_days` (7): with no offer and no report, the item opens by itself. */
+  /** `programme_offer_quiet_days` (3): with no offer and no report, the item opens by itself. */
   readonly quietDays: number;
 }
 

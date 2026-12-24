@@ -10,7 +10,8 @@
 // 004:T102 (decision 14): and every other queue that waits, in the side list's order and by its words,
 // 0 shown; the programmes' card opens the tab of its oldest item. 002:T284 (SRS DEC-188): while one
 // device per account is off, a reminder above everything, with the way to its switch: it is off only
-// until Google Play's review is over, and goes away once it is turned on.
+// until Google Play's review is over, and goes away once it is turned on. 002:T286 (SRS DEC-200): above
+// it, while an exchange rate waits, how many do, that the old one stays in use, and the way to them.
 import type { HomeExchangeRates, HomeSummaryOutput } from '@ijazah/contracts/admin';
 import { useNavigate } from 'react-router';
 
@@ -108,6 +109,21 @@ export function AdminHome() {
         )
       ) : (
         <>
+          {rates === undefined || rates.waiting === 0 ? null : (
+            <Banner icon={{ name: 'globe' }} tone="warning">
+              <span className="stack gap-2">
+                <strong>{t('admin.home.ratesWaiting.title', { count: rates.waiting })}</strong>
+                <span>{t('admin.home.ratesWaiting.text')}</span>
+                <span className="row">
+                  <TextLink
+                    label={t('admin.home.ratesWaiting.open')}
+                    href="/pricing?part=rates"
+                    onPress={() => void navigate('/pricing?part=rates')}
+                  />
+                </span>
+              </span>
+            </Banner>
+          )}
           {answer.oneDevice === false ? (
             <Banner icon={{ name: 'smartphone' }} tone="warning">
               <span className="stack gap-2">

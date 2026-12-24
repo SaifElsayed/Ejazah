@@ -3609,7 +3609,7 @@ function monthNotChargeable(
 
 const isoOrNull = (at: Date | null): string | null => (at === null ? null : at.toISOString());
 
-/** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (12). */
+/** §3.14 (SRS DEC-114): the hours before `payBy` the student's reminder line shows from (24). */
 export const PROGRAMME_PAY_REMINDER_HOURS_SETTING = 'programme_pay_reminder_hours';
 
 /**
@@ -3754,7 +3754,7 @@ export async function readProgramme(
     readonly earlyDays: number;
     /** 006:T020: `programme_stop_request_days` (7), read before the transaction. */
     readonly stopDays: number;
-    /** 006:T019: `programme_pay_reminder_hours` (12, DEC-114), read before the transaction. */
+    /** 006:T019: `programme_pay_reminder_hours` (24, DEC-200), read before the transaction. */
     readonly reminderHours: number;
     /** B-P4 round 2 (Q-B2 (a)); 006:T079: the offer's settings, read before the transaction. */
     readonly offerTiming: OfferTiming;

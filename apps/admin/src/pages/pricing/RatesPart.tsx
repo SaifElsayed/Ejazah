@@ -2,7 +2,8 @@
 // currency a row: the rate in force, where it came from (the source's day, or an administrator with the
 // date, the reason and, 006:T072, for how many days), the source's last one, the one that waits for a decision with how far it moved,
 // and how long since a new one when it is late. Those that wait come first, then the late ones, so
-// what needs an administrator is not below the fold.
+// what needs an administrator is not below the fold; 002:T286 (SRS DEC-200): and above the table, in plain
+// words, each one that waits: the rate in use, the new one and how far it moved.
 // The acts, each with a reason: accept or refuse the rate that waits, set one by hand, return the
 // currency to the source (only from a rate set by hand). Every dialog shows the rate in force now and
 // the one that follows, so a misplaced point is seen before it is confirmed; one typed far from the rate
@@ -11,7 +12,7 @@ import type { ExchangeRateItem, ExchangeRateRecord } from '@ijazah/contracts/adm
 import { rateOfText } from '@ijazah/money';
 import { useState } from 'react';
 
-import { Badge, Button, DataTable, Field, Input, KeyValue } from '../../design/components';
+import { Badge, Banner, Button, DataTable, Field, Input, KeyValue } from '../../design/components';
 import { UserText } from '../../i18n/UserText';
 import { useLocale, useT } from '../../i18n';
 import { dayMonthYear } from '../../lib/format';
@@ -59,6 +60,7 @@ export function RatesPart() {
     <PartSection part="rates" read={read}>
       {({ items }) => (
         <>
+          <WaitingRates items={items} />
           <DataTable
             columns={[
               { key: 'currency', header: t('admin.pricing.rates.list.currency') },
@@ -87,6 +89,41 @@ export function RatesPart() {
         </>
       )}
     </PartSection>
+  );
+}
+
+/** 002:T286: the rates that wait, each in one line; nothing where none does. */
+function WaitingRates({ items }: { readonly items: readonly ExchangeRateItem[] }) {
+  const t = useT();
+  const locale = useLocale();
+  const lines = items.flatMap(({ currency, inForce, waiting }) =>
+    waiting === null
+      ? []
+      : [
+          {
+            currency,
+            text: t('admin.pricing.rates.waitingNow.line', {
+              now:
+                inForce === null
+                  ? t('admin.pricing.rates.none')
+                  : rateLine(inForce.rate, currency, t),
+              next: rateLine(waiting.rate, currency, t),
+              percent: movedText(waiting.movedPercent, locale),
+            }),
+          },
+        ],
+  );
+  if (lines.length === 0) return null;
+  return (
+    <Banner icon={{ name: 'globe' }} tone="warning">
+      <span className="stack gap-2">
+        <strong>{t('admin.pricing.rates.waitingNow.title', { count: lines.length })}</strong>
+        {lines.map(({ currency, text }) => (
+          <span key={currency}>{text}</span>
+        ))}
+        <span>{t('admin.pricing.rates.waitingNow.text')}</span>
+      </span>
+    </Banner>
   );
 }
 
