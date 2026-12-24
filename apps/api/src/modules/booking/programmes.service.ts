@@ -216,7 +216,7 @@ import {
   type DeleteProgrammeCard,
   endProgramme,
   type AssessmentFeeStandsOf,
-  assessmentDisputedOf,
+  assessmentWaitsForOf,
   feeOnCloseOf,
   noProgrammeCardYet,
   type ProgrammeCloseDependencies,
@@ -4173,8 +4173,8 @@ export interface ProgrammeAdminReadStore {
     enrollmentId: string,
     answerHours: NotHeldAnswerHours,
   ): Promise<AssessmentOutcome>;
-  /** 006:T079: whether a dispute of the assessment waits for its ruling. */
-  readonly assessmentDisputed: typeof assessmentDisputedOf;
+  /** 006:T079: what the assessment waits for, a dispute's ruling or its review, if anything. */
+  readonly assessmentWaitsFor: typeof assessmentWaitsForOf;
   /** 006:T079: the decision's own rule of the fee, and the latest `no_offer` extension. */
   readonly feeOnClose: typeof feeOnCloseOf;
   lastExtendedAt(tx: Transaction, enrollmentId: string): Promise<Date | null>;
@@ -4210,7 +4210,7 @@ export const programmeAdminReadStore: ProgrammeAdminReadStore = {
   pausedPage,
   programmesAmong: queuedProgrammesAmong,
   assessmentOutcome: assessmentOutcomeHeld,
-  assessmentDisputed: assessmentDisputedOf,
+  assessmentWaitsFor: assessmentWaitsForOf,
   feeOnClose: feeOnCloseOf,
   lastExtendedAt: (tx, enrollmentId) => lastExtendedAt(tx, enrollmentId, 'no_offer'),
   namesOf: displayNamesOf,
@@ -4234,7 +4234,8 @@ const LIST_PAGE_SIZE_SETTING = 'admin_list_page_size';
 /** 006:T079 (SRS DEC-183): what an open `no_offer` item's decision rests on. */
 type OpenNoOffer = Pick<ProgrammeRequestItem, 'offerStillOpen' | 'feeOnClose'>;
 
-/** Whether the assessment was held, or that its dispute is open; neither on a package without one. */
+/** Whether the assessment was held, or that its dispute is open; neither on a package without one, nor
+ *  while the assessment waits in the review queue. */
 type AssessmentKnown = Pick<ProgrammeRequestItem, 'assessmentHeld' | 'assessmentDisputed'>;
 
 /** An item as the administrator's reads show it; what is known of the assessment on a `no_offer` one. */
@@ -4292,9 +4293,9 @@ export function createProgrammeAdminReads(dependencies: {
     const answerHours = await answerHoursOf(dependencies.settings);
     const { kind } = await store.assessmentOutcome(tx, enrollmentId, answerHours);
     if (kind === 'delivered') return { assessmentHeld: true };
-    return (await store.assessmentDisputed(tx, enrollmentId))
-      ? { assessmentDisputed: true }
-      : { assessmentHeld: false };
+    const waitsFor = await store.assessmentWaitsFor(tx, enrollmentId);
+    if (waitsFor === 'ruling') return { assessmentDisputed: true };
+    return waitsFor === 'review' ? {} : { assessmentHeld: false };
   };
   const nameIn = (names: ReadonlyMap<string, string>, userId: string) => ({
     displayName: names.get(userId) ?? '',

@@ -38,6 +38,30 @@ describe('the assessment’s fee after a ruling (006:T079)', () => {
     expect(calls).toEqual(asked ? [[true, ENROLLMENT]] : []);
   });
 
+  // PR #188's second review, finding 1: the ruling dismissed the case the close had left the fee to.
+  it.each([
+    ['teacher_no_show', 'done', true],
+    ['both_no_show', 'done', true],
+    [null, 'done', true],
+    ['teacher_no_show', 'student_no_show', false],
+  ] as const)(
+    'recorded %s and ruled %s, the ruling closing the system’s case: asked, %s',
+    async (was, outcome, asked) => {
+      const calls: unknown[] = [];
+      await settleFeeAfterRuling(
+        tx,
+        {
+          openFeeCaseAfterRuling: async (_on, enrollmentId, options) => {
+            calls.push([enrollmentId, options]);
+            return true;
+          },
+        },
+        { enrollmentId: ENROLLMENT, was, outcome, closedCaseId: ENROLLMENT },
+      );
+      expect(calls).toEqual(asked ? [[ENROLLMENT, { onlyNoOffer: true }]] : []);
+    },
+  );
+
   // PR #187's third review, finding 1: an outage's review, whose outcome has no earlier one beside it.
   it.each([
     ['done', true],

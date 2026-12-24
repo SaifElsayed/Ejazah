@@ -4,6 +4,11 @@
 // come. Closed for want of an offer before the ruling, the close kept the fee, and booking opens the
 // case that asks for it back (`AssessmentSide.openFeeCaseAfterRuling`), on the ruling's transaction.
 //
+// THE CASE THE RULING ITSELF CLOSED (PR #188's second review, finding 1). The close leaves the fee to a
+// case already open on it, the system's for want of a make-up time among them. A ruling that owes no
+// make-up dismisses that case (`settleAfterRuling`), so the fee is asked for in its own. Only after such a
+// close: a teacher's dropout opens a case that showed the fee while he was recorded absent, and decided it.
+//
 // THE REVIEW (PR #187's third review, finding 1). An outage recorded after the close moves the missed
 // assessment to the review, whose outcome is the first to say what the close could not: every outcome but
 // the student's absence asks the fee back. The absence it replaced is no longer on the session, so the
@@ -34,19 +39,25 @@ interface Moved {
   readonly enrollmentId: string;
   readonly was: SessionStatus | null;
   readonly outcome: SessionStatus;
+  /** The system's case the ruling dismissed (`RulingSettled.closedCaseId`); it may have decided the fee. */
+  readonly closedCaseId?: string | null;
 }
 
 /**
- * Asks the fee back where the outcome moved off `student_no_show`, and a lesson's price where it moved off
- * one that takes the lesson; called once the outcome is written.
+ * Asks the fee back where the outcome moved off `student_no_show`, or where the ruling dismissed the case
+ * that was to decide it, and a lesson's price where the outcome moved off one that takes the lesson; called
+ * once the outcome is written and settled.
  */
 export async function settleFeeAfterRuling(
   tx: Transaction,
   enrollments: FeeAfterRuling,
-  { enrollmentId, was, outcome }: Moved,
+  { enrollmentId, was, outcome, closedCaseId = null }: Moved,
 ): Promise<void> {
-  if (was === 'student_no_show' && outcome !== 'student_no_show') {
-    await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId);
+  if (outcome !== 'student_no_show') {
+    if (was === 'student_no_show') await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId);
+    else if (closedCaseId !== null) {
+      await enrollments.openFeeCaseAfterRuling?.(tx, enrollmentId, { onlyNoOffer: true });
+    }
   }
   if (isTaken(was) && !isTaken(outcome)) {
     await enrollments.openEndCaseAfterRuling?.(tx, enrollmentId);

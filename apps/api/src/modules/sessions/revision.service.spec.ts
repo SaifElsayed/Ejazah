@@ -708,6 +708,8 @@ describe('a make-up in a case the system opened, once nothing is owed (004:T113)
       const { service, journal, logged } = world({ remedy: inCase, cases: [caseOf(reason)] });
       await service.reviseRuling(tx, ADMIN, REVISE);
       expect(moves(journal)).toEqual([...LAPSED, dismissed(REVISE.reason)]);
+      // PR #188's second review, finding 1: that case may have been the one to decide the assessment's fee.
+      expect(journal).toContain(`fee case ${ENROLLMENT}`);
       expect(logged).toContainEqual({
         fields: { caseId: CASE, sessionId: SESSION, action: 'case_dismissed_by_ruling' },
         message: 'A ruling dismissed the case of a make-up no longer owed',
@@ -723,6 +725,7 @@ describe('a make-up in a case the system opened, once nothing is owed (004:T113)
     });
     await service.correctOutcome(tx, ADMIN, { ...CORRECT, outcome: 'done' });
     expect(moves(journal)).toEqual([...LAPSED, dismissed(CORRECT.reason)]);
+    expect(journal).toContain(`fee case ${ENROLLMENT}`);
   });
 
   it('the case stays open while another make-up is in it', async () => {
@@ -733,6 +736,7 @@ describe('a make-up in a case the system opened, once nothing is owed (004:T113)
     });
     await service.reviseRuling(tx, ADMIN, REVISE);
     expect(moves(journal)).toEqual(LAPSED);
+    expect(journal).not.toContain(`fee case ${ENROLLMENT}`);
   });
 
   it.each([

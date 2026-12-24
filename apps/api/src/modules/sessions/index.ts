@@ -41,6 +41,8 @@ export { assessmentOutcome } from './assessment-outcome.repository.js';
 // teacher absent twice.
 export { newTimeBookedAfterPostponement, teacherAbsentTwice } from './assessment-outcome.js';
 export { assessmentChainRowsOf } from './assessment-not-held.repository.js';
+// PR #188's third review, finding 2: the statuses that wait in the review queue, for booking's reads.
+export { REVIEW_STATUSES } from './review.repository.js';
 // 006:T079: the chain in order, whose last session says whether the student missed the assessment.
 export { assessmentChainOf } from './assessment-outcome.js';
 // 006:T029 (B-FA lane k; Q-p9 (a)): the agreed claim's label data, `sessions.get`'s own rule, for
@@ -394,6 +396,9 @@ export {
   type NotifiedSessionRow,
   scheduledStartOf,
 } from './notified-sessions.repository.js';
+// 006:T082 (PR #188's second review, finding 2): booking asks which open cases hold a make-up.
+export { casesHoldingRemedies } from './makeup-withdrawal.repository.js';
+
 /**
  * T030 of specs/004-sessions (FR-463, FR-465, FR-467; SC-410; Q6 (a)): the one hand-off of a remedy
  * to its enrollment's compensation case, on the caller's transaction under contracts/kernel.md's

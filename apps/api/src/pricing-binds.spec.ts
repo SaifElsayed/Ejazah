@@ -105,6 +105,8 @@ describe('the assessment’s fee is asked of payments wherever it is said (006:T
   it('main.ts binds both answers', () => {
     const [side] = callsOf('main.ts', 'booking.createEnrollmentSide');
     expect(side?.get('feeStands')).toBe('payments.assessmentFeeStandsOf');
+    // 006:T082: unbound, an objection won after a dropout's case was closed asks for nothing, in silence.
+    expect(side?.get('feeLeftByDropout')).toBe('payments.feeLeftByDropoutOf');
     const [reads] = callsOf('main.ts', 'booking.createProgrammeAdminReads');
     expect(reads?.get('payments')).toContain('feeStands: payments.assessmentFeeStandsOf');
     expect(reads?.get('payments')).toContain('feeKept: payments.assessmentFeeKeptOf');

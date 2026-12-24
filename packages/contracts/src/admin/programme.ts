@@ -71,8 +71,8 @@ export const programmeRequestItem = z.object({
   /**
    * 006:T018 (PR #158 r1 Q-R1 (b)): on a `no_offer` item only, whether the assessment was held
    * (session 1's outcome chain consumed, `done` or `student_no_show`); false is «the assessment was
-   * not held; the fee is unreleased» (T021). Absent on a package booked again, which has none, and
-   * while `assessmentDisputed`.
+   * not held; the fee is unreleased» (T021). Absent on a package booked again, which has none,
+   * while `assessmentDisputed`, and while the assessment waits in the review queue.
    */
   assessmentHeld: z.boolean().optional(),
   /**
@@ -199,7 +199,8 @@ export const programmesGetOutput = z.object({
   /**
    * 006:T018 (PR #158 r2 Follow-up 2): on a closed programme with no `assessment` release, whether
    * the assessment was held; false is «the assessment was not held; the fee is unreleased» (T021).
-   * Absent on any other programme, and while `assessmentDisputed`.
+   * Absent on any other programme, while `assessmentDisputed`, and while the assessment waits in the
+   * review queue.
    */
   assessmentHeld: z.boolean().optional(),
   /** 006:T079 (PR #187's third review): on such a programme, the item's own line; absent otherwise. */

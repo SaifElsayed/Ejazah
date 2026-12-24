@@ -369,6 +369,7 @@ export function createDisputeResolution({
         enrollmentId,
         was: session.outcomeUnderDispute,
         outcome: status,
+        closedCaseId: settled.closedCaseId,
       });
       if (settled.withdrawnMakeupId !== null) {
         // Q-s2-3 (a): both parties told after the commit (the session's own copies, ADR 0010).
