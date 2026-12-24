@@ -763,6 +763,9 @@ export const closingReasonIn = (caseReasons: readonly string[]): string | undefi
 /** 006:T079: the case that asks for the assessment's fee itself (booking's). */
 export const FEE_REQUEST = 'assessment_refund_request';
 
+/** 006:T084 (SRS DEC-203): the case that asks for what a ruling added to a closed end's refund (booking's). */
+export const RULING_AFTER_CLOSE = 'ruling_after_close';
+
 /** When the releases are planned, and the dispute window then. */
 export interface PlanAt {
   readonly windowHours: number;

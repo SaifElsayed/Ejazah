@@ -297,6 +297,9 @@ export const compensationCaseReason = z.enum([
   // 004:T091 (R3; the owner's B2 (a) of 2026-12-14; R6 (a)): a Teacher-No-Show with no free make-up
   // time at all, for the administrator; added, additively (R-API-9).
   'no_free_makeup_time',
+  // 006:T084 (SRS DEC-203): a ruling after the end's case was closed added to what the student is owed;
+  // added, additively (R-API-9).
+  'ruling_after_close',
 ]);
 
 /** One compensation case of the enrollment, newest first (a complaint is `/cases`'). */

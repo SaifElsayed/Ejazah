@@ -304,6 +304,7 @@ function CaseDetailPanel({ view }: { readonly view: CaseView }) {
         {detail.kind === 'compensation_case' ? (
           <CaseAmountSection
             caseId={detail.caseId}
+            afterClose={detail.reason === 'ruling_after_close'}
             paymentsHref={paymentsHref}
             teacherUserId={enrollment.teacher.userId}
             onExcuse={(figures) => setOpened({ kind: 'excuse', figures })}
@@ -512,11 +513,14 @@ function useCaseAmount(caseId: string, enabled = true) {
  */
 function CaseAmountSection({
   caseId,
+  afterClose,
   paymentsHref,
   teacherUserId,
   onExcuse,
 }: {
   readonly caseId: string;
+  /** 006:T084 (SRS DEC-203): opened by a ruling once the case of the end was closed. */
+  readonly afterClose: boolean;
   /** The enrollment's orders on the payments monitor. */
   readonly paymentsHref: string;
   readonly teacherUserId: string;
@@ -574,6 +578,11 @@ function CaseAmountSection({
     <section className="section" aria-label={t('admin.money.caseAmount.title')}>
       <h2 className="group-label">{t('admin.money.caseAmount.title')}</h2>
       <p className="text-callout">{t(causeOf(amount))}</p>
+      {afterClose ? (
+        <Banner icon={{ name: 'scale' }} tone="info">
+          {t('admin.money.caseAmount.afterClose')}
+        </Banner>
+      ) : null}
       {awaitsRuling === true ? (
         <Banner icon={{ name: 'scale' }} tone="warning">
           {t('admin.money.caseAmount.awaitsRuling')}

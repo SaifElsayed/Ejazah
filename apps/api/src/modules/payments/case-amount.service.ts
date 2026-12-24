@@ -16,7 +16,7 @@
 // enrollment, then each `teacher_suspended` one's record (bounded by the enrollment's cases).
 import type { PackageTrack } from '@ijazah/contracts';
 import type { PaymentsCaseAmountOutput } from '@ijazah/contracts/admin';
-import { type Piasters, piasters, toPlainNumber } from '@ijazah/money';
+import { addMoney, type Piasters, piasters, toPlainNumber } from '@ijazah/money';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
@@ -38,6 +38,7 @@ import {
   FEE_REQUEST,
   type ReleaseEnrollment,
   type ReleaseSession,
+  RULING_AFTER_CLOSE,
   SUSPENSION_COVERING_END,
 } from './share-release.rules.js';
 import {
@@ -120,17 +121,21 @@ async function coveredSuspension(
   return (await suspensionsCoveredAmong(tx, cases, reads.caseRecordOf)).has(enrollmentId);
 }
 
+/** The cases opened after the end's own was closed, each showing the end's amount as it is now. */
+const AFTER_THE_END: ReadonlySet<string> = new Set([FEE_REQUEST, RULING_AFTER_CLOSE]);
+
 /**
  * 006:T082 (SRS DEC-199; PR #188's first review, finding 1): the reason whose amount the case shows, its
  * own; the case that asks for the assessment's fee after a teacher's dropout (`feeLeftByDropoutOf`)
  * shows the dropout's. On a request closed for want of an offer nothing closed with an amount.
+ * 006:T084 (SRS DEC-203): and the case a ruling opened after the end's was closed (`refundLeftByEndOf`).
  */
 async function amountReasonOf(
   tx: Transaction,
   { reason, enrollmentId }: CaseRecord,
   reads: CaseAmountReads,
 ): Promise<string> {
-  if (reason !== FEE_REQUEST) return reason;
+  if (!AFTER_THE_END.has(reason)) return reason;
   const cases = (await reads.casesAmong(tx, [enrollmentId])).get(enrollmentId) ?? [];
   return closingReasonIn(cases.map((one) => one.reason)) ?? reason;
 }
@@ -144,10 +149,77 @@ export async function caseAmount(
   const found = await reads.caseRecordOf(tx, caseId);
   if (found === null) throw new DomainError('NOT_FOUND');
   if (found.kind !== 'compensation_case') return {};
-  const reason = await amountReasonOf(tx, found, reads);
+  const ended = await endAmountOf(
+    tx,
+    { ...found, reason: await amountReasonOf(tx, found, reads) },
+    reads,
+  );
+  if (ended === undefined) return {};
+  const { amount, enrollment, awaitsRuling } = ended;
+  const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
+  return {
+    amount: { ...shownAmount(amount), ...cap },
+    ...(awaitsRuling ? { awaitsRuling } : {}),
+  };
+}
+
+/** The statuses an end with a case leaves; one restored since is `confirmed` again. */
+const ENDED: ReadonlySet<ReleaseEnrollment['status']> = new Set([
+  'cancelled',
+  'terminated_no_show',
+]);
+
+/**
+ * 006:T084 (SRS DEC-203; PR #188's first review, follow-up 2): whether the enrollment's end owes the
+ * student more than was refunded, with no case open that shows it: its own case was closed, then a
+ * ruling said that a lesson counted as taken was not. The caller has just written that ruling. Never on
+ * the ijazah track's dropout, whose case showed the whole (DEC-85), nor where nothing but the assessment
+ * was paid (`feeLeftByDropoutOf`), nor on an enrollment an administrator restored since, which runs with
+ * the case of its earlier end behind it. A read, no lock.
+ */
+export async function refundLeftByEndOf(
+  tx: Transaction,
+  enrollmentId: string,
+  reads: CaseAmountReads = caseAmountReads,
+): Promise<boolean> {
+  const cases = (await reads.casesAmong(tx, [enrollmentId])).get(enrollmentId) ?? [];
+  const reason = closingReasonIn(cases.map((one) => one.reason));
+  if (reason === undefined) return false;
+  const shown = cases.some(
+    ({ status, reason: of }) =>
+      status === 'open' && (closingCauseOf(of) !== undefined || AFTER_THE_END.has(of)),
+  );
+  if (shown) return false;
+  const ended = await endAmountOf(tx, { kind: 'compensation_case', enrollmentId, reason }, reads);
+  if (ended === undefined || !ENDED.has(ended.enrollment.status)) return false;
+  const { amount } = ended;
+  if (amount.cause === 'ijazah_dropout') return false;
+  if ('assessmentOnly' in amount) return false;
+  const { amount_minor: refunded_minor } = amount.refunded;
+  if (amount.cause !== 'student_fault_close') return amount.refund.amount_minor > refunded_minor;
+  // DEC-91: what was refunded may be the administrator's own decision on the rest, not what is owed, so
+  // only the whole of both leaves nothing to ask.
+  const { owed, decision } = amount;
+  return owed.amount_minor > 0 && addMoney(owed, decision).amount_minor > refunded_minor;
+}
+
+/** What the end of `reason` owes as its sessions stand now, and whether one of them awaits a ruling. */
+async function endAmountOf(
+  tx: Transaction,
+  found: Pick<CaseRecord, 'kind' | 'enrollmentId'> & { readonly reason: string },
+  reads: CaseAmountReads,
+): Promise<
+  | {
+      readonly amount: CaseAmount;
+      readonly enrollment: ReleaseEnrollment;
+      readonly awaitsRuling: boolean;
+    }
+  | undefined
+> {
+  const { reason } = found;
   const coveringEnd = reason === SUSPENSION_COVERING_END;
   // 003:T125: `admin_ended`, `account_deleted` and `gender_correction` are in the map (`direct_end`).
-  if (closingCauseOf(reason) === undefined) return {};
+  if (closingCauseOf(reason) === undefined) return undefined;
   const ids = [found.enrollmentId];
   const [orders, releases, enrollments, sessions, makeups, covers] = await Promise.all([
     reads.caseOrdersOf(tx, found.enrollmentId),
@@ -158,7 +230,7 @@ export async function caseAmount(
     coveringEnd ? coveredSuspension(tx, found.enrollmentId, reads) : Promise.resolve(false),
   ]);
   const enrollment = enrollments.get(found.enrollmentId);
-  if (enrollment === undefined) return {};
+  if (enrollment === undefined) return undefined;
   const feeFrom = enrollment.programme?.feeFrom;
   const carried = feeFrom === undefined ? [] : await reads.caseOrdersOf(tx, feeFrom);
   const rows = sessions.get(found.enrollmentId) ?? [];
@@ -181,15 +253,11 @@ export async function caseAmount(
       marked: markedAt !== null,
     })),
   });
-  if (amount === undefined) return {};
-  const cap = await excusableCapOf(tx, amount, found.enrollmentId, enrollment.track, reads);
+  if (amount === undefined) return undefined;
   // The whole goes back on an ijazah dropout, whatever the ruling (DEC-85).
   const awaitsRuling =
     amount.cause !== 'ijazah_dropout' && rows.some(({ status }) => status === 'disputed');
-  return {
-    amount: { ...shownAmount(amount), ...cap },
-    ...(awaitsRuling ? { awaitsRuling } : {}),
-  };
+  return { amount, enrollment, awaitsRuling };
 }
 
 /** An amount as the contract carries it: every figure in pounds a number. */

@@ -12,7 +12,7 @@ import { DomainError } from '../../platform/errors/domain-error.js';
 import type { CaseRecord, EnrollmentCase } from '../moderation/index.js';
 import type { EnrollmentSessionRow } from '../sessions/index.js';
 import type { CaseOrder } from './case-amount.rules.js';
-import { caseAmount, type CaseAmountReads } from './case-amount.service.js';
+import { caseAmount, type CaseAmountReads, refundLeftByEndOf } from './case-amount.service.js';
 import { orderInPounds } from './share-release.fixtures.js';
 import type { ReleaseRow } from './share-release.repository.js';
 import type { ReleaseEnrollment } from './share-release.rules.js';
@@ -53,12 +53,13 @@ const session = (n: number, status: string, outcomeUnderDispute?: string): Enrol
 const enrollment = (
   track: ReleaseEnrollment['track'] = 'recitation',
   programme = false,
+  status: ReleaseEnrollment['status'] = 'cancelled',
 ): ReleaseEnrollment => ({
   enrollmentId: ENROLLMENT,
   teacherUserId: TEACHER,
   studentUserId: STUDENT,
   track,
-  status: 'cancelled',
+  status,
   sessionCount: 10,
   cancellationReason: null,
   // 006:T027 (rule d; FR-747): a programme's enrollment carries its row, which tells it.
@@ -83,6 +84,7 @@ function fake({
   track = 'recitation',
   known = true,
   programme = false,
+  status = 'cancelled',
   sessions = [
     session(1, 'done'),
     session(2, 'disputed', 'done'),
@@ -107,6 +109,8 @@ function fake({
   readonly known?: boolean;
   /** 006:T027: the enrollment carries a programme row. */
   readonly programme?: boolean;
+  /** 006:T084: the enrollment's status now. */
+  readonly status?: ReleaseEnrollment['status'];
   readonly sessions?: readonly EnrollmentSessionRow[];
   readonly releases?: readonly ReleaseRow[];
   readonly orders?: readonly CaseOrder[];
@@ -137,7 +141,7 @@ function fake({
       },
       enrollmentsAmong: async (tx, ids) => {
         asked.push(['enrollments', tx, ids]);
-        return new Map(known ? [[ENROLLMENT, enrollment(track, programme)]] : []);
+        return new Map(known ? [[ENROLLMENT, enrollment(track, programme, status)]] : []);
       },
       sessionsAmong: async (tx, ids) => {
         asked.push(['sessions', tx, ids]);
@@ -320,6 +324,105 @@ describe('payments.caseAmount’s service', () => {
       const answer = await ask('teacher_ended', disputed, { track: 'ijazah_track' });
       expect(answer.amount?.cause).toBe('ijazah_dropout');
       expect(answer).not.toHaveProperty('awaitsRuling');
+    });
+  });
+
+  // 006:T084 (SRS DEC-203): 10,000 EGP for 10 sessions; the end's own case is closed.
+  describe('what a ruling added after the case of the end was closed', () => {
+    const past = (reason: string, status = 'resolved', n = 9): EnrollmentCase =>
+      ({
+        caseId: id(n),
+        reason,
+        status,
+        createdAt: new Date('2026-10-20T10:00:00Z'),
+      }) as EnrollmentCase;
+    const refunded = (pounds: number) => [
+      {
+        paymentId: ORDER,
+        kind: 'package' as const,
+        instalmentMonth: null,
+        ...orderInPounds(EGP(10_000), EGP(7_000), EGP(pounds)),
+      },
+    ];
+    // Sessions 1 and 2 were taken, 8 of 10 were not: 8,000 is due back.
+    const taken = [
+      session(1, 'done'),
+      session(2, 'student_no_show'),
+      ...[3, 4, 5, 6, 7, 8, 9, 10].map((n) => session(n, 'cancelled_by_admin')),
+    ];
+    const left = (options: Parameters<typeof fake>[0]) =>
+      refundLeftByEndOf(TX, ENROLLMENT, fake({ sessions: taken, ...options }).reads);
+
+    it.each(['teacher_ended', 'admin_ended', 'account_deleted', 'student_complaint_ended'])(
+      'after %s, 7,000 of the 8,000 due was refunded: it is left; the whole refunded, nothing is',
+      async (reason) => {
+        const cases = [past(reason)];
+        expect(await left({ cases, orders: refunded(7_000) })).toBe(true);
+        expect(await left({ cases, orders: refunded(8_000) })).toBe(false);
+      },
+    );
+
+    it.each(['teacher_ended', 'admin_ended', 'assessment_refund_request', 'ruling_after_close'])(
+      'an open %s case shows it already, and nothing is left to ask',
+      async (reason) => {
+        const cases = [past(reason, 'open', 8), past('teacher_ended')];
+        expect(await left({ cases })).toBe(false);
+      },
+    );
+
+    // DEC-91: session 3 was owed before the close (1,000), the other 7 are the administrator's decision.
+    it('on the student’s ban what was refunded may be the decision, so only the whole ends it', async () => {
+      const cases = [past('student_banned')];
+      const owed = [...taken.slice(0, 2), session(3, 'both_no_show'), ...taken.slice(3)];
+      expect(await left({ cases, sessions: owed })).toBe(true);
+      expect(await left({ cases, sessions: owed, orders: refunded(3_000) })).toBe(true);
+      expect(await left({ cases, sessions: owed, orders: refunded(8_000) })).toBe(false);
+      expect(await left({ cases })).toBe(false);
+    });
+
+    it('an open case of another matter shows none of it', async () => {
+      const cases = [past('admin_opened_for_student', 'open', 8), past('teacher_ended')];
+      expect(await left({ cases })).toBe(true);
+    });
+
+    it('nothing with no end behind it, nor on an enrollment restored since', async () => {
+      expect(await left({ cases: [] })).toBe(false);
+      expect(await left({ cases: [past('admin_opened_for_student')] })).toBe(false);
+      const cases = [past('absence_termination', 'dismissed')];
+      expect(await left({ cases })).toBe(true);
+      expect(await left({ cases, status: 'confirmed' })).toBe(false);
+      expect(await left({ cases, status: 'completed' })).toBe(false);
+    });
+
+    it('nothing on the ijazah track’s dropout, whose case showed the whole (DEC-85)', async () => {
+      const cases = [past('teacher_ended')];
+      expect(await left({ cases, track: 'ijazah_track' })).toBe(false);
+      expect(await left({ cases: [past('admin_ended')], track: 'ijazah_track' })).toBe(true);
+    });
+
+    it('nor where only the assessment was paid: its own case asks for that', async () => {
+      const orders = [{ ...refunded(0)[0]!, kind: 'assessment' as const }];
+      const sessions = [session(1, 'done')];
+      const cases = [past('teacher_ended')];
+      expect(await left({ cases, orders, sessions, programme: true })).toBe(false);
+    });
+
+    it('its case shows the end’s amount as it is now', async () => {
+      const { amount } = await caseAmount(
+        TX,
+        CASE,
+        fake({
+          found: record({ reason: 'ruling_after_close' }),
+          sessions: taken,
+          orders: refunded(7_000),
+          cases: [past('ruling_after_close', 'open', 1), past('teacher_ended')],
+        }).reads,
+      );
+      expect(amount).toMatchObject({
+        cause: 'recitation_dropout',
+        refund_piasters: EGP(8_000),
+        refunded_piasters: EGP(7_000),
+      });
     });
   });
 

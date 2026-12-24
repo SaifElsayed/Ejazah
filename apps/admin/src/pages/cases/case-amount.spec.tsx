@@ -211,6 +211,31 @@ describe('the case’s amount (003:T110)', () => {
     );
   });
 
+  it.each([
+    ['ruling_after_close', true],
+    ['teacher_ended', false],
+  ])(
+    '006:T084: a %s case says the refund grew after the first one closed: %s',
+    async (reason, said) => {
+      const api = fakeApi({ amount: RECITATION }, reason);
+      await inBothLocales(
+        () => open(api),
+        async (t) => {
+          const section = await screen.findByRole('region', {
+            name: t('admin.money.caseAmount.title'),
+          });
+          const line = within(section).queryByText(t('admin.money.caseAmount.afterClose'));
+          expect(line !== null).toBe(said);
+          if (said) {
+            expect(
+              screen.getAllByText(t('admin.cases.reason.rulingAfterClose')).length,
+            ).toBeTruthy();
+          }
+        },
+      );
+    },
+  );
+
   it('draws nothing for a case the read gives no amount', async () => {
     const api = fakeApi({}, 'gender_correction');
     await inBothLocales(

@@ -90,7 +90,12 @@ import {
   RULING_REVISION_SETTING,
 } from './completion.service.js';
 import type { EnrollmentSide } from './enrollment-side.port.js';
-import { type FeeAfterRuling, feeCaseLeftOpen, settleFeeAfterRuling } from './fee-after-ruling.js';
+import {
+  endCaseLeftOpen,
+  type FeeAfterRuling,
+  feeCaseLeftOpen,
+  settleFeeAfterRuling,
+} from './fee-after-ruling.js';
 import { correctionRefusal } from './outcome-correction.js';
 import { makeupsOf } from './makeup-withdrawal.repository.js';
 import {
@@ -362,6 +367,7 @@ export function createRevisions({
         : []),
       ...(terms !== null && terms.status !== 'confirmed' ? (['enrollment_ended'] as const) : []),
       ...((await feeCaseLeftOpen(tx, enrollments, moved)) ? (['fee_case_open'] as const) : []),
+      ...((await endCaseLeftOpen(tx, enrollments, moved)) ? (['end_case_open'] as const) : []),
     ];
     log.info(
       { ...ids, previousStatus, sessionStatus: input.outcome },

@@ -349,6 +349,8 @@ const enrollmentSide = booking.createEnrollmentSide({
   feeStands: payments.assessmentFeeStandsOf,
   // 006:T082 (SRS DEC-199): and opens one where the teacher's dropout left the fee owed, its case closed.
   feeLeftByDropout: payments.feeLeftByDropoutOf,
+  // 006:T084 (SRS DEC-203): and one for the lesson a ruling says was not taken, the end's case closed.
+  refundLeftByEnd: payments.refundLeftByEndOf,
 });
 // T003 of specs/005-certification: the teacher's signature, one service for `POST /uploads/signature`
 // and `teacher.signature.get` (R-411).

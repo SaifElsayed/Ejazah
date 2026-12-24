@@ -111,6 +111,13 @@ describe('the assessment’s fee is asked of payments wherever it is said (006:T
   });
 });
 
+describe('a ruling asks payments what a closed end is left owing (006:T084)', () => {
+  it('main.ts binds the answer', () => {
+    const [side] = callsOf('main.ts', 'booking.createEnrollmentSide');
+    expect(side?.get('refundLeftByEnd')).toBe('payments.refundLeftByEndOf');
+  });
+});
+
 describe('the checkout prices in the hold’s country and settles an order of 0 (006:T059, T061)', () => {
   it('main.ts binds both', () => {
     const [call] = callsOf('main.ts', 'payments.createCheckoutServices');

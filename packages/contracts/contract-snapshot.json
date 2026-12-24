@@ -1158,6 +1158,7 @@
               "no_free_makeup_time",
               "party_restricted",
               "refund_choice",
+              "ruling_after_close",
               "slot_unavailable",
               "student_banned",
               "student_complaint_ended",
@@ -1297,6 +1298,7 @@
               "no_free_makeup_time",
               "party_restricted",
               "refund_choice",
+              "ruling_after_close",
               "slot_unavailable",
               "student_banned",
               "student_complaint_ended",
@@ -2247,7 +2249,13 @@
           "$.notUndone": { "required": true, "type": "array" },
           "$.notUndone[]": {
             "type": "string",
-            "values": ["enrollment_ended", "fee_case_open", "party_banned", "party_suspended"]
+            "values": [
+              "end_case_open",
+              "enrollment_ended",
+              "fee_case_open",
+              "party_banned",
+              "party_suspended"
+            ]
           },
           "$.previousStatus": {
             "required": true,
@@ -5428,6 +5436,7 @@
               "no_free_makeup_time",
               "party_restricted",
               "refund_choice",
+              "ruling_after_close",
               "slot_unavailable",
               "student_banned",
               "student_complaint_ended",

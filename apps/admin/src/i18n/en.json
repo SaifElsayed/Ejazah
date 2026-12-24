@@ -670,7 +670,8 @@
         "studentComplaintEnded": "The administration ended the enrollment on a complaint against the student",
         "accountDeleted": "The administration deleted the student’s account at their request, ending the enrollment",
         "assessmentRefundRequest": "Assessment fee refund request",
-        "noFreeMakeupTime": "No make-up time is free"
+        "noFreeMakeupTime": "No make-up time is free",
+        "rulingAfterClose": "A session ruled as not counted after the case of the end was closed"
       },
       "status": {
         "dismissed": "Dismissed",
@@ -1805,6 +1806,7 @@
         "effect": "Only the session’s outcome changes, to the one chosen; the earlier ruling stays recorded and the revision is written beside it. A revision lifts no suspension or ban, and reopens no enrollment that ended. If the new outcome owes the student a remedy, it is offered at once while the enrollment is running and neither party’s account is suspended, and a make-up already booked stays as it is. If it owes none, a booked make-up is withdrawn. Once the make-up has started, the outcome can no longer be revised.",
         "notUndone": {
           "enrollment_ended": "The enrollment is no longer active, and the revision does not reopen it.",
+          "end_case_open": "The case that asks for the session's price back for the student is still open, and the revision does not close it. Decide it from \"Cases and complaints\".",
           "fee_case_open": "The case that asks for the student's assessment fee back is still open, and the revision does not close it. Decide it from \"Cases and complaints\".",
           "party_banned": "The account ban the earlier ruling ordered stays as it is; the revision does not lift it. It is acted on through its usual path.",
           "party_suspended": "The account suspension the earlier ruling ordered stays as it is; the revision does not lift it. It is lifted on its usual path."
@@ -2552,6 +2554,7 @@
         "awaited": "Awaiting the pounds received",
         "awaitedNote": "What one of this enrollment’s orders brought in pounds is not recorded yet, so the amounts computed from it are not shown. What the student gets back is known in their currency.",
         "awaitedLink": "Record it on the payments page",
+        "afterClose": "The case of this enrollment's end was closed, then one of its sessions was ruled as not counted, so the student is owed its price too. Refund the difference between what is due here and what was refunded before.",
         "awaitsRuling": "One of this enrollment's sessions is under a dispute that waits for its ruling, and this amount may change after it. Rule on the dispute before you close the case.",
         "loading": "Working out the amount owed…",
         "failed": "The amount owed for this case could not be loaded. Try again before closing it."
@@ -4800,7 +4803,8 @@
         "genderCorrection": "Correction of a declared gender",
         "accountDeleted": "The administration deleted the student’s account at their request",
         "assessmentRefundRequest": "Assessment fee refund request",
-        "noFreeMakeupTime": "No make-up time is free"
+        "noFreeMakeupTime": "No make-up time is free",
+        "rulingAfterClose": "A session ruled as not counted after the case of the end was closed"
       },
       "caseStatus": {
         "open": "Open",
