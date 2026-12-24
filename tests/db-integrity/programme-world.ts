@@ -298,6 +298,17 @@ export async function programmeWorld() {
     return { countries, quotes };
   };
 
+  // 005:T047: the one writer, its queue `pushed`; 005:T054: the sweep's too.
+  const writer = createNotificationWriter({
+    database,
+    queue: {
+      enqueue: async (notificationId) => {
+        pushed.push(notificationId);
+      },
+    },
+    log,
+  });
+
   function servicesIn(paymentMode: 'test' | 'live'): AppServices {
     const { countries, quotes } = pricingIn(paymentMode);
     const booking = createBookingServices({
@@ -312,16 +323,7 @@ export async function programmeWorld() {
       // 006:T080: the fee a package booked again carries, as `main.ts` binds it.
       assessmentFeeKept: assessmentFeeKeptOf,
       chatBlocks: enrollmentChatBlocks,
-      // 005:T047: the one writer, its queue `pushed`.
-      offerNotices: createNotificationWriter({
-        database,
-        queue: {
-          enqueue: async (notificationId) => {
-            pushed.push(notificationId);
-          },
-        },
-        log,
-      }),
+      offerNotices: writer,
       quotes,
       programmeOrders: checkoutOrdersAmong,
       programmeReads: {
@@ -461,6 +463,7 @@ export async function programmeWorld() {
     monthOrders: programmeMonthOrdersOf,
     charges,
     chatBlocks: enrollmentChatBlocks,
+    offerNotices: writer,
   });
   const adminReads = createProgrammeAdminReads({
     settings,
@@ -772,6 +775,7 @@ export async function programmeWorld() {
     admin,
     consequences,
     pushed,
+    writer,
     decisions,
     sweep,
     saveCard,

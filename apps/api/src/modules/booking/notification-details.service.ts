@@ -94,7 +94,12 @@ const MOVE_KINDS: ReadonlyMap<string, 'other' | 'viewer'> = new Map([
 ]);
 
 /** The kinds a deadline to pay follows. */
-const PAYABLE_KINDS: ReadonlySet<string> = new Set(['payment_failed', 'programme_offer_received']);
+const PAYABLE_KINDS: ReadonlySet<string> = new Set([
+  'payment_failed',
+  'programme_offer_received',
+  // 005:T054 (SRS DEC-201): an opened renewal.
+  'renewal_opened',
+]);
 
 const PURCHASE_KIND = 'payment_confirmed';
 
@@ -113,6 +118,8 @@ const TOLD_KINDS: ReadonlySet<string> = new Set([
   'makeup_proposed',
   'makeup_booked',
   'session_time_changed',
+  // 005:T054 (SRS DEC-201): a weekly-time request, naming who sent it.
+  'time_request_received',
 ]);
 
 const wholeHours = z.int().positive();

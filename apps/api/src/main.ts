@@ -499,7 +499,8 @@ const services = {
     },
     // 005:T043, 004:T099: chat's blocks, read by the notes' edit and carried by a renewal (R-208).
     chatBlocks: chat.enrollmentChatBlocks,
-    // 005:T047: the push telling the student the offer arrived.
+    // 005:T047: the push telling the student the offer arrived; 005:T054: that a renewal the teacher
+    // turned on late is open.
     offerNotices: notificationWriter,
     // 006:T007 (FR-705, K-5; Q-A1 (a)): `programme.offer`, keyed, its amounts payments'.
     idempotency,

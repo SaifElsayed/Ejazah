@@ -85,7 +85,10 @@ export const notificationItem = z.object({
   session: notificationSession.optional(),
   /** On the three kinds of a move request. */
   move: notificationMove.optional(),
-  /** «ادفع قبل…», on `payment_failed` and `programme_offer_received`: only while still payable. */
+  /**
+   * «ادفع قبل…», on `payment_failed`, `programme_offer_received` and 005:T054's `renewal_opened`: only
+   * while still payable.
+   */
   payBy: z.iso.datetime().optional(),
   purchase: notificationPurchase.optional(),
 });

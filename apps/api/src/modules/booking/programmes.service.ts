@@ -350,6 +350,7 @@ import {
 // 006:T028 amended (B-FA lane r2): the renewal switch per enrollment, and its teacher read.
 import { createRenewalSwitch } from './renewal-switch.service.js';
 import { type MonthTrace, monthTraceOf, notRenewedAmong } from './renewals.repository.js';
+import type { ProgrammeNotices } from './programme-notices.js';
 import {
   assessmentQuoted,
   freezeOffer,
@@ -998,8 +999,11 @@ export interface ProgrammeServiceDependencies {
   readonly feeKept?: AssessmentFeeKeptOf;
   /** 005:T043, 004:T099: chat's blocks, handed in by `main.ts`; none bound, none read. */
   readonly chatBlocks?: ChatBlocks;
-  /** 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told. */
-  readonly offerNotices?: OfferNotices & AwaitedOfferNotices;
+  /**
+   * 005:T047: the notifications module's writer, handed in by `main.ts`; none bound, none told.
+   * 005:T054: also of a renewal opened by the late turn-on.
+   */
+  readonly offerNotices?: OfferNotices & AwaitedOfferNotices & ProgrammeNotices;
   /** 005:T043: whether the pair's notes may still be edited, stood in by a spec. */
   readonly notesClosed?: NotesClosed;
   /** 006:T008: the cancellation's reads and the programme's own end, stood in by a spec. */
@@ -1118,6 +1122,7 @@ export function createProgrammeServices(
     ...(dependencies.quotes === undefined ? {} : { quotes: dependencies.quotes }),
     // 004:T099: the late turn-on carries the chat's blocks, as the sweep does.
     ...(dependencies.chatBlocks === undefined ? {} : { chatBlocks: dependencies.chatBlocks }),
+    notices: dependencies.offerNotices,
   });
   const renewalSwitch = createRenewalSwitch({ idempotency: dependencies.idempotency, renewals });
   return {

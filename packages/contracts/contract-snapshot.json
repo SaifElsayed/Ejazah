@@ -428,11 +428,13 @@
         "programme_offer_late",
         "programme_offer_received",
         "programme_offer_requested",
+        "renewal_opened",
         "session_reminder",
         "session_student_waiting",
         "session_teacher_waiting",
         "session_time_changed",
-        "teacher_application_status_changed"
+        "teacher_application_status_changed",
+        "time_request_received"
       ],
       "OrderKind": ["assessment", "instalment", "package", "rest_in_full"],
       "OtpPurpose": ["account_deletion", "login", "password_reset", "signup"],

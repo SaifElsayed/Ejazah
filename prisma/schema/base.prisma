@@ -859,6 +859,9 @@ enum NotificationType {
   makeup_proposed
   makeup_booked
   session_time_changed
+  // 005:T054: a weekly-time request, to the party who must answer it; a renewal open for payment.
+  time_request_received
+  renewal_opened
 
   @@map("notification_type")
 }

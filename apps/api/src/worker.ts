@@ -552,6 +552,7 @@ const jobs: readonly Job[] = [
       chatBlocks: chat.enrollmentChatBlocks,
       orders: payments.checkoutOrdersAmong,
       monthOrders: payments.programmeMonthOrdersOf,
+      // 006:T079: an awaited offer's, to the teacher; 005:T054: an opened renewal's, to the student.
       offerNotices: notificationWriter,
       charges: payments.createProgrammeCharges({
         database,

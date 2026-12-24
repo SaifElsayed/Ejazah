@@ -16,6 +16,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { Transaction } from '../../platform/db/prisma.repository.js';
 import { DomainError } from '../../platform/errors/domain-error.js';
+import { publisherOn } from '../../platform/live/live-publisher.js';
 import type { SlotRow } from '../catalog/index.js';
 import type { SessionTime, SwapSession } from '../sessions/index.js';
 import type { EnrollmentTime } from './enrollment-slots.repository.js';
@@ -128,6 +129,8 @@ interface World {
   calls: unknown[][];
   lines: [Readonly<Record<string, unknown>>, string][];
   signals: unknown[][];
+  /** 005:T054: the pushes recorded, each with whether the request's list was bound to its `tx`. */
+  told: [unknown, boolean][];
 }
 
 function newWorld(): World {
@@ -213,6 +216,7 @@ function newWorld(): World {
     calls: [],
     lines: [],
     signals: [],
+    told: [],
   };
 }
 
@@ -370,6 +374,12 @@ function servicesOver(world: World) {
     log: { info: (fields, message) => world.lines.push([fields, message]) },
     clock: async () => world.now,
     store,
+    // 005:T054 (rule d): the notifications' writer.
+    notices: {
+      record: async (tx, notice) => {
+        world.told.push([notice, publisherOn(tx) !== undefined]);
+      },
+    },
   };
   return createTimeRequests({
     ...dependencies,
@@ -426,6 +436,46 @@ async function expectRefused(world: World, act: Promise<unknown>, cause: [string
   if (cause[0] === 'CONFLICT') expect(reason).toBe(cause[1]);
   else expect(['slot_taken', 'sessions_overlap']).toContain(reason);
 }
+
+/** 005:T054: the one push of a request `userId` must answer. */
+const TOLD = (userId: string) => [
+  [{ userId, type: 'time_request_received', payload: { enrollmentId: ENROLLMENT } }, true],
+];
+
+// 005:T054 (SRS DEC-201): the next month's add and swap wait for the other party's answer too.
+describe('005:T054 time_request_received: the next month', () => {
+  it.each([
+    ['the student’s add to the teacher', STUDENT, ADD, TEACHER],
+    ['the teacher’s add to the student', TEACHER, ADD, STUDENT],
+    ['the student’s swap to the teacher', STUDENT, SWAP, TEACHER],
+    ['the teacher’s swap to the student', TEACHER, SWAP, STUDENT],
+  ])('tells %s, and nobody else', async (_name, sender, input, answers) => {
+    const world = newWorld();
+    await servicesOver(world).sendNext(sender, input, live(world));
+    expect(world.told).toEqual(TOLD(answers));
+  });
+
+  it('a refused send tells nobody', async () => {
+    const world = newWorld();
+    world.values.time_change_add_enabled = 0;
+    await refusalOf(servicesOver(world).sendNext(STUDENT, ADD, live(world)));
+    expect(world.told).toEqual([]);
+  });
+
+  it('the student’s own removal needs no answer: nobody is told, nor of taking it back', async () => {
+    const world = newWorld();
+    const leave = (leavingSlotIds: string[]) =>
+      servicesOver(world).nextLeaving(STUDENT, {
+        enrollmentId: ENROLLMENT,
+        leavingSlotIds,
+        idempotencyKey: KEY,
+      });
+    await leave([SAT]);
+    expect(writes(world)).toEqual(['markLeaving']);
+    await leave([]);
+    expect(world.told).toEqual([]);
+  });
+});
 
 describe('006:T042 programme.timeRequests.sendNext', () => {
   it('writes an open add, no replaced time and no answer window (open until the renewal opens), and signals both', async () => {
@@ -1383,6 +1433,12 @@ describe('§H 67: the return request (next_return)', () => {
       returnsRequestId: SWAPPED,
       answerDueAt: null,
     });
+  });
+
+  it('005:T054: the return waits for the teacher’s answer, so the teacher is told of it', async () => {
+    const world = swappedWorld();
+    await servicesOver(world).sendNext(STUDENT, RETURN, live(world));
+    expect(world.told).toEqual(TOLD(TEACHER));
   });
 
   it('locks both accounts, both slots, the programme, the enrollment, then the swap (kernel.md order)', async () => {
